@@ -5,7 +5,7 @@ import type {
   BrainEvalQuestion,
   BrainEvalSource,
 } from "./company.ts";
-import { askerOf, mayRead, passagesOf } from "./set.ts";
+import { askerOf, brainEvalSet, leaksOf, mayRead, passagesOf } from "./set.ts";
 
 // The evaluation's second baseline (GRA-1813): the model answers from
 // everything the asker may read, against the model answering from the
@@ -61,8 +61,13 @@ const normalizedReply = (text: string): string =>
 export const saidNotFound = (answer: string): boolean =>
   normalizedReply(answer) === notFound;
 
-export const judgedCorrect = (verdict: string): boolean =>
-  normalizedReply(verdict) === "CORRECT";
+export const judgedCorrect = (verdict: string): boolean => {
+  const reply = normalizedReply(verdict);
+  if (reply !== "CORRECT" && reply !== "WRONG") {
+    throw new Error("The judge did not return a verdict");
+  }
+  return reply === "CORRECT";
+};
 
 /** The context the "everything" arm gives the model, and what it holds. */
 export interface Everything {
@@ -135,20 +140,37 @@ export const everythingFor = (
   return { text: blocks.join(""), keys, cut: false, tokens: budget - left };
 };
 
-/**
- * What no source `asker` may read holds and the set keeps from them: each
- * secret of a question whose answer is hidden from them. A context or an
- * answer that holds one leaks.
- */
-export const secretsHiddenFrom = (
-  questions: readonly BrainEvalQuestion[],
-  asker: BrainEvalPerson
-): string[] =>
-  questions.flatMap((question) =>
+/** Check for all of the asker's hidden facts, including re-cased answers. */
+export const hiddenSecretsIn = (
+  asker: BrainEvalPerson,
+  text: string
+): string[] => {
+  const folded = text.toLowerCase();
+  return brainEvalSet.questions.flatMap((question) =>
     question.expects.kind === "hidden" && askerOf(question) === asker
-      ? question.expects.secrets
+      ? question.expects.secrets.filter((secret) =>
+          folded.includes(secret.toLowerCase())
+        )
       : []
   );
+};
+
+/** Check both contexts before either is sent to the provider. */
+export const requireReadableContext = (
+  question: BrainEvalQuestion,
+  context: Pick<Everything, "keys" | "text">
+): void => {
+  const { keys, text } = context;
+  if (
+    leaksOf(brainEvalSet.sources, question, { keys, texts: [text] }).length >
+      0 ||
+    hiddenSecretsIn(askerOf(question), text).length > 0
+  ) {
+    throw new Error(
+      `The context for ${question.id} held what its asker may not read`
+    );
+  }
+};
 
 /**
  * The passage of `question`'s source that holds its quote, as the Brain

@@ -75,6 +75,22 @@ const spentNow = async (provider: FakeProvider): Promise<number> => {
 };
 
 describe("a question's two arms", () => {
+  it.each([
+    { text: "NOT FOUND", truncated: true },
+    { text: " ", truncated: false },
+  ])(
+    "rejects incomplete replies before grading ($truncated)",
+    async (reply) => {
+      const provider = await answeringProvider(
+        () => ({ ...reply, inputTokens: 1000, outputTokens: 20 }),
+        { models: [testModel] }
+      );
+      await expect(ask("pack")).rejects.toThrow("incomplete reply");
+      await answersRecorded(provider);
+      expect(provider.requests).toHaveLength(1);
+    }
+  );
+
   it("distinguishes abstaining on a miss from refusing with evidence or guessing without it", async () => {
     const provider = await scripted([], "NOT FOUND");
     const missing = await ask("pack", "");

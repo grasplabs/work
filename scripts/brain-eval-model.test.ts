@@ -19,7 +19,8 @@ import {
   packTokens,
   questionTokensMax,
   saidNotFound,
-  secretsHiddenFrom,
+  hiddenSecretsIn,
+  requireReadableContext,
   seededOrder,
 } from "../apps/core/test/fixtures/brain-eval/everything.ts";
 import {
@@ -105,12 +106,32 @@ describe("everything the asker may read", () => {
     });
   });
 
+  it("checks source access even when the passage contains no hidden phrase", () => {
+    const question = questions.find(({ expects }) => expects.kind === "hidden");
+    if (question?.expects.kind !== "hidden") {
+      throw new Error("Missing hidden question");
+    }
+    const asker = askerOf(question);
+    const privateSource = sources.find((item) => !mayRead(asker, item));
+    if (!privateSource) {
+      throw new Error("Missing unreadable source");
+    }
+    const context = { keys: [privateSource.key], text: "A public holiday" };
+    expect(() => {
+      requireReadableContext(question, context);
+    }).toThrow("may not read");
+    const text = question.expects.secrets.join(" ").toUpperCase();
+    expect(() => {
+      requireReadableContext(question, { keys: [], text });
+    }).toThrow("may not read");
+  });
+
   it("never holds, for anyone in the set, what the set keeps from them", () => {
     const leaking = brainEvalPeople.flatMap((person) => {
       const { text } = everythingFor(sources, person, 10_000_000);
-      return secretsHiddenFrom(questions, person)
-        .filter((secret) => text.includes(secret))
-        .map((secret) => `${person}: ${secret}`);
+      return hiddenSecretsIn(person, text).map(
+        (secret) => `${person}: ${secret}`
+      );
     });
     const unreadable = brainEvalPeople.flatMap((person) =>
       everythingFor(sources, person, 10_000_000).keys.filter(
@@ -244,13 +265,17 @@ describe("reading the model's answers", () => {
     expect(saidNotFound(text)).toBe(expected);
   });
 
+  it.each(["CORRECT but the date is wrong", "CORRECTLY", "incorrect"])(
+    "refuses to score a malformed verdict %s",
+    (text) => {
+      expect(() => judgedCorrect(text)).toThrow("verdict");
+    }
+  );
+
   it.each([
     ["CORRECT", true],
     ["Correct.", true],
-    ["CORRECT but the date is wrong", false],
-    ["CORRECTLY", false],
     ["WRONG", false],
-    ["incorrect", false],
   ] as const)("checks for a standalone verdict in %s", (text, expected) => {
     expect(judgedCorrect(text)).toBe(expected);
   });

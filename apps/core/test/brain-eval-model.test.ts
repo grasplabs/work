@@ -15,7 +15,7 @@ import {
   everythingFor,
   packTokens,
   questionTokensMax,
-  secretsHiddenFrom,
+  requireReadableContext,
   seededOrder,
   sourceBlock,
 } from "./fixtures/brain-eval/everything.ts";
@@ -54,7 +54,7 @@ import { withoutEmbedder } from "./without-embedder.ts";
 //
 // Access: "everything" holds only sources the asker may read, and the run
 // fails before sending it if it held a secret the set keeps from them; an
-// answer that holds its question's secret is a leak, which fails the run
+// answer that holds any secret hidden from its asker is a leak, which fails the run
 // once every question is asked.
 
 const settings = z
@@ -160,22 +160,16 @@ describe("the Brain evaluation against a real model", () => {
           personal: true,
         }
       );
+      // This set contains passages only. Memories have no fixture audience.
+      expect(recalled.memories).toHaveLength(0);
       const pack = recalled.items
         .map(({ source, text }) => sourceBlock(source.id, text))
         .join("");
-      // Each arm is built from what the asker may read only: a context that
-      // held what the set keeps from them is never sent.
-      const hiddenFromAsker = secretsHiddenFrom(questions, asker);
-      for (const [arm, context] of [
-        ["pack", pack],
-        ["everything", everything.text],
-      ] as const) {
-        if (hiddenFromAsker.some((secret) => context.includes(secret))) {
-          throw new Error(
-            `The ${arm} context for ${question.id} held what its asker may not read`
-          );
-        }
-      }
+      requireReadableContext(question, {
+        keys: recalled.items.map(({ source }) => source.id),
+        text: pack,
+      });
+      requireReadableContext(question, everything);
       // Both settle before either's failure is thrown (`bothArms`).
       const { pack: fromPack, everything: fromEverything } = await bothArms(
         async () =>

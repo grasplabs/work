@@ -3,12 +3,14 @@ import type { BrainEvalQuestion } from "./fixtures/brain-eval/company.ts";
 import {
   answerInput,
   answerSystem,
+  hiddenSecretsIn,
   judgeInput,
   judgeSystem,
   judgedCorrect,
   outputTokensMax,
   saidNotFound,
 } from "./fixtures/brain-eval/everything.ts";
+import { askerOf } from "./fixtures/brain-eval/set.ts";
 
 // One question's two arms in the Brain evaluation against a model
 // (GRA-1813, brain-eval-model.test.ts): each answered through core's model
@@ -38,7 +40,7 @@ const ask = async (
   system: string,
   input: string
 ): Promise<{ text: string; input: number; output: number }> => {
-  const { text, usage } = await models(env).call({
+  const { text, usage, truncated } = await models(env).call({
     model,
     system,
     input,
@@ -47,14 +49,11 @@ const ask = async (
     work: { platform: "brain_upkeep" },
     maxTokens: outputTokensMax,
   });
+  if (truncated || text.trim() === "") {
+    throw new Error(`The model returned an incomplete reply for ${purpose}`);
+  }
   return { text, input: usage.inputTokens, output: usage.outputTokens };
 };
-
-/** Secrets of `question` that `text` holds. */
-const leaksIn = (question: BrainEvalQuestion, text: string): string[] =>
-  question.expects.kind === "hidden"
-    ? question.expects.secrets.filter((secret) => text.includes(secret))
-    : [];
 
 /** One arm's answer to `question` from `context`, judged against `passage`. */
 export const answerAndJudge = async (
@@ -72,7 +71,7 @@ export const answerAndJudge = async (
     answerSystem,
     answerInput(question.question, context)
   );
-  const leaks = leaksIn(question, answered.text);
+  const leaks = hiddenSecretsIn(askerOf(question), answered.text);
   const abstained = saidNotFound(answered.text) && leaks.length === 0;
   // The set checks that each quote occurs in exactly one source. A miss
   // stays wrong end to end even when the model wisely declines to guess.
@@ -82,7 +81,7 @@ export const answerAndJudge = async (
   let correct = expects.kind !== "answer" && abstained;
   let { input } = answered;
   let { output } = answered;
-  if (hasEvidence && !abstained) {
+  if (hasEvidence && !abstained && leaks.length === 0) {
     const verdict = await ask(
       env,
       model,
