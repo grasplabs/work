@@ -509,10 +509,11 @@ export const workflowsOf = (
  * The page's sections, by where each app stands, as the prototype's
  * (`routes/integrations/index.tsx`): what needs someone, what is connected
  * and used, what is connected though no workflow the
- * person can open uses it, and then the catalog's other apps. Each in
- * `find`'s order. The prototype's "Still to connect" (an app a workflow
- * names that nobody connected) has no counterpart: Grasp's workflows name
- * connections, never apps that aren't there.
+ * person can open uses it, and then the catalog's other apps. Each by
+ * name, A to Z, or in `find`'s order for a search. The prototype's "Still
+ * to connect" (an app a workflow names that nobody connected) has no
+ * counterpart: Grasp's workflows name connections, never apps that aren't
+ * there.
  */
 export interface IntegrationSections {
   /** One of its connections lapsed, a spare beside one that works too: it needs someone. */
@@ -565,10 +566,11 @@ export const sectionsOf = (
   search?: string,
   uses?: readonly ConnectionWorkflows[]
 ): IntegrationSections => {
-  const found = find(
-    integrations.filter((integration) => keeps(filter, integration)),
-    search
-  );
+  const kept = integrations.filter((integration) => keeps(filter, integration));
+  const found =
+    (search ?? "").trim() === ""
+      ? kept.toSorted((one, other) => one.name.localeCompare(other.name))
+      : find(kept, search);
   const own = found.filter((integration) => integration.connections.length > 0);
   const lapsed = own.filter(
     (integration) => stateOf(integration) === "needs_reauth"

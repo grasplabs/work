@@ -310,15 +310,17 @@ const stepOf = (
 
 const RequestFlow = ({
   integrations,
+  named,
 }: {
   integrations: readonly Integration[];
+  named: string;
 }) => {
   const { t } = useLingui();
   const formId = useId();
   const core = useCore();
   const { busy, failure, run } = useCoreAction();
   const router = useRouter();
-  const [name, setName] = useState("");
+  const [name, setName] = useState(named);
   const [url, setUrl] = useState("");
   const [why, setWhy] = useState("");
   // Pressed once the apps shown are none of what is meant.
@@ -485,17 +487,20 @@ const RequestFlow = ({
 /** The Request app dialog; `integrations` is the page's whole list. */
 export const RequestAppDialog = ({
   integrations,
+  named = "",
   onOpenChange,
   open,
 }: {
   integrations: readonly Integration[];
+  /** The app's name to start from: what a search that found nothing looked for. */
+  named?: string | undefined;
   onOpenChange: (open: boolean) => void;
   open: boolean;
 }) => (
   <Dialog onOpenChange={onOpenChange} open={open}>
     <DialogContent>
-      {/* Mounted only while open, so it starts empty each time. */}
-      {open ? <RequestFlow integrations={integrations} /> : null}
+      {/* Mounted only while open, so it starts anew each time. */}
+      {open ? <RequestFlow integrations={integrations} named={named} /> : null}
     </DialogContent>
   </Dialog>
 );

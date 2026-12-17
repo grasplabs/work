@@ -285,7 +285,7 @@ describe("looking for an app by its website", () => {
     await press("Review and add");
     const reviewed = field("Server URL").value;
     await press("Cancel");
-    await press("Add by address");
+    await press("Add custom MCP");
 
     expect({
       reviewed,

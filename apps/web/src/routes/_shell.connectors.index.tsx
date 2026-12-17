@@ -55,6 +55,7 @@ import { knownOf, loadIntegrations } from "../connections/integrations-data.ts";
 import { IntegrationsSkeleton } from "../connections/integrations-skeleton.tsx";
 import {
   connectsPersonally,
+  find,
   integrationsOf,
   sectionsOf,
 } from "../connections/integrations.ts";
@@ -317,7 +318,11 @@ const Kinds = ({
     ),
   }));
   const many = kinds.filter(({ apps }) => apps.length > 1);
-  const alone = kinds.flatMap(({ apps }) => (apps.length === 1 ? apps : []));
+  const several = new Set(many.map(({ group }) => group));
+  const alone = others.filter(
+    (integration) =>
+      !several.has(integration.group) && !recommended.has(integration.key)
+  );
   const rest = t({
     message: "More connectors",
     context: "connectors of kinds with one",
@@ -539,17 +544,40 @@ const NothingConnected = ({ onAll }: { onAll: () => void }) => {
   );
 };
 
+/** A search within a kind or a pill that finds apps only outside it: lead to those. */
+const FoundElsewhere = ({ onAll }: { onAll: () => void }) => {
+  const { t } = useLingui();
+  return (
+    <Empty style={styles.nothingFound}>
+      <EmptyHeader>
+        <EmptyMedia illustration="search" />
+        <EmptyTitle>{t`No apps here match your search`}</EmptyTitle>
+        <EmptyDescription>{t`There are matches among all connectors.`}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={onAll} variant="outline">
+          {t`See all connectors`}
+        </Button>
+      </EmptyContent>
+    </Empty>
+  );
+};
+
 /**
  * Where the page shows no app: on Connected with nothing searched, that
- * nothing is connected yet; else that nothing matches.
+ * nothing is connected yet; where the search finds apps outside the kind
+ * or the pill, the way to those; else that nothing matches.
  */
 const NothingShown = ({
   connectedTab,
+  elsewhere,
   searched,
   q,
   onRequest,
 }: {
   connectedTab: boolean;
+  /** The search finds apps the kind or the pill leaves out. */
+  elsewhere: boolean;
   q: string | undefined;
   /** A search or a kind narrows the page. */
   searched: boolean;
@@ -557,18 +585,18 @@ const NothingShown = ({
 }) => {
   const { identity } = Route.useRouteContext();
   const navigate = useNavigate({ from: "/connectors/" });
+  const seeAll = (): void => {
+    void navigate({
+      replace: true,
+      resetScroll: false,
+      search: (last) => ({ ...last, group: undefined, show: undefined }),
+    });
+  };
   if (connectedTab && !searched) {
-    return (
-      <NothingConnected
-        onAll={() => {
-          void navigate({
-            replace: true,
-            resetScroll: false,
-            search: (last) => ({ ...last, show: undefined }),
-          });
-        }}
-      />
-    );
+    return <NothingConnected onAll={seeAll} />;
+  }
+  if (elsewhere) {
+    return <FoundElsewhere onAll={seeAll} />;
   }
   return (
     <NothingFound admin={isAdmin(identity.role)} onRequest={onRequest} q={q} />
@@ -742,7 +770,8 @@ const Integrations = () => {
     q
   );
   const { shown } = shownOf(first);
-  const [requesting, setRequesting] = useState(false);
+  // The name the Request app dialog starts from, while it is open.
+  const [requesting, setRequesting] = useState<string>();
   const navigate = useNavigate({ from: "/connectors/" });
   // The overview itself: no kind chosen and nothing searched.
   const overview = group === undefined && q === undefined;
@@ -765,8 +794,9 @@ const Integrations = () => {
         loaded && shown === 0 ? (
           <NothingShown
             connectedTab={show === "connected"}
+            elsewhere={q !== undefined && find(integrations, q).length > 0}
             onRequest={() => {
-              setRequesting(true);
+              setRequesting(q ?? "");
             }}
             q={q}
             searched={!overview}
@@ -783,8 +813,11 @@ const Integrations = () => {
     <>
       <RequestAppDialog
         integrations={integrations}
-        onOpenChange={setRequesting}
-        open={requesting}
+        named={requesting}
+        onOpenChange={(open) => {
+          setRequesting(open ? "" : undefined);
+        }}
+        open={requesting !== undefined}
       />
       <CalmPage>
         <div {...stylex.props(overviewStyles.column)}>
@@ -798,13 +831,13 @@ const Integrations = () => {
                 {isAdmin(identity.role) ? (
                   <AddMenu
                     onRequest={() => {
-                      setRequesting(true);
+                      setRequesting("");
                     }}
                   />
                 ) : (
                   <RequestButton
                     onClick={() => {
-                      setRequesting(true);
+                      setRequesting("");
                     }}
                   />
                 )}
