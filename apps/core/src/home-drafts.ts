@@ -919,10 +919,10 @@ const draftCards = async (
           cardId: `c${at + 1}`,
           isExternalRecipient: external,
           routedSkills: spokes.map(({ card: { name } }) => name),
+          // A title or summary can outlive a related message it quotes.
+          // Draft only from the messages verified for this call.
           card: {
             type: entry.card,
-            title: entry.text,
-            summary: entry.summary,
             declineSuitable: entry.declineSuitable,
           },
           calendarFreeSlots: entry.needsCalendar ? free.offered : [],

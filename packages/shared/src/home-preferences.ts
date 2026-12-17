@@ -212,7 +212,7 @@ export const homeBriefLimits = {
  * person makes it again.
  */
 // Rebuild cached cards using the Brain's structured mail and calendar facts.
-export const homeBriefFormat = 10;
+export const homeBriefFormat = 11;
 
 /** An invitation answer on a meeting card (null on an attendee when unreported). */
 export const briefResponseSchema = z.enum(syncResponses);
@@ -298,6 +298,7 @@ const relatedThreadSchema = z.strictObject({
   /** Its latest message, as it was weighed. */
   cite: citedSchema,
   version: z.int().min(1),
+  bodyLength: z.int().nonnegative(),
   sentAt: z.iso.datetime({ offset: true }),
   /** Who sent that message, by address. */
   address: z.string().min(3).max(254).nullable(),
@@ -332,6 +333,8 @@ export const replyBriefEntrySchema = z.strictObject({
   latestAt: z.iso.datetime({ offset: true }),
   /** The version of the latest message (`cites[0]`) that was weighed. */
   version: z.int().min(1),
+  /** The body boundary can change independently of the text version. */
+  bodyLength: z.int().nonnegative(),
   /** The addresses on the latest message that aren't the person's own. */
   people: z.array(z.string().min(3).max(254)).max(homeBriefLimits.maxPeople),
   related: z.array(relatedThreadSchema).max(homeBriefLimits.maxRelated),

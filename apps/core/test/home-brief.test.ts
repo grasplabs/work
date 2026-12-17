@@ -933,6 +933,7 @@ describe("a person's Home brief", slow, () => {
       sent: true,
       body: "Here is the contract.",
     });
+    const requestBody = `${"Thanks for sending this over. ".repeat(20)}Could you sign page four by Monday? marker-deep`;
     const asked2 = await mail(gmail, {
       at: hoursAgo(1),
       thread: "contract",
@@ -940,7 +941,7 @@ describe("a person's Home brief", slow, () => {
       to: [mine],
       subject: "Re: Contract",
       sent: false,
-      body: `${"Thanks for sending this over. ".repeat(20)}Could you sign page four by Monday? marker-deep`,
+      body: requestBody,
     });
     // A newsletter: a machine sent it.
     await mail(gmail, {
@@ -1062,7 +1063,8 @@ describe("a person's Home brief", slow, () => {
           at: hoursAgo(1).toISOString(),
           from: "bob@customer.test",
           subject: "Re: Contract",
-          snippet: `${"Thanks for sending this over. ".repeat(20)}Could you sign page four by Monday? marker-deep`,
+          snippet: requestBody,
+          bodyLength: requestBody.length,
           summary: "Bob asks you to sign page four by Monday.",
           mailUrl: null,
           messages: 12,

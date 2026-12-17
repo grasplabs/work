@@ -1619,11 +1619,12 @@ const cameAt = ({ at, latestAt }: ReplyBriefEntry): number =>
 
 /** Whether `thread`'s latest message is the one `entry` was made of. */
 const sameMessage = (
-  { latestAt, version, cites }: ReplyBriefEntry,
+  { latestAt, version, bodyLength, cites }: ReplyBriefEntry,
   { latest, cites: [latestKey] }: Thread
 ): boolean =>
   latestAt === new Date(latest.about.at).toISOString() &&
   version === latest.source.version &&
+  bodyLength === latest.about.bodyLength &&
   cites[0]?.key === latestKey;
 
 /**
@@ -1905,6 +1906,7 @@ const relatedOf = ({
       connectionId: thread.connection.id,
     },
     version: source.version,
+    bodyLength: about.bodyLength,
     sentAt: new Date(about.at).toISOString(),
     address: addressOf(about.from),
     from: mailSenderOf(about),
@@ -1957,6 +1959,7 @@ export const wordsAsWeighed = async (
   if (
     !isMail(about) ||
     about.sent === true ||
+    about.bodyLength !== entry.bodyLength ||
     mailSenderOf(about) !== entry.from ||
     mailSubjectOf(about.title, body) !== entry.subject
   ) {
@@ -1994,6 +1997,7 @@ const messageOf = (
     at: latestAt,
     latestAt,
     version: source.version,
+    bodyLength: about.bodyLength,
     people: [...new Set(people)]
       .filter((address) => !own.has(address))
       .slice(0, homeBriefLimits.maxPeople),

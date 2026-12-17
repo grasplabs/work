@@ -151,7 +151,8 @@ export const syncedMail = async (
     id,
     at,
     mail: { thread, from, to = mailbox, subject: about, body, autoSubmitted },
-  }: { id: string; at: number; mail: Mail }
+    bodyLength = body.length,
+  }: { id: string; at: number; mail: Mail; bodyLength?: number }
 ): Promise<void> => {
   const [sender] = addressesOf(from);
   const facts = mailAbout(
@@ -165,7 +166,7 @@ export const syncedMail = async (
       from: sender?.address ?? null,
       fromName: sender?.name ?? null,
       link: null,
-      bodyLength: body.length,
+      bodyLength,
       to: [to],
     },
     autoSubmitted === undefined

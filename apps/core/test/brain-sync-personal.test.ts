@@ -1194,6 +1194,52 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   });
 
   it(
+    "keeps one text version as a message leaves and returns to the inbox",
+    setUpTime,
+    async () => {
+      const at = await ownMail();
+      const { id } = at.message;
+      const reader = await ownSyncedReaderAs(env, at.owner.userId);
+      const citation = {
+        source: {
+          producer: "sync" as const,
+          id: await firstKeyOf(at.connectionId, id, mailFeed),
+        },
+        version: 1,
+      };
+      const syncLabels = async (sequence: number, inInbox: boolean) => {
+        at.box.facts.set(id, { ...mailFacts(false), inInbox });
+        at.box.offer(
+          mailPage(at, { sequence }, [
+            {
+              ...mailRecord(id, at.address),
+              version: brainContentVersion(inInbox ? `${id}:INBOX` : id),
+            },
+          ])
+        );
+        await run(at.box);
+        const read = await reader.version(citation);
+        return read?.about;
+      };
+
+      await expect(syncLabels(1, true)).resolves.toMatchObject({
+        inInbox: true,
+      });
+      await expect(syncLabels(2, false)).resolves.toMatchObject({
+        inInbox: false,
+      });
+      await expect(syncLabels(3, true)).resolves.toMatchObject({
+        inInbox: true,
+      });
+      // Redelivering the archive page must leave the later observation alone.
+      await expect(syncLabels(2, false)).resolves.toMatchObject({
+        inInbox: true,
+      });
+      expect(at.box.contentReads()).toBe(3);
+    }
+  );
+
+  it(
     "keeps searchable Gmail headers separate from a converted HTML body with its own header-like lines",
     setUpTime,
     async () => {

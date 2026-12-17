@@ -615,6 +615,7 @@ interface Applying {
   /** Every write of the page, fenced by the source's lease (`writesOf`). */
   write: Writes;
   source: Source;
+  sequence: number;
   budget: Budget;
   /** When core read the page: every add and change of readers is as of then. */
   readAt: Date;
@@ -1248,7 +1249,11 @@ const add = async (
     item.version,
     plan.readersKey,
     await sha256Hex(text),
-    ...(about === undefined ? [] : [await sha256Hex(JSON.stringify(about))]),
+    // Facts can return to an earlier state (archive, then move back to
+    // inbox). Only a retry of the same page should reuse that change key.
+    ...(about === undefined
+      ? []
+      : [applying.sequence, await sha256Hex(JSON.stringify(about))]),
   ]);
   if (given?.store === plan.store && given.change === change) {
     return;
@@ -3642,6 +3647,7 @@ const applyBrainPage = async (
     outbox: db,
     write,
     source,
+    sequence: page.sequence,
     budget,
     readAt: new Date(),
     skipped: 0,
