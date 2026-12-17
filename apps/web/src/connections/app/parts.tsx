@@ -281,6 +281,8 @@ export interface AppActions {
   onConnectAnother?: (app: App) => void;
   /** Enter again the client the company registered at the app's vendor, in place of the one kept. */
   onNewClient?: (app: App) => void;
+  /** Have everyone sign in with Grasp's own app, in place of the company's client (the host asks first). */
+  onGraspApp?: (app: App) => void;
   /** Disconnect it (the host asks first): `connection` where the page's row of that account asks. */
   onDisconnect?: (app: App, connection?: AppConnection) => void;
   /** Remove the app itself, with every account connected to it (the host asks first). */
@@ -319,6 +321,9 @@ export const ManageMenu = ({
   }
   if (actions.onNewClient !== undefined) {
     items.push({ label: words.newClient, run: actions.onNewClient });
+  }
+  if (actions.onGraspApp !== undefined) {
+    items.push({ label: words.graspApp, run: actions.onGraspApp });
   }
   if (actions.onDisconnect !== undefined) {
     items.push({

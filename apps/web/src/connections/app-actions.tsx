@@ -6,14 +6,16 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import type { AppActions } from "./app/parts.tsx";
+import { GraspAppDialog, mayUseGraspApp } from "./company-client.tsx";
 import { ConnectDialog, signInAgainTarget } from "./connect-dialog.tsx";
 import type { Integration } from "./integrations.ts";
 import { mayRemove, RemoveConnectorDialog } from "./remove-connector.tsx";
 
 // What can be done to an app from its page, as its app parts offer it
 // (`AppActions`, app/parts.tsx): connect it, sign in again, connect
-// another account, enter the company's client again, or remove one an
-// admin added by its address (remove-connector.tsx). Each account's row
+// another account, enter the company's client again or go back from it to
+// Grasp's app (company-client.tsx), or remove one an admin added by its
+// address (remove-connector.tsx). Each account's row
 // in the settings offers signing in again to it too, and disconnecting.
 // Core and connect check every one; this offers only what the person's
 // role can do.
@@ -42,7 +44,9 @@ export const useAppActions = ({
 }): { actions: AppActions; dialogs: ReactNode } => {
   const [native, setNative] = useState<Open>();
   const [removing, setRemoving] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const removable = mayRemove(integration, identity);
+  const switchable = mayUseGraspApp(integration, identity);
   const connectable = canConnect(integration, identity);
   const none = integration.connections.length === 0;
   const again = signInAgainTarget(integration, identity);
@@ -73,6 +77,11 @@ export const useAppActions = ({
       setNative({ newClient: true });
     };
   }
+  if (switchable) {
+    actions.onGraspApp = () => {
+      setSwitching(true);
+    };
+  }
   // A second account.
   if (connectable && !none) {
     actions.onConnectAnother = () => {
@@ -98,6 +107,15 @@ export const useAppActions = ({
         newClient={native?.newClient === true}
         open={native !== undefined}
       />
+      {/* Kept while it is open: a switch another admin's change overtook is
+          offered no more once the page is read again, and the question says why. */}
+      {switchable || switching ? (
+        <GraspAppDialog
+          integration={integration}
+          onOpenChange={setSwitching}
+          open={switching}
+        />
+      ) : null}
       {removable ? (
         <RemoveConnectorDialog
           integration={integration}

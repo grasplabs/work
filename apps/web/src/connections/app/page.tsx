@@ -325,8 +325,9 @@ export interface AppPageProps extends AppActions {
 
 /**
  * The head's actions. Connected: the quiet ⋯ that manages it (when it has items), Settings, and
- * the host's main status or action. Waiting to be connected: the ⋯ where the app itself can be
- * removed, Settings where there are any, and Connect (or, for a member who can't, who does).
+ * the host's main status or action. Waiting to be connected: the ⋯ with what can be done to the
+ * app itself, whoever else is connected to it (switched to Grasp's app, removed), Settings where
+ * there are any, and Connect (or, for a member who can't, who does).
  */
 const HeadActions = ({
   app,
@@ -370,17 +371,19 @@ const HeadActions = ({
       <ConnectAction app={app} actions={actions} words={words} size="sm" />
     );
   }
+  const { onGraspApp, onRemove } = actions;
   return (
     <>
-      {actions.onRemove === undefined ? null : (
-        <ManageMenu
-          app={app}
-          actions={{ onRemove: actions.onRemove }}
-          words={words}
-          size="sm"
-          icon
-        />
-      )}
+      <ManageMenu
+        app={app}
+        actions={{
+          ...(onGraspApp === undefined ? {} : { onGraspApp }),
+          ...(onRemove === undefined ? {} : { onRemove }),
+        }}
+        words={words}
+        size="sm"
+        icon
+      />
       {toThem}
       {connect}
     </>

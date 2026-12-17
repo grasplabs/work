@@ -24,6 +24,7 @@ import type { ConnectorManifestOf } from "./connector-lookup.ts";
 import {
   builtInAt,
   builtIns,
+  canDropClient,
   graspClientOf,
   holdsServer,
   manifestOf,
@@ -182,7 +183,8 @@ const nativeEntries = async (env: Env): Promise<CatalogEntry[]> => {
  * registers needs an admin's client while its row isn't for the server
  * it names, and has one entered once it is (connector-providers.ts
  * `prepareBuiltIn`); one that signs in with Grasp's app needs none while
- * the deployment has that app, unless its row keeps the company's. Its
+ * the deployment has that app, unless its row keeps the company's, which
+ * an admin can then drop for it (`canDropClient`). Its
  * tools are listed only to a connection, so none are counted here. The web
  * words the built-ins in each of its languages, by their ids. A built-in has
  * no logo, as the web draws its mark; one made from a URL has its server's
@@ -279,6 +281,7 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
               row?.registration === "preregistered"))) && {
           companyClient: entered ? ("entered" as const) : ("needed" as const),
         }),
+      ...(canDropClient(row, grasp) && { graspAppReady: true as const }),
       ...(signInHost === undefined ? {} : { signInHost }),
     };
   });

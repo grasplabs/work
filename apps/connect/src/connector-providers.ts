@@ -13,6 +13,7 @@ import {
   clientConnectorIdSchema,
   connectErrors,
   connectionErrors,
+  dropCompanyClientSchema,
   urlConnectorIdSchema,
 } from "@grasp-os/shared/connect";
 import type {
@@ -20,6 +21,7 @@ import type {
   ConnectorExists,
 } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { waitUntil } from "cloudflare:workers";
 import { and, eq, exists, inArray, isNotNull, like, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -29,6 +31,7 @@ import { oneRow, recordEventIf } from "./audit.ts";
 import { releaseManifest, releaseManifests } from "./bundled-connectors.ts";
 import { liveClientManifest } from "./client-connectors.ts";
 import type { Outbound } from "./company-network.ts";
+import { auditRefusal } from "./connection-audit.ts";
 import { headerCredential } from "./credential.ts";
 import {
   connectionTokens,
@@ -87,7 +90,8 @@ import type { Vault } from "./vault.ts";
 // such entry (on-prem, or before the vendor approved Grasp's app), an
 // admin enters the company's client, as for `registration: "client"`,
 // and once a row holds the company's client it keeps it: only an admin
-// entering a client changes the client a row holds.
+// changes the client a row holds, entering another or going back to
+// Grasp's app (`dropCompanyClient`).
 
 export type ConnectorRow = typeof connectors.$inferSelect;
 
@@ -317,6 +321,15 @@ export const isDuplicate = (error: unknown): boolean =>
   [error.message, error.cause instanceof Error ? error.cause.message : ""].some(
     (message) => message.includes("UNIQUE") && message.includes("connectors")
   );
+
+/**
+ * What a failed write of a built-in's row is told as:
+ * `connection.connector_exists` where another connector has its server.
+ */
+const asExisting = (error: unknown): unknown =>
+  isDuplicate(error)
+    ? connectionErrors.create("connection.connector_exists")
+    : error;
 
 /**
  * What a connector's client secret is sealed for: the connector and the
@@ -831,10 +844,96 @@ export const prepareBuiltIn = async (
       throw connectionErrors.create("connection.client_changed");
     }
   } catch (error) {
-    if (isDuplicate(error)) {
-      throw connectionErrors.create("connection.connector_exists");
+    throw asExisting(error);
+  }
+};
+
+/**
+ * Whether an admin can have the built-in whose row is `row` sign in with
+ * Grasp's app again: its row holds the company's client, and the
+ * deployment has that app, `grasp` (`graspClientOf`: only of a built-in
+ * that signs in with it).
+ */
+export const canDropClient = (
+  row: Pick<ConnectorRow, "registration"> | undefined,
+  grasp: GraspClient | undefined
+): boolean => grasp !== undefined && row?.registration === "preregistered";
+
+/**
+ * Has a built-in sign in with Grasp's app again, for an admin, in place of
+ * the company's client its row holds: the row moves to that app as it
+ * moves to a client an admin enters (`moveRow`), so the company's secret
+ * goes, everyone signed in through it signs in again, and a sign-in under
+ * way keeps nothing. The sign-in is learned at the server first, and must
+ * be the one its manifest pins: a server that can't be asked, or names
+ * another, leaves the row as it is. Throws
+ * `connection.grasp_app_unavailable` where it can't (`canDropClient`), and
+ * where another admin changed the row meanwhile: theirs stands. Each
+ * refusal is recorded, whichever it is.
+ */
+export const dropCompanyClient = async (
+  env: Env,
+  request: unknown
+): Promise<void> => {
+  const {
+    person,
+    connector: id,
+    origin,
+  } = connectionErrors.parse(
+    "connection.invalid",
+    dropCompanyClientSchema,
+    request
+  );
+  try {
+    if (!isAdmin(person.role)) {
+      throw roleErrors.create("role.forbidden");
     }
-    throw error;
+    const found = builtIn(id);
+    const row = await connectorRow(env.DB, id);
+    const grasp = graspClientOf(env, id);
+    if (
+      found === undefined ||
+      row === undefined ||
+      !canDropClient(row, grasp)
+    ) {
+      throw connectionErrors.create("connection.grasp_app_unavailable");
+    }
+    const { mcp } = found;
+    // As its first row would be made: nothing of the client it holds.
+    const state = await builtInState(
+      env,
+      found,
+      undefined,
+      origin,
+      undefined,
+      grasp
+    );
+    const moved = await moveRow(env, id, mcp.url, row, state, {
+      actor: actorOf(person),
+      action: "connector.client_dropped",
+      target: { type: "connector", id },
+      detail: {
+        connector: id,
+        host: new URL(mcp.url).host,
+        // The company's, which it held: its ID, never its secret.
+        clientId: row.clientId,
+        outcome: "ok",
+      },
+    });
+    if (!moved) {
+      throw connectionErrors.create("connection.grasp_app_unavailable");
+    }
+  } catch (error) {
+    const refusal = asExisting(error);
+    await auditRefusal(env, person, "connector.client_dropped", {
+      connector: id,
+      outcome: "refused",
+      reason:
+        roleErrors.codeOf(refusal) ??
+        connectionErrors.codeOf(refusal) ??
+        "internal",
+    });
+    throw refusal;
   }
 };
 

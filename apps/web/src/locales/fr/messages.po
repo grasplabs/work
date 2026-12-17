@@ -6225,6 +6225,7 @@ msgstr "Pointer, demander des congés et trouver des collègues"
 #: src/chat/mention-panel.tsx
 #: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
+#: src/connections/company-client.tsx
 #: src/connections/connection-list.tsx
 #: src/connections/remove-connector.tsx
 #: src/connections/request-app-dialog.tsx
@@ -7242,6 +7243,10 @@ msgstr "Impossible de partager"
 #: src/drafts/sharing.tsx
 msgid "Couldn't stop sharing"
 msgstr "Impossible d’arrêter le partage"
+
+#: src/connections/company-client.tsx
+msgid "Couldn't switch"
+msgstr "Impossible de changer"
 
 #: src/brain/upload-files-dialog.tsx
 msgid "Couldn't upload"
@@ -9417,6 +9422,10 @@ msgstr "Toute l’équipe de {company}"
 #: src/brain/sources-page.tsx
 msgid "Everyone can read this upload."
 msgstr "Tout le monde peut lire ce fichier importé."
+
+#: src/connections/company-client.tsx
+msgid "Everyone connected to {name} has to sign in again, and Apps, agents and workflows can't use it until they do. Actions waiting on it are dropped, and what its tools may do is reset."
+msgstr "Tous ceux qui sont connectés à {name} devront se reconnecter. D’ici là, les Apps, les agents et les workflows ne pourront pas l’utiliser. Les actions en attente sont abandonnées, et ce que ses outils peuvent faire est réinitialisé."
 
 #: src/onboarding/plan-story.tsx
 msgid "Everyone else gets their own link as soon as their lead has talked with me, and can do the chat whenever it suits them."
@@ -22474,6 +22483,10 @@ msgstr "Surface"
 msgid "Suspended"
 msgstr "Suspendu"
 
+#: src/connections/company-client.tsx
+msgid "Switch {name} to Grasp's app?"
+msgstr "Passer {name} à l’application de Grasp ?"
+
 #: src/interview/composer.tsx
 msgid "Switch back to voice"
 msgstr "Revenir à la voix"
@@ -22506,6 +22519,11 @@ msgstr "Passer à l’IA de Grasp"
 msgid "Switch to Grasp’s AI?"
 msgstr "Passer à l’IA de Grasp ?"
 
+#: src/connections/app/words.ts
+#: src/connections/company-client.tsx
+msgid "Switch to Grasp's app"
+msgstr "Passer à l’application de Grasp"
+
 #: src/frame/light-dark-button.tsx
 msgid "Switch to light"
 msgstr "Passer en mode clair"
@@ -22521,6 +22539,10 @@ msgstr "Passer à vos propres clés ?"
 #: src/settings/ai-providers.tsx
 msgid "Switched"
 msgstr "Changement effectué"
+
+#: src/activity/audit-words.ts
+msgid "Switched a connector from the company's own sign-in client to Grasp's app"
+msgstr "A fait passer un connecteur du client de connexion propre à l’entreprise à l’application de Grasp"
 
 #: src/settings/ai-providers.tsx
 msgid "Switching"
@@ -23426,6 +23448,10 @@ msgstr "L’ID client que {app} affiche pour l’application que vous avez enreg
 #: src/connections/connector-form.tsx
 msgid "The client ID and secret go to"
 msgstr "L’ID client et le secret client sont envoyés à"
+
+#: src/connections/company-client.tsx
+msgid "The client ID and secret your company entered are deleted from Grasp. Access given through your company's app stays valid at {name} until that app or its secret is turned off there."
+msgstr "L’ID client et le secret saisis par votre entreprise sont supprimés de Grasp. L’accès accordé via l’application de votre entreprise reste valide chez {name} jusqu’à ce que cette application ou son secret y soit désactivé."
 
 #: src/error-words.ts
 msgid "The code package library can't be reached right now. Try again in a minute."
@@ -24733,6 +24759,10 @@ msgstr "Cette connexion utilise maintenant un autre compte qu’au moment de la 
 #: src/error-words.ts
 msgid "This connection stopped working and needs to be connected again."
 msgstr "Cette connexion ne fonctionne plus et doit être reconnectée."
+
+#: src/error-words.ts
+msgid "This connector can't switch to Grasp's app as it is now, so nothing changed. Reload the page to see how people sign in to it."
+msgstr "Ce connecteur ne peut pas passer à l’application de Grasp pour le moment, donc rien n’a changé. Rechargez la page pour voir comment on s’y connecte."
 
 #: src/error-words.ts
 msgid "This connector isn't available."

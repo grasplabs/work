@@ -126,6 +126,7 @@ const areaCodes: [string, string][] = [
     "connection.sign_in_unsupported": true,
     "connection.client_required": true,
     "connection.client_changed": true,
+    "connection.grasp_app_unavailable": true,
     "connection.client_refused": true,
     "connection.sign_in_changed": true,
     "connection.connector_exists": true,

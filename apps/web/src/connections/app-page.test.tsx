@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { ChatQuestion } from "@grasp-os/shared/chat";
+import { connectionErrors } from "@grasp-os/shared/connect";
 import type {
   CatalogTool,
   ListedConnection,
@@ -138,6 +139,12 @@ let offers: unknown[][] = [];
 let disconnected: string[] = [];
 /** Each connector removed from the page, as sent to core. */
 let removed: string[] = [];
+/** The connectors core was asked to switch to Grasp's app. */
+let switched: string[] = [];
+/** Has the page drawn read its app again. */
+let readPage = (): void => {
+  // No page is drawn yet.
+};
 /** How many accounts a connector has, one answer each time the page asks. */
 let accountCounts: number[] = [];
 /** How many times the page asked. */
@@ -173,6 +180,7 @@ const shown = async (
     answered = Promise.resolve(true),
     more = [],
     app = entry,
+    appNow = () => app,
     uses = { state: "ready", data: [] },
     skills = [],
     view = "settings",
@@ -185,6 +193,8 @@ const shown = async (
     more?: ListedConnection[];
     /** The app, where it isn't HubSpot. */
     app?: OfferedCatalog["entries"][number];
+    /** The app each time the page reads it, where it changes meanwhile. */
+    appNow?: () => OfferedCatalog["entries"][number];
     /** Which workflows use each connection, as read. */
     uses?: Loaded<ConnectionWorkflows[]>;
     skills?: ConnectorSkill[];
@@ -207,6 +217,10 @@ const shown = async (
     },
     removeConnector: async (id: string): Promise<void> => {
       removed.push(id);
+      await answered;
+    },
+    dropCompanyClient: async (id: string): Promise<void> => {
+      switched.push(id);
       await answered;
     },
   };
@@ -234,14 +248,23 @@ const shown = async (
       // Nothing to stop listening to.
     },
   };
-  const [integration] = integrationsOf(
-    [app],
-    listed === undefined ? more : [listed, ...more]
-  );
-  if (integration === undefined) {
-    throw new Error("No integration");
-  }
-  const Page = () => {
+  const integrationNow = () => {
+    const [integration] = integrationsOf(
+      [appNow()],
+      listed === undefined ? more : [listed, ...more]
+    );
+    if (integration === undefined) {
+      throw new Error("No integration");
+    }
+    return integration;
+  };
+  const Page = (): ReactNode => {
+    const [integration, setIntegration] = useState(integrationNow);
+    useEffect(() => {
+      readPage = () => {
+        setIntegration(integrationNow());
+      };
+    }, []);
     const pageChoices = usePageChoices("page");
     return (
       <IntegrationAppPage
@@ -286,6 +309,10 @@ const shown = async (
     staticData: {
       chat: panel === "hidden" ? chatPresence.hidden : chatPresence.everywhere,
     },
+    // Read again after each change, as the page's own loader is.
+    loader: () => {
+      readPage();
+    },
     component: Page,
   });
   const chat = createRoute({
@@ -304,7 +331,7 @@ const shown = async (
     },
   });
   history = createMemoryHistory({
-    initialEntries: [`/connectors/${integration.key}`],
+    initialEntries: [`/connectors/${integrationNow().key}`],
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([shell.addChildren([page, chat])]),
@@ -364,24 +391,29 @@ const rowOf = () =>
     .querySelector<HTMLElement>('[data-slot="app-account"]')
     ?.querySelectorAll("button").length;
 
-/** Opens the question the page's Manage menu asks before it removes a connector. */
-const askedToRemove = async (): Promise<Element | null> => {
+/** Opens the question the page's Manage menu asks before it does `label`. */
+const askedTo = async (label: string): Promise<Element | null> => {
   await press(document.querySelector('[data-slot="dropdown-menu-trigger"]'));
   await press(
     [...document.querySelectorAll('[role="menuitem"]')].find(
-      (item) => wordsOf(item) === "Remove connector"
+      (item) => wordsOf(item) === label
     )
   );
   return document.querySelector('[role="alertdialog"]');
 };
+
+/** Opens the question asked before a connector is removed. */
+const askedToRemove = async (): Promise<Element | null> =>
+  await askedTo("Remove connector");
 
 const buttonIn = (dialog: Element | null, label: string) =>
   [...(dialog?.querySelectorAll("button") ?? [])].find(
     (button) => wordsOf(button) === label
   );
 
-/** Whether the Manage menu of `app`'s page offers to remove it. */
-const offersRemoval = async (
+/** Whether the Manage menu of `app`'s page offers `label`. */
+const offersItem = async (
+  label: string,
   listed: ListedConnection | undefined,
   app: OfferedCatalog["entries"][number],
   identity?: Identity
@@ -402,8 +434,16 @@ const offersRemoval = async (
     root?.unmount();
   });
   document.body.innerHTML = "";
-  return items.includes("Remove connector");
+  return items.includes(label);
 };
+
+/** Whether the Manage menu of an app's page offers to remove it. */
+const offersRemoval = async (
+  listed: ListedConnection | undefined,
+  app: OfferedCatalog["entries"][number],
+  identity?: Identity
+): Promise<boolean> =>
+  await offersItem("Remove connector", listed, app, identity);
 
 describe("a connected app's page", () => {
   afterEach(() => {
@@ -417,6 +457,7 @@ describe("a connected app's page", () => {
     offers = [];
     disconnected = [];
     removed = [];
+    switched = [];
     accountCounts = [];
     counted = 0;
     document.body.innerHTML = "";
@@ -1106,6 +1147,143 @@ describe("a connected app's page", () => {
     }).toStrictEqual({
       offered: ["Connect another account", "Enter the client again"],
       hidden: [],
+    });
+  });
+
+  it("offers an admin alone to switch a connector from the company's client to Grasp's app, where it can, and does so once they confirm that everyone signs in again", async () => {
+    const notes: OfferedCatalog["entries"][number] = {
+      ...entry,
+      source: "connector",
+      id: "sample-notes",
+      name: "Sample notes",
+      companyClient: "entered",
+      graspAppReady: true,
+    };
+    const { graspAppReady: _ready, ...notReady } = notes;
+    const member = person({ role: "user" });
+    const ours: ListedConnection = {
+      ...connection,
+      source: "connector",
+      provider: notes.id,
+      name: notes.name,
+    };
+    const label = "Switch to Grasp's app";
+    const offered = {
+      unconnected: await offersItem(label, undefined, notes),
+      hidden: await offersItem(label, undefined, { ...notes, offered: false }),
+      notReady: await offersItem(label, ours, notReady),
+      member: await offersItem(
+        label,
+        { ...ours, scope: "personal", ownerUserId: "u1" },
+        notes,
+        member
+      ),
+    };
+    const { promise, reject } = Promise.withResolvers<boolean>();
+    await shown(ours, { app: notes, view: "overview", answered: promise });
+    const failing = await askedTo(label);
+    const asked = {
+      title: failing?.querySelector("h2")?.textContent,
+      said: failing?.textContent.includes(
+        "Everyone connected to Sample notes has to sign in again"
+      ),
+      switched: [...switched],
+    };
+    await press(buttonIn(failing, label));
+    reject(new Error("Core went away"));
+    await settled();
+    const failed = {
+      open: failing?.isConnected,
+      said: failing?.querySelector('[role="alert"]') !== null,
+    };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.innerHTML = "";
+    switched = [];
+    await shown(ours, { app: notes, view: "overview" });
+    const at = history?.location.pathname;
+    await press(buttonIn(await askedTo(label), label));
+    await settled();
+
+    expect({
+      offered,
+      asked,
+      failed,
+      switched,
+      closed: document.querySelector('[role="alertdialog"]') === null,
+      stayed: history?.location.pathname === at,
+    }).toStrictEqual({
+      offered: {
+        unconnected: true,
+        hidden: true,
+        notReady: false,
+        member: false,
+      },
+      asked: {
+        title: "Switch Sample notes to Grasp's app?",
+        said: true,
+        switched: [],
+      },
+      failed: { open: true, said: true },
+      switched: ["sample-notes"],
+      closed: true,
+      stayed: true,
+    });
+  });
+
+  it("says why a switch to Grasp's app another admin's change overtook wasn't made, until it is closed, though the page offers it no more", async () => {
+    const notes: OfferedCatalog["entries"][number] = {
+      ...entry,
+      source: "connector",
+      id: "sample-notes",
+      name: "Sample notes",
+      companyClient: "entered",
+      graspAppReady: true,
+    };
+    const { graspAppReady: _ready, companyClient: _client, ...after } = notes;
+    const { promise, reject } = Promise.withResolvers<boolean>();
+    let now: OfferedCatalog["entries"][number] = notes;
+    await shown(undefined, {
+      appNow: () => now,
+      view: "overview",
+      answered: promise,
+    });
+    const asked = await askedTo("Switch to Grasp's app");
+    await press(buttonIn(asked, "Switch to Grasp's app"));
+    now = after;
+    reject(connectionErrors.create("connection.grasp_app_unavailable"));
+    await settled();
+    const failed = {
+      open: asked?.isConnected,
+      said: asked
+        ?.querySelector('[role="alert"]')
+        ?.textContent.includes("can't switch to Grasp's app as it is now"),
+      offered:
+        document.querySelector('[data-slot="dropdown-menu-trigger"]') !== null,
+    };
+    await press(buttonIn(asked, "Close"));
+    const closed = document.querySelector('[role="alertdialog"]') === null;
+    // Offered again later, say once an admin entered a client anew.
+    now = notes;
+    act(() => {
+      readPage();
+    });
+    await settled();
+
+    expect({
+      failed,
+      closed,
+      later: {
+        offered:
+          document.querySelector('[data-slot="dropdown-menu-trigger"]') !==
+          null,
+        reopened: document.querySelector('[role="alertdialog"]') !== null,
+      },
+    }).toStrictEqual({
+      failed: { open: true, said: true, offered: false },
+      closed: true,
+      later: { offered: true, reopened: false },
     });
   });
 
