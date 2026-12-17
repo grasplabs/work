@@ -36,6 +36,7 @@
     "chat:eval": "node scripts/chat-eval.ts",
     "brain:eval": "node scripts/brain-eval.ts",
     "brain:eval:model": "node scripts/brain-eval-model.ts",
+    "brain:eval:background": "vp -C apps/core test -c vite.brain-eval-background.config.ts --maxWorkers=1",
     "brain:eval:extraction": "node scripts/brain-eval-extraction.ts",
     "check:secrets": "secretlint \"**/*\"",
     "test:durations": "node scripts/test-durations.ts",

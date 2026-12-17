@@ -217,8 +217,14 @@ interface Recalling {
  * was cancelled, answered what isn't a query). Never rejects; logs why it
  * failed, never what it read or said, and nothing once its caller let go.
  */
-const analyse = async (
-  { env, turn: { scope }, provenance }: Recalling,
+export const analyse = async (
+  {
+    env,
+    turn: { scope },
+    provenance,
+  }: Pick<Recalling, "env" | "provenance"> & {
+    turn: Pick<CodeTurn, "scope">;
+  },
   input: ReturnType<typeof analysisInput>,
   signal: AbortSignal
 ): Promise<string | null | undefined> => {
