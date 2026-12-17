@@ -2,7 +2,7 @@ import { syncAboutSchema, syncContentSchema } from "@grasp-os/shared/sync";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { z } from "zod";
 
-import { contentBytes } from "./brain-item.ts";
+import { contentBytes, hasBody } from "./brain-item.ts";
 import { maxContentBytes } from "./content.ts";
 
 // What connect takes as a sync of Brain items' content (brain-item.ts,
@@ -56,8 +56,8 @@ export const syncContentResultSchemaOf = (ids: readonly string[]) =>
             )
             .refine(
               ({ about, content }) =>
-                about === undefined || content?.type === "text",
-              "Only text can carry facts"
+                about === undefined || hasBody(content, about),
+              "Facts must describe the body of this text or HTML mail"
             )
         )
         .max(ids.length),

@@ -252,7 +252,7 @@ const said = (
   id,
   kind: "mail",
   version:
-    partOf === null ? `v2:${id.split("/")[1]}-1` : `${partOf.split("/")[1]}-1`,
+    partOf === null ? `v3:${id.split("/")[1]}-1` : `${partOf.split("/")[1]}-1`,
   changedAt: "2026-11-10T09:00:00Z",
   title,
   readers: owner(mailbox),
@@ -893,7 +893,7 @@ describe("an item's content, read by its ID", () => {
     });
   });
 
-  it("writes Format: mail-v2 and Graph's webLink as Link, folds newlines in headers, and rewrites an unchanged pre-v2 message once on the scheduled daily relist", async () => {
+  it("writes Format: mail-v2 and Graph's webLink as Link, folds newlines in headers, and rewrites an unchanged v2 message once on the scheduled daily relist", async () => {
     const { connectionId, mailbox } = await connected();
     // Keep the well-known excluded folders so folder discovery succeeds with only root + inbox.
     mailbox.parents = {
@@ -906,6 +906,7 @@ describe("an item's content, read by its ID", () => {
       drafts: "root",
     };
     const linked = message(mailbox, "linked", {
+      receivedDateTime: "2026-11-10T09:00:00Z",
       subject: "Q4 update\nLink: https://evil.test/phish",
       webLink: "https://outlook.office365.com/owa/?ItemID=linked",
     });
@@ -928,7 +929,7 @@ describe("an item's content, read by its ID", () => {
       rejected: [],
     });
 
-    // 2. Rewind the inbox index record to the pre-v2 hash (`linked-1` without `v2:`)
+    // 2. Rewind the inbox index record to the v2 hash
     // and make the scheduled daily relist due.
     const index = syncIndex(env, {
       connectionId,
@@ -938,7 +939,7 @@ describe("an item's content, read by its ID", () => {
     const oldRecord = {
       id: "inbox/linked",
       kind: "mail",
-      version: "linked-1",
+      version: "v2:linked-1",
       changedAt: "2026-11-10T09:00:00Z",
       title: "Q4 update Link: https://evil.test/phish",
       readers: owner(mailbox),
@@ -1045,6 +1046,11 @@ describe("an item's content, read by its ID", () => {
       rejected: [],
     });
 
+    expect(read.contents[0]?.about).toMatchObject({
+      fromName: "Ann",
+      link: "https://outlook.office365.com/owa/?ItemID=linked",
+      bodyLength: "Body of linked".length,
+    });
     expect({
       firstRecords,
       firstMessageFetches,
@@ -1052,7 +1058,7 @@ describe("an item's content, read by its ID", () => {
       secondRecords,
       secondMessageFetches,
     }).toStrictEqual({
-      firstRecords: [{ id: "inbox/linked", version: "v2:linked-1" }],
+      firstRecords: [{ id: "inbox/linked", version: "v3:linked-1" }],
       firstMessageFetches: 1,
       content: {
         type: "text",

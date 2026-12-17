@@ -500,6 +500,21 @@ const offsite = event("offsite", {
 });
 
 const review = event("review");
+const reviewFacts = {
+  allDay: false,
+  html: false,
+  end: "2026-11-20T11:00:00.000Z",
+  organizer: { name: "Ann", address: "ann@acme.test" },
+  attendees: [
+    { name: "Sales", address: "sales@acme.test", response: null },
+    { name: null, address: "buyer@supplier.test", response: null },
+  ],
+  myResponse: null,
+  location: "Room 2",
+  eventUrl: null,
+  joinUrl: null,
+  bodyLength: "Agenda of review".length,
+};
 
 describe("the person's own calendar as the Brain's items", () => {
   it("uses one Worker across two accounts' calendar pages and content, each with its own token", async () => {
@@ -530,7 +545,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review",
           kind: "event",
-          version: "v2:review-1",
+          version: "v3:review-1",
           changedAt: "2026-11-10T09:00:00.1234567Z",
           title: "Meeting review",
           readers: [
@@ -545,7 +560,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "standup-1123",
           kind: "event",
-          version: "v2:standup-1123-1",
+          version: "v3:standup-1123-1",
           changedAt: "2026-11-10T09:00:00.1234567Z",
           title: "Standup",
           readers: [
@@ -560,7 +575,7 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "offsite",
           kind: "event",
-          version: "v2:offsite-1",
+          version: "v3:offsite-1",
           changedAt: "2026-11-10T09:00:00.1234567Z",
           title: "Offsite",
           readers: [
@@ -578,6 +593,8 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "review",
           about: {
+            ...reviewFacts,
+
             title: "Meeting review",
             at: "2026-11-20T10:00:00.000Z",
             pending: false,
@@ -590,6 +607,9 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "standup-1123",
           about: {
+            ...reviewFacts,
+            end: "2026-11-23T08:15:00.000Z",
+            bodyLength: "Agenda of standup-1123".length,
             title: "Standup",
             at: "2026-11-23T08:00:00.000Z",
             pending: false,
@@ -602,6 +622,12 @@ describe("the person's own calendar as the Brain's items", () => {
         {
           id: "offsite",
           about: {
+            ...reviewFacts,
+            allDay: true,
+            end: "2026-12-02T00:00:00.000Z",
+            attendees: [],
+            location: null,
+            bodyLength: "Agenda of offsite".length,
             title: "Offsite",
             at: "2026-12-01T00:00:00.000Z",
             pending: false,
@@ -650,7 +676,7 @@ describe("the person's own calendar as the Brain's items", () => {
           {
             id: "review",
             kind: "event",
-            version: "v2:review-2",
+            version: "v3:review-2",
             changedAt: "2026-11-17T09:00:00Z",
             title: "Review, an hour later",
             readers: [
@@ -668,6 +694,8 @@ describe("the person's own calendar as the Brain's items", () => {
           {
             id: "review",
             about: {
+              ...reviewFacts,
+
               title: "Review, an hour later",
               at: "2026-11-20T10:00:00.000Z",
               pending: false,
@@ -1129,6 +1157,22 @@ describe("the grant the declared calendar sync needs", () => {
     await held(connectionId, [teams.id, own.id]);
     const before = sent.length;
     const read = await contentOf(connectionId, [teams.id, own.id]);
+    expect(read.contents).toMatchObject([
+      {
+        about: {
+          eventUrl: "https://outlook.office365.com/owa/?itemid=abc",
+          joinUrl: "https://teams.microsoft.com/l/meetup-join/19%3ameeting",
+          myResponse: "tentative",
+          attendees: [
+            { name: "Chen, Sarah", response: "accepted" },
+            { response: "declined" },
+            { address: "guest@other.test", response: null },
+            { name: "Eve (accepted)", address: null, response: null },
+          ],
+        },
+      },
+      { about: { myResponse: "organizer" } },
+    ]);
     const texts = textsOf(read.contents);
     const select = new URL(
       `https://${graphHost}${sent.slice(before)[0]?.path ?? ""}`
@@ -1185,7 +1229,7 @@ describe("the grant the declared calendar sync needs", () => {
     });
     publish({ "": { events: [teams], end: "t1" } });
 
-    // Seed the source and sync index as if this event had already been listed under the pre-v2 version.
+    // Seed the source and sync index as if this event had already been listed under the v2 version.
     const sourceId = crypto.randomUUID();
     const past = new Date(0);
     await drizzle(env.DB).insert(eventSources).values({
@@ -1206,7 +1250,7 @@ describe("the grant the declared calendar sync needs", () => {
     const oldRecord = {
       id: teams.id,
       kind: "event",
-      version: "review-1",
+      version: "v2:review-1",
       changedAt: "2026-11-10T09:00:00.1234567Z",
       title: "Meeting review",
       readers: [{ kind: "account", id: owner }],
@@ -1335,7 +1379,7 @@ describe("the grant the declared calendar sync needs", () => {
       secondRecords,
       secondEventFetches,
     }).toStrictEqual({
-      firstRecords: [{ id: teams.id, version: "v2:review-1" }],
+      firstRecords: [{ id: teams.id, version: "v3:review-1" }],
       firstEventFetches: 1,
       hasFormatHeader: true,
       hasVideoCall: true,

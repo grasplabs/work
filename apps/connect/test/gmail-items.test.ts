@@ -734,7 +734,7 @@ const nativelySaid = (
   }: { partOf?: string | null; changedBy?: string | null } = {}
 ) => ({
   id,
-  version: partOf ?? `${id}:INBOX`,
+  version: partOf ?? `v3:${id}:INBOX`,
   partOf,
   kind: "mail",
   changedAt: "2026-11-10T09:00:00.000Z",
@@ -907,9 +907,8 @@ describe("a person's own mailbox, declared", () => {
       {
         type: "file",
         contentType: "text/html",
-        base64: btoa(
-          `<pre>From: "Ann, Sales" &lt;Ann@Acme.test&gt;, bob@acme.test\nTo: ${mail.address}\nSubject: Quote m4</pre>\n<p>Hi</p>`
-        ),
+        headers: `From: "Ann, Sales" <Ann@Acme.test>, bob@acme.test\nTo: ${mail.address}\nSubject: Quote m4`,
+        base64: btoa("<p>Hi</p>"),
       },
       { changedBy: "ann@acme.test" }
     );
@@ -1453,6 +1452,9 @@ describe("the grant the declared Gmail sync needs", () => {
         inInbox: true,
         category: "primary",
         from: "sales@supplier.test",
+        fromName: "Supplier",
+        link: null,
+        bodyLength: "Coffee 3.20 (direct)".length,
         to: ["a@example.test"],
         title: "Quote direct",
         at: "2026-11-10T09:00:00.000Z",
@@ -1462,6 +1464,62 @@ describe("the grant the declared Gmail sync needs", () => {
       { automated: true },
     ]);
     await expect(hash()).resolves.toBe(before);
+  });
+
+  it("keeps sender facts separate from quoted headers and measures the body independently of the title", async () => {
+    const { connectionId, place } = await connected();
+    const ids = ["plain", "html"];
+    const body = "From: quoted@example.test\n\nReply 📨";
+    const subject = "a".repeat(1023);
+    const html = "<p>Link: https://example.test</p>";
+    mail.listed = ids;
+    mail.messages = {
+      plain: message("plain", {
+        subject: `${subject}📨`,
+        body: {
+          mimeType: "text/plain",
+          body: {
+            data: base64url(
+              String.fromCodePoint(...new TextEncoder().encode(body))
+            ),
+            size: new TextEncoder().encode(body).length,
+          },
+        },
+      }),
+      html: message("html", {
+        from: '"Ann, Sales" <Ann@Acme.test>',
+        body: {
+          mimeType: "text/html",
+          body: { data: base64url(html), size: html.length },
+        },
+      }),
+    };
+    await held(connectionId, place, ids);
+    const read = await contentOf(connectionId, place, ids);
+    expect(read).toMatchObject({
+      contents: [
+        {
+          about: {
+            title: subject,
+            bodyLength: body.length,
+            fromName: "Supplier",
+          },
+        },
+        {
+          about: {
+            fromName: "Ann, Sales",
+            from: "ann@acme.test",
+            link: null,
+            bodyLength: 0,
+          },
+          content: {
+            type: "file",
+            contentType: "text/html",
+            base64: btoa(html),
+          },
+        },
+      ],
+    });
   });
 
   it("refreshes the message and its inbox and category facts when archived", async () => {

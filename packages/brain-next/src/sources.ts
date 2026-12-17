@@ -1,4 +1,5 @@
 import { log } from "@grasp-os/shared/log";
+import { syncAboutSchema } from "@grasp-os/shared/sync";
 import { and, eq, max } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
@@ -28,6 +29,7 @@ import {
   readerSets,
   sourceChanges,
   sourceVersions,
+  syncFactKinds,
 } from "./db/schema.ts";
 import { enqueueEmbedding } from "./embedding.ts";
 import {
@@ -167,7 +169,8 @@ const factsOf = (about: NewSource["about"]) => {
   if (about === undefined) {
     return { about: null, aboutAt: null, aboutKind: null };
   }
-  const aboutKind: "mail" | "event" = "pending" in about ? "event" : "mail";
+  const aboutKind =
+    "pending" in about ? syncFactKinds.event : syncFactKinds.mail;
   return {
     about: JSON.stringify(about),
     aboutAt: new Date(about.at),
@@ -267,7 +270,11 @@ const madeBefore = (
     return { source: added.source, version: byChange.version };
   }
   const current = db
-    .select({ ...versionFields, about: currentVersions.about })
+    .select({
+      ...versionFields,
+      about: currentVersions.about,
+      aboutKind: currentVersions.aboutKind,
+    })
     .from(currentVersions)
     .innerJoin(
       sourceVersions,
@@ -290,7 +297,7 @@ const madeBefore = (
     return undefined;
   }
   const facts = factsOf(added.about);
-  if (current.about !== facts.about) {
+  if (current.aboutKind !== facts.aboutKind || current.about !== facts.about) {
     const newer = newerThan(db, added);
     if (newer !== undefined) {
       return newer;
@@ -638,6 +645,17 @@ WHERE source = ?1 AND version = ?4
       AND current.reader_set IN (SELECT reader_set FROM readable)
   )`;
 
+// A sync's facts follow the current pointer. A past citation must never
+// receive a newer version's facts, even if the reader may read both.
+const syncedVersionSql = `
+WITH ${readableSql}
+SELECT file, added_at, about FROM source_versions
+JOIN current_versions ON current_versions.version_row = source_versions.row
+WHERE current_versions.source = ?1 AND version = ?4
+  AND about_kind IN (?5, ?6) AND about IS NOT NULL
+  AND source_versions.row NOT IN (SELECT version_row FROM erasing_versions)
+  AND reader_set IN (SELECT reader_set FROM readable)`;
+
 /** `?1` the source, `?4` the change: the version it made, by `versionSql`'s rule. */
 const changeVersionSql = `
 WITH ${readableSql}
@@ -678,16 +696,17 @@ export const changeVersion = (
  */
 export const readVersion = async (
   { storage, bucket }: SourcesStore,
-  { source, version, reader }: VersionRequest
+  { source, version, reader, withAbout }: VersionRequest
 ): Promise<SourceVersion | null> => {
   const stillReadable = () =>
     storage.sql
-      .exec<{ file: string; added_at: number }>(
-        versionSql,
+      .exec<{ file: string; added_at: number; about?: string }>(
+        withAbout ? syncedVersionSql : versionSql,
         source,
         reader.person,
         JSON.stringify(reader.groups),
-        version
+        version,
+        ...(withAbout ? [syncFactKinds.mail, syncFactKinds.event] : [])
       )
       .toArray()
       .at(0);
@@ -698,9 +717,20 @@ export const readVersion = async (
   const text = await textOf(bucket, found.file);
   // Asked again once the file is read: an erasure or a narrowing of the
   // source may have landed while it was.
-  return text === null || !stillReadable()
-    ? null
-    : { source, version, text, addedAt: new Date(found.added_at) };
+  const checked = stillReadable();
+  if (text === null || checked === undefined) {
+    return null;
+  }
+  // A read with unchanged text may have refreshed the facts meanwhile.
+  return {
+    source,
+    version,
+    text,
+    addedAt: new Date(checked.added_at),
+    ...(checked.about === undefined
+      ? {}
+      : { about: syncAboutSchema.parse(JSON.parse(checked.about)) }),
+  };
 };
 
 /**

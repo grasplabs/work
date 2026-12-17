@@ -1,6 +1,10 @@
 import { isRecord } from "@grasp-os/shared/json";
 import type { SyncAbout, SyncContent } from "@grasp-os/shared/sync";
-import { syncItemLimits } from "@grasp-os/shared/sync-limits";
+import {
+  syncFactVersion,
+  syncItemLimits,
+  syncResponses,
+} from "@grasp-os/shared/sync-limits";
 
 import type { AnySchema } from "../common/value-schema.ts";
 import { v } from "../common/values.ts";
@@ -142,13 +146,116 @@ export const fitBrainItem = (raw: unknown): unknown => {
 export interface BrainContent {
   id: string;
   content: SyncContent | null;
-  /** Only with text, from the same message or event read. */
+  /** Only from the same message or event read as the content. */
   about?: SyncAbout;
   version?: string;
   moved?: true;
   /** Access lost. Remove any copy and retry even an unchanged record. */
   unavailable?: true;
 }
+
+/** Changes to the text or facts trigger one fresh read on the next relist. */
+export const brainContentVersion = (version: string): string =>
+  version === "" ? "" : `${syncFactVersion}:${version}`;
+
+/** Never cut a link or an address into another one. */
+const whole = (
+  value: string | null | undefined,
+  limit: number
+): string | null =>
+  value !== null &&
+  value !== undefined &&
+  value.length > 0 &&
+  value.length <= limit
+    ? value
+    : null;
+
+const mailbox = (address: string | null | undefined): string | null =>
+  whole(address?.toLowerCase(), syncItemLimits.idLength);
+
+type EventFacts = Extract<SyncAbout, { pending: boolean }>;
+
+interface CalendarPerson {
+  name?: string | null | undefined;
+  address?: string | null | undefined;
+}
+
+const calendarPerson = (
+  person: CalendarPerson
+): NonNullable<EventFacts["organizer"]> => ({
+  name: whole(person.name, syncItemLimits.titleLength),
+  address: mailbox(person.address),
+});
+
+const responseOf = (
+  response: string | null | undefined
+): EventFacts["myResponse"] => {
+  if (response === null || response === undefined) {
+    return null;
+  }
+  switch (response) {
+    case "organizer":
+    case "accepted":
+    case "declined": {
+      return response;
+    }
+    case "tentative":
+    case "tentativelyAccepted": {
+      return "tentative";
+    }
+    case "needsAction":
+    case "notResponded": {
+      return "pending";
+    }
+    default: {
+      return null;
+    }
+  }
+};
+
+/** Normalise Google's and Graph's calendar facts before formatting any text. */
+export const eventAbout = (event: {
+  at: number;
+  end: number;
+  title: string;
+  bodyLength: number;
+  html: boolean;
+  allDay: boolean;
+  pending: boolean;
+  myResponse: string | null;
+  organizer: CalendarPerson | null;
+  attendees: (CalendarPerson & { response: string | null | undefined })[];
+  location: string | null | undefined;
+  joinUrl: string | null | undefined;
+  eventUrl: string | null | undefined;
+}): EventFacts | undefined => {
+  const start = new Date(event.at);
+  const end = new Date(event.end);
+  if (!Number.isFinite(start.getTime())) {
+    return undefined;
+  }
+  return {
+    at: start.toISOString(),
+    end: end > start ? end.toISOString() : null,
+    title: cutText(event.title, syncItemLimits.titleLength),
+    bodyLength: event.bodyLength,
+    html: event.html,
+    allDay: event.allDay,
+    pending: event.pending,
+    myResponse: responseOf(event.myResponse),
+    organizer:
+      event.organizer === null ? null : calendarPerson(event.organizer),
+    attendees: event.attendees
+      .slice(0, syncItemLimits.attendees)
+      .map((person) => ({
+        ...calendarPerson(person),
+        response: responseOf(person.response),
+      })),
+    location: whole(event.location, syncItemLimits.titleLength),
+    joinUrl: whole(event.joinUrl, syncItemLimits.linkLength),
+    eventUrl: whole(event.eventUrl, syncItemLimits.linkLength),
+  };
+};
 
 // Shared by support desks and automated senders. Delivery through one
 // of these services alone says nothing about who composed a message.
@@ -169,6 +276,9 @@ export const mailAbout = (
     inInbox: boolean | null;
     category: Extract<SyncAbout, { thread: string }>["category"];
     from: string | null;
+    fromName: string | null;
+    link: string | null;
+    bodyLength: number;
     to: string[];
   },
   headers: readonly { name: string; value: string }[]
@@ -177,7 +287,6 @@ export const mailAbout = (
   if (!Number.isFinite(date.getTime())) {
     return undefined;
   }
-  const from = message.from?.toLowerCase() ?? "";
   return {
     at: date.toISOString(),
     title: cutText(message.title, syncItemLimits.titleLength),
@@ -186,8 +295,10 @@ export const mailAbout = (
     sent: message.sent,
     inInbox: message.inInbox,
     category: message.category,
-    from:
-      from.length > 0 && from.length <= syncItemLimits.idLength ? from : null,
+    from: mailbox(message.from),
+    fromName: whole(message.fromName, syncItemLimits.titleLength),
+    link: whole(message.link, syncItemLimits.linkLength),
+    bodyLength: message.bodyLength,
     to:
       message.to.length > syncItemLimits.toAddresses
         ? []
@@ -242,7 +353,18 @@ export const mailAbout = (
   };
 };
 
-const common = { at: v.string().datetime().max(64), title: v.string() };
+const instant = v.string().datetime().max(64);
+const common = {
+  at: instant,
+  title: v.string(),
+  bodyLength: v.number().integer().min(0),
+};
+const link = v.string().max(syncItemLimits.linkLength).nullable();
+const person = v.object({
+  name: v.string().max(syncItemLimits.titleLength).nullable(),
+  address: readerId.nullable(),
+});
+const response = v.enum(syncResponses).nullable();
 const facts = v.union(
   v.object({
     ...common,
@@ -256,11 +378,70 @@ const facts = v.union(
     automated: v.boolean(),
     viaService: v.boolean().optional(),
     from: readerId.nullable(),
+    fromName: v.string().max(syncItemLimits.titleLength).nullable(),
+    link,
   }),
-  v.object({ ...common, pending: v.boolean() })
+  v.object({
+    ...common,
+    pending: v.boolean(),
+    end: instant.nullable(),
+    allDay: v.boolean(),
+    organizer: person.nullable(),
+    attendees: v
+      .array(person.extend({ response }))
+      .max(syncItemLimits.attendees),
+    myResponse: response,
+    location: v.string().max(syncItemLimits.titleLength).nullable(),
+    joinUrl: link,
+    eventUrl: link,
+    html: v.boolean(),
+  })
 );
 
-const aboutOf = (raw: unknown): SyncAbout | undefined => {
+/** Space for the length of the extracted body in place of the initial zero. */
+const extractedLengthBytes = 8;
+
+/** A body is an intact suffix, never a guess at a header delimiter. */
+export const hasBody = (
+  content: SyncContent | null,
+  about: SyncAbout
+): boolean => {
+  if (content?.type === "text") {
+    const start = content.text.length - about.bodyLength;
+    return (
+      start === 0 ||
+      (start > 0 && (content.text.codePointAt(start - 1) ?? 0) <= 0xff_ff)
+    );
+  }
+  return (
+    content?.contentType === "text/html" &&
+    content.headers !== undefined &&
+    "thread" in about &&
+    about.bodyLength === 0 &&
+    utf8Bytes(JSON.stringify(about)) + extractedLengthBytes <=
+      syncItemLimits.aboutBytes
+  );
+};
+
+const fitFactBytes = (about: SyncAbout): SyncAbout | undefined => {
+  // Keep the meeting even if long names fill the facts budget. Trim the
+  // attendee list at whole entries, including the comma between entries.
+  let bytes = utf8Bytes(JSON.stringify(about));
+  if ("attendees" in about) {
+    while (bytes > syncItemLimits.aboutBytes && about.attendees.length) {
+      bytes -= utf8Bytes(JSON.stringify(about.attendees.pop()));
+      if (about.attendees.length > 0) {
+        bytes -= 1;
+      }
+    }
+  }
+  return bytes <= syncItemLimits.aboutBytes ? about : undefined;
+};
+
+const aboutOf = (
+  raw: unknown,
+  content: SyncContent | null
+): SyncAbout | undefined => {
   if (raw === undefined) {
     return undefined;
   }
@@ -274,11 +455,28 @@ const aboutOf = (raw: unknown): SyncAbout | undefined => {
   if (!Number.isFinite(date.getTime())) {
     return undefined;
   }
+  if (
+    "pending" in value &&
+    value.end !== null &&
+    !Number.isFinite(Date.parse(value.end))
+  ) {
+    return undefined;
+  }
   const at = date.toISOString();
   const title = cutText(value.title, syncItemLimits.titleLength);
   const about =
     "pending" in value
-      ? { ...value, at, title }
+      ? {
+          ...value,
+          at,
+          title,
+          organizer:
+            value.organizer === null ? null : calendarPerson(value.organizer),
+          attendees: value.attendees.map((attendee) => ({
+            ...attendee,
+            address: mailbox(attendee.address),
+          })),
+        }
       : {
           ...value,
           at,
@@ -287,8 +485,14 @@ const aboutOf = (raw: unknown): SyncAbout | undefined => {
           to: value.to.map((address) => address.toLowerCase()),
         };
   // Lowercasing can expand an address and UTC can cross a four-digit year.
-  // Drop only this item's facts if the normalised values no longer fit.
-  return fits(facts, about) ? about : undefined;
+  if (!fits(facts, about) || !hasBody(content, about)) {
+    return undefined;
+  }
+  // HTML mail already reserved space for its extracted length in hasBody.
+  if (content?.type === "file") {
+    return about;
+  }
+  return fitFactBytes(about);
 };
 
 /** Each entry is weighed alone, with any facts in the same budget. */
@@ -305,6 +509,7 @@ const fileContent = v.object({
   type: v.literal("file"),
   contentType: v.string().min(1).max(syncItemLimits.contentTypeLength),
   base64: v.string(),
+  headers: v.string().optional(),
 });
 
 /** Base64 with its padding, as shared/sync.ts `syncContentSchema` reads it. */
@@ -324,12 +529,14 @@ const contentIn = (raw: unknown): SyncContent | null => {
     fits(fileContent, raw) &&
     isRecord(raw) &&
     typeof raw.base64 === "string" &&
-    base64Text.test(raw.base64)
+    base64Text.test(raw.base64) &&
+    (raw.headers === undefined || raw.contentType === "text/html")
   ) {
     return {
       type: "file",
       contentType: String(raw.contentType),
       base64: raw.base64,
+      ...(typeof raw.headers === "string" ? { headers: raw.headers } : {}),
     };
   }
   return null;
@@ -368,10 +575,7 @@ export const fitContents = (
         : {};
     const moved: Pick<BrainContent, "moved"> =
       isRecord(each) && each.moved === true ? { moved: true } : {};
-    const about =
-      content?.type === "text" && isRecord(each)
-        ? aboutOf(each.about)
-        : undefined;
+    const about = isRecord(each) ? aboutOf(each.about, content) : undefined;
     const size = contentBytes(content, about);
     if (size <= left) {
       left -= size;

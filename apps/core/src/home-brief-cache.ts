@@ -1,5 +1,6 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
+  homeBriefFormat,
   homeBriefLimits,
   replyBriefEntrySchema,
 } from "@grasp-os/shared/home-preferences";
@@ -15,22 +16,30 @@ export const homeBriefMailWindowMs = 14 * 24 * 60 * 60 * 1000;
 /** Minimum interval between background auto-refreshes of one person's Home brief. */
 export const homeBriefAutoMinIntervalMs = 5 * 60 * 1000;
 
+// A cached card can outlive its brief and come back before its thread
+// is listed again. Refuse cards from an older format at the cache read.
+export const homeThreadPrefix = `${homeBriefFormat}:`;
+const fingerprintSchema = z.string().startsWith(homeThreadPrefix).max(128);
+
 /**
  * One cached per-thread mail triage decision persisted in `Workspace`'s
  * `home_brief_threads` table (`verdict: "reply"` with its rendered entry, or
  * `"ignore"` with `entry: null`), keyed by thread key and validated by its
- * fingerprint `(latestAt, latestCiteKey, latestVersion, contextHash)`.
+ * fingerprint of its facts, citation, version and triage context.
  */
 export const homeBriefThreadDecisionSchema = z.discriminatedUnion("verdict", [
   z.strictObject({
     threadKey: z.string().min(1).max(homeBriefLimits.maxKeyLength),
-    fingerprint: z.string().min(1).max(128),
+    fingerprint: fingerprintSchema,
     verdict: z.literal("reply"),
     entry: replyBriefEntrySchema,
   }),
   z.strictObject({
     threadKey: z.string().min(1).max(homeBriefLimits.maxKeyLength),
-    fingerprint: z.string().min(1).max(128),
+    fingerprint: z.union([
+      fingerprintSchema,
+      z.string().startsWith(`protected:${homeThreadPrefix}`).max(128),
+    ]),
     verdict: z.literal("ignore"),
     entry: z.null(),
   }),
@@ -54,6 +63,11 @@ const preparedVersion = 2;
  */
 export const homeCardStateOf = async ({
   card,
+  thread,
+  from,
+  people,
+  subject,
+  snippet,
   cites,
   latestAt,
   version,
@@ -65,8 +79,15 @@ export const homeCardStateOf = async ({
 }: ReplyBriefEntry): Promise<string> =>
   await sha256Hex(
     JSON.stringify([
+      homeBriefFormat,
       preparedVersion,
       card,
+      // A sync can revise these facts without changing the source text.
+      thread,
+      from,
+      people,
+      subject,
+      snippet,
       cites[0]?.key,
       latestAt,
       version,
@@ -74,10 +95,14 @@ export const homeCardStateOf = async ({
       skills,
       needsCalendar,
       declineSuitable,
-      related.map(({ key, cite, version: weighed }) => [
-        key,
-        cite.key,
-        weighed,
+      related.map((mail) => [
+        mail.key,
+        mail.cite.key,
+        mail.version,
+        mail.sentAt,
+        mail.address,
+        mail.from,
+        mail.subject,
       ]),
     ])
   );

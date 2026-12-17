@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { connectionAudienceSchema, connectionPersonSchema } from "./connect.ts";
 import { defineErrorFamily } from "./errors.ts";
-import { syncItemLimits } from "./sync-limits.ts";
+import { syncItemLimits, syncResponses } from "./sync-limits.ts";
 
 /** What kind of thing an item is. */
 export const syncItemKindSchema = z.enum(["mail", "file", "event"]);
@@ -31,42 +31,80 @@ export type SyncReader = z.infer<typeof syncReaderSchema>;
 /** An item's content: its text, or a file's bytes for core's extractor. */
 export const syncContentSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("text"), text: z.string() }),
-  z.strictObject({
-    type: z.literal("file"),
-    contentType: z.string().min(1).max(syncItemLimits.contentTypeLength),
-    base64: z.base64(),
-  }),
+  z
+    .strictObject({
+      type: z.literal("file"),
+      contentType: z.string().min(1).max(syncItemLimits.contentTypeLength),
+      base64: z.base64(),
+      /** For HTML mail, kept outside the body sent to the extractor. */
+      headers: z.string().optional(),
+    })
+    .refine(
+      ({ headers, contentType }) =>
+        headers === undefined || contentType === "text/html"
+    ),
 ]);
 export type SyncContent = z.infer<typeof syncContentSchema>;
 
-// Facts travel with a private text read only. The record in a page is
+// Facts travel with a private content read only. The record in a page is
 // queued and hashed, so its schema must never include them.
 const address = sourceIdSchema.lowercase();
+const instant = z.iso
+  .datetime({ offset: true })
+  .max(64)
+  .refine((value) => Number.isFinite(Date.parse(value)));
+const link = z.string().max(syncItemLimits.linkLength).nullable();
+const person = z.strictObject({
+  name: z.string().max(syncItemLimits.titleLength).nullable(),
+  address: address.nullable(),
+});
+const response = z.enum(syncResponses).nullable();
 const whenAndTitle = {
-  at: z.iso
-    .datetime({ offset: true })
-    .max(64)
-    .refine((value) => Number.isFinite(Date.parse(value))),
+  at: instant,
   title: z.string().max(syncItemLimits.titleLength),
+  /** UTF-16 units at the end of the text, set after extraction for HTML mail. */
+  bodyLength: z.int().nonnegative(),
 };
-export const syncAboutSchema = z.union([
-  z.strictObject({
-    ...whenAndTitle,
-    thread: z.string().max(syncItemLimits.idLength),
-    sent: z.boolean().nullable(),
-    // Provider hints. A message may carry neither.
-    inInbox: z.boolean().nullable().default(null),
-    category: z
-      .enum(["primary", "promotions", "updates", "forums", "social"])
-      .nullable()
-      .default(null),
-    to: z.array(address).max(syncItemLimits.toAddresses),
-    automated: z.boolean(),
-    viaService: z.boolean().optional(),
-    from: address.nullable(),
-  }),
-  z.strictObject({ ...whenAndTitle, pending: z.boolean() }),
-]);
+export const syncAboutSchema = z
+  .union([
+    z.strictObject({
+      ...whenAndTitle,
+      thread: z.string().max(syncItemLimits.idLength),
+      sent: z.boolean().nullable(),
+      // Provider hints. A message may carry neither.
+      inInbox: z.boolean().nullable().default(null),
+      category: z
+        .enum(["primary", "promotions", "updates", "forums", "social"])
+        .nullable()
+        .default(null),
+      to: z.array(address).max(syncItemLimits.toAddresses),
+      automated: z.boolean(),
+      viaService: z.boolean().optional(),
+      from: address.nullable(),
+      fromName: person.shape.name,
+      link,
+    }),
+    z.strictObject({
+      ...whenAndTitle,
+      pending: z.boolean(),
+      allDay: z.boolean(),
+      end: instant.nullable(),
+      organizer: person.nullable(),
+      attendees: z
+        .array(person.extend({ response }))
+        .max(syncItemLimits.attendees),
+      myResponse: response,
+      location: z.string().max(syncItemLimits.titleLength).nullable(),
+      joinUrl: link,
+      eventUrl: link,
+      html: z.boolean(),
+    }),
+  ])
+  .refine(
+    (about) =>
+      new TextEncoder().encode(JSON.stringify(about)).byteLength <=
+      syncItemLimits.aboutBytes
+  );
 export type SyncAbout = z.infer<typeof syncAboutSchema>;
 
 /**

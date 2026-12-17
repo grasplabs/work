@@ -9,6 +9,7 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { removeSource } from "../src/brain-next.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { companyDayOf, daysAround } from "../src/home-brief.ts";
@@ -269,6 +270,35 @@ describe("a mail card on Home", slow, () => {
     const { person, cards } = await someoneWith([contract]);
     const prepared = await opened(person, cards[0]?.id);
     expect(prepared.ask).toBe(question);
+  });
+
+  it("asks the person to look again if the same message moved to another thread", async () => {
+    const model = await homeModel({
+      ...allWait("t1"),
+      draft: () => ({ c1: drafted("Hi Bob,\n\nBy Thursday.\n\nSam") }),
+    });
+    const person = await signedInApi(idp, "user");
+    const now = new Date();
+    const gmail = await ownGmail(person, now);
+    await gmail.receive(contract, { unsynced: true });
+    const sync = async (thread: string) => {
+      await syncedMail(person, gmail.connectionId, gmail.mailbox, {
+        id: "message",
+        at: now.getTime() - contract.ago * 60_000,
+        mail: { ...contract, thread },
+      });
+    };
+    await sync(contract.thread);
+    await person.api.home.makeBrief();
+    const [card] = await cardsOf(person);
+    await sync("moved-to-another-thread");
+    const result = await outcome(
+      person.api.home.prepareCards({ itemIds: [card?.id ?? ""], ahead: false })
+    );
+    expect({ result, calls: model.drafts().length }).toStrictEqual({
+      result: "home.thread_moved",
+      calls: 0,
+    });
   });
 
   it("is prepared with others in one call, and sends what the person wrote in its thread, to the people it showed, once", async () => {
@@ -2117,6 +2147,44 @@ describe("a mail card on Home", slow, () => {
     });
   });
 
+  it.each(["changed threads", "was erased"])(
+    "prepares a reply without a related message that %s",
+    async (change) => {
+      const model = await homeModel({
+        triage: () => ({ cards: [triaged("t1", { relatedThreads: ["t2"] })] }),
+        draft: () => ({ c1: drafted("Hi Bob,\n\nBy Thursday.\n\nSam") }),
+      });
+      const person = await signedInApi(idp, "user");
+      const now = new Date();
+      const gmail = await ownGmail(person, now);
+      await gmail.receive(contract);
+      const syncQuote = async (thread: string) => {
+        await syncedMail(person, gmail.connectionId, gmail.mailbox, {
+          id: "quote",
+          at: now.getTime() - quote.ago * 60_000,
+          mail: { ...quote, thread },
+        });
+      };
+      await syncQuote(quote.thread);
+      await person.api.home.makeBrief();
+      const [card] = await cardsOf(person);
+      expect(card?.entry).toMatchObject({
+        related: [{ subject: quote.subject }],
+      });
+      await (change === "was erased"
+        ? removeSource(env, {
+            source: { producer: "sync", id: `${gmail.connectionId}/1/quote` },
+            readers: { kind: "owner", personId: person.userId },
+          })
+        : syncQuote("moved-to-another-thread"));
+      await opened(person, card?.id);
+      const told = model.drafts().at(-1) ?? "";
+      expect(told).toContain(contract.body);
+      expect(told).not.toContain("48,250");
+      expect(told).not.toContain("lena@partner.test");
+    }
+  );
+
   it("neither shows nor reads a card's other mail once the mailbox it came to is switched off", async () => {
     const model = await homeModel({
       triage: () => ({ cards: [triaged("t1", { relatedThreads: ["t2"] })] }),
@@ -2131,7 +2199,9 @@ describe("a mail card on Home", slow, () => {
       )
       .bind(outlook.id)
       .run();
-    await gmail.receive(contract);
+    // A block that looks like a header is part of the message itself.
+    const body = `Subject: marker-in-body\n\n${contract.body}`;
+    await gmail.receive({ ...contract, body });
     await syncedMail(person, outlook.id, "sam@other.test", {
       id: "m-private",
       at: Date.now() - 60 * 60_000,
@@ -2168,11 +2238,15 @@ describe("a mail card on Home", slow, () => {
       on: subjects,
       off: off.subjects,
       drafted: told.includes("signed contract before Friday"),
+      bodyStart: told.includes("Subject: marker-in-body"),
+      searchHeading: told.includes("Subject: Contract"),
       private: told.includes("77,400") || told.includes("Contract, private"),
     }).toStrictEqual({
       on: ["Contract, private"],
       off: [],
       drafted: true,
+      bodyStart: true,
+      searchHeading: false,
       private: false,
     });
   });

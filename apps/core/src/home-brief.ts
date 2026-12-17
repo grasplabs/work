@@ -7,7 +7,6 @@ import {
 } from "@grasp-os/shared/home-preferences";
 import type {
   BriefAttendee,
-  BriefResponse,
   HomeBrief,
   HomeBriefEntry,
   HomePreferences,
@@ -42,7 +41,7 @@ import { connectionOwnersOf } from "./connections.ts";
 import { homeItemState, personErasures, users } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
-import { homeBriefMailWindowMs } from "./home-brief-cache.ts";
+import { homeBriefMailWindowMs, homeThreadPrefix } from "./home-brief-cache.ts";
 import type { HomeBriefThreadDecision } from "./home-brief-cache.ts";
 import { homeReachOf, ownAddressesOf } from "./home-calls.ts";
 import type { BriefUsableConnection } from "./home-choices.ts";
@@ -52,6 +51,7 @@ import {
   automaticSubject,
   consequential,
   machineSender,
+  mailBodyMax,
   needsAttention,
   needsNobody,
   ownWordsOf,
@@ -78,13 +78,11 @@ import { ownedBy } from "./ungranted-reads.ts";
 // in their own Workspace object alongside its per-thread triage cache
 // (`home_brief_threads`).
 //
-// What it reads: the facts a person's own mail and calendar syncs keep
-// with each item (`SyncAbout`: a message's thread, sender, recipients,
-// whether they sent it and whether a machine did; an event's start, title
-// and whether their answer is pending), by the time they are about, on
-// the Brain's index of them (`ownSyncedReaderAs`). Meetings come from those
-// facts alone, with no model: their title, start and whether the person
-// still has to answer. Mail is grouped by thread; a thread whose latest
+// Home lists the person's own sync facts by time (`ownSyncedReaderAs`).
+// Only these facts supply names, addresses, answers, links and dates.
+// Event descriptions and mail bodies come from the listed version.
+// All-day events are excluded before reading descriptions. Meetings need
+// no model. Mail is grouped by thread. A thread whose latest
 // human message the person sent is left out unless newer automation needs
 // attention. Up to `candidatesMax` messages are read for `shortlistMax` places,
 // without what it quotes (home-mail-text.ts). One that can need nobody (a
@@ -102,12 +100,6 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   (calendar-items.ts): only its first time and the times changed one by
 //   one are kept as facts. Its other times are not listed. Outlook's sync
 //   keeps each time as an item of its own, so all of Outlook's are.
-// - An all-day event has no time to list, and its facts don't say it is
-//   one; the event's text, as the calendar syncs write it, does
-//   (`saysAllDay`), so each event's text is read for that and nothing
-//   else, and an all-day one is left out. A meeting at midnight is a
-//   meeting. Read so until the calendar syncs' facts say it themselves
-//   (the next connector change), which ends the read.
 //
 // How it can fail, and what holds:
 //
@@ -207,8 +199,7 @@ const triageAnswer = { base: 1000, thread: 250 };
 
 /**
  * What one connection may read: pages of its events for today and
- * tomorrow (earliest first), event texts read to tell an all-day event
- * from a meeting (`saysAllDay`).
+ * tomorrow (earliest first) and event versions for their descriptions.
  */
 const perConnection = {
   eventPages: 2,
@@ -373,10 +364,21 @@ const isMail = (
   about: SyncAbout
 ): about is Extract<SyncAbout, { thread: string }> => "thread" in about;
 
-/** Whether `about` is an event's facts. */
-const isEvent = (
-  about: SyncAbout
-): about is Extract<SyncAbout, { pending: boolean }> => "pending" in about;
+type EventFacts = Extract<SyncAbout, { pending: boolean }>;
+
+/** Facts can refresh without changing the text version. Never pair a new body boundary with an older listing. */
+const bodyAsListed = async (
+  reader: OwnSyncedReader,
+  { source, version, about }: AboutSource
+): Promise<{ body: string } | "changed" | null> => {
+  const current = await reader.version({ source, version });
+  if (current === null) {
+    return null;
+  }
+  return JSON.stringify(current.about) === JSON.stringify(about)
+    ? { body: current.body }
+    : "changed";
+};
 
 /**
  * A source's key without its generation (brain-sync.ts `keyOf`: the
@@ -391,6 +393,15 @@ const itemOf = (source: AboutSource["source"]): string => {
 /** The Brain's key of a source, as an entry cites it. */
 const citeKeyOf = ({ source }: AboutSource): string =>
   `${source.producer}:${source.id}`;
+
+const mailThreadKey = async (
+  connectionId: string,
+  thread: string,
+  source: AboutSource["source"]
+): Promise<string> =>
+  thread === ""
+    ? `mail:${itemOf(source)}`
+    : `mail:${connectionId}/${await sha256Hex(thread)}`;
 
 const mailAddressSchema = z.email().max(254);
 
@@ -461,96 +472,6 @@ const listEvents = async (
     after = next;
   }
   return { listed, more: true };
-};
-
-/** Unforgeable first header line written by v2 calendar syncs before any sender-controlled field. */
-const calendarV2Format = "Format: calendar-v2";
-
-/**
- * Extracts the connector-written body from a stored Brain item.
- * `brain-sync.ts` stores every synced item as `${item.title}\n\n${body}`
- * (well-formed). Stripping the exact `${aboutTitle}\n\n` prefix (never
- * splitting on the first `\n\n`) ensures a pre-v2 item whose title contains
- * `\n\nFormat: ...`, equals `Format: ...`, or differs from `aboutTitle` can
- * never spoof connector headers from line 0.
- */
-const syncedPayloadOf = (
-  storedText: string,
-  aboutTitle: string
-): { payload: string; matched: boolean } => {
-  const prefix = `${aboutTitle}\n\n`.toWellFormed();
-  if (storedText.startsWith(prefix)) {
-    return { payload: storedText.slice(prefix.length), matched: true };
-  }
-  return { payload: storedText, matched: false };
-};
-
-/** Calendar item body after stripping `brain-sync.ts`'s `${aboutTitle}\n\n` prefix when present. */
-const calendarPayloadOf = (storedText: string, aboutTitle: string): string =>
-  syncedPayloadOf(storedText, aboutTitle).payload;
-
-/** Whether a stored calendar event's payload was written in v2 format. */
-const isCalendarV2 = (payload: string): boolean =>
-  payload === calendarV2Format || payload.startsWith(`${calendarV2Format}\n`);
-
-/** Header lines of a synced item's text: everything before the first blank line. */
-const headerLinesOf = (text: string): string[] =>
-  (text.split("\n\n", 1)[0] ?? "").split("\n");
-
-/**
- * Whether an event's text says it lasts all day, by the lines the
- * calendar syncs write above its description, which ends them with an
- * empty line: Google's start as a date with no time (`Start: 2027-03-28`,
- * google-workspace calendar-items.ts `whenOf`), Outlook's `All day: yes`
- * (microsoft-365 calendar-items.ts `textOf`). An invitation's title is one
- * of those lines and could break into more: at worst its sender hides
- * their own invitation from the brief, as a meeting shown is shown at the
- * start its facts give, never one read here.
- */
-const saysAllDay = (text: string): boolean =>
-  headerLinesOf(text).some(
-    (line) =>
-      line === "All day: yes" ||
-      /^Start: \d{4}-\d{2}-\d{2}(?: \(|$)/u.test(line)
-  );
-
-/**
- * The end time of a synced calendar event from its `End:` header line, as
- * ISO 8601 when it parses to a valid instant after `startIso`: Google's
- * `2027-03-28T09:30:00+01:00 (Zone)` or Outlook's
- * `2027-03-28T09:30:00.0000000 UTC`. Null when missing or unreadable.
- */
-const endOf = (text: string, startIso: string): string | null => {
-  const raw = headerLinesOf(text)
-    .find((line) => line.startsWith("End: "))
-    ?.slice("End: ".length, "End: ".length + 64)
-    .trim();
-  if (raw === undefined || raw === "") {
-    return null;
-  }
-  const [first = "", second = ""] = raw.split(/\s+/u);
-  let candidate: string | null = null;
-  if (/(?:Z|[+-]\d{2}:\d{2})$/u.test(first)) {
-    candidate = first;
-  } else if (
-    second === "UTC" &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u.test(first)
-  ) {
-    candidate = `${first}Z`;
-  }
-  if (candidate === null) {
-    return null;
-  }
-  const endMs = Date.parse(candidate);
-  const startMs = Date.parse(startIso);
-  if (
-    !Number.isFinite(endMs) ||
-    !Number.isFinite(startMs) ||
-    endMs <= startMs
-  ) {
-    return null;
-  }
-  return new Date(endMs).toISOString();
 };
 
 /**
@@ -725,213 +646,63 @@ const shownBounded = (
   return trimWholeWords(line, most);
 };
 
-/**
- * A person's plain display name from a synced header value (`Name <email>`,
- * bare email, or plain name), with no address, URL or control character:
- * falls back to the email's local part spaced cleanly when no display name
- * passes `shownLine`.
- */
-const personNameOf = (raw: string, most: number): string | null => {
-  // Bound before trimming/cleaning so hostile header lines stay cheap.
-  const trimmed = raw.slice(0, most + 280).trim();
-  if (trimmed === "") {
-    return null;
+/** Show a person's name or, without a usable name, the words of their address before the @. */
+const personNameOf = (
+  person: EventFacts["organizer"],
+  most: number
+): string | null => {
+  const name = shownBounded(person?.name ?? "", most);
+  if (name !== null) {
+    return name;
   }
-  const angle = trimmed.indexOf("<");
-  if (angle !== -1) {
-    const close = trimmed.indexOf(">", angle + 1);
-    const display = shownLine(trimmed.slice(0, angle), most);
-    if (display !== null) {
-      return display;
-    }
-    const inside =
-      close === -1 ? trimmed.slice(angle + 1) : trimmed.slice(angle + 1, close);
-    const email = addressOf(inside);
-    if (email !== null) {
-      return shownLine(
-        (email.split("@")[0] ?? "").replaceAll(/[._+-]+/gu, " "),
-        most
-      );
-    }
-    return null;
-  }
-  const email = addressOf(trimmed);
-  if (email !== null) {
-    return shownLine(
-      (email.split("@")[0] ?? "").replaceAll(/[._+-]+/gu, " "),
-      most
-    );
-  }
-  return shownLine(trimmed, most);
+  const local = addressOf(person?.address ?? null)?.split("@")[0];
+  return shownLine(local?.replaceAll(/[._+-]+/gu, " ") ?? "", most);
 };
 
-/** Header value for `label` (`Label: value`) from a synced item's header lines. */
-const headerOf = (text: string, label: string): string | undefined => {
-  const prefix = `${label}: `;
-  return headerLinesOf(text)
-    .find((line) => line.startsWith(prefix))
-    ?.slice(prefix.length);
-};
-
-/**
- * Last header value for `label`: defense-in-depth on v2 calendar texts
- * (gated by `isCalendarV2`, where `oneLine` already folds newlines in every
- * header field and pre-v2 items are never read for headers at all).
- */
-const lastHeaderOf = (text: string, label: string): string | undefined => {
-  const prefix = `${label}: `;
-  return headerLinesOf(text)
-    .findLast((line) => line.startsWith(prefix))
-    ?.slice(prefix.length);
-};
-
-/** Known Google / Graph attendee response words (anything else, e.g. none/unknown, is null). */
-const knownAttendeeStatus: Readonly<Record<string, BriefResponse>> = {
-  organizer: "organizer",
-  accepted: "accepted",
-  tentative: "tentative",
-  tentativelyaccepted: "tentative",
-  declined: "declined",
-  needsaction: "pending",
-  notresponded: "pending",
-};
-
-/** Most raw characters read from one attendee line before parsing its trailing status. */
-const maxRawAttendeeLength = homeBriefLimits.maxAttendeeLength + 32;
-
-/** Most `Attendee:` lines examined per event so hostile invites cannot spin unbounded loops. */
-const maxAttendeeLines = homeBriefLimits.maxAttendees * 4;
-
-/**
- * Mandatory trailing `(<status>)` written by both v2 calendar syncs on every
- * `Attendee:` line (e.g. `(accepted)`, `(none)`, `(unknown)`), so a display
- * name ending in parentheses like `Eve (accepted)` can never fake an answer.
- */
-const trailingStatus = /\s+\((?<status>[^()]{1,40})\)$/u;
-
-/** Parses one bounded v2 attendee entry, stripping only the connector's trailing `(<status>)`. */
-const parseAttendee = (
-  raw: string,
-  internal: readonly string[]
-): { attendee: BriefAttendee; address: string | null } | null => {
-  const bounded = raw.slice(0, maxRawAttendeeLength).trim();
-  if (bounded === "") {
-    return null;
-  }
-  const match = trailingStatus.exec(bounded);
-  const statusKey = match?.groups?.status?.trim().toLowerCase();
-  const mapped =
-    statusKey === undefined ? undefined : knownAttendeeStatus[statusKey];
-  const withoutStatus =
-    match === null ? bounded : bounded.slice(0, match.index).trim();
-  const name = personNameOf(withoutStatus, homeBriefLimits.maxAttendeeLength);
-  if (name === null) {
-    return null;
-  }
-  // Only a complete, connector-written address can seed a lookup. Don't
-  // match a truncated name, a forged second address or a description line.
-  const mailbox = /^[^<>]*<(?<address>[^<>]+)>$/u.exec(withoutStatus)?.groups
-    ?.address;
-  const address =
-    match !== null && raw.length <= maxRawAttendeeLength
-      ? addressOf(mailbox ?? withoutStatus)
-      : null;
-  const domain = address?.split("@")[1];
-  const external =
-    domain !== undefined &&
-    z.hostname().safeParse(domain).success &&
-    !internal.some((own) => domain === own || domain.endsWith(`.${own}`));
-  return {
-    address,
-    attendee: {
-      name,
-      response: mapped ?? null,
-      ...(external ? { externalDomain: domain } : {}),
-    },
-  };
-};
-
-/**
- * Cleaned attendees (display name + known invitation answer, or null when
- * unreported) from one-per-line `Attendee:` headers (immune to commas in names).
- * Hard cut: older stored items with comma-separated `Attendees:` show no
- * attendees until the event changes and re-syncs.
- */
-const attendeesOf = (
-  text: string,
-  internal: readonly string[],
-  calendar: Set<string> | undefined
-): BriefAttendee[] => {
-  const rawParts = headerLinesOf(text)
-    .filter((line) => line.startsWith("Attendee: "))
-    .slice(0, maxAttendeeLines)
-    .map((line) => line.slice("Attendee: ".length));
-  if (rawParts.length === 0) {
-    return [];
-  }
-  const seen = new Set<string>();
-  const list: BriefAttendee[] = [];
-  for (const part of rawParts) {
-    const parsed = parseAttendee(part, internal);
-    if (parsed === null) {
-      continue;
-    }
-    const { attendee, address } = parsed;
-    if (address !== null && attendee.response !== "declined") {
-      calendar?.add(address);
-    }
-    const lower = attendee.name.toLowerCase();
-    if (list.length < homeBriefLimits.maxAttendees && !seen.has(lower)) {
-      seen.add(lower);
-      list.push(attendee);
-    }
-  }
-  return list;
-};
-
-/** Cleaned organizer display name from a synced event's `Organizer:` header. */
-const organizerOf = (text: string): string | null => {
-  const raw = lastHeaderOf(text, "Organizer");
-  return raw === undefined
-    ? null
-    : personNameOf(raw, homeBriefLimits.maxOrganizerLength);
-};
-
-/** The calendar owner's own standing from a v2 `Your response:` header, or null when unreported. */
-const myResponseOf = (text: string, pending: boolean): BriefResponse | null => {
-  const raw = lastHeaderOf(text, "Your response")?.trim().toLowerCase() ?? "";
-  if (raw === "organizer") {
-    return "organizer";
-  }
-  if (raw === "accepted") {
-    return "accepted";
-  }
-  if (raw === "tentative" || raw === "tentativelyaccepted") {
-    return "tentative";
-  }
-  if (raw === "declined") {
-    return "declined";
-  }
-  if (raw === "needsaction" || raw === "notresponded") {
-    return "pending";
-  }
-  return pending ? "pending" : null;
-};
-
-/** An invitation the person passed on cannot establish a relationship. */
-const meetingPeople = (
-  payload: string,
-  pending: boolean,
-  internal: readonly string[],
+/** Only provider addresses from invitations the person didn't pass on establish a relationship. */
+const rememberAttendees = (
+  { attendees, myResponse, pending }: EventFacts,
   calendar: Set<string>
 ) => {
-  const myResponse = myResponseOf(payload, pending);
-  const attending =
-    !pending && myResponse !== "declined" && myResponse !== "pending";
-  return {
-    myResponse,
-    attendees: attendeesOf(payload, internal, attending ? calendar : undefined),
-  };
+  if (pending || myResponse === "declined" || myResponse === "pending") {
+    return;
+  }
+  for (const person of attendees) {
+    const address = addressOf(person.address);
+    if (address !== null && person.response !== "declined") {
+      calendar.add(address);
+    }
+  }
+};
+
+const attendeesOf = (
+  { attendees }: EventFacts,
+  internal: readonly string[]
+): BriefAttendee[] => {
+  const seen = new Set<string>();
+  const list: BriefAttendee[] = [];
+  for (const person of attendees) {
+    const name = personNameOf(person, homeBriefLimits.maxAttendeeLength);
+    if (
+      name === null ||
+      list.length >= homeBriefLimits.maxAttendees ||
+      seen.has(name.toLowerCase())
+    ) {
+      continue;
+    }
+    seen.add(name.toLowerCase());
+    const domain = addressOf(person.address)?.split("@")[1];
+    const external =
+      domain !== undefined &&
+      z.hostname().safeParse(domain).success &&
+      !internal.some((own) => domain === own || domain.endsWith(`.${own}`));
+    list.push({
+      name,
+      response: person.response,
+      ...(external ? { externalDomain: domain } : {}),
+    });
+  }
+  return list;
 };
 
 const videoHosts: ReadonlySet<string> = new Set([
@@ -979,7 +750,7 @@ const outlookMailHosts: ReadonlySet<string> = new Set([
   "outlook.live.com",
 ]);
 
-/** Mail web URL allowlist for Outlook `webLink` headers. */
+/** Mail web URL allowlist for Outlook `webLink` values. */
 const isOutlookMailUrl = (parsed: URL): boolean =>
   outlookMailHosts.has(parsed.hostname.toLowerCase());
 
@@ -993,10 +764,10 @@ const isGmailMailUrl = (parsed: URL): boolean =>
  * non-default port, bounded to `maxUrlLength`, or null.
  */
 const safeUrlOn = (
-  raw: string | undefined,
+  raw: string | null,
   allowed: (parsed: URL) => boolean
 ): string | null => {
-  if (raw === undefined) {
+  if (raw === null) {
     return null;
   }
   const trimmed = raw.trim();
@@ -1024,13 +795,11 @@ const gmailThreadIdPattern = /^[A-Za-z0-9_-]{1,128}$/u;
  * Validated HTTPS link to open a mail thread in Gmail or Outlook:
  * - Gmail: constructed strictly from stored `threadId` (`SyncAbout.thread`) and
  *   the connection's own account email (never from mail text or headers).
- * - Outlook: validated `Link:` header written by `mail-items.ts` from Graph's
- *   `webLink`, restricted to Outlook web hosts.
+ * - Outlook: Graph's webLink, restricted to Outlook web hosts.
  */
 const mailUrlOf = (
   connection: BriefConnection,
-  threadId: string,
-  linkHeader: string | undefined
+  { thread: threadId, link }: ListedMessage["about"]
 ): string | null => {
   if (connection.source === "native" && connection.provider === "google") {
     if (!gmailThreadIdPattern.test(threadId)) {
@@ -1045,29 +814,15 @@ const mailUrlOf = (
     );
   }
   if (connection.source === "native" && connection.provider === "microsoft") {
-    return safeUrlOn(linkHeader, isOutlookMailUrl);
+    return safeUrlOn(link, isOutlookMailUrl);
   }
   return null;
 };
 
-/** Video call join link from `Video call:` or a bare video URL in `Location:`. */
-const joinUrlOf = (text: string): string | null =>
-  safeUrlOn(lastHeaderOf(text, "Video call"), isVideoUrl) ??
-  safeUrlOn(headerOf(text, "Location"), isVideoUrl);
-
-/** Link to open the event in Google Calendar or Outlook, from `Link:`. */
-const eventUrlOf = (text: string): string | null =>
-  safeUrlOn(lastHeaderOf(text, "Link"), isCalendarUrl);
-
-/** Physical room/location from `Location:`, omitting http(s) URLs and `joinUrl`. */
-const locationOf = (text: string, joinUrl: string | null): string | null => {
-  const raw = headerOf(text, "Location")
-    ?.slice(0, homeBriefLimits.maxLocationLength * 4)
-    .trim();
+/** A physical room, never a URL. */
+const locationOf = (location: string | null): string | null => {
+  const raw = location?.slice(0, homeBriefLimits.maxLocationLength * 4).trim();
   if (raw === undefined || raw === "") {
-    return null;
-  }
-  if (joinUrl !== null && raw === joinUrl) {
     return null;
   }
   // Only drop http/https URLs so rooms like "HQ:Floor 3" are not misread as URI schemes.
@@ -1085,12 +840,6 @@ const locationOf = (text: string, joinUrl: string | null): string | null => {
 /** Lines that mark the start of vendor conferencing footers in calendar descriptions. */
 const vendorFooterStart =
   /^(?:-::~:~|[_─—=-]{6,}|join with google meet|microsoft teams|join zoom meeting|get outlook for)/iu;
-
-/** Raw body of a synced calendar event (after its headers and the blank line). */
-const eventBodyOf = (text: string): string => {
-  const blank = text.indexOf("\n\n");
-  return blank === -1 ? "" : text.slice(blank + 2);
-};
 
 /** Most characters of a raw event description read before HTML/text cleaning. */
 const descriptionInputMax = homeBriefLimits.maxDescriptionLength * 8;
@@ -1238,22 +987,10 @@ export const htmlToPlainText = (bounded: string): string => {
   }
 };
 
-/**
- * Cleaned plain-text description from a synced v2 calendar event's body:
- * cut to a safe bound first, parsed with parse5 only for Google events
- * (`Title:` on line 2 after `Format: calendar-v2`; Outlook's `Subject:` body
- * arrives as plain text), vendor conferencing footers and link/phone clutter
- * removed, paragraph breaks preserved, bounded to `maxDescriptionLength` on a
- * code-point boundary.
- */
-const eventDescriptionOf = (text: string): string | null => {
-  const rawBody = eventBodyOf(text);
-  if (rawBody.trim() === "") {
-    return null;
-  }
-  const bounded = rawBody.slice(0, descriptionInputMax);
-  const isGoogle = headerLinesOf(text)[1]?.startsWith("Title: ") === true;
-  const plain = isGoogle ? htmlToPlainText(bounded) : bounded;
+/** Bound before parsing, strip vendor footers and omit lines with addresses. */
+const eventDescriptionOf = (body: string, html: boolean): string | null => {
+  const bounded = body.slice(0, descriptionInputMax);
+  const plain = html && bounded !== "" ? htmlToPlainText(bounded) : bounded;
   const kept: string[] = [];
   for (const rawLine of plain.split(/\r?\n/u)) {
     const trimmed = rawLine.trim();
@@ -1310,293 +1047,24 @@ const isMeaninglessSenderName = (name: string): boolean => {
   return normalized === "" || meaninglessSenderNames.has(normalized);
 };
 
-const senderAddressOf = (raw: string | null | undefined): string | null => {
-  if (raw === null || raw === undefined) {
-    return null;
+/** Show a meaningful display name, otherwise the provider's sender address. */
+const mailSenderOf = ({
+  fromName,
+  from,
+}: ListedMessage["about"]): string | null => {
+  const display = shownBounded(
+    redactMail(fromName ?? ""),
+    homeBriefLimits.maxSenderLength
+  );
+  if (display !== null && !isMeaninglessSenderName(display)) {
+    return display;
   }
-  const email = addressOf(raw);
-  return email !== null && email.length <= homeBriefLimits.maxSenderLength
-    ? email
+  const address = addressOf(from);
+  return address !== null && address.length <= homeBriefLimits.maxSenderLength
+    ? address
     : null;
 };
 
-/**
- * Mail sender shown on a reply card: meaningful display name from `From:`,
- * or the email address itself when there is no display name or the display
- * name is meaningless (`no-reply`, `do-not-reply`, etc.).
- */
-const mailSenderOf = (
-  fromHeader: string | undefined,
-  fallbackFrom: string | null
-): string | null => {
-  if (fromHeader !== undefined) {
-    const bounded = fromHeader
-      .slice(0, homeBriefLimits.maxSenderLength + 280)
-      .trim();
-    if (bounded !== "") {
-      const angle = bounded.indexOf("<");
-      if (angle === -1) {
-        const addr = senderAddressOf(bounded);
-        if (addr !== null) {
-          return addr;
-        }
-        const display = shownLine(bounded, homeBriefLimits.maxSenderLength);
-        if (display !== null && !isMeaninglessSenderName(display)) {
-          return display;
-        }
-      } else {
-        const close = bounded.indexOf(">", angle + 1);
-        const display = shownLine(
-          bounded.slice(0, angle),
-          homeBriefLimits.maxSenderLength
-        );
-        if (display !== null && !isMeaninglessSenderName(display)) {
-          return display;
-        }
-        const inside =
-          close === -1
-            ? bounded.slice(angle + 1)
-            : bounded.slice(angle + 1, close);
-        const addr = senderAddressOf(inside);
-        if (addr !== null) {
-          return addr;
-        }
-      }
-    }
-  }
-  const fallbackAddr = senderAddressOf(fallbackFrom);
-  if (fallbackAddr !== null) {
-    return fallbackAddr;
-  }
-  return fallbackFrom === null
-    ? null
-    : personNameOf(fallbackFrom, homeBriefLimits.maxSenderLength);
-};
-
-/** The header lines the mail syncs start a message's text with. */
-const syncedHeader = /^(?:Format|From|To|Cc|Date|Subject|Link): /u;
-
-/** Unforgeable first header line written by Outlook's v2 mail sync. */
-const mailV2Format = "Format: mail-v2";
-
-/** Most header lines walked at the start of a synced mail payload. */
-const maxMailHeaderLines = 64;
-
-/** Most raw characters sliced from a synced `From:` header (`mailSenderOf` uses the same bound). */
-const maxFromHeaderRead = homeBriefLimits.maxSenderLength + 280;
-
-/** Most raw characters sliced from a synced `Link:` header before `safeUrlOn` rejects it. */
-const maxLinkHeaderRead = homeBriefLimits.maxUrlLength * 2;
-
-/** Most characters of a mail's body read: a mailing says how to leave it at its end. */
-const parsedMailBodyMax = 64_000;
-
-/** Parsed mail text: synced `From` and v2-verified `Link` headers plus bounded body without header lines. */
-interface ParsedMailText {
-  from: string | undefined;
-  /** Populated only from Outlook texts carrying `Format: mail-v2` first, so pre-v2 multiline subjects cannot spoof a Link line. */
-  link: string | undefined;
-  body: string;
-}
-
-/** End offset of the line starting at `start` (excluding a trailing `\r`). */
-const lineEndOf = (text: string, start: number, nl: number): number => {
-  const end = nl === -1 ? text.length : nl;
-  return end > start && text[end - 1] === "\r" ? end - 1 : end;
-};
-
-/** Advances past consecutive blank lines (empty or `\r`-only) starting at `start`. */
-const skipBlankLines = (text: string, start: number): number => {
-  let at = start;
-  while (at < text.length) {
-    const nl = text.indexOf("\n", at);
-    if (lineEndOf(text, at, nl) !== at) {
-      break;
-    }
-    at = nl === -1 ? text.length : nl + 1;
-  }
-  return at;
-};
-
-/** Bounded mail body prefix with CRLF normalized to LF, avoiding full-body line splitting. */
-const sliceMailBody = (text: string, start: number): string =>
-  text
-    .slice(start, start + parsedMailBodyMax)
-    .replaceAll("\r\n", "\n")
-    .replace(/\r$/u, "");
-
-/** Parses a leading plain-text mail header block without splitting the full body. */
-const parsePlainMailHeaders = (payload: string): ParsedMailText | null => {
-  let at = 0;
-  let count = 0;
-  let isV2 = false;
-  let from: string | undefined;
-  let link: string | undefined;
-  while (
-    at < payload.length &&
-    count < maxMailHeaderLines &&
-    syncedHeader.test(payload.slice(at, at + 16))
-  ) {
-    const nl = payload.indexOf("\n", at);
-    const lineEnd = lineEndOf(payload, at, nl);
-    if (count === 0 && lineEnd - at === mailV2Format.length) {
-      isV2 = payload.slice(at, lineEnd) === mailV2Format;
-    }
-    if (from === undefined && payload.startsWith("From: ", at)) {
-      const valueStart = at + "From: ".length;
-      from = payload.slice(
-        valueStart,
-        Math.min(lineEnd, valueStart + maxFromHeaderRead)
-      );
-    } else if (isV2 && payload.startsWith("Link: ", at)) {
-      const valueStart = at + "Link: ".length;
-      link =
-        lineEnd - valueStart <= maxLinkHeaderRead
-          ? payload.slice(valueStart, lineEnd)
-          : undefined;
-    }
-    count += 1;
-    at = nl === -1 ? payload.length : nl + 1;
-  }
-  if (count === 0) {
-    return null;
-  }
-  // Skip a single blank line separating headers from body.
-  if (at < payload.length) {
-    const nl = payload.indexOf("\n", at);
-    if (lineEndOf(payload, at, nl) === at) {
-      at = nl === -1 ? payload.length : nl + 1;
-    }
-  }
-  return { from, link, body: sliceMailBody(payload, at) };
-};
-
-/** Reads an optional `# <title>` heading plus opening backtick fence at the start of `payload`. */
-const openFenceOf = (
-  payload: string
-): { fence: string; contentStart: number } | null => {
-  let at = 0;
-  if (payload.startsWith("# ", at)) {
-    const nl = payload.indexOf("\n", at);
-    if (nl === -1) {
-      return null;
-    }
-    at = skipBlankLines(payload, nl + 1);
-  }
-  const fenceNl = payload.indexOf("\n", at);
-  if (fenceNl === -1) {
-    return null;
-  }
-  const fenceEnd = lineEndOf(payload, at, fenceNl);
-  const fenceLen = fenceEnd - at;
-  if (fenceLen < 3 || fenceLen > 64) {
-    return null;
-  }
-  const fence = payload.slice(at, fenceEnd);
-  return /^`{3,}$/u.test(fence) ? { fence, contentStart: fenceNl + 1 } : null;
-};
-
-/** Parses `htmlMarkdown`-extracted HTML Gmail (`# <title>` + fenced `<pre>` header block) without splitting the body. */
-const parseFencedMailText = (payload: string): ParsedMailText | null => {
-  const opened = openFenceOf(payload);
-  if (opened === null) {
-    return null;
-  }
-  const { fence: openFence, contentStart } = opened;
-  let at = contentStart;
-  let insideCount = 0;
-  let hasIdentifyingHeader = false;
-  let from: string | undefined;
-  let closed = false;
-  while (at < payload.length && insideCount <= maxMailHeaderLines) {
-    const nl = payload.indexOf("\n", at);
-    const lineEnd = lineEndOf(payload, at, nl);
-    if (
-      lineEnd - at === openFence.length &&
-      payload.slice(at, lineEnd) === openFence
-    ) {
-      at = nl === -1 ? payload.length : nl + 1;
-      closed = true;
-      break;
-    }
-    if (insideCount === maxMailHeaderLines) {
-      return null;
-    }
-    const head = payload.slice(at, Math.min(lineEnd, at + 16));
-    if (insideCount === 0 && !syncedHeader.test(head)) {
-      return null;
-    }
-    hasIdentifyingHeader ||=
-      head.startsWith("From: ") ||
-      head.startsWith("Date: ") ||
-      head.startsWith("Subject: ");
-    if (from === undefined && payload.startsWith("From: ", at)) {
-      const valueStart = at + "From: ".length;
-      from = payload.slice(
-        valueStart,
-        Math.min(lineEnd, valueStart + maxFromHeaderRead)
-      );
-    }
-    insideCount += 1;
-    at = nl === -1 ? payload.length : nl + 1;
-  }
-  if (!closed || insideCount === 0 || !hasIdentifyingHeader) {
-    return null;
-  }
-  return {
-    from,
-    link: undefined,
-    body: sliceMailBody(payload, skipBlankLines(payload, at)),
-  };
-};
-
-/**
- * Reads a synced mail's stored text after verifying `brain-sync.ts`'s exact
- * `${aboutTitle}\n\n` prefix, in either format the syncs produce:
- * - plain-text headers (`Format: mail-v2` optional first, then `From:`, `To:`,
- *   `Cc:`, `Date:`, `Subject:`, `Link:`) followed by a blank line and body
- *   (Outlook and plain-text Gmail); or
- * - `htmlMarkdown`-extracted HTML Gmail (`apps/core/src/files/extractor/html.ts`),
- *   where an optional `# <title>` heading precedes a fenced code block holding
- *   `mime.ts`'s `<pre>` headers, followed by the body.
- * When the `${aboutTitle}\n\n` prefix does not match (for instance a pre-v2
- * multiline title or a subject that changed between list and read), line 0 is
- * attacker-controlled `item.title`, so no headers (`Format: mail-v2`, `Link:`,
- * `From:`) are parsed from it. `Link:` is trusted only when the matched
- * payload starts with `Format: mail-v2`.
- */
-export const parseMailText = (
-  storedText: string,
-  aboutTitle: string
-): ParsedMailText => {
-  const { payload, matched } = syncedPayloadOf(storedText, aboutTitle);
-  if (!matched) {
-    return {
-      from: undefined,
-      link: undefined,
-      body: sliceMailBody(storedText, 0),
-    };
-  }
-  return (
-    parsePlainMailHeaders(payload) ??
-    parseFencedMailText(payload) ?? {
-      from: undefined,
-      link: undefined,
-      body: sliceMailBody(payload, 0),
-    }
-  );
-};
-
-/**
- * Today's and tomorrow's meetings of `connection`, at most `meetingsMax`,
- * as its calendar sync kept them: none that started before today, none
- * all day. Those the person accepted or organised (not `pending`) come
- * before invitations they haven't answered, each earliest first, as the
- * facts say no more: not when a meeting ends, nor whether they declined
- * it. `left`: how many events past those listed it holds, read or not, as
- * one not read may be all day until the calendar syncs say so in the
- * facts; and at least one more when pages were left unread.
- */
 type MeetingBriefEntry = Extract<HomeBriefEntry, { kind: "meeting" }>;
 
 const meetingEnded = (start: string | null, end: string | null, now: number) =>
@@ -1608,6 +1076,7 @@ export const expired = (entry: HomeBriefEntry, now: number): boolean =>
     ? meetingEnded(entry.at, entry.end, now)
     : typeof entry.expiresAt === "string" && Date.parse(entry.expiresAt) <= now;
 
+/** Timed meetings first, then unanswered invitations. Read the exact version for its description. */
 const meetingsOf = async (
   reader: OwnSyncedReader,
   connection: BriefConnection,
@@ -1617,18 +1086,31 @@ const meetingsOf = async (
   budget: Budget
 ): Promise<{ entries: MeetingBriefEntry[]; events: number; left: number }> => {
   const { listed, more } = await listEvents(reader, connection, day, budget);
-  const events = listed.filter(({ about }) => isEvent(about));
-  const sources = [
-    ...events.filter(({ about }) => isEvent(about) && !about.pending),
-    ...events.filter(({ about }) => isEvent(about) && about.pending),
-  ];
+  const upcoming: (AboutSource & { about: EventFacts })[] = [];
+  // Past and all-day events can establish contacts without spending a
+  // description read that could instead show an upcoming meeting.
+  for (const source of listed) {
+    const { about } = source;
+    if ("pending" in about) {
+      rememberAttendees(about, calendar);
+      if (
+        !about.allDay &&
+        !meetingEnded(about.at, about.end, day.now.getTime())
+      ) {
+        upcoming.push({ ...source, about });
+      }
+    }
+  }
+  const sources = upcoming.toSorted(
+    (a, b) => Number(a.about.pending) - Number(b.about.pending)
+  );
   const entries: MeetingBriefEntry[] = [];
   let read = 0;
   while (
     entries.length < meetingsMax &&
     read < Math.min(sources.length, perConnection.eventTexts)
   ) {
-    const turn: AboutSource[] = [];
+    const turn: typeof sources = [];
     while (
       turn.length < fewAtATime &&
       read + turn.length < Math.min(sources.length, perConnection.eventTexts) &&
@@ -1644,74 +1126,42 @@ const meetingsOf = async (
     }
     read += turn.length;
     // oxlint-disable-next-line no-await-in-loop -- a few at a time, until there are enough
-    const texts = await Promise.all(
-      turn.map(
-        async (source) =>
-          await reader.version({
-            source: source.source,
-            version: source.version,
-          })
-      )
+    const bodies = await Promise.all(
+      turn.map(async (source) => await bodyAsListed(reader, source))
     );
     for (const [index, source] of turn.entries()) {
       const { about } = source;
-      const text = texts[index];
-      // One whose text can't be read now can't be told from an all-day one.
-      if (!isEvent(about) || text === null || text === undefined) {
+      const readBody = bodies[index];
+      const line = shownLine(about.title);
+      if (
+        line === null ||
+        readBody === null ||
+        readBody === undefined ||
+        readBody === "changed"
+      ) {
         continue;
       }
-      const payload = calendarPayloadOf(text.text, about.title);
-      const line = saysAllDay(payload) ? null : shownLine(about.title);
-      if (line !== null) {
-        const startIso = new Date(about.at).toISOString();
-        // Hard cut at the reader: only v2 payloads starting with `Format: calendar-v2`
-        // are parsed for structured headers or description. Pre-v2 stored items
-        // give no people, no answer, no links, and no description until rewritten.
-        const v2 = isCalendarV2(payload);
-        const end = v2 ? endOf(payload, startIso) : null;
-        const { myResponse, attendees } = v2
-          ? meetingPeople(payload, about.pending, internal, calendar)
-          : { myResponse: null, attendees: [] };
-        if (meetingEnded(startIso, end, day.now.getTime())) {
-          continue;
-        }
-        if (v2) {
-          const joinUrl = joinUrlOf(payload);
-          entries.push({
-            kind: "meeting",
-            key: `event:${itemOf(source.source)}`,
-            text: line,
-            at: startIso,
-            end,
-            organizer: organizerOf(payload),
-            attendees,
-            myResponse,
-            pending: about.pending,
-            location: locationOf(payload, joinUrl),
-            joinUrl,
-            eventUrl: eventUrlOf(payload),
-            description: eventDescriptionOf(payload),
-            cites: [{ key: citeKeyOf(source), connectionId: connection.id }],
-          });
-        } else {
-          entries.push({
-            kind: "meeting",
-            key: `event:${itemOf(source.source)}`,
-            text: line,
-            at: startIso,
-            end: null,
-            organizer: null,
-            attendees: [],
-            myResponse: null,
-            pending: about.pending,
-            location: null,
-            joinUrl: null,
-            eventUrl: null,
-            description: null,
-            cites: [{ key: citeKeyOf(source), connectionId: connection.id }],
-          });
-        }
-      }
+      entries.push({
+        kind: "meeting",
+        key: `event:${itemOf(source.source)}`,
+        text: line,
+        at: new Date(about.at).toISOString(),
+        end: about.end,
+        organizer: personNameOf(
+          about.organizer,
+          homeBriefLimits.maxOrganizerLength
+        ),
+        attendees: attendeesOf(about, internal),
+        myResponse: about.myResponse,
+        pending: about.pending,
+        location: locationOf(about.location),
+        joinUrl:
+          safeUrlOn(about.joinUrl, isVideoUrl) ??
+          safeUrlOn(about.location, isVideoUrl),
+        eventUrl: safeUrlOn(about.eventUrl, isCalendarUrl),
+        description: eventDescriptionOf(readBody.body, about.html),
+        cites: [{ key: citeKeyOf(source), connectionId: connection.id }],
+      });
     }
   }
   const kept = entries.slice(0, meetingsMax);
@@ -1905,11 +1355,8 @@ const threadsOf = async (
     if (about.automated && theirs) {
       continue;
     }
-    const key =
-      about.thread === ""
-        ? `mail:${itemOf(source.source)}`
-        : // oxlint-disable-next-line no-await-in-loop -- preserve source order
-          `mail:${connection.id}/${await sha256Hex(about.thread)}`;
+    // oxlint-disable-next-line no-await-in-loop -- preserve source order
+    const key = await mailThreadKey(connection.id, about.thread, source.source);
     seen.add(key);
     if (!theirs && automatedMail(about)) {
       if (!human.has(key) && !answered.has(key)) {
@@ -2085,22 +1532,28 @@ const threadFingerprintOf = async (
   thread: Thread,
   contextHash: string,
   context: Pick<TriageContext, "focusRules" | "muteRules">
-): Promise<string> =>
-  await sha256Hex(
+): Promise<string> => {
+  const hash = await sha256Hex(
     JSON.stringify({
-      at: new Date(thread.latest.about.at).toISOString(),
+      about: thread.latest.about,
       latestCiteKey: thread.cites[0] ?? "",
       latestVersion: thread.latest.source.version,
       priorAnswered: thread.priorAnswered,
       preceding:
         thread.preceding === "sent"
           ? "sent"
-          : thread.preceding?.source.source.id,
+          : [
+              thread.preceding?.source.source.id,
+              thread.preceding?.source.version,
+              thread.preceding?.about,
+            ],
       previous: thread.priorHuman?.latest.source.version,
+      previousFacts: thread.priorHuman?.latest.about,
       previousKey: thread.priorHuman?.cites[0],
       notices: thread.notices?.map(({ latest }) => [
         latest.source.source.id,
         latest.source.version,
+        latest.about,
       ]),
       filing: [requestOf(thread).inInbox, requestOf(thread).category],
       preferences: [context.focusRules, context.muteRules].map((rules) =>
@@ -2111,6 +1564,8 @@ const threadFingerprintOf = async (
       contextHash,
     })
   );
+  return `${homeThreadPrefix}${hash}`;
+};
 
 /** A thread, and which state of it this is. */
 interface FingerprintedThread {
@@ -2328,7 +1783,8 @@ const isKnown = (relation: ReturnType<typeof relationOf>) =>
 
 /** A thread whose latest message was read, and what its sender wrote there. */
 interface ReadableThread extends FingerprintedThread {
-  parsed: ParsedMailText;
+  subject: string | null;
+  snippet: string | null;
   words: string;
   relation: ReturnType<typeof relationOf>;
 }
@@ -2336,7 +1792,7 @@ interface ReadableThread extends FingerprintedThread {
 /** A thread as the triage reads it, in at most `share` bytes of the request. */
 const shownThread = (
   id: string,
-  { thread, parsed, words, relation }: ReadableThread,
+  { thread, words, relation }: ReadableThread,
   own: ReadonlySet<string>,
   share: number
 ) => {
@@ -2348,7 +1804,7 @@ const shownThread = (
   const head = {
     id,
     sentAt: about.at,
-    from: mailSenderOf(parsed.from, about.from),
+    from: mailSenderOf(about),
     address: addressOf(about.from),
     toYou: to.some((address) => address !== null && own.has(address)),
     to: others.slice(0, recipientsMax),
@@ -2438,7 +1894,7 @@ const triageCardOf = (raw: Record<string, unknown>): HomeTriageCard | null => {
 const relatedOf = ({
   thread,
   fingerprint,
-  parsed,
+  subject,
 }: ReadableThread): RelatedThread => {
   const { about, source } = thread.latest;
   return {
@@ -2451,12 +1907,9 @@ const relatedOf = ({
     version: source.version,
     sentAt: new Date(about.at).toISOString(),
     address: addressOf(about.from),
-    from: mailSenderOf(parsed.from, about.from),
-    subject: shownLine(
-      redactMail(about.title, parsed.body),
-      homeBriefLimits.maxSubjectLength
-    ),
-    mailUrl: mailUrlOf(thread.connection, about.thread, parsed.link),
+    from: mailSenderOf(about),
+    subject,
+    mailUrl: mailUrlOf(thread.connection, about),
   };
 };
 
@@ -2482,9 +1935,53 @@ const joinedWith = (
     .slice(0, homeBriefLimits.maxRelated),
 });
 
+const mailSubjectOf = (title: string, body: string) =>
+  shownLine(
+    redactMail(title, body.slice(0, mailBodyMax)),
+    homeBriefLimits.maxSubjectLength
+  );
+
+const snippetOf = (words: string) =>
+  cutText(words, homeBriefLimits.maxSnippetLength) || null;
+
+/** Facts may refresh while the same text version is current. Do not draft
+ * with a different message, sender or body from the one on the card. */
+export const wordsAsWeighed = async (
+  entry: ReplyBriefEntry | RelatedThread,
+  {
+    about,
+    body,
+    source,
+  }: Pick<AboutSource, "about" | "source"> & { body: string }
+): Promise<string | null> => {
+  if (
+    !isMail(about) ||
+    about.sent === true ||
+    mailSenderOf(about) !== entry.from ||
+    mailSubjectOf(about.title, body) !== entry.subject
+  ) {
+    return null;
+  }
+  const at = new Date(about.at).toISOString();
+  const words = redactMail(ownWordsOf(body), about.title);
+  if ("cite" in entry) {
+    return at === entry.sentAt &&
+      addressOf(about.from) === entry.address &&
+      (await mailThreadKey(entry.cite.connectionId, about.thread, source)) ===
+        entry.key
+      ? words
+      : null;
+  }
+  return at === entry.latestAt &&
+    about.thread === entry.thread &&
+    snippetOf(words) === entry.snippet
+    ? words
+    : null;
+};
+
 /** What a card says of its own thread's latest message, read in `item`. */
 const messageOf = (
-  { thread, parsed, words }: ReadableThread,
+  { thread, subject, snippet }: ReadableThread,
   own: ReadonlySet<string>
 ) => {
   const { about, source } = thread.latest;
@@ -2500,13 +1997,10 @@ const messageOf = (
     people: [...new Set(people)]
       .filter((address) => !own.has(address))
       .slice(0, homeBriefLimits.maxPeople),
-    from: mailSenderOf(parsed.from, about.from),
-    subject: shownLine(
-      redactMail(about.title, parsed.body),
-      homeBriefLimits.maxSubjectLength
-    ),
-    mailUrl: mailUrlOf(thread.connection, about.thread, parsed.link),
-    snippet: cutText(words, homeBriefLimits.maxSnippetLength) || null,
+    from: mailSenderOf(about),
+    subject,
+    mailUrl: mailUrlOf(thread.connection, about),
+    snippet,
     messages: thread.messages,
     cites: citesOf(thread),
   };
@@ -3045,21 +2539,14 @@ const readMail = async (
   contacts: Contacts
 ) => {
   const { source, about } = thread.latest;
-  const text = await reader.version({
-    source: source.source,
-    version: source.version,
-  });
-  if (text === null) {
-    return null;
+  const read = await bodyAsListed(reader, source);
+  if (read === null || read === "changed") {
+    return read;
   }
-  const parsed = parseMailText(text.text, about.title);
-  const words = ownWordsOf(parsed.body);
+  const words = ownWordsOf(read.body);
   return {
     thread,
-    parsed: {
-      ...parsed,
-      from: parsed.from === undefined ? undefined : redactMail(parsed.from),
-    },
+    subject: mailSubjectOf(about.title, read.body),
     words,
     responder: automaticReply(words, about.title, about.automated),
     relation: relationOf(thread, contacts),
@@ -3083,7 +2570,12 @@ const readConversation = async (
     mailTurns(thread),
     async (turn) => await readMail(reader, turn, contacts)
   );
-  const visible = messages.filter((message) => message !== null);
+  if (messages.includes("changed")) {
+    return "changed";
+  }
+  const visible = messages.filter(
+    (message) => message !== null && message !== "changed"
+  );
   const candidate = thread.priorHuman ?? thread;
   const { preceding } = candidate;
   if (
@@ -3103,6 +2595,9 @@ const readConversation = async (
       },
       contacts
     );
+    if (prior === "changed") {
+      return "changed";
+    }
     if (prior !== null) {
       visible.unshift(prior);
     }
@@ -3112,7 +2607,10 @@ const readConversation = async (
 
 const filingVerdict = (
   listed: Thread,
-  { thread, responder }: NonNullable<Awaited<ReturnType<typeof readMail>>>,
+  {
+    thread,
+    responder,
+  }: Exclude<Awaited<ReturnType<typeof readMail>>, "changed" | null>,
   protection: ReturnType<typeof protectionOf>,
   card: KeptCard | undefined,
   human: boolean,
@@ -3172,6 +2670,10 @@ const readThreads = async (
   const results = await inTurns(scan, async (item) => {
     const { thread: listed } = item;
     const visible = await readConversation(reader, listed, contacts);
+    if (visible === "changed") {
+      // The sync queues another refresh. Leave the card out of this triage.
+      return { kind: "changed", item } as const;
+    }
     const human = visible.find(
       ({ thread, responder }) =>
         !responder && !automatedMail(thread.latest.about)
@@ -3186,7 +2688,7 @@ const readThreads = async (
     if (read === undefined) {
       return { kind: "gone", item } as const;
     }
-    const { thread, words, parsed, relation } = read;
+    const { thread, words, relation } = read;
     const { about } = thread.latest;
     const card = kept.find(({ entry }) => entry.key === thread.key);
     const verdict = filingVerdict(
@@ -3218,7 +2720,7 @@ const readThreads = async (
       needsNobody({
         automated: automatedMail(about),
         from: addressOf(about.from),
-        name: mailSenderOf(parsed.from, about.from),
+        name: mailSenderOf(about),
         subject: about.title,
         words,
         known: isKnown(relation),
@@ -3241,7 +2743,7 @@ const readThreads = async (
         : `${safe.slice(0, 800)}\nAutomated updates: ${context.join("\n")}`;
     return {
       kind: "eligible",
-      item: { ...item, ...read, words: text, rank },
+      item: { ...item, ...read, words: text, snippet: snippetOf(safe), rank },
     } as const;
   });
   const eligible = results.flatMap((result) =>
@@ -3254,6 +2756,11 @@ const readThreads = async (
     ),
     gone: results.flatMap((result) =>
       result.kind === "gone" ? [result.item] : []
+    ),
+    changed: new Set(
+      results.flatMap((result) =>
+        result.kind === "changed" ? [result.item.thread.key] : []
+      )
     ),
     unchanged: new Map(
       results.flatMap((result) =>
@@ -3292,7 +2799,7 @@ const toldOf = (
 interface Replies {
   replies: ReplyBriefEntry[];
   decisions: HomeBriefThreadDecision[];
-  /** The threads not weighed as they are now, for want of room. */
+  /** Threads left to weigh after a change or for want of room. */
   left: ReadonlySet<string>;
 }
 
@@ -3358,6 +2865,7 @@ const repliesOf = async (
     weighed,
     quiet: skipped,
     gone,
+    changed,
     unchanged,
   } = await readThreads(reader, pending, protection, contacts, kept);
   const quiet = [...filed, ...skipped];
@@ -3384,7 +2892,7 @@ const repliesOf = async (
       },
     };
     if (!read.has(entry.key)) {
-      (aside ? untold : open).push(now);
+      (aside || changed.has(entry.key) ? untold : open).push(now);
     } else if (wentOn.has(card)) {
       const item = byKey.get(entry.key);
       // With its message gone, the card goes too.
@@ -3442,7 +2950,10 @@ const repliesOf = async (
       ...settled.ignored.map((decision) => {
         const item = byKey.get(decision.threadKey);
         return item === undefined || protection.open(item.thread)
-          ? { ...decision, fingerprint: `protected:${decision.fingerprint}` }
+          ? {
+              ...decision,
+              fingerprint: `protected:${decision.fingerprint}`,
+            }
           : decision;
       }),
       ...quiet.map((item) =>
@@ -3454,7 +2965,7 @@ const repliesOf = async (
         )
       ),
       ...gone.map(ignored),
-      ...closed.map((key) => ignoredAs(key, "closed")),
+      ...closed.map((key) => ignoredAs(key, `${homeThreadPrefix}closed`)),
       ...cards.flatMap(({ entry, fingerprint }): HomeBriefThreadDecision[] => {
         const before = cachedThreads.get(entry.key);
         return before?.fingerprint === fingerprint &&

@@ -1,4 +1,5 @@
 import { mailAbout } from "@grasp-os/runtime/connector";
+import { addressesOf } from "@grasp-os/runtime/connector/mail-addresses";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import type { BriefItem } from "@grasp-os/shared/waiting";
@@ -152,6 +153,7 @@ export const syncedMail = async (
     mail: { thread, from, to = mailbox, subject: about, body, autoSubmitted },
   }: { id: string; at: number; mail: Mail }
 ): Promise<void> => {
+  const [sender] = addressesOf(from);
   const facts = mailAbout(
     {
       at,
@@ -160,8 +162,10 @@ export const syncedMail = async (
       sent: from === mailbox,
       inInbox: from !== mailbox,
       category: null,
-      // Its address alone, as the mail syncs read it.
-      from: /<(?<address>[^>]+)>/u.exec(from)?.groups?.address ?? from,
+      from: sender?.address ?? null,
+      fromName: sender?.name ?? null,
+      link: null,
+      bodyLength: body.length,
       to: [to],
     },
     autoSubmitted === undefined

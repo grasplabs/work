@@ -1,4 +1,5 @@
 import {
+  brainContentVersion,
   brainItem,
   mailAbout,
   fromBase64,
@@ -388,7 +389,9 @@ const itemsOf = (
     {
       ...common,
       id: message.id,
-      version: [message.id, ...mailLabels(message.labelIds)].join(":"),
+      version: brainContentVersion(
+        [message.id, ...mailLabels(message.labelIds)].join(":")
+      ),
       title: headerOf(headers, "Subject") ?? "",
       partOf: null,
     },
@@ -807,19 +810,24 @@ const bodyOf = async (
     return { content: null, requests: requested };
   }
   const headers = payload?.headers ?? [];
+  const { content, bodyLength } = messageContent(payload, bodies);
+  const [from] = addressesOf(headerOf(headers, "From"));
   const about = mailAbout(
     {
       at: Number(message.internalDate),
       thread: message.threadId ?? "",
       ...mailFacts(message.labelIds),
-      from: addressesOf(headerOf(headers, "From"))[0]?.address ?? null,
+      from: from?.address ?? null,
+      fromName: from?.name ?? null,
+      link: null,
+      bodyLength,
       to: addressesOf(headerOf(headers, "To")).map(({ address }) => address),
       title: headerOf(headers, "Subject") ?? "",
     },
     headers
   );
   return {
-    content: messageContent(payload, bodies),
+    content,
     requests: requested,
     about,
   };

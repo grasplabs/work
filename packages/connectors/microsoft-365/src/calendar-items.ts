@@ -1,4 +1,11 @@
-import { brainItem, sync, ToolError, v } from "@grasp-os/sdk/connector";
+import {
+  brainContentVersion,
+  brainItem,
+  eventAbout,
+  sync,
+  ToolError,
+  v,
+} from "@grasp-os/sdk/connector";
 import type {
   Api,
   BrainContent,
@@ -429,13 +436,6 @@ const myResponseOf = (each: CalendarEvent): string => {
 /** Folds line breaks to spaces so no header value can forge another header line. */
 const oneLine = (value: string): string => value.replaceAll(/[\r\n]+/gu, " ");
 
-/**
- * Format version of `textOf`: folded into `item.version` so bumping it
- * whenever the written header lines change makes the next relist see every
- * stored event as changed and rewrite its text once.
- */
-const textFormatVersion = "v2";
-
 /** An event's text: its lines, then its body as text. */
 const textOf = (each: CalendarEvent, repeats: string): string => {
   const lines: [string, string][] = [
@@ -492,8 +492,7 @@ const itemOf = (owner: string, each: FeedEntry) => {
   return {
     id: each.id,
     kind: "event" as const,
-    // Moves with every change of the event and whenever `textFormatVersion` bumps.
-    version: rawVersion === "" ? "" : `${textFormatVersion}:${rawVersion}`,
+    version: brainContentVersion(rawVersion),
     changedAt: each.lastModifiedDateTime ?? "",
     title: oneLine(each.subject ?? ""),
     readers: [{ kind: "account" as const, id: owner }],
@@ -698,6 +697,41 @@ const isPathSegment = (id: string): boolean => {
   return !(checked instanceof Promise) && checked.issues === undefined;
 };
 
+const factsOf = (found: CalendarEvent) => {
+  // Graph supplies a local dateTime in the zone requested by eventPrefer.
+  const start = Date.parse(`${found.start?.dateTime ?? ""}Z`);
+  const pending =
+    found.type === "singleInstance" &&
+    found.isAllDay === false &&
+    found.isOrganizer === false &&
+    found.responseRequested !== false &&
+    found.responseStatus?.response === "notResponded";
+  return eventAbout({
+    at: start,
+    end: Date.parse(`${found.end?.dateTime ?? ""}Z`),
+    allDay: found.isAllDay === true,
+    title: oneLine(found.subject ?? ""),
+    bodyLength: found.body?.content?.length ?? 0,
+    html: false,
+    pending,
+    organizer: found.organizer?.emailAddress ?? null,
+    attendees: (found.attendees ?? []).flatMap((attendee) =>
+      attendee?.emailAddress
+        ? [
+            {
+              ...attendee.emailAddress,
+              response: attendee.status?.response,
+            },
+          ]
+        : []
+    ),
+    myResponse: myResponseOf(found),
+    location: found.location?.displayName,
+    joinUrl: found.onlineMeeting?.joinUrl,
+    eventUrl: found.webLink,
+  });
+};
+
 /**
  * An event's content: its text, or none once it is cancelled or gone
  * (404), or past what connect's egress reads of one answer, which no
@@ -737,26 +771,11 @@ const contentOf = async (
     repeats = await repeatsOfSeries(read.api, master);
     read.repeats.set(master, repeats);
   }
-  // Graph supplies a local dateTime in the zone requested by eventPrefer.
-  const start = Date.parse(`${found.start?.dateTime ?? ""}Z`);
-  const pending =
-    found.type === "singleInstance" &&
-    found.isAllDay === false &&
-    found.isOrganizer === false &&
-    found.responseRequested !== false &&
-    found.responseStatus?.response === "notResponded";
+  const about = factsOf(found);
   return {
     id,
     content: { type: "text", text: textOf(found, repeats) },
-    ...(Number.isFinite(start)
-      ? {
-          about: {
-            at: new Date(start).toISOString(),
-            title: oneLine(found.subject ?? ""),
-            pending,
-          },
-        }
-      : {}),
+    ...(about === undefined ? {} : { about }),
   };
 };
 

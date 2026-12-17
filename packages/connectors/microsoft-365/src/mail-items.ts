@@ -1,4 +1,5 @@
 import {
+  brainContentVersion,
   brainItem,
   mailAbout,
   sync,
@@ -843,20 +844,12 @@ type Item = InferInput<typeof brainItem>;
 const oneLine = (value: string): string =>
   value.replaceAll(/[\r\n]+/gu, " ").trim();
 
-/**
- * Version of `textOf`'s written text format, folded into `item.version` for
- * message items (not attachments). Bump whenever header lines or formatting
- * written by `textOf` change so the next relist sees already-synced messages
- * as changed and re-writes them in the new format.
- */
-const textFormatVersion = "v2";
-
 const itemsOf = (place: string, owner: string, entry: Entry): Item[] => {
   const rawVersion = entry.changeKey ?? entry.lastModifiedDateTime ?? "";
   const message: Item = {
     id: keyIn(place, entry.id),
     kind: "mail",
-    version: rawVersion === "" ? "" : `${textFormatVersion}:${rawVersion}`,
+    version: brainContentVersion(rawVersion),
     changedAt: entry.lastModifiedDateTime ?? "",
     title: oneLine(entry.subject ?? ""),
     readers: [{ kind: "account", id: owner }],
@@ -1202,6 +1195,27 @@ const bytesOf = (content: BrainContent["content"]): number =>
 /** What an item's content takes as JSON besides its text or base64: its ID, type, keys. */
 const contentOverheadBytes = 1024;
 
+const factsOf = (found: Message, place: string) =>
+  mailAbout(
+    {
+      at: Date.parse(found.receivedDateTime ?? ""),
+      thread: found.conversationId ?? "",
+      sent: place === sentItems ? true : null,
+      inInbox: place === inbox,
+      // Graph's Other includes personal mail outside the focused view.
+      category: found.inferenceClassification === "focused" ? "primary" : null,
+      from: found.from?.emailAddress?.address ?? null,
+      fromName: found.from?.emailAddress?.name ?? null,
+      link: found.webLink ?? null,
+      bodyLength: found.body?.content?.length ?? 0,
+      to: (found.toRecipients ?? []).map(
+        (recipient) => recipient?.emailAddress?.address ?? ""
+      ),
+      title: oneLine(found.subject ?? ""),
+    },
+    found.internetMessageHeaders ?? []
+  );
+
 /** A message's text, or none (`noContent`). */
 const messageContent = async (
   api: Api,
@@ -1226,22 +1240,7 @@ const messageContent = async (
   if (size > maxReadBytes) {
     return { content: null, requests: 1 };
   }
-  const about = mailAbout(
-    {
-      at: Date.parse(found.receivedDateTime ?? ""),
-      thread: found.conversationId ?? "",
-      sent: place === sentItems ? true : null,
-      inInbox: place === inbox,
-      // Graph's Other includes personal mail outside the focused view.
-      category: found.inferenceClassification === "focused" ? "primary" : null,
-      from: found.from?.emailAddress?.address ?? null,
-      to: (found.toRecipients ?? []).map(
-        (recipient) => recipient?.emailAddress?.address ?? ""
-      ),
-      title: oneLine(found.subject ?? ""),
-    },
-    found.internetMessageHeaders ?? []
-  );
+  const about = factsOf(found, place);
   return { content: size > room ? "later" : content, requests: 1, about };
 };
 

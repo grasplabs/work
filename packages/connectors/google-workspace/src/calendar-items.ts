@@ -1,4 +1,11 @@
-import { brainItem, sync, ToolError, v } from "@grasp-os/sdk/connector";
+import {
+  brainContentVersion,
+  brainItem,
+  eventAbout,
+  sync,
+  ToolError,
+  v,
+} from "@grasp-os/sdk/connector";
 import type {
   Api,
   BrainContent,
@@ -287,13 +294,6 @@ const line = (label: string, value: string | null | undefined): string[] => {
   return clean === "" ? [] : [`${label}: ${clean}`];
 };
 
-/**
- * Format version of `textOf`: folded into `item.version` so bumping it
- * whenever the written header lines change makes the next relist see every
- * stored event as changed and rewrite its text once.
- */
-const textFormatVersion = "v2";
-
 /** An event's text: what people read of it in their calendar. */
 const textOf = (each: CalendarEvent): string =>
   [
@@ -344,8 +344,7 @@ const itemOf = (owner: string, each: Listed) => {
   return {
     id: each.id,
     kind: "event" as const,
-    // Moves with every change of the event and whenever `textFormatVersion` bumps.
-    version: rawVersion === "" ? "" : `${textFormatVersion}:${rawVersion}`,
+    version: brainContentVersion(rawVersion),
     changedAt: updated,
     title: oneLine(each.summary ?? ""),
     readers: [{ kind: "account" as const, id: owner }],
@@ -458,6 +457,38 @@ const isPending = (read: CalendarEvent): boolean =>
   read.attendees?.find((person) => person?.self === true)?.responseStatus ===
     "needsAction";
 
+const factsOf = (read: CalendarEvent) =>
+  eventAbout({
+    at: Date.parse(read.start?.dateTime ?? read.start?.date ?? ""),
+    end: Date.parse(read.end?.dateTime ?? read.end?.date ?? ""),
+    allDay: Boolean(read.start?.date),
+    title: oneLine(read.summary ?? ""),
+    bodyLength: read.description?.length ?? 0,
+    html: true,
+    pending: isPending(read),
+    organizer: read.organizer
+      ? {
+          name: read.organizer.displayName,
+          address: read.organizer.email,
+        }
+      : null,
+    attendees: (read.attendees ?? []).flatMap((attendee) =>
+      attendee
+        ? [
+            {
+              name: attendee.displayName,
+              address: attendee.email,
+              response: attendee.responseStatus,
+            },
+          ]
+        : []
+    ),
+    myResponse: myResponseOf(read),
+    location: read.location,
+    joinUrl: videoCallOf(read),
+    eventUrl: read.htmlLink,
+  });
+
 /**
  * An event's content: its text, or none once it is cancelled or gone
  * (Google answers 404, or 410 `deleted`, for an event deleted for good).
@@ -479,19 +510,11 @@ const contentOf = async (api: Api, id: string): Promise<BrainContent> => {
     if (read.status === "cancelled") {
       return { id, content: null };
     }
-    const start = Date.parse(read.start?.dateTime ?? read.start?.date ?? "");
+    const about = factsOf(read);
     return {
       id,
       content: { type: "text", text: textOf(read) },
-      ...(Number.isFinite(start)
-        ? {
-            about: {
-              at: new Date(start).toISOString(),
-              title: oneLine(read.summary ?? ""),
-              pending: isPending(read),
-            },
-          }
-        : {}),
+      ...(about === undefined ? {} : { about }),
     };
   } catch (error) {
     // Gone for good (404, or a 410 `deleted`), or past what connect's

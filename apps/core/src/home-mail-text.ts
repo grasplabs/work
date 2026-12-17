@@ -56,13 +56,21 @@ const unquoted = (lines: readonly string[]): string =>
     .replaceAll(/\n{3,}/gu, "\n\n")
     .trim();
 
+/** Read enough of the body to see mailing footers while bounding the work per message. */
+export const mailBodyMax = 64_000;
+
 /**
  * A mail's own words: what stands above the first message it quotes, with
  * no quoted line. One that answers below its quote keeps what it wrote
  * there, and one that only passes a message on keeps that message.
  */
-export const ownWordsOf = (body: string): string => {
-  const lines = body.split(/\r?\n/u);
+export const ownWordsOf = (text: string): string => {
+  const body = text
+    .slice(0, mailBodyMax)
+    .replaceAll("\r\n", "\n")
+    .replace(/\r$/u, "")
+    .toWellFormed();
+  const lines = body.split("\n");
   const quote = lines.findIndex((_, at) => opensQuote(lines, at));
   if (quote === -1) {
     return unquoted(lines) || body.trim();
