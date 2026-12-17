@@ -857,8 +857,7 @@ export const prepareBuiltIn = async (
 export const canDropClient = (
   row: Pick<ConnectorRow, "registration"> | undefined,
   grasp: GraspClient | undefined
-): boolean =>
-  grasp !== undefined && row?.registration === "preregistered";
+): boolean => grasp !== undefined && row?.registration === "preregistered";
 
 /**
  * Has a built-in sign in with Grasp's app again, for an admin, in place of
