@@ -208,28 +208,55 @@ const candidatesOf = (
   })),
 ];
 
-/** Someone it is shared with, for whoever only looks: their name and role. */
-const MemberRow = ({
-  name,
-  member,
+/** Current access, without controls for granting or changing roles. */
+const MemberList = ({
+  members,
+  named,
+  onRemove,
 }: {
-  name: string;
-  member: SubjectMember;
-}) => (
-  <Item size="sm">
-    <ItemMedia>
-      <Mark name={member.name ?? name} type={member.type} />
-    </ItemMedia>
-    <ItemContent>
-      <ItemTitle>{name}</ItemTitle>
-    </ItemContent>
-    <ItemActions>
-      <Text as="span" color="muted" size="sm">
-        {roleLabel(member.role)}
-      </Text>
-    </ItemActions>
-  </Item>
-);
+  members: readonly SubjectMember[];
+  named: (member: SubjectMember) => string;
+  onRemove?: (member: SubjectMember) => void;
+}) => {
+  const { t } = useLingui();
+  return members.length === 0 ? null : (
+    <ItemGroup aria-label={t`Shared with`}>
+      {members.map((member, at) => {
+        const name = named(member);
+        return (
+          <Fragment key={keyOf(member)}>
+            {at === 0 ? null : <ItemSeparator />}
+            <Item size="sm">
+              <ItemMedia>
+                <Mark name={member.name ?? name} type={member.type} />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>{name}</ItemTitle>
+              </ItemContent>
+              <ItemActions>
+                <Text as="span" color="muted" size="sm">
+                  {roleLabel(member.role)}
+                </Text>
+                {onRemove === undefined ? null : (
+                  <Button
+                    aria-label={t`Remove ${name}`}
+                    onClick={() => {
+                      onRemove(member);
+                    }}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {t`Remove`}
+                  </Button>
+                )}
+              </ItemActions>
+            </Item>
+          </Fragment>
+        );
+      })}
+    </ItemGroup>
+  );
+};
 
 /**
  * Sharing, for its builders, on Share access: who it is shared with at
@@ -238,6 +265,7 @@ const MemberRow = ({
  * Taking someone off asks first.
  */
 const ShareWith = ({
+  removeOnly = false,
   subject,
   owner,
   members,
@@ -245,6 +273,7 @@ const ShareWith = ({
   onChanged,
 }: {
   subject: ChatSubject;
+  removeOnly?: boolean;
   /** Its owner, who needs no share and isn't offered. */
   owner: string;
   members: readonly SubjectMember[];
@@ -256,11 +285,13 @@ const ShareWith = ({
   const router = useRouter();
   const words = useMemberWords();
   const { failure, run } = useCoreAction();
-  const scope = `${subject.kind}:${subject.id}`;
+  const scope = `${subject.kind}:${subject.id}/${removeOnly}`;
   const offered = useCoreRead(
     scope,
     async (session) =>
-      await membersOf(session, subject.kind).candidates(subject.id),
+      removeOnly
+        ? { people: [], teams: [] }
+        : await membersOf(session, subject.kind).candidates(subject.id),
     scope
   );
   const [removing, setRemoving] = useState<SubjectMember>();
@@ -292,51 +323,58 @@ const ShareWith = ({
   const gone = removing === undefined ? "" : named(removing);
   return (
     <>
-      <ShareAccess
-        candidates={
-          offered?.state === "ready"
-            ? candidatesOf(offered.data, owner, apart, words)
-            : []
-        }
-        failedLabel={t`Couldn't share`}
-        levels={roles.map((role) => ({ value: role, label: roleLabel(role) }))}
-        listLabel={t`Shared with`}
-        members={members.map((member) => ({
-          id: keyOf(member),
-          name: named(member),
-          ...(member.guest === true ? { note: words.guest } : {}),
-          kind: member.type === "team" ? ("group" as const) : member.type,
-          level: member.role,
-        }))}
-        onAdd={async (ids, level) => {
-          const role = roles.find((each) => each === level) ?? "user";
-          const refs = ids.flatMap((id) => {
-            const ref = refOf(id);
-            return ref === undefined ? [] : [ref];
-          });
-          const done = await change(async (api) => {
-            for (const ref of refs) {
-              // oxlint-disable-next-line no-await-in-loop -- one share at a time, in the order picked
-              await api.add(subject.id, { ...ref, role });
+      {removeOnly ? (
+        <MemberList members={members} named={named} onRemove={setRemoving} />
+      ) : (
+        <ShareAccess
+          candidates={
+            offered?.state === "ready"
+              ? candidatesOf(offered.data, owner, apart, words)
+              : []
+          }
+          failedLabel={t`Couldn't share`}
+          levels={roles.map((role) => ({
+            value: role,
+            label: roleLabel(role),
+          }))}
+          listLabel={t`Shared with`}
+          members={members.map((member) => ({
+            id: keyOf(member),
+            name: named(member),
+            ...(member.guest === true ? { note: words.guest } : {}),
+            kind: member.type === "team" ? ("group" as const) : member.type,
+            level: member.role,
+          }))}
+          onAdd={async (ids, level) => {
+            const role = roles.find((each) => each === level) ?? "user";
+            const refs = ids.flatMap((id) => {
+              const ref = refOf(id);
+              return ref === undefined ? [] : [ref];
+            });
+            const done = await change(async (api) => {
+              for (const ref of refs) {
+                // oxlint-disable-next-line no-await-in-loop -- one share at a time, in the order picked
+                await api.add(subject.id, { ...ref, role });
+              }
+            });
+            if (!done) {
+              throw new Error("Not shared.");
             }
-          });
-          if (!done) {
-            throw new Error("Not shared.");
-          }
-        }}
-        onLevelChange={(id, level) => {
-          const ref = refOf(id);
-          const role = roles.find((each) => each === level);
-          if (ref !== undefined && role !== undefined) {
-            void change(
-              async (api) => await api.add(subject.id, { ...ref, role })
-            );
-          }
-        }}
-        onRemove={(id) => {
-          setRemoving(members.find((member) => keyOf(member) === id));
-        }}
-      />
+          }}
+          onLevelChange={(id, level) => {
+            const ref = refOf(id);
+            const role = roles.find((each) => each === level);
+            if (ref !== undefined && role !== undefined) {
+              void change(
+                async (api) => await api.add(subject.id, { ...ref, role })
+              );
+            }
+          }}
+          onRemove={(id) => {
+            setRemoving(members.find((member) => keyOf(member) === id));
+          }}
+        />
+      )}
       {offered !== undefined && offered.state !== "ready" ? (
         <Alert variant="destructive">
           <AlertTitle>{t`Who to share with couldn't be read. Try again in a moment.`}</AlertTitle>
@@ -577,18 +615,17 @@ export const ShareMembersAccess = ({
  * Sharing, in an App's or a workflow's settings: who opens it, its owner
  * and the admins, who build it, and the people and teams it is shared
  * with, each as a user or a builder, read again after each change
- * made here. Whoever may change it (`editable`) shares it, changes a role
- * and unshares it; everyone else only sees with whom.
+ * made here. An owner or admin without source access can still revoke shares.
  */
 export const Sharing = ({
   subject,
   owner,
-  editable,
+  mode,
   identity,
 }: {
   subject: ChatSubject;
   owner: string;
-  editable: boolean;
+  mode: "edit" | "remove" | "view";
   identity: Pick<Identity, "userId">;
 }) => {
   const { t } = useLingui();
@@ -634,7 +671,9 @@ export const Sharing = ({
         </CardHeader>
         <CardContent>
           <div {...stylex.props(styles.section)}>
-            {editable ? (
+            {mode === "view" ? (
+              <MemberList members={members} named={named} />
+            ) : (
               <ShareWith
                 members={members}
                 named={named}
@@ -642,23 +681,14 @@ export const Sharing = ({
                   setChanges((before) => before + 1);
                 }}
                 owner={owner}
+                removeOnly={mode === "remove"}
                 subject={subject}
               />
-            ) : null}
+            )}
             {members.length === 0 ? (
               <Text color="muted" size="sm">
                 {t`It isn’t shared with anyone.`}
               </Text>
-            ) : null}
-            {!editable && members.length > 0 ? (
-              <ItemGroup aria-label={t`Shared with`}>
-                {members.map((member, at) => (
-                  <Fragment key={keyOf(member)}>
-                    {at === 0 ? null : <ItemSeparator />}
-                    <MemberRow member={member} name={named(member)} />
-                  </Fragment>
-                ))}
-              </ItemGroup>
             ) : null}
           </div>
         </CardContent>

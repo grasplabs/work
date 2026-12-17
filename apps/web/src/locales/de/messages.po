@@ -18745,6 +18745,7 @@ msgstr "Heute erinnert"
 #: src/apps/data-model-changes.tsx
 #: src/apps/field-editor.tsx
 #: src/drafts/share-access.tsx
+#: src/drafts/sharing.tsx
 #: src/interview/transcript-looks.tsx
 #: src/interview/transcript.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -18776,6 +18777,7 @@ msgstr "{model} aus den Favoriten entfernen"
 #: src/activity/audit-event.tsx
 #: src/brain/upload-files-dialog.tsx
 #: src/chat/chat-files.tsx
+#: src/drafts/sharing.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx

@@ -56,7 +56,7 @@ const billing: ListedConnection = {
 const fakeCore = (role: ViewedApp["role"], owner = "user-1") => {
   const calls: string[] = [];
   /** Reads can lose their connection or their access to the App. */
-  const state = { unreachable: false, unreadable: false };
+  const state = { unreachable: false, unreadable: false, candidateReads: 0 };
   let members: SubjectMember[] = [
     {
       type: "person",
@@ -110,8 +110,10 @@ const fakeCore = (role: ViewedApp["role"], owner = "user-1") => {
       answerers: async () =>
         await Promise.resolve([{ id: "user-1", name: "Ada" }]),
       members: {
-        candidates: async () =>
-          await Promise.resolve({ people: [], teams: [] }),
+        candidates: async () => {
+          state.candidateReads += 1;
+          return await Promise.resolve({ people: [], teams: [] });
+        },
         list: async () => {
           await Promise.resolve();
           if (state.unreachable) {
@@ -459,14 +461,18 @@ describe(AppSettings, () => {
     expect({
       back: document.querySelector("a")?.getAttribute("href"),
       warning: document.body.textContent.includes("You can manage this App"),
-      sharing: button("Access for Ann") !== undefined,
+      remove: button("Remove Ann") !== undefined,
+      changeRole: button("Access for Ann"),
+      add: button("Add"),
       section: sections(),
       name: nameField(),
       reset: button("Reset data"),
     }).toStrictEqual({
       back: "/apps",
       warning: true,
-      sharing: true,
+      remove: true,
+      changeRole: undefined,
+      add: undefined,
       section: [],
       name: null,
       reset: undefined,
@@ -478,14 +484,18 @@ describe(AppSettings, () => {
       "Restoring brings the published version back online"
     );
     expect(button("Delete")).toBeDefined();
+    await press("Remove Ann");
+    await press("Stop sharing");
     await press("Restore");
     expect({
       calls: fake.calls,
-      sharing: button("Access for Ann") !== undefined,
+      empty: document.body.textContent.includes("It isn’t shared with anyone."),
+      candidateReads: fake.state.candidateReads,
       warning: document.body.textContent.includes("You can manage this App"),
     }).toStrictEqual({
-      calls: ["archive", "restore"],
-      sharing: true,
+      calls: ["archive", "unshare user-ann", "restore"],
+      empty: true,
+      candidateReads: 0,
       warning: true,
     });
   });

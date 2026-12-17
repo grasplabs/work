@@ -848,21 +848,6 @@ const General = ({
 
 // --- Sharing -------------------------------------------------------------
 
-const AppSharing = ({
-  app,
-  identity,
-}: {
-  app: ViewedApp;
-  identity: Identity;
-}) => (
-  <Sharing
-    editable={sharesApp(app)}
-    identity={identity}
-    owner={app.owner}
-    subject={{ kind: "app", id: app.id }}
-  />
-);
-
 /** Only controls that work without reading the App or any of its versions. */
 export const AppManagement = ({
   app,
@@ -881,7 +866,12 @@ export const AppManagement = ({
             {t`You can manage this App, but Grasp can’t confirm access to all its data sources. Try again, then check your teams and connected accounts.`}
           </AlertDescription>
         </Alert>
-        <AppSharing app={app} identity={identity} />
+        <Sharing
+          identity={identity}
+          owner={app.owner}
+          subject={{ kind: "app", id: app.id }}
+          mode="remove"
+        />
         <DangerZone app={app} identity={identity} />
       </div>
     </div>
@@ -1069,7 +1059,14 @@ const SectionBody = ({
     );
   }
   if (section === "sharing") {
-    return <AppSharing app={app} identity={identity} />;
+    return (
+      <Sharing
+        identity={identity}
+        owner={app.owner}
+        subject={{ kind: "app", id: app.id }}
+        mode={sharesApp(app) ? "edit" : "view"}
+      />
+    );
   }
   if (section === "history") {
     return (
