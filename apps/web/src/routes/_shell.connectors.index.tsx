@@ -318,13 +318,10 @@ const Kinds = ({
   }));
   const many = kinds.filter(({ apps }) => apps.length > 1);
   const alone = kinds.flatMap(({ apps }) => (apps.length === 1 ? apps : []));
-  const rest =
-    many.length === 0
-      ? t({ message: "Connectors", context: "every other connector" })
-      : t({
-          message: "More connectors",
-          context: "connectors of kinds with one",
-        });
+  const rest = t({
+    message: "More connectors",
+    context: "connectors of kinds with one",
+  });
   return (
     <>
       {many.map(({ group, apps }) => {

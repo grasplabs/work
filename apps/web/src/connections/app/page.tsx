@@ -505,7 +505,7 @@ const Accounts = ({
       <p id={id} {...stylex.props(styles.kicker)}>
         {words.connectedAccounts(accounts.length)}
       </p>
-      <ul aria-label={words.connection} {...stylex.props(styles.accounts)}>
+      <ul aria-labelledby={id} {...stylex.props(styles.accounts)}>
         {accounts.map((each) => (
           <AccountRow
             key={each.id ?? each.signedInAs ?? each.account}

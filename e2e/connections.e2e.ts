@@ -18,7 +18,7 @@ import { toastSaying } from "./said.ts";
 /** The row for `connection` among the accounts on its integration's page. */
 const rowOf = (page: Page, { account }: SeededConnection): Locator =>
   page
-    .getByRole("list", { name: "Connection", exact: true })
+    .getByRole("list", { name: /^Connected accounts?$/u })
     .getByRole("listitem")
     .filter({ hasText: account });
 
