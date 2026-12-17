@@ -156,7 +156,7 @@ describe(
       // What it returns ("held:" or "none:" then the marker) is put
       // together as it runs: the code's own text never holds it.
       const holdsConnections = codeStep(
-        `let held = false; try { held = tools.connectionsList !== undefined; } catch {} return [held ? "held" : "none", "${marker}"].join(":");`
+        `let held = false; try { held = tools.connectionsList !== undefined; } catch {} return [held ? "held" : "none", "${marker}", JSON.stringify(await tools.skillsSelect({ task: "depot" }))].join(":");`
       );
       const ann = await teamsMember(
         idp,
@@ -219,7 +219,7 @@ describe(
           own: sent.includes(`Depot ${depot} keeps Ann's own note`),
           ownMemory: sent.includes(ownMemory),
           userMd: sent.includes(userMarker),
-          ownSkill: sent.includes(`- ${skill} (person`),
+          ownSkill: sent.includes(skill),
           connections: sent.includes(`held:${marker}`),
           ran,
           ...(ran

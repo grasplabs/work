@@ -505,6 +505,43 @@ const answers = (message: Message): boolean =>
   (message.stopReason === "stop" || message.stopReason === "length");
 
 /**
+ * A direct skill call can repeat a card selected on an earlier turn.
+ * Its arguments precede the result, so find the matching calls before
+ * editing the context. Keep the IDs that pair calls with their results.
+ */
+const withheldSkillCalls = (view: ContextView, withheld: ReadonlySet<string>) =>
+  new Set(
+    view.messages.flatMap((message) => {
+      if (
+        message.role !== "toolResult" ||
+        (message.toolName !== "skillsRead" &&
+          message.toolName !== "skillsSelect")
+      ) {
+        return [];
+      }
+      const run = resultRunId(message);
+      return run !== undefined && withheld.has(run) ? [message.toolCallId] : [];
+    })
+  );
+
+const maskSkillArguments = (
+  message: Message,
+  calls: ReadonlySet<string>
+): Message => {
+  if (message.role !== "assistant" || calls.size === 0) {
+    return message;
+  }
+  return {
+    ...message,
+    content: message.content.map((block) =>
+      block.type === "toolCall" && calls.has(block.id)
+        ? { type: block.type, id: block.id, name: block.name, arguments: {} }
+        : block
+    ),
+  };
+};
+
+/**
  * pi's edits that keep `withheld`'s runs out of `view`, the context as the
  * model reads it now, each replacing what one entry gives the model: the
  * result of each run in it, a code step's or a part of a run's (`runPart`:
@@ -544,6 +581,7 @@ const editsFor = (
   cut: CutRuns
 ): ContextEdit[] => {
   const edits: ContextEdit[] = [];
+  const skillCalls = withheldSkillCalls(view, withheld);
   const kept = new Set<string>();
   // Read as a note with no answer of the model's after it yet: the next
   // it writes read it, whatever question comes first.
@@ -581,7 +619,7 @@ const editsFor = (
         unanswered &&= !answers(message);
         messages.push(withheldAssistant(message));
       } else {
-        messages.push(message);
+        messages.push(maskSkillArguments(message, skillCalls));
       }
     }
     if (JSON.stringify(messages) !== JSON.stringify(given)) {

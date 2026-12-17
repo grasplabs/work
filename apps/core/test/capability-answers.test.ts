@@ -203,6 +203,7 @@ const coverage = {
       "connectionsList",
       "connectionsSearch",
       "connectionsDescribe",
+      "skillsSelect",
       "skillsRead",
       "requestConnection",
     ],
@@ -471,6 +472,7 @@ describe("what the agent's capabilities answer", setUpTime, () => {
           connection: shared.id,
           actions: ["mail.search"],
         }),
+        toolStep("skillsSelect", { task: `File ${skill} receipts` }),
         toolStep("skillsRead", {
           skill: { scope: "person", name: skill, version: 1 },
         }),

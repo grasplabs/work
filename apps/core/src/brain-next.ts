@@ -489,7 +489,7 @@ export type SourceRef = z.infer<typeof sourceRefSchema>;
  * The Brain's key for `source`: its producer's kind first, so no producer
  * names a key under another's kind, whatever its id holds.
  */
-const sourceKeyOf = ({ producer, id }: SourceRef): SourceId =>
+const sourceKeyOf = ({ producer, id }: PinnedVersionRef["source"]): SourceId =>
   `${producer}:${id}`;
 
 /** `key` as the source its producer named: the reverse of `sourceKeyOf`. */
@@ -3171,6 +3171,12 @@ const skillScopes = ["grasp", "company", "team", "person"] as const;
 /** Where a skill comes from. */
 export type SkillScope = (typeof skillScopes)[number];
 
+/**
+ * A skill reader's reach is the same as recall's, with one narrower
+ * choice for public hints and chats with guests: only Grasp's defaults.
+ */
+export type SkillsReach = Reach | "grasp";
+
 const skillSchema = z.union([
   z.strictObject({
     scope: z.enum(["grasp", "company", "person"]),
@@ -3286,28 +3292,27 @@ export const skillVersionRefOf = (given: SkillAt): SkillVersionRef => {
   };
 };
 
-/** A skill's version as `SkillVersionRef` names it, read back as its skill. */
-const skillVersionRefSchema = z.strictObject({
-  source: z.strictObject({
-    producer: z.literal(skillsKind),
-    id: z.string().transform((id, context) => {
-      const skill = skillOfKey(`${skillsKind}:${id}`);
-      if (skill === null) {
-        context.addIssue({ code: "custom", message: "Not a skill" });
-        return z.NEVER;
-      }
-      return skill;
-    }),
-  }),
-  version: z.int().positive(),
+/** Only a pin, never a producer writing a source, may name a skill. */
+const skillSourceSchema = z.strictObject({
+  producer: z.literal(skillsKind),
+  id: z.string().refine((id) => skillOfKey(`${skillsKind}:${id}`) !== null),
 });
 
 /** A version core checks is still readable: a source's or a skill's. */
 export type PinnedVersionRef = SourceVersionRef | SkillVersionRef;
 
-const pinnedVersionRefsSchema = z.array(
-  z.union([versionRefSchema, skillVersionRefSchema])
-);
+export const pinnedVersionRefSchema = z.union([
+  versionRefSchema,
+  versionRefSchema.extend({ source: skillSourceSchema }),
+]);
+
+const pinnedVersionRefsSchema = z.array(pinnedVersionRefSchema);
+
+/** A personal skill's key names no owner. Only their store can answer it. */
+const ownSkillPrefix = `${skillsKind}:person:`;
+
+const mayBeOwn = (key: string): boolean =>
+  !key.startsWith(`${skillsKind}:`) || key.startsWith(ownSkillPrefix);
 
 /**
  * Of `versions`, those the member `personId` may read now, as
@@ -3331,10 +3336,7 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
 ): Promise<Ref[]> => {
   const asked = checked(pinnedVersionRefsSchema, versions).map(
     ({ source, version }) => ({
-      source:
-        source.producer === skillsKind
-          ? skillKeyOf(source.id)
-          : sourceKeyOf(source),
+      source: sourceKeyOf(source),
       version,
     })
   );
@@ -3345,9 +3347,15 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   const keys = [
     ...new Map(asked.map((key) => [versionKeyOf(key), key] as const)).values(),
   ];
-  const inShared = await readableIn(brain(env), reader, keys);
+  const inShared = await readableIn(
+    brain(env),
+    reader,
+    keys.filter(({ source }) => !source.startsWith(ownSkillPrefix))
+  );
   const shared = new Set(inShared.map((key) => versionKeyOf(key)));
-  const rest = keys.filter((key) => !shared.has(versionKeyOf(key)));
+  const rest = keys.filter(
+    (key) => mayBeOwn(key.source) && !shared.has(versionKeyOf(key))
+  );
   const own = ownBrainOf(env, reader);
   const inOwn =
     rest.length === 0 || own === undefined
@@ -3506,7 +3514,7 @@ const erasedIn = async (
   };
 };
 
-const sourceRefsSchema = z.array(sourceRefSchema);
+const sourceRefsSchema = z.array(z.union([sourceRefSchema, skillSourceSchema]));
 
 /**
  * Of `sources` and `memories` a chat of the member `personId`'s once
@@ -3515,7 +3523,8 @@ const sourceRefsSchema = z.array(sourceRefSchema);
  * to replace what the chat shows of them (history-access.ts
  * `erasedSources`). Never one whose readers only changed, a retired
  * memory, an older version, nor a memory a lost storage lacks: the chat
- * keeps showing those. Sources and the shared memories are asked of the
+ * keeps showing those. Skills are checked only in their own store. Other
+ * sources and the shared memories are asked of the
  * shared store, whose ledger an erasure from a person's own store closes
  * too, in one call; then, in one more, their own store: the sources it
  * didn't call erased (a key under an erased group of theirs: a deleted
@@ -3532,10 +3541,13 @@ export const erasedForGoodAs = async (
     sources,
     memories,
   }: {
-    sources: readonly SourceRef[];
+    sources: readonly PinnedVersionRef["source"][];
     memories: readonly PinnedMemory[];
   }
-): Promise<{ sources: SourceRef[]; memories: StoredMemoryPlace[] }> => {
+): Promise<{
+  sources: PinnedVersionRef["source"][];
+  memories: StoredMemoryPlace[];
+}> => {
   const refs = checked(sourceRefsSchema, sources);
   const pins = checked(pinnedMemoriesSchema, memories);
   if (refs.length === 0 && pins.length === 0) {
@@ -3562,11 +3574,15 @@ export const erasedForGoodAs = async (
           ]
         : []
     );
-  const shared = await erasedIn(brain(env), keys, askedIn("shared"));
+  const shared = await erasedIn(
+    brain(env),
+    keys.filter((key) => !key.startsWith(ownSkillPrefix)),
+    askedIn("shared")
+  );
   const closed = new Set(shared.sources);
   const inOwn = await erasedIn(
     own,
-    keys.filter((key) => !closed.has(key)),
+    keys.filter((key) => mayBeOwn(key) && !closed.has(key)),
     askedIn("own")
   );
   for (const key of inOwn.sources) {
@@ -3597,9 +3613,6 @@ const skillAccess: Access = { kind: "audience", group: companyGroup };
  * answering versions, never text.
  */
 const retiredGroup = "retired-skills";
-
-/** The keys of a person's own skills, in their own store, start with this. */
-const ownSkillPrefix = `${skillsKind}:person:`;
 
 /**
  * The release's own reader of skills, to compare what is stored with what
@@ -3766,7 +3779,7 @@ const listedOf = (
 const skillReaderWithTeamsOf = async (
   env: Pick<Env, "DB">,
   personId: string,
-  reach: Reach,
+  reach: SkillsReach,
   /** `personId` as read a moment ago, for the same turn: not read again. */
   read?: Member
 ): Promise<{
@@ -3778,7 +3791,7 @@ const skillReaderWithTeamsOf = async (
   if (member === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
-  const teams = reach === "company" ? [] : member.teams;
+  const teams = reach === "teams" || reach === "person" ? member.teams : [];
   return {
     reader: {
       person: member.userId,
@@ -3799,7 +3812,7 @@ const skillReaderWithTeamsOf = async (
 const skillReaderOf = async (
   env: Pick<Env, "DB">,
   personId: string,
-  reach: Reach
+  reach: SkillsReach
 ): Promise<PersonReader> => {
   const { reader } = await skillReaderWithTeamsOf(env, personId, reach);
   return reader;
@@ -3926,8 +3939,8 @@ const ownSkillsAs = async (
 };
 
 /**
- * Every skill `personId` may read, as far as `reach` goes (`Reach`), at
- * its current version, with its description and what it needs: Grasp's
+ * Every skill `personId` may read, as far as `reach` goes (`SkillsReach`),
+ * at its current version, with its description and what it needs: Grasp's
  * by the names in `shipped` (this release's), read by name, so however
  * long ago they were installed; the company's, and, beyond the company's
  * reach, their teams' (as the store filters them by the teams core counts
@@ -3948,7 +3961,7 @@ export const listSkillsAs = async (
     reach,
     member,
   }: {
-    reach: Reach;
+    reach: SkillsReach;
     /**
      * `personId` as a member, read a moment ago for the same turn's setup
      * (chat-turn.ts `memberTakingTurn`): taken in place of reading them again.
@@ -3973,8 +3986,12 @@ export const listSkillsAs = async (
   // refused as one after the other would be. Their own part may go
   // missing when their store fails, never the shared part (`ownOr`).
   const [company, listedTeams, grasp, own] = await allInOrder([
-    sharedSkillsAs(store, reader, `${skillsKind}:company:`),
-    reach === "company" ? [] : sharedSkillsAs(store, reader, teamSkillPrefix),
+    reach === "grasp"
+      ? []
+      : sharedSkillsAs(store, reader, `${skillsKind}:company:`),
+    reach === "teams" || reach === "person"
+      ? sharedSkillsAs(store, reader, teamSkillPrefix)
+      : [],
     sharedSkillsAs(store, reader, graspSources),
     reach === "person"
       ? ownOr(async () => await ownSkillsAs(env, reader), [])
@@ -4053,7 +4070,7 @@ export const readSkillAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   wanted: SkillAt,
-  { reach }: { reach: Reach }
+  { reach }: { reach: SkillsReach }
 ): Promise<SkillVersion | null> => {
   const { version, ...skill } = skillErrors.parse(
     "skills.invalid",
@@ -4061,6 +4078,9 @@ export const readSkillAs = async (
     wanted
   );
   const reader = await skillReaderOf(env, personId, reach);
+  if (reach === "grasp" && skill.scope !== "grasp") {
+    return null;
+  }
   if (skill.scope === "person" && reach !== "person") {
     // Their own store is never addressed short of the person's reach.
     return null;

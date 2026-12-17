@@ -4416,8 +4416,22 @@ export const coreProbes = {
         })
     )),
   ],
-  // Pure: an audience as core stores it, and back; never the company for
-  // anything that doesn't say so.
+  // Pure: a skill is valid only as a pin, with a scope the Brain knows.
+  pinnedVersionRefSchema: async () => [
+    await answer(
+      "skill scopes",
+      async () =>
+        await Promise.resolve(
+          ["person:probe", "gone:probe"].map(
+            (id) =>
+              coreBrain.pinnedVersionRefSchema.safeParse({
+                source: { producer: "skill", id },
+                version: 1,
+              }).success
+          )
+        )
+    ),
+  ],
   versionRefSchema: async () => [
     await answer(
       "a version",

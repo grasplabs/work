@@ -15,16 +15,19 @@ import { connectionOfSource } from "./brain-next-origins.ts";
 import {
   erasedForGoodAs,
   memoryKeyOf,
+  pinnedVersionRefSchema,
   readableMemoriesAs,
   readableVersionsAs,
+  skillVersionRefOf,
   speakerSchema,
   versionRefSchema,
 } from "./brain-next.ts";
 import type {
   MemoryBasis,
+  PinnedVersionRef,
   RecalledMemory,
+  SkillAt,
   StoredMemoryPlace,
-  SourceVersionRef,
 } from "./brain-next.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import type { OutsideRead } from "./code-mode.ts";
@@ -68,12 +71,11 @@ const brainVersionPrefix = "brain-version:";
 export const brainVersionRead = ({
   source,
   version,
-}: SourceVersionRef): string =>
+}: PinnedVersionRef): string =>
   `${brainVersionPrefix}${JSON.stringify([source.producer, source.id, version])}`;
 
 /**
- * A pin's version as the Brain names one (`versionRefSchema`): of a kind
- * of source a producer has, by an id it could give.
+ * A producer's source or a skill at the version the chat read.
  */
 const brainVersionSchema = z
   .tuple([z.unknown(), z.unknown(), z.unknown()])
@@ -81,10 +83,10 @@ const brainVersionSchema = z
     source: { producer, id },
     version,
   }))
-  .pipe(versionRefSchema);
+  .pipe(pinnedVersionRefSchema);
 
 /** The version a `brainVersionRead` source names, if it is one. */
-const brainVersionOf = (source: string): SourceVersionRef | undefined => {
+const brainVersionOf = (source: string): PinnedVersionRef | undefined => {
   if (!source.startsWith(brainVersionPrefix)) {
     return undefined;
   }
@@ -134,7 +136,7 @@ const readableBrainVersions = async (
 const brainTeamVersionPrefix = "brain-team-version:";
 
 /** The source a version code's recall handed a run is recorded as. */
-export const brainTeamVersionRead = (ref: SourceVersionRef): string =>
+export const brainTeamVersionRead = (ref: PinnedVersionRef): string =>
   `${brainTeamVersionPrefix}${brainVersionRead(ref).slice(brainVersionPrefix.length)}`;
 
 // What a chat's recall before a question read as the company alone
@@ -147,8 +149,22 @@ export const brainTeamVersionRead = (ref: SourceVersionRef): string =>
 const brainCompanyVersionPrefix = "brain-company-version:";
 
 /** The source a version a recall as the company handed a run is recorded as. */
-export const brainCompanyVersionRead = (ref: SourceVersionRef): string =>
+export const brainCompanyVersionRead = (ref: PinnedVersionRef): string =>
   `${brainCompanyVersionPrefix}${brainVersionRead(ref).slice(brainVersionPrefix.length)}`;
+
+/** A selected card or a whole skill, checked at its scope on every replay. */
+export const skillReads = (skill: SkillAt): string[] => {
+  if (skill.scope === "grasp") {
+    return [];
+  }
+  const ref = skillVersionRefOf(skill);
+  if (skill.scope === "company") {
+    return [brainCompanyVersionRead(ref)];
+  }
+  return [
+    skill.scope === "team" ? brainTeamVersionRead(ref) : brainVersionRead(ref),
+  ];
+};
 
 // The memories' prefixes (below), beside the versions': what a recall as
 // the company pinned is either kind.
@@ -221,19 +237,18 @@ const readableAt = async (
 export type AudienceCut = "outsiders" | "unkept";
 
 /**
- * Why the chat may not be sent what a recall as the company handed over,
- * or `undefined` while it may (`AudienceCut`), or `sources` holds none
- * of its pins. The row can be gone while
+ * Why the chat may not receive company content, or `undefined` while it
+ * may, or when rechecking sources without company pins. The row can be gone while
  * the chat keeps its pins (core's database restored to before it, a turn
  * a restart cut short set up again without the turn's own check). A chat
  * nobody else shares keeps none, and reads as the company may.
  */
-const audienceCut = async (
+export const audienceCut = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
-  sources: readonly string[]
+  sources?: readonly string[]
 ): Promise<AudienceCut | undefined> => {
-  if (!sources.some((source) => isCompanyPin(source))) {
+  if (sources !== undefined && !sources.some(isCompanyPin)) {
     return undefined;
   }
   const audience = await audienceOf(env, chatContext(scope));
@@ -870,7 +885,7 @@ export const readableSources = async (
 };
 
 /** The version a pin of the new Brain names, at whatever reach it was read. */
-const versionPinOf = (source: string): SourceVersionRef | undefined => {
+const versionPinOf = (source: string): PinnedVersionRef | undefined => {
   const prefix = [
     brainVersionPrefix,
     brainTeamVersionPrefix,
@@ -917,14 +932,16 @@ export const outsideReadOf = (source: string): OutsideRead | undefined => {
       ? undefined
       : memoryPinOf(source)?.basis?.source);
   const connectionId =
-    kept === undefined || kept === null ? undefined : connectionOfSource(kept);
+    kept === undefined || kept === null || kept.producer === "skill"
+      ? undefined
+      : connectionOfSource(kept);
   return connectionId === undefined
     ? undefined
     : { connectionId, told: "brain" };
 };
 
 /** A pinned version's source, as one string. */
-const sourceKey = ({ producer, id }: SourceVersionRef["source"]): string =>
+const sourceKey = ({ producer, id }: PinnedVersionRef["source"]): string =>
   JSON.stringify([producer, id]);
 
 /**

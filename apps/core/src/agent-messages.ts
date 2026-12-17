@@ -52,6 +52,7 @@ export const dedicatedToolNames = [
   "connectionsList",
   "connectionsSearch",
   "connectionsDescribe",
+  "skillsSelect",
   "skillsRead",
   "requestConnection",
   "editWorkflow",

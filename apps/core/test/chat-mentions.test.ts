@@ -183,7 +183,7 @@ describe("a question's mentions", () => {
     const note = mentionNotes(sent.at(0)).flat();
     expect(note).toStrictEqual([
       expect.stringContaining(
-        `tools.skillsRead({ skill: {"scope":"person","name":"${name}","version":1} })`
+        `skillsRead({ skill: {"scope":"person","name":"${name}","version":1} })`
       ),
       '- the connector "Notion" (connector:notion)',
       expect.stringContaining(`agent record "Scribe" (${agent.id})`),

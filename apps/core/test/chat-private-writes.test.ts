@@ -715,7 +715,7 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "is not marked by what the person wrote or brought in themselves: their own instruction file, their own skill and a file they attached leave the write to run at once",
+    "writes after reading an attached file and personal instructions but holds a write in the same script as a personal skill read",
     slow,
     async () => {
       const title = `mine-${unique()}`;
@@ -724,12 +724,17 @@ describe("what a chat writes for others once it used something only its person m
         codeStep(
           `const [file] = await tools.chatFiles();
             await tools.chatReadFile({ id: file.id });
-            await tools.skillsRead({ skill: { scope: "person", name: ${JSON.stringify(skill)}, version: 1 } });
             return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
               callOf(release, "notes.create", { title })
             )}) });`
         ),
         says("Written."),
+        codeStep(
+          `await tools.skillsRead({ skill: { scope: "person", name: ${JSON.stringify(skill)}, version: 1 } });
+           const request = JSON.parse(${JSON.stringify(callOf(release, "notes.create", { title: skill }))});
+           return await tools.appsCall({ app: ${JSON.stringify(app)}, request });`
+        ),
+        says("It waits for you."),
       ]);
       const { person, chats, chat, titles } = notes;
       await saveInstructions(
@@ -750,15 +755,16 @@ describe("what a chat writes for others once it used something only its person m
         files: [file.id],
       });
 
+      await notes.ask("Use my skill to add another note.");
+      const [held] = await heldCallsOf(person.api.chats, chat.id);
       expect({
         answers: await answers(chats.stub, chat.id),
-        held: await heldCallsOf(person.api.chats, chat.id),
         after: await titles(),
       }).toStrictEqual({
-        answers: ["written"],
-        held: [],
+        answers: ["written", "held"],
         after: [title],
       });
+      await person.api.chats.declineHeldCall(chat.id, held?.id ?? "");
     }
   );
 
