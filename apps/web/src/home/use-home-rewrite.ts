@@ -1,4 +1,5 @@
 import type { HomeApi, HomePrepared } from "@grasp-os/shared/home-preferences";
+import { useLingui } from "@lingui/react/macro";
 import {
   useEffect,
   useEffectEvent,
@@ -49,6 +50,7 @@ export const useHomeRewrite = (
   enabled: boolean
 ) => {
   const core = useCore();
+  const { t } = useLingui();
   const { revision } = prepared;
   const { choice, text: body } = pickedOf(prepared, work);
   // Textarea offsets treat CRLF as one character.
@@ -65,14 +67,16 @@ export const useHomeRewrite = (
   };
   const request = useRef<object | undefined>(undefined);
   const [busy, setBusy] = useState<Instruction["tone"]>();
-  // The editor is keyed by item, revision and answer. A response belongs
-  // only to this mount and to the exact edit that started it.
-  useLayoutEffect(
-    () => () => {
+  // Keep the field mounted across refreshes. Only an answer for this
+  // exact edit of the currently enabled revision can change its text.
+  const [scope, setScope] = useState({ revision, enabled });
+  const live = useRef(scope);
+  useLayoutEffect(() => {
+    live.current = scope;
+    return () => {
       request.current = undefined;
-    },
-    []
-  );
+    };
+  }, [scope]);
   const cancel = () => {
     request.current = undefined;
     setBusy(undefined);
@@ -91,6 +95,17 @@ export const useHomeRewrite = (
   const [placing, setPlacing] = useState<Span & { focus: boolean }>();
   /** Why the last press changed nothing. */
   const [note, setNote] = useState<string>();
+  if (scope.revision !== revision || scope.enabled !== enabled) {
+    setScope({ revision, enabled });
+    setBusy(undefined);
+    setPicked(undefined);
+    setPrior(undefined);
+    setDropped(undefined);
+    setPlacing(undefined);
+    setNote(undefined);
+    setAsked("");
+    setTelling(false);
+  }
   useLayoutEffect(() => {
     if (placing !== undefined) {
       if (placing.focus) {
@@ -252,13 +267,19 @@ export const useHomeRewrite = (
             instruction,
           })
       );
-      if (request.current !== token) {
+      if (
+        request.current !== token ||
+        live.current.revision !== revision ||
+        !live.current.enabled
+      ) {
         return;
       }
       cancel();
       if (!given.went) {
         setNote(
-          codeText(given.code, codeText("home.rewrite_failed", ""), "own")
+          given.code === undefined
+            ? t`Grasp can't be reached right now. Try again in a moment.`
+            : codeText(given.code, codeText("home.rewrite_failed", ""), "own")
         );
         return;
       }

@@ -26,6 +26,11 @@ describe("the words a pick means", () => {
     expect(pick(text, part)).toBe(whole);
   });
 
+  it("leaves gaps alone to be filled before expanding to punctuation", () => {
+    expect(pick("[start date].", "[start date]")).toBeUndefined();
+    expect(pick("[name] [date]", "[name] [date]")).toBeUndefined();
+  });
+
   it("means nothing by spaces alone", () => {
     expect(pick("One  two", "  ")).toBeUndefined();
   });

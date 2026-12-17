@@ -214,14 +214,7 @@ export const Compose = ({
         prepared={prepared}
       />
       <Writing
-        key={JSON.stringify([
-          item.id,
-          prepared.revision,
-          choice,
-          disabled,
-          sends,
-          work.uncertain,
-        ])}
+        key={JSON.stringify([item.id, choice])}
         itemId={item.id}
         reply={reply}
         prepared={prepared}

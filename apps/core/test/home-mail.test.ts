@@ -848,6 +848,8 @@ describe("a mail card on Home", slow, () => {
       stale: "home.thread_moved",
     });
     for (const change of [
+      { body: "[name]  [start date]", selection: null },
+      { body: "On [start date].", selection: { start: 2, end: 15 } },
       { selection: { start: -1, end: 1 } },
       { selection: { start: 1, end: 1 } },
       { selection: { start: 1, end: input.body.length + 1 } },
@@ -895,13 +897,19 @@ describe("a mail card on Home", slow, () => {
     await expect(own.homeSpendOn(person.userId, day)).resolves.toBeGreaterThan(
       before
     );
-    expect(requests).toHaveLength(1);
-    expect(requests[0]).toContain(
-      JSON.stringify({
-        text: words,
-        instruction: { tone: "other", text: "use fewer words" },
-      })
-    );
+    expect(requests).toStrictEqual([
+      expect.stringContaining(
+        JSON.stringify({
+          passage: words,
+          instruction: { tone: "other", text: "use fewer words" },
+        })
+      ),
+    ]);
+    const [card] = await cardsOf(person);
+    const events = await allEvents();
+    expect(
+      events.find(({ detail }) => detail.purpose === "home.rewrite")?.provenance
+    ).toStrictEqual([card?.entry.cites[0]?.key]);
     expect(requests[0]).not.toMatch(
       /Private|Secret|customer\.test|signed contract|Thanks, Bob|"tools":\[\{/u
     );

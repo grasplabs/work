@@ -11031,6 +11031,7 @@ msgstr "Grasp kan zoeken en lezen, maar nooit iets versturen, aanmaken of bewerk
 
 #: src/core-dropped-error.ts
 #: src/core.ts
+#: src/home/use-home-rewrite.ts
 #: src/load-from-core.tsx
 #: src/routes/sign-in.tsx
 msgid "Grasp can't be reached right now. Try again in a moment."
@@ -17263,8 +17264,12 @@ msgstr "Oslo"
 msgid "Other"
 msgstr "Overig"
 
-#: src/frame/ui-words.tsx
 #: src/home/home-rewrite-strip.tsx
+msgctxt "a custom rewrite instruction"
+msgid "Other"
+msgstr "Anders"
+
+#: src/frame/ui-words.tsx
 msgctxt "an answer of one's own"
 msgid "Other"
 msgstr "Anders"

@@ -7,6 +7,7 @@ import { modelErrors } from "@grasp-os/shared/models";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { CoreDroppedError } from "../core-dropped-error.ts";
 import {
   appMessage,
   briefMeeting,
@@ -256,6 +257,16 @@ const delivery = async (beforeSend = Promise.resolve(null)) => {
   return { asked, urgent, second, third };
 };
 
+const moveDeal = {
+  skill: "home-attio",
+  tool: "update-record",
+  label: "Move to Won",
+  summary: "Set the deal's stage to Won.",
+  input: '{"record_id":"deal-7","stage":"Won"}',
+  connectionId: connectionIdSchema.parse("connection-crm"),
+  app: "Attio",
+  done: false,
+};
 const originalReply = "Please confirm the delivery today.";
 const rewriteMail = briefReply("1", "Confirm delivery", {
   prepared: preparedReply({ reply: originalReply, decline: "No thanks." }),
@@ -361,6 +372,108 @@ describe("Home's mail", () => {
     expect(replyText()).toBe("Please verify the delivery today.");
     await press(buttonIn(strip(), "Undo rewrite"));
     expect(replyText()).toBe(originalReply);
+  });
+
+  it("keeps gaps marked inside and outside the rewritten words", async () => {
+    const mail = briefReply("1", "Confirm delivery", {
+      prepared: preparedReply({
+        reply: "Hi [name], please confirm [start date].",
+      }),
+    });
+    await openHome({
+      items: [mail],
+      brief: canMake,
+      rewriteDraft: async () =>
+        await Promise.resolve({ replacement: "Hello [name]" }),
+    });
+    const box = shown().querySelector("textarea");
+    act(() => {
+      box?.focus();
+      box?.setSelectionRange(0, 9);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    await press(buttonIn(strip(), "Warmer"));
+    const marks = () =>
+      [...shown().querySelectorAll("mark")].map((mark) => mark.textContent);
+    expect(replyText()).toBe("Hello [name], please confirm [start date].");
+    expect(marks()).toStrictEqual(["[name]", "[start date]"]);
+    await press(buttonIn(strip(), "Close rewrite"));
+    expect(shown().querySelector("[data-rewriting] p span")?.textContent).toBe(
+      "Hello [name]"
+    );
+    expect(marks()).toStrictEqual(["[name]", "[start date]"]);
+  });
+
+  it.each(["refresh", "follow-up"])(
+    "keeps focus and selection through a %s and discards the pending answer",
+    async (action) => {
+      const followUp = Promise.withResolvers<null>();
+      const mail = {
+        ...rewriteMail,
+        prepared: preparedReply({
+          reply: originalReply,
+          followUps: [moveDeal],
+        }),
+      };
+      const gate = Promise.withResolvers<null>();
+      const rewriteDraft = vi.fn<HomeApi["rewriteDraft"]>(async () => {
+        await gate.promise;
+        return { replacement: "Late" };
+      });
+      const { change } = await openHome({
+        items: [mail],
+        beforeFollowUp: followUp.promise,
+        brief: canMake,
+        rewriteDraft,
+      });
+      const box = shown().querySelector("textarea");
+      act(() => {
+        box?.focus();
+        box?.setSelectionRange(7, 14);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+      await press(buttonIn(strip(), "Formal"));
+      expect(rewriteDraft).toHaveBeenCalledOnce();
+      await (action === "refresh"
+        ? change([
+            {
+              ...mail,
+              prepared: preparedReply({
+                revision: "new",
+                reply: originalReply,
+              }),
+            },
+          ])
+        : press(buttonIn(shown(), "Move to Won")));
+      expect(box?.readOnly).toBe(action === "follow-up");
+      await release(followUp);
+      expect({
+        same: shown().querySelector("textarea") === box,
+        focused: document.activeElement === box,
+        selection: [box?.selectionStart, box?.selectionEnd],
+      }).toStrictEqual({ same: true, focused: true, selection: [7, 14] });
+      expect(stripButtons()).toContain("Rewrite");
+      await release(gate);
+      expect(replyText()).toBe(originalReply);
+    }
+  );
+
+  it("explains a dropped rewrite connection and leaves the words available to retry", async () => {
+    await openHome({
+      items: [rewriteMail],
+      brief: canMake,
+      rewriteDraft: async () =>
+        await Promise.reject(new CoreDroppedError("offline")),
+    });
+    await press(buttonIn(strip(), "Rewrite"));
+    await press(buttonIn(strip(), "Shorter"));
+    expect([
+      replyText(),
+      strip().querySelector("output")?.textContent,
+    ]).toStrictEqual([
+      originalReply,
+      "Grasp can't be reached right now. Try again in a moment.",
+    ]);
   });
 
   it("keeps the custom instruction on failure and backs out one step per Escape", async () => {
@@ -1470,6 +1583,9 @@ describe("Home's mail", () => {
     const into = box.value.indexOf("audit");
     box.setSelectionRange(into, into);
     await press(box);
+    act(() => {
+      document.dispatchEvent(new Event("selectionchange"));
+    });
     const selected = () =>
       box.value.slice(box.selectionStart, box.selectionEnd);
     const replace = async (value: string) => {
@@ -1480,13 +1596,14 @@ describe("Home's mail", () => {
       box.setSelectionRange(at + value.length, at + value.length);
     };
     const clicked = {
+      canRewrite: stripButtons().includes("Rewrite"),
       focused: document.activeElement === box,
       selected: selected(),
     };
     await replace("500");
     expect({ initial, clicked, remaining: marks() }).toStrictEqual({
       initial: ["[audit fee]", "[setup fee]", "[start date]"],
-      clicked: { focused: true, selected: "[audit fee]" },
+      clicked: { focused: true, selected: "[audit fee]", canRewrite: true },
       remaining: ["[setup fee]", "[start date]"],
     });
     const tab = (options: KeyboardEventInit = {}) =>
@@ -1513,6 +1630,10 @@ describe("Home's mail", () => {
       { leaves: false, selected: "[start date]" },
       { leaves: false, selected: "[setup fee]" },
     ]);
+    act(() => {
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    const afterTab = stripButtons();
     await replace("200");
     const at = box.value.indexOf("start");
     box.setSelectionRange(at, at);
@@ -1520,8 +1641,10 @@ describe("Home's mail", () => {
     expect({
       selected: selected(),
       remaining: marks(),
+      canRewrite: afterTab.includes("Rewrite"),
       held: isOff(buttonIn(shown(), "Send")),
     }).toStrictEqual({
+      canRewrite: true,
       selected: "[start date]",
       remaining: ["[start date]"],
       held: true,
@@ -2185,18 +2308,7 @@ describe("Home's mail", () => {
       card: "needs_action",
       prepared: preparedReply({
         reply: null,
-        followUps: [
-          {
-            skill: "home-attio",
-            tool: "update-record",
-            label: "Move to Won",
-            summary: "Set the deal's stage to Won.",
-            input: '{"record_id":"deal-7","stage":"Won"}',
-            connectionId: connectionIdSchema.parse("connection-crm"),
-            app: "Attio",
-            done: false,
-          },
-        ],
+        followUps: [moveDeal],
       }),
     });
     const { asked } = await openHome({

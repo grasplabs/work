@@ -1,4 +1,5 @@
 import { homeBriefLimits } from "@grasp-os/shared/home-preferences";
+import { hasRewriteText } from "@grasp-os/shared/home-skills";
 import { Button } from "@grasp-os/ui/components/button";
 import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import {
@@ -243,7 +244,7 @@ const Ways = ({ rewriting }: { rewriting: Rewriting }) => {
           size="xs"
           variant="ghost"
         >
-          <Trans context="an answer of one's own">Other</Trans>
+          <Trans context="a custom rewrite instruction">Other</Trans>
         </Button>
       </fieldset>
       <span {...stylex.props(styles.away)}>
@@ -305,7 +306,7 @@ export const RewriteStrip = ({
 }) => {
   const { t } = useLingui();
   const { picked, text, whole } = rewriting;
-  const empty = text.trim() === "";
+  const empty = !hasRewriteText(text);
   return (
     <div
       aria-label={picked === undefined ? undefined : t`Rewrite`}

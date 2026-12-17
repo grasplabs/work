@@ -613,9 +613,12 @@ export const rewriteResultSchema = z.strictObject({
   replacement: z
     .string()
     .max(maxReplyLength)
+    .refine(
+      (text) =>
+        text.isWellFormed() && !/(?![\n\t])[\p{Cc}\p{Bidi_Control}]/u.test(text)
+    )
     .trim()
-    .min(1)
-    .refine((text) => text.isWellFormed() && !text.includes("\0")),
+    .min(1),
 });
 
 export const uploadAttachmentSchema = z.strictObject({

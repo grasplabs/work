@@ -136,12 +136,14 @@ export const openHome = async ({
   originals,
   signature = null,
   rewriteDraft,
+  beforeFollowUp,
   beforeSend,
   beforeUpload,
   beforePrepare,
 }: {
   items: WaitingItem[];
   filtered?: FilteredMail[];
+  beforeFollowUp?: Promise<null>;
   beforeSend?: Promise<null>;
   beforeUpload?: Promise<null>;
   beforePrepare?: Promise<null>;
@@ -618,7 +620,7 @@ export const openHome = async ({
       // As core: done, the card says so from then on.
       followUp: async (input: (typeof followUps)[number]) => {
         followUps.push(input);
-        await Promise.resolve();
+        await beforeFollowUp;
         listed = listed.map((each) =>
           each.kind === "brief" &&
           each.id === input.itemId &&

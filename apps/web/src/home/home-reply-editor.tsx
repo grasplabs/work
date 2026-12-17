@@ -89,50 +89,58 @@ export const HomeReplyEditor = ({
   const { t } = useLingui();
   const { field, text, picked, placed } = rewriting;
   const lit = picked ?? placed;
-  const parts: ReactNode[] = [];
-  const gaps: Gap[] = [];
-  let from = 0;
-  for (const { 0: words, index } of text.matchAll(
-    new RegExp(placeholderRegex.source, "gu")
-  )) {
-    const gap = { start: index, end: index + words.length };
-    gaps.push(gap);
-    parts.push(
-      text.slice(from, index),
-      <mark key={index} {...stylex.props(styles.gap)}>
-        {words}
-      </mark>
-    );
-    from = gap.end;
-  }
+  const gaps = [
+    ...text.matchAll(new RegExp(placeholderRegex.source, "gu")),
+  ].map(({ index, 0: words }) => ({ start: index, end: index + words.length }));
+  // Clip the gaps to each slice, even when a selection ends inside one.
+  const marked = (start: number, end: number) => {
+    const parts: ReactNode[] = [];
+    let from = start;
+    for (const gap of gaps) {
+      if (gap.end <= start || gap.start >= end) {
+        continue;
+      }
+      const left = Math.max(start, gap.start);
+      const right = Math.min(end, gap.end);
+      parts.push(
+        text.slice(from, left),
+        <mark key={left} {...stylex.props(styles.gap)}>
+          {text.slice(left, right)}
+        </mark>
+      );
+      from = right;
+    }
+    parts.push(text.slice(from, end));
+    return parts;
+  };
   const room = [styles.text, prose.text, prose.field];
   return (
     <div {...stylex.props(styles.words)}>
       <p aria-hidden="true" {...stylex.props(room, styles.copy)}>
         {lit === undefined ? (
-          <>
-            {parts}
-            {text.slice(from)}
-          </>
+          marked(0, text.length)
         ) : (
           <>
-            {text.slice(0, lit.start)}
+            {marked(0, lit.start)}
             <span
               {...stylex.props(
                 styles.lit,
                 picked === undefined ? styles.placed : styles.picked
               )}
             >
-              {text.slice(lit.start, lit.end)}
+              {marked(lit.start, lit.end)}
             </span>
-            {text.slice(lit.end)}
+            {marked(lit.end, text.length)}
           </>
         )}
         {"\u200B"}
       </p>
       <textarea
         aria-label={t`Your reply`}
-        disabled={disabled}
+        // A disabled textarea loses focus as soon as the card gets busy.
+        aria-disabled={disabled}
+        readOnly={disabled}
+        tabIndex={disabled ? -1 : undefined}
         ref={field}
         onBlur={(event) => {
           if (staysIn(event)) {
@@ -147,7 +155,7 @@ export const HomeReplyEditor = ({
         }}
         onClick={({ currentTarget: box }) => {
           const at = box.selectionStart;
-          if (at === box.selectionEnd) {
+          if (!disabled && at === box.selectionEnd) {
             const gap = gaps.find(({ start, end }) => start <= at && at < end);
             if (gap) {
               selectGap(box, gap);
@@ -158,7 +166,7 @@ export const HomeReplyEditor = ({
         onKeyDown={(event) => {
           // A key that writes an accent or a character of another script is
           // the keyboard's own, never a shortcut.
-          if (event.nativeEvent.isComposing) {
+          if (disabled || event.nativeEvent.isComposing) {
             return;
           }
           if (event.key === "Escape" && picked !== undefined) {

@@ -1,3 +1,5 @@
+import { hasRewriteText } from "@grasp-os/shared/home-skills";
+
 // Which words a pick in a text means.
 
 /** Part of a text, by its first character and the one after its last. */
@@ -22,7 +24,7 @@ const token =
 export const meant = (text: string, { start, end }: Span): Span | undefined => {
   const part = text.slice(start, end);
   const inner = part.trim();
-  if (inner === "") {
+  if (!hasRewriteText(inner)) {
     return undefined;
   }
   const from = start + part.indexOf(inner);
