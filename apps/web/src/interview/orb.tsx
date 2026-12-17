@@ -1,4 +1,9 @@
-import { colors, duration, media } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  media,
+  radius,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
@@ -45,20 +50,22 @@ const styles = stylex.create({
     outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
     outlineOffset: "6px",
   },
+  // With words at his feet, the press takes them in.
+  buttonWorded: { insetBlockEnd: "-2rem", borderRadius: radius["2xl"] },
 });
 
 /** A window this short has no room for him at his full size over what he says and the box. */
 const short = "@media (max-height: 760px)";
-const heroSide = "min(360px, 62vw, 42vh)";
+const heroSide = "min(15rem, 56vw, 26vh)";
 
 const sizes = stylex.create({
   hero: {
-    width: { default: heroSide, [short]: "128px" },
-    height: { default: heroSide, [short]: "128px" },
+    width: heroSide,
+    height: heroSide,
   },
   small: {
-    width: { default: "200px", [short]: "128px" },
-    height: { default: "200px", [short]: "128px" },
+    width: { default: "10rem", [short]: "min(7.5rem, 24vh)" },
+    height: { default: "10rem", [short]: "min(7.5rem, 24vh)" },
   },
 });
 
@@ -71,6 +78,7 @@ export const OrbPress = ({
   onPress,
   children,
   guide,
+  worded = false,
 }: {
   /** What pressing him does, in words, for whoever can't see him. */
   label: string;
@@ -78,6 +86,8 @@ export const OrbPress = ({
   children: ReactNode;
   /** Its name for the guide's light (`data-guide`), when the guide tells about it. */
   guide?: string;
+  /** Words stand at his feet, part of the press. */
+  worded?: boolean;
 }) => {
   const reduced = useReducedMotion();
   return (
@@ -94,7 +104,7 @@ export const OrbPress = ({
           aria-label={label}
           onClick={onPress}
           type="button"
-          {...stylex.props(styles.button)}
+          {...stylex.props(styles.button, worded && styles.buttonWorded)}
         />
       )}
     </div>

@@ -84,7 +84,9 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
   await answer.press("Enter");
 
   // The summary, and they agree to it as it is.
-  const shown = page.getByRole("region", { name: "Summary" });
+  const shown = page.getByRole("region", {
+    name: "Here’s what I wrote down",
+  });
   await expect(shown).toContainText("you send it to Sam");
   await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(

@@ -1,10 +1,4 @@
-import {
-  colors,
-  font,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef } from "react";
 
@@ -60,7 +54,7 @@ const settle = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 const styles = stylex.create({
   // Over the composer, as wide as it is; the words start where the composer's own would. The
-  // composer stands in the frame's band: they stand clear of the band, on the sheet.
+  // composer stands in the tray's foot: they stand clear of it, on the block over it.
   room: {
     position: "absolute",
     insetInline: 0,
@@ -71,7 +65,7 @@ const styles = stylex.create({
     justifyContent: "flex-end",
     boxSizing: "border-box",
     width: "100%",
-    maxWidth: size.promptInputWidth,
+    maxWidth: "42.5rem",
     marginInline: "auto",
     // Always three lines and a half tall, so only a fourth line reaches the fade at its top.
     height: `calc(3.5 * ${font.textBaseLine})`,

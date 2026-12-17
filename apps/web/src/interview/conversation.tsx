@@ -1,5 +1,4 @@
 import { Button } from "@grasp-os/ui/components/button";
-import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, MicIcon, MicOffIcon } from "@grasp-os/ui/lib/icons";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
@@ -29,15 +28,15 @@ import { withLineText, withoutLine } from "./progress.ts";
 import { PauseInterview, useResearch } from "./research.tsx";
 import { useSaidOf } from "./speech.ts";
 import { questionOf, wordsOf } from "./spoken.tsx";
-import { SpokenSummary, SummaryAnswer } from "./summary.tsx";
+import { isSaying, SpokenSummary, SummaryAnswer } from "./summary.tsx";
 import { TalkBand, TalkRoom, TranscriptButton } from "./talk-room.tsx";
+import { Title } from "./title.tsx";
 import { useInterviewWords } from "./words.ts";
 
 // The conversation, after the yes: one thing in the middle of the window,
-// Stephen's line, large, in the serif of what Grasp says, over it the
-// minutes left, alone; in the band under it Damsko's PromptInput, spoken
-// while it may be (PromptInputVoice), typed otherwise, with the pause before
-// it and the transcript and "I'm done" after it. His words stream in as he
+// Stephen and his line; in the tray's foot under it Damsko's PromptInput, spoken
+// while it may be (PromptInputVoice), typed otherwise, and under that the
+// pause, the transcript and "I'm done". His words stream in as he
 // says them: whole words, each fading in once, opacity only, on the
 // library's `ui` duration and its in-and-out curve, a word not yet said
 // keeping its room so the line never reflows; under reduced motion words
@@ -109,16 +108,11 @@ const styles = stylex.create({
     flexGrow: 0,
     flexShrink: 1,
     // Less on a short window (1280x640): the line and the box need the room.
-    flexBasis: { default: "28%", "@media (max-height: 760px)": "6%" },
+    flexBasis: { default: "22%", "@media (max-height: 760px)": "4%" },
     minHeight: 0,
   },
-  // His summary: fills the stage so its list scrolls down near the foot, with no room kept over it.
-  stageCentred: {
-    justifyContent: "safe center",
-    overflowY: "hidden",
-    paddingBlockStart: space["2"],
-    paddingBlockEnd: 0,
-  },
+  // His summary: its blocks fill the tray, with no room kept round them.
+  stageSumming: { overflowY: "visible", paddingBlock: 0 },
   leadGone: { flexBasis: 0 },
   question: {
     minWidth: 0,
@@ -164,29 +158,25 @@ const styles = stylex.create({
     transitionDuration: duration.open,
     transitionTimingFunction: duration.ease,
   },
-  layerSumming: {
-    minHeight: 0,
-    height: "100%",
-    justifyContent: "safe center",
-  },
+  layerSumming: { minHeight: 0, height: "100%" },
   stepsBack: {
     opacity: 0,
     transform: "scale(0.92)",
     visibility: "hidden",
     pointerEvents: "none",
   },
-  // On short screens the pill takes its own row below his face, still inside the press target.
+  // At his feet, still inside the press target; it takes no room, so he stays where he stood.
   orbPill: {
-    position: { default: "absolute", "@media (max-height: 760px)": "relative" },
+    position: "absolute",
+    insetBlockStart: "90%",
     paddingBlock: space["2"],
     paddingInline: space["5"],
     borderRadius: "999px",
     backgroundColor: colors.primary,
     color: colors.primaryForeground,
-    fontSize: "1rem",
+    fontSize: font.textSm,
     fontWeight: 500,
     whiteSpace: "nowrap",
-    boxShadow: "0 6px 24px rgb(0 0 0 / 0.18)",
     pointerEvents: "none",
   },
   // Spoken only: their words over it as they are heard, and the mute in the middle under them.
@@ -197,10 +187,10 @@ const styles = stylex.create({
     alignItems: "center",
   },
   // The room their words take over the box as they talk (heard.tsx: three lines and a half, and
-  // its gap), less what the stage and the band keep already: the line over it never runs under them.
+  // its gap), less what the stage and the foot keep already: the line over it never runs under them.
   heardRoom: {
     flexShrink: { default: 0, [short]: 1 },
-    height: `calc(3.5 * ${font.textBaseLine} + ${space["8"]} - ${space["3"]} - ${space["6"]})`,
+    height: `calc(3.5 * ${font.textBaseLine} + ${space["8"]} - ${space["4"]} - ${space["6"]})`,
   },
 });
 
@@ -260,9 +250,9 @@ const Streamed = ({
 
 /** A line of his that asks nothing, on the stage: whole, large, no text under it. */
 const SaidLine = ({ line, said }: { line: string; said: number }) => (
-  <Heading level={1} size="xl">
+  <Title>
     <Streamed said={said} text={line} />
-  </Heading>
+  </Title>
 );
 
 /**
@@ -279,10 +269,9 @@ const AskedLine = ({
 }) => (
   <div {...stylex.props(fadeIn, styles.asked)}>
     {before === "" ? null : <Text color="muted">{before}</Text>}
-    {/* A size down under a lead-in, so both fit a short window (1280x640) with the box. */}
-    <Heading level={1} size={before === "" ? "xl" : "lg"}>
+    <Title>
       <Streamed said={-1} text={question} />
-    </Heading>
+    </Title>
   </div>
 );
 
@@ -348,7 +337,7 @@ const Asking = ({
     // The sleeping orb and its pill are one button.
     return (
       <div aria-live="polite" {...stylex.props(styles.question, styles.held)}>
-        <OrbPress label={t`Continue`} onPress={onResume}>
+        <OrbPress label={t`Continue`} onPress={onResume} worded>
           <StephenOrb asleep step="talk" />
           <span aria-hidden="true" {...stylex.props(styles.orbPill, fadeIn)}>
             {t`Continue`}
@@ -539,7 +528,7 @@ const Finish = () => {
   );
 };
 
-/** The band under his summary: what becomes of it, and their answer to it. */
+/** The tray's foot under his summary: what becomes of it, and their answer to it. */
 const SummaryFoot = ({
   transcript,
   onTranscript,
@@ -588,15 +577,24 @@ const useSummaryAnswer = (onStage: boolean) => {
   };
 };
 
-/** Where the stage puts what is on it: his summary, once he begins it, on its middle, with no room kept over it. */
+/** Where the stage puts what is on it: his summary, once he begins it, fills the tray, with no room kept over it. */
 const useSummaryPlace = (paused: boolean) => {
-  const summing = useLoop().summary !== null && !paused;
+  const loop = useLoop();
+  const summing = loop.summary !== null && !paused;
   return summing
     ? {
-        stage: stylex.props(styles.stage, styles.stageCentred),
+        summing,
+        // While he sums up there is nothing of theirs to write over the box.
+        saying: loop.summary !== null && isSaying(loop, loop.summary),
+        stage: stylex.props(styles.stage, styles.stageSumming),
         lead: stylex.props(styles.lead, styles.leadGone),
       }
-    : { stage: stylex.props(styles.stage), lead: stylex.props(styles.lead) };
+    : {
+        summing,
+        saying: false,
+        stage: stylex.props(styles.stage),
+        lead: stylex.props(styles.lead),
+      };
 };
 
 /** The conversation: the stage, and the box in the band under it. */
@@ -669,9 +667,10 @@ export const Conversation = ({
           update((now) => withoutLine(now, at));
           keepNow();
         }}
+        summing={placed.summing}
         transcript={transcript}
       >
-        <div {...placed.stage}>
+        <div data-stephen-room="" {...placed.stage}>
           <div aria-hidden="true" {...placed.lead} />
           {guiding && !paused ? (
             <Guide onPause={onPause} />
@@ -679,7 +678,7 @@ export const Conversation = ({
             <Asking onPause={onPause} onResume={onResume} paused={paused} />
           )}
         </div>
-        {answered ? null : (
+        {answered || placed.saying ? null : (
           <div aria-hidden="true" {...stylex.props(styles.heardRoom)} />
         )}
       </TalkRoom>

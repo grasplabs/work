@@ -21,9 +21,9 @@ const styles = stylex.create({
 });
 
 /**
- * The calm dither on a surface (the suggested reminder time, the research site's opening): its
+ * The calm dither on a surface (the research site's opening): its
  * first child, in its corner, over its fill. The words after it need a layer of their own to stand
- * above it: on an Item, its ItemContent's `zIndex: 0` (start.tsx).
+ * above it.
  */
 export const DitherOver = () => (
   <span aria-hidden="true" {...stylex.props(styles.over)} />

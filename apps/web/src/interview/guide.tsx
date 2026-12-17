@@ -1,7 +1,14 @@
 import type { Interviewer } from "@grasp-os/shared/onboarding";
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -149,6 +156,8 @@ const styles = stylex.create({
     outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
     outlineOffset: "6px",
   },
+  // Offered, the press takes in the words at his feet.
+  orbPressWorded: { insetBlockEnd: "-2rem", borderRadius: radius["2xl"] },
   // His breath while he waits to be pressed, on a box of its own, so the pointer's touch still shows.
   orbBreath: {
     display: "grid",
@@ -180,18 +189,18 @@ const styles = stylex.create({
     animationIterationCount: 1,
     animationTimingFunction: duration.ease,
   },
-  // What it says, on his middle: the press in words, in the system's own button colours.
+  // What it says, at his feet: the press in words, in the system's own button colours.
   orbWords: {
     position: "absolute",
+    insetBlockStart: "90%",
     paddingBlock: space["2"],
     paddingInline: space["5"],
     borderRadius: "999px",
     backgroundColor: colors.primary,
     color: colors.primaryForeground,
-    fontSize: "1rem",
+    fontSize: font.textSm,
     fontWeight: 500,
     whiteSpace: "nowrap",
-    boxShadow: "0 6px 24px rgb(0 0 0 / 0.18)",
     pointerEvents: "none",
     transitionProperty: {
       default: "opacity, transform",
@@ -243,8 +252,9 @@ const styles = stylex.create({
     textAlign: "center",
     textWrap: "balance",
   },
-  // How far along: a square for each step, in the system's pixel, the one it is on lit.
-  steps: { display: "flex", gap: "6px" },
+  // How far along: a square for each step, in the system's pixel, the one it is on lit. Clear of
+  // the words at his feet.
+  steps: { display: "flex", gap: "6px", marginBlockStart: space["4"] },
   step: {
     width: "6px",
     height: "6px",
@@ -673,7 +683,7 @@ export const ReadyOrb = ({
             disabled={pressed}
             onClick={onPress}
             type="button"
-            {...stylex.props(styles.orbPress)}
+            {...stylex.props(styles.orbPress, styles.orbPressWorded)}
           />
         </>
       ) : null}

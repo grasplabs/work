@@ -1,103 +1,64 @@
 import type { InterviewLine } from "@grasp-os/shared/interview-links";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, MessageSquareIcon } from "@grasp-os/ui/lib/icons";
-import {
-  colors,
-  duration,
-  media,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { fadeIn } from "@grasp-os/ui/lib/styles";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode, Ref } from "react";
 
 import { Band } from "./band.tsx";
 import { Transcript } from "./transcript.tsx";
+import { surface } from "./tray-styles.ts";
 
-// Where the conversation stands (conversation.tsx): its room on the sheet,
-// the stage in the middle with the transcript as a rail at its end, and its
-// band, the box they answer in between the pause and the rest. Only the
-// places: whose turn it is, and what is said, is the conversation's.
+// Where the conversation stands (conversation.tsx): its blocks in the tray,
+// the stage with the transcript beside it as a block of its own, and the
+// tray's foot, the box they answer in with the pause and the rest in one
+// quiet row under it. Only the places: whose turn it is, and what is said,
+// is the conversation's.
 
 /** From this wide the transcript has room beside the stage. */
-export const besideQuery = "(min-width: 80rem)";
+export const besideQuery = "(min-width: 64rem)";
 const beside = `@media ${besideQuery}`;
 
 const styles = stylex.create({
-  // The stage takes the window; the transcript, when open, a column at its end.
+  // The stage, and the transcript at its end when open, each a block of the tray.
   room: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateRows: "minmax(0, 1fr)",
+    gap: space["2"],
     flexGrow: 1,
     minHeight: 0,
-    boxSizing: "border-box",
-    width: "100%",
-    paddingInline: { default: space["4"], [media.sm]: space["6"] },
-    // Even with a keyboard and an error bar together, the whole question must be reachable.
-    overflowY: "auto",
   },
-  // The stage stays where it stood, in the middle of the window: the transcript takes the room
-  // at its end, and the same room is left at its start, so opening it moves nothing.
   roomBeside: {
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      [beside]: "minmax(20rem, 1fr) minmax(0, 44rem) minmax(20rem, 1fr)",
+      [beside]: "minmax(0, 1fr) minmax(0, 23rem)",
     },
-    columnGap: space["6"],
   },
-  // Closed, the transcript's column is no box at all, so the stage keeps the room's one row.
-  transcriptClosed: { display: "contents" },
-  centreBeside: { gridColumn: { default: null, [beside]: "2" } },
-  // The transcript's column: a rail at the sheet's end behind a hairline, at most as wide as a
-  // chat reads well.
-  transcriptBeside: {
+  transcript: {
     display: "flex",
     flexDirection: "column",
     minHeight: 0,
-    width: "100%",
-    maxWidth: { default: null, [beside]: "26rem" },
-    justifySelf: { default: null, [beside]: "end" },
-    gridColumn: { default: null, [beside]: "3" },
-    boxSizing: "border-box",
-    paddingInlineStart: { default: null, [beside]: space["5"] },
-    borderInlineStartWidth: { default: 0, [beside]: "1px" },
-    borderInlineStartStyle: "solid",
-    borderInlineStartColor: colors.border,
-    animationName: {
-      default: stylex.keyframes({
-        from: { transform: "translateX(1rem)" },
-        to: { transform: "none" },
-      }),
-      [media.reducedMotion]: "none",
-    },
-    animationDuration: duration.ui,
-    animationTimingFunction: duration.ease,
+    paddingBlock: space["2"],
+    paddingInline: space["4"],
   },
   centre: {
     display: "flex",
     flexDirection: "column",
     minHeight: 0,
-    width: "100%",
-    maxWidth: "44rem",
-    marginInline: "auto",
   },
+  // Even with a keyboard and an error bar together, the whole question must be reachable.
+  stage: { overflowY: "auto", paddingInline: space["5"] },
   // On a narrow window the open transcript takes the stage's place.
   hiddenNarrow: { display: { default: "none", [beside]: "flex" } },
-  // The band while they talk: the box in its middle, however wide what stands at its ends is; on
-  // a phone the box across it and the rest under it.
+  // The foot while they talk: the box across it, and one row of quiet presses under it.
   foot: {
     display: "grid",
-    gridTemplateAreas: {
-      default: '"box box" "start end"',
-      [media.md]: '"start box end"',
-    },
-    gridTemplateColumns: {
-      default: "auto auto",
-      [media.md]: `minmax(auto, 1fr) minmax(0, ${size.promptInputWidth}) minmax(auto, 1fr)`,
-    },
+    gridTemplateAreas: '"box box" "start end"',
+    gridTemplateColumns: "auto auto",
     alignItems: "center",
-    columnGap: space["4"],
     rowGap: space["2"],
     width: "100%",
   },
@@ -151,13 +112,14 @@ export const TranscriptButton = ({
   );
 };
 
-/** The room: the stage in the middle, the transcript at its end when open. */
+/** The blocks: the stage, and the transcript at its end when open. */
 export const TalkRoom = ({
   transcript,
   alone,
   lines,
   onEdit,
   onRemove,
+  summing = false,
   children,
 }: {
   /** The transcript is open. */
@@ -167,6 +129,8 @@ export const TalkRoom = ({
   lines: InterviewLine[];
   onEdit: (at: number, text: string) => void;
   onRemove: (at: number) => void;
+  /** His summary is on it, whose blocks stand in the tray themselves (summary.tsx). */
+  summing?: boolean;
   children: ReactNode;
 }) => (
   <div {...stylex.props(styles.room, transcript && styles.roomBeside)}>
@@ -174,25 +138,23 @@ export const TalkRoom = ({
       inert={alone}
       {...stylex.props(
         styles.centre,
-        transcript && styles.hiddenNarrow,
-        transcript && styles.centreBeside
+        !summing && surface.block,
+        !summing && styles.stage,
+        transcript && styles.hiddenNarrow
       )}
     >
       {children}
     </div>
-    <div
-      {...stylex.props(
-        transcript ? styles.transcriptBeside : styles.transcriptClosed
-      )}
-    >
-      <Transcript
-        alone={alone}
-        lines={lines}
-        onEdit={onEdit}
-        onRemove={onRemove}
-        open={transcript}
-      />
-    </div>
+    {transcript ? (
+      <div {...stylex.props(surface.block, styles.transcript, fadeIn)}>
+        <Transcript
+          alone={alone}
+          lines={lines}
+          onEdit={onEdit}
+          onRemove={onRemove}
+        />
+      </div>
+    ) : null}
   </div>
 );
 
@@ -212,7 +174,7 @@ export const TalkBand = ({
   /** What they answer in; nothing while paused. */
   box: ReactNode;
   boxRef: Ref<HTMLDivElement>;
-  /** The height kept for it while it is away, so the sheet over it stands still. */
+  /** The height kept for it while it is away, so the blocks over it stand still. */
   boxHeight: number | null;
   transcript: boolean;
   alone: boolean;

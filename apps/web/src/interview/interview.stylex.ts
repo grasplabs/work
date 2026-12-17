@@ -1,8 +1,11 @@
 import * as stylex from "@stylexjs/stylex";
 
-/**
- * The warmth of a word as it is said, as the dotted head draws its voice:
- * the product's `--brain-heat`, which that drawing reads too
- * (brain/dot-ink.ts). Damsko has no such colour: it is the Brain's own.
- */
-export const voice = stylex.defineConsts({ heat: "var(--brain-heat)" });
+/** The grounds of the interview's tray and its blocks (tray-styles.ts), from Damsko's own. */
+export const ground = stylex.defineConsts({
+  tray: "var(--damsko-muted)",
+  edge: "var(--damsko-border)",
+  /** White by day, a clear step over the tray by night. */
+  block:
+    "light-dark(var(--damsko-card), color-mix(in oklab, var(--damsko-card) 94%, var(--damsko-foreground)))",
+  recessed: "light-dark(var(--damsko-muted), var(--damsko-card))",
+});

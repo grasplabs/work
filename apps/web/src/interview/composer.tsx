@@ -51,15 +51,17 @@ const styles = stylex.create({
       "@container interview (max-height: 32rem)": "max(3rem, 22cqh)",
     },
   },
-  // The card in the middle of its room, however wide the room is.
-  card: { width: "100%", marginInline: "auto" },
+  // As wide as the tray's foot at rest, in its middle where the transcript widens it.
+  card: { width: "100%", maxWidth: "42.5rem", marginInline: "auto" },
+  // Only the card: the light Damsko throws over its edge would lie on the tray as a strip of dots.
+  edge: { clipPath: `inset(calc(-1 * ${size.ringWidth}))` },
   over: {
     position: "absolute",
     insetInline: 0,
     bottom: "100%",
     display: "flex",
     justifyContent: "flex-end",
-    // Clear of the frame's band, on the sheet, as their words are while they say them (heard.tsx).
+    // Clear of the tray's foot, on the block over it, as their words are while they say them (heard.tsx).
     marginBlockEnd: space["8"],
     pointerEvents: "none",
   },
@@ -201,81 +203,83 @@ export const Composer = ({
       {/* Theirs while it is on its way, typed or said, in one place and one motion whichever way
           they switch while they answer; once kept it is the transcript's, and goes there. */}
       <Heard sent={sent} text={said?.waiting === true ? said.text : ""} />
-      <PromptInput
-        compact
-        style={styles.card}
-        voiceField={loadVoiceHill}
-        maxLength={turnAnswerMax}
-        onSubmit={({ text }) => {
-          const trimmed = text.trim();
-          if (trimmed !== "") {
-            onSend(trimmed);
-          }
-        }}
-        onValueChange={(value) => {
-          const holds = holdsWords(value);
-          setTyped(holds);
-          if (holds) {
-            onTyping();
-          }
-        }}
-      >
-        {/* No microphone: said in the top bar, like every error here; the voice button in the card asks again. */}
-        {micTrouble === null ? null : (
-          <TopError>
-            {micTrouble === "blocked"
-              ? t`Your browser blocked the microphone.`
-              : t`The microphone is not available here. Type your answer.`}
-          </TopError>
-        )}
-        {micTrouble === null && fellBack ? (
-          <TopError>
-            {t`Talking isn’t working right now, so we switched to typing. Press the voice button to try again.`}
-          </TopError>
-        ) : null}
-        {spoken ? (
-          <Spoken
-            doing={doing}
-            onType={() => {
-              setTyping(line);
-              onType?.();
-            }}
-          />
-        ) : (
-          <>
-            <PromptInputBody>
-              <PromptInputTextarea
-                style={styles.editor}
-                aria-label={t({
-                  message: "Your answer",
-                  context: "the person interviewed",
-                })}
-                // The cursor is in the box, so typing is all it takes.
-                autoFocus
-                placeholder={placeholder}
-              />
-            </PromptInputBody>
-            <PromptInputFooter>
-              <PromptInputTools>
-                <PromptInputButton
-                  aria-label={t`Switch back to voice`}
-                  onClick={() => {
-                    if (talking) {
-                      setTyping(null);
-                    } else {
-                      onTalk();
-                    }
-                  }}
-                  tooltip={t`Switch back to voice`}
-                >
-                  <Icon icon={AudioWaveformIcon} />
-                </PromptInputButton>
-              </PromptInputTools>
-              <PromptInputSubmit />
-            </PromptInputFooter>
-          </>
-        )}
-      </PromptInput>
+      <div {...stylex.props(styles.edge)}>
+        <PromptInput
+          compact
+          style={styles.card}
+          voiceField={loadVoiceHill}
+          maxLength={turnAnswerMax}
+          onSubmit={({ text }) => {
+            const trimmed = text.trim();
+            if (trimmed !== "") {
+              onSend(trimmed);
+            }
+          }}
+          onValueChange={(value) => {
+            const holds = holdsWords(value);
+            setTyped(holds);
+            if (holds) {
+              onTyping();
+            }
+          }}
+        >
+          {/* No microphone: said in the top bar, like every error here; the voice button in the card asks again. */}
+          {micTrouble === null ? null : (
+            <TopError>
+              {micTrouble === "blocked"
+                ? t`Your browser blocked the microphone.`
+                : t`The microphone is not available here. Type your answer.`}
+            </TopError>
+          )}
+          {micTrouble === null && fellBack ? (
+            <TopError>
+              {t`Talking isn’t working right now, so we switched to typing. Press the voice button to try again.`}
+            </TopError>
+          ) : null}
+          {spoken ? (
+            <Spoken
+              doing={doing}
+              onType={() => {
+                setTyping(line);
+                onType?.();
+              }}
+            />
+          ) : (
+            <>
+              <PromptInputBody>
+                <PromptInputTextarea
+                  style={styles.editor}
+                  aria-label={t({
+                    message: "Your answer",
+                    context: "the person interviewed",
+                  })}
+                  // The cursor is in the box, so typing is all it takes.
+                  autoFocus
+                  placeholder={placeholder}
+                />
+              </PromptInputBody>
+              <PromptInputFooter>
+                <PromptInputTools>
+                  <PromptInputButton
+                    aria-label={t`Switch back to voice`}
+                    onClick={() => {
+                      if (talking) {
+                        setTyping(null);
+                      } else {
+                        onTalk();
+                      }
+                    }}
+                    tooltip={t`Switch back to voice`}
+                  >
+                    <Icon icon={AudioWaveformIcon} />
+                  </PromptInputButton>
+                </PromptInputTools>
+                <PromptInputSubmit />
+              </PromptInputFooter>
+            </>
+          )}
+        </PromptInput>
+      </div>
     </div>
   );
 };

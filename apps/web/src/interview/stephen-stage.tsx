@@ -13,7 +13,9 @@ import type { Mark, Spot } from "./stephen-spot.tsx";
 // marks where he is to be with a `StephenSpot`; the newest one on the page
 // counts. The stage follows that place frame by frame while it is on
 // screen, so he stays on it through a scroll, a resize, words that grow
-// above it or a swell of what he is on.
+// above it or a swell of what he is on. He stands over the screens, whose
+// blocks have grounds of their own, and takes no press from them; where his
+// place scrolls out of its block he is cut off with it.
 
 const styles = stylex.create({
   stage: {
@@ -21,24 +23,29 @@ const styles = stylex.create({
     isolation: "isolate",
     height: "100dvh",
     overflow: "hidden",
-    // The ground of the sheet everything is on (frame.tsx), behind him; the mat round it is the frame's.
-    backgroundColor: `light-dark(${colors.card}, color-mix(in oklab, ${colors.brandPine} 16%, ${colors.background}))`,
+    backgroundColor: colors.background,
   },
   // Decoration to whoever can't see him: the steps say what he does in words.
-  layer: { position: "absolute", inset: 0, pointerEvents: "none" },
-  // Under the screen, whose own layer is 1 (frame.tsx), or over it.
-  under: { zIndex: 0 },
-  over: { zIndex: 2 },
+  // Over the screen, whose own layer is 1 (frame.tsx).
+  layer: { position: "absolute", inset: 0, zIndex: 2, pointerEvents: "none" },
 });
+
+/** What of the stage shows him, while the block he is in (`data-stephen-room`) scrolls him past its edge. */
+const cutBy = (room: DOMRect | undefined, own: DOMRect, round: DOMRect) =>
+  room === undefined || (own.top >= room.top && own.bottom <= room.bottom)
+    ? ""
+    : `inset(${room.top - round.top}px 0 ${round.bottom - room.bottom}px)`;
 
 /** Tells `tell` where `element` is on `stage`, now and each time that changes, until stopped. */
 const follow = (
   element: HTMLElement,
   stage: HTMLElement,
+  layer: HTMLElement,
   tell: (rect: StageRect) => void
 ): (() => void) => {
   let last: StageRect | null = null;
   let frame = 0;
+  const room = element.closest("[data-stephen-room]");
   const look = (): void => {
     const own = element.getBoundingClientRect();
     // A hidden spot can collapse a frame before its ResizeObserver hands over.
@@ -48,6 +55,7 @@ const follow = (
       return;
     }
     const round = stage.getBoundingClientRect();
+    layer.style.clipPath = cutBy(room?.getBoundingClientRect(), own, round);
     const rect = {
       x: own.x - round.x,
       y: own.y - round.y,
@@ -77,6 +85,7 @@ const marked = (was: readonly Spot[], { spot, on }: Mark): readonly Spot[] =>
 
 const Stage = ({ children }: { children: ReactNode }) => {
   const stage = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const [spots, mark] = useReducer(marked, []);
   const [target, setTarget] = useState<StephenTarget | null>(null);
   const now = spots.findLast(({ fallback }) => !fallback) ?? spots.at(-1);
@@ -90,9 +99,13 @@ const Stage = ({ children }: { children: ReactNode }) => {
   const id = now?.id;
   useLayoutEffect(() => {
     const root = stage.current;
-    return root === null || element === undefined || id === undefined
+    const over = layer.current;
+    return root === null ||
+      over === null ||
+      element === undefined ||
+      id === undefined
       ? undefined
-      : follow(element, root, (rect) => {
+      : follow(element, root, over, (rect) => {
           setTarget({ id, rect, size: Math.min(rect.width, rect.height) });
         });
   }, [element, id]);
@@ -100,13 +113,7 @@ const Stage = ({ children }: { children: ReactNode }) => {
     <StageContext value={mark}>
       <div ref={stage} {...stylex.props(styles.stage)}>
         {children}
-        <div
-          aria-hidden="true"
-          {...stylex.props(
-            styles.layer,
-            at?.layer === "over" ? styles.over : styles.under
-          )}
-        >
+        <div aria-hidden="true" ref={layer} {...stylex.props(styles.layer)}>
           <StephenActor
             state={at?.state ?? "idle"}
             step={at?.step ?? "opening"}

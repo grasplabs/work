@@ -172,7 +172,9 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   // Back on the link, the conversation opens again where it was: he sums
   // it up, they put something right, and agree to it.
   await page.reload();
-  const summary = page.getByRole("region", { name: "Summary" });
+  const summary = page.getByRole("region", {
+    name: "Here’s what I wrote down",
+  });
   await expect(summary).toContainText("you send it to Sam");
   await page.getByRole("button", { name: "Change something" }).click();
   await answer.fill("Not Sam: I send it to Kim in finance.");
@@ -324,7 +326,9 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   await expect(transcript.getByText("Removed.")).toBeVisible();
 
   // The conversation goes on without it: he sums it up, and they agree.
-  const summary = page.getByRole("region", { name: "Summary" });
+  const summary = page.getByRole("region", {
+    name: "Here’s what I wrote down",
+  });
   await expect(summary).toContainText("only you know");
   await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(

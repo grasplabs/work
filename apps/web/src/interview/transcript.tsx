@@ -252,13 +252,11 @@ const useHisNewLinesSaid = (alone: boolean, lines: InterviewLine[]): void => {
 };
 
 export const Transcript = ({
-  open,
   alone,
   lines,
   onRemove,
   onEdit,
 }: {
-  open: boolean;
   /** The stage made way for it: it is what a screen reader hears the conversation from. */
   alone: boolean;
   lines: InterviewLine[];
@@ -272,9 +270,6 @@ export const Transcript = ({
   useHisNewLinesSaid(alone, lines);
   const loop = useLoop();
   const guide = useGuideSaid();
-  if (!open) {
-    return null;
-  }
   const said = saidSoFar(lines, loop);
   // His guide stands first, on this page only: the conversation's places start after it.
   const before = guide.lines.length;

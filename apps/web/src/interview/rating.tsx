@@ -26,9 +26,11 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { reportError } from "../error-reports.ts";
+import { ground } from "./interview.stylex.ts";
 import { useInterviewer } from "./kept.ts";
 import { FACE_CELLS, ditherFaces } from "./rating-faces.ts";
 import type { FaceMood } from "./rating-faces.ts";
+import { surface } from "./tray-styles.ts";
 
 // How it was to talk to Stephen, at the end of the interview: five faces in
 // the system's own dither (rating-faces.ts), from a dim worried one to a
@@ -39,8 +41,8 @@ import type { FaceMood } from "./rating-faces.ts";
 // at it, asks why. Both are theirs to give or leave, and to change while the
 // link works.
 
-/** How big a face is (3px cells), and how far apart they stand. */
-const faceSize = "3.75rem";
+/** How big a face is (3px cells, 2px on a phone: whole ones, or they smear), and how far apart they stand. */
+const faceSize = "round(down, min(3.75rem, 12vw), 20px)";
 const faceGap = "0.625rem";
 /** A spring that overshoots a little, for faces that answer the pointer. */
 const springy = "cubic-bezier(0.34, 1.56, 0.64, 1)";
@@ -108,8 +110,10 @@ const styles = stylex.create({
     alignItems: "center",
     width: "100%",
     margin: 0,
-    padding: 0,
-    borderWidth: 0,
+    marginBlockStart: space["4"],
+    paddingBlockStart: space["4"],
+    paddingBlockEnd: space["2"],
+    paddingInline: space["4"],
   },
   faces: {
     display: "flex",
@@ -159,8 +163,8 @@ const styles = stylex.create({
     transitionTimingFunction: "steps(1, end)",
   },
   shown: { opacity: 1 },
-  // A cell of a face that gives way to the page.
-  fade: { fill: colors.background },
+  // A cell of a face that gives way to the block.
+  fade: { fill: ground.recessed },
   // The glint's passes: each flashes once, in the dither's order.
   glinting: {
     opacity: 0,
@@ -172,7 +176,7 @@ const styles = stylex.create({
   // The name of the face under the pointer, or of the chosen one.
   name: {
     minHeight: font.textSmLine,
-    marginBlockStart: space["3"],
+    marginBlockStart: space["2"],
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
     fontWeight: font.weightMedium,
@@ -208,7 +212,7 @@ const styles = stylex.create({
     // The field's fill over the page, so the field's edge under it is
     // covered even where the fill lets the page through; only its upper
     // half, the part over the field's edge.
-    backgroundColor: colors.background,
+    backgroundColor: ground.block,
     backgroundImage: `linear-gradient(${colors.inputBg}, ${colors.inputBg})`,
     boxShadow: `inset 1px 1px 0 0 ${colors.input}`,
     clipPath: "polygon(0 0, 100% 0, 0 100%)",
@@ -220,7 +224,7 @@ const styles = stylex.create({
     display: "block",
     borderRadius: `min(${radius.xl}, calc(${sizes.controlDefault} / 2))`,
     cornerShape: radius.shape,
-    backgroundColor: colors.background,
+    backgroundColor: ground.block,
   },
 });
 
@@ -539,7 +543,7 @@ export const Rating = ({
     >
       {thanks}
       <div {...stylex.props(leaving ? styles.folding : styles.open)}>
-        <fieldset {...stylex.props(styles.rating)}>
+        <fieldset {...stylex.props(surface.recessed, styles.rating)}>
           <legend {...stylex.props(visuallyHidden)}>{question}</legend>
           <Text aria-live="polite" as="span" color="muted">
             {heading}

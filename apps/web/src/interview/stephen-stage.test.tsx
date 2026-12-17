@@ -88,6 +88,9 @@ const card = (name: string): HTMLElement => {
   return found;
 };
 
+/** What stands with him over the language cards, by which his place there is known. */
+const intro = "Pick your languageA spoken interview about your work";
+
 const advance = async (ms: number) => {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -317,7 +320,7 @@ describe("Stephen on his stage", () => {
   });
 
   it("stays centered above the language heading while hovering cards", async () => {
-    places.set("Pick your language", 500).set("Deutsch", 200);
+    places.set(intro, 500).set("Deutsch", 200);
     await show(
       <LanguageStep
         onChosen={vi.fn<() => void>()}
@@ -331,7 +334,7 @@ describe("Stephen on his stage", () => {
   });
 
   it("switches language and advances when a card is pressed", async () => {
-    places.set("Pick your language", 500).set("Nederlands", 100);
+    places.set(intro, 500).set("Nederlands", 100);
     const told: string[] = [];
     await show(
       <LanguageStep

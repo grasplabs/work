@@ -1,11 +1,10 @@
-import { Heading } from "@grasp-os/ui/components/heading";
+import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn, focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
   font,
   media,
-  radius,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -15,13 +14,14 @@ import type { FocusEvent, PointerEvent } from "react";
 
 import { chooseLocale, keptLocale, localeNames } from "../i18n.ts";
 import type { Locale } from "../i18n.ts";
-import { BandNote } from "./band.tsx";
 import { FlagCloth } from "./flag-cloth.tsx";
 import { useResearch } from "./research.tsx";
 import { StephenSpot } from "./stephen-spot.tsx";
+import { Title } from "./title.tsx";
+import { surface } from "./tray-styles.ts";
 
-// The first step: the language they talk in, on five cards, each a flag
-// over the language's own name. Stephen rests centered above the heading,
+// The first step: the language they talk in, on five tiles in one tray, each
+// a flag over the language's own name. Stephen rests centered above the heading,
 // watching as the pointer moves across the cards while the hovered flag
 // waves. A press chooses the language and carries him straight onto the
 // welcome screen.
@@ -36,81 +36,65 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
-    boxSizing: "border-box",
-    paddingInline: { default: space["4"], [media.sm]: space["8"] },
-    // As much again under them as the header takes above, so they stand in the sheet's middle.
-    paddingBlockEnd: { default: space["5"], [media.sm]: "4.5rem" },
     textAlign: "center",
   },
   intro: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: space["3"],
+    gap: space["2"],
   },
+  // The tray, its five tiles in one row; two and two on a phone, with the last across.
   cards: {
     display: "grid",
     gridTemplateColumns: {
       default: "repeat(2, minmax(0, 1fr))",
       [media.sm]: "repeat(5, minmax(0, 1fr))",
     },
-    columnGap: { default: space["3"], [media.sm]: space["4"] },
-    rowGap: { default: space["4"], [media.sm]: space["4"] },
+    flexShrink: 0,
     width: "100%",
-    maxWidth: "46rem",
     margin: 0,
-    padding: 0,
     listStyle: "none",
   },
-  place: { position: "relative", display: "grid" },
+  place: {
+    display: "grid",
+    gridColumn: {
+      default: null,
+      ":last-child": { default: "1 / -1", [media.sm]: "auto" },
+    },
+  },
   card: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "center",
-    gap: { default: space["2"], [media.sm]: space["3"] },
-    boxSizing: "border-box",
+    gap: space["3"],
     width: "100%",
-    height: { default: "7.25rem", [media.sm]: "8.25rem" },
+    height: { default: "7rem", [media.sm]: "8.5rem" },
     margin: 0,
     padding: space["3"],
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: colors.controlBorder,
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
-    backgroundColor: {
-      default: colors.card,
+    borderColor: {
+      default: colors.border,
       [media.hover]: {
-        default: colors.card,
-        ":hover": colors.muted,
-      },
-    },
-    boxShadow: {
-      default: `0 2px 10px -2px ${colors.shadowColorSoft}`,
-      [media.hover]: {
-        default: `0 2px 10px -2px ${colors.shadowColorSoft}`,
-        ":hover": `0 8px 22px -6px ${colors.shadowColorSoft}`,
+        default: colors.border,
+        ":hover": colors.controlBorderHover,
       },
     },
     color: colors.foreground,
     fontFamily: font.sans,
     fontSize: font.textSm,
-    fontWeight: 500,
+    fontWeight: font.weightMedium,
     lineHeight: font.textSmLine,
     cursor: "pointer",
     transitionProperty: {
-      default: "background-color, box-shadow, border-color",
+      default: "border-color",
       [media.reducedMotion]: "none",
     },
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
-  // The brand's lime by day, its pine by night, with a soft accent edge instead of a harsh dark line.
-  chosen: {
-    borderColor: `light-dark(color-mix(in oklab, ${colors.brandPine} 32%, transparent), color-mix(in oklab, ${colors.brandMint} 55%, transparent))`,
-    backgroundColor: `light-dark(${colors.brandLime}, ${colors.brandPine})`,
-  },
+  // Told by a firmer edge alone.
+  chosen: { borderColor: colors.mutedForeground },
   atHome: {
     width: { default: "92px", [media.sm]: "128px" },
     height: { default: "92px", [media.sm]: "128px" },
@@ -162,18 +146,16 @@ export const LanguageStep = ({
     onChosen();
   };
   return (
-    <div {...stylex.props(styles.page, fadeIn)}>
+    <div data-stephen-room="" {...stylex.props(styles.page, fadeIn)}>
       <div {...stylex.props(styles.intro)}>
-        <StephenSpot
-          here
-          id="home"
-          layer="over"
-          step="language"
-          style={styles.atHome}
-        />
-        <Heading level={1} size="xl">{t`Pick your language`}</Heading>
+        <StephenSpot here id="home" step="language" style={styles.atHome} />
+        <Title>{t`Pick your language`}</Title>
+        <Text color="muted">{t`A spoken interview about your work`}</Text>
       </div>
-      <ul aria-label={t`Your language`} {...stylex.props(styles.cards)}>
+      <ul
+        aria-label={t`Your language`}
+        {...stylex.props(surface.tray, styles.cards)}
+      >
         {cards.map((code) => (
           <li key={code} {...stylex.props(styles.place)}>
             <button
@@ -201,6 +183,7 @@ export const LanguageStep = ({
               }}
               type="button"
               {...stylex.props(
+                surface.block,
                 styles.card,
                 selected === code && styles.chosen,
                 focusRing
@@ -212,8 +195,6 @@ export const LanguageStep = ({
           </li>
         ))}
       </ul>
-      {/* The band stands from here on, so the welcome comes without moving anything. */}
-      <BandNote>{t`A spoken interview about your work`}</BandNote>
     </div>
   );
 };

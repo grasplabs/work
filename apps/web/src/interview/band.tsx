@@ -6,11 +6,11 @@ import { createContext, use } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-// The band under the sheet, part of the frame itself (frame.tsx): what a
-// screen asks or promises stands there, so it is in one place from the
-// languages to the goodbye and the sheet above it only ever holds what
-// there is to read. A screen writes it where it belongs in its own words;
-// the frame draws it in the band.
+// The tray's foot, part of the frame itself (frame.tsx): what a screen asks
+// or promises stands there, so it is in one place from the welcome to the
+// goodbye and the blocks above it only ever hold what there is to read. A
+// screen writes it where it belongs in its own words; the frame draws it
+// in the band.
 
 /** The frame's band; none outside a frame. */
 export const BandContext = createContext<HTMLElement | null>(null);
@@ -21,19 +21,20 @@ const styles = stylex.create({
   // A phone stacks them: the words over the presses, each across the band.
   note: {
     order: 0,
-    maxWidth: "42rem",
-    textAlign: { default: "center", [media.md]: "start" },
-    textWrap: { default: "balance", [media.md]: "pretty" },
+    flexGrow: { default: null, [media.sm]: 1 },
+    flexBasis: { default: "auto", [media.sm]: 0 },
+    textAlign: { default: "center", [media.sm]: "start" },
+    textWrap: { default: "balance", [media.sm]: "pretty" },
   },
   // The yes last, as a dialog's footer has it; on a phone it comes first.
   actions: {
     order: 1,
     display: "flex",
-    flexDirection: { default: "column", [media.md]: "row-reverse" },
-    alignItems: { default: "stretch", [media.md]: "center" },
+    flexDirection: { default: "column", [media.sm]: "row-reverse" },
+    alignItems: { default: "stretch", [media.sm]: "center" },
     flexShrink: 0,
     gap: space["2"],
-    width: { default: "100%", [media.md]: "auto" },
+    width: { default: "100%", [media.sm]: "auto" },
   },
 });
 

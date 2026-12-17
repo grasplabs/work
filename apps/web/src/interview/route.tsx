@@ -3,7 +3,6 @@ import type { InterviewSession } from "@grasp-os/shared/interview-links";
 import { interviewPagePath } from "@grasp-os/shared/page-paths";
 import type { SignInOption } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
-import { Heading } from "@grasp-os/ui/components/heading";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -32,6 +31,7 @@ import { stopLoop } from "./loop.ts";
 import { InterviewPage, isPickingLanguage } from "./page.tsx";
 import { StephenSpot } from "./stephen-spot.tsx";
 import { StephenStage } from "./stephen-stage.tsx";
+import { Title } from "./title.tsx";
 
 // Where someone's interview invitation leads (`/interviews`): their
 // interview with Stephen, full screen, outside the app. They sign in with
@@ -47,7 +47,7 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["3"],
   },
-  stephen: { width: "184px", height: "184px" },
+  stephen: { width: "10rem", height: "10rem" },
 });
 
 /** What the page shows. */
@@ -188,9 +188,7 @@ const Loading = () => {
       <Calm>
         <output {...stylex.props(styles.opening)}>
           <StephenSpot id="opening" step="opening" style={styles.stephen} />
-          <Heading level={1} size="lg">
-            {t`Opening your conversation…`}
-          </Heading>
+          <Title>{t`Opening your conversation…`}</Title>
         </output>
       </Calm>
     </Frame>

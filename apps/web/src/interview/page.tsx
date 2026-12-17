@@ -41,6 +41,7 @@ import {
 import { DevJump } from "./dev-jump.tsx";
 import type { Jump } from "./dev-jump.tsx";
 import { Frame } from "./frame.tsx";
+import type { TrayShape } from "./frame.tsx";
 import { guideVoicing, useGuided, useGuideOpening } from "./guide.tsx";
 import {
   forgetInterview,
@@ -943,6 +944,7 @@ const useTranscript = (running: boolean) => {
     setTranscript,
     floating,
     alone: floating && !besideStage,
+    beside: floating && besideStage,
   };
 };
 
@@ -984,6 +986,17 @@ const Talking = ({
 /** Before the conversation. */
 const isBefore = (stage: ReactNode): boolean =>
   isValidElement(stage) && stage.type === BeforeTalk;
+
+/** How the tray stands round a screen: one height while they talk, and as tall as it is for his summary and every other screen. */
+const useTray = (stage: ReactNode, choosing: boolean): TrayShape => {
+  const summing = useLoop().summary !== null;
+  if (choosing) {
+    return "bare";
+  }
+  return isValidElement(stage) && stage.type === Talking && !summing
+    ? "talk"
+    : "calm";
+};
 
 /** The language is still to be picked, on the start: the header offers none yet. */
 const onLanguageScreen = (stage: ReactNode, picking: boolean): boolean =>
@@ -1355,7 +1368,8 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   const talkTools = running || guiding;
   // Paused, the transcript stays as it was, where it was: only his orb falls asleep.
   const inTalk = talkTools || stopped;
-  const { transcript, setTranscript, floating, alone } = useTranscript(inTalk);
+  const { transcript, setTranscript, floating, alone, beside } =
+    useTranscript(inTalk);
   const canDelete =
     deleted !== "yes" &&
     deletable(progress, session, withdrawn, research && { agreed });
@@ -1461,11 +1475,14 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   }
   // On the screen where the language is picked, the header doesn't offer one yet (Ruben).
   const choosing = onLanguageScreen(stage, picking);
+  const shape = useTray(stage, choosing);
 
   return (
     <Frame
       startOver={research === null}
       language={!choosing}
+      shape={shape}
+      wide={beside}
       actions={
         <HeaderEnd
           actions={

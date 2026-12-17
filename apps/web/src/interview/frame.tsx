@@ -2,9 +2,9 @@ import { Icon } from "@grasp-os/ui/lib/icons";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
 import {
   colors,
+  duration,
   font,
   media,
-  radius,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
@@ -20,14 +20,13 @@ import { StartOver } from "../onboarding/start-over.tsx";
 import { BandContext } from "./band.tsx";
 import { StephenSpot } from "./stephen-spot.tsx";
 import { StephenStage } from "./stephen-stage.tsx";
+import { surface } from "./tray-styles.ts";
 
 // The frame every screen of someone's interview link stands in, full
-// screen, outside the app: one soft block as large as the window. A mat of
-// mint, as wide at the top as at the sides; on it a sheet with round
-// corners, with Grasp's mark and the few controls in its top edge and the
-// screen under them; and under the sheet the mat's wider band, where a
-// screen puts its promise and its presses (band.tsx). From the languages
-// to the goodbye only what is on the sheet and in the band changes.
+// screen, outside the app: the plain page, with Grasp's mark and the few
+// controls in a quiet bar along its top, and in its middle one soft tray,
+// as Home's (tray-styles.ts). A screen puts its blocks in the tray, and its
+// promise and its presses in the tray's foot (band.tsx).
 
 // A phone keyboard can shrink just the visual viewport, leaving dvh and media
 // queries unchanged. Keep pinch zoom independent of the page layout.
@@ -44,54 +43,27 @@ const watchViewport = (resize: () => void) => {
 
 const touch = "@media (pointer: coarse) and (min-width: 23rem)";
 const short = "@container interview (max-height: 32rem)";
-
-/** How much of the mat shows round the sheet. */
-const rim = { default: "0.5rem", [media.sm]: "0.875rem" };
-const corner = `calc(${radius["2xl"]} * 1.5)`;
+const roomy = "@media (min-width: 40rem) and (min-height: 800px)";
+/** The header's height, kept under the tray too where the window has it to spare. */
+const bar = "3.5rem";
 
 const styles = stylex.create({
   visible: (height: number) => ({ maxHeight: height }),
   frame: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    gridTemplateRows: "minmax(0, 1fr) auto",
+    display: "flex",
+    flexDirection: "column",
     boxSizing: "border-box",
     height: "100dvh",
-    paddingBlockStart: rim,
-    paddingInline: rim,
     containerType: "size",
     containerName: "interview",
     overflow: "hidden",
-    // Over Stephen, or under him (stephen-stage.tsx).
+    // Under Stephen (stephen-stage.tsx).
     position: "relative",
     zIndex: 1,
     isolation: "isolate",
     color: colors.bodyForeground,
   },
-  // The mat is drawn round the sheet, never under it: Stephen may stand behind what is on the
-  // sheet, and the sheet's own ground is the stage's, behind him.
-  mat: {
-    gridArea: "1 / 1",
-    zIndex: 0,
-    pointerEvents: "none",
-    borderRadius: corner,
-    cornerShape: radius.shape,
-    boxShadow: `inset 0 0 0 1px light-dark(color-mix(in oklab, ${colors.brandPine} 7%, transparent), color-mix(in oklab, ${colors.brandMint} 12%, transparent)), 0 0 0 100vmax light-dark(color-mix(in oklab, ${colors.brandPine} 5%, color-mix(in oklab, ${colors.brandSea} 40%, ${colors.background})), color-mix(in oklab, ${colors.brandPine} 42%, ${colors.background}))`,
-  },
-  // Over the band, so the guide's light (guide.tsx), drawn from here, dims the band with the rest.
-  sheet: {
-    gridArea: "1 / 1",
-    position: "relative",
-    zIndex: 1,
-    display: "flex",
-    flexDirection: "column",
-    minHeight: 0,
-    // Never scrolled, not even by a focus moving to what is cut off.
-    overflow: "clip",
-    borderRadius: corner,
-    cornerShape: radius.shape,
-  },
-  // Every error is said at the sheet's very top, above the header.
+  // Every error is said at the window's very top, above the header.
   errors: { position: "relative", zIndex: 2, flexShrink: 0 },
   header: {
     position: "relative",
@@ -101,7 +73,7 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: space["3"],
-    minHeight: { default: "3.5rem", [media.sm]: "4.5rem", [short]: "3rem" },
+    minHeight: { default: bar, [short]: "3rem" },
     paddingInline: { default: space["4"], [media.sm]: space["6"] },
   },
   // The header's controls: one quiet family, one gap.
@@ -137,27 +109,64 @@ const styles = stylex.create({
     color: colors.foreground,
     fontFamily: font.sans,
   },
+  // What the header leaves: the tray in its middle, and in the window's where there is room.
+  room: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "safe center",
+    flexGrow: 1,
+    minHeight: 0,
+    boxSizing: "border-box",
+    paddingInline: { default: space["3"], [media.sm]: space["6"] },
+    paddingBlockStart: { default: space["1"], [short]: 0 },
+    paddingBlockEnd: {
+      default: space["3"],
+      [roomy]: bar,
+      [short]: space["2"],
+    },
+  },
+  // Never taller than its room: its blocks scroll in themselves.
+  tray: {
+    width: "100%",
+    minHeight: 0,
+    maxHeight: "100%",
+    maxWidth: "44rem",
+    transitionProperty: {
+      default: "max-width",
+      [media.reducedMotion]: "none",
+    },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  // While they talk it keeps one height, whatever is said in it.
+  talk: {
+    height: "100%",
+    maxHeight: { default: "100%", [media.sm]: "min(100%, 42rem)" },
+  },
+  // Opened for the transcript beside the stage.
+  wide: { maxWidth: "62rem" },
+  // Only its place: the screen draws the tray itself.
+  bare: { display: "flex", flexDirection: "column" },
   main: {
-    position: "relative",
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
+    gap: space["2"],
     minHeight: 0,
   },
-  // As tall with nothing in it, so no screen moves the sheet's edge as it comes.
+  // Over the blocks, so what they say stands over the block above it (heard.tsx).
   band: {
     position: "relative",
-    zIndex: 0,
-    display: "flex",
-    flexDirection: { default: "column", [media.md]: "row" },
+    zIndex: 1,
+    display: { default: "flex", ":empty": "none" },
+    flexDirection: { default: "column", [media.sm]: "row" },
+    flexShrink: 0,
     alignItems: "center",
-    justifyContent: { default: "center", [media.md]: "space-between" },
-    columnGap: space["8"],
+    justifyContent: "center",
+    columnGap: space["6"],
     rowGap: space["3"],
-    boxSizing: "border-box",
-    minHeight: { default: "3.5rem", [media.md]: "5rem", [short]: "3rem" },
-    paddingBlock: { default: space["3"], [short]: space["2"] },
-    paddingInline: { default: space["2"], [media.sm]: space["6"] },
+    padding: space["2"],
   },
 });
 
@@ -179,14 +188,22 @@ export const tool = {
  */
 const themeOwner = "interview";
 
-/** The frame: the mat, the sheet with the header and the screen on it, and the band under it. */
+/** How the tray stands: as tall as its screen, drawn by the screen itself, or at one height while they talk. */
+export type TrayShape = "calm" | "bare" | "talk";
+
+/** The frame: the header, and under it the tray with the screen in it and its foot. */
 export const Frame = ({
   language = true,
   startOver = true,
   actions,
   scene,
+  shape = "calm",
+  wide = false,
   children,
 }: {
+  shape?: TrayShape;
+  /** The transcript stands beside the stage. */
+  wide?: boolean;
   /** Which screen this is, as far as a change of it should be seen: once it changes, each screen fades in. */
   scene?: string;
   /** The header's language picker; not on the screen where the language is first picked. */
@@ -212,46 +229,54 @@ export const Frame = ({
           height !== null && styles.visible(height)
         )}
       >
-        <div aria-hidden="true" {...stylex.props(styles.mat)} />
-        <div {...stylex.props(styles.sheet)}>
-          <div {...stylex.props(styles.errors)}>
-            <TopErrorBar />
-          </div>
-          <header {...stylex.props(styles.header)}>
-            {/* Grasp's mark alone: "Grasp" is its name. */}
-            <span {...stylex.props(styles.brand)}>
-              <Icon icon={GraspLogo} label="Grasp" />
-              <StephenSpot
-                fallback
-                id="aside"
-                step="aside"
-                style={styles.aside}
-              />
-            </span>
-            <div {...stylex.props(styles.end)}>
-              {/* Its own box, so the guide's light can find it (guide.tsx). */}
-              {language ? (
-                <span data-guide="language" {...stylex.props(styles.tool)}>
-                  <LanguagePicker />
-                </span>
-              ) : null}
-              <LightDarkButton owner={themeOwner} size={tool.button} />
-              {startOver ? <StartOver size="icon-sm" /> : null}
-              {actions}
-            </div>
-          </header>
-          <main
-            key={scene}
-            {...stylex.props(styles.main, seen.moved && fadeIn)}
-          >
-            {/* The screen comes once its band is there, before anything is painted: what it puts
-                in the band is on the page with it, for a cursor to stand in and the guide to find. */}
-            {band === null ? null : (
-              <BandContext value={band}>{children}</BandContext>
-            )}
-          </main>
+        <div {...stylex.props(styles.errors)}>
+          <TopErrorBar />
         </div>
-        <footer ref={setBand} {...stylex.props(styles.band)} />
+        <header {...stylex.props(styles.header)}>
+          {/* Grasp's mark alone: "Grasp" is its name. */}
+          <span {...stylex.props(styles.brand)}>
+            <Icon icon={GraspLogo} label="Grasp" />
+            <StephenSpot
+              fallback
+              id="aside"
+              step="aside"
+              style={styles.aside}
+            />
+          </span>
+          <div {...stylex.props(styles.end)}>
+            {/* Its own box, so the guide's light can find it (guide.tsx). */}
+            {language ? (
+              <span data-guide="language" {...stylex.props(styles.tool)}>
+                <LanguagePicker />
+              </span>
+            ) : null}
+            <LightDarkButton owner={themeOwner} size={tool.button} />
+            {startOver ? <StartOver size="icon-sm" /> : null}
+            {actions}
+          </div>
+        </header>
+        <div {...stylex.props(styles.room)}>
+          <div
+            {...stylex.props(
+              shape === "bare" ? styles.bare : surface.tray,
+              styles.tray,
+              shape === "talk" && styles.talk,
+              wide && styles.wide
+            )}
+          >
+            <main
+              key={scene}
+              {...stylex.props(styles.main, seen.moved && fadeIn)}
+            >
+              {/* The screen comes once its band is there, before anything is painted: what it puts
+                    in the band is on the page with it, for a cursor to stand in and the guide to find. */}
+              {band === null ? null : (
+                <BandContext value={band}>{children}</BandContext>
+              )}
+            </main>
+            <footer ref={setBand} {...stylex.props(styles.band)} />
+          </div>
+        </div>
       </div>
     </StephenStage>
   );

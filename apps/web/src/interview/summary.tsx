@@ -1,29 +1,25 @@
 import { Button } from "@grasp-os/ui/components/button";
-import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  duration,
-  media,
-  radius,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
 import { agreeToSummary, useLoop } from "./loop.ts";
+import { useResearch } from "./research.tsx";
 import { wordsOf } from "./spoken.tsx";
 import { StephenSpot } from "./stephen-spot.tsx";
 import { introducesSummary } from "./summary-words.ts";
+import { Title } from "./title.tsx";
+import { surface } from "./tray-styles.ts";
 
 // The one summary (the owner's ask, 2026-11-27): what Stephen says when he
 // sums the conversation up, and nothing else. As he begins it his orb
-// steps back, he stands small over it, and the summary takes the middle of
-// the stage, a card for each sentence (Ruben, 2026-11-28: easier to take in than one block), its words
+// steps back, he stands small in a block of his own, and the summary takes
+// the tray under it, a block for each sentence (Ruben, 2026-11-28: easier to take in than one block), its words
 // coming in as he says them. A first sentence that only says a summary
-// follows ("Here's what I wrote down") stands over the points, quieter. What he
+// follows is what the title says already: it isn't shown again. What he
 // says around it (that he gathers his notes, and his question at the end)
 // stays out: those are his words to them, not the summary. Once he asked,
 // the answer stands in the band under it: yes, or something to change,
@@ -107,29 +103,34 @@ export const summaryIn = (line: string): { from: number; to: number } => {
 const low = "@media (max-height: 760px)";
 
 const styles = stylex.create({
-  // As tall as the sheet leaves under the header, at most: the cards take what the title and his
-  // note leave, and scroll there.
+  // As tall as the tray leaves, at most: the points take what the block over them leaves, and
+  // scroll there.
   summary: {
     display: "flex",
     flexDirection: "column",
-    alignItems: "center",
-    gap: { default: space["4"], [low]: space["3"] },
+    gap: space["2"],
     width: "100%",
-    maxWidth: "44rem",
-    // The title and update can themselves exceed a short screen.
+    minHeight: 0,
+    // The block over the points and theirs can themselves exceed a very low window.
     overflowY: "auto",
     overflowWrap: "anywhere",
-    // Fills the stage between header and either the foot of the screen or the composer when changing.
-    maxHeight: "100%",
-    minHeight: 0,
+  },
+  top: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: space["2"],
+    flexShrink: 0,
+    paddingInline: space["5"],
+    paddingBlockStart: { default: space["4"], [low]: space["2"] },
+    paddingBlockEnd: { default: space["6"], [low]: space["4"] },
     textAlign: "center",
   },
   stephen: {
-    width: { default: "96px", [low]: "56px" },
-    height: { default: "96px", [low]: "56px" },
-    marginBlockEnd: `calc(-1 * ${space["2"]})`,
+    width: { default: "6rem", [low]: "4rem" },
+    height: { default: "6rem", [low]: "4rem" },
   },
-  // The points: cards read down the left, under the centred title; a calm line height.
+  // The points: blocks read down the left, under the centred title.
   points: {
     display: "grid",
     alignContent: "start",
@@ -139,11 +140,10 @@ const styles = stylex.create({
     // What is left, and scrolls there.
     flexGrow: 0,
     flexShrink: 1,
-    minHeight: "4rem",
+    minHeight: "8rem",
     overflowY: "auto",
     margin: 0,
     padding: 0,
-    paddingBlockEnd: space["2"],
     textAlign: "start",
     textWrap: "pretty",
     listStyleType: "none",
@@ -156,12 +156,6 @@ const styles = stylex.create({
   point: {
     paddingBlock: { default: space["4"], [low]: space["3"] },
     paddingInline: space["5"],
-    borderWidth: "1px",
-    borderStyle: "solid",
-    borderColor: colors.border,
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
-    backgroundColor: `light-dark(color-mix(in oklab, ${colors.brandSea} 12%, ${colors.card}), color-mix(in oklab, ${colors.brandMint} 6%, transparent))`,
     transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
     transitionDuration: duration.ui,
     transitionTimingFunction: duration.ease,
@@ -181,13 +175,8 @@ const styles = stylex.create({
   unseen: { opacity: 0, filter: "blur(2px)" },
   update: {
     flexShrink: 0,
-    width: "100%",
-    paddingInline: space["4"],
-    paddingBlock: space["3"],
-    borderInlineStartWidth: "2px",
-    borderInlineStartStyle: "solid",
-    borderInlineStartColor: colors.mint,
-    textAlign: "start",
+    paddingInline: space["5"],
+    paddingBlock: { default: space["4"], [low]: space["3"] },
   },
 });
 
@@ -332,7 +321,8 @@ const SummaryCards = ({
   const { from, to } = summaryIn(line);
   const text = line.slice(from, to).trim();
   const reached = saying ? fromOffset - from : text.length;
-  const { lead, points } = summaryPoints(text);
+  const { points } = summaryPoints(text);
+  const research = useResearch();
   const words = wordsOf(text);
   const activeAt = saying
     ? lastSpokenPointWord(words, points[0]?.start ?? text.length, reached)
@@ -359,28 +349,33 @@ const SummaryCards = ({
   return (
     <section
       aria-labelledby="interview-summary"
+      data-stephen-room=""
       {...stylex.props(styles.summary, fadeIn)}
     >
-      <StephenSpot
-        id="summary"
-        state={saying ? "speaking" : "idle"}
-        step="talk"
-        style={styles.stephen}
-      />
-      <Heading id="interview-summary" level={1} size="lg">
-        {t`Summary`}
-      </Heading>
+      <div {...stylex.props(surface.block, styles.top)}>
+        <StephenSpot
+          id="summary"
+          state={saying ? "speaking" : "idle"}
+          step="talk"
+          style={styles.stephen}
+        />
+        <Title id="interview-summary">{t`Here’s what I wrote down`}</Title>
+        {/* Not a research interview's promise: its own notice says what becomes of it. */}
+        {research === null ? (
+          <Text color="muted">
+            {t`Nothing is shared until you’ve reviewed and approved it.`}
+          </Text>
+        ) : null}
+      </div>
       {/* His answer to their change, first, where it is read before the summary it changes:
           he didn't say the whole summary again, and below it, it went unseen. */}
       {update === null ? null : (
-        <div aria-live="polite" {...stylex.props(styles.update, fadeIn)}>
-          <Text size="lg">{update}</Text>
+        <div
+          aria-live="polite"
+          {...stylex.props(surface.block, styles.update, fadeIn)}
+        >
+          <Text color="default">{update}</Text>
         </div>
-      )}
-      {lead === null ? null : (
-        <Text color="muted">
-          <span aria-hidden="true">{wordsIn(lead.start, lead.end)}</span>
-        </Text>
       )}
       {/* Anew for each saying: back at its top after a change, not where it was scrolled. */}
       <ul
@@ -394,11 +389,12 @@ const SummaryCards = ({
           <li
             key={start}
             {...stylex.props(
+              surface.block,
               styles.point,
               start >= reached && styles.pointUnseen
             )}
           >
-            <Text as="span" size="lg">
+            <Text as="span" color="default">
               {wordsIn(start, end)}
             </Text>
           </li>
@@ -410,7 +406,7 @@ const SummaryCards = ({
 };
 
 /** Whether he is saying `summary` now: its words come as he says them. */
-const isSaying = (
+export const isSaying = (
   loop: ReturnType<typeof useLoop>,
   summary: SummaryState
 ): boolean => loop.line === summary.line && loop.doing === "speaking";

@@ -12,7 +12,6 @@ export interface Spot {
   id: string;
   step: StephenStep;
   state: StephenState;
-  layer: "over" | "under";
   fallback: boolean;
   element: HTMLElement;
 }
@@ -36,7 +35,6 @@ export const StephenSpot = ({
   step,
   state = "idle",
   here = true,
-  layer = "under",
   fallback = false,
   style,
 }: {
@@ -46,8 +44,6 @@ export const StephenSpot = ({
   state?: StephenState;
   /** Whether this is the place he is at, where a step has more than one. */
   here?: boolean;
-  /** Over what is on the page (he stands on a card), or under it (a press or words lie on him). */
-  layer?: "over" | "under";
   /** Only while no other place is on the page. */
   fallback?: boolean;
   /** Its size, and where it is. */
@@ -60,7 +56,7 @@ export const StephenSpot = ({
     if (mark === null || element === null || !here) {
       return undefined;
     }
-    const spot: Spot = { id, step, state, layer, fallback, element };
+    const spot: Spot = { id, step, state, fallback, element };
     // A place in a part of the page that isn't shown (the transcript took the stage's room on a
     // narrow window) is none: he goes to the next one, and comes back with it.
     let shown = false;
@@ -79,7 +75,7 @@ export const StephenSpot = ({
         mark({ spot, on: false });
       }
     };
-  }, [mark, here, id, step, state, layer, fallback]);
+  }, [mark, here, id, step, state, fallback]);
   return (
     <span aria-hidden="true" ref={box} {...stylex.props(styles.spot, style)} />
   );

@@ -10,7 +10,6 @@ import {
   AlertDialogTitle,
 } from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
-import { Heading } from "@grasp-os/ui/components/heading";
 import { HoldButton } from "@grasp-os/ui/components/hold-button";
 import { Text } from "@grasp-os/ui/components/text";
 import {
@@ -36,13 +35,14 @@ import { Rating } from "./rating.tsx";
 import { useRecordingStatus } from "./research-audio.ts";
 import { recordingHold, useNextCall, useResearch } from "./research.tsx";
 import { SpokenText, useSaid } from "./spoken.tsx";
+import { Title } from "./title.tsx";
 
 // The end of an interview (prototype `interview-view.tsx`, `Closed`,
 // `Rating` and `DeleteInterview`), redrawn round Stephen himself (Ruben,
 // 2026-11-28: "something creative"): his orb, smaller, at rest after the
 // conversation, his thanks under it in one short line, and the one thing
 // asked here, how it was to talk to him, which he answers: pressed, his orb
-// swells and a ring of his mint leaves it. In the band, what becomes of it
+// swells and a ring of his mint leaves it. In the tray's foot, what becomes of it
 // and the one way back in, to add something. Deleting is top right,
 // out of the way, and has to be held before it even asks. Once the link's 7
 // days are over, it only reads: his thanks and a note, nothing to press.
@@ -52,9 +52,8 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: space["6"],
+    gap: space["2"],
     width: "100%",
-    maxWidth: "30rem",
     textAlign: "center",
   },
   // His orb, at rest: it answers a rating with a swell and a ring of his mint, and takes on the
@@ -87,13 +86,13 @@ const styles = stylex.create({
     animationIterationCount: "infinite",
     animationTimingFunction: "ease-in-out",
   },
-  // Round him, never on him: he is under this screen (stephen-stage.tsx).
+  // Round him, never on him.
   aura: {
     position: "absolute",
     inset: "-18%",
     borderRadius: "50%",
     backgroundImage:
-      "radial-gradient(circle, transparent 34%, color-mix(in srgb, var(--damsko-mint) 60%, transparent) 36%, transparent 60%)",
+      "radial-gradient(circle, transparent 34%, color-mix(in srgb, var(--damsko-mint) 24%, transparent) 36%, transparent 60%)",
     pointerEvents: "none",
   },
   okay: { opacity: 0.4 },
@@ -117,12 +116,13 @@ const styles = stylex.create({
     animationDuration: duration.open,
     animationTimingFunction: duration.ease,
   },
-  // His thanks and the one question under it, as one group: a serif title, one quiet line, the faces.
+  // His thanks and the one question under it, as one group: a title, one quiet line, the faces.
   words: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: space["4"],
+    gap: space["2"],
+    width: "100%",
     textWrap: "balance",
   },
 });
@@ -283,9 +283,9 @@ export const Closed = ({
         ) : null}
       </div>
       <div {...stylex.props(styles.words)}>
-        <Heading level={1} size="xl">
+        <Title>
           <SpokenText said={said} text={title} />
-        </Heading>
+        </Title>
         <Text aria-live="polite" color="muted">
           {/* The line stands still: only the title is drawn as he says it. */}
           {message}

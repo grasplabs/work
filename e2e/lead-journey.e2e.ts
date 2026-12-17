@@ -110,7 +110,9 @@ test("a lead has their interview about their team, agrees to its summary, and th
   const answer = page.getByLabel("Your answer");
   await answer.fill(said);
   await answer.press("Enter");
-  const summary = page.getByRole("region", { name: "Summary" });
+  const summary = page.getByRole("region", {
+    name: "Here’s what I wrote down",
+  });
   await expect(summary).toContainText("you plan the rota");
   await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(

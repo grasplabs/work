@@ -36,7 +36,6 @@ const shown = async (alone: boolean, lines: InterviewLine[]) => {
           onRemove={() => {
             // Not removed here.
           }}
-          open
         />
       </I18nProvider>
     );

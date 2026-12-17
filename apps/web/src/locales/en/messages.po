@@ -11902,6 +11902,10 @@ msgstr "Helsinki"
 msgid "Here's what Grasp will make"
 msgstr "Here's what Grasp will make"
 
+#: src/interview/summary.tsx
+msgid "Here’s what I wrote down"
+msgstr "Here’s what I wrote down"
+
 #: src/interview/guide.tsx
 msgid "Hey {name}, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at {at}, together with you."
 msgstr "Hey {name}, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at {at}, together with you."
@@ -16415,6 +16419,7 @@ msgid "Nothing is proposed to you right now."
 msgstr "Nothing is proposed to you right now."
 
 #: src/interview/start.tsx
+#: src/interview/summary.tsx
 msgid "Nothing is shared until you’ve reviewed and approved it."
 msgstr "Nothing is shared until you’ve reviewed and approved it."
 
@@ -23122,7 +23127,6 @@ msgstr "Summarise documents"
 msgid "Summarise what you know about our company, team by team, and where you still have questions."
 msgstr "Summarise what you know about our company, team by team, and where you still have questions."
 
-#: src/interview/summary.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Summary"
 msgstr "Summary"

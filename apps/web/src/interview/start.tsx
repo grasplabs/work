@@ -19,7 +19,7 @@ import {
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -28,13 +28,14 @@ import type { ReactNode } from "react";
 import { TopError } from "../frame/top-error.tsx";
 import { Actions, BandNote } from "./band.tsx";
 import { Page, Words } from "./calm.tsx";
-import { DitherOver } from "./dither.tsx";
 import { budgetMinutes } from "./progress.ts";
 import { StephenSpot } from "./stephen-spot.tsx";
+import { Title } from "./title.tsx";
+import { surface } from "./tray-styles.ts";
 
 // The start of the interview, once their language is picked
 // (language-step.tsx): one screen, one decision, agree and start. Stephen,
-// the title and one short paragraph on the sheet; in the band under it the
+// the title and one short line in one block; in the tray's foot under it the
 // one button and "Not right now", and the line on their answers, whose last
 // words, underlined, open what becomes of them in a dialog.
 // Then the way out of it, in as few words as honestly do: "Not now" offers
@@ -42,51 +43,37 @@ import { StephenSpot } from "./stephen-spot.tsx";
 // place and the minutes.
 
 /** A laptop's low window: he and the gaps draw in, so the whole of it is seen at once. */
-const low = "@media (max-height: 720px)";
-const inBlock = "min(40vw, 24svh, 13rem)";
+const low = "@media (max-height: 760px)";
+const side = { default: "10rem", [low]: "min(7.5rem, 24vh)" };
 
 const styles = stylex.create({
-  // The words in the sheet's middle: as much again under them as the header takes above.
+  // One block: Stephen, the greeting and its one line, on one centred axis.
   page: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "safe center",
-    flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
-    boxSizing: "border-box",
-    paddingInline: { default: space["5"], [media.sm]: space["10"] },
-    paddingBlockEnd: {
-      default: "3.5rem",
-      [media.sm]: { default: "4.5rem", [low]: space["8"] },
-    },
+    paddingInline: { default: space["4"], [media.sm]: space["6"] },
+    paddingBlockStart: { default: space["8"], [low]: space["6"] },
+    paddingBlockEnd: { default: space["10"], [low]: space["8"] },
     textAlign: "center",
   },
   stephen: {
-    width: inBlock,
-    height: inBlock,
-    marginBlockEnd: { default: space["5"], [low]: space["2"] },
+    width: side,
+    height: side,
+    marginBlockEnd: { default: space["4"], [low]: space["2"] },
   },
-  // Larger than the product's own titles: here the page is the title. In Damsko's serif, as they are.
-  title: {
-    margin: 0,
-    color: colors.foreground,
-    fontFamily: font.serif,
-    fontSize: "clamp(2rem, min(4.6vw, 8svh), 3.75rem)",
-    fontWeight: font.weightNormal,
-    lineHeight: 1.08,
-    letterSpacing: font.trackingTitle,
-    overflowWrap: "break-word",
-    textWrap: "balance",
+  words: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: space["2"],
   },
   // Its two lines, each on its own where the window has room for both.
-  line: { display: { default: "inline", [media.lg]: "block" } },
-  lead: {
-    maxWidth: "36rem",
-    marginBlockStart: { default: space["5"], [low]: space["4"] },
-    textWrap: "balance",
-  },
+  line: { display: { default: "inline", [media.sm]: "block" } },
+  lead: { textWrap: "balance" },
   // The promises: a list in the dialog's words, its dots lined up at the start.
   list: {
     marginBlock: 0,
@@ -100,9 +87,6 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     textWrap: "pretty",
   },
-  // The suggested time's words, above its dither: a layer of their own as a flex item, never the
-  // box the Item's stretched press measures from, so the whole row still takes the press.
-  suggested: { zIndex: 0 },
 });
 
 /** One promise about their answers: a lead to scan by, and what it means. */
@@ -212,29 +196,26 @@ to talk about your work?`.split("\n");
   ];
   return (
     <>
-      <div {...stylex.props(styles.page, fadeIn)}>
-        <StephenSpot
-          id="welcome"
-          layer="over"
-          step="welcome"
-          style={styles.stephen}
-        />
-        <h1 {...stylex.props(styles.title)}>
-          {lines.map((line, at) => (
-            <span key={line} {...stylex.props(styles.line)}>
-              {/* In one run the two lines need a space between them. */}
-              {at === 0 ? "" : " "}
-              {line}
-            </span>
-          ))}
-        </h1>
-        <div {...stylex.props(styles.lead)}>
-          <Text as="div" size="lg">
-            <Trans>
-              {company} asks everyone for a conversation with {who}, our AI
-              interviewer ({minutes} min at most).
-            </Trans>
-          </Text>
+      <div data-stephen-room="" {...stylex.props(surface.block, styles.page)}>
+        <StephenSpot id="welcome" step="welcome" style={styles.stephen} />
+        <div {...stylex.props(styles.words, fadeIn)}>
+          <Title>
+            {lines.map((line, at) => (
+              <span key={line} {...stylex.props(styles.line)}>
+                {/* In one run the two lines need a space between them. */}
+                {at === 0 ? "" : " "}
+                {line}
+              </span>
+            ))}
+          </Title>
+          <div {...stylex.props(styles.lead)}>
+            <Text as="div" color="muted">
+              <Trans>
+                {company} asks everyone for a conversation with {who}, our AI
+                interviewer ({minutes} min at most).
+              </Trans>
+            </Text>
+          </div>
         </div>
       </div>
       {/* As the notice says (`participationNotice`): the first thing unsure people asked. */}
@@ -297,9 +278,6 @@ export const remindTimes = (now: Date, closes: string): RemindAt[] => {
   return times.filter(({ at }) => at.toISOString().slice(0, 10) <= closes);
 };
 
-/** The reminder time we would pick: tomorrow morning, a fresh start. */
-const suggested: RemindAt["id"] = "tomorrow";
-
 /** A time's clock, as the page's language writes it. */
 const useClock = () => {
   const { i18n } = useLingui();
@@ -336,26 +314,21 @@ export const NotNow = ({
         title={t`When works better for you?`}
       />
       <ItemGroup aria-label={t`Remind me`}>
-        {times.map((each) => {
-          // The one we would pick carries a calm dither, over its fill, under its words.
-          const dithered = each.id === suggested;
-          return (
-            <Item
-              key={each.id}
-              onClick={() => {
-                onPick(each);
-              }}
-              size="sm"
-              variant="outline"
-            >
-              {dithered ? <DitherOver /> : null}
-              <ItemContent style={dithered ? styles.suggested : undefined}>
-                <ItemTitle>{clock(each.at)}</ItemTitle>
-                <ItemDescription>{dayOf[each.id]}</ItemDescription>
-              </ItemContent>
-            </Item>
-          );
-        })}
+        {times.map((each) => (
+          <Item
+            key={each.id}
+            onClick={() => {
+              onPick(each);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            <ItemContent>
+              <ItemTitle>{clock(each.at)}</ItemTitle>
+              <ItemDescription>{dayOf[each.id]}</ItemDescription>
+            </ItemContent>
+          </Item>
+        ))}
       </ItemGroup>
       <Actions>
         <Button onClick={onBack} size="lg" variant="ghost">
