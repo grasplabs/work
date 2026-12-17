@@ -42,12 +42,11 @@ import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainMemoryRead } from "../src/history-access.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import {
+  analysisBudgetMs,
   analysisPurpose,
-  analysisWaitMs,
   recallTimeoutReason,
   secondPassBudget,
   turnRecallBudget,
-  turnRecallDeadlineMs,
 } from "../src/turn-recall.ts";
 import {
   askDeclining,
@@ -581,17 +580,23 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ recalledMemory: true, analyses: 0 });
   });
 
+  it("allows a full rewrite after a quick search and leaves time to record a slower one", () => {
+    expect([0, 500, 1300, 1500, 2800].map(analysisBudgetMs)).toStrictEqual([
+      1500, 1500, 1200, 0, 0,
+    ]);
+  });
+
   it.each([
-    { elapsed: analysisWaitMs + 50, hang: false, analyses: 1, found: true },
-    { elapsed: analysisWaitMs + 50, hang: true, analyses: 1, found: false },
+    { elapsed: 1300, hang: false, analyses: 1, found: true },
+    { elapsed: 1300, hang: true, analyses: 1, found: false },
     {
-      elapsed: turnRecallDeadlineMs - 200,
+      elapsed: 1550,
       hang: true,
       analyses: 0,
       found: false,
     },
   ])(
-    "hands over the first search after $elapsed ms, spending only spare time on a rewrite (hang: $hang)",
+    "records a recall after a $elapsed ms first search and only starts a rewrite in time (hang: $hang)",
     async ({ elapsed, hang, analyses, found }) => {
       const depot = word();
       const fact = `Depot ${depot} opens at seven`;
@@ -635,6 +640,38 @@ describe("the recall before a chat's question", setUpTime, () => {
       });
     }
   );
+
+  it("still records the first search when the second never answers", async () => {
+    const chat = await recallingChat(says("Hello."), says("I can't say."));
+    await chat.ask("Hi!");
+    const query = `When does depot ${word()} open?`;
+    chat.provider.analysisReplies.push(analysed(query));
+    let searched = false;
+    await withEnv(
+      chat,
+      {
+        BRAIN_STORE: answering(env.BRAIN_STORE, "find", async (own, req) => {
+          if (
+            typeof req === "object" &&
+            req !== null &&
+            "question" in req &&
+            req.question === query
+          ) {
+            searched = true;
+            return await Promise.withResolvers<never>().promise;
+          }
+          return await own(req);
+        }),
+      },
+      async () => await chat.ask("And that one?")
+    );
+    const run = recallRunIn(chat.provider.requests[1]?.body);
+    const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
+    expect({ searched, logged: outcomesOf(events, run) }).toStrictEqual({
+      searched: true,
+      logged: [{ outcome: "ok", reason: null }],
+    });
+  });
 
   it("searches as much of a long question as the Brain takes: an ID past its first 500 characters is found", async () => {
     const invoice = word();

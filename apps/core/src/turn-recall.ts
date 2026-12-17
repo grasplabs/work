@@ -50,13 +50,11 @@ import { isPhatic } from "./phatic.ts";
 // resolved), or that there is nothing to look up. A chat's first
 // message has nothing before it to resolve, and a sufficient or
 // budget-full first pass cannot use a rewrite, so none of them makes a
-// model call or waits. When a thin follow-up with room left runs the
-// analysis, it waits up to `analysisWaitMs` from that call's start.
-// A second pass then searches its words within the budget the
-// first left and is merged into it (`mergeRecalled`), within what is
-// left of `followUpDeadlineMs`. So the most a recall holds up the
-// model's first request is about that deadline, 3 s, and only on a
-// follow-up whose first pass found nothing. An analysis that fails, is
+// model call or waits. Only start an analysis in the first half of
+// the turn's 3 s recall window. Give it up to `analysisWaitMs` from
+// then, with the analysis and second search together finishing by
+// `followUpDeadlineMs`. The two packs are merged within the first
+// search's remaining budget (`mergeRecalled`). An analysis that fails, is
 // slow or says nothing leaves exactly the first pass. Its answer is
 // only ever a query of the same person's recall, which checks what they
 // may read: a chat's history that steers it can waste a recall, never
@@ -85,16 +83,22 @@ export const turnRecallBudget = { tokens: 3000 } as const;
 
 /**
  * How long the recall may take, both passes: past it, the turn goes on
- * without evidence, told why; a second pass past it leaves the first.
+ * without evidence and the model is told why.
  */
 export const turnRecallDeadlineMs = 3000;
 
-// Leave the final half second for pinning and auditing the first pass.
-// Optional work shares this earlier deadline, including the second search.
+// The rewrite and second search leave the final half second for pinning and audit.
 const followUpDeadlineMs = turnRecallDeadlineMs - 500;
 
 /** How long to wait for the analysis once it starts, within that deadline. */
-export const analysisWaitMs = 1500;
+const analysisWaitMs = 1500;
+
+/** Time to give a rewrite after the first search has taken `elapsed` ms.
+ * Only start one in the first half of the recall window. */
+export const analysisBudgetMs = (elapsed: number): number =>
+  elapsed >= turnRecallDeadlineMs / 2
+    ? 0
+    : Math.min(analysisWaitMs, followUpDeadlineMs - elapsed);
 
 /**
  * What the analysis is recorded as, in the audit log and its spend: a
@@ -371,7 +375,7 @@ const rewriteFor = async (
   if (input.chat.length === 0) {
     return null;
   }
-  const waitMs = Math.min(analysisWaitMs, leftOf(started, followUpDeadlineMs));
+  const waitMs = analysisBudgetMs(Date.now() - started);
   if (waitMs < 1) {
     log.warn("chat.recall_analysis_late", {});
     return null;
