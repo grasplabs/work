@@ -1433,7 +1433,7 @@ const styles = stylex.create({
     boxShadow: "none",
     borderRadius: 0,
     paddingInline: 0,
-    fontWeight: font.weightSemibold,
+    fontWeight: font.weightNormal,
   },
   tokenNeutral: {
     "--token-ground": colors.card,
