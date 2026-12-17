@@ -1,4 +1,3 @@
-import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -131,11 +130,18 @@ const standing = ({ rect, size }: StephenTarget): Pose => {
 interface Jump {
   from: Pose;
   start: number;
+  span: number;
 }
 
-// A short crouch, then take off. Redirecting in mid-air skips the crouch entirely.
-const takeoff = 0.1;
-const touchdown = 0.72;
+/** Buoyant, fluid flight time that scales naturally with jump distance so hops never feel twitchy. */
+const jumpSpan = (from: Pose, to: Pose): number => {
+  const distance = Math.hypot(to.x - from.x, to.ground - from.ground);
+  return clamp(500 + distance * 0.26, 520, 680);
+};
+
+// A gentle crouch, then buoyant flight and soft settle. Redirecting mid-air skips the crouch.
+const takeoff = 0.08;
+const touchdown = 0.74;
 
 /** The shadow through the flight (0 to 1): gone as he leaves, back under him on the last of the way down. */
 const contactAt = (from: Contact, to: Contact, t: number): Contact =>
@@ -153,16 +159,18 @@ const jumping = (from: Pose, to: Pose, progress: number): Pose => {
   }
   if (progress >= touchdown) {
     const land = (progress - touchdown) / (1 - touchdown);
-    const bounce = Math.sin(2 * Math.PI * land);
+    const settle = (1 - land) * (1 - land);
+    const bounce = Math.sin(2 * Math.PI * land) * settle;
     return {
       ...to,
-      stretch: 1 - (bounce > 0 ? 0.17 : 0.055) * bounce,
-      lift: Math.max(0, -bounce) * to.size * 0.025,
+      stretch: 1 - (bounce > 0 ? 0.13 : 0.045) * bounce,
+      lift: Math.max(0, -bounce) * to.size * 0.02,
       smile: 1 - ease(0.55, 1, land),
     };
   }
   const t = (progress - wait) / (touchdown - wait);
-  const arc = 4 * t * (1 - t);
+  const glide = ease(0, 1, t);
+  const arc = Math.sin(Math.PI * t) ** 0.85;
   const dx = to.x - from.x;
   const distance = Math.hypot(dx, to.ground - from.ground);
   // Limit the whole parabola, not individual frames (which would flatten the top).
@@ -174,19 +182,19 @@ const jumping = (from: Pose, to: Pose, progress: number): Pose => {
       Math.max(0, p.ground - p.lift - p.size * (stephenGround * 1.14 + 0.09))
     );
   const height = Math.min(
-    clamp(distance * 0.62, 56, 168),
+    clamp(distance * 0.48, 44, 136),
     (room(from) + room(to)) ** 2 / 4
   );
   return {
-    x: mix(from.x, to.x, t),
-    ground: mix(from.ground, to.ground, t),
-    size: mix(from.size, to.size, t),
-    lift: from.lift * (1 - t) + height * arc,
+    x: mix(from.x, to.x, glide),
+    ground: mix(from.ground, to.ground, glide),
+    size: mix(from.size, to.size, glide),
+    lift: from.lift * (1 - glide) + height * arc,
     stretch:
-      mix(wait === 0 ? from.stretch : 0.88, 1, ease(0, 0.28, t)) +
-      0.14 * arc * ease(0, 0.28, t),
+      mix(wait === 0 ? from.stretch : 0.9, 1, ease(0, 0.3, t)) +
+      0.11 * arc * ease(0, 0.3, t),
     lean:
-      mix(from.lean, 10 * clamp(dx / 120, -1, 1), ease(0, 0.42, t)) *
+      mix(from.lean, 8.5 * clamp(dx / 120, -1, 1), ease(0, 0.42, t)) *
       (1 - ease(0.55, 1, t)),
     excitement:
       mix(from.excitement, 1, ease(0, 0.38, t)) * (1 - ease(0.62, 0.93, t)),
@@ -349,12 +357,18 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
     let jump: Jump | null = null;
     if (before !== null && !reduced) {
       jump =
-        before.id === target.id ? before.jump : { from: before.pose, start };
+        before.id === target.id
+          ? before.jump
+          : {
+              from: before.pose,
+              start,
+              span: jumpSpan(before.pose, to),
+            };
     }
     let frame = 0;
     const draw = (now: number) => {
       const progress =
-        jump === null ? 1 : clamp((now - jump.start) / durations.open);
+        jump === null ? 1 : clamp((now - jump.start) / jump.span);
       const flight = progress < 1 ? jump : null;
       const pose = flight === null ? to : jumping(flight.from, to, progress);
       place(actor, shade, drawn, pose);

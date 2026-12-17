@@ -8,7 +8,6 @@ import {
   radius,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -29,30 +28,36 @@ import { StephenSpot } from "./stephen-spot.tsx";
 // card, and then on.
 
 const styles = stylex.create({
-  // The title and the cards on the middle of the room, as high again under them as the header is.
+  // The title and the cards on the middle of the room, with Stephen standing above at rest.
   page: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "safe center",
-    gap: { default: "4.5rem", [media.sm]: "5.5rem" },
+    gap: { default: space["8"], [media.sm]: space["10"] },
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
     boxSizing: "border-box",
-    paddingInline: { default: space["4"], [media.sm]: space["10"] },
+    paddingInline: { default: space["4"], [media.sm]: space["8"] },
     paddingBlockStart: space["4"],
     paddingBlockEnd: { default: space["10"], [media.sm]: "5rem" },
     textAlign: "center",
+  },
+  intro: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: space["4"],
   },
   cards: {
     display: "grid",
     gridTemplateColumns: {
       default: "repeat(2, minmax(0, 1fr))",
-      [media.sm]: "repeat(3, minmax(0, 1fr))",
+      [media.sm]: "repeat(5, minmax(0, 1fr))",
     },
-    columnGap: { default: space["3"], [media.sm]: space["5"] },
-    rowGap: { default: space["6"], [media.sm]: space["8"] },
+    columnGap: { default: space["3"], [media.sm]: space["4"] },
+    rowGap: { default: space["4"], [media.sm]: space["4"] },
     width: "100%",
     maxWidth: "46rem",
     margin: 0,
@@ -65,59 +70,64 @@ const styles = stylex.create({
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "center",
-    gap: { default: space["3"], [media.sm]: space["5"] },
+    gap: { default: space["2"], [media.sm]: space["3"] },
     boxSizing: "border-box",
     width: "100%",
-    height: { default: "8.5rem", [media.sm]: "10.5rem" },
+    height: { default: "7.25rem", [media.sm]: "8.25rem" },
     margin: 0,
-    padding: 0,
-    borderWidth: "1.5px",
+    padding: space["3"],
+    borderWidth: "1px",
     borderStyle: "solid",
-    borderColor: {
-      default: colors.controlBorder,
-      [media.hover]: {
-        default: colors.controlBorder,
-        ":hover": colors.foreground,
-      },
-    },
+    borderColor: colors.controlBorder,
     borderRadius: radius.xl,
     cornerShape: radius.shape,
-    backgroundColor: colors.card,
+    backgroundColor: {
+      default: colors.card,
+      [media.hover]: {
+        default: colors.card,
+        ":hover": colors.muted,
+      },
+    },
+    boxShadow: {
+      default: "none",
+      [media.hover]: {
+        default: "none",
+        ":hover": `0 6px 18px -4px ${colors.shadowColorSoft}`,
+      },
+    },
     color: colors.foreground,
     fontFamily: font.sans,
-    fontSize: font.headingXs,
-    lineHeight: font.headingXsLine,
+    fontSize: font.textSm,
+    fontWeight: 500,
+    lineHeight: font.textSmLine,
     cursor: "pointer",
     transitionProperty: {
-      default: "border-color, background-color",
+      default: "background-color, box-shadow, border-color",
       [media.reducedMotion]: "none",
     },
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
-  // The brand's lime by day, its pine by night.
+  // The brand's lime by day, its pine by night, with a soft accent edge instead of a harsh dark line.
   chosen: {
-    borderColor: `light-dark(${colors.brandPine}, ${colors.brandMint})`,
-    borderWidth: "2px",
+    borderColor: `light-dark(color-mix(in oklab, ${colors.brandPine} 32%, transparent), color-mix(in oklab, ${colors.brandMint} 55%, transparent))`,
     backgroundColor: `light-dark(${colors.brandLime}, ${colors.brandPine})`,
   },
   // On a card's top edge, to the right, where he covers neither its flag nor the name over him.
   onCard: {
     position: "absolute",
-    insetInlineEnd: { default: "2px", [media.sm]: "12px" },
+    insetInlineEnd: { default: "6px", [media.sm]: "8px" },
     // His box runs on a little under the ground he stands on.
     insetBlockEnd: {
-      default: "calc(100% - 11px)",
-      [media.sm]: "calc(100% - 15px)",
+      default: "calc(100% - 10px)",
+      [media.sm]: "calc(100% - 12px)",
     },
-    width: { default: "76px", [media.sm]: "108px" },
-    height: { default: "76px", [media.sm]: "108px" },
+    width: { default: "68px", [media.sm]: "82px" },
+    height: { default: "68px", [media.sm]: "82px" },
   },
-  home: { display: "grid", placeItems: "center" },
   atHome: {
-    width: { default: "136px", [media.sm]: "184px" },
-    height: { default: "136px", [media.sm]: "184px" },
-    marginBlock: "-16px",
+    width: { default: "112px", [media.sm]: "136px" },
+    height: { default: "112px", [media.sm]: "136px" },
   },
 });
 
@@ -135,7 +145,7 @@ const landed = async (): Promise<void> => {
   const { promise, resolve } = Promise.withResolvers<null>();
   window.setTimeout(() => {
     resolve(null);
-  }, durations.open);
+  }, 540);
   await promise;
 };
 
@@ -189,7 +199,21 @@ export const LanguageStep = ({
   };
   return (
     <div {...stylex.props(styles.page, fadeIn)}>
-      <Heading level={1} size="xl">{t`Pick your language`}</Heading>
+      <div
+        onPointerEnter={() => {
+          setCalled(null);
+        }}
+        {...stylex.props(styles.intro)}
+      >
+        <StephenSpot
+          here={at === null}
+          id="home"
+          layer="over"
+          step="language"
+          style={styles.atHome}
+        />
+        <Heading level={1} size="xl">{t`Pick your language`}</Heading>
+      </div>
       <ul
         aria-label={t`Your language`}
         onPointerLeave={() => {
@@ -242,22 +266,6 @@ export const LanguageStep = ({
             />
           </li>
         ))}
-        {/* The sixth place: his own. */}
-        <li
-          aria-hidden="true"
-          onPointerEnter={() => {
-            setCalled(null);
-          }}
-          {...stylex.props(styles.home)}
-        >
-          <StephenSpot
-            here={at === null}
-            id="home"
-            layer="over"
-            step="language"
-            style={styles.atHome}
-          />
-        </li>
       </ul>
     </div>
   );

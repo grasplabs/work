@@ -18,7 +18,7 @@ const styles = stylex.create({
   flag: {
     position: "relative",
     display: "block",
-    width: { default: "84px", "@media (min-width: 40rem)": "108px" },
+    width: { default: "66px", "@media (min-width: 40rem)": "74px" },
     aspectRatio: "3 / 2",
     pointerEvents: "none",
   },

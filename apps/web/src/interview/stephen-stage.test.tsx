@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
@@ -127,7 +126,7 @@ const pointed = async (
       new PointerEvent(type, { bubbles: true, pointerType })
     );
   });
-  await advance(durations.open);
+  await advance(700);
   return picture().body.x;
 };
 
@@ -171,7 +170,7 @@ describe("Stephen on his stage", () => {
 
     await show(<Screen key="guide" name="Guide" />);
     expect(stephen()).toBe(him);
-    await advance(durations.open);
+    await advance(700);
     expect(picture().body.x).toBe(300);
 
     await show(<p>Nothing for him</p>);
@@ -184,14 +183,14 @@ describe("Stephen on his stage", () => {
     await show(<Screen name="Welcome" />);
     const start = picture();
     await show(<Screen name="Guide" />);
-    await advance(128);
+    await advance(260);
     const high = picture();
-    expect(high.body.y).toBeLessThan(100);
+    expect(high.body.y).toBeLessThan(130);
     expect(start.opacity).toBe(1);
     expect(high.opacity).toBe(0);
     await show(<Screen name="Thanks" />);
     expect(picture()).toStrictEqual(high);
-    await advance(48);
+    await advance(120);
     expect(picture().body.x).toBeLessThan(high.body.x);
   });
 
@@ -204,7 +203,7 @@ describe("Stephen on his stage", () => {
     await show(<Screen name="Thanks" />);
     const frames: ReturnType<typeof picture>[] = [];
     await after(() => {
-      for (let frame = 0; frame < 19; frame += 1) {
+      for (let frame = 0; frame < 45; frame += 1) {
         vi.advanceTimersToNextFrame();
         frames.push(picture());
       }
@@ -229,16 +228,16 @@ describe("Stephen on his stage", () => {
     const canvas = stephen().querySelector("canvas");
     const start = picture();
     await show(<Screen name="Thanks" />);
-    await advance(48);
+    await advance(80);
     places.set("Thanks", 32);
-    await advance(192);
+    await advance(420);
     const contact = picture();
     expect(contact.body).toStrictEqual({ x: 32, y: 220 });
     expect(contact).toMatchObject({
       shadow: { y: start.shadow.y },
       opacity: 1,
     });
-    await advance(64);
+    await advance(160);
     expect(picture().transform).not.toBe(contact.transform);
     expect(picture().body).toStrictEqual(contact.body);
     expect(stephen().querySelector("canvas")).toBe(canvas);
@@ -249,13 +248,13 @@ describe("Stephen on his stage", () => {
     places.set("Welcome", 10).set("Guide", 440).set("Thanks", 20);
     await show(<Screen name="Welcome" />);
     await show(<Screen name="Guide" />);
-    await advance(128);
+    await advance(260);
     const apex = picture();
     expect(apex.body.y).toBeLessThan(top);
     await show(<Screen name="Thanks" />);
     const heights: number[] = [];
     await after(() => {
-      for (let frame = 0; frame < 19; frame += 1) {
+      for (let frame = 0; frame < 45; frame += 1) {
         vi.advanceTimersToNextFrame();
         heights.push(picture().body.y);
       }
@@ -305,13 +304,12 @@ describe("Stephen on his stage", () => {
     await show(<Screen name="Talk">{header}</Screen>);
     expect(picture().body.x).toBe(8);
     await show(<Screen name="Guide">{header}</Screen>);
-    await advance(durations.open);
+    await advance(700);
     expect(picture().body.x).toBe(300);
   });
 
   it("comes to the language card a mouse points at, not one a finger scrolls past, and goes home after", async () => {
-    // His own place has no words.
-    places.set("", 500).set("Deutsch", 200);
+    places.set("Pick your language", 500).set("Deutsch", 200);
     await show(
       <LanguageStep
         onChosen={vi.fn<() => void>()}
@@ -325,7 +323,7 @@ describe("Stephen on his stage", () => {
   });
 
   it("lands on the card pressed before it takes him on, in its language", async () => {
-    places.set("", 500).set("Nederlands", 100);
+    places.set("Pick your language", 500).set("Nederlands", 100);
     const told: string[] = [];
     await show(
       <LanguageStep
@@ -340,13 +338,13 @@ describe("Stephen on his stage", () => {
     await after(() => {
       card("Nederlands").click();
     });
-    await advance(240);
+    await advance(460);
     expect(picture().body.x).toBe(100);
     expect(card("Nederlands").getAttribute("aria-current")).toBe("true");
     expect(told).toStrictEqual([]);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(60);
+      await vi.advanceTimersByTimeAsync(100);
       await vi.waitFor(() => {
         if (told.length < 2) {
           throw new Error("The language isn't there yet");
