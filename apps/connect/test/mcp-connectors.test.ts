@@ -1,13 +1,26 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { auditEvents, callAs, outcome, someone } from "./connect.ts";
+import {
+  auditEvents,
+  callAs,
+  classesNow,
+  outcome,
+  someone,
+} from "./connect.ts";
+import { madeBeforeRelease } from "./connector-before-release.ts";
+import { sampleTrackerOrigin } from "./fixtures/sample-mcp-key-connector.ts";
 import {
   addLinear,
+  admin,
   chatAgent,
   confirmHeld,
   connectLinear,
   linear,
+  linearItself,
+  keyServer,
+  refusalOf,
+  startLinear,
   mcpInternet,
 } from "./mcp-connectors-harness.ts";
 import { retryable } from "./tool-calls.ts";
@@ -19,6 +32,163 @@ import { retryable } from "./tool-calls.ts";
 
 mcpInternet();
 const { events } = auditEvents();
+
+describe("a URL connector whose server now has a built-in", () => {
+  it("finds the URL connector when a former built-in still has a sign-in at its server", async () => {
+    await startLinear("linear", someone());
+    await env.DB.prepare(
+      "UPDATE connectors SET id = 'retired', url = ?1, server = ?1 WHERE id = 'linear'"
+    )
+      .bind(linear.url)
+      .run();
+    const connector = await addLinear();
+    await expect(
+      refusalOf(
+        exports.default.checkServer({ person: admin(), url: linear.url })
+      )
+    ).resolves.toStrictEqual({
+      code: "connection.connector_exists",
+      details: { connector, name: "Linear" },
+    });
+  });
+
+  it("lists the built-in and other servers, keeping the old account usable until disconnected", async () => {
+    const anna = someone();
+    const id = await connectLinear("linear", anna, "personal", linearItself);
+    const old = await madeBeforeRelease(
+      env.DB,
+      "linear",
+      id,
+      linearItself.url,
+      "dcr"
+    );
+    const other = await addLinear();
+    const { entries } = await exports.default.catalog();
+    expect(
+      entries
+        .filter(({ name }) => name === "Linear" || name === "Added by URL")
+        .map(({ id: key, supersededBy }) => [key, supersededBy])
+    ).toStrictEqual([
+      ["linear", undefined],
+      [old, "linear"],
+      [other, undefined],
+    ]);
+
+    const refusal = {
+      code: "connection.connector_exists",
+      details: { connector: "linear", name: "Linear" },
+    };
+    expect({
+      personal: await refusalOf(startLinear(old, someone())),
+      shared: await refusalOf(startLinear(old, admin(), "shared")),
+    }).toStrictEqual({ personal: refusal, shared: refusal });
+    const recorded = await events();
+    expect(
+      recorded.filter(
+        ({ action, detail }) =>
+          action === "connection.connect" && detail?.provider === old
+      )
+    ).toMatchObject([
+      {
+        detail: { scope: "personal", outcome: "refused", reason: refusal.code },
+      },
+      { detail: { scope: "shared", outcome: "refused", reason: refusal.code } },
+    ]);
+    const current = await connectLinear(
+      "linear",
+      anna,
+      "personal",
+      linearItself
+    );
+    const read = await callAs(chatAgent(anna), {
+      connectionId: id,
+      action: "list_issues",
+      input: {},
+    });
+    expect(read.output).toContain("ENG-1");
+    await exports.default.disconnect({ person: anna, connectionId: id });
+    const disconnected = await outcome(startLinear(old, anna));
+    const listed = await exports.default.listConnections(anna);
+    expect({
+      disconnected,
+      active: listed
+        .filter(({ status }) => status === "active")
+        .map(({ id: key }) => key),
+    }).toStrictEqual({ disconnected: refusal.code, active: [current] });
+  });
+
+  it("renews only the original account and cannot recreate it after a disconnect during consent", async () => {
+    const anna = someone();
+    const id = await connectLinear("linear", anna, "personal", linearItself);
+    const old = await madeBeforeRelease(
+      env.DB,
+      "linear",
+      id,
+      linearItself.url,
+      "dcr"
+    );
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"
+      ).bind(id),
+      env.DB.prepare(
+        "DELETE FROM connection_tokens WHERE connection_id = ?"
+      ).bind(id),
+    ]);
+    const pending = linearItself.consent(await startLinear(old, anna));
+    await expect(
+      connectLinear(old, anna, "personal", linearItself)
+    ).resolves.toBe(id);
+    await exports.default.disconnect({ person: anna, connectionId: id });
+    await expect(
+      refusalOf(
+        exports.default.finishConnection({
+          ...classesNow,
+          person: anna,
+          ...pending,
+        })
+      )
+    ).resolves.toStrictEqual({
+      code: "connection.connector_exists",
+      details: { connector: "linear", name: "Linear" },
+    });
+  });
+
+  it("matches trailing slashes and allows a key to be replaced only on the existing account", async () => {
+    const url = keyServer(sampleTrackerOrigin, "tracker-key");
+    const anna = someone();
+    const connect = async (provider: string) =>
+      await exports.default.connectWithKey({
+        classes: classesNow.classes,
+        person: anna,
+        provider,
+        scope: "personal",
+        key: "tracker-key",
+      });
+    const { connectionId } = await connect("sample-tracker");
+    const old = await madeBeforeRelease(
+      env.DB,
+      "sample-tracker",
+      connectionId,
+      `${url}/`,
+      { header: "x-api-key" }
+    );
+    const { entries } = await exports.default.catalog();
+    expect(
+      entries
+        .filter(({ id }) => id === old || id === "sample-tracker")
+        .map(({ id, supersededBy }) => [id, supersededBy])
+    ).toStrictEqual([
+      ["sample-tracker", undefined],
+      [old, "sample-tracker"],
+    ]);
+    await expect(connect(old)).resolves.toMatchObject({ connectionId });
+    await exports.default.disconnect({ person: anna, connectionId });
+    await expect(outcome(connect(old))).resolves.toBe(
+      "connection.connector_exists"
+    );
+  });
+});
 
 describe("a connector made from Linear's MCP server URL", () => {
   it("registers, signs in, reads, and holds a write until its person confirms", async () => {

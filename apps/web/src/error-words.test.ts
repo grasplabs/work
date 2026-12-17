@@ -569,6 +569,20 @@ describe("a refusal's text", () => {
     );
   });
 
+  it("names the built-in that takes new accounts for a superseded connector", () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    expect(
+      failureText(
+        connectionErrors.create("connection.connector_exists", {
+          connector: "lemlist",
+          name: "Lemlist",
+        })
+      )
+    ).toBe(
+      "Gebruik de ingebouwde connector voor Lemlist om een nieuw account te koppelen."
+    );
+  });
+
   it("tells the person how to fix an edit refused in their chat", () => {
     expect([
       codeText("connect.invalid", "", "own"),

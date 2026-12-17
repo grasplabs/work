@@ -1786,6 +1786,8 @@ export type CatalogEntryRef = z.infer<typeof catalogEntryRefSchema>;
 
 /** One thing that can be connected. */
 export interface CatalogEntry {
+  /** The built-in that takes new connections to this URL connector's server. */
+  supersededBy?: string;
   source: CatalogSource;
   /** A native provider (`microsoft`), or a connector's ID. */
   id: string;
@@ -1952,10 +1954,11 @@ export const canConnect = (
     | "companyNetwork"
     | "sharedOnly"
     | "companyClient"
+    | "supersededBy"
   > & { auth?: CatalogAuth | undefined },
   person: { role: string }
 ): boolean => {
-  if (!entry.offered) {
+  if (!entry.offered || entry.supersededBy !== undefined) {
     return false;
   }
   if (

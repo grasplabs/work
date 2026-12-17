@@ -1,8 +1,15 @@
-import type { ConnectorTools } from "@grasp-os/shared/connect";
+import type { ConnectorTools, OfferedCatalog } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { AlertTitle } from "@grasp-os/ui/components/alert";
+import { Button } from "@grasp-os/ui/components/button";
 import { useLingui } from "@lingui/react/macro";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  useNavigate,
+  useRouter,
+} from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 
 import { useSettled } from "../connections/app-of.tsx";
 import { IntegrationAppPage } from "../connections/app-page.tsx";
@@ -21,6 +28,7 @@ import { useWhyNoConnect } from "../connections/integration-facts.ts";
 import { loadIntegrations } from "../connections/integrations-data.ts";
 import { IntegrationSkeleton } from "../connections/integrations-skeleton.tsx";
 import {
+  integrationKey,
   integrationsOf,
   parseIntegrationKey,
 } from "../connections/integrations.ts";
@@ -36,6 +44,7 @@ import { NotFound, PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { useTabShown } from "../use-tab-shown.ts";
 
 // One integration, on its app page (connections/app-page.tsx), in one
 // column and two views. Its overview: its head, what to ask of it, the
@@ -118,13 +127,28 @@ const Notices = ({
 };
 
 /** One app's page: the library's app page, with its notices and its connections' access in its column. */
-const IntegrationPage = ({ integration }: { integration: Integration }) => {
-  const { held, tools, catalog, uses, connectorTools, brain, skills } =
+const IntegrationPage = ({
+  integration,
+  catalog,
+}: {
+  integration: Integration;
+  catalog: Loaded<OfferedCatalog>;
+}) => {
+  const { held, tools, uses, connectorTools, brain, skills } =
     Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const { tab, connection, again = false } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const { t } = useLingui();
+  const previous =
+    tab === "settings" &&
+    isAdmin(identity.role) &&
+    integration.source === "connector" &&
+    catalog.state === "ready"
+      ? catalog.data.entries.find(
+          (entry) => entry.supersededBy === integration.id
+        )
+      : undefined;
   const read = useSettled(integration.listed ? tools : undefined);
   const used = useSettled(uses);
   const previews = useSettled(integration.listed ? skills : undefined);
@@ -181,6 +205,18 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
         uses={used}
         view={tab === "settings" ? "settings" : "overview"}
       >
+        {previous === undefined ? null : (
+          <Button asChild size="sm" variant="link">
+            <Link
+              to="/connectors/$integration"
+              params={{
+                integration: integrationKey(previous.source, previous.id),
+              }}
+            >
+              {t`Manage the connector added by address`}
+            </Link>
+          </Button>
+        )}
         <HeldNotLoaded held={held} />
         <ConnectionsAccess
           audiences={audiences}
@@ -197,8 +233,32 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
   );
 };
 
+// A background read can fail while a person is typing in the dialog.
+// Keep the last successful value for this page only (see remountDeps).
+const useLastReady = <T,>(read: Loaded<T>): Loaded<T> => {
+  const [last, setLast] = useState(read);
+  if (read.state === "ready" && read !== last) {
+    setLast(read);
+  }
+  return read.state !== "ready" && last.state === "ready" ? last : read;
+};
+
 const IntegrationRoute = () => {
-  const { catalog, connections } = Route.useLoaderData();
+  // Another admin may have connected an account while this tab was hidden.
+  // Refresh only this page on return, keeping the view and any open dialog.
+  const router = useRouter();
+  const shown = useTabShown();
+  const wasShown = useRef(shown);
+  useEffect(() => {
+    const returned = shown && !wasShown.current;
+    wasShown.current = shown;
+    if (returned) {
+      void router.invalidate({ filter: (match) => match.routeId === Route.id });
+    }
+  }, [router, shown]);
+  const loaded = Route.useLoaderData();
+  const catalog = useLastReady(loaded.catalog);
+  const connections = useLastReady(loaded.connections);
   const { integration: key } = Route.useParams();
   const { t } = useLingui();
   const parsed = parseIntegrationKey(key);
@@ -221,7 +281,8 @@ const IntegrationRoute = () => {
       ? undefined
       : integrationsOf(
           catalog.state === "ready" ? catalog.data.entries : [],
-          connections.data
+          connections.data,
+          key
         ).find((candidate) => candidate.key === key);
   const integration =
     listed === undefined || catalog.state === "ready"
@@ -246,10 +307,11 @@ const IntegrationRoute = () => {
       />
     );
   }
-  return <IntegrationPage integration={integration} />;
+  return <IntegrationPage catalog={catalog} integration={integration} />;
 };
 
 export const Route = createFileRoute("/_shell/connectors/$integration")({
+  remountDeps: ({ params }) => params.integration,
   validateSearch: (search: Record<string, unknown>): IntegrationSearch => ({
     tab: search.tab === "settings" ? search.tab : undefined,
     connection:
