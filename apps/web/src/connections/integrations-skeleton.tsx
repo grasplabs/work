@@ -147,16 +147,21 @@ export const IntegrationsSkeleton = () => {
           style={calmPageStyles.heading}
           // As they will stand, and nothing to press until there is something to search.
           actions={
-            <div inert {...stylex.props(overviewStyles.actions)}>
+            <div
+              aria-hidden="true"
+              inert
+              {...stylex.props(overviewStyles.actions)}
+            >
               <InputGroup style={overviewStyles.search}>
                 <InputGroupAddon>
                   <Icon icon={SearchIcon} />
                 </InputGroupAddon>
                 <InputGroupInput
                   aria-label={t`Search connectors`}
+                  defaultValue={q ?? ""}
+                  disabled
                   placeholder={t`Search connectors`}
                   type="search"
-                  defaultValue={q ?? ""}
                 />
               </InputGroup>
               {isAdmin(identity.role) ? <AddButton /> : <RequestButton />}
@@ -167,7 +172,7 @@ export const IntegrationsSkeleton = () => {
           title={kind === undefined ? t`Connectors` : i18n._(groupLabel[kind])}
         />
         {kind === undefined ? (
-          <div inert>
+          <div aria-hidden="true" inert>
             <PillTabs
               label={t`Which connectors`}
               onChange={noop}
