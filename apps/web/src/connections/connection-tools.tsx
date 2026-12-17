@@ -230,7 +230,7 @@ const NeverNote = ({
   return (
     <ToolsNote>
       {count}{" "}
-      {t`Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments.`}
+      {t`Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or creates or changes payments or invoices.`}
     </ToolsNote>
   );
 };

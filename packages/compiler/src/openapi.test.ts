@@ -276,6 +276,10 @@ describe("a spec as tools", () => {
           parameters: [idParameter],
           post: { operationId: "shareDeal", responses: answer },
         },
+        "/invoices": {
+          get: { operationId: "findInvoices", responses: answer },
+          post: { operationId: "addInvoice", responses: answer },
+        },
         "/deals/{id}/followers": {
           parameters: [idParameter],
           post: {
@@ -304,7 +308,7 @@ describe("a spec as tools", () => {
         (match) => match.groups?.reach
       ),
     }).toStrictEqual({
-      tools: ["deals.followers.create"],
+      tools: ["invoices.findInvoices", "deals.followers.create"],
       skipped: [
         {
           method: "POST",
@@ -312,8 +316,14 @@ describe("a spec as tools", () => {
           reason:
             "Its tool, deals.share.create, is named for what Grasp never does.",
         },
+        {
+          method: "POST",
+          path: "/invoices",
+          reason:
+            "Its tool, invoices.create, is named for what Grasp never does.",
+        },
       ],
-      reach: ["others"],
+      reach: ["company", "others"],
     });
   });
 

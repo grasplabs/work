@@ -980,7 +980,7 @@ const named = (
       });
       continue;
     }
-    if (isNeverTool(name)) {
+    if (isNeverTool(name, candidate.operation.readOnly)) {
       skipped.push({
         method: candidate.operation.method,
         path: candidate.operation.path,
@@ -988,7 +988,12 @@ const named = (
       });
       continue;
     }
-    if (isNeverPath(`${base}${candidate.operation.path}`)) {
+    if (
+      isNeverPath(
+        `${base}${candidate.operation.path}`,
+        candidate.operation.readOnly
+      )
+    ) {
       skipped.push({
         method: candidate.operation.method,
         path: candidate.operation.path,

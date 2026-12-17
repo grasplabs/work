@@ -269,8 +269,8 @@ describe("a connector's tools Grasp never runs", () => {
     const ada = admin();
     const connector = await addLinear();
     linear.tools = listing([
-      "list_invoices",
-      "get_invoice",
+      "pay_invoice",
+      "get_payment_link",
       "create_invoice",
       "delete_invoice",
       "share_invoice",

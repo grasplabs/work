@@ -1244,6 +1244,51 @@ describe("a connector's definition", () => {
     ).not.toThrow();
   });
 
+  it("lets a read of payment records or of employees' leave name them in its name and path, and refuses one that acts on them", () => {
+    const read = { readOnly: true, reach: "company", args: {} } as const;
+    const write = { readOnly: false, reach: "company", args: {} } as const;
+    const never = "what Grasp never does";
+    const allowed = [
+      ["invoices.list", "GET /v1/customers/{customer}/invoices"],
+      ["sales_invoices.get", "GET /v1/sales-invoices/{invoice}"],
+      ["purchase_orders.list", "GET /v1/purchaseOrders"],
+      ["refunds.list", "GET /v1/refunds"],
+      ["documents.list", "GET /v1/invoices"],
+      ["leave.list", "GET /v1/leave"],
+      ["leave_requests.list", "GET /v1/leave-requests"],
+    ] as const;
+    for (const [name, route] of allowed) {
+      expect(
+        connectorWithTool(name, declared({ ...read, routes: [route] }))
+      ).not.toThrow();
+    }
+    const refused = [
+      ["invoices.list", "GET /v1/invoices/{invoice}/send", never],
+      ["invoices.get", "GET /v1/invoices/{invoice}/pay", never],
+      ["documents.list", "GET /v1/invoices/{invoice}/approve", never],
+      ["leave.list", "GET /v1/channels/{channel}/leave", "changes or delivers"],
+      ["channels.list", "GET /v1/channels/leave", "changes or delivers"],
+    ] as const;
+    for (const [name, route, problem] of refused) {
+      expect(
+        connectorWithTool(name, declared({ ...read, routes: [route] }))
+      ).toThrow(problem);
+    }
+    // Declared a change, neither its name nor its path is a read's.
+    expect(
+      connectorWithTool(
+        "invoices.list",
+        declared({ ...write, routes: ["POST /v1/documents"] })
+      )
+    ).toThrow("invoices.list: Grasp never runs it");
+    expect(
+      connectorWithTool(
+        "documents.store",
+        declared({ ...write, routes: ["POST /v1/invoices"] })
+      )
+    ).toThrow("documents.store: a route's path names what Grasp never does");
+  });
+
   it("makes a write to a collection of what is sent to people reach others, a comment too, but not one that resolves a comment", () => {
     const write = { readOnly: false, reach: "own", args: {} } as const;
     for (const route of [

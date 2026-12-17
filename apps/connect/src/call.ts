@@ -262,7 +262,7 @@ const actionFor = async (
   // Never, whatever is allowed: before anything else is looked up. Nor
   // a tool's input that names it as what to do (`isNeverDispatch`), so
   // a harmless name can't carry it; the tool stays callable otherwise.
-  if (isNeverTool(action) || isNeverDispatch(input)) {
+  if (isNeverTool(action) || isNeverDispatch(action, input)) {
     throw connectErrors.create("connect.never");
   }
   // The chat's agent's call of a connector's or a suite's tool goes by the

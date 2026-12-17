@@ -1510,6 +1510,47 @@ describe("a connector's tools", () => {
       "add_payee",
       "update_ruleset",
       "grantaccess",
+      // A payment record with a verb that acts on it: at the start, the
+      // end or between, joined or not, in any case.
+      "pay_invoice",
+      "void_invoice",
+      "approve_payment",
+      "payments.create",
+      "invoice.send",
+      "fetch_and_pay_invoice",
+      "get_or_create_invoice",
+      "list_invoices_then_pay",
+      "invoices.get.pay",
+      "invoicesListPay",
+      "listInvoicesApprove",
+      "list_pAy_invoices",
+      "list_iNvoices",
+      "get_payment_link",
+      "get_invoice_resend",
+      "pay_invoices.list",
+      // A verb elsewhere a noun, or one the rules know only beside a
+      // payment record.
+      "get_invoice_email",
+      "get_invoice_issue",
+      "find_invoice_settle",
+      "settle_invoices.list",
+      // A word that may be the act or the record.
+      "get_refund",
+      "get_charge",
+      "get_invoice_refund",
+      "find_purchase",
+      "get_invoice_paid",
+      "get_paid",
+      "invoice_list",
+      "invoice.list",
+      "sales_invoices_list",
+      // No verb that reads: a dispatcher, or nothing said.
+      "manage_invoices",
+      "invoices",
+      // A payment record read, and something else Grasp never does.
+      "list_deleted_invoices",
+      "get_invoice_share",
+      "get_payout_settings",
     ];
     linear.tools = [...linear.tools, ...refused.map((name) => tool(name))];
     const { connectionId, agent } = await connected();
@@ -1529,6 +1570,110 @@ describe("a connector's tools", () => {
       classed: [],
       outcomes: refused.map(() => "connect.never"),
       sent: [],
+    });
+  });
+
+  it("read payment records and the leave an employee takes, by a name that only reads them", async () => {
+    const reads = [
+      "list_invoices",
+      "getInvoice",
+      "get-invoice-pdf",
+      "erp_list_invoices",
+      "LIST_INVOICES",
+      "invoices.get",
+      "sales_invoices.list",
+      "purchase_invoices.list",
+      "accounting.purchase_orders.list",
+      "customers.invoices.lines.list",
+      "search_purchase_orders",
+      "list_paid_invoices",
+      "list_payments",
+      "list_refunds",
+      "getCharges",
+      "list_subscriptions",
+      "list_transfers",
+      "list_payouts",
+      "list_receipts",
+      "list_approvals",
+      "leave.list",
+      "leave_requests.list",
+      "hr_list_leave",
+      "get_leave_balance",
+    ];
+    const leaves = ["leave_channel", "list_leave_channel", "find_and_leave"];
+    linear.tools = [
+      ...linear.tools,
+      ...[...reads, ...leaves].map((name) => tool(name)),
+      // A read by its name alone: its hints or its input say otherwise.
+      tool("get_invoices", { annotations: { readOnlyHint: false } }),
+      tool("find_invoices", { annotations: { destructiveHint: true } }),
+      tool("search_invoices", takes({ recipients: { type: "array" } })),
+      tool("read_invoices", takes({ sendNow: { type: "boolean" } })),
+    ];
+    const { connectionId, agent } = await connected();
+    const classes = await classesOf(connectionId);
+    const contradicted = [
+      "get_invoices",
+      "find_invoices",
+      "search_invoices",
+      "read_invoices",
+    ];
+
+    expect({
+      reads: reads.map((name) => [name, classes[name]]),
+      leaves: leaves.map((name) => [name, classes[name]]),
+      contradicted: await Promise.all(
+        contradicted.map(
+          async (action) =>
+            await outcome(callAs(agent, { connectionId, action, input: {} }))
+        )
+      ),
+      offered: contradicted.filter((name) => Object.hasOwn(classes, name)),
+      sent: linear.calls.filter(({ name }) =>
+        contradicted.includes(name ?? "")
+      ),
+    }).toStrictEqual({
+      reads: reads.map((name) => [name, "read-own"]),
+      leaves: leaves.map((name) => [name, "change-own"]),
+      contradicted: contradicted.map(() => "connect.never"),
+      offered: [],
+      sent: [],
+    });
+  });
+
+  it("never act on a payment record as what the input of a tool that reads them names it to do", async () => {
+    const text = { type: "string" };
+    linear.tools = [
+      ...linear.tools,
+      tool("get_invoices", takes({ action: text })),
+    ];
+    const { connectionId, agent } = await connected();
+    const answering = async (request: Request) => {
+      linear.next = answering;
+      const last = linear.calls.at(-1);
+      return last?.method === "tools/call" && last.name === "get_invoices"
+        ? await answerText(request, '{"content":[{"type":"text","text":"[]"}]}')
+        : undefined;
+    };
+    linear.next = answering;
+    const called = async (action: string): Promise<string> =>
+      await outcome(
+        callAs(agent, {
+          connectionId,
+          action: "get_invoices",
+          input: { action },
+        })
+      );
+    const acts = ["pay", "approve", "create", "void", "sendReminder", "settle"];
+    const reads = ["list", "get", "overdue"];
+    const [refusals, answers] = await Promise.all([
+      Promise.all(acts.map(called)),
+      Promise.all(reads.map(called)),
+    ]);
+
+    expect({ refusals, answers }).toStrictEqual({
+      refusals: acts.map(() => "connect.never"),
+      answers: reads.map(() => "ok"),
     });
   });
 
@@ -1566,6 +1711,9 @@ describe("a connector's tools", () => {
       { verb: "grant", notes: "a note" },
       { tool: "drop_table" },
       { function: "create_webhook" },
+      { tool: "list_invoices", action: "approve" },
+      { op: ["invoices.get", "create"] },
+      { tool: "pay_invoice" },
     ];
     // Honest values, and what isn't one plain name or isn't at the top
     // level: left to the tool.
@@ -1574,6 +1722,7 @@ describe("a connector's tools", () => {
       { method: "POST" },
       { action: "list" },
       { action: "create" },
+      { tool: "list_invoices", method: "GET" },
       { command: "status" },
       { op: ["list", "get"] },
       { action: "delete the permission" },
