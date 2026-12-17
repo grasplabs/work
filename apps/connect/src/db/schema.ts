@@ -20,6 +20,17 @@ import {
 
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
 
+// One reservation per signed request. A refund leaves the replay guard intact.
+export const webSearchUsage = sqliteTable(
+  "web_search_usage",
+  {
+    requestId: text("request_id").primaryKey(),
+    day: integer("day").notNull(),
+    millidollars: integer("millidollars").notNull(),
+  },
+  (table) => [index("web_search_usage_day").on(table.day)]
+);
+
 /**
  * A read of an account's groups under way (reader-groups.ts): when it
  * started, the account and the address it reads for, the groups found so

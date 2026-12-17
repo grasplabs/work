@@ -227,6 +227,27 @@ describe("a chat's code runs in its own object", () => {
     });
   });
 
+  it("holds future writes before handing over a web result without adding a connection", async () => {
+    const chat = await chatFor();
+    const run = await chat.open();
+    await expect(chat.object.mustConfirmForOthers()).resolves.toBeFalsy();
+    await chat.object.recordSources(chat.userId, run, [], ["web"]);
+    await expect(chat.object.mustConfirmForOthers()).resolves.toBeTruthy();
+    await expect(
+      chat.object.endTurnRun(chat.userId, run, "completed")
+    ).resolves.toStrictEqual({
+      status: "completed",
+      readFrom: [{ kind: "web" }],
+    });
+    await expect(chat.object.turnGuard(chat.userId)).resolves.toMatchObject({
+      sources: [],
+      withheld: [],
+    });
+    const next = await chat.open();
+    await expect(chat.object.mustConfirmForOthers()).resolves.toBeTruthy();
+    await chat.object.endTurnRun(chat.userId, next, "completed");
+  });
+
   it("are refused anyone but the chat's person", async () => {
     const chat = await chatFor();
     const { userId: other } = await signedInWithRole(idp, "user");

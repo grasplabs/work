@@ -9,7 +9,10 @@ import {
   capabilityErrors,
   verifyCapability,
 } from "@grasp-os/shared/capability";
-import type { CapabilityClaims } from "@grasp-os/shared/capability";
+import type {
+  CapabilityClaims,
+  WebSearchRequest,
+} from "@grasp-os/shared/capability";
 import type { ChannelSigningKeys } from "@grasp-os/shared/channel-keys";
 import {
   clientConnectorIdSchema,
@@ -244,6 +247,7 @@ import {
   toolChoicesView,
   withdrawStartedReads,
 } from "./tool-choices.ts";
+import { searchWeb, webSearchPolicy } from "./web-search/index.ts";
 import { webhookPost } from "./webhooks.ts";
 
 // The egress handler of native connectors' isolates (src/connectors.ts).
@@ -770,6 +774,14 @@ export default class Connect
     savedAt?: unknown
   ): Promise<boolean> {
     return await removeAiProviderKey(this.env, provider, by, savedAt);
+  }
+
+  async webSearchPolicy(): Promise<string | null> {
+    return await webSearchPolicy(this.env);
+  }
+
+  async webSearch(request: WebSearchRequest) {
+    return await searchWeb(this.env, signingKeys(this.env), request);
   }
 
   async aiProviderKeys(): Promise<AiProviderKey[]> {

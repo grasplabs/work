@@ -52,6 +52,9 @@ import {
 // release recorded, a Knowledge collection or document say) is never
 // readable: its run is withheld.
 
+/** Public pages remain readable. Only this pin belongs to the run. */
+export const webRead = "web";
+
 // What a chat's recall before a question read of the new Brain
 // (turn-recall.ts) is pinned too: each version it handed over, by its
 // source as its producer names it and its number. A version never changes
@@ -811,7 +814,8 @@ const readableApps = async (
  * the company, for what code's recall handed over); a memory of the new
  * Brain, while the person (or, as the company read it, the company) may
  * read it and its writer has not retired it, replaced or expired or not;
- * a person a run was told of, while they are an active member.
+ * a person a run was told of, while they are an active member, and
+ * a public web read, always.
  * Anything else, an unknown source or a bare connection included, is
  * not. With why the chat's audience cuts what a recall as the company
  * handed over, when it holds any (`audience`). Throws what the reads
@@ -851,6 +855,7 @@ export const readableSources = async (
   ]);
   const audience = await cut;
   const readable = new Set([
+    ...sourceIds.filter((id) => id === webRead),
     ...apps,
     ...connections,
     ...ungrantedReads,
@@ -895,6 +900,9 @@ const memoryPinOf = (source: string): MemoryPin | undefined =>
  * but didn't hand over (`brainRestingMemoryRead`) hands over nothing.
  */
 export const outsideReadOf = (source: string): OutsideRead | undefined => {
+  if (source === webRead) {
+    return { kind: "web" };
+  }
   const granted = connectionReadOf(source);
   if (granted !== undefined) {
     return { connectionId: granted.connectionId, action: granted.action };

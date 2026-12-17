@@ -48,6 +48,7 @@ export const dedicatedToolNames = [
   ...definitionToolNames,
   "searchFiles",
   "searchBrain",
+  "webSearch",
   "connectionsList",
   "connectionsSearch",
   "connectionsDescribe",

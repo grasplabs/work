@@ -34,6 +34,7 @@ const syncIndexErased = { erased: "connect" } as const;
 
 /** Every table of connect's database, and of its objects' schemas. */
 export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
+  web_search_usage: noPerson,
   // Their personal connections are emptied (accounts, addresses, and the
   // groups their accounts are in: reader-groups.ts), and everything read
   // through them or still to be done with them goes.

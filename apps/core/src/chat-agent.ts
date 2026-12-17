@@ -133,6 +133,7 @@ export interface ChatAgent {
   canRequestSecret: (callId: string) => boolean;
   /** The tool that shows the turn's thinking in the brain (agent-thinking.ts), if it may. */
   thinking?: ToolRegistration;
+  web?: { prompt: string; tool: ToolRegistration } | undefined;
   /**
    * The tool that keeps what the person said worth keeping
    * (agent-remember.ts): only in their own chat, in a turn they started.
@@ -1139,7 +1140,12 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       ? chatAskLimits.questions
       : makeQuestionsLeft(agent.history);
   const plans = offersPlans(agent.context);
-  const told = sectionsOf({ context: agent.context, plans });
+  const { web } = agent;
+  const told = sectionsOf({
+    context: agent.context,
+    plans,
+    web,
+  });
   const given = ({ name, text }: (typeof told.before)[number]) =>
     section(name, () => text ?? undefined, { tag: false });
   // Plan mode: only reads, asks and writes the plan (`AgentScope.plan`).
@@ -1159,6 +1165,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
   const code = codeParts(sandbox);
   const tools: ToolRegistration[] = [
     ...(code.tools ?? []),
+    ...(web ? [web.tool] : []),
     ...(agent.context.builds === true
       ? [searchDocs(assets), readDocs(assets)]
       : []),

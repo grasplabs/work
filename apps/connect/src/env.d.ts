@@ -3,6 +3,10 @@
 // them, and whatever needs one fails closed while it is unset. Merged into
 // the interface worker-configuration.d.ts generates.
 interface __BaseEnv_Env {
+  LINKUP_API_KEY?: string;
+  LINKUP_PROCESSING_POLICY?: string;
+  /** Per organization, a positive UTC daily budget opts in to web search. */
+  WEB_SEARCH_DAILY_MILLIDOLLARS?: string;
   /** Per organization, absent until explicitly approved for US Decisions. */
   VERTEX_DECISION_APPROVED?: string;
   VERTEX_DECISION_PROJECT?: string;

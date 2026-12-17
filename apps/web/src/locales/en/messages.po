@@ -20607,6 +20607,14 @@ msgstr "Searched the brain for your question"
 msgid "Searched the docs for {query}"
 msgstr "Searched the docs for {query}"
 
+#: src/activity/audit-words.ts
+msgid "Searched the web"
+msgstr "Searched the web"
+
+#: src/chat/thread.tsx
+msgid "Searched the web for {query}"
+msgstr "Searched the web for {query}"
+
 #: src/frame/ui-words.tsx
 msgctxt "a list fetching results"
 msgid "Searching"
@@ -20639,6 +20647,10 @@ msgstr "Searching the Brain…"
 #: src/chat/thread.tsx
 msgid "Searching the docs for {query}"
 msgstr "Searching the docs for {query}"
+
+#: src/chat/thread.tsx
+msgid "Searching the web for {query}"
+msgstr "Searching the web for {query}"
 
 #: src/error-words.ts
 msgid "Searching your chats isn't available right now. Your chats are all still here."
@@ -27560,6 +27572,10 @@ msgstr "We’re nearly there. Before I reach out to anyone, it helps if they hea
 #: src/onboarding/team-step.tsx
 msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start."
 msgstr "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start."
+
+#: src/activity/audit-words.ts
+msgid "Web search failed"
+msgstr "Web search failed"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-triggers.tsx
