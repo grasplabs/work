@@ -48,6 +48,7 @@ const NEARLY_LIMIT_BYTES = Math.floor(9.9 * 1024 * 1024);
 const outcomeSchema = z.object({
   status: z.enum(["ok", "failed", "unavailable"]),
   assets: z.array(z.string()).optional(),
+  size: z.number().optional(),
   text: z.string().optional(),
   code: z.string().optional(),
   error: z.string().optional(),
@@ -155,6 +156,8 @@ describe("extracting an upload on the on-prem sandbox", () => {
       `type=${types.docx}&pad=${NEARLY_LIMIT_BYTES - docx.byteLength - 4096}`
     );
 
+    expect(outcome.size).toBeGreaterThan(9.8 * 1024 * 1024);
+    expect(outcome.size).toBeLessThan(10 * 1024 * 1024);
     expect({
       status: outcome.status,
       heading: outcome.text?.includes("# Travel policy"),

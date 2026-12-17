@@ -107,7 +107,9 @@ const padded = (docx: Uint8Array, bytes: number): Uint8Array<ArrayBuffer> => {
     crypto.getRandomValues(noise.subarray(at, at + 65_536));
   }
   return new Uint8Array(
-    zipSync({ ...unzipSync(docx), "noise.bin": noise }, { level: 0 })
+    // Keep the Word parts compressed. Storing those too would add the
+    // uncompressed XML size to the file the caller sized for 10 MiB.
+    zipSync({ ...unzipSync(docx), "noise.bin": [noise, { level: 0 }] })
   );
 };
 
@@ -194,6 +196,6 @@ export default {
       })({ name: "upload", mediaType, bytes });
       return markdown;
     });
-    return Response.json({ ...outcome, assets });
+    return Response.json({ ...outcome, assets, size: bytes.byteLength });
   },
 } satisfies ExportedHandler<StandInEnv>;
