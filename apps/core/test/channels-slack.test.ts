@@ -1450,7 +1450,10 @@ describe("a linked person's direct message in Slack", () => {
     // Slack names a direct message both ways (`im`, a `D…` channel) is
     // one, and Slack's channels and group DMs never reach a turn at all.
     const { slackUser, userId, api } = await linkedPerson();
-    const provider = await fakeProvider(says("Noted."));
+    const provider = await fakeProvider(
+      codeStep('return await tools.skillsSelect({ task: "depot" });'),
+      says("Noted.")
+    );
     const [depot, own, ownWord, file] = [
       marker(),
       marker(),
@@ -1497,7 +1500,7 @@ describe("a linked person's direct message in Slack", () => {
         own: sent.includes(own),
         ownMemory: sent.includes(ownWord),
         file: sent.includes(file),
-        ownSkill: sent.includes(`- ${skill} (person`),
+        ownSkill: sent.includes(skill),
       };
     };
 

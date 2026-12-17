@@ -22,7 +22,8 @@ import type { AgentListedConnection } from "./agent-connections.ts";
 import { auditAgentCall, chatAgentId } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { heldBy, heldIn } from "./agent-skills.ts";
-import type { TurnContext } from "./agent.ts";
+import { isTurnSkill } from "./agent.ts";
+import type { TurnContext, TurnSkill } from "./agent.ts";
 import { accountNameOf, memberOf, memberRole } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
 import type { HeldNow } from "./brain-skills.ts";
@@ -561,13 +562,12 @@ const connectedNote = async (
 };
 
 /**
- * The skills a turn may use, from the Brain: guidance, never a grant
- * (brain-skills.ts). Their own skills only where the scope says so, a
- * turn they asked for in their own chat, and their teams' only where
- * nobody else reads the answer (`skillsReachOf`); only those whose needs
- * the chat's agent meets now (`heldIn`). Recorded as the code's calls
- * are, by count. A Brain that can't answer leaves the turn without
- * them, not without an answer: missing guidance is no question of access.
+ * Resolve overrides first so a team's or person's instructions still
+ * replace a default. Only list company-wide cards in the prompt: a model
+ * could quote any name or description without ever calling a tool. Code
+ * discovers restricted cards through skillsSelect, which records exactly
+ * what it hands over. Audit by count and continue without guidance if
+ * the Brain is unavailable.
  */
 const turnSkills = async (
   env: Env,
@@ -576,18 +576,19 @@ const turnSkills = async (
   shared: boolean,
   member: Member,
   held?: HeldNow
-): Promise<Awaited<ReturnType<typeof skillsFor>>> => {
-  let skills: Awaited<ReturnType<typeof skillsFor>> = [];
+): Promise<TurnSkill[]> => {
+  let skills: TurnSkill[] = [];
   let unavailable = false;
   try {
     const reach = skillsReachOf(scope, shared);
-    skills = await skillsFor(
+    const available = await skillsFor(
       env,
       authority,
       reach,
       held ?? heldIn(env, scope, reach),
       member
     );
+    skills = available.filter(isTurnSkill);
   } catch (error) {
     unavailable = true;
     log.warn("skills.turn_unavailable", {

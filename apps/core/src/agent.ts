@@ -31,6 +31,7 @@ import { z } from "zod";
 import { docsSection } from "./agent-docs.ts";
 import { writeAppPlanName } from "./agent-messages.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import type { SkillCard } from "./brain-skills.ts";
 import type { ChannelText } from "./channels/stephen-rules.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
 import type { Question } from "./chat-turn.ts";
@@ -397,14 +398,9 @@ const turnSkillDescriptionMax = 300;
 /** `text` on one line: any run of whitespace, line breaks included, as one space. */
 const oneLine = (text: string): string => text.replaceAll(whitespace, " ");
 
-/**
- * Where `skill` comes from, as the model reads it: a team's by its name,
- * cut as a description is (a team's name is any length), and its ID.
- */
-const scopeOf = (skill: TurnSkill): string =>
-  skill.scope === "team"
-    ? `team, of ${JSON.stringify(oneLine(skill.teamName).slice(0, turnSkillDescriptionMax))}, team ${skill.team}`
-    : skill.scope;
+/** Apply when preparing a turn and when rendering one resumed from storage. */
+export const isTurnSkill = (skill: SkillCard): skill is TurnSkill =>
+  skill.scope === "grasp" || skill.scope === "company";
 
 /** The skills this chat may use, as the model reads them; `null` without any. */
 const skillsSection = (skills: readonly TurnSkill[]): string | null =>
@@ -415,8 +411,8 @@ const skillsSection = (skills: readonly TurnSkill[]): string | null =>
         "How things are done here. When one fits the task, read it with `skillsRead({ skill: { scope, name, version } })` (and `team`, its team's ID, for a team's) before you start, and follow it.",
         ...skills.slice(0, turnSkillsMax).map(
           (skill) =>
-            // One line each, whatever the description or a team's name holds.
-            `- ${skill.name} (${scopeOf(skill)}, version ${skill.version}): ${oneLine(skill.description).slice(0, turnSkillDescriptionMax)}`
+            // One line each, whatever the description holds.
+            `- ${skill.name} (${skill.scope}, version ${skill.version}): ${oneLine(skill.description).slice(0, turnSkillDescriptionMax)}`
         ),
         ...(skills.length > turnSkillsMax
           ? [
@@ -629,15 +625,13 @@ export const aboutNotes = ({
   ...(plan === true ? [planNoteText] : []),
 ];
 
-/** A skill, as a turn lists it: read it at this version (a team's, of its team). */
-export type TurnSkill = (
-  | { scope: "grasp" | "company" | "person" }
-  | { scope: "team"; team: string; teamName: string }
-) & {
+/** Only company-wide skills go into the prompt before a tool records a read. */
+export interface TurnSkill {
+  scope: "grasp" | "company";
   name: string;
   version: number;
   description: string;
-};
+}
 
 /** An instruction file a turn starts with, whole. */
 export interface TurnInstructionFile {
@@ -792,7 +786,10 @@ const promptSections: readonly {
     name: "files",
     text: ({ context }) => instructionsSection(context.instructions),
   },
-  { name: "skills", text: ({ context }) => skillsSection(context.skills) },
+  {
+    name: "skills",
+    text: ({ context }) => skillsSection(context.skills.filter(isTurnSkill)),
+  },
   {
     name: "person",
     text: ({ context }) => personSection(context.person, context.admin),

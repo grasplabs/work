@@ -166,10 +166,15 @@ const madeBy = async (person: Person) => {
 };
 
 /** A chat of `builder`'s whose agent proposed `plan`, then builds when asked. */
-const plannedChat = async (builder: Person, plan: ChatPlan) => {
+const plannedChat = async (
+  builder: Person,
+  plan: ChatPlan,
+  ...steps: ReturnType<typeof codeStep>[]
+) => {
   const chats = await personalChatsOf(
     builder.userId,
     planStep(plan),
+    ...steps,
     says("It's ready to try.")
   );
   const chat = await startedChat(builder, "Something new");
@@ -486,7 +491,11 @@ describe("Make something", { timeout: 120_000 }, () => {
     const others = `close-the-month-${unique()}`;
     await builder.api.skills.save(skillOf(theirs));
     await other.api.skills.save(skillOf(others));
-    const { chat, callId, provider } = await plannedChat(builder, closePlan);
+    const { chat, callId, provider } = await plannedChat(
+      builder,
+      closePlan,
+      codeStep('return await tools.skillsSelect({ task: "build a close" });')
+    );
     const made = await builder.api.chats.build(chat.id, {
       plan: callId,
       text: "Build it",
@@ -514,7 +523,7 @@ describe("Make something", { timeout: 120_000 }, () => {
     ]);
     expect({
       built: build.includes("Build it"),
-      theirs: build.includes(`- ${theirs} (person`),
+      theirs: build.includes(theirs),
       others: build.includes(others),
       madeBoth: appId !== "" && workflowId !== "",
       inMade: madeText.includes(theirs),

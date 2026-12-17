@@ -194,9 +194,9 @@ export const promptedWith = async (
 /**
  * The markers planting may prompt a model with: those of the holder's own
  * chat turn, which carries their question and what their chat is given
- * (their instruction file, their skill, their team's skill), and what the
- * recall before it found as them, which every agent makes in their own
- * chat (GRA-2203): their own source, which shares the question's word.
+ * (their instruction file), and their own source, which shares the
+ * question's word and is recalled before it (GRA-2203). Neither turn
+ * selects or reads a skill, so no restricted card should reach a prompt.
  * The turn's connection note also names the connections their chat reads
  * through without a grant: theirs, and the shared one for their team.
  * Each connection's ID carries the marker of what was read through it.
@@ -205,8 +205,6 @@ const ownChat = new Set([
   "a question in the holder's chat",
   "a question in the holder's direct message on Teams",
   "the holder's instruction file",
-  "the holder's own skill",
-  "a team's skill the outsider isn't in",
   "the holder's own source",
   "what the holder's agent fetched through a connection",
   "what the holder's run fetched through a connection",

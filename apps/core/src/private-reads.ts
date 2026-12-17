@@ -26,6 +26,7 @@ import { conversation } from "./durable-objects.ts";
 //   with it any of the person's profile (what the Brain holds about them
 //   in their own word, from their own store: turn-recall.ts `profileOf`),
 //   until the owner rules otherwise (GRA-1745);
+// - a team or personal skill, even just its selected card (agent-skills.ts);
 // - an answer read through the person's own personal connection (their
 //   mailbox, their drive: agent-connections.ts), or through a shared one
 //   whose audience isn't everyone (one team, or nobody: GRA-2322), a
@@ -36,7 +37,7 @@ import { conversation } from "./durable-objects.ts";
 // Rows of an App's table only the person may read (an `owner` table, a
 // read row rule) don't mark yet: GRA-1932.
 // Their own instruction file, their own agent's instructions and
-// documents, their own skills and a file they attached mark nothing:
+// documents and a file they attached mark nothing:
 // like their typed message, they are theirs, and nobody else can write
 // into them. So an App's answer that steers the agent can still have it
 // copy one of them into App data unasked (a gap the issue names).

@@ -487,7 +487,7 @@ export type SourceRef = z.infer<typeof sourceRefSchema>;
  * The Brain's key for `source`: its producer's kind first, so no producer
  * names a key under another's kind, whatever its id holds.
  */
-const sourceKeyOf = ({ producer, id }: SourceRef): SourceId =>
+const sourceKeyOf = ({ producer, id }: PinnedVersionRef["source"]): SourceId =>
   `${producer}:${id}`;
 
 /** `key` as the source its producer named: the reverse of `sourceKeyOf`. */
@@ -3284,28 +3284,27 @@ export const skillVersionRefOf = (given: SkillAt): SkillVersionRef => {
   };
 };
 
-/** A skill's version as `SkillVersionRef` names it, read back as its skill. */
-const skillVersionRefSchema = z.strictObject({
-  source: z.strictObject({
-    producer: z.literal(skillsKind),
-    id: z.string().transform((id, context) => {
-      const skill = skillOfKey(`${skillsKind}:${id}`);
-      if (skill === null) {
-        context.addIssue({ code: "custom", message: "Not a skill" });
-        return z.NEVER;
-      }
-      return skill;
-    }),
-  }),
-  version: z.int().positive(),
+/** Only a pin, never a producer writing a source, may name a skill. */
+const skillSourceSchema = z.strictObject({
+  producer: z.literal(skillsKind),
+  id: z.string().refine((id) => skillOfKey(`${skillsKind}:${id}`) !== null),
 });
 
 /** A version core checks is still readable: a source's or a skill's. */
 export type PinnedVersionRef = SourceVersionRef | SkillVersionRef;
 
-const pinnedVersionRefsSchema = z.array(
-  z.union([versionRefSchema, skillVersionRefSchema])
-);
+export const pinnedVersionRefSchema = z.union([
+  versionRefSchema,
+  versionRefSchema.extend({ source: skillSourceSchema }),
+]);
+
+const pinnedVersionRefsSchema = z.array(pinnedVersionRefSchema);
+
+/** A personal skill's key names no owner. Only their store can answer it. */
+const ownSkillPrefix = `${skillsKind}:person:`;
+
+const mayBeOwn = (key: string): boolean =>
+  !key.startsWith(`${skillsKind}:`) || key.startsWith(ownSkillPrefix);
 
 /**
  * Of `versions`, those the member `personId` may read now, as
@@ -3329,10 +3328,7 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
 ): Promise<Ref[]> => {
   const asked = checked(pinnedVersionRefsSchema, versions).map(
     ({ source, version }) => ({
-      source:
-        source.producer === skillsKind
-          ? skillKeyOf(source.id)
-          : sourceKeyOf(source),
+      source: sourceKeyOf(source),
       version,
     })
   );
@@ -3343,9 +3339,15 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   const keys = [
     ...new Map(asked.map((key) => [versionKeyOf(key), key] as const)).values(),
   ];
-  const inShared = await readableIn(brain(env), reader, keys);
+  const inShared = await readableIn(
+    brain(env),
+    reader,
+    keys.filter(({ source }) => !source.startsWith(ownSkillPrefix))
+  );
   const shared = new Set(inShared.map((key) => versionKeyOf(key)));
-  const rest = keys.filter((key) => !shared.has(versionKeyOf(key)));
+  const rest = keys.filter(
+    (key) => mayBeOwn(key.source) && !shared.has(versionKeyOf(key))
+  );
   const own = ownBrainOf(env, reader);
   const inOwn =
     rest.length === 0 || own === undefined
@@ -3504,7 +3506,7 @@ const erasedIn = async (
   };
 };
 
-const sourceRefsSchema = z.array(sourceRefSchema);
+const sourceRefsSchema = z.array(z.union([sourceRefSchema, skillSourceSchema]));
 
 /**
  * Of `sources` and `memories` a chat of the member `personId`'s once
@@ -3513,7 +3515,8 @@ const sourceRefsSchema = z.array(sourceRefSchema);
  * to replace what the chat shows of them (history-access.ts
  * `erasedSources`). Never one whose readers only changed, a retired
  * memory, an older version, nor a memory a lost storage lacks: the chat
- * keeps showing those. Sources and the shared memories are asked of the
+ * keeps showing those. Skills are checked only in their own store. Other
+ * sources and the shared memories are asked of the
  * shared store, whose ledger an erasure from a person's own store closes
  * too, in one call; then, in one more, their own store: the sources it
  * didn't call erased (a key under an erased group of theirs: a deleted
@@ -3530,10 +3533,13 @@ export const erasedForGoodAs = async (
     sources,
     memories,
   }: {
-    sources: readonly SourceRef[];
+    sources: readonly PinnedVersionRef["source"][];
     memories: readonly PinnedMemory[];
   }
-): Promise<{ sources: SourceRef[]; memories: StoredMemoryPlace[] }> => {
+): Promise<{
+  sources: PinnedVersionRef["source"][];
+  memories: StoredMemoryPlace[];
+}> => {
   const refs = checked(sourceRefsSchema, sources);
   const pins = checked(pinnedMemoriesSchema, memories);
   if (refs.length === 0 && pins.length === 0) {
@@ -3560,11 +3566,15 @@ export const erasedForGoodAs = async (
           ]
         : []
     );
-  const shared = await erasedIn(brain(env), keys, askedIn("shared"));
+  const shared = await erasedIn(
+    brain(env),
+    keys.filter((key) => !key.startsWith(ownSkillPrefix)),
+    askedIn("shared")
+  );
   const closed = new Set(shared.sources);
   const inOwn = await erasedIn(
     own,
-    keys.filter((key) => !closed.has(key)),
+    keys.filter((key) => mayBeOwn(key) && !closed.has(key)),
     askedIn("own")
   );
   for (const key of inOwn.sources) {
@@ -3595,9 +3605,6 @@ const skillAccess: Access = { kind: "audience", group: companyGroup };
  * answering versions, never text.
  */
 const retiredGroup = "retired-skills";
-
-/** The keys of a person's own skills, in their own store, start with this. */
-const ownSkillPrefix = `${skillsKind}:person:`;
 
 /**
  * The release's own reader of skills, to compare what is stored with what

@@ -8,6 +8,7 @@ import { reachableTools } from "./agent-connections.ts";
 import {
   auditedCall,
   chatAuthority,
+  recordRunReads,
   requireOpenRun,
   RunApi,
 } from "./agent-scope.ts";
@@ -20,10 +21,13 @@ import {
 } from "./brain-skills.ts";
 import type {
   HeldNow,
+  SkillAt,
   SkillCard,
   SkillsReach,
   SkillVersion,
 } from "./brain-skills.ts";
+import { restrictedSkillReads } from "./history-access.ts";
+import { markPrivateRead } from "./private-reads.ts";
 import { heldNothing, heldOn } from "./skill-needs.ts";
 import type { HeldCapabilities } from "./skill-needs.ts";
 
@@ -90,15 +94,17 @@ export class SkillsApi extends RunApi<SkillsScope> {
   async select(input: unknown): Promise<{ skills: SkillCard[] }> {
     return await this.#call(
       "skills.select",
-      async (authority) => ({
-        skills: await selectSkillsFor(
+      async (authority) => {
+        const skills = await selectSkillsFor(
           this.env,
           authority,
           this.scope.reach,
           this.#held,
           input
-        ),
-      }),
+        );
+        await this.#keep(skills);
+        return { skills };
+      },
       ({ skills }) => ({ skills: skills.length })
     );
   }
@@ -107,16 +113,32 @@ export class SkillsApi extends RunApi<SkillsScope> {
   async read(input: unknown): Promise<SkillVersion> {
     return await this.#call(
       "skills.read",
-      async (authority) =>
-        await readSkillFor(
+      async (authority) => {
+        const skill = await readSkillFor(
           this.env,
           authority,
           this.scope.reach,
           this.#held,
           input
-        ),
+        );
+        await this.#keep([skill]);
+        return skill;
+      },
       ({ version }) => ({ version })
     );
+  }
+
+  /**
+   * Code can copy a description or team name as easily as the whole skill.
+   * Pin each restricted version for replay and mark the chat before even
+   * the next call in this script can write what it learned.
+   */
+  async #keep(skills: readonly SkillAt[]): Promise<void> {
+    const reads = skills.flatMap(restrictedSkillReads);
+    if (reads.length > 0) {
+      await recordRunReads(this.env, this.scope, reads);
+      await markPrivateRead(this.env, this.scope, "recall");
+    }
   }
 
   /** What the chat's agent holds, asked only when a skill needs anything. */
@@ -242,16 +264,14 @@ const skillsCapabilities = (personal: boolean) => {
   ];
 };
 
-const summary =
-  "How things are done here: find the skills for a task and read one before you start. Guidance only: a skill grants no access.";
-
 /**
  * `tools.skills*` in a person's own chat: their teams' skills too, and their
  * own in a turn they asked for there (`skillsReachOf`).
  */
 export const skillsApi: AgentApi = {
   name: "skills",
-  summary,
+  summary:
+    "Find team and personal guidance with `tools.skillsSelect({ task })`. Read a matching skill before you start. It grants no access.",
   instructions:
     "How things are done here: Grasp's skills, the company's, your person's teams' and your person's own. A skill is guidance for a task; it grants no access.",
   capabilities: skillsCapabilities(true),
@@ -260,7 +280,8 @@ export const skillsApi: AgentApi = {
 /** `tools.skills*` in a chat others share: Grasp's and the company's alone. */
 export const sharedSkillsApi: AgentApi = {
   name: "skills",
-  summary,
+  summary:
+    "How things are done here: find the skills for a task and read one before you start. Guidance only: a skill grants no access.",
   instructions:
     "How things are done here: Grasp's skills and the company's. A skill is guidance for a task; it grants no access.",
   capabilities: skillsCapabilities(false),

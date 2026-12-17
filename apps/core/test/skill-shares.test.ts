@@ -11,6 +11,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
+import { withheldResult } from "../src/agent.ts";
 import { erasePerson } from "../src/brain-next.ts";
 import {
   readSkillFor,
@@ -35,11 +36,13 @@ import {
   shareOwnSkill,
 } from "../src/skill-shares.ts";
 import {
+  chatObjectOf,
   chatOf,
   codeResults,
   codeStep,
   says,
   returnedText,
+  toolStep,
 } from "./agent-chat.ts";
 import { eventsAfterWithHead, logHead } from "./audit-events.ts";
 import { ageOwnErasure } from "./brain-next-own-store.ts";
@@ -725,15 +728,15 @@ describe("writing and sharing skills", setUpTime, () => {
     }).toStrictEqual({
       ownTurns: {
         selected: [returnedText(`person:${name}`)],
-        listed: [true, true],
+        listed: [false, false],
       },
       teamsDirect: {
         selected: [returnedText(`person:${name}`)],
-        listed: [true, true],
+        listed: [false, false],
       },
       slackDirect: {
         selected: [returnedText(`person:${name}`)],
-        listed: [true, true],
+        listed: [false, false],
       },
       teamsChannel: {
         selected: [returnedText("none")],
@@ -747,6 +750,41 @@ describe("writing and sharing skills", setUpTime, () => {
         selected: [returnedText("none")],
         listed: [false, false],
       },
+    });
+  });
+
+  it("withholds a deleted personal skill from the model and the chat even when another person has the same version", async () => {
+    const [author, other] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "user"),
+    ]);
+    const name = nameOf("close-the-books");
+    const steps = `Ledger ${unique()}`;
+    await author.api.skills.save(skillText(name, "Close it", steps));
+    await other.api.skills.save(skillText(name, "Other method"));
+    const chat = await chatOf(
+      author.userId,
+      codeStep(
+        `return (await tools.skillsRead({ skill: { scope: "person", name: ${JSON.stringify(name)}, version: 1 } })).text;`
+      ),
+      says("Done."),
+      says("Done.")
+    );
+    await chat.ask("Read my instructions.");
+    const before = JSON.stringify(chat.provider.requests.at(-1)?.body);
+    await author.api.skills.remove(name);
+    await chat.ask("And now?");
+    const after = JSON.stringify(chat.provider.requests.at(-1)?.body);
+    expect({
+      read: before.includes(steps),
+      replayed: after.includes(steps),
+      withheld: after.includes(withheldResult),
+      shown: await returnedIn(chat.stub, chat.chat.id),
+    }).toStrictEqual({
+      read: true,
+      replayed: false,
+      withheld: true,
+      shown: [withheldResult],
     });
   });
 
@@ -1255,29 +1293,27 @@ describe("sharing a skill with a team", setUpTime, () => {
     });
   });
 
-  it("lists a team's skill in its members' own conversations alone: never in a thread others share, or anyone else's chat", async () => {
+  it("selects a team's skill in its members' own conversations alone: never in a thread others share, or anyone else's chat", async () => {
     const [author, admin, outsider] = await Promise.all([
       signedInApi(idp, "user"),
       signedInApi(idp, "admin"),
       signedInApi(idp, "user"),
     ]);
-    // A team's name is any length: the prompt cuts it, as a description.
-    const longName = `Sales-${"x".repeat(1000)}`;
-    const team = await namedTeam(longName, author.userId);
+    const teamName = `Sales-${unique()}`;
+    const team = await namedTeam(teamName, author.userId);
     const name = nameOf("quote-a-tender");
     const saved = await author.api.skills.save(skillText(name, "Quote it"));
     const share = await author.api.skills.share(name, saved.version, { team });
     await admin.api.skills.approve(share.id);
     // Their own copy goes, so what is listed is the team's.
     await author.api.skills.remove(name);
-    const listed = `- ${name} (team, of "${longName.slice(0, 300)}", team ${team}`;
     /** The chat's code: the skills of this name the `skills` API selects for quoting a tender. */
     const selectsThis = codeStep(
       `const { skills } = await tools.skillsSelect({ task: "quote a tender" }); return skills.filter(({ name }) => name === ${JSON.stringify(name)}).map(({ scope, name }) => scope + ":" + name).join(",") || "none";`
     );
     const listedIn = (requests: { body: unknown }[]) =>
       requests.map(({ body }) =>
-        stringsIn(body).some((text) => text.includes(listed))
+        stringsIn(body).some((text) => text.includes(teamName))
       );
 
     const own = await chatOf(author.userId, selectsThis, says("Done."));
@@ -1312,7 +1348,7 @@ describe("sharing a skill with a team", setUpTime, () => {
         listed: listedIn(others.provider.requests),
       },
     }).toStrictEqual({
-      own: { selected: [returnedText(`team:${name}`)], listed: [true, true] },
+      own: { selected: [returnedText(`team:${name}`)], listed: [false, false] },
       sharedThread: {
         selected: [returnedText("none")],
         listed: [false, false],
@@ -1320,6 +1356,76 @@ describe("sharing a skill with a team", setUpTime, () => {
       othersChat: { selected: [returnedText("none")], listed: [false, false] },
     });
   });
+
+  it.each(["leave", "retire"])(
+    "rechecks a selected card and a direct skill read after losing access (%s)",
+    async (change) => {
+      const [author, admin, member] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "admin"),
+        signedInApi(idp, "user"),
+      ]);
+      const teamName = `Sales-${unique()}`;
+      const team = await namedTeam(teamName, author.userId, member.userId);
+      const name = nameOf("forecast");
+      const steps = `Forecast steps ${unique()}`;
+      const saved = await author.api.skills.save(
+        skillText(name, "Prepare a forecast", steps)
+      );
+      const share = await author.api.skills.share(name, saved.version, {
+        team,
+      });
+      await admin.api.skills.approve(share.id);
+      const chat = await chatOf(
+        member.userId,
+        says("Hello."),
+        codeStep('return await tools.skillsSelect({ task: "forecast" });'),
+        says("Selected."),
+        toolStep("skillsRead", {
+          skill: { scope: "team", team, name, version: 1 },
+        }),
+        says("Read."),
+        says("Done.")
+      );
+      const object = chatObjectOf(chat.stub, chat.chat.id);
+      const sent = async (question: string) => {
+        await chat.ask(question);
+        const body = JSON.stringify(chat.provider.requests.at(-1)?.body);
+        return {
+          name: body.includes(name),
+          card: body.includes(teamName),
+          text: body.includes(steps),
+          marked: await object.isPrivateRead(),
+        };
+      };
+      const opening = await sent("Hello.");
+      const selectedCard = await sent("Find guidance.");
+      const read = await sent("Read it.");
+      await (change === "leave"
+        ? leaveTeam(team, member.userId)
+        : admin.api.skills.retire(name, { team }));
+      const hidden = await sent("What did it say?");
+      expect(opening).toStrictEqual({
+        name: false,
+        card: false,
+        text: false,
+        marked: false,
+      });
+      expect(selectedCard).toStrictEqual({
+        name: true,
+        card: true,
+        text: false,
+        marked: true,
+      });
+      expect(read).toStrictEqual({
+        name: true,
+        card: true,
+        text: true,
+        marked: true,
+      });
+      expect(hidden).toMatchObject({ card: false, text: false, marked: true });
+    }
+  );
 
   it("decides a team share only while its asker is in the team: once they leave, no admin is shown it and approving it is refused", async () => {
     const [author, admin] = await Promise.all([
