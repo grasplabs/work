@@ -323,6 +323,7 @@ describe("company mail authority", () => {
       "jan@hofstra.test",
       "max@hofstra.test",
     ];
+    const femkeReplyId = "<femke-reply@hofstra.test>";
     const replies = await Promise.all(
       people.map(
         async (email) =>
@@ -332,21 +333,42 @@ describe("company mail authority", () => {
             "reply",
             parent,
             undefined,
-            email
+            email,
+            email === "femke@hofstra.test" ? femkeReplyId : undefined
           )
       )
+    );
+    // Reply-all to an earlier participant's reply works for known participants
+    // and still rejects outside strangers.
+    const followUp = await simulateTeammateReply(
+      env,
+      address,
+      "reply",
+      femkeReplyId,
+      undefined,
+      "max@hofstra.test"
+    );
+    const strangerOnReply = await simulateTeammateReply(
+      env,
+      address,
+      "hostile",
+      femkeReplyId
     );
     const items = await office.list(userId);
     expect({
       copied,
       stranger,
       replies,
+      followUp,
+      strangerOnReply,
       people: items.map((item) => item.contact).toSorted(),
     }).toStrictEqual({
       copied: false,
       stranger: true,
       replies: [false, false, false],
-      people,
+      followUp: false,
+      strangerOnReply: true,
+      people: [...people, "max@hofstra.test"].toSorted(),
     });
     await Promise.all(
       items.map(async (item) => await statusOnce(item.id, "waiting"))
@@ -657,6 +679,39 @@ describe("company mail authority", () => {
         await statusOnce(item.id, "complete");
       })
     );
+  });
+
+  it("releases held mail once a suspended sponsor is reinstated", async () => {
+    const { db, address, office, userId } = await setup();
+    await db.update(users).set({ banned: true }).where(eq(users.id, userId));
+    await expect(
+      simulateTeammateReply(env, address, "reply")
+    ).resolves.toBeFalsy();
+    const [held] = await office.list(userId);
+    expect(held?.status).toBe("held");
+    if (!held) {
+      throw new Error("Missing held message");
+    }
+    await db
+      .update(users)
+      .set({ banned: false, banReason: null })
+      .where(eq(users.id, userId));
+    await runInDurableObject(office, async (instance, state) => {
+      state.storage.sql.exec("UPDATE wakeups SET next_at=0 WHERE phase='held'");
+      await instance.alarm();
+    });
+    await expect(statusOnce(held.id, "waiting")).resolves.toBe("waiting");
+    const [draft] = await office.list(userId);
+    expect(draft?.status).toBe("pending");
+    if (!draft) {
+      throw new Error("Missing released draft");
+    }
+    await office.decide(userId, {
+      type: "skip",
+      id: draft.id,
+      digest: draft.digest,
+    });
+    await statusOnce(draft.id, "complete");
   });
 
   it("refuses a running teammate after suspension or removal for erasure", async () => {

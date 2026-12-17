@@ -136,9 +136,13 @@ export class AgentOffice extends DurableObject<Env> {
     const generation = this.#authority()?.generation;
     const { sql } = this.ctx.storage;
     try {
-      await (phase === "authority"
-        ? this.#pushAuthority(id)
-        : this.#sync(id, phase));
+      if (phase === "authority") {
+        await this.#pushAuthority(id);
+      } else if (phase === "held") {
+        await this.#releaseHeld();
+      } else {
+        await this.#sync(id, phase);
+      }
       if (this.#authority()?.generation === generation) {
         sql.exec("DELETE FROM wakeups WHERE id=? AND phase=?", id, phase);
       }
@@ -149,7 +153,7 @@ export class AgentOffice extends DurableObject<Env> {
       }
       const delay =
         backoff[
-          phase === "authority"
+          phase === "authority" || phase === "held"
             ? Math.min(attempts, backoff.length - 1)
             : attempts
         ];
@@ -284,12 +288,47 @@ export class AgentOffice extends DurableObject<Env> {
       }
       if (release) {
         sql.exec("UPDATE proposals SET status='drafting' WHERE status='held'");
+        sql.exec("DELETE FROM wakeups WHERE phase='held'");
         sql.exec(
           "INSERT OR REPLACE INTO wakeups(id,phase,next_at) SELECT id,status,? FROM proposals WHERE status IN ('drafting','pending')",
           Date.now()
         );
       }
     });
+  }
+  async #releaseHeld(throwIfInactive = true) {
+    const authority = this.#authority();
+    if (!authority || authority.status !== "active") {
+      return;
+    }
+    if (!(await holds(this.env, memberMayAct(authority.sponsor)))) {
+      if (throwIfInactive) {
+        throw new Error("Sponsor inactive");
+      }
+      return;
+    }
+    const { sql } = this.ctx.storage;
+    const promoted = this.ctx.storage.transactionSync(() => {
+      if (!this.#active(authority.generation)) {
+        return [];
+      }
+      const rows = sql
+        .exec<{ id: string }>(
+          "UPDATE proposals SET status='drafting' WHERE status='held' RETURNING id"
+        )
+        .toArray();
+      sql.exec("DELETE FROM wakeups WHERE phase='held'");
+      for (const { id } of rows) {
+        this.#queue(id, "drafting");
+      }
+      return rows.map((row) => row.id);
+    });
+    await Promise.all(
+      promoted.map(
+        async (id) =>
+          await this.#attempt({ id, phase: "drafting", attempts: 0 })
+      )
+    );
   }
   async changeAuthority(
     current: Principal,
@@ -587,6 +626,11 @@ export class AgentOffice extends DurableObject<Env> {
         return false;
       }
       const badge = parent.shared ? "shared" : reply.badge;
+      sql.exec(
+        "INSERT OR IGNORE INTO mail_threads(id,contact,shared) SELECT ?,contact,shared FROM mail_threads WHERE id=?",
+        reply.messageId,
+        thread
+      );
       sql.exec("INSERT INTO inbox VALUES(?,?)", id, badge);
       sql.exec(
         "INSERT INTO mail_messages VALUES(?,?,?)",
@@ -603,12 +647,17 @@ export class AgentOffice extends DurableObject<Env> {
       );
       if (!held) {
         this.#queue(id, "drafting");
+      } else if (authority.status === "active" && !owner.activeSponsor) {
+        this.#queue(id, "held");
       }
       this.#record(id, "teammate.received");
       return held ? "held" : true;
     });
     if (stored === true || stored === "held" || stored === "introduced") {
       this.#audit.deliverSoon();
+    }
+    if (stored === "held") {
+      this.#arm();
     }
     if (stored === true) {
       await this.#attempt({ id, phase: "drafting", attempts: 0 });
@@ -962,9 +1011,18 @@ export class AgentOffice extends DurableObject<Env> {
     }
     return this.#read(id)?.status ?? "missing";
   }
-  list(userId: string): TeammateApprovalProposal[] {
-    if (this.#authority()?.sponsor !== userId) {
+  async list(userId: string): Promise<TeammateApprovalProposal[]> {
+    const authority = this.#authority();
+    if (authority?.sponsor !== userId) {
       return [];
+    }
+    if (
+      authority.status === "active" &&
+      this.ctx.storage.sql
+        .exec("SELECT 1 FROM proposals WHERE status='held' LIMIT 1")
+        .toArray().length
+    ) {
+      await this.#releaseHeld(false);
     }
     return this.ctx.storage.sql
       .exec<Stored>(

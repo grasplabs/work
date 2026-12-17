@@ -6,7 +6,8 @@ export const simulateTeammateReply = async (
   kind: "reply" | "hostile" | "cc",
   parent = "<intro@noordkade.test>",
   colleague = "",
-  prospect = "femke@hofstra.test"
+  prospect = "femke@hofstra.test",
+  messageId?: string
 ) => {
   const from = {
     cc: colleague,
@@ -29,7 +30,7 @@ export const simulateTeammateReply = async (
     ...(kind === "cc" ? [] : [`In-Reply-To: ${thread}`]),
     kind === "cc"
       ? `Message-ID: ${parent}`
-      : `Message-ID: <${crypto.randomUUID()}@${domain}>`,
+      : `Message-ID: ${messageId ?? `<${crypto.randomUUID()}@${domain}>`}`,
     "Subject: Re: A conversation about Hofstra",
     "",
     {
