@@ -242,8 +242,9 @@ const autoRefreshBatchMax = 25;
  * minute tick. Users in their 5-minute cooldown or with a brief already running
  * are rescheduled in place (`due_at = max(due_at, retryAt)`) so mail arriving
  * during cooldown is never dropped; completed rows are deleted conditionally on
- * `marked_at <= row.markedAt` so mail arriving mid-refresh stays queued without
- * ever pushing an already-queued user to the back of the line.
+ * `marked_at = row.markedAt` so mail arriving mid-refresh stays queued without
+ * ever pushing an already-queued user to the back of the line. Both change
+ * only the mark this tick read.
  */
 export const drainDueHomeBriefs = async (
   env: Env,
@@ -278,6 +279,13 @@ export const drainDueHomeBriefs = async (
     }
     // oxlint-disable-next-line no-await-in-loop -- one person at a time within tick bound
     const outcome = await autoRefreshHomeBrief(env, userId, now, modelId);
+    // The mark this tick read alone: sync moves `marked_at` on with every
+    // mark (brain-sync.ts `marksHomeDue`), so a row marked since stays due
+    // as it was.
+    const observed = and(
+      eq(homeBriefDue.userId, userId),
+      eq(homeBriefDue.markedAt, markedAt)
+    );
     if (outcome.status === "reschedule") {
       // oxlint-disable-next-line no-await-in-loop -- preserve queued refresh until cooldown/claim clears
       await db
@@ -285,18 +293,10 @@ export const drainDueHomeBriefs = async (
         .set({
           dueAt: sql`max(${homeBriefDue.dueAt}, ${outcome.retryAt})`,
         })
-        .where(eq(homeBriefDue.userId, userId));
+        .where(observed);
     } else {
-      // Only remove the row if no newer mail updated `marked_at` while this run ran.
       // oxlint-disable-next-line no-await-in-loop -- one person at a time
-      await db
-        .delete(homeBriefDue)
-        .where(
-          and(
-            eq(homeBriefDue.userId, userId),
-            lte(homeBriefDue.markedAt, markedAt)
-          )
-        );
+      await db.delete(homeBriefDue).where(observed);
       if (outcome.status !== "ineligible") {
         briefsRun += 1;
       }

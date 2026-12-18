@@ -5291,15 +5291,36 @@ describe("a person's Home brief", slow, () => {
     await choosing(userA, [gmailA]);
     await choosing(userB, [gmailB]);
 
+    const sourceA = crypto.randomUUID();
+    const sourceB = crypto.randomUUID();
     let bumpMidRefresh = false;
-    await briefing(async (requests) => {
+    let readMark: number | undefined;
+    const asked = await briefing(async (requests) => {
       if (bumpMidRefresh) {
         bumpMidRefresh = false;
-        await env.DB.prepare(
-          "UPDATE home_brief_due SET marked_at = marked_at + 1000 WHERE user_id = ?"
-        )
-          .bind(userA.userId)
-          .run();
+        // A third mail synced while the refresh runs, at the very clock
+        // time of the mark the tick read.
+        readMark =
+          (await env.DB.prepare(
+            "SELECT marked_at AS markedAt FROM home_brief_due WHERE user_id = ?"
+          )
+            .bind(userA.userId)
+            .first<number>("markedAt")) ?? undefined;
+        vi.useFakeTimers({ toFake: ["Date"], now: readMark });
+        try {
+          await syncOneMail(
+            gmailA,
+            userA.userId,
+            addrA,
+            sourceA,
+            3,
+            "fifo-a-3",
+            "A mail three",
+            "thr-fifo-a-3"
+          );
+        } finally {
+          vi.useRealTimers();
+        }
       }
       const { threads } = dataOf(requests.at(-1));
       return answering({
@@ -5310,9 +5331,6 @@ describe("a person's Home brief", slow, () => {
         })),
       });
     });
-
-    const sourceA = crypto.randomUUID();
-    const sourceB = crypto.randomUUID();
 
     // User A is marked first (t1 = base - 20s), then User B (t2 = base - 10s).
     const base = Date.now();
@@ -5408,22 +5426,27 @@ describe("a person's Home brief", slow, () => {
       userARefreshedFirst:
         briefAAfterTick1.brief?.entries.map(({ text }) => text) ?? [],
       userBStillWaitingAfterTick1: briefBAfterTick1.brief === null,
-      userARowKeptOnMidRefreshMark: rowAAfterTick1 !== null,
+      userARowKeptOnMidRefreshMark: rowAAfterTick1,
       userBRefreshedOnTick2:
         briefBAfterTick2.brief?.entries.map(({ text }) => text) ?? [],
       userARescheduledPastCooldown:
         (rowAAfterTick2?.dueAt ?? 0) >=
         tick1.getTime() + homeBriefAutoMinIntervalMs,
       userBRowDeletedAfterTick2: rowBAfterTick2 === null,
+      briefsAsked: asked().length,
     }).toStrictEqual({
       keptOldestDueAt: true,
       advancedMarkedAt: true,
       userARefreshedFirst: ["Reply on A mail two", "Reply on A mail one"],
       userBStillWaitingAfterTick1: true,
-      userARowKeptOnMidRefreshMark: true,
+      userARowKeptOnMidRefreshMark: {
+        dueAt: t1,
+        markedAt: (readMark ?? 0) + 1,
+      },
       userBRefreshedOnTick2: ["Reply on B mail one"],
       userARescheduledPastCooldown: true,
       userBRowDeletedAfterTick2: true,
+      briefsAsked: 2,
     });
   });
 });
