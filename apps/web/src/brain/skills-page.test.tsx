@@ -293,9 +293,14 @@ const shown = async ({
       // A passing test whose skill changed since is written only over the version compared.
       const changed =
         owned.find((skill) => skill.name === name)?.version !== version;
+      // An applied update keeps the skill's frontmatter, with the proposal's instructions.
+      const [, frontmatter = ""] = (texts[name] ?? "").split("---\n");
       const applied =
         apply && !changed
-          ? written({ name, version: version + 1, description: "Plan it" })
+          ? written(
+              { name, version: version + 1, description: "Plan it" },
+              `---\n${frontmatter}---\nAsk which week.\n`
+            )
           : null;
       if (applied !== null) {
         proposals = proposals.filter((each) => each.key !== key);
@@ -1262,6 +1267,81 @@ describe("the skills page", () => {
       readAgain: 1,
       proposalShown: false,
       restorable: true,
+    });
+  });
+
+  it("edits the skill as it is now after an apply's answer is lost and the page couldn't be read again, never the version opened before", async () => {
+    // The page's read after the apply is refused.
+    const { saved } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+      applyLost: true,
+      overviewRefusals: [2],
+    });
+    // Version 1 is read, and kept.
+    await press(card("Plan a trip"));
+    await closeDialog();
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    await inDialog("Apply if it passes");
+    await closeDialog();
+    const unread = buttons("Try again").length;
+    // Core can be reached again.
+    await press(card("Plan a trip"));
+    await more();
+    await press(menuItem("Edit"));
+    const editing = field("Instructions").value;
+    await inDialog("Save");
+    expect({ unread, editing, saved }).toStrictEqual({
+      unread: 1,
+      editing: "Ask which week.",
+      saved: [
+        "---\nname: plan-a-trip\ndescription: Plan it\n---\n\nAsk which week.\n",
+      ],
+    });
+  });
+
+  it("edits the skill as it is now when another tab saved it since it was opened, and lists its new version", async () => {
+    const { elsewhere } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+    });
+    // Version 1 is read, and kept.
+    await press(card("Plan a trip"));
+    await closeDialog();
+    elsewhere(
+      { name: "plan-a-trip", version: 2, description: "Plan it" },
+      "---\nname: plan-a-trip\ndescription: Plan it\n---\nBook the plane first.\n"
+    );
+    // The comparison shows version 2 as it is now.
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    const compared = dialogText().includes("Book the plane first.");
+    await closeDialog();
+    await press(card("Plan a trip"));
+    await more();
+    await press(menuItem("Edit"));
+    const editing = field("Instructions").value;
+    await closeDialog();
+    await press(card("Plan a trip"));
+    expect({
+      compared,
+      editing,
+      listed: dialogText().includes("Version 2"),
+    }).toStrictEqual({
+      compared: true,
+      editing: "Book the plane first.",
+      listed: true,
     });
   });
 

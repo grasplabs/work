@@ -817,30 +817,32 @@ const sourcesOfNodes = async <Node extends string>(
       [...granted.values()].flatMap(({ connected }) => [...connected])
     ),
   ];
-  const [owners, audiences] =
+  // Keep unrelated results visible. Workflow displays also mark affected
+  // runs as unchecked. Execution must retry the lookup.
+  const owners =
     connectionIds.length === 0
-      ? [[], []]
-      : await Promise.all([
-          // Keep unrelated results visible. Workflow displays also mark
-          // affected runs as unchecked. Execution must retry the lookup.
-          connectionOwnersOf(env, connectionIds).catch((error: unknown) => {
-            if (onFailure === "retry") {
-              throw error;
-            }
-            log.warn("apps.connection_owners_failed", {
-              errorName: errorName(error),
-            });
-            if (typeof onFailure === "function") {
-              for (const [node, { connected }] of granted) {
-                if (connected.size > 0) {
-                  onFailure(node);
-                }
+      ? []
+      : await connectionOwnersOf(env, connectionIds).catch((error: unknown) => {
+          if (onFailure === "retry") {
+            throw error;
+          }
+          log.warn("apps.connection_owners_failed", {
+            errorName: errorName(error),
+          });
+          if (typeof onFailure === "function") {
+            for (const [node, { connected }] of granted) {
+              if (connected.size > 0) {
+                onFailure(node);
               }
             }
-            return [];
-          }),
-          audiencesRead(drizzle(env.DB)),
-        ]);
+          }
+          return [];
+        });
+  // Read shared connections' audiences only once connect has answered,
+  // so one narrowed while it was asked holds for this answer.
+  const audiences = owners.some(({ ownerUserId }) => ownerUserId === null)
+    ? await audiencesRead(drizzle(env.DB))
+    : [];
   const ownerOf = new Map(owners.map((owner) => [owner.id, owner]));
   const audienceIn = new Map(
     audiences.map(({ connectionId, teamId }) => [connectionId, teamId])

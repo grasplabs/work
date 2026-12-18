@@ -933,14 +933,9 @@ export const SkillsPage = ({
     },
     onEdit: (name) => {
       const skill = data?.own.find((each) => each.name === name);
-      const read =
-        skill === undefined
-          ? undefined
-          : texts[textKey("own", name, skill.version)];
-      if (read?.state === "ready") {
-        show({ kind: "compose", composer: composerOf(read.data, name) });
-        return;
-      }
+      // Always read as it is now, never from a text kept: the page may list
+      // an older version (another tab saved, or a write's answer was lost),
+      // and a save from it would write over the newer one.
       const pending = Symbol(name);
       lastRead.current = pending;
       show({
@@ -974,6 +969,10 @@ export const SkillsPage = ({
                 }
               : current
           );
+          // It changed since the page was read: list it as it is.
+          if (answer.data.version !== skill?.version) {
+            void readPage();
+          }
         } else if (answer.state === "refused") {
           setFailed(answer.message);
         }

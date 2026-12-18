@@ -19,6 +19,7 @@ import { createTriggerResource } from "../src/trigger-resources.ts";
 import { unshareWorkflowResource } from "../src/workflow-members.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdpWith } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
@@ -826,9 +827,19 @@ describe("skill proposals", setUpTime, () => {
     gate.failing = true;
     const unreachable = await listed();
     gate.failing = false;
-    // Ada's lookup waits on connect, and the plain workflow is unshared
-    // from her meanwhile.
+    // Ada's lookup waits on connect, and the mail connection is closed to
+    // everyone meanwhile: only the proposal resting on it is hidden, until
+    // it opens again.
     gate.armed = true;
+    const narrowing = listed();
+    await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+    await chooseAudience(admin.api, mail.id, { kind: "nobody" });
+    gate.released = true;
+    const narrowed = await narrowing;
+    await chooseAudience(admin.api, mail.id, { kind: "everyone" });
+    const reopened = await listed();
+    // Again, and the plain workflow is unshared from her meanwhile.
+    Object.assign(gate, { armed: true, held: false, released: false });
     const unsharing = listed();
     await vi.waitUntil(() => gate.held, { timeout: 10_000 });
     await unshareWorkflowResource(env, builder.by, plain.id, {
@@ -846,11 +857,15 @@ describe("skill proposals", setUpTime, () => {
     expect({
       both,
       unreachable,
+      narrowed,
+      reopened,
       unshared,
       removed: await removing,
     }).toStrictEqual({
       both: [mailing.id, plain.id].toSorted(),
       unreachable: [plain.id],
+      narrowed: [plain.id],
+      reopened: [mailing.id, plain.id].toSorted(),
       unshared: [mailing.id],
       removed: [],
     });
