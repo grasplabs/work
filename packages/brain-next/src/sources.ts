@@ -546,7 +546,7 @@ const addAgain = "The Brain lost the file while adding it: add it again";
 export const addVersion = async (
   { storage, db, bucket, groups }: SourcesStore,
   added: Adding["added"],
-  { indexed }: { indexed: boolean }
+  { indexed, onAdded }: { indexed: boolean; onAdded?: () => void }
 ): Promise<AddedVersion> => {
   const body = encoder.encode(added.text);
   const adding: Adding = {
@@ -576,7 +576,17 @@ export const addVersion = async (
   }
   // A matching version can take a new change and its facts here too,
   // before the path that writes a file and calls record.
-  const before = storage.transactionSync(() => madeBefore(db, storage, adding));
+  // A proposal must settle with the version, including a change whose
+  // version already exists. A refused settlement rolls the write back.
+  const commit = (write: typeof record) =>
+    storage.transactionSync(() => {
+      const version = write(db, storage, adding);
+      if (version !== undefined) {
+        onAdded?.();
+      }
+      return version;
+    });
+  const before = commit(madeBefore);
   if (before !== undefined) {
     return before;
   }
@@ -593,7 +603,7 @@ export const addVersion = async (
       httpMetadata: { contentType: "text/plain; charset=utf-8" },
     });
   }
-  const recorded = storage.transactionSync(() => record(db, storage, adding));
+  const recorded = commit(record);
   if (recorded === undefined) {
     throw new Error(addAgain);
   }

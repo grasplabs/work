@@ -346,24 +346,22 @@ const addableText = (text: string): boolean => {
 const proposalsOf = async (
   env: Env,
   by: Identity
-): Promise<{ storeKey: string; proposal: SkillProposal }[]> => {
+): Promise<{ draft: OwnSkillProposal["draft"]; proposal: SkillProposal }[]> => {
   const listed = await ownSkillProposalsAs(env, by.userId);
   const shown = await Promise.all(
     listed
-      .filter(({ text }) => addableText(text))
+      .filter(({ draft }) => addableText(draft.text))
       .map(async (own) => {
         const basis = await basisOf(env, by.userId, own);
         if (basis === null) {
           return [];
         }
-        const key = await sha256Hex(
-          JSON.stringify([own.key, own.text, own.restsOn])
-        );
-        const { name, description, text } = own;
+        const { name, description, draft } = own;
+        const key = await sha256Hex(JSON.stringify(draft));
         return [
           {
-            storeKey: own.key,
-            proposal: { key, name, description, text, basis },
+            draft,
+            proposal: { key, name, description, text: draft.text, basis },
           },
         ];
       })
@@ -423,27 +421,20 @@ const proposalForDecision = async (env: Env, by: Identity, key: unknown) => {
 };
 
 /**
- * Adds `by`'s proposal `key` as their own skill, then settles it, so it
- * isn't proposed again: `skills.not_found` for one they aren't shown now
- * (none of theirs, settled, or resting on what they no longer see). Added
- * only while they have no skill of its name, checked in the very write
- * in their own store (`addOwnSkill`'s `onlyNew`): `skills.name_taken`
- * otherwise, theirs untouched, whatever they saved meanwhile. Its change
- * key is its text's SHA-256: a retry after the add landed answers what it
- * wrote, and settles.
+ * Save the exact draft as a new skill and settle it in one transaction
+ * in the person's own store. A stale decision or a name taken meanwhile
+ * changes neither the proposal nor the person's skills.
  */
 export const acceptProposal = async (
   env: Env,
   by: Identity,
   key: unknown
 ): Promise<ListedSkill> => {
-  const { proposal, storeKey } = await proposalForDecision(env, by, key);
+  const { proposal, draft } = await proposalForDecision(env, by, key);
   const added = await addOwnSkill(env, by.userId, {
-    change: `proposal-${await sha256Hex(proposal.text)}`,
-    text: proposal.text,
-    onlyNew: true,
+    change: `proposal-${proposal.key}`,
+    draft,
   });
-  await settleOwnSkillProposal(env, by.userId, storeKey);
   return {
     name: proposal.name,
     version: added.version,
@@ -460,6 +451,6 @@ export const dismissProposal = async (
   by: Identity,
   key: unknown
 ): Promise<void> => {
-  const { storeKey } = await proposalForDecision(env, by, key);
-  await settleOwnSkillProposal(env, by.userId, storeKey);
+  const { draft } = await proposalForDecision(env, by, key);
+  await settleOwnSkillProposal(env, by.userId, draft);
 };

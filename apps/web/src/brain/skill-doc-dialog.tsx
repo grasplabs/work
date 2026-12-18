@@ -1111,15 +1111,6 @@ const Reader = ({
         title={title}
       />
       <DialogBody>
-        <Instructions entry={entry} text={text} retry={on.onRetry} />
-        <Facts
-          belongs={endsSomething(entry, admin)}
-          entry={entry}
-          requires={{
-            ...requires,
-            connections: providers.map((each) => each.name),
-          }}
-        />
         {entry.kind === "proposal" ? (
           <Text size="sm">
             <Trans>
@@ -1129,6 +1120,15 @@ const Reader = ({
             </Trans>
           </Text>
         ) : null}
+        <Instructions entry={entry} text={text} retry={on.onRetry} />
+        <Facts
+          belongs={endsSomething(entry, admin)}
+          entry={entry}
+          requires={{
+            ...requires,
+            connections: providers.map((each) => each.name),
+          }}
+        />
         {entry.kind === "request" ? (
           <div {...stylex.props(styles.stack)}>
             <Text size="sm">

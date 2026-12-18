@@ -1,8 +1,13 @@
 import {
   instructionsTextSchema,
+  staleProposal,
   staleVersion,
 } from "@grasp-os/brain-next/contract";
-import type { Access, Reader } from "@grasp-os/brain-next/contract";
+import type {
+  Access,
+  Reader,
+  SkillProposal,
+} from "@grasp-os/brain-next/contract";
 import { skillCardOf } from "@grasp-os/brain-next/skills";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";
@@ -192,8 +197,8 @@ export const ownSkillTextOf = (text: unknown): string => {
  * for text that isn't a skill (what it needs, if it says, included),
  * (`skills.name_erased`) for a name of theirs they erased, and
  * `permission.person_inactive` once they are no longer a member. With
- * `onlyNew`, written only while they have no skill of that name, checked
- * in the store's transaction that writes (`after: null`), and refused
+ * a proposal, settled and written only while they have no skill of that
+ * name, checked in the same transaction (`after: null`), and refused
  * (`skills.name_taken`) otherwise, nothing written: so it never makes
  * text of theirs history, however a save of theirs lands meanwhile. A
  * change the store already has still answers with the version it made, so
@@ -202,7 +207,9 @@ export const ownSkillTextOf = (text: unknown): string => {
 export const addOwnSkill = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
-  added: { change: string; text: string; onlyNew?: true }
+  added:
+    | { change: string; text: string }
+    | { change: string; draft: SkillProposal }
 ): Promise<SkillAt> => {
   const reader = await skillReaderOf(env, personId, "person");
   const change = skillErrors.parse(
@@ -210,7 +217,7 @@ export const addOwnSkill = async (
     changeSchema,
     added.change
   );
-  const text = ownSkillTextOf(added.text);
+  const text = ownSkillTextOf("draft" in added ? added.draft.text : added.text);
   const name = skillCardOf(text)?.name;
   if (name === undefined) {
     throw skillErrors.create("skills.invalid");
@@ -224,21 +231,23 @@ export const addOwnSkill = async (
     throw skillErrors.create("skills.name_erased");
   }
   try {
-    const { version } = await keptIn(
-      env,
-      key,
-      access,
-      async (store) =>
-        await store.addInstructions({
-          source: key,
-          change,
-          text,
-          access,
-          ...(added.onlyNew === true ? { after: null } : {}),
-        })
+    const saved = await keptIn(env, key, access, async (store) =>
+      "draft" in added
+        ? await store.settleSkillProposal({
+            person: reader.person,
+            draft: added.draft,
+            add: { source: key, change },
+          })
+        : await store.addInstructions({ source: key, change, text, access })
     );
-    return { ...skill, version };
+    if (saved === null) {
+      throw skillErrors.create("skills.not_found");
+    }
+    return { ...skill, version: saved.version };
   } catch (error) {
+    if (error instanceof Error && error.message === staleProposal) {
+      throw skillErrors.create("skills.not_found");
+    }
     if (error instanceof Error && error.message === staleVersion) {
       throw skillErrors.create("skills.name_taken");
     }
@@ -287,12 +296,10 @@ export const eraseOwnSkill = async (
 
 /** A person's open proposal, as core reads it: its card, its text, and the sources it rests on. */
 export interface OwnSkillProposal {
-  key: string;
+  draft: SkillProposal;
   name: string;
   description: string;
-  text: string;
   restsOn: SourceRef[];
-  draftedAt: Date;
 }
 
 /**
@@ -321,33 +328,34 @@ export const ownSkillProposalsAs = async (
 ): Promise<OwnSkillProposal[]> => {
   const reader = await skillReaderOf(env, personId, "person");
   const listed = await ownBrain(env, reader.person).skillProposals({ reader });
-  return listed.flatMap(({ key, text, restsOn, draftedAt }) => {
-    const card = skillCardOf(text);
+  return listed.flatMap((draft) => {
+    const card = skillCardOf(draft.text);
     return card === null
       ? []
       : [
           {
-            key,
+            draft,
             name: card.name,
             description: card.description,
-            text,
-            restsOn: restsOn.map(({ source }) => sourceRefOf(source)),
-            draftedAt,
+            restsOn: draft.restsOn.map(({ source }) => sourceRefOf(source)),
           },
         ];
   });
 };
 
-/**
- * Settles the member `personId`'s proposal `key`, accepted or dismissed
- * alike: nothing is
- * drafted under it again. Refused once they are no longer a member.
- */
+/** Dismisses the exact draft shown to this member, only while still open. */
 export const settleOwnSkillProposal = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
-  key: string
+  draft: SkillProposal
 ): Promise<void> => {
   const { person } = await skillReaderOf(env, personId, "person");
-  await ownBrain(env, person).settleSkillProposal({ person, key });
+  try {
+    await ownBrain(env, person).settleSkillProposal({ person, draft });
+  } catch (error) {
+    if (error instanceof Error && error.message === staleProposal) {
+      throw skillErrors.create("skills.not_found");
+    }
+    throw error;
+  }
 };

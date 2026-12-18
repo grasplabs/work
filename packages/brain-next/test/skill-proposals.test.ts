@@ -3,12 +3,15 @@
 // sources of theirs, once per key, listed to them alone while every
 // version it rests on is still current and theirs. Each test has a person
 // of its own.
+import { staleProposal } from "@grasp-os/brain-next/contract";
 import type {
   AskModel,
   Embedders,
   HandOvers,
   ModelRequest,
   PersonReader,
+  ProposalSettle,
+  SkillProposal,
 } from "@grasp-os/brain-next/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -142,6 +145,9 @@ const propose = async (
   await tick(ask, sources);
 };
 
+const settling = async (draft: SkillProposal, add?: ProposalSettle["add"]) =>
+  await own().settleSkillProposal({ person, draft, add });
+
 describe("skill proposals", () => {
   beforeEach(() => {
     person = `person-${crypto.randomUUID()}`;
@@ -257,36 +263,107 @@ describe("skill proposals", () => {
     }).toStrictEqual({ asked: 0, listed: [] });
   });
 
-  it("lists a proposal only while every version it rests on is current, and keeps only its key once settled", async () => {
+  it("settles only the exact open draft while its basis is current", async () => {
     const model = draftingModel();
-    const first = [await exampleRun(), await exampleRun()];
-    const second = [await exampleRun()];
-    const third = [await exampleRun()];
-    const [out, accepted, dismissed] = [
-      await keyOf(),
-      await keyOf(),
-      await keyOf(),
-    ];
-    await propose(out, first, model.ask);
-    await propose(accepted, second, model.ask);
-    await propose(dismissed, third, model.ask);
-    // Taken out of use: what it rests on is no longer theirs to read.
-    await own().removeSources({ sources: [first[1] ?? ""] });
-    await own().settleSkillProposal({
-      person,
-      key: accepted,
-    });
-    await own().settleSkillProposal({
-      person,
-      key: dismissed,
-    });
-    // Settled keys are never drafted again.
-    await propose(accepted, second, model.ask);
-    await propose(dismissed, third, model.ask);
+    const key = await keyOf();
+    const original = await exampleRun();
+    await propose(key, [original], model.ask);
+    const [first] = await own().skillProposals({ reader: readerOf() });
+    if (!first) {
+      throw new Error("Expected a draft");
+    }
+    await own().eraseSource({ source: original, reason: "deleted" });
+    const next = await exampleRun("Sent a later report.");
+    await propose(key, [next], model.ask);
+    // Same workflow key and text. Neither decision may use the new runs.
+    const add = { source: "skill:person:weekly-report", change: key };
+    await expect(settling(first)).rejects.toThrow(staleProposal);
+    await expect(settling(first, add)).rejects.toThrow(staleProposal);
+    const [replacement] = await own().skillProposals({ reader: readerOf() });
+    if (!replacement) {
+      throw new Error("Expected the replacement to remain open");
+    }
+    const accepted = await settling(replacement, add);
+    await propose(key, [next], model.ask);
+    const dismissKey = await keyOf();
+    await propose(dismissKey, [next], model.ask);
+    const [dismissed] = await own().skillProposals({ reader: readerOf() });
+    if (!dismissed) {
+      throw new Error("Expected a draft to dismiss");
+    }
+    await settling(dismissed);
+    await propose(dismissKey, [next], model.ask);
     expect({
+      version: accepted?.version,
       listed: await own().skillProposals({ reader: readerOf() }),
       asked: model.asked.length,
-    }).toStrictEqual({ listed: [], asked: 3 });
+      links: await naming(next),
+    }).toStrictEqual({ version: 1, listed: [], asked: 3, links: 0 });
+  });
+
+  it("refuses either decision after a source changes, even with its former draft still stored", async () => {
+    const source = await exampleRun();
+    await propose(await keyOf(), [source], draftingModel().ask);
+    const [draft] = await own().skillProposals({ reader: readerOf() });
+    if (!draft) {
+      throw new Error("Expected a draft");
+    }
+    await own().addSource({
+      source,
+      change: "2",
+      text: "Workflow run completed.\n\nDifferent result.",
+      access: { kind: "owner", person },
+    });
+    const add = { source: "skill:person:weekly-report", change: draft.key };
+    await expect(settling(draft, add)).rejects.toThrow(staleProposal);
+    await expect(settling(draft)).rejects.toThrow(staleProposal);
+    await expect(own().keyState(add.source)).resolves.toBe("free");
+    await expect(
+      own().skillProposals({ reader: readerOf() })
+    ).resolves.toStrictEqual([]);
+  });
+
+  it("releases an old status-only draft's key for a later example", async () => {
+    const key = await keyOf();
+    const source = await sourceOf("Workflow run completed.");
+    const draft = {
+      key,
+      text: drafted,
+      restsOn: [{ source, version: 1 }],
+      draftedAt: new Date(),
+    };
+    await runInDurableObject(own(), (_instance, state) => {
+      state.storage.sql.exec(
+        `INSERT INTO skill_proposals (key, state, text, rests_on, drafted_at)
+        VALUES (?, 'open', ?, ?, ?)`,
+        key,
+        drafted,
+        JSON.stringify(draft.restsOn),
+        draft.draftedAt.getTime()
+      );
+      state.storage.sql.exec(
+        "INSERT INTO proposal_sources (source, proposal) VALUES (?, ?)",
+        source,
+        key
+      );
+    });
+    await expect(
+      own().skillProposals({ reader: readerOf() })
+    ).resolves.toStrictEqual([]);
+    const add = { source: "skill:person:weekly-report", change: key };
+    await expect(settling(draft, add)).rejects.toThrow(staleProposal);
+    const example = await exampleRun();
+    await propose(key, [example], draftingModel().ask);
+    const [replacement] = await own().skillProposals({ reader: readerOf() });
+    expect({
+      skill: await own().keyState(add.source),
+      oldLinks: await naming(source),
+      basis: replacement?.restsOn,
+    }).toStrictEqual({
+      skill: "free",
+      oldLinks: 0,
+      basis: [{ source: example, version: 1 }],
+    });
   });
 
   it("queues a draft naming no source, and draws it from what the host picks as it runs: an erased one drafts nothing", async () => {

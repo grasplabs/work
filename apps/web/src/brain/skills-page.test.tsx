@@ -850,9 +850,11 @@ describe("the skills page", () => {
       pill,
       proposedTab,
       basis: read.includes("You completed 2 runs of send-report, version 3."),
-      retention: read.includes(
-        "as a private skill, even if you lose access to the runs or they are deleted"
-      ),
+      retention: read
+        .split(proposalOf("key-1", "weekly-report").text)[0]
+        ?.includes(
+          "as a private skill, even if you lose access to the runs or they are deleted"
+        ),
       text: read.includes(proposalOf("key-1", "weekly-report").text),
       added,
       pillAfter: standing("Weekly report"),

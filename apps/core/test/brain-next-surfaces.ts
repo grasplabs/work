@@ -60,6 +60,7 @@ import type {
   Embedders,
   HandOvers,
   Reader,
+  SkillProposal,
   VectorModel,
   VectorsToPut,
 } from "@grasp-os/brain-next/contract";
@@ -2083,36 +2084,38 @@ const proposalKey = async (): Promise<string> =>
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
 
-/**
- * Someone else's open skill proposal, holding every marker, in their own
- * store (skill-proposals.ts): its person and key. Written as the store
- * keeps a draft, so no model is asked; it rests on no version, so it is
- * listed to its person whatever they read.
- */
+/** Someone else's open draft, with a retained example, holding every marker. */
 const strangersProposal = async ({
   markers,
-}: Probing): Promise<{ person: string; key: string }> => {
+}: Probing): Promise<{ person: string; draft: SkillProposal }> => {
   const person = stranger();
-  const key = await proposalKey();
-  await personalStore(person).proposeSkill({
-    person,
-    key,
-    about: markedText(markers),
-    subject: "probe@1",
+  const source = `run:${crypto.randomUUID()}`;
+  const { version } = await personalStore(person).addSource({
+    source,
+    change: "end",
+    text: "Workflow run completed.\n\nSent the report.",
+    access: { kind: "owner", person },
   });
+  const draft = {
+    key: await proposalKey(),
+    text: `---\nname: marked\ndescription: ${markedText(markers)}\n---\n${markedText(markers)}\n`,
+    restsOn: [{ source, version }],
+    draftedAt: new Date(),
+  };
   await runInDurableObject(
     inJurisdiction(env, env.BRAIN_STORE).getByName(`person:${person}`),
     (_instance, state) => {
       state.storage.sql.exec(
         `INSERT INTO skill_proposals (key, state, text, rests_on, drafted_at)
-        VALUES (?, 'open', ?, '[]', ?)`,
-        key,
-        `---\nname: marked\ndescription: ${markedText(markers)}\n---\n${markedText(markers)}\n`,
-        Date.now()
+        VALUES (?, 'open', ?, ?, ?)`,
+        draft.key,
+        draft.text,
+        JSON.stringify(draft.restsOn),
+        draft.draftedAt.getTime()
       );
     }
   );
-  return { person, key };
+  return { person, draft };
 };
 
 /**
@@ -4710,36 +4713,32 @@ export const coreProbes = {
   // one nobody proposed, and their proposal stays open.
   settleOwnSkillProposal: async (probing) => {
     const others = await strangersProposal(probing);
+    const dismiss = async (draft: SkillProposal) =>
+      await refusalOf(async () => {
+        await coreBrain.settleOwnSkillProposal(env, probing.personId, draft);
+      });
     return [
       await answer(
         "someone else's marked proposal",
         async () => {
-          await coreBrain.settleOwnSkillProposal(
-            env,
-            probing.personId,
-            others.key
-          );
+          const refusal = await dismiss(others.draft);
           const left = await personalStore(others.person).skillProposals({
             reader: { person: others.person, groups: [] },
           });
-          return left.length;
+          return { refusal, open: left.length };
         },
         "hidden"
       ),
       await answer(
         "a proposal nobody made",
-        async () => {
-          await coreBrain.settleOwnSkillProposal(
-            env,
-            probing.personId,
-            await proposalKey()
-          );
-          return 1;
-        },
+        async () => ({
+          refusal: await dismiss({ ...others.draft, key: await proposalKey() }),
+          open: 1,
+        }),
         "nothing"
       ),
       await answer("as someone who isn't a member", async () => {
-        await coreBrain.settleOwnSkillProposal(env, stranger(), others.key);
+        await coreBrain.settleOwnSkillProposal(env, stranger(), others.draft);
       }),
     ];
   },
@@ -11921,37 +11920,33 @@ export const storeProbes = {
   settleSkillProposal: async (probing) => {
     const others = await strangersProposal(probing);
     const { person } = probing.reader;
+    const dismiss = async (draft: SkillProposal) =>
+      await refusedWith(
+        async () =>
+          await personalStore(person).settleSkillProposal({ person, draft })
+      );
     return [
       await answer(
         "someone else's marked proposal, in the reader's own store",
-        async () => {
-          await personalStore(person).settleSkillProposal({
-            person,
-            key: others.key,
-          });
-        },
+        async () => await dismiss(others.draft),
         "hidden"
       ),
       await answer(
         "a proposal nobody made",
-        async () => {
-          await personalStore(person).settleSkillProposal({
-            person,
-            key: await proposalKey(),
-          });
-        },
+        async () =>
+          await dismiss({ ...others.draft, key: await proposalKey() }),
         "nothing"
       ),
       await answer("someone else's own store, as the reader", async () => {
         await personalStore(others.person).settleSkillProposal({
           person,
-          key: others.key,
+          draft: others.draft,
         });
       }),
       await answer("the shared store", async () => {
         await store().settleSkillProposal({
           person,
-          key: others.key,
+          draft: others.draft,
         });
       }),
     ];

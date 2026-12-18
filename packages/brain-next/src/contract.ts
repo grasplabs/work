@@ -1872,21 +1872,35 @@ export const proposalsRequestSchema = z.strictObject({
 });
 export type ProposalsRequest = z.infer<typeof proposalsRequestSchema>;
 
-/** An open proposal: its key, the `SKILL.md` drafted, and the versions it rests on. */
-export interface SkillProposal {
-  key: string;
-  text: string;
-  restsOn: SourceVersionRef[];
-  draftedAt: Date;
-}
+/** The exact draft shown to a person, including its source versions. */
+export const proposalBasisSchema = z
+  .array(z.strictObject({ source: sourceIdSchema, version: versionSchema }))
+  .max(currentReadMax);
 
-/**
- * A person settling one of their own proposals, accepted or dismissed
- * alike: nothing is drafted under its key again.
- */
+const skillProposalSchema = z.strictObject({
+  key: proposalKeySchema,
+  text: instructionsTextSchema,
+  restsOn: proposalBasisSchema,
+  draftedAt: z.date(),
+});
+export type SkillProposal = z.infer<typeof skillProposalSchema>;
+
+/** A stale decision must never settle a replacement under the same key. */
+export const staleProposal =
+  "The Brain refused it: the proposal is no longer open";
+
+/** Dismiss this draft, or save it as a new private skill in the same transaction. */
 export const proposalSettleSchema = z.strictObject({
   person: principalSchema,
-  key: proposalKeySchema,
+  draft: skillProposalSchema,
+  add: z
+    .strictObject({
+      source: sourceIdSchema.refine((source) =>
+        source.startsWith("skill:person:")
+      ),
+      change: changeKeySchema,
+    })
+    .optional(),
 });
 export type ProposalSettle = z.infer<typeof proposalSettleSchema>;
 
@@ -3543,11 +3557,12 @@ export interface Brain {
    */
   skillProposals: (request: ProposalsRequest) => Promise<SkillProposal[]>;
   /**
-   * Settles one of `person`'s open proposals, accepted or dismissed alike,
-   * keeping its key alone. Only their own store takes it, and only for
-   * them.
+   * Settles the exact open draft in its owner's store, returning the new
+   * version for acceptance or null for dismissal. Refuses a stale draft.
    */
-  settleSkillProposal: (request: ProposalSettle) => Promise<void>;
+  settleSkillProposal: (
+    request: ProposalSettle
+  ) => Promise<AddedVersion | null>;
   /**
    * Starts restoring the company export `id` of `deployment` from the
    * bucket into this shared store, which must hold no version: a part a
