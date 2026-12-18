@@ -8,7 +8,7 @@ import type {
   FoundBy,
   Reader,
 } from "@grasp-os/brain-next/contract";
-import { shippedModel } from "@grasp-os/embed/model-files";
+import { engram1 } from "@grasp-os/embed/model-files";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -18,6 +18,8 @@ import { searchBrainBudget } from "../src/brain-search.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { killStore } from "./brain-next-store-copy.ts";
 import { percentile, seededRandom } from "./brain-scoring.ts";
+import { resetStorage } from "./reset-storage.ts";
+import { stopIfEnded } from "./test-attempts.ts";
 import { testBinding } from "./test-env.ts";
 
 // The Brain's recall at scale: a synthetic company of known passages, read
@@ -42,7 +44,8 @@ import { testBinding } from "./test-env.ts";
 //   they leaked: the keyword and the question's own vector, for a group
 //   nobody is in, or for nobody; and one granted to three readers' groups,
 //   then revoked, at each size: every reader asks both ways while it is
-//   granted, and again on the warm store as soon as it is revoked.
+//   granted, which finds its words' chunk by words and its vector's by
+//   meaning, and again on the warm store as soon as it is revoked.
 //
 // Every write must make the source's next version. Every answer is
 // checked: each passage it cites the reader may read, of the source's
@@ -61,9 +64,14 @@ import { testBinding } from "./test-env.ts";
 // one store answers one request at a time), of the vector scan alone
 // (`searchVectors`) and of the whole recall (words, exact parts, entities,
 // memories and meaning, packed: `recall`), whose meaning way runs the same
-// scan. The vectors are synthetic, of the shipped model's width, and the
-// question's is given: the time the host takes to embed it with the
-// shipped model (core's `questionVectorMs`) is not in these numbers.
+// scan. The vectors are synthetic, of Engram 1's width, and recall finds
+// by meaning above Engram 1's floor; the question's vector is given: the
+// time the host takes to embed it (core's `questionVectorMs`) is not in
+// these numbers.
+//
+// Each attempt, a retry too, starts from empty storage and records of
+// its own; work an attempt left going, cut off at its timeout, stops at
+// its next ask of the store or the records (test-attempts.ts).
 
 /** The ladder, in chunks the store holds: CI's, or a run's own. */
 const { sizes } = z
@@ -71,7 +79,7 @@ const { sizes } = z
   .default({ sizes: [1000, 6000] })
   .parse(testBinding("BRAIN_SCALE"));
 
-/** The width of the shipped model's vectors. */
+/** The width of Engram 1's vectors. */
 const dimensions = 384;
 
 /** Chunks per filler source, one paragraph each: one put of vectors. */
@@ -111,13 +119,21 @@ const requestLimitMs = 30_000;
 /** The pack's budget, as the model's own search asks. */
 const budget = searchBrainBudget;
 
-/** The least cosine recall finds by meaning, as for the shipped model. */
-const floor = shippedModel.meaningFloor;
+/**
+ * The least cosine recall finds by meaning: Engram 1's, the model core
+ * ships, named here because core's tests run another as the shipped one
+ * (`coreProject` in vite.config.ts), whose floor lets everything in.
+ */
+const floor = engram1.meaningFloor;
 
 const model = { name: "scale", build: "1" };
 const modelName = vectorModelNameOf(model);
 
-const store = () => inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
+/** The shared store, for this attempt only. */
+const store = () => {
+  stopIfEnded();
+  return inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
+};
 
 const group = {
   everyone: "group-everyone",
@@ -306,12 +322,31 @@ interface Written {
   textAt: (position: number) => string;
 }
 
-/** Every source written, as it is now. */
-const written = new Map<string, Written>();
+/**
+ * What an attempt wrote: every source, as it is now, and the fillers, the
+ * first chunk of each source and how many in all.
+ */
+interface Records {
+  written: Map<string, Written>;
+  fillers: { firsts: number[]; chunks: number };
+}
+
+const emptyRecords = (): Records => ({
+  written: new Map(),
+  fillers: { firsts: [], chunks: 0 },
+});
+
+let attemptRecords = emptyRecords();
+
+/** This attempt's records, for this attempt only. */
+const records = (): Records => {
+  stopIfEnded();
+  return attemptRecords;
+};
 
 /** `source` as written: throws for one the test never wrote. */
 const currentOf = (source: string): Written => {
-  const known = written.get(source);
+  const known = records().written.get(source);
   if (known === undefined) {
     throw new Error(`No such source: ${source}`);
   }
@@ -323,6 +358,7 @@ const currentOf = (source: string): Written => {
  * write that made none would leave the checks on an old one.
  */
 const record = (source: string, now: Written): void => {
+  const { written } = records();
   const next = (written.get(source)?.version ?? 0) + 1;
   if (now.version !== next) {
     throw new Error(`${source} is at version ${now.version}, not ${next}`);
@@ -471,14 +507,9 @@ const revisePassages = async (revision: number): Promise<void> => {
   }
 };
 
-/** The fillers written: the first chunk of each source, and all of them. */
-const fillers: { firsts: number[]; chunks: number } = {
-  firsts: [],
-  chunks: 0,
-};
-
 /** Adds filler sources from the next chunk on, until they hold `chunks`. */
 const growFillers = async (chunks: number): Promise<void> => {
+  const { fillers } = records();
   while (fillers.chunks < chunks) {
     const source = fillers.firsts.length;
     const first = fillers.chunks;
@@ -605,7 +636,7 @@ const modes = {
   vectors: async (asked: Asked): Promise<string[]> =>
     await searched(whoOf(asked), questionVector(asked.question), [
       { source: meaningSource(asked.question) },
-      { source: revokedSource(asked.question) },
+      { source: revokedSource(asked.question), position: 1 },
     ]),
   recall: async (asked: Asked): Promise<string[]> => {
     const { items } = await store().recall({
@@ -617,7 +648,8 @@ const modes = {
     return wrongOf(whoOf(asked), items, [
       { source: wordsSource(asked.question), position: 0, found: "words" },
       { source: meaningSource(asked.question), position: 0, found: "meaning" },
-      { source: revokedSource(asked.question) },
+      { source: revokedSource(asked.question), position: 0, found: "words" },
+      { source: revokedSource(asked.question), position: 1, found: "meaning" },
     ]);
   },
 };
@@ -665,8 +697,8 @@ const grantAndRevoke = async (): Promise<string[]> => {
 const probedOldest = async (): Promise<string[]> => {
   const wrong: string[] = [];
   for (const [name, reader] of Object.entries(readers)) {
-    for (const [source, first] of fillers.firsts
-      .slice(0, fillerGrants.length)
+    for (const [source, first] of records()
+      .fillers.firsts.slice(0, fillerGrants.length)
       .entries()) {
       if (mayRead(reader, fillerGrant(source))) {
         // oxlint-disable-next-line no-await-in-loop -- one search at a time
@@ -715,6 +747,8 @@ const timed = async (
   into: number[],
   measured: Measured
 ): Promise<void> => {
+  // Out before the catch below, which would count it as the store's.
+  stopIfEnded();
   const started = performance.now();
   try {
     measured.wrong.push(...(await ask(asked)));
@@ -789,7 +823,7 @@ const readableOf = () =>
   Object.fromEntries(
     Object.entries(readers).map(([name, reader]) => [
       name,
-      [...written.values()]
+      [...records().written.values()]
         .filter(({ access }) => mayRead(reader, access))
         .reduce((sum, { chunks }) => sum + chunks, 0),
     ])
@@ -797,6 +831,9 @@ const readableOf = () =>
 
 describe("the Brain's recall at scale", () => {
   it("cites what each reader may read and nothing else, at each size", async () => {
+    // A retry's too: what the attempt before it wrote is gone.
+    await resetStorage();
+    attemptRecords = emptyRecords();
     await plantDistractors();
     const plantedChunks = questions * plantedPerQuestion;
     for (const [revision, size] of sizes.entries()) {
@@ -821,11 +858,13 @@ describe("the Brain's recall at scale", () => {
           chunks: stored.chunks,
           codes: stored.codes,
           packedCodes: stored.packed,
-          fillers: fillers.chunks,
+          fillers: records().fillers.chunks,
           planted: plantedChunks,
           versionsPerPassage: currentOf(wordsSource(0)).version,
           readable: readableOf(),
           embeddings: "synthetic",
+          dimensions,
+          floor,
           host: "local workerd",
           concurrency,
           databaseBytes: stored.bytes,
