@@ -351,6 +351,10 @@ const afterRevocation: ReadonlySet<Instruction["action"]> = new Set([
 const allowsAudioDeletion = (record: StudyInterview) =>
   record.notice !== labNoticeFor(record.personaVersion, "benchmarked");
 
+const pastVoice = (record: StudyInterview) =>
+  profileErased(record, Date.now()) ||
+  (participating(record) && record.recordingConsent === undefined);
+
 const legacyAudioOption = (record: StudyInterview) =>
   record.recordingConsent !== undefined && allowsAudioDeletion(record)
     ? { separateAudioDeletion: true as const }
@@ -1330,7 +1334,7 @@ export class InterviewLab extends DurableObject<Settings> {
   #session(record: StudyInterview) {
     const agreed = participating(record);
     const recordingConsent = agreed && record.recordingConsent !== undefined;
-    const profileGone = profileErased(record, Date.now());
+    const voiceEnded = pastVoice(record);
     return {
       ...(record.awaitingChoice === false && { languageChosen: true }),
       ...(record.awaitingChoice === true && {
@@ -1343,7 +1347,7 @@ export class InterviewLab extends DurableObject<Settings> {
       participating: agreed,
       ...(needsVoiceConsent(record) &&
         !withdrawn(record) &&
-        !profileGone && {
+        !voiceEnded && {
           // Reading results requires no new agreement. Only a spoken addition does.
           needsVoiceConsent:
             record.state.progress?.person === "completed"
@@ -1353,7 +1357,7 @@ export class InterviewLab extends DurableObject<Settings> {
       recordingAvailable: this.env.RESEARCH_AUDIO !== undefined,
       recordingConsent,
       recorded: (record.recordedMs ?? 0) > 0,
-      ...((profileGone || record.voiceStarts >= voiceStartLimit) && {
+      ...((voiceEnded || record.voiceStarts >= voiceStartLimit) && {
         voiceLimitReached: true,
       }),
       ...(this.#recordingFull(record) && { recordingFull: true }),
@@ -1417,7 +1421,8 @@ export class InterviewLab extends DurableObject<Settings> {
     return (
       !needsVoiceConsent(record) &&
       !withdrawn(record) &&
-      (record.recordingConsent === undefined || !!this.env.RESEARCH_AUDIO)
+      record.recordingConsent !== undefined &&
+      !!this.env.RESEARCH_AUDIO
     );
   }
 
@@ -1546,6 +1551,16 @@ export class InterviewLab extends DurableObject<Settings> {
       throw interviewErrors.create("interview.voice_not_started");
     }
     this.#interviews.touch(record);
+  }
+
+  #withdrawTraining(record: StudyInterview, now: number) {
+    // A stale tab may still hold a call. Pause it before changing
+    // permission and keep the final recorded clip eligible for upload.
+    if (record.voice) {
+      this.#closeVoice(record, record.voice.pass, now);
+    }
+    clearTraining(record);
+    this.#write(record);
   }
 
   #removeRecording(record: StudyInterview, endInterview: boolean | undefined) {
@@ -1943,8 +1958,7 @@ export class InterviewLab extends DurableObject<Settings> {
           }
           case "withdrawTraining": {
             if (record.configuration?.trainingAllowed === true) {
-              clearTraining(record);
-              this.#write(record);
+              this.#withdrawTraining(record, now);
             }
             return null;
           }

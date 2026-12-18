@@ -9,6 +9,7 @@ import type { RefObject } from "react";
 
 import { isStill, wait } from "../onboarding/pixel-cursor.tsx";
 import { readingSeconds } from "../onboarding/setup.ts";
+import { inLab } from "./api.ts";
 import { startLight } from "./guide-light.ts";
 import {
   guideDone,
@@ -64,7 +65,7 @@ import type { Voicing } from "./speech.ts";
 /** What the guide shows, in order: the control each step is about. */
 // Talking, then the two levers in the voice box that go with it, typing instead and muting
 // (Ruben: say and show them); a step whose control isn't on the screen (they type already) is passed.
-const spots = [
+const platformSpots = [
   "answer",
   "type",
   "mute",
@@ -73,7 +74,8 @@ const spots = [
   "pause",
   "ready",
 ] as const;
-type Spot = (typeof spots)[number];
+type Spot = (typeof platformSpots)[number];
+const voiceSpots = platformSpots.filter((spot) => spot !== "type");
 
 /** Where each step points; the last goes back to where they start. */
 const targetOf: Record<Spot, string> = {
@@ -256,7 +258,7 @@ const styles = stylex.create({
     transitionDuration: duration.open,
   },
   stepOn: { backgroundColor: colors.mint },
-  // Typed: what he says at this step, under the steps, to be read (nobody hears it). Over the
+  // Without narration, show the full instructions below the steps. Over the
   // light's dim, in the default text colour: on the dimmed page it still reads well above 4.5:1.
   read: {
     position: "relative",
@@ -280,12 +282,16 @@ const told = () => {
 const guidedKey = "grasp.interview.guided";
 
 let guidedThisVisit = false;
+let guidedInLab = false;
 /** The step the guide reached on this visit: a language change opens the page again, and it goes on from there. */
 let reachedThisVisit = 0;
 
 const guidedNow = (): boolean => {
   if (!isHeld()) {
     return true;
+  }
+  if (inLab()) {
+    return guidedInLab;
   }
   try {
     return localStorage.getItem(guidedKey) !== null;
@@ -296,8 +302,13 @@ const guidedNow = (): boolean => {
 };
 
 const setGuided = (on: boolean): void => {
-  guidedThisVisit = on;
   reachedThisVisit = 0;
+  if (inLab()) {
+    guidedInLab = on;
+    told();
+    return;
+  }
+  guidedThisVisit = on;
   try {
     if (on) {
       localStorage.setItem(guidedKey, "1");
@@ -308,6 +319,14 @@ const setGuided = (on: boolean): void => {
     // Kept for this visit only.
   }
   told();
+};
+
+// A new invitation gets its own introduction. Saved conversation lines
+// already prevent a replay on resume, without persisting an invitation ID.
+export const resetLabGuide = (): void => {
+  guidedInLab = false;
+  reachedThisVisit = 0;
+  guideForget();
 };
 
 /** The guide shows again (the dev jump's start and guide). */
@@ -374,7 +393,9 @@ const useGuideWords = (
     },
     mute: {
       shown: t`Mute your microphone for a moment.`,
-      spoken: t`And with the button right next to it, you mute your microphone for a moment, whenever you need to.`,
+      spoken: inLab()
+        ? t`Mute your microphone for a moment.`
+        : t`And with the button right next to it, you mute your microphone for a moment, whenever you need to.`,
     },
     language: {
       shown: t`Switch languages anytime.`,
@@ -386,7 +407,7 @@ const useGuideWords = (
     },
     pause: {
       shown: t`Need a break? Click on me.`,
-      spoken: t`Need a quick break? Just click on me—and we’ll pick up right where we left off. Click on me again to carry on.`,
+      spoken: t`Need a quick break? Click on me to pause. When you come back, we’ll pick up right where we left off.`,
     },
     ready: {
       shown: t`That’s it. No wrong answers.`,
@@ -455,6 +476,7 @@ const guidedNowOn = (): void => {
 };
 
 interface Held {
+  spots: readonly Spot[];
   /** His one line as they press "I'm ready", as it stands now. */
   bridgeNow: RefObject<string>;
   canvas: RefObject<HTMLCanvasElement | null>;
@@ -473,6 +495,7 @@ interface Held {
  * own. Started afresh, from the step it is on, in another language.
  */
 const Walk = ({
+  spots,
   bridgeNow,
   canvas,
   paint,
@@ -512,13 +535,13 @@ const Walk = ({
       for (let place = atNow.current; place < spots.length; place += 1) {
         const spot = spots[place] ?? "ready";
         let target = targetOn(spot);
-        if (target === null && spot !== "ready") {
+        if (target === null && spot !== "ready" && spot !== "answer") {
           continue;
         }
         onMoved(place);
         setAt(place);
         if (spot === "answer" || spot === "ready") {
-          // His welcome lights nothing: the spotlight starts at typing instead, the first
+          // His welcome lights nothing: the spotlight starts at the first
           // control he names (the owner's test, 2026-12-05). His orb is what to press at the
           // end: no outline goes round it.
           target = null;
@@ -602,7 +625,17 @@ const Walk = ({
       forgetWarmConversation();
       hangUp();
     };
-  }, [canvas, paint, wordsNow, atNow, onMoved, speaker, setAt, bridgeNow]);
+  }, [
+    spots,
+    canvas,
+    paint,
+    wordsNow,
+    atNow,
+    onMoved,
+    speaker,
+    setAt,
+    bridgeNow,
+  ]);
   return null;
 };
 
@@ -690,6 +723,7 @@ export const Guide = ({
   onPause?: (() => void) | undefined;
 }) => {
   const { t, i18n } = useLingui();
+  const spots = inLab() ? voiceSpots : platformSpots;
   const words = useGuideWords(loopFirstName(), loopCompany());
   const speaker = useInterviewer();
   const { mode } = useProgress();
@@ -726,6 +760,7 @@ export const Guide = ({
     <div data-field="still" {...stylex.props(styles.guide)}>
       {/* Again from the step it is on when the language changes, so he says it in the new one. */}
       <Walk
+        spots={spots}
         atNow={atNow}
         bridgeNow={bridgeNow}
         canvas={canvas}
@@ -767,10 +802,9 @@ export const Guide = ({
       <h1 aria-live="polite" key={spot} {...stylex.props(visuallyHidden)}>
         {words[spot].shown}
       </h1>
-      {/* Typed, nobody hears him: what he says at this step stands here, "press me" included. */}
-      {mode === "talk" ? null : (
+      {mode === "talk" && saying?.audible !== false ? null : (
         <div key={`read-${spot}`} {...stylex.props(styles.read, fadeIn)}>
-          <Text color="default">{words[spot].spoken}</Text>
+          <Text color="default">{pressed ? bridge : words[spot].spoken}</Text>
         </div>
       )}
     </div>

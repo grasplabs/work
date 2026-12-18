@@ -2698,6 +2698,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Account owner"
 msgstr "Responsable de la cuenta"
 
+#: ../research/client/info.tsx
+msgid "Across visits, Grasp keeps your first screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
+msgstr "Grasp guarda la categoría de tamaño de pantalla de tu primera visita y, a lo largo de todas tus visitas, el tiempo de habla estimado, las pausas, los solapamientos, los tiempos de respuesta y los posibles problemas de micrófono o conexión. Estas mediciones no contienen audio."
+
 #: src/activity/audit-words.ts
 msgid "Acted on the Brain's report"
 msgstr "Actuó sobre el informe del Brain"
@@ -4897,6 +4901,7 @@ msgstr "Volver a la referencia {number}-{mark}"
 msgid "Back to sources"
 msgstr "Volver a las fuentes"
 
+#: src/interview/research.tsx
 #: src/interview/role.tsx
 msgid "Back to the interview"
 msgstr "Volver a la entrevista"
@@ -10592,10 +10597,6 @@ msgstr "Para cuando el proveedor del modelo principal no responda"
 msgid "For whom"
 msgstr "Para quién"
 
-#: ../research/client/info.tsx
-msgid "For your latest visit, Grasp also keeps your screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
-msgstr "De tu última visita, Grasp también guarda la categoría de tamaño de tu pantalla, el tiempo de habla estimado, las pausas, los solapamientos, los retrasos en las respuestas y cualquier problema con el micrófono o la conexión. Estas mediciones no contienen audio."
-
 #: src/brain/memory-document.tsx
 msgid "Forget"
 msgstr "Olvidar"
@@ -12385,6 +12386,10 @@ msgstr "Si continúa, cambia de proveedor."
 msgid "If you agreed to an earlier version of these terms, the original rules for keeping your interview and anonymous statistics still apply."
 msgstr "Si aceptaste una versión anterior de estas condiciones, se siguen aplicando las reglas originales sobre la conservación de tu entrevista y las estadísticas anónimas."
 
+#: ../research/client/info.tsx
+msgid "If you agreed to an interview without recording, you need a new invitation to start a recorded call. If your earlier agreement lets you delete only the audio, that option is under “Delete my interview”. It ends the interview and keeps the transcript until deletion or expiry."
+msgstr "Si aceptaste una entrevista sin grabación, necesitas una invitación nueva para iniciar una llamada grabada. Si tu acuerdo anterior permite eliminar solo el audio, encontrarás esa opción en «Eliminar mi entrevista». La entrevista terminará y la transcripción se conservará hasta que la elimines o venza el plazo."
+
 #: src/interview/research.tsx
 msgid "If you allow recording below, Grasp stores it in the EU. We keep your interview until {date} (up to 5 years), with only anonymous statistics kept afterward, and never train AI on it."
 msgstr "Si permites la grabación más abajo, Grasp la guarda en la UE. Conservamos tu entrevista hasta el {date} (hasta 5 años), después solo quedan estadísticas anónimas y nunca entrenamos IA con ella."
@@ -12392,10 +12397,6 @@ msgstr "Si permites la grabación más abajo, Grasp la guarda en la UE. Conserva
 #: ../research/client/info.tsx
 msgid "If you lose access to your link, or want your interview deleted, write to info@joingrasp.com."
 msgstr "Si pierdes el acceso a tu enlace o quieres que se elimine tu entrevista, escribe a info@joingrasp.com."
-
-#: ../research/client/info.tsx
-msgid "If you previously agreed to an interview without recording, that choice still applies. If your earlier agreement lets you delete only the audio, that option is under “Delete my interview”. It ends the interview and keeps the transcript until deletion or expiry."
-msgstr "Si antes aceptaste una entrevista sin grabación, se mantiene esa decisión. Si el acuerdo anterior te permite eliminar solo el audio, encontrarás esa opción en «Eliminar mi entrevista». La entrevista termina y la transcripción se conserva hasta que elimines la entrevista o venza el plazo de conservación."
 
 #: ../research/client/info.tsx
 msgid "If you talk about your own work, you’ll see what the interviewer captured. For a fictional role, you’ll see which facts the interviewer found or missed. The raw score counts each fact once. Most fictional roles also have a weighted score that counts surface facts 1×, how the work runs 2× and hidden know-how 3×. Both scores measure the interviewer’s performance out of 100."
@@ -14909,10 +14910,6 @@ msgstr "Dándole vueltas"
 msgid "Mutations and actions of {app}"
 msgstr "Mutaciones y acciones de {app}"
 
-#: src/interview/conversation.tsx
-msgid "Mute"
-msgstr "Silenciar"
-
 #: src/frame/ui-words.tsx
 msgctxt "turn your microphone off for a moment"
 msgid "Mute"
@@ -15052,8 +15049,8 @@ msgid "Need a break? Click on me."
 msgstr "¿Un descanso? Haz clic en mí."
 
 #: src/interview/guide.tsx
-msgid "Need a quick break? Just click on me—and we’ll pick up right where we left off. Click on me again to carry on."
-msgstr "¿Necesitas un descanso? Haz clic en mí y seguiremos justo donde lo dejamos. Vuelve a hacer clic en mí para continuar."
+msgid "Need a quick break? Click on me to pause. When you come back, we’ll pick up right where we left off."
+msgstr "¿Necesitas un descanso? Haz clic en mí para hacer una pausa. Cuando vuelvas, seguiremos justo donde lo dejamos."
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "Needs {connections}"
@@ -17759,8 +17756,8 @@ msgid "Pause Stephen outside Grasp?"
 msgstr "¿Pausar a Stephen fuera de Grasp?"
 
 #: src/interview/research.tsx
-msgid "Pause to keep your audio and transcript and return later using your private link in this browser. Deleting the interview removes both and leaves no statistics. You can withdraw training permission separately. See our <0>privacy page</0>."
-msgstr "Al pausar, se conservan el audio y la transcripción. Puedes continuar más tarde con tu enlace privado en este navegador. Si eliminas la entrevista, se borran ambos y no se conservan estadísticas. Puedes retirar por separado el permiso para el entrenamiento. Consulta nuestra <0>página de privacidad</0>."
+msgid "Pause to keep your audio and transcript and return later using your private link in this browser. Deleting the interview removes both and leaves no statistics. To withdraw training permission, pause or finish the interview. See our <0>privacy page</0>."
+msgstr "Pon la entrevista en pausa para conservar el audio y la transcripción y volver más tarde con tu enlace privado en este navegador. Si eliminas la entrevista, se borrarán ambos y no quedarán estadísticas. Para retirar tu permiso para el entrenamiento, pausa o termina la entrevista. Consulta nuestra <0>página de privacidad</0>."
 
 #: ../research/client/info.tsx
 msgid "Pause to stop the conversation and recording together. Your saved audio and transcript stay with the interview. Open your private link in the same browser to continue. To remove both, delete the interview."
@@ -18367,6 +18364,7 @@ msgstr "Imprimir o guardar como PDF"
 #: ../research/client/info.tsx
 #: ../research/client/site.tsx
 #: src/frame/sign-in/sign-in.tsx
+#: src/interview/research.tsx
 msgid "Privacy"
 msgstr "Privacidad"
 
@@ -25711,6 +25709,10 @@ msgstr "Esta entrevista no se puede abrir"
 msgid "This interview can’t be resumed. You can still delete it."
 msgstr "No puedes reanudar esta entrevista. Aún puedes eliminarla."
 
+#: src/interview/research.tsx
+msgid "This interview can’t resume"
+msgstr "No se puede reanudar esta entrevista"
+
 #: src/interview/words.ts
 msgid "This interview is open in another tab. Go on there, or continue here."
 msgstr "Esta entrevista está abierta en otra pestaña. Sigue allí o continúa aquí."
@@ -26623,6 +26625,10 @@ msgstr "Para participar, debes aceptar la grabación y permitir que Grasp pueda 
 msgid "To tell this key from others."
 msgstr "Para distinguir esta clave de otras."
 
+#: ../research/client/info.tsx
+msgid "To withdraw permission for future training, pause or finish your interview. If you resume, recording continues for research and quality review."
+msgstr "Para retirar tu permiso para futuros entrenamientos, pausa o termina la entrevista. Si la reanudas, la grabación continuará para fines de investigación y control de calidad."
+
 #: src/frame/ui-words.tsx
 msgctxt "a date to pick"
 msgid "Today"
@@ -27268,10 +27274,6 @@ msgstr "Desvincular la cuenta de {app} {shown}"
 #: src/activity/audit-words.ts
 msgid "Unlinked a chat app account"
 msgstr "Desvinculó una cuenta de una aplicación de chat"
-
-#: src/interview/conversation.tsx
-msgid "Unmute"
-msgstr "Activar micrófono"
 
 #: src/frame/ui-words.tsx
 msgctxt "turn your microphone back on"
@@ -29760,6 +29762,10 @@ msgctxt "who wrote a message"
 msgid "You"
 msgstr "Tú"
 
+#: src/interview/research.tsx
+msgid "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
+msgstr "Aceptaste una entrevista sin grabación. Las llamadas nuevas requieren grabación. Pide otra invitación para participar."
+
 #: src/error-words.ts
 msgid "You already have 20 topics to leave out. Remove one in Home preferences first."
 msgstr "Ya tienes 20 temas en No mostrarme. Quita uno primero en Preferencias de Inicio."
@@ -29851,10 +29857,6 @@ msgstr "Aún puedes eliminar esta entrevista, incluida la transcripción y cualq
 #: ../research/client/info.tsx
 msgid "You can talk about your own work or play a fictional role. You’ll get a background, work notes and a way to answer — open, reserved or distracted. Draw on the notes in your own words. Stephen gets the basic job profile only. Your background and notes stay private during the conversation."
 msgstr "Puedes hablar de tu propio trabajo o interpretar un rol ficticio. Recibes una trayectoria, notas de trabajo y una forma de responder: abierta, reservada o distraída. Apóyate en las notas con tus propias palabras. Stephen solo recibe el perfil básico del puesto. Tu trayectoria y tus notas siguen siendo privadas durante la conversación."
-
-#: ../research/client/info.tsx
-msgid "You can withdraw permission for future training without ending your interview. Recording continues for research and quality review."
-msgstr "Puedes retirar el permiso para futuros entrenamientos sin terminar la entrevista. La grabación continúa para fines de investigación y control de calidad."
 
 #: src/error-words.ts
 msgid "You can't confirm an answer right now. Reload the page to answer again."

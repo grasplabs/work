@@ -2538,7 +2538,7 @@ describe("Grasp Research sessions", () => {
     });
   });
 
-  it("keeps a call and its recording when training permission is withdrawn", async () => {
+  it("pauses a stale call and keeps its recording when training permission is withdrawn", async () => {
     const browser = await claim();
     const optIn = {
       action: "participate",
@@ -2574,17 +2574,19 @@ describe("Grasp Research sessions", () => {
     await expect(
       upload({ ...browser, pass, at: Date.now(), clip: crypto.randomUUID() })
     ).resolves.toBe(204);
-    expect([
-      await success(await post(browser, "interview", withdraw)),
-      await success(await post(browser, "interview", withdraw)),
-    ]).toStrictEqual([null, null]);
+    await success(await post(browser, "interview", withdraw));
+    await success(await post(browser, "interview", withdraw));
     await refused(
       await post(browser, "interview", optIn),
       "interview.notice_changed"
     );
-    await success(
-      await post(browser, "interview", { action: "renewVoice", input: pass })
+    await refused(
+      await post(browser, "interview", { action: "renewVoice", input: pass }),
+      "interview.voice_not_started"
     );
+    await expect(
+      upload({ ...browser, pass, at: Date.now(), clip: crypto.randomUUID() })
+    ).resolves.toBe(204);
     await expect(
       success(await post(browser, "session", {}))
     ).resolves.toMatchObject({
@@ -2598,7 +2600,7 @@ describe("Grasp Research sessions", () => {
     ).resolves.toMatchObject({
       interview: {
         configuration: { trainingAllowed: false },
-        recording: { clips: [{}] },
+        recording: { clips: [{}, {}] },
       },
     });
   });

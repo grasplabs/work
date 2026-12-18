@@ -101,6 +101,7 @@ const render = async (
     languageChosen?: boolean;
     participating?: boolean;
     trainingAllowed?: boolean;
+    voiceLimitReached?: boolean;
     recording?: {
       host: LabRecordingHost;
       consent: boolean;
@@ -145,6 +146,7 @@ const render = async (
               }
               participating={extra.participating}
               trainingAllowed={extra.trainingAllowed}
+              voiceLimitReached={extra.voiceLimitReached}
               recordingHost={recording?.host}
               recordingAvailable={
                 recording !== undefined && recording.available !== false
@@ -302,6 +304,7 @@ describe("lab participation", () => {
     document.body.replaceChildren();
     Reflect.deleteProperty(navigator, "userActivation");
     vi.unstubAllGlobals();
+    localStorage.removeItem("grasp.interview.guided");
     history.replaceState(null, "", "/");
   });
 
@@ -405,11 +408,41 @@ describe("lab participation", () => {
     expect(mic).toHaveBeenCalledOnce();
   });
 
+  it("introduces a fresh voice interview even if this browser has already seen a tour", async () => {
+    localStorage.setItem("grasp.interview.guided", "1");
+    const { asked, fetchRequest } = await showRole();
+    await press("Continue");
+    await press("Start interview");
+    await vi.waitFor(() => {
+      const speech = fetchRequest.mock.calls
+        .filter(([url]) => url === "/api/speech")
+        .map(([, request]) =>
+          typeof request?.body === "string" ? request.body : ""
+        )
+        .join(" ");
+      expect(speech).toContain("great to have you here");
+      expect(speech).not.toContain("Rather type");
+    });
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain("let me quickly show you");
+    });
+    expect(document.body.textContent).toContain("Step 1 of 6");
+    expect(asked.some(({ method }) => method === "openVoice")).toBeFalsy();
+  });
+
   it("keeps the role available during a voice-only interview and saves on departure", async () => {
     const { asked } = await showRole();
     await press("Continue");
     await press("Start interview");
-    expect(document.querySelector('[data-slot="prompt-input"]')).toBeNull();
+    expect(
+      document.querySelector('[data-slot="prompt-input-voice-mute"]')
+    ).not.toBeNull();
+    expect(
+      document.querySelector('[data-slot="prompt-input-voice-close"]')
+    ).toBeNull();
+    expect(
+      document.querySelector('[data-slot="prompt-input"] textarea')
+    ).toBeNull();
     await press("Your role");
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain("Back to the interview");
@@ -514,7 +547,11 @@ describe("lab participation", () => {
           "Your browser blocked the microphone. Allow it for this site"
         );
       });
-      expect(document.querySelector('[data-slot="prompt-input"]')).toBeNull();
+      expect(
+        document.querySelector(
+          '[data-slot="prompt-input"] textarea, [data-slot="prompt-input-voice-close"]'
+        )
+      ).toBeNull();
       expect(asked.some(({ method }) => method === "openVoice")).toBeFalsy();
     }
   );
@@ -983,7 +1020,7 @@ describe("research that needs recording", () => {
     });
   });
 
-  it("uses one unchecked agreement for a guided role and supports later training withdrawal", async () => {
+  it("uses one unchecked agreement and keeps training controls out of role setup", async () => {
     noNetwork();
     const host = recordingHost();
     const { api } = fakeInterview({
@@ -1003,7 +1040,7 @@ describe("research that needs recording", () => {
       choices: boxes.map((box) => box.getAttribute("aria-checked")),
       date: document.body.textContent.includes(formatDate(expiresAt)),
       withdrawal: document.body.textContent.includes(
-        "withdraw training permission separately"
+        "withdraw training permission, pause or finish"
       ),
     }).toStrictEqual({
       choices: ["false"],
@@ -1024,15 +1061,10 @@ describe("research that needs recording", () => {
     expect(host.participate.mock.calls).toStrictEqual([
       [labNoticeFor(guided, "benchmarked"), true, true],
     ]);
+    expect(document.body.textContent).toContain("Answer as Mara Visser would");
+    await press("Privacy");
     await press("Withdraw training permission");
-    expect({
-      withdrawn: host.withdrawTraining.mock.calls.length,
-      ready: document.body.textContent.includes("recorder:ready"),
-      role: document.body.textContent.includes("Answer as Mara Visser would"),
-    }).toStrictEqual({ withdrawn: 1, ready: true, role: true });
-    expect(document.body.textContent).toContain(
-      "Audio excluded from future training"
-    );
+    expect(host.withdrawTraining).toHaveBeenCalledOnce();
   });
 
   it("retries training withdrawal on a completed revisit without deleting or ending anything", async () => {
@@ -1055,6 +1087,7 @@ describe("research that needs recording", () => {
       trainingAllowed: true,
       recording: { host, consent: true, required: true },
     });
+    await press("Privacy");
     await press("Withdraw training permission");
     expect(document.body.textContent).toContain(
       "We couldn’t confirm your choice"
@@ -1063,9 +1096,9 @@ describe("research that needs recording", () => {
     expect(document.body.textContent).toContain(
       "Audio excluded from future training"
     );
-    expect(
-      document.querySelector('[data-slot="top-error"]')?.hasAttribute("inert")
-    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain(
+      "We couldn’t confirm your choice"
+    );
     expect({
       retries: host.withdrawTraining.mock.calls.length,
       participation: host.participate.mock.calls,
@@ -1098,7 +1131,7 @@ describe("research that needs recording", () => {
     expect(host.participate).not.toHaveBeenCalled();
   });
 
-  it("keeps an earlier optional agreement going without recording", async () => {
+  it("never starts a microphone under an earlier agreement without recording", async () => {
     noNetwork();
     const host = recordingHost();
     const { api } = fakeInterview({
@@ -1108,9 +1141,12 @@ describe("research that needs recording", () => {
       participating: true,
       recording: { host, consent: false, required: false },
     });
-    await press("English");
-    expect(document.body.textContent).toContain("Test microphone");
-    expect(document.body.textContent).not.toContain("You stopped taking part");
+    expect(document.body.textContent).toContain("Ask for a new invitation");
+    expect(
+      document.querySelector('a[href="mailto:info@joingrasp.com"]')
+    ).not.toBeNull();
+    expect(document.body.textContent).not.toContain("Test microphone");
+    expect(offersDelete()).toBeTruthy();
   });
 
   it.each([
@@ -1188,9 +1224,11 @@ describe("research that needs recording", () => {
     { full: false, adding: true },
     { full: true, adding: true },
     { full: true, adding: false },
+    { full: false, adding: true, unrecorded: true },
+    { full: false, adding: false, unrecorded: true },
   ])(
-    "can finish a saved readback or addition at the last start or clip %j",
-    async ({ full, adding }) => {
+    "can finish a saved readback or addition without another call %j",
+    async ({ full, adding, unrecorded = false }) => {
       const { api, asked } = fakeInterview({
         open: async () =>
           await Promise.resolve({
@@ -1215,13 +1253,14 @@ describe("research that needs recording", () => {
       await render(api, {
         participating: true,
         results: "Saved results",
-        canResume: async () => await Promise.resolve(false),
+        voiceLimitReached: unrecorded,
+        canResume: async () => await Promise.resolve(unrecorded),
         recording: {
           host: recordingHost(),
-          consent: true,
-          required: true,
+          consent: !unrecorded,
+          required: !unrecorded,
           full,
-          recorded: true,
+          recorded: !unrecorded,
         },
       });
       expect(document.body.textContent).not.toContain("Continue");
@@ -1356,17 +1395,22 @@ describe("research that needs recording", () => {
       },
     });
     await press("Continue");
-    await press("Withdraw training permission");
+    const trainingDuringCall = /Withdraw training permission|Privacy/u.test(
+      document.body.textContent
+    );
     await press("Pause interview");
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain(
         "Pausing keeps your transcript and any recorded audio"
       );
     });
+    await press("Privacy");
+    await press("Withdraw training permission");
     expect({
       recorder: document.body.textContent.includes("recorder:ready"),
       deleted: asked.some(({ method }) => method === "delete"),
       discarded: host.discardVoice.mock.calls.length,
+      trainingDuringCall,
       withdrawals: host.withdrawTraining.mock.calls.length,
       excluded: document.body.textContent.includes(
         "Audio excluded from future training"
@@ -1375,9 +1419,11 @@ describe("research that needs recording", () => {
       recorder: true,
       deleted: false,
       discarded: 0,
+      trainingDuringCall: false,
       withdrawals: 1,
       excluded: true,
     });
+    await press("Back to the interview");
     await openDelete();
     expect(document.body.textContent).toContain(
       "audio, transcript, feedback and measurements"
