@@ -1948,47 +1948,27 @@ export const baseDefinitionOf = async (
 };
 
 /**
- * Whether a draft's text was written by an older Grasp: JSON naming
- * another `$schema` than this format's (D3). Text that isn't JSON, or
- * names none, is a draft still being written, checked as it is.
- */
-const writtenBefore = (text: string): boolean => {
-  const parsed = parsedJson(text);
-  return (
-    typeof parsed === "object" &&
-    parsed !== null &&
-    "$schema" in parsed &&
-    typeof parsed.$schema === "string" &&
-    parsed.$schema !== workflowSchemaUrl
-  );
-};
-
-/**
  * The definition of workflow `id`'s draft (`draft`), as its editor and its
  * builders' agents read it, a test run runs it, and its check and publish
- * take it: its own (draft-store.ts, `definition`), else its base
- * version's (`baseDefinitionOf`), else the starter, which passes with no
- * steps. A draft an older Grasp wrote (`writtenBefore`) reads as its base
- * version's, or as the starter when that is outdated too, saying so
- * (`outdated`); nothing is written until the draft is.
+ * take it: its own (draft-store.ts, `definition`), as written, which the
+ * check refuses when it is of another format (`workflow.version`); else
+ * its base version's (`baseDefinitionOf`); else the starter, which passes
+ * with no steps, saying so (`outdated`) when the base version is in a
+ * format this Grasp doesn't read. Nothing is written until the draft is.
  */
 export const workflowDraftDefinition = async (
   env: Env,
   id: string,
   { base, definition }: Pick<DraftState, "base" | "definition">
 ): Promise<{ source: string; outdated?: WorkflowDraftOutdated }> => {
-  if (definition !== null && !writtenBefore(definition)) {
+  if (definition !== null) {
     return { source: definition };
   }
   const based = base === null ? null : await baseDefinitionOf(env, id, base);
   if (based !== null) {
-    return definition === null
-      ? { source: based }
-      : { source: based, outdated: "live" };
+    return { source: based };
   }
-  // Outdated: the draft an older Grasp wrote, or the base version it
-  // stored.
-  return definition === null && base === null
+  return base === null
     ? { source: starterDefinition }
     : { source: starterDefinition, outdated: "starter" };
 };
