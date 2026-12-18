@@ -24,11 +24,10 @@ export const interviewLocaleSchema = z.enum(interviewLocales);
 export type InterviewLocale = z.infer<typeof interviewLocaleSchema>;
 
 /**
- * Who a kept interview names as holding it, as its page wrote it while
- * someone could still choose: nothing writes it now, and Stephen holds
- * every interview whatever is named. Interviews kept from then may name
- * Claire. They are read as they were written, so erasure, deletion and
- * the admin's record still reach them; nothing acts on the name.
+ * The page no longer offers a choice. Stephen holds every interview.
+ * Saved progress can still name Claire, including when someone resumes
+ * and saves again. Keeping that name readable lets erasure, deletion
+ * and the admin's record reach those interviews.
  */
 export const interviewerSchema = z.enum(["stephen", "claire"]);
 

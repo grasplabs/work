@@ -371,6 +371,7 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
     ["more than one request may have said", { text: "a".repeat(601) }],
     ["a language the onboarding isn't held in", { language: "it" }],
     ["a speaker there isn't", { speaker: "adam" }],
+    ["a retired voice", { speaker: "claire" }],
   ])("refuses a line with %s, sending nothing", async (_, change) => {
     const { link } = await opened();
     const text = newLine();
