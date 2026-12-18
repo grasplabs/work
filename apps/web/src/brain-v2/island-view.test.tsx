@@ -185,6 +185,12 @@ describe("Island navigation", () => {
         new MouseEvent("click", { bubbles: true, detail: 1 })
       );
     });
+    const map = customers.parentElement;
+    act(() => {
+      map?.focus();
+      map?.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+    });
+    expect(document.activeElement).toBe(customers);
     expect(button("Brightwater").style.visibility).toBe("visible");
     expect(gl.drawElementsInstanced.mock.calls.at(-1)?.[4]).toBe(4);
     expect(gl.bufferData).not.toHaveBeenCalled();

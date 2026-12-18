@@ -257,9 +257,18 @@ export const explore = (
       interact();
     }
   };
+  const focusLabel = () => {
+    host.querySelectorAll("button")[focus]?.focus({ preventScroll: true });
+  };
   const click = (e: MouseEvent) => {
     const label = e.target instanceof HTMLButtonElement;
-    if (e.detail && (dragged || pan || e.detail > 1)) {
+    if (e.detail && (dragged || pan)) {
+      return;
+    }
+    // The second press lands on the canvas as the summit moves. Keep
+    // Enter on the original selection throughout the flight.
+    if (e.detail > 1 && focus >= 0) {
+      focusLabel();
       return;
     }
     const box = host.getBoundingClientRect();
@@ -272,7 +281,7 @@ export const explore = (
       activate(index);
     } else if (point) {
       fly(index, point);
-      host.querySelectorAll("button")[index]?.focus({ preventScroll: true });
+      focusLabel();
     }
   };
   const key = (e: KeyboardEvent) => {
