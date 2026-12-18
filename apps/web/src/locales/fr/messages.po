@@ -6661,6 +6661,7 @@ msgstr "Confirmé. Continue."
 #: src/agents/agent-apps-card.tsx
 #: src/agents/new-agent-steps.tsx
 #: src/apps/resource-bindings.tsx
+#: src/chat/connector-proposal-card.tsx
 #: src/chat/plan-card.tsx
 #: src/connections/app/words.ts
 #: src/connections/integration-item.tsx
@@ -16929,6 +16930,7 @@ msgstr "Vous seul voyez ceci"
 msgid "Only your own chats can use it. Your data stays private to you."
 msgstr "Seuls vos propres chats peuvent l'utiliser. Vos données restent privées."
 
+#: src/chat/connector-proposal-card.tsx
 #: src/chat/sidebar-chats.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/home/home-notice-body.tsx
@@ -16983,10 +16985,6 @@ msgstr "Ouvrez une conversation précédente pour réutiliser cette demande ou d
 #: src/chat/approvals.tsx
 msgid "Open a web page"
 msgstr "Ouvrir une page web"
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Open and connect"
-msgstr "Ouvrir et connecter"
 
 #: src/brain/opportunities-page.tsx
 msgid "Open App"

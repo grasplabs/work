@@ -6661,6 +6661,7 @@ msgstr "Bevestigd. Ga verder."
 #: src/agents/agent-apps-card.tsx
 #: src/agents/new-agent-steps.tsx
 #: src/apps/resource-bindings.tsx
+#: src/chat/connector-proposal-card.tsx
 #: src/chat/plan-card.tsx
 #: src/connections/app/words.ts
 #: src/connections/integration-item.tsx
@@ -16929,6 +16930,7 @@ msgstr "Alleen jij ziet dit"
 msgid "Only your own chats can use it. Your data stays private to you."
 msgstr "Alleen je eigen chats kunnen hem gebruiken. Je gegevens blijven privé voor jou."
 
+#: src/chat/connector-proposal-card.tsx
 #: src/chat/sidebar-chats.tsx
 #: src/connections/request-app-dialog.tsx
 #: src/home/home-notice-body.tsx
@@ -16983,10 +16985,6 @@ msgstr "Open een eerdere chat om dit verzoek opnieuw te gebruiken of vraag Grasp
 #: src/chat/approvals.tsx
 msgid "Open a web page"
 msgstr "Een webpagina openen"
-
-#: src/chat/connector-proposal-card.tsx
-msgid "Open and connect"
-msgstr "Openen en koppelen"
 
 #: src/brain/opportunities-page.tsx
 msgid "Open App"
