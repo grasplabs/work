@@ -44,10 +44,9 @@ import { inJurisdiction } from "./durable-objects.ts";
 // eviction it reloads from its own storage. The first question after a
 // deploy would wait for that, so the clock has the question embedder load
 // at the first alarm of each start of its own (`warmQuestionEmbedder`,
-// clock.ts): within a minute of a deploy or a restart, never in a
-// question's way, and never from a request: the question embedder is one
-// object, and each isolate that serves requests waking it would wake it
-// for nothing.
+// clock.ts). Opening Sources or chat gives an evicted object another
+// head start in the background. warm() reuses a loaded model, reloads a
+// stored copy or copies the files from R2 if no usable copy is recorded.
 
 /** The question embedder, in core's jurisdiction. */
 export const questionEmbedderOf = (
@@ -120,11 +119,22 @@ export const holdsModelFiles = async (
 
 /**
  * Whether this isolate last found the model's files missing from
- * `MODEL_FILES` when a question couldn't be embedded: a local stack
+ * `MODEL_FILES` during warm-up or recall: a local stack
  * started without them (scripts/local-model-files.ts), or a deployment
  * whose deploy didn't put them there, which fails its probe.
  */
 let filesMissing = false;
+// A clock check can find R2 empty while the object still holds a usable
+// copy. Only a failed recall should make questions wait for the files.
+let missingOnRecall = false;
+
+// Coalesce activity within an isolate without sharing a request's I/O
+// promise. The object itself shares one load across all callers. No timer
+// keeps an idle organization's model resident.
+const warmIntervalMs = 60_000;
+const warmFailureMs = 5 * 60_000;
+let lastWarmAt = Number.NEGATIVE_INFINITY;
+let warmDelayMs = warmIntervalMs;
 
 /**
  * Whether the model's files are known to be missing from `bucket`, asked
@@ -139,6 +149,37 @@ const knownMissing = async (bucket: R2Bucket, ms: number): Promise<boolean> => {
     ));
   } catch {
     return false;
+  }
+};
+
+const warm = async (env: Env): Promise<void> => {
+  try {
+    await questionEmbedderOf(env).warm();
+    filesMissing = false;
+    missingOnRecall = false;
+  } catch (error) {
+    // Even files that pass a bucket HEAD can fail the hash check. Give a
+    // failed copy time before activity can start another one.
+    lastWarmAt = Date.now();
+    warmDelayMs = warmFailureMs;
+    if (await knownMissing(env.MODEL_FILES, questionVectorMs)) {
+      filesMissing = true;
+    }
+    throw error;
+  }
+};
+
+export const anticipateQuestion = async (env: Env): Promise<void> => {
+  const now = Date.now();
+  if (filesMissing || (now >= lastWarmAt && now - lastWarmAt < warmDelayMs)) {
+    return;
+  }
+  lastWarmAt = now;
+  warmDelayMs = warmIntervalMs;
+  try {
+    await warm(env);
+  } catch {
+    // The clock reports load failures. Recall still gets its own attempt.
   }
 };
 
@@ -158,11 +199,12 @@ export const questionVectorOf = async (
 ): Promise<QuestionVector | { kind: "files_missing" }> => {
   const endsAt = Date.now() + questionVectorMs;
   const left = (): number => endsAt - Date.now();
-  if (filesMissing) {
+  if (missingOnRecall) {
     if (await knownMissing(env.MODEL_FILES, left())) {
       return { kind: "files_missing" };
     }
     filesMissing = false;
+    missingOnRecall = false;
   }
   if (left() <= 0) {
     // The look at the bucket took the whole limit: a call now would reach
@@ -178,6 +220,7 @@ export const questionVectorOf = async (
     (await knownMissing(env.MODEL_FILES, left()))
   ) {
     filesMissing = true;
+    missingOnRecall = true;
     return { kind: "files_missing" };
   }
   return embedded;
@@ -257,11 +300,12 @@ export const warmQuestionEmbedder = async (env: Env): Promise<void> => {
       ? "ensured"
       : await ensureModelFilesFrom(env.MODEL_SOURCE, env.MODEL_FILES);
   if (copied === "missing" || !(await holdsModelFiles(env.MODEL_FILES))) {
+    filesMissing = true;
     log.warn("embed.model_files_missing", {
       model: shippedModel.name,
       from: copied === "missing" ? "release_directory" : "bucket",
     });
     return;
   }
-  await questionEmbedderOf(env).warm();
+  await warm(env);
 };

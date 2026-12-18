@@ -3,8 +3,7 @@
  * passages at once, apart from the question embedder (`questionEmbedder`),
  * so a first load never slows a question.
  *
- * A batch goes to one object of the pool, picked at random, so batches
- * sent at once mostly land on different objects, in calls of the
+ * A batch goes to one object of the pool, picked at random, in calls of the
  * embedder's own size (`embedMany`: at most `maxTextsPerCall` texts; the
  * embedder defers what passes its tokens a call, and the next call takes
  * it). Each text gets:
@@ -31,8 +30,10 @@ import { maxTextsPerCall } from "./embedder.ts";
 import type { EmbedResult, Embedder } from "./embedder.ts";
 import type { ModelIdentity } from "./model-files.ts";
 
-/** How many bulk embedders there are: as many as the Brain's queue runs items at once. */
-export const bulkEmbedders = 4;
+// Each object loads its own WASM memory. Two is the minimum that lets a
+// second, independent instance confirm a kernel failure before rejecting
+// a passage. Keep the question object's memory out of this pool.
+export const bulkEmbedders = 2;
 
 /** What the pool gave a text (above). */
 export type PoolResult = number[] | "unembeddable" | null;
@@ -81,7 +82,10 @@ export const embedWithPool = async (
         // oxlint-disable-next-line no-await-in-loop -- the next call takes what this one deferred
         answered = await withinTime(
           async () =>
-            await embedder.embedMany(call.map((index) => texts[index] ?? "")),
+            await embedder.embedMany(
+              call.map((index) => texts[index] ?? ""),
+              deadline
+            ),
           deadline - Date.now()
         );
       } catch {

@@ -5281,6 +5281,79 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
+  it(
+    "runs four due briefs together and keeps draining after a refusal",
+    slow,
+    async () => {
+      const people: Person[] = [];
+      for (let index = 0; index < 6; index += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- sign in and queue in FIFO order
+        const person = await signedInApi(idp, "user");
+        people.push(person);
+        // oxlint-disable-next-line no-await-in-loop -- one mailbox per person
+        const gmail = await gmailConnection(
+          person.userId,
+          String(person.person.email)
+        );
+        // oxlint-disable-next-line no-await-in-loop -- prepare each mailbox before marking it
+        await choosing(person, [gmail]);
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await aMail(person, gmail);
+        // oxlint-disable-next-line no-await-in-loop -- distinct due times
+        await env.DB.prepare(
+          "INSERT INTO home_brief_due (user_id, due_at, marked_at) VALUES (?, ?, ?)"
+        )
+          .bind(person.userId, index, index)
+          .run();
+      }
+
+      const full = Promise.withResolvers<boolean>();
+      const replacement = Promise.withResolvers<boolean>();
+      let active = 0;
+      let peak = 0;
+      let calls = 0;
+      await briefing(async () => {
+        calls += 1;
+        const position = calls;
+        active += 1;
+        peak = Math.max(peak, active);
+        if (position === 4) {
+          full.resolve(true);
+        }
+        if (position === 5) {
+          replacement.resolve(true);
+        }
+        // Only the refusal frees a slot for the fifth person.
+        await (position === 1 ? full : replacement).promise;
+        active -= 1;
+        return position === 1 ? { status: 400 } : answering({ threads: [] });
+      });
+      await drainDueHomeBriefs(env, new Date(), 5);
+      const published = await Promise.all(
+        people.map(async (person) => {
+          const { brief } = await person.api.home.brief();
+          return brief !== null;
+        })
+      );
+      const left = await env.DB.prepare(
+        "DELETE FROM home_brief_due WHERE user_id IN (SELECT value FROM json_each(?)) RETURNING user_id"
+      )
+        .bind(JSON.stringify(people.map(({ userId }) => userId)))
+        .all();
+      expect({
+        peak,
+        calls,
+        published: published.filter(Boolean).length,
+        left: left.results,
+      }).toStrictEqual({
+        peak: 4,
+        calls: 5,
+        published: 4,
+        left: [{ user_id: people[5]?.userId }],
+      });
+    }
+  );
+
   it("keeps FIFO queue position when an active inbox receives repeated mail and preserves rows marked mid-refresh", async () => {
     const userA = await signedInApi(idp, "user");
     const userB = await signedInApi(idp, "user");

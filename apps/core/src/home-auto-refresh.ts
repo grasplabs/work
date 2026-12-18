@@ -267,39 +267,49 @@ export const drainDueHomeBriefs = async (
   if (modelId === undefined) {
     return;
   }
+  // Claim a FIFO row and its share of the tick together, before yielding.
+  // A skip returns its slot to the pool. A failed brief counts.
+  let next = 0;
   let briefsRun = 0;
-  for (const { userId, markedAt } of due) {
-    if (briefsRun >= maxBriefs) {
-      log.info("home.auto_refresh_tick_capped", {
-        pending: due.length,
-        briefsRun,
-      });
+  const drain = async (): Promise<void> => {
+    const row = due[next];
+    if (!row || briefsRun >= maxBriefs) {
       return;
     }
-    // oxlint-disable-next-line no-await-in-loop -- one person at a time within tick bound
+    next += 1;
+    briefsRun += 1;
+    const { userId, markedAt } = row;
     const outcome = await autoRefreshHomeBrief(env, userId, now, modelId);
-    if (outcome.status === "reschedule") {
-      // oxlint-disable-next-line no-await-in-loop -- preserve queued refresh until cooldown/claim clears
-      await db
-        .update(homeBriefDue)
-        .set({
-          dueAt: sql`max(${homeBriefDue.dueAt}, ${outcome.retryAt})`,
-        })
-        .where(eq(homeBriefDue.userId, userId));
-    } else {
-      // Only remove the row if no newer mail updated `marked_at` while this run ran.
-      // oxlint-disable-next-line no-await-in-loop -- one person at a time
-      await db
-        .delete(homeBriefDue)
-        .where(
-          and(
-            eq(homeBriefDue.userId, userId),
-            lte(homeBriefDue.markedAt, markedAt)
-          )
-        );
-      if (outcome.status !== "ineligible") {
-        briefsRun += 1;
-      }
+    if (outcome.status === "ineligible" || outcome.status === "reschedule") {
+      briefsRun -= 1;
     }
+    try {
+      await (outcome.status === "reschedule"
+        ? db
+            .update(homeBriefDue)
+            .set({
+              dueAt: sql`max(${homeBriefDue.dueAt}, ${outcome.retryAt})`,
+            })
+            .where(eq(homeBriefDue.userId, userId))
+        : db
+            .delete(homeBriefDue)
+            .where(
+              and(
+                eq(homeBriefDue.userId, userId),
+                lte(homeBriefDue.markedAt, markedAt)
+              )
+            ));
+    } catch (error) {
+      // The row can be picked up again under the same claim and cooldown rules.
+      log.warn("home.auto_refresh_queue_failed", errorFields(error));
+    }
+    await drain();
+  };
+  await Promise.all(Array.from({ length: 4 }, drain));
+  if (next < due.length) {
+    log.info("home.auto_refresh_tick_capped", {
+      pending: due.length - next,
+      briefsRun,
+    });
   }
 };

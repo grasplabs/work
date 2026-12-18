@@ -17,8 +17,10 @@ import worker from "../src/index.ts";
 import { WorkflowClock, workflowClocks } from "../src/workflow-clock.ts";
 import { everyTaskClock } from "./brain-held.ts";
 import { deliver, invoiceMail } from "./email-triggers.ts";
+import { mockIdp } from "./idp.ts";
 import { clockTasks } from "./maintenance.ts";
 import { seededWorkflows } from "./seeded-workflows.ts";
+import { signedInApi } from "./sign-in.ts";
 
 // The client's clock (src/clock.ts) runs core's maintenance on its own
 // alarm: core has no cron. Tests run that alarm as Cloudflare does, and
@@ -44,6 +46,7 @@ import { seededWorkflows } from "./seeded-workflows.ts";
  * Cloudflare runs it.
  */
 const stub = () => inJurisdiction(env, env.CLOCK).getByName(everyTaskClock);
+const idp = mockIdp();
 
 /**
  * Runs the clock's alarms as Cloudflare does. Only `running`, the tasks
@@ -710,7 +713,7 @@ describe("the client's clock", () => {
     }
   });
 
-  it("warms the question embedder at its first alarm each time it starts, and no request does", async () => {
+  it("warms the question embedder at its first alarm each time it starts, and health checks leave it asleep", async () => {
     at(freshTime());
     // The question embedder holds no model, as one never asked: it loads
     // it at its next question.
@@ -721,7 +724,7 @@ describe("the client's clock", () => {
       state.abort("evicted");
     }).catch(() => "evicted");
 
-    // A request warms nothing.
+    // A health check warms nothing.
     const ctx = createExecutionContext();
     const response = await worker.fetch(
       new Request("https://core/health", {
@@ -742,6 +745,22 @@ describe("the client's clock", () => {
     await alarm();
 
     expect(afterRequest).toBeFalsy();
+    await vi.waitFor(async () => {
+      await expect(loaded()).resolves.toBeTruthy();
+    });
+  });
+
+  it("reloads an evicted question model when a member opens Sources before the next alarm", async () => {
+    at(freshTime());
+    const person = await signedInApi(idp, "user");
+    await runInDurableObject(questionEmbedderOf(env), (_, state) => {
+      state.storage.sql.exec("DELETE FROM loaded_model");
+    });
+    await runInDurableObject(questionEmbedderOf(env), (_, state) => {
+      state.abort("evicted");
+    }).catch(() => "evicted");
+    await expect(loaded()).resolves.toBeFalsy();
+    await person.api.brainSources.list();
     await vi.waitFor(async () => {
       await expect(loaded()).resolves.toBeTruthy();
     });

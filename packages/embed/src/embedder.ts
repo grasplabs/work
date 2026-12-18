@@ -336,11 +336,24 @@ export class Embedder extends DurableObject<EmbedderEnv> {
   private async load(): Promise<Loaded> {
     const table = this.recorded() ?? (await this.copyFiles());
     this.checkTable(table);
-    const engine = new Engine(
-      wasm,
-      { tokenizer: this.stored("tokenizer"), encoder: this.stored("encoder") },
-      this.kernel
-    );
+    let engine: Engine;
+    try {
+      engine = new Engine(
+        wasm,
+        {
+          tokenizer: this.stored("tokenizer"),
+          encoder: this.stored("encoder"),
+        },
+        this.kernel
+      );
+    } catch (error) {
+      // Only a rejected file invalidates the copy. A memory limit or a
+      // failed SQLite read says nothing about the bytes in storage.
+      if (error instanceof ModelFilesError) {
+        throw this.damaged(error);
+      }
+      throw error;
+    }
     const width = rowBytes(table.format, engine.dim);
     if (table.rows !== engine.tableRows || table.rowBytes !== width) {
       throw new ModelFilesError(
@@ -426,11 +439,14 @@ export class Embedder extends DurableObject<EmbedderEnv> {
    * Forgets the copy of the model, so the next call copies it again, and
    * returns the error that says so.
    */
-  private damaged(): ModelFilesError {
+  private damaged(error?: ModelFilesError): ModelFilesError {
     this.ctx.storage.sql.exec("DELETE FROM loaded_model");
     this.loading = undefined;
-    return new ModelFilesError(
-      `${this.model.name}'s token table in storage is damaged: the next call copies it from the model files bucket again.`
+    return (
+      error ??
+      new ModelFilesError(
+        `${this.model.name}'s token table in storage is damaged: the next call copies it from the model files bucket again.`
+      )
     );
   }
 
@@ -589,18 +605,21 @@ export class Embedder extends DurableObject<EmbedderEnv> {
     return { format: header.format, rows, rowBytes: size };
   };
 
-  /** A stored file's parts, for the module to read. */
+  // Engine.copyIn checks the total against the shipped size. Stream each
+  // SQLite part straight into WASM so a reload doesn't also retain both
+  // whole files (about 25 MiB for Engram 1) on the JavaScript heap.
   private stored(file: WholeFile): FileBytes {
-    const parts = this.ctx.storage.sql
-      .exec<{
-        bytes: ArrayBuffer;
-      }>("SELECT bytes FROM model_part WHERE file = ? ORDER BY part", file)
-      .toArray()
-      .map(({ bytes }) => new Uint8Array(bytes));
-    return {
-      size: parts.reduce((sum, part) => sum + part.byteLength, 0),
-      parts,
-    };
+    return { size: this.model[file].size, parts: this.storedParts(file) };
+  }
+
+  private *storedParts(file: WholeFile): Iterable<Uint8Array> {
+    const parts = this.ctx.storage.sql.exec<{ bytes: ArrayBuffer }>(
+      "SELECT bytes FROM model_part WHERE file = ? ORDER BY part",
+      file
+    );
+    for (const { bytes } of parts) {
+      yield new Uint8Array(bytes);
+    }
   }
 
   /**

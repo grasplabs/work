@@ -19,6 +19,7 @@ import type {
   BrainUploadFile,
   BrainUploadReaders,
 } from "@grasp-os/shared/brain-sources";
+import { waitUntil } from "cloudflare:workers";
 
 import {
   cursorIn,
@@ -50,6 +51,7 @@ import {
   uploadVersionToBrain,
 } from "./brain-uploads.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
+import { anticipateQuestion } from "./embedder.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -154,6 +156,7 @@ export class BrainSourcesRpc extends CoreRpcTarget implements BrainSourcesApi {
     savedOnly = false
   ): Promise<BrainSourcePage> {
     return await withPerson(this.#check, async (person) => {
+      waitUntil(anticipateQuestion(this.#env));
       // Where the page starts, as `list` answered it: brain-next.ts checks
       // it strictly (a time that is one, a source as its rules name one).
       const { sources, next } = await listSourcesAs(

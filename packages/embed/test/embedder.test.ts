@@ -1080,12 +1080,68 @@ describe("embedder, waking", () => {
       })
     );
     const before = await stub.embed(text);
+    // Exercise the same multipart reload as the shipped files with the
+    // smaller fixture, including a split inside the file header.
+    await runInDurableObject(stub, (_, state) => {
+      const { sql } = state.storage;
+      sql.exec(
+        "INSERT INTO model_part SELECT file, 1, substr(bytes, 8) FROM model_part WHERE part = 0"
+      );
+      sql.exec(
+        "UPDATE model_part SET bytes = substr(bytes, 1, 7) WHERE part = 0"
+      );
+    });
     await evict(stub);
     const woken = env.INT8.getByName("evicted");
     const [, after] = await Promise.all([woken.warm(), woken.embed(text)]);
     expect(bitsOf(after.vector)).toBe(bitsOf(before.vector));
     expect(after.model).toStrictEqual(before.model);
   });
+
+  it.each([
+    [
+      "truncated",
+      "substr(bytes, 2)",
+      "encoder",
+      "A model file is shorter than its size.",
+    ],
+    [
+      "encoder",
+      "zeroblob(length(bytes))",
+      "encoder",
+      "The encoder file isn't an encoder file of this version.",
+    ],
+    [
+      "tokenizer",
+      "zeroblob(length(bytes))",
+      "tokenizer",
+      "The tokenizer file isn't a consistent tokenizer file of this version.",
+    ],
+  ] as const)(
+    "replaces a damaged model part after refusing to reload it (%s)",
+    async (name, bytes, file, reason) => {
+      await upload(int8Model, int8Files);
+      const stub = env.INT8.getByName(name);
+      const before = await stub.embed("Hallo");
+      await damage(
+        stub,
+        `UPDATE model_part SET bytes = ${bytes} WHERE file = '${file}' AND part = 0`
+      );
+      await evict(stub);
+      const woken = env.INT8.getByName(name);
+      await expect(
+        inObject(woken, async (embedder) => {
+          await embedder.warm();
+        })
+      ).resolves.toBe(reason);
+      const recorded = await runInDurableObject(woken, (_, state) =>
+        state.storage.sql.exec("SELECT id FROM loaded_model").toArray()
+      );
+      expect(recorded).toStrictEqual([]);
+      const after = await woken.embed("Hallo");
+      expect(bitsOf(after.vector)).toBe(bitsOf(before.vector));
+    }
+  );
 
   it("wakes without reading every token row, and refuses a text whose row is missing or the wrong width, then copies the table again", async () => {
     await upload(int8Model, int8Files);

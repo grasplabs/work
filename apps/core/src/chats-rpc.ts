@@ -47,6 +47,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { chatSubjectSchema } from "@grasp-os/shared/subject";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { workflowTitleSchema } from "@grasp-os/shared/workflow-resources";
+import { waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 
 import { createFromBlueprint } from "./app-blueprints.ts";
@@ -64,6 +65,7 @@ import { builtSubject } from "./chat-subjects.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
+import { anticipateQuestion } from "./embedder.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
 import { modelSettings, modelEffortsOf } from "./models.ts";
 import { ownAgentsOn } from "./own-agents-switch.ts";
@@ -494,6 +496,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   async offered(): Promise<OfferedModels> {
     return await withPerson(this.#check, async () => {
+      waitUntil(anticipateQuestion(this.#env));
       const { models: allowed } = await modelSettings(this.#env);
       return {
         models: allowed,
@@ -790,6 +793,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
           if (!parsed.success) {
             throw agentErrors.create("agent.invalid_question");
           }
+          waitUntil(anticipateQuestion(this.#env));
           const {
             about: named,
             mentions: picked,
