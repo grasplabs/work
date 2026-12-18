@@ -191,7 +191,7 @@ test("an App and its draft each keep what they keep apart, reach nothing of Gras
   pageOf,
 }) => {
   skipWhereAppFramesCantOpen();
-  const { builder } = peopleIn("appPage");
+  const { builder } = peopleIn("appAddress");
   const app = await keeperOf(builder);
   const page = await pageOf(builder);
 
@@ -242,7 +242,7 @@ test("what an App kept in a browser never reaches the next person who opens it t
   pageOf,
 }) => {
   skipWhereAppFramesCantOpen();
-  const { builder, user } = peopleIn("appPage");
+  const { builder, user } = peopleIn("appAddress");
   const app = await keeperOf(builder);
   const link = `keeper-${crypto.randomUUID().slice(0, 8)}`;
   const { core, api } = apiOf(builder);
@@ -287,7 +287,7 @@ test("a frame closed before it finished forgetting what the last person kept lea
   pageOf,
 }) => {
   skipWhereAppFramesCantOpen();
-  const { colleague, user } = peopleIn("appPage");
+  const { colleague, user } = peopleIn("appAddress");
   const app = await keeperOf(colleague);
   const { core, api } = apiOf(colleague);
   try {
@@ -334,7 +334,7 @@ test("a tab that used an App as one person shows the next one nothing it kept th
   pageOf,
 }) => {
   skipWhereAppFramesCantOpen();
-  const { colleague, user } = peopleIn("appPage");
+  const { colleague, user } = peopleIn("appAddress");
   const app = await keeperOf(colleague);
   const { core, api } = apiOf(colleague);
   try {
@@ -401,7 +401,7 @@ test("an App opened in a browser that keeps no cookie of its address says the br
   // cookie never kept, as in a browser set to block every cookie from
   // another site.
   // Someone no test before this one signs out.
-  const { colleague } = peopleIn("appPage");
+  const { colleague } = peopleIn("appAddress");
   const app = await keeperOf(colleague);
   const page = await pageOf(colleague);
   if (!keepsNoAppCookie()) {
@@ -426,7 +426,7 @@ test("signing out forgets what an App kept, its open database too, while its fra
   skipWhereAppFramesCantOpen();
   // Made by someone no other test here signs out, for someone signed
   // out by no test before this one, who uses it.
-  const { colleague, user } = peopleIn("appPage");
+  const { colleague, user } = peopleIn("appAddress");
   const app = await keeperOf(colleague);
   const { core, api } = apiOf(colleague);
   try {

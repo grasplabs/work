@@ -542,6 +542,8 @@ const cast = {
   platformWarmUp: { builder: "builder" },
   apps: { builder: "builder", reader: "user" },
   appPage: { builder: "builder", user: "user", colleague: "builder" },
+  // app-address.e2e.ts's own: its tests sign its builder and user out.
+  appAddress: { builder: "builder", user: "user", colleague: "builder" },
   pages: { one: "builder", two: "builder" },
   pageAttacks: { builder: "builder" },
   pageBoundWorkflow: { builder: "builder", admin: "admin" },
