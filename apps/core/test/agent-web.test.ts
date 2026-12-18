@@ -425,7 +425,7 @@ describe("web search in a personal chat", () => {
           "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; sandbox",
         body: logoDevPng,
         others: [401, 404, 404, 404, 404],
-        missing: "private, max-age=3600",
+        missing: "private, no-store",
       });
       expect(JSON.stringify(chat.provider.requests)).not.toMatch(
         /favicon\.ico|"icon"/u

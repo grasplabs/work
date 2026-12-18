@@ -1,12 +1,18 @@
-// Threat model: a page chooses its icon's address and its bytes, so it may
+// Threat model: someone asks for one icon over and over. A page chooses its icon's address and its bytes, so it may
 // name a private or metadata host, redirect there, answer with a script in an
 // SVG, unpack to gigabytes or never stop sending. A person signed in may ask for an address no
 // search named, or pass another grant off as one. And the site asked must not
 // learn who reads.
-import { signWebGrant, signWebIcon } from "@grasp-os/shared/capability";
+import {
+  signWebGrant,
+  signWebIcon,
+  webIconUrlMaxLength,
+} from "@grasp-os/shared/capability";
+import { webIconTokenSchema } from "@grasp-os/shared/chat";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { forgetWebIcons } from "../src/web-search/icon.ts";
 import { connectWith } from "./connect.ts";
 
 const icon = "https://www.example.com/favicon.ico";
@@ -58,6 +64,15 @@ const gif = new Uint8Array([
   0,
 ]);
 const png = pngOf(32);
+const fromBase64 = (text: string) =>
+  Uint8Array.from(atob(text), (char) => char.codePointAt(0) ?? 0);
+/** A PNG that says, before its picture, that it has frames: an acTL chunk. */
+const animated = new Uint8Array([
+  ...pngOf(1024),
+  ...fromBase64("AAAACGFjVEwAAAAAAAAAAAAAAAA="),
+]);
+/** A lossless WebP of 16 by 16. */
+const webp = fromBase64("UklGRhYAAABXRUJQVlA4TAoAAAAvD8ADAAAAAAAA");
 const cloudflare = { RUNTIME_PROFILE: "cloudflare" };
 const signed = async (url: string) =>
   await signWebIcon(env.CAPABILITY_SIGNING_KEY, url);
@@ -68,6 +83,7 @@ const answering = (answer: () => Response) =>
 
 describe("the icon of a page a search found", () => {
   afterEach(() => {
+    forgetWebIcons();
     vi.restoreAllMocks();
   });
 
@@ -82,6 +98,41 @@ describe("the icon of a page a search found", () => {
       headers: { accept: "image/*" },
       redirect: "manual",
     });
+  });
+
+  it("is asked for once, however often and however many at a time want it, also where there is none", async () => {
+    const connect = connectWith(cloudflare);
+    const { promise: held, resolve: answer } =
+      Promise.withResolvers<Response>();
+    const http = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(async () => await held)
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+    const first = await signed(icon);
+    const loading = connect.webIcon(first);
+    await vi.waitFor(() => {
+      expect(http).toHaveBeenCalledOnce();
+    });
+    const meanwhile = await connect.webIcon(first);
+    answer(new Response(png));
+    const found = [await loading, await connect.webIcon(first)];
+    const none = await signed("https://none.example.com/favicon.ico");
+    const missing = [await connect.webIcon(none), await connect.webIcon(none)];
+    const kept = { contentType: "image/png", bytes: png };
+    expect({ meanwhile, found, missing }).toStrictEqual({
+      meanwhile: null,
+      found: [kept, kept],
+      missing: [null, null],
+    });
+    expect(http).toHaveBeenCalledTimes(2);
+  });
+
+  it("has a token its source may hold, however much of its address is escaped", async () => {
+    const start = "https://www.example.com/?";
+    const address = start + "\\".repeat(webIconUrlMaxLength - start.length);
+    const token = await signed(address);
+    expect(webIconTokenSchema.safeParse(token).success).toBeTruthy();
+    await expect(signed(`${address}x`)).rejects.toThrow(Error);
   });
 
   it("is never asked for at an address core didn't sign, with another key's or another grant's token, or off Cloudflare", async () => {
@@ -152,10 +203,13 @@ describe("the icon of a page a search found", () => {
       const http = answering(() => new Response(bytes));
       const found = await connect.webIcon(token);
       http.mockRestore();
+      forgetWebIcons();
       return found?.contentType;
     };
     const cutShort = icoOf(png);
-    new DataView(cutShort.buffer).setUint32(18, 5000, true);
+    new DataView(cutShort.buffer).setUint32(14, 5000, true);
+    const intoDirectory = icoOf(png);
+    new DataView(intoDirectory.buffer).setUint32(18, 0, true);
     const types: string[] = [];
     for (const bytes of [
       pngOf(1024),
@@ -167,8 +221,13 @@ describe("the icon of a page a search found", () => {
       icoOf(bitmapOf(16_384)),
       icoOf(),
       icoOf(gif),
+      icoOf(animated),
+      icoOf(...Array.from({ length: 33 }, () => bitmapOf(16))),
       cutShort,
+      intoDirectory,
+      animated,
       gif,
+      webp,
     ]) {
       // oxlint-disable-next-line no-await-in-loop -- one site's answer at a time
       types.push((await typeOf(bytes)) ?? "none");
@@ -176,7 +235,7 @@ describe("the icon of a page a search found", () => {
     expect(types).toStrictEqual([
       "image/png",
       "image/x-icon",
-      ...Array.from({ length: 9 }, () => "none"),
+      ...Array.from({ length: 14 }, () => "none"),
     ]);
   });
 
@@ -207,6 +266,7 @@ describe("the icon of a page a search found", () => {
       await expect(connect.webIcon(token)).resolves.toBeNull();
       expect(http).toHaveBeenCalledOnce();
       http.mockRestore();
+      forgetWebIcons();
     }
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
     await expect(connect.webIcon(token)).resolves.toBeNull();

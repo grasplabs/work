@@ -1390,10 +1390,13 @@ export type ChatMessage =
       webSources?: WebSource[];
     };
 
-/** The address of a web source's icon, as core signed it (`signWebIcon`). */
+/**
+ * The address of a web source's icon, as core signed it (`signWebIcon`): 1456
+ * characters at most, for one of 512 (`webIconUrlMaxLength`) JSON escapes whole.
+ */
 export const webIconTokenSchema = z
   .string()
-  .max(1024)
+  .max(1456)
   .regex(/^[\w-]+\.[\w-]+$/u);
 
 /** Where core serves the icon of a web source's site. */

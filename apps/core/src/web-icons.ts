@@ -11,9 +11,10 @@ import { routeMember } from "./staff-audit.ts";
  * asks the page's site for it. Only an address core signed itself, as that
  * search answered, is fetched (connect's web-search/icon.ts). It says which
  * site a search found, so it is in the query, which core's log and traces
- * leave out. Connect's traces name the host and path of what it fetches, an
- * icon's as any other's: whoever reads them in Grasp's Cloudflare account
- * sees which organization's search found that site, not whose.
+ * leave out. Connect's traces, a sample kept in Grasp's own Cloudflare
+ * account, name the host and path of what it fetches, an icon's as any
+ * other's: whoever reads them sees where the icon of a page an organization's
+ * search found is, which mostly names its site, but not whose search it was.
  */
 export const webIconResponse = async (
   request: Request,
@@ -42,9 +43,9 @@ export const webIconResponse = async (
   );
   const icon = token.success ? await env.CONNECT.webIcon(token.data) : null;
   if (icon === null) {
-    // Kept a while too, so a site without one isn't asked at every look.
+    // Connect remembers what has none; someone else's load may be under way.
     const missing = notFound();
-    missing.headers.set("cache-control", "private, max-age=3600");
+    missing.headers.set("cache-control", "private, no-store");
     return missing;
   }
   // `nosniff` and a policy that runs nothing come with every answer at
