@@ -25,10 +25,8 @@ import { noProducers } from "./no-producers.ts";
 // One block of chunks serves many models: the same 1,024 chunks, one
 // source of a single chunk and another of the rest, are put under models
 // of one dimension each, a block of each model's own. A new version of
-// the single chunk's source marks one block in each. The tick's drop
-// takes the oldest model, whose block the same tick's repack, of the
-// lowest marked blocks first, has just taken: it never takes a mark the
-// counts here count.
+// the single chunk's source marks one block in each. Two older models
+// have no blocks, so neither tick can clear a mark by dropping a model.
 
 /** Chunks in a block. */
 const block = 1024;
@@ -72,32 +70,7 @@ const newModel = () => ({
   centre: [0],
 });
 
-/**
- * One block's chunks, a person alone reads: the first a source of its
- * own, which a new version replaces, the other 1,023 another's.
- */
-const blockOfChunks = async () => {
-  const access: Access = {
-    kind: "audience",
-    group: `alone:person-${crypto.randomUUID()}`,
-  };
-  const gone = await sourceOf(access, 1);
-  const kept = await sourceOf(access, block - 1);
-  return {
-    chunks: [...gone, ...kept],
-    /** Replaces the first chunk's source: one removed code in each block. */
-    replace: async () => {
-      await store().addSource({
-        source: gone[0]?.source ?? "",
-        change: crypto.randomUUID(),
-        text: textOf(1, " Version two."),
-        access,
-      });
-    },
-  };
-};
-
-/** Puts `chunks` for `model`, as many puts as it takes: one block of it. */
+/** Puts `chunks` for `model`, as many puts as it takes. */
 const put = async (
   model: ReturnType<typeof newModel>,
   chunks: readonly ChunkRef[]
@@ -111,6 +84,34 @@ const put = async (
         .map((chunk) => ({ chunk, vector: [1] })),
     });
   }
+};
+
+/**
+ * One block's chunks, a person alone reads: the first a source of its
+ * own, which a new version replaces, the other 1,023 another's.
+ */
+const blockOfChunks = async () => {
+  const access: Access = {
+    kind: "audience",
+    group: `alone:person-${crypto.randomUUID()}`,
+  };
+  const gone = await sourceOf(access, 1);
+  const kept = await sourceOf(access, block - 1);
+  // Each tick can drop one older model. Give both a single kept code.
+  await put(newModel(), kept.slice(0, 1));
+  await put(newModel(), kept.slice(0, 1));
+  return {
+    chunks: [...gone, ...kept],
+    /** Replaces the first chunk's source: one removed code in each block. */
+    replace: async () => {
+      await store().addSource({
+        source: gone[0]?.source ?? "",
+        change: crypto.randomUUID(),
+        text: textOf(1, " Version two."),
+        access,
+      });
+    },
+  };
 };
 
 /** How many blocks hold removed codes, waiting for a repack. */
@@ -169,7 +170,7 @@ describe("the Brain's vector way, as core's clock ticks it", () => {
     const { chunks, replace } = await blockOfChunks();
     const models = Array.from({ length: repackPerTick + 1 }, newModel);
     for (const model of models) {
-      // oxlint-disable-next-line no-await-in-loop -- in order: the oldest model's block first
+      // oxlint-disable-next-line no-await-in-loop -- one model at a time
       await put(model, chunks);
     }
     await replace();
@@ -223,6 +224,7 @@ describe("the Brain's vector way, as core's clock ticks it", () => {
       ran,
       markedWhileBroken,
       failed: whileBroken.stepsFailed.repack,
+      embedding: whileBroken.stepsFailed.embedding,
       markedAfter: await markedBlocks(),
       cleared: fixed.stepsFailed.repack,
     }).toStrictEqual({
@@ -230,6 +232,7 @@ describe("the Brain's vector way, as core's clock ticks it", () => {
       ran: 1,
       markedWhileBroken: 1,
       failed: { at, reason: "failed" },
+      embedding: null,
       markedAfter: 0,
       cleared: null,
     });
