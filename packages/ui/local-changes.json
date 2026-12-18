@@ -16,6 +16,11 @@
   },
   {
     "path": "src/blocks/app-shell-01/app-shell-01.tsx",
+    "reason": "Let a full-height page that clips itself opt out of the outer card clip. WebKit otherwise drops wheel input along the right edge of the transcript.",
+    "since": "2026-12-18"
+  },
+  {
+    "path": "src/blocks/app-shell-01/app-shell-01.tsx",
     "reason": "The page scroller reserves the sticky bar’s height so interview section links and keyboard focus land below it. The bar's sidebar toggle, shown while the sidebar is folded, comes and goes on the fold's own time (width, opacity and visibility on sidebar-fold), crossfading with the sidebar's toggle as its ground fades, so neither pops; it stays where it was, and is inert while the sidebar is open so focus returns to the toggle that is shown. The panel toggle uses the same 28px face as the sidebar trigger.",
     "since": "2026-12-12"
   },
@@ -171,8 +176,8 @@
   },
   {
     "path": "src/components/message-scroller.tsx",
-    "reason": "The fade at an edge with more rows past it is space-6 (24px) tall, not space-16 (64px), and clear only at the edge itself, not for its last space-1: the tall fade washed out two or more lines under the docked chat's head, which read as blank space. The peek above a sent turn stays space-16, and its comment says it is more than the fade.",
-    "since": "2026-12-15"
+    "reason": "Keep vertical overscroll inside the transcript and ease its top fade over 16px so the first readable line stays clear. The bottom fade stays 24px and the peek above a sent turn stays 64px.",
+    "since": "2026-12-18"
   },
   {
     "path": "src/components/message-scroller.tsx",

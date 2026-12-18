@@ -197,6 +197,11 @@ const styles = stylex.create({
     // corner token, which is 22px only where corner-shape draws a squircle.
     "--damsko-prompt-input-radius": "22px",
   },
+  // At rest the chat clips itself. An extra clip on the outer card
+  // costs WebKit the last few pixels of the log's wheel target.
+  openChat: {
+    overflow: { default: "clip", ":has([data-slot='chat-panel'])": "visible" },
+  },
   // Docked beside the page at rest, the panels are no card: their words stand on the window's ground,
   // the gutter's seam their only edge. The seam is the page's margin from the page's card (the
   // gutter); the panels stand that margin again past it, so the seam sits in the middle of an open
@@ -1044,6 +1049,7 @@ const PanelsCard = ({
             styles.panelsNarrow,
             ...placeLook({ measured, covered, crowded, moving, cover, shown }),
             ...openLook(docked, measured),
+            docked && phase === "open" && styles.openChat,
             dockedCloseLook(docked, phase, closePull, endDirection),
             styles.panelsUnderRow,
             aside && styles.panelsAside,

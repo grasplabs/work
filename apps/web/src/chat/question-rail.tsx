@@ -45,17 +45,19 @@ const mostLines = 80;
 const answerRead = 600;
 
 /** The thread's fade at its top, in pixels: a question gone to stands clear below it. */
-const topFade = 64;
+const topFade = 16;
 
 const apart = space["2"];
 
 const styles = stylex.create({
-  // From the column, which stands in the middle of the page, to the page's
-  // own edge: half of what the page has over the column.
+  // Inside the log so wheeling over a tick still scrolls the messages.
+  // Stick halfway up the view without adding to its scroll height.
+  // As an aside it is never the row held in place when history loads.
   rail: {
-    position: "absolute",
-    insetBlock: 0,
-    insetInlineStart: `calc((100% - 100cqi) / 2 + ${space["5"]})`,
+    position: "sticky",
+    insetBlockStart: "50%",
+    height: 0,
+    marginInlineStart: `calc((100% - 100cqi) / 2 + ${space["5"]})`,
     zIndex: 1,
     display: {
       default: "none",
@@ -70,7 +72,7 @@ const styles = stylex.create({
     display: "block",
     boxSizing: "content-box",
     width: space["10"],
-    maxHeight: `calc(100% - ${space["16"]} * 2)`,
+    maxHeight: `calc(100cqh - ${space["16"]} * 2)`,
     margin: 0,
     // Past the first and last lines too.
     paddingInline: 0,
@@ -233,7 +235,7 @@ const Rail = ({ questions }: { questions: readonly RailQuestion[] }) => {
   };
   const question = chosen?.words ?? "";
   return (
-    <div data-slot="question-rail" {...stylex.props(styles.rail)}>
+    <div data-aside="" data-slot="question-rail" {...stylex.props(styles.rail)}>
       <button
         aria-label={
           chosen === undefined

@@ -10,7 +10,13 @@ import {
   useSidebar,
 } from "@grasp-os/ui/components/sidebar";
 import { Toaster } from "@grasp-os/ui/components/toast";
-import { colors, duration, media, size } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  media,
+  radius,
+  size,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -65,6 +71,20 @@ const styles = stylex.create({
     flexShrink: 0,
   },
   bannerStack: { position: "relative" },
+  // Clip the banners independently of pages that clip themselves. The
+  // sidebar trigger stands outside this box so it can sit below them.
+  bannerEdges: {
+    overflow: "clip",
+    borderStartStartRadius: {
+      default: null,
+      [media.lg]: `calc(${radius.md} - ${size.hairline})`,
+    },
+    borderStartEndRadius: {
+      default: null,
+      [media.lg]: `calc(${radius.md} - ${size.hairline})`,
+    },
+    cornerShape: radius.shape,
+  },
   // The chat's button at the card's end, at the page bar's height, its
   // empty rim hanging out past the page's room, as the reference's (over
   // the page's panel too, when it has one).
@@ -225,8 +245,10 @@ export const AppFrame = ({
           {phone ? null : (
             <FloatingSidebarTrigger covered={covered} force={false} />
           )}
-          <AiKeyBanner core={core} identity={identity} />
-          <div ref={setBannerSlot} {...stylex.props(styles.banners)} />
+          <div {...stylex.props(styles.banners, styles.bannerEdges)}>
+            <AiKeyBanner core={core} identity={identity} />
+            <div ref={setBannerSlot} {...stylex.props(styles.banners)} />
+          </div>
         </div>
       }
       covered={covered}

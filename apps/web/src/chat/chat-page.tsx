@@ -27,6 +27,7 @@ import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import { usePending } from "./pending-question.ts";
+import { reading, readingStyles } from "./reading.stylex.ts";
 
 // A chat as its own page (routes/_shell.chats.$chatId.tsx): its title in
 // a borderless top row, renamed where it stands or from the chat's menu
@@ -40,6 +41,10 @@ import { usePending } from "./pending-question.ts";
 // paints, and until then the page shows no conversation and no box. A
 // chat core no longer has is not found, and not selected again.
 
+// Once the title fits in the left margin, the log can start halfway up
+// the bar. Keep the centre open to wheel gestures and message links.
+const wide = "@container chat-page (width >= 68rem)";
+
 const styles = stylex.create({
   // The page down the card: borderless header row over the reading column.
   // Its width is what the thread's rail of questions asks (question-rail.tsx).
@@ -49,6 +54,7 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     height: "100%",
+    overflow: "clip",
     minHeight: 0,
   },
   header: {
@@ -59,15 +65,27 @@ const styles = stylex.create({
     justifyContent: "space-between",
     gap: space["3"],
     height: size.appShellBar,
-    paddingInline: space["4"],
+    paddingInlineEnd: space["4"],
+    marginBlockEnd: {
+      default: 0,
+      [wide]: `calc(-1 * ${size.appShellBar} / 2)`,
+    },
+    position: "relative",
+    zIndex: 1,
+    pointerEvents: "none",
   },
-  headerWithTrigger: {
+  titleWithTrigger: {
     paddingInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} + ${size.sidebarIconButton}) / 2 + ${space["3"]})`,
   },
   title: {
+    paddingInlineStart: space["4"],
+    pointerEvents: "auto",
+    maxWidth: {
+      default: null,
+      [wide]: `calc((100cqi - ${reading.width}) / 2)`,
+    },
     display: "flex",
     alignItems: "center",
-    flexGrow: 1,
     minWidth: 0,
     fontFamily: font.sans,
     fontSize: font.textSm,
@@ -82,6 +100,7 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   actions: {
+    pointerEvents: "auto",
     display: "flex",
     flexShrink: 0,
     alignItems: "center",
@@ -149,11 +168,14 @@ export const ChatPage = ({
     return <NotFound />;
   }
   return (
-    <div ref={page} {...stylex.props(styles.page)}>
-      <header
-        {...stylex.props(styles.header, away && styles.headerWithTrigger)}
-      >
-        <div {...stylex.props(styles.title)}>
+    <div
+      data-app-shell-self-clip=""
+      data-slot="chat-page"
+      ref={page}
+      {...stylex.props(styles.page)}
+    >
+      <header {...stylex.props(styles.header)}>
+        <div {...stylex.props(styles.title, away && styles.titleWithTrigger)}>
           {stage === "named" ? (
             <TitleEdit
               editing={renaming}
@@ -188,22 +210,21 @@ export const ChatPage = ({
           </div>
         )}
       </header>
-      <section aria-label={name} {...stylex.props(chatColumn.column)}>
+      <section aria-label={name} {...stylex.props(chatColumn.canvas)}>
         {ours ? (
           <>
             <ChatConversation
               chat={chat}
-              // The page's column is the thread's: no reading column of its
-              // own inside it, so its rows stand as far in as the box
-              // (#2503's).
-              compact
+              compact={false}
               focusBox={() => {
                 boxOf(page.current)?.focus();
               }}
               // The page is keyed by its chat, and shows only that one.
               seen
             />
-            <ChatFooter chat={chat} inColumn listening />
+            <div {...stylex.props(chatColumn.foot, readingStyles.column)}>
+              <ChatFooter chat={chat} inColumn listening />
+            </div>
           </>
         ) : (
           <LoadingLines />
