@@ -1947,7 +1947,8 @@ const versionsPart = async (
     scope.kind === "person" && withheldSources !== undefined
       ? await withheldSources(
           scope.person,
-          selected.map(({ source }) => source)
+          selected.map(({ source }) => source),
+          "retry"
         )
       : undefined;
   const read = await linesOf(

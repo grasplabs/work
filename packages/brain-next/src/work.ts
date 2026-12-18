@@ -270,7 +270,8 @@ export interface WorkContext {
   /** Personal sources whose upstream access the host no longer grants. */
   withheldSources?: (
     person: string,
-    sources: Iterable<string>
+    sources: Iterable<string>,
+    failure?: "deny" | "retry"
   ) => Promise<Set<string>>;
   /**
    * The host's pick of the sources a skill's draft is drawn from, as it

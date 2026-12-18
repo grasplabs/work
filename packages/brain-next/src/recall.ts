@@ -17,7 +17,7 @@ import { exactsOf } from "./exact.ts";
 import type { Exact } from "./exact.ts";
 import { readMoment } from "./memories.ts";
 import { readAtOf } from "./read-at.ts";
-import { readableSql } from "./reader-sets.ts";
+import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
 import { findMemories, memoriesByTheirWords } from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
@@ -134,7 +134,7 @@ const scopeOf = ({ asOf, withheld }: Search, first: number) => {
     bindings.push(asOf);
   }
   if (withheld !== undefined) {
-    scope += ` AND source_versions.source NOT IN (SELECT value FROM json_each(?${first + bindings.length}))`;
+    scope += ` AND source_versions.source NOT IN (${withheldSourcesSql(first + bindings.length)})`;
     bindings.push(withheld);
   }
   return { scope, bindings };

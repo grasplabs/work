@@ -9,7 +9,7 @@ import type {
 } from "./contract.ts";
 import { byNearness } from "./order.ts";
 import { readAtOf } from "./read-at.ts";
-import { readableSql } from "./reader-sets.ts";
+import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 
 // The vector way: an exact 1-bit scan, no index structure, with the
 // nearest `rescoreCandidates` re-scored. Every chunk of a current version
@@ -647,7 +647,7 @@ const scan = (
  */
 const withheldCodes = `
   SELECT vector_codes.chunk, vector_codes.block, vector_codes.slot
-  FROM json_each(?4) AS withheld
+  FROM (${withheldSourcesSql(4)}) AS withheld
   CROSS JOIN current_versions ON current_versions.source = withheld.value
   CROSS JOIN chunks ON chunks.version_row = current_versions.version_row
   CROSS JOIN vector_codes ON vector_codes.chunk = chunks.row

@@ -183,6 +183,22 @@ export const readableSql = `readable AS (
 )`;
 
 /**
+ * Withheld individual keys and groups, expanded inside SQLite before each
+ * search limit. A trailing slash denotes the group. In binary order its
+ * range ends at the next character after slash, "0". Use the source index
+ * so hiding one group never requires scanning the other groups.
+ */
+export const withheldSourcesSql = (binding: number) => `
+  SELECT value FROM json_each(?${binding})
+  UNION ALL
+  SELECT current_versions.source AS value
+  FROM json_each(?${binding}) AS hidden
+  CROSS JOIN current_versions
+  WHERE substr(hidden.value, -1) = '/'
+    AND current_versions.source > hidden.value
+    AND current_versions.source < (substr(hidden.value, 1, length(hidden.value) - 1) || '0')`;
+
+/**
  * Most values one statement may bind in SQLite in Durable Objects:
  * Cloudflare's platform limit ("Maximum bound parameters per query: 100",
  * https://developers.cloudflare.com/durable-objects/platform/limits/).
