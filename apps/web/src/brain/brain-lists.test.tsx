@@ -495,18 +495,20 @@ describe("the Brain's lists", () => {
       rows: 39,
       heads: ["Source", "How it came", "Who", "Date", "Statements"],
       groups: [
-        "# With the board 2",
+        "# With the board 1",
         "# Stakeholder interviews 6",
-        "# Employee interviews 22",
+        "# Employee interviews 23",
         "# Chats with Grasp 1",
         "# Pulse 1",
         "# Documents 4",
         "# Connections 3",
       ],
+      // The board's check-in of step 5 names no interviewee: a team's
+      // interview outside step 1, never guessed the board's.
       first: [
-        "# With the board 2",
+        "# With the board 1",
         "Vision conversation with the board | Said | CEO, COO and CFO | Aug 25, 2026 | None yet",
-        "Monthly check-in with the board | Said | CEO and CFO | Sep 23, 2026 | None yet",
+        "# Stakeholder interviews 6",
       ],
       headings: [
         "Pulse /brain/sources-pulse",

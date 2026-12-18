@@ -101,14 +101,22 @@ describe(kernOf, () => {
     ).toBeTruthy();
   });
 
-  it("names no one heard in a chat, or in an interview for another team or whose team is gone", () => {
+  it("names no one heard in a chat, the board's interview, or an interview for another team or whose team is gone", () => {
+    // Naming no interviewee: the board's in step 1, a team's otherwise.
+    const { interviewee: _employee, ...unnamed } = heard("unnamed", {}).place
+      .source;
     const people = kernOf("team-finance", [
       heard("own", {}),
       heard("chat", { kind: "chat" }),
       heard("other", { teamIds: ["team-legal", "team-finance"] }),
       heard("gone", { speakerTeamMissing: true }),
+      rowOf({ ...unnamed, step: 2 }),
+      rowOf({ ...unnamed, id: "board", step: 1 }),
     ]).interviewed;
-    expect(people.map(({ sourceId }) => sourceId)).toStrictEqual(["own"]);
+    expect(people.map(({ sourceId }) => sourceId)).toStrictEqual([
+      "own",
+      "unnamed",
+    ]);
   });
 
   it("counts the rules a team works by as a kind of their own", () => {

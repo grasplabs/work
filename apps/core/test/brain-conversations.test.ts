@@ -1314,6 +1314,82 @@ describe("the conversations an admin adds, as a member reads them", () => {
     });
   });
 
+  it("pool a team's conversations as one, whatever other teams each names, named by them all in an order of their own", async () => {
+    const [admin, member] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "user"),
+    ]);
+    const tag = unique();
+    const { ids, records } = teamOf(tag);
+    const [legal, hr] = [`zlegal-${tag}`, `hr-${tag}`];
+    const candidate = `cand-${tag}`;
+    // Told by Payables alone, naming Legal too, and naming HR too: added
+    // in neither the order of their days nor of the teams they name.
+    const talks = [
+      { id: `talk-legal-${tag}`, teams: [ids.team, legal], date: "2026-10-21" },
+      { id: `talk-own-${tag}`, teams: [ids.team], date: day },
+      { id: `talk-hr-${tag}`, teams: [ids.team, hr], date: "2026-10-15" },
+    ];
+    await admin.api.brain.addRecords([
+      ...records,
+      { type: "team", id: legal, name: `Legal ${tag}`, sourceId: ids.list },
+      { type: "team", id: hr, name: `HR ${tag}`, sourceId: ids.list },
+      { type: "candidate", id: candidate, name: "Paying invoices" },
+      ...talks.flatMap(({ id, teams, date }, index) => [
+        conversation(id, teams, date),
+        said(`st-${index}-${tag}`, id, ids.team, candidate),
+      ]),
+      {
+        type: "gap",
+        id: `gap-${tag}`,
+        question: "Who approves a late invoice?",
+        owner: "Controller",
+        sourceId: talks[2]?.id ?? "",
+        about: [ids.team],
+      },
+    ]);
+    const [asMember, asAdmin] = await Promise.all([
+      member.api.brain.read(),
+      admin.api.brain.read(),
+    ]);
+    const team = ofTeam(asMember, ids.team);
+    expect({
+      sources: team.sources,
+      statements: team.statements.map(({ sourceId, date }) => ({
+        pool: sourceId === team.sources[0]?.id,
+        date,
+      })),
+      gaps: team.gaps.map(({ sourceId, date }) => ({
+        pool: sourceId === team.sources[0]?.id,
+        date,
+      })),
+      toAdmin: ofTeam(asAdmin, ids.team).sources.map(({ id, teamIds }) => ({
+        id,
+        teamIds,
+      })),
+    }).toStrictEqual({
+      sources: [
+        {
+          id: poolId,
+          kind: "interview",
+          title: `Interviews with Payables ${tag}, HR ${tag}, Legal ${tag}`,
+          date: monday,
+          step: 2,
+          interviewee: "employee",
+          teamIds: [ids.team, hr, legal],
+        },
+      ],
+      // Each dated by its own conversation's week.
+      statements: [
+        { pool: true, date: "2026-10-19" },
+        { pool: true, date: monday },
+        { pool: true, date: monday },
+      ],
+      gaps: [{ pool: true, date: monday }],
+      toAdmin: talks.map(({ id, teams }) => ({ id, teamIds: teams })),
+    });
+  });
+
   it("pool the board's interviews apart as the board's, every other interview as a team's, and a chat as a chat whoever it names", async () => {
     const [admin, member] = await Promise.all([
       signedInApi(idp, "admin"),

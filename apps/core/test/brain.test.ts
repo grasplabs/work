@@ -1333,7 +1333,13 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
         ({ id }) => id === `${source}-st`
       );
       const pool = members.sources.find(({ id }) => id === statement?.sourceId);
-      return [pool?.teamIds, pool?.speakerTeamMissing, statement?.teamId];
+      // A pool with no speaker's team is every such conversation's of its
+      // kind, so it also names the teams other tests' conversations name.
+      return [
+        pool?.teamIds?.filter((id) => id === payables || id === receivables),
+        pool?.speakerTeamMissing,
+        statement?.teamId,
+      ];
     };
     const poolOf = (source: string | undefined) =>
       members.statements.find(({ id }) => id === `${source}-st`)?.sourceId;

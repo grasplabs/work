@@ -269,6 +269,21 @@ export const speakerTeamIdOf = (
   source?.speakerTeamMissing === true ? undefined : source?.teamIds?.[0];
 
 /**
+ * Whether `source` is the board's interview: of step 1, naming no
+ * interviewee, as the kickoff is. Only step 1 says so: an interview of
+ * another step, or of none, that names no interviewee is a team's,
+ * never guessed the board's from its title or who. A `Source` has no way
+ * to say a later interview is the board's, so a board's check-in in
+ * step 5 reads as a team's until it does.
+ */
+export const isBoardInterview = (
+  source: Pick<Source, "kind" | "step" | "interviewee">
+): boolean =>
+  source.kind === "interview" &&
+  source.step === 1 &&
+  source.interviewee === undefined;
+
+/**
  * Who gave `source`, as the company may read it: the team it speaks for
  * (its first), and their role only where five or more of that team hold
  * it by the team's newest count, so it never points at one person. None

@@ -18,7 +18,11 @@ import type {
   WorkflowStatus,
   Workspace,
 } from "@grasp-os/shared/brain";
-import { heardOn, speakerTeamIdOf } from "@grasp-os/shared/brain";
+import {
+  heardOn,
+  isBoardInterview,
+  speakerTeamIdOf,
+} from "@grasp-os/shared/brain";
 import {
   companyOpinionIdPrefix,
   companyOpinionsSourceId,
@@ -322,7 +326,9 @@ const isChannelFolder = (folder: SourceFolder): folder is ChannelFolder =>
 /**
  * Within Conversations every conversation sits in a folder, so none hides below an open one: the
  * board, a team's stakeholder and the other employees (they get different questions), and chats
- * with a Grasp agent. A chat is never an interview, whoever it names as its interviewee.
+ * with a Grasp agent. A chat is never an interview, whoever it names as its interviewee. An
+ * interview that is neither the board's (`isBoardInterview`) nor names a stakeholder is a team's
+ * other people's, as a member's pool of it reads.
  */
 const conversationFolder = (source: Source): string[] => {
   if (source.kind === "chat") {
@@ -334,10 +340,9 @@ const conversationFolder = (source: Source): string[] => {
   if (source.interviewee === "stakeholder") {
     return ["Stakeholder interviews"];
   }
-  if (source.interviewee === "employee") {
-    return ["Employee interviews"];
-  }
-  return ["With the board"];
+  return isBoardInterview(source)
+    ? ["With the board"]
+    : ["Employee interviews"];
 };
 
 /** Where a source is filed: Pulse as its own folder, the rest by what kind of source it is. */
@@ -705,7 +710,8 @@ export interface SourceContents {
  * Every team as directory import `source` listed it: its own value, else the one the last directory
  * import before it listed (a refresh stores only what changed, so the rest carries over), with the
  * size that one listed where this changed it. Never another source's value: an interview's, a
- * document's or a later import's.
+ * document's or a later import's, nor one dated after `source`, which a record may give citing an
+ * import before it.
  */
 const directoryRows = (ws: Workspace, source: Source): TeamRow[] => {
   const imports = new Map(
@@ -717,8 +723,9 @@ const directoryRows = (ws: Workspace, source: Source): TeamRow[] => {
   const at = imports.get(source.id) ?? -1;
   const rank = (count: TeamCount): number => imports.get(count.sourceId) ?? -1;
   return ws.teams.flatMap((team): TeamRow[] => {
-    const own = team.counts.findLast((each) => each.sourceId === source.id);
-    const previous = team.counts
+    const then = team.counts.filter((each) => each.date <= source.date);
+    const own = then.findLast((each) => each.sourceId === source.id);
+    const previous = then
       .filter((each) => rank(each) >= 0 && rank(each) < at)
       .toSorted((a, b) => rank(a) - rank(b))
       .at(-1);
@@ -837,12 +844,15 @@ const spokenFor = (source: Source, teamId: string): boolean =>
 
 /**
  * The teams actually interviewed: an interview of the board or a team's stakeholder spoke for
- * them. Not an employee's, a chat or a document, and not a team the interview also names, which
- * has been heard of, not interviewed.
+ * them. Not any other interview (an employee's, or one naming no interviewee outside the board's),
+ * a chat or a document, and not a team the interview also names, which has been heard of, not
+ * interviewed.
  */
 export const interviewsFor = (ws: Workspace, team: Team): Source[] =>
   ws.sources.filter(
-    (source) => source.interviewee !== "employee" && spokenFor(source, team.id)
+    (source) =>
+      (isBoardInterview(source) || source.interviewee === "stakeholder") &&
+      spokenFor(source, team.id)
   );
 
 /** The brain has two steps; anything that came in later adds to the inventory of step 2. */
@@ -1006,12 +1016,13 @@ const interviewRef = (
   stakeholder: Stakeholder | undefined,
   interview: Source | undefined
 ): NoteRef => {
-  if (!stakeholder) {
-    return { label: t`No stakeholder named yet` };
-  }
   // Whether it was interviewed, never who talked or when: its lead's role alone would say who.
+  // An interview says so whether or not a stakeholder is named: the board's needs none.
   if (interview) {
     return { label: t({ message: "Yes", context: "a team was interviewed" }) };
+  }
+  if (!stakeholder) {
+    return { label: t`No stakeholder named yet` };
   }
   return {
     label: notInterviewed(
@@ -1153,7 +1164,8 @@ const companyDraft = (cx: Context): Draft => {
     brainSources.flatMap((source) => {
       const teamId = speakerTeamIdOf(source);
       return source.kind === "interview" &&
-        source.interviewee === "employee" &&
+        !isBoardInterview(source) &&
+        source.interviewee !== "stakeholder" &&
         teamId !== undefined
         ? [teamId]
         : [];
@@ -1184,14 +1196,12 @@ const companyDraft = (cx: Context): Draft => {
     article: howTheBrainWorks(ws.company.name),
     // Milestones only, so the root stays short however many sources come in. Each source keeps its own note.
     timeline: [
-      ...brainSources
-        .filter((source) => source.step === 1 && source.kind === "interview")
-        .map((source) =>
-          event(source.date, source.title, {
-            detail: source.who,
-            to: source.id,
-          })
-        ),
+      ...brainSources.filter(isBoardInterview).map((source) =>
+        event(source.date, source.title, {
+          detail: source.who,
+          to: source.id,
+        })
+      ),
       ...(given(ws.vision.confirmedAt)
         ? [
             event(ws.vision.confirmedAt, t`Vision page confirmed`, {

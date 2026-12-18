@@ -1,5 +1,9 @@
 import type { Source, Statement, StatementKind } from "@grasp-os/shared/brain";
-import { heardOn, speakerTeamIdOf } from "@grasp-os/shared/brain";
+import {
+  heardOn,
+  isBoardInterview,
+  speakerTeamIdOf,
+} from "@grasp-os/shared/brain";
 
 import type { Place } from "./transcript.ts";
 
@@ -78,8 +82,9 @@ const intervieweeOf = (source: Source): Interviewee => {
 
 /**
  * The team's own interviews the statements came from, one person each, the stakeholder first: not
- * another team's, whose people may name this team too, nor a chat, whoever it names as its
- * interviewee.
+ * another team's, whose people may name this team too, nor the board's (`isBoardInterview`), nor a
+ * chat, whoever it names as its interviewee. One naming no interviewee outside the board's is one
+ * of the team's people, as a member's pool of it reads.
  */
 const interviewedIn = (teamId: string, rows: StatementRow[]): Interviewee[] => {
   const sources = [
@@ -89,7 +94,7 @@ const interviewedIn = (teamId: string, rows: StatementRow[]): Interviewee[] => {
   ].filter(
     (source) =>
       source.kind === "interview" &&
-      source.interviewee !== undefined &&
+      !isBoardInterview(source) &&
       speakerTeamIdOf(source) === teamId
   );
   return sources

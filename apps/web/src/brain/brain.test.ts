@@ -1,4 +1,5 @@
 import type { Workspace } from "@grasp-os/shared/brain";
+import { companyOpinionsSourceId } from "@grasp-os/shared/brain-records";
 import { describe, expect, it } from "vite-plus/test";
 
 import { kernOf } from "./article-kern.ts";
@@ -1088,6 +1089,59 @@ const directoryRowsOf = (ws: Workspace) =>
       }))
   );
 
+/**
+ * What the staff list and a later directory import listed of Accounts, as
+ * `view` reads them. The staff list as core gives it
+ * (apps/core/src/brain-rpc.ts): an admin its count of the day it was
+ * saved, with roles; a member the confirmed count, of that day or before a
+ * later save. An admin's record then gives Accounts a count citing the
+ * staff list a week on.
+ */
+const staffListRowsAs = (view: "member" | "admin") => {
+  const member = view === "member";
+  const ws: Workspace = {
+    ...testWorkspace(),
+    sources: [
+      {
+        ...directory("src-roster", member ? "2026-10-15" : "2026-10-13"),
+        title: "Staff list",
+        step: 2,
+      },
+      directory("src-dir-later", "2026-10-27"),
+    ],
+    teams: [
+      {
+        id: "team-accounts",
+        name: "Accounts",
+        sourceId: "src-roster",
+        counts: [
+          {
+            sourceId: "src-roster",
+            date: "2026-10-13",
+            people: 12,
+            ...(member ? {} : { roles: clerks(6) }),
+          },
+          { sourceId: "src-roster", date: "2026-10-20", people: 30 },
+          {
+            sourceId: "src-dir-later",
+            date: "2026-10-27",
+            people: 20,
+            roles: clerks(10),
+          },
+        ],
+        stakeholders: [],
+      },
+    ],
+  };
+  return ["src-roster", "src-dir-later"].map((id) =>
+    sourceContents(ws, id)?.rows.map(({ people, before, roles }) => ({
+      people,
+      before,
+      clerks: roles[0]?.people,
+    }))
+  );
+};
+
 /** How Accounts' sizes and the goal read, oldest first. */
 const historiesOf = (ws: Workspace) => {
   const team = noteIn(ws, "team-accounts");
@@ -1292,6 +1346,22 @@ describe("a brain with conversations an admin added, as a member and an admin re
       member: directoryRowsOf(read("member")),
       admin: directoryRowsOf(read("admin")),
     }).toStrictEqual({ member: listed, admin: listed });
+  });
+
+  it("lists no count dated after the import it cites, keeping the staff list's own", () => {
+    expect({
+      member: staffListRowsAs("member"),
+      admin: staffListRowsAs("admin"),
+    }).toStrictEqual({
+      member: [
+        [{ people: 12, before: undefined, clerks: undefined }],
+        [{ people: 20, before: 30, clerks: 10 }],
+      ],
+      admin: [
+        [{ people: 12, before: undefined, clerks: 6 }],
+        [{ people: 20, before: 30, clerks: 10 }],
+      ],
+    });
   });
 
   it("keeps a team's sizes and a goal's wordings in the order they came in, each other source on its own day", () => {
@@ -1572,8 +1642,18 @@ describe("which team an added conversation makes interviewed, and where it is fi
     "team-heard": "Heard",
     "team-docs": "Docs",
     "team-emps": "Emps",
+    "team-unnamed": "Unnamed",
+    "team-nostep": "Nostep",
+    "team-firstlead": "Firstlead",
+    "team-firstemp": "Firstemp",
   };
   const teamIds = Object.keys(names);
+  // What the onboarding gives every reader: the kickoff, the board's, and
+  // the company's opinions, which name no one interviewed and no team.
+  const onboarding: Workspace["sources"] = [
+    talk("src-kickoff", [], { title: "Kickoff", date: "2026-10-13", step: 1 }),
+    talk(companyOpinionsSourceId, [], { step: 2 }),
+  ];
   const sources = {
     // The board, for Payables, naming Finance.
     admin: [
@@ -1600,6 +1680,20 @@ describe("which team an added conversation makes interviewed, and where it is fi
         step: 2,
         interviewee: "employee",
       }),
+      // Interviews naming no interviewee outside step 1: a team's, never
+      // the board's.
+      talk("src-unnamed", ["team-unnamed"], { step: 2 }),
+      talk("src-nostep", ["team-nostep"]),
+      // Step 1 naming an interviewee: a team's, so no board's milestone.
+      talk("src-firstlead", ["team-firstlead"], {
+        step: 1,
+        interviewee: "stakeholder",
+      }),
+      talk("src-firstemp", ["team-firstemp"], {
+        step: 1,
+        interviewee: "employee",
+      }),
+      ...onboarding,
     ],
     member: [
       talk("src.conversations.board", ["team-payables", "team-finance"], {
@@ -1609,6 +1703,10 @@ describe("which team an added conversation makes interviewed, and where it is fi
       ...[
         ["src.conversations.ledger", ["team-ledger"]] as const,
         ["src.conversations.emps", ["team-emps", "team-finance"]] as const,
+        ["src.conversations.unnamed", ["team-unnamed"]] as const,
+        ["src.conversations.nostep", ["team-nostep"]] as const,
+        ["src.conversations.firstlead", ["team-firstlead"]] as const,
+        ["src.conversations.firstemp", ["team-firstemp"]] as const,
       ].map(([id, teams]) =>
         talk(id, [...teams], {
           date: "2026-10-12",
@@ -1627,6 +1725,7 @@ describe("which team an added conversation makes interviewed, and where it is fi
         speakerTeamMissing: true,
       }),
       talk("src-doc", ["team-docs"], { kind: "document", step: 2 }),
+      ...onboarding,
     ],
   };
   const readAs = (view: "admin" | "member"): Workspace => ({
@@ -1656,6 +1755,10 @@ describe("which team an added conversation makes interviewed, and where it is fi
       interviewed: teamIds.filter(
         (id) => at(id)?.tags.includes("interviewed") === true
       ),
+      saidInterviewed: teamIds.filter((id) => {
+        const note = at(id);
+        return note !== undefined && words(note, "Interviewed") === "Yes";
+      }),
       folders: Object.fromEntries(
         ws.sources.map(({ id }) => [id, at(id)?.path.slice(2)])
       ),
@@ -1669,7 +1772,8 @@ describe("which team an added conversation makes interviewed, and where it is fi
 
   it("counts only an interview of the board or a stakeholder, for the team its speaker spoke for, as each of them reads it", () => {
     expect(viewOf("admin")).toStrictEqual({
-      interviewed: ["team-payables", "team-ledger"],
+      interviewed: ["team-payables", "team-ledger", "team-firstlead"],
+      saidInterviewed: ["team-payables", "team-ledger", "team-firstlead"],
       folders: {
         "src-board": ["With the board"],
         "src-lead": ["Stakeholder interviews"],
@@ -1677,10 +1781,17 @@ describe("which team an added conversation makes interviewed, and where it is fi
         "src-gone": ["Stakeholder interviews"],
         "src-doc": [],
         "src-emp": ["Employee interviews"],
+        "src-unnamed": ["Employee interviews"],
+        "src-nostep": ["Employee interviews"],
+        "src-firstlead": ["Stakeholder interviews"],
+        "src-firstemp": ["Employee interviews"],
+        "src-kickoff": ["With the board"],
+        [companyOpinionsSourceId]: ["Employee interviews"],
       },
       interviews:
-        "Stakeholders of 2 of 7 invited teams, Employee interviews from 1 team",
+        "Stakeholders of 3 of 11 invited teams, Employee interviews from 4 teams",
       milestones: [
+        { date: "2026-10-13", title: "Kickoff", to: "src-kickoff" },
         { date: "2026-10-14", title: "Talk src-board", to: "src-board" },
         {
           date: "2026-10-14",
@@ -1688,22 +1799,34 @@ describe("which team an added conversation makes interviewed, and where it is fi
           to: "team-payables",
         },
         { date: "2026-10-14", title: "Ledger interviewed", to: "team-ledger" },
+        {
+          date: "2026-10-14",
+          title: "Firstlead interviewed",
+          to: "team-firstlead",
+        },
       ],
     });
     // A pool of a team's interviews says nothing of its stakeholder, so
     // it counts no team as interviewed; the board's pool still does.
     expect(viewOf("member")).toStrictEqual({
       interviewed: ["team-payables"],
+      saidInterviewed: ["team-payables"],
       folders: {
         "src.conversations.board": ["With the board"],
         "src.conversations.ledger": ["Employee interviews"],
         "src.conversations.emps": ["Employee interviews"],
+        "src.conversations.unnamed": ["Employee interviews"],
+        "src.conversations.nostep": ["Employee interviews"],
+        "src.conversations.firstlead": ["Employee interviews"],
+        "src.conversations.firstemp": ["Employee interviews"],
         "src.conversations.chats": ["Chats with Grasp"],
         "src.conversations.heard": ["Employee interviews"],
         "src-doc": [],
+        "src-kickoff": ["With the board"],
+        [companyOpinionsSourceId]: ["Employee interviews"],
       },
       interviews:
-        "Stakeholders of 1 of 7 invited teams, Employee interviews from 2 teams",
+        "Stakeholders of 1 of 11 invited teams, Employee interviews from 6 teams",
       milestones: [
         {
           date: "2026-10-12",
@@ -1715,6 +1838,7 @@ describe("which team an added conversation makes interviewed, and where it is fi
           title: "Payables interviewed",
           to: "team-payables",
         },
+        { date: "2026-10-13", title: "Kickoff", to: "src-kickoff" },
       ],
     });
   });

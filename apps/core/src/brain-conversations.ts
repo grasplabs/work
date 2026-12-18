@@ -1,4 +1,5 @@
 import type { Dated, Source, Team } from "@grasp-os/shared/brain";
+import { isBoardInterview, speakerTeamIdOf } from "@grasp-os/shared/brain";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 
 import type { HeldRecords } from "./brain-records.ts";
@@ -15,8 +16,9 @@ import { mondayOf } from "./onboarding/rules.ts";
 //   conversation is a source of its own, so a note's timeline (one event
 //   per source), the Sources page and its counts would say how many
 //   people talked. Members read one source per pool instead: the same
-//   kind (an interview or a chat) and teams, so a pool says whether its
-//   teams were heard that way, never by how many.
+//   kind (an interview or a chat) told from the same side, whatever other
+//   teams each names, so a pool says whether its teams were heard that
+//   way, never by how many.
 // - A pool saying it holds a team's stakeholder, one person a team: who
 //   was interviewed and in which step are no part of a pool, its id or
 //   title. Every pool of a team's interviews reads as the onboarding's own
@@ -60,8 +62,9 @@ import { mondayOf } from "./onboarding/rules.ts";
 //   week of the first, so not by the day either was.
 // - Who spoke for which team: a conversation's first team is the team it
 //   was with (the web's handovers and a chat's thinking read it so), so a
-//   pool keeps it first, the rest sorted and each once. Two conversations
-//   that spoke from different sides stay two pools. One whose speaker's
+//   pool keeps it first, and every other team any of its conversations
+//   names after it, sorted and each once, never one of them first. Two
+//   conversations that spoke from different sides stay two pools. One whose speaker's
 //   team is gone (`speakerTeamMissing`, a replaced kickoff's) speaks for
 //   the rest, none of them its speaker's: it pools apart, saying so, and
 //   is counted so, so no team takes its speaker's place. With no team
@@ -126,43 +129,29 @@ const speakerMissing = ({ teamIds = [], speakerTeamMissing }: Source) =>
   speakerTeamMissing === true && teamIds.length > 0;
 
 /**
- * `source`'s teams, once each: the team it was with first, the rest
- * sorted, so the same teams told from the same side are one pool. Where
- * its speaker's team is gone (`speakerMissing`), all sorted: none is the
- * side it was told from.
+ * The teams `sources`, one pool's, speak for, once each: the team they
+ * were told from first (`speakerTeamIdOf`), every other team any of them
+ * names after it, sorted, so a pool reads the same in whatever order its
+ * conversations came. Where their speaker's team is gone, all sorted:
+ * none is the side they were told from.
  */
-const teamsOf = (source: Source): string[] => {
-  const { teamIds = [] } = source;
-  if (speakerMissing(source)) {
-    return [...new Set(teamIds)].toSorted();
-  }
-  const [speaker, ...rest] = teamIds;
-  return speaker === undefined
-    ? []
-    : [
-        speaker,
-        ...[...new Set(rest)].filter((id) => id !== speaker).toSorted(),
-      ];
+const teamsOf = (sources: readonly [Source, ...Source[]]): string[] => {
+  const side = speakerTeamIdOf(sources[0]);
+  const rest = [...new Set(sources.flatMap(({ teamIds = [] }) => teamIds))]
+    .filter((id) => id !== side)
+    .toSorted();
+  return side === undefined ? rest : [side, ...rest];
 };
 
 /**
- * Whether `source` is the board's interview: of step 1, naming no
- * interviewee, as the kickoff is. Only step 1 says so: an interview of
- * another step that names none is read as a team's, never guessed the
- * board's.
- */
-const isBoard = (source: Source): boolean =>
-  source.kind === "interview" &&
-  source.step === 1 &&
-  source.interviewee === undefined;
-
-/**
- * The id of the pool `source` reads as: what it pools by, hashed, so it
- * stays short however many teams. Only its kind (a chat, the board's
- * interview or a team's) and the teams it speaks for, from which side:
- * never who of a team was interviewed (its stakeholder is one person) or
- * in which step. A record's id has no `.` (`brainRecordIdSchema`), so it
- * is never one of theirs.
+ * The id of the pool `source` reads as: what it pools by, hashed. Only
+ * its kind (a chat, the board's interview or a team's) and the side it
+ * was told from: the team its speaker spoke for, or none, apart where
+ * their team is gone (`speakerMissing`). Never who of a team was
+ * interviewed (its stakeholder is one person), in which step, or which
+ * other teams it names, which would split a team's conversations into
+ * pools that count them. A record's id has no `.` (`brainRecordIdSchema`),
+ * so it is never one of theirs.
  */
 const poolIdOf = async (source: Source): Promise<string> => {
   if (source.removedAt !== undefined) {
@@ -170,65 +159,63 @@ const poolIdOf = async (source: Source): Promise<string> => {
   }
   const hash = await sha256Hex(
     JSON.stringify([
-      isBoard(source) ? "board" : source.kind,
-      teamsOf(source),
+      isBoardInterview(source) ? "board" : source.kind,
+      speakerTeamIdOf(source) ?? null,
       speakerMissing(source),
     ])
   );
   return `src.conversations.${hash.slice(0, 32)}`;
 };
 
-/** What a pool is called: what it holds, and the teams it speaks for. */
-const poolTitle = (source: Source, teams: readonly Team[]): string => {
-  const what = source.kind === "chat" ? "Chats" : "Interviews";
-  const names = teamsOf(source).flatMap(
+/** What a pool of `kind` is called: what it holds, and the teams it speaks for. */
+const poolTitle = (
+  kind: Source["kind"],
+  teamIds: readonly string[],
+  teams: readonly Team[]
+): string => {
+  const what = kind === "chat" ? "Chats" : "Interviews";
+  const names = teamIds.flatMap(
     (id) => teams.find((team) => team.id === id)?.name ?? []
   );
   return names.length === 0 ? what : `${what} with ${names.join(", ")}`;
 };
 
 /**
- * The pool `source` starts, dated by `source` alone. A pool of a team's
- * interviews reads as the onboarding's own (brain-rpc.ts
- * `teamInterviews`): of employees, in step 2, whoever was interviewed
- * and in which step, so it never says it holds a team's one stakeholder.
- * A pool of the board's reads as the board's: step 1, no interviewee.
+ * The pool of `sources`, all of one pool id, dated by the first of them.
+ * A pool of a team's interviews reads as the onboarding's own
+ * (brain-rpc.ts `teamInterviews`): of employees, in step 2, whoever was
+ * interviewed and in which step, so it never says it holds a team's one
+ * stakeholder. A pool of the board's reads as the board's: step 1, no
+ * interviewee.
  */
-const poolOf = (id: string, source: Source, teams: readonly Team[]): Source =>
-  source.removedAt === undefined
-    ? {
-        id,
-        kind: source.kind,
-        title: poolTitle(source, teams),
-        date: source.date,
-        ...(isBoard(source) ? { step: 1 as const } : {}),
-        ...(source.kind === "interview" && !isBoard(source)
-          ? { step: 2 as const, interviewee: "employee" as const }
-          : {}),
-        teamIds: teamsOf(source),
-        ...(speakerMissing(source)
-          ? { speakerTeamMissing: true as const }
-          : {}),
-      }
-    : {
-        id,
-        kind: source.kind,
-        title: "",
-        date: source.date,
-        removedAt: source.removedAt,
-      };
-
-/** The earlier of two ISO days. */
-const earlier = (a: string, b: string): string => (a <= b ? a : b);
-
-/** `pool` with `source` in it too: dated by the first of both. */
-const joined = (pool: Source, source: Source): Source => ({
-  ...pool,
-  date: earlier(pool.date, source.date),
-  ...(pool.removedAt === undefined || source.removedAt === undefined
-    ? {}
-    : { removedAt: earlier(pool.removedAt, source.removedAt) }),
-});
+const poolOf = (
+  id: string,
+  sources: readonly [Source, ...Source[]],
+  teams: readonly Team[]
+): Source => {
+  const [first] = sources;
+  // ISO days, so the first sorts first.
+  const [date = first.date] = sources.map((source) => source.date).toSorted();
+  if (first.removedAt !== undefined) {
+    const [removedAt = first.removedAt] = sources
+      .flatMap((source) => source.removedAt ?? [])
+      .toSorted();
+    return { id, kind: first.kind, title: "", date, removedAt };
+  }
+  const teamIds = teamsOf(sources);
+  return {
+    id,
+    kind: first.kind,
+    title: poolTitle(first.kind, teamIds, teams),
+    date,
+    ...(isBoardInterview(first) ? { step: 1 as const } : {}),
+    ...(first.kind === "interview" && !isBoardInterview(first)
+      ? { step: 2 as const, interviewee: "employee" as const }
+      : {}),
+    teamIds,
+    ...(speakerMissing(first) ? { speakerTeamMissing: true as const } : {}),
+  };
+};
 
 /** What both readings of the conversations share. */
 interface Pooled {
@@ -275,13 +262,14 @@ const poolsOf = async (
   );
   const ids = await Promise.all(members.map(poolIdOf));
   const byId = new Map<string, Source>();
-  for (const [index, source] of members.entries()) {
-    const id = ids[index] ?? "";
-    const held = byId.get(id);
-    byId.set(
-      id,
-      held === undefined ? poolOf(id, source, teams) : joined(held, source)
-    );
+  for (const [id, held] of Map.groupBy(
+    members.map((source, index) => ({ source, id: ids[index] ?? "" })),
+    (member) => member.id
+  )) {
+    const [first, ...rest] = held.map(({ source }) => source);
+    if (first !== undefined) {
+      byId.set(id, poolOf(id, [first, ...rest], teams));
+    }
   }
   const pools = new Map(
     members.flatMap((source, index) => {
