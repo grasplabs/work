@@ -52,7 +52,7 @@ import {
   recordRunVersions,
 } from "../src/workflows/run-evidence.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
-import { textOf } from "./brain-next-surfaces.ts";
+import { sourcesAs, textOf } from "./brain-next-surfaces.ts";
 import { refusingNotes } from "./refused-notes.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { connectionOwnerOutage } from "./test-env.ts";
@@ -553,9 +553,57 @@ describe("what core hands over to the new Brain", () => {
     const run = await ended(actedFor, workflow.id, runId);
 
     await handOverNow();
-    // Handed over again, as a repeat would: still its one version.
-    await noteRun(runId ?? "");
+    const mine = sourcesAs(actedFor.userId);
+    const { id } = run;
+    const available = { version: 1, saved: false };
+    await expect(mine.runBookmark(id)).resolves.toStrictEqual(available);
+    // Handed over again, as a repeat would. The file is already there,
+    // but even this transfer must finish before saving.
+    await noteRun(id);
+    await expect(mine.runBookmark(id, true)).resolves.toBeNull();
     await handOverNow();
+    const saved = { version: 1, saved: true };
+    const other = sourcesAs(admin.userId);
+    expect({
+      save: await mine.runBookmark(id, true),
+      repeat: await mine.runBookmark(id, true),
+      adminSave: await other.runBookmark(id, true),
+      adminRemove: await other.runBookmark(id, false),
+      adminList: await other.list(null, true),
+      mine: await mine.runBookmark(id),
+      listed: await mine.list(null, true),
+      search: await mine.search(secret),
+    }).toMatchObject({
+      save: saved,
+      repeat: saved,
+      adminSave: null,
+      adminRemove: null,
+      adminList: { sources: [] },
+      mine: saved,
+      listed: {
+        sources: [
+          {
+            source: { producer: "run", id },
+            personal: true,
+            version: 1,
+            versions: 1,
+          },
+        ],
+      },
+      search: {
+        memories: [],
+        items: [{ source: { producer: "run", id }, version: 1 }],
+      },
+    });
+    expect({
+      unsave: await mine.runBookmark(id, false),
+      listed: await mine.list(null, true),
+      history: await mine.versions({ producer: "run", id }),
+    }).toMatchObject({
+      unsave: available,
+      listed: { sources: [] },
+      history: { versions: [{ version: 1 }] },
+    });
 
     expect({
       status: run.status,
@@ -993,10 +1041,12 @@ describe("how a hand-over fails closed", () => {
     expect({
       outcomes: await outcomesFor(id),
       text: kept?.text,
+      bookmark: await sourcesAs(runner.userId).runBookmark(id, true),
       queued: await queuedFor(source),
     }).toStrictEqual({
       outcomes: ["brain.source.handover_started", "brain.source.handed_over"],
       text: "Workflow run completed.\n\nIts result was too large to keep.",
+      bookmark: null,
       queued: { waiting: false, parked: false },
     });
   });
@@ -1844,6 +1894,9 @@ describe("a page of hand-overs", () => {
     await relayNow();
     await tick(env, later());
     const once = await standing([poisoned ?? "", ...healthy]);
+    await expect(
+      sourcesAs(runner.userId).runBookmark(healthy[0] ?? "", true)
+    ).resolves.toBeNull();
     await drizzle(env.DB)
       .delete(runBrainVersions)
       .where(eq(runBrainVersions.producer, "nonsense"));

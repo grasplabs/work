@@ -104,7 +104,7 @@ import {
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { i18n } from "@lingui/core";
-import { plural } from "@lingui/core/macro";
+import { msg, plural } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -128,6 +128,7 @@ import { given } from "./brain.ts";
 import { LearnedSection } from "./learned-section.tsx";
 import { OwnExportSection } from "./own-export.tsx";
 import { PageSkeletonCards } from "./page-skeletons.tsx";
+import { RunBookmarkAction } from "./run-bookmark.tsx";
 import { SourcesHead } from "./shelf-head.tsx";
 import { ShelfInspector, shelfStyles } from "./shelf-parts.tsx";
 import type { PanelPart } from "./shelf-parts.tsx";
@@ -1495,6 +1496,32 @@ const useUploadSection = (
   ];
 };
 
+const bookmarkSection = (
+  { producer, id }: BrainSourceRef,
+  version: number | undefined,
+  onBookmarkChange: () => void
+): PanelPart[] => {
+  if (producer === "run" && version !== undefined) {
+    return [
+      {
+        id: "bookmark",
+        label: i18n._(msg`Private bookmark`),
+        content: (
+          <div {...stylex.props(styles.cardBody)}>
+            <RunBookmarkAction
+              key={version}
+              runId={id}
+              version={version}
+              onChanged={onBookmarkChange}
+            />
+          </div>
+        ),
+      },
+    ];
+  }
+  return [];
+};
+
 /**
  * One source, in an inspector: its first line, its versions the person may
  * read, the text of the one the address names (else the newest), and what
@@ -1505,6 +1532,7 @@ const useUploadSection = (
 const SourcePanel = ({
   source,
   version: asked,
+  onBookmarkChange,
   teams,
   connectedNames,
   onChoose,
@@ -1514,6 +1542,7 @@ const SourcePanel = ({
   onGone,
 }: {
   source: BrainSourceRef;
+  onBookmarkChange: () => void;
   /** The version the address names: the newest they may read when left out. */
   version: number | undefined;
   /** Shows another of its versions. */
@@ -1610,6 +1639,7 @@ const SourcePanel = ({
       ...said,
     });
   }
+  sections.push(...bookmarkSection(source, version, onBookmarkChange));
   if (versions.state === "ready" && versions.data.versions.length > 0) {
     sections.push({
       id: "versions",
@@ -2090,6 +2120,14 @@ const ShelfEmpty = ({ shelf }: { shelf: Shelf }) => {
         </Trans>
       ),
     },
+    saved: {
+      title: <Trans>No saved results</Trans>,
+      description: (
+        <Trans>
+          Choose Save privately on a workflow result to find it here.
+        </Trans>
+      ),
+    },
     own: {
       title: <Trans>Nothing only you may read yet</Trans>,
       description: (
@@ -2170,6 +2208,7 @@ const useShelfTabs = () => {
         context: "a source nobody else may read",
       }),
     },
+    { value: "saved", label: t`Saved results` },
   ] satisfies PillTab<Shelf>[];
 };
 
@@ -2226,20 +2265,24 @@ const useFileDrop = (onFiles: (files: File[]) => void) => {
  * and the next page on asking. A page that answers once the list was read
  * again belongs to the list before it, and is dropped.
  */
-const useKept = (listing: number) => {
+const useKept = (revision: number, savedOnly: boolean) => {
+  const listing = `${revision}:${savedOnly}`;
   const core = useCore();
   const [listed, setListed] = useState<{
-    listing: number;
+    listing: string;
     read: Read<BrainSourcePage>;
   }>();
   const [more, setMore] = useState<{
-    listing: number;
+    listing: string;
     read: Read<BrainSourcePage>;
   }>();
   useEffect(() => {
     let left = false;
     const read = async (): Promise<void> => {
-      const answer = await readFrom(core, async (kept) => await kept.list());
+      const answer = await readFrom(
+        core,
+        async (kept) => await kept.list(undefined, savedOnly)
+      );
       if (!left) {
         setListed({ listing, read: answer });
       }
@@ -2248,7 +2291,7 @@ const useKept = (listing: number) => {
     return () => {
       left = true;
     };
-  }, [core, listing]);
+  }, [core, listing, savedOnly]);
   const current: Read<BrainSourcePage> =
     listed?.listing === listing ? listed.read : { state: "loading" };
   const loadMore = (next: BrainSourcesAfter) => {
@@ -2256,7 +2299,7 @@ const useKept = (listing: number) => {
     void (async () => {
       const answer = await readFrom(
         core,
-        async (read) => await read.list(next)
+        async (read) => await read.list(next, savedOnly)
       );
       setMore((before) =>
         before?.listing === listing && answer.state === "refused"
@@ -2323,6 +2366,35 @@ interface Back {
   at: number;
   opener: Element | null;
 }
+
+const ShelfFoot = ({
+  shelf,
+  connected,
+  connections,
+}: {
+  shelf: Shelf;
+  connected: Read<BrainConnectedSource[]>;
+  connections: Connection[];
+}) => {
+  if (shelf === "own") {
+    return <OwnExportSection />;
+  }
+  if (shelf === "saved") {
+    return null;
+  }
+  return (
+    <>
+      <ConnectionFeeds connections={connections} />
+      {connected.state === "refused" ? (
+        <ErrorText>{connected.message}</ErrorText>
+      ) : (
+        <SharedConnectionReads
+          connected={connected.state === "ready" ? connected.data : []}
+        />
+      )}
+    </>
+  );
+};
 
 /**
  * Where focus goes back to as a source closes (`back`): the shelf's card
@@ -2405,7 +2477,7 @@ export const SourcesPage = ({
   const drop = useFileDrop((files) => {
     setImporting({ open: true, files });
   });
-  const { current, more, loadMore } = useKept(listing);
+  const { current, more, loadMore } = useKept(listing, shelf === "saved");
   const connected = useConnected();
   const relist = () => {
     setListing((before) => before + 1);
@@ -2468,7 +2540,7 @@ export const SourcesPage = ({
             connectedNames={connectedNames}
             listed={each}
             onOpen={() => {
-              open(each.source);
+              open(each.source, shelf === "saved" ? each.version : undefined);
             }}
             scoped={shelf === "all"}
           />
@@ -2558,31 +2630,21 @@ export const SourcesPage = ({
     }
   };
 
-  // Under the shelf, while no search stands in its place: on All how the
-  // connections feed the Brain, on Only you the person's own export.
-  let foot: ReactNode = null;
-  if (searching.result === undefined) {
-    foot =
-      shelf === "all" ? (
-        <>
-          <ConnectionFeeds connections={connections} />
-          {connected.state === "refused" ? (
-            <ErrorText>{connected.message}</ErrorText>
-          ) : (
-            <SharedConnectionReads
-              connected={connected.state === "ready" ? connected.data : []}
-            />
-          )}
-        </>
-      ) : (
-        <OwnExportSection />
-      );
-  }
+  // A global search may finish after the person opens Saved results.
+  const searchResult = shelf === "saved" ? undefined : searching.result;
+  const foot =
+    searchResult === undefined ? (
+      <ShelfFoot
+        shelf={shelf}
+        connected={connected}
+        connections={connections}
+      />
+    ) : null;
   // The shelf, or recall's pack in its place while there is a search.
   const shelfBody = (
     <div {...stylex.props(shelfStyles.shelf)}>
       <div ref={listedPart} {...stylex.props(styles.listed)}>
-        {searching.result === undefined ? (
+        {searchResult === undefined ? (
           <>
             {current.state === "refused" ? (
               <ErrorText>{current.message}</ErrorText>
@@ -2605,7 +2667,7 @@ export const SourcesPage = ({
               searching.clear();
             }}
             onOpen={open}
-            result={searching.result}
+            result={searchResult}
             titleOf={titleOf}
           />
         )}
@@ -2638,6 +2700,7 @@ export const SourcesPage = ({
           <SourcePanel
             connectedNames={connectedNames}
             key={`${keyOf(opened.source)}#${opening}`}
+            onBookmarkChange={relist}
             onChanged={changed}
             onChoose={(version) => {
               choose(opened.source, version);
@@ -2668,18 +2731,20 @@ export const SourcesPage = ({
           tabs={tabs}
           trailing={
             <>
-              <SearchBox
-                onAsk={() => {
-                  searching.ask();
-                }}
-                onCleared={() => {
-                  searching.clear();
-                }}
-                onQuestion={(question) => {
-                  searching.setQuestion(question);
-                }}
-                question={searching.question}
-              />
+              {shelf === "saved" ? null : (
+                <SearchBox
+                  onAsk={() => {
+                    searching.ask();
+                  }}
+                  onCleared={() => {
+                    searching.clear();
+                  }}
+                  onQuestion={(question) => {
+                    searching.setQuestion(question);
+                  }}
+                  question={searching.question}
+                />
+              )}
               <div {...stylex.props(shelfStyles.toolbar)}>
                 <UploadDialog
                   importing={importing}

@@ -1,6 +1,7 @@
 import { sourcesAcross } from "@grasp-os/brain-next/across";
 import { firstLineOf } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { runIdSchema } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { SyncAbout } from "@grasp-os/shared/sync";
@@ -58,6 +59,38 @@ export const readSourceVersionAs = async (
   return read === null
     ? null
     : { source, version, text: read.text, addedAt: read.addedAt };
+};
+
+// A bookmark confers no access. An admin may see another person's output
+// on a run page, but cannot inspect or change their bookmark. An output
+// can also be visible there when the Brain received only a status. Match
+// the producer's change and file in the owner's store, never client text,
+// and never create another source, a memory or a longer-lived copy.
+export const runBookmarkAs = async (
+  env: Env,
+  personId: string,
+  resolve: (
+    env: Env,
+    person: string,
+    id: string
+  ) => Promise<{ text: string | null; change: string } | null>,
+  runId: string,
+  saved?: boolean
+) => {
+  const id = checked(runIdSchema, runId);
+  const mark = checked(z.boolean().optional(), saved);
+  const reader = await personReaderOf(env, personId);
+  const result = await resolve(env, reader.person, id);
+  if (result === null) {
+    return null;
+  }
+  return await ownBrain(env, reader.person).bookmark({
+    person: reader.person,
+    source: sourceKeyOf({ producer: "run", id }),
+    change: result.change,
+    file: result.text === null ? null : await sha256Hex(result.text),
+    saved: mark,
+  });
 };
 
 /** Where a page of a listing starts: after this source, as its producer named it. */
@@ -132,7 +165,8 @@ const openedSourcesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   prefixes: readonly string[],
-  after: SourcesAfter | undefined
+  after: SourcesAfter | undefined,
+  savedOnly: boolean
 ): Promise<{ sources: OpenedSource[]; next: SourcesAfter | null }> => {
   const from =
     after === undefined ? undefined : checked(sourcesAfterSchema, after);
@@ -144,22 +178,18 @@ const openedSourcesAs = async (
       ? {}
       : { after: { addedAt: from.addedAt, source: sourceKeyOf(from.source) } }),
   };
-  const { sources, more } = sourcesAcross(
-    await Promise.all([
-      brain(env).listSources(request),
-      ownOr(
-        async () =>
-          (await ownBrainOf(env, reader)?.listSources(request)) ?? {
+  const own = ownBrain(env, reader.person);
+  const { sources, more } = savedOnly
+    ? await own.listSources({ ...request, savedOnly: true })
+    : sourcesAcross(
+        await Promise.all([
+          brain(env).listSources(request),
+          ownOr(async () => await own.listSources(request), {
             sources: [],
             more: false,
-          },
-        {
-          sources: [],
-          more: false,
-        }
-      ),
-    ])
-  );
+          }),
+        ])
+      );
   const listed = sources.map(
     ({
       source,
@@ -173,7 +203,10 @@ const openedSourcesAs = async (
       source: sourceRefOf(source),
       version,
       addedAt,
-      firstLine: firstLineOf(opening),
+      firstLine: savedOnly
+        ? firstLineOf(opening.slice(opening.indexOf("\n") + 1)) ||
+          firstLineOf(opening)
+        : firstLineOf(opening),
       opening,
       personal,
       versions,
@@ -199,13 +232,19 @@ const openedSourcesAs = async (
 export const listSourcesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
-  { after }: { after?: SourcesAfter } = {}
+  {
+    after,
+    savedOnly = false,
+  }: { after?: SourcesAfter; savedOnly?: boolean } = {}
 ): Promise<SourcePage> => {
   const { sources, next } = await openedSourcesAs(
     env,
     personId,
-    listedKinds.map((kind) => `${kind}:`),
-    after
+    savedOnly
+      ? [sourceKeyOf({ producer: "run", id: "" })]
+      : listedKinds.map((kind) => `${kind}:`),
+    after,
+    checked(z.boolean(), savedOnly)
   );
   return {
     sources: sources.map(({ opening: _opening, ...listed }) => listed),

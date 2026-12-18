@@ -140,6 +140,8 @@ export const currentVersions = sqliteTable(
      * in a store made before it.
      */
     judgedRow: integer("judged_row"),
+    /** Only in a personal store. A bookmark never follows a new version. */
+    savedVersion: integer("saved_version"),
     /** The latest read's private facts follow the pointer, not a version. */
     aboutKind: text("about_kind", {
       enum: [syncFactKinds.mail, syncFactKinds.event],

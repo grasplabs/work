@@ -468,7 +468,12 @@ const record = (
   }
   // Its memories judged against it as it becomes current, the text in
   // hand, and marked judged with the pointer (quotes.ts).
-  const pointer = { versionRow: row, judgedRow: row, ...factsOf(added.about) };
+  const pointer = {
+    versionRow: row,
+    savedVersion: null,
+    judgedRow: row,
+    ...factsOf(added.about),
+  };
   db.insert(currentVersions)
     .values({ source: added.source, ...pointer })
     .onConflictDoUpdate({

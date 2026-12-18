@@ -3,14 +3,14 @@ import type {
   BrainSourceRef,
 } from "@grasp-os/shared/brain-sources";
 
-// What the Sources page shows, as its address says it: the shelf (All, or
-// what only the person may read), and the source open in the inspector, at
+// What the Sources page shows, as its address says it: the shelf (All,
+// Only you or Saved results), and the source open in the inspector, at
 // a version. Read from the address strictly, so a link that names something
 // malformed opens the shelf, never a guess; whether the person may read
 // what it names is core's to answer when the inspector asks.
 
-/** The shelves: every source the person may read, and those only they may. */
-export const shelves = ["all", "own"] as const;
+/** All readable sources, personal sources or bookmarked results. */
+export const shelves = ["all", "own", "saved"] as const;
 export type Shelf = (typeof shelves)[number];
 
 /** The producers a source in the address may be of: those the Sources page lists or opens. */

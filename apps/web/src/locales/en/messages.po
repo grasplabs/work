@@ -4994,6 +4994,10 @@ msgstr "Board goals"
 msgid "Book meetings and manage event types and availability"
 msgstr "Book meetings and manage event types and availability"
 
+#: src/brain/run-bookmark.tsx
+msgid "Bookmark this searchable result in Brain for up to 30 days after the run ends, while you have access."
+msgstr "Bookmark this searchable result in Brain for up to 30 days after the run ends, while you have access."
+
 #: ../research/client/results.tsx
 msgid "Both are out of 100 and measure what the interviewer captured, not you. The raw score counts every fact once. The weighted score counts surface facts 1×, facts about how the work runs 2× and hidden know-how 3×."
 msgstr "Both are out of 100 and measure what the interviewer captured, not you. The raw score counts every fact once. The weighted score counts surface facts 1×, facts about how the work runs 2× and hidden know-how 3×."
@@ -5933,6 +5937,7 @@ msgid "Chats with Grasp"
 msgstr "Chats with Grasp"
 
 #: ../research/client/results.tsx
+#: src/brain/run-bookmark.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Check again"
 msgstr "Check again"
@@ -6219,6 +6224,10 @@ msgstr "Choose it below. The service's documentation says which one it uses."
 #: src/apps/app-access-requests.tsx
 msgid "Choose one"
 msgstr "Choose one"
+
+#: src/brain/sources-page.tsx
+msgid "Choose Save privately on a workflow result to find it here."
+msgstr "Choose Save privately on a workflow result to find it here."
 
 #: src/error-words.ts
 msgid "Choose someone in your company who can open this App."
@@ -15583,6 +15592,10 @@ msgstr "No runs yet; the first is {when}."
 msgid "No runs yet."
 msgstr "No runs yet."
 
+#: src/brain/sources-page.tsx
+msgid "No saved results"
+msgstr "No saved results"
+
 #: src/connections/find-server.tsx
 msgid "No server found at {domain}"
 msgstr "No server found at {domain}"
@@ -18214,6 +18227,10 @@ msgstr "Print or save as PDF"
 msgid "Privacy"
 msgstr "Privacy"
 
+#: src/brain/sources-page.tsx
+msgid "Private bookmark"
+msgstr "Private bookmark"
+
 #: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "Private company network"
@@ -20422,6 +20439,10 @@ msgstr "Save first"
 msgid "Save link"
 msgstr "Save link"
 
+#: src/brain/run-bookmark.tsx
+msgid "Save privately"
+msgstr "Save privately"
+
 #: src/chat/secret-request-card.tsx
 msgid "Save securely"
 msgstr "Save securely"
@@ -20493,6 +20514,14 @@ msgstr "Saved just now"
 #: src/workflows/saved-ago.tsx
 msgid "Saved on {date}"
 msgstr "Saved on {date}"
+
+#: src/brain/run-bookmark.tsx
+msgid "Saved privately for up to 30 days after the run ends, while you have access. Unsaving removes only the bookmark."
+msgstr "Saved privately for up to 30 days after the run ends, while you have access. Unsaving removes only the bookmark."
+
+#: src/brain/sources-page.tsx
+msgid "Saved results"
+msgstr "Saved results"
 
 #: src/activity/audit-words.ts
 msgid "Saved the company's groups of teams"
@@ -25838,6 +25867,10 @@ msgstr "This research records every interview, so the interview is paused. Nothi
 msgid "This research records every interview, so the interview is paused. Open your link again later to go on."
 msgstr "This research records every interview, so the interview is paused. Open your link again later to go on."
 
+#: src/brain/run-bookmark.tsx
+msgid "This result is unavailable to save. If the run just finished, check again in a moment."
+msgstr "This result is unavailable to save. If the run just finished, check again in a moment."
+
 #: src/error-words.ts
 msgid "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it."
 msgstr "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it."
@@ -27076,6 +27109,10 @@ msgstr "Unread"
 msgid "Unreadable event"
 msgstr "Unreadable event"
 
+#: src/brain/run-bookmark.tsx
+msgid "Unsave"
+msgstr "Unsave"
+
 #: src/onboarding/leads-step.tsx
 msgid "Untick who shouldn’t be interviewed. Mark each team’s lead: leads are interviewed first."
 msgstr ""
@@ -27522,6 +27559,10 @@ msgstr "View changes"
 #: src/frame/ui-words.tsx
 msgid "View full screen"
 msgstr "View full screen"
+
+#: src/brain/run-bookmark.tsx
+msgid "View in Brain"
+msgstr "View in Brain"
 
 #: src/brain/note-actions.tsx
 msgid "View in map"

@@ -187,6 +187,31 @@ const resultsForBrain = async (env: Env, rows: readonly RunRow[]) => {
   return results;
 };
 
+// Only a completed transfer for the requester can supply a private bookmark.
+const bookmarkCondition = (person: string | undefined) => {
+  const runs = workflowResourceRuns;
+  return person === undefined
+    ? undefined
+    : and(
+        eq(runs.principalId, person),
+        eq(workflowStartReceipts.principalId, person),
+        eq(runs.status, "completed"),
+        sql`${runs.endedAt} IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM ${brainHandOvers}
+          WHERE ${brainHandOvers.producer} = 'run' AND ${brainHandOvers.sourceId} = ${runs.id}
+        )`
+      );
+};
+
+const missingResult = (person: string | undefined, value: unknown) =>
+  person !== undefined &&
+  (value === undefined ||
+    value === null ||
+    (typeof value === "string" && value.trim() === "") ||
+    (typeof value === "object" && Object.keys(value).length === 0));
+
+const runEnd = "end";
+
 /**
  * Runs `ids`, each ended, as it ended: how, and what it returned or failed
  * with; in their order. Read together: their rows, receipts, whether the
@@ -197,7 +222,8 @@ const resultsForBrain = async (env: Env, rows: readonly RunRow[]) => {
  */
 const runsOfIds = async (
   env: Env,
-  ids: readonly string[]
+  ids: readonly string[],
+  resultFor?: string
 ): Promise<PromiseSettledResult<Handed>[]> => {
   const runs = workflowResourceRuns;
   const rows = await drizzle(env.DB)
@@ -208,7 +234,7 @@ const runsOfIds = async (
     })
     .from(runs)
     .leftJoin(workflowStartReceipts, eq(workflowStartReceipts.id, runs.id))
-    .where(inList(runs.id, ids));
+    .where(and(inList(runs.id, ids), bookmarkCondition(resultFor)));
   const byId = new Map(rows.map((each) => [each.row.id, each]));
   const erased = await erasuresBegun(
     env,
@@ -277,11 +303,17 @@ const runsOfIds = async (
           : [`Failed: ${error.code}`]),
       ];
       const shown = restricted ? undefined : returned;
+      // Saving needs the actual result. A normal hand-over still keeps its
+      // status when there is no result or the evidence can't be copied.
+      if (missingResult(resultFor, shown)) {
+        handed.set(row.id, read({ kind: "gone", skipped: "no_text" }));
+        continue;
+      }
       handed.set(
         row.id,
         read({
           kind: "source",
-          change: "end",
+          change: runEnd,
           // Credentials redacted once, over exactly the text kept: what a
           // run returns may copy an outside system's answer (GRA-2002).
           // The run itself still shows what it returned.
@@ -302,6 +334,27 @@ const runsOfIds = async (
     }
   }
   return inOrder();
+};
+
+// Resolve the exact redacted text again under the same evidence, source,
+// role and retention rules. A pending transfer may already have written
+// its file, but cannot yet prove it handed the result over.
+export const resultForBookmark = async (
+  env: Env,
+  person: string,
+  runId: string
+) => {
+  const [result] = await runsOfIds(env, [runId], person);
+  if (result?.status !== "fulfilled") {
+    return null;
+  }
+  const { value } = result;
+  // A workflow may have gained a source since capture. The person can
+  // still remove a bookmark they can read, even when a new save is refused.
+  if (value.kind === "gone" && value.skipped === "no_text") {
+    return { change: runEnd, text: null };
+  }
+  return value.kind === "source" ? value : null;
 };
 
 /** How a producer of a person's own conversation turns reads one (`ownTurnsOf`). */

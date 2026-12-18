@@ -40,6 +40,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
+import { RunResultBookmark } from "../brain/run-bookmark.tsx";
 import { codeText } from "../error-words.ts";
 import { formatSince } from "../format.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
@@ -495,6 +496,7 @@ const RunShown = ({
           ) : null}
           <StartedWithout run={run} />
           <RunFiles run={run} workflow={workflow} />
+          <RunResultBookmark run={run} person={names.me} />
           {run.result === undefined ? null : (
             <Collapsible>
               <CollapsibleTrigger>{t`What it returned`}</CollapsibleTrigger>

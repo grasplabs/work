@@ -105,7 +105,7 @@ import type {
 import * as codeRecall from "../src/brain-recall.ts";
 import * as brainSkills from "../src/brain-skills.ts";
 import { BrainSourcesRpc } from "../src/brain-sources-rpc.ts";
-import { producersOf } from "../src/brain-sources.ts";
+import { producersOf, resultForBookmark } from "../src/brain-sources.ts";
 import { BrainStore } from "../src/brain-store.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import * as instructionFiles from "../src/instruction-files.ts";
@@ -2648,6 +2648,29 @@ export const coreProbes = {
       ),
     ];
   },
+  runBookmarkAs: async ({ personId, markers }) => [
+    await answer(
+      "a private result as the signed-in person",
+      async () =>
+        await coreBrain.runBookmarkAs(
+          env,
+          personId,
+          resultForBookmark,
+          markers[0] ?? crypto.randomUUID(),
+          true
+        )
+    ),
+    await answer(
+      "a private result without membership",
+      async () =>
+        await coreBrain.runBookmarkAs(
+          env,
+          stranger(),
+          resultForBookmark,
+          crypto.randomUUID()
+        )
+    ),
+  ],
   listSourcesAs: async ({ personId, hiddenVersions, markers }) => {
     const list = async (
       name: string,
@@ -9884,6 +9907,30 @@ export const storeProbes = {
       await change("readers it already has", otherStrangers, source),
     ];
   },
+  bookmark: async ({ personId, hiddenVersions }) => {
+    const source = keyOf(hiddenVersions[0]?.source ?? missingSource());
+    const request = {
+      person: personId,
+      source,
+      change: "end",
+      file: "0".repeat(64),
+      saved: true,
+    };
+    return [
+      await answer(
+        "a bookmark in the shared store",
+        async () => await store().bookmark(request)
+      ),
+      await answer(
+        "a hidden version in a personal store",
+        async () => await personalStore(personId).bookmark(request)
+      ),
+      await answer(
+        "a bookmark in another person's store",
+        async () => await personalStore(stranger()).bookmark(request)
+      ),
+    ];
+  },
   // A number, never text: a change the reader may not read answers as
   // one no one made.
   changeVersion: async ({ reader, hiddenVersions, markers }) => {
@@ -12651,6 +12698,32 @@ const pageAfter = (source: SourceRef) => ({
  * TypeScript could send instead.
  */
 export const sourcesProbes = {
+  runBookmark: async ({ personId, hiddenVersions }) => {
+    const asking = sourcesAs(personId);
+    return [
+      await answer(
+        "a result no one saved",
+        async () => await asking.runBookmark(crypto.randomUUID(), true),
+        "nothing"
+      ),
+      ...(await Promise.all(
+        hiddenVersions
+          .filter(({ source }) => source.producer === "run")
+          .map(
+            async ({ source }) =>
+              await answer(
+                "someone else's run",
+                async () => await asking.runBookmark(source.id, true),
+                "hidden"
+              )
+          )
+      )),
+      await answer(
+        "private bookmarks",
+        async () => await asking.list(null, true)
+      ),
+    ];
+  },
   list: async ({ personId, hiddenVersions, markers }) => {
     const asked: Answer[] = [
       await answer(
@@ -12924,6 +12997,7 @@ export const sourcesProbes = {
   },
 } satisfies Record<
   | "list"
+  | "runBookmark"
   | "versions"
   | "read"
   | "learned"

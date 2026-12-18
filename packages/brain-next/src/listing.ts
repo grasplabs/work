@@ -33,7 +33,7 @@ import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
  * (JSON), `?4` and `?5` the time (ms) and key a page starts after, or
  * null, `?6` the most rows, `?7` the most characters of an opening,
  * `?8` and `?9` the required sync facts' kinds or null, `?10` the sources
- * withheld by the host (JSON or null): the
+ * withheld by the host (JSON or null), `?11` saved versions alone: the
  * current versions the reader may read whose source starts with a prefix,
  * newest first, then by key. A source's versions are counted among those
  * the reader may read.
@@ -48,6 +48,7 @@ listed AS (
   JOIN source_versions ON source_versions.row = current_versions.version_row
   WHERE source_versions.reader_set IN (SELECT reader_set FROM readable)
     AND source_versions.row NOT IN (SELECT version_row FROM erasing_versions)
+    AND (?11 = 0 OR current_versions.saved_version = source_versions.version)
     AND (?8 IS NULL OR current_versions.about_kind IN (?8, ?9))
     AND (?10 IS NULL OR current_versions.source NOT IN (${withheldSourcesSql(10)}))
     AND EXISTS (
@@ -88,6 +89,7 @@ export const listSources = (
     after,
     limit = listPageMax,
     withAbout,
+    savedOnly,
   }: SourceListRequest,
   { personal, withheld }: { personal: boolean; withheld?: ReadonlySet<string> }
 ): SourceList => {
@@ -111,7 +113,8 @@ export const listSources = (
       openingMaxLength,
       withAbout ? syncFactKinds.mail : null,
       withAbout ? syncFactKinds.event : null,
-      withheld === undefined ? null : JSON.stringify([...withheld])
+      withheld === undefined ? null : JSON.stringify([...withheld]),
+      savedOnly ? 1 : 0
     )
     .toArray();
   return {
