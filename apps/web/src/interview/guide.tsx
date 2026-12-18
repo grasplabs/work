@@ -52,7 +52,7 @@ import {
 import type { Voicing } from "./speech.ts";
 import { RoomOpening } from "./stephen-spot.tsx";
 
-// The guide plays once on this device for this link, before the first question.
+// The guide plays before the first question on each fresh start.
 // Stephen introduces himself after the letter unfolds into the answer box.
 // Once the box is visible, the guide highlights each available control in
 // turn (guide-light.ts). Changing language repeats the current step in it.
@@ -105,6 +105,11 @@ const pressReady = (): void => {
   stopSpeaking();
   ready.resolve(true);
 };
+
+/** From this wide the transcript stands beside the stage (matches talk-room.tsx). */
+const beside = "@media (min-width: 64rem)";
+/** Too low for the two under each other: side by side already where there is any width. */
+const low = "@container interview (max-height: 47.5rem)";
 
 const styles = stylex.create({
   // The spotlight over the whole window: seen, never pressed, never read out.
@@ -216,7 +221,7 @@ const styles = stylex.create({
   hint: {
     position: "absolute",
     // Leave room for the microphone tooltip if the pointer lands on it.
-    insetBlockEnd: space["10"],
+    insetBlockEnd: { default: space["10"], [low]: space["2"] },
     pointerEvents: "none",
     insetInline: space["3"],
     zIndex: 4,
@@ -232,6 +237,46 @@ const styles = stylex.create({
     fontSize: "14px",
     fontWeight: 500,
     lineHeight: "20px",
+  },
+  // While typing on a stacked phone, TalkRoom's Asked already prints the guide
+  // line right under Stephen. Keep the h1 for screen readers without printing
+  // a second pill over it.
+  hintHiddenStacked: {
+    width: {
+      default: 1,
+      [beside]: "fit-content",
+      [low]: { default: 1, [media.sm]: "fit-content" },
+    },
+    height: {
+      default: 1,
+      [beside]: "auto",
+      [low]: { default: 1, [media.sm]: "auto" },
+    },
+    paddingInline: {
+      default: 0,
+      [beside]: space["4"],
+      [low]: { default: 0, [media.sm]: space["4"] },
+    },
+    paddingBlock: {
+      default: 0,
+      [beside]: space["2"],
+      [low]: { default: 0, [media.sm]: space["2"] },
+    },
+    overflow: {
+      default: "hidden",
+      [beside]: "visible",
+      [low]: { default: "hidden", [media.sm]: "visible" },
+    },
+    clipPath: {
+      default: "inset(50%)",
+      [beside]: "none",
+      [low]: { default: "inset(50%)", [media.sm]: "none" },
+    },
+    whiteSpace: {
+      default: "nowrap",
+      [beside]: "normal",
+      [low]: { default: "nowrap", [media.sm]: "normal" },
+    },
   },
   // Progress dots fit below the hint only on a full-height desktop stage.
   steps: {
@@ -677,9 +722,12 @@ export const ReadyOrb = ({
  */
 export const Guide = ({
   onPause,
+  typing = false,
 }: {
   /** They press his orb before the last step: it pauses, as it does in the conversation. */
   onPause?: (() => void) | undefined;
+  /** Typing mode: on stacked phone viewports TalkRoom's Asked already shows the line. */
+  typing?: boolean;
 }) => {
   const { t, i18n } = useLingui();
   const opening = use(RoomOpening);
@@ -762,7 +810,11 @@ export const Guide = ({
           <h1
             aria-live="polite"
             key={spot}
-            {...stylex.props(offered ? visuallyHidden : [styles.hint, fadeIn])}
+            {...stylex.props(
+              offered
+                ? visuallyHidden
+                : [styles.hint, fadeIn, typing && styles.hintHiddenStacked]
+            )}
           >
             {words[spot].shown}
           </h1>

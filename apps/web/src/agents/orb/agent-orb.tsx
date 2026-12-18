@@ -202,12 +202,12 @@ export const AgentOrb = ({
   useEffect(() => {
     orb?.levelFrom(levelOf);
   }, [orb, levelOf]);
-  // A gesture each time its cue changes, after the state it goes with.
   useEffect(() => {
     if (redrawOn !== undefined) {
       orb?.redraw();
     }
   }, [orb, redrawOn]);
+  // A gesture each time its cue changes, after the state it goes with.
   const turned = useRef(turnOn);
   useEffect(() => {
     if (orb !== null && turned.current !== turnOn) {

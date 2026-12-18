@@ -299,7 +299,7 @@ export const Conversation = ({
           typing={typing}
         >
           {guiding ? (
-            <Guide onPause={onPause} />
+            <Guide onPause={onPause} typing={typing} />
           ) : (
             <Asking onPause={onPause} onResume={onResume} paused={paused} />
           )}

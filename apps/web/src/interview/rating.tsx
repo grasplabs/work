@@ -10,7 +10,7 @@ import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { reportError } from "../error-reports.ts";
 import { useInterviewer } from "./kept.ts";
@@ -65,6 +65,7 @@ const styles = stylex.create({
     textAlign: "start",
   },
   send: { alignSelf: "flex-end" },
+  thanks: { outline: "none" },
 });
 
 /** What the box asks, by how it went. */
@@ -114,6 +115,25 @@ export const Rating = ({
     bad: t`What went wrong? Every word helps.`,
   });
   const [thanked, setThanked] = useState(false);
+  const replyForm = useRef<HTMLFormElement>(null);
+  const thanks = useRef<HTMLDivElement>(null);
+  const scale = useRef<HTMLDivElement>(null);
+  const wasWriting = useRef(false);
+  useEffect(() => {
+    if (writing) {
+      replyForm.current?.scrollIntoView?.({ block: "nearest" });
+    } else if (wasWriting.current) {
+      if (thanked) {
+        thanks.current?.focus();
+      } else {
+        (
+          scale.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ??
+          scale.current?.querySelector<HTMLElement>("button")
+        )?.focus();
+      }
+    }
+    wasWriting.current = writing;
+  }, [writing, thanked]);
   // While their words are on their way, the button says so and takes no
   // second press, nor Enter: read and set at once, unlike `sending`, which
   // a press in the same tick still reads as before.
@@ -137,7 +157,7 @@ export const Rating = ({
       return;
     }
     setWriting(false);
-    setThanked(true);
+    setThanked(draft.trim() !== "");
   };
   if (feedback !== undefined && !writing && !thanked) {
     return null;
@@ -147,7 +167,7 @@ export const Rating = ({
       <Text as="span" color="muted">
         {question}
       </Text>
-      <div {...stylex.props(styles.scale)}>
+      <div ref={scale} {...stylex.props(styles.scale)}>
         <ToggleGroup
           aria-label={question}
           fullWidth
@@ -168,6 +188,12 @@ export const Rating = ({
               <ToggleGroupItem
                 aria-label={t`${rating}: ${name}`}
                 key={rating}
+                onBlur={() => {
+                  onPreview();
+                }}
+                onFocus={() => {
+                  onPreview(rating);
+                }}
                 onPointerEnter={(event) => {
                   if (event.pointerType !== "touch") {
                     onPreview(rating);
@@ -201,6 +227,7 @@ export const Rating = ({
               event.preventDefault();
               void send();
             }}
+            ref={replyForm}
             {...stylex.props(styles.why, fadeIn)}
           >
             <label htmlFor={box} {...stylex.props(visuallyHidden)}>
@@ -231,7 +258,11 @@ export const Rating = ({
         ) : null}
         <div aria-live="polite" aria-atomic="true">
           {thanked ? (
-            <div {...stylex.props(fadeIn)}>
+            <div
+              ref={thanks}
+              tabIndex={-1}
+              {...stylex.props(fadeIn, styles.thanks)}
+            >
               <Text>{t`Thank you for telling me.`}</Text>
               <Text color="muted">{t`Every word helps ${who} get better at this.`}</Text>
             </div>

@@ -1,6 +1,6 @@
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { createContext, use, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
@@ -70,12 +70,29 @@ const styles = stylex.create({
     gap: space["2"],
     width: { default: "100%", [media.sm]: "auto" },
   },
-  // On the interview's own screens a pair in the foot's middle.
+  // Smooth entrance once a screen's words finish arriving (no abrupt pop,
+  // and no flash if keyboard focus revealed the buttons early).
+  reveal: {
+    opacity: 1,
+    transform: { default: "translateY(0)", [media.reducedMotion]: "none" },
+    transitionProperty: {
+      default: "opacity, transform",
+      [media.reducedMotion]: "none",
+    },
+    transitionDuration: duration.arrive,
+    transitionTimingFunction: duration.ease,
+  },
+  // Held hidden until the greeting finishes; keyboard focus reveals it at once.
   waiting: {
     opacity: { default: 0, ":focus-within": 1 },
+    transform: {
+      default: "translateY(6px)",
+      ":focus-within": "translateY(0)",
+      [media.reducedMotion]: "none",
+    },
     pointerEvents: { default: "none", ":focus-within": "auto" },
-    animationName: "none",
   },
+  // On the interview's own screens a pair in the foot's middle.
   pair: {
     flexWrap: "wrap",
     justifyContent: "center",
@@ -85,9 +102,11 @@ const styles = stylex.create({
 
 /** Something in the band, as it stands there by itself. */
 export const Band = ({
+  fade = true,
   style,
   children,
 }: {
+  fade?: boolean;
   style?: stylex.StyleXStyles;
   children: ReactNode;
 }) => {
@@ -95,7 +114,9 @@ export const Band = ({
   return frame === null
     ? null
     : createPortal(
-        <div {...stylex.props(styles.part, fadeIn, style)}>{children}</div>,
+        <div {...stylex.props(styles.part, fade && fadeIn, style)}>
+          {children}
+        </div>,
         frame.band
       );
 };
@@ -118,18 +139,23 @@ export const BandNote = ({ children }: { children: ReactNode }) => (
 /** What there is to do on a screen, at the band's end: its one button first, then what stands with it. */
 export const Actions = ({
   children,
-  waiting = false,
+  waiting,
 }: {
   children: ReactNode;
   waiting?: boolean;
-}) => (
-  <Band
-    style={[
-      styles.actions,
-      waiting && styles.waiting,
-      use(FrameContext)?.shell === true ? styles.pair : null,
-    ]}
-  >
-    {children}
-  </Band>
-);
+}) => {
+  const controlled = waiting !== undefined;
+  return (
+    <Band
+      fade={!controlled}
+      style={[
+        styles.actions,
+        controlled && styles.reveal,
+        waiting === true && styles.waiting,
+        use(FrameContext)?.shell === true ? styles.pair : null,
+      ]}
+    >
+      {children}
+    </Band>
+  );
+};
