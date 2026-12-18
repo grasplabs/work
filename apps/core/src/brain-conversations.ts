@@ -1,6 +1,7 @@
-import type { Source, Team } from "@grasp-os/shared/brain";
+import type { Dated, Source, Team } from "@grasp-os/shared/brain";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 
+import { byDate } from "./brain-records.ts";
 import type { HeldRecords } from "./brain-records.ts";
 import { mondayOf } from "./onboarding/rules.ts";
 
@@ -35,6 +36,12 @@ import { mondayOf } from "./onboarding/rules.ts";
 // - A team's stakeholder kept from a conversation: its role and day point
 //   at the one person interviewed, whatever its team's size. A member
 //   reads no stakeholder an added conversation gave; the rest stay.
+// - A value a conversation gave saying the day it came in: a team's
+//   count or a goal's wording beside its pool would say which one of the
+//   pool's days. A member reads it dated by its own week's Monday, and
+//   every value of its history in that week too, so the newest still
+//   counts (`weekDated`). A drawing names no added conversation: only
+//   the onboarding draws, citing its own team's interviews.
 // - A removed conversation counted by its tombstone: every removed one of
 //   a kind is one tombstone, dated by the first removed.
 // - Who spoke for which team: a conversation's first team is the team it
@@ -235,6 +242,31 @@ const poolsOf = async (
 };
 
 /**
+ * `history` as a member reads it where a conversation gave a value:
+ * oldest first, and each value in a week one of them came in dated by
+ * that week's Monday, so none says its day. Each of a week then shares
+ * one day in the order they came in, so the newest counts as before
+ * (`byDate`, as the web's history.ts reads it). Other weeks keep their
+ * days, and a history no conversation is in stays as it is.
+ */
+const weekDated = <T extends Dated>(
+  history: T[],
+  conversations: ReadonlySet<string>
+): T[] => {
+  const weeks = new Set(
+    history.flatMap(({ sourceId, date }) =>
+      conversations.has(sourceId) ? [mondayOf(date)] : []
+    )
+  );
+  return weeks.size === 0
+    ? history
+    : byDate(history).map((value) => {
+        const week = mondayOf(value.date);
+        return weeks.has(week) ? { ...value, date: week } : value;
+      });
+};
+
+/**
  * `records` and `teams` as a member reads them: each named conversation
  * in its pool, everything that names one naming its pool, and those
  * nothing names left out.
@@ -249,6 +281,12 @@ export const pooledConversations = async (
   }
   const { pools, conversations } = pooled;
   const to = (id: string): string => pools.get(id)?.id ?? id;
+  /** `history` naming pools, dated by week where a conversation is in it. */
+  const pooledHistory = <T extends Dated>(history: T[]): T[] =>
+    weekDated(history, conversations).map((value) => ({
+      ...value,
+      sourceId: to(value.sourceId),
+    }));
   const listed = new Set<string>();
   const sources = pooled.records.sources.flatMap((source) => {
     if (!conversations.has(source.id)) {
@@ -264,10 +302,7 @@ export const pooledConversations = async (
   const teamOf = (team: Team): Team => ({
     ...team,
     sourceId: to(team.sourceId),
-    counts: team.counts.map((count) => ({
-      ...count,
-      sourceId: to(count.sourceId),
-    })),
+    counts: pooledHistory(team.counts),
   });
   return {
     records: {
@@ -288,18 +323,12 @@ export const pooledConversations = async (
           ? workflow
           : {
               ...workflow,
-              drawings: workflow.drawings.map((drawing) => ({
-                ...drawing,
-                sourceId: to(drawing.sourceId),
-              })),
+              drawings: pooledHistory(workflow.drawings),
             }
       ),
       goals: records.goals.map((goal) => ({
         ...goal,
-        versions: goal.versions.map((version) => ({
-          ...version,
-          sourceId: to(version.sourceId),
-        })),
+        versions: pooledHistory(goal.versions),
       })),
     },
     teams: pooled.teams.map(teamOf),

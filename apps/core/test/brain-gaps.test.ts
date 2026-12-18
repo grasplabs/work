@@ -435,6 +435,9 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
       before,
       withGap,
       counts: sales?.counts.map(({ date, people }) => ({ date, people })),
+      countsToAdmin: asAdmin.teams
+        .find(({ id }) => id === team)
+        ?.counts.map(({ date, people }) => ({ date, people })),
       stakeholders: asAdmin.teams
         .find(({ id }) => id === team)
         ?.stakeholders.map(({ role }) => role),
@@ -450,7 +453,14 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
       // (GRA-1748).
       before: ["src-roster"],
       withGap: ["src-roster"],
+      // An interview's, dated by its week for a member
+      // (brain-conversations.ts), in the same order.
       counts: [
+        { date: "2026-10-19", people: 4 },
+        { date: "2026-10-19", people: 5 },
+        { date: "2026-10-19", people: 6 },
+      ],
+      countsToAdmin: [
         { date: "2026-10-20", people: 4 },
         { date: "2026-10-20", people: 5 },
         { date: "2026-10-21", people: 6 },

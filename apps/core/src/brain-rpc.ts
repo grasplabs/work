@@ -1194,20 +1194,21 @@ export const brainGaps = async (
 };
 
 /**
- * The source gap `gapId` names, as `person` reads it (`brain.read`): its
- * pool, for a member. Refuses a gap they don't read.
+ * What gap `gapId` names, as `person` reads it (`brain.read`): its
+ * source's pool, for a member, and none of what was taken out of the
+ * brain. Refuses a gap they don't read.
  */
-const gapSourceAsRead = async (
+const gapAsRead = async (
   env: Env,
   person: Pick<Identity, "role">,
   gapId: unknown
-): Promise<string> => {
+): Promise<Pick<Gap, "sourceId" | "about">> => {
   const { records } = await readBrainCore(env, person);
   const gap = records.gaps.find(({ id }) => id === gapId);
   if (gap === undefined) {
     throw brainGapErrors.create("brain.gap_not_found");
   }
-  return gap.sourceId;
+  return { sourceId: gap.sourceId, about: gap.about };
 };
 
 /**
@@ -1479,14 +1480,15 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
   async answerGap(gapId: string, answer: string): Promise<Gap> {
     return await withPerson(this.#check, async (person) => {
       // Any member answers: the gap as `brain.read` serves it to them,
-      // naming its source as they read it (brain-conversations.ts). Read
-      // before the answer is written, so nothing after it can fail it;
-      // an admin reads it as added, as `answerGap` gives it.
-      const sourceId = isAdmin(person.role)
+      // naming its source and what it is about as they read them
+      // (brain-conversations.ts, and nothing taken out of the brain).
+      // Read before the answer is written, so nothing after it can fail
+      // it; an admin reads it as added, as `answerGap` gives it.
+      const read = isAdmin(person.role)
         ? undefined
-        : await gapSourceAsRead(this.#env, person, gapId);
+        : await gapAsRead(this.#env, person, gapId);
       const answered = await answerGap(this.#env, person, gapId, answer);
-      return sourceId === undefined ? answered : { ...answered, sourceId };
+      return { ...answered, ...read };
     });
   }
 

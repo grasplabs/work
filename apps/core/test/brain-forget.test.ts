@@ -117,6 +117,11 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
     const after = await member.api.brain.read();
     const afterToAdmin = await admin.api.brain.read();
     const stored = await storedText();
+    // A member answering the gap reads it as `brain.read` does.
+    const answered = await member.api.brain.answerGap(
+      ids.gap,
+      "The controller."
+    );
     const gone = (id: string) =>
       before.statements.some((each) => each.id === id) &&
       !after.statements.some((each) => each.id === id);
@@ -139,6 +144,7 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
       followUp: after.statements.find(({ id }) => id === ids.followUp)
         ?.followsUp,
       gapAbout: after.gaps.find(({ id }) => id === ids.gap)?.about,
+      answered: { sourceId: answered.sourceId, about: answered.about },
       wordsLeft: [words.title, words.blocker, "Head of finance"].filter(
         (text) => JSON.stringify(after).includes(text) || stored.includes(text)
       ),
@@ -171,6 +177,7 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
       },
       followUp: undefined,
       gapAbout: [ids.elsewhere],
+      answered: { sourceId: ids.other, about: [ids.elsewhere] },
       // The gap's question stays: it is the other source's.
       wordsLeft: [],
       events: [

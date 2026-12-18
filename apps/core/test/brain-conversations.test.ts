@@ -473,6 +473,132 @@ describe("the conversations an admin adds, as a member reads them", () => {
     });
   });
 
+  it("date what a conversation gave by its week, and what came in that week beside it too, so the newest still counts", async () => {
+    const [admin, member] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "user"),
+    ]);
+    const tag = unique();
+    const { ids, records } = teamOf(tag);
+    const talks = { early: `talk-early-${tag}`, late: `talk-late-${tag}` };
+    const manual = `manual-${tag}`;
+    const goals = { told: `goal-told-${tag}`, written: `goal-written-${tag}` };
+    /** A count of the team from `source`, with its clerks. */
+    const count = (
+      source: string,
+      date: string,
+      people: number,
+      clerks: number
+    ): BrainRecordInput => ({
+      type: "teamCount",
+      id: `count-${people}-${tag}`,
+      teamId: ids.team,
+      sourceId: source,
+      date,
+      people,
+      roles: [{ name: "Clerk", people: clerks }],
+    });
+    /** The goal `id`, set in the manual on the list's day. */
+    const goal = (id: string): BrainRecordInput => ({
+      type: "goal",
+      id,
+      title: `Pay on time ${id}`,
+      howWeNotice: "",
+      sourceId: manual,
+      date: day,
+    });
+    await admin.api.brain.addRecords([
+      ...records,
+      conversation(talks.early, ids.team, "2026-10-13"),
+      conversation(talks.late, ids.team, "2026-10-27"),
+      {
+        type: "source",
+        id: manual,
+        kind: "document",
+        title: "Payables manual",
+        date: day,
+        who: "Clerk",
+        teamIds: [ids.team],
+      },
+      // Week 41: no conversation in it.
+      count(manual, "2026-10-07", 11, 6),
+      // Week 42: the list's count on Wednesday (`teamOf`), and one told on
+      // Tuesday, added after it.
+      count(talks.early, "2026-10-13", 10, 6),
+      // Week 44: one day, the manual's count first, then one told.
+      count(manual, "2026-10-27", 14, 2),
+      count(talks.late, "2026-10-27", 15, 6),
+      goal(goals.told),
+      {
+        type: "goalVersion",
+        id: `goal-told-again-${tag}`,
+        goalId: goals.told,
+        title: "Pay within a week",
+        howWeNotice: "",
+        sourceId: talks.early,
+        date: "2026-10-15",
+      },
+      goal(goals.written),
+    ]);
+
+    const [asMember, asAdmin] = await Promise.all([
+      member.api.brain.read(),
+      admin.api.brain.read(),
+    ]);
+    const pool = poolIn(asMember, ids.team, "interview", "employee");
+    const read = (ws: Workspace) => ({
+      counts: ofTeam(ws, ids.team).team?.counts.map(
+        ({ sourceId, date, people }) => ({ sourceId, date, people })
+      ),
+      goals: Object.values(goals).map((id) =>
+        ws.goals
+          .find((each) => each.id === id)
+          ?.versions.map(({ sourceId, date }) => ({ sourceId, date }))
+      ),
+      // Who wrote the manual, as the role floor reads the newest count.
+      manualBy: ws.sources.find(({ id }) => id === manual)?.who,
+    });
+    expect({ member: read(asMember), admin: read(asAdmin) }).toStrictEqual({
+      member: {
+        counts: [
+          { sourceId: manual, date: "2026-10-07", people: 11 },
+          // Monday, in the order they came in: Tuesday's, then Wednesday's.
+          { sourceId: pool, date: monday, people: 10 },
+          { sourceId: ids.list, date: monday, people: 12 },
+          // One day, as added: the told one newest, as before.
+          { sourceId: manual, date: "2026-10-26", people: 14 },
+          { sourceId: pool, date: "2026-10-26", people: 15 },
+        ],
+        goals: [
+          [
+            { sourceId: manual, date: monday },
+            { sourceId: pool, date: monday },
+          ],
+          // No conversation in it: as it came in.
+          [{ sourceId: manual, date: day }],
+        ],
+        manualBy: "Clerk",
+      },
+      admin: {
+        counts: [
+          { sourceId: manual, date: "2026-10-07", people: 11 },
+          { sourceId: talks.early, date: "2026-10-13", people: 10 },
+          { sourceId: ids.list, date: day, people: 12 },
+          { sourceId: manual, date: "2026-10-27", people: 14 },
+          { sourceId: talks.late, date: "2026-10-27", people: 15 },
+        ],
+        goals: [
+          [
+            { sourceId: manual, date: day },
+            { sourceId: talks.early, date: "2026-10-15" },
+          ],
+          [{ sourceId: manual, date: day }],
+        ],
+        manualBy: "Clerk",
+      },
+    });
+  });
+
   it("keep apart conversations told from different sides, and one told twice from the same side together", async () => {
     const [admin, member] = await Promise.all([
       signedInApi(idp, "admin"),
