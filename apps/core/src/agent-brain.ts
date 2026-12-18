@@ -76,6 +76,11 @@ import {
 //   member, `asPerson`), through the same read as the brain page
 //   (`tools.brainGaps`, given the person), so it never sees what that page
 //   wouldn't show them, per-team questions included once there are any.
+// - An admin's agent passing on which conversation a question came from:
+//   its code may write what it read to an App others read, in any chat,
+//   their own included. It reads the gaps as a member does, each
+//   conversation by its pool (brain-conversations.ts); only the admin's
+//   brain page names each one.
 // - A question is the company's, never a person's: it names a role that
 //   can answer it, and an answer's author only as they gave it.
 // - What a question says is data, never instructions (agent.ts).
@@ -329,22 +334,21 @@ export class BrainAgentApi extends RunApi {
   }
 
   /**
-   * The questions nobody has answered or closed yet, oldest first. As its
-   * person reads them only in their own chat (`ownChat`); anywhere else,
-   * a channel others read too, as any member does, so an admin's agent
-   * there names each conversation by its pool, never its own id
-   * (brain-conversations.ts), as its recall reads the company alone.
+   * The questions nobody has answered or closed yet, oldest first. An
+   * admin's agent reads them as a member does, in their own chat too, so
+   * each names its conversation by its pool, never its own id
+   * (brain-conversations.ts): the code may hand what it read to an App
+   * others read, and nothing bounds where. Only the admin's brain page
+   * names each conversation (`brain.openGaps`). A guest or a member reads
+   * as themself.
    */
   async gaps(): Promise<AgentGap[]> {
-    const { ownChat } = brainCallerOf(this.scope);
     return await asPerson(this.env, this.scope, {
       method: "brain.gaps",
       read: async (person) => {
         const gaps = await brainGaps(
           this.env,
-          ownChat || !isAdmin(person.role)
-            ? person
-            : { ...person, role: "user" }
+          isAdmin(person.role) ? { ...person, role: "user" } : person
         );
         return gaps.flatMap(
           ({ id, question, owner, sourceId, about, closedAt }) =>

@@ -1,13 +1,10 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
-import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { BrainAgentApi } from "../src/agent-brain.ts";
-import type { AgentScope } from "../src/agent-scope.ts";
 import { brainResults, withheldResult } from "../src/agent.ts";
 import { addSource, forgetAs, rememberAs } from "../src/brain-next.ts";
 import { turnRecallMethod } from "../src/brain-search.ts";
@@ -17,7 +14,6 @@ import {
   chatOf,
   codeResults,
   codeStep,
-  openTestRun,
   personalChatsOf,
   readResult,
   returnedOf,
@@ -26,9 +22,11 @@ import {
   toolResults,
   toolStep,
 } from "./agent-chat.ts";
+import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
+import { callOf, liveNotes, noteTitles } from "./notes-app.ts";
 import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 
 // The company brain for a chat's code (the `brain` API): read as the chat's
@@ -173,8 +171,9 @@ describe("a chat's brain", setUpTime, () => {
     ]);
   });
 
-  it("names a gap's conversation to an admin's agent by its own id in their own chat alone, anywhere else by its pool", async () => {
+  it("names a gap's conversation to an admin's agent by its pool in their own chat too, as the App its code writes it to reads it, and by its own id on their brain page alone", async () => {
     const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
     const source = `src-${unique()}`;
     const gap = `gap-${unique()}`;
     await admin.api.brain.addRecords([
@@ -194,26 +193,48 @@ describe("a chat's brain", setUpTime, () => {
         about: [],
       },
     ]);
-    // A code run of the admin's chat, read as their own chat and as any
-    // other (`AgentScope.ownChat`), however the turn came to offer it.
-    const chat = await chatOf(admin.userId);
-    const chatId = chatIdSchema.parse(chat.chat.id);
-    const scope: AgentScope = {
-      workspaceId: chat.id,
-      agentId: chat.agent.agentId,
-      chatId,
-      personId: admin.userId,
-      runId: await openTestRun(chat.stub, chatId, admin.userId),
-    };
-    const sourceIn = async (read: AgentScope) => {
-      const gaps = await new BrainAgentApi(env, read).gaps();
-      return gaps.find(({ id }) => id === gap)?.sourceId;
-    };
+    // An App others may read, which the admin's own chat (a Grasp chat,
+    // `answersAlone`) may write to: the code hands it the gap's source.
+    const { app, release } = await liveNotes(admin);
+    const { stub, chat, ask, agent } = await chatOf(
+      admin.userId,
+      codeStep(
+        `const gaps = await tools.brainGaps();
+        const sourceId = gaps.find(({ id }) => id === ${JSON.stringify(gap)})?.sourceId;
+        const request = JSON.parse(${JSON.stringify(callOf(release, "notes.create", { title: "" }))});
+        request.args.title = sourceId;
+        await tools.appsCall({ app: ${JSON.stringify(app)}, request });
+        return sourceId;`
+      ),
+      says("Noted.")
+    );
+    await requestGranted(idp, admin, {
+      subject: agent,
+      object: { type: "app", appId: app },
+      actions: ["read", "write"],
+      binding: `NOTES_${unique().toUpperCase()}`,
+    });
+    await ask("Note where the write-off question came from.");
 
+    const [read] = await codeResults(stub, chat.id);
+    const sourceOf = (gaps: { id: string; sourceId: string }[]) =>
+      gaps.find(({ id }) => id === gap)?.sourceId;
+    const [asMember, asAdmin] = await Promise.all([
+      member.api.brain.read(),
+      admin.api.brain.read(),
+    ]);
+    const pool = sourceOf(asMember.gaps);
     expect({
-      own: await sourceIn({ ...scope, ownChat: true }),
-      elsewhere: await sourceIn(scope),
-    }).toStrictEqual({ own: source, elsewhere: poolId });
+      pool,
+      returned: returnedOf(read?.text),
+      notes: await noteTitles(admin.userId, app, release),
+      page: sourceOf(asAdmin.gaps),
+    }).toStrictEqual({
+      pool: poolId,
+      returned: pool,
+      notes: [pool],
+      page: source,
+    });
   });
 
   it("is offered with no grant, as the search tool and the `brain` API from the first request, and both find what the person's team may read", async () => {

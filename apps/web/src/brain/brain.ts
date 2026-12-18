@@ -1107,6 +1107,35 @@ const perSource = (
     }
   );
 
+/**
+ * When `record` (a tool or a gap) came in: on the day it was heard (`heardOn`), in its source, quoting
+ * what `about` its source said that day; the rest of `about` on its own sources and days (`perSource`).
+ */
+const cameInWith = (
+  cx: Context,
+  record: Pick<Statement, "sourceId" | "date">,
+  title: (source: string) => string,
+  about: Statement[]
+): NoteEvent[] => {
+  const heard = whenHeard(cx, record);
+  const then = Map.groupBy(
+    about,
+    (statement) =>
+      statement.sourceId === record.sourceId &&
+      whenHeard(cx, statement) === heard
+  );
+  return [
+    event(heard, title(titleIn(cx, record.sourceId)), {
+      detail: cx.sourceById.get(record.sourceId)?.who,
+      to: record.sourceId,
+      quotes: (then.get(true) ?? []).map((statement) => quote(statement)),
+    }),
+    ...perSource(cx, then.get(false) ?? [], (source) =>
+      talkedAboutIn(source.title)
+    ),
+  ];
+};
+
 /** The company: the root of the vault. */
 const companyDraft = (cx: Context): Draft => {
   const { ws, brainSources } = cx;
@@ -1438,12 +1467,6 @@ const toolDraft = (cx: Context, tool: Tool): Draft => {
   );
   const workflows = workflowsUsing(ws, [tool.name]);
   const names = [tool.name];
-  // What was said where it was named, that week: a pool's other weeks are talked about later.
-  const firstSaid = about.filter(
-    (statement) =>
-      statement.sourceId === tool.sourceId &&
-      whenHeard(cx, statement) === whenHeard(cx, tool)
-  );
   const processes = unique(
     about.map((statement) => statement.candidateId).filter(given)
   );
@@ -1495,18 +1518,7 @@ const toolDraft = (cx: Context, tool: Tool): Draft => {
       point(t`Grasp access`, accessText(ws, names)),
       point(t`AI`, aiText(ai))
     ),
-    timeline: [
-      event(whenHeard(cx, tool), namedIn(titleIn(cx, tool.sourceId)), {
-        detail: cx.sourceById.get(tool.sourceId)?.who,
-        to: tool.sourceId,
-        quotes: firstSaid.map((statement) => quote(statement)),
-      }),
-      ...perSource(
-        cx,
-        about.filter((statement) => !firstSaid.includes(statement)),
-        (source) => talkedAboutIn(source.title)
-      ),
-    ],
+    timeline: cameInWith(cx, tool, namedIn, about),
     open: [t`Seen in use: not observed through sign-in or Pulse yet`],
     links: [...namedBy, tool.sourceId, ...processes],
     sourceIds: unique([
@@ -1590,13 +1602,12 @@ const gapDraft = (cx: Context, gap: Gap): Draft => {
         : answeredOn(formatDay(closed)),
     points: [],
     timeline: [
-      event(whenHeard(cx, gap), noticedIn(titleIn(cx, gap.sourceId)), {
-        detail: cx.sourceById.get(gap.sourceId)?.who,
-        to: gap.sourceId,
-        quotes: cx.ws.statements
-          .filter((statement) => gap.about.includes(statement.id))
-          .map((statement) => quote(statement)),
-      }),
+      ...cameInWith(
+        cx,
+        gap,
+        noticedIn,
+        cx.ws.statements.filter((statement) => gap.about.includes(statement.id))
+      ),
       ...(closed === undefined
         ? []
         : [event(closed, answeredLater(), { detail: gap.answeredBy })]),

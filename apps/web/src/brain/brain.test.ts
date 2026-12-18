@@ -1125,7 +1125,7 @@ const heardOf = (ws: Workspace, view: "member" | "admin") => {
   };
 };
 
-/** `read(view)` with a stamp both interviews say Accounts waits for, named in Friday's. */
+/** `read(view)` with a stamp both interviews say Accounts waits for, named in Friday's, and the late invoice asked about both. */
 const withStamp = (view: "member" | "admin"): Workspace => {
   const ws = read(view);
   return {
@@ -1144,6 +1144,11 @@ const withStamp = (view: "member" | "admin"): Workspace => {
       ["st-friday", "st-later"].includes(statement.id)
         ? { ...statement, toolIds: ["tool-stamp"] }
         : statement
+    ),
+    gaps: ws.gaps.map((gap) =>
+      gap.id === "gap-late"
+        ? { ...gap, about: [...gap.about, "st-friday", "st-later"] }
+        : gap
     ),
   };
 };
@@ -1320,20 +1325,26 @@ describe("a brain with conversations an admin added, as a member and an admin re
     });
   });
 
-  it("dates each quote of a pool by its own week, on a tool and on its source, as exported too", () => {
+  it("dates each quote of a pool by its own week, on a tool, a gap and their source, as exported too", () => {
     const member = withStamp("member");
     const admin = withStamp("admin");
     const noticed = {
       title: "Question raised: Who approves a late invoice?",
       quotes: [],
     };
+    const gapOf = (ws: Workspace) => {
+      const gap = noteIn(ws, "gap-late");
+      return { openSince: gap.summary, ...quotedOf(gap) };
+    };
     expect({
       member: {
         tool: quotedOf(noteIn(member, "tool-stamp")),
+        gap: gapOf(member),
         source: quotedOf(noteIn(member, pool)),
       },
       admin: {
         tool: quotedOf(noteIn(admin, "tool-stamp")),
+        gap: gapOf(admin),
         friday: quotedOf(noteIn(admin, "src-talk-friday")),
         later: quotedOf(noteIn(admin, "src-talk-later")),
       },
@@ -1349,6 +1360,27 @@ describe("a brain with conversations an admin added, as a member and an admin re
             {
               date: "2026-11-09",
               title: "Talked about in Interviews with Accounts",
+              quotes: ["st-later"],
+            },
+          ],
+          exported: [
+            { day: "Oct 12, 2026", quotes: ["st-friday"] },
+            { day: "Nov 9, 2026", quotes: ["st-later"] },
+          ],
+        },
+        // Dated as noticed, its week's own quote with it; Friday's on its week.
+        gap: {
+          openSince:
+            "Open since Nov 9, 2026. Until it is answered, this stays unknown, never zero.",
+          timeline: [
+            {
+              date: monday,
+              title: "Talked about in Interviews with Accounts",
+              quotes: ["st-friday"],
+            },
+            {
+              date: "2026-11-09",
+              title: "Noticed in Interviews with Accounts",
               quotes: ["st-later"],
             },
           ],
@@ -1381,6 +1413,26 @@ describe("a brain with conversations an admin added, as a member and an admin re
             {
               date: "2026-11-11",
               title: "Talked about in Interview src-talk-later",
+              quotes: ["st-later"],
+            },
+          ],
+          exported: [
+            { day: "Oct 16, 2026", quotes: ["st-friday"] },
+            { day: "Nov 11, 2026", quotes: ["st-later"] },
+          ],
+        },
+        gap: {
+          openSince:
+            "Open since Nov 11, 2026. Until it is answered, this stays unknown, never zero.",
+          timeline: [
+            {
+              date: "2026-10-16",
+              title: "Talked about in Interview src-talk-friday",
+              quotes: ["st-friday"],
+            },
+            {
+              date: "2026-11-11",
+              title: "Noticed in Interview src-talk-later",
               quotes: ["st-later"],
             },
           ],
