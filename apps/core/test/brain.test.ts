@@ -1339,6 +1339,7 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
         pool?.teamIds?.filter((id) => id === payables || id === receivables),
         pool?.speakerTeamMissing,
         statement?.teamId,
+        pool?.title,
       ];
     };
     const poolOf = (source: string | undefined) =>
@@ -1348,10 +1349,12 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
       teamlessAlike: poolOf(sources[2]) === poolOf(teamless),
     }).toStrictEqual({
       pools: [
-        [[receivables], true, ""],
-        [[receivables], undefined, receivables],
-        [[], undefined, ""],
-        [[], undefined, ""],
+        // Titled by its speaker's team alone: none where theirs is gone,
+        // never one it only names.
+        [[receivables], true, "", "Interviews"],
+        [[receivables], undefined, receivables, "Interviews with Receivables"],
+        [[], undefined, "", "Interviews"],
+        [[], undefined, "", "Interviews"],
       ],
       teamlessAlike: true,
     });

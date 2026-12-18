@@ -1649,10 +1649,12 @@ describe("which team an added conversation makes interviewed, and where it is fi
   };
   const teamIds = Object.keys(names);
   // What the onboarding gives every reader: the kickoff, the board's, and
-  // the company's opinions, which name no one interviewed and no team.
+  // the company's opinions, which name no one interviewed and no team; and
+  // a document of step 1, which is no conversation, so the Vision page's.
   const onboarding: Workspace["sources"] = [
     talk("src-kickoff", [], { title: "Kickoff", date: "2026-10-13", step: 1 }),
     talk(companyOpinionsSourceId, [], { step: 2 }),
+    talk("src-strategy", [], { kind: "document", step: 1 }),
   ];
   const sources = {
     // The board, for Payables, naming Finance.
@@ -1693,6 +1695,9 @@ describe("which team an added conversation makes interviewed, and where it is fi
         step: 1,
         interviewee: "employee",
       }),
+      // For a team the brain doesn't list (one taken out of the
+      // interviews): no team's employees it counts.
+      talk("src-offteam", ["team-off"], { step: 2, interviewee: "employee" }),
       ...onboarding,
     ],
     member: [
@@ -1730,7 +1735,12 @@ describe("which team an added conversation makes interviewed, and where it is fi
   };
   const readAs = (view: "admin" | "member"): Workspace => ({
     ...testWorkspace(),
-    vision: { ...testWorkspace().vision, inviteTeamIds: teamIds },
+    // Core invites teams only for an admin (brain-rpc.ts `visionOf`): a
+    // member reads no onboarding facts.
+    vision: {
+      ...testWorkspace().vision,
+      inviteTeamIds: view === "admin" ? teamIds : [],
+    },
     goals: [],
     teams: Object.entries(names).map(([id, name]) => ({
       id,
@@ -1767,6 +1777,13 @@ describe("which team an added conversation makes interviewed, and where it is fi
       milestones: company?.timeline
         .filter(({ to }) => to !== undefined && to !== "vision")
         .map(({ date, title, to }) => ({ date, title, to })),
+      // The sources the Vision page dates and lists.
+      vision: {
+        timeline: at("vision")?.timeline.flatMap(({ to }) =>
+          ws.sources.some(({ id }) => id === to) ? [to] : []
+        ),
+        sources: at("vision")?.linked[0]?.refs.map(({ to }) => to),
+      },
     };
   };
 
@@ -1785,8 +1802,10 @@ describe("which team an added conversation makes interviewed, and where it is fi
         "src-nostep": ["Employee interviews"],
         "src-firstlead": ["Stakeholder interviews"],
         "src-firstemp": ["Employee interviews"],
+        "src-offteam": ["Employee interviews"],
         "src-kickoff": ["With the board"],
         [companyOpinionsSourceId]: ["Employee interviews"],
+        "src-strategy": [],
       },
       interviews:
         "Stakeholders of 3 of 11 invited teams, Employee interviews from 4 teams",
@@ -1805,6 +1824,12 @@ describe("which team an added conversation makes interviewed, and where it is fi
           to: "team-firstlead",
         },
       ],
+      // The board's and a document of step 1, never a team's interview
+      // of step 1, a stakeholder's or an employee's.
+      vision: {
+        timeline: ["src-kickoff", "src-board", "src-strategy"],
+        sources: ["src-board", "src-kickoff", "src-strategy"],
+      },
     });
     // A pool of a team's interviews says nothing of its stakeholder, so
     // it counts no team as interviewed; the board's pool still does.
@@ -1824,22 +1849,23 @@ describe("which team an added conversation makes interviewed, and where it is fi
         "src-doc": [],
         "src-kickoff": ["With the board"],
         [companyOpinionsSourceId]: ["Employee interviews"],
+        "src-strategy": [],
       },
+      // A member is invited no team, so reads no team's milestone.
       interviews:
-        "Stakeholders of 1 of 11 invited teams, Employee interviews from 6 teams",
+        "Stakeholders of 0 of 0 invited teams, Employee interviews from 6 teams",
       milestones: [
         {
           date: "2026-10-12",
           title: "Talk src.conversations.board",
           to: "src.conversations.board",
         },
-        {
-          date: "2026-10-12",
-          title: "Payables interviewed",
-          to: "team-payables",
-        },
         { date: "2026-10-13", title: "Kickoff", to: "src-kickoff" },
       ],
+      vision: {
+        timeline: ["src.conversations.board", "src-kickoff", "src-strategy"],
+        sources: ["src.conversations.board", "src-kickoff", "src-strategy"],
+      },
     });
   });
 });

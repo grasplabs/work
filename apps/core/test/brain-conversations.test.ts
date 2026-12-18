@@ -1297,12 +1297,12 @@ describe("the conversations an admin adds, as a member reads them", () => {
       pools: [
         {
           id: poolId,
-          title: `Interviews with Zeta ${tag}, Alpha ${tag}`,
+          title: `Interviews with Zeta ${tag}`,
           teamIds: [zeta, alpha],
         },
         {
           id: poolId,
-          title: `Interviews with Alpha ${tag}, Zeta ${tag}`,
+          title: `Interviews with Alpha ${tag}`,
           teamIds: [alpha, zeta],
         },
       ],
@@ -1314,7 +1314,7 @@ describe("the conversations an admin adds, as a member reads them", () => {
     });
   });
 
-  it("pool a team's conversations as one, whatever other teams each names, named by them all in an order of their own", async () => {
+  it("pool a team's conversations as one, whatever other teams each names, titled by its own team alone", async () => {
     const [admin, member] = await Promise.all([
       signedInApi(idp, "admin"),
       signedInApi(idp, "user"),
@@ -1372,7 +1372,7 @@ describe("the conversations an admin adds, as a member reads them", () => {
         {
           id: poolId,
           kind: "interview",
-          title: `Interviews with Payables ${tag}, HR ${tag}, Legal ${tag}`,
+          title: `Interviews with Payables ${tag}`,
           date: monday,
           step: 2,
           interviewee: "employee",
@@ -1402,7 +1402,11 @@ describe("the conversations an admin adds, as a member reads them", () => {
       id: string,
       kind: "interview" | "chat",
       date: string,
-      fields: { step?: 1 | 2; interviewee?: "stakeholder" | "employee" }
+      fields: {
+        step?: 1 | 2;
+        interviewee?: "stakeholder" | "employee";
+        teamIds?: string[];
+      }
     ): BrainRecordInput => ({
       type: "source",
       id,
@@ -1410,15 +1414,19 @@ describe("the conversations an admin adds, as a member reads them", () => {
       title: `Talk ${id}`,
       date,
       who: "Controller",
-      ...fields,
       teamIds: [ids.team],
+      ...fields,
     });
     const board = [`board-a-${tag}`, `board-b-${tag}`];
     const team = [`emp-${tag}`, `lead-${tag}`, `unsaid-${tag}`];
     const chat = `chat-${tag}`;
+    // The board's, speaking for no team: its pool names none.
+    const teamless = `board-none-${tag}`;
     await admin.api.brain.addRecords([
       ...records,
       { type: "candidate", id: candidate, name: "Paying invoices" },
+      talk(teamless, "interview", day, { step: 1, teamIds: [] }),
+      said(`st-none-${tag}`, teamless, ids.team, candidate),
       // The board, in step 1, in weeks 42 and 41.
       talk(board[0] ?? "", "interview", day, { step: 1 }),
       talk(board[1] ?? "", "interview", "2026-10-07", { step: 1 }),
@@ -1443,12 +1451,18 @@ describe("the conversations an admin adds, as a member reads them", () => {
       admin.api.brain.read(),
     ]);
     const { sources, statements } = ofTeam(asMember, ids.team);
+    const poolOf = (statement: string) =>
+      asMember.sources.find(
+        ({ id }) =>
+          id === statements.find((each) => each.id === statement)?.sourceId
+      );
     expect({
       sources,
       // Which of them each conversation's statement names.
-      pools: statements.map(({ sourceId }) =>
-        sources.findIndex(({ id }) => id === sourceId)
-      ),
+      pools: statements
+        .filter(({ id }) => id !== `st-none-${tag}`)
+        .map(({ sourceId }) => sources.findIndex(({ id }) => id === sourceId)),
+      teamless: poolOf(`st-none-${tag}`)?.title,
     }).toStrictEqual({
       sources: [
         // Dated by its own first week, not the team's interviews'.
@@ -1478,6 +1492,7 @@ describe("the conversations an admin adds, as a member reads them", () => {
         },
       ],
       pools: [0, 0, 1, 1, 1, 2],
+      teamless: "Board interviews",
     });
     // An admin reads each as added.
     expect(

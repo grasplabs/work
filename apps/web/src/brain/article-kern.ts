@@ -64,10 +64,7 @@ const trailingNumber = /\d+$/u;
 const intervieweeOf = (source: Source): Interviewee => {
   const stakeholder = source.interviewee === "stakeholder";
   const role = source.who ?? "";
-  const label =
-    stakeholder || source.interviewee === undefined
-      ? role
-      : (source.title.split(": ").at(-1) ?? role);
+  const label = stakeholder ? role : (source.title.split(": ").at(-1) ?? role);
   const number = trailingNumber.exec(label)?.[0] ?? "";
   return {
     sourceId: source.id,

@@ -63,7 +63,8 @@ import { mondayOf } from "./onboarding/rules.ts";
 // - Who spoke for which team: a conversation's first team is the team it
 //   was with (the web's handovers and a chat's thinking read it so), so a
 //   pool keeps it first, and every other team any of its conversations
-//   names after it, sorted and each once, never one of them first. Two
+//   names after it, sorted and each once, never one of them first, and
+//   its title names that team alone, never one it only names. Two
 //   conversations that spoke from different sides stay two pools. One whose speaker's
 //   team is gone (`speakerTeamMissing`, a replaced kickoff's) speaks for
 //   the rest, none of them its speaker's: it pools apart, saying so, and
@@ -167,17 +168,20 @@ const poolIdOf = async (source: Source): Promise<string> => {
   return `src.conversations.${hash.slice(0, 32)}`;
 };
 
-/** What a pool of `kind` is called: what it holds, and the teams it speaks for. */
-const poolTitle = (
-  kind: Source["kind"],
-  teamIds: readonly string[],
-  teams: readonly Team[]
-): string => {
-  const what = kind === "chat" ? "Chats" : "Interviews";
-  const names = teamIds.flatMap(
-    (id) => teams.find((team) => team.id === id)?.name ?? []
-  );
-  return names.length === 0 ? what : `${what} with ${names.join(", ")}`;
+/**
+ * What the pool `source` reads in is called: what it holds, and the team
+ * its speaker spoke for (`speakerTeamIdOf`), never another it names, which
+ * would read as who spoke there. With no speaker's team, or theirs gone
+ * (`speakerTeamMissing`), it names none.
+ */
+const poolTitle = (source: Source, teams: readonly Team[]): string => {
+  const what = source.kind === "chat" ? "Chats" : "Interviews";
+  const speaker = speakerTeamIdOf(source);
+  const name = teams.find((team) => team.id === speaker)?.name;
+  if (name !== undefined) {
+    return `${what} with ${name}`;
+  }
+  return isBoardInterview(source) ? "Board interviews" : what;
 };
 
 /**
@@ -206,7 +210,7 @@ const poolOf = (
   return {
     id,
     kind: first.kind,
-    title: poolTitle(first.kind, teamIds, teams),
+    title: poolTitle(first, teams),
     date,
     ...(isBoardInterview(first) ? { step: 1 as const } : {}),
     ...(first.kind === "interview" && !isBoardInterview(first)

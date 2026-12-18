@@ -20,6 +20,7 @@ import type {
 } from "@grasp-os/shared/brain";
 import {
   heardOn,
+  inHistoryOrder,
   isBoardInterview,
   speakerTeamIdOf,
 } from "@grasp-os/shared/brain";
@@ -723,7 +724,9 @@ const directoryRows = (ws: Workspace, source: Source): TeamRow[] => {
   const at = imports.get(source.id) ?? -1;
   const rank = (count: TeamCount): number => imports.get(count.sourceId) ?? -1;
   return ws.teams.flatMap((team): TeamRow[] => {
-    const then = team.counts.filter((each) => each.date <= source.date);
+    const then = inHistoryOrder(team.counts).filter(
+      (each) => each.date <= source.date
+    );
     const own = then.findLast((each) => each.sourceId === source.id);
     const previous = then
       .filter((each) => rank(each) >= 0 && rank(each) < at)
@@ -855,8 +858,18 @@ export const interviewsFor = (ws: Workspace, team: Team): Source[] =>
       spokenFor(source, team.id)
   );
 
+/**
+ * Whether `source` belongs to step 1, the Vision page: a conversation only where it is the board's
+ * (`isBoardInterview`), so a team's interview or a chat of step 1 reads with the teams', for an
+ * admin as for a member, who reads it in its team's pool; any other source by its step.
+ */
+const isStepOne = (source: Source): boolean =>
+  source.kind === "interview" || source.kind === "chat"
+    ? isBoardInterview(source)
+    : source.step === 1;
+
 /** The brain has two steps; anything that came in later adds to the inventory of step 2. */
-const brainStep = (source: Source): NoteStep => (source.step === 1 ? 1 : 2);
+const brainStep = (source: Source): NoteStep => (isStepOne(source) ? 1 : 2);
 
 /** The dated moments in a workflow's life, for the notes that lead to it. */
 const workflowEvents = (flow: Workflow): NoteEvent[] => {
@@ -1160,13 +1173,15 @@ const companyDraft = (cx: Context): Draft => {
   });
   const allInterviewed =
     invited.length > 0 && interviewed.length === invited.length;
+  const teamIds = new Set(ws.teams.map((team) => team.id));
   const employeeTeams = unique(
     brainSources.flatMap((source) => {
       const teamId = speakerTeamIdOf(source);
       return source.kind === "interview" &&
         !isBoardInterview(source) &&
         source.interviewee !== "stakeholder" &&
-        teamId !== undefined
+        teamId !== undefined &&
+        teamIds.has(teamId)
         ? [teamId]
         : [];
     })
@@ -1243,7 +1258,7 @@ const companyDraft = (cx: Context): Draft => {
 /** Step 1: the Vision page. Its points are filled once goals and teams are notes, so their titles are known. */
 const visionDraft = (cx: Context): Draft => {
   const { vision } = cx.ws;
-  const stepOne = cx.brainSources.filter((source) => source.step === 1);
+  const stepOne = cx.brainSources.filter(isStepOne);
   return {
     id: VISION,
     kind: "vision",
