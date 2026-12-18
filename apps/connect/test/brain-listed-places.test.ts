@@ -10,7 +10,13 @@ import { brainListingDayMs } from "../src/brain-listings.ts";
 import { pollTimeoutMs } from "../src/declared-events.ts";
 import { requestsPerSync } from "../src/events.ts";
 import { syncIndex } from "../src/sync-index.ts";
-import { auditEvents, connectWith, someone, classesNow } from "./connect.ts";
+import {
+  auditEvents,
+  connectWith,
+  someone,
+  classesNow,
+  trackRunners,
+} from "./connect.ts";
 import {
   samplePlacesHeader,
   samplePlacesHost,
@@ -412,6 +418,50 @@ describe("the Brain's places a personal connection's account lists", () => {
       resumed: ["/v1/folders?from=2"],
       ended: whole(["inbox", "sent"], 2),
       endedSources: [`${folders}:inbox`, `${folders}:sent`],
+    });
+  });
+
+  it("skips a queued listing another sync finished while the first account was being listed", async () => {
+    const first = await connected("personal", "first-key");
+    const second = await connected("personal", "second-key");
+    // Both will be due, the never-listed account first. Finishing the
+    // second listing changes its generation but leaves its cursor null.
+    await syncBrain([second]);
+    later(brainListingDayMs);
+    const held = { asked: false, released: false };
+    folderPages = {
+      "first-key": { "": { folders: [], next: null, held } },
+    };
+    const { via, loads } = trackRunners();
+    const before = sent.length;
+    const stalled = via.syncBrainSources({
+      connections: [first, second],
+      range: { after: null, through: first > second ? first : second },
+      syncs: [folders],
+      dropped: [],
+    });
+    try {
+      while (!held.asked) {
+        // oxlint-disable-next-line no-await-in-loop -- until the first listing reaches the app
+        await scheduler.wait(5);
+      }
+      await syncBrain([second]);
+    } finally {
+      held.released = true;
+    }
+    const { listed, next } = await stalled;
+    expect({
+      versions: Object.fromEntries(
+        listed.map(({ connectionId, version }) => [connectionId, version])
+      ),
+      requests: folderReads(before),
+      loads: loads(),
+      left: next?.left,
+    }).toStrictEqual({
+      versions: { [first]: 1, [second]: 2 },
+      requests: ["/v1/folders", "/v1/folders"],
+      loads: { kept: 0, fresh: 1 },
+      left: requestsPerSync - 4,
     });
   });
 

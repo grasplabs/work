@@ -563,9 +563,17 @@ const checkModelFiles = async (
   reader: Reader,
   manifest: ReleaseManifest
 ): Promise<void> => {
+  // Different names can share a content address. Read each head once per
+  // attempt, but check every reference against it.
+  const heads = new Map<string, StoredObject | null>();
   for (const file of manifest.modelFiles) {
-    // oxlint-disable-next-line no-await-in-loop -- a few files
-    const problem = storedModelFileProblem(file, await reader.head(file.r2Key));
+    let head = heads.get(file.r2Key);
+    if (head === undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- a few files
+      head = await reader.head(file.r2Key);
+      heads.set(file.r2Key, head);
+    }
+    const problem = storedModelFileProblem(file, head);
     if (problem !== undefined) {
       throw new ImportRefusedError(
         "blob_mismatch",
