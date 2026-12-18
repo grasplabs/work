@@ -100,7 +100,9 @@ const isSmallIco = (bytes: Uint8Array): boolean => {
       return false;
     }
     const image = bytes.subarray(start, end);
-    if (!isSmallPng(image) && !isSmallBitmap(image)) {
+    // A PNG's frames may be told of past the end its entry gives.
+    const isStill = !imageAnimated(bytes.subarray(start), "image/png");
+    if (!(isSmallPng(image) && isStill) && !isSmallBitmap(image)) {
       return false;
     }
   }

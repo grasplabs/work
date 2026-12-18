@@ -54,7 +54,11 @@ export class ImageCache {
     return logo;
   }
 
-  /** Evict expired results, then the oldest until the new one fits. */
+  /**
+   * Evict expired results, then the oldest until the new one fits: while only
+   * room in bytes is short, images alone, as a miss or a load under way holds
+   * none.
+   */
   #keep(key: string, value: KeptImage): void {
     const now = Date.now();
     let bytes = value.logo?.bytes.byteLength ?? 0;
@@ -66,11 +70,14 @@ export class ImageCache {
       }
     }
     for (const [each, { logo }] of this.#kept) {
-      if (bytes <= this.#maxBytes && this.#kept.size < maxEntries) {
+      const full = this.#kept.size >= maxEntries;
+      if (!full && bytes <= this.#maxBytes) {
         break;
       }
-      this.#kept.delete(each);
-      bytes -= logo?.bytes.byteLength ?? 0;
+      if (full || logo !== null) {
+        this.#kept.delete(each);
+        bytes -= logo?.bytes.byteLength ?? 0;
+      }
     }
     this.#kept.set(key, value);
   }

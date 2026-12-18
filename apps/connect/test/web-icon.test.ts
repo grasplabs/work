@@ -127,6 +127,33 @@ describe("the icon of a page a search found", () => {
     expect(http).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps that a site has none while larger icons push each other out", async () => {
+    const connect = connectWith(cloudflare);
+    const large = new Uint8Array(128 * 1024);
+    large.set(png);
+    const http = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(
+        async (asked) =>
+          await Promise.resolve(
+            asked instanceof URL && asked.hostname === "none.example.com"
+              ? new Response(null, { status: 404 })
+              : new Response(large)
+          )
+      );
+    const none = await signed("https://none.example.com/favicon.ico");
+    await connect.webIcon(none);
+    for (let site = 0; site < 34; site += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another, so the oldest goes first
+      await connect.webIcon(
+        // oxlint-disable-next-line no-await-in-loop -- the same
+        await signed(`https://site-${site}.example.com/favicon.ico`)
+      );
+    }
+    await connect.webIcon(none);
+    expect(http).toHaveBeenCalledTimes(35);
+  });
+
   it("has a token its source may hold, however much of its address is escaped", async () => {
     const start = "https://www.example.com/?";
     const address = start + "\\".repeat(webIconUrlMaxLength - start.length);
@@ -208,6 +235,8 @@ describe("the icon of a page a search found", () => {
     };
     const cutShort = icoOf(png);
     new DataView(cutShort.buffer).setUint32(14, 5000, true);
+    const hidden = icoOf(animated);
+    new DataView(hidden.buffer).setUint32(14, 33, true);
     const intoDirectory = icoOf(png);
     new DataView(intoDirectory.buffer).setUint32(18, 0, true);
     const types: string[] = [];
@@ -222,6 +251,7 @@ describe("the icon of a page a search found", () => {
       icoOf(),
       icoOf(gif),
       icoOf(animated),
+      hidden,
       icoOf(...Array.from({ length: 33 }, () => bitmapOf(16))),
       cutShort,
       intoDirectory,
@@ -235,7 +265,7 @@ describe("the icon of a page a search found", () => {
     expect(types).toStrictEqual([
       "image/png",
       "image/x-icon",
-      ...Array.from({ length: 14 }, () => "none"),
+      ...Array.from({ length: 15 }, () => "none"),
     ]);
   });
 
