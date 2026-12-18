@@ -1231,6 +1231,7 @@ describe("a chat's own page", () => {
       queues: false,
       alreadyQueued: 0,
       key: "key-b",
+      asked: "",
       owner: "a box no longer here",
       restoreInBox: true,
       state: { failed: "Refused." },

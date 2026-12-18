@@ -2,7 +2,7 @@ import { chatSubjectKinds } from "@grasp-os/shared/subject";
 import type { ChatSubject, ChatSubjectKind } from "@grasp-os/shared/subject";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouteContext } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { loadFromCore } from "../load-from-core.tsx";
@@ -11,6 +11,8 @@ import { useCore } from "../use-core.ts";
 import { setActiveChat, useAfresh } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { useFollowedChat } from "./chat-watch.ts";
+import { giveNewDraft } from "./drafts.ts";
+import type { ChatView } from "./follow-chat.ts";
 
 // What Grasp's one chat is about on a page (global-chat.tsx): by default
 // the person's open chat, carried from page to page; where an App or a
@@ -67,12 +69,35 @@ export const subjectOf = (slot: ChatSlot): ChatSubject | undefined => {
 };
 
 /**
+ * Whether the chat this tab kept in `slot` from before the page loaded
+ * isn't about its subject, as core says now (`view`): an older release may
+ * have put it there. One with nothing asked in it yet may still become so.
+ */
+export const strays = (
+  slot: ChatSlot,
+  { loaded, stale, binding, messages }: ChatView
+): boolean => {
+  if (
+    subjectOf(slot) === undefined ||
+    !loaded ||
+    stale === true ||
+    binding === undefined
+  ) {
+    return false;
+  }
+  return binding.about === null
+    ? messages.length > 0
+    : slotOf(binding.about) !== slot;
+};
+
+/**
  * Asks core for the subject's chat while its slot (`slot`) holds none
  * (`chatId`), and keeps it there: whether it is looking, why not when core
  * couldn't say, and a way to ask again. Nothing for the person's own
  * slot, one left to start afresh, or a subject core has no chat about yet:
  * its next question starts one. Nor yet while a chat the address handed
- * over is checked (`handing`), which may be the one.
+ * over is checked (`handing`), which may be the one. What was typed for
+ * the subject meanwhile goes to the chat found.
  */
 export const useSubjectChat = (
   slot: ChatSlot,
@@ -84,6 +109,8 @@ export const useSubjectChat = (
   retry: () => void;
 } => {
   const core = useCore();
+  const { identity } = useRouteContext({ from: "/_shell" });
+  const { userId } = identity;
   const [failure, setFailure] = useState<{
     slot: ChatSlot;
     read: Loaded<unknown>;
@@ -92,6 +119,10 @@ export const useSubjectChat = (
   const [attempt, setAttempt] = useState(0);
   // The slot whose subject core has no chat for yet.
   const [none, setNone] = useState<ChatSlot>();
+  // It had one since: should that one go, core is asked again.
+  if (none === slot && chatId !== undefined) {
+    setNone(undefined);
+  }
   // Left to start afresh: the next question starts its chat.
   const afresh = useAfresh(slot);
   useEffect(() => {
@@ -119,6 +150,7 @@ export const useSubjectChat = (
       if (last === undefined) {
         setNone(slot);
       } else {
+        giveNewDraft(userId, slot, last.id);
         setActiveChat(last.id, slot);
       }
     };
@@ -127,7 +159,7 @@ export const useSubjectChat = (
       live = false;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `attempt` says when to ask again
-  }, [core, slot, chatId, afresh, handing, attempt]);
+  }, [core, userId, slot, chatId, afresh, handing, attempt]);
   const subject = subjectOf(slot);
   const shownFailure =
     failure !== undefined && failure.slot === slot && chatId === undefined
@@ -158,6 +190,8 @@ export const useSubjectChat = (
  */
 export const useHandedOver = (handedOver: string | undefined): boolean => {
   const navigate = useNavigate();
+  const { identity } = useRouteContext({ from: "/_shell" });
+  const { userId } = identity;
   const { view, failure, gone } = useFollowedChat(handedOver);
   // As core has it now, never as the tab last saw it: a chat about nothing
   // then may have made something since.
@@ -170,6 +204,9 @@ export const useHandedOver = (handedOver: string | undefined): boolean => {
       return;
     }
     if (told) {
+      if (home !== "chat") {
+        giveNewDraft(userId, home, handedOver);
+      }
       setActiveChat(handedOver, home);
     }
     void navigate({
@@ -177,6 +214,6 @@ export const useHandedOver = (handedOver: string | undefined): boolean => {
       search: (held: Record<string, unknown>) => ({ ...held, chat: undefined }),
       replace: true,
     });
-  }, [navigate, handedOver, settled, told, home]);
+  }, [navigate, userId, handedOver, settled, told, home]);
   return handedOver !== undefined && !settled;
 };

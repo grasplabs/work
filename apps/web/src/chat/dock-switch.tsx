@@ -3,7 +3,7 @@ import { ArrowLeftIcon, ArrowRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouteContext } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
 
 import { useWorkspaceSearch, versionSearch } from "../apps/workspace-search.ts";
@@ -12,6 +12,7 @@ import { showOwnChat, showPageChat, useActiveChat } from "./active-chat.ts";
 import type { ShownPage } from "./active-chat.ts";
 import { useChatList } from "./chat-list.ts";
 import { subjectOf } from "./chat-subject.ts";
+import { useHasNewDraft } from "./drafts.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import { readingStyles } from "./reading.stylex.ts";
 
@@ -36,8 +37,11 @@ const styles = stylex.create({
   action: { maxWidth: "100%" },
 });
 
-/** Back to the person's own chat `chatId`, by its title where the list has it. */
-const BackToOwn = ({ chatId }: { chatId: string }) => {
+/**
+ * Back to the person's own chat `chatId`, by its title where the list has
+ * it; none: to what they typed or picked for a new one.
+ */
+const BackToOwn = ({ chatId }: { chatId: string | undefined }) => {
   const { t } = useLingui();
   const title = useChatList().chats.find(({ id }) => id === chatId)?.title;
   return (
@@ -89,6 +93,8 @@ export const DockSwitch = ({ inColumn }: { inColumn: boolean }) => {
   const { t } = useLingui();
   const { slot, page, home } = useGlobalChat();
   const own = useActiveChat("chat");
+  const { identity } = useRouteContext({ from: "/_shell" });
+  const drafted = useHasNewDraft(identity.userId, "chat");
   const row = stylex.props(
     styles.row,
     inColumn && readingStyles.column,
@@ -98,11 +104,12 @@ export const DockSwitch = ({ inColumn }: { inColumn: boolean }) => {
     return null;
   }
   if (slot === page.slot) {
-    return own === undefined || own === home.chatId ? null : (
+    const back = own === undefined ? drafted : own !== home.chatId;
+    return back ? (
       <div {...row}>
         <BackToOwn chatId={own} />
       </div>
-    );
+    ) : null;
   }
   const { name } = page;
   return (

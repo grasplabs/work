@@ -206,6 +206,20 @@ export const useDraft = (
 export const useDraftFiles = (key: string): readonly PendingFile[] =>
   useSyncExternalStore(subscribe, () => draftFilesAt(key));
 
+/** Whether nothing is typed or picked for the draft at `key`. */
+export const isEmptyAt = (key: string): boolean =>
+  draftAt(key).text.trim() === "" && draftFilesAt(key).length === 0;
+
+/**
+ * Whether `userId` has something typed or picked for the next chat in
+ * `slot`, followed as it changes.
+ */
+export const useHasNewDraft = (userId: string, slot: string): boolean =>
+  useSyncExternalStore(
+    subscribe,
+    () => !isEmptyAt(draftKeyOf(userId, undefined, slot))
+  );
+
 /**
  * Moves what is left of `userId`'s draft for the next chat in `slot` to
  * the chat a question just made there (`chatId`): words typed and files
@@ -228,6 +242,38 @@ export const moveNewDraft = (
     keepDraftFiles(from, noDraftFiles);
     keepDraftFiles(to, files);
   }
+};
+
+/**
+ * Gives chat `chatId`, found for `slot`, what `userId` typed there before
+ * it was found. A chat with a draft of its own keeps that one.
+ */
+export const giveNewDraft = (
+  userId: string,
+  slot: string,
+  chatId: string
+): void => {
+  if (isEmptyAt(draftKeyOf(userId, chatId, slot))) {
+    moveNewDraft(userId, slot, chatId);
+  }
+};
+
+/** Forgets the draft of chat `chatId`, its words and its files: it was deleted. */
+export const forgetChatDraft = (chatId: string): void => {
+  const isIts = (key: string): boolean => key.endsWith(`.${chatId}`);
+  for (const kept of [read, draftFiles]) {
+    for (const key of kept.keys()) {
+      if (isIts(key)) {
+        kept.delete(key);
+      }
+    }
+  }
+  forgetStoredUnder(
+    () => localStorage,
+    prefix,
+    (key) => !isIts(key)
+  );
+  told();
 };
 
 /**

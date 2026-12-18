@@ -6,6 +6,7 @@ import { forgetThinking } from "../brain/thinking/log.ts";
 import { forgetPlans } from "./app-plan.ts";
 import { resetChatLayout } from "./chat-layout.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
+import { forgetChatDraft } from "./drafts.ts";
 
 // The person's open chats in this tab: `chat`, the one Grasp's chat
 // carries on from page to page (global-chat.tsx), so what is asked there
@@ -81,7 +82,8 @@ interface Shown {
   page?: ShownPage | undefined;
   /**
    * Whether a question asked in the person's own chat says they have the
-   * page's subject open: until they say not to, on this page alone.
+   * page's subject open: until they say not to, and then not again before
+   * they open something else, whichever chat the dock turns to meanwhile.
    */
   viewing: boolean;
 }
@@ -111,10 +113,20 @@ const read = (slot: ChatSlot): string | undefined => {
 /** Each slot's open chat, read from the tab's storage when first asked. */
 const active = new Map<ChatSlot, string | undefined>();
 
+/**
+ * The slots whose chat is the one storage held as this page loaded, which
+ * an older release may have put there: nobody here said what it is about.
+ */
+const restored = new Set<ChatSlot>();
+
 /** What `slot` holds: a chat's ID, `afresh`, or nothing. */
 const heldIn = (slot: ChatSlot): string | undefined => {
   if (!active.has(slot)) {
-    active.set(slot, read(slot));
+    const kept = read(slot);
+    active.set(slot, kept);
+    if (kept !== undefined) {
+      restored.add(slot);
+    }
   }
   return active.get(slot);
 };
@@ -134,8 +146,12 @@ export const setActiveChat = (
   slot: ChatSlot
 ): void => {
   if (chatId === heldIn(slot)) {
+    if (restored.delete(slot)) {
+      notify();
+    }
     return;
   }
+  restored.delete(slot);
   active.set(slot, chatId);
   try {
     if (chatId === undefined) {
@@ -152,9 +168,11 @@ export const setActiveChat = (
 /**
  * Forgets chat `chatId` wherever the tab holds it open: in the person's
  * slot or a subject's, as after it was deleted, so the next question
- * there starts afresh (a subject's slot asks core for its chat again).
+ * there starts afresh (a subject's slot asks core for its chat again),
+ * and what was typed and picked for it (drafts.ts).
  */
 export const forgetChat = (chatId: string): void => {
+  forgetChatDraft(chatId);
   for (const slot of new Set<ChatSlot>([
     "chat",
     ...active.keys(),
@@ -219,6 +237,13 @@ export const useAfresh = (slot: ChatSlot): boolean =>
 export const useActiveChat = (slot?: ChatSlot): string | undefined =>
   useSyncExternalStore(subscribe, () => activeIn(slot ?? shown.slot));
 
+/** Whether `slot` holds the chat it held as this page loaded (`restored`). */
+export const useRestored = (slot: ChatSlot): boolean =>
+  useSyncExternalStore(
+    subscribe,
+    () => heldIn(slot) !== undefined && restored.has(slot)
+  );
+
 /** The slot Grasp's chat shows. */
 export const useShownSlot = (): ChatSlot =>
   useSyncExternalStore(subscribe, () => shown.slot);
@@ -265,25 +290,25 @@ export const showPage = (page: ShownPage): void => {
   show({
     slot: page.at === "building" ? page.slot : "chat",
     page,
-    viewing: true,
+    viewing: before?.slot === page.slot ? shown.viewing : true,
   });
 };
 
 /** Turns Grasp's chat to the own chat of what the page is about, `slot`; nothing on any other page. */
 export const showPageChat = (slot: ChatSlot): void => {
   if (shown.page?.slot === slot && shown.slot !== slot) {
-    show({ ...shown, slot, viewing: true });
+    show({ ...shown, slot });
   }
 };
 
 /** Turns Grasp's chat back to the person's own, beside a page about something. */
 export const showOwnChat = (): void => {
   if (shown.page !== undefined && shown.slot !== "chat") {
-    show({ ...shown, slot: "chat", viewing: true });
+    show({ ...shown, slot: "chat" });
   }
 };
 
-/** Questions in the person's own chat no longer say what they have open, until they go to another page. */
+/** Questions in the person's own chat no longer say what they have open, until they open something else. */
 export const stopViewing = (): void => {
   if (shown.viewing) {
     show({ ...shown, viewing: false });

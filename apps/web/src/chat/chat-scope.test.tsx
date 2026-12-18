@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { agentErrors } from "@grasp-os/shared/agent";
 import type { App } from "@grasp-os/shared/apps";
 import type {
   ChatListUpdate,
@@ -33,6 +34,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { AppStart } from "../apps/app-start.tsx";
 import { validateWorkspaceSearch } from "../apps/workspace-search.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { withSessionOn } from "../test-core.ts";
@@ -43,7 +45,7 @@ import { openChat, resetChatLayout } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { ChatPanel } from "./chat-panel.tsx";
 import { slotOf } from "./chat-subject.ts";
-import { forgetDrafts } from "./drafts.ts";
+import { forgetDrafts, keepDraft } from "./drafts.ts";
 import {
   GlobalChatProvider,
   useChatAbout,
@@ -59,8 +61,10 @@ import { typeInPrompt } from "./test-typing.ts";
 // App that doesn't say so, or lets its label be taken away; a question
 // that says what the person has open after they said not to; an App's page
 // that takes their own chat away as they only look, or never gives it
-// back; a file picked for one chat sent in another; and a link that makes
-// a chat about nothing an App's.
+// back; a file picked for one chat sent in another; a link that makes
+// a chat about nothing an App's, or one the tab kept from before; an App
+// given a second chat while its own is being found; and a question pressed
+// or failed in one chat that is lost, or goes to another.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -80,13 +84,15 @@ const identity: Identity = {
 const invoices: ChatSubject = { kind: "app", id: "invoices" };
 const invoicesSlot = slotOf(invoices);
 
-/** The person's chats: their own, about nothing, and the one about the App. */
+/** The person's chats: their own, about nothing, the one about the App, and one that set up an agent. */
 const own = "chat-own";
 const builder = "chat-builder";
+const setup = "chat-setup";
 
 const titles: Record<string, string> = {
   [own]: "Quarterly numbers",
   [builder]: "Invoice desk",
+  [setup]: "Scout",
 };
 
 const summaryOf = (id: string): ChatSummary => ({
@@ -97,8 +103,8 @@ const summaryOf = (id: string): ChatSummary => ({
   running: false,
   waiting: false,
   unread: false,
-  make: null,
-  madeAgentId: null,
+  make: id === setup ? { kind: "agent", toolClasses: [] } : null,
+  madeAgentId: id === setup ? "scout" : null,
   archived: false,
   about: id === builder ? invoices : null,
   planMode: false,
@@ -147,6 +153,9 @@ const updateOf = (
   },
 });
 
+/** An App with no page yet: it asks what it should do (apps/app-start.tsx). */
+const pageless = "pageless";
+
 let root: Root | undefined;
 
 const settled = async (): Promise<void> => {
@@ -183,7 +192,12 @@ const WorkspacePage = () => {
     at: env === "live" ? "live" : "building",
     handedOver: chat,
   });
-  return <ChatPanel />;
+  return (
+    <>
+      {app === pageless ? <AppStart app={app} /> : null}
+      <ChatPanel />
+    </>
+  );
 };
 
 /** A workflow's page, as its builders have it: its canvas, or its runs. */
@@ -210,9 +224,24 @@ const ChatsPage = () => {
   );
 };
 
-/** The app at `address`, and the questions core was sent. */
-const opened = async (address: string) => {
+/** How core answers, where a test says otherwise. */
+interface Answers {
+  /** Asking for an App's own chats. */
+  forSubject?: (subject: ChatSubject) => Promise<ChatSummary[]>;
+  /** Taking each question, before it does. */
+  taking?: () => Promise<void>;
+}
+
+/** The app at `address`, the questions core was sent, and where each file went. */
+const opened = async (
+  address: string,
+  {
+    forSubject = async () => await Promise.resolve([summaryOf(builder)]),
+    taking,
+  }: Answers = {}
+) => {
   const sent: { chatId: string; question: ChatQuestion }[] = [];
+  const attached: { chatId: string; name: string }[] = [];
   /** Who follows each chat, and hears of each question core took in it. */
   const follows = new Map<string, (update: ChatUpdate) => void>();
   const chats = {
@@ -220,7 +249,7 @@ const opened = async (address: string) => {
     offered: async () =>
       await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
     agents: async () => await Promise.resolve([]),
-    listForSubject: async () => await Promise.resolve([summaryOf(builder)]),
+    listForSubject: forSubject,
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       onUpdate({
         kind: "first",
@@ -230,11 +259,17 @@ const opened = async (address: string) => {
       });
       return await Promise.withResolvers<never>().promise;
     },
-    attachFile: async (_chatId: string, file: { name: string }) =>
-      await Promise.resolve({ id: file.name, name: file.name, type: "csv" }),
+    attachFile: async (chatId: string, file: { name: string }) => {
+      attached.push({ chatId, name: file.name });
+      return await Promise.resolve({
+        id: file.name,
+        name: file.name,
+        type: "csv",
+      });
+    },
     send: async (chatId: string, question: ChatQuestion) => {
       sent.push({ chatId, question });
-      await Promise.resolve();
+      await taking?.();
       follows.get(chatId)?.(updateOf(chatId, sent.length + 1, question));
     },
     summary: async (id: string) => await Promise.resolve(summaryOf(id)),
@@ -256,6 +291,12 @@ const opened = async (address: string) => {
           await Promise.resolve([appNamed("invoices", "Invoices")]),
       },
       workflowResources: { list: async () => await Promise.resolve([]) },
+      connections: {
+        agent: async (id: string) =>
+          await Promise.resolve({ id, name: "Scout" }),
+        list: async () => await Promise.resolve([]),
+        catalog: async () => await Promise.resolve({ entries: [] }),
+      },
     }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
@@ -324,6 +365,7 @@ const opened = async (address: string) => {
   await settled();
   return {
     sent,
+    attached,
     at: () => router.state.location.href,
     go: async (to: string) => {
       await act(async () => {
@@ -563,5 +605,249 @@ describe("what Grasp's chat is about", () => {
       own,
       shown: builder,
     });
+  });
+
+  it("never asks a question that failed in one chat again in another: the same words there are a new question, with its files, for a chat of its own", async () => {
+    setActiveChat(undefined, "chat");
+    let refuses = true;
+    const { sent, attached, go } = await opened("/apps/fresh", {
+      forSubject: async () => await Promise.resolve([]),
+      taking: async () => {
+        await Promise.resolve();
+        if (refuses) {
+          refuses = false;
+          throw agentErrors.create("agent.busy");
+        }
+      },
+    });
+    await asked("Use these rows");
+    // The person's own next chat, with nothing asked in it yet either.
+    await go("/apps/fresh?env=live");
+    await act(async () => {
+      seen.chat?.composer.onAttach([new File(["a,b"], "for-me.csv")]);
+      await Promise.resolve();
+    });
+    await asked("Use these rows");
+    // Back where it failed, it is still the one that failed.
+    await go("/apps/fresh");
+    await act(async () => {
+      document
+        .querySelector('[role="textbox"]')
+        ?.closest("form")
+        ?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settled();
+    const [failed, mine, again] = sent;
+
+    expect({
+      asked: sent.map(({ question }) => question.text),
+      sameChat: mine?.chatId === failed?.chatId,
+      sameKey: mine?.question.key === failed?.question.key,
+      about: mine?.question.about,
+      attached,
+      again: {
+        chat: again?.chatId === failed?.chatId,
+        key: again?.question.key === failed?.question.key,
+      },
+    }).toStrictEqual({
+      asked: ["Use these rows", "Use these rows", "Use these rows"],
+      sameChat: false,
+      sameKey: false,
+      about: undefined,
+      attached: [{ chatId: mine?.chatId, name: "for-me.csv" }],
+      again: { chat: true, key: true },
+    });
+  });
+
+  it("lets go of a chat the tab kept as an App's that isn't about it, once core says so, and finds the App's own", async () => {
+    const stored: ChatSubject = { kind: "app", id: "stored-unbound" };
+    const other: ChatSubject = { kind: "app", id: "stored-other" };
+    sessionStorage.setItem(`grasp.chat.slot.${slotOf(stored)}`, own);
+    sessionStorage.setItem(`grasp.chat.slot.${slotOf(other)}`, builder);
+    const looked: string[] = [];
+    const { sent, go } = await opened(`/apps/${stored.id}`, {
+      forSubject: async ({ id }) => {
+        looked.push(id);
+        return await Promise.resolve([]);
+      },
+    });
+    const unbound = {
+      chat: seen.chat?.chatId,
+      kept: sessionStorage.getItem(`grasp.chat.slot.${slotOf(stored)}`),
+    };
+    await asked("Add a due date");
+    await go(`/apps/${other.id}`);
+
+    expect({
+      unbound,
+      looked,
+      started: sent.map(({ chatId, question }) => ({
+        new: chatId !== own,
+        about: question.about,
+      })),
+      other: activeChat(slotOf(other)),
+      mine: activeChat("chat"),
+    }).toStrictEqual({
+      unbound: { chat: undefined, kept: null },
+      looked: [stored.id, other.id],
+      started: [{ new: true, about: stored }],
+      other: undefined,
+      mine: own,
+    });
+  });
+
+  it("names the agent its chat set up as a label nothing takes away, which leads to its page from anywhere but there", async () => {
+    setActiveChat(setup, "chat");
+    const { go } = await opened("/agents/ledger");
+    const elsewhere = labels();
+    await go("/agents/scout");
+
+    expect({ elsewhere, onItsPage: labels() }).toStrictEqual({
+      elsewhere: [
+        { says: "Scout", goes: "/agents/scout", removable: false },
+        { says: "Viewing ledger", goes: null, removable: true },
+      ],
+      onItsPage: [
+        { says: "Scout", goes: null, removable: false },
+        { says: "Viewing scout", goes: null, removable: true },
+      ],
+    });
+  });
+
+  it("keeps the label the person took away gone as the dock turns to the App's chat and back, and as they look at it live", async () => {
+    const { sent, go } = await opened("/apps/invoices");
+    await press("Back to Quarterly numbers");
+    await press("Remove Viewing Invoices");
+    await press("Open Invoices chat");
+    await press("Back to Quarterly numbers");
+    const back = labels();
+    await asked("What is due?");
+    await go("/apps/invoices?env=live");
+
+    expect({
+      back,
+      live: labels(),
+      sent: sent.map(({ chatId, question }) => ({
+        chatId,
+        says: "viewing" in question,
+      })),
+    }).toStrictEqual({
+      back: [],
+      live: [],
+      sent: [{ chatId: own, says: false }],
+    });
+  });
+
+  it("holds an App's first question while its chat is being found, and asks it there once, never in a second chat", async () => {
+    const finding = Promise.withResolvers<ChatSummary[]>();
+    const { sent } = await opened(`/apps/${pageless}`, {
+      forSubject: async () => await finding.promise,
+    });
+    await asked("Track our invoices");
+    const held = sent.length;
+    finding.resolve([summaryOf(builder)]);
+    await settled();
+
+    expect({
+      held,
+      sent: sent.map(({ chatId, question }) => [chatId, question.text]),
+      left: document.querySelector('[role="textbox"]')?.textContent,
+    }).toStrictEqual({
+      held: 0,
+      sent: [[builder, "Track our invoices"]],
+      left: "",
+    });
+  });
+
+  it("starts an App's chat with its held question where core has none, and says why where core can't say, keeping the question to send again", async () => {
+    let refuses = true;
+    const { sent } = await opened(`/apps/${pageless}`, {
+      forSubject: async () => {
+        await Promise.resolve();
+        if (refuses) {
+          throw agentErrors.create("agent.busy");
+        }
+        return [];
+      },
+    });
+    await asked("Track our invoices");
+    const refused = {
+      sent: sent.length,
+      kept: document.querySelector('[role="textbox"]')?.textContent,
+    };
+    refuses = false;
+    await press("Try again");
+    await act(async () => {
+      document
+        .querySelector('[role="textbox"]')
+        ?.closest("form")
+        ?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      refused,
+      sent: sent.map(({ question }) => [question.text, question.about]),
+    }).toStrictEqual({
+      refused: { sent: 0, kept: "Track our invoices" },
+      sent: [["Track our invoices", { kind: "app", id: pageless }]],
+    });
+  });
+
+  it("asks what the page asks for in the App's chat after the question on its way, each once however often it is pressed", async () => {
+    const onItsWay = Promise.withResolvers<boolean>();
+    const { sent } = await opened("/apps/invoices", {
+      taking: async () => {
+        await onItsWay.promise;
+      },
+    });
+    await asked("Add a due date");
+    const fix = async (text: string): Promise<void> => {
+      await act(async () => {
+        seen.chat?.askAbout(invoices, text);
+        await Promise.resolve();
+      });
+      await settled();
+    };
+    await fix("Fix the preview");
+    await fix("Fix the preview");
+    await fix("Fix the check");
+    const meanwhile = sent.map(({ question }) => question.text);
+    onItsWay.resolve(true);
+    await settled();
+    await settled();
+
+    expect({
+      meanwhile,
+      sent: sent.map(({ chatId, question }) => [chatId, question.text]),
+    }).toStrictEqual({
+      meanwhile: ["Add a due date"],
+      sent: [
+        [builder, "Add a due date"],
+        [builder, "Fix the preview"],
+        [builder, "Fix the check"],
+      ],
+    });
+  });
+
+  it("leads back to what the person typed for a new chat of their own, and nowhere while there is nothing to go back to", async () => {
+    setActiveChat(undefined, "chat");
+    await opened("/apps/invoices");
+    const nothing = control("Back to your chat") !== undefined;
+    act(() => {
+      keepDraft(identity.userId, undefined, "chat", {
+        text: "A letter to",
+        mentions: [],
+      });
+    });
+    await press("Back to your chat");
+
+    expect({
+      nothing,
+      slot: seen.chat?.slot,
+      box: document.querySelector('[role="textbox"]')?.textContent,
+    }).toStrictEqual({ nothing: false, slot: "chat", box: "A letter to" });
   });
 });

@@ -656,11 +656,14 @@ export const ChatFooter = ({
   docked,
   listening,
   inColumn = false,
+  agentName,
 }: {
   chat: GlobalChat;
   docked?: boolean;
   listening: boolean;
   inColumn?: boolean;
+  /** What the agent it sets up is called, on the page that makes it. */
+  agentName?: string | undefined;
 }) => {
   const { t } = useLingui();
   const {
@@ -698,7 +701,7 @@ export const ChatFooter = ({
   const turnSince = view.running
     ? view.messages.findLast(({ role }) => role === "user")?.at
     : undefined;
-  const { bound, viewing } = useChatScope(chat);
+  const { bound, viewing } = useChatScope(chat, agentName);
   const foot = useRef<HTMLDivElement>(null);
   const bar = useSubjectBar({
     bound,

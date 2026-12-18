@@ -39,6 +39,7 @@ import {
   draftFilesAt,
   draftKeyOf,
   emptyDraft,
+  isEmptyAt,
   keepDraftFiles,
   moveNewDraft,
   useDraft,
@@ -239,12 +240,8 @@ export interface Unsent {
   key: string;
   /** Its words. */
   question: string;
-  /**
-   * All it was asked with ({@link askedWith}); none for one this box took
-   * back from another (Chat's start, gone once it opened the chat): then
-   * its words alone say it is the same question.
-   */
-  asked: string | undefined;
+  /** All it was asked with ({@link askedWith}), in the chat it is asked again in. */
+  asked: string;
   /** The chat it went to, which it may have started: asked again, there. */
   chatId: string;
 }
@@ -254,7 +251,7 @@ export interface Unsent {
 const purposeFor = (
   source: Source,
   question: string,
-  unsent: Unsent | null,
+  unsent: Unsent | undefined,
   defaultMake: ChatMake | undefined
 ): { make?: ChatMake } => {
   const retry =
@@ -311,16 +308,9 @@ const saidOf = (
  * makes it a new question, which core takes as one.
  */
 export const questionKeyFor = (
-  unsent: Unsent | null,
-  question: string,
+  unsent: Pick<Unsent, "key" | "asked"> | undefined,
   asked: string
-): string =>
-  unsent !== null &&
-  (unsent.asked === undefined
-    ? unsent.question === question
-    : unsent.asked === asked)
-    ? unsent.key
-    : crypto.randomUUID();
+): string => (unsent?.asked === asked ? unsent.key : crypto.randomUUID());
 
 /**
  * The chat a question with `key` goes to, and the start it goes with: the
@@ -331,7 +321,7 @@ export const questionKeyFor = (
  */
 const chatFor = (
   chatId: string | undefined,
-  unsent: Unsent | null,
+  unsent: Unsent | undefined,
   key: string,
   newChat: Omit<ChatStart, "key">
 ): { chatId: string; start: ChatStart | undefined } =>
@@ -361,6 +351,20 @@ export const draftAfterStarter = (
   return draft.text.startsWith(prefix)
     ? { ...draft, text: draft.text.slice(prefix.length) }
     : draft;
+};
+
+/**
+ * Whether the chat a subject's slot shows now was found while
+ * its first question was being typed (the draft at `before`), and took it
+ * (`giveNewDraft`): the box is the same one still.
+ */
+const tookNewDraft = (
+  userId: string,
+  slot: ChatSlot,
+  before: string
+): boolean => {
+  const fresh = draftKeyOf(userId, undefined, slot);
+  return slot !== "chat" && before === fresh && isEmptyAt(fresh);
 };
 
 /**
@@ -421,7 +425,10 @@ export const useAsk = (
   const [box, setBox] = useState(0);
   if (draftKey !== draftOf) {
     setDraftOf(draftKey);
-    if (chatId === undefined || chatId !== made) {
+    if (
+      chatId === undefined ||
+      (chatId !== made && !tookNewDraft(identity.userId, slot, draftOf))
+    ) {
       setBox(box + 1);
       setFileProblem(undefined);
       setStopped(undefined);
@@ -432,8 +439,10 @@ export const useAsk = (
   }
   // A question that failed to send: asked again, it goes with the same
   // key, so a chat made for it, or the question itself, is never made
-  // twice (`questionKeyFor`).
-  const unsent = useRef<Unsent | null>(null);
+  // twice (`questionKeyFor`). Kept by the draft it went back to, and asked
+  // again from that one alone: the same words in another draft (another
+  // App's, or a new chat's) are another question, for another chat.
+  const unsent = useRef(new Map<string, Unsent>());
   // The starter prompt this box restored after a failed send, so retrying
   // that starter removes only what we restored and never text typed by hand.
   const restoredStarter = useRef<string | null>(null);
@@ -472,12 +481,13 @@ export const useAsk = (
       if (pendingAt(chatId) !== here) {
         return;
       }
-      unsent.current = {
+      unsent.current.set(draftKey, {
         key: here.key,
         question: here.text,
-        asked: undefined,
+        asked: here.asked,
         chatId,
-      };
+        ...(here.make === undefined ? {} : { make: here.make }),
+      });
       // Its files, its words and what they mention, into the draft.
       keepDraftFiles(draftKey, filesBack(here, draftFilesAt(draftKey)).files);
       const restored = here.draftText ?? here.text;
@@ -583,24 +593,27 @@ export const useAsk = (
     setReturnedWhy(undefined);
     const fromBox = source === "box";
     const starter = typeof source === "object" ? source : undefined;
-    const purpose = purposeFor(source, question, unsent.current, make);
+    const before = unsent.current.get(draftKey);
+    const purpose = purposeFor(source, question, before, make);
     const named = chatMentionsOf(mentioned);
+    /** All it is asked with, in chat `at`; none: a new one. */
+    const askedAt = (at: string | undefined): string =>
+      askedWith({
+        question,
+        chatId: at,
+        model,
+        effort: asksEffort,
+        files: carried.map(({ id }) => id),
+        mentions: named,
+        subject,
+        viewing,
+        ...purpose,
+        ...(planned ? { planMode: true as const } : {}),
+      });
     // The same question goes with the same key (`questionKeyFor`).
-    const askedAs = askedWith({
-      question,
-      chatId,
-      model,
-      effort: asksEffort,
-      files: carried.map(({ id }) => id),
-      mentions: named,
-      subject,
-      viewing,
-      ...purpose,
-      ...(planned ? { planMode: true as const } : {}),
-    });
-    const key = questionKeyFor(unsent.current, question, askedAs);
+    const key = questionKeyFor(before, askedAt(chatId));
     const draftText = fromBox ? text : question;
-    const { chatId: askedIn, start } = chatFor(chatId, unsent.current, key, {
+    const { chatId: askedIn, start } = chatFor(chatId, before, key, {
       title: seedTitleOf(question),
       ...purpose,
     });
@@ -617,6 +630,8 @@ export const useAsk = (
       queues: running,
       alreadyQueued: queued.filter((each) => each.text === question).length,
       key,
+      asked: askedAt(askedIn),
+      ...purpose,
       owner,
       restoreInBox: restoreInBox(source),
       state: "sending",
@@ -726,13 +741,16 @@ export const useAsk = (
       } else {
         setPending(askedIn, { ...asked, state: { failed: why } });
       }
-      unsent.current = {
+      // A starter is pressed again where it was; anything else is asked
+      // again in the chat it went to, which opens with it.
+      const again = starter ? chatId : askedIn;
+      unsent.current.set(draftKeyOf(identity.userId, again, slot), {
         key,
         question,
-        asked: askedAs,
+        asked: askedAt(again),
         chatId: askedIn,
         ...purpose,
-      };
+      });
       if (starter && !opened) {
         // This chat never opened. Keep the retry key here, and keep any
         // words typed before or during the attempt below the starter.
@@ -763,7 +781,7 @@ export const useAsk = (
       }
       return false;
     }
-    unsent.current = null;
+    unsent.current.delete(draftKey);
     if (starter?.restore === true) {
       const restored = restoredStarter.current;
       restoredStarter.current = null;
@@ -944,8 +962,8 @@ export const useAsk = (
         changeDraft((now) => ({ ...now, text: typed }));
         // Changed since it failed to send: whatever is sent next is a new
         // question, even in the same words.
-        if (unsent.current !== null && typed !== unsent.current.question) {
-          unsent.current = null;
+        if (unsent.current.get(draftKey)?.question !== typed) {
+          unsent.current.delete(draftKey);
         }
       },
       stopNote,

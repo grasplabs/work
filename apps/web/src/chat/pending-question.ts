@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatQueued } from "@grasp-os/shared/chat";
+import type { ChatMake, ChatMessage, ChatQueued } from "@grasp-os/shared/chat";
 import { useEffect, useId, useSyncExternalStore } from "react";
 
 import type { BoxMention } from "./mentions.tsx";
@@ -48,6 +48,13 @@ export interface PendingQuestion {
   alreadyQueued: number;
   /** The key it went with (`ChatQuestion.key`): the same question again goes with it. */
   key: string;
+  /**
+   * All it was asked with, in the chat it went to (use-ask.ts
+   * `askedWith`): whichever box takes it back knows it by that.
+   */
+  asked: string;
+  /** What the chat it starts makes, if anything. */
+  make?: ChatMake;
   /**
    * The box that sent it: only that box takes it back if it fails, or,
    * once that box is gone, the one that shows its chat.

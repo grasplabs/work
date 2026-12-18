@@ -1048,6 +1048,10 @@ const typeAndSend = async (text: string): Promise<void> => {
   await press(button("Send"));
 };
 
+/** What the band above the box says, if it shows. */
+const bandText = (): string | undefined =>
+  document.querySelector('[data-slot="prompt-input-banner"]')?.textContent;
+
 /** Core returns the question with its key on the watch before the next send. */
 const askingInApp = async (chat: string) => {
   let update: ((value: ChatUpdate) => void) | undefined;
@@ -2398,16 +2402,16 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("asks about the App: its first question makes the chat about it, the rest say it is open, and the band above the box names it", async () => {
+  it("asks about the App: its first question makes the chat about it, which the band above the box says once core does, and the rest say it is open", async () => {
     const { ask, sent } = await askingInApp("chat-about-app");
-    const bar = document.querySelector(
-      '[data-slot="prompt-input-banner"]'
-    )?.textContent;
+    const before = bandText();
     await ask("Add a due date column");
+    const after = bandText();
     await ask("What's a good name for it?");
 
     expect({
-      bar,
+      before,
+      after,
       sent: sent.map(({ chatId, question }) => ({
         chatId,
         text: question.text,
@@ -2415,7 +2419,8 @@ describe(AppWorkspace, () => {
         viewing: question.viewing,
       })),
     }).toStrictEqual({
-      bar: "Invoices",
+      before: undefined,
+      after: "Invoices",
       sent: [
         {
           chatId: "chat-about-app",

@@ -1,5 +1,7 @@
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
 import { useLingui } from "@lingui/react/macro";
+import { useMatch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { loadFromCore, nullIfRefused } from "../load-from-core.tsx";
@@ -22,7 +24,7 @@ export interface ChatBound {
   /** Its ID; none for an agent its chat hasn't made yet. */
   id: string | undefined;
   name: string;
-  /** Whether the open page is where it is built: nowhere to go. */
+  /** Whether the open page is where it is built, or an agent's own: nowhere to go. */
   here: boolean;
 }
 
@@ -79,19 +81,53 @@ const nameOnPage = (
   slot: string
 ): string | undefined => (page?.slot === slot ? page.name : undefined);
 
-/** What `chat` is about and what is open beside it, as its box shows it. */
-export const useChatScope = (chat: GlobalChat): ChatScope => {
+/**
+ * What `chat` is about, where that is an App or a workflow: core's word, a
+ * chat about nothing included; before it has any, what its slot is for.
+ */
+const aboutOf = ({
+  slot,
+  view: { binding },
+}: GlobalChat): ChatSubject | undefined =>
+  binding === undefined ? subjectOf(slot) : (binding.about ?? undefined);
+
+/** The agent `chat` sets up, with its page called `madeName` there; none for any other chat. */
+const useBoundAgent = (
+  { slot, summary }: GlobalChat,
+  madeName: string | undefined
+): ChatBound | undefined => {
   const { t } = useLingui();
-  const { slot, page, view, summary, builds } = chat;
-  // Core's word first; before the first question, what its slot is for.
-  const about = view.binding?.about ?? subjectOf(slot);
-  const setsUp =
-    about === undefined &&
-    slot !== newAgentSlot &&
-    summary?.make?.kind === "agent";
-  const agentId = setsUp ? (summary.madeAgentId ?? undefined) : undefined;
-  const agentName = useAgentName(agentId);
-  let bound: ChatBound | undefined;
+  const onSetup = slot === newAgentSlot;
+  const setsUp = onSetup || summary?.make?.kind === "agent";
+  const id = setsUp ? (summary?.madeAgentId ?? undefined) : undefined;
+  const readName = useAgentName(onSetup ? undefined : id);
+  const open = useMatch({ from: "/_shell/agents/$agent", shouldThrow: false });
+  if (!setsUp) {
+    return undefined;
+  }
+  if (onSetup) {
+    return { kind: "agent", id, name: madeName ?? t`New agent`, here: true };
+  }
+  return {
+    kind: "agent",
+    id,
+    name: readName ?? (id === undefined ? t`New agent` : t`Agent`),
+    here: id !== undefined && id === open?.params.agent,
+  };
+};
+
+/**
+ * What `chat` is about and what is open beside it, as its box shows it;
+ * `madeName` what the page that sets an agent up calls it, once made.
+ */
+export const useChatScope = (
+  chat: GlobalChat,
+  madeName?: string
+): ChatScope => {
+  const { t } = useLingui();
+  const { page, builds } = chat;
+  const about = aboutOf(chat);
+  let bound = useBoundAgent(chat, madeName);
   if (about !== undefined) {
     const { kind, id } = about;
     const own = slotOf(about);
@@ -104,13 +140,6 @@ export const useChatScope = (chat: GlobalChat): ChatScope => {
         listedName(builds, kind, id) ??
         (kind === "app" ? t`App` : t`Workflow`),
       here: page?.slot === own && page.at === "building",
-    };
-  } else if (setsUp) {
-    bound = {
-      kind: "agent",
-      id: agentId,
-      name: agentName ?? (agentId === undefined ? t`New agent` : t`Agent`),
-      here: false,
     };
   }
   return {

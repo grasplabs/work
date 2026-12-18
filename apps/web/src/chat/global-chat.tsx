@@ -6,14 +6,7 @@ import type {
 import type { OfferedModels } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
-import {
-  createContext,
-  use,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
+import { createContext, use, useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
 import { readUnlessFresh, useFrameRead, useKept } from "../frame/frame-read.ts";
@@ -29,6 +22,7 @@ import {
   showPageChat,
   showSlot,
   useActiveChat,
+  useRestored,
   useShownMake,
   useShownPage,
   useShownSlot,
@@ -62,6 +56,7 @@ import {
   newAgentSlot,
   newAppSlot,
   slotOf,
+  strays,
   subjectOf,
   subjectWords,
   useHandedOver,
@@ -69,7 +64,8 @@ import {
 } from "./chat-subject.ts";
 import { useFollowedChat } from "./chat-watch.ts";
 import { boxOff } from "./composer.tsx";
-import type { BoxPlan } from "./composer.tsx";
+import type { BoxPlan, FindingChat } from "./composer.tsx";
+import { emptyView } from "./follow-chat.ts";
 import type { ChatView } from "./follow-chat.ts";
 import type { BoxMention } from "./mentions.tsx";
 import { usePending } from "./pending-question.ts";
@@ -194,22 +190,42 @@ const viewingOf = (
 /**
  * The chat of what the page is about, for who builds it, whichever one the
  * dock shows: in its slot, found from core while the tab has none, and
- * followed, so its page knows what its agent does. On any other page, the
- * one the dock shows (`slot`).
+ * followed, so its page knows what its agent does. One the tab kept that
+ * isn't about it, as core says (`strays`), is let go of, and its own found
+ * instead. On any other page, the one the dock shows (`slot`).
  */
 const useHomeChat = (slot: ChatSlot, page: ShownPage | undefined) => {
   const home = page === undefined || page.at === "reading" ? slot : page.slot;
-  const chatId = useActiveChat(home);
+  const held = useActiveChat(home);
+  const { view, gone } = useFollowedChat(held);
+  const stray = useRestored(home) && strays(home, view);
+  const chatId = stray ? undefined : held;
   const finding = useSubjectChat(home, chatId, page?.handing === true);
-  const { view, gone } = useFollowedChat(chatId);
-  // Core has no such chat (deleted, or not the person's): the next question
-  // starts one, and a subject's is found again.
+  // Core has no such chat (deleted, or not the person's), or it is about
+  // something else: the next question starts one, and a subject's is found
+  // again.
   useEffect(() => {
-    if (chatId !== undefined && gone === true) {
+    if (held !== undefined && (gone === true || stray)) {
       setActiveChat(undefined, home);
     }
-  }, [chatId, gone, home]);
-  return { slot: home, chatId, view, finding };
+  }, [held, gone, stray, home]);
+  return { slot: home, chatId, view: stray ? emptyView : view, finding };
+};
+
+/**
+ * What holds a question asked in a subject's box back while its chat is
+ * being found (`finding`), so it never starts a second one: why core gave
+ * none, if so. None once that is known.
+ */
+export const useFindingChat = ({
+  searching,
+  failure,
+}: ReturnType<typeof useSubjectChat>): FindingChat | undefined => {
+  const { i18n } = useLingui();
+  if (failure !== undefined) {
+    return { failure: notLoadedText(failure, i18n) };
+  }
+  return searching ? { failure: undefined } : undefined;
 };
 
 /** Nothing is looked for: the person's own chat, beside a page with one of its own. */
@@ -223,8 +239,10 @@ const notFinding: ReturnType<typeof useSubjectChat> = {
 
 /**
  * Asks in the own chat of what the page is about, whichever chat the dock
- * shows: turned to first, and asked once core said which it is. Dropped
- * when the person goes on to another page before.
+ * shows: turned to first, and asked once core said which it is and the
+ * question on its way there is taken, each in its turn. The same one
+ * pressed again meanwhile is asked once; all are dropped when the person
+ * goes on to another page before.
  */
 const useAskAbout = ({
   slot,
@@ -240,33 +258,50 @@ const useAskAbout = ({
   busy: boolean;
   ask: ReturnType<typeof useAsk>["ask"];
 }): ((subject: ChatSubject, text: string) => void) => {
-  const held = useRef<{ slot: ChatSlot; text: string }>(undefined);
+  const [held, setHeld] = useState<readonly { slot: ChatSlot; text: string }[]>(
+    []
+  );
+  // The one asked from here now, until core has it (`done`) and the chat
+  // takes another.
+  const [going, setGoing] = useState<{ text: string; done: boolean }>();
   const found = !finding.searching && finding.failure === undefined;
   const open = page?.slot;
-  /** Asks what is held for `at`'s chat, once there (`ready`). */
-  const askHeld = useEffectEvent((at: ChatSlot | undefined, ready: boolean) => {
-    const { current } = held;
-    if (current === undefined) {
-      return;
-    }
-    if (current.slot !== at) {
-      held.current = undefined;
-    } else if (ready) {
-      held.current = undefined;
-      void ask(current.text);
-    }
-  });
+  const [next] = held;
+  if (going?.done === true && !busy) {
+    setGoing(undefined);
+  }
+  if (next !== undefined && next.slot !== open) {
+    setHeld([]);
+  } else if (
+    next !== undefined &&
+    going === undefined &&
+    slot === open &&
+    found &&
+    !busy
+  ) {
+    setHeld(held.slice(1));
+    setGoing({ text: next.text, done: false });
+  }
+  const askNow = useEffectEvent(async (text: string) => await ask(text));
+  const text = going?.done === false ? going.text : undefined;
   useEffect(() => {
-    askHeld(open, slot === open && found && !busy);
-  }, [open, slot, found, busy]);
-  return (subject, text) => {
-    const own = slotOf(subject);
-    if (slot === own && found) {
-      void ask(text);
-      return;
+    const askIt = async (it: string): Promise<void> => {
+      await askNow(it);
+      setGoing({ text: it, done: true });
+    };
+    if (text !== undefined) {
+      void askIt(text);
     }
-    held.current = { slot: own, text };
+  }, [text]);
+  return (subject, question) => {
+    const own = slotOf(subject);
     showPageChat(own);
+    if (
+      going?.text !== question &&
+      !held.some((each) => each.slot === own && each.text === question)
+    ) {
+      setHeld([...held, { slot: own, text: question }]);
+    }
   };
 };
 
@@ -468,9 +503,11 @@ const useGlobalChatValue = () => {
   const words = useChatWords();
   // The person's own open chat, or that of what this page is about.
   const slot = useShownSlot();
-  const chatId = useActiveChat(slot);
+  const held = useActiveChat(slot);
   const home = useHomeChat(slot, page);
-  const finding = slot === home.slot ? home.finding : notFinding;
+  const { chatId, finding } =
+    slot === home.slot ? home : { chatId: held, finding: notFinding };
+  const findingChat = useFindingChat(finding);
   // What the chat is made about, in a subject's own slot.
   const about = subjectOf(slot);
   const make = useShownMake();
@@ -551,7 +588,10 @@ const useGlobalChatValue = () => {
     /** Before anything is asked: a chat not made yet, or one made empty. */
     empty: chatId === undefined || (view.loaded && view.messages.length === 0),
     // In an App's chat, the box turns Plan mode on and off.
-    composer: withPlanToggle(composer, planNow, slot, chatId, asking.setMode),
+    composer: {
+      ...withPlanToggle(composer, planNow, slot, chatId, asking.setMode),
+      ...(findingChat === undefined ? {} : { finding: findingChat }),
+    },
     /** The App's plan, in its chat; none in any other. */
     plan,
     /** A question asked from the page, offered above a box that held a draft. */
