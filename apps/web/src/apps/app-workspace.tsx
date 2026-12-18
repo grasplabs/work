@@ -51,7 +51,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { ReactNode, Ref } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
 
 import type { PageStance } from "../chat/active-chat.ts";
 import { closePlan, usePlanOpen } from "../chat/app-plan.ts";
@@ -72,14 +72,14 @@ import { LoadingLines } from "../frame/page-states.tsx";
 import { SettingUpBar } from "../frame/setting-up.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { appHref, isSubPath, pageHref } from "../pages/app-address.ts";
+import type { FrameHelp } from "../pages/call-failed.tsx";
 import { takeCardPicture } from "../pages/card-picture.ts";
+import type { OfferedFix } from "../pages/fix-button.tsx";
 import { FrameCover } from "../pages/frame-cover.tsx";
-import { dropFrame, FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
-import type {
-  FrameFix,
-  FrameGuard,
-  FrameStatus,
-} from "../pages/page-frame.tsx";
+import { FrameStatusLine } from "../pages/frame-status.tsx";
+import type { FrameRepair, FrameStatus } from "../pages/frame-status.tsx";
+import { dropFrame, PageFrame } from "../pages/page-frame.tsx";
+import type { FrameGuard } from "../pages/page-frame.tsx";
 import { useCore } from "../use-core.ts";
 import { AppBuilding } from "./app-building/app-building.tsx";
 import { loadAppCode } from "./app-code-load.ts";
@@ -94,6 +94,7 @@ import { fixQuestion } from "./fix-with-grasp.ts";
 import { dismissMadeTip, showsMadeTip } from "./made-tip.ts";
 import { PreviewCanvas } from "./preview-canvas.tsx";
 import {
+  pageFinder,
   PreviewControls,
   shownKey,
   usePreviewControls,
@@ -108,9 +109,13 @@ import { StudioViews } from "./studio-views.tsx";
 import {
   TestDataEmptied,
   useAskForTestData,
+  useAskUnavailable,
   useTurnsEnded,
 } from "./test-data.tsx";
-import { UnboundResourcesBanner } from "./unbound-resources-banner.tsx";
+import {
+  MissingAccess,
+  UnboundResourcesBanner,
+} from "./unbound-resources-banner.tsx";
 import { readTables, useAppRead } from "./use-app-read.ts";
 import { useCoreRead } from "./use-core-read.ts";
 import { useWorkspaceSearch, versionSearch } from "./workspace-search.ts";
@@ -150,8 +155,10 @@ const AppPlanView = lazy(async () => {
 // every change of the draft then comes into in place, the chat's first
 // too. Live (`?env=live`) shows the published page as the person, on
 // real data, as /apps/$app runs it. Data shows its real records and Code
-// its files. Those views offer the switch on the line of changes or in
-// More. A banner warns that changes to live data are real. The App's
+// its files. An App that is live with nothing changed over it opens on
+// Live, any other on the draft (`OpensOn`, workspace-search.ts). Code and
+// Data offer the switch on the line of changes or in
+// More, which holds Fix with Grasp in every view. A banner warns that changes to live data are real. The App's
 // link is set in Settings, the chat opens as a page from its own head,
 // and the App full page from the preview's controls. The chat that builds
 // it is Grasp's own (chat/global-chat.tsx), about this App
@@ -224,34 +231,31 @@ const styles = stylex.create({
   },
   strip: { flexShrink: 0 },
   padded: { padding: space[4] },
-  // On a phone Reload and Open full page move to More.
-  phoneBar: {
-    display: {
-      default: "none",
-      "@container bar (width < 30rem)": "inline-flex",
-    },
-  },
 });
 
-/** Code and Data offer Live here. Preview uses More only on phones. */
+/**
+ * What else the workspace does, in every view of it: the preview's Reload
+ * and full page, which its controls have no room for on a phone
+ * (`preview`), what the team sees, where nothing else leads there
+ * (`team`), and Fix with Grasp (`fix`), whatever the page says of the App.
+ */
 const MoreMenu = ({
   app,
   preview,
+  team,
+  fix,
 }: {
   app: string;
-  preview?: PreviewControlsProps;
+  preview: PreviewControlsProps | undefined;
+  team: boolean;
+  fix: OfferedFix;
 }) => {
   const { t } = useLingui();
   const held = useWorkspaceSearch();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          aria-label={t`More`}
-          variant="ghost"
-          size="icon-xs"
-          style={preview === undefined ? undefined : styles.phoneBar}
-        >
+        <Button aria-label={t`More`} variant="ghost" size="icon-xs">
           <Icon icon={EllipsisIcon} />
         </Button>
       </DropdownMenuTrigger>
@@ -279,7 +283,7 @@ const MoreMenu = ({
             </a>
           </DropdownMenuItem>
         )}
-        {preview === undefined ? (
+        {team ? (
           <DropdownMenuItem asChild icon={UsersIcon}>
             <Link
               params={{ app }}
@@ -291,6 +295,15 @@ const MoreMenu = ({
             </Link>
           </DropdownMenuItem>
         ) : null}
+        <DropdownMenuItem
+          disabled={fix.unavailable !== undefined}
+          icon={SparklesIcon}
+          onSelect={() => {
+            fix.onFix();
+          }}
+        >
+          {t`Fix with Grasp`}
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -333,6 +346,7 @@ const WorkspaceBar = ({
   onShared,
   preview,
   status,
+  repair,
   version,
   team = false,
 }: {
@@ -347,6 +361,8 @@ const WorkspaceBar = ({
   preview?: PreviewControlsProps | undefined;
   /** What the preview's frame is doing besides showing the App. */
   status?: FrameStatus | undefined;
+  /** The App's chat, and asking it to fix the App; none for an archived one. */
+  repair?: FrameRepair | undefined;
   /** The App's changes, as read last; none while they are read, or archived. */
   draft: DraftRead | undefined;
   /** Whom it is shared with; none while they are read. */
@@ -367,8 +383,14 @@ const WorkspaceBar = ({
     <ItemBar
       actions={
         <>
-          {previewing ? <MoreMenu app={app.id} preview={preview} /> : null}
-          {team ? <MoreMenu app={app.id} /> : null}
+          {repair === undefined ? null : (
+            <MoreMenu
+              app={app.id}
+              fix={repair}
+              preview={previewing ? preview : undefined}
+              team={team}
+            />
+          )}
           {shares ? (
             <ShareWithTeam
               app={app}
@@ -405,7 +427,11 @@ const WorkspaceBar = ({
       // What the preview is doing, after its controls, never over the App:
       // there while it shows, so a screen reader hears each change and
       // nothing moves as it speaks.
-      status={previewing ? <FrameStatusLine status={status} /> : undefined}
+      status={
+        previewing ? (
+          <FrameStatusLine repair={repair} status={status} />
+        ) : undefined
+      }
     />
   );
 };
@@ -571,6 +597,7 @@ const ReadOnlyBar = ({
       to: ".",
       search: (held: Record<string, unknown>) => ({
         ...held,
+        env: "draft" as const,
         point: undefined,
         version: undefined,
       }),
@@ -740,8 +767,8 @@ const coverOf = ({
  * asked for one (`shown`). One frame throughout, so the chat's first
  * write, and each after it, comes into the App it shows in place. An App
  * with nothing written and no version asks what it should do instead.
- * What fails is said in the frame (page-frame.tsx), with Fix with Grasp,
- * which asks the App's chat.
+ * What fails is said in the frame (page-frame.tsx), with what helps
+ * (`help`).
  */
 const PreviewArea = ({
   app,
@@ -759,6 +786,8 @@ const PreviewArea = ({
   onMoved,
   onPages,
   onStatus,
+  help,
+  frame,
 }: {
   app: App;
   /** Where in the App it is; its first page until it went anywhere. */
@@ -789,10 +818,12 @@ const PreviewArea = ({
   onPages: (pages: readonly string[]) => void;
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
+  /** What helps where the App doesn't work. */
+  help: FrameHelp;
+  /** Its frame's guard, which says what the page knows of the App (`FrameGuard`). */
+  frame: Ref<FrameGuard>;
 }) => {
   const revision = told?.revision ?? 0;
-  const { t } = useLingui();
-  const chat = useGlobalChat();
   // Each ended turn of the chat's agent may have refilled the test data,
   // and so may each call of its page answered (a mutation's, an action's):
   // what its notice that the test data was emptied reads again at.
@@ -828,17 +859,6 @@ const PreviewArea = ({
       <NoPageYet app={app.id} running={running} />
     );
   }
-  const fix: FrameFix = (failed, path) => {
-    const message =
-      failed.status === "failed" ? (failed.detail ?? failed.reason) : "";
-    chat.askAbout(
-      { kind: "app", id: app.id },
-      fixQuestion(
-        t`My version of the App didn't start. Find out why and fix it:`,
-        [{ at: path, line: null, message }]
-      )
-    );
-  };
   return (
     <div {...stylex.props(styles.stage)}>
       {shown === undefined ? null : (
@@ -889,7 +909,8 @@ const PreviewArea = ({
                 setPagelessAt(revision);
               }
             }}
-            onFix={fix}
+            frame={frame}
+            help={help}
             onMoved={onMoved}
             onPages={onPages}
             onReload={() => {
@@ -922,6 +943,7 @@ const LivePreview = ({
   onMoved,
   onPages,
   onStatus,
+  help,
   frame,
 }: {
   app: App;
@@ -934,6 +956,8 @@ const LivePreview = ({
   onPages: (pages: readonly string[]) => void;
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
+  /** What helps where the App doesn't work. */
+  help: FrameHelp;
   /** Its frame's guard, which Reload asks before it starts the frame afresh (`FrameGuard`). */
   frame: Ref<FrameGuard>;
 }) => {
@@ -954,6 +978,7 @@ const LivePreview = ({
         ref={frame}
         bare
         embedded
+        help={help}
         onMoved={onMoved}
         onPages={onPages}
         onStatus={onStatus}
@@ -1131,8 +1156,8 @@ const versionControl = ({
 };
 
 /**
- * Whether the workspace shows what the team sees: only when asked for
- * (`?env=live`), never an earlier state or version History opened.
+ * Whether the workspace shows what the team sees (`?env=live`, or the App
+ * opened on it), never an earlier state or version History opened.
  * Otherwise it shows the builders' version, the draft, which is the
  * team's while nothing is changed over it: one preview frame throughout,
  * so the chat's first change comes into it in place, as every change
@@ -1339,6 +1364,7 @@ const WorkspaceResourcesBanner = ({
   view,
   shown,
   settingUp,
+  said,
   onConnected,
 }: {
   app: ViewedApp;
@@ -1346,9 +1372,12 @@ const WorkspaceResourcesBanner = ({
   view: WorkspaceView;
   shown: ReadOnlyShown | undefined;
   settingUp: boolean;
+  /** Whether the App's frame says it misses access already, with what gives it. */
+  said: boolean;
   onConnected: () => void;
 }) => {
   if (
+    said ||
     view !== "preview" ||
     shown !== undefined ||
     settingUp ||
@@ -1365,6 +1394,128 @@ const WorkspaceResourcesBanner = ({
       within="workspace"
     />
   );
+};
+
+/** The number of what the workspace shows: the version, or the draft's revision. */
+const numberOf = (
+  app: App,
+  theirs: boolean,
+  shown: ReadOnlyShown | undefined,
+  revision: number | undefined
+): number | undefined => {
+  if (theirs) {
+    return app.currentVersion ?? undefined;
+  }
+  return shown === undefined ? revision : undefined;
+};
+
+/**
+ * The App's own chat, as the workspace repairs the App with it
+ * (`FrameRepair`): what its agent does now, and Fix with Grasp, which asks
+ * it, opened beside the App, saying what Grasp knows of what `frame` shows
+ * (fix-with-grasp.ts), its page among `pages`; and why it can't be asked
+ * now, if so.
+ */
+const useRepair = ({
+  app,
+  theirs,
+  shown,
+  revision,
+  frame,
+  pages,
+  busy,
+  waiting,
+}: {
+  app: App;
+  theirs: boolean;
+  shown: ReadOnlyShown | undefined;
+  revision: number | undefined;
+  frame: RefObject<FrameGuard | null>;
+  pages: readonly string[];
+  busy: boolean;
+  waiting: boolean;
+}): FrameRepair => {
+  const { i18n } = useLingui();
+  const { askAbout, openAbout } = useGlobalChat();
+  const unavailable = useAskUnavailable();
+  const subject = { kind: "app" as const, id: app.id };
+  return {
+    live: theirs,
+    busy,
+    waiting: !busy && waiting,
+    unavailable,
+    onOpenChat: () => {
+      openAbout(subject);
+    },
+    onFix: () => {
+      const { path, ...facts } = frame.current?.facts() ?? {};
+      askAbout(
+        subject,
+        fixQuestion(i18n, {
+          env: theirs ? "live" : "draft",
+          at: numberOf(app, theirs, shown, revision),
+          ...facts,
+          // Until the frame names its build's pages, the App's `/`.
+          page:
+            path === undefined
+              ? undefined
+              : pageFinder(pages.length === 0 ? ["/"] : pages)(path),
+        })
+      );
+    },
+  };
+};
+
+/**
+ * What the workspace offers where the App doesn't work (`FrameHelp`): over
+ * the live App, the access it misses (`onMissing` told while its frame says
+ * so); over the draft, the live App where there is one.
+ */
+const useFrameHelp = ({
+  app,
+  identity,
+  theirs,
+  fix,
+  onMissing,
+  onConnected,
+}: {
+  app: ViewedApp;
+  identity: Identity;
+  theirs: boolean;
+  fix: OfferedFix;
+  onMissing: (missing: boolean) => void;
+  onConnected: () => void;
+}): FrameHelp => {
+  const navigate = useNavigate();
+  const held = useWorkspaceSearch();
+  const { id, currentVersion } = app;
+  if (currentVersion === null) {
+    return { fix };
+  }
+  return theirs
+    ? {
+        fix,
+        access: (size) => (
+          <MissingAccess
+            app={app}
+            identity={identity}
+            onConnected={onConnected}
+            size={size}
+            version={currentVersion}
+          />
+        ),
+        onMissing,
+      }
+    : {
+        fix,
+        onOpenLive: () => {
+          void navigate({
+            to: "/apps/$app",
+            params: { app: id },
+            search: versionSearch(held, "live"),
+          });
+        },
+      };
 };
 
 const Building = ({
@@ -1426,7 +1577,7 @@ const Building = ({
     members: membersRead,
     mine: !theirs && sharesApp(app),
   });
-  // The frame of the team's version, while it shows: Reload asks it first.
+  // The frame that shows: Reload asks the team's version first.
   const frame = useRef<FrameGuard>(null);
   const start = usePageLinked(app.id);
   const { controls, width, at, onMoved, onPages, reloads } = usePreviewControls(
@@ -1450,11 +1601,31 @@ const Building = ({
   // What the preview's frame is doing besides showing the App, said in
   // the bar beside its controls.
   const [status, setStatus] = useState<FrameStatus>();
+  const repair = useRepair({
+    app,
+    theirs,
+    shown,
+    revision: told?.revision,
+    frame,
+    pages: controls.pages,
+    busy,
+    waiting,
+  });
+  // Whether the live App's frame says it misses access.
+  const [missing, setMissing] = useState(false);
   // The team's version asks first while its page holds edits;
   // the builders' preview holds none to lose.
   const reloadPreview = (): void => {
-    dropFrame(frame.current, controls.onReload);
+    dropFrame(theirs ? frame.current : null, controls.onReload);
   };
+  const help = useFrameHelp({
+    app,
+    identity,
+    theirs,
+    fix: repair,
+    onMissing: setMissing,
+    onConnected: reloadPreview,
+  });
   return (
     <StudioShell
       bar={
@@ -1472,6 +1643,7 @@ const Building = ({
             onReload: reloadPreview,
           }}
           running={busy}
+          repair={repair}
           settingUp={settingUp}
           status={status}
           version={control === "toggle" ? showing : undefined}
@@ -1496,6 +1668,7 @@ const Building = ({
         app={app}
         identity={identity}
         onConnected={reloadPreview}
+        said={missing}
         settingUp={settingUp}
         shown={shown}
         view={view}
@@ -1543,6 +1716,7 @@ const Building = ({
               app={app}
               at={at}
               frame={frame}
+              help={help}
               key={`live/${reloads}`}
               onMoved={onMoved}
               onPages={onPages}
@@ -1555,6 +1729,8 @@ const Building = ({
               at={at}
               startWhy={startWhy}
               draft={previewed}
+              frame={frame}
+              help={help}
               told={told}
               key={`${shownKey(shown)}/${resets}/${reloads}`}
               width={width}
@@ -1566,7 +1742,7 @@ const Building = ({
               running={running}
               settingUp={settingUp}
               shown={shown}
-              waiting={!busy && waiting}
+              waiting={repair.waiting}
             />
           )
         }

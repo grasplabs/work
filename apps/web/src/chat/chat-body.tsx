@@ -406,7 +406,12 @@ const useThreadPlan = ({
               setActiveChat(chatId, ofApp);
               // On the App's page already, the dock turns to it here.
               showPageChat(ofApp);
-              void navigate({ to: "/apps/$app", params: { app: appId } });
+              void navigate({
+                to: "/apps/$app",
+                params: { app: appId },
+                // Where its builders change it, beside this chat.
+                search: { env: "draft" },
+              });
             }
           },
           onApprove: async () => await plan.approve(),

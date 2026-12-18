@@ -1,3 +1,4 @@
+import { Button } from "@grasp-os/ui/components/button";
 import {
   CodeBlock,
   CodeBlockActions,
@@ -6,11 +7,6 @@ import {
   CodeBlockHeader,
   CodeBlockTitle,
 } from "@grasp-os/ui/components/code-block";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@grasp-os/ui/components/collapsible";
 import {
   Empty,
   EmptyDescription,
@@ -27,28 +23,24 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { appUnreadable } from "../error-words.ts";
-import { PageFailed, shownFailure } from "../frame/page-states.tsx";
+import { shownFailure } from "../frame/page-states.tsx";
+import { FixButton } from "./fix-button.tsx";
+import type { OfferedFix } from "./fix-button.tsx";
 import type { FailureReason, PageState } from "./page-host.ts";
 import { PreviewFailed } from "./preview-failed.tsx";
 
 // What an App's frame shows in place of its page once the page failed
-// or its person signed out (page-frame.tsx): the frame's failed page where
-// the page would be (frame/page-states.tsx, as #2503's frame/page-failed.tsx),
-// what happened as its heading, one plain sentence why and Try again. A
-// preview says the same on a card in its canvas (preview-failed.tsx), with
-// Fix with Grasp, which asks the App's chat, where its draft broke it.
+// or its person signed out (page-frame.tsx): a card where the page would be
+// (preview-failed.tsx), what happened as its heading and one plain sentence
+// why. Who builds the App gets Fix with Grasp, which asks its chat, Try
+// again, and what core or the browser said, folded away; anyone else only
+// Try again, and never why the App's own code failed.
 // A version published before a Grasp update is published again from the
-// workspace's own Publish (drafts/share-with-team.tsx).
-// What core or the browser said is there too, folded away, for whoever
-// wants it. No line on whether Grasp can be reached: every frame keeps a
+// workspace's own Publish (drafts/share-with-team.tsx). No line on whether Grasp can be reached: every frame keeps a
 // connection of its own, which the tab's does not speak for.
 
 const styles = stylex.create({
-  // The fold runs the width of the words above it, its trigger in their
-  // middle, as they are.
-  fold: { width: "100%" },
-  foldTrigger: { justifySelf: "center" },
-  // On a preview's card a long stack trace scrolls under its copy button,
+  // A long stack trace scrolls under its copy button,
   // so the card stays a card.
   trace: { maxHeight: "12rem" },
   // Signed out: the message in the canvas's middle.
@@ -113,18 +105,26 @@ const reasons: Readonly<Record<FailureReason, MessageDescriptor>> = {
 /** What trying again can't help, until someone sets something up. */
 const noRetry: ReadonlySet<FailureReason> = new Set(["no-address"]);
 
-/** What a preview's draft broke, rather than the browser or someone's access. */
-const draftFailures: ReadonlySet<FailureReason> = new Set([
-  "broken",
-  "timed-out",
-  "not-found",
-  "disconnected",
-  "unknown",
+/**
+ * What no change of the App helps with: the person's browser, session or
+ * access, or Grasp itself.
+ */
+const noFix: ReadonlySet<FailureReason> = new Set([
+  "forbidden",
+  "unreadable",
+  "principal-changed",
+  "unsupported",
+  "no-cookie",
+  "no-address",
+  "unreviewed",
+  "corrupt",
 ]);
 
-/** Whether the draft in a preview caused `reason`: Grasp can fix it. */
-const fromTheDraft = (reason: FailureReason): boolean =>
-  draftFailures.has(reason);
+/** Whether Grasp can fix an App whose frame failed with `reason`. */
+export const fixable = (reason: FailureReason): boolean => !noFix.has(reason);
+
+/** The App's own failures, whose causes only who builds it hears. */
+const pageFailures: ReadonlySet<FailureReason> = new Set(["broken", "unknown"]);
 
 /** Failures of a preview said as the preview's rather than a page's. */
 const previewStarts: ReadonlySet<FailureReason> = new Set([
@@ -134,16 +134,10 @@ const previewStarts: ReadonlySet<FailureReason> = new Set([
 ]);
 
 /**
- * What core or the browser said of a failure, to read and copy: whole in
- * a page's room, or at most a few lines tall and scrolling (`scrolls`).
+ * What core or the browser said of a failure, to read and copy: at most a
+ * few lines tall, and scrolling.
  */
-const FailureDetails = ({
-  details,
-  scrolls = false,
-}: {
-  details: string;
-  scrolls?: boolean;
-}) => {
+const FailureDetails = ({ details }: { details: string }) => {
   const { t } = useLingui();
   return (
     <CodeBlock>
@@ -153,35 +147,32 @@ const FailureDetails = ({
           <CodeBlockCopyButton value={details} />
         </CodeBlockActions>
       </CodeBlockHeader>
-      {scrolls ? (
-        <ScrollArea aria-label={t`Technical details`} style={styles.trace}>
-          <CodeBlockContent maxLines={false} wrap>
-            {details}
-          </CodeBlockContent>
-        </ScrollArea>
-      ) : (
-        <CodeBlockContent wrap>{details}</CodeBlockContent>
-      )}
+      <ScrollArea aria-label={t`Technical details`} style={styles.trace}>
+        <CodeBlockContent maxLines={false} wrap>
+          {details}
+        </CodeBlockContent>
+      </ScrollArea>
     </CodeBlock>
   );
 };
 
 /**
  * The frame's failed or signed-out `state` (`preview` when it shows a
- * draft), with Try again (`onRetry`) unless trying again can't help
- * (`noRetry`), and on a preview Fix with Grasp (`onFix`) when given and
- * the draft caused it.
+ * draft). Who builds the App, in a preview or wherever it offers them a
+ * fix (`fix`), hears why, with Fix with Grasp first where Grasp can help
+ * (`fixable`), Try again unless that can't (`noRetry`), and the technical
+ * details. Anyone else hears that it doesn't load, and may try again.
  */
 export const FrameFailure = ({
   state,
   preview,
   onRetry,
-  onFix,
+  fix,
 }: {
   state: Extract<PageState, { status: "failed" | "signed-out" }>;
   preview: boolean;
   onRetry: () => void;
-  onFix?: (() => void) | undefined;
+  fix?: OfferedFix | undefined;
 }) => {
   const { i18n, t } = useLingui();
   if (state.status === "signed-out") {
@@ -202,45 +193,56 @@ export const FrameFailure = ({
     );
   }
   const { reason, detail } = state;
-  const retry = noRetry.has(reason) ? undefined : onRetry;
-  const details = detail === undefined ? reason : `${reason}\n${detail}`;
-  if (preview) {
-    return (
-      <PreviewFailed
-        onFix={fromTheDraft(reason) ? onFix : undefined}
-        onRetry={retry}
-        sentence={
-          reason === "broken"
-            ? t`The draft has errors. Ask Grasp in the chat to fix them.`
-            : shownFailure(i18n._(reasons[reason])).sentence
-        }
-        title={
-          previewStarts.has(reason)
-            ? t`The preview didn't start`
-            : i18n._(titles[reason])
-        }
-      >
-        <FailureDetails details={details} scrolls />
-      </PreviewFailed>
-    );
-  }
+  const builds = preview || fix !== undefined;
+  const offered = fixable(reason) ? fix : undefined;
+  const said = (): { title: string; sentence: string | undefined } => {
+    if (!builds && pageFailures.has(reason)) {
+      return {
+        title: t`This app couldn't load right now`,
+        sentence: t`Someone who builds it can check its settings.`,
+      };
+    }
+    const title =
+      preview && previewStarts.has(reason)
+        ? t`The preview didn't start`
+        : i18n._(titles[reason]);
+    if (builds && reason === "broken") {
+      return {
+        title,
+        sentence: preview
+          ? t`The draft has errors. Ask Grasp in the chat to fix them.`
+          : t`This page has errors. Grasp can find out why and fix them.`,
+      };
+    }
+    return { title, sentence: shownFailure(i18n._(reasons[reason])).sentence };
+  };
+  const { title, sentence } = said();
+  const retries = !noRetry.has(reason);
   return (
-    <PageFailed
-      heading="h2"
-      onRetry={retry}
-      reason={i18n._(reasons[reason])}
-      title={i18n._(titles[reason])}
+    <PreviewFailed
+      actions={
+        offered === undefined && !retries ? undefined : (
+          <>
+            {offered === undefined ? null : <FixButton fix={offered} />}
+            {retries ? (
+              <Button
+                onClick={onRetry}
+                variant={offered === undefined ? "default" : "outline"}
+              >
+                {t`Try again`}
+              </Button>
+            ) : null}
+          </>
+        )
+      }
+      sentence={sentence}
+      title={title}
     >
-      <div {...stylex.props(styles.fold)}>
-        <Collapsible fitContent>
-          <CollapsibleTrigger style={styles.foldTrigger}>
-            {t`Technical details`}
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <FailureDetails details={details} />
-          </CollapsibleContent>
-        </Collapsible>
-      </div>
-    </PageFailed>
+      {builds ? (
+        <FailureDetails
+          details={detail === undefined ? reason : `${reason}\n${detail}`}
+        />
+      ) : undefined}
+    </PreviewFailed>
   );
 };

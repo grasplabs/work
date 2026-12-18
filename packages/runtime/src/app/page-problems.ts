@@ -1,5 +1,6 @@
 import { pageLimits } from "@grasp-os/shared/page-limits";
 import type { PageProblem } from "@grasp-os/shared/pages";
+import { isOutOfReach } from "@grasp-os/shared/preview-reach";
 import { Component, createElement } from "react";
 import type { ReactNode } from "react";
 
@@ -79,23 +80,39 @@ export const reportProblem = (
 };
 
 /**
+ * Whether `value`, something a page threw or logged, is the refusal of a
+ * call that asked for what a preview can't reach: no mistake in its code.
+ */
+export const beyondPreview = (value: unknown): boolean =>
+  value instanceof Error && isOutOfReach(Reflect.get(value, "code"));
+
+/**
  * Reports the pages' uncaught errors and `console.error` calls:
  * `entry` is the address of the route tree's module, beside which
  * every App module of the frame is (core's page-frame.ts). A module of
  * the frame the browser couldn't load (`notLoaded`) is no problem of the
- * App's code: its error log hears nothing of it.
+ * App's code: its error log hears nothing of it. In a `preview`, what its
+ * limit refused is only a warning (`beyondPreview`).
  */
-export const reportProblems = (entry: string): void => {
+export const reportProblems = (entry: string, preview = false): void => {
   const appDirectory = new URL("./", entry).href;
+  const kindOf = (
+    kind: PageProblem["kind"],
+    ...values: readonly unknown[]
+  ): PageProblem["kind"] =>
+    preview && values.some(beyondPreview) ? "warning" : kind;
   addEventListener("error", (event) => {
     const value: unknown = event.error ?? event.message;
     if (!notLoaded(value, appDirectory)) {
-      report({ kind: "error", ...describe(value) });
+      report({ kind: kindOf("error", value), ...describe(value) });
     }
   });
   addEventListener("unhandledrejection", (event) => {
     if (!notLoaded(event.reason, appDirectory)) {
-      report({ kind: "rejection", ...describe(event.reason) });
+      report({
+        kind: kindOf("rejection", event.reason),
+        ...describe(event.reason),
+      });
     }
   });
   const logError = console.error.bind(console);
@@ -111,7 +128,7 @@ export const reportProblems = (entry: string): void => {
       appDirectory
     );
     report({
-      kind: fromApp ? "console" : "warning",
+      kind: fromApp ? kindOf("console", ...args) : "warning",
       ...described,
       message: args
         .map((arg) => describe(arg).message)

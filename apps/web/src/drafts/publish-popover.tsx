@@ -75,7 +75,11 @@ import {
   DataChanges,
   FileChanges,
 } from "../apps/draft-changes.tsx";
-import { useWorkspaceSearch, versionSearch } from "../apps/workspace-search.ts";
+import {
+  useShownEnv,
+  useWorkspaceSearch,
+  versionSearch,
+} from "../apps/workspace-search.ts";
 import { formatList } from "../format.ts";
 import { checkUnfinished } from "./publish-review.ts";
 import type { Publishable, Review } from "./publish-review.ts";
@@ -294,8 +298,9 @@ const ChangesNotes = ({
 const LiveMenu = ({ app, onLeave }: { app: string; onLeave: () => void }) => {
   const { t } = useLingui();
   const held = useWorkspaceSearch();
+  const env = useShownEnv();
   if (
-    held.env === "live" &&
+    env === "live" &&
     held.point === undefined &&
     held.version === undefined
   ) {

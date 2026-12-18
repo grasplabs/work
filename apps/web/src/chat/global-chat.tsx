@@ -261,8 +261,8 @@ const notFinding: ReturnType<typeof useSubjectChat> = {
 };
 
 /**
- * Asks in the own chat of what the page is about, whichever chat the dock
- * shows: turned to first, and asked once core said which it is and the
+ * Asks in the own chat of what the page is about, once the dock turned to
+ * it (`openAbout`), and core said which it is and the
  * question on its way there is taken, each in its turn. The same one
  * pressed again meanwhile is asked once; all are dropped when the person
  * goes on to another page before.
@@ -318,7 +318,6 @@ const useAskAbout = ({
   }, [text]);
   return (subject, question) => {
     const own = slotOf(subject);
-    showPageChat(own);
     if (
       going?.text !== question &&
       !held.some((each) => each.slot === own && each.text === question)
@@ -546,7 +545,7 @@ const useGlobalChatValue = () => {
     askOptions(make, about, viewing, planNow)
   );
   const { composer, ask, box, sendNow, continueTurn, askAgain } = asking;
-  const askAbout = useAskAbout({
+  const askThere = useAskAbout({
     slot,
     page,
     finding,
@@ -580,6 +579,14 @@ const useGlobalChatValue = () => {
     slot === newAppSlot || page !== undefined
   );
   const open = layout.open && allows(presence, placement);
+  // The dock on a subject's own chat, on its page: turned to it, and opened
+  // where this page has it, so what is asked or answered there is seen.
+  const openAbout = (subject: ChatSubject): void => {
+    showPageChat(slotOf(subject));
+    if (available) {
+      openChat(placement);
+    }
+  };
   const stage = stageOf({
     available,
     open,
@@ -663,8 +670,13 @@ const useGlobalChatValue = () => {
     page,
     /** The page's subject's own chat, for who builds it, shown or not (`useHomeChat`). */
     home,
-    /** Asks in a subject's own chat on its page, whichever chat shows (`useAskAbout`). */
-    askAbout,
+    /** Opens a subject's own chat on its page, whichever chat shows, or none. */
+    openAbout,
+    /** The same, and asks there (`useAskAbout`). */
+    askAbout: (subject: ChatSubject, text: string): void => {
+      openAbout(subject);
+      askThere(subject, text);
+    },
     /** While a subject's chat is found: why core gave none, and asking again. */
     finding,
     /** What each question in the person's own chat says they have open; none once let go of. */

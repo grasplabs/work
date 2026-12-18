@@ -1,4 +1,5 @@
 import type {
+  FrameCall,
   PreviewApplied,
   PreviewLoad,
   PageBridge,
@@ -101,12 +102,8 @@ export interface FrameTarget {
    * target confirms once before the page leaves it while it does.
    */
   leaveGuard: (guarded: boolean) => void;
-  /**
-   * The App's preview's alone: a call of the frame was answered, failing
-   * with `code` or not (null), which may have written its test data; or a
-   * call, live query or stream of the frame was refused with `code`.
-   */
-  called?: (code: string | null) => void;
+  /** How a call, live query or stream of the frame's went (`FrameCall`). */
+  called?: (call: FrameCall) => void;
   /**
    * The App's preview's alone: the frame ran into a problem of `kind`;
    * answers the build of the draft's page code it runs now.
@@ -213,6 +210,9 @@ const text = (value: unknown, most = Number.POSITIVE_INFINITY): string => {
   return value;
 };
 
+/** The longest name or code the frame may say of one of its calls. */
+const namedMost = 256;
+
 /** The kinds of problem a page reports. */
 const problemKinds: ReadonlySet<unknown> = new Set<PageProblem["kind"]>([
   "error",
@@ -224,6 +224,44 @@ const problemKinds: ReadonlySet<unknown> = new Set<PageProblem["kind"]>([
 /** Whether `value` is one of `problemKinds`. */
 const isProblemKind = (value: unknown): value is PageProblem["kind"] =>
   problemKinds.has(value);
+
+/** How a call may have gone. */
+const callOutcomes: ReadonlySet<unknown> = new Set<FrameCall["outcome"]>([
+  "succeeded",
+  "failed",
+  "lost",
+]);
+
+/** Whether `value` is one of `callOutcomes`. */
+const isCallOutcome = (value: unknown): value is FrameCall["outcome"] =>
+  callOutcomes.has(value);
+
+/** A short text the frame named something with, null for none; undefined for anything else. */
+const shortText = (value: unknown): string | null | undefined =>
+  value === null || (typeof value === "string" && value.length <= namedMost)
+    ? value
+    : undefined;
+
+/** What the frame says of one of its calls, held to its shape; undefined for anything else. */
+const frameCallOf = (value: unknown): FrameCall | undefined => {
+  if (typeof value !== "object" || value === null) {
+    return undefined;
+  }
+  const name = shortText(Reflect.get(value, "name"));
+  const kind = shortText(Reflect.get(value, "kind"));
+  const code = shortText(Reflect.get(value, "code"));
+  const outcome: unknown = Reflect.get(value, "outcome");
+  const waiting: unknown = Reflect.get(value, "waiting");
+  return name === undefined ||
+    kind === undefined ||
+    code === undefined ||
+    !isCallOutcome(outcome) ||
+    typeof waiting !== "number" ||
+    !Number.isSafeInteger(waiting) ||
+    waiting < 0
+    ? undefined
+    : { name, kind, code, outcome, waiting };
+};
 
 /** The most a refusal's words may be built from, in UTF-16 code units. */
 const wordsMost = pageLimits.report.message;
@@ -245,6 +283,8 @@ class Bridge extends FrameRpcTarget implements PageBridge {
   readonly #target: FrameTarget;
   readonly #cleanups: (() => void)[];
   #requests: TokenBucket | undefined;
+  /** What it told of its calls, apart from its requests: a busy App keeps both. */
+  #calls: TokenBucket | undefined;
   #reports: TokenBucket | undefined;
   #leaveGuards: TokenBucket | undefined;
   #navigations: TokenBucket | undefined;
@@ -400,16 +440,17 @@ class Bridge extends FrameRpcTarget implements PageBridge {
     });
   }
 
-  /** A preview's call answered or refused, within the frame's requests; anything else, ignored. */
-  called(code: unknown): void {
+  /** How a call of the frame's went, as often as it may make one; anything else, ignored. */
+  called(told: unknown): void {
     const { taken, bucket } = takeToken(
-      this.#requests,
+      this.#calls,
       pageLimits.requests,
       Date.now()
     );
-    this.#requests = bucket;
-    if (taken && (code === null || typeof code === "string")) {
-      this.#target.called?.(code);
+    this.#calls = bucket;
+    const call = taken ? frameCallOf(told) : undefined;
+    if (call !== undefined) {
+      this.#target.called?.(call);
     }
   }
 

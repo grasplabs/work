@@ -790,7 +790,7 @@ export const appErrors = defineErrorFamily({
   "app.picture_invalid":
     "Choose a PNG, JPEG or WebP image of up to 2 MB and 4000 pixels on each side.",
   "app.preview_side_effect":
-    "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it.",
+    "Previews can't reach connected apps or company data yet. Open Live or publish the App to use real data.",
 });
 
 /**

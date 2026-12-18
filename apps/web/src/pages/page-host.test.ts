@@ -1,3 +1,4 @@
+import type { FrameCall } from "@grasp-os/runtime/page";
 import type { PreviewBundle, PreviewRefresh } from "@grasp-os/shared/chat";
 import type { DraftTold } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
@@ -743,16 +744,26 @@ const previewOver = () => {
   };
 };
 
+/** A mutation of the page's answered with `code`; null once it went through. */
+const answered = (code: string | null): FrameCall => ({
+  name: "notes.create",
+  kind: "mutation",
+  outcome: code === null ? "succeeded" : "failed",
+  code,
+  waiting: 0,
+});
+
 describe("a preview's frame as its draft changes", () => {
-  it("counts a problem the page reported as one being fixed, but not a library's warning", () => {
+  it("counts what the page let through as a problem, but neither a library's warning nor what the App handled and logged", () => {
     const { target, problems } = previewOver();
     const named = [
       target.reported?.("warning"),
+      target.reported?.("console"),
       target.reported?.("error"),
       target.reported?.("rejection"),
     ];
     expect({ named, problems: problems() }).toStrictEqual({
-      named: [1, 1, 1],
+      named: [1, 1, 1, 1],
       problems: 2,
     });
   });
@@ -769,16 +780,17 @@ describe("a preview's frame as its draft changes", () => {
 
   it("counts a call the draft's own code failed as a problem, and not a refusal that isn't its fault", () => {
     const failed = previewOver();
-    failed.target.called?.("contract.invalid_output");
+    failed.target.called?.(answered("contract.invalid_output"));
     const refused = previewOver();
-    refused.target.called?.("role.forbidden");
+    refused.target.called?.(answered("role.forbidden"));
     expect([failed.problems(), refused.problems()]).toStrictEqual([1, 0]);
   });
 
-  it("tells the page of each call answered, which may have written the test data, and of none it reports", () => {
+  it("tells the page of each call answered, which may have written the test data, never of what a query read or it reports", () => {
     const preview = previewOver();
-    preview.target.called?.(null);
-    preview.target.called?.(null);
+    preview.target.called?.(answered(null));
+    preview.target.called?.(answered("contract.invalid_output"));
+    preview.target.called?.({ ...answered(null), kind: "query" });
     preview.target.reported?.("error");
     expect(preview.answered()).toBe(2);
   });
@@ -1049,7 +1061,7 @@ describe("a preview whose builder loses the App", () => {
     "on a call of its frame core refused with %s, before its page ran, stops as %o",
     async (code, stopped) => {
       const preview = await previewLosing(false);
-      preview.target.called?.(code);
+      preview.target.called?.(answered(code));
       preview.close();
       expect(preview.stopped).toStrictEqual(stopped);
     }
