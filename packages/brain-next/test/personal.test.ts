@@ -353,6 +353,7 @@ const nothingFound = {
   exact: [],
   capped: [],
   meaning: [],
+  subjects: [],
   memories: { words: [], entities: [], rivals: [] },
 };
 
@@ -472,6 +473,11 @@ describe("a person's own store", () => {
     ).rejects.toThrow(refused);
     await expect(
       called(own().find({ question: "Marker", reader: other, budget: whole }))
+    ).rejects.toThrow(refused);
+    await expect(
+      called(
+        own().counterparts({ reader: other, at: new Date(), subjects: [] })
+      )
     ).rejects.toThrow(refused);
     const { items } = await personalBrainOf(env.BRAIN_STORE, person).recall({
       question: "Marker",
@@ -1409,6 +1415,57 @@ describe("a person's own store", () => {
       own().readVersion({ ...kept, reader: me() })
     ).resolves.toMatchObject({ text: "Theirs, by name" });
   });
+
+  // A question whose words name many shared namesakes: the shared store
+  // sends every one, and the person's link to the last is still found.
+  it("finds its own fact linked to a shared subject however many other subjects the shared store sends", async () => {
+    const prefix = "test:shared-entity:";
+    const linked = crypto.randomUUID();
+    const {
+      entities: { c: entity },
+      memories: [memory],
+    } = await own().addMemories({
+      change: crypto.randomUUID(),
+      access: theirs(),
+      entities: [
+        {
+          key: "c",
+          kind: "customer",
+          names: [`Own ${crypto.randomUUID()}`],
+          identifiers: [{ type: "ref", value: `${prefix}${linked}` }],
+        },
+      ],
+      memories: [
+        {
+          about: "c",
+          type: "fact",
+          statement: "Paused",
+          attribute: "status",
+          value: "Paused",
+          speaker: { kind: "internal", person },
+          basis: { kind: "writer", writer: person },
+        },
+      ],
+    });
+    // Over 2 MB as one JSON list, more than SQLite binds as one string.
+    const others = Array.from(
+      { length: 60_000 },
+      (_, index) =>
+        `00000000-0000-4000-8000-${index.toString(16).padStart(12, "0")}`
+    );
+    const finding = await own().find({
+      question: "Which customer?",
+      reader: me(),
+      budget: whole,
+      links: { prefix, ranked: [], others: [...others, linked, linked] },
+    });
+    expect(finding.subjects).toMatchObject([
+      { entity, linked, evidence: { memory } },
+    ]);
+    expect(finding.memories.entities).toMatchObject([
+      { id: memory, linkedAbout: linked },
+    ]);
+  });
 });
 
 /** A model that answers nothing: no work here asks one. */
@@ -1691,6 +1748,7 @@ const leavingNone = [
   // One statement each of which memories and versions the reader may
   // still read.
   "readableMemories",
+  "counterparts",
   "readableVersions",
   "repackVectors",
   "restoreStatus",

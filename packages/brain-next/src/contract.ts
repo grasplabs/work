@@ -513,6 +513,18 @@ export const recallRequestSchema = z
     only: z.enum(["memories", "passages"]).optional(),
     asOf: z.date().optional(),
     used: memoryUsesSchema.optional(),
+    // Only a two-store search needs evidence for links. The shared
+    // search supplies the ids, the personal search matches exact refs.
+    links: z
+      .union([
+        z.literal("shared"),
+        z.strictObject({
+          prefix: wellFormedString().min(1).max(identifierMaxLength),
+          ranked: z.array(entityIdSchema).max(2 * recallLimit),
+          others: z.array(entityIdSchema),
+        }),
+      ])
+      .optional(),
     meaning: z
       .strictObject({
         model: embedModelSchema,
@@ -693,6 +705,15 @@ export interface OrderedPassage extends FoundPassage {
  * may read, as for `recall`.
  */
 export interface Finding {
+  /** Names outside the shared rankings, with just their witness ids.
+   * Only a hit in the personal rankings needs the full record. */
+  otherSubjects?: { at: Date; witnesses: Map<EntityId, MemoryId> };
+  /** Readable subjects with evidence to recheck on replay. */
+  subjects: {
+    entity: EntityId;
+    linked: EntityId | null;
+    evidence: ErasedMemory;
+  }[];
   /**
    * The passages holding the question's telling words, best first, at
    * most `recallLimit`, with how many of its telling words each holds in
@@ -725,7 +746,8 @@ export interface Finding {
    * The memories found: by their statement's words, best first, at most
    * `recallLimit`; along the relations of the entities the question
    * names, nearest first, at most `recallLimit`; and the other current
-   * sides of each contested one found.
+   * sides of each contested one found, including possible counterparts
+   * of linked one-value facts. Only ranked hits can start a group.
    */
   memories: {
     words: FoundMemory[];
@@ -3095,6 +3117,8 @@ export type MemoryFoundBy = "words" | "entities" | "contested";
  * entity the question names (0 to 2).
  */
 export interface FoundMemory extends Memory {
+  /** For a linked one-value fact, its subject in the first store. */
+  linkedAbout?: EntityId;
   words: number;
   exact: number;
   step: number;
@@ -3167,6 +3191,20 @@ export const packMemoryTokens = ({
   tokensOf(
     `${memory} ${source === null ? (writer ?? "") : `${source.source} ${source.version}`}`
   );
+
+/** Named subjects only the other store ranked, at the original read moment. */
+export const counterpartsRequestSchema = z.strictObject({
+  reader: readerSchema,
+  at: z.date(),
+  subjects: z
+    .array(z.tuple([entityIdSchema, memoryIdSchema]))
+    .max(2 * recallLimit),
+});
+export type CounterpartsRequest = z.infer<typeof counterpartsRequestSchema>;
+export interface Counterparts {
+  subjects: Finding["subjects"];
+  rivals: FoundMemory[];
+}
 
 /** The Brain, as its host calls it. */
 export interface Brain {
@@ -3261,6 +3299,8 @@ export interface Brain {
    * (across.ts `packAcross`): `recall` is that, over this store alone.
    */
   find: (request: RecallRequest) => Promise<Finding>;
+  /** Recheck a batch of name witnesses and read their current scalar facts. */
+  counterparts: (request: CounterpartsRequest) => Promise<Counterparts>;
   /**
    * A version of a source, current or history, whole as it was added, for
    * a reader among that version's readers and the source's current

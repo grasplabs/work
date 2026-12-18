@@ -24,8 +24,14 @@ import { log } from "@grasp-os/shared/log";
 import { workspace } from "../durable-objects.ts";
 import { questionVectorMs, questionVectorOf } from "../embedder.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
-import { readableIn, readableMemoriesIn, versionKeyOf } from "./access.ts";
-import { profileFor } from "./memories.ts";
+import {
+  readableIn,
+  readableMemoriesIn,
+  memoryPin,
+  versionKeyOf,
+} from "./access.ts";
+import type { PinnedMemory } from "./access.ts";
+import { profileFor, sharedEntityRefPrefix } from "./memories.ts";
 import { memberGroupsOf, personReaderFor, readerFor } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import { memoryKeyOf, questionSchema, saidOf } from "./recall-contract.ts";
@@ -152,27 +158,6 @@ const recallRequestAs = async (
 type Findings =
   | readonly [shared: Finding]
   | readonly [shared: Finding, own: Finding];
-
-/**
- * What every store `request`'s reader may read from finds for it: the shared
- * store, and their own when the reader names them (`ownBrainOf`), the
- * shared store first, as ties go to the store given first. With `used`,
- * each store is given the reader's use of its own memories (`usedOf`).
- */
-const findingsOf = async (
-  env: BrainEnv,
-  request: RecallRequest,
-  used?: Used
-): Promise<Findings> => {
-  const own = ownBrainOf(env, request.reader);
-  const asked = (store: MemoryStore): RecallRequest =>
-    used === undefined ? request : { ...request, used: used[store] };
-  const [shared, ownFinding] = await Promise.all([
-    brain(env).find(asked("shared")),
-    own?.find(asked("own")),
-  ]);
-  return ownFinding === undefined ? [shared] : [shared, ownFinding];
-};
 
 /** `items` of a pack, each citing its source as its producer named it. */
 const recalledItems = (items: Pack["items"]): RecalledItem[] =>
@@ -381,15 +366,106 @@ const sharedForTurn = async (
   for (const list of Object.values(company.memories)) {
     checkSides(list);
   }
+  // A team-only alias can find a public fact the company search misses.
+  // Keep the person's direct facts available to contest a linked correction,
+  // without ranking them or bringing back incidental team hits.
+  const direct = new Set(shared.subjects.map(({ entity }) => entity));
+  const kept = {
+    words: company.memories.words.filter(common),
+    entities: company.memories.entities.filter(common),
+    rivals: company.memories.rivals.filter(common),
+  };
+  const seen = new Set(
+    Object.values(kept)
+      .flat()
+      .map(({ id }) => id)
+  );
+  const counterparts = matched.filter(
+    (hit) =>
+      hit.object === null && hit.attribute !== null && direct.has(hit.about)
+  );
+  for (const hit of counterparts) {
+    if (!seen.has(hit.id)) {
+      kept.rivals.push(hit);
+      seen.add(hit.id);
+    }
+  }
   return {
     ...company,
+    subjects: shared.subjects,
+    otherSubjects: shared.otherSubjects,
     meaning: meaning.filter((hit) => !restricted(hit)),
-    memories: {
-      words: company.memories.words.filter(common),
-      entities: company.memories.entities.filter(common),
-      rivals: company.memories.rivals.filter(common),
-    },
+    memories: kept,
   };
+};
+
+/**
+ * What every store `request`'s reader may read from finds for it: the shared
+ * store, and their own when the reader names them (`ownBrainOf`), the
+ * shared store first, as ties go to the store given first. With `used`,
+ * each store is given the reader's use of its own memories (`usedOf`).
+ */
+const findingsOf = async (
+  env: BrainEnv,
+  request: RecallRequest,
+  used?: Used,
+  company?: Reader
+): Promise<Findings> => {
+  const store = brain(env);
+  const own = ownBrainOf(env, request.reader);
+  const found = await store.find({
+    ...request,
+    ...(used && { used: used.shared }),
+    ...(own && { links: "shared" as const }),
+  });
+  if (!own) {
+    return [found];
+  }
+  const shared =
+    company && used
+      ? await sharedForTurn(store, request, company, found, used.shared)
+      : found;
+  // Only a subject the reader actually named, as visible in this search.
+  // Never send a name to the personal store or resolve a link by spelling.
+  const { otherSubjects } = shared;
+  const personal = await own.find({
+    ...request,
+    ...(used && { used: used.own }),
+    links: {
+      prefix: sharedEntityRefPrefix,
+      ranked: shared.subjects.map(({ entity }) => entity),
+      others: otherSubjects ? [...otherSubjects.witnesses.keys()] : [],
+    },
+  });
+  if (!otherSubjects) {
+    return [shared, personal];
+  }
+  // At most one batch, bounded by the two personal rankings. Only
+  // shared ids go back to the shared store, never a personal fact.
+  const subjects = new Map<string, string>();
+  for (const { linked } of personal.subjects) {
+    if (linked === null) {
+      continue;
+    }
+    const memory = otherSubjects.witnesses.get(linked);
+    if (memory !== undefined) {
+      subjects.set(linked, memory);
+    }
+  }
+  if (subjects.size > 0) {
+    const extra = await store.counterparts({
+      reader: request.reader,
+      at: otherSubjects.at,
+      subjects: [...subjects],
+    });
+    // A revoked witness must never leave a linked correction in the pack.
+    if (extra.subjects.length !== subjects.size) {
+      throw new Error("A name changed during recall. Try again.");
+    }
+    shared.subjects.push(...extra.subjects);
+    shared.memories.rivals.push(...extra.rivals);
+  }
+  return [shared, personal];
 };
 
 /**
@@ -425,20 +501,7 @@ const packedAs = async (
       ? (usage ?? usedOf(env, personId, recall.asOf ?? new Date()))
       : undefined,
   ]);
-  const found = await findingsOf(env, request, used);
-  const findings: Findings =
-    company && used && found[1]
-      ? [
-          await sharedForTurn(
-            brain(env),
-            request,
-            company,
-            found[0],
-            used.shared
-          ),
-          found[1],
-        ]
-      : found;
+  const findings = await findingsOf(env, request, used, company);
   const packed = packAcross(request.question, request.budget.tokens, findings);
   const { items, memories, contested, notFound, truncated } = packed;
   const stores = storesOf(findings);
@@ -469,6 +532,33 @@ const packedAs = async (
   };
 };
 
+/** Older memories can supply both the shared name and the personal
+ * identifier linking a correction to it. Recheck both on replay. */
+const linkPins = (
+  [shared, own]: Findings,
+  pack: RecalledPack
+): PinnedMemory[] => {
+  if (!own) {
+    return [];
+  }
+  const handed = new Set(pack.memories.map(memoryKeyOf));
+  const personal = new Set(
+    pack.memories
+      .filter(({ store }) => store === "own")
+      .map(({ about }) => about)
+  );
+  const linkedSubjects = own.subjects.filter(
+    ({ entity, linked }) => linked !== null && personal.has(entity)
+  );
+  const sharedIds = new Set(linkedSubjects.map(({ linked }) => linked));
+  return [
+    ...linkedSubjects.map(({ evidence }) => memoryPin("own", evidence)),
+    ...shared.subjects
+      .filter(({ entity }) => sharedIds.has(entity))
+      .map(({ evidence }) => memoryPin("shared", evidence)),
+  ].filter((pin) => !handed.has(memoryKeyOf(pin)));
+};
+
 const withOwnership = ({
   pack,
   request,
@@ -477,6 +567,7 @@ const withOwnership = ({
 }: Awaited<ReturnType<typeof packedAs>>) => ({
   pack,
   fromOwn: differsByOwn(request, findings, packed),
+  resting: linkPins(findings, pack),
 });
 
 /**
@@ -536,8 +627,11 @@ export const recallOwnedAs = async (
   personId: string,
   recall: Recall,
   mode: "automatic" | "search" = "search"
-): Promise<{ pack: RecalledPack; fromOwn: boolean }> =>
-  withOwnership(await packedAs(env, personId, recall, { mode }));
+): Promise<{
+  pack: RecalledPack;
+  fromOwn: boolean;
+  resting: PinnedMemory[];
+}> => withOwnership(await packedAs(env, personId, recall, { mode }));
 
 /**
  * A pack of what the member `personId` may read for `question`, as core

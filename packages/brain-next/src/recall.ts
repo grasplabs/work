@@ -515,7 +515,7 @@ const byMeaning = (
  */
 export const find = (
   sql: SqlStorage,
-  { question, reader, asOf, meaning, used, only }: RecallRequest,
+  { question, reader, asOf, meaning, used, only, links }: RecallRequest,
   way: WayRunner,
   withheld?: ReadonlySet<string>
 ): Finding => {
@@ -566,7 +566,7 @@ export const find = (
     meaning === undefined || !asks || asOf !== undefined
       ? []
       : way("meaning", () => byMeaning(sql, meaning, reader, search.withheld));
-  const memories = withMemories
+  const found = withMemories
     ? findMemories(
         sql,
         {
@@ -574,13 +574,14 @@ export const find = (
           reader,
           at: memoriesAt,
           used: usedAt,
+          links,
           words: memoryWords,
           withPassages,
         },
         way
       )
-    : { words: [], entities: [], rivals: [] };
-  return { ...words, ...exact, meaning: meant, memories };
+    : { subjects: [], memories: { words: [], entities: [], rivals: [] } };
+  return { ...words, ...exact, meaning: meant, ...found };
 };
 
 /**

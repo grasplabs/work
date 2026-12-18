@@ -9,6 +9,7 @@ import type {
   Pack,
   SourceList,
 } from "./contract.ts";
+import { foldName } from "./entities.ts";
 import { exactsOf, foundIn } from "./exact.ts";
 import { byBytes, byFreshness, byNearness, byWordsFound } from "./order.ts";
 import type { MemoryOrder } from "./order.ts";
@@ -63,9 +64,13 @@ export const canUseMeaning = (question: string): boolean =>
 /**
  * Even a term or a capped exact part can change what a pack says was
  * not found. Only when every list is empty can we skip repacking the
- * shared store for the private-read check.
+ * shared store for the private-read check. Unranked names are no finding.
  */
-export const foundNothing = ({ memories, ...passages }: Finding): boolean =>
+export const foundNothing = ({
+  memories,
+  otherSubjects: _unranked,
+  ...passages
+}: Finding): boolean =>
   Object.values(passages).every((list) => list.length === 0) &&
   Object.values(memories).every((list) => list.length === 0);
 
@@ -231,14 +236,22 @@ const memoryKeyOf = ({ store, id }: MemoryOf): string =>
 const byMemory = (a: MemoryOf, b: MemoryOf): number =>
   byFreshness(orderOf(a), orderOf(b)) || a.store - b.store;
 
+/** A fact in its own store, or in the first store when linked to it. */
+const factKey = ({ store, about, attribute }: MemoryOf, linkedAbout?: string) =>
+  JSON.stringify([
+    linkedAbout === undefined ? store : 0,
+    linkedAbout ?? about,
+    attribute,
+  ]);
+
 /**
  * The memory ways' lists, merged over the stores as one store's
  * statements order them (memories.ts, recall-memories.ts): by words, more
  * of the question's telling words first, then more as written; along
  * entities, the nearest step first; each then as `byMemory`, the first
  * `recallLimit` of all, the order each store cut its own in. A contested
- * memory carries the other sides its store found (an entity is one
- * store's: sides are never across stores).
+ * memory carries every side found, including a linked one-value fact
+ * from the reader's own store. Keep store-local ids for pins and citations.
  */
 const memoriesOf = (
   findings: readonly Finding[]
@@ -249,37 +262,55 @@ const memoriesOf = (
     findings.flatMap((finding, store) =>
       pick(finding.memories).map((memory) => ({ ...memory, store }))
     );
-  const all = [
-    ...tagged(({ words }) => words),
-    ...tagged(({ entities }) => entities),
-    ...tagged(({ rivals }) => rivals),
-  ];
-  const rivalsOf = (memory: MemoryOf) =>
-    memory.contested
-      ? all
-          .filter(
-            (other) =>
-              other.store === memory.store &&
-              other.id !== memory.id &&
-              other.contested &&
-              other.about === memory.about &&
-              other.attribute === memory.attribute
-          )
-          .filter(
-            (other, index, list) =>
-              list.findIndex(({ id }) => id === other.id) === index
-          )
-          .map((other) => ({ key: memoryKeyOf(other), memory: other }))
-      : [];
-  const entryOf = (memory: MemoryOf, found: "words" | "entities"): Entry => ({
-    kind: "memory",
-    key: memoryKeyOf(memory),
-    memory,
-    found,
-    rivals: rivalsOf(memory),
-  });
+  const words = tagged((list) => list.words);
+  const entities = tagged((list) => list.entities);
+  const all = [...words, ...entities, ...tagged((list) => list.rivals)];
+  // A link found along entities also applies to the words hit for the
+  // same fact and to any sides neither way ranked. Group before either
+  // list is cut so a shared hit can never crowd out its correction.
+  const links = new Map<string, string>();
+  for (const memory of all) {
+    if (memory.linkedAbout !== undefined) {
+      links.set(factKey(memory), memory.linkedAbout);
+    }
+  }
+  for (const memory of all) {
+    const linked = links.get(factKey(memory));
+    if (linked !== undefined) {
+      memory.linkedAbout = linked;
+    }
+  }
+  const distinct = new Map(all.map((memory) => [memoryKeyOf(memory), memory]));
+  const facts = Map.groupBy(distinct.values(), (memory) =>
+    factKey(memory, memory.linkedAbout)
+  );
+  const entryOf = (memory: MemoryOf, found: "words" | "entities"): Entry => {
+    const key = memoryKeyOf(memory);
+    const sides = facts.get(factKey(memory, memory.linkedAbout)) ?? [];
+    const contested =
+      memory.contested ||
+      sides.some(
+        (other) =>
+          other.store !== memory.store &&
+          foldName(other.value ?? "") !== foldName(memory.value ?? "")
+      );
+    return {
+      kind: "memory",
+      key,
+      memory: { ...memory, contested },
+      found,
+      rivals: contested
+        ? sides
+            .filter((other) => memoryKeyOf(other) !== key)
+            .map((other) => ({
+              key: memoryKeyOf(other),
+              memory: { ...other, contested },
+            }))
+        : [],
+    };
+  };
   return {
-    words: tagged(({ words }) => words)
+    words: words
       .toSorted(
         (a, b) =>
           byWordsFound(
@@ -289,7 +320,7 @@ const memoriesOf = (
       )
       .slice(0, recallLimit)
       .map((memory) => entryOf(memory, "words")),
-    entities: tagged(({ entities }) => entities)
+    entities: entities
       .toSorted((a, b) => a.step - b.step || byMemory(a, b))
       .slice(0, recallLimit)
       .map((memory) => entryOf(memory, "entities")),

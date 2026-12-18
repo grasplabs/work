@@ -1,5 +1,12 @@
 import { recallLimit } from "./contract.ts";
-import type { Finding, FoundMemory, Reader } from "./contract.ts";
+import type {
+  Counterparts,
+  CounterpartsRequest,
+  Finding,
+  FoundMemory,
+  Reader,
+  RecallRequest,
+} from "./contract.ts";
 import { foldIdentifier, foldName } from "./entities.ts";
 import {
   endedAtSql,
@@ -10,14 +17,16 @@ import {
   memoriesSql,
   memoryOf,
   memoryRows,
+  restingMemoriesOf,
   retiredSql,
   orderOf,
   visibleSql,
 } from "./memories.ts";
 import type { CandidateRow, MemoryRow, UsedAt } from "./memories.ts";
-import { byFreshness } from "./order.ts";
+import { byBytes, byFreshness } from "./order.ts";
 import { readableSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
+import { jsonSlices, sqliteStringMaxBytes } from "./sql-lists.ts";
 
 // Memories in recall (GRA-1742): what recall.ts `find` adds to the
 // passages. Two ways, a few statements each, all synchronous, so a recall
@@ -70,11 +79,19 @@ const edges = /^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu;
 /** Runs of white space. */
 const spaces = /\s+/u;
 
+/** A possessive ending on a name, as in "Acme’s status". */
+const possessive = /['’]s$/iu;
+// Dropping the ending of “it's” would name IT and bring a restricted
+// team's memories into an unrelated request.
+const contraction =
+  /^(?:it|he|she|that|there|here|what|who|where|when|why|how|let)['’]s$/iu;
+
 /** What the question may name an entity by (`namedBy`). */
 interface Named {
   /**
    * The question's words as names are folded, in order: as written, and,
    * when it differs, without the punctuation at either end of each word.
+   * A final possessive also counts as punctuation for name matching.
    * A name the question holds is a run of one form's words.
    */
   forms: string[][];
@@ -107,7 +124,15 @@ const namedBy = (question: string): Named => {
     }
   }
   const forms = new Map<string, string[]>();
-  for (const form of [words, bareWords]) {
+  const variants = [words, bareWords];
+  if (bareWords.some((word) => possessive.test(word))) {
+    variants.push(
+      bareWords.map((word) =>
+        contraction.test(word) ? word : word.replace(possessive, "")
+      )
+    );
+  }
+  for (const form of variants) {
     const folded = foldName(form.join(" "));
     forms.set(
       folded,
@@ -125,7 +150,8 @@ const namedBy = (question: string): Named => {
  * its identifiers (JSON, each `[type, folded]`): the entities a memory the
  * reader may read, learned and not retired by then (memories.ts
  * `retiredSql`: a forgotten memory names nothing, as for a find), gives a
- * name the question holds as whole words, or one of its identifiers.
+ * name the question holds as whole words, or one of its identifiers, each
+ * with the least such memory as its witness.
  *
  * A name the question holds is a run of one form's words, so each run is
  * sought in the index of names (`entity_names_folded_idx`) by equality:
@@ -174,11 +200,43 @@ held AS MATERIALIZED (
     ON entity_names.type = identifier.value ->> 0
     AND entity_names.folded = identifier.value ->> 1
 )
-SELECT DISTINCT held.entity AS entity
+SELECT held.entity AS entity, subject.id AS id, NULL AS linked,
+  min(m.id) AS memory
 FROM held
+CROSS JOIN entities AS subject ON subject.row = held.entity
 CROSS JOIN memories AS m ON m.row = held.memory
 WHERE m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
-  AND ${visibleSql("m")}`;
+  AND ${visibleSql("m")}
+GROUP BY held.entity`;
+
+/**
+ * `?1` shared entity ids (JSON, at most `linkedPerStatement`), `?4` the
+ * moment, `?5` their reference prefix: the entities a memory the reader
+ * may read, learned and not retired by then, gives the reference of one
+ * of those ids, each with the least such id and memory. One seek of
+ * `entity_names` an id.
+ */
+const linkedSql = `
+WITH ${readableSql}
+SELECT entity_names.entity AS entity, subject.id AS id,
+  min(shared.value) AS linked, min(m.id) AS memory
+FROM json_each(?1) AS shared
+CROSS JOIN entity_names
+  ON entity_names.type = 'ref' AND entity_names.folded = ?5 || shared.value
+CROSS JOIN entities AS subject ON subject.row = entity_names.entity
+CROSS JOIN memories AS m ON m.row = entity_names.memory
+WHERE m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
+  AND ${visibleSql("m")}
+GROUP BY entity_names.entity`;
+
+/**
+ * Most shared ids `linkedSql` binds at once: each is a UUID, 39 bytes in
+ * the list with its quotes and comma, so a slice stays well inside
+ * `sqliteStringMaxBytes`. The shared store sends every subject it found
+ * named, however many: they are read a slice at a time, in the same
+ * synchronous read, so a long list is never refused and never cut.
+ */
+const linkedPerStatement = Math.floor(sqliteStringMaxBytes / 64);
 
 /**
  * Whether the relation `m` is one the reader may read, current as of
@@ -277,7 +335,9 @@ reached AS MATERIALIZED (
     AND m.entity NOT IN (SELECT entity FROM before)
     AND (m.object IS NULL OR m.object NOT IN (SELECT entity FROM before))`,
   order: "m.row",
-  outer: candidatesOuter(),
+  outer: candidatesOuter(
+    ", entity_row, CASE WHEN one_value AND object IS NULL THEN attribute END AS scalar"
+  ),
 });
 
 /** How a memory is ordered and placed: what `FoundMemory` adds to `Memory`. */
@@ -346,31 +406,178 @@ const hubsOf = (
       .map(({ entity }) => entity)
   );
 
+interface NamedSubject extends Record<string, SqlStorageValue> {
+  entity: number;
+  id: string;
+  linked: string | null;
+  memory: string;
+}
+
+/** The lesser of two ids, as SQLite's `min` orders text. */
+const least = (a: string, b: string): string => (byBytes(a, b) <= 0 ? a : b);
+
 /**
- * The entities way: the memories about the entities the question names
- * and those one or two steps along their relations, nearest first, at
- * most `recallLimit` (above).
+ * Resolve names before ranking, one row an entity: named by the question
+ * or linked to a shared subject. A linked one keeps its least link and,
+ * as witness, the least memory that links it. Linked first, then by id.
  */
-const byEntities = (
+const namedSubjects = (
   sql: SqlStorage,
   question: string,
   reader: Reader,
   at: number,
-  used: UsedAt
-): Reached[] => {
+  links: Exclude<RecallRequest["links"], "shared">
+): NamedSubject[] => {
   const asked = namedBy(question);
-  const named = sql
-    .exec<{ entity: number }>(
-      namedSql,
-      JSON.stringify(asked.forms),
+  const subjects = new Map<number, NamedSubject>();
+  for (const subject of sql.exec<NamedSubject>(
+    namedSql,
+    JSON.stringify(asked.forms),
+    reader.person,
+    JSON.stringify(reader.groups),
+    at,
+    JSON.stringify(asked.identifiers)
+  )) {
+    subjects.set(subject.entity, subject);
+  }
+  const shared = links ? [...new Set([...links.ranked, ...links.others])] : [];
+  for (const slice of jsonSlices(shared, linkedPerStatement)) {
+    for (const subject of sql.exec<NamedSubject & { linked: string }>(
+      linkedSql,
+      slice,
       reader.person,
       JSON.stringify(reader.groups),
       at,
-      JSON.stringify(asked.identifiers)
-    )
-    .toArray();
+      links?.prefix ?? ""
+    )) {
+      // A link's witness replaces a name's: the subject is linked.
+      const held = subjects.get(subject.entity);
+      subjects.set(
+        subject.entity,
+        held === undefined || held.linked === null
+          ? subject
+          : {
+              ...held,
+              linked: least(held.linked, subject.linked),
+              memory: least(held.memory, subject.memory),
+            }
+      );
+    }
+  }
+  return [...subjects.values()].toSorted(
+    (a, b) =>
+      Number(a.linked === null) - Number(b.linked === null) ||
+      byBytes(a.id, b.id)
+  );
+};
+
+/** A personal search also needs the evidence for its bounded set of links. */
+const subjectsOf = (
+  sql: SqlStorage,
+  direct: NamedSubject[]
+): Finding["subjects"] => {
+  const evidence = new Map(
+    restingMemoriesOf(
+      sql,
+      direct.map(({ memory }) => memory)
+    ).map((record) => [record.memory, record])
+  );
+  return direct.map(({ id, linked, memory }) => {
+    const record = evidence.get(memory);
+    if (!record) {
+      throw new Error("Missing the memory that named a subject");
+    }
+    return { entity: id, linked, evidence: record };
+  });
+};
+
+type StepCandidate = CandidateRow & {
+  entity_row: number;
+  scalar: string | null;
+};
+
+const rankedStep = (
+  sql: SqlStorage,
+  step: { here: number[][]; before: number[]; reached: number[] },
+  reader: Reader,
+  at: number,
+  used: UsedAt
+): StepCandidate[] =>
+  run<StepCandidate>(sql, stepReadSql, JSON.stringify(step), reader, at, -1)
+    .map((candidate) => ({ ...orderOf(candidate, used), candidate }))
+    .toSorted(byFreshness)
+    .map(({ candidate }) => candidate);
+
+/** Beyond the ranked hits, read one representative per named scalar.
+ * For a local dispute rivalsOf reads every side. */
+const chosenRows = (
+  ranked: StepCandidate[],
+  room: number,
+  direct: ReadonlyMap<number, string | null>
+): number[] => {
+  const represented = new Set<string>();
+  return ranked
+    .filter(({ entity_row: entity, scalar }, index) => {
+      if (scalar === null || !direct.has(entity)) {
+        return index < room;
+      }
+      const key = `${entity}:${scalar}`;
+      const first = !represented.has(key);
+      represented.add(key);
+      return index < room || first;
+    })
+    .map(({ row }) => row);
+};
+
+/** Either store's words or entity hits can bring a dispute into the pack.
+ * Keep just ids for the other shared names until the personal search has
+ * ranked its hits. Small sets fit in the first read. */
+const directSubjects = (
+  named: NamedSubject[],
+  words: Reached[],
+  ranked: StepCandidate[],
+  linking: NonNullable<RecallRequest["links"]>
+) => {
+  const byWords = new Set(words.map(({ about }) => about));
+  const byRank = new Set(
+    ranked.slice(0, recallLimit).map((hit) => hit.entity_row)
+  );
+  const byShared = new Set(linking === "shared" ? [] : linking.ranked);
+  const witnesses = new Map<string, string>();
+  const direct: NamedSubject[] = [];
+  for (const subject of named) {
+    const { id, entity, linked, memory } = subject;
+    if (
+      (linking === "shared" && named.length <= recallLimit) ||
+      byWords.has(id) ||
+      byRank.has(entity) ||
+      (linked !== null && byShared.has(linked))
+    ) {
+      direct.push(subject);
+    } else if (linking === "shared") {
+      witnesses.set(id, memory);
+    }
+  }
+  return { direct, witnesses };
+};
+
+/** Keep possible sides outside the ranked list. Only a ranked hit in
+ * either store can bring them into the pack. */
+const byEntities = (
+  sql: SqlStorage,
+  named: NamedSubject[],
+  words: Reached[],
+  reader: Reader,
+  at: number,
+  used: UsedAt,
+  linking: RecallRequest["links"]
+): Pick<Finding["memories"], "entities" | "rivals"> &
+  Pick<Finding, "subjects" | "otherSubjects"> => {
+  const matched: Pick<Finding, "subjects" | "otherSubjects"> = { subjects: [] };
+  const entities: Reached[] = [];
+  const rivals: Reached[] = [];
   if (named.length === 0) {
-    return [];
+    return { ...matched, entities, rivals };
   }
   // One step at a time, nearest first, each cut to the room the list has
   // left: the nearer steps always rank first, so once they fill it, what
@@ -379,7 +586,7 @@ const byEntities = (
   // chosen read whole by a second (memories.ts `chosenMemories`), in the
   // same synchronous step: no await between them, so both read one
   // snapshot, and the second judges them again all the same.
-  const found: Reached[] = [];
+  const links = new Map<number, string | null>();
   const reached = new Set<number>();
   const before: number[] = [];
   let frontier = named.map(({ entity }) => entity);
@@ -393,29 +600,50 @@ const byEntities = (
     const hubs = last ? new Set<number>() : hubsOf(sql, frontier, reader, at);
     const whole = last ? [] : frontier.filter((entity) => !hubs.has(entity));
     const wholeSet = new Set(whole);
-    const chosen = run<CandidateRow>(
+    const ranked = rankedStep(
       sql,
-      stepReadSql,
-      JSON.stringify({
+      {
         here: frontier.map((entity) => [entity, wholeSet.has(entity) ? 1 : 0]),
         before,
         reached: [...reached],
-      }),
+      },
       reader,
       at,
-      -1
-    )
-      .map((candidate) => ({ ...orderOf(candidate, used), row: candidate.row }))
-      .toSorted(byFreshness)
-      .slice(0, recallLimit - found.length)
-      .map(({ row }) => row);
-    found.push(
-      ...chosenMemories(sql, chosen, reader, at).map((row) =>
-        foundOf(row, used, { step })
-      )
+      used
     );
-    if (found.length >= recallLimit || whole.length === 0) {
-      return found;
+    const room = recallLimit - entities.length;
+    if (step === 0 && linking !== undefined) {
+      const { direct, witnesses } = directSubjects(
+        named,
+        words,
+        ranked,
+        linking
+      );
+      for (const { entity, linked } of direct) {
+        links.set(entity, linked);
+      }
+      matched.subjects = subjectsOf(sql, direct);
+      if (witnesses.size > 0) {
+        matched.otherSubjects = { at: new Date(at), witnesses };
+      }
+    }
+    const rows = chosenMemories(
+      sql,
+      chosenRows(ranked, room, links),
+      reader,
+      at
+    );
+    for (const [index, row] of rows.entries()) {
+      const memory = foundOf(row, used, { step });
+      const subject = links.get(row.entity_row);
+      if (typeof subject === "string" && row.one_value === 1) {
+        memory.linkedAbout = subject;
+      }
+      const list = index < room ? entities : rivals;
+      list.push(memory);
+    }
+    if (entities.length >= recallLimit || whole.length === 0) {
+      return { ...matched, entities, rivals };
     }
     before.push(...whole);
     const next = new Set<number>();
@@ -429,19 +657,20 @@ const byEntities = (
       }
     }
     if (next.size === 0) {
-      return found;
+      return { ...matched, entities, rivals };
     }
     frontier = [...next];
   }
 };
 
 /**
- * `?1` the facts (JSON, each `[entity row, attribute]`): their current
+ * `?1` the facts (JSON, each `[entity id, attribute]`): their current
  * memories the reader may read, as of `?4`.
  */
 const sidesSql = memoriesSql({
   base: `SELECT m.row FROM json_each(?1) AS asked
-    CROSS JOIN memories AS m ON m.entity = asked.value ->> 0
+    CROSS JOIN entities AS subject ON subject.id = asked.value ->> 0
+    CROSS JOIN memories AS m ON m.entity = subject.row
       AND m.attribute = asked.value ->> 1 AND m.one_value = 1`,
   filter: "judged.is_current = 1",
   order: "confirmation IS NULL, m.learned_at DESC, m.id DESC",
@@ -459,18 +688,12 @@ const rivalsOf = (
   at: number,
   used: UsedAt
 ): Reached[] => {
-  const facts = new Map<string, [number, string]>();
+  const facts = new Map<string, [string, string]>();
   const ids = new Set(found.map(({ id }) => id));
   for (const memory of found) {
     if (memory.contested && memory.attribute !== null) {
-      const { entity } = sql
-        .exec<{ entity: number }>(
-          "SELECT entity FROM memories WHERE id = ?",
-          memory.id
-        )
-        .one();
-      facts.set(JSON.stringify([entity, memory.attribute]), [
-        entity,
+      facts.set(`${memory.about}:${memory.attribute}`, [
+        memory.about,
         memory.attribute,
       ]);
     }
@@ -488,6 +711,55 @@ const rivalsOf = (
   )
     .filter(({ id }) => !ids.has(id))
     .map((row) => foundOf(row, used, {}));
+};
+
+/** A name can come from either end of a relation. Check that the
+ * original witness still names this entity and the reader can read it
+ * before fetching any evidence or facts, in the same snapshot. */
+export const counterpartsOf = (
+  sql: SqlStorage,
+  { reader, subjects, at: moment }: CounterpartsRequest
+): Counterparts => {
+  const at = moment.getTime();
+  const named = sql
+    .exec<NamedSubject>(
+      `WITH ${readableSql}
+    SELECT DISTINCT subject.row AS entity, subject.id AS id,
+      NULL AS linked, m.id AS memory
+    FROM json_each(?1) AS asked
+    CROSS JOIN entities AS subject ON subject.id = asked.value ->> 0
+    CROSS JOIN memories AS m ON m.id = asked.value ->> 1
+    CROSS JOIN entity_names AS n ON n.entity = subject.row AND n.memory = m.row
+    WHERE m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
+      AND ${visibleSql("m")}`,
+      JSON.stringify(subjects),
+      reader.person,
+      JSON.stringify(reader.groups),
+      at
+    )
+    .toArray();
+  const direct = new Map(named.map(({ entity }) => [entity, null]));
+  // No walk or relation reads. Only the subject's own facts can disagree.
+  const used = new Map<string, number>();
+  const ranked = rankedStep(
+    sql,
+    {
+      here: named.map(({ entity }) => [entity, 0]),
+      before: [],
+      reached: [],
+    },
+    reader,
+    at,
+    used
+  );
+  const rivals = chosenMemories(
+    sql,
+    chosenRows(ranked, 0, direct),
+    reader,
+    at
+  ).map((row) => foundOf(row, used, {}));
+  rivals.push(...rivalsOf(sql, rivals, reader, at, used));
+  return { subjects: subjectsOf(sql, named), rivals };
 };
 
 /**
@@ -520,13 +792,6 @@ const contextOf = (
       .at(0) ?? null
   );
 };
-
-/** `found` with each one's context, as the pack takes it. */
-const withContext = (
-  sql: SqlStorage,
-  found: readonly Reached[]
-): FoundMemory[] =>
-  found.map((memory) => ({ ...memory, context: contextOf(sql, memory) }));
 
 /** A memory a way found, before its context is read. */
 export type Reached = FoundMemory;
@@ -572,6 +837,7 @@ export const findMemories = (
     at,
     used,
     words,
+    links,
     withPassages,
   }: {
     question: string;
@@ -579,21 +845,42 @@ export const findMemories = (
     at: number;
     used: UsedAt;
     words: Reached[];
+    links: RecallRequest["links"];
     withPassages: boolean;
   },
   way: WayRunner
-): Finding["memories"] => {
-  const entities =
+): Pick<Finding, "subjects" | "otherSubjects" | "memories"> => {
+  const search = () => {
+    const linking = reader.person === null ? undefined : links;
+    const named = namedSubjects(
+      sql,
+      question,
+      reader,
+      at,
+      linking === "shared" ? undefined : linking
+    );
+    return byEntities(sql, named, words, reader, at, used, linking);
+  };
+  const { entities, rivals, ...matched } =
     question.trim() === ""
-      ? []
-      : way("entities", () => byEntities(sql, question, reader, at, used));
-  const rivals = rivalsOf(sql, [...words, ...entities], reader, at, used);
-  if (!withPassages) {
-    return { words, entities, rivals };
-  }
+      ? { subjects: [], entities: [], rivals: [] }
+      : way("entities", search);
+  const ranked = [...words, ...entities];
+  rivals.push(...rivalsOf(sql, [...ranked, ...rivals], reader, at, used));
+  const withContext = (hit: Reached) =>
+    withPassages ? { ...hit, context: contextOf(sql, hit) } : hit;
+  // Only an actual dispute in the ranked results needs its other sides'
+  // surrounding chunks. Possible cross-store matches keep their quotes.
+  const factKey = (hit: Reached) => `${hit.about}:${hit.attribute}`;
+  const disputes = new Set(ranked.filter((hit) => hit.contested).map(factKey));
   return {
-    words: withContext(sql, words),
-    entities: withContext(sql, entities),
-    rivals: withContext(sql, rivals),
+    ...matched,
+    memories: {
+      words: words.map(withContext),
+      entities: entities.map(withContext),
+      rivals: rivals.map((hit) =>
+        disputes.has(factKey(hit)) ? withContext(hit) : hit
+      ),
+    },
   };
 };

@@ -25,6 +25,7 @@ import { skillOfKey } from "./skill-keys.ts";
 import {
   skillsKind,
   sourceKeyOf,
+  sourceRefOf,
   sourceRefSchema,
   versionRefSchema,
 } from "./source-keys.ts";
@@ -376,6 +377,16 @@ export interface MemoryBasis {
 export interface PinnedMemory extends StoredMemoryPlace {
   basis: MemoryBasis;
 }
+
+/** A memory an answer rests on, with its source as core names it. */
+export const memoryPin = (
+  store: MemoryStore,
+  { memory, source, ...basis }: ErasedMemory
+): PinnedMemory => ({
+  store,
+  memory,
+  basis: { ...basis, source: source === null ? null : sourceRefOf(source) },
+});
 
 const pinnedMemoriesSchema = z.array(
   z.strictObject({
