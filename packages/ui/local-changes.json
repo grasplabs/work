@@ -240,6 +240,11 @@
     "since": "2026-12-16"
   },
   {
+    "path": "src/components/prompt-input.tsx",
+    "reason": "All mention token tones (neutral, info, warning, success) keep full pill ends to match sent transcript pills.",
+    "since": "2026-12-18"
+  },
+  {
     "path": "src/components/questionnaire.tsx",
     "reason": "A chosen answer has no second tick at its end: its tinted card and filled key say it. The key takes a firm edge (progress-bg) and, in forced colours, the system's Highlight, so the choice still never rests on a faint fill alone.",
     "since": "2026-12-15"
