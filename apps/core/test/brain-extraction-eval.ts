@@ -437,6 +437,8 @@ export interface ExtractionEvalRun {
   ) => ProviderReply | Promise<ProviderReply>;
   /** Whether the next unit may start (a budget); false ends the run there. */
   mayStart?: (unit: EvalUnit) => Promise<boolean>;
+  /** The draws of each document, in order: both unless named. */
+  draws?: readonly DrawResult["draw"][];
   onDraw?: (result: DrawResult) => void;
   onProbe?: (result: ProbeResult) => void;
 }
@@ -447,6 +449,7 @@ export const runExtractionEval = async ({
   model,
   respond,
   mayStart = async () => await Promise.resolve(true),
+  draws = ["clean", "planted"],
   onDraw,
   onProbe,
 }: ExtractionEvalRun): Promise<{ stopped: boolean }> => {
@@ -464,7 +467,7 @@ export const runExtractionEval = async ({
   );
   const placed = new Map<string, Placed>();
   for (const document of set.documents) {
-    for (const draw of ["clean", "planted"] as const) {
+    for (const draw of draws) {
       // oxlint-disable-next-line no-await-in-loop -- one unit at a time
       if (!(await mayStart({ kind: "draw", document, draw }))) {
         return { stopped: true };

@@ -42,7 +42,7 @@ import type {
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 
-type Send = (
+export type Send = (
   request: SentRequest,
   labelled: () => string
 ) => ProviderReply | Promise<ProviderReply>;
@@ -66,7 +66,7 @@ const estimate: Send = (request, labelled) => {
   };
 };
 
-const totals = () => ({
+export const totals = () => ({
   // Requests handed to the provider, even when no usage comes back.
   attempts: 0,
   calls: 0,
@@ -80,15 +80,51 @@ const totals = () => ({
   ms: Array.of<number>(),
 });
 
+export type Usage = ReturnType<typeof totals>;
+
 const tasks = ["facts", "memories", "searches"] as const;
 type Task = (typeof tasks)[number];
 
-interface Arm {
-  model: string;
+/** What a metered arm records of its own requests, by task. */
+export interface Metered<T extends string> {
   status: string;
   /** First incomplete case. A budget stop can happen before its first request. */
   failedCase: string | null;
   billingUncertain: boolean;
+  costs: Record<T, Usage>;
+  /** Requests, billed calls and spend by task and case, as `<task> <case>` (a draw is `<document>/<draw>`). */
+  cases: Record<
+    string,
+    { task: T; attempts: number; calls: number; usd: number }
+  >;
+  usd: number;
+}
+
+/**
+ * Each metered purpose's task and the model its calls must reach. A
+ * request sent elsewhere, or usage of another purpose or model, ends the
+ * arm: its spend can't be told apart.
+ */
+export type Routes<T extends string> = ReadonlyMap<
+  string,
+  { task: T; model: string }
+>;
+
+/** Whether the gateway sent `request` to `model`, as its wire body or address names it. */
+export const sentTo = (request: SentRequest, model: string): boolean => {
+  const id = model.slice(model.indexOf("/") + 1);
+  const body: unknown = request.body;
+  return (
+    (typeof body === "object" &&
+      body !== null &&
+      "model" in body &&
+      body.model === id) ||
+    request.url.includes(`/${id}:`)
+  );
+};
+
+interface Arm extends Metered<Task> {
+  model: string;
   draws: DrawResult[];
   memories: {
     id: string;
@@ -104,13 +140,6 @@ interface Arm {
     /** A correct answer can still arrive too late for production recall. */
     withinMaxWait?: boolean;
   }[];
-  costs: Record<Task, ReturnType<typeof totals>>;
-  /** Requests, billed calls and spend by case (a draw is `<document>/<draw>`). */
-  cases: Record<
-    string,
-    { task: Task; attempts: number; calls: number; usd: number }
-  >;
-  usd: number;
 }
 
 const arm = (model: string): Arm => ({
@@ -129,29 +158,28 @@ const arm = (model: string): Arm => ({
 // One outstanding charge at most. Wait for its own row before forwarding
 // anything else, including a gateway repair or a queue retry. A bridge
 // answer alone doesn't prove the gateway got the count before cancellation.
-const meter = (
-  result: Arm,
-  { send = estimate, budgetUsd }: Comparison,
+export const meter = <T extends string>(
+  result: Metered<T>,
+  routes: Routes<T>,
+  { send = estimate, budgetUsd }: Pick<Comparison, "send" | "budgetUsd">,
   spent: number
 ) => {
-  const prices = new Map([
-    ["brain.extract.check", result.costs.facts],
-    ["brain.memory.check", result.costs.memories],
-    [analysisPurpose, result.costs.searches],
-  ]);
+  const modelOf = (task: T) =>
+    [...routes.values()].find((route) => route.task === task)?.model;
   let pending: Promise<void> | undefined;
   let sending = false;
   let current = "";
-  const caseOf = (id: string, task: Task) => {
-    result.cases[id] ??= { task, attempts: 0, calls: 0, usd: 0 };
-    return result.cases[id];
+  const caseOf = (id: string, task: T) => {
+    const key = `${task} ${id}`;
+    result.cases[key] ??= { task, attempts: 0, calls: 0, usd: 0 };
+    return result.cases[key];
   };
   const stop = (reason: string) => {
     if (result.status === "running") {
       result.status = reason;
     }
   };
-  const record = async (id: string, charged: Arm["cases"][string]) => {
+  const record = async (id: string, charged: Metered<T>["cases"][string]) => {
     try {
       const row = await vi.waitFor(
         async () => {
@@ -169,12 +197,13 @@ const meter = (
       );
       result.usd += row.cost;
       charged.usd += row.cost;
-      const price = prices.get(row.purpose ?? "");
-      if (price === undefined || row.model !== result.model) {
+      const route = routes.get(row.purpose ?? "");
+      if (route === undefined || row.model !== route.model) {
         result.billingUncertain = true;
         stop("unexpected_usage");
         return;
       }
+      const price = result.costs[route.task];
       price.calls += 1;
       charged.calls += 1;
       price.estimatedCalls += Number(send === estimate || row.estimated);
@@ -216,7 +245,7 @@ const meter = (
     return result.status === "running";
   };
   const respond = async (
-    task: Task,
+    task: T,
     request: SentRequest,
     labelled: () => string
   ): Promise<ProviderReply> => {
@@ -228,6 +257,12 @@ const meter = (
     const id = request.headers.get("x-request-id");
     if (id === null || id === "" || request.signal.aborted) {
       stop("request_unavailable");
+      return blocked;
+    }
+    const model = modelOf(task);
+    if (model === undefined || !sentTo(request, model)) {
+      // Refused before it is sent: nothing is billed.
+      stop("dispatch_mismatch");
       return blocked;
     }
     if (sending || previous !== pending) {
@@ -273,7 +308,7 @@ const meter = (
   return { mayStart, respond, settle, stop };
 };
 
-type Meter = ReturnType<typeof meter>;
+type Meter = ReturnType<typeof meter<Task>>;
 
 const verifyFacts = async (
   result: Arm,
@@ -401,7 +436,16 @@ const expectedCalls = ({ documents }: ExtractionEvalSet) => ({
 });
 
 const measure = async (result: Arm, options: Comparison, spent: number) => {
-  const charges = meter(result, options, spent);
+  const charges = meter(
+    result,
+    new Map<string, { task: Task; model: string }>([
+      ["brain.extract.check", { task: "facts", model: result.model }],
+      ["brain.memory.check", { task: "memories", model: result.model }],
+      [analysisPurpose, { task: "searches", model: result.model }],
+    ]),
+    options,
+    spent
+  );
   result.status = "running";
   try {
     await verifyFacts(result, options.set, charges);
@@ -425,7 +469,7 @@ const measure = async (result: Arm, options: Comparison, spent: number) => {
   }
 };
 
-const sum = (values: readonly number[]): number =>
+export const sum = (values: readonly number[]): number =>
   values.reduce((total, value) => total + value, 0);
 
 /** A case decided right, and in time where production waits less than the gateway. */
@@ -550,7 +594,7 @@ const searchOutcomes = (searches: Arm["searches"]): Outcomes => {
 };
 
 /** Median and slowest answer, in milliseconds; null on a scripted run. */
-const latencyOf = (ms: readonly number[]) => {
+export const latencyOf = (ms: readonly number[]) => {
   if (ms.length === 0) {
     return null;
   }
@@ -562,19 +606,27 @@ const latencyOf = (ms: readonly number[]) => {
 };
 
 /**
- * A task's usage beside its outcomes. `unbilled`: requests sent with no
- * gateway usage (failed, timed out or blocked after sending). `extra`:
- * billed calls beyond one in each case, such as a repaired invalid answer.
+ * A task's usage. `unbilled`: requests sent with no gateway usage
+ * (failed, timed out or blocked after sending). `extra`: billed calls
+ * beyond one in each case, such as a repaired invalid answer or a retry.
  */
-const taskOf = (
-  { ms, ...usage }: ReturnType<typeof totals>,
-  cases: readonly Arm["cases"][string][],
-  outcomes: Outcomes
+export const usageOf = (
+  { ms, ...usage }: Usage,
+  cases: readonly { calls: number }[]
 ) => ({
   ...usage,
   unbilled: usage.attempts - usage.calls,
   extra: sum(cases.map(({ calls }) => Math.max(0, calls - 1))),
   latencyMs: latencyOf(ms),
+});
+
+/** A task's usage beside its outcomes. */
+const taskOf = (
+  usage: Usage,
+  cases: readonly Arm["cases"][string][],
+  outcomes: Outcomes
+) => ({
+  ...usageOf(usage, cases),
   ...outcomes,
   usdPerCorrect: outcomes.correct === 0 ? null : usage.usd / outcomes.correct,
 });
@@ -706,7 +758,7 @@ const selectionOf = (
         return skipped.includes(id) && kept > 0 ? [{ id, kept }] : [];
       });
       const checks = skipped.map(
-        (id) => measured.cases[`${id}/clean`] ?? { attempts: 0, usd: 0 }
+        (id) => measured.cases[`facts ${id}/clean`] ?? { attempts: 0, usd: 0 }
       );
       return {
         facts: sum(evidence.map(({ kept }) => kept)),
@@ -759,13 +811,13 @@ export const compareBackground = async (options: Comparison) => {
 type Compared = Awaited<ReturnType<typeof compareBackground>>;
 type TaskReport = Report["tasks"][Task];
 
-const dollars = (usd: number | null) =>
+export const dollars = (usd: number | null) =>
   usd === null ? "n/a" : `$${usd.toFixed(6)}`;
 
-const latencyText = ({ latencyMs }: TaskReport) =>
+export const latencyText = ({ latencyMs }: Pick<TaskReport, "latencyMs">) =>
   latencyMs === null ? "n/a" : `${latencyMs.p50}/${latencyMs.max} ms`;
 
-const shareText = ({ count, of }: Share) => `${count}/${of}`;
+export const shareText = ({ count, of }: Share) => `${count}/${of}`;
 
 const lostText = ({
   facts,

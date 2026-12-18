@@ -38,6 +38,7 @@
     "brain:eval:model": "node scripts/brain-eval-model.ts",
     "brain:eval:background": "vp -C apps/core test -c vite.brain-eval-background.config.ts --maxWorkers=1",
     "brain:eval:extraction": "node scripts/brain-eval-extraction.ts",
+    "brain:eval:reader": "vp -C apps/core test -c vite.brain-eval-reader.config.ts --maxWorkers=1",
     "check:secrets": "secretlint \"**/*\"",
     "test:durations": "node scripts/test-durations.ts",
     "e2e:durations": "node scripts/e2e-durations.ts",

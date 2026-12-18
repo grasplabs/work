@@ -49,23 +49,34 @@ if (
     "A live run needs a clean commit, BRAIN_MODEL_KEY and a positive finite BRAIN_MODEL_BUDGET_USD"
   );
 }
-export default coreProject(
-  {
-    name: "@grasp-os/core:brain-eval-background",
-    include: ["test/brain-background-eval.test.ts"],
-    testTimeout: 2 * 60 * 60 * 1000,
-    retry: 0,
-  },
-  {
-    bindings: {
-      BRAIN_BACKGROUND: {
-        model,
-        candidate,
-        sha: git("rev-parse", "HEAD"),
-        dirty,
-        ...(live ? { budgetUsd } : {}),
-      },
-      ...(live ? { BRAIN_MODEL_KEY: key } : {}),
+
+/**
+ * A paired comparison's project, under these guards: the background
+ * checkers here, the readers in vite.brain-eval-reader.config.ts.
+ */
+export const comparisonProject = (name: string, include: string) =>
+  coreProject(
+    {
+      name,
+      include: [include],
+      testTimeout: 2 * 60 * 60 * 1000,
+      retry: 0,
     },
-  }
+    {
+      bindings: {
+        BRAIN_BACKGROUND: {
+          model,
+          candidate,
+          sha: git("rev-parse", "HEAD"),
+          dirty,
+          ...(live ? { budgetUsd } : {}),
+        },
+        ...(live ? { BRAIN_MODEL_KEY: key } : {}),
+      },
+    }
+  );
+
+export default comparisonProject(
+  "@grasp-os/core:brain-eval-background",
+  "test/brain-background-eval.test.ts"
 );
