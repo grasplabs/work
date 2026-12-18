@@ -148,6 +148,8 @@ const buildChat: ChatSummary = {
   make: null,
   madeAgentId: null,
   archived: false,
+  about: null,
+  planMode: false,
 };
 
 /** Build it, which made the workflow. */
@@ -285,7 +287,7 @@ let root: Root | undefined;
 
 /**
  * The workflow's page, opened as `role`, its chat found from core
- * (`forSubject`) and followed (`watch`); its draft as `shared` and
+ * (`listForSubject`) and followed (`watch`); its draft as `shared` and
  * `definition` answer, read again as the chat says it wrote.
  */
 const opened = async ({
@@ -313,7 +315,7 @@ const opened = async ({
         role === "builder" ? await Promise.resolve(shared()) : await refused(),
     },
     chats: {
-      forSubject: async () => await Promise.resolve(buildChat),
+      listForSubject: async () => await Promise.resolve([buildChat]),
       watch,
       offered: async () =>
         await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),

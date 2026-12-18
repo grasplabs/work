@@ -197,10 +197,6 @@ describe("the agent building an independent workflow", () => {
     // Its edit is the chat's, whose page carries on in it, waiting in the
     // draft for the person to publish: the workflow's live version is
     // still the person's.
-    const worked = await person.api.chats.forSubject({
-      kind: "workflow",
-      id: made.id,
-    });
     const draft = await person.api.drafts.get({
       kind: "workflow",
       id: made.id,
@@ -219,14 +215,12 @@ describe("the agent building an independent workflow", () => {
     // The chat lists it as its work, in that same code step.
     const listed = await workedOf(person.api.chats, chat.chat.id);
     expect({
-      worked: worked?.id,
       changed: draft.changed,
       definitionChanged: draft.definitionChanged,
       versions: versions.length,
       written: written.map(({ callId }) => ({ step: callId !== null })),
       listed: listed.map(({ kind, id, callId }) => ({ kind, id, callId })),
     }).toStrictEqual({
-      worked: chat.chat.id,
       changed: [],
       definitionChanged: true,
       versions: 1,

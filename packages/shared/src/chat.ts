@@ -206,6 +206,14 @@ export interface ChatSummary {
    * (`ChatListOptions`), and otherwise a chat as any other.
    */
   archived: boolean;
+  /**
+   * The App or workflow it is about, for good (`ChatBinding.about`); null
+   * for a chat about nothing in particular. A copy for lists: a moment
+   * behind the chat's own, never ahead of it.
+   */
+  about: ChatSubject | null;
+  /** Whether it is in Plan mode (`ChatBinding.mode`), as that copy says. */
+  planMode: boolean;
 }
 
 /**
@@ -257,6 +265,51 @@ export const chatListOptionsSchema = z
   .strict();
 
 export type ChatListOptions = z.infer<typeof chatListOptionsSchema>;
+
+/**
+ * How a chat's questions are answered: `plan`, where its agent only reads
+ * and plans until its person approves the plan or leaves Plan mode, or
+ * `default`, where it changes what its person asks.
+ */
+export const chatModes = ["default", "plan"] as const;
+export type ChatMode = (typeof chatModes)[number];
+
+/**
+ * Where the chat's latest plan of a change to its App stands
+ * (`ChatAppPlanned`): `pending` while it waits for its person to approve
+ * it; `approved` from then on, built by the turn its approval started; and
+ * `cancelled` once Plan mode was left without approving it.
+ */
+export interface ChatPlanStanding {
+  /** The call that wrote the plan. */
+  callId: string;
+  state: "pending" | "approved" | "cancelled";
+  /** The revision of the App's draft an approval counts for: what approving names. */
+  revision: number;
+  /**
+   * What changed in the draft since the plan was written or last approved,
+   * by path (`definition` for the data model), oldest name first: for its
+   * person to see before they approve it at `revision`. Empty for none.
+   */
+  changed: string[];
+}
+
+/**
+ * What a chat is about, how its questions are answered, and where its
+ * latest plan stands: the chat's own record, which core goes by whatever
+ * page asks.
+ */
+export interface ChatBinding {
+  /**
+   * The App or workflow it is about, the only one its agent changes
+   * besides what the chat itself made; set once, never changed. Null for
+   * a chat about nothing in particular.
+   */
+  about: ChatSubject | null;
+  mode: ChatMode;
+  /** None before its agent wrote one. */
+  plan: ChatPlanStanding | null;
+}
 
 /**
  * Where a search was found in what was said in a chat: the words just
@@ -1151,6 +1204,19 @@ export interface ChatBuild {
   effort?: ModelEffort;
 }
 
+/** Approve, for a chat's plan of a change to its App (`ChatsApi.approvePlan`). */
+export interface ChatPlanApproval {
+  /** The plan, by the call that wrote it (`ChatPlanStanding.callId`). */
+  plan: string;
+  /** The draft's revision the person approves it at (`ChatPlanStanding.revision`). */
+  revision: number;
+  /** What the person said, in their words: their message in the chat. */
+  text: string;
+  /** One of `ChatsApi.offered()`'s models, as a question names it. */
+  model: string;
+  effort?: ModelEffort;
+}
+
 /** What Build it made, each by its ID and name. */
 export interface ChatBuilt {
   app?: { id: string; name: string };
@@ -1607,6 +1673,11 @@ export interface ChatUpdate {
    */
   worked?: ChatWork[];
   /**
+   * What the chat is about, its mode and its latest plan: whole in a
+   * follow's first update, and whenever any of it changes.
+   */
+  binding?: ChatBinding;
+  /**
    * Whether the turn checks the drafts it wrote now, past its answer
    * (core's agent-builds.ts, `turnCheck`): a question sent meanwhile
    * joins the turn (`ChatsApi.send`). Left out by an earlier release.
@@ -1673,11 +1744,21 @@ export interface ChatQuestion {
    */
   files?: string[];
   /**
-   * What it is about: the page it was asked on, as an App's workspace is
-   * about the App. Core tells the agent, by name, with the question, so
-   * "this" and "it" mean that; only one the person may change.
+   * The App or workflow the chat is about (`ChatBinding.about`), only one
+   * the person may change. A chat's first question settles it for good:
+   * asked without, the chat is about nothing in particular. Later ones
+   * need not name it, and one that names another is refused
+   * (`agent.chat_about_other`). Core tells the agent of it by name with
+   * every question, so "this" and "it" mean that.
    */
-  subject?: ChatSubject;
+  about?: ChatSubject;
+  /**
+   * The App or workflow open beside the chat as the person asks, where the
+   * chat isn't about it: told to the agent with this question alone, kept
+   * nowhere once it is answered, and no leave to change anything. Left out
+   * where the person may not open it.
+   */
+  viewing?: ChatSubject;
   /**
    * What the person picked with `/` or `@` as they wrote it, at most
    * {@link chatMentionsMax}, each once: core tells the agent each by name
@@ -1691,13 +1772,14 @@ export interface ChatQuestion {
    */
   start?: ChatStart;
   /**
-   * Plan mode, only about an App (`subject` of kind `app`): its turn only
-   * reads and plans. Core offers it no tool that changes anything, refuses
-   * every change it tries all the same, and has it write the plan
-   * (`writeAppPlan`) for the person to review and approve. Sent with each
-   * question until the person turns it off or approves the plan.
+   * Puts the chat in Plan mode (`ChatMode`), only one about an App: its
+   * turns only read and plan. Core offers them no tool that changes
+   * anything, refuses every change they try all the same, and has them
+   * write the plan (`writeAppPlan`) for the person to review and approve.
+   * The chat stays in it whatever its next questions say: only
+   * `ChatsApi.setMode` and `ChatsApi.approvePlan` leave it.
    */
-  planMode?: boolean;
+  planMode?: true;
 }
 
 /** A page of a chat's history, before a message the page has (`ChatsApi.history`). */
@@ -1869,12 +1951,14 @@ export interface ChatsApi {
    */
   summary: (chatId: string) => Promise<ChatSummary>;
   /**
-   * The person's chat for an App or a workflow, where its agent changes it
-   * with them: the one that last worked on it, or null while none did,
-   * when the next question asked about it starts one. Only for someone
-   * who may change it: not an archived App.
+   * A page of the person's own chats about an App or a workflow
+   * (`ChatBinding.about`), as `list` gives one. Only for someone who may
+   * change it: not an archived App.
    */
-  forSubject: (subject: ChatSubject) => Promise<ChatSummary | null>;
+  listForSubject: (
+    subject: ChatSubject,
+    options?: ChatListOptions
+  ) => Promise<ChatSummary[]>;
   /**
    * The organization's members, by name, that a question can mention
    * (`ChatQuestion.mentions`): whoever asks needn't be an admin.
@@ -1959,8 +2043,28 @@ export interface ChatsApi {
     target: string
   ) => Promise<void>;
   /**
+   * Turns the chat's Plan mode on or off, only in a chat about an App.
+   * Leaving it cancels a plan that waits for approval; a turn under way
+   * goes on in the mode it was asked in. Nothing where it is so already.
+   */
+  setMode: (chatId: string, mode: ChatMode) => Promise<void>;
+  /**
+   * Approves the chat's latest plan of a change to its App, at the draft's
+   * revision the person saw (`ChatPlanStanding`): the chat leaves Plan mode
+   * and its agent builds the plan, asked once in the person's words
+   * (`approval.text`). Resolves once the agent has it; the same approval
+   * sent again builds nothing twice. Refused while the agent works
+   * (`agent.busy`); for a plan revised, approved or cancelled since, or
+   * once the chat left Plan mode (`agent.plan_outdated`); and when the
+   * draft changed since (`agent.plan_draft_moved`), when the chat shows
+   * what did, to approve again. Every change of the build must be over the
+   * last one it made: should someone else change the draft meanwhile, it
+   * stops, and the plan waits to be approved again. Audited.
+   */
+  approvePlan: (chatId: string, approval: ChatPlanApproval) => Promise<void>;
+  /**
    * Picks up the chat's last turn where it was cut off (`ChatUpdate.cutOff`),
-   * with `model` at `effort`: the agent goes on from what it did, asked
+   * with `model` at `effort`, in the chat's mode: the agent goes on from what it did, asked
    * nothing new, and the answer streams to `watch` as a question's does.
    * Resolves once the agent has taken it. Refused while it works
    * (`agent.busy`), and when the last turn wasn't cut off
@@ -1968,7 +2072,19 @@ export interface ChatsApi {
    */
   continueTurn: (
     chatId: string,
-    model: Pick<ChatQuestion, "model" | "effort" | "planMode">
+    model: Pick<ChatQuestion, "model" | "effort">
+  ) => Promise<void>;
+  /**
+   * Asks the chat's last question again, with `model` at `effort`, where a
+   * new question would change what it may: the new turn may change only
+   * what the first might, what Build it made or what the plan its person
+   * approved covers. Resolves once the agent has taken it. Refused while it
+   * works (`agent.busy`), and once that approval covers nothing more
+   * (`agent.plan_outdated`): its person approves the plan again.
+   */
+  askAgain: (
+    chatId: string,
+    model: Pick<ChatQuestion, "model" | "effort">
   ) => Promise<void>;
   /**
    * Stops the answer being written and has the agent take the questions
@@ -2010,8 +2126,11 @@ export interface ChatsApi {
   /**
    * Build it: makes what the chat's plan `build.plan` lists (an App, a
    * workflow, or both), owned by the person, each once; then asks the
-   * chat's agent, in the person's words (`build.text`), to build them. Only for a builder; a plan the chat
-   * doesn't hold, or built already, is refused (`agent.plan_not_found`),
+   * chat's agent, in the person's words (`build.text`), to build them. One
+   * that stopped partway, sent again, goes on with what it made and makes
+   * the rest. A chat started to make an App or a workflow is about the one
+   * it made from then on; any other stays as it was. Only for a builder; a
+   * plan the chat doesn't hold, or built already, is refused (`agent.plan_not_found`),
    * and one whose connections aren't all there yet (`unmetNeeds`) is
    * refused (`agent.plan_needs_connection`), with nothing made.
    */

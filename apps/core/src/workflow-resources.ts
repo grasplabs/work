@@ -513,7 +513,7 @@ const titleOf = (input: unknown): string | null =>
 
 /**
  * Creates a workflow named `name`, owned by `by`, who must build: its ID
- * minted here, at random, audited with its row; `title` is the name people
+ * random, audited with its row; `title` is the name people
  * see, if one is given. A name any workflow has had is
  * `workflow.name_taken`; a person who has created as many as the quota
  * limits allow, deleted ones included, gets `workflow.resource_limit`. Both
@@ -525,7 +525,9 @@ export const createWorkflowResource = async (
   name: unknown,
   title?: unknown,
   /** Admits the write, right before it commits: throws to create nothing. */
-  admit?: () => Promise<void>
+  admit?: () => Promise<void>,
+  /** Its ID, where one was kept for it before (chat-binding.ts `parts`). */
+  id: string = crypto.randomUUID()
 ): Promise<WorkflowResource> => {
   requireBuilder(by);
   const parsed = workflowResourceErrors.parse(
@@ -535,7 +537,6 @@ export const createWorkflowResource = async (
   );
   const given = title === undefined ? null : titleOf(title);
   const cap = quotaLimits(env).workflowResourcesPerPerson;
-  const id = crypto.randomUUID();
   const createdAt = new Date();
   const db = drizzle(env.DB);
   const refuse = async (

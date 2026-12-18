@@ -191,10 +191,13 @@ describe("a chat's ChatSession", () => {
     }).toStrictEqual({
       before: [
         "answers",
+        "app_plan",
         "audit_outbox",
+        "binding",
         "code_runs",
         "files",
         "held_app_calls",
+        "made",
         "pending_write",
         "run_sources",
         "sources",

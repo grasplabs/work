@@ -30,7 +30,7 @@ export const chatAskingForPackages = async (
     id: await askInNewChat(api, title, {
       text: modelScripts[script].opener,
       model: e2eModel,
-      subject: { kind: "app", id: app },
+      about: { kind: "app", id: app },
     }),
   };
   const until = Date.now() + turnMs;

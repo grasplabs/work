@@ -98,6 +98,20 @@ export const agentErrors = defineErrorFamily({
     "This plan is no longer here, or it was already built.",
   "agent.plan_needs_connection":
     "This plan needs a connection that isn't set up yet. Connect it, then choose Build it.",
+  // A plan of a change to an App (`ChatsApi.approvePlan`).
+  "agent.plan_outdated":
+    "This isn't the plan to approve any more: it was revised or approved, or Plan mode was turned off. Check the latest plan in the chat.",
+  "agent.plan_draft_moved":
+    "The app changed since this plan was written. Check what changed, then approve the plan again.",
+  // What a build of an approved plan is told, once someone else changed
+  // the draft under it: its person approves again before anything goes on.
+  "agent.plan_paused":
+    "The app's draft was changed by someone else since the person approved this plan, so nothing more is changed, and no retry will help. Stop here: tell the person in plain words what you built so far and what changed, and that they can approve the plan again to go on.",
+  // What a chat is about (`ChatBinding.about`).
+  "agent.chat_about_other":
+    "This chat is about something else. Start a new chat to ask about this.",
+  "agent.target_outside_chat":
+    "This chat changes only what it is about and what was made in it, so nothing was changed. To change anything else, the person opens that app or workflow and asks there, or asks in a chat of its own: tell them so.",
   "agent.file_not_found": "This file is no longer attached. Attach it again.",
   // A turn in Plan mode (`ChatQuestion.planMode`) changes nothing.
   "agent.plan_mode_read_only":

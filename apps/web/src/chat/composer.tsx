@@ -526,6 +526,8 @@ const AddMenu = ({
 /** Plan mode in the box (app-plan.ts): whether it is on, and turning it on or off. */
 export interface BoxPlan {
   on: boolean;
+  /** Whether it can't be turned on or off now. */
+  disabled: boolean;
   onToggle: () => void;
 }
 
@@ -734,7 +736,7 @@ const BoxTools = ({
           <AddMenu attaches={attaches} onMention={onMention} />
         ) : null}
         {plan === undefined ? null : (
-          <ModeMenu plan={plan} disabled={modeDisabled} />
+          <ModeMenu plan={plan} disabled={modeDisabled || plan.disabled} />
         )}
         {compact ? null : answerer}
         {compact ? null : microphone}

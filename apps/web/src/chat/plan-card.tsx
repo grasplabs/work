@@ -3,6 +3,7 @@ import type {
   ChatPlanned,
   ChatPlanNeed,
 } from "@grasp-os/shared/chat";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Sheet,
@@ -29,6 +30,7 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
+import { markMade } from "../apps/made-tip.ts";
 import { integrationKey } from "../connections/integrations.ts";
 import { formatList } from "../format.ts";
 import { PlanPreview, planButton } from "./app-plan-card.tsx";
@@ -76,6 +78,9 @@ const styles = stylex.create({
 
 /** No connections needed, or none missing. */
 const noNeeds: readonly ChatPlanNeed[] = [];
+
+/** Nothing made of it yet. */
+const nothingMade: readonly ChatSubject[] = [];
 
 /** What each kind of part is, to someone who never built anything. */
 const KindWords = ({ kind }: { kind: ChatPlanKind }) =>
@@ -138,6 +143,27 @@ const Part = ({
   </li>
 );
 
+/** Opens `made`, what Build it made of the plan: its own page, with a chat of its own. */
+const OpenMade = ({ made: { kind, id } }: { made: ChatSubject }) => (
+  <Button asChild size="sm" variant="outline">
+    {kind === "app" ? (
+      <Link
+        onClick={() => {
+          markMade(id);
+        }}
+        params={{ app: id }}
+        to="/apps/$app"
+      >
+        <Trans>Open app</Trans>
+      </Link>
+    ) : (
+      <Link params={{ workflow: id }} to="/workflows/$workflow">
+        <Trans>Open workflow</Trans>
+      </Link>
+    )}
+  </Button>
+);
+
 /** The App first, then the workflow. */
 const kindOrder: Readonly<Record<ChatPlanKind, number>> = {
   app: 0,
@@ -153,15 +179,18 @@ const isUnmet = (need: ChatPlanNeed, unmet: readonly ChatPlanNeed[]): boolean =>
 
 /**
  * The plan, as a card: its parts, with the connections each still needs
- * (`unmet`), who gets it, and `actions` while it waits.
+ * (`unmet`), who gets it, `actions` while it waits, and the way to what was
+ * `made` of it after.
  */
 export const PlanCard = ({
   plan,
   unmet = noNeeds,
+  made = nothingMade,
   actions,
 }: {
   plan: ChatPlanned;
   unmet?: readonly ChatPlanNeed[];
+  made?: readonly ChatSubject[];
   actions: {
     busy: boolean;
     disabled: boolean;
@@ -218,6 +247,13 @@ export const PlanCard = ({
             <PlanPreview compact preview={preview} title={title} />
           </button>
         </SheetTrigger>
+        {actions !== null || made.length === 0 ? null : (
+          <CardFoot>
+            {made.map((each) => (
+              <OpenMade key={each.kind} made={each} />
+            ))}
+          </CardFoot>
+        )}
         {actions === null ? null : (
           <>
             {actions.reason === undefined ? null : (

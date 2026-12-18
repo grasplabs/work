@@ -38,7 +38,7 @@ import type { ShownBody } from "../src/chat-messages.ts";
 import type { ChatSession } from "../src/chat-session.ts";
 import { messageIdOf, withheldCopy } from "../src/chat-transcript.ts";
 import { turnStopError } from "../src/chat-turn.ts";
-import type { Question } from "../src/chat-turn.ts";
+import type { AskedQuestion } from "../src/chat-turn.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { memberOf } from "../src/connections.ts";
 import {
@@ -352,7 +352,7 @@ const lastAnswerIn = (messages: readonly ShownBody[]): string => {
 export const askIn = async (
   stub: WorkspaceStub,
   chatId: string,
-  question: Question,
+  question: AskedQuestion,
   page?: { frames: readonly Frame[] },
   timeout = 30_000
 ): Promise<Asked> => {

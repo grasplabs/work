@@ -1,4 +1,8 @@
-import type { ChatMake, ChatWaits } from "@grasp-os/shared/chat";
+import type {
+  ChatMake,
+  ChatPlanStanding,
+  ChatWaits,
+} from "@grasp-os/shared/chat";
 import type { OfferedModels } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
@@ -31,7 +35,6 @@ import {
   choosePlanMode,
   closePlan,
   planComment,
-  planModeIn,
   usePlanChoice,
 } from "./app-plan.ts";
 import type { AskOffer } from "./ask-offer.tsx";
@@ -49,6 +52,7 @@ import {
 } from "./chat-presence.ts";
 import type { ChatPresence } from "./chat-presence.ts";
 import { stageOf } from "./chat-stage.ts";
+import { useStarting } from "./chat-starts.ts";
 import {
   newAgentSlot,
   newAppSlot,
@@ -60,7 +64,9 @@ import {
 import { useFollowedChat } from "./chat-watch.ts";
 import { boxOff } from "./composer.tsx";
 import type { BoxPlan } from "./composer.tsx";
+import type { ChatView } from "./follow-chat.ts";
 import type { BoxMention } from "./mentions.tsx";
+import { usePending } from "./pending-question.ts";
 import type { SourceName } from "./sources.tsx";
 import { useAsk } from "./use-ask.ts";
 import type { AskOptions } from "./use-ask.ts";
@@ -197,12 +203,14 @@ const useQuestionSubject = (
 const askOptions = (
   make: ChatMake | undefined,
   subject: ChatSubject | undefined,
-  planMode: boolean
+  { on, kept, settling }: PlanNow
 ): AskOptions | undefined => {
   if (make !== undefined) {
     return { make };
   }
-  return subject === undefined ? undefined : { subject, planMode };
+  return subject === undefined
+    ? undefined
+    : { subject, planMode: on && !kept && !settling };
 };
 
 /** An App's chat's plan, as the chat's box, thread and the App's page act on it. */
@@ -211,8 +219,13 @@ export interface ChatPlan {
   appId: string;
   /** Whether its questions go in Plan mode now. */
   on: boolean;
-  /** Approves the plan: out of Plan mode, the agent builds it. */
-  approve: () => Promise<boolean>;
+  /** Where its latest plan stands, as core keeps it; null for none. */
+  standing: ChatPlanStanding | null;
+  /**
+   * Approves the plan: out of Plan mode, the agent builds it. Why not goes
+   * to `report`, or to the chat's box without one.
+   */
+  approve: (report?: (reason: string) => void) => Promise<boolean>;
   /** Asks the agent to change the plan where it says `quote`, as `comment` says. */
   comment: (quote: string, comment: string) => Promise<boolean>;
 }
@@ -234,72 +247,126 @@ const isEmptyDraft = ({
   files.length === 0 &&
   (inlineFiles?.length ?? 0) === 0;
 
-/**
- * The App the chat in `slot` is about, if it is an App's (`about`), and
- * whether it asks in Plan mode now: as the person chose, or as its last
- * question went; never in any other chat.
- */
-const usePlanMode = (
-  slot: ChatSlot,
-  about: ChatSubject | undefined,
-  messages: Parameters<typeof planModeIn>[1]
-): { appId: string | undefined; on: boolean } => {
-  const chosen = usePlanChoice(slot);
-  const appId = about?.kind === "app" ? about.id : undefined;
-  return { appId, on: appId !== undefined && planModeIn(chosen, messages) };
-};
-
-type Ask = ReturnType<typeof useAsk>["ask"];
-
-/**
- * App `appId`'s plan in its chat in `slot` (`ChatPlan`): approved with
- * `approval`'s words, out of Plan mode and with the plan closed over the
- * preview; commented on in Plan mode, with the words quoted. None outside
- * an App's chat.
- */
-const chatPlanOf = ({
-  slot,
-  appId,
-  on,
-  ask,
-  approval,
-}: {
-  slot: ChatSlot;
+/** An App's chat's mode and plan, as core has them, or as its first question will. */
+interface PlanNow {
+  /** The App; none for a chat about nothing, or a workflow. */
   appId: string | undefined;
   on: boolean;
-  ask: Ask;
+  standing: ChatPlanStanding | null;
+  /** Whether core has the chat, and so its mode. */
+  kept: boolean;
+  /**
+   * Whether core has a chat it hasn't told of yet: its mode isn't known, so
+   * nothing turns it on or off, and its questions say nothing of it.
+   */
+  settling: boolean;
+}
+
+/**
+ * The plan of chat `chatId`, in `slot`, on the page of `about`: in a chat
+ * about an App, wherever it shows, what core says of it (`view.binding`);
+ * before anything is asked in one, the person's choice for its first
+ * question, on the App's page. None in a chat about something else, or
+ * nothing, which has no mode.
+ */
+const usePlanNow = (
+  slot: ChatSlot,
+  about: ChatSubject | undefined,
+  chatId: string | undefined,
+  { binding, loaded, messages }: ChatView
+): PlanNow => {
+  const chosen = usePlanChoice(slot);
+  const starting = useStarting(chatId);
+  const asking = usePending(chatId) !== undefined;
+  if (binding?.about?.kind === "app") {
+    return {
+      appId: binding.about.id,
+      on: binding.mode === "plan",
+      standing: binding.plan,
+      kept: true,
+      settling: false,
+    };
+  }
+  const told = loaded && binding !== undefined;
+  const settling = chatId !== undefined && !starting && !told;
+  // Asked already, and about nothing, or a workflow.
+  const asked =
+    told && ((binding.about ?? null) !== null || messages.length > 0);
+  const appId = about?.kind === "app" && !asked ? about.id : undefined;
+  return {
+    appId,
+    // Until core tells of the chat this tab just started, as it was asked.
+    on: appId !== undefined && chosen === true && (!settling || asking),
+    standing: null,
+    kept: false,
+    settling,
+  };
+};
+
+type Asking = ReturnType<typeof useAsk>;
+
+/**
+ * App `appId`'s plan in its chat `chatId` (`ChatPlan`): approved with
+ * `approval`'s words, the plan closed over the preview; commented on in
+ * Plan mode, with the words quoted. None outside an App's chat, nor before
+ * its mode is known.
+ */
+const chatPlanOf = ({
+  chatId,
+  now: { appId, on, standing, settling },
+  asking: { ask, approve },
+  approval,
+}: {
+  chatId: string | undefined;
+  now: PlanNow;
+  asking: Asking;
   approval: string;
 }): ChatPlan | undefined =>
-  appId === undefined
+  appId === undefined || settling
     ? undefined
     : {
         appId,
         on,
-        approve: async () => {
-          choosePlanMode(slot, false);
-          closePlan(appId);
-          return await ask(approval, [], [], "action", false);
+        standing,
+        approve: async (report) => {
+          if (chatId === undefined || standing === null) {
+            return false;
+          }
+          const approved = await approve(chatId, standing, approval, report);
+          if (approved) {
+            closePlan(appId);
+          }
+          return approved;
         },
-        comment: async (quote, comment) => {
-          choosePlanMode(slot, true);
-          return await ask(planComment(quote, comment), [], [], "action", true);
-        },
+        comment: async (quote, comment) =>
+          await ask(planComment(quote, comment), [], [], "action", true),
       };
 
-/** The box, with Plan in its row in an App's chat (`plan`) to turn Plan mode on and off. */
+/**
+ * The box, with Plan in its row in an App's chat (`plan`) to turn Plan mode
+ * on and off: in the chat itself once core has it (`kept`), else for the
+ * question that starts it; neither while its mode isn't known (`settling`).
+ */
 const withPlanToggle = <C extends object>(
   composer: C,
-  plan: ChatPlan | undefined,
-  slot: ChatSlot
+  { appId, on, kept, settling }: PlanNow,
+  slot: ChatSlot,
+  chatId: string | undefined,
+  setMode: Asking["setMode"]
 ): C & { plan?: BoxPlan } =>
-  plan === undefined
+  appId === undefined
     ? composer
     : {
         ...composer,
         plan: {
-          on: plan.on,
+          on,
+          disabled: settling,
           onToggle: () => {
-            choosePlanMode(slot, !plan.on);
+            if (kept && chatId !== undefined) {
+              void setMode(chatId, on ? "default" : "plan");
+            } else if (!settling) {
+              choosePlanMode(slot, !on);
+            }
           },
         },
       };
@@ -324,18 +391,19 @@ const useGlobalChatValue = () => {
   const make = useShownMake();
   const { view, failure, gone } = useFollowedChat(chatId);
   // Plan mode, in an App's chat alone (app-plan.ts).
-  const planned = usePlanMode(slot, subject.about, view.messages);
-  const { composer, ask, box, sendNow, continueTurn } = useAsk(
+  const planNow = usePlanNow(slot, subject.about, chatId, view);
+  const asking = useAsk(
     chatId,
     offered?.models,
     offered?.efforts,
     slot,
-    askOptions(make, subject.about, planned.on)
+    askOptions(make, subject.about, planNow)
   );
+  const { composer, ask, box, sendNow, continueTurn, askAgain } = asking;
   const plan = chatPlanOf({
-    slot,
-    ...planned,
-    ask,
+    chatId,
+    now: planNow,
+    asking,
     approval: t`Approved. Build it as planned.`,
   });
   // Read once the chat's follow said what it worked on, never before.
@@ -393,7 +461,7 @@ const useGlobalChatValue = () => {
     /** Before anything is asked: a chat not made yet, or one made empty. */
     empty: chatId === undefined || (view.loaded && view.messages.length === 0),
     // In an App's chat, the box turns Plan mode on and off.
-    composer: withPlanToggle(composer, plan, slot),
+    composer: withPlanToggle(composer, planNow, slot, chatId, asking.setMode),
     /** The App's plan, in its chat; none in any other. */
     plan,
     /** A question asked from the page, offered above a box that held a draft. */
@@ -409,6 +477,8 @@ const useGlobalChatValue = () => {
     /** Which draft the box shows, which starts its editor afresh. */
     box,
     ask,
+    /** Asks its last question again, as Try again does. */
+    askAgain,
     /** Has the agent take the questions queued behind its answer at once. */
     sendNow,
     /** Picks up the chat's last turn where it was cut off (`ChatView.cutOff`). */

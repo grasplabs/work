@@ -30,6 +30,8 @@ const chat = (id: string, lastAt: string): ChatSummary => ({
   make: null,
   madeAgentId: null,
   archived: false,
+  about: null,
+  planMode: false,
 });
 
 const empty: ChatList = {

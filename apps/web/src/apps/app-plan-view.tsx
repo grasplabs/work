@@ -1,3 +1,4 @@
+import type { ChatPlanStanding } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Markdown } from "@grasp-os/ui/components/markdown";
@@ -8,19 +9,16 @@ import {
 } from "@grasp-os/ui/components/popover";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
-import {
-  ArrowLeftIcon,
-  CheckIcon,
-  Icon,
-  ListChecksIcon,
-} from "@grasp-os/ui/lib/icons";
+import { ArrowLeftIcon, Icon, ListChecksIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
 import { AnswerLinks } from "../chat/answer-words.tsx";
-import { latestPlanIn, planStatesOf } from "../chat/app-plan.ts";
+import { ApprovePlan, PlanChanged } from "../chat/app-plan-card.tsx";
+import { latestPlanIn } from "../chat/app-plan.ts";
+import { FailureLine } from "../chat/failure-line.tsx";
 import { useGlobalChat } from "../chat/global-chat.tsx";
 import type { ChatPlan } from "../chat/global-chat.tsx";
 
@@ -68,6 +66,7 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
+  failure: { paddingBlockStart: space["3"], paddingInline: space["4"] },
   scroll: {
     flexGrow: 1,
     minHeight: 0,
@@ -197,31 +196,30 @@ const PlanComment = ({
   );
 };
 
-/** Approve, at the bar's end: Approved, once the person approved it. */
-const Approve = ({
-  plan,
-  approved,
-  ready,
-}: {
-  plan: ChatPlan;
-  approved: boolean;
-  ready: boolean;
-}) =>
-  approved ? (
-    <Button disabled size="sm" style={styles.end} variant="outline">
-      <Icon icon={CheckIcon} />
-      <Trans>Approved</Trans>
-    </Button>
-  ) : (
-    <Button
-      disabled={!ready}
-      onClick={async () => await plan.approve()}
-      size="sm"
-      style={styles.end}
-    >
-      <Trans>Approve</Trans>
-    </Button>
-  );
+/**
+ * Approving `plan` where it stands (`standing`), and why that didn't go
+ * through, until it is tried again or the plan is another: said over the
+ * plan, as the chat may be out of sight.
+ */
+const useApproval = (
+  plan: ChatPlan | undefined,
+  standing: ChatPlanStanding | undefined
+) => {
+  const [refused, setRefused] = useState<{ callId: string; reason: string }>();
+  return {
+    failure: refused?.callId === standing?.callId ? refused?.reason : undefined,
+    approve: async (): Promise<boolean> => {
+      setRefused(undefined);
+      return (
+        (await plan?.approve((reason) => {
+          if (standing !== undefined) {
+            setRefused({ callId: standing.callId, reason });
+          }
+        })) ?? false
+      );
+    },
+  };
+};
 
 /**
  * App `appId`'s plan, full size over its preview: the newest its chat's
@@ -239,11 +237,14 @@ export const AppPlanView = ({
   const { messages, running } = chat.view;
   const plan = chat.plan?.appId === appId ? chat.plan : undefined;
   const latest = plan === undefined ? undefined : latestPlanIn(messages);
-  const approved =
-    latest !== undefined && planStatesOf(messages).approved.has(latest.callId);
+  // Core's word on it, once that is of this plan.
+  const kept = plan?.standing ?? undefined;
+  const standing =
+    kept !== undefined && kept.callId === latest?.callId ? kept : undefined;
   const ready = !running && !chat.composer.busy;
   const column = useRef<HTMLElement>(null);
   const [picked, setPicked] = useState<Picked>();
+  const approval = useApproval(plan, standing);
   // A pick of words, with the pointer or the keys, opens a comment on them.
   useEffect(() => {
     const element = column.current;
@@ -289,12 +290,21 @@ export const AppPlanView = ({
               : latest.title}
           </span>
         </span>
-        {plan === undefined || latest === undefined ? (
-          <span />
-        ) : (
-          <Approve approved={approved} plan={plan} ready={ready} />
-        )}
+        <span {...stylex.props(styles.end)}>
+          {plan === undefined || standing === undefined ? null : (
+            <ApprovePlan
+              onApprove={async () => await approval.approve()}
+              ready={ready}
+              standing={standing}
+            />
+          )}
+        </span>
       </header>
+      {approval.failure === undefined ? null : (
+        <div {...stylex.props(styles.failure)}>
+          <FailureLine>{approval.failure}</FailureLine>
+        </div>
+      )}
       <div {...stylex.props(styles.scroll)}>
         <article ref={column} {...stylex.props(styles.column)}>
           {latest === undefined ? (
@@ -307,6 +317,9 @@ export const AppPlanView = ({
           ) : (
             <>
               <Heading level={1}>{latest.title}</Heading>
+              {standing === undefined ? null : (
+                <PlanChanged standing={standing} />
+              )}
               {running && plan?.on === true ? (
                 <Text color="muted" size="sm">
                   <Trans>Grasp is revising the plan…</Trans>

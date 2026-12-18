@@ -34,9 +34,9 @@ import type { InstructionFile, InstructionFileVersion } from "./brain-next.ts";
 //
 // Which files, by where the agent works:
 //
-// - a chat of the person's own: the company's, the App's when the App the
-//   chat worked on last is one they build now (never several Apps', nor a
-//   workflow's: none has a file), and, only in a turn whose answer reaches
+// - a chat of the person's own: the company's, the App's when the chat is
+//   about an App they build now (chat-binding.ts; never several Apps', nor
+//   a workflow's: none has a file), and, only in a turn whose answer reaches
 //   them alone (`personal`), their own;
 // - a shared channel: the company's, never a person's, which others there
 //   would read through the agent;

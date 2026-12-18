@@ -15,6 +15,7 @@ import type { Authority } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import { canBuild, isAdmin, roleSchema } from "@grasp-os/shared/roles";
 import { chatSubjectSchema } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
 import { reachableTools } from "./agent-connections.ts";
@@ -23,16 +24,16 @@ import { auditAgentCall, chatAgentId } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { heldBy, heldIn } from "./agent-skills.ts";
 import { isTurnSkill } from "./agent.ts";
-import type { TurnContext, TurnSkill } from "./agent.ts";
-import { accountNameOf, memberOf, memberRole } from "./auth/identity.ts";
+import type { QuestionSubject, TurnContext, TurnSkill } from "./agent.ts";
+import { accountNameOf, memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
 import type { HeldNow } from "./brain-skills.ts";
 import { skillsFor, skillsReachOf } from "./brain-skills.ts";
 import { channelText } from "./channels/stephen-rules.ts";
+import { sameSubject } from "./chat-binding.ts";
 import type { TurnRequest, TurnStop } from "./chat-harness.ts";
 import { generatedTitle } from "./chat-titles.ts";
 import { companyDayZone } from "./company-day.ts";
-import { conversation } from "./durable-objects.ts";
 import { allInOrder } from "./in-order.ts";
 import { instructionFilesFor } from "./instruction-files.ts";
 import type { InstructionContext } from "./instruction-files.ts";
@@ -56,11 +57,12 @@ export interface TurnChat {
  * What its person's list keeps of a chat that its turn reads, handed over
  * with the question (workspace.ts): its title, which its first question
  * may name it from (`seedTitleOf`), and what "Make something" started it
- * to make, if anything.
+ * to make, if anything, with whether it made the agent it was started for.
  */
 export interface TurnListed {
   title: string;
   make: ChatMake | null;
+  madeAgent?: true;
 }
 
 /**
@@ -84,44 +86,25 @@ export interface LiveTurn {
 }
 
 /**
- * The App chat `chat` worked on last, as its work in its own object names
- * it (chat-work.ts: the latest of the subjects its agent wrote or its
- * Build it made), for its instruction file; null when that is a
- * workflow, or it worked on nothing. Only in a chat of the person's own,
- * in Grasp or their direct message on a chat app: a shared thread is read
- * by all in it. Only its App's builders get its file, checked at each turn
- * (instruction-files.ts).
- */
-const lastAppOf = async (
-  env: Env,
-  { ref, personId, thread }: TurnChat
-): Promise<string | null> => {
-  if (thread !== null) {
-    return null;
-  }
-  const [last] = await conversation(env, ref).worked(personId);
-  return last?.kind === "app" ? last.id : null;
-};
-
-/**
  * Where a chat's agent works, for its instruction files: never a person's
  * own file, nor an App's, where others read the answer (a chat others
- * share); in a chat of theirs, the App it worked on last (`lastAppOf`),
- * and their own file only in a turn
- * whose answer reaches them alone (`personal`, `answersAlone`): the one
- * gate their own recall and skills take too.
+ * share); in a chat of theirs, the App it is about (`about`, as its person
+ * may build it now: chat-subjects.ts `boundSubject`), from its first
+ * question on, and their own file only in a turn whose answer reaches them
+ * alone (`personal`, `answersAlone`): the one gate their own recall and
+ * skills take too.
  */
 const instructionContextOf = (
   shared: boolean,
-  appId: string | null,
+  about: QuestionSubject | undefined,
   personal: boolean
 ): InstructionContext => {
   if (shared) {
     return { conversation: "channel" };
   }
-  return appId === null
-    ? { conversation: "own", personal }
-    : { conversation: "own", appId, personal };
+  return about?.kind === "app"
+    ? { conversation: "own", appId: about.id, personal }
+    : { conversation: "own", personal };
 };
 
 /**
@@ -139,8 +122,12 @@ export const questionSchema = z.strictObject({
     .max(chatFilesPerQuestionMax)
     .refine((files) => new Set(files).size === files.length)
     .optional(),
-  /** What it is about, as core found it (`ChatsApi.send`): never the page's word alone. */
-  subject: chatSubjectSchema.extend({ name: z.string().min(1) }).optional(),
+  /**
+   * What the person has open beside the chat as they ask
+   * (`ChatQuestion.viewing`): found by name, for them, as its turn is set up
+   * (chat-harness.ts).
+   */
+  viewing: chatSubjectSchema.optional(),
   /**
    * What the person picked with `/` or `@` in it, as core found each for them
    * (`ChatsApi.send`), by name: never the page's word for a name.
@@ -197,27 +184,37 @@ export const questionSchema = z.strictObject({
       workflow: z.strictObject({ id: z.string(), name: z.string() }).optional(),
     })
     .optional(),
-  /**
-   * Plan mode (`ChatQuestion.planMode`): its turn only reads and plans
-   * (`AgentScope.plan`).
-   */
-  planMode: z.boolean().optional(),
 });
 export type Question = z.input<typeof questionSchema>;
 
 /**
+ * A question with what it says of its chat, which the chat's own object
+ * takes before its turn (chat-session.ts `send`): what the chat is about,
+ * as core found the person may build it (`ChatQuestion.about`), and
+ * whether it puts the chat in Plan mode (`ChatQuestion.planMode`).
+ */
+export type AskedQuestion = Question & {
+  about?: ChatSubject;
+  planMode?: true;
+};
+
+/**
  * How a question sent while its chat's turn runs goes into that turn
  * (`ChatHarness.queueQuestion`): its own ID there, and the page's key for
- * it (`send`), which its entry keeps with it.
+ * it (`send`), which its entry keeps with it; and whether it puts the chat
+ * in Plan mode (`ChatQuestion.planMode`), once pi has it.
  */
 export interface QueuedAs {
   id: string;
   key: string | undefined;
+  planMode?: true;
 }
 
 /**
  * The turn's question (`TurnRequest`): as asked, with the files it carries,
- * what the chat was started to make (`make`), if anything, and the page's
+ * what the chat is about (`subject`), what it was started to make and has
+ * yet to (`make`), or that it made the agent it was started for
+ * (`madeAgent`), whether it is asked in Plan mode (`plan`), and the page's
  * key for it (`key`), which its entry keeps with it.
  */
 export const turnQuestion = (
@@ -225,14 +222,23 @@ export const turnQuestion = (
     text,
     model,
     effort,
-    subject,
     mentions,
     built,
-    planMode,
   }: z.output<typeof questionSchema> & { model: string },
   files: { id: string; type: string }[],
-  make: ChatMake | null,
-  key: string | undefined
+  {
+    subject,
+    make,
+    madeAgent,
+    plan,
+    key,
+  }: {
+    subject: QuestionSubject | undefined;
+    make: ChatMake | null;
+    madeAgent: boolean;
+    plan: boolean;
+    key: string | undefined;
+  }
 ): TurnRequest["question"] => ({
   ...(key === undefined ? {} : { key }),
   text,
@@ -242,9 +248,22 @@ export const turnQuestion = (
   ...(subject === undefined ? {} : { subject }),
   ...(mentions === undefined ? {} : { mentions }),
   ...(make === null ? {} : { make }),
+  ...(madeAgent ? { madeAgent: true as const } : {}),
   ...(built === undefined ? {} : { built }),
-  ...(planMode === true ? { plan: true as const } : {}),
+  ...(plan ? { plan: true as const } : {}),
 });
+
+/**
+ * What a turn may change that is held to both `a` and `b`
+ * (`AgentScope.targets`), each none for whatever its person may.
+ */
+export const bothTargets = (
+  a: readonly ChatSubject[] | undefined,
+  b: readonly ChatSubject[] | undefined
+): readonly ChatSubject[] | undefined =>
+  a === undefined || b === undefined
+    ? (a ?? b)
+    : a.filter((one) => b.some((other) => sameSubject(one, other)));
 
 /** What a turn its guard stopped ends with, as its person reads it. */
 export const turnStopError = (stop: TurnStop): Error => {
@@ -376,25 +395,11 @@ export const liveTurnOf = (id: string): LiveTurn => ({
 });
 
 /**
- * Refuses a turn its person may no longer take; else their role. A chat
- * that holds all it may is its own object's to refuse (chat-session.ts
- * `#admitQuestion`).
- */
-export const mayTakeTurn = async (
-  env: Env,
-  personId: string
-): Promise<Role> => {
-  const role = await memberRole(env, personId);
-  if (role === undefined) {
-    throw permissionErrors.create("permission.person_inactive");
-  }
-  return role;
-};
-
-/**
- * `mayTakeTurn` for a turn that starts: its person as a member, read now
+ * Refuses a turn, or a question in one, its person may no longer take: else
+ * them as a member, read now
  * with their teams in one round trip, which its context reads once for
- * all of its setup (`turnContext`). Read again for each turn, never kept
+ * all of its setup (`turnContext`). A chat that holds all it may is its own
+ * object's to refuse (agent-conversation.ts `requireRoom`). Read again for each turn, never kept
  * from one to the next; each of its requests asks again
  * (agent-conversation.ts `turnGuard`).
  */
@@ -410,13 +415,23 @@ export const memberTakingTurn = async (
 };
 
 /**
- * The agent's scope in `chat`: where it is, for whom, and whether it only
- * reads (`plan`, Plan mode). Always the platform's assistant
- * (`chatAgentId`), never one of the company's agents.
+ * The agent's scope in `chat`: where it is, for whom, and what the turn may
+ * change (`may`, chat-binding.ts): nothing in Plan mode (`plan`), else what
+ * `targets` names, if given, and by an approved plan only as that allows.
+ * Always the platform's assistant (`chatAgentId`), never one of the
+ * company's agents.
  */
 export const turnScopeOf = (
   chat: TurnChat,
-  plan = false
+  {
+    plan,
+    targets,
+    approved,
+  }: {
+    plan: boolean;
+    targets: readonly ChatSubject[] | undefined;
+    approved: string | undefined;
+  }
 ): Omit<AgentScope, "runId"> => {
   const { personId, via, ref } = chat;
   // A turn whose answer reaches its person alone (`answersAlone`), in
@@ -433,11 +448,14 @@ export const turnScopeOf = (
     ...(chat.thread === null ? {} : { shared: true }),
     // Plan mode: the turn only reads (`AgentScope.plan`).
     ...(plan ? { plan: true as const } : {}),
+    ...(targets === undefined ? {} : { targets }),
+    ...(approved === undefined ? {} : { approved }),
   };
 };
 
 /**
- * The instruction files a turn of `chat` reads. A Brain that can't give
+ * The instruction files a turn reads, with those of the App its chat is
+ * `about`. A Brain that can't give
  * them leaves the turn without them, as it does without skills
  * (`turnSkills`) and without the person's own file when their store
  * fails (brain-next.ts): missing guidance is no question of access. A
@@ -446,18 +464,17 @@ export const turnScopeOf = (
  */
 const turnInstructions = async (
   env: Env,
-  chat: TurnChat,
+  about: QuestionSubject | undefined,
   scope: Parameters<typeof auditAgentCall>[1],
   authority: Authority,
   { shared, personal }: { shared: boolean; personal: boolean },
   member: Member
 ): Promise<Awaited<ReturnType<typeof instructionFilesFor>>> => {
   try {
-    const appId = await lastAppOf(env, chat);
     return await instructionFilesFor(
       env,
       authority,
-      instructionContextOf(shared, appId, personal),
+      instructionContextOf(shared, about, personal),
       member
     );
   } catch (error) {
@@ -618,7 +635,14 @@ export const turnContext = async (
     shared,
     personal,
     setsUp,
-  }: { shared: boolean; personal: boolean; setsUp: boolean },
+    about,
+  }: {
+    shared: boolean;
+    personal: boolean;
+    setsUp: boolean;
+    /** What the chat is about, as its person may change it now. */
+    about: QuestionSubject | undefined;
+  },
   /**
    * The chat's person as a member now (`memberTakingTurn`), read once for the
    * whole setup: what its instruction files and skills read them as.
@@ -637,7 +661,14 @@ export const turnContext = async (
           return found === null ? heldNothing : heldBy(found);
         };
   const [instructions, skills, channel, person, connected] = await allInOrder([
-    turnInstructions(env, chat, scope, authority, { shared, personal }, member),
+    turnInstructions(
+      env,
+      about,
+      scope,
+      authority,
+      { shared, personal },
+      member
+    ),
     turnSkills(env, scope, authority, shared, member, held),
     // A chat that came through a chat platform: how to answer there.
     via === "web" ? undefined : channelText(),

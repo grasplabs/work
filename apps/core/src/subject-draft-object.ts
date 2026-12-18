@@ -141,14 +141,6 @@ export abstract class SubjectDraftObject extends CoreObject {
     return await this.#store().checkpoints(live, before);
   }
 
-  async keepMade(live: Live, writer: Writer, key: string): Promise<void> {
-    await this.#store().keepMade(live, writer, key);
-  }
-
-  async chats(live: Live, workspaceId: string): Promise<string[]> {
-    return await this.#store().chats(live, workspaceId);
-  }
-
   async activated(live: Live): Promise<void> {
     await this.#store().activated(live);
   }
