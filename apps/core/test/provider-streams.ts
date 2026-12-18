@@ -76,9 +76,9 @@ export type ProviderReply =
        */
       refused?: true;
       /**
-       * Prompt tokens read from and written to the cache (Anthropic),
-       * besides `inputTokens`; with `cacheWrite1h`, `write` counts both
-       * lifetimes.
+       * Cache reads and writes are included in chat completions' prompt
+       * count and separate from Anthropic's input. Anthropic writes
+       * include both lifetimes.
        */
       cache?: { read: number; write: number };
     }
@@ -424,6 +424,14 @@ const chatCompletionEvents = (
             choices: [],
             usage: {
               prompt_tokens: inputTokens,
+              ...(answer.cache === undefined
+                ? {}
+                : {
+                    prompt_tokens_details: {
+                      cached_tokens: answer.cache.read,
+                      cache_write_tokens: answer.cache.write,
+                    },
+                  }),
               completion_tokens: outputTokens,
               total_tokens: inputTokens + outputTokens,
               completion_tokens_details: {
