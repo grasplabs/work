@@ -14,6 +14,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useLocation,
   useNavigate,
   useSearch,
 } from "@tanstack/react-router";
@@ -35,6 +36,8 @@ import {
 // (`_shell.brain.memories.tsx`: an entity in the address opens its
 // document), with what a person does to it. Not shipped: only tests
 // import it.
+
+const ChatLocation = () => <div>{useLocation().href}</div>;
 
 let root: Root | undefined;
 // The page's router, for going back through its addresses.
@@ -143,6 +146,7 @@ export const showPage = async (
     contested: async () => await Promise.resolve({ facts: [], next: null }),
     shared: async () => await Promise.resolve({ memories: [], next: null }),
     shareAudiences: async () => await Promise.resolve({ company: true, teams }),
+    repeatedRequest: async () => await Promise.resolve(null),
     ownEntity: async () => await Promise.resolve("e-me"),
     ...api,
   };
@@ -176,8 +180,13 @@ export const showPage = async (
     validateSearch: memoriesSearchOf,
     component: Shown,
   });
+  const chat = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/chats/$chatId",
+    component: ChatLocation,
+  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([page]),
+    routeTree: rootRoute.addChildren([page, chat]),
     history: createMemoryHistory({ initialEntries: [at] }),
     context: { core },
   });

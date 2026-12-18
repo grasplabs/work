@@ -1,9 +1,17 @@
 import { sourcesAcross } from "@grasp-os/brain-next/across";
 import { firstLineOf } from "@grasp-os/shared/brain-sources";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
+import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { SyncAbout } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
+import { memberRole } from "../auth/identity.ts";
+import {
+  chatsOf,
+  chatTurnOf,
+  oversizedChatQuestion,
+} from "../chat-source-keys.ts";
 import {
   connectionIdSchema,
   connectionPrefix,
@@ -20,7 +28,7 @@ import {
 import type { SourceRef, SourceVersion } from "./source-keys.ts";
 import { brain, ownBrain, ownBrainOf, ownOr } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
-import { checked } from "./validation.ts";
+import { checked, idSchema } from "./validation.ts";
 
 /**
  * Version `version` of `source`, current or history, whole, for the
@@ -405,4 +413,70 @@ export const listVersionsAs = async (
     versions: versions.map(({ version, addedAt }) => ({ version, addedAt })),
     before: more && last !== undefined ? last.version : null,
   };
+};
+
+/**
+ * Count each private chat once, regardless of retries or duplicate turns.
+ * The opening is display text only. The Workspace checks the chats again
+ * before use. Only the owner can read these sources, so membership alone
+ * suffices and we need no groups or connected accounts.
+ */
+export const repeatedChatRequestsAs = async (
+  env: BrainEnv & Pick<ReaderEnv, "DB" | "SIGN_IN">,
+  personId: string
+) => {
+  const person = checked(idSchema, personId);
+  if ((await memberRole(env, person)) === undefined) {
+    throw permissionErrors.create("permission.person_inactive");
+  }
+  const own = ownBrain(env, person);
+  const prefixes = [sourceKeyOf({ producer: "chat", id: chatsOf(person) })];
+  const matches = new Map<string, { opening: string; chats: Set<string> }>();
+  let after: { addedAt: Date; source: string } | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- each page starts where the previous one ended
+    const page = await own.listSources({
+      reader: { person, groups: [] },
+      prefixes,
+      repeated: true,
+      after,
+    });
+    for (const { source, opening, textHash } of page.sources) {
+      const turn = chatTurnOf(sourceRefOf(source).id);
+      if (
+        turn?.personId !== person ||
+        textHash === undefined ||
+        opening === oversizedChatQuestion ||
+        // Ignore short acknowledgements, including punctuation and padding.
+        opening.replaceAll(/[^\p{L}\p{N}]/gu, "").length < 20
+      ) {
+        continue;
+      }
+      const match = matches.get(textHash) ?? {
+        opening,
+        chats: new Set<string>(),
+      };
+      match.chats.add(turn.chatId);
+      matches.set(textHash, match);
+    }
+    const last = page.sources.at(-1);
+    after =
+      page.more && last !== undefined
+        ? { addedAt: last.addedAt, source: last.source }
+        : undefined;
+  } while (after !== undefined);
+  // Newest chat first in each set. Repeating the request there changes
+  // neither its count nor the identity of the evidence.
+  return await Promise.all(
+    [...matches]
+      .filter(([, match]) => match.chats.size >= 2)
+      .toSorted(([, a], [, b]) => b.chats.size - a.chats.size)
+      .map(async ([hash, { opening, chats }]) => {
+        const chatIds = [...chats];
+        const key = await sha256Hex(
+          JSON.stringify([person, hash, chatIds.toSorted()])
+        );
+        return { key, opening, chatIds };
+      })
+  );
 };

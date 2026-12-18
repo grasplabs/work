@@ -65,6 +65,7 @@ import { MemoryDocument } from "./memory-document.tsx";
 import { ShareDialog, SharedDisclosure, useShared } from "./memory-share.tsx";
 import type { Team } from "./memory-share.tsx";
 import { useAttributeLabel } from "./memory-words.tsx";
+import { RepeatedRequestNotice } from "./repeated-request.tsx";
 import { MemoriesHead } from "./shelf-head.tsx";
 import { shelfStyles } from "./shelf-parts.tsx";
 
@@ -646,6 +647,9 @@ export const MemoriesPage = ({
       />
     ) : (
       <>
+        {search === null && (chosen === "all" || chosen === "own") ? (
+          <RepeatedRequestNotice />
+        ) : null}
         <Shelf filter={filter} pill={chosen} search={search} shelf={shelf} />
         <SharedDisclosure
           onChanged={changed}

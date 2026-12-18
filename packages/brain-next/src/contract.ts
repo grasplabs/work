@@ -846,6 +846,8 @@ export const listPrefixesMax = 16;
  */
 export const sourceListRequestSchema = z.strictObject({
   reader: readerSchema,
+  /** Only current texts repeated among these readable personal sources. */
+  repeated: z.literal(true).optional(),
   /** Only messages and events with current personal sync facts. */
   withAbout: z.literal(true).optional(),
   prefixes: z
@@ -868,6 +870,8 @@ export type SourceListRequest = z.infer<typeof sourceListRequestSchema>;
  * reader may read.
  */
 export interface ListedSource {
+  /** SHA-256 of the entire text, only for a personal repeated-text listing. */
+  textHash?: string;
   source: SourceId;
   version: number;
   addedAt: Date;

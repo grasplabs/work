@@ -123,6 +123,42 @@ describe("recall after a personal source loses access", () => {
     });
   });
 
+  it("counts equal texts before paging but only among current readable sources", async () => {
+    const text = "Summarize the warehouse dispatches for this week";
+    await add("run:hidden", text);
+    await add("run:first", text);
+    await add("other:copy", text);
+    await withdraw();
+    const request = {
+      reader,
+      prefixes: ["run:"],
+      repeated: true as const,
+      limit: 1,
+    };
+    await expect(store().listSources(request)).resolves.toStrictEqual({
+      sources: [],
+      more: false,
+    });
+    await add("run:second", text);
+    const page = await store().listSources(request);
+    const [first] = page.sources;
+    if (first === undefined) {
+      throw new Error("Missing first copy");
+    }
+    const next = await store().listSources({
+      ...request,
+      after: { source: first.source, addedAt: first.addedAt },
+    });
+    expect([page.more, next.more]).toStrictEqual([true, false]);
+    expect(first.textHash).toMatch(/^[a-f0-9]{64}$/u);
+    expect(next.sources.map(({ textHash }) => textHash)).toStrictEqual([
+      first.textHash,
+    ]);
+    expect(new Set([first.source, next.sources[0]?.source])).toStrictEqual(
+      new Set(["run:first", "run:second"])
+    );
+  });
+
   it("fills a page with readable sources and reports only readable continuations", async () => {
     await add("capture:hidden2/item", "A visible answer");
     await add("capture:hidden/item", "Another lost answer");

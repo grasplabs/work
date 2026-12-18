@@ -21,6 +21,7 @@ import type {
   BrainShelfEntity,
   BrainShelfPage,
   BrainStoreCursor,
+  RepeatedRequest,
 } from "@grasp-os/shared/brain-memories";
 
 import {
@@ -36,6 +37,7 @@ import {
   contestedAs,
   memoriesAs,
   ownEntityIdAs,
+  repeatedChatRequestsAs,
   sharedAs,
   shareAudiencesAs,
   shelfAs,
@@ -46,6 +48,8 @@ import type {
   StoredMemory,
   StorePlace,
 } from "./brain-next.ts";
+import { workspace } from "./durable-objects.ts";
+import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -282,6 +286,37 @@ export class BrainMemoriesRpc
     return await this.#asCaller(
       async (caller) => await confirmFor(this.#env, caller, memory)
     );
+  }
+
+  async #request(action?: { kind: "explore" | "dismiss"; key: string }) {
+    return await withPerson(this.#check, async ({ userId }) => {
+      const requests = await repeatedChatRequestsAs(this.#env, userId);
+      const candidates =
+        action === undefined
+          ? requests
+          : requests.filter(({ key }) => key === action.key);
+      if (candidates.length === 0) {
+        return null;
+      }
+      return await workspace(
+        this.#env,
+        personalWorkspaceId(userId)
+      ).repeatedRequest(userId, candidates, action?.kind);
+    });
+  }
+
+  async repeatedRequest(): Promise<RepeatedRequest | null> {
+    const found = await this.#request();
+    return found?.request ?? null;
+  }
+
+  async exploreRequest(key: string): Promise<string | null> {
+    const found = await this.#request({ kind: "explore", key });
+    return found?.chatId ?? null;
+  }
+
+  async dismissRequest(key: string): Promise<void> {
+    await this.#request({ kind: "dismiss", key });
   }
 
   async ownEntity(): Promise<string | null> {

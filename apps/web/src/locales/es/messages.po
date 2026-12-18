@@ -353,6 +353,10 @@ msgstr "{changeCount, plural, one {# cambio por publicar} other {# cambios por p
 msgid "{changed, plural, one {# change only you see} other {# changes only you see}}"
 msgstr "{changed, plural, one {# cambio que solo ves tú} other {# cambios que solo ves tú}}"
 
+#: src/brain/repeated-request.tsx
+msgid "{chats, plural, one {You made this request in # private chat} other {You made this request in # private chats}}"
+msgstr "{chats, plural, one {Hiciste esta solicitud en # chat privado} other {Hiciste esta solicitud en # chats privados}}"
+
 #: src/agents/agent-page.tsx
 msgid "{className}, for {name}"
 msgstr "{className}, para {name}"
@@ -8334,6 +8338,7 @@ msgid "Disconnecting… Your microphone may still be on. Wait before speaking."
 msgstr "Desconectando… El micrófono podría seguir encendido. Espera antes de hablar."
 
 #: src/agents/agents-off.tsx
+#: src/brain/repeated-request.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
@@ -9809,6 +9814,10 @@ msgstr "Caduca hoy a las {time}"
 #: src/chat/approval-parts.tsx
 msgid "Expires tomorrow at {time}"
 msgstr "Caduca mañana a las {time}"
+
+#: src/brain/repeated-request.tsx
+msgid "Explore"
+msgstr "Explorar"
 
 #: src/connections/descriptions.ts
 msgid "Explore customer feedback from every channel"
@@ -25894,6 +25903,10 @@ msgstr "Este paso esperó demasiado porque había demasiados pasos de otros fluj
 #: src/error-words.ts
 msgid "This stopped before finishing, so Grasp can't tell whether it worked. Check before you try again."
 msgstr "Esto se detuvo antes de terminar, así que Grasp no sabe si funcionó. Compruébalo antes de volver a intentarlo."
+
+#: src/brain/repeated-request.tsx
+msgid "This suggestion is no longer available."
+msgstr "Esta sugerencia ya no está disponible."
 
 #: src/error-words.ts
 msgid "This table has too many records to export. One export holds up to {exportMax} records."

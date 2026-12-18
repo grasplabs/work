@@ -2629,6 +2629,16 @@ export const coreProbes = {
       await change("readers it already has", { kind: "none" }, source),
     ];
   },
+  repeatedChatRequestsAs: async ({ personId }) => [
+    await answer(
+      "the reader's own chats",
+      async () => await coreBrain.repeatedChatRequestsAs(env, personId)
+    ),
+    await answer(
+      "as someone who isn't a member",
+      async () => await coreBrain.repeatedChatRequestsAs(env, stranger())
+    ),
+  ],
   listSourcesAs: async ({ personId, hiddenVersions, markers }) => {
     const list = async (
       name: string,
@@ -12931,6 +12941,45 @@ const onTheWire = (value: unknown): unknown => {
  * person, with what a page could send instead.
  */
 export const memoriesRpcProbes = {
+  repeatedRequest: async ({ personId }) => [
+    await answer(
+      "the reader's own request",
+      async () => await memoriesAs(personId).repeatedRequest()
+    ),
+    await answer(
+      "as someone who isn't a member",
+      async () => await memoriesAs(stranger()).repeatedRequest()
+    ),
+  ],
+  exploreRequest: async ({ personId, markers }) => [
+    await answer(
+      "someone else's key",
+      async () => await memoriesAs(personId).exploreRequest(markers.join("")),
+      "hidden"
+    ),
+    await answer(
+      "an unknown key",
+      async () =>
+        await memoriesAs(personId).exploreRequest(crypto.randomUUID()),
+      "nothing"
+    ),
+  ],
+  dismissRequest: async ({ personId, markers }) => [
+    await answer(
+      "someone else's key",
+      async () => {
+        await memoriesAs(personId).dismissRequest(markers.join(""));
+      },
+      "hidden"
+    ),
+    await answer(
+      "an unknown key",
+      async () => {
+        await memoriesAs(personId).dismissRequest(crypto.randomUUID());
+      },
+      "nothing"
+    ),
+  ],
   forget: async (probing) => {
     const { personId, markers } = probing;
     const [fixture, others] = await Promise.all([
@@ -13032,6 +13081,9 @@ export const memoriesRpcProbes = {
   }),
 } satisfies Record<
   | "forget"
+  | "repeatedRequest"
+  | "exploreRequest"
+  | "dismissRequest"
   | "ownEntity"
   | "shelf"
   | "memories"

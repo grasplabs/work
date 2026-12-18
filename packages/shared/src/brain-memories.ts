@@ -394,8 +394,19 @@ export interface BrainSharedPage {
   next: BrainStoreCursor | null;
 }
 
+/** A request repeated in distinct private chats. Only the owner sees it. */
+export interface RepeatedRequest {
+  key: string;
+  opening: string;
+  chats: number;
+}
+
 /** The person's memories, over `/rpc` as `session.brainMemories`. */
 export interface BrainMemoriesApi {
+  repeatedRequest: () => Promise<RepeatedRequest | null>;
+  /** A matching private chat, only while the same evidence still holds. */
+  exploreRequest: (key: string) => Promise<string | null>;
+  dismissRequest: (key: string) => Promise<void>;
   /** Undoes a memory saved for them in their own word: it stops being current, and stays as history; what its save replaced is current again. */
   forget: (memory: string) => Promise<BrainMemoryOutcome>;
   /**

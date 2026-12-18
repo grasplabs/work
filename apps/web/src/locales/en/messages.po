@@ -353,6 +353,10 @@ msgstr "{changeCount, plural, one {# change to publish} other {# changes to publ
 msgid "{changed, plural, one {# change only you see} other {# changes only you see}}"
 msgstr "{changed, plural, one {# change only you see} other {# changes only you see}}"
 
+#: src/brain/repeated-request.tsx
+msgid "{chats, plural, one {You made this request in # private chat} other {You made this request in # private chats}}"
+msgstr "{chats, plural, one {You made this request in # private chat} other {You made this request in # private chats}}"
+
 #: src/agents/agent-page.tsx
 msgid "{className}, for {name}"
 msgstr "{className}, for {name}"
@@ -8334,6 +8338,7 @@ msgid "Disconnecting… Your microphone may still be on. Wait before speaking."
 msgstr "Disconnecting… Your microphone may still be on. Wait before speaking."
 
 #: src/agents/agents-off.tsx
+#: src/brain/repeated-request.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
@@ -9809,6 +9814,10 @@ msgstr "Expires today at {time}"
 #: src/chat/approval-parts.tsx
 msgid "Expires tomorrow at {time}"
 msgstr "Expires tomorrow at {time}"
+
+#: src/brain/repeated-request.tsx
+msgid "Explore"
+msgstr "Explore"
 
 #: src/connections/descriptions.ts
 msgid "Explore customer feedback from every channel"
@@ -25894,6 +25903,10 @@ msgstr "This step waited too long because too many other workflow steps were run
 #: src/error-words.ts
 msgid "This stopped before finishing, so Grasp can't tell whether it worked. Check before you try again."
 msgstr "This stopped before finishing, so Grasp can't tell whether it worked. Check before you try again."
+
+#: src/brain/repeated-request.tsx
+msgid "This suggestion is no longer available."
+msgstr "This suggestion is no longer available."
 
 #: src/error-words.ts
 msgid "This table has too many records to export. One export holds up to {exportMax} records."

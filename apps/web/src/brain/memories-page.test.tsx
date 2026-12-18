@@ -330,6 +330,53 @@ describe(MemoriesPage, () => {
     closePage();
   });
 
+  it("opens only the private chat core selects for Explore", async () => {
+    await showPage({
+      repeatedRequest: async () =>
+        await Promise.resolve({
+          key: "evidence",
+          opening: "Summarize weekly orders",
+          chats: 2,
+        }),
+      exploreRequest: async (key: string) =>
+        await Promise.resolve(key === "evidence" ? "private-chat" : null),
+    });
+    await press(buttons("Explore")[0]);
+    expect(document.body.textContent).toContain("/chats/private-chat");
+  });
+
+  it("shows a private request as plain text and checks its key before exploring or dismissing", async () => {
+    const calls: string[] = [];
+    let shown = true;
+    const opening = "Summarize <strong>weekly orders</strong>";
+    await showPage({
+      repeatedRequest: async () =>
+        await Promise.resolve(
+          shown ? { key: "evidence", opening, chats: 3 } : null
+        ),
+      exploreRequest: async (key: string) => {
+        calls.push(`explore ${key}`);
+        return await Promise.resolve(null);
+      },
+      dismissRequest: async (key: string) => {
+        calls.push(`dismiss ${key}`);
+        shown = false;
+        await Promise.resolve();
+      },
+    });
+    expect(document.body.textContent).toContain(
+      "You made this request in 3 private chats"
+    );
+    expect(document.body.textContent).toContain(opening);
+    await press(buttons("Explore")[0]);
+    expect(document.body.textContent).toContain(
+      "This suggestion is no longer available."
+    );
+    await press(buttons("Dismiss")[0]);
+    expect(calls).toStrictEqual(["explore evidence", "dismiss evidence"]);
+    expect(document.body.textContent).not.toContain(opening);
+  });
+
   it("shows a card for each thing the person may read, themselves first, with its kind, count and what it holds, a page at a time", async () => {
     const { api, calls } = faked();
     await showPage(api);
