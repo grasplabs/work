@@ -472,13 +472,15 @@ test("someone goes through the screens before the interview in Dutch, and talks 
   await page.getByRole("button", { name: "Laten we beginnen" }).click();
   await page.getByRole("button", { name: "Liever typen" }).click();
   // The agent is told the language they chose, and they talk in it.
+  // On a phone the transcript stays tucked behind its button until opened.
+  const transcript = page.getByRole("complementary", { name: "Transcript" });
+  await page.getByRole("button", { name: "Transcript" }).click();
   await throughTheGuide(page, {
     ready: page.getByRole("button", { name: "Ik ben er klaar voor" }),
-    first: page.getByRole("heading", { name: "Wat doe je het meest?" }),
+    first: transcript.getByText(
+      "Hoi Lotte, ik ben Stephen. Wat doe je het meest?"
+    ),
   });
-  await expect(
-    page.getByRole("heading", { name: "Hoi Lotte, ik ben Stephen." })
-  ).toBeVisible();
   const answer = page.getByLabel("Je antwoord");
   await answer.fill("Ik controleer facturen in Exact.");
   // A phone in landscape with the keyboard open. Clicking would scroll a
@@ -490,9 +492,7 @@ test("someone goes through the screens before the interview in Dutch, and talks 
   await send.click();
   await page.setViewportSize({ width: 375, height: 667 });
   await expect(
-    page.getByRole("heading", {
-      name: "Wat doe je als eerste met een factuur?",
-    })
+    transcript.getByText("Dank je. Wat doe je als eerste met een factuur?")
   ).toBeVisible();
   expect({
     failed: played.failed,
