@@ -324,19 +324,11 @@ export const aiProvidersFake = () => {
    * refused, as ElevenLabs refuses a voice the account doesn't have.
    */
   const elevenLabsLine = (url: URL, body: string): Response => {
-    const voices = [
-      "s3TPKV1kjDlVtZbl4Ksh",
-      "r1KmysJdVYZjJCm4mL3b",
-      "EXAVITQu4vr4xnSDxMaL",
-      "cjVigY5qzO86Huf0OWal",
-      "3svOJAOhuPHXwQC2H5eq",
-      "TX3LPaxmHKxFdv7VOQHJ",
-    ];
     const voice =
       /^\/v1\/text-to-speech\/(?<voice>[^/]+)\/with-timestamps$/u.exec(
         url.pathname
       )?.groups?.voice;
-    if (voice === undefined || !voices.includes(voice)) {
+    if (voice !== "3svOJAOhuPHXwQC2H5eq") {
       return Response.json(
         {
           detail: {

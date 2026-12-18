@@ -347,7 +347,6 @@ const fetchClip = async (text: string, voicing: Voicing): Promise<Clip> => {
       body: JSON.stringify({
         text,
         language: languageNow(),
-        speaker: "stephen",
         ...(voicing.tone === null ? {} : { tone: voicing.tone }),
         interview,
         stream: true,

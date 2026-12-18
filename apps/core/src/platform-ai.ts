@@ -44,8 +44,8 @@ const deploymentConversations = 10;
  * down a recording, and Mistral's Voxtral realtime transcription speech as
  * it is said, live (`liveTranscription`: a dictation, the words over the
  * box in an interview); ElevenLabs's Eleven v4 says an interview's lines
- * outside its conversation (`speech`) and the admin's onboarding
- * (`onboardingSpeech`), both in Stephen's voice. A live interview is a
+ * outside its conversation and the admin's onboarding lines in
+ * Stephen's voice (`speech`). A live interview is a
  * conversation with Grasp's ElevenLabs agent (`agent`), which also writes
  * down what was said, as it talks.
  */
@@ -55,13 +55,8 @@ export const platformAi = {
     provider: "mistral",
     model: "voxtral-mini-transcribe-realtime-3",
   },
-  /** An interview's lines: in the voice of the agent that holds it live. */
+  /** Stephen's lines throughout onboarding and interviews. */
   speech: {
-    provider: "elevenlabs",
-    model: "eleven_v4",
-    voice: stephenVoice,
-  },
-  onboardingSpeech: {
     provider: "elevenlabs",
     model: "eleven_v4",
     voice: stephenVoice,

@@ -139,14 +139,6 @@ export const speechRequestSchema = z.strictObject({
     .refine((text) => !directionMark.test(text), "A line without brackets"),
   /** The language the line is in, and said in. */
   language: interviewLocaleSchema,
-  /** Who says it: always Stephen, so a page may name him or leave it out. */
-  speaker: z.literal("stephen").optional(),
-  /**
-   * For a line only known as it is said, such as one with a count or a
-   * name. Grasp has one speech model, as quick for any line, so this
-   * changes nothing of how it is said.
-   */
-  quick: z.boolean().default(false),
   /** How the line is said: one of the tones Stephen may use. */
   tone: z.enum(voiceTags).optional(),
   /** For someone's interview: the session says whose (`interviewCallSchema`). */

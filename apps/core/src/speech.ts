@@ -17,22 +17,8 @@ export type SpeechCaller = Omit<
   "model" | "text" | "voice" | "language"
 >;
 
-/** Who a line is said to: someone in their interview, or an admin in their onboarding. */
-export type SpeechAudience = "interview" | "onboarding";
-
-/**
- * The speech model and voice a line to `audience` is said with: Stephen's,
- * the voice of the agent that holds an interview live, so he sounds as one
- * throughout.
- */
-export const speechOf = (audience: SpeechAudience = "interview") =>
-  audience === "onboarding" ? platformAi.onboardingSpeech : platformAi.speech;
-
 /** The speech model, as the gateway names it. */
-export const speechModelOf = (audience?: SpeechAudience): string => {
-  const { provider, model } = speechOf(audience);
-  return `${provider}/${model}`;
-};
+export const speechModel = `${platformAi.speech.provider}/${platformAi.speech.model}`;
 
 /** Speech for `caller`: each line in the speech model, or the one the request names. */
 export const platformSpeech = (
@@ -40,7 +26,7 @@ export const platformSpeech = (
   caller: SpeechCaller
 ): SpeechSynthesis => ({
   speak: async ({ text, voice, language, model }, signal) => {
-    const named = model ?? speechModelOf();
+    const named = model ?? speechModel;
     return await models(env).speak(
       { ...caller, model: named, text, voice, language },
       signal

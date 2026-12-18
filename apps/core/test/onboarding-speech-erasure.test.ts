@@ -8,8 +8,7 @@ import { z } from "zod";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { platformAi } from "../src/platform-ai.ts";
 import { keepLine, storedKeyOf } from "../src/speech-cache.ts";
-import { speechModelOf } from "../src/speech.ts";
-import type { SpeechAudience } from "../src/speech.ts";
+import { speechModel } from "../src/speech.ts";
 import { adminCommands } from "./admin-command.ts";
 import {
   platformElevenLabsKey,
@@ -76,7 +75,7 @@ const sayingWhile = async (
 };
 
 /** Whatever could still find `text`: its audio, a note of it, a key waiting to go. */
-const leftOf = async (text: string, audience?: SpeechAudience) => {
+const leftOf = async (text: string) => {
   const key = await storedKeyOf(text);
   const rows = await runInDurableObject(
     onboardingStore(env),
@@ -89,7 +88,7 @@ const leftOf = async (text: string, audience?: SpeechAudience) => {
         .toArray().length,
     })
   );
-  return { cached: await stillKept(text, audience), ...rows };
+  return { cached: await stillKept(text), ...rows };
 };
 
 const savedSchema = z.object({ version: z.number() });
@@ -205,7 +204,7 @@ describe(
         platformElevenLabsKey
       );
 
-      expect({ ...said, ...(await leftOf(text, "onboarding")) }).toStrictEqual({
+      expect({ ...said, ...(await leftOf(text)) }).toStrictEqual({
         status: 200,
         reached: 1,
         cached: false,
@@ -348,7 +347,7 @@ describe(
         const settle = await backlogAhead();
         try {
           await erase(admin.userId);
-          await expect(stillKept(text, "onboarding")).resolves.toBeFalsy();
+          await expect(stillKept(text)).resolves.toBeFalsy();
         } finally {
           await settle();
         }
@@ -388,10 +387,9 @@ const cacheDownOnce = () =>
  */
 const erasedWithCacheDown = async (
   text: string,
-  erase: () => Promise<unknown>,
-  audience?: SpeechAudience
+  erase: () => Promise<unknown>
 ) => {
-  await expect(stillKept(text, audience)).resolves.toBeTruthy();
+  await expect(stillKept(text)).resolves.toBeTruthy();
   await noAlarm();
   const down = cacheDownOnce();
   try {
@@ -399,10 +397,10 @@ const erasedWithCacheDown = async (
   } finally {
     down.mockRestore();
   }
-  const stuck = await leftOf(text, audience);
+  const stuck = await leftOf(text);
   const armed = (await alarmSet()) !== null;
   const ran = await runDurableObjectAlarm(onboardingStore(env));
-  return { stuck, armed, ran, after: await leftOf(text, audience) };
+  return { stuck, armed, ran, after: await leftOf(text) };
 };
 
 /** Nothing left of a line, once the alarm took it out: what each case ends on. */
@@ -455,8 +453,7 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
 
     const result = await erasedWithCacheDown(
       text,
-      async () => await store.deleteKickoff({ type: "system" }),
-      "onboarding"
+      async () => await store.deleteKickoff({ type: "system" })
     );
 
     expect(result).toStrictEqual(takenOutByTheAlarm);
@@ -472,11 +469,7 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
     const result = await erasedWithCacheDown(
       text,
       async () =>
-        await admin.api.members.erase(
-          person.userId,
-          String(person.person.name)
-        ),
-      "onboarding"
+        await admin.api.members.erase(person.userId, String(person.person.name))
     );
 
     expect(result).toStrictEqual(takenOutByTheAlarm);
@@ -526,7 +519,7 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
             text,
             spoken: text,
             voice: platformAi.speech.voice,
-            model: speechModelOf(),
+            model: speechModel,
             language: "en",
           },
           JSON.stringify({ audio: "AAAA", mime: "audio/wav", words: [] })
@@ -564,7 +557,7 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
           text,
           spoken: text,
           voice: platformAi.speech.voice,
-          model: speechModelOf(),
+          model: speechModel,
           language: "en",
         },
         JSON.stringify({ audio: "AAAA", mime: "audio/wav", words: [] })
@@ -698,7 +691,7 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
             text,
             spoken: text,
             voice: platformAi.speech.voice,
-            model: speechModelOf(),
+            model: speechModel,
             language: "en",
           },
           answer
