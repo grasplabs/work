@@ -179,6 +179,8 @@ export class Embedder extends DurableObject<EmbedderEnv> {
    */
   protected readonly partBytes: number = 2 ** 20;
   private loading: Promise<Loaded> | undefined;
+  /** The last call that gives way (`embedMany`) this object took. */
+  private lastGivingWay: Promise<null> = Promise.resolve(null);
 
   constructor(ctx: DurableObjectState, env: EmbedderEnv) {
     super(ctx, env);
@@ -240,16 +242,46 @@ export class Embedder extends DurableObject<EmbedderEnv> {
    * left; a call that starts in time on a loaded model runs to its tokens'
    * bound (`maxTokensPerCall`) whatever the clock. A load already started
    * goes on for whoever else waits for it.
+   *
+   * On plain workerd, bulk work shares a thread with every request. A
+   * continuous stream of single-text calls kept sockets and timers waiting
+   * for over a minute. With `giveWay`, run one bulk call at a time and
+   * wait 1 ms before every attempt, including the first and any retry.
+   * Waiting 0 ms did not reliably poll the sockets. Check the deadline
+   * after the wait, when the clock has advanced. A single long text or
+   * a model reload can still delay a request. Questions skip the queue.
    */
   async embedMany(
     texts: readonly string[],
-    giveUpAt?: number
+    giveUpAt?: number,
+    { giveWay = false }: { giveWay?: boolean } = {}
   ): Promise<EmbedResult[]> {
     if (texts.length > maxTextsPerCall) {
       throw new RangeError(
         `An embedder call takes at most ${maxTextsPerCall} texts: send more as several calls.`
       );
     }
+    if (!giveWay) {
+      return await this.embedEach(texts, giveUpAt, false);
+    }
+    // Keep only the signal to start the next call, never a batch's vectors.
+    const before = this.lastGivingWay;
+    const done = Promise.withResolvers<null>();
+    this.lastGivingWay = done.promise;
+    try {
+      await before;
+      return await this.embedEach(texts, giveUpAt, true);
+    } finally {
+      done.resolve(null);
+    }
+  }
+
+  /** `embedMany`'s texts, one after the other. */
+  private async embedEach(
+    texts: readonly string[],
+    giveUpAt: number | undefined,
+    giveWay: boolean
+  ): Promise<EmbedResult[]> {
     const results: EmbedResult[] = [];
     // Every token the encoder was given, a trapped attempt's included, so
     // the bound holds whatever traps.
@@ -263,7 +295,8 @@ export class Embedder extends DurableObject<EmbedderEnv> {
       let [result, used] = await this.embedOne(
         text,
         maxTokensPerCall - tokens,
-        giveUpAt
+        giveUpAt,
+        giveWay
       );
       tokens += used;
       if (result.kind === "failed" && result.reason === "kernel") {
@@ -273,7 +306,8 @@ export class Embedder extends DurableObject<EmbedderEnv> {
         [result, used] = await this.embedOne(
           text,
           maxTokensPerCall - tokens,
-          giveUpAt
+          giveUpAt,
+          giveWay
         );
         tokens += used;
       }
@@ -289,8 +323,12 @@ export class Embedder extends DurableObject<EmbedderEnv> {
   private async embedOne(
     text: unknown,
     budget: number,
-    giveUpAt: number | undefined
+    giveUpAt: number | undefined,
+    giveWay: boolean
   ): Promise<[EmbedResult, number]> {
+    if (giveWay) {
+      await scheduler.wait(1);
+    }
     const givenUp = (): boolean =>
       giveUpAt !== undefined && Date.now() >= giveUpAt;
     if (givenUp()) {

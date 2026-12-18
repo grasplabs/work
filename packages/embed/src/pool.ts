@@ -30,6 +30,15 @@
  * A batch where nothing came back at all is `unavailable`. Nothing of a
  * text or of an embedder's error is kept or logged.
  *
+ * Where the objects share one thread with every request of the caller's
+ * process (`sharedThread`: plain workerd, on-prem), every batch goes to
+ * the first object instead, and its calls give way (`embedMany`'s
+ * `giveWay`): one after the other, each waiting on a timer before each
+ * text, so a request of the process waits for about one text, not for
+ * the load. More objects would only run texts side by side on that one
+ * thread, and keep more copies of the model. The second still takes the
+ * texts the first's module failed on.
+ *
  * Every object is got from the namespace given, so the caller picks its
  * jurisdiction (core gives the EU's).
  */
@@ -59,15 +68,15 @@ const sameModel = (a: ModelIdentity, b: ModelIdentity): boolean =>
 
 /**
  * `texts` embedded by one of the bulk embedders of `namespace`, within
- * `timeoutMs` (above).
+ * `timeoutMs`, on a thread of their own or one they share (above).
  */
 export const embedWithPool = async (
   namespace: DurableObjectNamespace<Embedder>,
   texts: readonly string[],
-  { timeoutMs }: { timeoutMs: number }
+  { timeoutMs, sharedThread }: { timeoutMs: number; sharedThread: boolean }
 ): Promise<PoolReply> => {
   const deadline = Date.now() + timeoutMs;
-  const first = Math.floor(Math.random() * bulkEmbedders);
+  const first = sharedThread ? 0 : Math.floor(Math.random() * bulkEmbedders);
   const results: PoolResult[] = texts.map(() => null);
   const models: ModelIdentity[] = [];
   /**
@@ -91,7 +100,8 @@ export const embedWithPool = async (
           async () =>
             await embedder.embedMany(
               call.map((index) => texts[index] ?? ""),
-              deadline
+              deadline,
+              { giveWay: sharedThread }
             ),
           deadline - Date.now()
         );
