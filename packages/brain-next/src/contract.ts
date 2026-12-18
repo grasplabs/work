@@ -1937,7 +1937,12 @@ export type SkillProposal = z.infer<typeof skillProposalSchema>;
 export const staleProposal =
   "The Brain refused it: the proposal is no longer open";
 
-/** Dismiss this draft, or save it as a new private skill in the same transaction. */
+/**
+ * Dismiss this draft, or save it in the same transaction: as a new private
+ * skill, or with `update` as the next version of one the person chose,
+ * the host's `text` written only over its current version `after`
+ * (`staleVersion` otherwise, nothing written or settled).
+ */
 export const proposalSettleSchema = z.strictObject({
   person: principalSchema,
   draft: skillProposalSchema,
@@ -1947,10 +1952,26 @@ export const proposalSettleSchema = z.strictObject({
         source.startsWith("skill:person:")
       ),
       change: changeKeySchema,
+      update: z
+        .strictObject({ text: instructionsTextSchema, after: versionSchema })
+        .optional(),
     })
     .optional(),
 });
 export type ProposalSettle = z.infer<typeof proposalSettleSchema>;
+
+/**
+ * Whether this exact draft is still open, every version it rests on still
+ * current and its person's to read, with the current version of their own
+ * `skill`: decided together, after the host's access check, as the store
+ * answers.
+ */
+export const proposalCheckSchema = z.strictObject({
+  reader: personReaderSchema,
+  draft: skillProposalSchema,
+  skill: sourceIdSchema.refine((source) => source.startsWith("skill:person:")),
+});
+export type ProposalCheck = z.infer<typeof proposalCheckSchema>;
 
 /** A file of a person's own export, asked by that person. */
 export const ownExportFileRequestSchema = exportFileRequestSchema.extend({
@@ -3637,6 +3658,15 @@ export interface Brain {
   settleSkillProposal: (
     request: ProposalSettle
   ) => Promise<AddedVersion | null>;
+  /**
+   * The current version of the reader's own `skill` (null when they have
+   * none), while the exact open draft still rests on versions current and
+   * theirs to read (`staleProposal` otherwise), decided together after
+   * the host's access check: so what a person was answered never outlives
+   * a draft or skill that went while it was read. Only their own store
+   * takes it, and only for them.
+   */
+  checkSkillProposal: (request: ProposalCheck) => Promise<number | null>;
   /**
    * Starts restoring the company export `id` of `deployment` from the
    * bucket into this shared store, which must hold no version: a part a

@@ -31,13 +31,14 @@ import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
 import { useAskInChat } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { ErrorText } from "../error-text.tsx";
+import { codeText } from "../error-words.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -67,6 +68,7 @@ import type {
   SkillDocView,
   TeamEntry,
 } from "./skill-doc-dialog.tsx";
+import { SkillUpdateTest } from "./skill-update-test.tsx";
 
 // Skills (GRA-1754, GRA-1844), as a library of documents, built for dozens:
 // tabs by where a skill belongs (the company's, their teams', their own,
@@ -201,6 +203,7 @@ const shelvesOf = (
     kind: "proposal",
     key: `proposal:${proposal.key}`,
     proposal,
+    taken: (data?.own ?? []).some(({ name }) => name === proposal.name),
   })),
   approvals: (data?.requests ?? []).map((request) => ({
     kind: "request",
@@ -262,6 +265,30 @@ const textOf = (
         });
   }
   return undefined;
+};
+
+/** What the dialog is opened on: a skill by its key, the composer, or a proposal's test. */
+type Opened =
+  | { kind: "read"; key: string }
+  | { kind: "compose"; composer: Composer }
+  | { kind: "test"; proposal: SkillProposal };
+
+/** What the dialog shows for `opened`: the skill `entry` it names, the composer, or `test` of its proposal. */
+const viewOf = (
+  opened: Opened | undefined,
+  entry: LibrarySkill | undefined,
+  texts: Readonly<Record<string, Read<string>>>,
+  test: (proposal: SkillProposal) => ReactNode
+): SkillDocView => {
+  if (opened?.kind === "compose") {
+    return { mode: "compose", composer: opened.composer };
+  }
+  if (opened?.kind === "test") {
+    return { mode: "test", test: test(opened.proposal) };
+  }
+  return entry === undefined
+    ? null
+    : { mode: "read", entry, text: textOf(entry, texts) };
 };
 
 /** When to use a skill, as the library lists it or, for a share, as its text says. */
@@ -624,8 +651,17 @@ const Library = ({
   );
 };
 
-/** Opening a skill reads only its version. A failed read can be requested again. */
-const useInstructions = (entry: LibrarySkill | undefined) => {
+/**
+ * Opening a skill reads only its version. A failed read can be requested
+ * again. Core reads the skill as it is now: a text of another version
+ * than the page lists is kept as that version's, never shown or shared
+ * as the listed one's, which says it changed, and `onStale` reads the
+ * page again.
+ */
+const useInstructions = (
+  entry: LibrarySkill | undefined,
+  onStale: () => void
+) => {
   const core = useCore();
   /** Each own and company skill's `SKILL.md` read so far, by `textKey`. */
   const [texts, setTexts] = useState<Record<string, Read<string>>>({});
@@ -641,6 +677,7 @@ const useInstructions = (entry: LibrarySkill | undefined) => {
       ? textKey(scope, name, version)
       : undefined;
   const state = key === undefined ? undefined : texts[key]?.state;
+  const stale = useEffectEvent(onStale);
   useEffect(() => {
     let left = false;
     const read = async () => {
@@ -648,6 +685,7 @@ const useInstructions = (entry: LibrarySkill | undefined) => {
         key === undefined ||
         name === undefined ||
         scope === undefined ||
+        typeof version !== "number" ||
         state === "ready" ||
         state === "refused"
       ) {
@@ -658,21 +696,38 @@ const useInstructions = (entry: LibrarySkill | undefined) => {
         core,
         async (skills) => await skills.read(scope, name)
       );
-      if (!left) {
-        setTexts((current) => ({
-          ...current,
-          [key]:
-            answer.state === "ready"
-              ? { state: "ready", data: answer.data.text }
-              : answer,
-        }));
+      if (left) {
+        return;
+      }
+      if (answer.state !== "ready") {
+        setTexts((current) => ({ ...current, [key]: answer }));
+        return;
+      }
+      const answered = answer.data.version;
+      setTexts((current) => ({
+        ...current,
+        ...(answered === version
+          ? {}
+          : {
+              [key]: {
+                state: "refused",
+                message: codeText("skills.changed", ""),
+              },
+            }),
+        [textKey(scope, name, answered)]: {
+          state: "ready",
+          data: answer.data.text,
+        },
+      }));
+      if (answered !== version) {
+        stale();
       }
     };
     void read();
     return () => {
       left = true;
     };
-  }, [core, key, name, scope, state]);
+  }, [core, key, name, scope, state, version]);
   const retry = (skill: LibrarySkill) => {
     if (
       (skill.kind === "own" || skill.kind === "company") &&
@@ -715,13 +770,13 @@ export const SkillsPage = ({
   const [failed, setFailed] = useState<string>();
   const searchField = useRef<HTMLInputElement>(null);
   const deleting = useRef(false);
-  /** What the dialog shows: a skill by its key, or the composer. Kept while it closes. */
-  const [opened, setOpened] = useState<
-    { kind: "read"; key: string } | { kind: "compose"; composer: Composer }
-  >();
+  /** What the dialog shows: a skill by its key, the composer, or a proposal's test. Kept while it closes. */
+  const [opened, setOpened] = useState<Opened>();
   const [open, setOpen] = useState(false);
   /** The own skill read into the composer last: only its reply fills it. */
   const lastRead = useRef<symbol | null>(null);
+  /** The page's read asked for last: only its reply is shown (`readPage`). */
+  const lastPage = useRef<symbol | null>(null);
 
   /** Opens the dialog on `shown`, with nothing said yet of a failure. */
   const show = (
@@ -774,7 +829,6 @@ export const SkillsPage = ({
     ...shelves.teams,
     ...shelves.mine,
   ].find((each) => each.key === reading);
-  const { texts, retry } = useInstructions(open ? entry : undefined);
 
   /**
    * Shows `page`, or, when it couldn't be read, keeps what the page showed
@@ -788,6 +842,44 @@ export const SkillsPage = ({
   };
 
   /**
+   * Reads the page and the proposals again. Only the read asked for last
+   * is shown: one that answers after a newer one (an apply's, then a
+   * restore's) is older than what the page shows.
+   */
+  const readPage = async () => {
+    const asked = Symbol("page");
+    lastPage.current = asked;
+    const [page, proposed] = await Promise.all([
+      readSkills(core, async (skills) => await skills.overview()),
+      readSkills(core, async (skills) => await skills.proposals()),
+    ]);
+    if (lastPage.current !== asked) {
+      return;
+    }
+    if (proposed.state === "ready") {
+      setProposals(proposed.data);
+    }
+    showPage(page);
+  };
+
+  const { texts, retry } = useInstructions(open ? entry : undefined, () => {
+    void readPage();
+  });
+
+  /**
+   * Busy while `work` runs, closed dialog or not: every action of the
+   * page and its dialog waits for it, so none starts from what it is
+   * about to change, and none is asked twice.
+   */
+  const hold = (work: () => Promise<void>) => {
+    setBusy(true);
+    void (async () => {
+      await work();
+      setBusy(false);
+    })();
+  };
+
+  /**
    * Runs `call`, then reads the page again, refused or not: a refusal may
    * follow a change (an approval decided, its add failed), and the page
    * shows where things stand with why. Busy until the page is read again,
@@ -797,36 +889,38 @@ export const SkillsPage = ({
     call: (skills: Skills) => Promise<T>,
     after?: (data: T) => void
   ) => {
-    setBusy(true);
     setFailed(undefined);
-    void (async () => {
+    hold(async () => {
       const answer = await callSkills(core, call);
       if (answer.state === "refused") {
         setFailed(answer.message);
       } else if (answer.state === "ready") {
         after?.(answer.data);
       }
-      const [page, proposed] = await Promise.all([
-        readSkills(core, async (skills) => await skills.overview()),
-        readSkills(core, async (skills) => await skills.proposals()),
-      ]);
-      if (proposed.state === "ready") {
-        setProposals(proposed.data);
+      await readPage();
+    });
+  };
+
+  /**
+   * A skill of theirs as a write answered it, kept on the page even if
+   * reading it again fails: never an older version for Edit or Share.
+   */
+  const keepOwn = (written: ListedSkill) => {
+    setOverview((current) => {
+      if (current.state !== "ready") {
+        return current;
       }
-      showPage(page);
-      setBusy(false);
-    })();
+      const own = [
+        written,
+        ...current.data.own.filter((each) => each.name !== written.name),
+      ];
+      return { state: "ready", data: { ...current.data, own } };
+    });
   };
 
   /** Reads the page again, after a read that failed. */
   const readAgain = () => {
-    setBusy(true);
-    void (async () => {
-      showPage(
-        await readSkills(core, async (skills) => await skills.overview())
-      );
-      setBusy(false);
-    })();
+    hold(readPage);
   };
 
   const admin = Array.isArray(data?.requests);
@@ -839,14 +933,9 @@ export const SkillsPage = ({
     },
     onEdit: (name) => {
       const skill = data?.own.find((each) => each.name === name);
-      const read =
-        skill === undefined
-          ? undefined
-          : texts[textKey("own", name, skill.version)];
-      if (read?.state === "ready") {
-        show({ kind: "compose", composer: composerOf(read.data, name) });
-        return;
-      }
+      // Always read as it is now, never from a text kept: the page may list
+      // an older version (another tab saved, or a write's answer was lost),
+      // and a save from it would write over the newer one.
       const pending = Symbol(name);
       lastRead.current = pending;
       show({
@@ -880,6 +969,10 @@ export const SkillsPage = ({
                 }
               : current
           );
+          // It changed since the page was read: list it as it is.
+          if (answer.data.version !== skill?.version) {
+            void readPage();
+          }
         } else if (answer.state === "refused") {
           setFailed(answer.message);
         }
@@ -925,6 +1018,17 @@ export const SkillsPage = ({
         }
       );
     },
+    onTestUpdate: (proposal) => {
+      setFailed(undefined);
+      setOpened({ kind: "test", proposal });
+    },
+    onRestore: (skill) => {
+      act(
+        async (skills) =>
+          await skills.restore(skill.name, skill.version - 1, skill.version),
+        keepOwn
+      );
+    },
     onApprove: (request) => {
       act(async (skills) => await skills.approve(request.id));
     },
@@ -940,16 +1044,7 @@ export const SkillsPage = ({
         async (skills) => await skills.save(text),
         (saved: ListedSkill) => {
           // The save result keeps the reader open even if the overview refresh fails.
-          setOverview((current) => {
-            if (current.state !== "ready") {
-              return current;
-            }
-            const own = [
-              saved,
-              ...current.data.own.filter((each) => each.name !== saved.name),
-            ];
-            return { state: "ready", data: { ...current.data, own } };
-          });
+          keepOwn(saved);
           setOpened({ kind: "read", key: `own:${saved.name}` });
         }
       );
@@ -967,12 +1062,28 @@ export const SkillsPage = ({
     return <Unread busy={busy} onRetry={readAgain} reason={overview.message} />;
   }
 
-  let view: SkillDocView = null;
-  if (opened?.kind === "compose") {
-    view = { mode: "compose", composer: opened.composer };
-  } else if (entry !== undefined) {
-    view = { mode: "read", entry, text: textOf(entry, texts) };
-  }
+  const view = viewOf(opened, entry, texts, (proposal) => (
+    <SkillUpdateTest
+      busy={busy}
+      key={proposal.key}
+      onBack={() => {
+        setOpened({ kind: "read", key: `proposal:${proposal.key}` });
+      }}
+      onChanged={async (written) => {
+        // An applied update settled the proposal; a restore follows one.
+        if (written !== undefined) {
+          keepOwn(written);
+          setProposals((current) =>
+            current.filter(({ key }) => key !== proposal.key)
+          );
+        }
+        await readPage();
+      }}
+      onPending={hold}
+      own={data?.own ?? []}
+      proposal={proposal}
+    />
+  ));
 
   const cardOf = (shownEntry: LibrarySkill) => (
     <LibraryCard

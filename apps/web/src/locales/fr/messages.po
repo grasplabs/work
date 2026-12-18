@@ -344,6 +344,18 @@ msgstr "{by} l’a créée <0>{since}</0>"
 msgid "{by} shared it <0>{since}</0>"
 msgstr "{by} l’a partagé <0>{since}</0>"
 
+#: src/brain/skill-update-test.tsx
+msgid "{calls, plural, one {# call to {model}: {input} input and {output} output tokens, {dollars} at list prices.} other {# calls to {model}: {input} input and {output} output tokens, {dollars} at list prices.}}"
+msgstr "{calls, plural, one {# appel à {model} : {input} jetons en entrée et {output} en sortie, {dollars} au prix catalogue.} other {# appels à {model} : {input} jetons en entrée et {output} en sortie, {dollars} au prix catalogue.}}"
+
+#: src/brain/skill-update-test.tsx
+msgid "{calls, plural, one {# call to {model}: at least {input} input and {output} output tokens, {dollars} at list prices. A call that failed may have used more, which isn't counted here.} other {# calls to {model}: at least {input} input and {output} output tokens, {dollars} at list prices. Calls that failed may have used more, which isn't counted here.}}"
+msgstr "{calls, plural, one {# appel à {model} : au moins {input} jetons en entrée et {output} en sortie, {dollars} au prix catalogue. Un appel qui a échoué a pu en utiliser davantage, non compté ici.} other {# appels à {model} : au moins {input} jetons en entrée et {output} en sortie, {dollars} au prix catalogue. Les appels qui ont échoué ont pu en utiliser davantage, non compté ici.}}"
+
+#: src/brain/skill-update-test.tsx
+msgid "{calls, plural, one {Each task is asked twice, as the skill is now and with the change: # call to your organization's default model, with no tools, and nothing is sent or done anywhere. Calls count toward your organization's AI usage.} other {Each task is asked twice, as the skill is now and with the change: # calls to your organization's default model, with no tools, and nothing is sent or done anywhere. Calls count toward your organization's AI usage.}}"
+msgstr "{calls, plural, one {Chaque tâche est posée deux fois, avec le skill tel qu'il est et avec la modification : # appel au modèle par défaut de votre organisation, sans outils, et rien n'est envoyé ni fait nulle part. Les appels comptent dans l'usage de l'IA de votre organisation.} other {Chaque tâche est posée deux fois, avec le skill tel qu'il est et avec la modification : # appels au modèle par défaut de votre organisation, sans outils, et rien n'est envoyé ni fait nulle part. Les appels comptent dans l'usage de l'IA de votre organisation.}}"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "short weekly case count on an opportunity row"
 msgid "{cases, plural, one {# case/wk} other {# cases/wk}}"
@@ -866,6 +878,10 @@ msgstr "{event}, sur {where, select, named {{account}} asker {le compte personne
 msgid "{failed, plural, one {# email didn’t arrive} other {# emails didn’t arrive}}"
 msgstr "{failed, plural, one {# e-mail n’est pas arrivé} other {# e-mails ne sont pas arrivés}}"
 
+#: src/brain/skill-update-test.tsx
+msgid "{failed, plural, one {# task is missing an answer, so the test is incomplete.} other {# tasks are missing an answer, so the test is incomplete.}}"
+msgstr "{failed, plural, one {# tâche n'a pas de réponse, le test est donc incomplet.} other {# tâches n'ont pas de réponse, le test est donc incomplet.}}"
+
 #: src/frame/ui-words.tsx
 msgid "{failed} failed"
 msgstr "{failed} en échec"
@@ -985,6 +1001,10 @@ msgstr "{hours, plural, one {Environ # heure par semaine} other {Environ # heure
 #: src/brain/thinking/use-thinking.ts
 msgid "{hours} of the {all} hours a week"
 msgstr "{hours} des {all} heures par semaine"
+
+#: src/brain/skill-update-test.tsx
+msgid "{improved, plural, one {# task matched only with the change.} other {# tasks matched only with the change.}}"
+msgstr "{improved, plural, one {# tâche n'a été juste qu'avec la modification.} other {# tâches n'ont été justes qu'avec la modification.}}"
 
 #: src/activity/audit-event.tsx
 msgid "{input} in, {output} out"
@@ -1651,6 +1671,10 @@ msgstr "{records, plural, one {# enregistrement conservé} other {# enregistreme
 msgid "{refused, plural, one {# refused in the last 24 hours} other {# refused in the last 24 hours}}"
 msgstr "{refused, plural, one {# refusée au cours des dernières 24 heures} other {# refusées au cours des dernières 24 heures}}"
 
+#: src/brain/skill-update-test.tsx
+msgid "{regressed, plural, one {# task matched only without it.} other {# tasks matched only without it.}}"
+msgstr "{regressed, plural, one {# tâche n'a été juste que sans elle.} other {# tâches n'ont été justes que sans elle.}}"
+
 #: src/frame/ui-words.tsx
 msgid "{removed, plural, =0 {none removed} other {# removed}}"
 msgstr "{removed, plural, =0 {aucune retirée} one {# retirée} other {# retirées}}"
@@ -1712,6 +1736,10 @@ msgstr "{runs, plural, one {# terminée} other {# terminées}}"
 #: src/workflows/workflow-rows.tsx
 msgid "{runs, plural, one {# of yours done} other {# of yours done}}"
 msgstr "{runs, plural, one {# des vôtres terminée} other {# des vôtres terminées}}"
+
+#: src/brain/skill-update-test.tsx
+msgid "{same, plural, one {# task scored the same both ways.} other {# tasks scored the same both ways.}}"
+msgstr "{same, plural, one {# tâche a obtenu le même résultat dans les deux cas.} other {# tâches ont obtenu le même résultat dans les deux cas.}}"
 
 #: src/agents/agents-overview.tsx
 msgid "{scheduled, plural, one {# schedule} other {# schedules}}"
@@ -2509,6 +2537,10 @@ msgstr "Une équipe de la liste du personnel porte ce nom. Elle apparaît ici d�
 msgid "A test event has a \"type\" and \"data\", of at most 64 KiB together."
 msgstr "Un événement de test comporte un « type » et des « data », de 64 Kio au plus au total."
 
+#: src/brain/skill-update-test.tsx
+msgid "A test shows how the change does on these tasks only. Answers can differ from one run to the next, and an answer counts only when it matches the expected one exactly."
+msgstr "Un test montre seulement comment la modification se comporte sur ces tâches. Les réponses peuvent varier d'une exécution à l'autre, et une réponse ne compte que si elle correspond exactement à celle attendue."
+
 #: src/apps/field-kinds.tsx
 msgid "A tick: yes or no"
 msgstr "Une case : oui ou non"
@@ -2898,6 +2930,10 @@ msgstr "Ajouter une étape avant {name}"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add a step to {way}"
 msgstr "Ajouter une étape à {way}"
+
+#: src/brain/skill-update-test.tsx
+msgid "Add a task"
+msgstr "Ajouter une tâche"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Add a trigger"
@@ -4080,6 +4116,10 @@ msgstr "Applications et systèmes des équipes"
 msgid "Apply"
 msgstr "Appliquer"
 
+#: src/brain/skill-update-test.tsx
+msgid "Apply if it passes"
+msgstr "Appliquer si le test est réussi"
+
 #: src/settings/ai-providers.tsx
 msgid "Approaching monthly limit"
 msgstr "Limite mensuelle bientôt atteinte"
@@ -4840,6 +4880,7 @@ msgstr "En attente d’approbation"
 #: src/apps/app-plan-view.tsx
 #: src/brain/back-button.tsx
 #: src/brain/brain-section.tsx
+#: src/brain/skill-update-test.tsx
 #: src/chat/plan-card.tsx
 #: src/connections/integrations-sidebar.tsx
 #: src/frame/app-sidebar.tsx
@@ -6192,6 +6233,10 @@ msgstr "Choisissez une image PNG, JPEG ou WebP."
 msgid "Choose a provider."
 msgstr "Choisissez un fournisseur."
 
+#: src/brain/skill-update-test.tsx
+msgid "Choose a skill"
+msgstr "Choisissez un skill"
+
 #: src/agents/agent-empty.tsx
 msgid "Choose a task or start from scratch."
 msgstr "Choisissez une tâche ou partez de zéro."
@@ -6602,6 +6647,10 @@ msgstr "Données de l'entreprise, après confirmation"
 #: src/connections/connector-information.tsx
 msgid "Company-wide, connected by an admin"
 msgstr "Pour toute l'entreprise, connecté par un administrateur"
+
+#: src/brain/skill-update-test.tsx
+msgid "Compare {proposed} with one of your skills on tasks you write. Nothing is saved unless you choose Apply if it passes."
+msgstr "Comparez {proposed} à l'un de vos skills sur des tâches que vous écrivez. Rien n'est enregistré sauf si vous choisissez Appliquer si le test est réussi."
 
 #: src/connections/descriptions.ts
 msgid "Compare audiences across web, TV, and social media"
@@ -8563,6 +8612,7 @@ msgid "done"
 msgstr "terminée"
 
 #: src/apps/blueprints.tsx
+#: src/brain/skill-update-test.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
 #: src/home/home-mail-body.tsx
@@ -9864,6 +9914,14 @@ msgstr "Application existante"
 #: src/home/home-draft-bundle.tsx
 msgid "Expand all"
 msgstr "Tout développer"
+
+#: src/brain/skill-update-test.tsx
+msgid "Expected answer {number}"
+msgstr "Réponse attendue {number}"
+
+#: src/brain/skill-update-test.tsx
+msgid "Expected: {expected}"
+msgstr "Attendu : {expected}"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -12767,6 +12825,10 @@ msgstr "Ce n'est pas arrivé"
 msgid "It didn't happen: {who}"
 msgstr "Ce n'est pas arrivé : {who}"
 
+#: src/brain/skill-update-test.tsx
+msgid "It didn't pass, so nothing was saved. A test passes only when every answer came, at least one task matched only with the change, and none matched only without it."
+msgstr "Le test n'est pas réussi, rien n'a donc été enregistré. Un test est réussi seulement si chaque réponse est arrivée, si au moins une tâche n'a été juste qu'avec la modification et si aucune ne l'a été que sans elle."
+
 #: src/agents/agent-status.tsx
 msgid "It didn't run on {when}"
 msgstr "Non exécuté le {when}"
@@ -12885,6 +12947,18 @@ msgstr "Il ne fait que lire. Ce qu'il veut changer attend dans le chat de cette 
 #: src/drafts/sharing.tsx
 msgid "It opens for the member who created it, the admins, and whoever it is shared with."
 msgstr "Il s’ouvre pour le membre qui l’a créé, les administrateurs et les personnes avec qui il est partagé."
+
+#: src/brain/skill-update-test.tsx
+msgid "It passed and was saved as version {version}."
+msgstr "Réussi et enregistré comme version {version}."
+
+#: src/brain/skill-update-test.tsx
+msgid "It passed, but nothing was saved. {why}"
+msgstr "Réussi, mais rien n'a été enregistré. {why}"
+
+#: src/brain/skill-update-test.tsx
+msgid "It passed. Nothing was saved."
+msgstr "Réussi. Rien n'a été enregistré."
 
 #: src/settings/ai-providers.tsx
 msgid "It refused the call."
@@ -14477,6 +14551,11 @@ msgstr "Champ à comparer"
 msgid "Match value"
 msgstr "Valeur attendue"
 
+#: src/brain/skill-update-test.tsx
+msgctxt "a test answer"
+msgid "Matched"
+msgstr "Juste"
+
 #: src/activity/audit-words.ts
 msgid "Matched a directory group to a team"
 msgstr "A associé un groupe de l’annuaire à une équipe"
@@ -14625,6 +14704,11 @@ msgstr "Minutes à la main"
 #: src/brain/opportunity-assessments.tsx
 msgid "Minutes with the workflow"
 msgstr "Minutes avec le workflow"
+
+#: src/brain/skill-update-test.tsx
+msgctxt "a test answer"
+msgid "Missed"
+msgstr "Faux"
 
 #: src/settings/backdrop-settings.tsx
 msgctxt "a chat background"
@@ -15335,6 +15419,11 @@ msgstr "Aucun fournisseur d'IA connecté."
 #: src/agents/agent-status.tsx
 msgid "No AI provider is connected."
 msgstr "Aucun fournisseur d'IA n'est connecté."
+
+#: src/brain/skill-update-test.tsx
+msgctxt "a test answer"
+msgid "No answer"
+msgstr "Pas de réponse"
 
 #: src/inbox/decision-card.tsx
 msgid "No answer by {date}: it closes."
@@ -16559,6 +16648,7 @@ msgctxt "the end of a time line: this moment"
 msgid "now"
 msgstr "maintenant"
 
+#: src/brain/skill-update-test.tsx
 #: src/drafts/draft-history.tsx
 msgid "Now"
 msgstr "Maintenant"
@@ -16583,6 +16673,14 @@ msgstr "Voyons maintenant avec qui je vais échanger. Tous les membres de {signI
 #: src/onboarding/company-step.tsx
 msgid "Now let’s get to know your company. A staff list works fine for that, one row per person with their team and job. Don’t have one at hand? No problem, skip it and we’ll sort it out together."
 msgstr "Faisons maintenant connaissance avec votre entreprise. Une liste du personnel suffit très bien, une ligne par personne avec son équipe et son poste. Vous n’en avez pas sous la main ? Pas de souci, passez cette étape et nous verrons ça ensemble."
+
+#: src/brain/skill-update-test.tsx
+msgid "Now, version {version}"
+msgstr "Maintenant, version {version}"
+
+#: src/brain/skill-update-test.tsx
+msgid "Now: <0/>"
+msgstr "Maintenant : <0/>"
 
 #: src/interview/words.ts
 msgid "Number"
@@ -16957,6 +17055,10 @@ msgstr "Seul le propriétaire de l’application ou un administrateur peut la su
 #: src/workflows/runs.tsx
 msgid "Only the first {runsPageSize} runs are included."
 msgstr "Seules les {runsPageSize} premières exécutions sont prises en compte."
+
+#: src/brain/skill-update-test.tsx
+msgid "Only the instructions change. The skill keeps its name, its description and what it needs."
+msgstr "Seules les instructions changent. Le skill garde son nom, sa description et ce dont il a besoin."
 
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs-panel.tsx
@@ -18916,6 +19018,7 @@ msgid "Reading it kept failing, so your triggers there start nothing new for now
 msgstr "La lecture a échoué à répétition, vos déclencheurs n'y lancent donc plus rien de nouveau pour l'instant. Grasp continue d'essayer ; si cela ne revient pas, vérifiez la connexion."
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/brain/skill-update-test.tsx
 msgid "Reading the instructions…"
 msgstr "Lecture des instructions…"
 
@@ -19446,6 +19549,10 @@ msgstr "Supprimer les espaces au début et à la fin"
 msgid "Remove table"
 msgstr "Supprimer la table"
 
+#: src/brain/skill-update-test.tsx
+msgid "Remove task {number}"
+msgstr "Retirer la tâche {number}"
+
 #: src/connections/remove-connector.tsx
 msgid "Remove the {name} connector?"
 msgstr "Supprimer le connecteur {name} ?"
@@ -19881,6 +19988,11 @@ msgstr "Restaurez le compte dans l’annuaire, et Grasp lève la suspension à s
 msgid "Restore this earlier state?"
 msgstr "Restaurer cet état antérieur ?"
 
+#: src/brain/skill-doc-dialog.tsx
+#: src/brain/skill-update-test.tsx
+msgid "Restore version {previous}"
+msgstr "Restaurer la version {previous}"
+
 #: src/activity/audit-words.ts
 msgid "Restored a draft"
 msgstr "A restauré un brouillon"
@@ -19893,6 +20005,10 @@ msgstr "A restauré une application"
 msgid "Restored: {replaced}"
 msgstr "Rétabli : {replaced}"
 
+#: src/brain/skill-update-test.tsx
+msgid "Restored: version {version} has the instructions of the version before the change."
+msgstr "Restauré : la version {version} a les instructions de la version d'avant la modification."
+
 #: src/apps/app-settings.tsx
 msgid "Restoring brings the published version back online and enables its triggers. People it’s shared with can use it again if they still have access to all its data sources."
 msgstr "La restauration remet en ligne la version publiée et réactive ses déclencheurs. Les personnes avec qui l’application est partagée pourront à nouveau l’utiliser si elles ont toujours accès à toutes ses sources de données."
@@ -19903,6 +20019,7 @@ msgid "Rests on"
 msgstr "Repose sur"
 
 #: ../research/client/results.tsx
+#: src/brain/skill-update-test.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Result"
 msgstr "Résultat"
@@ -22145,6 +22262,10 @@ msgctxt "a skill's miniature sheet"
 msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
 
+#: src/brain/skill-update-test.tsx
+msgid "Skill to update"
+msgstr "Skill à mettre à jour"
+
 #: src/brain/skills-page.tsx
 #: src/chat/mentions.tsx
 #: src/connections/app-page.tsx
@@ -23354,11 +23475,16 @@ msgstr "La voix ne fonctionne pas pour le moment, nous sommes donc passés à l�
 msgid "Target design agreed"
 msgstr "Conception cible validée"
 
+#: src/brain/skill-update-test.tsx
+msgid "Task {number}"
+msgstr "Tâche {number}"
+
 #: src/apps/app-data-model.tsx
 msgid "tasks"
 msgstr "taches"
 
 #: ../research/client/results.tsx
+#: src/brain/skill-update-test.tsx
 msgid "Tasks"
 msgstr "Tâches"
 
@@ -23522,6 +23648,20 @@ msgstr "Conditions"
 msgid "Test"
 msgstr "Tester"
 
+#: src/brain/skill-update-test.tsx
+msgctxt "test a skill's change"
+msgid "Test"
+msgstr "Tester"
+
+#: src/brain/skill-doc-dialog.tsx
+#: src/brain/skill-update-test.tsx
+msgid "Test as an update"
+msgstr "Tester comme mise à jour"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Test as an update of a skill of yours"
+msgstr "Tester comme mise à jour de l'un de vos skills"
+
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
 msgstr "Données de test vidées"
@@ -23558,6 +23698,10 @@ msgstr "Test en cours"
 msgctxt "workflow status"
 msgid "Testing"
 msgstr "En test"
+
+#: src/brain/skill-update-test.tsx
+msgid "Testing… This can take a minute or two."
+msgstr "Test en cours… Cela peut prendre une ou deux minutes."
 
 #: src/apps/draft-changes.tsx
 msgctxt "files of an App"
@@ -25346,6 +25490,10 @@ msgid "This change couldn't be saved. Try again, and contact Grasp support if it
 msgstr "Cette modification n’a pas pu être enregistrée. Réessayez, et contactez le support Grasp si cela se reproduit."
 
 #: src/error-words.ts
+msgid "This change leaves the skill's instructions as they are, or empty, so there's nothing to test."
+msgstr "Cette modification laisse les instructions du skill telles quelles, ou vides : il n'y a donc rien à tester."
+
+#: src/error-words.ts
 msgid "This change may or may not have been made. Check before you ask for it again."
 msgstr "Cette modification a peut-être été faite, ou pas. Vérifiez avant de la redemander."
 
@@ -26175,6 +26323,10 @@ msgstr "Ce service fonctionne d’une manière que Grasp ne prend pas encore en 
 #: src/error-words.ts
 msgid "This share was withdrawn or replaced. Share it again if you still want to."
 msgstr "Ce partage a été retiré ou remplacé. Partagez-le à nouveau si vous le souhaitez toujours."
+
+#: src/error-words.ts
+msgid "This skill changed since you opened it. Open it again and review the change."
+msgstr "Ce skill a changé depuis que vous l'avez ouvert. Ouvrez-le à nouveau et vérifiez la modification."
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/app/skills.tsx
@@ -29255,6 +29407,14 @@ msgstr "Avec tout ce que vous partagez, nous établirons une vue claire des endr
 msgid "With the board"
 msgstr "Avec la direction"
 
+#: src/brain/skill-update-test.tsx
+msgid "With the change"
+msgstr "Avec la modification"
+
+#: src/brain/skill-update-test.tsx
+msgid "With the change: <0/>"
+msgstr "Avec la modification : <0/>"
+
 #: src/frame/ui-words.tsx
 msgid "With the chosen {many}"
 msgstr "Avec les {many} choisis"
@@ -29561,6 +29721,10 @@ msgstr "Écris sur un ton aimable et professionnel. Termine les e-mails aux clie
 #: src/connections/descriptions.ts
 msgid "Write marketing content in your brand voice"
 msgstr "Rédiger du contenu marketing dans le ton de votre marque"
+
+#: src/brain/skill-update-test.tsx
+msgid "Write new tasks the draft hasn't seen, each with the exact answer that counts as right. Write at least three different ones."
+msgstr "Écrivez de nouvelles tâches que le brouillon n'a pas vues, chacune avec la réponse exacte considérée comme juste. Écrivez-en au moins trois différentes."
 
 #: src/connections/descriptions.ts
 msgid "Write newsletters and manage email subscribers"

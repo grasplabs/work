@@ -633,6 +633,52 @@ export const saveOwnSkill = async (
 };
 
 /**
+ * Saves `by`'s own skill `name` as it was at `version` as its next
+ * version, only while its current version is still `after`, the one they
+ * saw: `skills.changed` otherwise, so a restore never takes away a change
+ * made since. Every version stays as history; a retry of the same restore
+ * answers the version it made.
+ */
+export const restoreOwnSkill = async (
+  env: Env,
+  by: Identity,
+  name: unknown,
+  version: unknown,
+  after: unknown
+): Promise<ListedSkill> => {
+  const asked = skillErrors.parse(
+    "skills.invalid",
+    z
+      .strictObject({
+        name: nameSchema,
+        version: versionSchema,
+        after: versionSchema,
+      })
+      .refine((restore) => restore.version < restore.after),
+    { name, version, after }
+  );
+  const read = await readSkillAs(
+    env,
+    by.userId,
+    { scope: "person", name: asked.name, version: asked.version },
+    { reach: "person" }
+  );
+  if (read === null) {
+    throw skillErrors.create("skills.not_found");
+  }
+  const saved = await addOwnSkill(env, by.userId, {
+    change: `restore-${asked.version}-over-${asked.after}`,
+    text: read.text,
+    after: asked.after,
+  });
+  return {
+    name: saved.name,
+    version: saved.version,
+    description: skillCardOf(read.text)?.description ?? "",
+  };
+};
+
+/**
  * Deletes `by`'s own skill `name` for good: first records the deletion
  * and takes away the share of it that waits, in one batch, so from then on
  * no ask of it is written and none can be decided; then erases it from

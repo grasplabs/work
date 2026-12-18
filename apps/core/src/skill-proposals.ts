@@ -8,18 +8,17 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { mayReadWorkflowData, readableWorkflows } from "./app-provenance.ts";
+import { mayReadWorkflowData } from "./app-provenance.ts";
 import { runSource } from "./brain-next-origins.ts";
 import {
   addOwnSkill,
   ownSkillProposalsAs,
   ownSkillTextOf,
   proposeOwnSkill,
-  readCurrentSkillAs,
   settleOwnSkillProposal,
 } from "./brain-next.ts";
 import type { OwnSkillProposal, SourceRef } from "./brain-next.ts";
-import { holdsWorkflowSql } from "./brain-run-access.ts";
+import { holdsWorkflowSql, withheldRunsOf } from "./brain-run-access.ts";
 import {
   workflowResourceRuns,
   workflowResources,
@@ -46,11 +45,15 @@ import { detailsRemoved } from "./workflows/retention.ts";
 //   results kept in their current run sources (never a bare status) and the
 //   workflow's name, which they read as a holder of the workflow. A
 //   proposal is listed only while every run source it rests on is still
-//   current and theirs (their store's statement), and only while they
-//   hold the workflow and each run is theirs (`basisOf`'s statement): a
-//   role lost or a run erased hides it; an erasure deletes it. A role
-//   alone does not give access to a workflow's sources. Check those
-//   before queuing, again when drafting and before showing or accepting.
+//   current and theirs (their store's statement), only while they hold
+//   the workflow and each run is theirs (`basisOf`'s statement), and only
+//   while their store would serve them every run's result now
+//   (`withheldRunsOf`: the sources' walk, then membership, role and
+//   retention read last): a role, membership or source lost, even while
+//   connect is being asked, or a run erased hides it; an erasure deletes
+//   it. A role alone does not give access to a workflow's sources. Check
+//   those before queuing, again when drafting and before showing or
+//   accepting.
 // - An erased run's id kept in queued work: a draft is queued naming no
 //   run (its workflow at a version, in core's words: `subjectOf`); it asks
 //   core which runs as it runs (`proposalRunsFor`), among those that still
@@ -367,50 +370,49 @@ const proposalsOf = async (
       })
   );
   const proposals = shown.flat();
-  if (proposals.length === 0) {
-    return [];
-  }
-  // One source walk for all bases. A connection lookup that fails hides
-  // only proposals depending on a connection we could not check.
-  const readable = await readableWorkflows(
+  // Every basis run decided at once, as the person's own store serves a
+  // run's result (`withheldRunsOf`): one walk of their sources, then their
+  // role, membership and retention read again after it, so what is lost
+  // while the walk waits on connect is never listed. A run whose
+  // connection's owner connect can't tell now is withheld, so that failure
+  // hides only the proposals resting on it.
+  const withheld = await withheldRunsOf(
     env,
-    proposals.map(({ proposal }) => proposal.basis.workflow.id),
     by.userId,
-    new Set()
+    proposals.flatMap(({ proposal }) => proposal.basis.runs.map(({ id }) => id))
   );
   return proposals.filter(({ proposal }) =>
-    readable.has(proposal.basis.workflow.id)
+    proposal.basis.runs.every(({ id }) => !withheld.has(id))
   );
 };
 
 /**
- * The skills proposed to `by` from their own runs: those they may add now,
- * each with what it rests on. One whose name they already use for a skill
- * of their own isn't shown: adding it would replace theirs, so the add
- * refuses it too (`acceptProposal`).
+ * The skills proposed to `by` from their own runs, each with what it
+ * rests on. One whose name they already use for a skill of their own is
+ * shown too, to test as an update of a skill of theirs or to dismiss:
+ * adding it would replace theirs, so the add refuses it
+ * (`acceptProposal`).
  */
 export const skillProposalsFor = async (
   env: Env,
   by: Identity
 ): Promise<SkillProposal[]> => {
   const proposals = await proposalsOf(env, by);
-  const shown = await Promise.all(
-    proposals.map(async ({ proposal }) => {
-      const current = await readCurrentSkillAs(env, by.userId, {
-        scope: "person",
-        name: proposal.name,
-      });
-      return current === null ? [proposal] : [];
-    })
-  );
-  return shown.flat();
+  return proposals.map(({ proposal }) => proposal);
 };
 
 /** The key of the draft the person saw. */
 const proposalKeySchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
-/** Recheck access and match the exact draft for either decision. */
-const proposalForDecision = async (env: Env, by: Identity, key: unknown) => {
+/**
+ * Recheck membership, the retained basis, access to its workflow and
+ * match the exact draft, for any decision (skill-updates.ts too).
+ */
+export const proposalForDecision = async (
+  env: Env,
+  by: Identity,
+  key: unknown
+) => {
   const wanted = skillErrors.parse("skills.invalid", proposalKeySchema, key);
   const shown = await proposalsOf(env, by);
   const match = shown.find(({ proposal }) => proposal.key === wanted);

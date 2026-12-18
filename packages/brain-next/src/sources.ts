@@ -561,7 +561,10 @@ export const addVersion = async (
 ): Promise<AddedVersion> => {
   const body = encoder.encode(added.text);
   const adding: Adding = {
-    added: proposal === undefined ? added : { ...added, after: null },
+    // A proposal adds a new skill (none current) or writes over the
+    // version its person chose: never over whatever is current.
+    added:
+      proposal === undefined ? added : { ...added, after: added.after ?? null },
     subject: await subjectOf(added.source),
     group: added.group === undefined ? null : await subjectOf(added.group),
     // The shared store holds no group: nothing under one to look up.
@@ -586,8 +589,9 @@ export const addVersion = async (
     throw new Error(restoringNow);
   }
   // A matching version can take a new change and its facts here too.
-  // For a proposal, after: null makes this a read-only check for a taken
-  // name or a retry. Even a retry must pass the live check and settle below.
+  // For a proposal, `after` makes this a read-only check for a taken name,
+  // a changed skill or a retry. Even a retry must pass the live check and
+  // settle below.
   const before = storage.transactionSync(() => madeBefore(db, storage, adding));
   if (before !== undefined && proposal === undefined) {
     return before;

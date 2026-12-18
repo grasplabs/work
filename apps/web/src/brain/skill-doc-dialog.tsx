@@ -116,7 +116,13 @@ export type LibrarySkill =
   | { kind: "own"; key: string; skill: ListedSkill }
   | { kind: "company"; key: string; skill: CompanySkill }
   | { kind: "team"; key: string; skill: TeamEntry }
-  | { kind: "proposal"; key: string; proposal: SkillProposal }
+  | {
+      kind: "proposal";
+      key: string;
+      proposal: SkillProposal;
+      /** Its name is one of their own skills': it can't be added, only tested as an update or dismissed. */
+      taken: boolean;
+    }
   | { kind: "request"; key: string; request: SkillShareRequest };
 
 /** What a call to core came to. */
@@ -462,6 +468,10 @@ export interface SkillDocActions {
   onRetire: (name: string, audience: SkillAudienceAsked) => void;
   onAccept: (proposal: SkillProposal) => void;
   onDismiss: (proposal: SkillProposal) => void;
+  /** Opens the test of a proposal as an update of one of their own skills. */
+  onTestUpdate: (proposal: SkillProposal) => void;
+  /** Saves their own skill as it was at the version before its current one. */
+  onRestore: (skill: ListedSkill) => void;
   onApprove: (request: SkillShareRequest) => void;
   onDecline: (request: SkillShareRequest) => void;
   onCompose: (composer: Composer) => void;
@@ -729,9 +739,14 @@ const Facts = ({
   );
 };
 
-/** The "…" of the person's own skill: Edit, and sharing it with the company or one of their teams. */
+/**
+ * The "…" of the person's own skill: Edit, and sharing it with the
+ * company or one of their teams, only once its text, the version shared,
+ * is `read`.
+ */
 const ownActions = ({
   skill,
+  read,
   waiting,
   teams,
   busy,
@@ -739,6 +754,7 @@ const ownActions = ({
   i18n,
 }: {
   skill: ListedSkill;
+  read: boolean;
   waiting: Map<string, Waiting>;
   teams: readonly SkillTeam[];
   busy: boolean;
@@ -746,6 +762,7 @@ const ownActions = ({
   i18n: I18n;
 }): DropdownMenuMoreItem[] => {
   const company = waiting.get(waitingKey(skill.name, { kind: "company" }));
+  const previous = skill.version - 1;
   return [
     {
       label: i18n._(msg`Edit`),
@@ -755,13 +772,24 @@ const ownActions = ({
         on.onEdit(skill.name);
       },
     },
+    ...(previous > 0
+      ? [
+          {
+            label: i18n._(msg`Restore version ${previous}`),
+            disabled: busy,
+            onSelect: () => {
+              on.onRestore(skill);
+            },
+          },
+        ]
+      : []),
     {
       label: {
         current: i18n._(msg`Waiting for an admin`),
         replaceable: i18n._(msg`Share this version instead`),
         none: i18n._(msg`Share with the company`),
       }[company ?? "none"],
-      disabled: busy || company === "current",
+      disabled: busy || !read || company === "current",
       onSelect: () => {
         on.onShare(skill, "company");
       },
@@ -779,7 +807,7 @@ const ownActions = ({
         label: teamWaits
           ? i18n._(msg`Waiting for an admin to share it with ${team}`)
           : i18n._(msg`Share with ${team}`),
-        disabled: busy || teamWaits,
+        disabled: busy || !read || teamWaits,
         onSelect: () => {
           on.onShare(skill, { team: id });
         },
@@ -889,7 +917,10 @@ const FootStart = ({
   );
 };
 
-/** At the foot's end, the one action the skill is for: Try in chat, Add skill or Approve. */
+/**
+ * At the foot's end, the one action the skill is for: Try in chat, Add
+ * skill (Test as an update for a proposal whose name is taken) or Approve.
+ */
 const FootEnd = ({
   entry,
   busy,
@@ -901,17 +932,22 @@ const FootEnd = ({
 }) => {
   const { t } = useLingui();
   if (entry.kind === "proposal") {
+    const { proposal, taken } = entry;
     return (
       <Button
         disabled={busy}
         onClick={() => {
-          on.onAccept(entry.proposal);
+          if (taken) {
+            on.onTestUpdate(proposal);
+          } else {
+            on.onAccept(proposal);
+          }
         }}
         size="sm"
         type="button"
         variant="default"
       >
-        {t`Add skill`}
+        {taken ? t`Test as an update` : t`Add skill`}
       </Button>
     );
   }
@@ -1081,17 +1117,28 @@ const Reader = ({
   const marked = providers.find(
     (each) => each.logo !== null || isBrand(each.id)
   );
-  const more =
-    entry.kind === "own"
-      ? ownActions({
-          skill: entry.skill,
-          waiting: waitingOf([...shares]),
-          teams,
-          busy,
-          on,
-          i18n,
-        })
-      : [];
+  let more: DropdownMenuMoreItem[] = [];
+  if (entry.kind === "own") {
+    more = ownActions({
+      skill: entry.skill,
+      read: text?.state === "ready",
+      waiting: waitingOf([...shares]),
+      teams,
+      busy,
+      on,
+      i18n,
+    });
+  } else if (entry.kind === "proposal") {
+    more = [
+      {
+        label: i18n._(msg`Test as an update of a skill of yours`),
+        disabled: busy,
+        onSelect: () => {
+          on.onTestUpdate(entry.proposal);
+        },
+      },
+    ];
+  }
   return (
     <>
       <TopBar
@@ -1333,10 +1380,11 @@ export const ComposerView = ({
   );
 };
 
-/** What the dialog shows: a skill to read, or the composer; nothing while it is closed. */
+/** What the dialog shows: a skill to read, the composer, or a proposal's test as an update; nothing while it is closed. */
 export type SkillDocView =
   | { mode: "read"; entry: LibrarySkill; text: Read<string> | undefined }
   | { mode: "compose"; composer: Composer }
+  | { mode: "test"; test: ReactNode }
   | null;
 
 /** The dialog a skill is read or written in: a document's width, its own close button on its bar (TopBar). */
@@ -1419,6 +1467,7 @@ export const SkillDocDialog = ({
           }}
         />
       ) : null}
+      {view?.mode === "test" ? view.test : null}
       {view?.mode === "read" ? (
         <Reader
           catalog={catalog}

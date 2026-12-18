@@ -38,7 +38,8 @@ export interface RulesInput {
           | "agent_builder"
           | "opportunities"
           | "dictation"
-          | "home_briefing";
+          | "home_briefing"
+          | "skill_test";
       }
     | { platform: "app_picture"; app: string };
 }

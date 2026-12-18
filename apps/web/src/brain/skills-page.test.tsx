@@ -10,6 +10,8 @@ import type {
   SkillShareRequest,
   SkillsOverview,
   SkillTeam,
+  SkillTestCase,
+  SkillTestResult,
 } from "@grasp-os/shared/skills";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -162,8 +164,23 @@ const shown = async ({
   from,
   proposed = [],
   more = [],
+  partial = false,
+  heldOverview,
+  heldCompare,
+  applyLost = false,
+  heldTest = false,
 }: {
   admin: boolean;
+  /** Whether a test's usage leaves out a failed request's. */
+  partial?: boolean;
+  /** The read of the page, counting from 1, that answers only once released. */
+  heldOverview?: number;
+  /** The comparison, counting from 1, that answers only once released, with what it read when asked. */
+  heldCompare?: number;
+  /** Whether an apply writes, then its answer is lost. */
+  applyLost?: boolean;
+  /** Whether a test answers only once released (`releaseTest`). */
+  heldTest?: boolean;
   /** The person's own skills besides the two every test has. */
   more?: ListedSkill[];
   /** The opportunity the composer starts with, as an admin drafts it. */
@@ -202,6 +219,23 @@ const shown = async ({
   let requests = [waiting];
   let proposals = [...proposed];
   let overviews = 0;
+  let compares = 0;
+  /** The held read of the page, answered once released. */
+  const held = Promise.withResolvers<boolean>();
+  /** The held test, answered once released. */
+  const testHeld = Promise.withResolvers<boolean>();
+  /** Puts `skill` in place of the person's own skill of its name, with `text` when given. */
+  const written = (skill: ListedSkill, text?: string) => {
+    owned.splice(
+      owned.findIndex((each) => each.name === skill.name),
+      1,
+      skill
+    );
+    if (text !== undefined) {
+      texts[skill.name] = text;
+    }
+    return skill;
+  };
   const skills = {
     proposals: async (): Promise<SkillProposal[]> => {
       await Promise.resolve();
@@ -226,6 +260,81 @@ const shown = async ({
       calls.push(`dismiss ${key}`);
       proposals = proposals.filter((each) => each.key !== key);
     },
+    compareProposal: async (key: string, name: string) => {
+      await Promise.resolve();
+      calls.push(`compare ${key} ${name}`);
+      compares += 1;
+      const version = owned.find((skill) => skill.name === name)?.version ?? 1;
+      if (compares === heldCompare) {
+        await held.promise;
+      }
+      return {
+        key,
+        name,
+        version,
+        before: (texts[name] ?? "").split("---\n")[2] ?? "",
+        after: "Ask which week.\n",
+      };
+    },
+    testProposal: async (
+      key: string,
+      name: string,
+      version: number,
+      cases: SkillTestCase[],
+      apply: boolean
+    ): Promise<SkillTestResult> => {
+      await Promise.resolve();
+      calls.push(
+        `test ${key} ${name}@${version} ${cases.map(({ prompt }) => prompt).join(",")} ${apply ? "apply" : "only"}`
+      );
+      if (heldTest) {
+        await testHeld.promise;
+      }
+      // A passing test whose skill changed since is written only over the version compared.
+      const changed =
+        owned.find((skill) => skill.name === name)?.version !== version;
+      // An applied update keeps the skill's frontmatter, with the proposal's instructions.
+      const [, frontmatter = ""] = (texts[name] ?? "").split("---\n");
+      const applied =
+        apply && !changed
+          ? written(
+              { name, version: version + 1, description: "Plan it" },
+              `---\n${frontmatter}---\nAsk which week.\n`
+            )
+          : null;
+      if (applied !== null) {
+        proposals = proposals.filter((each) => each.key !== key);
+        if (applyLost) {
+          throw new Error("The connection dropped.");
+        }
+      }
+      return {
+        model: "anthropic/claude-sonnet-4-5",
+        cases: cases.map((task, at) => ({
+          ...task,
+          before:
+            at === 0
+              ? { score: "missed", answer: "Week 44" }
+              : { score: "matched", answer: task.expected },
+          after: { score: "matched", answer: task.expected },
+        })),
+        usage: {
+          calls: cases.length * 2,
+          inputTokens: 1200,
+          outputTokens: 60,
+          cost: 0.02,
+          partial,
+        },
+        passes: true,
+        applied,
+        unapplied: apply && changed ? "skills.changed" : null,
+      };
+    },
+    restore: async (name: string, version: number, after: number) => {
+      await Promise.resolve();
+      calls.push(`restore ${name} ${version} over ${after}`);
+      return written({ name, version: after + 1, description: "Plan it" });
+    },
     overview: async (): Promise<SkillsOverview> => {
       await Promise.resolve();
       calls.push("overview");
@@ -233,8 +342,12 @@ const shown = async ({
       if (overviewRefusals.includes(overviews)) {
         throw new Error("Out of reach.");
       }
+      const ownNow = [...owned];
+      if (overviews === heldOverview) {
+        await held.promise;
+      }
       return {
-        own: [...owned],
+        own: ownNow,
         company: company.map((name) => ({
           name,
           description: "File",
@@ -318,7 +431,11 @@ const shown = async ({
       await beforeRead?.(name);
       return {
         name,
-        version: 1,
+        // As it is now, whatever the page lists.
+        version:
+          scope === "own"
+            ? (owned.find((skill) => skill.name === name)?.version ?? 1)
+            : 1,
         text:
           scope === "own"
             ? (texts[name] ?? "")
@@ -387,7 +504,30 @@ const shown = async ({
     await router.load();
   });
   await settle();
-  return { calls, saved, tried, catalogReads: () => catalogReads };
+  return {
+    calls,
+    saved,
+    tried,
+    catalogReads: () => catalogReads,
+    /** Writes the person's own `skill` elsewhere, as another tab would. */
+    elsewhere: written,
+    /** Lets the held read of the page answer, with what it read when asked. */
+    release: async () => {
+      await act(async () => {
+        held.resolve(true);
+        await Promise.resolve();
+      });
+      await settle();
+    },
+    /** Lets the held test answer. */
+    releaseTest: async () => {
+      await act(async () => {
+        testHeld.resolve(true);
+        await Promise.resolve();
+      });
+      await settle();
+    },
+  };
 };
 
 /** The calls that change something, in order: no reads. */
@@ -507,6 +647,27 @@ const enter = async (label: string, value: string): Promise<void> => {
   await settle();
 };
 
+/** Whether the test's Test and Apply if it passes may be pressed. */
+const enabled = (): boolean[] =>
+  ["Test", "Apply if it passes"].map(
+    (label) =>
+      buttons(label, dialog() ?? document)[0]?.hasAttribute("disabled") ===
+      false
+  );
+
+/** Chooses the person's own skill `name` to test a proposal as an update of. */
+const choose = async (name: string): Promise<void> => {
+  const select = dialog()?.querySelector("select");
+  await act(async () => {
+    if (select) {
+      select.value = name;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    await Promise.resolve();
+  });
+  await settle();
+};
+
 /** Chooses the tab `label`. */
 const tab = async (label: string): Promise<void> => {
   const found = [
@@ -580,7 +741,7 @@ describe("the skills page", () => {
       facts: true,
       yaml: false,
       foot: ["Delete", "Try in chat"],
-      offered: ["Edit", "Share with the company"],
+      offered: ["Edit", "Restore version 1", "Share with the company"],
     });
   });
 
@@ -756,7 +917,12 @@ describe("the skills page", () => {
         .map((badge) => badge.textContent)
         .filter((words) => words === "Waiting for an admin"),
     }).toStrictEqual({
-      offered: ["Edit", "Share with the company", "Share with Sales"],
+      offered: [
+        "Edit",
+        "Restore version 1",
+        "Share with the company",
+        "Share with Sales",
+      ],
       again: "true",
       calls: ["share quote-a-tender@2", "share quote-a-tender@2 with t-1"],
       forCompany: true,
@@ -876,6 +1042,485 @@ describe("the skills page", () => {
       pillAfter: undefined,
       calls: ["accept key-1", "dismiss key-2"],
     });
+  });
+
+  it("tests a proposal as an update of a skill the person chooses, on their own tasks, then applies it and restores the version before", async () => {
+    // The page's read after the apply answers only after the restore's.
+    const { calls, release } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+      heldOverview: 2,
+    });
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    const compared = dialogText();
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", " Which   week? ");
+    await enter("Expected answer 3", "Week 45");
+    const duplicate = enabled();
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    const whole = enabled();
+    await inDialog("Test");
+    const tested = dialogText();
+    await inDialog("Apply if it passes");
+    const applied = dialogText();
+    await inDialog("Restore version 1");
+    const restored = dialogText().includes(
+      "Restored: version 3 has the instructions of the version before the change."
+    );
+    await release();
+    await inDialog("Done");
+    await press(card("Plan a trip"));
+    await more();
+    const offered = menuItem("Restore version 2") !== undefined;
+    expect({
+      before: compared.includes("Now, version 1Book the train first."),
+      after: compared.includes("With the changeAsk which week."),
+      keeps: compared.includes(
+        "Only the instructions change. The skill keeps its name, its description and what it needs."
+      ),
+      disclosed: compared.includes(
+        "6 calls to your organization's default model, with no tools"
+      ),
+      duplicate,
+      whole,
+      tested: [
+        tested.includes("It passed. Nothing was saved."),
+        tested.includes("1 task matched only with the change."),
+        tested.includes("0 tasks matched only without it."),
+        tested.includes("Now: Missed · Week 44"),
+        tested.includes(
+          "6 calls to anthropic/claude-sonnet-4-5: 1,200 input and 60 output tokens, $0.02 at list prices."
+        ),
+      ],
+      applied: applied.includes("It passed and was saved as version 2."),
+      restored,
+      // The page shows version 3, not the older read's version 2.
+      offered,
+      calls: changes(calls).filter((call) => !call.startsWith("compare")),
+    }).toStrictEqual({
+      before: true,
+      after: true,
+      keeps: true,
+      disclosed: true,
+      duplicate: [false, false],
+      whole: [true, true],
+      tested: [true, true, true, true, true],
+      applied: true,
+      restored: true,
+      offered: true,
+      calls: [
+        "test key-1 plan-a-trip@1 Which week?,Who gets it?,In what format? only",
+        "test key-1 plan-a-trip@1 Which week?,Who gets it?,In what format? apply",
+        "restore plan-a-trip 1 over 2",
+      ],
+    });
+  });
+
+  it("says a test's usage is partial when a request failed", async () => {
+    await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+      partial: true,
+    });
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    await inDialog("Test");
+    expect(dialogText()).toContain(
+      "6 calls to anthropic/claude-sonnet-4-5: at least 1,200 input and 60 output tokens, $0.02 at list prices. Calls that failed may have used more, which isn't counted here."
+    );
+  });
+
+  it("shows only the comparison of the skill chosen last, and restores the very version a test compared", async () => {
+    // The first comparison answers only after a later one, with the
+    // version it read before another tab saved the skill.
+    const { calls, elsewhere, release } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+      heldCompare: 1,
+    });
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    elsewhere({ name: "plan-a-trip", version: 2, description: "Plan it" });
+    await choose("");
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    await inDialog("Apply if it passes");
+    await release();
+    const offered = buttons("Restore version 2", dialog() ?? document).length;
+    await inDialog("Restore version 2");
+    expect({
+      offered,
+      older: dialogText().includes("Restore version 1"),
+      calls: changes(calls).filter((call) => !call.startsWith("compare")),
+    }).toStrictEqual({
+      offered: 1,
+      older: false,
+      calls: [
+        "test key-1 plan-a-trip@2 Which week?,Who gets it?,In what format? apply",
+        "restore plan-a-trip 2 over 3",
+      ],
+    });
+  });
+
+  it("keeps what an apply wrote while the page is read again, and drops the proposal it settled at once", async () => {
+    // The page's read after the apply answers only once released.
+    const { calls, release } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+      heldOverview: 2,
+    });
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    await inDialog("Apply if it passes");
+    await inDialog("Done");
+    const proposalShown = card("Weekly report") !== undefined;
+    await press(card("Plan a trip"));
+    await more();
+    await press(menuItem("Share with the company"));
+    // The older read answers last, and changes nothing.
+    await release();
+    await closeDialog();
+    await press(card("Plan a trip"));
+    await more();
+    expect({
+      proposalShown,
+      restorable: menuItem("Restore version 1") !== undefined,
+      calls: changes(calls).filter((call) => !call.startsWith("compare")),
+    }).toStrictEqual({
+      proposalShown: false,
+      restorable: true,
+      calls: [
+        "test key-1 plan-a-trip@1 Which week?,Who gets it?,In what format? apply",
+        "share plan-a-trip@2",
+      ],
+    });
+  });
+
+  it("reads the page again when an apply's answer is lost, as it may have written", async () => {
+    const { calls } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+      applyLost: true,
+    });
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    await inDialog("Test");
+    const passed = dialogText().includes("It passed. Nothing was saved.");
+    const readsBefore = calls.filter((call) => call === "overview").length;
+    await inDialog("Apply if it passes");
+    const said = dialogText().includes("The connection dropped.");
+    // The test's result no longer stands: the apply may have saved.
+    const stale = dialogText().includes("Nothing was saved.");
+    await closeDialog();
+    await press(card("Plan a trip"));
+    await more();
+    expect({
+      passed,
+      said,
+      stale,
+      readAgain:
+        calls.filter((call) => call === "overview").length - readsBefore,
+      proposalShown: card("Weekly report") !== undefined,
+      restorable: menuItem("Restore version 1") !== undefined,
+    }).toStrictEqual({
+      passed: true,
+      said: true,
+      stale: false,
+      readAgain: 1,
+      proposalShown: false,
+      restorable: true,
+    });
+  });
+
+  it("edits the skill as it is now after an apply's answer is lost and the page couldn't be read again, never the version opened before", async () => {
+    // The page's read after the apply is refused.
+    const { saved } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+      applyLost: true,
+      overviewRefusals: [2],
+    });
+    // Version 1 is read, and kept.
+    await press(card("Plan a trip"));
+    await closeDialog();
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    await inDialog("Apply if it passes");
+    await closeDialog();
+    const unread = buttons("Try again").length;
+    // Core can be reached again.
+    await press(card("Plan a trip"));
+    await more();
+    await press(menuItem("Edit"));
+    const editing = field("Instructions").value;
+    await inDialog("Save");
+    expect({ unread, editing, saved }).toStrictEqual({
+      unread: 1,
+      editing: "Ask which week.",
+      saved: [
+        "---\nname: plan-a-trip\ndescription: Plan it\n---\n\nAsk which week.\n",
+      ],
+    });
+  });
+
+  it("edits the skill as it is now when another tab saved it since it was opened, and lists its new version", async () => {
+    const { elsewhere } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+    });
+    // Version 1 is read, and kept.
+    await press(card("Plan a trip"));
+    await closeDialog();
+    elsewhere(
+      { name: "plan-a-trip", version: 2, description: "Plan it" },
+      "---\nname: plan-a-trip\ndescription: Plan it\n---\nBook the plane first.\n"
+    );
+    // The comparison shows version 2 as it is now.
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    const compared = dialogText().includes("Book the plane first.");
+    await closeDialog();
+    await press(card("Plan a trip"));
+    await more();
+    await press(menuItem("Edit"));
+    const editing = field("Instructions").value;
+    await closeDialog();
+    await press(card("Plan a trip"));
+    expect({
+      compared,
+      editing,
+      listed: dialogText().includes("Version 2"),
+    }).toStrictEqual({
+      compared: true,
+      editing: "Book the plane first.",
+      listed: true,
+    });
+  });
+
+  it("changes nothing else and asks no test again while an apply is pending, closed dialog or not, until the page is read after its answer is lost", async () => {
+    // The apply answers only once released, its answer lost; the page's
+    // read after it answers only once released too.
+    const { calls, release, releaseTest } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+      heldTest: true,
+      applyLost: true,
+      heldOverview: 2,
+    });
+    /** Whether the own skill Plan a trip may be edited from its dialog, which it then closes. */
+    const editable = async (): Promise<boolean> => {
+      await press(card("Plan a trip"));
+      await more();
+      const disabled = menuItem("Edit")?.getAttribute("aria-disabled");
+      // Closes the menu, then the dialog.
+      await more();
+      await closeDialog();
+      return disabled !== "true";
+    };
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    await inDialog("Apply if it passes");
+    const testing = dialogText().includes("Testing…");
+    await closeDialog();
+    const closed = dialog() === null;
+    // Back to the proposal: it may not be tested again meanwhile.
+    await press(card("Weekly report"));
+    await more();
+    const retest = menuItem(
+      "Test as an update of a skill of yours"
+    )?.getAttribute("aria-disabled");
+    await more();
+    await closeDialog();
+    const whileTesting = await editable();
+    await releaseTest();
+    const whileReading = await editable();
+    await release();
+    expect({
+      testing,
+      closed,
+      retest,
+      whileTesting,
+      whileReading,
+      afterRead: await editable(),
+      proposalShown: card("Weekly report") !== undefined,
+      calls: changes(calls).filter((call) => !call.startsWith("compare")),
+    }).toStrictEqual({
+      testing: true,
+      closed: true,
+      retest: "true",
+      whileTesting: false,
+      whileReading: false,
+      afterRead: true,
+      proposalShown: false,
+      calls: [
+        "test key-1 plan-a-trip@1 Which week?,Who gets it?,In what format? apply",
+      ],
+    });
+  });
+
+  it("reads the page again when a passing test couldn't be applied because the skill changed", async () => {
+    const { calls, elsewhere } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+    });
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    // Saved in another tab after it was compared.
+    elsewhere({ name: "plan-a-trip", version: 2, description: "Plan it" });
+    const readsBefore = calls.filter((call) => call === "overview").length;
+    await inDialog("Apply if it passes");
+    const said = dialogText().includes(
+      "It passed, but nothing was saved. This skill changed since you opened it."
+    );
+    await inDialog("Back");
+    await closeDialog();
+    await press(card("Plan a trip"));
+    await more();
+    expect({
+      said,
+      readAgain:
+        calls.filter((call) => call === "overview").length - readsBefore,
+      restorable: menuItem("Restore version 1") !== undefined,
+    }).toStrictEqual({ said: true, readAgain: 1, restorable: true });
+  });
+
+  it("shows and shares a skill only at the version the page lists, and reads the page again when it changed elsewhere", async () => {
+    // The page lists Plan a trip at version 1; another tab saved version
+    // 2 since. The page's read again answers only once released.
+    const { calls, elsewhere, release } = await shown({
+      admin: false,
+      heldOverview: 2,
+    });
+    elsewhere(
+      { name: "plan-a-trip", version: 2, description: "Plan it" },
+      "---\nname: plan-a-trip\ndescription: Plan it\n---\nBook the plane first.\n"
+    );
+    await press(card("Plan a trip"));
+    const meanwhile = dialogText();
+    await more();
+    const shareable = menuItem("Share with the company")?.getAttribute(
+      "aria-disabled"
+    );
+    await press(menuItem("Share with the company"));
+    // Closes the menu, which a disabled item leaves open.
+    await more();
+    await release();
+    const after = dialogText();
+    await more();
+    await press(menuItem("Share with the company"));
+    expect({
+      changed: meanwhile.includes(
+        "This skill changed since you opened it. Open it again and review the change."
+      ),
+      newerShownAsOlder: meanwhile.includes("Book the plane first."),
+      shareable,
+      shown: after.includes("Book the plane first."),
+      calls: changes(calls),
+      reads: calls.filter((call) => call === "read own plan-a-trip").length,
+    }).toStrictEqual({
+      changed: true,
+      newerShownAsOlder: false,
+      shareable: "true",
+      shown: true,
+      // Only the version shown is shared: the one it was read at.
+      calls: ["share plan-a-trip@2"],
+      // Its text was read once: kept as version 2's.
+      reads: 1,
+    });
+  });
+
+  it("offers a proposal named as one of the person's own skills to test as an update or to dismiss, never to add", async () => {
+    const { calls } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-3", "plan-a-trip")],
+    });
+    // The proposal's card comes first, before the skill of its name.
+    await press(card("Plan a trip"));
+    const foot = [
+      ...(dialog()?.querySelectorAll('[data-slot="dialog-footer"] button') ??
+        []),
+    ].map((each) => each.textContent);
+    await inDialog("Test as an update");
+    const testing = dialogText().includes("Skill to update");
+    await inDialog("Back");
+    await inDialog("Dismiss");
+    expect({ foot, testing, calls: changes(calls) }).toStrictEqual({
+      foot: ["Dismiss", "Test as an update"],
+      testing: true,
+      calls: ["dismiss key-3"],
+    });
+  });
+
+  it("restores the person's own skill to the version before its current one from its menu", async () => {
+    const { calls } = await shown({ admin: false });
+    await press(card("Quote a tender"));
+    await more();
+    await press(menuItem("Restore version 1"));
+    expect(changes(calls)).toStrictEqual(["restore quote-a-tender 1 over 2"]);
   });
 
   it("shows an admin a share waiting with its exact text, what approving replaces and who asked, and approves it", async () => {

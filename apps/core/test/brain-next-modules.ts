@@ -95,6 +95,13 @@ export const brainModules = {
   // on beside them only what core's own records say of the person's own
   // runs.
   "apps/core/src/skill-proposals.ts": "core",
+  // A proposal tested as an update of a skill of the person's own, which
+  // they chose: reads that skill with core's readCurrentSkillAs and the
+  // exact draft through skill-proposals.ts, checks both together with
+  // core's checkOwnSkillProposal, hands both on only to the same
+  // person and to the model calls made for them, and writes with core's
+  // addOwnSkill over the version compared.
+  "apps/core/src/skill-updates.ts": "core",
   // Code's recall: an App's action, a workflow's step and a chat's code;
   // and who knows about a topic, for a chat's code.
   "apps/core/src/brain-recall.ts": "recall",

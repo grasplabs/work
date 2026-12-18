@@ -3,7 +3,7 @@
 // sources of theirs, once per key, listed to them alone while every
 // version it rests on is still current and theirs. Each test has a person
 // of its own.
-import { staleProposal } from "@grasp-os/brain-next/contract";
+import { staleProposal, staleVersion } from "@grasp-os/brain-next/contract";
 import type {
   AskModel,
   Embedders,
@@ -147,6 +147,10 @@ const propose = async (
 
 const settling = async (draft: SkillProposal, add?: ProposalSettle["add"]) =>
   await own().settleSkillProposal({ person, draft, add });
+
+/** A skill of this test's own, with `body` for its instructions. */
+const skillText = (body: string) =>
+  `---\nname: weekly-report\ndescription: Sends the weekly report.\n---\n${body}\n`;
 
 describe("skill proposals", () => {
   beforeEach(() => {
@@ -299,6 +303,81 @@ describe("skill proposals", () => {
       asked: model.asked.length,
       links: await naming(next),
     }).toStrictEqual({ version: 1, listed: [], asked: 3, links: 0 });
+  });
+
+  it("writes a chosen update only over the version it was compared with, settling the draft in the same transaction", async () => {
+    const source = "skill:person:weekly-report";
+    const access = { kind: "owner", person } as const;
+    await own().addInstructions({
+      source,
+      change: "v1",
+      text: skillText("Old steps."),
+      access,
+    });
+    await propose(await keyOf(), [await exampleRun()], draftingModel().ask);
+    const [draft] = await own().skillProposals({ reader: readerOf() });
+    if (!draft) {
+      throw new Error("Expected a draft");
+    }
+    const update = {
+      text: skillText("Ask which week, then send it."),
+      after: 1,
+    };
+    // Saved meanwhile: the update compared with version 1 writes nothing.
+    await own().addInstructions({
+      source,
+      change: "v2",
+      text: skillText("Newer steps."),
+      access,
+      after: 1,
+    });
+    const stale = await settling(draft, { source, change: "u1", update })
+      .then(() => "written")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "unexpected"
+      );
+    const stillOpen = await own().skillProposals({ reader: readerOf() });
+    const written = await settling(draft, {
+      source,
+      change: "u2",
+      update: { ...update, after: 2 },
+    });
+    // A retry of the same decision settles nothing twice.
+    const again = await settling(draft, {
+      source,
+      change: "u2",
+      update: { ...update, after: 2 },
+    })
+      .then(() => "written")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "unexpected"
+      );
+    const [current] = await own().readCurrent({
+      sources: [source],
+      reader: readerOf(),
+    });
+    const first = await own().readVersion({
+      source,
+      version: 1,
+      reader: readerOf(),
+    });
+    expect({
+      stale,
+      stillOpen: stillOpen.map(({ key }) => key),
+      written: written?.version,
+      again,
+      current: current?.text,
+      first: first?.text,
+      listed: await own().skillProposals({ reader: readerOf() }),
+    }).toStrictEqual({
+      stale: staleVersion,
+      stillOpen: [draft.key],
+      written: 3,
+      again: staleProposal,
+      current: update.text,
+      first: skillText("Old steps."),
+      listed: [],
+    });
   });
 
   it("refuses either decision after a source changes, even with its former draft still stored", async () => {
@@ -535,5 +614,82 @@ Send it.
       asked: model.asked.length,
       listed: await own().skillProposals({ reader: readerOf() }),
     }).toStrictEqual({ asked: 1, listed: [] });
+  });
+
+  it("decides a draft and the skill it would update together, after the host's access check: nothing saved or erased during it slips through", async () => {
+    const source = "skill:person:weekly-report";
+    const access = { kind: "owner", person } as const;
+    await own().addInstructions({
+      source,
+      change: "v1",
+      text: skillText("Old steps."),
+      access,
+    });
+    const run = await exampleRun();
+    await propose(await keyOf(), [run], draftingModel().ask);
+    const [draft] = await own().skillProposals({ reader: readerOf() });
+    if (!draft) {
+      throw new Error("Expected a draft");
+    }
+    /** What happens while the host decides access, once, and what it withholds. */
+    const host: {
+      during: (() => Promise<unknown>) | undefined;
+      withheld: Set<string>;
+    } = { during: undefined, withheld: new Set() };
+    await runInDurableObject(own(), (instance) => {
+      Reflect.set(instance, "personalAccess", {
+        prefixes: [{ prefix: "run:" }],
+        withheld: async (_person: string, sources: Iterable<string>) => {
+          const { during } = host;
+          host.during = undefined;
+          await during?.();
+          return new Set([...sources].filter((key) => host.withheld.has(key)));
+        },
+      });
+    });
+    const checked = async (skill = source) =>
+      await own()
+        .checkSkillProposal({ reader: readerOf(), draft, skill })
+        .catch((error: unknown) =>
+          error instanceof Error ? error.message : "unexpected"
+        );
+    const open = await checked();
+    const none = await checked("skill:person:another");
+    host.withheld = new Set([run]);
+    const withheld = await checked();
+    host.withheld = new Set();
+    host.during = async () =>
+      await own().addInstructions({
+        source,
+        change: "v2",
+        text: skillText("Saved meanwhile."),
+        access,
+        after: 1,
+      });
+    const saved = await checked();
+    // Asking settles nothing.
+    const stillListed = await own().skillProposals({ reader: readerOf() });
+    host.during = async () =>
+      await own().eraseSource({ source: run, reason: "deleted" });
+    const erased = await checked();
+    expect({
+      open,
+      none,
+      withheld,
+      saved,
+      erased,
+      stillListed: stillListed.map(({ key }) => key),
+      shared: await env.BRAIN_STORE.getByName("brain")
+        .checkSkillProposal({ reader: readerOf(), draft, skill: source })
+        .catch(() => "refused"),
+    }).toStrictEqual({
+      open: 1,
+      none: null,
+      withheld: staleProposal,
+      saved: 2,
+      erased: staleProposal,
+      stillListed: [draft.key],
+      shared: "refused",
+    });
   });
 });

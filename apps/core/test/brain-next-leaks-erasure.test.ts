@@ -357,6 +357,7 @@ describe(
         "store proposeSkill",
         "shares readSkill",
         "shares saveOwnSkill",
+        "shares restoreOwnSkill",
         "shares shareOwnSkill",
         "shares approveShare",
         "shares declineShare",

@@ -3,19 +3,12 @@ import {
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
 import type { Authority } from "@grasp-os/shared/permissions";
-import type { Identity, SessionApi } from "@grasp-os/shared/rpc";
-import type { SkillProposal } from "@grasp-os/shared/skills";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import type { Acting } from "../src/auth/identity.ts";
-import { memberOf } from "../src/auth/identity.ts";
-import { addSource, eraseSource, workBrain } from "../src/brain-next.ts";
+import { addSource, eraseSource } from "../src/brain-next.ts";
 import { skillsFor } from "../src/brain-skills.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   acceptProposal,
   dismissProposal,
@@ -23,32 +16,35 @@ import {
   skillProposalsFor,
 } from "../src/skill-proposals.ts";
 import { createTriggerResource } from "../src/trigger-resources.ts";
-import {
-  shareWorkflowResource,
-  unshareWorkflowResource,
-} from "../src/workflow-members.ts";
-import { createWorkflowResource } from "../src/workflow-resources.ts";
+import { unshareWorkflowResource } from "../src/workflow-members.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
 import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
-import { ownAlarmRun } from "./brain-worked.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import { actingFor } from "./contexts.ts";
-import { mockIdp } from "./idp.ts";
+import { mockIdpWith } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
-import { answeringProvider } from "./model-provider.ts";
-import type { SentRequest } from "./model-provider.ts";
-import { outcome, signedInApi, unique } from "./sign-in.ts";
+import {
+  draftingProvider,
+  handedOver,
+  identityOf,
+  ownStore,
+  person,
+  pickyDefinition,
+  proposalsIdp,
+  proposedFrom,
+  runs,
+  setUpTime,
+  workflowOf,
+} from "./proposed-skills.ts";
+import { outcome, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { holdsNothing } from "./stored-skills.ts";
 import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
 import { granted } from "./workflow-calls.ts";
-import { idleStep, publishDefinition } from "./workflow-publishing.ts";
-import {
-  definitionOf,
-  ended,
-  oldStarts,
-} from "./workflow-resource-runs-harness.ts";
+import { publishDefinition } from "./workflow-publishing.ts";
+import { ended, oldStarts } from "./workflow-resource-runs-harness.ts";
 
 // Skills proposed from a person's own runs that keep succeeding (GRA-1756;
 // the design is on the issue), through core's real boundaries: real runs,
@@ -60,61 +56,7 @@ import {
 // the access or the runs it rests on; the model asked again for nothing
 // new; a dismissed one coming back for the same version.
 
-const idp = mockIdp();
-
-/** Signing people in, running workflows and drafting can be slow on CI. */
-const setUpTime = { timeout: 180_000 };
-
-/**
- * A definition that completes for a `who` of four letters or more, and
- * fails for a shorter one: its output reads `who`'s fourth letter, then
- * `who` in capitals, then `tail`.
- */
-const pickyDefinition = (tail = "") =>
-  definitionOf([idleStep], {
-    value: {
-      status: {
-        $expr: `args.who.split("")[3].toUpperCase() + args.who.toUpperCase() + "${tail}"`,
-      },
-    },
-  });
-
-/** Someone signed in with `role`, their API and who they act as. */
-const person = async (role: "admin" | "builder" | "user") => {
-  const signed = await signedInApi(idp, role);
-  const by = await memberOf(env, signed.userId);
-  if (by === undefined) {
-    throw new Error("Expected a member");
-  }
-  return { ...signed, by };
-};
-
-/** `by` as a session names them. */
-const identityOf = (by: Acting): Acting & Identity => ({
-  email: `${by.userId}@example.test`,
-  name: by.userId,
-  expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-  ...by,
-});
-
-/** A workflow `builder` published from the picky definition, shared with `userIds` as users. */
-const workflowOf = async (builder: Acting, userIds: readonly string[]) => {
-  const workflow = await createWorkflowResource(
-    env,
-    builder,
-    `send-report-${unique()}`
-  );
-  await publishDefinition(env, builder, workflow.id, pickyDefinition());
-  for (const id of userIds) {
-    // oxlint-disable-next-line no-await-in-loop -- a few, in turn
-    await shareWorkflowResource(env, builder, workflow.id, {
-      type: "person",
-      id,
-      role: "user",
-    });
-  }
-  return workflow;
-};
+mockIdpWith(proposalsIdp);
 
 /** With a team connection, hand-over keeps only how subsequent runs ended. */
 const connectMail = async (
@@ -135,140 +77,40 @@ const connectMail = async (
   return teamId;
 };
 
-/** The clock's time for the Brain's ticks here: only forward. */
-const clock = { at: Date.now() };
-
-/** `personId`'s own store, as core names it. */
-const ownStore = (personId: string) =>
-  inJurisdiction(env, env.BRAIN_STORE).getByName(`person:${personId}`);
-
 /**
- * Hands over what ended, as core's clock does (drain, relay, a tick of the
- * shared store, a few times), then runs `personId`'s own store's alarm
- * until it has nothing left due, at most 10 times.
+ * Core's env, with its lookups of connections' owners failing while
+ * `gate.failing`, and the next one held once `gate.armed`, until
+ * `gate.released`: `gate.held` while it waits.
  */
-const handedOver = async (personId: string): Promise<void> => {
-  for (let tick = 0; tick < 3; tick += 1) {
-    clock.at = Math.max(clock.at + 60_000, Date.now());
-    // oxlint-disable-next-line no-await-in-loop -- one tick after the other
-    await drainAuditOutboxes(env);
-    // oxlint-disable-next-line no-await-in-loop -- one tick after the other
-    await relayHandOvers(env);
-    // oxlint-disable-next-line no-await-in-loop -- one tick after the other
-    await workBrain(env, new Date(clock.at), producersOf(env));
-  }
-  for (let run = 0; run < 10; run += 1) {
-    // Only an alarm due within the queue's own waits (its pacing and
-    // backoff, minutes): one set for later (an erasure's files wait out
-    // their 15 minutes' grace) is not this test's to run.
-    // oxlint-disable-next-line no-await-in-loop -- one alarm after the other
-    const due = await runInDurableObject(
-      ownStore(personId),
-      async (_store, state) => await state.storage.getAlarm()
-    );
-    if (due === null || due > Date.now() + 5 * 60_000) {
-      return;
-    }
-    // oxlint-disable-next-line no-await-in-loop -- one alarm after the other
-    if (!(await ownAlarmRun(ownStore(personId)))) {
-      return;
-    }
-  }
-  throw new Error("The person's own store kept waking");
-};
-
-/** `by` runs version `version` of workflow `id` for `who`, until it ended; its ID. */
-const runOnce = async (
-  by: Acting,
-  id: string,
-  who: string,
-  version: number
-): Promise<string> => {
-  const started = await startWorkflow(env, { type: "person", person: by }, id, {
-    expected: version,
-    args: { who },
-    key: unique(),
-  });
-  await ended(by, id, started.runId);
-  if (started.runId === null) {
-    throw new Error("Expected a run");
-  }
-  return started.runId;
-};
-
-/**
- * `by` runs `id` `times` times for `who`, in turn, then everything is
- * handed over to them; their IDs, newest first.
- */
-const runs = async (
-  by: Acting,
-  id: string,
-  times: number,
-  { who = "Adalbert", version = 1 }: { who?: string; version?: number } = {}
-): Promise<string[]> => {
-  const ids: string[] = [];
-  for (let run = 0; run < times; run += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one run after another, in order
-    ids.unshift(await runOnce(by, id, who, version));
-  }
-  await handedOver(by.userId);
-  return ids;
-};
-
-/** The words of the draft request: the drafting prompt alone has them. */
-const draftingWords = "You draft a skill";
-
-/** Whether `request` asks for a draft of a skill. */
-const drafts = (request: SentRequest): boolean =>
-  JSON.stringify(request.body).includes(draftingWords);
-
-/**
- * A provider that drafts a skill named `name` or declines, and finds
- * nothing for the Brain's extraction of the runs. Records draft requests.
- */
-const draftingProvider = async (
-  name: string,
-  {
-    numbered = false,
-    decline = false,
-  }: { numbered?: boolean; decline?: boolean } = {}
-) => {
-  const provider = await answeringProvider((requests) => {
-    const body = JSON.stringify(requests.at(-1)?.body);
-    if (body.includes(draftingWords)) {
-      // Numbered: each draft's text its own, by how many came before it.
-      const draft = numbered
-        ? ` Draft ${requests.filter((request) => drafts(request)).length}.`
-        : "";
-      return {
-        text: decline
-          ? "NO_SKILL"
-          : `---\nname: ${name}\ndescription: When you ask for the weekly report.\n---\nAsk which week, then send it.${draft}`,
-        inputTokens: 50,
-        outputTokens: 20,
+const connectGated = (gate: {
+  failing: boolean;
+  armed: boolean;
+  held: boolean;
+  released: boolean;
+}): Env => ({
+  ...env,
+  CONNECT: new Proxy(env.CONNECT, {
+    get: (target, name): unknown => {
+      if (name !== "connectionOwners") {
+        return Reflect.get(target, name);
+      }
+      return async (ids: string[]) => {
+        if (gate.failing) {
+          throw new Error("connect is unreachable");
+        }
+        if (gate.armed) {
+          gate.armed = false;
+          gate.held = true;
+          while (!gate.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the competing change commits
+            await scheduler.wait(10);
+          }
+        }
+        return await target.connectionOwners(ids);
       };
-    }
-    return {
-      text: body.includes("You check statements")
-        ? JSON.stringify({ supported: [] })
-        : JSON.stringify({ entities: [], memories: [] }),
-      inputTokens: 50,
-      outputTokens: 20,
-    };
-  });
-  return {
-    drafted: () => provider.requests.filter((request) => drafts(request)),
-  };
-};
-
-/** What `api`'s skills page proposes from workflow `id`. */
-const proposedFrom = async (
-  api: SessionApi,
-  id: string
-): Promise<SkillProposal[]> => {
-  const proposals = await api.skills.proposals();
-  return proposals.filter(({ basis }) => basis.workflow.id === id);
-};
+    },
+  }),
+});
 
 /** The scopes of the skills named `name` that `userId`'s own chat may use. */
 const usableIn = async (userId: string, name: string): Promise<string[]> => {
@@ -633,7 +475,7 @@ describe("skill proposals", setUpTime, () => {
     });
   });
 
-  it("never shows or adds a proposal named as a skill of the person's own, which keeps its text", async () => {
+  it("shows a proposal named as a skill of the person's own to test or dismiss, but never adds it over theirs", async () => {
     const name = `weekly-report-${unique()}`;
     const { drafted } = await draftingProvider(name);
     const [builder, ada] = await Promise.all([
@@ -651,9 +493,17 @@ describe("skill proposals", setUpTime, () => {
     );
     const { own } = await ada.api.skills.overview();
     const { text } = await ada.api.skills.read("own", name);
+    const proposed = await proposedFrom(ada.api, workflow.id);
+    const compared = await ada.api.skills.compareProposal(
+      proposal?.key ?? "",
+      name
+    );
+    await ada.api.skills.dismissProposal(proposal?.key ?? "");
     expect({
       draftsAsked: drafted().length,
-      proposed: await proposedFrom(ada.api, workflow.id),
+      proposed: proposed.map(({ key }) => key),
+      compared: [compared.before, compared.after],
+      dismissed: await proposedFrom(ada.api, workflow.id),
       adds,
       own: own
         .filter((skill) => skill.name === name)
@@ -661,7 +511,9 @@ describe("skill proposals", setUpTime, () => {
       text,
     }).toStrictEqual({
       draftsAsked: 1,
-      proposed: [],
+      proposed: [proposal?.key],
+      compared: ["Mine.\n", "Ask which week, then send it.\n"],
+      dismissed: [],
       adds: "skills.name_taken",
       own: [1],
       text: mine,
@@ -934,6 +786,88 @@ describe("skill proposals", setUpTime, () => {
       again: "skills.not_found",
       versions: [2],
       draftsAsked: 2,
+    });
+  });
+
+  it("lists a proposal only while its person still holds every run it rests on, decided after connect answers", async () => {
+    const name = `weekly-report-${unique()}`;
+    await draftingProvider(name, { numbered: true });
+    const [builder, admin, ada] = await Promise.all([
+      person("builder"),
+      person("admin"),
+      person("user"),
+    ]);
+    // Two workflows, each proposing a draft of the same name.
+    const [mailing, plain] = [
+      await workflowOf(builder.by, [ada.userId]),
+      await workflowOf(builder.by, [ada.userId]),
+    ];
+    await runs(ada.by, mailing.id, 5);
+    await runs(ada.by, plain.id, 5);
+    // A source everyone may read: whether Ada may read the mailing
+    // workflow's sources waits on connect alone.
+    const mail = await appConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    await storedGrant(
+      { type: "workflow", id: mailing.id },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    const by = identityOf(ada.by);
+    const gate = { failing: false, armed: false, held: false, released: false };
+    const listed = async () => {
+      const proposals = await skillProposalsFor(connectGated(gate), by);
+      return proposals.map(({ basis }) => basis.workflow.id).toSorted();
+    };
+    const both = await listed();
+    // Connect can't name the connection's owner: only the proposal
+    // resting on it is hidden, not the other of its name.
+    gate.failing = true;
+    const unreachable = await listed();
+    gate.failing = false;
+    // Ada's lookup waits on connect, and the mail connection is closed to
+    // everyone meanwhile: only the proposal resting on it is hidden, until
+    // it opens again.
+    gate.armed = true;
+    const narrowing = listed();
+    await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+    await chooseAudience(admin.api, mail.id, { kind: "nobody" });
+    gate.released = true;
+    const narrowed = await narrowing;
+    await chooseAudience(admin.api, mail.id, { kind: "everyone" });
+    const reopened = await listed();
+    // Again, and the plain workflow is unshared from her meanwhile.
+    Object.assign(gate, { armed: true, held: false, released: false });
+    const unsharing = listed();
+    await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+    await unshareWorkflowResource(env, builder.by, plain.id, {
+      type: "person",
+      id: ada.userId,
+    });
+    gate.released = true;
+    const unshared = await unsharing;
+    // Again, and she is removed from the organization meanwhile.
+    Object.assign(gate, { armed: true, held: false, released: false });
+    const removing = listed();
+    await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+    await admin.api.members.remove(ada.userId);
+    gate.released = true;
+    expect({
+      both,
+      unreachable,
+      narrowed,
+      reopened,
+      unshared,
+      removed: await removing,
+    }).toStrictEqual({
+      both: [mailing.id, plain.id].toSorted(),
+      unreachable: [plain.id],
+      narrowed: [plain.id],
+      reopened: [mailing.id, plain.id].toSorted(),
+      unshared: [mailing.id],
+      removed: [],
     });
   });
 });
