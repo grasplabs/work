@@ -588,7 +588,9 @@ describe("skill proposals", setUpTime, () => {
     let sent = 0;
     await store.work({
       at: new Date(),
-      ask: async () => {
+      // A host's gateway: the work's last word before the request goes.
+      ask: async ({ reauthorize }) => {
+        await reauthorize?.();
         sent += 1;
         return await Promise.resolve({
           kind: "answer",

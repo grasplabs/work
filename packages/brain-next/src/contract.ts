@@ -1049,6 +1049,15 @@ export interface ModelRequest {
   system: string;
   input: string;
   timeoutMs: number;
+  /**
+   * The work's last word before each provider request is sent, which the
+   * host's gateway awaits with nothing awaited after it: it throws to stop
+   * the request, which is then never sent. Given for work that reads
+   * sources a person may lose meanwhile (a skill's draft, from the runs
+   * it is drawn from): their access decided again, and the work not
+   * stopped meanwhile.
+   */
+  reauthorize?: () => Promise<void>;
 }
 
 /**

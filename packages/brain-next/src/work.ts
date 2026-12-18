@@ -1180,6 +1180,51 @@ interface Attempt {
 const sourcesWithheld = new Error("The watched sources are no longer readable");
 
 /**
+ * The work's last word as the gateway sends its request
+ * (`ModelRequest.reauthorize`), for an attempt that watches sources
+ * (`WorkContext.watch`) in a person's own store, and why it stopped the
+ * request, if it did. A draft waits for file reads, its turn and the
+ * gateway's own reads after the host picked its runs, and its person can
+ * lose them meanwhile: their access is decided again as each request is
+ * sent, which is never sent once they lost any, or the attempt stopped (an
+ * erasure of one, its time up). Why is kept here, for the attempt: the
+ * gateway's failure would read as the model's trouble.
+ */
+const sendCheck = (
+  { owner, withheldSources }: WorkHost,
+  watched: readonly string[] | undefined,
+  signal: AbortSignal
+): {
+  reauthorize?: () => Promise<void>;
+  stopped: { by?: { error: unknown } };
+} => {
+  const stopped: { by?: { error: unknown } } = {};
+  if (
+    watched === undefined ||
+    owner === undefined ||
+    withheldSources === undefined
+  ) {
+    return { stopped };
+  }
+  return {
+    stopped,
+    reauthorize: async () => {
+      try {
+        signal.throwIfAborted();
+        const withheld = await withheldSources(owner, watched);
+        if (withheld.size > 0) {
+          throw sourcesWithheld;
+        }
+        signal.throwIfAborted();
+      } catch (error) {
+        stopped.by = { error };
+        throw error;
+      }
+    },
+  };
+};
+
+/**
  * `request` asked of the host's model for an item of `kind` (rules 2 and
  * 3): in its turn, given what is left of the item's time less a moment, so
  * the host can say it timed out before the item's time is up.
@@ -1188,7 +1233,7 @@ const askWithin = async (
   storage: DurableObjectStorage,
   state: WorkState,
   host: WorkHost,
-  watched: Iterable<string> | undefined,
+  watched: readonly string[] | undefined,
   kind: string,
   { system, input, step, role = "careful" }: AskRequest,
   attempt: Attempt
@@ -1210,15 +1255,8 @@ const askWithin = async (
   }
   attempt.calls += 1;
   await takeTurn(storage, state, attempt);
-  // A proposal can wait for file reads and a turn at the model after
-  // the host picked its runs. Check access again at dispatch.
-  if (watched && host.owner !== undefined && host.withheldSources) {
-    const withheld = await host.withheldSources(host.owner, watched);
-    if (withheld.size > 0) {
-      throw sourcesWithheld;
-    }
-  }
   signal.throwIfAborted();
+  const { reauthorize, stopped } = sendCheck(host, watched, signal);
   const left = deadline - Date.now();
   let reply: unknown;
   try {
@@ -1228,11 +1266,19 @@ const askWithin = async (
       system,
       input,
       timeoutMs: Math.max(1, left - Math.min(1000, Math.floor(left / 10))),
+      ...(reauthorize === undefined ? {} : { reauthorize }),
     });
   } catch {
+    if (stopped.by !== undefined) {
+      throw stopped.by.error;
+    }
     signal.throwIfAborted();
     // The host out of reach: its trouble, not the item's.
     throw new WorkWaitsError(pause(storage, now(), "unavailable"));
+  }
+  if (stopped.by !== undefined) {
+    // Never sent: the item's own end, never the model's trouble.
+    throw stopped.by.error;
   }
   const parsed = modelReplySchema.safeParse(reply);
   if (!parsed.success || parsed.data.kind === "refused") {
@@ -1502,7 +1548,7 @@ const runItem = async (
             storage,
             state,
             host,
-            watched.size > 0 ? watched.keys() : undefined,
+            watched.size > 0 ? [...watched.keys()] : undefined,
             item.kind,
             request,
             attempt
