@@ -4784,6 +4784,41 @@ export const coreProbes = {
       }),
     ];
   },
+  // Checks in the reader's own store alone: someone else's key answers as
+  // one nobody proposed.
+  checkOwnSkillProposal: async (probing) => {
+    const others = await strangersProposal(probing);
+    const skill = { name: "marked", version: 1 };
+    const check = async (draft: SkillProposal) =>
+      await refusalOf(async () => {
+        await coreBrain.checkOwnSkillProposal(
+          env,
+          probing.personId,
+          draft,
+          skill
+        );
+      });
+    return [
+      await answer(
+        "someone else's marked proposal",
+        async () => await check(others.draft),
+        "hidden"
+      ),
+      await answer(
+        "a proposal nobody made",
+        async () => await check({ ...others.draft, key: await proposalKey() }),
+        "nothing"
+      ),
+      await answer("as someone who isn't a member", async () => {
+        await coreBrain.checkOwnSkillProposal(
+          env,
+          stranger(),
+          others.draft,
+          skill
+        );
+      }),
+    ];
+  },
   // A text checked as a person's own skill takes it: no reader, and only
   // what it is given (so never the markers, which it would echo back).
   ownSkillTextOf: async () => [
@@ -12038,6 +12073,46 @@ export const storeProbes = {
         async () =>
           await personalStore(others.person).skillProposals({ reader })
       ),
+    ];
+  },
+  checkSkillProposal: async (probing) => {
+    const others = await strangersProposal(probing);
+    const { reader } = probing;
+    const skill = "skill:person:marked";
+    const check = async (draft: SkillProposal) =>
+      await refusedWith(
+        async () =>
+          await personalStore(reader.person).checkSkillProposal({
+            reader,
+            draft,
+            skill,
+          })
+      );
+    return [
+      await answer(
+        "someone else's marked proposal, in the reader's own store",
+        async () => await check(others.draft),
+        "hidden"
+      ),
+      await answer(
+        "a proposal nobody made",
+        async () => await check({ ...others.draft, key: await proposalKey() }),
+        "nothing"
+      ),
+      await answer("someone else's own store, as the reader", async () => {
+        await personalStore(others.person).checkSkillProposal({
+          reader,
+          draft: others.draft,
+          skill,
+        });
+      }),
+      await answer("the shared store", async () => {
+        await store().checkSkillProposal({
+          reader,
+          draft: others.draft,
+          skill,
+        });
+      }),
     ];
   },
   settleSkillProposal: async (probing) => {

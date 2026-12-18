@@ -615,4 +615,81 @@ Send it.
       listed: await own().skillProposals({ reader: readerOf() }),
     }).toStrictEqual({ asked: 1, listed: [] });
   });
+
+  it("decides a draft and the skill it would update together, after the host's access check: nothing saved or erased during it slips through", async () => {
+    const source = "skill:person:weekly-report";
+    const access = { kind: "owner", person } as const;
+    await own().addInstructions({
+      source,
+      change: "v1",
+      text: skillText("Old steps."),
+      access,
+    });
+    const run = await exampleRun();
+    await propose(await keyOf(), [run], draftingModel().ask);
+    const [draft] = await own().skillProposals({ reader: readerOf() });
+    if (!draft) {
+      throw new Error("Expected a draft");
+    }
+    /** What happens while the host decides access, once, and what it withholds. */
+    const host: {
+      during: (() => Promise<unknown>) | undefined;
+      withheld: Set<string>;
+    } = { during: undefined, withheld: new Set() };
+    await runInDurableObject(own(), (instance) => {
+      Reflect.set(instance, "personalAccess", {
+        prefixes: [{ prefix: "run:" }],
+        withheld: async (_person: string, sources: Iterable<string>) => {
+          const { during } = host;
+          host.during = undefined;
+          await during?.();
+          return new Set([...sources].filter((key) => host.withheld.has(key)));
+        },
+      });
+    });
+    const checked = async (skill = source) =>
+      await own()
+        .checkSkillProposal({ reader: readerOf(), draft, skill })
+        .catch((error: unknown) =>
+          error instanceof Error ? error.message : "unexpected"
+        );
+    const open = await checked();
+    const none = await checked("skill:person:another");
+    host.withheld = new Set([run]);
+    const withheld = await checked();
+    host.withheld = new Set();
+    host.during = async () =>
+      await own().addInstructions({
+        source,
+        change: "v2",
+        text: skillText("Saved meanwhile."),
+        access,
+        after: 1,
+      });
+    const saved = await checked();
+    // Asking settles nothing.
+    const stillListed = await own().skillProposals({ reader: readerOf() });
+    host.during = async () =>
+      await own().eraseSource({ source: run, reason: "deleted" });
+    const erased = await checked();
+    expect({
+      open,
+      none,
+      withheld,
+      saved,
+      erased,
+      stillListed: stillListed.map(({ key }) => key),
+      shared: await env.BRAIN_STORE.getByName("brain")
+        .checkSkillProposal({ reader: readerOf(), draft, skill: source })
+        .catch(() => "refused"),
+    }).toStrictEqual({
+      open: 1,
+      none: null,
+      withheld: staleProposal,
+      saved: 2,
+      erased: staleProposal,
+      stillListed: [draft.key],
+      shared: "refused",
+    });
+  });
 });

@@ -483,25 +483,33 @@ export const SkillUpdateTest = ({
   own: readonly ListedSkill[];
   /** Back to the proposal. */
   onBack: () => void;
-  /** After a skill of theirs was written: the page reads itself again. */
-  onChanged: () => void;
+  /**
+   * After a skill of theirs was written, with what was written; without,
+   * when a write failed and may have landed: the page reads itself again.
+   */
+  onChanged: (written?: ListedSkill) => void;
 }) => {
   const { t } = useLingui();
   const core = useCore();
   const [name, setName] = useState("");
   const [compared, setCompared] = useState<Read<SkillUpdate>>();
   const [rows, setRows] = useState<SkillTestCase[]>(blankTasks);
-  const [result, setResult] = useState<SkillTestResult>();
+  /** The last test's result, with the update it tested: what Restore puts back. */
+  const [tested, setTested] = useState<{
+    of: SkillUpdate;
+    result: SkillTestResult;
+  }>();
   const [restored, setRestored] = useState<ListedSkill>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
-  /** The skill chosen last: only its comparison is shown. */
-  const choosing = useRef("");
+  /** The last choice, its own each time (none too): only its comparison is shown. */
+  const choosing = useRef<object>({});
 
   const choose = (next: string) => {
-    choosing.current = next;
+    const choice = {};
+    choosing.current = choice;
     setName(next);
-    setResult(undefined);
+    setTested(undefined);
     setFailed(undefined);
     setCompared(next === "" ? undefined : { state: "loading" });
     if (next === "") {
@@ -512,16 +520,21 @@ export const SkillUpdateTest = ({
         core,
         async (skills) => await skills.compareProposal(proposal.key, next)
       );
-      if (choosing.current === next) {
+      if (choosing.current === choice) {
         setCompared(answer);
       }
     })();
   };
 
-  /** Asks core, busy meanwhile; `done` with what it answered, or says why not. */
+  /**
+   * Asks core, busy meanwhile; `done` with what it answered, or says why
+   * not. A call that `writes` and fails may still have written: the page
+   * reads itself again, as its own actions do.
+   */
   const ask = <T,>(
     call: (skills: Skills) => Promise<T>,
-    done: (data: T) => void
+    done: (data: T) => void,
+    writes: boolean
   ) => {
     setBusy(true);
     setFailed(undefined);
@@ -531,6 +544,9 @@ export const SkillUpdateTest = ({
         done(answer.data);
       } else {
         setFailed(answer.message);
+        if (writes) {
+          onChanged();
+        }
       }
       setBusy(false);
     })();
@@ -538,6 +554,7 @@ export const SkillUpdateTest = ({
 
   const tasks = tasksToSend(rows);
   const update = compared?.state === "ready" ? compared.data : undefined;
+  const result = tested?.result;
   const applied = result?.applied ?? null;
   const written = applied !== null;
   const ready = !busy && update !== undefined && tasks !== null && !written;
@@ -553,25 +570,32 @@ export const SkillUpdateTest = ({
             tasks,
             apply
           ),
-        (tested) => {
-          setResult(tested);
-          if (tested.applied !== null) {
-            onChanged();
+        (answered) => {
+          setTested({ of: update, result: answered });
+          if (answered.applied !== null) {
+            onChanged(answered.applied);
           }
-        }
+        },
+        apply
       );
     }
   };
 
+  // Back to the very version the test compared, over the one it wrote.
   const restore = () => {
-    if (update !== undefined && applied !== null) {
+    if (tested !== undefined && applied !== null) {
       ask(
         async (skills) =>
-          await skills.restore(update.name, update.version, applied.version),
+          await skills.restore(
+            tested.of.name,
+            tested.of.version,
+            applied.version
+          ),
         (back) => {
           setRestored(back);
-          onChanged();
-        }
+          onChanged(back);
+        },
+        true
       );
     }
   };
@@ -628,7 +652,7 @@ export const SkillUpdateTest = ({
             <Tasks
               disabled={busy || written}
               onRows={(next) => {
-                setResult(undefined);
+                setTested(undefined);
                 setRows(next);
               }}
               rows={rows}
@@ -640,13 +664,13 @@ export const SkillUpdateTest = ({
             <Trans>Testing… This can take a minute or two.</Trans>
           </Text>
         ) : null}
-        {result === undefined || update === undefined ? null : (
+        {tested === undefined ? null : (
           <Outcome
             busy={busy}
             onRestore={restore}
-            previous={update.version}
+            previous={tested.of.version}
             restored={restored}
-            result={result}
+            result={tested.result}
           />
         )}
         {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}

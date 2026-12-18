@@ -1,15 +1,18 @@
 import type { SessionApi } from "@grasp-os/shared/rpc";
 import type { SkillProposal, SkillTestCase } from "@grasp-os/shared/skills";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { readSkillAs } from "../src/brain-next.ts";
+import { eraseSource, readSkillAs } from "../src/brain-next.ts";
 import { unshareWorkflowResource } from "../src/workflow-members.ts";
 import { mockIdpWith } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { testModel } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
   draftingProvider,
+  ownStore,
   person,
   proposalsIdp,
   proposedFrom,
@@ -94,6 +97,43 @@ const setUp = async (
     throw new Error("Expected a proposal");
   }
   return { ...provider, builder, ada, skill, workflow, proposal };
+};
+
+/**
+ * Holds the next file `personId`'s own store reads once `gate.armed`,
+ * until `gate.released`: `gate.reading` while it waits. Only that read:
+ * the store's files are its own again as it waits.
+ */
+const holdNextRead = async (
+  personId: string,
+  gate: { armed: boolean; reading: boolean; released: boolean }
+): Promise<void> => {
+  await runInDurableObject(ownStore(personId), (instance) => {
+    const bucket = env.BRAIN_OBJECTS;
+    const original: unknown = Reflect.get(objectIn(instance), "env");
+    Reflect.set(objectIn(instance), "env", {
+      ...env,
+      BRAIN_OBJECTS: {
+        get: async (key: string, options?: R2GetOptions) => {
+          if (gate.armed) {
+            Reflect.set(objectIn(instance), "env", original);
+            gate.reading = true;
+            while (!gate.released) {
+              // oxlint-disable-next-line no-await-in-loop -- until the competing change commits
+              await scheduler.wait(10);
+            }
+          }
+          return await bucket.get(key, options);
+        },
+        head: async (key: string) => await bucket.head(key),
+        put: async (
+          key: string,
+          value: ArrayBufferView,
+          options?: R2PutOptions
+        ) => await bucket.put(key, value, options),
+      },
+    });
+  });
 };
 
 /** `api`'s own skill `name` now: its version and text. */
@@ -422,6 +462,81 @@ describe("skill updates from proposals", setUpTime, () => {
       lost: "skills.not_found",
       callsAfterLost: 0,
       skill: { version: 3, text: ownSkill(skill, "Saved meanwhile.\n") },
+    });
+  });
+
+  it.each(["erasure", "unsharing"])(
+    "answers nothing after the draft's run goes by %s while the skill is read before answering",
+    async (event) => {
+      const gate = { armed: false, reading: false, released: false };
+      const { ada, builder, skill, workflow, proposal, tested } = await setUp(
+        async (body, count) => {
+          // Every task answered: the next read is the one before answering.
+          gate.armed ||= count === 6;
+          return await Promise.resolve(answering(() => improves)(body));
+        }
+      );
+      await holdNextRead(ada.userId, gate);
+      const testing = outcome(
+        ada.api.skills.testProposal(proposal.key, skill, 1, tasks, false)
+      );
+      try {
+        await vi.waitFor(() => {
+          expect(gate.reading).toBeTruthy();
+        });
+        await (event === "erasure"
+          ? eraseSource(env, {
+              source: { producer: "run", id: proposal.basis.runs[0]?.id ?? "" },
+              readers: { kind: "owner", personId: ada.userId },
+              reason: "deleted",
+            })
+          : unshareWorkflowResource(env, builder.by, workflow.id, {
+              type: "person",
+              id: ada.userId,
+            }));
+      } finally {
+        gate.released = true;
+      }
+      expect({
+        tested: await testing,
+        calls: tested().length,
+        compared: await outcome(
+          ada.api.skills.compareProposal(proposal.key, skill)
+        ),
+      }).toStrictEqual({
+        tested: "skills.not_found",
+        calls: 6,
+        compared: "skills.not_found",
+      });
+    }
+  );
+
+  it("keeps a skill's frontmatter whole when it ends the text, and writes the update after it", async () => {
+    const { ada, skill, proposal } = await setUp(
+      async (body) => await Promise.resolve(answering(() => improves)(body))
+    );
+    // Its closing line ends the text: no newline, no instructions.
+    await ada.api.skills.save(ownSkill(skill, "").slice(0, -1));
+    const compared = await ada.api.skills.compareProposal(proposal.key, skill);
+    const { applied } = await ada.api.skills.testProposal(
+      proposal.key,
+      skill,
+      2,
+      tasks,
+      true
+    );
+    expect({
+      compared: [compared.before, compared.after],
+      applied,
+      skill: await skillNow(ada.api, skill),
+    }).toStrictEqual({
+      compared: ["", proposedBody],
+      applied: {
+        name: skill,
+        version: 3,
+        description: "Sends the weekly report.",
+      },
+      skill: { version: 3, text: ownSkill(skill, proposedBody) },
     });
   });
 

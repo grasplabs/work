@@ -97,7 +97,8 @@ export const brainModules = {
   "apps/core/src/skill-proposals.ts": "core",
   // A proposal tested as an update of a skill of the person's own, which
   // they chose: reads that skill with core's readCurrentSkillAs and the
-  // exact draft through skill-proposals.ts, hands both on only to the same
+  // exact draft through skill-proposals.ts, checks both together with
+  // core's checkOwnSkillProposal, hands both on only to the same
   // person and to the model calls made for them, and writes with core's
   // addOwnSkill over the version compared.
   "apps/core/src/skill-updates.ts": "core",

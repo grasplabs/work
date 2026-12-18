@@ -219,6 +219,7 @@ export {
   addOwnSkill,
   audienceKeyOf,
   audienceOf,
+  checkOwnSkillProposal,
   eraseOwnSkill,
   ownSkillProposalsAs,
   ownSkillTextOf,

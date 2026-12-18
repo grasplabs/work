@@ -1758,8 +1758,9 @@ const leavingNone = [
   "listWritten",
   "retireWritten",
   "searchVectors",
-  // A person's skill proposals, listed and settled in one statement each
-  // (skill-proposals.ts).
+  // A person's skill proposals, listed, checked and settled in one
+  // statement each (skill-proposals.ts).
+  "checkSkillProposal",
   "settleSkillProposal",
   "skillProposals",
   "startExport",

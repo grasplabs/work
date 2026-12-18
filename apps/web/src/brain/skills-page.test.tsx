@@ -166,12 +166,18 @@ const shown = async ({
   more = [],
   partial = false,
   heldOverview,
+  heldCompare,
+  applyLost = false,
 }: {
   admin: boolean;
   /** Whether a test's usage leaves out a failed request's. */
   partial?: boolean;
   /** The read of the page, counting from 1, that answers only once released. */
   heldOverview?: number;
+  /** The comparison, counting from 1, that answers only once released, with what it read when asked. */
+  heldCompare?: number;
+  /** Whether an apply writes, then its answer is lost. */
+  applyLost?: boolean;
   /** The person's own skills besides the two every test has. */
   more?: ListedSkill[];
   /** The opportunity the composer starts with, as an admin drafts it. */
@@ -210,6 +216,7 @@ const shown = async ({
   let requests = [waiting];
   let proposals = [...proposed];
   let overviews = 0;
+  let compares = 0;
   /** The held read of the page, answered once released. */
   const held = Promise.withResolvers<boolean>();
   /** Puts `skill` in place of the person's own skill of its name. */
@@ -248,7 +255,11 @@ const shown = async ({
     compareProposal: async (key: string, name: string) => {
       await Promise.resolve();
       calls.push(`compare ${key} ${name}`);
+      compares += 1;
       const version = owned.find((skill) => skill.name === name)?.version ?? 1;
+      if (compares === heldCompare) {
+        await held.promise;
+      }
       return {
         key,
         name,
@@ -273,6 +284,9 @@ const shown = async ({
         : null;
       if (apply) {
         proposals = proposals.filter((each) => each.key !== key);
+        if (applyLost) {
+          throw new Error("The connection dropped.");
+        }
       }
       return {
         model: "anthropic/claude-sonnet-4-5",
@@ -471,6 +485,8 @@ const shown = async ({
     saved,
     tried,
     catalogReads: () => catalogReads,
+    /** Writes the person's own `skill` elsewhere, as another tab would. */
+    elsewhere: written,
     /** Lets the held read of the page answer, with what it read when asked. */
     release: async () => {
       await act(async () => {
@@ -1095,6 +1111,123 @@ describe("the skills page", () => {
     expect(dialogText()).toContain(
       "6 calls to anthropic/claude-sonnet-4-5: at least 1,200 input and 60 output tokens, $0.02 at list prices. Calls that failed may have used more, which isn't counted here."
     );
+  });
+
+  it("shows only the comparison of the skill chosen last, and restores the very version a test compared", async () => {
+    // The first comparison answers only after a later one, with the
+    // version it read before another tab saved the skill.
+    const { calls, elsewhere, release } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+      heldCompare: 1,
+    });
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    elsewhere({ name: "plan-a-trip", version: 2, description: "Plan it" });
+    await choose("");
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    await inDialog("Apply if it passes");
+    await release();
+    const offered = buttons("Restore version 2", dialog() ?? document).length;
+    await inDialog("Restore version 2");
+    expect({
+      offered,
+      older: dialogText().includes("Restore version 1"),
+      calls: changes(calls).filter((call) => !call.startsWith("compare")),
+    }).toStrictEqual({
+      offered: 1,
+      older: false,
+      calls: [
+        "test key-1 plan-a-trip@2 Which week?,Who gets it?,In what format? apply",
+        "restore plan-a-trip 2 over 3",
+      ],
+    });
+  });
+
+  it("keeps what an apply wrote while the page is read again, and drops the proposal it settled at once", async () => {
+    // The page's read after the apply answers only once released.
+    const { calls, release } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+      heldOverview: 2,
+    });
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    await inDialog("Apply if it passes");
+    await inDialog("Done");
+    const proposalShown = card("Weekly report") !== undefined;
+    await press(card("Plan a trip"));
+    await more();
+    await press(menuItem("Share with the company"));
+    // The older read answers last, and changes nothing.
+    await release();
+    await closeDialog();
+    await press(card("Plan a trip"));
+    await more();
+    expect({
+      proposalShown,
+      restorable: menuItem("Restore version 1") !== undefined,
+      calls: changes(calls).filter((call) => !call.startsWith("compare")),
+    }).toStrictEqual({
+      proposalShown: false,
+      restorable: true,
+      calls: [
+        "test key-1 plan-a-trip@1 Which week?,Who gets it?,In what format? apply",
+        "share plan-a-trip@2",
+      ],
+    });
+  });
+
+  it("reads the page again when an apply's answer is lost, as it may have written", async () => {
+    const { calls } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+      applyLost: true,
+    });
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    const readsBefore = calls.filter((call) => call === "overview").length;
+    await inDialog("Apply if it passes");
+    const said = dialogText().includes("The connection dropped.");
+    await closeDialog();
+    await press(card("Plan a trip"));
+    await more();
+    expect({
+      said,
+      readAgain:
+        calls.filter((call) => call === "overview").length - readsBefore,
+      proposalShown: card("Weekly report") !== undefined,
+      restorable: menuItem("Restore version 1") !== undefined,
+    }).toStrictEqual({
+      said: true,
+      readAgain: 1,
+      proposalShown: false,
+      restorable: true,
+    });
   });
 
   it("offers a proposal named as one of the person's own skills to test as an update or to dismiss, never to add", async () => {

@@ -388,3 +388,43 @@ export const settleOwnSkillProposal = async (
     throw error;
   }
 };
+
+/**
+ * That the exact `draft` shown to the member `personId` is still open,
+ * resting on runs they may still read, and their own skill `name` is still
+ * at `version`, decided together in their own store as it answers
+ * (`checkSkillProposal`): `skills.not_found` for a draft they may no longer
+ * decide or a skill they no longer have, `skills.changed` for one saved
+ * meanwhile. Refused once they are no longer a member.
+ */
+export const checkOwnSkillProposal = async (
+  env: BrainEnv & ReaderEnv,
+  personId: string,
+  draft: SkillProposal,
+  { name, version }: { name: string; version: number }
+): Promise<void> => {
+  const reader = await skillReaderOf(env, personId, "person");
+  const skill = skillErrors.parse("skills.invalid", skillSchema, {
+    scope: "person",
+    name,
+  });
+  let current: number | null;
+  try {
+    current = await ownBrain(env, reader.person).checkSkillProposal({
+      reader,
+      draft,
+      skill: skillKeyOf(skill),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === staleProposal) {
+      throw skillErrors.create("skills.not_found");
+    }
+    throw error;
+  }
+  if (current === null) {
+    throw skillErrors.create("skills.not_found");
+  }
+  if (current !== version) {
+    throw skillErrors.create("skills.changed");
+  }
+};

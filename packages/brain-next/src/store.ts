@@ -48,6 +48,7 @@ import {
   ownExportStartSchema,
   personErasureSchema,
   principalSchema,
+  proposalCheckSchema,
   proposalRequestSchema,
   proposalSettleSchema,
   proposalsRequestSchema,
@@ -170,6 +171,7 @@ import type {
   VersionListRequest,
   VersionRequest,
   WorkOverview,
+  ProposalCheck,
   ProposalRequest,
   ProposalSettle,
   ProposalSources,
@@ -2640,6 +2642,31 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
           )
       );
     });
+  }
+
+  /**
+   * The current version of this person's own `skill`, null when they have
+   * none, while their exact draft is still open, resting on versions
+   * current and theirs to read (`staleProposal` otherwise). The host's
+   * access check is the one await: the draft and the skill are decided
+   * after it, in one synchronous step, so nothing written or erased while
+   * either was read slips between them.
+   */
+  async checkSkillProposal(request: ProposalCheck): Promise<number | null> {
+    const { reader, draft, skill } = checked(proposalCheckSchema, request);
+    this.#ownOnly(reader.person);
+    const withheld = (await this.#readable())
+      ? await this.#withheld(draft.restsOn.map(({ source }) => source))
+      : null;
+    if (withheld === null || withheld.size > 0 || this.#erased) {
+      throw new Error(staleProposal);
+    }
+    requireOpenProposal(this.ctx.storage.sql, reader.person, draft);
+    const [current] = currentVersionRefs(this.#sources, {
+      sources: [skill],
+      reader,
+    });
+    return current?.version ?? null;
   }
 
   /**

@@ -1960,6 +1960,19 @@ export const proposalSettleSchema = z.strictObject({
 });
 export type ProposalSettle = z.infer<typeof proposalSettleSchema>;
 
+/**
+ * Whether this exact draft is still open, every version it rests on still
+ * current and its person's to read, with the current version of their own
+ * `skill`: decided together, after the host's access check, as the store
+ * answers.
+ */
+export const proposalCheckSchema = z.strictObject({
+  reader: personReaderSchema,
+  draft: skillProposalSchema,
+  skill: sourceIdSchema.refine((source) => source.startsWith("skill:person:")),
+});
+export type ProposalCheck = z.infer<typeof proposalCheckSchema>;
+
 /** A file of a person's own export, asked by that person. */
 export const ownExportFileRequestSchema = exportFileRequestSchema.extend({
   person: principalSchema,
@@ -3645,6 +3658,15 @@ export interface Brain {
   settleSkillProposal: (
     request: ProposalSettle
   ) => Promise<AddedVersion | null>;
+  /**
+   * The current version of the reader's own `skill` (null when they have
+   * none), while the exact open draft still rests on versions current and
+   * theirs to read (`staleProposal` otherwise), decided together after
+   * the host's access check: so what a person was answered never outlives
+   * a draft or skill that went while it was read. Only their own store
+   * takes it, and only for them.
+   */
+  checkSkillProposal: (request: ProposalCheck) => Promise<number | null>;
   /**
    * Starts restoring the company export `id` of `deployment` from the
    * bucket into this shared store, which must hold no version: a part a

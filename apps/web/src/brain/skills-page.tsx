@@ -858,6 +858,23 @@ export const SkillsPage = ({
     })();
   };
 
+  /**
+   * A skill of theirs as a write answered it, kept on the page even if
+   * reading it again fails: never an older version for Edit or Share.
+   */
+  const keepOwn = (written: ListedSkill) => {
+    setOverview((current) => {
+      if (current.state !== "ready") {
+        return current;
+      }
+      const own = [
+        written,
+        ...current.data.own.filter((each) => each.name !== written.name),
+      ];
+      return { state: "ready", data: { ...current.data, own } };
+    });
+  };
+
   /** Reads the page again, after a read that failed. */
   const readAgain = () => {
     setBusy(true);
@@ -970,7 +987,8 @@ export const SkillsPage = ({
     onRestore: (skill) => {
       act(
         async (skills) =>
-          await skills.restore(skill.name, skill.version - 1, skill.version)
+          await skills.restore(skill.name, skill.version - 1, skill.version),
+        keepOwn
       );
     },
     onApprove: (request) => {
@@ -988,16 +1006,7 @@ export const SkillsPage = ({
         async (skills) => await skills.save(text),
         (saved: ListedSkill) => {
           // The save result keeps the reader open even if the overview refresh fails.
-          setOverview((current) => {
-            if (current.state !== "ready") {
-              return current;
-            }
-            const own = [
-              saved,
-              ...current.data.own.filter((each) => each.name !== saved.name),
-            ];
-            return { state: "ready", data: { ...current.data, own } };
-          });
+          keepOwn(saved);
           setOpened({ kind: "read", key: `own:${saved.name}` });
         }
       );
@@ -1021,7 +1030,14 @@ export const SkillsPage = ({
       onBack={() => {
         setOpened({ kind: "read", key: `proposal:${proposal.key}` });
       }}
-      onChanged={() => {
+      onChanged={(written) => {
+        // An applied update settled the proposal; a restore follows one.
+        if (written !== undefined) {
+          keepOwn(written);
+          setProposals((current) =>
+            current.filter(({ key }) => key !== proposal.key)
+          );
+        }
         void readPage();
       }}
       own={data?.own ?? []}

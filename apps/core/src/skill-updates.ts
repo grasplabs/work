@@ -1,4 +1,8 @@
-import { skillBodyOf, skillCardOf } from "@grasp-os/brain-next/skills";
+import {
+  skillBodyOf,
+  skillCardOf,
+  skillFrontmatterOf,
+} from "@grasp-os/brain-next/skills";
 import { actorOf } from "@grasp-os/shared/audit";
 import { deadline } from "@grasp-os/shared/deadline";
 import { log } from "@grasp-os/shared/log";
@@ -20,6 +24,7 @@ import { z } from "zod";
 
 import {
   addOwnSkill,
+  checkOwnSkillProposal,
   ownSkillTextOf,
   readCurrentSkillAs,
 } from "./brain-next.ts";
@@ -33,12 +38,16 @@ import { proposalForDecision } from "./skill-proposals.ts";
 // could go wrong, and what stops it:
 //
 // - Testing after access went: before each provider request, in every
-//   batch, the person's membership, the draft, its basis and their access
-//   to its workflow, and the exact version and text of their skill, are
-//   decided again (the gateway's `reauthorize`): refused, the request is
-//   never sent, the rest are cut off and the test answers only the
-//   refusal. Checked once more before any answer is returned, applied or
-//   not, so no answer outlives the access it was asked under.
+//   batch, the person's membership, the exact draft, each run it rests on
+//   (still current, and theirs to read by their access to its workflow
+//   now) and the version of their skill are decided again (the gateway's
+//   `reauthorize`), in their own store as it answers
+//   (`checkOwnSkillProposal`): refused, the request is never sent, the
+//   rest are cut off and the test answers only the refusal. Checked once
+//   more before any answer is returned, applied or not, so no answer
+//   outlives the access it was asked under. Every read of the draft and
+//   the skill ends with that same check, so neither can go while the
+//   other is read.
 // - Testing what doesn't change: an update that leaves the instructions
 //   as they are (spaces aside) or empty is refused before any call, so
 //   two identical prompts can't pass by the model's chance.
@@ -119,9 +128,11 @@ const testSchema = z.strictObject({
  * The proposal `key` as an update of `by`'s own skill `name` at its
  * current version: what is shown (`SkillUpdate`), both whole texts, and
  * the exact draft. Rechecks everything a decision does
- * (`proposalForDecision`); `skills.not_found` for a skill they don't have,
- * `skills.unchanged` for an update that leaves its instructions as they
- * are (spaces aside) or empty.
+ * (`proposalForDecision`), then the draft and the skill together once
+ * both are read (`checkOwnSkillProposal`); `skills.not_found` for a skill
+ * they don't have, `skills.unchanged` for an update that leaves its
+ * instructions as they are (spaces aside) or empty, `skills.invalid` for
+ * one that would change what its frontmatter says.
  */
 const updateOf = async (
   env: Env,
@@ -143,9 +154,23 @@ const updateOf = async (
   if (normalized(after) === "" || normalized(after) === normalized(before)) {
     throw skillErrors.create("skills.unchanged");
   }
+  // The skill's own frontmatter, ending its line: a block closed at the
+  // end of the text would otherwise run on into the new instructions.
+  const header = current.text.slice(0, current.text.length - before.length);
   const text = ownSkillTextOf(
-    `${current.text.slice(0, current.text.length - before.length)}${after}`
+    `${header}${header.endsWith("\n") ? "" : "\n"}${after}`
   );
+  if (
+    skillBodyOf(text) !== after ||
+    JSON.stringify(skillFrontmatterOf(text)) !==
+      JSON.stringify(skillFrontmatterOf(current.text))
+  ) {
+    throw skillErrors.create("skills.invalid");
+  }
+  await checkOwnSkillProposal(env, by.userId, draft, {
+    name: named,
+    version: current.version,
+  });
   const update: SkillUpdate = {
     key: proposal.key,
     name: named,
@@ -336,22 +361,18 @@ export const testProposal = async (
   if (compared.update.version !== version) {
     throw skillErrors.create("skills.changed");
   }
-  /** The update now, while it is exactly the one compared: `skills.changed` otherwise. */
-  const exactly = async () => {
-    const now = await updateOf(env, by, key, name);
-    if (now.update.version !== version || now.text !== compared.text) {
-      throw skillErrors.create("skills.changed");
-    }
-    return now;
-  };
   const model = defaultModelOf(await modelSettings(env));
   const answers = await answersOf(
     env,
     by,
     {
       model,
+      // The exact draft and the version compared, whose text never changes.
       reauthorize: async () => {
-        await exactly();
+        await checkOwnSkillProposal(env, by.userId, compared.draft, {
+          name: compared.update.name,
+          version,
+        });
       },
     },
     { before: compared.current, after: compared.text },
@@ -398,7 +419,10 @@ export const testProposal = async (
   try {
     // Everything checked again as it writes: the write itself lands only
     // over the version compared, and settles this exact draft with it.
-    const now = await exactly();
+    const now = await updateOf(env, by, key, name);
+    if (now.update.version !== version || now.text !== compared.text) {
+      throw skillErrors.create("skills.changed");
+    }
     const written = await addOwnSkill(env, by.userId, {
       change: `update-${now.draft.key}`,
       draft: now.draft,
