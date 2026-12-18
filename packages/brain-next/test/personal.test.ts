@@ -474,6 +474,11 @@ describe("a person's own store", () => {
     await expect(
       called(own().find({ question: "Marker", reader: other, budget: whole }))
     ).rejects.toThrow(refused);
+    await expect(
+      called(
+        own().counterparts({ reader: other, at: new Date(), subjects: [] })
+      )
+    ).rejects.toThrow(refused);
     const { items } = await personalBrainOf(env.BRAIN_STORE, person).recall({
       question: "Marker",
       reader: readerOf(person),
@@ -1689,6 +1694,7 @@ const leavingNone = [
   // One statement each of which memories and versions the reader may
   // still read.
   "readableMemories",
+  "counterparts",
   "readableVersions",
   "repackVectors",
   "restoreStatus",

@@ -1494,7 +1494,7 @@ describe("the Brain's memories, as a person reads them", () => {
     const entity = ids.pop() ?? "";
     const { memories } = await remember(
       sales,
-      { kind: "customer", id: entity, names: ["Acme"] },
+      { kind: "customer", id: entity, names: [] },
       [
         {
           ...fact,
@@ -1506,13 +1506,21 @@ describe("the Brain's memories, as a person reads them", () => {
       ]
     );
     const memory = memories[0] ?? "";
-    const saved = await anna.api.brainMemories.correct({
+    const first = await anna.api.brainMemories.correct({
       wrong: { store: "shared", entity, memory },
+      right: "Paused",
+      change: crypto.randomUUID(),
+    });
+    if (!first) {
+      throw new Error("Saved no correction");
+    }
+    const saved = await anna.api.brainMemories.correct({
+      wrong: { store: "own", entity: first.entity, memory: first.memory },
       right: "Churned",
       change: crypto.randomUUID(),
     });
     const check = async (question: string) => {
-      const { pack } = await recallOwnedAs(env, anna.userId, {
+      const { pack, resting } = await recallOwnedAs(env, anna.userId, {
         question,
         personal: true,
         only: "memories",
@@ -1524,9 +1532,24 @@ describe("the Brain's memories, as a person reads them", () => {
       expect(
         unordered(pack.contested.flatMap((item) => item.memories))
       ).toStrictEqual(unordered([saved?.memory, memory]));
+      // Neither side is ever handed over as if undisputed.
+      expect(
+        unordered(
+          pack.memories
+            .filter(({ attribute }) => attribute === "status")
+            .map(({ memory: id, contested }) => ({ id, contested }))
+        )
+      ).toStrictEqual(
+        unordered([
+          { id: saved?.memory, contested: true },
+          { id: memory, contested: true },
+        ])
+      );
+      return resting;
     };
     await check("Acme");
-    // All ten entity hits now belong to other customers. Only words rank the status.
+    // The shared status falls outside the entity ranking. Either store's
+    // words or the personal entity hit can still surface the dispute.
     const others = ids.map((id, index) => ({
       id,
       key: `c${index}`,
@@ -1544,6 +1567,13 @@ describe("the Brain's memories, as a person reads them", () => {
       })),
     });
     await check("Acme Renewing");
+    await check("Acme Churned");
+    // Neither current status carries the name or the reference. Replaying
+    // this pack still depends on both older memories.
+    await expect(check("Acme")).resolves.toMatchObject([
+      { store: "own", memory: first.memory },
+      { store: "shared", basis: { about: entity } },
+    ]);
   });
 
   it("keeps matching values and independent requirements out of disputes", async () => {

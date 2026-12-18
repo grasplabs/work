@@ -64,9 +64,13 @@ export const canUseMeaning = (question: string): boolean =>
 /**
  * Even a term or a capped exact part can change what a pack says was
  * not found. Only when every list is empty can we skip repacking the
- * shared store for the private-read check.
+ * shared store for the private-read check. Unranked names are no finding.
  */
-export const foundNothing = ({ memories, ...passages }: Finding): boolean =>
+export const foundNothing = ({
+  memories,
+  otherSubjects: _unranked,
+  ...passages
+}: Finding): boolean =>
   Object.values(passages).every((list) => list.length === 0) &&
   Object.values(memories).every((list) => list.length === 0);
 

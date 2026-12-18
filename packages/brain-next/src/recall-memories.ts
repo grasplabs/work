@@ -1,5 +1,7 @@
 import { recallLimit } from "./contract.ts";
 import type {
+  Counterparts,
+  CounterpartsRequest,
   Finding,
   FoundMemory,
   Reader,
@@ -144,8 +146,9 @@ const namedBy = (question: string): Named => {
 
 /**
  * `?1` the question's forms (JSON, `Named.forms`), `?4` the moment, `?5`
- * its identifiers (JSON, each `[type, folded, linked entity?]`): the
- * entities a memory the reader may read, learned and not retired by then (memories.ts
+ * its identifiers (JSON, each `[type, folded]`), `?6` shared ids and
+ * `?7` their reference prefix. Find the entities a readable memory,
+ * learned and not retired by then (memories.ts
  * `retiredSql`: a forgotten memory names nothing, as for a find), gives a
  * name the question holds as whole words, or one of its identifiers.
  *
@@ -190,11 +193,16 @@ held AS MATERIALIZED (
   FROM sought CROSS JOIN entity_names
     ON entity_names.type = 'name' AND entity_names.folded = sought.run
   UNION ALL
-  SELECT entity_names.entity, entity_names.memory, identifier.value ->> 2
+  SELECT entity_names.entity, entity_names.memory, NULL
   FROM json_each(?5) AS identifier
   CROSS JOIN entity_names
     ON entity_names.type = identifier.value ->> 0
     AND entity_names.folded = identifier.value ->> 1
+  UNION ALL
+  SELECT entity_names.entity, entity_names.memory, shared.value
+  FROM json_each(?6) AS shared
+  CROSS JOIN entity_names
+    ON entity_names.type = 'ref' AND entity_names.folded = ?7 || shared.value
 )
 SELECT held.entity AS entity, subject.id AS id, min(held.linked) AS linked,
   coalesce(min(m.id) FILTER (WHERE held.linked IS NOT NULL), min(m.id)) AS memory
@@ -387,7 +395,7 @@ const namedSubjects = (
   question: string,
   reader: Reader,
   at: number,
-  links: RecallRequest["links"]
+  links: Exclude<RecallRequest["links"], "shared">
 ): NamedSubject[] => {
   const asked = namedBy(question);
   return sql
@@ -397,14 +405,9 @@ const namedSubjects = (
       reader.person,
       JSON.stringify(reader.groups),
       at,
-      JSON.stringify([
-        ...asked.identifiers,
-        ...(links ?? []).map(({ identifier, entity }) => [
-          identifier.type,
-          foldIdentifier(identifier),
-          entity,
-        ]),
-      ])
+      JSON.stringify(asked.identifiers),
+      links ? JSON.stringify([...links.ranked, ...links.others]) : "[]",
+      links?.prefix ?? ""
     )
     .toArray();
 };
@@ -429,28 +432,74 @@ const subjectsOf = (
   });
 };
 
-/** Keep every linked subject and every named subject ranked by either
- * way. Fill unused places with names whose facts did not rank. */
+type StepCandidate = CandidateRow & {
+  entity_row: number;
+  scalar: string | null;
+};
+
+const rankedStep = (
+  sql: SqlStorage,
+  step: { here: number[][]; before: number[]; reached: number[] },
+  reader: Reader,
+  at: number,
+  used: UsedAt
+): StepCandidate[] =>
+  run<StepCandidate>(sql, stepReadSql, JSON.stringify(step), reader, at, -1)
+    .map((candidate) => ({ ...orderOf(candidate, used), candidate }))
+    .toSorted(byFreshness)
+    .map(({ candidate }) => candidate);
+
+/** Beyond the ranked hits, read one representative per named scalar.
+ * For a local dispute rivalsOf reads every side. */
+const chosenRows = (
+  ranked: StepCandidate[],
+  room: number,
+  direct: ReadonlyMap<number, string | null>
+): number[] => {
+  const represented = new Set<string>();
+  return ranked
+    .filter(({ entity_row: entity, scalar }, index) => {
+      if (scalar === null || !direct.has(entity)) {
+        return index < room;
+      }
+      const key = `${entity}:${scalar}`;
+      const first = !represented.has(key);
+      represented.add(key);
+      return index < room || first;
+    })
+    .map(({ row }) => row);
+};
+
+/** Either store's words or entity hits can bring a dispute into the pack.
+ * Keep just ids for the other shared names until the personal search has
+ * ranked its hits. Small sets fit in the first read. */
 const directSubjects = (
   named: NamedSubject[],
   words: Reached[],
-  ranked: readonly number[]
-): NamedSubject[] => {
+  ranked: StepCandidate[],
+  linking: NonNullable<RecallRequest["links"]>
+) => {
   const byWords = new Set(words.map(({ about }) => about));
-  const byRank = new Set(ranked);
-  const direct = new Set(
-    named.filter(
-      ({ id, entity, linked }) =>
-        linked !== null || byWords.has(id) || byRank.has(entity)
-    )
+  const byRank = new Set(
+    ranked.slice(0, recallLimit).map((hit) => hit.entity_row)
   );
+  const byShared = new Set(linking === "shared" ? [] : linking.ranked);
+  const witnesses = new Map<string, string>();
+  const direct: NamedSubject[] = [];
   for (const subject of named) {
-    if (direct.size >= recallLimit) {
-      break;
+    const { id, entity, linked, memory } = subject;
+    if (
+      (linking === "shared" && named.length <= recallLimit) ||
+      byWords.has(id) ||
+      byRank.has(entity) ||
+      (linked !== null && byShared.has(linked))
+    ) {
+      direct.push(subject);
+    } else if (linking === "shared") {
+      witnesses.set(id, memory);
     }
-    direct.add(subject);
   }
-  return [...direct];
+  return { direct, witnesses };
 };
 
 /** Keep possible sides outside the ranked list. Only a ranked hit in
@@ -461,14 +510,15 @@ const byEntities = (
   words: Reached[],
   reader: Reader,
   at: number,
-  used: UsedAt
+  used: UsedAt,
+  linking: RecallRequest["links"]
 ): Pick<Finding["memories"], "entities" | "rivals"> &
-  Pick<Finding, "subjects"> => {
-  let subjects: Finding["subjects"] = [];
+  Pick<Finding, "subjects" | "otherSubjects"> => {
+  const matched: Pick<Finding, "subjects" | "otherSubjects"> = { subjects: [] };
   const entities: Reached[] = [];
   const rivals: Reached[] = [];
   if (named.length === 0) {
-    return { subjects, entities, rivals };
+    return { ...matched, entities, rivals };
   }
   // One step at a time, nearest first, each cut to the room the list has
   // left: the nearer steps always rank first, so once they fill it, what
@@ -491,51 +541,36 @@ const byEntities = (
     const hubs = last ? new Set<number>() : hubsOf(sql, frontier, reader, at);
     const whole = last ? [] : frontier.filter((entity) => !hubs.has(entity));
     const wholeSet = new Set(whole);
-    const ranked = run<
-      CandidateRow & { entity_row: number; scalar: string | null }
-    >(
+    const ranked = rankedStep(
       sql,
-      stepReadSql,
-      JSON.stringify({
+      {
         here: frontier.map((entity) => [entity, wholeSet.has(entity) ? 1 : 0]),
         before,
         reached: [...reached],
-      }),
+      },
       reader,
       at,
-      -1
-    )
-      .map((candidate) => ({ ...orderOf(candidate, used), candidate }))
-      .toSorted(byFreshness);
+      used
+    );
     const room = recallLimit - entities.length;
-    if (step === 0 && reader.person !== null) {
-      const direct = directSubjects(
+    if (step === 0 && linking !== undefined) {
+      const { direct, witnesses } = directSubjects(
         named,
         words,
-        ranked.slice(0, room).map(({ candidate }) => candidate.entity_row)
+        ranked,
+        linking
       );
-      subjects = subjectsOf(sql, direct);
       for (const { entity, linked } of direct) {
         links.set(entity, linked);
       }
-    }
-    // One representative per directly named scalar is enough to detect
-    // a cross-store dispute. For a local dispute rivalsOf reads every side.
-    const represented = new Set<string>();
-    const chosen = ranked.filter(
-      ({ candidate: { entity_row: entity, scalar } }, index) => {
-        if (step !== 0 || scalar === null || !links.has(entity)) {
-          return index < room;
-        }
-        const key = `${entity}:${scalar}`;
-        const first = !represented.has(key);
-        represented.add(key);
-        return index < room || first;
+      matched.subjects = subjectsOf(sql, direct);
+      if (witnesses.size > 0) {
+        matched.otherSubjects = { at: new Date(at), witnesses };
       }
-    );
+    }
     const rows = chosenMemories(
       sql,
-      chosen.map(({ candidate }) => candidate.row),
+      chosenRows(ranked, room, links),
       reader,
       at
     );
@@ -549,7 +584,7 @@ const byEntities = (
       list.push(memory);
     }
     if (entities.length >= recallLimit || whole.length === 0) {
-      return { subjects, entities, rivals };
+      return { ...matched, entities, rivals };
     }
     before.push(...whole);
     const next = new Set<number>();
@@ -563,19 +598,20 @@ const byEntities = (
       }
     }
     if (next.size === 0) {
-      return { subjects, entities, rivals };
+      return { ...matched, entities, rivals };
     }
     frontier = [...next];
   }
 };
 
 /**
- * `?1` the facts (JSON, each `[entity row, attribute]`): their current
+ * `?1` the facts (JSON, each `[entity id, attribute]`): their current
  * memories the reader may read, as of `?4`.
  */
 const sidesSql = memoriesSql({
   base: `SELECT m.row FROM json_each(?1) AS asked
-    CROSS JOIN memories AS m ON m.entity = asked.value ->> 0
+    CROSS JOIN entities AS subject ON subject.id = asked.value ->> 0
+    CROSS JOIN memories AS m ON m.entity = subject.row
       AND m.attribute = asked.value ->> 1 AND m.one_value = 1`,
   filter: "judged.is_current = 1",
   order: "confirmation IS NULL, m.learned_at DESC, m.id DESC",
@@ -593,18 +629,12 @@ const rivalsOf = (
   at: number,
   used: UsedAt
 ): Reached[] => {
-  const facts = new Map<string, [number, string]>();
+  const facts = new Map<string, [string, string]>();
   const ids = new Set(found.map(({ id }) => id));
   for (const memory of found) {
     if (memory.contested && memory.attribute !== null) {
-      const { entity } = sql
-        .exec<{ entity: number }>(
-          "SELECT entity FROM memories WHERE id = ?",
-          memory.id
-        )
-        .one();
-      facts.set(JSON.stringify([entity, memory.attribute]), [
-        entity,
+      facts.set(`${memory.about}:${memory.attribute}`, [
+        memory.about,
         memory.attribute,
       ]);
     }
@@ -622,6 +652,55 @@ const rivalsOf = (
   )
     .filter(({ id }) => !ids.has(id))
     .map((row) => foundOf(row, used, {}));
+};
+
+/** A name can come from either end of a relation. Check that the
+ * original witness still names this entity and the reader can read it
+ * before fetching any evidence or facts, in the same snapshot. */
+export const counterpartsOf = (
+  sql: SqlStorage,
+  { reader, subjects, at: moment }: CounterpartsRequest
+): Counterparts => {
+  const at = moment.getTime();
+  const named = sql
+    .exec<NamedSubject>(
+      `WITH ${readableSql}
+    SELECT DISTINCT subject.row AS entity, subject.id AS id,
+      NULL AS linked, m.id AS memory
+    FROM json_each(?1) AS asked
+    CROSS JOIN entities AS subject ON subject.id = asked.value ->> 0
+    CROSS JOIN memories AS m ON m.id = asked.value ->> 1
+    CROSS JOIN entity_names AS n ON n.entity = subject.row AND n.memory = m.row
+    WHERE m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
+      AND ${visibleSql("m")}`,
+      JSON.stringify(subjects),
+      reader.person,
+      JSON.stringify(reader.groups),
+      at
+    )
+    .toArray();
+  const direct = new Map(named.map(({ entity }) => [entity, null]));
+  // No walk or relation reads. Only the subject's own facts can disagree.
+  const used = new Map<string, number>();
+  const ranked = rankedStep(
+    sql,
+    {
+      here: named.map(({ entity }) => [entity, 0]),
+      before: [],
+      reached: [],
+    },
+    reader,
+    at,
+    used
+  );
+  const rivals = chosenMemories(
+    sql,
+    chosenRows(ranked, 0, direct),
+    reader,
+    at
+  ).map((row) => foundOf(row, used, {}));
+  rivals.push(...rivalsOf(sql, rivals, reader, at, used));
+  return { subjects: subjectsOf(sql, named), rivals };
 };
 
 /**
@@ -711,12 +790,19 @@ export const findMemories = (
     withPassages: boolean;
   },
   way: WayRunner
-): Pick<Finding, "subjects" | "memories"> => {
+): Pick<Finding, "subjects" | "otherSubjects" | "memories"> => {
   const search = () => {
-    const named = namedSubjects(sql, question, reader, at, links);
-    return byEntities(sql, named, words, reader, at, used);
+    const linking = reader.person === null ? undefined : links;
+    const named = namedSubjects(
+      sql,
+      question,
+      reader,
+      at,
+      linking === "shared" ? undefined : linking
+    );
+    return byEntities(sql, named, words, reader, at, used, linking);
   };
-  const { subjects, entities, rivals } =
+  const { entities, rivals, ...matched } =
     question.trim() === ""
       ? { subjects: [], entities: [], rivals: [] }
       : way("entities", search);
@@ -729,7 +815,7 @@ export const findMemories = (
   const factKey = (hit: Reached) => `${hit.about}:${hit.attribute}`;
   const disputes = new Set(ranked.filter((hit) => hit.contested).map(factKey));
   return {
-    subjects,
+    ...matched,
     memories: {
       words: words.map(withContext),
       entities: entities.map(withContext),

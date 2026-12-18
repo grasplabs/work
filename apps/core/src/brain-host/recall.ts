@@ -31,7 +31,7 @@ import {
   versionKeyOf,
 } from "./access.ts";
 import type { PinnedMemory } from "./access.ts";
-import { profileFor, sharedEntityRefOf } from "./memories.ts";
+import { profileFor, sharedEntityRefPrefix } from "./memories.ts";
 import { memberGroupsOf, personReaderFor, readerFor } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import { memoryKeyOf, questionSchema, saidOf } from "./recall-contract.ts";
@@ -393,6 +393,7 @@ const sharedForTurn = async (
   return {
     ...company,
     subjects: shared.subjects,
+    otherSubjects: shared.otherSubjects,
     meaning: meaning.filter((hit) => !restricted(hit)),
     memories: kept,
   };
@@ -411,10 +412,12 @@ const findingsOf = async (
   company?: Reader
 ): Promise<Findings> => {
   const store = brain(env);
-  const found = await store.find(
-    used ? { ...request, used: used.shared } : request
-  );
   const own = ownBrainOf(env, request.reader);
+  const found = await store.find({
+    ...request,
+    ...(used && { used: used.shared }),
+    ...(own && { links: "shared" as const }),
+  });
   if (!own) {
     return [found];
   }
@@ -424,15 +427,44 @@ const findingsOf = async (
       : found;
   // Only a subject the reader actually named, as visible in this search.
   // Never send a name to the personal store or resolve a link by spelling.
-  const links = shared.subjects.map(({ entity }) => ({
-    entity,
-    identifier: sharedEntityRefOf(entity),
-  }));
+  const { otherSubjects } = shared;
   const personal = await own.find({
     ...request,
     ...(used && { used: used.own }),
-    ...(links.length === 0 ? {} : { links }),
+    links: {
+      prefix: sharedEntityRefPrefix,
+      ranked: shared.subjects.map(({ entity }) => entity),
+      others: otherSubjects ? [...otherSubjects.witnesses.keys()] : [],
+    },
   });
+  if (!otherSubjects) {
+    return [shared, personal];
+  }
+  // At most one batch, bounded by the two personal rankings. Only
+  // shared ids go back to the shared store, never a personal fact.
+  const subjects = new Map<string, string>();
+  for (const { linked } of personal.subjects) {
+    if (linked === null) {
+      continue;
+    }
+    const memory = otherSubjects.witnesses.get(linked);
+    if (memory !== undefined) {
+      subjects.set(linked, memory);
+    }
+  }
+  if (subjects.size > 0) {
+    const extra = await store.counterparts({
+      reader: request.reader,
+      at: otherSubjects.at,
+      subjects: [...subjects],
+    });
+    // A revoked witness must never leave a linked correction in the pack.
+    if (extra.subjects.length !== subjects.size) {
+      throw new Error("A name changed during recall. Try again.");
+    }
+    shared.subjects.push(...extra.subjects);
+    shared.memories.rivals.push(...extra.rivals);
+  }
   return [shared, personal];
 };
 

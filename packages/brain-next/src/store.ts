@@ -15,6 +15,7 @@ import {
   changeRequestSchema,
   confirmRequestSchema,
   contestedRequestSchema,
+  counterpartsRequestSchema,
   currentRequestSchema,
   currentRefsRequestSchema,
   contextTokensSchema,
@@ -93,6 +94,8 @@ import type {
   ConfirmRequest,
   ContestedPage,
   ContestedRequest,
+  Counterparts,
+  CounterpartsRequest,
   EntitiesRequest,
   Entity,
   EntityNamesPage,
@@ -251,6 +254,7 @@ import {
   newRecallCounts,
   recallOverviewOf,
 } from "./recall-counts.ts";
+import { counterpartsOf } from "./recall-memories.ts";
 import { find, recall } from "./recall.ts";
 import { addMemories } from "./remember.ts";
 import { isRemoved, removeSources } from "./removal.ts";
@@ -1154,6 +1158,14 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         ),
       asked.only
     );
+  }
+
+  async counterparts(request: CounterpartsRequest): Promise<Counterparts> {
+    const asked = checked(counterpartsRequestSchema, request);
+    this.#mayRead(asked.reader);
+    return (await this.#readable())
+      ? counterpartsOf(this.ctx.storage.sql, asked)
+      : { subjects: [], rivals: [] };
   }
 
   /**

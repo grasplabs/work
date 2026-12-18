@@ -260,6 +260,7 @@ describe("recall through memories", () => {
       )
     );
     const request = {
+      links: "shared" as const,
       reader: readerOf(unique("ann"), group),
       question: name,
       budget: { tokens: 20_000 },

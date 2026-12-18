@@ -513,15 +513,17 @@ export const recallRequestSchema = z
     only: z.enum(["memories", "passages"]).optional(),
     asOf: z.date().optional(),
     used: memoryUsesSchema.optional(),
-    // Direct subjects another store found for this reader. Match the
-    // local entity by its exact identifier, under the same visibility
-    // and time checks as an identifier in the question.
+    // Only a two-store search needs evidence for links. The shared
+    // search supplies the ids, the personal search matches exact refs.
     links: z
-      .array(
-        z.strictObject({ entity: entityIdSchema, identifier: identifierSchema })
-      )
-      // Each memory way can rank a different set of named subjects.
-      .max(2 * recallLimit)
+      .union([
+        z.literal("shared"),
+        z.strictObject({
+          prefix: wellFormedString().min(1).max(identifierMaxLength),
+          ranked: z.array(entityIdSchema).max(2 * recallLimit),
+          others: z.array(entityIdSchema),
+        }),
+      ])
       .optional(),
     meaning: z
       .strictObject({
@@ -703,11 +705,10 @@ export interface OrderedPassage extends FoundPassage {
  * may read, as for `recall`.
  */
 export interface Finding {
-  /**
-   * Directly named, readable subjects for a personal search. Both memory
-   * rankings can contribute up to `recallLimit` distinct subjects. Keep
-   * the evidence so a chat can recheck it even if it wasn't packed.
-   */
+  /** Names outside the shared rankings, with just their witness ids.
+   * Only a hit in the personal rankings needs the full record. */
+  otherSubjects?: { at: Date; witnesses: Map<EntityId, MemoryId> };
+  /** Readable subjects with evidence to recheck on replay. */
   subjects: {
     entity: EntityId;
     linked: EntityId | null;
@@ -3172,6 +3173,20 @@ export const packMemoryTokens = ({
     `${memory} ${source === null ? (writer ?? "") : `${source.source} ${source.version}`}`
   );
 
+/** Named subjects only the other store ranked, at the original read moment. */
+export const counterpartsRequestSchema = z.strictObject({
+  reader: readerSchema,
+  at: z.date(),
+  subjects: z
+    .array(z.tuple([entityIdSchema, memoryIdSchema]))
+    .max(2 * recallLimit),
+});
+export type CounterpartsRequest = z.infer<typeof counterpartsRequestSchema>;
+export interface Counterparts {
+  subjects: Finding["subjects"];
+  rivals: FoundMemory[];
+}
+
 /** The Brain, as its host calls it. */
 export interface Brain {
   /**
@@ -3263,6 +3278,8 @@ export interface Brain {
    * (across.ts `packAcross`): `recall` is that, over this store alone.
    */
   find: (request: RecallRequest) => Promise<Finding>;
+  /** Recheck a batch of name witnesses and read their current scalar facts. */
+  counterparts: (request: CounterpartsRequest) => Promise<Counterparts>;
   /**
    * A version of a source, current or history, whole as it was added, for
    * a reader among that version's readers and the source's current

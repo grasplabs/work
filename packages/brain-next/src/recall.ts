@@ -566,7 +566,7 @@ export const find = (
     meaning === undefined || !asks || asOf !== undefined
       ? []
       : way("meaning", () => byMeaning(sql, meaning, reader, search.withheld));
-  const { subjects, memories } = withMemories
+  const found = withMemories
     ? findMemories(
         sql,
         {
@@ -581,7 +581,7 @@ export const find = (
         way
       )
     : { subjects: [], memories: { words: [], entities: [], rivals: [] } };
-  return { ...words, ...exact, meaning: meant, subjects, memories };
+  return { ...words, ...exact, meaning: meant, ...found };
 };
 
 /**

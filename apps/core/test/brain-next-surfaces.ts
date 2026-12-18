@@ -10139,6 +10139,41 @@ export const storeProbes = {
       ),
     ];
   },
+  // Neither a hidden name nor a readable memory naming another subject
+  // can supply the evidence for a correction.
+  counterparts: async (probing) => {
+    const { reader } = probing;
+    const fixture = await recallFixture(probing);
+    const at = new Date();
+    const check = async (
+      name: string,
+      subjects: [string, string][],
+      about?: Answer["about"]
+    ) =>
+      await answer(
+        name,
+        async () => await store().counterparts({ reader, at, subjects }),
+        about
+      );
+    return [
+      await check(
+        "an unknown name",
+        [[crypto.randomUUID(), crypto.randomUUID()]],
+        "nothing"
+      ),
+      await check(
+        "hidden names",
+        [
+          [fixture.hidden, fixture.hiddenMemory],
+          [fixture.drawn, fixture.drawnMemory],
+          [fixture.seen, fixture.hiddenMemory],
+          [fixture.hidden, fixture.seenMemory],
+        ],
+        "hidden"
+      ),
+      await check("a readable name", [[fixture.seen, fixture.seenMemory]]),
+    ];
+  },
   // What recall finds before it is packed: the same questions, answered
   // as lists with their order keys, must hold no marker either.
   find: async (probing) => {
