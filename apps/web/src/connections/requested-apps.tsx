@@ -13,12 +13,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
-import {
-  Empty,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
+import { Empty, EmptyHeader, EmptyTitle } from "@grasp-os/ui/components/empty";
 import {
   Item,
   ItemActions,
@@ -44,6 +39,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Await } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
 import { formatDate, formatDayMonth } from "../format.ts";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -171,7 +167,7 @@ const RequestedList = ({ requests }: { requests: Loaded<AppRequest[]> }) => {
     return (
       <Empty size="sm">
         <EmptyHeader>
-          <EmptyMedia illustration="done" />
+          <EmptyOrb mood="done" />
           <EmptyTitle>{t`No requested apps right now.`}</EmptyTitle>
         </EmptyHeader>
       </Empty>

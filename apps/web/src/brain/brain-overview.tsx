@@ -6,7 +6,6 @@ import {
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
-  EmptyMedia,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import {
@@ -43,6 +42,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 
+import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
 import { formatDay } from "../format.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { Atlas } from "./brain-atlas.ts";
@@ -423,7 +423,7 @@ const NoMatch = ({
   return (
     <Empty>
       <EmptyHeader>
-        <EmptyMedia illustration="search" />
+        <EmptyOrb mood="search" />
         <EmptyTitle>
           <Trans comment="Use the quotation marks of your language.">
             No pages match “{query}”
@@ -530,7 +530,7 @@ export const BrainOverview = ({
       {empty ? (
         <Empty>
           <EmptyHeader>
-            <EmptyMedia illustration="nothing" />
+            <EmptyOrb mood="nothing" />
             <EmptyTitle>
               <Trans>Nothing in the Brain yet</Trans>
             </EmptyTitle>

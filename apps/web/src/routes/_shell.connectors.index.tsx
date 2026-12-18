@@ -17,7 +17,6 @@ import {
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
-  EmptyMedia,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import {
@@ -37,6 +36,7 @@ import { Await, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
 import { connectionErrorMessage } from "../connection-errors.ts";
 import { AddConnector } from "../connections/add-connector.tsx";
 import {
@@ -510,7 +510,7 @@ const NothingFound = ({
   return (
     <Empty style={styles.nothingFound}>
       <EmptyHeader>
-        <EmptyMedia illustration="search" />
+        <EmptyOrb mood="search" />
         <EmptyTitle>{t`No apps match your search`}</EmptyTitle>
         <EmptyDescription>
           {t`Ask for the app you need, and an admin can add it.`}
@@ -532,7 +532,7 @@ const NothingConnected = ({ onAll }: { onAll: () => void }) => {
   return (
     <Empty style={styles.nothingFound}>
       <EmptyHeader>
-        <EmptyMedia illustration="nothing" />
+        <EmptyOrb mood="nothing" />
         <EmptyTitle>{t`Nothing connected yet`}</EmptyTitle>
         <EmptyDescription>{t`Apps connected for you or your company show here.`}</EmptyDescription>
       </EmptyHeader>

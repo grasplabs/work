@@ -55,7 +55,6 @@ import {
   Empty,
   EmptyDescription,
   EmptyHeader,
-  EmptyMedia,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
@@ -111,6 +110,7 @@ import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent, ReactNode } from "react";
 
+import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
 import { brands } from "../connections/brands.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
@@ -2140,7 +2140,7 @@ const ShelfEmpty = ({ shelf }: { shelf: Shelf }) => {
   return (
     <Empty>
       <EmptyHeader>
-        <EmptyMedia illustration="nothing" />
+        <EmptyOrb mood="nothing" />
         <EmptyTitle level={2}>{words.title}</EmptyTitle>
         <EmptyDescription>{words.description}</EmptyDescription>
       </EmptyHeader>
