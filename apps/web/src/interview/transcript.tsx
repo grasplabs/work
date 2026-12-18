@@ -100,14 +100,13 @@ const RemoveLine = ({
 
 /**
  * The lines where they stand, each told whether it starts a turn; `saying` is the place of his line
- * as he says it. For whoever types, his newest one is what there is to answer.
+ * as he says it.
  */
 const placedOf = (
   lines: InterviewLine[],
   saying: number | null,
   replying: boolean,
-  guided: number,
-  typing: boolean
+  guided: number
 ): Placed[] =>
   lines.map((line, place) => ({
     line,
@@ -115,7 +114,6 @@ const placedOf = (
     starts: place === 0 || lines[place - 1]?.from !== line.from,
     saying: place === saying || (replying && place === lines.length - 1),
     guide: place < guided,
-    asks: typing && place === lines.length - 1 && line.from === "stephen",
   }));
 
 /** Which line he is saying now, guide first: the last of his guide while it comes in, else his line after it. */
@@ -199,7 +197,6 @@ const Rows = ({
   saying,
   replying,
   guided,
-  typing,
   onRemove,
   onEdit,
 }: {
@@ -208,12 +205,11 @@ const Rows = ({
   replying: boolean;
   /** How many lines at the top are his guide's: they can't be removed. */
   guided: number;
-  typing: boolean;
   onRemove: (place: number) => void;
   onEdit: (place: number, text: string) => void;
 }) => {
   const who = interviewerNames[useInterviewer()];
-  const placed = placedOf(lines, saying, replying, guided, typing);
+  const placed = placedOf(lines, saying, replying, guided);
   return placed.map((one) => (
     // The conversation only grows: a line's place is what it is, and core removes it by it.
     <MessageScrollerItem key={one.place} messageId={String(one.place)}>
@@ -261,13 +257,10 @@ const useShown = (lines: InterviewLine[]) => {
 };
 
 export const Transcript = ({
-  typing,
   lines,
   onRemove,
   onEdit,
 }: {
-  /** They type: his newest line is read here, and stands out. */
-  typing: boolean;
   lines: InterviewLine[];
   /** Removes the line at its place, for good. */
   onRemove: (at: number) => void;
@@ -301,7 +294,6 @@ export const Transcript = ({
                     }}
                     replying={shown.replying}
                     saying={shown.saying}
-                    typing={typing}
                   />
                 </MessageScrollerContent>
               </MessageScrollerViewport>

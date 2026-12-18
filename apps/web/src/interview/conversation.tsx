@@ -282,7 +282,6 @@ export const Conversation = ({
             update((now) => withoutLine(now, at));
             keepNow();
           }}
-          typing={typing}
         >
           {guiding ? (
             <Guide onPause={onPause} />

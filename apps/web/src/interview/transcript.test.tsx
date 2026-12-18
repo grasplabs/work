@@ -39,7 +39,6 @@ const Kept = () => {
       onRemove={(at) => {
         change(at, { text: "", removed: true });
       }}
-      typing={false}
     />
   );
 };

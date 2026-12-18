@@ -153,7 +153,6 @@ export const TalkRoom = ({
   lines,
   onEdit,
   onRemove,
-  typing,
   lit,
   clock,
   children,
@@ -162,8 +161,6 @@ export const TalkRoom = ({
   lines: InterviewLine[];
   onEdit: (at: number, text: string) => void;
   onRemove: (at: number) => void;
-  /** They type: nobody hears him, so his question is read, and stands out in the transcript. */
-  typing: boolean;
   /** Nothing dims what he says: the guide is read there. */
   lit: boolean;
   /** The minutes left; null while they don't count. */
@@ -226,7 +223,6 @@ export const TalkRoom = ({
           lines={lines}
           onEdit={onEdit}
           onRemove={onRemove}
-          typing={typing}
         />
       </div>
     </div>
