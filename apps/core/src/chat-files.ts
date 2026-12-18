@@ -8,14 +8,14 @@ import {
 } from "@grasp-os/shared/chat";
 import type { ChatFileType, ChatPictureType } from "@grasp-os/shared/chat";
 import { isExpectedError } from "@grasp-os/shared/errors";
+import { imageEnded, imageHeaderOf } from "@grasp-os/shared/image-header";
+import type { ImageHeader } from "@grasp-os/shared/image-header";
 import { log } from "@grasp-os/shared/log";
 import { uploadErrors, uploadNameSchema } from "@grasp-os/shared/uploads";
 import { z } from "zod";
 
 import { ExtractorUnavailableError, localExtractor } from "./files/extract.ts";
 import type { LocalExtractorEnv } from "./files/extract.ts";
-import { imageEnded, imageHeaderOf } from "./files/image-header.ts";
-import type { ImageHeader } from "./files/image-header.ts";
 import { hasText, signatures } from "./files/upload-checks.ts";
 
 // Reading a file attached to a chat's question (`chats.attachFile`): its
@@ -31,7 +31,7 @@ import { hasText, signatures } from "./files/upload-checks.ts";
 // model to see and the page to show again (`chatFilePath`). How that can
 // go wrong, and what stops it:
 // - A file a browser would run: an SVG with script, HTML named .png. A
-//   picture is told by its header alone (files/image-header.ts), never by
+//   picture is told by its header alone (@grasp-os/shared/image-header), never by
 //   its name: PNG, JPEG, WebP and GIF, never SVG. Anything else is read as
 //   a file by its name, which no picture's extension is.
 // - A picture large enough to hurt: refused past 5 MB, or past 8000 pixels

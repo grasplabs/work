@@ -156,6 +156,7 @@
     "./kickoff": "./src/kickoff.ts",
     "./hr": "./src/hr.ts",
     "./http": "./src/http.ts",
+    "./image-header": "./src/image-header.ts",
     "./identifier": "./src/identifier.ts",
     "./in-force": "./src/in-force.ts",
     "./held-edits": "./src/held-edits.ts",

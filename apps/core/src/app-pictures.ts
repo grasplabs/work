@@ -15,6 +15,11 @@ import {
 } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import {
+  imageAnimated,
+  imageEnded,
+  imageHeaderOf,
+} from "@grasp-os/shared/image-header";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -34,11 +39,6 @@ import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { identify } from "./auth/identity.ts";
 import { apps, appVersions } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
-import {
-  imageAnimated,
-  imageEnded,
-  imageHeaderOf,
-} from "./files/image-header.ts";
 import { routeMember } from "./staff-audit.ts";
 import { findVersion } from "./versions.ts";
 

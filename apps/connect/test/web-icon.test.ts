@@ -1,6 +1,6 @@
 // Threat model: a page chooses its icon's address and its bytes, so it may
 // name a private or metadata host, redirect there, answer with a script in an
-// SVG or never stop sending. A person signed in may ask for an address no
+// SVG, unpack to gigabytes or never stop sending. A person signed in may ask for an address no
 // search named, or pass another grant off as one. And the site asked must not
 // learn who reads.
 import { signWebGrant, signWebIcon } from "@grasp-os/shared/capability";
@@ -10,9 +10,54 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { connectWith } from "./connect.ts";
 
 const icon = "https://www.example.com/favicon.ico";
-const png = new Uint8Array([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00,
+/** A PNG's signature and the header chunk that gives its size. */
+const pngOf = (width: number, height = width) => {
+  const bytes = new Uint8Array(33);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  bytes.set(new TextEncoder().encode("IHDR"), 12);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  return bytes;
+};
+/** A bitmap's header as an ICO holds one, its height counted twice. */
+const bitmapOf = (width: number, height = width) => {
+  const view = new DataView(new ArrayBuffer(40));
+  view.setUint32(0, 40, true);
+  view.setInt32(4, width, true);
+  view.setInt32(8, height * 2, true);
+  return new Uint8Array(view.buffer);
+};
+/** An ICO of `images`, whose directory says each is 16 by 16. */
+const icoOf = (...images: Uint8Array[]) => {
+  const head = 6 + 16 * images.length;
+  const total = images.reduce((sum, { length }) => sum + length, head);
+  const bytes = new Uint8Array(total);
+  const view = new DataView(bytes.buffer);
+  view.setUint16(2, 1, true);
+  view.setUint16(4, images.length, true);
+  let at = head;
+  for (const [index, image] of images.entries()) {
+    const entry = 6 + 16 * index;
+    bytes.set([16, 16], entry);
+    view.setUint32(entry + 8, image.length, true);
+    view.setUint32(entry + 12, at, true);
+    bytes.set(image, at);
+    at += image.length;
+  }
+  return bytes;
+};
+const gif = new Uint8Array([
+  ...new TextEncoder().encode("GIF89a"),
+  16,
+  0,
+  16,
+  0,
+  0,
+  0,
+  0,
 ]);
+const png = pngOf(32);
 const cloudflare = { RUNTIME_PROFILE: "cloudflare" };
 const signed = async (url: string) =>
   await signWebIcon(env.CAPABILITY_SIGNING_KEY, url);
@@ -88,6 +133,9 @@ describe("the icon of a page a search found", () => {
       "https://[::1]/favicon.ico",
       "https://169.254.169.254/latest/meta-data",
       "https://metadata.google.internal/",
+      "https://any.metadata.goog/favicon.ico",
+      "https://acme.joingrasp.app/favicon.ico",
+      "https://app-acme.graspusercontent.com/favicon.ico",
       "data:image/png;base64,iVBORw0KGgo=",
     ];
     const answers = await Promise.all(
@@ -95,6 +143,41 @@ describe("the icon of a page a search found", () => {
     );
     expect(answers).toStrictEqual(addresses.map(() => null));
     expect(http).not.toHaveBeenCalled();
+  });
+
+  it("is drawn only if every image in it is small, whatever its directory says", async () => {
+    const connect = connectWith(cloudflare);
+    const token = await signed(icon);
+    const typeOf = async (bytes: Uint8Array<ArrayBuffer>) => {
+      const http = answering(() => new Response(bytes));
+      const found = await connect.webIcon(token);
+      http.mockRestore();
+      return found?.contentType;
+    };
+    const cutShort = icoOf(png);
+    new DataView(cutShort.buffer).setUint32(18, 5000, true);
+    const types: string[] = [];
+    for (const bytes of [
+      pngOf(1024),
+      icoOf(pngOf(256), bitmapOf(16)),
+      pngOf(16_384),
+      pngOf(16, 1025),
+      pngOf(0),
+      icoOf(bitmapOf(16), pngOf(16_384)),
+      icoOf(bitmapOf(16_384)),
+      icoOf(),
+      icoOf(gif),
+      cutShort,
+      gif,
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one site's answer at a time
+      types.push((await typeOf(bytes)) ?? "none");
+    }
+    expect(types).toStrictEqual([
+      "image/png",
+      "image/x-icon",
+      ...Array.from({ length: 9 }, () => "none"),
+    ]);
   });
 
   it("is none where the site redirects, fails, or sends an SVG, a page, too much, or nothing", async () => {

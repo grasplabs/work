@@ -248,8 +248,8 @@ export const catalogLogoPolicy = `${policy({
 
 /**
  * Whether `pathname` is where an App file's, a run file's, a Brain
- * export's, the organization's logo's, a chat's picture's, a web source's
- * icon's or an App version's picture's bytes are sent.
+ * export's, the organization's logo's, a chat's picture's or an App
+ * version's picture's bytes are sent.
  */
 const isFileContentPath = (pathname: string): boolean =>
   (pathname.startsWith(`${runFilesPath}/`) && pathname.endsWith("/content")) ||
@@ -257,7 +257,6 @@ const isFileContentPath = (pathname: string): boolean =>
   pathname === brainOwnExportPath ||
   pathname.startsWith(organizationLogoPrefix) ||
   pathname.startsWith(chatFilesPrefix) ||
-  pathname === webIconPath ||
   pathname.startsWith(appPicturesPrefix);
 
 /** Where a response is served: Grasp's own address, or an App's. */
@@ -336,13 +335,17 @@ export const setSecurityHeaders = (
     // Drawn by this origin's pages alone: no other site embeds a logo, or
     // learns from one which connectors this deployment holds.
     headers.set("cross-origin-resource-policy", "same-origin");
+  } else if (url.pathname === webIconPath) {
+    // A web source's icon (web-icons.ts): another site's bytes, an image
+    // only, held to what a catalog logo is.
+    headers.set("content-security-policy", catalogLogoPolicy);
+    headers.set("cross-origin-resource-policy", "same-origin");
   } else if (isFileContentPath(url.pathname)) {
     // A run file's or a Brain export's bytes
     // (workflows/run-file-downloads.ts, brain-next-exports.ts), always an
     // attachment, or the
     // organization's logo (organization-logo.ts), a chat's picture
-    // (chat-file-route.ts), a web source's icon (web-icons.ts) or an App
-    // version's (app-pictures.ts), an
+    // (chat-file-route.ts) or an App version's (app-pictures.ts), an
     // image only: should a
     // browser open one as a document anyway, a sandbox that runs nothing,
     // loads nothing and isn't read by another site.

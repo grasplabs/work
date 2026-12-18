@@ -1390,6 +1390,12 @@ export type ChatMessage =
       webSources?: WebSource[];
     };
 
+/** The address of a web source's icon, as core signed it (`signWebIcon`). */
+export const webIconTokenSchema = z
+  .string()
+  .max(1024)
+  .regex(/^[\w-]+\.[\w-]+$/u);
+
 /** Where core serves the icon of a web source's site. */
 export const webIconPath = "/api/web/icon";
 
@@ -1415,10 +1421,7 @@ export const webSourceSchema = z.object({
     .regex(/^w[1-9]\d*$/u)
     .optional(),
   /** Its site's icon, as core signed it, for `webIconUrl`. */
-  icon: z
-    .string()
-    .regex(/^[\w-]+\.[\w-]+$/u)
-    .optional(),
+  icon: webIconTokenSchema.optional(),
 });
 export type WebSource = z.infer<typeof webSourceSchema>;
 

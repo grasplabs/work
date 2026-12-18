@@ -414,15 +414,18 @@ describe("web search in a personal chat", () => {
         policy: served.headers.get("content-security-policy"),
         body: btoa(String.fromCodePoint(...body)),
         others: others.map(({ status }) => status),
+        missing: others[1]?.headers.get("cache-control"),
       }).toStrictEqual({
         status: 200,
         type: "image/png",
         sniffing: "nosniff",
-        caching: "private, max-age=604800",
+        caching: "private, max-age=86400",
         readBy: "same-origin",
-        policy: "default-src 'none'; sandbox",
+        policy:
+          "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; sandbox",
         body: logoDevPng,
         others: [401, 404, 404, 404, 404],
+        missing: "private, max-age=3600",
       });
       expect(JSON.stringify(chat.provider.requests)).not.toMatch(
         /favicon\.ico|"icon"/u

@@ -52,8 +52,8 @@ import type { Citation, WebPage } from "./web-citations.ts";
 // its searches found behind one quiet button at its foot. Their addresses
 // came from a successful search of this answer (web-citations.ts), so they
 // open directly. A site's icon comes through Grasp (core's web-icons.ts),
-// never from the site or an icon service: asking either would tell another
-// company who reads, or which pages the person's question led to.
+// never straight from the site or from an icon service: the site sees that
+// Grasp asked, not who reads, and no one else sees which pages were found.
 
 const HOVER = media.hover;
 
