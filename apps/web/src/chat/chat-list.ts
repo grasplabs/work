@@ -176,6 +176,8 @@ interface Watch {
   list: ChatList;
   listeners: Set<() => void>;
   stop: () => void;
+  /** First pages and removals invalidate reads backed by any chat. */
+  removals: number;
   /** Each first page counts up: a page asked for before the last is dropped. */
   started: number;
   /** What core pushed since the page being read was asked for. */
@@ -230,6 +232,7 @@ const start = (core: CoreConnection): Watch => {
     list: notLoaded,
     listeners: new Set(),
     started: 0,
+    removals: 0,
     failed: false,
     answered: Promise.withResolvers(),
     stop: () => {
@@ -243,6 +246,9 @@ const start = (core: CoreConnection): Watch => {
         return await session.chats.watchList(
           Object.assign(
             (update: ChatListUpdate) => {
+              if (update.kind === "first" || update.removed.length > 0) {
+                started.removals += 1;
+              }
               if (update.kind === "first") {
                 started.started += 1;
                 delete started.since;
@@ -372,6 +378,14 @@ export const useChatList = (): ChatList => {
   const core = useCore();
   return useSyncExternalStore(subscriberFor(core), () =>
     watch?.core === core ? watch.list : notLoaded
+  );
+};
+
+/** Invalidates chat-derived reads on a removal or a fresh list after a drop. */
+export const useChatRemovalRevision = (): number => {
+  const core = useCore();
+  return useSyncExternalStore(subscriberFor(core), () =>
+    watch?.core === core ? watch.removals : 0
   );
 };
 

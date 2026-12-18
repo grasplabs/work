@@ -62,6 +62,7 @@ import {
   sourceRemovalSchema,
   sourceIdSchema,
   sourceListRequestSchema,
+  repeatedSourcesSchema,
   aboutListRequestSchema,
   stillDeleting,
   staleProposal,
@@ -77,6 +78,7 @@ import {
 } from "./contract.ts";
 import type {
   NewEvents,
+  RepeatedSourcesRequest,
   ObservedRoutine,
   RetireWrittenRequest,
   VersionChange,
@@ -252,6 +254,7 @@ import {
 import { find, recall } from "./recall.ts";
 import { addMemories } from "./remember.ts";
 import { isRemoved, removeSources } from "./removal.ts";
+import { RepeatedSources } from "./repeated-sources.ts";
 import { checkRestore, restoreStatus, startRestore } from "./restore.ts";
 import { isRestoring } from "./restoring.ts";
 import { observedRoutines } from "./routines-observed.ts";
@@ -1407,14 +1410,35 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         personal: this.#kind.kind === "person",
         withheld,
       });
+    return await this.#readPrefixes(asked.prefixes, list);
+  }
+
+  /** Only listings that overlap a revocable source range need a live check. */
+  async #readPrefixes<T>(
+    requested: readonly string[],
+    read: (withheld?: ReadonlySet<string>) => T
+  ): Promise<T> {
     const prefixes = this.personalAccess?.prefixes ?? [];
     return prefixes.some(({ prefix }) =>
-      asked.prefixes.some(
-        (key) => key.startsWith(prefix) || prefix.startsWith(key)
-      )
+      requested.some((key) => key.startsWith(prefix) || prefix.startsWith(key))
     )
-      ? await this.#search(list)
-      : list();
+      ? await this.#search(read)
+      : read();
+  }
+
+  /** Only a person's own store can supply repeated requests. */
+  async repeatedSources(
+    request: RepeatedSourcesRequest
+  ): Promise<RepeatedSources> {
+    const asked = checked(repeatedSourcesSchema, request);
+    this.#ownOnly(asked.reader.person);
+    if (!(await this.#readable())) {
+      return new RepeatedSources();
+    }
+    return await this.#readPrefixes(
+      [asked.prefix],
+      (withheld) => new RepeatedSources(this.ctx.storage.sql, asked, withheld)
+    );
   }
 
   /**

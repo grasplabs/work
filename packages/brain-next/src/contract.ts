@@ -888,6 +888,20 @@ export interface SourceList {
   more: boolean;
 }
 
+/** One current source per group sharing the same whole text, newest first. */
+export interface RepeatedSource {
+  file: string;
+  source: string;
+  opening: string;
+  groups: number;
+}
+
+export const repeatedSourcesSchema = z.strictObject({
+  reader: personReaderSchema,
+  prefix: sourceIdSchema,
+});
+export type RepeatedSourcesRequest = z.infer<typeof repeatedSourcesSchema>;
+
 /**
  * Sources to list by what their current version is about (a person's own
  * mail or calendar sync's facts, `NewSource.about`), and who reads them:
@@ -3269,6 +3283,12 @@ export interface Brain {
    * its order, its counts and whether more follow, as if it didn't exist.
    */
   listSources: (request: SourceListRequest) => Promise<SourceList>;
+  /** One read of repeated personal requests, paged even within a large group. */
+  repeatedSources: (request: RepeatedSourcesRequest) => Promise<
+    Disposable & {
+      next: () => Promise<RepeatedSource[]>;
+    }
+  >;
   /**
    * The sources whose current version the reader may read and is about
    * what was asked (`AboutListRequest`): latest or earliest first by the

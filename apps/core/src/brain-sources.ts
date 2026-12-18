@@ -23,12 +23,7 @@ import {
   stillOpen,
 } from "./brain-hand-overs.ts";
 import type { HandOverProducer, TakenHandOver } from "./brain-hand-overs.ts";
-import {
-  chatSource,
-  chatsOf,
-  chatTurnOf,
-  runSource,
-} from "./brain-next-origins.ts";
+import { chatSource, runSource } from "./brain-next-origins.ts";
 import { queueHandOvers } from "./brain-next.ts";
 import type {
   Handed,
@@ -38,6 +33,11 @@ import type {
 } from "./brain-next.ts";
 import { holdsRunSql } from "./brain-run-access.ts";
 import { runSourceInUse } from "./brain-run-sources.ts";
+import {
+  chatsOf,
+  chatTurnOf,
+  oversizedChatQuestion,
+} from "./chat-source-keys.ts";
 import {
   brainHandOvers,
   workflowResourceRuns,
@@ -394,7 +394,7 @@ const chatTurns: OwnTurns = {
       answerId
     ),
   group: chatSource,
-  whenTooLarge: "A question asked in a chat, too large to keep.",
+  whenTooLarge: oversizedChatQuestion,
 };
 
 /** A person's direct message in a chat app, as its own object holds it now. */

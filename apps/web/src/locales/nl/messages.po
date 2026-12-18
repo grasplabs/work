@@ -353,6 +353,10 @@ msgstr "{changeCount, plural, one {# wijziging om te publiceren} other {# wijzig
 msgid "{changed, plural, one {# change only you see} other {# changes only you see}}"
 msgstr "{changed, plural, one {# wijziging die alleen jij ziet} other {# wijzigingen die alleen jij ziet}}"
 
+#: src/brain/repeated-request.tsx
+msgid "{chats, plural, one {You made this request in # private chat} other {You made this request in # private chats}}"
+msgstr "{chats, plural, one {Je deed dit verzoek in # privéchat} other {Je deed dit verzoek in # privéchats}}"
+
 #: src/agents/agent-page.tsx
 msgid "{className}, for {name}"
 msgstr "{className}, voor {name}"
@@ -8359,6 +8363,7 @@ msgid "Disconnecting… Your microphone may still be on. Wait before speaking."
 msgstr "De verbinding wordt verbroken… Je microfoon staat mogelijk nog aan. Wacht even met praten."
 
 #: src/agents/agents-off.tsx
+#: src/brain/repeated-request.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
@@ -16971,6 +16976,10 @@ msgstr "{name} openen"
 msgid "Open a link outside Grasp?"
 msgstr "Een link buiten Grasp openen?"
 
+#: src/brain/repeated-request.tsx
+msgid "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
+msgstr "Open een eerdere chat om dit verzoek opnieuw te gebruiken of vraag Grasp er een workflow van te maken."
+
 #: src/chat/approvals.tsx
 msgid "Open a web page"
 msgstr "Een webpagina openen"
@@ -16988,6 +16997,7 @@ msgid "Open as a page"
 msgstr "Openen als pagina"
 
 #: src/apps/new-app-workspace.tsx
+#: src/brain/repeated-request.tsx
 msgid "Open chat"
 msgstr "Chat openen"
 
@@ -25994,6 +26004,10 @@ msgstr "Deze stap wachtte te lang omdat er te veel andere workflowstappen liepen
 #: src/error-words.ts
 msgid "This stopped before finishing, so Grasp can't tell whether it worked. Check before you try again."
 msgstr "Dit stopte voordat het klaar was, dus Grasp weet niet of het gelukt is. Controleer het voordat je het opnieuw probeert."
+
+#: src/brain/repeated-request.tsx
+msgid "This suggestion is no longer available."
+msgstr "Deze suggestie is niet meer beschikbaar."
 
 #: src/error-words.ts
 msgid "This table has too many records to export. One export holds up to {exportMax} records."

@@ -2629,6 +2629,25 @@ export const coreProbes = {
       await change("readers it already has", { kind: "none" }, source),
     ];
   },
+  repeatedChatRequestsAs: async ({ personId }) => {
+    const read = async (person = personId) => {
+      const requests = [];
+      for await (const request of coreBrain.repeatedChatRequestsAs(
+        env,
+        person
+      )) {
+        requests.push(request);
+      }
+      return requests;
+    };
+    return [
+      await answer("the reader's own chats", async () => await read()),
+      await answer(
+        "as someone who isn't a member",
+        async () => await read(stranger())
+      ),
+    ];
+  },
   listSourcesAs: async ({ personId, hiddenVersions, markers }) => {
     const list = async (
       name: string,
@@ -10790,6 +10809,22 @@ export const storeProbes = {
     ),
     await holds("no key", ""),
   ],
+  repeatedSources: async ({ personId }) => [
+    await answer("repeated texts in the reader's own groups", async () => {
+      using sources = await personalStore(personId).repeatedSources({
+        reader: { person: personId, groups: [] },
+        prefix: "chat:",
+      });
+      return await sources.next();
+    }),
+    await answer("another person's groups", async () => {
+      using sources = await personalStore(stranger()).repeatedSources({
+        reader: { person: personId, groups: [] },
+        prefix: "chat:",
+      });
+      return await sources.next();
+    }),
+  ],
   listSources: async ({ reader, hiddenVersions, markers }) => {
     const list = async (
       name: string,
@@ -12931,6 +12966,45 @@ const onTheWire = (value: unknown): unknown => {
  * person, with what a page could send instead.
  */
 export const memoriesRpcProbes = {
+  repeatedRequest: async ({ personId }) => [
+    await answer(
+      "the reader's own request",
+      async () => await memoriesAs(personId).repeatedRequest()
+    ),
+    await answer(
+      "as someone who isn't a member",
+      async () => await memoriesAs(stranger()).repeatedRequest()
+    ),
+  ],
+  exploreRequest: async ({ personId, markers }) => [
+    await answer(
+      "someone else's key",
+      async () => await memoriesAs(personId).exploreRequest(markers.join("")),
+      "hidden"
+    ),
+    await answer(
+      "an unknown key",
+      async () =>
+        await memoriesAs(personId).exploreRequest(crypto.randomUUID()),
+      "nothing"
+    ),
+  ],
+  dismissRequest: async ({ personId, markers }) => [
+    await answer(
+      "someone else's key",
+      async () => {
+        await memoriesAs(personId).dismissRequest(markers.join(""));
+      },
+      "hidden"
+    ),
+    await answer(
+      "an unknown key",
+      async () => {
+        await memoriesAs(personId).dismissRequest(crypto.randomUUID());
+      },
+      "nothing"
+    ),
+  ],
   forget: async (probing) => {
     const { personId, markers } = probing;
     const [fixture, others] = await Promise.all([
@@ -13032,6 +13106,9 @@ export const memoriesRpcProbes = {
   }),
 } satisfies Record<
   | "forget"
+  | "repeatedRequest"
+  | "exploreRequest"
+  | "dismissRequest"
   | "ownEntity"
   | "shelf"
   | "memories"

@@ -353,6 +353,10 @@ msgstr "{changeCount, plural, one {# Änderung zu veröffentlichen} other {# Än
 msgid "{changed, plural, one {# change only you see} other {# changes only you see}}"
 msgstr "{changed, plural, one {# Änderung, die nur Sie sehen} other {# Änderungen, die nur Sie sehen}}"
 
+#: src/brain/repeated-request.tsx
+msgid "{chats, plural, one {You made this request in # private chat} other {You made this request in # private chats}}"
+msgstr "{chats, plural, one {Sie haben diese Anfrage in # privaten Chat gestellt} other {Sie haben diese Anfrage in # privaten Chats gestellt}}"
+
 #: src/agents/agent-page.tsx
 msgid "{className}, for {name}"
 msgstr "{className}, für {name}"
@@ -8359,6 +8363,7 @@ msgid "Disconnecting… Your microphone may still be on. Wait before speaking."
 msgstr "Verbindung wird getrennt… Dein Mikrofon ist möglicherweise noch an. Warte bitte mit dem Sprechen."
 
 #: src/agents/agents-off.tsx
+#: src/brain/repeated-request.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
@@ -16971,6 +16976,10 @@ msgstr "{name} öffnen"
 msgid "Open a link outside Grasp?"
 msgstr "Einen Link außerhalb von Grasp öffnen?"
 
+#: src/brain/repeated-request.tsx
+msgid "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
+msgstr "Öffne einen früheren Chat, um diese Anfrage erneut zu verwenden, oder bitte Grasp, einen Workflow daraus zu erstellen."
+
 #: src/chat/approvals.tsx
 msgid "Open a web page"
 msgstr "Eine Webseite öffnen"
@@ -16988,6 +16997,7 @@ msgid "Open as a page"
 msgstr "Als Seite öffnen"
 
 #: src/apps/new-app-workspace.tsx
+#: src/brain/repeated-request.tsx
 msgid "Open chat"
 msgstr "Chat öffnen"
 
@@ -25994,6 +26004,10 @@ msgstr "Dieser Schritt hat zu lange gewartet, weil zu viele andere Workflow-Schr
 #: src/error-words.ts
 msgid "This stopped before finishing, so Grasp can't tell whether it worked. Check before you try again."
 msgstr "Das wurde vor dem Ende unterbrochen, daher weiß Grasp nicht, ob es geklappt hat. Prüfen Sie das, bevor Sie es erneut versuchen."
+
+#: src/brain/repeated-request.tsx
+msgid "This suggestion is no longer available."
+msgstr "Dieser Vorschlag ist nicht mehr verfügbar."
 
 #: src/error-words.ts
 msgid "This table has too many records to export. One export holds up to {exportMax} records."

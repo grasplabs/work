@@ -353,6 +353,10 @@ msgstr "{changeCount, plural, one {# cambio por publicar} other {# cambios por p
 msgid "{changed, plural, one {# change only you see} other {# changes only you see}}"
 msgstr "{changed, plural, one {# cambio que solo ves tú} other {# cambios que solo ves tú}}"
 
+#: src/brain/repeated-request.tsx
+msgid "{chats, plural, one {You made this request in # private chat} other {You made this request in # private chats}}"
+msgstr "{chats, plural, one {Hiciste esta solicitud en # chat privado} other {Hiciste esta solicitud en # chats privados}}"
+
 #: src/agents/agent-page.tsx
 msgid "{className}, for {name}"
 msgstr "{className}, para {name}"
@@ -8359,6 +8363,7 @@ msgid "Disconnecting… Your microphone may still be on. Wait before speaking."
 msgstr "Desconectando… El micrófono podría seguir encendido. Espera antes de hablar."
 
 #: src/agents/agents-off.tsx
+#: src/brain/repeated-request.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
@@ -16971,6 +16976,10 @@ msgstr "Abrir {name}"
 msgid "Open a link outside Grasp?"
 msgstr "¿Abrir un enlace fuera de Grasp?"
 
+#: src/brain/repeated-request.tsx
+msgid "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
+msgstr "Abre un chat anterior para reutilizar esta solicitud o pídele a Grasp que la convierta en un flujo de trabajo."
+
 #: src/chat/approvals.tsx
 msgid "Open a web page"
 msgstr "Abrir una página web"
@@ -16988,6 +16997,7 @@ msgid "Open as a page"
 msgstr "Abrir como página"
 
 #: src/apps/new-app-workspace.tsx
+#: src/brain/repeated-request.tsx
 msgid "Open chat"
 msgstr "Abrir el chat"
 
@@ -25994,6 +26004,10 @@ msgstr "Este paso esperó demasiado porque había demasiados pasos de otros fluj
 #: src/error-words.ts
 msgid "This stopped before finishing, so Grasp can't tell whether it worked. Check before you try again."
 msgstr "Esto se detuvo antes de terminar, así que Grasp no sabe si funcionó. Compruébalo antes de volver a intentarlo."
+
+#: src/brain/repeated-request.tsx
+msgid "This suggestion is no longer available."
+msgstr "Esta sugerencia ya no está disponible."
 
 #: src/error-words.ts
 msgid "This table has too many records to export. One export holds up to {exportMax} records."
