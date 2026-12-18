@@ -655,10 +655,6 @@ msgstr "{count, plural, one {# gebeurtenis laten vallen van een verbinding die w
 msgid "{count, plural, one {Fine-tune # action} other {Fine-tune # actions}}"
 msgstr "{count, plural, one {# actie fijnafstemmen} other {# acties fijnafstemmen}}"
 
-#: src/brain/skill-doc-dialog.tsx
-msgid "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
-msgstr "{count, plural, one {Uit je laatste run van {workflow}, versie {version}, die slaagde op {ended}.} other {Uit je laatste # runs van {workflow}, versie {version}, die allemaal slaagden, de laatste op {ended}.}}"
-
 #: src/activity/audit-words.ts
 msgid "{count, plural, one {Gave up handing # event to waiting runs a day after it came} other {Gave up handing # events to waiting runs a day after they came}}"
 msgstr "{count, plural, one {Gestopt met het doorgeven van # gebeurtenis aan wachtende runs, een dag nadat die binnenkwam} other {Gestopt met het doorgeven van # gebeurtenissen aan wachtende runs, een dag nadat ze binnenkwamen}}"
@@ -734,6 +730,10 @@ msgstr "{count, plural, one {# bestand schrijven} other {# bestanden schrijven}}
 #: src/chat/thread.tsx
 msgid "{count, plural, one {Wrote # file} other {Wrote # files}}"
 msgstr "{count, plural, one {# bestand geschreven} other {# bestanden geschreven}}"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "{count, plural, one {You completed a run of {workflow}, version {version}, on {ended}.} other {You completed # runs of {workflow}, version {version}. The last of these finished on {ended}.}}"
+msgstr "{count, plural, one {Je hebt op {ended} een run van {workflow}, versie {version}, afgerond.} other {Je hebt # runs van {workflow}, versie {version}, afgerond. De laatste daarvan eindigde op {ended}.}}"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, other {# not counted yet}}"
@@ -25048,6 +25048,10 @@ msgstr "Dit komt nog niet door de controle"
 #: src/error-words.ts
 msgid "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it."
 msgstr "Dit werkt niet in een preview: die kan geen koppelingen, andere apps, workflows of het Brain gebruiken. Publiceer de app om het te proberen."
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "This draft uses the available results. Adding it saves these instructions as a private skill, even if you lose access to the runs or they are deleted."
+msgstr "Dit concept is gebaseerd op de beschikbare resultaten. Als je het toevoegt, blijven deze instructies bewaard als privéskill, ook als je geen toegang meer hebt tot de runs of als ze worden verwijderd."
 
 #: src/workflows/workflow-flow.tsx
 msgid "This draft was made by an older version of Grasp, so it now starts from an empty workflow. Ask Grasp in the chat to build it again."

@@ -64,6 +64,7 @@ import {
   sourceListRequestSchema,
   aboutListRequestSchema,
   stillDeleting,
+  staleProposal,
   storeErased as erasedWhole,
   storeKindOf,
   vectorModelNameOf,
@@ -257,6 +258,7 @@ import { observedRoutines } from "./routines-observed.ts";
 import {
   enqueueProposal,
   listProposals,
+  requireOpenProposal,
   settleProposal,
 } from "./skill-proposals.ts";
 import {
@@ -2484,8 +2486,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * store.
    */
   async proposeSkill(request: ProposalRequest): Promise<void> {
-    const { person, ...asked } = checked(proposalRequestSchema, request);
-    this.#ownOnly(person);
+    const asked = checked(proposalRequestSchema, request);
+    this.#ownOnly(asked.person);
     await this.#changing(async () => {
       await this.#readyToWrite();
       enqueueProposal(this.ctx.storage, asked);
@@ -2510,14 +2512,44 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * Settles one of this person's proposals as they chose: its key alone is
    * kept, so nothing is drafted under it again. Only for that person.
    */
-  async settleSkillProposal(request: ProposalSettle): Promise<void> {
-    const { person, ...asked } = checked(proposalSettleSchema, request);
+  async settleSkillProposal(
+    request: ProposalSettle
+  ): Promise<AddedVersion | null> {
+    const { person, draft, add } = checked(proposalSettleSchema, request);
     this.#ownOnly(person);
     if (!(await this.#readable())) {
-      return;
+      throw new Error(staleProposal);
     }
-    this.ctx.storage.transactionSync(() => {
-      settleProposal(this.ctx.storage.sql, asked);
+    const settle = () => {
+      settleProposal(this.ctx.storage.sql, person, draft);
+    };
+    if (add === undefined) {
+      this.ctx.storage.transactionSync(settle);
+      return null;
+    }
+    return await this.#changing(async () => {
+      await this.#readyToWrite();
+      requireOpenProposal(this.ctx.storage.sql, person, draft);
+      const checkAccess = async () => {
+        const withheld = await this.#withheld(
+          draft.restsOn.map(({ source }) => source)
+        );
+        if (withheld.size > 0) {
+          throw new Error(staleProposal);
+        }
+      };
+      return await this.#unlessErasedMeanwhile(
+        async () =>
+          await addVersion(
+            this.#sources,
+            {
+              ...add,
+              text: draft.text,
+              access: { kind: "owner", person },
+            },
+            { indexed: false, proposal: { checkAccess, settle } }
+          )
+      );
     });
   }
 
