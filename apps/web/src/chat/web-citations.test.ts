@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { citedAnswer, webPagesOf } from "./web-citations.ts";
-import type { WebPage } from "./web-citations.ts";
+import { citedAnswer, webPagesOf, withAddresses } from "./web-citations.ts";
+import type { FoundPages, WebPage } from "./web-citations.ts";
 
 // How an answer's links to the pages its search found are drawn: `[](<…>)`
 // is a number alone.
@@ -16,13 +16,19 @@ const rutte: WebPage = {
   url: "https://en.wikipedia.org/wiki/Mark_Rutte_(NATO)?a=1&amp;b=2",
   host: "en.wikipedia.org",
 };
-const pages = new Map([nato, rutte].map((page) => [page.url, page]));
+const found: FoundPages = {
+  pages: new Map([nato, rutte].map((page) => [page.url, page])),
+  ids: new Map([
+    ["w1", nato.url],
+    ["w12", rutte.url],
+  ]),
+};
 const natoLink = `[NATO](${nato.url})`;
 const natoNumber = `[](<${nato.url}>)`;
 const rutteLink = String.raw`(<https://en.wikipedia.org/wiki/Mark_Rutte_(NATO)?a=1\&amp;b=2>)`;
 
 const drawn = (body: string, writing = false) =>
-  citedAnswer(body, pages, writing).text;
+  citedAnswer(body, found, writing).text;
 
 describe(citedAnswer, () => {
   it("draws a link that only names its page as its number", () => {
@@ -67,7 +73,7 @@ describe(citedAnswer, () => {
 
   it("excludes reference definitions from plain loading words so raw URLs never flash", () => {
     const body = `They met ([1][n]).\n\n[n]: ${nato.url}`;
-    expect(citedAnswer(body, pages, false).words).toBe("They met .");
+    expect(citedAnswer(body, found, false).words).toBe("They met .");
   });
 
   it.each([
@@ -100,7 +106,7 @@ describe(citedAnswer, () => {
     "The [source](URL) says so.",
   ])("leaves out no claim, amount or date: %s", (sentence) => {
     const body = sentence.replaceAll("URL", nato.url);
-    expect(citedAnswer(body, pages, false).text).toBe(body);
+    expect(citedAnswer(body, found, false).text).toBe(body);
   });
 
   it("keeps words that are the answer's own", () => {
@@ -118,7 +124,7 @@ describe(citedAnswer, () => {
   it("numbers each page once, in the order the answer first links to it", () => {
     const { citations } = citedAnswer(
       `[Rutte]${rutteLink} ${natoLink} [Mark]${rutteLink}`,
-      pages,
+      found,
       false
     );
     expect(
@@ -145,6 +151,11 @@ describe(citedAnswer, () => {
     `It rose <https://www.nato.int/news/1`,
     `It rose https:`,
     `It rose http`,
+    "It rose [1](w",
+    "It rose [1](w1",
+    "It rose [1](w1)",
+    "It rose ([1](<w1",
+    "It rose [1](w1), [2](w",
   ])("holds an unfinished citation back whole: %s", (body) => {
     expect(drawn(body, true)).toBe("It rose ");
   });
@@ -155,6 +166,59 @@ describe(citedAnswer, () => {
     );
   });
 
+  it("reads a short ID as the address of the page it names", () => {
+    expect(
+      [
+        "They met [1](w1).",
+        `They met [1](w1), [2]${rutteLink}.`,
+        "They met ([NATO](<w1>)) and [it went *well*](w1 'NATO').",
+        "They met ([1][n]).\n\n[n]: w1",
+        "| They met [Rutte](w12) |",
+      ].map((body) => drawn(body))
+    ).toStrictEqual([
+      `They met ${natoNumber}.`,
+      `They met ${natoNumber} []${rutteLink}.`,
+      `They met ${natoNumber} and [it went *well*](${nato.url} 'NATO').`,
+      `They met ${natoNumber}.\n\n[n]: ${nato.url}`,
+      `| They met [Rutte]${rutteLink} |`,
+    ]);
+  });
+
+  it.each([
+    ["It rose to 20 [1](w99).", String.raw`It rose to 20 \[1\].`],
+    ["It cost €[70](w99).", "It cost €70."],
+    ["It [went *well*](w99).", "It went *well*."],
+    ["They met ([NATO][n]).\n\n[n]: w99", "They met (NATO).\n\n"],
+  ])("leaves a link by an ID no page has as its words: %s", (body, words) => {
+    const none = { pages: new Map(), ids: new Map() };
+    expect([
+      drawn(body),
+      citedAnswer(body, none, false).text,
+      withAddresses(body, found.ids),
+    ]).toStrictEqual([words, words, words]);
+  });
+
+  it("copies a link by a short ID with its page's address, and nothing else changed", () => {
+    expect(
+      withAddresses(
+        `[1](w1) [label](w1 "NATO") [a][1] [2](${rutte.url}) [docs](https://x.org/w1) w1 (w1) \`[1](w1)\`\n\n[1]: w1\n[2]: <w12>`,
+        found.ids
+      )
+    ).toBe(
+      `[1](${nato.url}) [label](${nato.url} "NATO") [a][1] [2](${rutte.url}) [docs](https://x.org/w1) w1 (w1) \`[1](w1)\`\n\n[1]: ${nato.url}\n[2]: ${rutteLink.slice(1, -1)}`
+    );
+  });
+
+  it("never shows a short ID while Markdown can't be drawn yet", () => {
+    expect(
+      citedAnswer(
+        "They met [1](w1), [well](w1) ([1][n]).\n\n[n]: w1",
+        found,
+        false
+      ).words
+    ).toBe("They met , well .");
+  });
+
   it("shows a link no search found once it is whole", () => {
     const body =
       "See [the docs](https://docs.example.com/) and https://x.org/ for";
@@ -162,7 +226,7 @@ describe(citedAnswer, () => {
   });
 
   it("never takes back what it showed of an answer still being written", () => {
-    const body = `They met (${natoLink}). ${natoLink} said [it went well](${nato.url}). [NATO](${nato.url}), [1](${nato.url})\n\nThe rise was ([20%](${nato.url})), or **[2](${nato.url})** points [2]${rutteLink}; see ${nato.url} (https://www.nato.int/news/1) or [[1](${nato.url})].\n\n- [ ] More [notes] follow (soon).`;
+    const body = `They met [1](w1), [2](w12). It rose to 20 [3](w99), [so](w1) they said. They met (${natoLink}). ${natoLink} said [it went well](${nato.url}). [NATO](${nato.url}), [1](${nato.url})\n\nThe rise was ([20%](${nato.url})), or **[2](${nato.url})** points [2]${rutteLink}; see ${nato.url} (https://www.nato.int/news/1) or [[1](${nato.url})].\n\n- [ ] More [notes] follow (soon).`;
     const steps = Array.from({ length: body.length + 1 }, (_, length) =>
       drawn(body.slice(0, length), true)
     );
@@ -180,20 +244,51 @@ const search = (id: number, callId: string) => ({
   code: [],
   tools: [{ callId, tool: "webSearch", codeBefore: 0, input: {} }],
 });
-const result = (id: number, callId: string, failed = false): Result => ({
+const result = (
+  id: number,
+  callId: string,
+  failed = false,
+  webSources: WebPage[] = [{ ...nato, id: "w1" }]
+): Result => ({
   id,
   role: "result",
   callId,
   text: "{}",
   failed,
   at: "2026-12-17T09:00:00.000Z",
-  webSources: [nato],
+  webSources,
 });
 
 describe(webPagesOf, () => {
+  it("names each page by every short ID its searches gave it, and none by an ID two pages share", () => {
+    const { pages, ids } = webPagesOf(
+      [search(1, "a"), search(3, "b")],
+      [
+        result(2, "a", false, [
+          { ...nato, id: "w1" },
+          { ...rutte, id: "w2" },
+          { ...nato, url: "http://nato.int/", id: "w3" },
+          { ...nato, id: "w04" },
+        ]),
+        result(4, "b", false, [
+          { ...nato, id: "w1" },
+          { ...nato, id: "w2" },
+          { ...rutte, id: "w3" },
+          { ...rutte, id: "w5" },
+        ]),
+      ]
+    );
+
+    expect([...pages.keys()]).toStrictEqual([nato.url, rutte.url]);
+    expect([...ids]).toStrictEqual([
+      ["w1", nato.url],
+      ["w5", rutte.url],
+    ]);
+  });
+
   it("takes the pages of a search that succeeded", () => {
     expect([
-      ...webPagesOf([search(1, "a")], [result(2, "a")]).keys(),
+      ...webPagesOf([search(1, "a")], [result(2, "a")]).pages.keys(),
     ]).toStrictEqual([nato.url]);
   });
 
@@ -212,6 +307,9 @@ describe(webPagesOf, () => {
     ],
     ["two calls by one ID", [search(1, "a"), search(3, "a")], [result(4, "a")]],
   ])("takes none of %s", (_, replies, results) => {
-    expect(webPagesOf(replies, results).size).toBe(0);
+    expect(webPagesOf(replies, results)).toStrictEqual({
+      pages: new Map(),
+      ids: new Map(),
+    });
   });
 });

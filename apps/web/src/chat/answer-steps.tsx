@@ -678,10 +678,12 @@ const WorkLines = ({
 };
 
 /** The step an answer is at: it works on it now. */
-export const stepAtWork = (work: readonly AnswerWork[]): string | undefined => {
+export const stepAtWork = (
+  work: readonly AnswerWork[]
+): AnswerStep | undefined => {
   for (const each of work) {
     if (each.kind === "step" && stepWorking(each.step.status)) {
-      return each.step.active;
+      return each.step;
     }
   }
   return undefined;

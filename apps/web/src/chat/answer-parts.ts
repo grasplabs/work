@@ -25,6 +25,8 @@ export interface AnswerStep {
   label: string;
   /** What it does while it works: the line over the steps says it. */
   active: string;
+  /** The same in fewer words, where the line over the steps has no room for all of it. */
+  now?: string;
   status: StepStatus;
   /** What ran: a code step, or a tool. */
   from: "code" | "tool";

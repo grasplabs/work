@@ -1327,6 +1327,7 @@ export type ChatMessage =
         host: string;
         excerpt?: string | undefined;
         publishedAt?: string | undefined;
+        id?: string | undefined;
       }[];
     };
 

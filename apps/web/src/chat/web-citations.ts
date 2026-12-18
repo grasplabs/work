@@ -4,7 +4,9 @@ import type { MarkdownRoot } from "@grasp-os/ui/components/markdown";
 
 // An answer's links to the pages its web searches found, as numbered
 // citations. Only an exact address a successful search of this answer gave
-// back counts; every other link stays Grasp's ordinary one (answer-words.tsx).
+// back counts, or the short ID it gave that page ("w1"), which is put back to
+// the address first; every other link stays Grasp's ordinary one
+// (answer-words.tsx).
 
 type Result = Extract<ChatMessage, { role: "result" }>;
 type Answer = Extract<ChatMessage, { role: "assistant" }>;
@@ -35,18 +37,30 @@ export interface CitedAnswer {
   citations: ReadonlyMap<string, Citation>;
 }
 
+/** What the web searches of one answer found. */
+export interface FoundPages {
+  /** Each page once, by address. */
+  pages: ReadonlyMap<string, WebPage>;
+  /** The address of the one page each short ID names. */
+  ids: ReadonlyMap<string, string>;
+}
+
+/** A page's short ID, as a search gives it and a link names it. */
+const shortId = /^w[1-9]\d*$/u;
+
 /**
- * The pages the web searches of one answer found, each once, by address.
- * `replies` and `results` are that answer's alone: a model may use a call's
- * ID again in a later turn, and what that call found is no source of this
- * one. A result counts only after the one reply that called it; where an ID
- * names two calls or two results, neither can be told apart, so neither does.
+ * What the web searches of one answer found, in order, a page once for each
+ * time. `replies` and `results` are that answer's alone: a model may use a
+ * call's ID again in a later turn, and what that call found is no source of
+ * this one. A result counts only after the one reply that called it; where an
+ * ID names two calls or two results, neither can be told apart, so neither
+ * does.
  */
-export const webPagesOf = (
+const foundBy = (
   replies: readonly Pick<Answer, "id" | "tools" | "code">[],
   results: readonly Result[]
-): ReadonlyMap<string, WebPage> => {
-  const pages = new Map<string, WebPage>();
+): WebPage[] => {
+  const found: WebPage[] = [];
   const called = replies.flatMap(({ tools, code }) =>
     [...tools, ...code].map(({ callId }) => callId)
   );
@@ -66,14 +80,41 @@ export const webPagesOf = (
       ) {
         continue;
       }
-      for (const page of result.webSources ?? []) {
-        if (!pages.has(page.url) && page.url.startsWith("https://")) {
-          pages.set(page.url, page);
-        }
-      }
+      found.push(...(result.webSources ?? []));
     }
   }
-  return pages;
+  return found;
+};
+
+/**
+ * The pages the web searches of one answer found (`foundBy`), each once, and
+ * their short IDs. An ID that two pages share names neither.
+ */
+export const webPagesOf = (
+  replies: readonly Pick<Answer, "id" | "tools" | "code">[],
+  results: readonly Result[]
+): FoundPages => {
+  const pages = new Map<string, WebPage>();
+  const ids = new Map<string, string>();
+  const shared = new Set<string>();
+  for (const page of foundBy(replies, results)) {
+    const { id = "", url } = page;
+    if (shortId.test(id)) {
+      if ((ids.get(id) ?? url) !== url) {
+        shared.add(id);
+      }
+      ids.set(id, url);
+    }
+    if (!pages.has(url) && url.startsWith("https://")) {
+      pages.set(url, page);
+    }
+  }
+  return {
+    pages,
+    ids: new Map(
+      [...ids].filter(([id, url]) => !shared.has(id) && pages.has(url))
+    ),
+  };
 };
 
 /** A link to a page, where it stands in the answer's Markdown. */
@@ -94,16 +135,20 @@ const wordsOf = (node: Node): string => {
   return "value" in node ? node.value : "";
 };
 
-/** The answer's links to `pages`, as Markdown reads them: not its code, pictures or unused definitions. */
-const linksTo = (
-  body: string,
-  pages: ReadonlyMap<string, WebPage>
-): PageLink[] => {
+type LinkNode = Extract<Node, { type: "link" | "linkReference" }>;
+type DefinitionNode = Extract<Node, { type: "definition" }>;
+
+/** The answer's links and definitions, as Markdown reads them: not its code or pictures. */
+const linksOf = (body: string) => {
   const addresses = new Map<string, string>();
-  const links: { node: Node; url: () => string | undefined }[] = [];
+  const definitions: DefinitionNode[] = [];
+  const links: { node: LinkNode; url: () => string | undefined }[] = [];
   const visit = (node: Node) => {
-    if (node.type === "definition" && !addresses.has(node.identifier)) {
-      addresses.set(node.identifier, node.url);
+    if (node.type === "definition") {
+      definitions.push(node);
+      if (!addresses.has(node.identifier)) {
+        addresses.set(node.identifier, node.url);
+      }
     } else if (node.type === "link") {
       links.push({ node, url: () => node.url });
     } else if (node.type === "linkReference") {
@@ -116,7 +161,15 @@ const linksTo = (
     }
   };
   visit(parseMarkdown(body));
-  return links.flatMap(({ node, url }) => {
+  return { definitions, links };
+};
+
+/** The answer's links to `pages`. */
+const linksTo = (
+  body: string,
+  pages: ReadonlyMap<string, WebPage>
+): PageLink[] =>
+  linksOf(body).links.flatMap(({ node, url }) => {
     const page = pages.get(url() ?? "");
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
@@ -124,7 +177,6 @@ const linksTo = (
       ? []
       : [{ start, end, words: wordsOf(node), page }];
   });
-};
 
 /** Words as they are compared: letters and digits alone. */
 const plain = (words: string): string =>
@@ -138,6 +190,8 @@ const namesPage = (words: string, page: WebPage): boolean => {
   );
 };
 
+/** How far round a link is looked: a mark, what closes after it, and a space or two. */
+const near = 16;
 /** A number in brackets of its own, as only a citation is written: "[1]". */
 const bracketedNumber = /^\[\d{1,3}\]$/u;
 /** A number alone: a citation, or an amount the answer states. */
@@ -161,7 +215,7 @@ const valueBefore = /(?:(?:^|[\n|])[ \t>*_-]*|[:=][ \t*_]*)$/u;
  */
 const citesByNumber = (
   words: string,
-  number: number,
+  number: number | undefined,
   before: string,
   after: string
 ): boolean => {
@@ -176,6 +230,93 @@ const citesByNumber = (
       !wordAfter.test(after) &&
       !valueBefore.test(before))
   );
+};
+
+/** An address a link can lead to as it stands; any other goes in angle brackets. */
+const plainAddress = /^[^\s\p{Cc}()<>\\|;]+$/u;
+
+/** An address in angle brackets, which Markdown reads back as it is. */
+const angled = (url: string): string =>
+  `<${url.replaceAll(/[\\<>&|]/gu, String.raw`\$&`)}>`;
+
+/** Whether a body may link by a short ID, its last one perhaps still coming. */
+const mayNameById = /\](?:\(|:)\s*<?w(?:[1-9]|$)/u;
+/** Where a link or a definition leads, when that is a short ID. */
+const idInLink = /^\]\(\s*<?w[1-9]\d*>?/u;
+const idInDefinition = /\]:\s*<?w[1-9]\d*>?/u;
+
+/**
+ * `body` with the address of its page wherever a link leads to a short ID, as
+ * it is drawn and copied. Where the ID names no page of `ids`, the link is its
+ * words alone, a bare citation mark in brackets so it is taken for no amount.
+ */
+export const withAddresses = (body: string, ids: FoundPages["ids"]): string => {
+  if (!mayNameById.test(body)) {
+    return body;
+  }
+  const { definitions, links } = linksOf(body);
+  const edits: { start: number; end: number; text: string }[] = [];
+  const replace = (
+    node: LinkNode | DefinitionNode,
+    textOf: (start: number, end: number) => string
+  ) => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start !== undefined && end !== undefined) {
+      edits.push({ start, end, text: textOf(start, end) });
+    }
+  };
+  const addressOf = (id: string): string | undefined => {
+    const url = ids.get(id);
+    return url === undefined || plainAddress.test(url) ? url : angled(url);
+  };
+  for (const node of definitions) {
+    if (shortId.test(node.url)) {
+      const address = addressOf(node.url);
+      replace(node, (start, end) =>
+        address === undefined
+          ? ""
+          : body
+              .slice(start, end)
+              .replace(idInDefinition, () => `]: ${address}`)
+      );
+    }
+  }
+  for (const { node, url } of links) {
+    const id = url() ?? "";
+    const address = addressOf(id);
+    // A reference to a page is put right by its definition.
+    if (shortId.test(id) && (address === undefined || node.type === "link")) {
+      replace(node, (start, end) => {
+        const from = node.children.at(0)?.position?.start.offset ?? start + 1;
+        const to = node.children.at(-1)?.position?.end.offset ?? start + 1;
+        if (address !== undefined) {
+          const leads = body.slice(to, end);
+          return (
+            body.slice(start, to) +
+            leads.replace(idInLink, () => `](${address}`)
+          );
+        }
+        const words = wordsOf(node).trim();
+        return loneNumber.test(words) &&
+          citesByNumber(
+            words,
+            undefined,
+            body.slice(Math.max(0, start - near), start),
+            body.slice(end, end + near)
+          )
+          ? String.raw`\[${words}\]`
+          : body.slice(from, to);
+      });
+    }
+  }
+  let text = "";
+  let from = 0;
+  for (const edit of edits.toSorted((a, b) => a.start - b.start)) {
+    text += body.slice(from, edit.start) + edit.text;
+    from = edit.end;
+  }
+  return text + body.slice(from);
 };
 
 /** Words for a kind of page, which with its site's name only say what it is. */
@@ -216,8 +357,6 @@ const between = /^[ \t]*[,;]?[ \t]*$/u;
 const sentenceEnd = /[.!?…][\p{Pe}\p{Pf}"'*_]*[ \t]*$/u;
 /** Nothing more on the line, or in the table's cell. */
 const lineEnd = /^[ \t]*(?:[\n|]|$)/u;
-/** As far as either looks: a mark, what closes after it, and a space or two. */
-const near = 16;
 
 /** Links of one claim, side by side, up to the next words. */
 const runsOf = (body: string, links: readonly PageLink[]): PageLink[][] => {
@@ -239,8 +378,7 @@ const runsOf = (body: string, links: readonly PageLink[]): PageLink[][] => {
 };
 
 /** A link to `url` with no words of its own, which is drawn as its number alone. */
-const bare = (url: string): string =>
-  `[](<${url.replaceAll(/[\\<>&|]/gu, String.raw`\$&`)}>)`;
+const bare = (url: string): string => `[](${angled(url)})`;
 
 /** A run of links as it is drawn, and its words alone. */
 interface Redrawn {
@@ -345,17 +483,17 @@ const settled = (body: string): string => {
 /** Reference link definitions stripped from plain-text loading fallback so raw URLs never flash. */
 const definitionLine = new RegExp(`^${definition}$`, "gmu");
 
-/** The answer with its links to `pages` numbered; `writing` while more of it comes. */
+/** The answer with its links to the pages `found` numbered; `writing` while more of it comes. */
 export const citedAnswer = (
   body: string,
-  pages: ReadonlyMap<string, WebPage>,
+  { pages, ids }: FoundPages,
   writing: boolean
 ): CitedAnswer => {
   const citations = new Map<string, Citation>();
-  if (pages.size === 0) {
+  if (pages.size === 0 && !mayNameById.test(body)) {
     return { text: body, words: body, citations };
   }
-  const written = writing ? settled(body) : body;
+  const written = withAddresses(writing ? settled(body) : body, ids);
   const links = linksTo(written, pages);
   for (const { page } of links) {
     if (!citations.has(page.url)) {

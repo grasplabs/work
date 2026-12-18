@@ -124,7 +124,12 @@ import type { SourceName } from "./sources.tsx";
 import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
 import { turnsOf, workedFor } from "./turns.ts";
-import { citedAnswer, webPagesOf } from "./web-citations.ts";
+import {
+  citedAnswer,
+  siteOf,
+  webPagesOf,
+  withAddresses,
+} from "./web-citations.ts";
 import type { CitedAnswer } from "./web-citations.ts";
 import { Citations, WebSources } from "./web-sources.tsx";
 import { Working } from "./working-words.tsx";
@@ -249,15 +254,17 @@ const fieldOf = (input: Record<string, unknown>, field: string): string => {
   return typeof value === "string" ? value : "…";
 };
 
-/** What a web search looked for: one question, or the few it was split into. */
-const searchedOf = (input: Record<string, unknown>): string => {
+/** What a web search looks for: one question, or the few it was split into. */
+const queriesOf = (
+  input: Record<string, unknown>
+): readonly [string, ...string[]] => {
   const { queries } = input;
-  const asked = Array.isArray(queries)
+  const [first, ...others] = Array.isArray(queries)
     ? queries.filter(
         (query): query is string => typeof query === "string" && query !== ""
       )
     : [];
-  return asked.length === 0 ? fieldOf(input, "query") : formatList(asked);
+  return first === undefined ? [fieldOf(input, "query")] : [first, ...others];
 };
 
 /** The tools that change an App's definition. */
@@ -382,7 +389,7 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
           : t`Searching the app's files for ${text}`;
       }
       case "webSearch": {
-        const query = searchedOf(input);
+        const query = formatList(queriesOf(input));
         return done
           ? t`Searched the web for ${query}`
           : t`Searching the web for ${query}`;
@@ -598,6 +605,11 @@ const useAnswerSteps = (): ((
   const { t } = useLingui();
   const summary = useToolSummary();
   const callStep = useCallStep();
+  /** The line over the answer names a search by its first question; its step, by all of them. */
+  const searching = (input: Record<string, unknown>): string => {
+    const [query] = queriesOf(input);
+    return t`Searching the web for ${query}`;
+  };
   return (replies, writing, context) =>
     replies.map((reply, at) =>
       stepsOf(reply)
@@ -628,6 +640,9 @@ const useAnswerSteps = (): ((
               kind: toolKinds[step.call.tool] ?? "tool",
               label: summary(step.call, finished),
               active: summary(step.call, false),
+              ...(step.call.tool === "webSearch"
+                ? { now: searching(step.call.input) }
+                : {}),
               status,
               from: "tool",
               result: step.call.tool.startsWith("connections")
@@ -1578,19 +1593,60 @@ const pureThought = (
   opening: (doing === undefined || doing === "reading") && !inBrain,
 });
 
+/** The sites of the pages its last reply's web searches found, each once. */
+const sitesFound = ({ replies, results }: AnswerTurn): string[] => [
+  ...new Set(
+    [...webPagesOf(replies.slice(-1), results).pages.values()].map(siteOf)
+  ),
+];
+
+/** That Grasp reads the pages it just found, by the first of their sites. */
+const useReadingLine = (): ((sites: readonly string[]) => string) => {
+  const { t } = useLingui();
+  return (sites) => {
+    const [first = "", second = "", ...others] = sites;
+    const count = others.length;
+    if (count === 0) {
+      const sources = formatList(sites);
+      return t({
+        message: `Reading ${sources}`,
+        comment:
+          "Grasp reads the web pages it just found, before it answers; {sources} is one website, or two as a list: nato.int and nos.nl.",
+      });
+    }
+    return t({
+      message: plural(count, {
+        one: `Reading ${first}, ${second} and # more`,
+        other: `Reading ${first}, ${second} and # more`,
+      }),
+      comment:
+        "Grasp reads the web pages it just found, before it answers; {first} and {second} are websites, such as nato.int, and # is how many more websites there are.",
+    });
+  };
+};
+
 /**
  * What the line says while Grasp works: the step, check or wait it is at;
- * else the model's title for its thought; else what was asked, from the
- * first moment; else that it thinks.
+ * else the web pages it just found (`reading`); else the model's title for
+ * its thought; else what was asked, from the first moment; else that it
+ * thinks.
  */
 const workingNow = (
   work: readonly AnswerWork[],
   question: string | undefined,
-  context: AnswerContext
+  context: AnswerContext,
+  reading: string | undefined
 ): WorkingNow => {
   const step = stepAtWork(work);
-  if (step !== undefined || context.checking || context.modelWaits) {
-    return { words: step ?? context.workingLabel, says: true };
+  if (step !== undefined) {
+    const { active, now } = step;
+    return { words: now ?? active, says: true, oneLine: now !== undefined };
+  }
+  if (context.checking || context.modelWaits) {
+    return { words: context.workingLabel, says: true };
+  }
+  if (reading !== undefined) {
+    return { words: reading, says: true, oneLine: true };
   }
   const cue =
     context.thinkingOnly || context.opening
@@ -1621,13 +1677,9 @@ const useWorkOf = (): ((
 ) => WorkingOn) => {
   const askedWords = useAskedWords();
   const summary = useWorkSummary();
-  return (
-    { replies, partial, live, question },
-    context,
-    steps,
-    thinking,
-    notes
-  ) => {
+  const readingLine = useReadingLine();
+  return (turn, context, steps, thinking, notes) => {
+    const { replies, partial, live, question } = turn;
     // Each reply's work as it happened: what it thought, its steps, what it asked.
     const rounds = [
       ...replies.map((reply) => ({
@@ -1681,13 +1733,19 @@ const useWorkOf = (): ((
           context.modelWaits ||
           partial === null));
     const activity = groupActivity(work);
+    const sites = sitesFound(turn);
     return {
       work: activity,
       showSummary: hasWorkSummary(activity, durationMs, live, hasReasoning),
       line: summary(activity, durationMs),
       working:
         busy && !workWaits(work)
-          ? workingNow(work, question, context)
+          ? workingNow(
+              work,
+              question,
+              context,
+              sites.length === 0 ? undefined : readingLine(sites)
+            )
           : undefined,
     };
   };
@@ -1832,8 +1890,8 @@ const AnswerRow = ({
     context.tools,
     context.results
   );
-  const pages = webPagesOf(replies, turn.results);
-  const cited = citedAnswer(body, pages, turn.live);
+  const found = webPagesOf(replies, turn.results);
+  const cited = citedAnswer(body, found, turn.live);
   const written = copyText !== "";
   const { last, ending, status } = answerStateOf(
     turn,
@@ -1889,11 +1947,13 @@ const AnswerRow = ({
         )}
         <AnswerFoot
           at={last?.at}
-          copyText={status === "error" ? "" : copyText}
+          copyText={
+            status === "error" ? "" : withAddresses(copyText, found.ids)
+          }
           retry={retry}
         >
           {turn.live ? null : (
-            <WebSources citations={cited.citations} pages={pages} />
+            <WebSources citations={cited.citations} pages={found.pages} />
           )}
         </AnswerFoot>
       </MessageContent>
