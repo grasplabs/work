@@ -98,6 +98,8 @@ export interface AgentOrbProps {
   shadow?: boolean;
   /** A custom performance for this canvas, fixed on mount. */
   perform?: OrbPerformance;
+  /** Redraw a custom expression even when the frame clock is stopped. */
+  redrawOn?: number;
   /**
    * Alive: it breathes, blinks and looks about. Otherwise a still of its state; a change (a new
    * state, colour, turn or nod, or its stopping being alive) moves it for 300 ms, then it stands.
@@ -137,6 +139,7 @@ export const AgentOrb = ({
   room: roomy = false,
   shadow = true,
   perform,
+  redrawOn,
   live = false,
   follow = false,
   lookAt,
@@ -200,6 +203,11 @@ export const AgentOrb = ({
     orb?.levelFrom(levelOf);
   }, [orb, levelOf]);
   // A gesture each time its cue changes, after the state it goes with.
+  useEffect(() => {
+    if (redrawOn !== undefined) {
+      orb?.redraw();
+    }
+  }, [orb, redrawOn]);
   const turned = useRef(turnOn);
   useEffect(() => {
     if (orb !== null && turned.current !== turnOn) {

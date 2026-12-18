@@ -46,7 +46,10 @@ const orbSide = {
   default: "10rem",
   [low]: {
     default: "7rem",
-    "@container interview (max-height: 40rem)": "6rem",
+    "@container interview (max-height: 40rem)": {
+      default: "6rem",
+      [short]: "3rem",
+    },
   },
 };
 
@@ -77,18 +80,24 @@ const styles = stylex.create({
   // On the tray's upper edge, the edge's own hairline included: his place is the tray's, not the
   // block's, so nothing in it cuts him off.
   perch: {
-    position: { default: "static", [media.sm]: "absolute" },
-    insetBlockStart: "-1px",
-    insetInlineStart: "50%",
+    position: { default: "static", [media.sm]: "absolute", [short]: "fixed" },
+    insetBlockStart: { default: "-1px", [short]: 0 },
+    insetInlineStart: {
+      default: "50%",
+      [short]: {
+        default: `calc(21px + ${space["5"]})`,
+        [media.sm]: `calc(21px + ${space["6"]} + ${space["1"]})`,
+      },
+    },
     flexShrink: 0,
     alignSelf: "center",
     marginBlockStart: { default: "auto", [media.sm]: 0 },
-    display: { default: "block", [short]: "none" },
   },
   standing: (feet: number) => ({
     transform: {
       default: "none",
       [media.sm]: `translate(-50%, ${-100 * feet}%)`,
+      [short]: "none",
     },
   }),
   stephen: { width: orbSide, height: orbSide },
@@ -218,6 +227,7 @@ const outline = (w: number, h: number, side: number, phone: boolean) => {
 };
 
 const useCloud = () => {
+  const [streaming, setStreaming] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const cloud = useRef<HTMLDivElement>(null);
   const perch = useRef<HTMLDivElement>(null);
@@ -233,7 +243,9 @@ const useCloud = () => {
       const { origin, path } = outline(
         card.offsetWidth,
         card.offsetHeight,
-        place.offsetWidth * 0.69,
+        getComputedStyle(place).position === "fixed"
+          ? 0
+          : place.offsetWidth * 0.69,
         phone()
       );
       card.querySelector("path")?.setAttribute("d", path);
@@ -248,9 +260,11 @@ const useCloud = () => {
     let rest = 0;
     if (
       !reduced &&
+      getComputedStyle(place).position !== "fixed" &&
       place.offsetWidth > 0 &&
       typeof card.animate === "function"
     ) {
+      setStreaming(true);
       const compact = phone();
       const delay = greetingAt(compact);
       animations.push(
@@ -310,6 +324,14 @@ const useCloud = () => {
         const pause = /[.?!]$/u.test(text) && text !== "(max." ? 190 : wait;
         at += last ? 50 : pause;
       }
+      // Follow the last word's actual finish, including a throttled tab.
+      animations.at(-1)?.addEventListener(
+        "finish",
+        () => {
+          setStreaming(false);
+        },
+        { once: true }
+      );
       rest = window.setTimeout(() => {
         setSpeaking(false);
       }, at + 90);
@@ -323,7 +345,12 @@ const useCloud = () => {
       }
     };
   }, [reduced]);
-  return { cloud, perch, speaking: speaking && !reduced };
+  return {
+    cloud,
+    perch,
+    streaming: streaming && !reduced,
+    speaking: speaking && !reduced,
+  };
 };
 
 /** What the interview is, and their yes. */
@@ -348,7 +375,7 @@ export const Consent = ({
 }) => {
   const { t } = useLingui();
   useShell();
-  const { cloud, perch, speaking } = useCloud();
+  const { cloud, perch, speaking, streaming } = useCloud();
   const minutes = budgetMinutes;
   // Not the setup's "Your company": German speaks to the person interviewed with "du", to an admin with "Sie".
   const company =
@@ -426,7 +453,7 @@ to talk about your work?`.split("\n");
           </Trans>
         </div>
       </UnderTray>
-      <Actions>
+      <Actions waiting={streaming}>
         <Button onClick={onAgree} size="lg">
           {t`Let’s begin`}
         </Button>

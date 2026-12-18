@@ -1,5 +1,5 @@
 import type { Interviewer } from "@grasp-os/shared/onboarding";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -9,7 +9,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { use, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 
 import { isStill, wait } from "../onboarding/pixel-cursor.tsx";
@@ -50,9 +50,10 @@ import {
   useSaying,
 } from "./speech.ts";
 import type { Voicing } from "./speech.ts";
+import { RoomOpening } from "./stephen-spot.tsx";
 
 // The guide plays once on this device for this link, before the first question.
-// Stephen introduces himself while the letter unfolds into the answer box.
+// Stephen introduces himself after the letter unfolds into the answer box.
 // Once the box is visible, the guide highlights each available control in
 // turn (guide-light.ts). Changing language repeats the current step in it.
 // At the end he waits for "I'm ready" before starting the conversation.
@@ -212,8 +213,27 @@ const styles = stylex.create({
     color: colors.mint,
     backgroundColor: colors.dialogScrim,
   },
-  // How far along: a square for each step, in the system's pixel, the one it is on lit, at the
-  // stage's foot: he stands where he will while they talk. Not where the stage is too low for them.
+  hint: {
+    position: "absolute",
+    // Leave room for the microphone tooltip if the pointer lands on it.
+    insetBlockEnd: space["10"],
+    pointerEvents: "none",
+    insetInline: space["3"],
+    zIndex: 4,
+    width: "fit-content",
+    marginInline: "auto",
+    paddingInline: space["4"],
+    paddingBlock: space["2"],
+    backgroundColor: colors.background,
+    color: colors.foreground,
+    borderRadius: radius.xl,
+    textAlign: "center",
+    textWrap: "balance",
+    fontSize: "14px",
+    fontWeight: 500,
+    lineHeight: "20px",
+  },
+  // Progress dots fit below the hint only on a full-height desktop stage.
   steps: {
     position: "absolute",
     insetBlockEnd: space["3"],
@@ -662,6 +682,7 @@ export const Guide = ({
   onPause?: (() => void) | undefined;
 }) => {
   const { t, i18n } = useLingui();
+  const opening = use(RoomOpening);
   const words = useGuideWords(loopFirstName(), loopCompany());
   const speaker = useInterviewer();
   const bridge = t`Great, let’s get started.`;
@@ -695,20 +716,22 @@ export const Guide = ({
   return (
     <>
       {/* Again from the step it is on when the language changes, so he says it in the new one. */}
-      <Walk
-        atNow={atNow}
-        bridgeNow={bridgeNow}
-        canvas={canvas}
-        onMoved={(place) => {
-          atNow.current = place;
-          reachedThisVisit = place;
-        }}
-        key={i18n.locale}
-        paint={paint}
-        setAt={setAt}
-        speaker={speaker}
-        wordsNow={wordsNow}
-      />
+      {opening ? null : (
+        <Walk
+          atNow={atNow}
+          bridgeNow={bridgeNow}
+          canvas={canvas}
+          onMoved={(place) => {
+            atNow.current = place;
+            reachedThisVisit = place;
+          }}
+          key={i18n.locale}
+          paint={paint}
+          setAt={setAt}
+          speaker={speaker}
+          wordsNow={wordsNow}
+        />
+      )}
       <span ref={paint} {...stylex.props(styles.paint)} />
       <canvas aria-hidden="true" ref={canvas} {...stylex.props(styles.light)} />
       {/* His orb in the middle, as in the conversation after it: what he says is in the transcript.
@@ -723,20 +746,28 @@ export const Guide = ({
         pressed={pressed}
         speaking={saying !== null}
       />
-      <span {...stylex.props(visuallyHidden)}>
-        {t`Step ${step} of ${total}`}
-      </span>
-      <div aria-hidden="true" {...stylex.props(styles.steps)}>
-        {spots.map((each, place) => (
-          <span
-            key={each}
-            {...stylex.props(styles.step, place === at && styles.stepOn)}
-          />
-        ))}
-      </div>
-      <h1 aria-live="polite" key={spot} {...stylex.props(visuallyHidden)}>
-        {words[spot].shown}
-      </h1>
+      {opening ? null : (
+        <>
+          <span {...stylex.props(visuallyHidden)}>
+            {t`Step ${step} of ${total}`}
+          </span>
+          <div aria-hidden="true" {...stylex.props(styles.steps)}>
+            {spots.map((each, place) => (
+              <span
+                key={each}
+                {...stylex.props(styles.step, place === at && styles.stepOn)}
+              />
+            ))}
+          </div>
+          <h1
+            aria-live="polite"
+            key={spot}
+            {...stylex.props(offered ? visuallyHidden : [styles.hint, fadeIn])}
+          >
+            {words[spot].shown}
+          </h1>
+        </>
+      )}
     </>
   );
 };

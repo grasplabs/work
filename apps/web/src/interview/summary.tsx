@@ -6,9 +6,11 @@ import {
   duration,
   font,
   media,
+  radius,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
@@ -24,12 +26,8 @@ import { introducesSummary } from "./summary-words.ts";
 import { Title } from "./title.tsx";
 import { surface } from "./tray-styles.ts";
 
-// The one summary (the owner's ask, 2026-11-27): what Stephen says when he
-// sums the conversation up, and nothing else. It takes the tray as an open
-// notebook: at its start Stephen, its title and the promise that nothing is
-// shared yet; beside it, where the transcript was, his notes on one sheet, a
-// numbered point for each sentence, its words coming in as he says them. On
-// a phone the sheet lies under the rest, a hairline between them. A first sentence that only says a
+// A numbered card for each sentence, its words coming in as he says them.
+// A first sentence that only says a
 // summary follows is what the title says already: it isn't shown again. What
 // he says around it (that he gathers his notes, and his question at the end)
 // stays out: those are his words to them, not the summary. Once he asked,
@@ -111,23 +109,16 @@ export const summaryIn = (line: string): { from: number; to: number } => {
   return { from, to };
 };
 
-/** From this wide the notes lie beside what opens them. */
+/** Two columns once each card has room for a sentence. */
 const open = "@media (min-width: 48rem)";
 const low = "@container interview (max-height: 47.5rem)";
-const orbSide = { default: "72px", [open]: "112px", [low]: "72px" };
+const orbSide = { default: "72px", [open]: "88px", [low]: "72px" };
 
 const styles = stylex.create({
   book: {
     display: "grid",
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr)",
-      [open]: "minmax(0, 32fr) minmax(0, 68fr)",
-    },
-    gridTemplateRows: {
-      // On a low phone what opens them gives way: never a summary with no note to read.
-      default: "minmax(0, max-content) minmax(6rem, 1fr)",
-      [open]: "minmax(0, 1fr)",
-    },
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateRows: "minmax(0, max-content) minmax(6rem, 1fr)",
     gap: space["2"],
     flexGrow: 1,
     minHeight: 0,
@@ -137,18 +128,12 @@ const styles = stylex.create({
   intro: {
     position: "relative",
     display: "flex",
-    flexDirection: { default: "row", [open]: "column" },
-    alignItems: { default: "safe center", [open]: "flex-start" },
-    justifyContent: { default: "flex-start", [open]: "safe center" },
+    alignItems: "safe center",
     gap: { default: space["3"], [open]: space["4"], [low]: space["3"] },
     minHeight: 0,
     overflowY: "auto",
     paddingInline: { default: space["4"], [open]: space["6"] },
-    paddingBlock: {
-      default: space["3"],
-      [open]: space["6"],
-      [low]: space["3"],
-    },
+    paddingBlock: space["3"],
   },
   // The sphere is narrower than its box: pulled out, its edge stands over the words' own.
   stephen: { width: orbSide, height: orbSide },
@@ -156,13 +141,7 @@ const styles = stylex.create({
     flexShrink: 0,
     marginInlineStart: { default: "-11px", [open]: "-17px", [low]: "-11px" },
   },
-  // Top right beside Stephen, as on his stage; on a phone at the end of the row they stand in.
-  clock: {
-    position: { default: "static", [open]: "absolute" },
-    alignSelf: { default: "flex-start", [open]: "auto" },
-    insetBlockStart: space["5"],
-    insetInlineEnd: space["5"],
-  },
+  count: { flexShrink: 0, fontVariantNumeric: "tabular-nums" },
   words: {
     display: "flex",
     flexDirection: "column",
@@ -170,36 +149,43 @@ const styles = stylex.create({
     width: "100%",
     minWidth: 0,
   },
-  sheet: {
-    borderBlockStartWidth: size.hairline,
-    display: "flex",
-    flexDirection: "column",
-    minHeight: 0,
-    overflow: "hidden",
-  },
   // The one thing that scrolls: the notes, with his answer to a change over them.
   notes: {
     flexGrow: 1,
     minHeight: 0,
     overflowY: "auto",
-    paddingInline: { default: space["4"], [open]: space["6"] },
-    paddingBlock: space["2"],
+    overscrollBehavior: "contain",
+    paddingInline: { default: space["3"], [media.sm]: 0 },
   },
-  // More under the edge: the last lines fade out into it.
-  more: {
+  above: { maskImage: "linear-gradient(to bottom, transparent, black 1.5rem)" },
+  below: { maskImage: "linear-gradient(to top, transparent, black 1.5rem)" },
+  both: {
     maskImage:
-      "linear-gradient(to bottom, black calc(100% - 2.5rem), transparent)",
+      "linear-gradient(to bottom, transparent, black 1.5rem, black calc(100% - 1.5rem), transparent)",
   },
-  points: { margin: 0, padding: 0, listStyleType: "none" },
-  point: {
+  points: {
     display: "grid",
-    gridTemplateColumns: `${space["8"]} minmax(0, 1fr)`,
-    alignItems: "baseline",
+    minHeight: { default: 0, [open]: "100%" },
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      [open]: "repeat(2, minmax(0, 1fr))",
+    },
+    gap: space["2"],
+    margin: 0,
+    padding: 0,
+    listStyleType: "none",
+  },
+  point: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["2"],
     paddingBlock: space["4"],
+    paddingInline: space["5"],
+    backgroundColor: ground.block,
+    borderRadius: radius.lg,
     borderColor: ground.edge,
     borderStyle: "solid",
-    borderWidth: 0,
-    borderBlockStartWidth: { default: size.hairline, ":first-child": 0 },
+    borderWidth: size.hairline,
     textWrap: "pretty",
     transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
     transitionDuration: duration.ui,
@@ -257,10 +243,12 @@ const useSummaryScroll = ({
   const lastScrollTop = useRef(0);
   const lastTargetTop = useRef(0);
   const seenRound = useRef<number | null>(null);
+  const [above, setAbove] = useState(false);
   const [more, setMore] = useState(false);
 
   const measure = (): void => {
     const element = list.current;
+    setAbove(element !== null && element.scrollTop > 4);
     setMore(
       element !== null &&
         element.scrollTop + element.clientHeight < element.scrollHeight - 4
@@ -272,7 +260,7 @@ const useSummaryScroll = ({
     if (element !== null) {
       const top = element.scrollTop;
       // Scrolled up by hand: stop chasing his voice until they scroll back to the foot.
-      if (top < lastScrollTop.current - 4) {
+      if (top < lastScrollTop.current - 4 && top < lastTargetTop.current - 4) {
         follow.current = false;
       } else if (top + element.clientHeight >= element.scrollHeight - 24) {
         follow.current = true;
@@ -314,8 +302,8 @@ const useSummaryScroll = ({
         Math.min(element.scrollHeight - element.clientHeight, top)
       );
       if (
-        clamped <= lastTargetTop.current + 2 &&
-        clamped <= element.scrollTop + 2
+        Math.abs(clamped - lastTargetTop.current) <= 2 &&
+        Math.abs(clamped - element.scrollTop) <= 2
       ) {
         return;
       }
@@ -333,8 +321,14 @@ const useSummaryScroll = ({
       }
       const box = element.getBoundingClientRect();
       const rect = word.getBoundingClientRect();
-      // Keep the spoken line clear of the fade at the bottom of the list.
-      const over = rect.bottom - (box.bottom - 56);
+      // A long left card can put the first line of its neighbour above the viewport.
+      const margin = Math.max(0, (box.height - rect.height) / 2);
+      const under = rect.top - (box.top + Math.min(32, margin));
+      if (under < -4) {
+        scrollToTop(element.scrollTop + under);
+        return;
+      }
+      const over = rect.bottom - (box.bottom - Math.min(56, margin));
       if (over > 4) {
         scrollToTop(element.scrollTop + over);
       }
@@ -350,7 +344,12 @@ const useSummaryScroll = ({
     }
   }, [activeAt, asked, round, saying]);
 
-  return { list, activeWord, more, onListScroll };
+  const fade = [
+    above && styles.above,
+    more && styles.below,
+    above && more && styles.both,
+  ];
+  return { list, activeWord, fade, onListScroll };
 };
 
 /** The start index of the last spoken word inside the bullet list, or null before he starts it. */
@@ -403,7 +402,7 @@ const useNotes = (
   const activeAt = saying
     ? lastSpokenPointWord(words, points[0]?.start ?? text.length, reached)
     : null;
-  const { list, activeWord, more, onListScroll } = useSummaryScroll({
+  const { list, activeWord, fade, onListScroll } = useSummaryScroll({
     round,
     saying,
     asked,
@@ -427,7 +426,7 @@ const useNotes = (
           ))
       : text.slice(start, end).trim(),
   }));
-  return { notes, list, more, onListScroll };
+  return { notes, list, fade, onListScroll };
 };
 
 /** The title, and under it the promise; or, while they say what to change, what is heard of it. */
@@ -464,11 +463,12 @@ const SummaryCards = ({
   heard: ReactNode;
 } & WhileChanging) => {
   const { t } = useLingui();
-  const { notes, list, more, onListScroll } = useNotes(
+  const { notes, list, fade, onListScroll } = useNotes(
     summary,
     saying,
     fromOffset
   );
+  const count = notes.length;
   return (
     <section
       aria-labelledby="interview-summary"
@@ -488,48 +488,47 @@ const SummaryCards = ({
         <div {...stylex.props(styles.words)}>
           <SummaryWords heard={heard} />
         </div>
-        {clock === undefined ? null : (
-          <div {...stylex.props(styles.clock)}>{clock}</div>
-        )}
-      </div>
-      <div {...stylex.props(surface.block, styles.sheet)}>
-        <div
-          onScroll={onListScroll}
-          ref={list}
-          {...stylex.props(styles.notes, more && styles.more)}
-        >
-          {/* His answer to their change, first, where it is read before the summary it changes:
-              he didn't say the whole summary again, and below it, it went unseen. */}
-          <div aria-live="polite">
-            {summary.update === null ? null : (
-              <div {...stylex.props(styles.update, fadeIn)}>
-                <Text color="default">{summary.update}</Text>
-              </div>
-            )}
-          </div>
-          {/* Heard while he says it, read once it rests. */}
-          <ol aria-hidden={saying} {...stylex.props(styles.points)}>
-            {notes.map(({ start, seen, now, words }, at) => (
-              <li
-                key={start}
-                {...stylex.props(styles.point, !seen && styles.pointUnseen)}
-              >
-                <span
-                  aria-hidden="true"
-                  {...stylex.props(styles.number, now && styles.numberNow)}
-                >
-                  {String(at + 1).padStart(2, "0")}
-                </span>
-                <Text
-                  as="span"
-                  color={now || !saying ? "default" : "secondary"}
-                >
-                  {words}
-                </Text>
-              </li>
-            ))}
-          </ol>
+        <div {...stylex.props(styles.count)}>
+          {clock ?? (
+            <Text size="sm" color="muted">
+              {plural(count, { one: `# point`, other: `# points` })}
+            </Text>
+          )}
         </div>
+      </div>
+      <div
+        onScroll={onListScroll}
+        ref={list}
+        {...stylex.props(styles.notes, fade)}
+      >
+        {/* His answer to their change, first, where it is read before the summary it changes:
+              he didn't say the whole summary again, and below it, it went unseen. */}
+        <div aria-live="polite">
+          {summary.update === null ? null : (
+            <div {...stylex.props(styles.update, fadeIn)}>
+              <Text color="default">{summary.update}</Text>
+            </div>
+          )}
+        </div>
+        {/* Heard while he says it, read once it rests. */}
+        <ol aria-hidden={saying} {...stylex.props(styles.points)}>
+          {notes.map(({ start, seen, now, words }, at) => (
+            <li
+              key={start}
+              {...stylex.props(styles.point, !seen && styles.pointUnseen)}
+            >
+              <span
+                aria-hidden="true"
+                {...stylex.props(styles.number, now && styles.numberNow)}
+              >
+                {String(at + 1).padStart(2, "0")}
+              </span>
+              <Text as="span" color={now || !saying ? "default" : "secondary"}>
+                {words}
+              </Text>
+            </li>
+          ))}
+        </ol>
       </div>
     </section>
   );

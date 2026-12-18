@@ -16,6 +16,7 @@ import {
 
 import { LanguageStep } from "./language-step.tsx";
 import { playLetter } from "./letter.ts";
+import { standing } from "./stephen-moves.ts";
 import { StephenSpot } from "./stephen-spot.tsx";
 import { StephenStage } from "./stephen-stage.tsx";
 
@@ -170,7 +171,6 @@ describe("Stephen on his stage", () => {
   it.each([
     { sheet: "open", complete: true, width: 0 },
     { sheet: "tumble", complete: true, width: 0 },
-    { sheet: "open", complete: false, width: 5760 },
   ])(
     "keeps the answer available when $sheet has width $width and complete=$complete",
     ({ sheet, complete, width }) => {
@@ -189,6 +189,30 @@ describe("Stephen on his stage", () => {
       expect(box.style.visibility).toBe("");
     }
   );
+
+  it("holds the composer for a pending sheet and restores it if the download stalls", () => {
+    const canvas = document.createElement("canvas");
+    Reflect.set(canvas, "getContext", () => ({}));
+    const box = document.createElement("div");
+    host.append(box);
+    const pending = new Image();
+    Object.defineProperty(pending, "complete", { value: false });
+    const take = playLetter(
+      canvas,
+      box,
+      { open: pending, tumble: pending },
+      []
+    );
+    const pose = standing({
+      id: "guide",
+      rect: new DOMRect(0, 0, 100, 100),
+      size: 100,
+    });
+    expect(take?.paint(0, pose, { x: 0, y: 0 })).toBeTruthy();
+    expect(box.style.visibility).toBe("hidden");
+    expect(take?.paint(3000, pose, { x: 0, y: 0 })).toBeFalsy();
+    expect(box.style.visibility).toBe("");
+  });
 
   it("is the same one on every screen, also on one without a place for him", async () => {
     places.set("Welcome", 40).set("Guide", 300);

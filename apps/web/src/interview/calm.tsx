@@ -35,6 +35,7 @@ const styles = stylex.create({
       [short]: space["5"],
     },
   },
+  compact: { paddingBlock: space["3"], scrollPaddingBlockEnd: 0 },
   column: {
     display: "flex",
     flexDirection: "column",
@@ -60,12 +61,17 @@ const styles = stylex.create({
 /** A screen of its own: one column in one block; `wide` for one that holds a list to read. */
 export const Page = ({
   wide = false,
+  compact = false,
   children,
 }: {
   wide?: boolean;
+  compact?: boolean;
   children: ReactNode;
 }) => (
-  <div data-stephen-room="" {...stylex.props(surface.block, styles.page)}>
+  <div
+    data-stephen-room=""
+    {...stylex.props(surface.block, styles.page, compact && styles.compact)}
+  >
     <div {...stylex.props(styles.column, wide && styles.wide, fadeIn)}>
       {children}
     </div>

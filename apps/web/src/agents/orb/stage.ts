@@ -50,6 +50,7 @@ export interface OrbHandle {
   lookAt: (point: { x: number; y: number } | null) => void;
   /** Speech driven by this level, 0 to 1, asked every frame; undefined for the kit's own. */
   levelFrom: (levelOf: (() => number) | undefined) => void;
+  redraw: () => void;
   turn: () => void;
   nod: () => void;
   stop: () => void;
@@ -710,6 +711,7 @@ export const mountOrb = (
       }
       each.levelOf = levelOf;
     },
+    redraw: changed,
     turn: () => {
       if (gone()) {
         return;

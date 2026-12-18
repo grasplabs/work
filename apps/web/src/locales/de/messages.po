@@ -586,6 +586,10 @@ msgstr "{count, plural, one {# Person oder Team hat keinen Zugriff mehr, und die
 msgid "{count, plural, one {# person} other {# people}}"
 msgstr "{count, plural, one {# Person} other {# Personen}}"
 
+#: src/interview/summary.tsx
+msgid "{count, plural, one {# point} other {# points}}"
+msgstr "{count, plural, one {# Punkt} other {# Punkte}}"
+
 #: src/brain/region-marks.tsx
 msgid "{count, plural, one {# question still open} other {# questions still open}}"
 msgstr "{count, plural, one {# Frage noch offen} other {# Fragen noch offen}}"
@@ -7080,7 +7084,6 @@ msgstr "Genutzter Kontext"
 #: src/connections/add-connector.tsx
 #: src/interview/conversation.tsx
 #: src/interview/page.tsx
-#: src/interview/rating.tsx
 #: src/interview/role.tsx
 #: src/interview/start.tsx
 #: src/onboarding/company-step.tsx
@@ -23617,10 +23620,6 @@ msgstr "Vielen Dank für deine Zeit."
 #: src/interview/closed.tsx
 msgid "Thank you, {name}."
 msgstr "Danke, {name}."
-
-#: src/interview/rating.tsx
-msgid "Thank you. Want to say why?"
-msgstr "Danke. Möchtest du sagen, warum?"
 
 #: src/onboarding/documents-step.tsx
 msgid "Thanks for the document. I’ll review it before talking to anyone."

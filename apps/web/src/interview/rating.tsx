@@ -1,14 +1,5 @@
 import { interviewerNames } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@grasp-os/ui/components/dialog";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import {
@@ -16,10 +7,10 @@ import {
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { reportError } from "../error-reports.ts";
 import { useInterviewer } from "./kept.ts";
@@ -30,27 +21,6 @@ import { useInterviewer } from "./kept.ts";
 // while the link works.
 
 const styles = stylex.create({
-  // The rating's room on the page: whole until their words are sent and
-  // thanked for, then it folds shut (and takes the page's gap above it with
-  // it), so nothing jumps when it goes.
-  fold: {
-    display: "grid",
-    gridTemplateRows: "1fr",
-    width: "100%",
-    transitionProperty: {
-      default: "grid-template-rows, margin-block-start, opacity",
-      [media.reducedMotion]: "none",
-    },
-    transitionDuration: duration.open,
-    transitionTimingFunction: duration.ease,
-  },
-  folded: {
-    gridTemplateRows: "0fr",
-    marginBlockStart: `calc(-1 * ${space["4"]})`,
-    opacity: 0,
-  },
-  folding: { minHeight: 0, overflow: "hidden" },
-  open: { minHeight: 0 },
   rating: {
     display: "flex",
     flexDirection: "column",
@@ -80,7 +50,12 @@ const styles = stylex.create({
     gap: space["4"],
     paddingInline: space["2"],
   },
-  // In the page's flow, under the five: what stands under it makes room for it, never lies under it.
+  // Keep the question and all five controls in place when the form appears.
+  reply: {
+    width: "100%",
+    maxWidth: "24rem",
+    minHeight: "7rem",
+  },
   why: {
     display: "flex",
     flexDirection: "column",
@@ -103,24 +78,6 @@ const askedFor = (
   return value === 3 ? ask.middling : ask.bad;
 };
 
-/**
- * Whether the rating is done with: thanked for and folded away, or their
- * words kept while they weren't writing here (sent before they went to
- * add something and agreed again, answered only now), as when they were
- * sent before this screen came.
- */
-const nothingToAsk = ({
-  stage,
-  feedback,
-  writing,
-}: {
-  stage: "asking" | "thanked" | "leaving" | "gone";
-  feedback: string | undefined;
-  writing: boolean;
-}): boolean =>
-  stage === "gone" ||
-  (stage === "asking" && feedback !== undefined && !writing);
-
 /** The scale, worst first. */
 const ratings = [1, 2, 3, 4, 5] as const;
 
@@ -133,11 +90,13 @@ export const Rating = ({
   value,
   feedback,
   onRate,
+  onPreview,
   onFeedback,
 }: {
   value: number | undefined;
   feedback: string | undefined;
   onRate: (rating: number) => void;
+  onPreview: (rating?: number) => void;
   /** Sends their words: whether they were kept (when not, the box stays open with them). */
   onFeedback: (feedback: string) => Promise<boolean>;
 }) => {
@@ -149,25 +108,12 @@ export const Rating = ({
   const [draft, setDraft] = useState(feedback ?? "");
   const [writing, setWriting] = useState(false);
   const box = useId();
-  const why = useRef<HTMLFormElement>(null);
-  // Opened by their own press, it comes into view. The cursor stays on the five: the arrow keys go
-  // on from one to the next there, and Tab goes into it.
-  useEffect(() => {
-    if (writing) {
-      why.current?.scrollIntoView({ block: "nearest" });
-    }
-  }, [writing]);
   const asks = askedFor(value, {
     good: t`What made it good? Anything that could be better?`,
     middling: t`What would have made it better?`,
     bad: t`What went wrong? Every word helps.`,
   });
-  // Their words sent: thanks in a dialog, then the rating folds away. Sent
-  // before this screen came, there is nothing left to ask.
-  const [stage, setStage] = useState<"asking" | "thanked" | "leaving" | "gone">(
-    feedback === undefined ? "asking" : "gone"
-  );
-  const leaving = stage === "leaving";
+  const [thanked, setThanked] = useState(false);
   // While their words are on their way, the button says so and takes no
   // second press, nor Enter: read and set at once, unlike `sending`, which
   // a press in the same tick still reads as before.
@@ -191,136 +137,104 @@ export const Rating = ({
       return;
     }
     setWriting(false);
-    if (draft.trim() !== "") {
-      setStage("thanked");
-    }
+    setThanked(true);
   };
-  const fold = (): void => {
-    // With reduced motion nothing moves, so nothing ends: gone at once.
-    setStage(
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "gone"
-        : "leaving"
-    );
-  };
-  let heading = question;
-  if (value !== undefined) {
-    heading =
-      feedback !== undefined && !writing
-        ? t`Thank you for telling me.`
-        : t`Thank you. Want to say why?`;
-  }
-  const thanks = (
-    <Dialog
-      onOpenChange={(opened) => {
-        if (!opened) {
-          fold();
-        }
-      }}
-      open={stage === "thanked"}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t`Thank you for telling me.`}</DialogTitle>
-          <DialogDescription>
-            {t`Every word helps ${who} get better at this.`}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <DialogClose variant="default">{t`Continue`}</DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-  if (nothingToAsk({ stage, feedback, writing })) {
+  if (feedback !== undefined && !writing && !thanked) {
     return null;
   }
   return (
-    <div
-      onTransitionEnd={(event) => {
-        if (leaving && event.target === event.currentTarget) {
-          setStage("gone");
-        }
-      }}
-      {...stylex.props(styles.fold, leaving && styles.folded)}
-    >
-      {thanks}
-      <div {...stylex.props(leaving ? styles.folding : styles.open)}>
-        <div {...stylex.props(styles.rating)}>
-          <Text aria-live="polite" as="span" color="muted">
-            {heading}
-          </Text>
-          <div {...stylex.props(styles.scale)}>
-            <ToggleGroup
-              aria-label={question}
-              fullWidth
-              onValueChange={([picked]) => {
-                // The chosen one pressed again is still their answer: it only asks why again.
-                if (picked !== undefined) {
-                  onRate(Number(picked));
-                }
-                setWriting(true);
-              }}
-              size="lg"
-              value={value === undefined ? [] : [String(value)]}
-            >
-              {ratings.map((rating) => {
-                const name = names[rating - 1];
-                return (
-                  <ToggleGroupItem
-                    aria-label={t`${rating}: ${name}`}
-                    key={rating}
-                    tooltip={name}
-                    value={String(rating)}
-                  >
-                    {rating}
-                  </ToggleGroupItem>
-                );
-              })}
-            </ToggleGroup>
-            {/* What its two ends mean, to see: each of the five says its own name. */}
-            <div aria-hidden="true" {...stylex.props(styles.ends)}>
-              <Text as="span" color="muted" size="xs">
-                {names[0]}
-              </Text>
-              <Text as="span" color="muted" size="xs">
-                {names[4]}
-              </Text>
-            </div>
-          </div>
-          {writing ? (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void send();
-              }}
-              ref={why}
-              {...stylex.props(styles.why, fadeIn)}
-            >
-              <label htmlFor={box} {...stylex.props(visuallyHidden)}>
-                {asks}
-              </label>
-              <Textarea
-                id={box}
-                onValueChange={(next) => {
-                  setDraft(next);
+    <div {...stylex.props(styles.rating)}>
+      <Text as="span" color="muted">
+        {question}
+      </Text>
+      <div {...stylex.props(styles.scale)}>
+        <ToggleGroup
+          aria-label={question}
+          fullWidth
+          onValueChange={([picked]) => {
+            // The chosen one pressed again is still their answer: it only asks why again.
+            if (picked !== undefined) {
+              onRate(Number(picked));
+            }
+            setThanked(false);
+            setWriting(true);
+          }}
+          size="lg"
+          value={value === undefined ? [] : [String(value)]}
+        >
+          {ratings.map((rating) => {
+            const name = names[rating - 1];
+            return (
+              <ToggleGroupItem
+                aria-label={t`${rating}: ${name}`}
+                key={rating}
+                onPointerEnter={(event) => {
+                  if (event.pointerType !== "touch") {
+                    onPreview(rating);
+                  }
                 }}
-                placeholder={asks}
-                // Held as sent while they go: nothing typed meanwhile is lost.
-                readOnly={sending}
-                rows={3}
-                submitShortcut="enter"
-                value={draft}
-              />
-              <Button
-                size="sm"
-                status={sending ? "loading" : "idle"}
-                style={styles.send}
-                type="submit"
+                onPointerLeave={() => {
+                  onPreview();
+                }}
+                tooltip={name}
+                value={String(rating)}
               >
-                {t`Send`}
-              </Button>
-            </form>
+                {rating}
+              </ToggleGroupItem>
+            );
+          })}
+        </ToggleGroup>
+        {/* What its two ends mean, to see: each of the five says its own name. */}
+        <div aria-hidden="true" {...stylex.props(styles.ends)}>
+          <Text as="span" color="muted" size="xs">
+            {names[0]}
+          </Text>
+          <Text as="span" color="muted" size="xs">
+            {names[4]}
+          </Text>
+        </div>
+      </div>
+      <div {...stylex.props(styles.reply)}>
+        {writing ? (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void send();
+            }}
+            {...stylex.props(styles.why, fadeIn)}
+          >
+            <label htmlFor={box} {...stylex.props(visuallyHidden)}>
+              {asks}
+            </label>
+            <Textarea
+              id={box}
+              onValueChange={(next) => {
+                setDraft(next);
+              }}
+              placeholder={asks}
+              // Held as sent while they go: nothing typed meanwhile is lost.
+              autoResize={false}
+              readOnly={sending}
+              rows={2}
+              submitShortcut="enter"
+              value={draft}
+            />
+            <Button
+              size="sm"
+              status={sending ? "loading" : "idle"}
+              style={styles.send}
+              type="submit"
+            >
+              {t`Send`}
+            </Button>
+          </form>
+        ) : null}
+        <div aria-live="polite" aria-atomic="true">
+          {thanked ? (
+            <div {...stylex.props(fadeIn)}>
+              <Text>{t`Thank you for telling me.`}</Text>
+              <Text color="muted">{t`Every word helps ${who} get better at this.`}</Text>
+            </div>
           ) : null}
         </div>
       </div>

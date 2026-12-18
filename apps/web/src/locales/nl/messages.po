@@ -586,6 +586,10 @@ msgstr "{count, plural, one {# persoon of team heeft geen toegang meer, en hun g
 msgid "{count, plural, one {# person} other {# people}}"
 msgstr "{count, plural, one {# persoon} other {# mensen}}"
 
+#: src/interview/summary.tsx
+msgid "{count, plural, one {# point} other {# points}}"
+msgstr "{count, plural, one {# punt} other {# punten}}"
+
 #: src/brain/region-marks.tsx
 msgid "{count, plural, one {# question still open} other {# questions still open}}"
 msgstr "{count, plural, one {# vraag nog open} other {# vragen nog open}}"
@@ -7080,7 +7084,6 @@ msgstr "Gebruikte context"
 #: src/connections/add-connector.tsx
 #: src/interview/conversation.tsx
 #: src/interview/page.tsx
-#: src/interview/rating.tsx
 #: src/interview/role.tsx
 #: src/interview/start.tsx
 #: src/onboarding/company-step.tsx
@@ -23617,10 +23620,6 @@ msgstr "Bedankt voor je tijd."
 #: src/interview/closed.tsx
 msgid "Thank you, {name}."
 msgstr "Dank je, {name}."
-
-#: src/interview/rating.tsx
-msgid "Thank you. Want to say why?"
-msgstr "Dank je. Wil je zeggen waarom?"
 
 #: src/onboarding/documents-step.tsx
 msgid "Thanks for the document. I’ll review it before talking to anyone."

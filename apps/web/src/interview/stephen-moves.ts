@@ -49,12 +49,8 @@ export interface Pose {
   contact: Contact;
 }
 
-/** The place whose rest is a smile: his thanks. */
-const gladAt = "thanks";
-
 /** At rest at a place: `rect` with him in its middle, on its ground, `size` the side of his box. */
 export const standing = ({
-  id,
   rect,
   size,
 }: {
@@ -79,7 +75,7 @@ export const standing = ({
     gazeY: 0,
     gaze: 0,
     excitement: 0,
-    smile: id === gladAt ? 1 : 0,
+    smile: 0,
     contact: { x, ground, size, strength: 1 },
   };
 };
@@ -402,7 +398,7 @@ const round = (ms: number): number =>
 
 /**
  * From the summary they agreed to, to his thanks: he winds up and turns right round, gathers
- * himself on the spot, jumps, and comes down smiling. The turn is the sphere's own, so his eyes go
+ * himself on the spot, jumps, and settles facing them. The turn is the sphere's own, so his eyes go
  * round the back of it.
  */
 const celebrate: Move = {
@@ -411,22 +407,46 @@ const celebrate: Move = {
     const side = sideOf(from, to);
     const way = side < 0 ? -1 : 1;
     const turned = round(ms);
-    const wound = -12 * ease(0, turnFrom, ms);
+    const wound = -19 * ease(0, turnFrom, ms);
     // All the way round is where he began: exactly, not but for a rounding.
     const turning = turned < 1;
     const aloft = turning ? Math.sin(Math.PI * turned) ** 2 : 0;
+    const rebound = through(
+      [
+        [1830, 0],
+        [1925, 5],
+        [2020, 0],
+      ],
+      ms
+    );
     const jump = leaping(from, to, { off: 1110, down: 1760, over: 76 }, ms);
     return {
       ...to,
       ...jump,
       // A breath off the ground as he turns, his shadow drawing in under him.
-      lift: jump.lift + 6 * aloft,
+      lift: jump.lift + 18 * aloft + rebound,
       contact: {
         ...jump.contact,
-        strength: jump.contact.strength * (1 - 0.35 * aloft),
+        strength: jump.contact.strength * (1 - 0.58 * aloft),
       },
       yaw: turning ? way * degrees * mix(wound, 360, turned) : 0,
-      roll: turning ? 4 * degrees * Math.sin(2 * Math.PI * turned) : 0,
+      roll:
+        way *
+        degrees *
+        ((turning ? 9 * Math.sin(2 * Math.PI * turned) : 0) +
+          through(
+            [
+              [0, 0],
+              [660, 0],
+              [820, -6],
+              [1020, 0],
+              [1720, 0],
+              [1830, 5],
+              [1970, -2],
+              [2100, 0],
+            ],
+            ms
+          )),
       stretch: through(
         [
           [0, from.stretch],
@@ -480,16 +500,7 @@ const celebrate: Move = {
         ],
         ms
       ),
-      smile: through(
-        [
-          [0, from.smile],
-          [150, 0],
-          [1230, 0],
-          [1400, 1],
-          [2100, to.smile],
-        ],
-        ms
-      ),
+      smile: from.smile * (1 - ease(0, 150, ms)),
     };
   }),
 };
@@ -568,6 +579,9 @@ export const welcomeMove = (phone: boolean): Move => ({
 /** Near enough to where he stands that there is nowhere to go, in px. */
 const here = 2;
 
+export const entersRoom = (from: string, to: string) =>
+  from === "welcome" && (to === "guide" || to === "talk");
+
 /**
  * How he gets from the place `was` to the place `id`, or null when he stands there already (the
  * guide hands him to the conversation where he is). Interrupted on his way he hops on from there.
@@ -578,6 +592,10 @@ export const moveFor = (
   to: Pose
 ): Move | null => {
   const from = was.pose;
+  // This move also runs the letter clock, even when both spots coincide.
+  if (entersRoom(was.id, id)) {
+    return enter;
+  }
   if (was.moving) {
     return hop(hopSpan(from, to));
   }
@@ -591,14 +609,10 @@ export const moveFor = (
     case "home welcome": {
       return hop(720);
     }
-    case "welcome guide":
-    case "welcome talk": {
-      return enter;
-    }
     case "talk summary": {
       return hop(650);
     }
-    case `summary ${gladAt}`: {
+    case "summary thanks": {
       return celebrate;
     }
     default: {

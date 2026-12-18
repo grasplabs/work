@@ -9,6 +9,7 @@ import type { StephenState, StephenStep } from "./stephen-actor.tsx";
 
 /** A place on the page, as the stage hears of it. */
 export interface Spot {
+  rating: number | undefined;
   id: string;
   step: StephenStep;
   state: StephenState;
@@ -25,6 +26,8 @@ export interface Mark {
 /** The stage above, if there is one (stephen-stage.tsx). */
 export const StageContext = createContext<((mark: Mark) => void) | null>(null);
 
+export const RoomOpening = createContext(false);
+
 const styles = stylex.create({
   // Nothing of its own to see or to press.
   spot: { display: "block", flexShrink: 0, pointerEvents: "none" },
@@ -34,6 +37,7 @@ export const StephenSpot = ({
   id,
   step,
   state = "idle",
+  rating,
   here = true,
   fallback = false,
   style,
@@ -42,6 +46,7 @@ export const StephenSpot = ({
   id: string;
   step: StephenStep;
   state?: StephenState;
+  rating?: number | undefined;
   /** Whether this is the place he is at, where a step has more than one. */
   here?: boolean;
   /** Only while no other place is on the page. */
@@ -56,7 +61,7 @@ export const StephenSpot = ({
     if (mark === null || element === null || !here) {
       return undefined;
     }
-    const spot: Spot = { id, step, state, fallback, element };
+    const spot: Spot = { id, step, state, rating, fallback, element };
     // A place in a part of the page that isn't shown (the transcript took the stage's room on a
     // narrow window) is none: he goes to the next one, and comes back with it.
     let shown = false;
@@ -75,7 +80,7 @@ export const StephenSpot = ({
         mark({ spot, on: false });
       }
     };
-  }, [mark, here, id, step, state, fallback]);
+  }, [mark, here, id, step, state, rating, fallback]);
   return (
     <span aria-hidden="true" ref={box} {...stylex.props(styles.spot, style)} />
   );

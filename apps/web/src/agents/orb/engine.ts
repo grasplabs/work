@@ -327,7 +327,8 @@ export interface Expression {
 
 const expressionOf = (o: Frame, g: Gesture): Expression => {
   const { lid } = o;
-  const close = clamp(lid + g.smile);
+  // A frown narrows the eyes just like a smile, but reverses the curve.
+  const close = clamp(lid + Math.abs(g.smile));
   const open = min(1 - close * 0.846, 1 - 0.875 * o.blink);
   return {
     open,

@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import { StephenActor } from "./stephen-actor.tsx";
 import type { StageRect, StephenTarget } from "./stephen-actor.tsx";
-import { StageContext } from "./stephen-spot.tsx";
+import { RoomOpening, StageContext } from "./stephen-spot.tsx";
 import type { Mark, Spot } from "./stephen-spot.tsx";
 
 // The stage round every step of the interview, with Stephen on it: one
@@ -86,6 +86,7 @@ const marked = (was: readonly Spot[], { spot, on }: Mark): readonly Spot[] =>
 const Stage = ({ children }: { children: ReactNode }) => {
   const stage = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
+  const [opening, setOpening] = useState(false);
   const [spots, mark] = useReducer(marked, []);
   const [target, setTarget] = useState<StephenTarget | null>(null);
   const now = spots.findLast(({ fallback }) => !fallback) ?? spots.at(-1);
@@ -117,9 +118,11 @@ const Stage = ({ children }: { children: ReactNode }) => {
   return (
     <StageContext value={mark}>
       <div ref={stage} {...stylex.props(styles.stage)}>
-        {children}
+        <RoomOpening value={opening}>{children}</RoomOpening>
         <div aria-hidden="true" ref={layer} {...stylex.props(styles.layer)}>
           <StephenActor
+            onOpening={setOpening}
+            rating={at?.rating}
             state={at?.state ?? "idle"}
             step={at?.step ?? "opening"}
             target={target}

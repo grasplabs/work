@@ -99,6 +99,11 @@ describe("off the tray's edge, into the conversation", () => {
   const move = moved(["welcome", perch], "talk", stage);
   const shots = film(move, perch, stage);
 
+  it("still jumps into the guide when the two places coincide", () => {
+    const entrance = moved(["welcome", perch], "guide", perch);
+    expect(highest(film(entrance, perch, perch))).toBeLessThan(perch.ground);
+  });
+
   it("sinks first, with his feet on the edge", () => {
     const windUp = between(shots, 0, 200);
     expect(windUp.map(feet)).toStrictEqual(windUp.map(() => perch.ground));
@@ -173,14 +178,14 @@ describe("the summary agreed to, to his thanks", () => {
     );
   });
 
-  it("then jumps, and lands and stays there smiling", () => {
+  it("then jumps and settles with a neutral expression", () => {
     expect(move.span).toBe(2100);
     const over = Math.min(notes.ground, thanks.ground) - highest(shots);
     expect(over).toBeGreaterThan(56);
     expect(over).toBeLessThan(84);
-    expect(between(shots, 1400, 2100).map(({ smile }) => smile)).toStrictEqual(
-      between(shots, 1400, 2100).map(() => 1)
-    );
+    expect(
+      between(shots, 1400, 2100).every(({ smile }) => smile === 0)
+    ).toBeTruthy();
     expect(shots.at(-1)).toMatchObject({
       x: thanks.x,
       ground: thanks.ground,
@@ -188,7 +193,7 @@ describe("the summary agreed to, to his thanks", () => {
       size: thanks.size,
       stretch: 1,
       yaw: 0,
-      smile: 1,
+      smile: 0,
     });
   });
 

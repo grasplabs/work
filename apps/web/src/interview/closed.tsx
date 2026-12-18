@@ -39,7 +39,7 @@ import { Title } from "./title.tsx";
 
 // The end of an interview (prototype `interview-view.tsx`, `Closed`,
 // `Rating` and `DeleteInterview`): Stephen, who jumped for joy as they agreed
-// (stephen-moves.ts) and stands there smiling, whatever they say of him; his
+// (stephen-moves.ts) and responds to their rating; his
 // thanks under him in one short line, and the one thing asked here, how it
 // was to talk to him. In the tray's foot, what becomes of it
 // and the one way back in, to add something. Deleting is top right,
@@ -49,10 +49,10 @@ import { Title } from "./title.tsx";
 /** Too low for him over his thanks and the rating: he stands beside them, where there is any width. */
 const low = "@container interview (max-height: 55rem)";
 const side = {
-  default: "10rem",
+  default: "7rem",
   [low]: {
     default: "7.5rem",
-    "@container interview (max-height: 40rem)": {
+    "@container interview (max-height: 44rem)": {
       default: "5rem",
       [media.sm]: "7.5rem",
     },
@@ -185,6 +185,7 @@ export const Closed = ({
 }) => {
   const { t } = useLingui();
   const research = useResearch();
+  const [preview, setPreview] = useState<number>();
   const title = t`Thank you, ${name}.`;
   const message = useClosingNote(readOnly);
   const line = `${title} ${message}`;
@@ -203,6 +204,7 @@ export const Closed = ({
     <div {...stylex.props(styles.page)}>
       <StephenSpot
         id="thanks"
+        rating={preview ?? rating}
         state={saying ? "speaking" : "idle"}
         step="thanks"
         style={styles.stephen}
@@ -220,6 +222,7 @@ export const Closed = ({
             feedback={feedback}
             onFeedback={onFeedback}
             onRate={onRate}
+            onPreview={setPreview}
             value={rating}
           />
         )}

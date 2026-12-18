@@ -30,7 +30,12 @@ import { secondsLeft, useCountdownMarks, useNow } from "./countdown.tsx";
 import { DevJump } from "./dev-jump.tsx";
 import type { Jump } from "./dev-jump.tsx";
 import { Frame } from "./frame.tsx";
-import { guideVoicing, useGuided, useGuideOpening } from "./guide.tsx";
+import {
+  forgetGuided,
+  guideVoicing,
+  useGuided,
+  useGuideOpening,
+} from "./guide.tsx";
 import {
   forgetInterview,
   keepNow,
@@ -427,7 +432,7 @@ const BeforeTalk = ({
   // goes straight into the conversation.
   const guided = useGuided();
   const { lines } = useProgress();
-  const willGuide = !guided && lines.length === 0;
+  const willGuide = lines.length === 0 && (research === null || !guided);
   const opening = useGuideOpening(loopFirstName(), loopCompany());
   const atStart = before.at === "start";
   useEffect(() => {
@@ -456,7 +461,7 @@ const BeforeTalk = ({
     // Without the guide the conversation opens once core answered: the microphone is asked for on
     // this press, before anything is waited on, as the browser allows it only in answer to one.
     // With it, on "I'm ready" (guide.tsx), after he told them how it works.
-    const guiding = !guided && progressNow().lines.length === 0;
+    const guiding = willGuide;
     // A research interview asks for the microphone only in its sound check, after this.
     const opensTalk =
       research === null && !guiding && progressNow().person !== "completed";
@@ -486,6 +491,10 @@ const BeforeTalk = ({
       // Spoken only: their role, when they play one, and a check of their sound come first.
       ready(firstStep);
       return;
+    }
+    // A previous interview on this browser must not suppress a new welcome’s guide.
+    if (guiding && guided) {
+      forgetGuided();
     }
     // Voice first: whoever has no microphone here is told so, and types.
     setSound(true);
@@ -676,7 +685,7 @@ const Thanks = ({
   useShell(research === null);
   const [problem, setProblem] = useState<string | null>(null);
   return (
-    <Page>
+    <Page compact={research === null} wide={research === null}>
       {problem === null ? null : (
         <TopError
           onClose={() => {

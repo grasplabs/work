@@ -144,11 +144,12 @@ export const playLetter = (
     !pen ||
     box.contains(document.activeElement) ||
     Object.values(sheets).some(
-      (image) => !image.complete || image.naturalWidth === 0
+      (image) => image.complete && image.naturalWidth === 0
     )
   ) {
     return null;
   }
+  let started: number | undefined;
   let slit: Point | undefined;
   const phone = matchMedia("(width < 40rem)").matches;
   let landing: DOMRect | undefined;
@@ -157,7 +158,35 @@ export const playLetter = (
     canvas.style.visibility = "hidden";
     box.style.visibility = "";
   };
-  const paint = (ms: number, pose: Pose, point: Point | undefined) => {
+  const paint = (elapsed: number, pose: Pose, point: Point | undefined) => {
+    // A quick keyboard start can beat the download. Hold the reach, never
+    // skip frames to catch up, and restore the controls if a sheet stalls.
+    if (started === undefined) {
+      const images = Object.values(sheets);
+      if (
+        images.some((image) => !image.complete) &&
+        elapsed < 2500 &&
+        box.isConnected
+      ) {
+        return true;
+      }
+      if (images.some((image) => !image.complete || !image.naturalWidth)) {
+        finish();
+        return false;
+      }
+      started = elapsed;
+    }
+    const ms = elapsed - started;
+    pose.lean =
+      -8 * ease(0, 220, ms) -
+      2.5 * ease(480, 600, ms) +
+      14 * ease(740, 950, ms) -
+      3.5 * ease(1460, 1670, ms);
+    pose.gaze = ease(0, 190, ms);
+    pose.gazeX = 0.8 * (1 - ease(900, 1460, ms));
+    pose.gazeY = -0.8;
+    pose.excitement = 0.55 * ease(1650, 1840, ms);
+
     if (!box.isConnected) {
       finish();
       return false;
@@ -180,7 +209,7 @@ export const playLetter = (
           timing
         )
       );
-      for (const child of box.querySelectorAll("form > *")) {
+      for (const child of box.children) {
         animations.push(
           child.animate(
             [

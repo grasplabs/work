@@ -71,6 +71,11 @@ const styles = stylex.create({
     width: { default: "100%", [media.sm]: "auto" },
   },
   // On the interview's own screens a pair in the foot's middle.
+  waiting: {
+    opacity: { default: 0, ":focus-within": 1 },
+    pointerEvents: { default: "none", ":focus-within": "auto" },
+    animationName: "none",
+  },
   pair: {
     flexWrap: "wrap",
     justifyContent: "center",
@@ -111,10 +116,17 @@ export const BandNote = ({ children }: { children: ReactNode }) => (
 );
 
 /** What there is to do on a screen, at the band's end: its one button first, then what stands with it. */
-export const Actions = ({ children }: { children: ReactNode }) => (
+export const Actions = ({
+  children,
+  waiting = false,
+}: {
+  children: ReactNode;
+  waiting?: boolean;
+}) => (
   <Band
     style={[
       styles.actions,
+      waiting && styles.waiting,
       use(FrameContext)?.shell === true ? styles.pair : null,
     ]}
   >

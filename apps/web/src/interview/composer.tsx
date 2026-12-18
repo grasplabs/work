@@ -266,6 +266,7 @@ export const Composer = ({
   };
   return (
     <form
+      data-interview-composer=""
       {...stylex.props(styles.card, ringInsetMarker, !spoken && styles.growing)}
       aria-label={spoken ? words.voice.label : undefined}
       onBlurCapture={(event) => {

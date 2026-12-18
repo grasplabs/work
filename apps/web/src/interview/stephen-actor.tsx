@@ -8,6 +8,7 @@ import type { Frame, OrbState, Rig } from "../agents/orb/engine.ts";
 import { stephensPalette } from "../agents/orb/palette.ts";
 import { playLetter, pocketAt, prepareLetter } from "./letter.ts";
 import {
+  entersRoom,
   moveFor,
   standing,
   stephenGround,
@@ -78,6 +79,8 @@ export interface StephenTarget {
 }
 
 export interface StephenActorProps {
+  rating: number | undefined;
+  onOpening: (active: boolean) => void;
   step: StephenStep;
   state: StephenState;
   /** Null only before the first place is measured; after that always the last one. */
@@ -213,7 +216,7 @@ const perform = (time: number, frame: Frame, journey: Journey | null): Rig => {
   });
   // Keep the underside on the surface as the shell changes shape, including asleep.
   const lift = 1 - 1 / rig.stretch[1];
-  const lids = blink(time) * (1 - excitement) * (1 - happy) * awake;
+  const lids = blink(time) * (1 - excitement) * (1 - Math.abs(happy)) * awake;
   return {
     ...rig,
     lift:
@@ -237,7 +240,8 @@ const enterRoom = (
   sheets: ReturnType<typeof prepareLetter> | null
 ) => {
   const room = target.element.closest<HTMLElement>("[data-talk-room]");
-  const box = room?.querySelector<HTMLElement>('[data-guide="answer"]');
+  // Target the form itself. A room preview can render it without the guide wrapper.
+  const box = room?.querySelector<HTMLElement>("[data-interview-composer]");
   const transcript = room?.querySelector<HTMLElement>(
     ':scope > [data-guide="transcript"]'
   );
@@ -275,8 +279,33 @@ const enterRoom = (
   };
 };
 
+interface Reaction {
+  from: number;
+  to: number;
+  start: number;
+}
+
+const reactToRating = (
+  pose: Pose,
+  reaction: Reaction,
+  now: number,
+  reduced: boolean
+) => {
+  const progress = reduced ? 1 : ease(0, 220, now - reaction.start);
+  pose.smile = mix(reaction.from, reaction.to, progress);
+  return progress < 1;
+};
+
+const ratingSmile = (rating = 3) => (rating - 3) / 2;
+
 // Keep the canvas backing crisp at >=184px and scale via GPU transform so hops never resize WebGL mid-flight.
-export const StephenActor = ({ step, state, target }: StephenActorProps) => {
+export const StephenActor = ({
+  step,
+  state,
+  target,
+  rating,
+  onOpening,
+}: StephenActorProps) => {
   const canvas = useRef<HTMLCanvasElement>(null);
   const slit = useRef<{ x: number; y: number } | undefined>(undefined);
   const sheets = useRef<ReturnType<typeof prepareLetter> | null>(null);
@@ -284,6 +313,7 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
   const take = useRef<ReturnType<typeof playLetter>>(null);
   const body = useRef<HTMLDivElement>(null);
   const shadow = useRef<HTMLDivElement>(null);
+  const expression = useRef({ from: 0, to: 0, start: 0 });
   const journey = useRef<Journey | null>(null);
   const reduced = useReducedMotion();
   const [drawn, setDrawn] = useState(184);
@@ -300,17 +330,23 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
       !matchMedia("(forced-colors: active)").matches
     ) {
       sheets.current = prepareLetter();
+      onOpening(true);
     }
     const stop = () => {
       for (const animation of opening.current) {
         animation.cancel();
       }
       opening.current = [];
+      onOpening(false);
       take.current?.finish();
       take.current = null;
       sheets.current = null;
     };
-    if (paused || reduced) {
+    if (
+      paused ||
+      reduced ||
+      (id !== "welcome" && id !== "guide" && id !== "talk")
+    ) {
       stop();
     }
     if (id !== "welcome") {
@@ -321,7 +357,7 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
       };
     }
     return nothing;
-  }, [id, reduced, paused]);
+  }, [id, reduced, paused, onOpening]);
   useLayoutEffect(() => {
     const actor = body.current;
     const shade = shadow.current;
@@ -333,18 +369,22 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
     // Keep the frame actually shown, including height, lean and squash. A moving
     // destination changes only the endpoint, never the jump's clock.
     const start = performance.now();
+    const smile = ratingSmile(rating);
+    if (expression.current.to !== smile) {
+      expression.current = { from: before?.pose.smile ?? 0, to: smile, start };
+    }
     let jump: Jump | null = null;
     const phone = matchMedia("(width < 40rem)").matches;
     if (!reduced) {
       if (before?.id === target.id) {
         ({ jump } = before);
       } else if (target.id === "welcome" && step === "welcome") {
-        jump = { from: to, start, move: welcomeMove(phone), arriving: true };
+        if (!matchMedia("(max-height: 32rem)").matches) {
+          jump = { from: to, start, move: welcomeMove(phone), arriving: true };
+        }
       } else if (before !== null) {
-        const entering =
-          before.id === "welcome" &&
-          (target.id === "guide" || target.id === "talk");
-        const moving = before.jump !== null && !entering;
+        const entering = entersRoom(before.id, target.id);
+        const moving = before.jump !== null;
         const move = moveFor({ ...before, moving }, target.id, to);
         jump =
           move === null
@@ -356,14 +396,24 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
                 start,
                 move,
               };
-        if (entering && jump) {
+        if (entering) {
           const room = enterRoom(target, canvas.current, sheets.current);
           opening.current = room.opening;
           take.current = room.letter;
+          onOpening(room.letter !== null);
           sheets.current = null;
         }
       }
     }
+    const showGuide = async () => {
+      const animations = opening.current;
+      await Promise.allSettled(
+        animations.map(async (animation) => await animation.finished)
+      );
+      if (opening.current === animations) {
+        onOpening(false);
+      }
+    };
     let frame = 0;
     const draw = (now: number) => {
       const ms = jump === null ? 0 : Math.max(0, now - jump.start);
@@ -375,6 +425,9 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
         flight === null || ms >= flight.move.span
           ? { ...to }
           : flight.move.at(flight.from, to, ms);
+      const reacting =
+        target.id === "thanks" &&
+        reactToRating(pose, expression.current, now, reduced);
       const arriving = flight?.arriving === true;
       const behind = arriving && !phone && ms < 1370;
       actor.style.clipPath = behind
@@ -383,23 +436,17 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
       actor.style.opacity =
         arriving && phone ? String(clamp((ms - 320) / 110)) : "";
       const reach = ms - 980;
-      if (take.current && reach >= 0) {
-        pose.lean =
-          -8 * ease(0, 220, reach) -
-          2.5 * ease(480, 600, reach) +
-          14 * ease(740, 950, reach) -
-          3.5 * ease(1460, 1670, reach);
-        pose.gaze = ease(0, 190, reach);
-        pose.gazeX = 0.8 * (1 - ease(900, 1460, reach));
-        pose.gazeY = -0.8;
-        pose.excitement = 0.55 * ease(1650, 1840, reach);
-        if (!take.current.paint(reach, pose, slit.current)) {
-          take.current = null;
-        }
+      if (
+        take.current &&
+        reach >= 0 &&
+        !take.current.paint(reach, pose, slit.current)
+      ) {
+        take.current = null;
+        void showGuide();
       }
       place(actor, shade, drawn, pose);
       journey.current = { id: target.id, pose, jump: flight, step };
-      if (flight !== null) {
+      if (flight !== null || reacting) {
         frame = requestAnimationFrame(draw);
       }
     };
@@ -407,7 +454,7 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [target, drawn, reduced, step]);
+  }, [target, drawn, reduced, step, onOpening, rating]);
   return (
     <>
       <div
@@ -431,6 +478,7 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
           levelOf={state === "speaking" ? hisLevelNow : undefined}
           live
           palette={stephensPalette}
+          redrawOn={rating ?? 3}
           perform={(time, frame) => {
             const here = journey.current;
             const rig = perform(time, frame, here);
