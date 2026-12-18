@@ -2,6 +2,7 @@ import type { Workspace } from "@grasp-os/shared/brain";
 import { describe, expect, it } from "vite-plus/test";
 
 import { kernOf } from "./article-kern.ts";
+import { noteMarkdown } from "./brain-markdown.ts";
 import {
   buildBrain,
   folderTree,
@@ -1124,6 +1125,112 @@ const heardOf = (ws: Workspace, view: "member" | "admin") => {
   };
 };
 
+/** `read(view)` with a stamp both interviews say Accounts waits for, named in Friday's. */
+const withStamp = (view: "member" | "admin"): Workspace => {
+  const ws = read(view);
+  return {
+    ...ws,
+    tools: [
+      ...ws.tools,
+      {
+        id: "tool-stamp",
+        name: "Stamp",
+        teamIds: ["team-accounts"],
+        sourceId: ids[view].friday,
+        ...(view === "member" ? { date: monday } : {}),
+      },
+    ],
+    statements: ws.statements.map((statement) =>
+      ["st-friday", "st-later"].includes(statement.id)
+        ? { ...statement, toolIds: ["tool-stamp"] }
+        : statement
+    ),
+  };
+};
+
+/** Each event of a note's exported timeline: its day and the statements it quotes. */
+const exportedOf = (note: Note) => {
+  const events: { day: string; quotes: string[] }[] = [];
+  const timeline =
+    noteMarkdown(note, {
+      baseUrl: "https://grasp.example",
+      exportedOn: "2026-12-01",
+    })
+      .split("## Timeline\n")[1]
+      ?.split("\n#")[0] ?? "";
+  for (const line of timeline.split("\n")) {
+    const shown = /^- \*\*(?<day>[^*]+)\*\*/u.exec(line)?.groups?.day;
+    const quoted = /^ {2}- \[.*#(?<id>[^)#]+)\)$/u.exec(line)?.groups?.id;
+    if (shown !== undefined) {
+      events.push({ day: shown, quotes: [] });
+    } else if (quoted !== undefined) {
+      events.at(-1)?.quotes.push(quoted);
+    }
+  }
+  return events;
+};
+
+/** Each event of a note's timeline: its day, title and the statements it quotes, on screen and as exported. */
+const quotedOf = (note: Note) => ({
+  timeline: note.timeline.map(({ date, title, quotes }) => ({
+    date,
+    title,
+    quotes: quotes.map(({ statementId }) => statementId),
+  })),
+  exported: exportedOf(note),
+});
+
+/**
+ * `read(view)` with Permits: listed by Tuesday's import, then Thursday's,
+ * then given a size by Friday's interview, and a stakeholder named on
+ * `named` by the manual.
+ */
+const withPermits = (view: "member" | "admin", named: string): Workspace => {
+  const ws = read(view);
+  const member = view === "member";
+  const week = member ? { week: monday } : {};
+  return {
+    ...ws,
+    sources: [...ws.sources, directory("src-dir-thursday", "2026-10-15")],
+    teams: [
+      ...ws.teams,
+      {
+        id: "team-permits",
+        name: "Permits",
+        sourceId: "src-dir-1",
+        counts: [
+          { sourceId: "src-dir-1", date: "2026-10-13", ...week, people: 4 },
+          {
+            sourceId: "src-dir-thursday",
+            date: "2026-10-15",
+            ...week,
+            people: 5,
+          },
+          {
+            sourceId: ids[view].friday,
+            date: member ? monday : "2026-10-16",
+            ...week,
+            people: 6,
+          },
+        ],
+        stakeholders: [
+          { sourceId: "src-manual", date: named, role: "Permit lead" },
+        ],
+      },
+    ],
+  };
+};
+
+/** Permits' sizes and stakeholder, in the order its timeline gives them. */
+const permitsOf = (ws: Workspace) =>
+  noteIn(ws, "team-permits").timeline.map(({ title }) => title);
+
+/** Permits' timeline with its stakeholder named on `named`, as a member and an admin read it. */
+const permitsOn = (named: string) => ({
+  member: permitsOf(withPermits("member", named)),
+  admin: permitsOf(withPermits("admin", named)),
+});
+
 describe("a brain with conversations an admin added, as a member and an admin read it", () => {
   it("lists each directory import's own teams, the rest as the import before listed them, whatever came in between", () => {
     const listed = [
@@ -1210,6 +1317,164 @@ describe("a brain with conversations an admin added, as a member and an admin re
         noticed: "2026-11-11",
         lastHeard: "2026-11-11",
       },
+    });
+  });
+
+  it("dates each quote of a pool by its own week, on a tool and on its source, as exported too", () => {
+    const member = withStamp("member");
+    const admin = withStamp("admin");
+    const noticed = {
+      title: "Question raised: Who approves a late invoice?",
+      quotes: [],
+    };
+    expect({
+      member: {
+        tool: quotedOf(noteIn(member, "tool-stamp")),
+        source: quotedOf(noteIn(member, pool)),
+      },
+      admin: {
+        tool: quotedOf(noteIn(admin, "tool-stamp")),
+        friday: quotedOf(noteIn(admin, "src-talk-friday")),
+        later: quotedOf(noteIn(admin, "src-talk-later")),
+      },
+    }).toStrictEqual({
+      member: {
+        tool: {
+          timeline: [
+            {
+              date: monday,
+              title: "Named in Interviews with Accounts",
+              quotes: ["st-friday"],
+            },
+            {
+              date: "2026-11-09",
+              title: "Talked about in Interviews with Accounts",
+              quotes: ["st-later"],
+            },
+          ],
+          exported: [
+            { day: "Oct 12, 2026", quotes: ["st-friday"] },
+            { day: "Nov 9, 2026", quotes: ["st-later"] },
+          ],
+        },
+        source: {
+          timeline: [
+            { date: monday, title: "Came in", quotes: ["st-friday"] },
+            { date: "2026-11-09", title: "Came in", quotes: ["st-later"] },
+            { date: "2026-11-09", ...noticed },
+          ],
+          exported: [
+            { day: "Oct 12, 2026", quotes: ["st-friday"] },
+            { day: "Nov 9, 2026", quotes: ["st-later"] },
+            { day: "Nov 9, 2026", quotes: [] },
+          ],
+        },
+      },
+      admin: {
+        tool: {
+          timeline: [
+            {
+              date: "2026-10-16",
+              title: "Named in Interview src-talk-friday",
+              quotes: ["st-friday"],
+            },
+            {
+              date: "2026-11-11",
+              title: "Talked about in Interview src-talk-later",
+              quotes: ["st-later"],
+            },
+          ],
+          exported: [
+            { day: "Oct 16, 2026", quotes: ["st-friday"] },
+            { day: "Nov 11, 2026", quotes: ["st-later"] },
+          ],
+        },
+        friday: {
+          timeline: [
+            { date: "2026-10-16", title: "Came in", quotes: ["st-friday"] },
+          ],
+          exported: [{ day: "Oct 16, 2026", quotes: ["st-friday"] }],
+        },
+        later: {
+          timeline: [
+            { date: "2026-11-11", title: "Came in", quotes: ["st-later"] },
+            { date: "2026-11-11", ...noticed },
+          ],
+          exported: [
+            { day: "Nov 11, 2026", quotes: ["st-later"] },
+            { day: "Nov 11, 2026", quotes: [] },
+          ],
+        },
+      },
+    });
+  });
+
+  it("keeps a source that came in with nothing said, and a tool named where nothing quotes it, on their own day", () => {
+    const ws = withStamp("member");
+    const quiet = {
+      ...ws,
+      statements: ws.statements.filter(({ id }) => id !== "st-friday"),
+    };
+    expect({
+      tool: quotedOf(noteIn(quiet, "tool-stamp")).timeline,
+      source: quotedOf(noteIn(quiet, pool)).timeline.slice(0, 2),
+    }).toStrictEqual({
+      tool: [
+        {
+          date: monday,
+          title: "Named in Interviews with Accounts",
+          quotes: [],
+        },
+        {
+          date: "2026-11-09",
+          title: "Talked about in Interviews with Accounts",
+          quotes: ["st-later"],
+        },
+      ],
+      source: [
+        { date: monday, title: "Came in", quotes: [] },
+        { date: "2026-11-09", title: "Came in", quotes: ["st-later"] },
+      ],
+    });
+  });
+
+  it("orders a team's sizes among its stakeholders by day, a size an interview gave after what came in before it", () => {
+    const found = "Found in Directory of 2026-10-13";
+    const named = "Stakeholder named: the permit lead";
+    const [five, six] = ["Size changed to 5", "Size changed to 6"];
+    const first = [named, found, five, six];
+    // On Tuesday too: of one day, the sizes first, as the note lists them.
+    const between = [found, named, five, six];
+    const last = [found, five, six, named];
+    expect({
+      monday: permitsOn(monday),
+      tuesday: permitsOn("2026-10-13"),
+      wednesday: permitsOn("2026-10-14"),
+      saturday: permitsOn("2026-10-17"),
+    }).toStrictEqual({
+      monday: { member: first, admin: first },
+      tuesday: { member: between, admin: between },
+      wednesday: { member: between, admin: between },
+      saturday: { member: last, admin: last },
+    });
+  });
+
+  it("orders a size an interview gave by the last day before it in its history, where a stakeholder shares that day", () => {
+    expect(permitsOn("2026-10-15")).toStrictEqual({
+      // A member reads the interview's week, not its day: no earlier than Thursday's import, so on
+      // Thursday with it, the sizes first as the note lists them.
+      member: [
+        "Found in Directory of 2026-10-13",
+        "Size changed to 5",
+        "Size changed to 6",
+        "Stakeholder named: the permit lead",
+      ],
+      admin: [
+        "Found in Directory of 2026-10-13",
+        "Size changed to 5",
+        "Stakeholder named: the permit lead",
+        "Size changed to 6",
+      ],
     });
   });
 });

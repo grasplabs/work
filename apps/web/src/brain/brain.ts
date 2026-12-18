@@ -18,7 +18,7 @@ import type {
   WorkflowStatus,
   Workspace,
 } from "@grasp-os/shared/brain";
-import { heardOn, historyKey } from "@grasp-os/shared/brain";
+import { heardOn } from "@grasp-os/shared/brain";
 import {
   companyOpinionIdPrefix,
   companyOpinionsSourceId,
@@ -106,8 +106,8 @@ export interface NoteQuote {
 export interface NoteEvent {
   /** ISO date. */
   date: string;
-  /** The Monday it is ordered by, where its week alone orders it (`Dated.week`). */
-  week?: string;
+  /** The day it sorts on among the note's other events, where that isn't `date` (`changes`). */
+  sortedOn?: string;
   title: string;
   detail?: string;
   to?: string;
@@ -708,12 +708,14 @@ export interface SourceContents {
  * document's or a later import's.
  */
 const directoryRows = (ws: Workspace, source: Source): TeamRow[] => {
-  const imports = ws.sources
-    .filter((each) => each.connection === "directory")
-    .toSorted((a, b) => a.date.localeCompare(b.date))
-    .map((each) => each.id);
-  const at = imports.indexOf(source.id);
-  const rank = (count: TeamCount): number => imports.indexOf(count.sourceId);
+  const imports = new Map(
+    ws.sources
+      .filter((each) => each.connection === "directory")
+      .toSorted((a, b) => a.date.localeCompare(b.date))
+      .map((each, index) => [each.id, index])
+  );
+  const at = imports.get(source.id) ?? -1;
+  const rank = (count: TeamCount): number => imports.get(count.sourceId) ?? -1;
   return ws.teams.flatMap((team): TeamRow[] => {
     const own = team.counts.findLast((each) => each.sourceId === source.id);
     const previous = team.counts
@@ -1057,9 +1059,11 @@ const whenHeard = (
   record: Pick<Statement, "sourceId" | "date">
 ): string => heardOn(record, cx.sourceById.get(record.sourceId));
 
-/** An event's place in its history (`Dated.week`), where its week alone orders it. */
-const weekOf = ({ week }: { week?: string }): Pick<NoteEvent, "week"> =>
-  week === undefined ? {} : { week };
+/** Where a change sorts among a note's other events, where that isn't its day (`changes`). */
+const sortedOnOf = (
+  { date }: { date: string },
+  sortedOn: string
+): Pick<NoteEvent, "sortedOn"> => (sortedOn === date ? {} : { sortedOn });
 
 const titleIn = (cx: Context, sourceId: string): string =>
   cx.sourceById.get(sourceId)?.title ?? t`Unknown source`;
@@ -1073,6 +1077,10 @@ const refsIn = (cx: Context, ids: string[]): NoteRef[] =>
     to: id,
   }));
 
+/** `statements` by the day each was heard on (`heardOn`), in the order they stand. */
+const byHeard = (cx: Context, statements: Statement[]) =>
+  Map.groupBy(statements, (statement) => whenHeard(cx, statement));
+
 /**
  * One event per source and day it was heard on (`heardOn`: a source's own, or each week of a pool's),
  * with what it said then: the backbone of most timelines.
@@ -1083,24 +1091,18 @@ const perSource = (
   title: (source: Source) => string,
   ownId = ""
 ): NoteEvent[] =>
-  unique(statements.map((statement) => statement.sourceId)).flatMap(
-    (sourceId) => {
+  [...Map.groupBy(statements, (statement) => statement.sourceId)].flatMap(
+    ([sourceId, said]) => {
       const source = cx.sourceById.get(sourceId);
       if (!source) {
         return [];
       }
-      const said = statements.filter(
-        (statement) => statement.sourceId === sourceId
-      );
-      return unique(said.map((statement) => whenHeard(cx, statement))).map(
-        (date) =>
-          event(date, title(source), {
-            detail: whoAndHow(source),
-            to: sourceId,
-            quotes: said
-              .filter((statement) => whenHeard(cx, statement) === date)
-              .map((statement) => quote(statement, ownId)),
-          })
+      return [...byHeard(cx, said)].map(([date, heard]) =>
+        event(date, title(source), {
+          detail: whoAndHow(source),
+          to: sourceId,
+          quotes: heard.map((statement) => quote(statement, ownId)),
+        })
       );
     }
   );
@@ -1300,16 +1302,16 @@ const goalDraft = (cx: Context, goal: Goal): Draft => {
       )
     ),
     timeline: [
-      ...history.map(({ value, previous }) =>
+      ...history.map(({ value, previous, sortedOn }) =>
         previous
           ? event(value.date, goalAdjusted(value.title), {
-              ...weekOf(value),
+              ...sortedOnOf(value, sortedOn),
               detail: was(previous.title),
               to: value.sourceId,
               own: true,
             })
           : event(value.date, setIn(titleIn(cx, value.sourceId)), {
-              ...weekOf(value),
+              ...sortedOnOf(value, sortedOn),
               detail: cx.sourceById.get(value.sourceId)?.who,
               to: value.sourceId,
               own: true,
@@ -1327,17 +1329,17 @@ const goalDraft = (cx: Context, goal: Goal): Draft => {
 
 /** A team's size and stakeholders as they changed, oldest first. */
 const teamHistory = (cx: Context, team: Team): NoteEvent[] => [
-  ...changes(team.counts).map(({ value, previous }) =>
+  ...changes(team.counts).map(({ value, previous, sortedOn }) =>
     previous
       ? event(value.date, sizeChanged(value.people), {
-          ...weekOf(value),
+          ...sortedOnOf(value, sortedOn),
           detail: [sizeWas(previous.people), titleIn(cx, value.sourceId)].join(
             " · "
           ),
           to: value.sourceId,
         })
       : event(value.date, foundIn(titleIn(cx, value.sourceId)), {
-          ...weekOf(value),
+          ...sortedOnOf(value, sortedOn),
           detail: sizeText(value),
           to: value.sourceId,
         })
@@ -1436,8 +1438,11 @@ const toolDraft = (cx: Context, tool: Tool): Draft => {
   );
   const workflows = workflowsUsing(ws, [tool.name]);
   const names = [tool.name];
+  // What was said where it was named, that week: a pool's other weeks are talked about later.
   const firstSaid = about.filter(
-    (statement) => statement.sourceId === tool.sourceId
+    (statement) =>
+      statement.sourceId === tool.sourceId &&
+      whenHeard(cx, statement) === whenHeard(cx, tool)
   );
   const processes = unique(
     about.map((statement) => statement.candidateId).filter(given)
@@ -1498,7 +1503,7 @@ const toolDraft = (cx: Context, tool: Tool): Draft => {
       }),
       ...perSource(
         cx,
-        about.filter((statement) => statement.sourceId !== tool.sourceId),
+        about.filter((statement) => !firstSaid.includes(statement)),
         (source) => talkedAboutIn(source.title)
       ),
     ],
@@ -1693,6 +1698,7 @@ const sourceDraft = (
   const said = cx.ws.statements.filter(
     (statement) => statement.sourceId === source.id
   );
+  const heard = byHeard(cx, said);
   return {
     id: source.id,
     kind: "source",
@@ -1712,11 +1718,14 @@ const sourceDraft = (
     points: sourcePoints(cx, source, said),
     // Only what this source itself brought in, so it stays short however many other sources arrive.
     timeline: [
-      event(source.date, t`Came in`, {
-        detail: whoAndHow(source),
-        quotes: said.map((statement) => quote(statement)),
-        own: true,
-      }),
+      // On its own day, and each later week of a pool with what came in then.
+      ...unique([source.date, ...heard.keys()]).map((date) =>
+        event(date, t`Came in`, {
+          detail: whoAndHow(source),
+          quotes: (heard.get(date) ?? []).map((statement) => quote(statement)),
+          own: true,
+        })
+      ),
       ...cx.boardAnswers
         .filter(({ value }) => value.sourceId === source.id)
         .map(({ question, value, previous }) =>
@@ -1924,7 +1933,9 @@ const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
     );
     note.timeline = note.timeline
       .filter((entry) => given(entry.date))
-      .toSorted((a, b) => historyKey(a).localeCompare(historyKey(b)));
+      .toSorted((a, b) =>
+        (a.sortedOn ?? a.date).localeCompare(b.sortedOn ?? b.date)
+      );
     for (const target of note.links) {
       const key = [note.id, target].toSorted().join("|");
       if (!edges.has(key)) {
