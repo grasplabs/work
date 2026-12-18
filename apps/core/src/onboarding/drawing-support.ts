@@ -149,25 +149,27 @@ const partsOf = <A, B>(parts: Parts<A>, each: (part: A) => B): Parts<B> => {
 
 /**
  * A line of `person`'s, approved at `at`, as `work`'s drawing holds it:
- * null where it can't be what it was drawn from (approved after their
- * agreement it was drawn from, after it was drawn, or theirs it wasn't
- * drawn from), never checked for it then; else when it was approved, or
- * undefined for a line approved at no known time, checked but dating
- * nothing. When it was drawn holds where drawing it again was given up
- * and the newer agreements were taken (the store's `#giveUpWork`).
+ * null where it can't be what it was drawn from (theirs it wasn't drawn
+ * from, whenever approved, or approved after their agreement it was drawn
+ * from or after it was drawn), never checked for it then; else when it
+ * was approved, or undefined for a line approved at no known time,
+ * checked but dating nothing. When it was drawn holds where drawing it
+ * again was given up and the newer agreements were taken (the store's
+ * `#giveUpWork`).
  */
 const asDrawn = (
   work: TeamIntake["works"][number],
   person: string,
   at: string | undefined
 ): string | undefined | null => {
+  const agreed = work.agreed[person];
+  if (agreed === undefined) {
+    return null;
+  }
   if (at === undefined) {
     return undefined;
   }
-  const agreed = work.agreed[person];
-  return agreed !== undefined && at <= agreed && at <= work.drawn.at
-    ? at
-    : null;
+  return at <= agreed && at <= work.drawn.at ? at : null;
 };
 
 /** A digit, in any script: a part holding one is the number fields' to say. */

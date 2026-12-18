@@ -751,11 +751,15 @@ export const alikeReply = claimsOrCheck(
   () => true
 );
 
-/** The onboarding giving the brain its next team, with the model putting claims together as a plain one would. */
-export const intakeAlike = async (): Promise<string | null> => {
+/**
+ * The onboarding giving the brain its next team, by the clock at `at` (ms;
+ * now when not given), with the model putting claims together as a plain
+ * one would.
+ */
+export const intakeAlike = async (at?: number): Promise<string | null> => {
   const { result } = await answeringWith(
     alikeReply,
-    async () => await onboardingStore(env).intakeNext()
+    async () => await onboardingStore(env).intakeNext(at)
   );
   return result;
 };
@@ -769,14 +773,16 @@ export const zendeskClaim: FakeClaim = {
 
 /**
  * The onboarding giving the brain `ids`' team, with the model putting
- * `claims` together: a team an earlier test left due goes first, as the
- * alarm would give it. What reached the provider for that team alone.
+ * `claims` together, by the clock at `at` (ms; now when not given): a
+ * team an earlier test left due goes first, as the alarm would give it.
+ * What reached the provider for that team alone.
  */
 export const intake = async (
   ids: { team: string },
   claims: readonly FakeClaim[] = [zendeskClaim],
   part: PartJudge = agrees,
-  describes: Describes = keeps
+  describes: Describes = keeps,
+  at?: number
 ) => {
   let given: Awaited<ReturnType<typeof answeringWith<string | null>>> = {
     requests: [],
@@ -786,7 +792,7 @@ export const intake = async (
     // oxlint-disable-next-line no-await-in-loop -- one team at a time, as the alarm gives them
     given = await answeringWith(
       claimsReply(claims, part, describes),
-      async () => await onboardingStore(env).intakeNext()
+      async () => await onboardingStore(env).intakeNext(at)
     );
     if (given.result === null || given.result === `brain:${ids.team}`) {
       break;

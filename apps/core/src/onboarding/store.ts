@@ -1073,15 +1073,6 @@ const agreedSchema = z.record(z.string(), z.string());
 const agreedOf = (stored: string): Record<string, string> =>
   agreedSchema.safeParse(JSON.parse(stored)).data ?? {};
 
-/**
- * Someone's admission as SQL, as `#interviewsOf` reads it: their
- * interview's start and how often anything they approved stopped counting,
- * or NULL while nothing they agreed to counts. For a statement that writes
- * only while it is what an intake read.
- */
-const admissionSql = (person: string): SQL =>
-  sql`(SELECT CASE WHEN agreed_at IS NULL THEN NULL ELSE coalesce(started_at, '') || '|' || revocations END FROM interview_states WHERE person = ${person})`;
-
 /** An address as `links.sent_to_email` keeps it, and a sign-in's is compared. */
 const foldedAddress = (email: string): string => email.trim().toLowerCase();
 
@@ -3679,12 +3670,14 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * `drawInput`, with the facts it holds as the interview keeps them (`facts`, ids and all):
-   * for the store alone, never for a model.
+   * `drawInput`, with when each fact it holds was approved as it stands
+   * (`dated`, read with what counts of it): for the store alone, never
+   * for a model.
    */
-  #drawInputOf(
-    person: string
-  ): { input: DrawInput; facts: InterviewFact[] } | null {
+  #drawInputOf(person: string): {
+    input: DrawInput;
+    dated: TeamIntake["tellers"][number]["facts"];
+  } | null {
     const [state] = this.#db
       .select()
       .from(interviewStates)
@@ -3693,9 +3686,14 @@ export class Onboarding extends CoreObject {
     if (state === undefined) {
       return null;
     }
-    const facts = this.#admitted(person).filter((fact) =>
-      sharedWithTeam(fact, state.kind)
-    );
+    const revisions = this.#revisionsOf(person);
+    const approved = this.#approvedOf(person);
+    const facts = this.#admitted(
+      person,
+      this.#held(person),
+      revisions,
+      approved
+    ).filter((fact) => sharedWithTeam(fact, state.kind));
     if (state.agreedAt === null || facts.length === 0) {
       return null;
     }
@@ -3711,7 +3709,11 @@ export class Onboarding extends CoreObject {
         // (`#referOne`), never shared (`sharedWithTeam` leaves them out).
         facts: facts.map(({ tag, record }) => ({ tag, record })),
       },
-      facts,
+      dated: facts.map(({ id, tag, record }) => ({
+        tag,
+        record,
+        at: approved.get(revisionKey(id, revisions.get(id) ?? "")),
+      })),
     };
   }
 
@@ -4366,15 +4368,25 @@ export class Onboarding extends CoreObject {
         set: { tries, after: claimed },
       })
       .run();
+    // Why this try gave nothing, or null where it gave the team: an intake
+    // something it was made from moved under (`#intakeTeam`) is tried
+    // again as a failed one is, on the same back-off and within the same
+    // tries, so the other teams due go first meanwhile.
+    let failed: string | null;
     try {
-      await this.#intakeTeam(due.team, due.dueAt, new Date(now).toISOString());
-      this.#db.delete(drawFailures).where(eq(drawFailures.item, item)).run();
+      const given = await this.#intakeTeam(
+        due.team,
+        due.dueAt,
+        new Date(now).toISOString()
+      );
+      failed = given ? null : "moved";
     } catch (error) {
-      log.error("onboarding.brain_failed", {
-        item,
-        tries,
-        error: error instanceof Error ? error.name : "unknown",
-      });
+      failed = error instanceof Error ? error.name : "unknown";
+    }
+    if (failed === null) {
+      this.#db.delete(drawFailures).where(eq(drawFailures.item, item)).run();
+    } else {
+      log.error("onboarding.brain_failed", { item, tries, error: failed });
       this.ctx.storage.transactionSync(() => {
         if (wait === undefined) {
           this.#db
@@ -9878,22 +9890,13 @@ export class Onboarding extends CoreObject {
       if (toldHere.get(id) !== teamId || leading.includes(id)) {
         return [];
       }
+      // With when each was approved as it stands: how old what rests on
+      // it is. A recount asks only whether there are any; the times come
+      // with the rows it reads anyway, never in a read of their own.
       const drawn = this.#drawInputOf(id);
-      if (drawn === null || drawn.input.kind !== "own") {
-        return [];
-      }
-      // When each was approved as it stands: how old what rests on it is.
-      const approved = this.#approvedAtOf(id);
-      return [
-        {
-          person: id,
-          facts: drawn.facts.map(({ id: fact, tag, record }) => ({
-            tag,
-            record,
-            at: approved.get(fact),
-          })),
-        },
-      ];
+      return drawn === null || drawn.input.kind !== "own"
+        ? []
+        : [{ person: id, facts: drawn.dated }];
     });
   }
 
@@ -9939,24 +9942,38 @@ export class Onboarding extends CoreObject {
    * Notes what a team learned, as it was due at `dueAt` (brain-intake.ts):
    * its claims and the drawings of its work, which the onboarding keeps
    * and hands the new Brain itself (GRA-1748), and who each rests on, here
-   * alone. Noting the same again adds nothing.
+   * alone. Noting the same again adds nothing. Whether it gave the team:
+   * not where something it was made from moved under it, when it notes
+   * nothing it made and the team is tried again (`#intakeDue`).
    */
-  async #intakeTeam(teamId: string, dueAt: string, at: string): Promise<void> {
+  async #intakeTeam(
+    teamId: string,
+    dueAt: string,
+    at: string
+  ): Promise<boolean> {
     const intake = this.#teamIntake(teamId);
     if (intake === null || this.rosterSavedAt() === null) {
       this.#brainSettled(teamId, dueAt);
-      return;
+      return true;
     }
-    // Who it may rest on, as their interviews stand now, before anything
+    // Whom it is made from, as their interviews stand now, before anything
     // is awaited: whatever happens to them meanwhile is seen at the end.
-    // Only those whose interview counts now: nothing of anyone else is in
-    // it, so someone who hasn't agreed (or whose interview went before it
-    // began) is never one who went meanwhile, which would keep the team's
-    // claims and drawings from ever being noted while anyone on the list
-    // hasn't agreed. One who agrees meanwhile makes the team due again.
+    // Only those whose interview counts now and whose facts or drawings
+    // it holds: its tellers, the people each drawing was drawn from and
+    // its leads. Nothing of anyone else is in it, so someone else's
+    // withdrawal or edit, in this team or another, never keeps it from
+    // being noted. One who agrees meanwhile makes the team due again.
     const began = new Map(
       [
-        ...this.#interviewsOf(this.#roster()?.people.map(({ id }) => id) ?? []),
+        ...this.#interviewsOf([
+          ...new Set([
+            ...intake.tellers.map(({ person }) => person),
+            ...intake.works.flatMap(({ drawn, namedBy }) => [
+              ...drawn.from,
+              ...namedBy,
+            ]),
+          ]),
+        ]),
       ].filter(([, held]) => held !== null)
     );
     // How its work runs, as its people told it, put together and checked
@@ -10023,42 +10040,50 @@ export class Onboarding extends CoreObject {
         )
       ),
     ];
+    const restingOn = (record: string): string[] =>
+      rests.flatMap(({ record: of, person }) =>
+        of === record ? [person] : []
+      );
     // A claim or drawing of the team the new backing leaves standing no
     // more, or a team it leaves with nobody who told its work, is out of use in the Brain
     // before this transaction commits (`#recountStanding`): made again
     // then, from what the intake gave, its model never asked twice.
-    const gone = await this.#fallenFirst(() =>
+    const { given, fell } = await this.#fallenFirst(() =>
       this.ctx.storage.transactionSync(() => {
         // One rule for whom a record rests on (GRA-1084): someone counts
         // only while what they approved is still exactly what the claims
         // and drawings were made from, read in this transaction against
         // when the intake began (`#goneSince`). Anyone whose interview
-        // went since counts for nothing it rests on (the recount below),
-        // and what was made from them may hold what is gone: the intake
-        // then notes nothing it made, neither whom it rests on nor its
-        // week, so each claim and drawing noted before keeps the backers
-        // and the week it was noted with, together, and the team stays due
-        // for another.
-        const since = new Set(this.#goneSince(began));
-        if (since.size === 0) {
-          // A claim rests on exactly the people behind it now, and on
-          // nobody else: whoever it rested on before, gone marks included,
-          // is replaced, as its week is (`#noteClaims`). A gone mark of
-          // someone who took back their part before is never kept beside
-          // five who back it now, a claim that still stands, where it would
-          // never be forgotten (`#forgetFallen` forgets only what falls).
+        // went since counts for nothing it rests on (the recount), and
+        // what was made from them may hold what is gone: the intake then
+        // writes nothing it made, neither whom anything rests on nor its
+        // week, nor which claims and drawings it no longer makes, nor the
+        // differences it checked. Each claim and drawing noted before
+        // keeps the backers and the week it was noted with, together,
+        // falls only by the recount, and the team stays due for another
+        // intake. Past here, everyone it rests on holds the interview it
+        // read, in this same transaction.
+        if (this.#goneSince(began).length > 0) {
+          this.#recountStanding([teamId]);
+          return { given: false, fell: true };
+        }
+        // A claim rests on exactly the people behind it now, and on nobody
+        // else: whoever it rested on before, gone marks included, is
+        // replaced, as its week is (`#noteClaims`). A gone mark of someone
+        // who took back their part before is never kept beside five who
+        // back it now, a claim that still stands, where it would never be
+        // forgotten (`#forgetFallen` forgets only what falls).
+        this.#db
+          .delete(brainSent)
+          .where(inList(brainSent.record, claimed))
+          .run();
+        // One row a record: within SQLite's bound parameters.
+        for (const rest of rests) {
           this.#db
-            .delete(brainSent)
-            .where(inList(brainSent.record, claimed))
+            .insert(brainSent)
+            .values({ ...rest, team: teamId })
+            .onConflictDoNothing()
             .run();
-          // One row a record: within SQLite's bound parameters.
-          for (const rest of rests) {
-            this.#db
-              .insert(brainSent)
-              .values({ ...rest, team: teamId })
-              .onConflictDoNothing()
-              .run();
-          }
         }
         // Each earlier claim or drawing rests on nobody left, and is
         // forgotten here (`#forgetFallen`).
@@ -10104,12 +10129,11 @@ export class Onboarding extends CoreObject {
               at,
             };
             // In one statement, only while what it was checked from still
-            // stands as the intake read it: the drawing it checked, and the
-            // interview of everyone it rests on, at the same admission
-            // (`admissionSql`), told in this team and still in it now
-            // (`#toldHere`, GRA-1984). One forgotten, withdrawn, deleted,
-            // taken back or moved to another team meanwhile leaves no copy
-            // of its words.
+            // stands as the intake read it: the drawing it checked, and
+            // everyone it rests on (whose interviews are as read, above)
+            // told in this team and still in it now (`#toldHere`,
+            // GRA-1984). One forgotten, redrawn or moved to another team
+            // meanwhile leaves no copy of its words.
             const restsOn = [
               ...new Set([
                 ...(support.steps[differs.step] ?? []),
@@ -10120,10 +10144,6 @@ export class Onboarding extends CoreObject {
               sql`EXISTS (SELECT 1 FROM ${drawnWorks}
               WHERE ${drawnWorks.work} = ${work.id}
                 AND json_extract(${drawnWorks.drawn}, '$.at') = ${work.drawn.at})`,
-              ...restsOn.map(
-                (person) =>
-                  sql`${admissionSql(person)} IS ${began.get(person) ?? null}`
-              ),
               ...restsOn.map(
                 (person) => sql`EXISTS (SELECT 1 FROM ${people}
               JOIN ${interviewStates} ON ${interviewStates.person} = ${people.id}
@@ -10157,57 +10177,46 @@ export class Onboarding extends CoreObject {
           }
         }
         // The team's claims (GRA-1741) and drawings (GRA-1748), for the new
-        // Brain and the Brain page: only from an intake nobody it rests on
-        // moved under, each standing as read. Otherwise the team stays
-        // due, and the next intake notes them.
-        if (since.size === 0) {
-          const restingOn = (record: string): string[] =>
-            rests.flatMap(({ record: of, person }) =>
-              of === record ? [person] : []
-            );
-          this.#noteClaims(
-            teamId,
-            made.map((claim) => ({ ...claim, people: restingOn(claim.record) }))
-          );
-          this.#noteDrawings(
-            teamId,
-            drawings.map((drawing) => ({
-              ...drawing,
-              people: restingOn(drawing.record),
-            }))
-          );
-          // Each drawing's own counts as checked, never as drawn: what an
-          // opportunity is sized by (`ownCountsOfWorkflows`), while that
-          // drawing stands.
-          for (const work of intake.works) {
-            const support = supports.get(work.id);
-            this.#db
-              .update(drawnWorks)
-              .set({
-                counts:
-                  support === undefined
-                    ? null
-                    : JSON.stringify(
-                        checkedOwnCounts(work.drawn, support.numbers)
-                      ),
-              })
-              .where(
-                and(
-                  eq(drawnWorks.work, work.id),
-                  sql`json_extract(${drawnWorks.drawn}, '$.at') = ${work.drawn.at}`
-                )
+        // Brain and the Brain page, each standing as read.
+        this.#noteClaims(
+          teamId,
+          made.map((claim) => ({ ...claim, people: restingOn(claim.record) }))
+        );
+        this.#noteDrawings(
+          teamId,
+          drawings.map((drawing) => ({
+            ...drawing,
+            people: restingOn(drawing.record),
+          }))
+        );
+        // Each drawing's own counts as checked, never as drawn: what an
+        // opportunity is sized by (`ownCountsOfWorkflows`), while that
+        // drawing stands.
+        for (const work of intake.works) {
+          const support = supports.get(work.id);
+          this.#db
+            .update(drawnWorks)
+            .set({
+              counts:
+                support === undefined
+                  ? null
+                  : JSON.stringify(
+                      checkedOwnCounts(work.drawn, support.numbers)
+                    ),
+            })
+            .where(
+              and(
+                eq(drawnWorks.work, work.id),
+                sql`json_extract(${drawnWorks.drawn}, '$.at') = ${work.drawn.at}`
               )
-              .run();
-          }
+            )
+            .run();
         }
-        // Whoever's interview went meanwhile no longer backs a claim of it.
+        // What it noted no longer stands for its team, or what no longer
+        // is the team's, is out of use before this commits.
         this.#recountStanding([teamId]);
-        // Given again from what stands then, as a withdrawal leaves its
-        // team due for nothing else.
-        if (since.size === 0) {
-          this.#brainSettled(teamId, dueAt);
-        }
-        return since.size > 0 || stale.length > 0;
+        this.#brainSettled(teamId, dueAt);
+        return { given: true, fell: stale.length > 0 };
       })
     );
     // The claims it noted reach the hand-over with their events.
@@ -10215,9 +10224,10 @@ export class Onboarding extends CoreObject {
     // Someone it rests on deleted their interview while it ran, or a claim
     // or drawing it noted before isn't the team's now: whom it rested on
     // is forgotten at once.
-    if (gone) {
+    if (fell) {
       this.#forgetFallen();
     }
+    return given;
   }
 
   /**
@@ -13189,9 +13199,8 @@ export class Onboarding extends CoreObject {
     return new Map(parsed.success ? Object.entries(parsed.data) : []);
   }
 
-  /** When someone approved each of their facts at the revision it stands at (ISO 8601), by its id. */
-  #approvedAtOf(person: string): Map<string, string> {
-    const revisions = this.#revisionsOf(person);
+  /** When someone approved each fact revision they approved (ISO 8601), by `revisionKey`. */
+  #approvedOf(person: string): Map<string, string> {
     return new Map(
       this.#db
         .select({
@@ -13202,21 +13211,7 @@ export class Onboarding extends CoreObject {
         .from(approvals)
         .where(eq(approvals.person, person))
         .all()
-        .flatMap(({ fact, revision, at }) =>
-          revisions.get(fact) === revision ? [[fact, at] as const] : []
-        )
-    );
-  }
-
-  /** The fact revisions someone approved (`revisionKey`). */
-  #approvedOf(person: string): Set<string> {
-    return new Set(
-      this.#db
-        .select({ fact: approvals.fact, revision: approvals.revision })
-        .from(approvals)
-        .where(eq(approvals.person, person))
-        .all()
-        .map(({ fact, revision }) => revisionKey(fact, revision))
+        .map(({ fact, revision, at }) => [revisionKey(fact, revision), at])
     );
   }
 
@@ -13230,7 +13225,8 @@ export class Onboarding extends CoreObject {
   #admitted(
     person: string,
     progress: InterviewProgress | null = this.#held(person),
-    revisions: ReadonlyMap<string, string> = this.#revisionsOf(person)
+    revisions: ReadonlyMap<string, string> = this.#revisionsOf(person),
+    approved: ReadonlyMap<string, string> = this.#approvedOf(person)
   ): InterviewFact[] {
     const [held] = this.#db
       .select({ withdrawnAt: participations.withdrawnAt })
@@ -13240,7 +13236,6 @@ export class Onboarding extends CoreObject {
     if (progress === null || held === undefined || held.withdrawnAt !== null) {
       return [];
     }
-    const approved = this.#approvedOf(person);
     return progress.facts.filter(({ id, out }) => {
       const revision = revisions.get(id);
       return (

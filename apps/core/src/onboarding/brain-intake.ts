@@ -302,6 +302,34 @@ interface Middle {
 /** No number at all. */
 const noMiddle: Middle = { value: null, at: [] };
 
+/**
+ * A range as a drawing shows it from its two ends (each a `Middle`, in
+ * the unit it is shown in): one end alone stands for both, and the high
+ * end is never below the low. With when what it shows was approved: of
+ * each end only one whose own number is shown, so a high end below the
+ * low, shown as the low, never dates it; one equal to it is shown, and
+ * does. None without either end.
+ */
+const rangeOf = (
+  lowEnd: Middle,
+  highEnd: Middle
+): { low: number; high: number; at: (string | undefined)[] } | null => {
+  const low = lowEnd.value ?? highEnd.value;
+  const high = highEnd.value ?? lowEnd.value;
+  if (low === null || high === null) {
+    return null;
+  }
+  const shown = Math.max(low, high);
+  return {
+    low,
+    high: shown,
+    at: [
+      ...(lowEnd.value === null ? [] : lowEnd.at),
+      ...(highEnd.value === shown ? highEnd.at : []),
+    ],
+  };
+};
+
 /** One person's own count of a piece of work, as an opportunity sizes it (opportunities.ts). */
 export interface OwnCount {
   weekly: number;
@@ -388,14 +416,13 @@ const volumesOf = (
       countOf("busy")
     )
   );
-  const low = quiet.value ?? busy.value;
-  const high = busy.value ?? quiet.value;
-  if (low !== null && high !== null) {
+  const team = rangeOf(quiet, busy);
+  if (team !== null) {
     return {
       volumes: [
-        { of: "team", per, low, high: Math.max(low, high), basis: "estimated" },
+        { of: "team", per, low: team.low, high: team.high, basis: "estimated" },
       ],
-      at: [...quiet.at, ...busy.at],
+      at: team.at,
     };
   }
   // No team count: the middle of what they gave as their own, a quiet and a busy one, from one
@@ -414,23 +441,14 @@ const volumesOf = (
     );
     return given.values.length >= ownCountsLeast ? middleOf(given) : noMiddle;
   };
-  const ownQuiet = ownOf("quiet");
-  const ownBusy = ownOf("busy");
-  const ownLow = ownQuiet.value ?? ownBusy.value;
-  const ownHigh = ownBusy.value ?? ownQuiet.value;
-  return ownLow === null || ownHigh === null
+  const own = rangeOf(ownOf("quiet"), ownOf("busy"));
+  return own === null
     ? { volumes: [], at: [] }
     : {
         volumes: [
-          {
-            of: "me",
-            per,
-            low: ownLow,
-            high: Math.max(ownLow, ownHigh),
-            basis: "estimated",
-          },
+          { of: "me", per, low: own.low, high: own.high, basis: "estimated" },
         ],
-        at: [...ownQuiet.at, ...ownBusy.at],
+        at: own.at,
       };
 };
 
@@ -457,34 +475,30 @@ const takesOf = (
         gave?.takes[at],
       ])
     );
-  // Medians of the minutes as each gave them, rounded to the unit only now.
+  // Medians of the minutes as each gave them, rounded to the unit only
+  // now: the ends are compared as shown.
   const inUnit = inUnitOf(unit);
-  const shownIn = ({ value }: Middle) =>
-    value === null ? null : inUnit(value);
-  const quickests = middle("quickest", 0);
-  const normals = middle("normal", 1);
-  const longests = middle("longest", 2);
-  const quickestShown = shownIn(quickests);
-  const longestShown = shownIn(longests);
-  const normalShown = shownIn(normals);
-  const quickest = quickestShown ?? longestShown ?? normalShown;
-  const longest = longestShown ?? quickestShown ?? normalShown;
-  if (quickest === null || longest === null) {
-    return { takes: null, at: [] };
-  }
-  return {
-    takes: {
-      unit,
-      quickest,
-      longest: Math.max(quickest, longest),
-      basis: "estimated",
-    },
-    // The normal one only where it stands for both ends.
-    at:
-      quickestShown === null && longestShown === null
-        ? normals.at
-        : [...quickests.at, ...longests.at],
-  };
+  const shownIn = (end: Middle): Middle =>
+    end.value === null ? end : { ...end, value: inUnit(end.value) };
+  const quickests = shownIn(middle("quickest", 0));
+  const longests = shownIn(middle("longest", 2));
+  // The normal one only where it stands for both ends.
+  const normals = shownIn(middle("normal", 1));
+  const range =
+    quickests.value === null && longests.value === null
+      ? rangeOf(normals, noMiddle)
+      : rangeOf(quickests, longests);
+  return range === null
+    ? { takes: null, at: [] }
+    : {
+        takes: {
+          unit,
+          quickest: range.low,
+          longest: range.high,
+          basis: "estimated",
+        },
+        at: range.at,
+      };
 };
 
 /** A drawing as the brain keeps it, before it is named. */

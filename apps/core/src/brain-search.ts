@@ -79,7 +79,12 @@ const citedAs = ({ producer, id }: SourceRef): string => `${producer}:${id}`;
  * as the person may read it; only whether it stands, and its week, come
  * back. One that no longer stands there is left out, with every passage
  * and memory of it; one standing with no week known is not old, as its
- * Knowledge tab says nothing of it.
+ * Knowledge tab says nothing of it. A contested fact is handed over with
+ * every side or none (`Pack.contested`): one a side of which is left out
+ * goes whole, each of its sides, in whichever store, never one side alone
+ * still marked contested, nor marked as if nothing contests it. What it
+ * leaves out never narrows what the hand-over marks and pins: those go by
+ * what was found (`handOver`'s `fromOwn` and `resting`).
  */
 export const toldStanding = async (
   env: Env,
@@ -103,15 +108,46 @@ export const toldStanding = async (
   const heard = await onboardingStore(env).heardOf([...told.values()]);
   const stands = (source: SourceRef | undefined): boolean =>
     source === undefined || !isTold(source) || heard.has(citedAs(source));
+  // The memories left out, by id (a memory's id is its store's own, so
+  // one of the same id in the other store goes too: on the safe side),
+  // and every side of each fact one of them is a side of, until no fact
+  // left has a side gone.
+  const out = new Set(
+    pack.memories.flatMap((memory) =>
+      stands(memory.source?.source) ? [] : [memory.memory]
+    )
+  );
+  let { contested } = pack;
+  for (;;) {
+    const broken = contested.filter(({ memories }) =>
+      memories.some((memory) => out.has(memory))
+    );
+    if (broken.length === 0) {
+      break;
+    }
+    for (const memory of broken.flatMap(({ memories }) => memories)) {
+      out.add(memory);
+    }
+    contested = contested.filter((fact) => !broken.includes(fact));
+  }
+  const items = pack.items.filter(({ source }) => stands(source));
+  const memories = pack.memories.filter(({ memory }) => !out.has(memory));
+  // Old only of what is still handed over.
+  const handed = new Set(
+    [
+      ...items.map(({ source }) => source),
+      ...memories.flatMap(({ source }) =>
+        source === null ? [] : [source.source]
+      ),
+    ].map(citedAs)
+  );
   return {
-    pack: {
-      ...pack,
-      items: pack.items.filter(({ source }) => stands(source)),
-      memories: pack.memories.filter((memory) => stands(memory.source?.source)),
-    },
+    pack: { ...pack, items, memories, contested },
     old: new Set(
       [...heard].flatMap(([cited, week]) =>
-        week !== null && freshnessOf([week], now) === "old" ? [cited] : []
+        handed.has(cited) && week !== null && freshnessOf([week], now) === "old"
+          ? [cited]
+          : []
       )
     ),
   };

@@ -591,9 +591,10 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     };
     const rightAfter = await noorRests();
     // Its work is drawn again without what Noor took back, and its next
-    // intake notes the claim again; then the alarm.
+    // intake, once the wait the one she moved under left is over, notes
+    // the claim again; then the alarm.
     await drawAllDue(ids);
-    await intake(ids, anew);
+    await intake(ids, anew, undefined, undefined, Date.now() + 30 * 60_000);
     await runInDurableObject(store, async (instance) => {
       await Onboarding.prototype.alarm.call(objectIn(instance));
     });
