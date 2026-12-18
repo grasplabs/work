@@ -646,6 +646,10 @@ const callConnector = async (
   // is asked, so it hands the Brain only how it ended (run-evidence.ts),
   // kept or not, read or write.
   await markOutsideData(env, run.runId);
+  // When the call was sent, before it: what a call under way as its person
+  // chose to keep a forgotten item again read is never kept
+  // (connection-capture.ts `Read`).
+  const sentAt = new Date();
   const result = await runStubCall(
     env,
     // Refused at once, before any check, for a key other than the step's.
@@ -730,7 +734,7 @@ const callConnector = async (
     connectionId,
     call.operation,
     input,
-    { result, readAt }
+    { result, sentAt, readAt }
   );
   if (content === undefined) {
     return { output: answer, detail: {} };

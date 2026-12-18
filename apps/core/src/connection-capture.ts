@@ -228,12 +228,17 @@ const asksText = (input: unknown): boolean =>
   input.as === "text";
 
 /**
- * A tool's answer, and when it answered (taken before anything else is
+ * A tool's answer, when core sent the call (`sentAt`, taken just before
+ * it) and when it answered (`readAt`, taken before anything else is
  * awaited): captures of one item run independently and may land in any
- * order, and the Brain keeps the one read last (`readAt`).
+ * order, and the Brain keeps the one read last (`readAt`). A read is
+ * fresh for a choice to keep a forgotten item again only if its call was
+ * sent after it (connection-capture-key.ts `captureIdAt`): what a call
+ * already under way read may predate the choice.
  */
 export interface Read {
   result: ConnectResult;
+  sentAt: Date;
   readAt: Date;
 }
 
@@ -265,8 +270,9 @@ interface Place {
  * group, under its generation's key (`captureIdAt`); or, through a shared
  * connection, in the shared store for its audience, named first
  * (`claimSharedRead`). Nowhere, with why, while a shared connection has no
- * audience (`no_audience`), or for a read core received before its person
- * chose to have the item kept again after forgetting it (`erased`).
+ * audience (`no_audience`), or while its person has the item forgotten, or
+ * for a read whose call was sent before they chose to have it kept again
+ * (`erased`).
  */
 const placeOf = async (
   env: Env,
@@ -274,7 +280,7 @@ const placeOf = async (
   connectionId: string,
   action: string,
   itemId: string,
-  readAt: Date
+  { sentAt, readAt }: { sentAt: Date; readAt: Date }
 ): Promise<Place | "no_audience" | "erased"> => {
   if (lane.kind === "shared") {
     const source = await claimSharedRead(
@@ -291,7 +297,7 @@ const placeOf = async (
   const id = await captureIdAt(
     env,
     await captureIdOf(connectionId, personId, action, itemId),
-    readAt
+    sentAt
   );
   if (id === undefined) {
     return "erased";
@@ -309,9 +315,9 @@ const placeOf = async (
  * Keeps `text` (redacted), what `action` answered of the item `itemId`
  * through `connectionId` at `readAt`, where its lane keeps it (`placeOf`):
  * what it ended in, kept, or skipped as `no_audience`, `stale` or
- * `erased` (its key closed, or the read older than the choice to keep the
- * item again). Throws when the Brain refused it otherwise (a text past its
- * limit) or couldn't be reached.
+ * `erased` (its key closed, its item forgotten, or its call sent before
+ * the choice to keep the item again). Throws when the Brain refused it
+ * otherwise (a text past its limit) or couldn't be reached.
  */
 const keptAs = async (
   env: Env,
@@ -319,9 +325,12 @@ const keptAs = async (
   { connectionId, lane }: { connectionId: string; lane: Lane },
   action: string,
   itemId: string,
-  { text, readAt }: { text: string; readAt: Date }
+  { text, sentAt, readAt }: { text: string; sentAt: Date; readAt: Date }
 ): Promise<Ended> => {
-  const place = await placeOf(env, lane, connectionId, action, itemId, readAt);
+  const place = await placeOf(env, lane, connectionId, action, itemId, {
+    sentAt,
+    readAt,
+  });
   if (typeof place === "string") {
     return skippedAll(place, 1);
   }
@@ -363,7 +372,7 @@ const captured = async (
   connectionId: string,
   action: string,
   input: unknown,
-  { result, readAt }: Read
+  { result, sentAt, readAt }: Read
 ): Promise<Ended | undefined> => {
   const [owner] = await connectionOwnersOf(env, [connectionId]);
   const named = new Set(result.provenance).size;
@@ -398,6 +407,7 @@ const captured = async (
   }
   return await keptAs(env, capturer, { connectionId, lane }, action, itemId, {
     text: redact(result.output),
+    sentAt,
     readAt,
   });
 };

@@ -187,9 +187,10 @@ const ownCaptureKeySchema = z.strictObject({
 
 /**
  * What `personId`'s own store has of the capture `source` (the Brain's
- * `keyState`): `erased` once an erasure closed it, `held` while a version
- * of it is kept, `free` when it was never given it, and for a store
- * erased whole. A capture alone, the one kind core lets a person forget
+ * `keyState`): `erased` once an erasure closed it, its own or its
+ * connection's group's (a disconnect), whether or not it ever held it;
+ * `held` while a version of it is kept; `free` when it was never given
+ * it, and for a store erased whole. A capture alone, the one kind core lets a person forget
  * by its key, in their own store alone, the only one that holds any: for
  * core's server code, to tell a capture of theirs from a key nothing ever
  * kept (capture-forgetting.ts), once they asked.

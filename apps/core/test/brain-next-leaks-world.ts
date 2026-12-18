@@ -587,6 +587,7 @@ const plantWorld = async () => {
         provenance: [capturedItem],
         keep: true,
       },
+      sentAt: new Date(readAtNow),
       readAt: new Date(readAtNow),
     }
   );
@@ -643,6 +644,7 @@ const plantWorld = async () => {
           provenance: [`orders-${marker}`],
           keep: true,
         },
+        sentAt: new Date(readAtNow),
         readAt: new Date(readAtNow),
       }
     );
@@ -700,6 +702,7 @@ const plantWorld = async () => {
           provenance: [message],
           keep: true,
         },
+        sentAt: new Date(readAtNow),
         readAt: new Date(readAtNow),
       }
     );

@@ -242,7 +242,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // places a person's own account lists (a mailbox's folders), kept as
   // theirs (`person_id`) and deleted by it, with their sources.
   "core.brain_sync_picks": { erased: "connect" },
-  "core.capture_allowances": { erased: "connect" },
+  "core.capture_generations": { erased: "connect" },
   "core.brain_sync_sequences": { erased: "connect" },
   "core.brain_sync_disconnects": {
     company: "disconnects and the erasures they owed, by IDs",
@@ -891,7 +891,7 @@ export const reviewedPersonColumns: Readonly<
   "core.connection_brain_audiences": ["changed_by"],
   "core.connection_brain_erasures": ["actor"],
   "core.brain_sync_picks": ["person_id"],
-  "core.capture_allowances": ["person_id"],
+  "core.capture_generations": ["person_id"],
   "core.brain_sync_sources": ["person_id"],
   "core.brain_sync_disconnects": ["actor"],
   "core.dependency_requests": [

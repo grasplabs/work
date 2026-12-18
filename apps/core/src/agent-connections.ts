@@ -1328,6 +1328,10 @@ export class ConnectionsApi extends RunApi {
             resource ?? null
           );
     let result: ConnectResult;
+    // When the call was sent, just before it: a read whose call was under
+    // way as its person chose to keep a forgotten item again is never kept
+    // (connection-capture.ts `Read`).
+    const sentAt = new Date();
     try {
       result = await this.env.CONNECT.call(request);
     } catch (error) {
@@ -1385,6 +1389,7 @@ export class ConnectionsApi extends RunApi {
     waitUntil(
       captureRead(this.env, scope, connectionId, request.action, input, {
         result,
+        sentAt,
         readAt,
       })
     );

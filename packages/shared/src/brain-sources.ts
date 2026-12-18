@@ -389,18 +389,24 @@ export interface BrainSourcesApi {
   /**
    * Forgets `source`, something the Brain kept from what their agent or
    * run read through their own connection (a `capture` source): erases
-   * it for good, every version and what was learned from it, and keeps
-   * every later read of the same item out, until they choose otherwise
-   * (`allowCapture`). Safe to repeat. `brain.forget_missing` for anything
-   * else, alike.
+   * that one source for good, every version of it, and keeps out every
+   * later read of the same item by the same tool, through the same
+   * connection, for them, until they choose otherwise (`allowCapture`).
+   * What another tool or another connection read of the item, and what
+   * Brain sync copied of it, are other sources and stay. Safe to repeat,
+   * also once the connection was disconnected. `brain.forget_missing`,
+   * alike, for anything else, a source their own Brain doesn't hold and
+   * they never forgot included.
    */
   forgetCapture: (source: BrainSourceRef) => Promise<void>;
   /**
-   * Lets what their agent or run reads of a forgotten capture's item
-   * (`source`, as it was before they forgot it) be kept again from now on,
-   * while the connection is still their own and connected: nothing
-   * forgotten comes back, and no read from before now is kept. Safe to
-   * repeat. `brain.forget_missing`, alike, for anything else.
+   * Lets later reads of a forgotten capture's item (`source`, the key it
+   * was kept under when they forgot it) by the same tool, through the
+   * same connection, be kept again: only while that connection is still
+   * their own and active (not disconnected, nor waiting to be signed in
+   * again), and only reads whose call is sent after the choice. Nothing
+   * forgotten comes back. Safe to repeat. `brain.forget_missing`, alike,
+   * for anything else.
    */
   allowCapture: (source: BrainSourceRef) => Promise<void>;
   /**

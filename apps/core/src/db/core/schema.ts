@@ -2753,28 +2753,32 @@ export const connectionBrainReads = sqliteTable(
 );
 
 /**
- * A capture its person forgot and then chose to have kept again
- * (capture-forgetting.ts): by the capture's first key (`source_id`,
- * connection-capture-key.ts `captureIdOf`, `<connection>/<hash>`), the
- * generation its reads are kept under now (each one up names a key never
- * used, as every older one is erased for good) and when that was chosen
- * (`allowed_at`): a read core received before it is kept nowhere. Hashes
- * and IDs alone, never what was read. No row is generation 0. Gone with
- * the person's erasure and with the connection's disconnect.
+ * A capture its person forgot (capture-forgetting.ts), by its first key
+ * (`source_id`, connection-capture-key.ts `captureIdOf`,
+ * `<connection>/<hash>`): the generation its item's reads are keyed under
+ * now (each one up names a key never used, as every older one was
+ * forgotten and erased for good), whether that generation was forgotten
+ * too (`forgotten`: nothing of the item is kept until its person chooses
+ * otherwise), and, once they chose to have it kept again, the database's
+ * own time as that choice was written (`allowed_at`): only a read whose
+ * call core sent after it is kept. Written before the Brain erases
+ * anything, with its audit event, so a forget is recorded once and a
+ * retry knows it. Hashes and IDs alone, never what was read. Kept through
+ * the connection's disconnect, which closes every key of the connection
+ * anyway, so a retried forget still answers as the first did; gone with
+ * the person's erasure.
  */
-export const captureAllowances = sqliteTable(
-  "capture_allowances",
+export const captureGenerations = sqliteTable(
+  "capture_generations",
   {
     sourceId: text("source_id").primaryKey(),
     personId: text("person_id").notNull(),
     connectionId: text("connection_id").notNull(),
     generation: integer().notNull(),
-    allowedAt: timestamp("allowed_at").notNull(),
+    forgotten: integer({ mode: "boolean" }).notNull(),
+    allowedAt: timestamp("allowed_at"),
   },
-  (table) => [
-    index("capture_allowances_person_idx").on(table.personId),
-    index("capture_allowances_connection_idx").on(table.connectionId),
-  ]
+  (table) => [index("capture_generations_person_idx").on(table.personId)]
 );
 
 /**

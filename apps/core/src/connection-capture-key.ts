@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { captureGroupOf } from "./brain-next-origins.ts";
 import { isKeyPart } from "./chat-source-keys.ts";
-import { captureAllowances } from "./db/core/schema.ts";
+import { captureGenerations } from "./db/core/schema.ts";
 
 // The key of a source captured from a connection (GRA-1730,
 // connection-capture.ts): its connection, then a hash that names one item
@@ -109,30 +109,40 @@ export const captureKeyParts = (id: string): CaptureKeyParts | undefined => {
 };
 
 /**
- * The key a read core received at `readAt` of what `first` names
- * (`captureIdOf`) is kept under now: its generation's
- * (capture-forgetting.ts `allowCapture`), or undefined when the read came
- * before its person chose to have it kept again, so a read under way while
- * it was forgotten never lands in the generation that came after.
+ * The key a read of what `first` names (`captureIdOf`) is kept under now,
+ * given when core sent the call that read it (`sentAt`, core's clock):
+ * its generation's (capture-forgetting.ts), or undefined to keep it
+ * nowhere. Nowhere while its person has it forgotten, and nowhere for a
+ * read that isn't fresh: one whose call was sent at or before the moment
+ * they chose to have it kept again (`allowed_at`, the database's own time
+ * as that choice was written). So a read already under way as they chose,
+ * whenever its answer came and however slowly the choice was written, is
+ * never kept in the generation the choice opened, nor is one sent in the
+ * same millisecond; only a call sent after it is.
  */
 export const captureIdAt = async (
   env: Pick<Env, "DB">,
   first: string,
-  readAt: Date
+  sentAt: Date
 ): Promise<string | undefined> => {
-  const [allowed] = await drizzle(env.DB)
+  const [row] = await drizzle(env.DB)
     .select({
-      generation: captureAllowances.generation,
-      allowedAt: captureAllowances.allowedAt,
+      generation: captureGenerations.generation,
+      forgotten: captureGenerations.forgotten,
+      allowedAt: captureGenerations.allowedAt,
     })
-    .from(captureAllowances)
-    .where(eq(captureAllowances.sourceId, first));
-  if (allowed === undefined) {
+    .from(captureGenerations)
+    .where(eq(captureGenerations.sourceId, first));
+  if (row === undefined) {
     return first;
   }
-  return readAt < allowed.allowedAt
-    ? undefined
-    : captureKeyOf(first, allowed.generation);
+  if (
+    row.forgotten ||
+    (row.allowedAt !== null && sentAt.getTime() <= row.allowedAt.getTime())
+  ) {
+    return undefined;
+  }
+  return captureKeyOf(first, row.generation);
 };
 
 /**

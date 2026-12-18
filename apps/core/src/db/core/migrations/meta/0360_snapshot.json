@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "94b5cbd6-adec-44a0-8331-f26f99bfd9e6",
+  "id": "aeada467-5bd6-400b-a5ba-383abc087abd",
   "prevId": "147d9e87-54af-4e42-8594-9945ab62d471",
   "tables": {
     "access_revocations": {
@@ -4410,8 +4410,8 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "capture_allowances": {
-      "name": "capture_allowances",
+    "capture_generations": {
+      "name": "capture_generations",
       "columns": {
         "source_id": {
           "name": "source_id",
@@ -4441,26 +4441,26 @@
           "notNull": true,
           "autoincrement": false
         },
-        "allowed_at": {
-          "name": "allowed_at",
+        "forgotten": {
+          "name": "forgotten",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "allowed_at": {
+          "name": "allowed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
-        "capture_allowances_person_idx": {
-          "name": "capture_allowances_person_idx",
+        "capture_generations_person_idx": {
+          "name": "capture_generations_person_idx",
           "columns": [
             "person_id"
-          ],
-          "isUnique": false
-        },
-        "capture_allowances_connection_idx": {
-          "name": "capture_allowances_connection_idx",
-          "columns": [
-            "connection_id"
           ],
           "isUnique": false
         }

@@ -654,8 +654,14 @@ interface Applying {
   replay: boolean;
 }
 
-/** That a disconnect closed `connectionId` for the sync, as SQL. */
-const closed = (connectionId: SQL | string): SQL =>
+/**
+ * That a disconnect closed `connectionId` for the sync, as SQL: written by
+ * the drain of connect's disconnect event before the connection's captures
+ * are erased (capture-erasures.ts), and kept for good, so a write that
+ * checks it in its own statement never lands after that drain (also
+ * capture-forgetting.ts).
+ */
+export const closed = (connectionId: SQL | string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${brainSyncDisconnects} WHERE ${brainSyncDisconnects.connectionId} = ${connectionId})`;
 
 /**

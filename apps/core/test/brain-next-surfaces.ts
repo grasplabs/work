@@ -3726,10 +3726,6 @@ export const coreProbes = {
       }),
     ];
   },
-  // A group of one person's own store (GRA-1827: a disconnected
-  // connection's captures), erased there alone. Its caller acts for that
-  // person, so it answers how many of their sources it erased: a count,
-  // never a marker or anything of what they held.
   // What the reader's own store has of a capture: every hidden capture,
   // someone else's own, is free there, as one no one kept; any other kind
   // is refused, by its kind alone.
@@ -3762,6 +3758,10 @@ export const coreProbes = {
     );
     return asked;
   },
+  // A group of one person's own store (GRA-1827: a disconnected
+  // connection's captures), erased there alone. Its caller acts for that
+  // person, so it answers how many of their sources it erased: a count,
+  // never a marker or anything of what they held.
   eraseOwnGroup: async ({ markers }) => {
     const personId = stranger();
     const group: SourceRef = {
@@ -12786,6 +12786,9 @@ const askedOfUploads = async (
   return asked;
 };
 
+/** When the probes' own captures were read: a fixed time. */
+const capturedAt = new Date("2026-01-05T09:00:00.000Z");
+
 /**
  * A read of `personId`'s own, kept as capture keeps it, holding nothing of
  * anyone else's, through a native connection of theirs connect now holds:
@@ -12793,7 +12796,7 @@ const askedOfUploads = async (
  */
 const ownCapture = async (personId: string): Promise<SourceRef> => {
   const connectionId = `connection-${crypto.randomUUID()}`;
-  const now = Date.now();
+  const now = capturedAt.getTime();
   await connectDb()
     .prepare(
       "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, 'google', 'personal', ?, 'active', 'native', 'google-workspace', ?, ?)"
@@ -12819,6 +12822,7 @@ const ownCapture = async (personId: string): Promise<SourceRef> => {
         provenance: [item],
         keep: true,
       },
+      sentAt: new Date(now),
       readAt: new Date(now),
     }
   );
