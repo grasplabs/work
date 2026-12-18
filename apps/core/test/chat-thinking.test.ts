@@ -156,11 +156,16 @@ const drawn = (of: "me" | "team", per: "week" | "month") => ({
   ],
 });
 
-/** A workflow drawn on `date`: its team does it 30 to 50 times a week, 10 to 20 minutes each. */
+/**
+ * A workflow drawn on `date` from what its people agreed to in week
+ * `heard` (none when not known): its team does it 30 to 50 times a week,
+ * 10 to 20 minutes each.
+ */
 const drawnOn = (
   id: string,
   name: string,
-  date: string
+  date: string,
+  heard?: string
 ): Pick<Workflow, "id" | "name" | "drawings"> => ({
   id,
   name,
@@ -169,6 +174,7 @@ const drawnOn = (
       id: `${id}-drawing`,
       sourceId: "src-1",
       date,
+      ...(heard === undefined ? {} : { heard }),
       state: "complete",
       starts: "",
       steps: [],
@@ -294,14 +300,14 @@ describe("a step of thinking, checked", () => {
     ]);
   });
 
-  it("tells the model which workflows' hours rest on a drawing over 180 days old, never its day", () => {
+  it("tells the model which workflows' hours rest on what was agreed over 180 days ago, whenever it was drawn, never the day", () => {
     // Week 2026-W25, Monday 15 to Sunday 21 June 2026, is old from 19
     // December; week 2026-W50 is not.
     const now = Date.parse("2026-12-19T00:00:00Z");
     const told = toldFor(
       {
         text: "Weighing.",
-        notes: ["wf-old", "wf-new", "wf-none"],
+        notes: ["wf-old", "wf-new", "wf-unknown", "wf-none"],
         shape: "hours",
         move: "hours",
       },
@@ -309,8 +315,11 @@ describe("a step of thinking, checked", () => {
         teams: [],
         statements: [],
         workflows: [
-          drawnOn("wf-old", "Paying invoices", "2026-06-21"),
-          drawnOn("wf-new", "Weekly report", "2026-12-07"),
+          // Drawn again lately, from what was agreed in June.
+          drawnOn("wf-old", "Paying invoices", "2026-12-14", "2026-W25"),
+          drawnOn("wf-new", "Weekly report", "2025-01-06", "2026-W50"),
+          // Drawn long ago, from agreements not known: no warning.
+          drawnOn("wf-unknown", "Booking travel", "2025-01-06"),
           { id: "wf-none", name: "Closing the month" },
         ],
       },
@@ -321,6 +330,7 @@ describe("a step of thinking, checked", () => {
       "Their hours today, from the brain's own numbers (say a workflow's hours are not known yet where they are not):",
       "- Paying invoices: 10 h a week (told more than 180 days ago: confirm with the person it still holds before relying on it)",
       "- Weekly report: 10 h a week",
+      "- Booking travel: 10 h a week",
       "- Closing the month: hours not known yet",
       'Next in this shape: "most".',
     ]);

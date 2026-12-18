@@ -27,7 +27,18 @@
 //   decided by the newest week alone, once all of it is more than 180
 //   days ago, so it says no more than the weeks shown; a sentence whose
 //   day the reader may not see counts for nothing, so a hidden source
-//   never decides it. Reading it never makes it new again.
+//   never decides it.
+// - Looking new without new evidence. A drawing is as old as the newest
+//   agreement of the people it still rests on, as drawn from them
+//   (onboarding store `#heardWeeks`), never when it was drawn: reading
+//   it, or drawing it again from the same interviews, never makes it new
+//   again, and the team's first interview or anyone it doesn't rest on
+//   never decides it. One whose agreements aren't known is `unknown`.
+//   Only that week leaves the onboarding, never a day, a person or a
+//   count.
+// - Offering what can't be asked. Only a piece of work the onboarding
+//   holds can be put before its team's next newcomers, so only that one
+//   is offered, to its admins alone.
 
 /** What a sentence rests on: people said it, a document says it, Grasp saw it in use, or a run did it. */
 export type RestsOn = "said" | "written" | "seen" | "done";
@@ -72,10 +83,11 @@ export interface WorkKnowledge {
   /** Whether its team told it (a drawing stands, or five or more conversations said it), never how many. */
   confidence: "heard" | "waiting";
   /**
-   * Whether what it rests on is old: the newest week a sentence came in
-   * ended more than 180 days ago (`old`), or not (`recent`); `unknown`
-   * where no sentence's day is known. Never how old, and never more or
-   * less sure: `confidence` stays as the team told it.
+   * Whether what it rests on is old: the newest week of its evidence (its
+   * drawing's `heard`, each statement's source's) ended more than 180
+   * days ago (`old`), or not (`recent`); `unknown` where no week is known.
+   * Never how old, and never more or less sure: `confidence` stays as the
+   * team told it.
    */
   freshness: Freshness;
   /** Whether the reader may ask for it in Stephen's next interviews. */
@@ -99,44 +111,50 @@ export const isoWeekOf = (iso: string): string => {
   return `${weekYear}-W${String(week).padStart(2, "0")}`;
 };
 
+/** The ISO week of a day (`YYYY-MM-DD`, or a time), as `isoWeekOf`; none for no day. */
+export const weekOfDay = (day: string | undefined): string | undefined =>
+  day !== undefined && /^\d{4}-\d{2}-\d{2}/u.test(day)
+    ? isoWeekOf(day)
+    : undefined;
+
 const dayMs = 86_400_000;
 
 /** How long after its week ends evidence counts as old. */
 const oldAfterMs = 180 * dayMs;
 
-/** When the ISO week a day (`YYYY-MM-DD`, or a time) is in ends: its next Monday, UTC; undefined for no day. */
-const weekEndOf = (iso: string): number | undefined => {
-  const day = /^(?<year>\d{4})-(?<month>\d{2})-(?<date>\d{2})/u.exec(
-    iso
-  )?.groups;
-  if (day === undefined) {
+/** When an ISO week (`2026-W42`) ends: its next Monday, UTC; undefined for anything else. */
+const weekEndOf = (week: string): number | undefined => {
+  const parsed = /^(?<year>\d{4})-W(?<week>\d{2})$/u.exec(week)?.groups;
+  const number = Number(parsed?.week);
+  if (parsed === undefined || number < 1 || number > 53) {
     return undefined;
   }
-  const at = Date.UTC(
-    Number(day.year),
-    Number(day.month) - 1,
-    Number(day.date)
-  );
-  const sinceMonday = (new Date(at).getUTCDay() + 6) % 7;
-  return at + (7 - sinceMonday) * dayMs;
+  // 4 January is always in week 1: its week's Monday starts the year's weeks.
+  const fourth = Date.UTC(Number(parsed.year), 0, 4);
+  const firstMonday = fourth - ((new Date(fourth).getUTCDay() + 6) % 7) * dayMs;
+  return firstMonday + number * 7 * dayMs;
 };
 
 /**
- * Whether evidence of `days` is old at `now` (ms): the newest of their
- * weeks ended more than 180 days ago, every day of it, so a day within a
- * week never shows. A day not known (undefined) counts for nothing:
- * `unknown` where none is known.
+ * Whether evidence of ISO `weeks` (`2026-W42`, as `isoWeekOf` gives a
+ * day's) is old at `now` (ms): the newest of them ended more than 180 days
+ * ago, every day of it, so no day within a week ever shows. A week not
+ * known (undefined) counts for nothing: `unknown` where none is known.
+ * One rule for a piece of work's Knowledge and what the model is told.
  */
 export const freshnessOf = (
-  days: readonly (string | undefined)[],
+  weeks: readonly (string | undefined)[],
   now: number
 ): Freshness => {
-  const ends = days.flatMap((day) => {
-    const end = day === undefined ? undefined : weekEndOf(day);
-    return end === undefined ? [] : [end];
-  });
-  if (ends.length === 0) {
+  let newest: number | undefined;
+  for (const week of weeks) {
+    const end = week === undefined ? undefined : weekEndOf(week);
+    if (end !== undefined && (newest === undefined || end > newest)) {
+      newest = end;
+    }
+  }
+  if (newest === undefined) {
     return "unknown";
   }
-  return now - Math.max(...ends) >= oldAfterMs ? "old" : "recent";
+  return now - newest >= oldAfterMs ? "old" : "recent";
 };

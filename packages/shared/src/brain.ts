@@ -361,7 +361,15 @@ export interface Workflow {
 export type WorkflowDrawing = Omit<
   WorkflowVersionRecord,
   "type" | "workflowId"
->;
+> & {
+  /**
+   * The ISO week (`2026-W42`) of the newest agreement it still rests on,
+   * as drawn from the people it rests on: what says how old it is, never
+   * `date`, which is when it was drawn. None where that is not known.
+   * Never a day, never whose.
+   */
+  heard?: string;
+};
 
 /** A connector Grasp has, or could have, for a system. */
 export interface Connection {

@@ -10,7 +10,11 @@ import type {
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { freshnessOf, isoWeekOf } from "@grasp-os/shared/work-knowledge";
+import {
+  freshnessOf,
+  isoWeekOf,
+  weekOfDay,
+} from "@grasp-os/shared/work-knowledge";
 import type {
   KnownAbout,
   KnownSentence,
@@ -32,8 +36,8 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 // workflow, as the onboarding drew it, or a candidate the brain was given.
 // Everything is read from the brain as `brain.read` gives it to the same
 // person: nothing here reads more than they may. Whether what it rests on
-// is old comes from the same sentences' days, at the time of the read,
-// and never writes: reading it again leaves it as old as it was.
+// is old comes from the weeks of the same evidence, at the time of the
+// read, and never writes: reading it again leaves it as old as it was.
 
 /** The part of the story each of a drawing's one-line answers tells. */
 const answerAbout = {
@@ -186,23 +190,25 @@ export const knowledgeOf = (
   const statementsHeard = conversations.size >= minTeamShown;
   const heard = drawing !== undefined || statementsHeard;
   // Old when the newest week of what the reader is shown ended more than
-  // 180 days ago: the drawing's and each statement's source's, as this
-  // reader may see it, so a source hidden from them never decides it.
+  // 180 days ago: the week its drawing rests on (`heard`), never when it
+  // was drawn, and each statement's source's, as this reader may see it,
+  // so a source hidden from them never decides it.
   const freshness = freshnessOf(
     [
-      drawing?.date,
-      ...statements.map(
-        ({ sourceId }) =>
+      drawing?.heard,
+      ...statements.map(({ sourceId }) =>
+        weekOfDay(
           ws.sources.find(({ id: source }) => source === sourceId)?.date
+        )
       ),
     ],
     now
   );
   // More of its team may still be heard about a drawn piece of work: it
   // shows from the first who told it (GRA-1987), and asking only puts it
-  // first for the team's next newcomers. Any other, until it is heard, or
-  // again once what it rests on is old.
-  const askable = drawing !== undefined || !heard || freshness === "old";
+  // first for the team's next newcomers, old or not. Any other, until it
+  // is heard.
+  const askable = drawing !== undefined || !heard;
   return {
     id,
     name: workflow?.name ?? candidate?.name ?? id,
@@ -233,13 +239,15 @@ export const workKnowledge = async (
   read: () => Promise<Workspace>
 ): Promise<WorkKnowledge> => {
   const work = brainErrors.parse("brain.invalid", workIdSchema, id);
-  const [ws, asked] = await Promise.all([
+  const [ws, voices] = await Promise.all([
     read(),
-    onboardingStore(env).moreVoicesAsked(),
+    onboardingStore(env).moreVoices(),
   ]);
+  // Only a piece of work the onboarding holds can be put before its
+  // team's next newcomers: one it doesn't is never offered.
   const known = knowledgeOf(ws, work, {
-    canAskMore: isAdmin(person.role),
-    moreAsked: asked.includes(work),
+    canAskMore: isAdmin(person.role) && voices.held.includes(work),
+    moreAsked: voices.asked.includes(work),
     now: Date.now(),
   });
   if (known === undefined) {

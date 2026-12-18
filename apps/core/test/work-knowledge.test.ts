@@ -410,10 +410,11 @@ describe("a piece of work's knowledge", () => {
     ]);
     const asAdmin: WorkKnowledge = await admin.api.brain.work(candidate);
     expect({
+      // The onboarding can't put it before anyone: never offered.
       canAskMore: asAdmin.canAskMore,
       // Nothing it rests on has a day: not old, not known.
       freshness: asAdmin.freshness,
-    }).toStrictEqual({ canAskMore: true, freshness: "unknown" });
+    }).toStrictEqual({ canAskMore: false, freshness: "unknown" });
     await expect(
       outcome(member.api.brain.askMorePeople(candidate))
     ).resolves.toBe("role.forbidden");
@@ -426,7 +427,7 @@ describe("a piece of work's knowledge", () => {
     ).resolves.toBe("brain.work_not_found");
   });
 
-  it("says what it rests on is old once its newest week ended more than 180 days ago, lets the admins ask again, and stays as sure and as old however often it is read", async () => {
+  it("says what it rests on is old once its newest week ended more than 180 days ago, never offers to ask about it where the onboarding can't, and stays as sure and as old however often it is read", async () => {
     // Week 2026-W25 runs Monday 15 to Sunday 21 June 2026: old from 19
     // December, 180 days after it ends.
     const oldFrom = Date.parse("2026-12-19T00:00:00Z");
@@ -496,14 +497,16 @@ describe("a piece of work's knowledge", () => {
       old: {
         freshness: ["old", "old"],
         confidence: ["heard", "heard"],
-        // The admins may ask again; nobody else.
-        canAskMore: [true, false],
+        // A piece of work the brain was given, not one the onboarding
+        // holds: nobody could put it before a newcomer, so it is never
+        // offered, old or not.
+        canAskMore: [false, false],
         days: [],
       },
       readAgain: {
         freshness: ["old", "old"],
         confidence: ["heard", "heard"],
-        canAskMore: [true, false],
+        canAskMore: [false, false],
         days: [],
       },
     });

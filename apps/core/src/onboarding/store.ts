@@ -129,6 +129,7 @@ import type {
   OpportunityDeck,
 } from "@grasp-os/shared/opportunity-deck";
 import { interviewPagePath } from "@grasp-os/shared/page-paths";
+import { isoWeekOf } from "@grasp-os/shared/work-knowledge";
 import {
   and,
   asc,
@@ -239,6 +240,7 @@ import type {
   IntakeClaim,
   IntakeDrawing,
   OwnCount,
+  Rest,
   TeamIntake,
 } from "./brain-intake.ts";
 import {
@@ -1127,6 +1129,8 @@ export interface StandingDrawing {
   name: string;
   local?: string;
   drawing: WorkflowVersionRecord;
+  /** The ISO week of the newest agreement it still rests on (`#heardWeeks`); none where not known. */
+  heard?: string;
 }
 
 /** A drawing as the store keeps it (`brain_drawings.drawing`), or none when it no longer reads as one. */
@@ -4556,13 +4560,21 @@ export class Onboarding extends CoreObject {
     return work;
   }
 
-  /** The brain's ids of the pieces of work asked for more voices. */
-  async moreVoicesAsked(): Promise<string[]> {
+  /**
+   * The pieces of work more voices may be asked about, by the brain's ids:
+   * those the onboarding holds (`held`), the only ones `askMoreVoices`
+   * puts before the next newcomers, and of them those asked about
+   * (`asked`). Read together, so what may be asked and what was are one.
+   */
+  async moreVoices(): Promise<{ held: string[]; asked: string[] }> {
     const wanted = this.#moreVoicesWanted();
-    const ids = await this.#brainIdsOfWorks();
-    return [...ids].flatMap(([work, brainId]) =>
-      wanted.has(work) ? [brainId] : []
-    );
+    const ids = [...(await this.#brainIdsOfWorks())];
+    return {
+      held: ids.map(([, brainId]) => brainId),
+      asked: ids.flatMap(([work, brainId]) =>
+        wanted.has(work) ? [brainId] : []
+      ),
+    };
   }
 
   teamWorks(team: string): TeamWork[] {
@@ -11159,6 +11171,7 @@ export class Onboarding extends CoreObject {
    * and names. Never who told what.
    */
   standingDrawings(): StandingDrawing[] {
+    const heard = this.#heardWeeks("workflowVersion");
     return this.#db
       .select()
       .from(brainDrawings)
@@ -11166,6 +11179,7 @@ export class Onboarding extends CoreObject {
       .all()
       .flatMap((row) => {
         const drawing = brainDrawingOf(row.drawing);
+        const week = heard.get(row.record);
         return drawing === null
           ? []
           : [
@@ -11176,9 +11190,42 @@ export class Onboarding extends CoreObject {
                 name: row.name,
                 ...(row.local === null ? {} : { local: row.local }),
                 drawing,
+                ...(week === undefined ? {} : { heard: week }),
               },
             ];
       });
+  }
+
+  /**
+   * How old what each claim or drawing (`type`) rests on is, by its
+   * record: the ISO week of the newest agreement of anyone `brain_sent`
+   * notes it rests on who still counts for it (`gonePrefix` marks one who
+   * doesn't), as far as that agreement was drawn (`drawnAt`). Never when
+   * it was drawn or given to the Brain, so drawing it again from the same
+   * interviews leaves it as old as it was; never an agreement made since,
+   * which nothing drawn holds yet; never the team's first interview or
+   * anyone it doesn't rest on. A week, never a day or whose, and none
+   * where nobody's is known. One read for every record of `type`: the one
+   * rule for a claim's and a drawing's age, wherever it is told.
+   */
+  #heardWeeks(type: Rest["type"]): Map<string, string> {
+    const newest = new Map<string, string>();
+    const rows = this.#db
+      .select({ record: brainSent.record, drawnAt: interviewStates.drawnAt })
+      .from(brainSent)
+      .innerJoin(interviewStates, eq(interviewStates.person, brainSent.person))
+      .where(eq(brainSent.type, type))
+      .all();
+    for (const { record, drawnAt } of rows) {
+      // A generation is `agreedAt|revocations` (`drawn`).
+      const [agreed = ""] = (drawnAt ?? "").split("|");
+      if (agreed !== "" && agreed > (newest.get(record) ?? "")) {
+        newest.set(record, agreed);
+      }
+    }
+    return new Map(
+      [...newest].map(([record, agreed]) => [record, isoWeekOf(agreed)])
+    );
   }
 
   /**

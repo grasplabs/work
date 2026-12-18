@@ -14,7 +14,7 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 // `brain.askMorePeople`): whoever is asked about one of its team's work
 // next is asked about it first, the request names the piece of work and
 // never who asked (that is the audit log's), and asking twice is one ask.
-// Asking about what was told long ago leaves it as old as it was.
+// Asking leaves what it rests on as old as it was.
 
 const idp = mockIdp();
 
@@ -47,7 +47,8 @@ describe(
           id: `onb-wfv-${unique().replaceAll("-", "")}`,
           workflowId: brainId,
           sourceId: "onb-src-0123456789abcdef0123456789abcdef",
-          // Long ago: what it rests on is old.
+          // Held as drawn, with nobody it rests on noted: how old what it
+          // rests on is isn't known, whenever the test runs.
           date: "2025-10-20",
           state: "mapping",
           starts: "",
@@ -78,13 +79,15 @@ describe(
       const before = await admin.api.brain.work(brainId);
       const asked = await admin.api.brain.askMorePeople(brainId);
       await admin.api.brain.askMorePeople(brainId);
+      const voices = await store.moreVoices();
       expect({
         before: [before.freshness, before.confidence, before.canAskMore],
         asked: [asked.freshness, asked.confidence, asked.moreAsked],
-        wanted: await store.moreVoicesAsked(),
+        wanted: voices.asked,
       }).toStrictEqual({
-        before: ["old", "heard", true],
-        asked: ["old", "heard", true],
+        // The onboarding holds it: its admins may ask.
+        before: ["unknown", "heard", true],
+        asked: ["unknown", "heard", true],
         wanted: [brainId],
       });
 

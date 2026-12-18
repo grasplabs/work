@@ -29,9 +29,11 @@ import { resultLimits } from "./code-mode.ts";
 // call's result (`details`), so the page plays it as it comes and again
 // later; the model is told at once, so the answer never waits on the
 // picture. Only in a person's own chat (chat-harness.ts). A workflow's
-// hours rest on its newest drawing: where that drawing's week ended more
-// than 180 days ago, the model is told so, never the day, to confirm
-// them before relying on them (`freshnessOf`, as its Knowledge tab).
+// hours rest on its newest drawing: where the week of what that drawing
+// rests on (`heard`) ended more than 180 days ago, the model is told so,
+// never the day, to confirm them before relying on them (`freshnessOf`,
+// as its Knowledge tab). The same-pain shape tells it nothing of what
+// was said, so nothing there to age.
 
 /** The brain as a step may name it: what the asker may read of it. */
 export interface ThinkingBrain {
@@ -104,8 +106,9 @@ export const toldOf = (
         if (weekly === null) {
           return `- ${workflow.name}: hours not known yet`;
         }
+        // By the week its newest drawing rests on, never when it was drawn.
         const old =
-          freshnessOf([workflow.drawings?.at(-1)?.date], now) === "old";
+          freshnessOf([workflow.drawings?.at(-1)?.heard], now) === "old";
         return `- ${workflow.name}: ${hoursText(weekly)}${old ? " (told more than 180 days ago: confirm with the person it still holds before relying on it)" : ""}`;
       });
     lines.push(
