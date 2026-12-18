@@ -520,7 +520,8 @@ export const recallRequestSchema = z
       .array(
         z.strictObject({ entity: entityIdSchema, identifier: identifierSchema })
       )
-      .max(recallLimit)
+      // Each memory way can rank a different set of named subjects.
+      .max(2 * recallLimit)
       .optional(),
     meaning: z
       .strictObject({
@@ -703,9 +704,9 @@ export interface OrderedPassage extends FoundPassage {
  */
 export interface Finding {
   /**
-   * At most `recallLimit` directly named, readable subjects for a personal
-   * search, independent of the ranked hits. Keep the memory that supplied
-   * the match so a chat can recheck it even if it wasn't packed.
+   * Directly named, readable subjects for a personal search. Both memory
+   * rankings can contribute up to `recallLimit` distinct subjects. Keep
+   * the evidence so a chat can recheck it even if it wasn't packed.
    */
   subjects: {
     entity: EntityId;

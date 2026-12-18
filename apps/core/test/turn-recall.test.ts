@@ -3102,6 +3102,45 @@ const recalledMemoryOf = async (
   return { ...chat, handed, next };
 };
 
+/** A company status, optionally for a customer known under a team alias. */
+const companyStatus = async (
+  name: string,
+  status: string,
+  alias?: { entity: string; person: string; group: string }
+) => {
+  const { entities, memories } = await shared().addMemories({
+    change: crypto.randomUUID(),
+    access: { kind: "audience", group: "company" },
+    ...(alias && {
+      reader: { person: alias.person, groups: ["company", alias.group] },
+    }),
+    entities: [
+      {
+        key: "c",
+        kind: "customer",
+        names: [name],
+        ...(alias && { id: alias.entity }),
+      },
+    ],
+    memories: [
+      {
+        about: "c",
+        type: "fact",
+        statement: status,
+        attribute: "status",
+        value: status,
+        speaker: { kind: "system" },
+        basis: { kind: "writer", writer: "crm" },
+      },
+    ],
+  });
+  return {
+    store: "shared" as const,
+    entity: entities.c ?? "",
+    memory: memories[0] ?? "",
+  };
+};
+
 // Memories a recall handed over, read again on every later request
 // (history-access.ts `brainMemoryRead`), as a passage is: withheld once
 // the person may no longer read it or its writer retired it; kept when a
@@ -3145,31 +3184,31 @@ describe("memories a recall handed over, read again", setUpTime, () => {
       text: word(),
       readers,
     });
-    const entity = entities.c ?? "";
     const status = word();
-    const { memories } = await shared().addMemories({
-      change: crypto.randomUUID(),
-      access: { kind: "audience", group },
-      entities: [{ key: "c", id: entity, kind: "customer", names: [word()] }],
-      memories: [
-        {
-          about: "c",
-          type: "fact",
-          statement: status,
-          attribute: "status",
-          value: status,
-          speaker: { kind: "system" },
-          basis: { kind: "writer", writer: "crm" },
-        },
-      ],
+    const wrong = await companyStatus(word(), status, {
+      entity: entities.c ?? "",
+      person: person.userId,
+      group,
     });
     const right = word();
     await correctAs(env, person.userId, {
-      wrong: { store: "shared", entity, memory: memories[0] ?? "" },
+      wrong,
       right,
       change: crypto.randomUUID(),
     });
-    const chat = await recalledMemoryOf(person.userId, alias, [right, status]);
+    // A weak team hit triggers a company search, where the alias is unknown.
+    const topic = word();
+    await remembered(group, `Notes on ${topic}`);
+    const chat = await recalledMemoryOf(person.userId, `${alias} ${topic}`, [
+      right,
+      status,
+    ]);
+    expect(chat.handed.contested).toStrictEqual([
+      {
+        attribute: "status",
+        memories: chat.handed.memories.map(({ memory }) => memory),
+      },
+    ]);
     expect(
       chat.handed.memories.map(({ statement }) => statement)
     ).toStrictEqual([right, status]);
@@ -3179,6 +3218,35 @@ describe("memories a recall handed over, read again", setUpTime, () => {
       text: word(),
       readers: { kind: "none" },
     });
+    await expect(chat.next()).resolves.toStrictEqual({
+      sent: [false, false],
+      withheld: true,
+    });
+  });
+
+  it("withholds a corrected status after undoing the save that linked it to the shared customer", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const name = word();
+    const status = word();
+    const first = await correctAs(env, userId, {
+      wrong: await companyStatus(name, status),
+      right: word(),
+      change: crypto.randomUUID(),
+    });
+    if (!first) {
+      throw new Error("Saved no correction");
+    }
+    const right = word();
+    await correctAs(env, userId, {
+      wrong: { store: "own", entity: first.entity, memory: first.memory },
+      right,
+      change: crypto.randomUUID(),
+    });
+    const chat = await recalledMemoryOf(userId, name, [right, status]);
+    expect(
+      chat.handed.memories.map(({ statement }) => statement)
+    ).toStrictEqual([right, status]);
+    await expect(forgetAs(env, userId, first.memory)).resolves.toBe("done");
     await expect(chat.next()).resolves.toStrictEqual({
       sent: [false, false],
       withheld: true,

@@ -378,13 +378,12 @@ export interface PinnedMemory extends StoredMemoryPlace {
   basis: MemoryBasis;
 }
 
-/** A shared memory an answer rests on, with its source as core names it. */
-export const sharedMemoryPin = ({
-  memory,
-  source,
-  ...basis
-}: ErasedMemory): PinnedMemory => ({
-  store: "shared",
+/** A memory an answer rests on, with its source as core names it. */
+export const memoryPin = (
+  store: MemoryStore,
+  { memory, source, ...basis }: ErasedMemory
+): PinnedMemory => ({
+  store,
   memory,
   basis: { ...basis, source: source === null ? null : sourceRefOf(source) },
 });

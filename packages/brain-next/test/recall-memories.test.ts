@@ -231,6 +231,61 @@ describe("recall through memories", () => {
     });
   });
 
+  it("returns ranked sources for a repeated status without carrying extra copies as possible rivals", async () => {
+    const group = unique("team");
+    const name = word();
+    const access = audience(group);
+    const quote = "Renewing";
+    const versions = await Promise.all(
+      Array.from(
+        { length: recallLimit + 2 },
+        async () =>
+          await shared().addSource({
+            source: unique("minutes"),
+            change: crypto.randomUUID(),
+            text: `Minutes. ${quote}.`,
+            access,
+          })
+      )
+    );
+    const { entities } = await remember(
+      access,
+      [{ key: "c", kind: "customer", names: [name] }],
+      versions.map((version) =>
+        fact("c", quote, {
+          attribute: "status",
+          value: quote,
+          basis: { kind: "source", ...version, quote },
+        })
+      )
+    );
+    const request = {
+      reader: readerOf(unique("ann"), group),
+      question: name,
+      budget: { tokens: 20_000 },
+    };
+    const { memories } = await shared().find(request);
+    expect(memories.entities).toHaveLength(recallLimit);
+    expect(
+      memories.entities.every(
+        ({ context }) => context?.text === `Minutes. ${quote}.`
+      )
+    ).toBeTruthy();
+    expect(memories.rivals).toStrictEqual([]);
+    // Once the status no longer ranks, only one quoted counterpart is needed.
+    await remember(
+      access,
+      [{ key: "c", kind: "customer", id: entities.c ?? "", names: [name] }],
+      Array.from({ length: recallLimit }, (_, index) =>
+        fact("c", `Order ${index}`)
+      )
+    );
+    const later = await shared().find(request);
+    expect(later.memories.rivals).toMatchObject([
+      { value: quote, quote, context: null },
+    ]);
+  });
+
   // Contract v4: an instruction is its writer's own item, said to be one.
   it("gives an instruction in its writer's own store, as an instruction", async () => {
     const writer = unique("ann");

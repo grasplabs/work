@@ -27,7 +27,7 @@ import { personalWorkspaceId } from "../personal-workspace.ts";
 import {
   readableIn,
   readableMemoriesIn,
-  sharedMemoryPin,
+  memoryPin,
   versionKeyOf,
 } from "./access.ts";
 import type { PinnedMemory } from "./access.ts";
@@ -366,22 +366,35 @@ const sharedForTurn = async (
   for (const list of Object.values(company.memories)) {
     checkSides(list);
   }
+  // A team-only alias can find a public fact the company search misses.
+  // Keep the person's direct facts available to contest a linked correction,
+  // without ranking them or bringing back incidental team hits.
+  const direct = new Set(shared.subjects.map(({ entity }) => entity));
+  const kept = {
+    words: company.memories.words.filter(common),
+    entities: company.memories.entities.filter(common),
+    rivals: company.memories.rivals.filter(common),
+  };
+  const seen = new Set(
+    Object.values(kept)
+      .flat()
+      .map(({ id }) => id)
+  );
+  const counterparts = matched.filter(
+    (hit) =>
+      hit.object === null && hit.attribute !== null && direct.has(hit.about)
+  );
+  for (const hit of counterparts) {
+    if (!seen.has(hit.id)) {
+      kept.rivals.push(hit);
+      seen.add(hit.id);
+    }
+  }
   return {
     ...company,
-    // A name is a direct match even if none of its facts ranked. Keep
-    // the person's evidence and sides for a linked correction.
     subjects: shared.subjects,
     meaning: meaning.filter((hit) => !restricted(hit)),
-    memories: {
-      words: company.memories.words.filter(common),
-      entities: company.memories.entities.filter(common),
-      rivals: [
-        ...company.memories.rivals.filter(common),
-        ...memories.rivals.filter((hit) =>
-          shared.subjects.some(({ entity }) => entity === hit.about)
-        ),
-      ],
-    },
+    memories: kept,
   };
 };
 
@@ -487,8 +500,8 @@ const packedAs = async (
   };
 };
 
-/** A linked correction can depend on a name supplied by an older
- * memory, even when the answer only cites the current fact. */
+/** Older memories can supply both the shared name and the personal
+ * identifier linking a correction to it. Recheck both on replay. */
 const linkPins = (
   [shared, own]: Findings,
   pack: RecalledPack
@@ -496,23 +509,22 @@ const linkPins = (
   if (!own) {
     return [];
   }
-  const handed = new Set(pack.memories.map(({ memory }) => memory));
+  const handed = new Set(pack.memories.map(memoryKeyOf));
   const personal = new Set(
     pack.memories
       .filter(({ store }) => store === "own")
       .map(({ about }) => about)
   );
-  const linkedSubjects = new Set(
-    own.subjects
-      .filter(({ entity }) => personal.has(entity))
-      .map(({ linked }) => linked)
+  const linkedSubjects = own.subjects.filter(
+    ({ entity, linked }) => linked !== null && personal.has(entity)
   );
-  return shared.subjects
-    .filter(
-      ({ entity, evidence }) =>
-        linkedSubjects.has(entity) && !handed.has(evidence.memory)
-    )
-    .map(({ evidence }) => sharedMemoryPin(evidence));
+  const sharedIds = new Set(linkedSubjects.map(({ linked }) => linked));
+  return [
+    ...linkedSubjects.map(({ evidence }) => memoryPin("own", evidence)),
+    ...shared.subjects
+      .filter(({ entity }) => sharedIds.has(entity))
+      .map(({ evidence }) => memoryPin("shared", evidence)),
+  ].filter((pin) => !handed.has(memoryKeyOf(pin)));
 };
 
 const withOwnership = ({

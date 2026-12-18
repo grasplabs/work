@@ -1467,6 +1467,85 @@ describe("the Brain's memories, as a person reads them", () => {
     }
   );
 
+  it("links corrections for names shared by more customers than fit in the entity ranking", async () => {
+    const anna = await signedInApi(idp, "user");
+    const sales = await teamOf(anna.userId);
+    const namesakes = customers(recallLimit + 1, "Acme").map(
+      ({ key, kind }) => ({ key, kind, names: ["Acme"] })
+    );
+    const fact = {
+      type: "fact",
+      speaker: { kind: "system" },
+      basis: { kind: "writer", writer: "crm" },
+    } as const;
+    const access = { kind: "audience", group: `team:${sales}` } as const;
+    const { entities } = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access,
+      entities: namesakes,
+      memories: namesakes.map(({ key }) => ({
+        ...fact,
+        about: key,
+        statement: "Customer record",
+      })),
+    });
+    // The last id is outside a cut by id, regardless of the UUIDs assigned.
+    const ids = Object.values(entities).toSorted(byCodeUnits);
+    const entity = ids.pop() ?? "";
+    const { memories } = await remember(
+      sales,
+      { kind: "customer", id: entity, names: ["Acme"] },
+      [
+        {
+          ...fact,
+          about: "c",
+          attribute: "status",
+          value: "Renewing",
+          statement: "Renewing",
+        },
+      ]
+    );
+    const memory = memories[0] ?? "";
+    const saved = await anna.api.brainMemories.correct({
+      wrong: { store: "shared", entity, memory },
+      right: "Churned",
+      change: crypto.randomUUID(),
+    });
+    const check = async (question: string) => {
+      const { pack } = await recallOwnedAs(env, anna.userId, {
+        question,
+        personal: true,
+        only: "memories",
+        budget: { tokens: 4000 },
+      });
+      expect(pack.contested).toMatchObject([
+        { about: entity, attribute: "status" },
+      ]);
+      expect(
+        unordered(pack.contested.flatMap((item) => item.memories))
+      ).toStrictEqual(unordered([saved?.memory, memory]));
+    };
+    await check("Acme");
+    // All ten entity hits now belong to other customers. Only words rank the status.
+    const others = ids.map((id, index) => ({
+      id,
+      key: `c${index}`,
+      kind: "customer" as const,
+      names: ["Acme"],
+    }));
+    await shared().addMemories({
+      change: crypto.randomUUID(),
+      access,
+      entities: others,
+      memories: others.map(({ key }) => ({
+        ...fact,
+        about: key,
+        statement: "New order",
+      })),
+    });
+    await check("Acme Renewing");
+  });
+
   it("keeps matching values and independent requirements out of disputes", async () => {
     const anna = await signedInApi(idp, "user");
     const sales = await teamOf(anna.userId);

@@ -23,7 +23,7 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import type { z } from "zod";
 
-import { sharedMemoryPin } from "./access.ts";
+import { memoryPin } from "./access.ts";
 import type { PinnedMemory } from "./access.ts";
 import { erasedAs } from "./memories.ts";
 import { readerOf } from "./readers.ts";
@@ -187,7 +187,7 @@ const codeRestsOnOf = (
     source: sourceRefOf(source),
     version,
   })),
-  memories: answer.restsOnMemories.map(sharedMemoryPin),
+  memories: answer.restsOnMemories.map((record) => memoryPin("shared", record)),
   handed: handed.map(({ id }) => id),
 });
 
