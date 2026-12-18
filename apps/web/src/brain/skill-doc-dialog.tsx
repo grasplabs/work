@@ -462,6 +462,10 @@ export interface SkillDocActions {
   onRetire: (name: string, audience: SkillAudienceAsked) => void;
   onAccept: (proposal: SkillProposal) => void;
   onDismiss: (proposal: SkillProposal) => void;
+  /** Opens the test of a proposal as an update of one of their own skills. */
+  onTestUpdate: (proposal: SkillProposal) => void;
+  /** Saves their own skill as it was at the version before its current one. */
+  onRestore: (skill: ListedSkill) => void;
   onApprove: (request: SkillShareRequest) => void;
   onDecline: (request: SkillShareRequest) => void;
   onCompose: (composer: Composer) => void;
@@ -746,6 +750,7 @@ const ownActions = ({
   i18n: I18n;
 }): DropdownMenuMoreItem[] => {
   const company = waiting.get(waitingKey(skill.name, { kind: "company" }));
+  const previous = skill.version - 1;
   return [
     {
       label: i18n._(msg`Edit`),
@@ -755,6 +760,17 @@ const ownActions = ({
         on.onEdit(skill.name);
       },
     },
+    ...(previous > 0
+      ? [
+          {
+            label: i18n._(msg`Restore version ${previous}`),
+            disabled: busy,
+            onSelect: () => {
+              on.onRestore(skill);
+            },
+          },
+        ]
+      : []),
     {
       label: {
         current: i18n._(msg`Waiting for an admin`),
@@ -1081,17 +1097,27 @@ const Reader = ({
   const marked = providers.find(
     (each) => each.logo !== null || isBrand(each.id)
   );
-  const more =
-    entry.kind === "own"
-      ? ownActions({
-          skill: entry.skill,
-          waiting: waitingOf([...shares]),
-          teams,
-          busy,
-          on,
-          i18n,
-        })
-      : [];
+  let more: DropdownMenuMoreItem[] = [];
+  if (entry.kind === "own") {
+    more = ownActions({
+      skill: entry.skill,
+      waiting: waitingOf([...shares]),
+      teams,
+      busy,
+      on,
+      i18n,
+    });
+  } else if (entry.kind === "proposal") {
+    more = [
+      {
+        label: i18n._(msg`Test as an update of a skill of yours`),
+        disabled: busy,
+        onSelect: () => {
+          on.onTestUpdate(entry.proposal);
+        },
+      },
+    ];
+  }
   return (
     <>
       <TopBar
@@ -1333,10 +1359,11 @@ export const ComposerView = ({
   );
 };
 
-/** What the dialog shows: a skill to read, or the composer; nothing while it is closed. */
+/** What the dialog shows: a skill to read, the composer, or a proposal's test as an update; nothing while it is closed. */
 export type SkillDocView =
   | { mode: "read"; entry: LibrarySkill; text: Read<string> | undefined }
   | { mode: "compose"; composer: Composer }
+  | { mode: "test"; test: ReactNode }
   | null;
 
 /** The dialog a skill is read or written in: a document's width, its own close button on its bar (TopBar). */
@@ -1419,6 +1446,7 @@ export const SkillDocDialog = ({
           }}
         />
       ) : null}
+      {view?.mode === "test" ? view.test : null}
       {view?.mode === "read" ? (
         <Reader
           catalog={catalog}

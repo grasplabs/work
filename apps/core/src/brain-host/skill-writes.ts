@@ -200,16 +200,24 @@ export const ownSkillTextOf = (text: unknown): string => {
  * a proposal, settled and written only while they have no skill of that
  * name, checked in the same transaction (`after: null`), and refused
  * (`skills.name_taken`) otherwise, nothing written: so it never makes
- * text of theirs history, however a save of theirs lands meanwhile. A
- * change the store already has still answers with the version it made, so
- * a retry of the same add adds nothing twice.
+ * text of theirs history, however a save of theirs lands meanwhile. With
+ * an `update` of the proposal (its `text`, written over the skill's
+ * current version `after`), or `after` for text of their own (a
+ * restore), written only while that is still the current version:
+ * `skills.changed` otherwise, nothing written. A change the store already
+ * has still answers with the version it made, so a retry of the same add
+ * adds nothing twice.
  */
 export const addOwnSkill = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   added:
-    | { change: string; text: string }
-    | { change: string; draft: SkillProposal }
+    | { change: string; text: string; after?: number }
+    | {
+        change: string;
+        draft: SkillProposal;
+        update?: { text: string; after: number };
+      }
 ): Promise<SkillAt> => {
   const reader = await skillReaderOf(env, personId, "person");
   const change = skillErrors.parse(
@@ -217,7 +225,16 @@ export const addOwnSkill = async (
     changeSchema,
     added.change
   );
-  const text = ownSkillTextOf("draft" in added ? added.draft.text : added.text);
+  const proposed = "draft" in added ? added : undefined;
+  const asked =
+    "draft" in added
+      ? {
+          after: added.update?.after,
+          text: added.update?.text ?? added.draft.text,
+        }
+      : { after: added.after, text: added.text };
+  const { after } = asked;
+  const text = ownSkillTextOf(asked.text);
   const name = skillCardOf(text)?.name;
   if (name === undefined) {
     throw skillErrors.create("skills.invalid");
@@ -232,13 +249,23 @@ export const addOwnSkill = async (
   }
   try {
     const saved = await keptIn(env, key, access, async (store) =>
-      "draft" in added
-        ? await store.settleSkillProposal({
-            person: reader.person,
-            draft: added.draft,
-            add: { source: key, change },
+      proposed === undefined
+        ? await store.addInstructions({
+            source: key,
+            change,
+            text,
+            access,
+            ...(after === undefined ? {} : { after }),
           })
-        : await store.addInstructions({ source: key, change, text, access })
+        : await store.settleSkillProposal({
+            person: reader.person,
+            draft: proposed.draft,
+            add: {
+              source: key,
+              change,
+              ...(after === undefined ? {} : { update: { text, after } }),
+            },
+          })
     );
     if (saved === null) {
       throw skillErrors.create("skills.not_found");
@@ -249,7 +276,9 @@ export const addOwnSkill = async (
       throw skillErrors.create("skills.not_found");
     }
     if (error instanceof Error && error.message === staleVersion) {
-      throw skillErrors.create("skills.name_taken");
+      throw skillErrors.create(
+        after === undefined ? "skills.name_taken" : "skills.changed"
+      );
     }
     throw error;
   }

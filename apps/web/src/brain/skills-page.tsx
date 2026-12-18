@@ -67,6 +67,7 @@ import type {
   SkillDocView,
   TeamEntry,
 } from "./skill-doc-dialog.tsx";
+import { SkillUpdateTest } from "./skill-update-test.tsx";
 
 // Skills (GRA-1754, GRA-1844), as a library of documents, built for dozens:
 // tabs by where a skill belongs (the company's, their teams', their own,
@@ -262,6 +263,30 @@ const textOf = (
         });
   }
   return undefined;
+};
+
+/** What the dialog is opened on: a skill by its key, the composer, or a proposal's test. */
+type Opened =
+  | { kind: "read"; key: string }
+  | { kind: "compose"; composer: Composer }
+  | { kind: "test"; proposal: SkillProposal };
+
+/** What the dialog shows for `opened`: the skill `entry` it names, the composer, or `test` of its proposal. */
+const viewOf = (
+  opened: Opened | undefined,
+  entry: LibrarySkill | undefined,
+  texts: Readonly<Record<string, Read<string>>>,
+  test: (proposal: SkillProposal) => ReactNode
+): SkillDocView => {
+  if (opened?.kind === "compose") {
+    return { mode: "compose", composer: opened.composer };
+  }
+  if (opened?.kind === "test") {
+    return { mode: "test", test: test(opened.proposal) };
+  }
+  return entry === undefined
+    ? null
+    : { mode: "read", entry, text: textOf(entry, texts) };
 };
 
 /** When to use a skill, as the library lists it or, for a share, as its text says. */
@@ -715,10 +740,8 @@ export const SkillsPage = ({
   const [failed, setFailed] = useState<string>();
   const searchField = useRef<HTMLInputElement>(null);
   const deleting = useRef(false);
-  /** What the dialog shows: a skill by its key, or the composer. Kept while it closes. */
-  const [opened, setOpened] = useState<
-    { kind: "read"; key: string } | { kind: "compose"; composer: Composer }
-  >();
+  /** What the dialog shows: a skill by its key, the composer, or a proposal's test. Kept while it closes. */
+  const [opened, setOpened] = useState<Opened>();
   const [open, setOpen] = useState(false);
   /** The own skill read into the composer last: only its reply fills it. */
   const lastRead = useRef<symbol | null>(null);
@@ -787,6 +810,18 @@ export const SkillsPage = ({
     setUnread(page.state === "refused" ? page.message : undefined);
   };
 
+  /** Reads the page and the proposals again. */
+  const readPage = async () => {
+    const [page, proposed] = await Promise.all([
+      readSkills(core, async (skills) => await skills.overview()),
+      readSkills(core, async (skills) => await skills.proposals()),
+    ]);
+    if (proposed.state === "ready") {
+      setProposals(proposed.data);
+    }
+    showPage(page);
+  };
+
   /**
    * Runs `call`, then reads the page again, refused or not: a refusal may
    * follow a change (an approval decided, its add failed), and the page
@@ -806,14 +841,7 @@ export const SkillsPage = ({
       } else if (answer.state === "ready") {
         after?.(answer.data);
       }
-      const [page, proposed] = await Promise.all([
-        readSkills(core, async (skills) => await skills.overview()),
-        readSkills(core, async (skills) => await skills.proposals()),
-      ]);
-      if (proposed.state === "ready") {
-        setProposals(proposed.data);
-      }
-      showPage(page);
+      await readPage();
       setBusy(false);
     })();
   };
@@ -925,6 +953,16 @@ export const SkillsPage = ({
         }
       );
     },
+    onTestUpdate: (proposal) => {
+      setFailed(undefined);
+      setOpened({ kind: "test", proposal });
+    },
+    onRestore: (skill) => {
+      act(
+        async (skills) =>
+          await skills.restore(skill.name, skill.version - 1, skill.version)
+      );
+    },
     onApprove: (request) => {
       act(async (skills) => await skills.approve(request.id));
     },
@@ -967,12 +1005,19 @@ export const SkillsPage = ({
     return <Unread busy={busy} onRetry={readAgain} reason={overview.message} />;
   }
 
-  let view: SkillDocView = null;
-  if (opened?.kind === "compose") {
-    view = { mode: "compose", composer: opened.composer };
-  } else if (entry !== undefined) {
-    view = { mode: "read", entry, text: textOf(entry, texts) };
-  }
+  const view = viewOf(opened, entry, texts, (proposal) => (
+    <SkillUpdateTest
+      key={proposal.key}
+      onBack={() => {
+        setOpened({ kind: "read", key: `proposal:${proposal.key}` });
+      }}
+      onChanged={() => {
+        void readPage();
+      }}
+      own={data?.own ?? []}
+      proposal={proposal}
+    />
+  ));
 
   const cardOf = (shownEntry: LibrarySkill) => (
     <LibraryCard

@@ -491,6 +491,7 @@ export const rpcParamNames: ParamNames = {
   "SkillsRpc": {
     "acceptProposal": ["key"],
     "approve": ["id"],
+    "compareProposal": ["key","name"],
     "decline": ["id"],
     "dismissProposal": ["key"],
     "forChat": ["chatId"],
@@ -499,9 +500,11 @@ export const rpcParamNames: ParamNames = {
     "proposals": [],
     "read": ["scope","name"],
     "remove": ["name"],
+    "restore": ["name","version","after"],
     "retire": ["name","audience"],
     "save": ["text"],
     "share": ["name","version","audience"],
+    "testProposal": ["key","name","version","cases","apply"],
     "waiting": [],
   },
   "StephenRequestsRpc": {

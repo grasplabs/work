@@ -1937,7 +1937,12 @@ export type SkillProposal = z.infer<typeof skillProposalSchema>;
 export const staleProposal =
   "The Brain refused it: the proposal is no longer open";
 
-/** Dismiss this draft, or save it as a new private skill in the same transaction. */
+/**
+ * Dismiss this draft, or save it in the same transaction: as a new private
+ * skill, or with `update` as the next version of one the person chose,
+ * the host's `text` written only over its current version `after`
+ * (`staleVersion` otherwise, nothing written or settled).
+ */
 export const proposalSettleSchema = z.strictObject({
   person: principalSchema,
   draft: skillProposalSchema,
@@ -1947,6 +1952,9 @@ export const proposalSettleSchema = z.strictObject({
         source.startsWith("skill:person:")
       ),
       change: changeKeySchema,
+      update: z
+        .strictObject({ text: instructionsTextSchema, after: versionSchema })
+        .optional(),
     })
     .optional(),
 });

@@ -10,7 +10,10 @@ import type {
   SkillShare,
   SkillsApi,
   SkillsOverview,
+  SkillTestCase,
+  SkillTestResult,
   SkillText,
+  SkillUpdate,
 } from "@grasp-os/shared/skills";
 
 import { chatAgentId, chatAuthority } from "./agent-scope.ts";
@@ -30,12 +33,14 @@ import {
   declineShare,
   readSkill,
   removeOwnSkill,
+  restoreOwnSkill,
   retireSkill,
   saveOwnSkill,
   shareOwnSkill,
   skillsOverview,
   waitingShares,
 } from "./skill-shares.ts";
+import { compareProposal, testProposal } from "./skill-updates.ts";
 
 // Skills over `/rpc` (`session.skills`), for a member on their own
 // session. Who they are comes from the session, never from what they
@@ -169,6 +174,43 @@ export class SkillsRpc extends CoreRpcTarget implements SkillsApi {
     await withPerson(this.#check, async (person) => {
       await dismissProposal(this.#env, person, key);
     });
+  }
+
+  async compareProposal(key: string, name: string): Promise<SkillUpdate> {
+    return await withPerson(
+      this.#check,
+      async (person) => await compareProposal(this.#env, person, key, name)
+    );
+  }
+
+  async testProposal(
+    key: string,
+    name: string,
+    version: number,
+    cases: SkillTestCase[],
+    apply: boolean
+  ): Promise<SkillTestResult> {
+    return await withPerson(
+      this.#check,
+      async (person) =>
+        await testProposal(this.#env, person, key, name, {
+          version,
+          cases,
+          apply,
+        })
+    );
+  }
+
+  async restore(
+    name: string,
+    version: number,
+    after: number
+  ): Promise<ListedSkill> {
+    return await withPerson(
+      this.#check,
+      async (person) =>
+        await restoreOwnSkill(this.#env, person, name, version, after)
+    );
   }
 
   /** The shares that wait for an admin, for the waiting feed (waiting-rpc.ts). */

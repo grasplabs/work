@@ -10,6 +10,8 @@ import type {
   SkillShareRequest,
   SkillsOverview,
   SkillTeam,
+  SkillTestCase,
+  SkillTestResult,
 } from "@grasp-os/shared/skills";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -225,6 +227,60 @@ const shown = async ({
       await Promise.resolve();
       calls.push(`dismiss ${key}`);
       proposals = proposals.filter((each) => each.key !== key);
+    },
+    compareProposal: async (key: string, name: string) => {
+      await Promise.resolve();
+      calls.push(`compare ${key} ${name}`);
+      const version = owned.find((skill) => skill.name === name)?.version ?? 1;
+      return {
+        key,
+        name,
+        version,
+        before: (texts[name] ?? "").split("---\n")[2] ?? "",
+        after: "Ask which week.\n",
+      };
+    },
+    testProposal: async (
+      key: string,
+      name: string,
+      version: number,
+      cases: SkillTestCase[],
+      apply: boolean
+    ): Promise<SkillTestResult> => {
+      await Promise.resolve();
+      calls.push(
+        `test ${key} ${name}@${version} ${cases.map(({ prompt }) => prompt).join(",")} ${apply ? "apply" : "only"}`
+      );
+      if (apply) {
+        proposals = proposals.filter((each) => each.key !== key);
+      }
+      return {
+        model: "anthropic/claude-sonnet-4-5",
+        cases: cases.map((task, at) => ({
+          ...task,
+          before:
+            at === 0
+              ? { score: "missed", answer: "Week 44" }
+              : { score: "matched", answer: task.expected },
+          after: { score: "matched", answer: task.expected },
+        })),
+        usage: {
+          calls: cases.length * 2,
+          inputTokens: 1200,
+          outputTokens: 60,
+          cost: 0.02,
+        },
+        passes: true,
+        applied: apply
+          ? { name, version: version + 1, description: "Plan it" }
+          : null,
+        unapplied: null,
+      };
+    },
+    restore: async (name: string, version: number, after: number) => {
+      await Promise.resolve();
+      calls.push(`restore ${name} ${version} over ${after}`);
+      return { name, version: after + 1, description: "Plan it" };
     },
     overview: async (): Promise<SkillsOverview> => {
       await Promise.resolve();
@@ -580,7 +636,7 @@ describe("the skills page", () => {
       facts: true,
       yaml: false,
       foot: ["Delete", "Try in chat"],
-      offered: ["Edit", "Share with the company"],
+      offered: ["Edit", "Restore version 1", "Share with the company"],
     });
   });
 
@@ -756,7 +812,12 @@ describe("the skills page", () => {
         .map((badge) => badge.textContent)
         .filter((words) => words === "Waiting for an admin"),
     }).toStrictEqual({
-      offered: ["Edit", "Share with the company", "Share with Sales"],
+      offered: [
+        "Edit",
+        "Restore version 1",
+        "Share with the company",
+        "Share with Sales",
+      ],
       again: "true",
       calls: ["share quote-a-tender@2", "share quote-a-tender@2 with t-1"],
       forCompany: true,
@@ -876,6 +937,96 @@ describe("the skills page", () => {
       pillAfter: undefined,
       calls: ["accept key-1", "dismiss key-2"],
     });
+  });
+
+  it("tests a proposal as an update of a skill the person chooses, on their own tasks, then applies it and restores the version before", async () => {
+    const { calls } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+    });
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    const select = dialog()?.querySelector("select");
+    await act(async () => {
+      if (select) {
+        select.value = "plan-a-trip";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    await settle();
+    const compared = dialogText();
+    const enabled = () =>
+      ["Test", "Apply if it passes"].map(
+        (label) =>
+          buttons(label, dialog() ?? document)[0]?.hasAttribute("disabled") ===
+          false
+      );
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", " Which   week? ");
+    await enter("Expected answer 3", "Week 45");
+    const duplicate = enabled();
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    const whole = enabled();
+    await inDialog("Test");
+    const tested = dialogText();
+    await inDialog("Apply if it passes");
+    const applied = dialogText();
+    await inDialog("Restore version 1");
+    expect({
+      before: compared.includes("Now, version 1Book the train first."),
+      after: compared.includes("With the changeAsk which week."),
+      keeps: compared.includes(
+        "Only the instructions change. The skill keeps its name, its description and what it needs."
+      ),
+      disclosed: compared.includes(
+        "6 calls to your organization's default model, with no tools"
+      ),
+      duplicate,
+      whole,
+      tested: [
+        tested.includes("It passed. Nothing was saved."),
+        tested.includes("1 task matched only with the change."),
+        tested.includes("0 tasks matched only without it."),
+        tested.includes("Now: Missed · Week 44"),
+        tested.includes(
+          "6 calls to anthropic/claude-sonnet-4-5: 1,200 input and 60 output tokens, $0.02 at list prices."
+        ),
+      ],
+      applied: applied.includes("It passed and was saved as version 2."),
+      restored: dialogText().includes(
+        "Restored: version 3 has the instructions of the version before the change."
+      ),
+      calls: changes(calls).filter((call) => !call.startsWith("compare")),
+    }).toStrictEqual({
+      before: true,
+      after: true,
+      keeps: true,
+      disclosed: true,
+      duplicate: [false, false],
+      whole: [true, true],
+      tested: [true, true, true, true, true],
+      applied: true,
+      restored: true,
+      calls: [
+        "test key-1 plan-a-trip@1 Which week?,Who gets it?,In what format? only",
+        "test key-1 plan-a-trip@1 Which week?,Who gets it?,In what format? apply",
+        "restore plan-a-trip 1 over 2",
+      ],
+    });
+  });
+
+  it("restores the person's own skill to the version before its current one from its menu", async () => {
+    const { calls } = await shown({ admin: false });
+    await press(card("Quote a tender"));
+    await more();
+    await press(menuItem("Restore version 1"));
+    expect(changes(calls)).toStrictEqual(["restore quote-a-tender 1 over 2"]);
   });
 
   it("shows an admin a share waiting with its exact text, what approving replaces and who asked, and approves it", async () => {

@@ -30607,3 +30607,157 @@ msgstr "Zoom arrière"
 #: src/settings/time-zone-field.tsx
 msgid "Zurich"
 msgstr "Zurich"
+
+
+#: src/brain/skill-update-test.tsx
+msgid "{calls, plural, one {# call to {model}: {input} input and {output} output tokens, {dollars} at list prices.} other {# calls to {model}: {input} input and {output} output tokens, {dollars} at list prices.}}"
+msgstr "{calls, plural, one {# appel à {model} : {input} jetons en entrée et {output} en sortie, {dollars} au prix catalogue.} other {# appels à {model} : {input} jetons en entrée et {output} en sortie, {dollars} au prix catalogue.}}"
+
+#: src/brain/skill-update-test.tsx
+msgid "{calls, plural, one {Each task is asked twice, as the skill is now and with the change: # call to your organization's default model, with no tools, and nothing is sent or done anywhere. Calls count toward your organization's AI usage.} other {Each task is asked twice, as the skill is now and with the change: # calls to your organization's default model, with no tools, and nothing is sent or done anywhere. Calls count toward your organization's AI usage.}}"
+msgstr "{calls, plural, one {Chaque tâche est posée deux fois, avec le skill tel qu'il est et avec la modification : # appel au modèle par défaut de votre organisation, sans outils, et rien n'est envoyé ni fait nulle part. Les appels comptent dans l'usage de l'IA de votre organisation.} other {Chaque tâche est posée deux fois, avec le skill tel qu'il est et avec la modification : # appels au modèle par défaut de votre organisation, sans outils, et rien n'est envoyé ni fait nulle part. Les appels comptent dans l'usage de l'IA de votre organisation.}}"
+
+#: src/brain/skill-update-test.tsx
+msgid "{failed, plural, one {# task is missing an answer, so the test is incomplete.} other {# tasks are missing an answer, so the test is incomplete.}}"
+msgstr "{failed, plural, one {# tâche n'a pas de réponse, le test est donc incomplet.} other {# tâches n'ont pas de réponse, le test est donc incomplet.}}"
+
+#: src/brain/skill-update-test.tsx
+msgid "{improved, plural, one {# task matched only with the change.} other {# tasks matched only with the change.}}"
+msgstr "{improved, plural, one {# tâche n'a été juste qu'avec la modification.} other {# tâches n'ont été justes qu'avec la modification.}}"
+
+#: src/brain/skill-update-test.tsx
+msgid "{regressed, plural, one {# task matched only without it.} other {# tasks matched only without it.}}"
+msgstr "{regressed, plural, one {# tâche n'a été juste que sans elle.} other {# tâches n'ont été justes que sans elle.}}"
+
+#: src/brain/skill-update-test.tsx
+msgid "{same, plural, one {# task scored the same both ways.} other {# tasks scored the same both ways.}}"
+msgstr "{same, plural, one {# tâche a obtenu le même résultat dans les deux cas.} other {# tâches ont obtenu le même résultat dans les deux cas.}}"
+
+#: src/brain/skill-update-test.tsx
+msgid "A test shows how the change does on these tasks only. Answers can differ from one run to the next, and an answer counts only when it matches the expected one exactly."
+msgstr "Un test montre seulement comment la modification se comporte sur ces tâches. Les réponses peuvent varier d'une exécution à l'autre, et une réponse ne compte que si elle correspond exactement à celle attendue."
+
+#: src/brain/skill-update-test.tsx
+msgid "Add a task"
+msgstr "Ajouter une tâche"
+
+#: src/brain/skill-update-test.tsx
+msgid "Apply if it passes"
+msgstr "Appliquer si le test est réussi"
+
+#: src/brain/skill-update-test.tsx
+msgid "Choose a skill"
+msgstr "Choisissez un skill"
+
+#: src/brain/skill-update-test.tsx
+msgid "Compare {proposed} with one of your skills on tasks you write. Nothing is saved unless you choose Apply if it passes."
+msgstr "Comparez {proposed} à l'un de vos skills sur des tâches que vous écrivez. Rien n'est enregistré sauf si vous choisissez Appliquer si le test est réussi."
+
+#: src/brain/skill-update-test.tsx
+msgid "Expected answer {number}"
+msgstr "Réponse attendue {number}"
+
+#: src/brain/skill-update-test.tsx
+msgid "Expected: {expected}"
+msgstr "Attendu : {expected}"
+
+#: src/brain/skill-update-test.tsx
+msgid "It didn't pass, so nothing was saved. A test passes only when every answer came, at least one task matched only with the change, and none matched only without it."
+msgstr "Le test n'est pas réussi, rien n'a donc été enregistré. Un test est réussi seulement si chaque réponse est arrivée, si au moins une tâche n'a été juste qu'avec la modification et si aucune ne l'a été que sans elle."
+
+#: src/brain/skill-update-test.tsx
+msgid "It passed and was saved as version {version}."
+msgstr "Réussi et enregistré comme version {version}."
+
+#: src/brain/skill-update-test.tsx
+msgid "It passed, but nothing was saved. {why}"
+msgstr "Réussi, mais rien n'a été enregistré. {why}"
+
+#: src/brain/skill-update-test.tsx
+msgid "It passed. Nothing was saved."
+msgstr "Réussi. Rien n'a été enregistré."
+
+#: src/brain/skill-update-test.tsx
+msgctxt "a test answer"
+msgid "Matched"
+msgstr "Juste"
+
+#: src/brain/skill-update-test.tsx
+msgctxt "a test answer"
+msgid "Missed"
+msgstr "Faux"
+
+#: src/brain/skill-update-test.tsx
+msgctxt "a test answer"
+msgid "No answer"
+msgstr "Pas de réponse"
+
+#: src/brain/skill-update-test.tsx
+msgid "Now, version {version}"
+msgstr "Maintenant, version {version}"
+
+#: src/brain/skill-update-test.tsx
+msgid "Now: <0/>"
+msgstr "Maintenant : <0/>"
+
+#: src/brain/skill-update-test.tsx
+msgid "Only the instructions change. The skill keeps its name, its description and what it needs."
+msgstr "Seules les instructions changent. Le skill garde son nom, sa description et ce dont il a besoin."
+
+#: src/brain/opportunity-figures.tsx
+msgid "Percentages include all runs started since linking. A review counts once per run when someone approves or rejects a step."
+msgstr "Les pourcentages portent sur toutes les exécutions lancées depuis l’association. Une vérification compte une seule fois par exécution si quelqu’un approuve ou refuse une étape."
+
+#: src/brain/skill-update-test.tsx
+msgid "Remove task {number}"
+msgstr "Retirer la tâche {number}"
+
+#: src/brain/skill-doc-dialog.tsx
+#: src/brain/skill-update-test.tsx
+msgid "Restore version {previous}"
+msgstr "Restaurer la version {previous}"
+
+#: src/brain/skill-update-test.tsx
+msgid "Restored: version {version} has the instructions of the version before the change."
+msgstr "Restauré : la version {version} a les instructions de la version d'avant la modification."
+
+#: src/brain/skill-update-test.tsx
+msgid "Skill to update"
+msgstr "Skill à mettre à jour"
+
+#: src/brain/skill-update-test.tsx
+msgid "Task {number}"
+msgstr "Tâche {number}"
+
+#: src/brain/skill-update-test.tsx
+msgctxt "test a skill's change"
+msgid "Test"
+msgstr "Tester"
+
+#: src/brain/skill-update-test.tsx
+msgid "Test as an update"
+msgstr "Tester comme mise à jour"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Test as an update of a skill of yours"
+msgstr "Tester comme mise à jour de l'un de vos skills"
+
+#: src/brain/skill-update-test.tsx
+msgid "Testing… This can take a minute or two."
+msgstr "Test en cours… Cela peut prendre une ou deux minutes."
+
+#: src/error-words.ts
+msgid "This skill changed since you opened it. Open it again and review the change."
+msgstr "Ce skill a changé depuis que vous l'avez ouvert. Ouvrez-le à nouveau et vérifiez la modification."
+
+#: src/brain/skill-update-test.tsx
+msgid "With the change"
+msgstr "Avec la modification"
+
+#: src/brain/skill-update-test.tsx
+msgid "With the change: <0/>"
+msgstr "Avec la modification : <0/>"
+
+#: src/brain/skill-update-test.tsx
+msgid "Write new tasks the draft hasn't seen, each with the exact answer that counts as right. Write at least three different ones."
+msgstr "Écrivez de nouvelles tâches que le brouillon n'a pas vues, chacune avec la réponse exacte considérée comme juste. Écrivez-en au moins trois différentes."

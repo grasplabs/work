@@ -409,8 +409,15 @@ export const skillProposalsFor = async (
 /** The key of the draft the person saw. */
 const proposalKeySchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
-/** Recheck access and match the exact draft for either decision. */
-const proposalForDecision = async (env: Env, by: Identity, key: unknown) => {
+/**
+ * Recheck membership, the retained basis, access to its workflow and
+ * match the exact draft, for any decision (skill-updates.ts too).
+ */
+export const proposalForDecision = async (
+  env: Env,
+  by: Identity,
+  key: unknown
+) => {
   const wanted = skillErrors.parse("skills.invalid", proposalKeySchema, key);
   const shown = await proposalsOf(env, by);
   const match = shown.find(({ proposal }) => proposal.key === wanted);

@@ -2630,9 +2630,11 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
           await addVersion(
             this.#sources,
             {
-              ...add,
-              text: draft.text,
+              source: add.source,
+              change: add.change,
+              text: add.update?.text ?? draft.text,
               access: { kind: "owner", person },
+              after: add.update?.after ?? null,
             },
             { indexed: false, proposal: { checkAccess, settle } }
           )

@@ -12369,6 +12369,50 @@ export const shareProbes = {
       ),
     ];
   },
+  restoreOwnSkill: async ({ personId, markers, hiddenSkills }) => [
+    await answer("the reader's own, as it was", async () => {
+      const own = await plainOwnSkill(personId);
+      await skillShares.saveOwnSkill(
+        env,
+        sessionOf(personId),
+        `${plainSkillText(own)} Again.`
+      );
+      return await skillShares.restoreOwnSkill(
+        env,
+        sessionOf(personId),
+        own,
+        1,
+        2
+      );
+    }),
+    await answer(
+      "a name of the markers",
+      async () =>
+        await skillShares.restoreOwnSkill(
+          env,
+          sessionOf(personId),
+          markers.join(" "),
+          1,
+          2
+        )
+    ),
+    await answer(
+      "as someone who isn't a member",
+      async () =>
+        await skillShares.restoreOwnSkill(
+          env,
+          sessionOf(stranger()),
+          "unwritten",
+          1,
+          2
+        )
+    ),
+    ...(await pairedOverSkills(
+      hiddenSkills,
+      async (name) =>
+        await skillShares.restoreOwnSkill(env, sessionOf(personId), name, 1, 2)
+    )),
+  ],
   removeOwnSkill: async ({ personId, markers, hiddenSkills }) => [
     await answer("a skill never written", async () => {
       await skillShares.removeOwnSkill(env, sessionOf(personId), "unwritten");

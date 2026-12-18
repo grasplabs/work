@@ -422,6 +422,14 @@ const sessionShape = {
        */
       z.strictObject({ platform: z.literal("home_briefing") }),
       /**
+       * A member's test of a skill proposed to them as an update of one of
+       * their own skills (skill-tests.ts): their own tasks, answered with
+       * the skill as it is and as it would be, asked by them and made for
+       * them alone, counted as theirs. No tools. Only core's own code
+       * makes such a call.
+       */
+      z.strictObject({ platform: z.literal("skill_test") }),
+      /**
        * Core's own sample records for the picture on an App's card
        * (app-picture-samples.ts): from its published version's sealed
        * contracts and its name and description, never any data, asked by

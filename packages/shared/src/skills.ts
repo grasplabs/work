@@ -25,6 +25,8 @@ export const skillErrors = defineErrorFamily({
   "skills.not_in_team": "You can share a skill only with a team you're in.",
   "skills.name_taken":
     "You already have a skill with this name. Choose another name.",
+  "skills.changed":
+    "This skill changed since you opened it. Open it again and review the change.",
 });
 
 /**
@@ -234,6 +236,85 @@ export interface SkillProposal {
   };
 }
 
+/**
+ * A proposal compared as an update of one of the person's own skills,
+ * which they chose: that skill at its current version, its frontmatter
+ * (name, description, what it needs) kept, and only its instructions
+ * replaced by the proposal's. Both exactly as written.
+ */
+export interface SkillUpdate {
+  /** The proposal's key. */
+  key: string;
+  /** The skill it would update. */
+  name: string;
+  /** The skill's version it is compared with, and would be written over. */
+  version: number;
+  /** The skill's instructions now. */
+  before: string;
+  /** The proposal's instructions. */
+  after: string;
+}
+
+/**
+ * A task the person wrote after the draft, to test it with: a request,
+ * and the exact answer that counts as right. Neither reaches the draft.
+ */
+export interface SkillTestCase {
+  prompt: string;
+  expected: string;
+}
+
+/** Fewest and most tasks a test takes, each distinct, and their lengths. */
+export const skillTestLimits = {
+  casesMin: 3,
+  casesMax: 8,
+  promptMax: 2000,
+  expectedMax: 500,
+} as const;
+
+/**
+ * How one answer scored: it matched the expected answer exactly (spaces
+ * at its ends and runs of spaces aside), missed it, or no answer came
+ * (the model failed, was refused, timed out or was cut off).
+ */
+export type SkillTestScore = "matched" | "missed" | "failed";
+
+/** One answer of a test: how it scored, and what the model wrote. */
+export interface SkillTestAnswer {
+  score: SkillTestScore;
+  /** Null when no answer came. */
+  answer: string | null;
+}
+
+/** A test of a proposed update: each task answered with the skill as it is and as it would be. */
+export interface SkillTestResult {
+  /** The one model every call went to, `<provider>/<model>`. */
+  model: string;
+  cases: (SkillTestCase & {
+    before: SkillTestAnswer;
+    after: SkillTestAnswer;
+  })[];
+  /** Calls made, and what they used and cost in all, in US dollars at list prices. */
+  usage: {
+    calls: number;
+    inputTokens: number;
+    outputTokens: number;
+    cost: number;
+  };
+  /**
+   * Whether it passes: every answer came, at least one task matched only
+   * with the update, and none matched only without it.
+   */
+  passes: boolean;
+  /** The skill as the update wrote it, when it was asked to apply and passed. */
+  applied: ListedSkill | null;
+  /**
+   * Why a test asked to apply that passed wrote nothing, as a skill error's
+   * code: the skill changed, or the proposal went, since it started.
+   */
+  unapplied: string | null;
+}
+
 export interface SkillsApi {
   /** Skills this member can preview for a connector, even before connecting it. */
   forConnector: (connectorId: string) => Promise<ConnectorSkill[]>;
@@ -275,4 +356,27 @@ export interface SkillsApi {
   acceptProposal: (key: string) => Promise<ListedSkill>;
   /** Dismisses the proposal `key`: it isn't proposed again for the same version of its workflow. */
   dismissProposal: (key: string) => Promise<void>;
+  /** The proposal `key` as an update of their own skill `name`, at its current version. */
+  compareProposal: (key: string, name: string) => Promise<SkillUpdate>;
+  /**
+   * Tests the proposal `key` as an update of their own skill `name` at
+   * `version` on `cases`, and with `apply` writes it as the skill's next
+   * version, settling the proposal, only when the test passes.
+   */
+  testProposal: (
+    key: string,
+    name: string,
+    version: number,
+    cases: SkillTestCase[],
+    apply: boolean
+  ) => Promise<SkillTestResult>;
+  /**
+   * Saves their own skill `name` as it was at `version`, as its next
+   * version, only while its current version is still `after`.
+   */
+  restore: (
+    name: string,
+    version: number,
+    after: number
+  ) => Promise<ListedSkill>;
 }

@@ -3,7 +3,7 @@
 // sources of theirs, once per key, listed to them alone while every
 // version it rests on is still current and theirs. Each test has a person
 // of its own.
-import { staleProposal } from "@grasp-os/brain-next/contract";
+import { staleProposal, staleVersion } from "@grasp-os/brain-next/contract";
 import type {
   AskModel,
   Embedders,
@@ -147,6 +147,10 @@ const propose = async (
 
 const settling = async (draft: SkillProposal, add?: ProposalSettle["add"]) =>
   await own().settleSkillProposal({ person, draft, add });
+
+/** A skill of this test's own, with `body` for its instructions. */
+const skillText = (body: string) =>
+  `---\nname: weekly-report\ndescription: Sends the weekly report.\n---\n${body}\n`;
 
 describe("skill proposals", () => {
   beforeEach(() => {
@@ -299,6 +303,81 @@ describe("skill proposals", () => {
       asked: model.asked.length,
       links: await naming(next),
     }).toStrictEqual({ version: 1, listed: [], asked: 3, links: 0 });
+  });
+
+  it("writes a chosen update only over the version it was compared with, settling the draft in the same transaction", async () => {
+    const source = "skill:person:weekly-report";
+    const access = { kind: "owner", person } as const;
+    await own().addInstructions({
+      source,
+      change: "v1",
+      text: skillText("Old steps."),
+      access,
+    });
+    await propose(await keyOf(), [await exampleRun()], draftingModel().ask);
+    const [draft] = await own().skillProposals({ reader: readerOf() });
+    if (!draft) {
+      throw new Error("Expected a draft");
+    }
+    const update = {
+      text: skillText("Ask which week, then send it."),
+      after: 1,
+    };
+    // Saved meanwhile: the update compared with version 1 writes nothing.
+    await own().addInstructions({
+      source,
+      change: "v2",
+      text: skillText("Newer steps."),
+      access,
+      after: 1,
+    });
+    const stale = await settling(draft, { source, change: "u1", update })
+      .then(() => "written")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "unexpected"
+      );
+    const stillOpen = await own().skillProposals({ reader: readerOf() });
+    const written = await settling(draft, {
+      source,
+      change: "u2",
+      update: { ...update, after: 2 },
+    });
+    // A retry of the same decision settles nothing twice.
+    const again = await settling(draft, {
+      source,
+      change: "u2",
+      update: { ...update, after: 2 },
+    })
+      .then(() => "written")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "unexpected"
+      );
+    const [current] = await own().readCurrent({
+      sources: [source],
+      reader: readerOf(),
+    });
+    const first = await own().readVersion({
+      source,
+      version: 1,
+      reader: readerOf(),
+    });
+    expect({
+      stale,
+      stillOpen: stillOpen.map(({ key }) => key),
+      written: written?.version,
+      again,
+      current: current?.text,
+      first: first?.text,
+      listed: await own().skillProposals({ reader: readerOf() }),
+    }).toStrictEqual({
+      stale: staleVersion,
+      stillOpen: [draft.key],
+      written: 3,
+      again: staleProposal,
+      current: update.text,
+      first: skillText("Old steps."),
+      listed: [],
+    });
   });
 
   it("refuses either decision after a source changes, even with its former draft still stored", async () => {
