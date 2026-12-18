@@ -47,6 +47,7 @@ export const tick = async (
     embedders: noEmbedders,
     handOvers: noHandOvers,
     contextTokens: null,
+    extractContextTokens: null,
   });
 };
 

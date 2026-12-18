@@ -578,6 +578,7 @@ describe("recall by meaning", () => {
       embedders: noEmbedders,
       handOvers: noHandOvers,
       contextTokens: null,
+      extractContextTokens: null,
     });
     const ticked = await found();
 

@@ -365,9 +365,9 @@ export const automaticSmallModelOf = (
 
 /**
  * The model every small call of core's own (a chat's title, a person's
- * Home) goes to now, the one place that decides it: on the organization's
- * own key, the model its admins chose for small tasks (`small`) while it
- * is usable
+ * Home, Brain extraction and quick Brain checks) goes to now, the one
+ * place that decides it: on the organization's own key, the model its
+ * admins chose for small tasks (`small`) while it is usable
  * (`isUsableSmallModel`), and otherwise Automatic's
  * (`automaticSmallModelOf`); the gateway lets either through beside the
  * models its admins chose. On Grasp's AI, Grasp's model for them

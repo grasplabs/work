@@ -93,7 +93,7 @@ CI fails when generated files (Worker types, route trees, migrations, catalogs) 
 - The chat runs on the agent harness pi (`@earendil-works/pi-durable`, `apps/core/src/chat-harness.ts`). pi owns the transcript, compaction and resuming a cut-off turn; use its defaults and its own entries for context edits. Add no own caps and never rewrite its history.
 - Every chat runs as the platform assistant. Agents are records and settings; they do not take part in chats (`packages/shared/src/agents.ts`).
 - A conversation in a chat app (Teams, Slack) is not a chat: no list, search or address in the web app shows it (`shownInGrasp` in `apps/core/src/workspace.ts`).
-- Small background model calls (a chat's title) and Home use the cheapest model of the client's own provider; for a client on Grasp's AI they use Grasp's one model for small tasks (`graspAi.small`), which may be another provider's than its main model, or, where Grasp has no key for it, the cheapest of the main model's provider (`smallModelOf` in `apps/core/src/ai-model-choice.ts`).
+- Small background model calls (a chat's title, Brain extraction and quick Brain checks) and Home use the cheapest model of the client's own provider; for a client on Grasp's AI they use Grasp's one model for small tasks (`graspAi.small`), which may be another provider's than its main model, or, where Grasp has no key for it, the cheapest of the main model's provider (`smallModelOf` in `apps/core/src/ai-model-choice.ts`).
 - Connectors: every tool the catalogue serves and the admin allows works, with no hand-kept lists of tools. The only refusal is by name, for what Grasp never does (payments, sharing, permission changes: `isNeverTool` in `packages/runtime/src/connector/tool-rules.ts`).
 
 ### How we build

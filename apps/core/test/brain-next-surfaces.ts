@@ -1334,6 +1334,7 @@ const exportSettled = async (id: string): Promise<void> => {
       embedders: noEmbedders,
       handOvers: noHandOvers,
       contextTokens: null,
+      extractContextTokens: null,
     });
     // oxlint-disable-next-line no-await-in-loop -- a tick at a time
     const status = await store().exportStatus({ id });
@@ -2061,6 +2062,7 @@ const ownExportSettled = async (person: string, id: string): Promise<void> => {
       embedders: noEmbedders,
       handOvers: noHandOvers,
       contextTokens: null,
+      extractContextTokens: null,
     });
     // oxlint-disable-next-line no-await-in-loop -- a tick at a time
     const status = await personalStore(person).ownExport({ person });
@@ -2137,6 +2139,7 @@ const askedOnTick = async (
     embedders: noEmbedders,
     handOvers: noHandOvers,
     contextTokens: null,
+    extractContextTokens: null,
     proposalSources: async () => await Promise.resolve([...picked]),
   });
   return asked;
@@ -3931,6 +3934,7 @@ export const coreProbes = {
           embedders: noEmbedders,
           handOvers: noHandOvers,
           contextTokens: null,
+          extractContextTokens: null,
         });
       },
       "a marked item worked to parking"
@@ -6220,6 +6224,7 @@ const queuedVectors = async ({
           embedders,
           handOvers: noHandOvers,
           contextTokens: null,
+          extractContextTokens: null,
         });
       }
     );
@@ -11257,6 +11262,7 @@ export const storeProbes = {
           embedders: noEmbedders,
           handOvers: noHandOvers,
           contextTokens: null,
+          extractContextTokens: null,
         });
       },
       "a marked item worked by the store"
@@ -11271,6 +11277,7 @@ export const storeProbes = {
               embedders: noEmbedders,
               handOvers: noHandOvers,
               contextTokens: null,
+              extractContextTokens: null,
             });
           })
       )
@@ -11284,6 +11291,7 @@ export const storeProbes = {
         embedders: leakyEmbedders(markers),
         handOvers: noHandOvers,
         contextTokens: null,
+        extractContextTokens: null,
       });
     }),
     await answer("a tick at no time", async () => {
@@ -11293,6 +11301,7 @@ export const storeProbes = {
         embedders: leakyEmbedders(markers),
         handOvers: noHandOvers,
         contextTokens: null,
+        extractContextTokens: null,
       });
     }),
   ],
@@ -11459,6 +11468,7 @@ export const storeProbes = {
             },
           },
           contextTokens: null,
+          extractContextTokens: null,
         });
       }),
     ];
@@ -11673,6 +11683,7 @@ export const storeProbes = {
         embedders: leakyEmbedders(markers),
         handOvers: noHandOvers,
         contextTokens: null,
+        extractContextTokens: null,
       });
     }),
     ...(await workMarked(
@@ -11685,6 +11696,7 @@ export const storeProbes = {
           embedders: noEmbedders,
           handOvers: noHandOvers,
           contextTokens: null,
+          extractContextTokens: null,
         });
       },
       "a marked item worked after a re-embed"
@@ -11700,6 +11712,7 @@ export const storeProbes = {
           embedders: noEmbedders,
           handOvers: noHandOvers,
           contextTokens: null,
+          extractContextTokens: null,
         });
       },
       "a marked item worked to parking"

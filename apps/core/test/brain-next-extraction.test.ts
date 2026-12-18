@@ -1,11 +1,15 @@
+import { graspAi } from "@grasp-os/shared/ai-providers";
+import type { AiProviderRoutes } from "@grasp-os/shared/ai-providers";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { addSource, workBrain } from "../src/brain-next.ts";
+import { addSource, alarmHostOf, workBrain } from "../src/brain-next.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { parseModelRef, smallModelFor } from "../src/model-catalog.ts";
 import { allEvents } from "./audit-events.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
-import { answeringProvider } from "./model-provider.ts";
+import { platformAnthropicKey } from "./connect-providers.ts";
+import { answeringProvider, fakeProviderFor } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 
 // Extracting memories as core drives it (GRA-1737; the threat model is on
@@ -28,6 +32,20 @@ const tick = async (): Promise<void> => {
 /** `person`'s own store, as core names it. */
 const ownStore = (person: string) =>
   inJurisdiction(env, env.BRAIN_STORE).getByName(`person:${person}`);
+
+/** `env` with `CONNECT.aiProviderRoutes` returning `routes`. */
+const withRoutes = (routes: AiProviderRoutes): Env => ({
+  ...env,
+  CONNECT: new Proxy(env.CONNECT, {
+    get: (target, key): unknown => {
+      if (key === "aiProviderRoutes") {
+        return async () => await Promise.resolve(routes);
+      }
+      const value: unknown = Reflect.get(target, key);
+      return value;
+    },
+  }),
+});
 
 /** The answer of a faked provider for extraction: `proposal` to the read, every statement supported to the check. */
 const extractionReply = (body: string, proposal: unknown) => ({
@@ -194,5 +212,235 @@ describe("extracting memories through core", () => {
       asSomeoneElse: "refused",
       inShared: 0,
     });
+  });
+
+  it("routes brain.extract, brain.extract.check and quick calls to smallModelOf while keeping careful non-extraction work on the main model", async () => {
+    const main = "anthropic/claude-sonnet-4-5";
+    const expectedSmall = smallModelFor(main);
+    expect(expectedSmall).not.toBe(main);
+
+    const name = `Route${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    const teamId = crypto.randomUUID();
+    await fakeProviderFor(
+      [main],
+      {
+        text: JSON.stringify({
+          entities: [{ key: "c", kind: "customer", names: [name] }],
+          memories: [
+            {
+              about: "c",
+              attribute: "status",
+              value: "signed",
+              type: "fact",
+              statement: `${name} signed.`,
+              quote: `${name} signed`,
+            },
+          ],
+        }),
+        inputTokens: 50,
+        outputTokens: 20,
+      },
+      {
+        text: JSON.stringify({ supported: [0] }),
+        inputTokens: 50,
+        outputTokens: 20,
+      },
+      {
+        text: "QUICK_OK",
+        inputTokens: 40,
+        outputTokens: 5,
+      },
+      {
+        text: "NO_SKILL",
+        inputTokens: 50,
+        outputTokens: 10,
+      }
+    );
+
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: `Update: ${name} signed the agreement today.`,
+      readers: { kind: "team", teamId },
+      said: {
+        by: { kind: "outside" },
+        at: new Date("2026-11-11T09:00:00Z"),
+        priority: "asked",
+      },
+    });
+    await tick();
+
+    const host = await alarmHostOf(
+      env,
+      `person:${crypto.randomUUID()}`,
+      async () => await Promise.resolve([])
+    );
+    const quick = await host.ask({
+      purpose: "brain.check",
+      role: "quick",
+      system: "Answer briefly.",
+      input: "Check item.",
+      timeoutMs: 10_000,
+    });
+    const careful = await host.ask({
+      purpose: "brain.skill_proposal",
+      role: "careful",
+      system: "Draft a skill if warranted.",
+      input: "Example run.",
+      timeoutMs: 10_000,
+    });
+
+    const events = await allEvents();
+    const byPurpose = (purpose: string) => {
+      const matched = events.findLast(
+        ({ action, detail }) =>
+          action === "model.call" && detail.purpose === purpose
+      )?.model;
+      return matched === undefined
+        ? undefined
+        : `${matched.provider}/${matched.model}`;
+    };
+
+    expect({
+      proposeModel: byPurpose("brain.extract"),
+      checkModel: byPurpose("brain.extract.check"),
+      quickReply: quick,
+      quickModel: byPurpose("brain.check"),
+      carefulReply: careful,
+      carefulModel: byPurpose("brain.skill_proposal"),
+    }).toStrictEqual({
+      proposeModel: expectedSmall,
+      checkModel: expectedSmall,
+      quickReply: { kind: "answer", text: "QUICK_OK", model: expectedSmall },
+      quickModel: expectedSmall,
+      carefulReply: { kind: "answer", text: "NO_SKILL", model: main },
+      carefulModel: main,
+    });
+  });
+
+  it("falls back cleanly on Grasp AI when the small model's provider key is missing or no platform keys exist", async () => {
+    const graspMain = graspAi.models[0].model;
+    const fallbackSmall = smallModelFor(graspMain);
+    const expectedMainWindow = parseModelRef(graspMain)?.catalog.contextWindow;
+    const expectedFallbackWindow =
+      parseModelRef(fallbackSmall)?.catalog.contextWindow;
+    expect(expectedMainWindow).toBeGreaterThan(0);
+    expect(expectedFallbackWindow).toBeGreaterThan(0);
+
+    await answeringProvider(
+      () => ({ text: "FALLBACK_OK", inputTokens: 30, outputTokens: 5 }),
+      { platformKeys: [platformAnthropicKey] }
+    );
+    await env.DB.prepare(
+      "INSERT INTO org_settings (kind, value, updated_at) VALUES ('ai_source', ?, ?) ON CONFLICT (kind) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    )
+      .bind(JSON.stringify({ source: "grasp" }), Date.now())
+      .run();
+
+    try {
+      // Grasp has Anthropic (main) but lacks OpenAI (`graspAi.small`):
+      // extraction falls back to the cheapest Anthropic model cleanly.
+      const anthropicOnlyHost = await alarmHostOf(
+        withRoutes({ organization: [], platform: ["anthropic"] }),
+        `person:${crypto.randomUUID()}`,
+        async () => await Promise.resolve([])
+      );
+      const fallbackReply = await anthropicOnlyHost.ask({
+        purpose: "brain.extract",
+        role: "careful",
+        system: "Extract facts.",
+        input: "Note.",
+        timeoutMs: 10_000,
+      });
+
+      // No platform keys at all: windows resolve to null and calls pause for account.
+      const noKeyHost = await alarmHostOf(
+        withRoutes({ organization: [], platform: [] }),
+        `person:${crypto.randomUUID()}`,
+        async () => await Promise.resolve([])
+      );
+      const noKeyReply = await noKeyHost.ask({
+        purpose: "brain.extract",
+        role: "careful",
+        system: "Extract facts.",
+        input: "Note.",
+        timeoutMs: 10_000,
+      });
+
+      expect({
+        carefulWindow: anthropicOnlyHost.contextTokens,
+        extractWindow: anthropicOnlyHost.extractContextTokens,
+        fallbackReply,
+        noKeyCarefulWindow: noKeyHost.contextTokens,
+        noKeyExtractWindow: noKeyHost.extractContextTokens,
+        noKeyReply,
+      }).toStrictEqual({
+        carefulWindow: expectedMainWindow,
+        extractWindow: expectedFallbackWindow,
+        fallbackReply: {
+          kind: "answer",
+          text: "FALLBACK_OK",
+          model: fallbackSmall,
+        },
+        noKeyCarefulWindow: null,
+        noKeyExtractWindow: null,
+        noKeyReply: { kind: "busy", reason: "account" },
+      });
+    } finally {
+      await env.DB.prepare(
+        "DELETE FROM org_settings WHERE kind = 'ai_source'"
+      ).run();
+    }
+  });
+
+  it("preserves each model's own context window in mixed-provider configurations", async () => {
+    const small = "anthropic/claude-haiku-4-5";
+    const expectedSmallWindow = parseModelRef(small)?.catalog.contextWindow;
+    expect(expectedSmallWindow).toBeGreaterThan(0);
+
+    // OpenAI-compatible main model + catalogued small model: extraction must
+    // keep the known small-model window instead of falling back to null.
+    await fakeProviderFor(["openai-compatible/custom-main", small]);
+    await env.DB.prepare(
+      "INSERT INTO org_settings (kind, value, updated_at) VALUES ('ai_small_model', ?, ?) ON CONFLICT (kind) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+    )
+      .bind(JSON.stringify({ model: small }), Date.now())
+      .run();
+
+    try {
+      const mixedHost = await alarmHostOf(
+        env,
+        `person:${crypto.randomUUID()}`,
+        async () => await Promise.resolve([])
+      );
+
+      // Two catalogued models with different windows: each task keeps its own.
+      const openaiMain = "openai/gpt-5.4";
+      const expectedMainWindow =
+        parseModelRef(openaiMain)?.catalog.contextWindow;
+      expect(expectedMainWindow).toBeGreaterThan(0);
+      await fakeProviderFor([openaiMain, small]);
+      const dualCatalogHost = await alarmHostOf(
+        env,
+        `person:${crypto.randomUUID()}`,
+        async () => await Promise.resolve([])
+      );
+
+      expect({
+        mixedCareful: mixedHost.contextTokens,
+        mixedExtract: mixedHost.extractContextTokens,
+        dualCareful: dualCatalogHost.contextTokens,
+        dualExtract: dualCatalogHost.extractContextTokens,
+      }).toStrictEqual({
+        mixedCareful: null,
+        mixedExtract: expectedSmallWindow,
+        dualCareful: expectedMainWindow,
+        dualExtract: expectedSmallWindow,
+      });
+    } finally {
+      await env.DB.prepare(
+        "DELETE FROM org_settings WHERE kind = 'ai_small_model'"
+      ).run();
+    }
   });
 });

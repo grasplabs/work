@@ -15,7 +15,7 @@ import {
 import type { OwnStoreHealth } from "../brain-own-stores.ts";
 import { handOversOf } from "./handovers.ts";
 import type { Producers } from "./handovers.ts";
-import { askModel, contextTokensOf, embeddersOf } from "./model.ts";
+import { askModel, contextWindowsOf, embeddersOf } from "./model.ts";
 import { sourceKeyOf, sourceRefSchema } from "./source-keys.ts";
 import type { SourceRef } from "./source-keys.ts";
 import { brain } from "./stores.ts";
@@ -37,12 +37,14 @@ export const workBrain = async (
   at: Date,
   producers: Producers
 ): Promise<void> => {
+  const windows = await contextWindowsOf(env);
   await brain(env).work({
     ask: askModel(env),
     at,
     embedders: await embeddersOf(env),
     handOvers: handOversOf(env, producers),
-    contextTokens: await contextTokensOf(env),
+    contextTokens: windows.careful,
+    extractContextTokens: windows.extract,
   });
 };
 
@@ -95,6 +97,7 @@ export const alarmHostOf = async (
   ask: AskModel;
   embedders: Embedders;
   contextTokens: number | null;
+  extractContextTokens: number | null;
   proposalSources: (subject: string) => Promise<SourceId[]>;
   report: (overview: WorkOverview) => Promise<void>;
 }> => {
@@ -102,6 +105,7 @@ export const alarmHostOf = async (
   if (kind.kind !== "person") {
     throw new Error("Only a person's own store works on its own alarm");
   }
+  const windows = await contextWindowsOf(env);
   return {
     ask: askModel(env),
     // Which runs a skill's draft is drawn from, as core picks them for its
@@ -113,9 +117,10 @@ export const alarmHostOf = async (
       );
     },
     embedders: await embeddersOf(env),
-    // What extraction cuts the person's own sources to, as the shared
-    // store's tick does (`workBrain`).
-    contextTokens: await contextTokensOf(env),
+    // What careful work and extraction cut sources to, each using the window
+    // of the model that actually performs that task (`workBrain`).
+    contextTokens: windows.careful,
+    extractContextTokens: windows.extract,
     report: async (overview) => {
       const at = new Date();
       try {

@@ -1176,6 +1176,7 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
         embedders: noEmbedders,
         handOvers: noHandOvers,
         contextTokens: null,
+        extractContextTokens: null,
       });
     }
     const meanwhile = await queue([item]);
@@ -1587,6 +1588,7 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
       embedders: noEmbedders,
       handOvers: noHandOvers,
       contextTokens: null,
+      extractContextTokens: null,
     });
     const { paused } = await queue();
     expect({
@@ -1709,6 +1711,7 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
       embedders: noEmbedders,
       handOvers: noHandOvers,
       contextTokens: null,
+      extractContextTokens: null,
     });
     await enqueue({ key: plain, priority: "archive" });
     // Within the pause's minute: nothing runs, not even work with no model.

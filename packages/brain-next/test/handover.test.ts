@@ -71,6 +71,7 @@ const tick = async (host: HandOvers, aheadMs = 0): Promise<void> => {
     embedders: noEmbedders,
     handOvers: host,
     contextTokens: null,
+    extractContextTokens: null,
   });
 };
 

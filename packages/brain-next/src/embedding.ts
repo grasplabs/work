@@ -114,6 +114,15 @@ const dropRowsPerTick = 1000;
 /** How long one call to the bucket may take: as long as a sweep waits. */
 export const bucketCallMs = 10_000;
 
+/**
+ * Most R2 vector writes run in parallel per embedding work item. With up to
+ * 4 active queue items (`workAtOnce`), a per-item cap of 2 keeps worst-case
+ * concurrent puts at 8, close to Cloudflare's 6 simultaneous outbound
+ * connection ceiling so slow R2 writes do not queue up behind one another
+ * and cause false `bucketCallMs` timeouts.
+ */
+export const vectorWriteConcurrency = 2;
+
 /** The kind of work an item of embedding is. */
 const embedKind = "embed";
 
@@ -315,42 +324,79 @@ const embedWork = defineWork({
     }
     const resultOf = (passage: Passage): Result =>
       results.get(passage.hash) ?? null;
-    // Every vector checked: those the embedders made are kept, each noted
-    // just before it is written, while a current chunk still holds its
-    // text, and never one whose delete may still land.
+    // Every vector checked: those the embedders made are kept in bounded
+    // parallel chunks, each chunk noted in one transaction just before its
+    // writes, while a current chunk still holds its text, and never one
+    // whose delete may still land.
     const db = drizzle(storage);
     const written: VectorObject[] = [];
-    for (const hash of made) {
-      const result = results.get(hash);
-      const holder = passages.find(
-        (passage) =>
-          passage.hash === hash &&
-          stillHeld(storage.sql, source, version, passage)
-      );
-      const object = { model: name, hash };
-      // An erasure stops the run with `erased`: nothing of it is noted.
+    const madeHashes = [...made];
+    for (
+      let offset = 0;
+      offset < madeHashes.length;
+      offset += vectorWriteConcurrency
+    ) {
+      // An erasure stops the run with `erased`: nothing of the chunk is noted.
       signal.throwIfAborted();
-      if (
-        Array.isArray(result) &&
-        holder !== undefined &&
-        noteVectorWrite(db, object)
-      ) {
-        try {
-          // oxlint-disable-next-line no-await-in-loop -- noted one by one, each just before its write
+      const chunk = madeHashes.slice(offset, offset + vectorWriteConcurrency);
+      const toWrite: { object: VectorObject; vector: number[] }[] = [];
+      storage.transactionSync(() => {
+        for (const hash of chunk) {
+          const result = results.get(hash);
+          const holder = passages.find(
+            (passage) =>
+              passage.hash === hash &&
+              stillHeld(storage.sql, source, version, passage)
+          );
+          const object = { model: name, hash };
+          if (
+            Array.isArray(result) &&
+            holder !== undefined &&
+            noteVectorWrite(db, object)
+          ) {
+            toWrite.push({ object, vector: result });
+          }
+        }
+      });
+      if (toWrite.length === 0) {
+        continue;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- bounded parallel chunks, each noted before its writes
+      const outcomes = await Promise.allSettled(
+        toWrite.map(async ({ object, vector }) => {
           await bucketCall(
             signal,
             async () =>
               await bucket.put(
-                vectorKeyOf(name, hash),
-                Float32Array.from(result).buffer
+                vectorKeyOf(object.model, object.hash),
+                Float32Array.from(vector).buffer
               )
           );
-        } catch (error) {
-          // It may still land: its row keeps it in the sweep's sight.
-          leftVectorWrite(storage.sql, object);
-          throw error;
+        })
+      );
+      const failed: { object: VectorObject; reason: unknown }[] = [];
+      for (const [index, outcome] of outcomes.entries()) {
+        const entry = toWrite[index];
+        if (entry === undefined) {
+          continue;
         }
-        written.push(object);
+        if (outcome.status === "fulfilled") {
+          written.push(entry.object);
+        } else {
+          failed.push({ object: entry.object, reason: outcome.reason });
+        }
+      }
+      const [firstFailure] = failed;
+      if (firstFailure !== undefined) {
+        // Any write that failed or timed out may still land: its row keeps
+        // it in the sweep's sight. Succeeded writes in this chunk already
+        // carry unheld rows, so a retry reuses them or the sweep drops them.
+        storage.transactionSync(() => {
+          for (const { object } of failed) {
+            leftVectorWrite(storage.sql, object);
+          }
+        });
+        throw firstFailure.reason;
       }
     }
     const put: VectorsToPut["vectors"] = passages.flatMap((passage) => {

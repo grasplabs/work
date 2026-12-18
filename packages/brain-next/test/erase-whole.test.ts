@@ -171,6 +171,7 @@ const tick = async (person: string, embedding = false): Promise<void> => {
       },
     },
     contextTokens: null,
+    extractContextTokens: null,
   });
 };
 

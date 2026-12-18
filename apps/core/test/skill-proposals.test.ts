@@ -607,6 +607,7 @@ describe("skill proposals", setUpTime, () => {
           ),
       },
       contextTokens: null,
+      extractContextTokens: null,
       proposalSources: async () => {
         await leaveTeam(teamId, ada.userId);
         return before.map(({ id }) => `run:${id}`);

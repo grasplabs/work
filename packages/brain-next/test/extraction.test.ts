@@ -104,7 +104,7 @@ const ask: AskModel = async (request) => {
 let clock = Date.now();
 const tick = async (
   minutes = 1,
-  contextTokens: number | null = null
+  extractContextTokens: number | null = null
 ): Promise<void> => {
   clock += minutes * 60_000;
   await shared().work({
@@ -112,7 +112,8 @@ const tick = async (
     at: new Date(clock),
     embedders: noModel,
     handOvers: noHandOvers,
-    contextTokens,
+    contextTokens: null,
+    extractContextTokens,
   });
 };
 
@@ -1035,6 +1036,7 @@ describe("extracting memories", () => {
       embedders: noModel,
       handOvers: noHandOvers,
       contextTokens: null,
+      extractContextTokens: null,
     });
     const reader = { person, groups: [] };
     const {
@@ -2906,6 +2908,7 @@ describe("extracting memories", () => {
         embedders: noModel,
         handOvers: noHandOvers,
         contextTokens: null,
+        extractContextTokens: null,
       });
     };
     await tickOwn();
@@ -3135,6 +3138,7 @@ describe("extracting memories", () => {
           embedders: noModel,
           handOvers: noHandOvers,
           contextTokens: null,
+          extractContextTokens: null,
         });
       }
       await Promise.all(asked);
@@ -3145,6 +3149,7 @@ describe("extracting memories", () => {
         embedders: noModel,
         handOvers: noHandOvers,
         contextTokens: null,
+        extractContextTokens: null,
       });
       const written = await runInDurableObject(
         own,

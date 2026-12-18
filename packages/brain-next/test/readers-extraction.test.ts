@@ -75,6 +75,7 @@ const ticks = async (times = 3): Promise<void> => {
       embedders: noModel,
       handOvers: noHandOvers,
       contextTokens: null,
+      extractContextTokens: null,
     });
   }
 };

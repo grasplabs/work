@@ -187,6 +187,7 @@ const rowsLettingGo = async (
       embedders: refusing,
       handOvers: noHandOvers,
       contextTokens: null,
+      extractContextTokens: null,
     });
   }
   const rowsReadBy = await countRowsRead(store);

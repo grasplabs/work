@@ -9,9 +9,15 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { modelErrors } from "@grasp-os/shared/models";
 import type { ModelErrorCode } from "@grasp-os/shared/models";
 
+import {
+  aiRoutesOf,
+  readAiSettings,
+  smallModelOf,
+  usableModels,
+} from "../ai-model-choice.ts";
 import { embedInBulk, embedderModel } from "../embedder.ts";
 import { parseModelRef } from "../model-catalog.ts";
-import { defaultModelOf, modelSettings, models } from "../models.ts";
+import { models } from "../models.ts";
 
 /**
  * The gateway's refusals of a call as it is: the item's own failure. Every
@@ -73,18 +79,24 @@ const waitOf = (error: unknown): ModelReply => {
     : { kind: "busy", reason: "account" };
 };
 
+/** Background extraction calls (`brain.extract` propose & `brain.extract.check`). */
+const isExtractionPurpose = (purpose: string): boolean =>
+  purpose === "brain.extract" || purpose.startsWith("brain.extract.");
+
 /**
  * The Brain's background work asking a model, through core's gateway like
- * every model call: the organization's model and key, judged as core's own
- * upkeep of the Brain (`brain_upkeep`), metered and audited, and cancelled
- * once the time the queue gave it is up (`timed_out`). One call is one
- * request: when the provider limits calls or the way to a model fails, the
- * gateway doesn't wait and retry; the whole queue pauses instead (`busy`).
- * The gateway's refusal of the call as it is fails the item (`refused`):
- * no provider's or gateway's words reach the Brain. Its time ends with the
- * call however it ends, as the gateway's own does (`deadline`): a timer
- * left running holds open the invocation that asked (core's clock's alarm,
- * a store's own) until it fires.
+ * every model call: the organization's small model (`smallModelOf`) for
+ * quick checks and extraction (`brain.extract*`), and its main model for
+ * careful non-extraction work, judged as core's own upkeep of the Brain
+ * (`brain_upkeep`), metered and audited, and cancelled once the time the
+ * queue gave it is up (`timed_out`). One call is one request: when the
+ * provider limits calls or the way to a model fails, the gateway doesn't
+ * wait and retry; the whole queue pauses instead (`busy`). The gateway's
+ * refusal of the call as it is fails the item (`refused`): no provider's
+ * or gateway's words reach the Brain. Its time ends with the call however
+ * it ends, as the gateway's own does (`deadline`): a timer left running
+ * holds open the invocation that asked (core's clock's alarm, a store's
+ * own) until it fires.
  */
 export const askModel =
   (env: Env): AskModel =>
@@ -92,19 +104,22 @@ export const askModel =
     const limit = deadline(timeoutMs);
     const { signal } = limit;
     try {
-      const { text, model } = await models(env).call({
-        model: defaultModelOf(await modelSettings(env)),
+      const common = {
         // A check asks the quick model to think little: the cheaper call.
         ...(role === "quick" ? { effort: "low" as const } : {}),
         system,
         input,
         purpose,
-        trigger: { type: "system" },
-        work: { platform: "brain_upkeep" },
+        trigger: { type: "system" as const },
+        work: { platform: "brain_upkeep" as const },
         providerRetries: false,
         timeoutMs: timeoutMs + gatewayGraceMs,
         signal,
-      });
+      };
+      const { text, model } =
+        role === "quick" || isExtractionPurpose(purpose)
+          ? await models(env).small(common)
+          : await models(env).call(common);
       return { kind: "answer", text, model };
     } catch (error) {
       if (signal.aborted) {
@@ -121,27 +136,51 @@ export const askModel =
     }
   };
 
-/**
- * The context window of the model the Brain's work asks, its quick and
- * careful work alike (the organization's default), in tokens, from the
- * gateway's catalog; null when it is an OpenAI-compatible endpoint's (the
- * catalog gives such a model a window it doesn't know), or no model is
- * set up (the calls then fail as the account's trouble). Null means a
- * version is read as one piece: a model whose window it overflows
- * refuses the call, and the item parks.
- */
-export const contextTokensOf = async (env: Env): Promise<number | null> => {
-  let ref: ReturnType<typeof parseModelRef>;
-  try {
-    ref = parseModelRef(defaultModelOf(await modelSettings(env)));
-  } catch {
+const windowOf = (model: string | undefined): number | null => {
+  if (model === undefined) {
     return null;
   }
+  const ref = parseModelRef(model);
   if (ref === undefined || ref.provider === "openai-compatible") {
     return null;
   }
   const window = ref.catalog.contextWindow;
   return window > 0 ? window : null;
+};
+
+/** Per-task context windows for the Brain's background work. */
+export interface BrainContextWindows {
+  /** Window of the organization's main model for careful non-extraction work. */
+  careful: number | null;
+  /** Window of the organization's small model for `brain.extract*` work. */
+  extract: number | null;
+}
+
+/**
+ * Each task's own context window from the gateway's catalog, in tokens:
+ * `careful` for the organization's main model (e.g. skill proposals) and
+ * `extract` for its small model (`brain.extract*`). Each resolves independently
+ * so an OpenAI-compatible main model never wipes out a known small-model limit
+ * (or vice versa). Null means that task reads as one piece: a model whose
+ * window it overflows refuses the call, and the item parks.
+ */
+export const contextWindowsOf = async (
+  env: Env
+): Promise<BrainContextWindows> => {
+  try {
+    const [routes, { choice, source, small, grasp }] = await Promise.all([
+      aiRoutesOf(env),
+      readAiSettings(env),
+    ]);
+    const [main] = usableModels(routes, choice, source, grasp);
+    const smallModel = smallModelOf(routes, choice, source, small, grasp);
+    return {
+      careful: windowOf(main),
+      extract: windowOf(smallModel),
+    };
+  } catch {
+    return { careful: null, extract: null };
+  }
 };
 
 /**

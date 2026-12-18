@@ -313,8 +313,10 @@ import { listWritten, retireWritten } from "./written.ts";
 export interface AlarmHost {
   ask: AskModel;
   embedders: Embedders;
-  /** The host's model's context window, in tokens; null when unknown. */
+  /** The host's main model's context window, in tokens; null when unknown. */
   contextTokens: number | null;
+  /** The host's extraction model's context window, in tokens; null when unknown. */
+  extractContextTokens: number | null;
   /**
    * The host's pick of the sources a skill's draft is drawn from
    * (skill-proposals.ts); a host that gives none has no draft made.
@@ -1856,13 +1858,21 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     embedders,
     handOvers,
     contextTokens,
+    extractContextTokens,
     proposalSources,
   }: WorkRequest): Promise<void> {
     await this.#changing(async () => {
-      await this.#workNow(ask, at, embedders, contextTokens, {
-        handOvers,
-        proposalSources,
-      });
+      await this.#workNow(
+        ask,
+        at,
+        embedders,
+        contextTokens,
+        extractContextTokens,
+        {
+          handOvers,
+          proposalSources,
+        }
+      );
     });
   }
 
@@ -1872,15 +1882,20 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     at: Date,
     embedders: Embedders,
     contextTokens: number | null,
+    extractContextTokens: number | null,
     {
       handOvers,
       proposalSources,
-    }: { handOvers?: HandOvers; proposalSources?: ProposalSources } = {}
+    }: {
+      handOvers?: HandOvers;
+      proposalSources?: ProposalSources;
+    } = {}
   ): Promise<void> {
     await this.#ready();
     const tickAt = checked(tickAtSchema, at);
     const model = checked(embedModelSchema.nullable(), embedders.model);
     const tokens = checked(contextTokensSchema, contextTokens);
+    const extractTokens = checked(contextTokensSchema, extractContextTokens);
     if (!this.#schema) {
       // Nothing was ever kept: nothing to do.
       return;
@@ -1893,6 +1908,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         embed: async (request) => await embedders.embed(request),
       },
       tokens,
+      extractTokens,
       { handOvers, proposalSources }
     );
   }
@@ -1908,10 +1924,14 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     tickAt: Date,
     embedders: Embedders,
     contextTokens: number | null,
+    extractContextTokens: number | null,
     {
       handOvers,
       proposalSources,
-    }: { handOvers?: HandOvers; proposalSources?: ProposalSources }
+    }: {
+      handOvers?: HandOvers;
+      proposalSources?: ProposalSources;
+    }
   ): Promise<void> {
     if (this.#work.restarting) {
       // The store restarts in a moment: the next instance's tick works.
@@ -1933,6 +1953,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         embedders,
         bucket: this.#bucket,
         contextTokens,
+        extractContextTokens,
         ...(this.#kind.kind === "person"
           ? {
               owner: this.#kind.person,
@@ -1993,7 +2014,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
               new Date(),
               host.embedders,
               host.contextTokens,
-              { proposalSources: host.proposalSources }
+              host.extractContextTokens,
+              {
+                proposalSources: host.proposalSources,
+              }
             );
           } finally {
             await this.#report(host);

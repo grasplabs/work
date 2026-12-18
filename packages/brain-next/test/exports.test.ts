@@ -71,6 +71,7 @@ const tick = async (store: Store): Promise<void> => {
     embedders: noEmbedders,
     handOvers: noHandOvers,
     contextTokens: null,
+    extractContextTokens: null,
   });
 };
 
@@ -2190,6 +2191,7 @@ describe("exports and restores", () => {
           embedders: noEmbedders,
           handOvers: noHandOvers,
           contextTokens: null,
+          extractContextTokens: null,
         });
       }
       const left = await keysUnder(`exports/${id}/`);
@@ -2971,6 +2973,7 @@ describe("exports and restores", () => {
         embedders: noEmbedders,
         handOvers: noHandOvers,
         contextTokens: null,
+        extractContextTokens: null,
       });
       /** What a done export `id` holds of the memories drawn from `source`. */
       const drawnIn = async (id: string) => {

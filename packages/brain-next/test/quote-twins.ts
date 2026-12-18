@@ -40,6 +40,7 @@ export const tick = async (): Promise<void> => {
       },
     },
     contextTokens: null,
+    extractContextTokens: null,
   });
 };
 

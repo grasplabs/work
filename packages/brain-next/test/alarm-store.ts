@@ -26,6 +26,7 @@ export class BrainStore extends Store {
         },
       },
       contextTokens: null,
+      extractContextTokens: null,
       report: async () => {
         await Promise.resolve();
       },

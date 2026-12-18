@@ -38,7 +38,11 @@ import type {
   Breakage,
 } from "../../embed/test/test-models.ts";
 import { fileGraceMs, vectorModelNameOf } from "../src/contract.ts";
-import { bucketCallMs, embedBatch } from "../src/embedding.ts";
+import {
+  bucketCallMs,
+  embedBatch,
+  vectorWriteConcurrency,
+} from "../src/embedding.ts";
 import { hashOf, sweepDeleteMs, vectorKeyOf } from "../src/files.ts";
 import { workAttemptsMax } from "../src/work.ts";
 import { countRowsRead } from "./rows-read.ts";
@@ -106,6 +110,7 @@ const tick = async (embedders: Embedders, aheadMs = 0): Promise<void> => {
     embedders,
     handOvers: noHandOvers,
     contextTokens: null,
+    extractContextTokens: null,
   });
 };
 
@@ -1334,5 +1339,135 @@ describe("embedding through the queue", () => {
 
     const { chunks, embedded } = await embeddingNow();
     expect({ chunks, embedded }).toStrictEqual({ chunks: 1, embedded: 1 });
+  });
+
+  it("writes new vectors to R2 in bounded parallel chunks", async () => {
+    const chunks = vectorWriteConcurrency * 2;
+    const version = await add(
+      "parallel",
+      textOf("Deventer", chunks),
+      readBy("anna")
+    );
+    const real = env.BRAIN_OBJECTS;
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const puts: string[] = [];
+    const bucket = {
+      get: async (key: string) => await real.get(key),
+      head: async (key: string) => await real.head(key),
+      list: async (options?: R2ListOptions) => await real.list(options),
+      delete: async (keys: string | string[]) => {
+        await real.delete(keys);
+      },
+      put: async (key: string, value: ArrayBuffer | string) => {
+        if (!key.startsWith("vectors/")) {
+          return await real.put(key, value);
+        }
+        puts.push(key);
+        inFlight += 1;
+        peakInFlight = Math.max(peakInFlight, inFlight);
+        try {
+          await scheduler.wait(5);
+          return await real.put(key, value);
+        } finally {
+          inFlight -= 1;
+        }
+      },
+    };
+    await runInDurableObject(store(), (instance) => {
+      Reflect.set(instance, "env", { ...env, BRAIN_OBJECTS: bucket });
+    });
+
+    await tick(embeddersOf(int8));
+
+    expect({
+      cap: vectorWriteConcurrency,
+      written: puts.length,
+      parallel: peakInFlight > 1,
+      bounded: peakInFlight <= vectorWriteConcurrency,
+      peakInFlight,
+      anna: await placesFound("anna", paragraph("Deventer", 0)),
+    }).toStrictEqual({
+      cap: 2,
+      written: chunks,
+      parallel: true,
+      bounded: true,
+      peakInFlight: vectorWriteConcurrency,
+      anna: placesOf("parallel", version, chunks),
+    });
+  });
+
+  it("keeps failed parallel writes in the sweep's sight, skips later chunks, and reuses sibling writes on retry", async () => {
+    const chunks = vectorWriteConcurrency + 2;
+    const version = await add(
+      "partial",
+      textOf("Zutphen", chunks),
+      readBy("anna")
+    );
+    const real = env.BRAIN_OBJECTS;
+    let failSecond = true;
+    const firstAttemptPuts: string[] = [];
+    let failedKey: string | undefined;
+    const bucket = {
+      get: async (key: string) => await real.get(key),
+      head: async (key: string) => await real.head(key),
+      list: async (options?: R2ListOptions) => await real.list(options),
+      delete: async (keys: string | string[]) => {
+        await real.delete(keys);
+      },
+      put: async (key: string, value: ArrayBuffer | string) => {
+        if (!key.startsWith("vectors/")) {
+          return await real.put(key, value);
+        }
+        if (failSecond) {
+          firstAttemptPuts.push(key);
+          if (firstAttemptPuts.length === 2) {
+            failedKey = key;
+            throw new Error("Simulated R2 write failure");
+          }
+        }
+        return await real.put(key, value);
+      },
+    };
+    await runInDurableObject(store(), (instance) => {
+      Reflect.set(instance, "env", { ...env, BRAIN_OBJECTS: bucket });
+    });
+
+    // First attempt: chunk 1 runs in parallel, put #2 fails, chunk 2 is never started.
+    await tick(embeddersOf(int8));
+    const afterFailure = await embeddingNow();
+    const failedHash = failedKey?.split("/").at(-1) ?? "";
+    const failedRow = await runInDurableObject(store(), (_instance, state) =>
+      state.storage.sql
+        .exec<{ unheld: number }>(
+          "SELECT unheld FROM vector_files WHERE hash = ?",
+          failedHash
+        )
+        .toArray()
+        .at(0)
+    );
+
+    // Retry: sibling vectors from chunk 1 are already in R2 and reused without re-embedding.
+    failSecond = false;
+    asked.length = 0;
+    await tick(embeddersOf(int8), 3 * 60_000);
+
+    const afterRetry = await embeddingNow();
+    expect({
+      firstAttemptPuts: firstAttemptPuts.length,
+      afterFailureEmbedded: afterFailure.embedded,
+      failedRowUnheld: failedRow?.unheld,
+      // Only the 1 failed vector from chunk 1 + the 2 vectors from chunk 2 need embedding on retry.
+      reaskedOnRetry: asked.length,
+      afterRetryEmbedded: afterRetry.embedded,
+      anna: await placesFound("anna", paragraph("Zutphen", 0)),
+    }).toStrictEqual({
+      firstAttemptPuts: vectorWriteConcurrency,
+      afterFailureEmbedded: 0,
+      failedRowUnheld: 1,
+      reaskedOnRetry: chunks - (vectorWriteConcurrency - 1),
+      afterRetryEmbedded: chunks,
+      anna: placesOf("partial", version, chunks),
+    });
   });
 });

@@ -253,10 +253,15 @@ export interface WorkContext {
   /** The host's Brain bucket, where the store keeps what it keeps in R2. */
   bucket: BrainBucket;
   /**
-   * The context window of the host's models, in tokens; null when the
-   * host doesn't know it (contract.ts `contextTokensSchema`).
+   * The context window of the host's main model for careful work, in tokens;
+   * null when the host doesn't know it (contract.ts `contextTokensSchema`).
    */
   contextTokens: number | null;
+  /**
+   * The context window of the host's extraction model, in tokens; null when
+   * the host doesn't know it (contract.ts `contextTokensSchema`).
+   */
+  extractContextTokens: number | null;
   /**
    * The host's side of hand-overs (`ItemHandOvers`): the shared store's
    * tick only, as hand-overs are queued there alone.
@@ -324,6 +329,7 @@ export interface WorkHost {
   embedders: Embedders;
   bucket: BrainBucket;
   contextTokens: number | null;
+  extractContextTokens: number | null;
   /** The shared store's tick only (`WorkContext.handOvers`, `pageHandOvers`). */
   handOvers?: HandOvers;
   /** A person's own store's tick only (`WorkContext.owner`). */
@@ -1474,6 +1480,7 @@ const runItem = async (
         signal,
         bucket: host.bucket,
         contextTokens: host.contextTokens,
+        extractContextTokens: host.extractContextTokens,
         handOvers,
         owner: host.owner,
         withheldSources: host.withheldSources,

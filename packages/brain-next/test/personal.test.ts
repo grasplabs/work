@@ -1502,6 +1502,7 @@ const tick = async (who = person): Promise<void> => {
     embedders: noModel,
     handOvers: noHandOvers,
     contextTokens: null,
+    extractContextTokens: null,
   });
 };
 

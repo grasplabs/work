@@ -76,6 +76,7 @@ const tick = async (
     embedders: noModel,
     handOvers: noHandOvers,
     contextTokens: null,
+    extractContextTokens: null,
     proposalSources: async () => await Promise.resolve([...picked]),
   });
 };
@@ -455,6 +456,7 @@ describe("skill proposals", () => {
       embedders: noModel,
       handOvers: noHandOvers,
       contextTokens: null,
+      extractContextTokens: null,
       proposalSources: async () => {
         picked.resolve(true);
         return await Promise.resolve([third]);

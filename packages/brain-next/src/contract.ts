@@ -1517,11 +1517,16 @@ export interface WorkRequest {
   embedders: Embedders;
   handOvers: HandOvers;
   /**
-   * The context window of the models `ask` asks, in tokens (the smallest
-   * of them): what extraction cuts a source's text to, a piece at a time
-   * (`contextTokensSchema`). Null when the host doesn't know it.
+   * The context window of the main model `ask` uses for careful work, in
+   * tokens (`contextTokensSchema`). Null when the host doesn't know it.
    */
   contextTokens: number | null;
+  /**
+   * The context window of the model `ask` uses for background extraction
+   * (`brain.extract` and `brain.extract.check`), in tokens
+   * (`contextTokensSchema`). Null when the host doesn't know it.
+   */
+  extractContextTokens: number | null;
   /**
    * The host's pick of the sources a skill's draft is drawn from, as it
    * runs (`ProposalSources`): for a person's own store's tick; a store

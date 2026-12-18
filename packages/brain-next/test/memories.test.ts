@@ -127,6 +127,7 @@ const tick = async (store: Store = shared()): Promise<void> => {
       },
     },
     contextTokens: null,
+    extractContextTokens: null,
   });
 };
 

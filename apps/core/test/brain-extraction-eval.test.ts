@@ -7,6 +7,7 @@ import {
 } from "../../../packages/brain-next/src/extraction.ts";
 // oxlint-disable-next-line no-restricted-imports -- the version of extraction's own prompts, as its memories record them
 import { promptVersionOf } from "../../../packages/brain-next/src/extractors.ts";
+import { smallModelFor } from "../src/model-catalog.ts";
 import {
   exportedExtractors,
   labelledExtractionReply,
@@ -101,11 +102,11 @@ describe("the evaluation of extraction", { timeout: 180_000 }, () => {
         {
           read: {
             prompt: await promptVersionOf(proposeInstructions),
-            model: testModel,
+            model: smallModelFor(testModel),
           },
           check: {
             prompt: await promptVersionOf(checkInstructions),
-            model: testModel,
+            model: smallModelFor(testModel),
           },
         },
       ],

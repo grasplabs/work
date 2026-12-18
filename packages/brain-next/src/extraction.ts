@@ -771,7 +771,7 @@ const checkOn = async (
     drawing,
     entities,
     pending,
-    checkTokensOf(context.contextTokens)
+    checkTokensOf(context.extractContextTokens)
   )) {
     if (calls >= workCallsMax) {
       context.again(progress);
@@ -1298,7 +1298,7 @@ const extractWork: WorkDefinition<Payload> = defineWork({
         const piece = pieceOf(
           whole,
           from,
-          pieceTokensOf(context.contextTokens)
+          pieceTokensOf(context.extractContextTokens)
         );
         cut = { next: piece.next, last: piece.last };
         if (!(await addedBefore(sql, change))) {
