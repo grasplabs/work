@@ -2517,6 +2517,14 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return await this.#changing(async () => {
       await this.#readyToWrite();
       requireOpenProposal(this.ctx.storage.sql, person, draft);
+      const checkAccess = async () => {
+        const withheld = await this.#withheld(
+          draft.restsOn.map(({ source }) => source)
+        );
+        if (withheld.size > 0) {
+          throw new Error(staleProposal);
+        }
+      };
       return await this.#unlessErasedMeanwhile(
         async () =>
           await addVersion(
@@ -2525,9 +2533,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
               ...add,
               text: draft.text,
               access: { kind: "owner", person },
-              after: null,
             },
-            { indexed: false, onAdded: settle }
+            { indexed: false, proposal: { checkAccess, settle } }
           )
       );
     });

@@ -718,63 +718,76 @@ describe("skill proposals", setUpTime, () => {
     });
   });
 
-  it("refuses an acceptance if a dismissal lands while the skill file is being saved", async () => {
-    const name = `weekly-report-${unique()}`;
-    await draftingProvider(name);
-    const builder = await person("builder");
-    const ada = await person("user");
-    const workflow = await workflowOf(builder.by, [ada.userId]);
-    await runs(ada.by, workflow.id, 5);
-    const [proposal] = await proposedFrom(ada.api, workflow.id);
-    if (!proposal) {
-      throw new Error("Expected an open proposal");
-    }
-    const gate = { writing: false, released: false };
-    const store = ownStore(ada.userId);
-    await runInDurableObject(store, (instance) => {
-      const bucket = env.BRAIN_OBJECTS;
-      const original: unknown = Reflect.get(objectIn(instance), "env");
-      Reflect.set(objectIn(instance), "env", {
-        ...env,
-        BRAIN_OBJECTS: {
-          get: async (key: string) => await bucket.get(key),
-          head: async (key: string) => await bucket.head(key),
-          put: async (
-            key: string,
-            value: ArrayBufferView,
-            options?: R2PutOptions
-          ) => {
-            Reflect.set(objectIn(instance), "env", original);
-            gate.writing = true;
-            while (!gate.released) {
-              // oxlint-disable-next-line no-await-in-loop -- until the dismissal commits
-              await scheduler.wait(10);
-            }
-            return await bucket.put(key, value, options);
+  it.each(["dismissal", "team revocation"])(
+    "refuses acceptance after %s while the skill file is being saved",
+    async (event) => {
+      const name = `weekly-report-${unique()}`;
+      await draftingProvider(name);
+      const builder = await person("builder");
+      const ada = await person("user");
+      const workflow = await workflowOf(builder.by, [ada.userId]);
+      await runs(ada.by, workflow.id, 5);
+      const teamId =
+        event === "team revocation"
+          ? await connectMail(workflow.id, builder.userId, ada.userId)
+          : undefined;
+      const [proposal] = await proposedFrom(ada.api, workflow.id);
+      if (!proposal) {
+        throw new Error("Expected an open proposal");
+      }
+      const gate = { writing: false, released: false };
+      const store = ownStore(ada.userId);
+      await runInDurableObject(store, (instance) => {
+        const bucket = env.BRAIN_OBJECTS;
+        const original: unknown = Reflect.get(objectIn(instance), "env");
+        Reflect.set(objectIn(instance), "env", {
+          ...env,
+          BRAIN_OBJECTS: {
+            get: async (key: string) => await bucket.get(key),
+            head: async (key: string) => await bucket.head(key),
+            put: async (
+              key: string,
+              value: ArrayBufferView,
+              options?: R2PutOptions
+            ) => {
+              Reflect.set(objectIn(instance), "env", original);
+              gate.writing = true;
+              while (!gate.released) {
+                // oxlint-disable-next-line no-await-in-loop -- until the competing change commits
+                await scheduler.wait(10);
+              }
+              return await bucket.put(key, value, options);
+            },
           },
-        },
+        });
       });
-    });
-    const accepting = outcome(ada.api.skills.acceptProposal(proposal.key));
-    try {
-      await vi.waitFor(() => {
-        expect(gate.writing).toBeTruthy();
+      const accepting = outcome(ada.api.skills.acceptProposal(proposal.key));
+      try {
+        await vi.waitFor(() => {
+          expect(gate.writing).toBeTruthy();
+        });
+        await (teamId === undefined
+          ? ada.api.skills.dismissProposal(proposal.key)
+          : leaveTeam(teamId, ada.userId));
+      } finally {
+        gate.released = true;
+        await accepting;
+      }
+      // Restoring access reveals the same open draft unless it was dismissed.
+      if (teamId !== undefined) {
+        await joinTeam(teamId, ada.userId);
+      }
+      expect({
+        accepted: await accepting,
+        usable: await usableIn(ada.userId, name),
+        proposed: await proposedFrom(ada.api, workflow.id),
+      }).toStrictEqual({
+        accepted: "skills.not_found",
+        usable: [],
+        proposed: teamId === undefined ? [] : [proposal],
       });
-      await ada.api.skills.dismissProposal(proposal.key);
-    } finally {
-      gate.released = true;
-      await accepting;
     }
-    expect({
-      accepted: await accepting,
-      usable: await usableIn(ada.userId, name),
-      proposed: await proposedFrom(ada.api, workflow.id),
-    }).toStrictEqual({
-      accepted: "skills.not_found",
-      usable: [],
-      proposed: [],
-    });
-  });
+  );
 
   it("draws a proposal only from runs that still have their details: what retention erased is never among its runs", async () => {
     const { drafted } = await draftingProvider(`weekly-report-${unique()}`);
