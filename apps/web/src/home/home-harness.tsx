@@ -11,6 +11,7 @@ import type {
   FilteredMail,
   HomePrepared,
   HomePreferences,
+  OriginalEmail,
   PreparedCard,
 } from "@grasp-os/shared/home-preferences";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -74,8 +75,8 @@ const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
 
 let root: Root | undefined;
 
-/** A read of connections core can be made to fail. */
-type Unavailable = "list" | "catalog" | "appRequests";
+/** A read core can be made to fail: of connections, or of what waits. */
+type Unavailable = "list" | "catalog" | "appRequests" | "waiting";
 
 /** Takes Home down after a test. */
 export const closeHome = () => {
@@ -132,6 +133,8 @@ export const openHome = async ({
   paused = false,
   unmade = {},
   sendRefusals = [],
+  originals,
+  signature = null,
   beforeSend,
   beforeUpload,
   beforePrepare,
@@ -158,6 +161,10 @@ export const openHome = async ({
     | "home.thread_moved"
     | "home.send_unknown"
   )[];
+  /** The whole of a mail as its mailbox gives it, by its item; another can't be read. */
+  originals?: Record<string, OriginalEmail>;
+  /** The signature of the mailbox a reply goes out from. */
+  signature?: string | null;
   /** Each Look again waits until the test lets it through (`letRefreshThrough`). */
   holdRefresh?: boolean;
   /** The models core offers the chat; `[]` while no AI provider is connected. Unread without. */
@@ -221,7 +228,7 @@ export const openHome = async ({
   const unavailable = new Set<Unavailable>();
   const refuseIf = (call: Unavailable) => {
     if (unavailable.has(call)) {
-      throw new Error("Connections unavailable");
+      throw new Error("Core unavailable");
     }
   };
   let reads = 0;
@@ -248,6 +255,7 @@ export const openHome = async ({
   const removed: Parameters<HomeApi["removeAttachment"]>[0][] = [];
   const replies: Parameters<HomeApi["sendReply"]>[0][] = [];
   const followUps: Parameters<HomeApi["followUp"]>[0][] = [];
+  const opened: Parameters<HomeApi["originalEmail"]>[0][] = [];
   const refusals = [...sendRefusals];
   const unmadeYet = new Map(
     Object.entries(unmade).map(([id, statuses]) => [id, [...statuses]])
@@ -272,6 +280,7 @@ export const openHome = async ({
     uploads,
     removed,
     followUps,
+    opened,
     get refreshes() {
       return refreshes;
     },
@@ -393,7 +402,11 @@ export const openHome = async ({
       },
     },
     waiting: {
-      list: async () => await Promise.resolve(feed()),
+      list: async () => {
+        await Promise.resolve();
+        refuseIf("waiting");
+        return feed();
+      },
       settle: async (verdict: WaitingVerdict) => {
         asked.settle.push(verdict);
         await Promise.resolve();
@@ -579,6 +592,16 @@ export const openHome = async ({
         removed.push(input);
         await Promise.resolve();
       },
+      originalEmail: async (input: (typeof opened)[number]) => {
+        opened.push(input);
+        await Promise.resolve();
+        const mail = originals?.[input.itemId];
+        if (mail === undefined) {
+          throw new Error("Mailbox unavailable");
+        }
+        return mail;
+      },
+      signature: async () => await Promise.resolve(signature),
       sendReply: async (input: (typeof replies)[number]) => {
         replies.push(input);
         await beforeSend;
@@ -698,8 +721,12 @@ export const openHome = async ({
     path: "/inbox",
     getParentRoute: () => shell,
   } as never) as AnyRoute;
+  const elsewhere = createRoute({
+    getParentRoute: () => shell,
+    path: "/elsewhere",
+  });
   const router = createRouter({
-    routeTree: top.addChildren([shell.addChildren([home])]),
+    routeTree: top.addChildren([shell.addChildren([home, elsewhere])]),
     history: createMemoryHistory({
       initialEntries: [item === undefined ? "/inbox" : `/inbox?item=${item}`],
     }),
@@ -726,6 +753,25 @@ export const openHome = async ({
     readAgain: async () => {
       await act(async () => {
         await router.invalidate({ sync: true });
+      });
+    },
+    /** Core lists `next` from now on, and Home reads it. */
+    change: async (next: WaitingItem[]) => {
+      listed = next;
+      await act(async () => {
+        await router.invalidate({ sync: true });
+      });
+    },
+    /** The person comes back to Home. */
+    comeBack: async () => {
+      await act(async () => {
+        await router.navigate({ href: "/inbox" });
+      });
+    },
+    /** The person goes to another page of Grasp. */
+    leave: async () => {
+      await act(async () => {
+        await router.navigate({ href: "/elsewhere" });
       });
     },
     /** Core fails `call` from now on. */
@@ -806,6 +852,20 @@ export const press = async (button: HTMLElement | undefined) => {
     button.click();
     await Promise.resolve();
   });
+};
+
+/** Opens a mail's rarer actions, as a person does, and gives the one called `name`. */
+export const rareAction = async (
+  within: ParentNode,
+  name: string
+): Promise<HTMLElement | undefined> => {
+  const more = buttonIn(within, "More actions");
+  more?.focus();
+  await press(more);
+  await untilShown('[role="menuitem"]');
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent.trim() === name
+  );
 };
 
 export const homeMenu = async (name: string) => {

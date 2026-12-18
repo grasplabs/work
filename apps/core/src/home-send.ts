@@ -7,6 +7,7 @@ import {
 import type {
   followUpSchema,
   HomePrepared,
+  HomeRecipients,
   sendReplySchema,
 } from "@grasp-os/shared/home-preferences";
 import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
@@ -25,16 +26,17 @@ import {
   sendActionOf,
   sendInThread,
 } from "./home-calls.ts";
-import type { HomeReach, HomeSuite } from "./home-calls.ts";
+import type { HomeReach, HomeSuite, LatestMessage } from "./home-calls.ts";
 import { preparedFor, takenTimesOf } from "./home-drafts.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // What a person presses on a mail card of their Home: Send, and a
 // follow-up. Each press names the very draft it was made on (`revision`),
 // and everything the page said is checked again here: the card is theirs,
-// no gap in brackets is left, the thread's latest message is still the one
-// the draft answers, its people still those the card showed, and the times
-// it offers still free. home-calls.ts says what keeps the call itself safe.
+// no gap in brackets is left, the times it offers are still free, and,
+// last before it goes, the thread's latest message is still the one the
+// draft answers, with everyone the reply goes to on it. home-calls.ts says
+// what keeps the call itself safe.
 
 /** The card `itemId` of `person`'s brief as they saw it, or `home.thread_moved`. */
 const seenCard = async (
@@ -233,9 +235,62 @@ const deliveryOf = (
   return { suite, recipients };
 };
 
+const inLowerCase = (addresses: readonly string[]): string[] =>
+  addresses.map((address) => address.toLowerCase());
+
+/**
+ * Who a reply goes to: `wanted`, those the card showed or whom the person
+ * left in its fields. Both are only a choice among the people on the
+ * message it answers, as the mailbox has them now (`latest`), never the
+ * person themself: a forged, mistaken or outdated address gets nothing.
+ */
+const recipientsFor = (
+  wanted: HomeRecipients,
+  {
+    suite,
+    latest,
+    own,
+    withFiles,
+  }: {
+    suite: HomeSuite;
+    latest: LatestMessage;
+    own: ReadonlySet<string>;
+    withFiles: boolean;
+  }
+): HomeRecipients => {
+  const recipients = {
+    to: inLowerCase(wanted.to),
+    cc: inLowerCase(wanted.cc),
+    bcc: inLowerCase(wanted.bcc),
+  };
+  const there = new Set(
+    inLowerCase([
+      ...(latest.from === null ? [] : [latest.from]),
+      ...latest.replyTo,
+      ...latest.to,
+      ...latest.cc,
+    ])
+  );
+  if (
+    [...recipients.to, ...recipients.cc, ...recipients.bcc].some(
+      (address) => own.has(address) || !there.has(address)
+    )
+  ) {
+    throw homePreferencesErrors.create("home.recipient_not_allowed");
+  }
+  if (
+    withFiles &&
+    suite.provider === "microsoft" &&
+    (latest.from === null || !recipients.to.includes(latest.from))
+  ) {
+    throw homePreferencesErrors.create("home.sender_required");
+  }
+  return recipients;
+};
+
 /**
  * Sends `person`'s reply on a card, in its thread and to the people the
- * card showed. Throws the `home.*` code of what stopped it, with nothing
+ * card showed, or those of them they chose. Throws the `home.*` code of what stopped it, with nothing
  * sent, but for `home.send_unknown`, after which it may have been.
  */
 export const sendReply = async (
@@ -249,6 +304,7 @@ export const sendReply = async (
     anyway,
     includeSignature,
     attachmentIds = [],
+    recipients: chosen,
   }: z.output<typeof sendReplySchema>
 ): Promise<void> => {
   const { userId } = person;
@@ -262,18 +318,7 @@ export const sendReply = async (
     throw homePreferencesErrors.create("home.placeholder_left");
   }
   const reach = await homeReachOf(env, person);
-  const { suite, recipients } = deliveryOf(reach, entry, prepared);
-  let latest: Awaited<ReturnType<typeof latestOf>>;
-  try {
-    latest = await latestOf(env, userId, suite, entry.thread, reach.own);
-  } catch (error) {
-    log.warn("home.thread_unread", errorFields(error));
-    throw homePreferencesErrors.create("home.send_failed");
-  }
-  if (!(await preparedFor(prepared, latest))) {
-    await own.dropHomeCard(userId, entry.key);
-    throw homePreferencesErrors.create("home.thread_moved");
-  }
+  const { suite, recipients: shown } = deliveryOf(reach, entry, prepared);
   if (!declines && !anyway && prepared.slots.length > 0) {
     if (!keepsTimes(prepared, body)) {
       throw homePreferencesErrors.create("home.times_changed");
@@ -286,6 +331,25 @@ export const sendReply = async (
     attachmentIds.length === 0
       ? undefined
       : await own.homeAttachments(userId, card, revision, attachmentIds);
+  // Read last, after all that takes time: nothing but the send itself
+  // comes between this look at the conversation and the reply.
+  let latest: LatestMessage;
+  try {
+    latest = await latestOf(env, userId, suite, entry.thread, reach.own);
+  } catch (error) {
+    log.warn("home.thread_unread", errorFields(error));
+    throw homePreferencesErrors.create("home.send_failed");
+  }
+  if (!(await preparedFor(prepared, latest))) {
+    await own.dropHomeCard(userId, entry.key);
+    throw homePreferencesErrors.create("home.thread_moved");
+  }
+  const recipients = recipientsFor(chosen ?? shown, {
+    suite,
+    latest,
+    own: reach.own,
+    withFiles: attachmentIds.length > 0,
+  });
   try {
     await sendInThread(env, userId, suite, {
       thread: entry.thread,

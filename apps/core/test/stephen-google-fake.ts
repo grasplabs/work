@@ -30,6 +30,8 @@ export const stephenGoogleFake = () => {
     signature: string;
     events: Record<string, unknown>[];
     messages: Record<string, unknown>[];
+    /** Its mail from the next read of its calendar on. */
+    messagesAfterEvents: Record<string, unknown>[];
   }
   /** A file of a shared drive: a spreadsheet's text is its first sheet. */
   interface File {
@@ -160,6 +162,10 @@ export const stephenGoogleFake = () => {
     if (method === "GET" && collection === "events" && id === undefined) {
       const from = Date.parse(url.searchParams.get("timeMin") ?? "");
       const to = Date.parse(url.searchParams.get("timeMax") ?? "");
+      if (world.messagesAfterEvents.length > 0) {
+        world.messages = world.messagesAfterEvents;
+        world.messagesAfterEvents = [];
+      }
       return Response.json({
         kind: "calendar#events",
         timeZone: "UTC",
@@ -429,7 +435,8 @@ export const stephenGoogleFake = () => {
       worlds.get(mailbox.toLowerCase())?.signature,
     /**
      * POST `{ mailbox, events, messages }` to set a mailbox's world (its
-     * calendar is its address), `{ drive, files }` a shared drive's files
+     * calendar is its address; with `messagesAfterEvents`, its mail changes
+     * to those once the calendar is read), `{ drive, files }` a shared drive's files
      * (each `{ id, name, mimeType, text }`), `{ spreadsheet, drive, name,
      * sheets }` a spreadsheet in a shared drive (each sheet `{ title, rows
      * }`, a row Sheets' grid cells), or `{ failNext }`; with an `account`,
@@ -458,6 +465,7 @@ export const stephenGoogleFake = () => {
           signature: textOf(set.signature),
           events: recordsOf(set.events),
           messages: recordsOf(set.messages),
+          messagesAfterEvents: recordsOf(set.messagesAfterEvents),
         });
       }
       if (typeof drive === "string" && typeof spreadsheet !== "string") {

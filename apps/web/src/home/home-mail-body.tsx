@@ -5,59 +5,50 @@ import { Button } from "@grasp-os/ui/components/button";
 import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
-import { Toggle } from "@grasp-os/ui/components/toggle";
-import {
-  EyeOffIcon,
-  Icon,
-  PencilIcon,
-  PencilOffIcon,
-} from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { toast } from "@grasp-os/ui/components/toast";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 
+import { useAskInChat } from "../chat/global-chat.tsx";
 import { ExactText } from "../chat/held-writes.tsx";
 import { codeText } from "../error-words.ts";
 import { formatList } from "../format.ts";
+import { useCore } from "../use-core.ts";
 import { Why } from "../why-tooltip.tsx";
-import { HomeAnswers } from "./home-answers.tsx";
-import type { Answer } from "./home-answers.tsx";
-import { cardStyles } from "./home-card-styles.ts";
+import { give } from "./give-core.ts";
 import type { CardAct } from "./home-card.tsx";
-import { DraftFields } from "./home-draft-bundle.tsx";
 import type { HomeItem } from "./home-items.ts";
-import { MailDetails } from "./home-mail-details.tsx";
-import { AttachFiles, MailFiles, useFileHold } from "./home-mail-files.tsx";
-import { answersOf, isMail, pickedOf } from "./home-mail-stack.ts";
+import { QuietActions } from "./home-mail-actions.tsx";
+import type { MailSettle } from "./home-mail-actions.tsx";
+import { Compose } from "./home-mail-compose.tsx";
+import { useFileHold } from "./home-mail-files.tsx";
+import { About } from "./home-mail-parts.tsx";
+import { isMail, pickedOf } from "./home-mail-stack.ts";
 import type { MailItem, MailReply } from "./home-mail-stack.ts";
-import { HomeReplyEditor } from "./home-reply-editor.tsx";
+import { layout, surface } from "./home-mail-styles.ts";
+import { whoGets } from "./home-mail-words.ts";
+import { firstProblem } from "./home-recipients.ts";
+import type { SentReply } from "./home-send-grace.ts";
 
-// The body of a mail that needs the person: the mail itself, why it
-// matters, and the reply prepared for it, to read, change and send
-// without leaving Home. A decision offers its answers as pills, each with
-// its own reply; what the person writes stays with the answer it was
-// written for. Nothing goes out but by their press: Send says whom it
-// reaches, and waits, saying why, while a gap in [brackets] is left or
-// nothing is written yet; what Grasp could do beside it in another app is
-// shown with exactly what it would send, one button each. Core checks all
-// of it again (core's home-send.ts).
+// The body of a mail that needs the person: why it is here with the mail
+// itself a press away, the reply prepared for it, to read, change and send
+// without leaving Home, and under it what else can be done with the mail.
+// Nothing goes out but by their press: Send waits, saying why, while an
+// address isn't whole, a gap in [brackets] is left or nothing is written
+// yet; what Grasp could do beside it in another app is shown with exactly
+// what it would send, one button each. Core checks all of it again (core's
+// home-send.ts).
 
 const styles = stylex.create({
-  pills: {
+  // What follows the reply stands on the card's edge, a step apart.
+  parts: {
     display: "flex",
-    flexWrap: "wrap",
-    gap: space["2"],
-    minWidth: 0,
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
+    flexDirection: "column",
+    gap: space["3"],
+    paddingBlockStart: space["3"],
   },
-  standalone: { paddingInline: space["5"], paddingBlock: space["4"] },
-  fields: { paddingBlockEnd: space["3"] },
-  signature: { display: "flex", paddingBlockStart: space["2"] },
-  signatureToggle: { maxWidth: "100%" },
-  signatureText: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" },
   followUp: {
     display: "flex",
     flexWrap: "wrap",
@@ -73,6 +64,21 @@ const styles = stylex.create({
     minWidth: 0,
     gap: space["1"],
   },
+  // Why core refused, on one line under what was pressed.
+  problem: {
+    margin: 0,
+    paddingBlockEnd: space["3"],
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.destructive,
+  },
+  // With no reply over them, the actions are set apart by the card's own hairline.
+  bare: {
+    borderBlockStartWidth: size.hairline,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+  },
 });
 
 /**
@@ -82,7 +88,7 @@ const styles = stylex.create({
 export const useMailQuestion = (
   item: HomeItem,
   reply: MailReply | undefined
-): { label: string; text: string; primary: boolean } | undefined => {
+): { text: string; primary: boolean } | undefined => {
   const { t } = useLingui();
   if (!isMail(item) || reply === undefined) {
     return undefined;
@@ -93,7 +99,6 @@ export const useMailQuestion = (
   const { text } = pickedOf(reply.prepared, reply.work);
   return {
     primary: reply.prepared !== null && needsAnswer(reply.prepared),
-    label: t`Adjust in chat`,
     text: [
       text === ""
         ? t`Help me answer ${who} about “${about}”.`
@@ -169,232 +174,109 @@ const FollowUps = ({
 };
 
 /** Why Send waits; undefined once it can go. */
-const useHeld = ({
-  item,
-  prepared,
-  text,
-  refused,
-}: {
-  item: MailItem;
-  prepared: HomePrepared | null;
-  text: string;
-  refused: string | undefined;
-}): string | undefined => {
+const useHeld = (
+  item: MailItem,
+  { files, people, prepared, work }: MailReply,
+  refused: string | undefined
+): string | undefined => {
   const { t } = useLingui();
+  const fileHold = useFileHold(files);
   const { sending } = item.subject;
+  const { text } = pickedOf(prepared, work);
   if (prepared === null || !hasDraft(prepared)) {
     return undefined;
   }
   if (sending === "off") {
     return codeText("home.sending_off", "");
   }
-  if (sending === "none" || prepared.recipients === null) {
+  if (sending === "none" || people === null) {
     return t`This mail can't be answered from Home. Answer it in your mailbox.`;
   }
   // It may have gone out: core never sends it again, so pressing once more does nothing.
-  if (refused === "home.send_unknown") {
-    return undefined;
+  if (refused === "home.send_unknown" || work.uncertain === prepared.revision) {
+    return codeText("home.send_unknown", "");
+  }
+  if (people.to.length === 0) {
+    return t`Add someone to send it to first.`;
+  }
+  const wrong = firstProblem(people);
+  if (wrong !== undefined) {
+    const { address } = wrong;
+    return wrong.problem.kind === "twice"
+      ? t`${address} is on two lines. Remove it from one.`
+      : t`“${address}” isn't a full address yet.`;
   }
   if (text.trim() === "") {
-    return t`Write your reply first, then send it.`;
+    return t`Write your message first.`;
   }
   return hasUnresolvedPlaceholders(text)
     ? codeText("home.placeholder_left", "")
-    : undefined;
+    : fileHold;
 };
 
-const showPreview = (reply: MailReply, text: string) =>
-  text !== "" || reply.work.editing || reply.files.length > 0;
-
-/** Why the mail matters, its answers to pick from, and the one picked, to read or change. */
-const AnswerPart = ({
-  act,
-  prepared,
-  reply,
-  item,
-  bundled,
-}: {
-  act: CardAct;
-  prepared: HomePrepared;
-  item: MailItem;
-  bundled: boolean;
-  reply: MailReply;
-}) => {
-  const { t } = useLingui();
-  const { work, onWork, includeSignature } = reply;
-  const signatureLabel =
-    includeSignature === true ? t`Signature added` : t`Signature removed`;
-  const choices = answersOf(prepared);
-  const { choice, text } = pickedOf(prepared, work);
-  const preview = (
-    <div
-      {...stylex.props(
-        !bundled && cardStyles.frame,
-        !bundled && styles.standalone
-      )}
-    >
-      {prepared.recipients === null ? null : (
-        <div {...stylex.props(styles.fields)}>
-          <DraftFields item={item} reply={reply} />
-        </div>
-      )}
-      <div {...stylex.props(prepared.recipients !== null && cardStyles.under)}>
-        <HomeReplyEditor
-          text={text}
-          editing={work.editing}
-          disabled={act.busy}
-          onEdit={() => {
-            onWork({ choice, editing: true });
-          }}
-          onChange={(words) => {
-            onWork({
-              choice,
-              texts: { ...work.texts, [choice]: words },
-              revision: prepared.revision,
-            });
-          }}
-        />
-      </div>
-      <MailFiles reply={reply} disabled={act.busy} />
-      {includeSignature === undefined ||
-      item.subject.sending !== "on" ||
-      prepared.recipients === null ? null : (
-        <div {...stylex.props(cardStyles.under, styles.signature)}>
-          <Toggle
-            size="xs"
-            style={styles.signatureToggle}
-            aria-label={signatureLabel}
-            tooltip={signatureLabel}
-            pressed={includeSignature}
-            disabled={act.busy}
-            onPressedChange={(next) => {
-              onWork({ includeSignature: next });
-            }}
-          >
-            <Icon icon={includeSignature ? PencilIcon : PencilOffIcon} />
-            <span {...stylex.props(styles.signatureText)}>
-              {signatureLabel}
-            </span>
-          </Toggle>
-        </div>
-      )}
-    </div>
-  );
-  // Words written on another draft stay, said to be so: a newer message came since.
-  return (
-    <>
-      {prepared.whyContext === null ? null : (
-        <Text color="muted" size="sm">
-          {prepared.whyContext}
-        </Text>
-      )}
-      {prepared.recommendation === null ? null : (
-        <Text size="sm">{prepared.recommendation}</Text>
-      )}
-      {prepared.ask === null ? null : <Text size="sm">{prepared.ask}</Text>}
-      {choices.length < 2 ? null : (
-        <fieldset aria-label={t`Your answer`} {...stylex.props(styles.pills)}>
-          {choices.map(({ label, declines: no }, index) => (
-            <Toggle
-              disabled={act.busy}
-              key={label ?? String(no)}
-              onPressedChange={() => {
-                onWork({ choice: index });
-              }}
-              pressed={index === choice}
-              size="sm"
-              variant="outline"
-            >
-              {label ?? (no ? t`Decline` : t`Reply`)}
-            </Toggle>
-          ))}
-        </fieldset>
-      )}
-      {choices.length > 0 && showPreview(reply, text) ? preview : null}
-      {choices.length > 0 &&
-      Object.keys(work.texts).length > 0 &&
-      work.revision !== prepared.revision ? (
-        <Text
-          color="muted"
-          size="sm"
-        >{t`This conversation changed since you wrote your reply. Check it before you send it.`}</Text>
-      ) : null}
-    </>
-  );
-};
-
-const MailTools = ({
-  act,
-  prepared,
-  muteFull,
-  onMute,
-  copy,
-}: {
-  act: CardAct;
-  prepared: HomePrepared | null;
-  muteFull: boolean;
-  onMute: () => void;
-  copy: string;
-}) => {
-  const { t } = useLingui();
-  const muteLabel = t`Don't show similar`;
-  const muteWhy = muteFull
-    ? t`Your Don't show me list is full. Remove one in Home preferences.`
-    : muteLabel;
-
-  const mute = (
-    <Why why={muteWhy}>
-      <Button
-        aria-label={muteLabel}
-        disabled={act.busy || muteFull}
-        focusableWhenDisabled
-        onClick={onMute}
-        size="icon"
-        tooltip={false}
-        variant="outline"
-      >
-        <Icon icon={EyeOffIcon} />
-      </Button>
-    </Why>
-  );
-  const tools =
-    prepared !== null && needsAnswer(prepared) ? (
-      <>
-        {act.tools}
-        {mute}
-      </>
-    ) : (
-      <>
-        {mute}
-        {act.tools}
-      </>
-    );
-  return (
-    <>
-      {tools}
-      {copy === "" ? null : <CopyButton value={copy} />}
-    </>
-  );
-};
-
-const usePreparation = ({
-  prepared,
-  preparing,
-  canPrepare,
-  onPrepare,
-}: MailReply) => {
-  const { t } = useLingui();
-  if (prepared !== null || !canPrepare) {
-    return { answers: [], busy: false, problem: undefined };
+/**
+ * The signature the mail goes out with, read once it is included, so Copy
+ * takes the mail as it goes out: undefined until it is read, null for none.
+ */
+const useSignature = (
+  itemId: string,
+  included: boolean
+): string | null | undefined => {
+  const core = useCore();
+  const [read, setRead] = useState<{ itemId: string; text: string | null }>();
+  const wanted = included && read?.itemId !== itemId;
+  useEffect(() => {
+    let current = true;
+    const load = async () => {
+      if (!wanted) {
+        return;
+      }
+      const given = await give(
+        core,
+        async (session) => await session.home.signature({ itemId })
+      );
+      if (current) {
+        setRead({ itemId, text: given.went ? given.value : null });
+      }
+    };
+    void load();
+    return () => {
+      current = false;
+    };
+  }, [core, itemId, wanted]);
+  if (!included) {
+    return null;
   }
-  const busy = preparing.state === "busy";
-  return {
-    answers: busy
-      ? []
-      : [{ label: t`Prepare reply`, primary: true, onPress: onPrepare }],
-    busy,
-    problem: preparing.state === "failed" ? preparing.reason : undefined,
-  };
+  return read?.itemId === itemId ? read.text : undefined;
+};
+
+/** Copies the reply as it goes out, its signature under it. */
+const CopyReply = ({
+  itemId,
+  text,
+  signed,
+}: {
+  itemId: string;
+  text: string;
+  signed: boolean;
+}) => {
+  const { t } = useLingui();
+  const signature = useSignature(itemId, signed);
+  return (
+    <CopyButton
+      disabled={signature === undefined}
+      onCopy={() => {
+        if (signed && signature === null) {
+          toast(t`Copied without your signature. It couldn't be read.`);
+        }
+      }}
+      value={
+        signature === undefined || signature === null
+          ? text
+          : `${text}\n\n${signature}`
+      }
+    />
+  );
 };
 
 const canSendAnyway = (refused: CardAct["refused"]) =>
@@ -402,158 +284,252 @@ const canSendAnyway = (refused: CardAct["refused"]) =>
   refused === "home.calendar_unread" ||
   refused === "home.times_changed";
 
+/** What there is to know before answering: what Grasp recommends or asks, that the conversation went on, and who joined it. */
+const Notes = ({
+  prepared,
+  reply: { preparing, canPrepare, work, joined },
+}: {
+  prepared: HomePrepared | null;
+  reply: MailReply;
+}) => {
+  const { t } = useLingui();
+  if (prepared === null) {
+    return canPrepare && preparing.state === "busy" ? (
+      <Text color="muted" size="sm">
+        <Shimmer>{t`Preparing your reply…`}</Shimmer>
+      </Text>
+    ) : null;
+  }
+  const changed =
+    Object.keys(work.texts).length > 0 || work.people !== undefined;
+  const people = formatList(joined);
+  return (
+    <>
+      {prepared.recommendation === null ? null : (
+        <Text size="sm">{prepared.recommendation}</Text>
+      )}
+      {prepared.ask === null ? null : <Text size="sm">{prepared.ask}</Text>}
+      {hasDraft(prepared) && changed && work.revision !== prepared.revision ? (
+        <Text
+          color="muted"
+          size="sm"
+        >{t`This conversation changed since you wrote your reply. Check it before you send it.`}</Text>
+      ) : null}
+      {hasDraft(prepared) && joined.length > 0 ? (
+        <Text color="muted" size="sm">
+          {work.people === undefined
+            ? t`New in this conversation: ${people}. They get your reply too.`
+            : t`New in this conversation: ${people}. Add them if they should get your reply.`}
+        </Text>
+      ) : null}
+    </>
+  );
+};
+
+/** Send while there is a reply, else what comes before one: to prepare it, or to say more in the chat. */
+const Answer = ({
+  item,
+  reply,
+  busy,
+  held,
+  anyway,
+  question,
+  onSend,
+}: {
+  item: MailItem;
+  reply: MailReply;
+  busy: boolean;
+  /** Why the reply waits. */
+  held: string | undefined;
+  /** Core refused it for something the person may let pass. */
+  anyway: boolean;
+  question: (() => void) | undefined;
+  onSend: (anyway: boolean) => void;
+}) => {
+  const { t } = useLingui();
+  const { canPrepare, onPrepare, prepared, preparing, work } = reply;
+  if (prepared === null) {
+    return canPrepare && preparing.state !== "busy" ? (
+      <Button disabled={busy} onClick={onPrepare} size="sm">
+        {t`Prepare reply`}
+      </Button>
+    ) : null;
+  }
+  if (!hasDraft(prepared)) {
+    return question !== undefined && needsAnswer(prepared) ? (
+      <Button disabled={busy} onClick={question} size="sm">
+        {t`Answer in chat`}
+      </Button>
+    ) : null;
+  }
+  const { text } = pickedOf(prepared, work);
+  const off = busy || held !== undefined;
+  return (
+    <>
+      {/* Sends the reply; while it can't go out, it waits and says why. */}
+      <Why why={held}>
+        <Button
+          disabled={off}
+          focusableWhenDisabled
+          onClick={() => {
+            onSend(false);
+          }}
+          size="sm"
+        >
+          {t({ message: "Send", context: "sends a mail reply" })}
+        </Button>
+      </Why>
+      {anyway ? (
+        <Why why={held}>
+          <Button
+            disabled={off}
+            focusableWhenDisabled
+            onClick={() => {
+              onSend(true);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            {t`Send anyway`}
+          </Button>
+        </Why>
+      ) : null}
+      {text.trim() === "" ? null : (
+        <CopyReply
+          itemId={item.id}
+          signed={reply.includeSignature === true}
+          text={text}
+        />
+      )}
+    </>
+  );
+};
+
+/** Why what was last asked didn't happen, for as long as it stands. */
+const problemOf = (
+  act: CardAct,
+  { prepared, preparing, work }: MailReply
+): string | undefined => {
+  if (act.problem !== undefined) {
+    return act.problem;
+  }
+  if (prepared === null) {
+    return preparing.state === "failed" ? preparing.reason : undefined;
+  }
+  return work.uncertain === prepared.revision
+    ? codeText("home.send_unknown", "")
+    : undefined;
+};
+
 /** The body of a mail that needs the person. */
 export const HomeMailBody = ({
-  bundled = false,
   act,
   item,
   reply,
-  muteFull,
-  onMute,
+  settle,
+  onSend,
 }: {
   act: CardAct;
   item: MailItem;
-  bundled?: boolean;
   /** What was prepared for it, and what the person did to it. */
   reply: MailReply;
-  /** True when the person already keeps 20 "Don't show me" topics. */
-  muteFull: boolean;
-  /** Asks core to add a rule for this entry to "Don't show me" and set the card aside. */
-  onMute: () => void;
+  /** The ways to settle it with no reply. */
+  settle: MailSettle;
+  onSend: (reply: SentReply) => void;
 }) => {
-  const { t } = useLingui();
-  const heldId = useId();
-  const { title, subject } = item;
-  const { entry } = subject;
-  const { prepared, work, onWork } = reply;
-  const { choice, text, declines } = pickedOf(prepared, work);
-  const uncertain = prepared !== null && work.uncertain === prepared.revision;
-  const fileHold = useFileHold(reply.files);
-  const held =
-    useHeld({ item, prepared, text, refused: act.refused }) ?? fileHold;
-  const attachmentIds = reply.files.flatMap(({ status }) =>
-    status.state === "done" ? [status.attachmentId] : []
-  );
-  const send = async (anyway: boolean) => {
+  const ask = useAskInChat();
+  const { entry } = item.subject;
+  const { files, people, prepared, work } = reply;
+  const { text, declines } = pickedOf(prepared, work);
+  const draft = prepared !== null && hasDraft(prepared) ? prepared : undefined;
+  const held = useHeld(item, reply, act.refused);
+  const question = useMailQuestion(item, reply);
+  const askInChat =
+    ask === undefined || question === undefined
+      ? undefined
+      : () => {
+          ask(question.text, item.title);
+        };
+  const send = (anyway: boolean) => {
     if (
-      prepared === null ||
+      draft === undefined ||
+      people === null ||
       held !== undefined ||
-      uncertain ||
-      attachmentIds.length !== reply.files.length
+      act.busy
     ) {
       return;
     }
-    const { revision } = prepared;
-    const refused = await act.settle(
-      async (session) =>
-        await session.home.sendReply({
-          itemId: item.id,
-          revision,
-          body: text,
-          ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
-          includeSignature: reply.includeSignature ?? false,
-          declines,
-          anyway,
-        }),
-      t`Sent your reply: ${title}`,
-      "sent"
+    const attachmentIds = files.flatMap(({ status }) =>
+      status.state === "done" ? [status.attachmentId] : []
     );
-    if (refused === "home.send_unknown") {
-      onWork({ uncertain: revision });
-    }
-    if (refused === "home.thread_moved") {
-      reply.onStale(revision);
-    }
+    onSend({
+      item,
+      input: {
+        itemId: item.id,
+        revision: draft.revision,
+        body: text,
+        ...(reply.chosenPeople === undefined
+          ? {}
+          : { recipients: reply.chosenPeople }),
+        ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+        includeSignature: reply.includeSignature ?? false,
+        declines,
+        anyway,
+      },
+      to: whoGets(people, { name: entry.from, address: draft.sender }),
+    });
   };
-  const preparation = usePreparation(reply);
-  const sendState = {
-    disabled: held !== undefined || uncertain,
-    ...(held === undefined ? {} : { describedBy: heldId }),
-  };
-  const answers: Answer[] =
-    prepared === null || !hasDraft(prepared)
-      ? preparation.answers
-      : [
-          {
-            label: t({ message: "Send", context: "sends a mail reply" }),
-            primary: true,
-            filled: true,
-            ...sendState,
-            onPress: () => {
-              void send(false);
-            },
-          },
-          ...(canSendAnyway(act.refused)
-            ? [
-                {
-                  label: t`Send anyway`,
-                  ...sendState,
-                  onPress: () => {
-                    void send(true);
-                  },
-                },
-              ]
-            : []),
-          {
-            label: work.editing ? t`Preview` : t`Edit`,
-            onPress: () => {
-              onWork({ choice, editing: !work.editing });
-            },
-          },
-        ];
-  const related = formatList(
-    entry.related.flatMap(({ from, subject: about }) => about ?? from ?? [])
-  );
+  const problem = problemOf(act, reply);
   return (
-    <div {...stylex.props(cardStyles.parts)}>
-      <MailDetails entry={entry} fallbackTitle={title} />
-      {related === "" ? null : (
-        <Text color="muted" size="sm">{t`Also covers ${related}`}</Text>
-      )}
-      {preparation.busy ? (
-        <Text color="muted" size="sm">
-          <Shimmer>{t`Preparing your reply…`}</Shimmer>
-        </Text>
-      ) : null}
-      {prepared === null ? null : (
-        <>
-          <AnswerPart
+    <>
+      <About
+        item={item}
+        why={prepared?.whyContext ?? entry.summary ?? item.title}
+      >
+        <Notes prepared={prepared} reply={reply} />
+      </About>
+      {draft === undefined ? null : (
+        <div {...stylex.props(layout.stack, surface.inset)}>
+          <Compose
+            disabled={act.busy}
             item={item}
-            bundled={bundled}
-            act={act}
-            prepared={prepared}
+            onSend={() => {
+              send(false);
+            }}
+            prepared={draft}
             reply={reply}
           />
-          <FollowUps act={act} item={item} prepared={prepared} />
-        </>
+        </div>
       )}
-      <HomeAnswers
-        act={{
-          ...act,
-          problem:
-            act.problem ??
-            preparation.problem ??
-            (uncertain ? codeText("home.send_unknown", "") : undefined),
-          tools: (
-            <>
-              <AttachFiles
-                reply={reply}
-                sending={subject.sending === "on"}
-                disabled={act.busy || uncertain}
-              />
-              <MailTools
-                act={act}
-                prepared={prepared}
-                muteFull={muteFull}
-                onMute={onMute}
-                copy={subject.sending === "on" ? "" : text}
-              />
-            </>
-          ),
-        }}
-        answers={answers}
-        held={held === undefined ? undefined : { id: heldId, text: held }}
-      />
-    </div>
+      {prepared === null || prepared.followUps.length === 0 ? null : (
+        <div {...stylex.props(styles.parts, layout.edge)}>
+          <FollowUps act={act} item={item} prepared={prepared} />
+        </div>
+      )}
+      <div {...stylex.props(layout.foot, draft === undefined && styles.bare)}>
+        <Answer
+          anyway={canSendAnyway(act.refused)}
+          busy={act.busy}
+          held={held}
+          item={item}
+          onSend={send}
+          question={askInChat}
+          reply={reply}
+        />
+        <div {...stylex.props(layout.end)}>
+          <QuietActions
+            busy={act.busy}
+            dismissLabel={entry.dismissLabel}
+            onAsk={question?.primary === true ? undefined : askInChat}
+            settle={settle}
+          />
+        </div>
+      </div>
+      {problem === undefined ? null : (
+        <p role="alert" {...stylex.props(styles.problem, layout.edge)}>
+          {problem}
+        </p>
+      )}
+    </>
   );
 };

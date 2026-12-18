@@ -799,6 +799,7 @@ const preparedOf = async (
         ask: draft.missingDetail ?? draft.clarifyPrompt,
         slots: draft.proposedSlots,
         recipients,
+        sender: material.latest?.from ?? null,
         followUps: followUpsOf(draft, material, others, run),
       };
       return [
@@ -991,7 +992,12 @@ const standingOf = (
   ),
 });
 
-const visibleCards = async (env: Env, person: Identity, cards: HomeCard[]) => {
+/** Those of `cards` whose mail, if brought back from filtered, is still there. */
+export const visibleCards = async (
+  env: Env,
+  person: Identity,
+  cards: HomeCard[]
+) => {
   const missing = await missingRestores(
     env,
     person,

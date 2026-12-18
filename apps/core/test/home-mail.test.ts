@@ -51,6 +51,14 @@ import { connectDb } from "./test-env.ts";
 //   brackets, to people other than the card showed, in another thread, to
 //   a conversation that went on since, or for a time taken meanwhile; or
 //   while the company doesn't let Grasp write to others.
+// - The page names who a reply goes to: someone who was never on the
+//   conversation, the person themself, one address twice, no one, or text
+//   that starts another header. Bob sees whom a Bcc went to. A second press
+//   with other people sends a second mail.
+//   Someone leaves the conversation between the press and the send.
+// - Someone reads the mail or the signature behind another person's card,
+//   of another state than the one shown, or of a mailbox that is off; a
+//   sign-in code the card left out shows in the full mail.
 // - A forged ID, another person's file, another draft's file, a deleted or
 //   expired upload, or repeated IDs change what a reply delivers. Concurrent
 //   uploads bypass the combined limit. A name injects a second MIME header.
@@ -397,6 +405,7 @@ describe("a mail card on Home", slow, () => {
           cc: ["ann@customer.test"],
           bcc: [],
         },
+        sender: "bob@customer.test",
       },
       pressedAgain: "ok",
       state: "dismissed",
@@ -667,6 +676,203 @@ describe("a mail card on Home", slow, () => {
     ]);
   });
 
+  it("goes to the people of the conversation the person chose, and to nobody the page made up", async () => {
+    await homeModel({
+      ...allWait("t1"),
+      draft: () => ({ c1: drafted("Hi Bob,\n\nBy Thursday.\n\nSam") }),
+    });
+    const { person, gmail, cards } = await someoneWith([
+      { ...contract, cc: "Ann <ann@customer.test>, cleo@customer.test" },
+    ]);
+    const itemId = cards[0]?.id ?? "";
+    const { revision } = await opened(person, itemId);
+    const bob = "bob@customer.test";
+    const ann = "ann@customer.test";
+    const sentTo = async () => {
+      const mails = await gmail.sent();
+      return mails.map((mail) => [mail.to, mail.cc, mail.bcc]);
+    };
+    const send = async (
+      recipients: Partial<{ to: string[]; cc: string[]; bcc: string[] }>
+    ) =>
+      await outcome(
+        person.api.home.sendReply({
+          itemId,
+          revision,
+          body: "By Thursday.",
+          declines: false,
+          anyway: false,
+          recipients: { to: [bob], cc: [], bcc: [], ...recipients },
+        })
+      );
+
+    expect({
+      stranger: await send({ cc: ["eve@elsewhere.test"] }),
+      hiddenStranger: await send({ bcc: ["eve@elsewhere.test"] }),
+      lookalike: await send({ to: ["bob@customer.test.elsewhere.test"] }),
+      themself: await send({ cc: [gmail.mailbox.toUpperCase()] }),
+      nobody: await send({ to: [] }),
+      twice: await send({ bcc: ["Bob@Customer.test"] }),
+      half: await send({ cc: ["ann@"] }),
+      header: await send({ cc: [`${ann}\r\nBcc: eve@elsewhere.test`] }),
+      tooMany: await send({
+        cc: Array.from({ length: 101 }, (_, at) => `p${at}@customer.test`),
+      }),
+      sentSoFar: await sentTo(),
+      chosen: await send({ to: [ann], bcc: ["BOB@customer.test"] }),
+      othersAfter: await send({ to: [bob] }),
+      sent: await sentTo(),
+    }).toStrictEqual({
+      stranger: "home.recipient_not_allowed",
+      hiddenStranger: "home.recipient_not_allowed",
+      lookalike: "home.recipient_not_allowed",
+      themself: "home.recipient_not_allowed",
+      nobody: "home.invalid_recipients",
+      twice: "home.invalid_recipients",
+      half: "home.invalid_recipients",
+      header: "home.invalid_recipients",
+      tooMany: "home.invalid_recipients",
+      sentSoFar: [],
+      chosen: "ok",
+      othersAfter: "home.send_unknown",
+      sent: [[ann, undefined, bob]],
+    });
+  });
+
+  it("keeps who wrote in To of an Outlook reply with files, and blind-copies someone else on the message", async () => {
+    await homeModel({
+      ...allWait("t1"),
+      draft: () => ({ c1: drafted("Attached.") }),
+    });
+    const person = await signedInApi(idp, "user");
+    const replies = await ownOutlook(person, {
+      ...contract,
+      from: "bob@customer.test",
+      cc: "ann@customer.test",
+      thread: "conversation2",
+    });
+    const { home } = person.api;
+    await home.makeBrief();
+    const [card] = await cardsOf(person);
+    const itemId = card?.id ?? "";
+    const { revision } = await opened(person, itemId);
+    const { attachmentId } = await home.uploadAttachment({
+      itemId,
+      revision,
+      name: "signed.txt",
+      type: "text/plain",
+      bytes: new Uint8Array([80, 97, 105, 100]),
+    });
+    const press = {
+      itemId,
+      revision,
+      body: "Attached.",
+      attachmentIds: [attachmentId],
+      declines: false,
+      anyway: false,
+    };
+    const withoutBob = await outcome(
+      home.sendReply({
+        ...press,
+        recipients: { to: ["ann@customer.test"], cc: [], bcc: [] },
+      })
+    );
+    const before = await replies();
+    await home.sendReply({
+      ...press,
+      recipients: {
+        to: ["bob@customer.test"],
+        cc: [],
+        bcc: ["ann@customer.test"],
+      },
+    });
+    const feed = await person.api.waiting.list();
+    expect({
+      withoutBob,
+      before,
+      sent: await replies(),
+      mailbox: card?.mailbox,
+      source: feed.items.find(({ id }) => id === itemId)?.source?.id,
+    }).toMatchObject({
+      withoutBob: "home.sender_required",
+      before: [],
+      sent: [
+        {
+          to: [{ address: "bob@customer.test" }],
+          bcc: [{ address: "ann@customer.test" }],
+        },
+      ],
+      mailbox: `${String(person.person.oid)}@acme.test`,
+      source: "outlook",
+    });
+  });
+
+  it("opens the whole mail and the signature behind a card for its own person alone, while its mailbox is on", async () => {
+    await homeModel({
+      ...allWait("t1"),
+      draft: () => ({ c1: drafted("Thanks, Bob.") }),
+    });
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person);
+    await gmail.setSignature("Sam Smith");
+    const long = Array.from(
+      { length: 60 },
+      (_, at) => `Point ${at} of the contract needs your answer.`
+    ).join("\n");
+    await gmail.receive({
+      ...contract,
+      body: `${long}\nYour verification code is 482913.\n\nOn Monday Sam wrote:\n> the old words`,
+    });
+    await person.api.home.makeBrief();
+    const other = await signedInApi(idp, "admin");
+    const [card] = await cardsOf(person);
+    const seen = { itemId: card?.id ?? "", state: card?.state ?? "" };
+    const { home } = person.api;
+
+    const opening = await home.originalEmail(seen);
+    const signature = await home.signature({ itemId: seen.itemId });
+    const refused = {
+      other: await outcome(other.api.home.originalEmail(seen)),
+      otherSignature: await outcome(
+        other.api.home.signature({ itemId: seen.itemId })
+      ),
+      otherState: await outcome(
+        home.originalEmail({ ...seen, state: "0".repeat(64) })
+      ),
+      forged: await outcome(
+        home.originalEmail({ ...seen, itemId: `brief:${"0".repeat(64)}` })
+      ),
+      notAnId: await outcome(
+        home.originalEmail({ ...seen, itemId: "sync:anything" })
+      ),
+    };
+    const { version } = await home.preferences();
+    await home.setPreferences(
+      { enabledConnectionIds: [], focusRules: [], muteRules: [] },
+      version
+    );
+    expect({
+      opening,
+      signature,
+      ...refused,
+      off: await outcome(home.originalEmail(seen)),
+      offSignature: await outcome(home.signature({ itemId: seen.itemId })),
+    }).toStrictEqual({
+      opening: {
+        text: `${long}\nYour verification code is [redacted verification code].`,
+        truncated: false,
+      },
+      signature: "Sam Smith",
+      other: "home.thread_moved",
+      otherSignature: "home.thread_moved",
+      otherState: "home.thread_moved",
+      forged: "home.thread_moved",
+      notAnId: "waiting.invalid_item",
+      off: "home.app_off",
+      offSignature: "home.app_off",
+    });
+  });
+
   it("counts even empty files and discards them when the card is marked done", async () => {
     await homeModel({
       ...allWait("t1"),
@@ -894,6 +1100,76 @@ describe("a mail card on Home", slow, () => {
       sentWhileTaken: 0,
       anyway: "ok",
       sentAnyway: 1,
+    });
+  });
+
+  it("checks who the reply goes to last, so nobody gets it who left the conversation while the calendar was read", async () => {
+    await homeModel({
+      triage: () => ({ cards: [triaged("t1", { needsCalendar: true })] }),
+      draft: (asked) => {
+        const [free] = offeredSlots(asked);
+        return {
+          c1: drafted(`Hi both,\n\nDoes ${free?.local} work?\n\nSam`, {
+            primaryDraft: {
+              mode: "reply_all",
+              body: `Hi both,\n\nDoes ${free?.local} work?\n\nSam`,
+            },
+            proposedSlots: [{ start: free?.start, end: free?.end }],
+          }),
+        };
+      },
+    });
+    const { person, gmail, cards } = await someoneWith([
+      { ...contract, cc: "ann@customer.test, cleo@customer.test" },
+    ]);
+    const itemId = cards[0]?.id ?? "";
+    const { revision, reply, recipients, sender } = await opened(
+      person,
+      itemId
+    );
+    const press = {
+      itemId,
+      revision,
+      body: reply ?? "",
+      declines: false,
+      anyway: false,
+    };
+    const bob = "bob@customer.test";
+    const ann = "ann@customer.test";
+    const cleo = "cleo@customer.test";
+    await gmail.readdressedAfterCalendar(contract.thread, ann);
+    const asShown = await outcome(person.api.home.sendReply(press));
+    const chosen = await outcome(
+      person.api.home.sendReply({
+        ...press,
+        recipients: { to: [bob], cc: [], bcc: [cleo] },
+      })
+    );
+    const sentMeanwhile = await gmail.sent();
+    const without = await outcome(
+      person.api.home.sendReply({
+        ...press,
+        recipients: { to: [bob], cc: [ann], bcc: [] },
+      })
+    );
+    const sent = await gmail.sent();
+
+    expect({
+      sender,
+      recipients,
+      asShown,
+      chosen,
+      sentMeanwhile,
+      without,
+      sent: sent.map(({ to, cc, bcc }) => [to, cc, bcc]),
+    }).toStrictEqual({
+      sender: bob,
+      recipients: { to: [bob], cc: [ann, cleo], bcc: [] },
+      asShown: "home.recipient_not_allowed",
+      chosen: "home.recipient_not_allowed",
+      sentMeanwhile: [],
+      without: "ok",
+      sent: [[bob, ann, undefined]],
     });
   });
 

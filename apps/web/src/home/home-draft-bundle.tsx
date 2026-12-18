@@ -1,179 +1,150 @@
-import { Badge } from "@grasp-os/ui/components/badge";
-import {
-  Collapsible,
-  CollapsibleContent,
-} from "@grasp-os/ui/components/collapsible";
-import { Text } from "@grasp-os/ui/components/text";
-import { focusRingText } from "@grasp-os/ui/lib/styles";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { Button } from "@grasp-os/ui/components/button";
+import { ghostVars } from "@grasp-os/ui/components/button.stylex";
+import { Heading } from "@grasp-os/ui/components/heading";
+import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode, Ref } from "react";
+import { useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 
-import type { Fact } from "../chat/approval-parts.tsx";
-import { Facts } from "../chat/approval-parts.tsx";
-import { DraftHead } from "../chat/call-head.tsx";
-import { People } from "../chat/draft-people.tsx";
-import { formatList } from "../format.ts";
 import { arrival } from "./collapsible-section.tsx";
 import { cardStyles } from "./home-card-styles.ts";
-import type { MailItem, MailReply } from "./home-mail-stack.ts";
-import { HomeSourceMark } from "./home-source-badge.tsx";
+import { OutcomeMark } from "./home-mail-parts.tsx";
+import type { useMailStack } from "./home-mail-stack.ts";
+import { layout, surface } from "./home-mail-styles.ts";
+import { useRestsIn } from "./use-rests-in.ts";
+import { useSettledScroll } from "./use-settled-scroll.ts";
+
+// Several drafts in one tray: over them how they stand and Expand all, and
+// each a white card of its own (home-mail-card.tsx). One that was sent or
+// put aside stays as a line, with Undo, and the next one opens. Once all of
+// them left, the head says what became of them, with the way on.
 
 const styles = stylex.create({
-  rows: { padding: space["3"], gap: space["2"] },
-  body: { paddingInline: space["5"], paddingBlock: space["4"], minWidth: 0 },
+  // Its words stand on the cards' own edge, the tray's room in from them.
+  head: {
+    [ghostVars.ink]: colors.mutedForeground,
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    minHeight: size.controlSm,
+  },
+  count: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["2"],
+    minWidth: 0,
+  },
+  // The button's words end where the chevrons under it do.
+  all: {
+    marginInlineStart: "auto",
+    marginInlineEnd: `calc(-1 * ${space["3"]})`,
+  },
+  drafts: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["2"],
+    margin: 0,
+    padding: 0,
+    listStyleType: "none",
+  },
 });
 
+/** The bundle's tray. `children`: a DraftRow for each of its drafts. */
 export const DraftBundle = ({
-  first,
-  title,
-  flash,
+  bundle,
+  leaving,
+  onNext,
+  onRest,
   children,
 }: {
-  first: Pick<MailItem, "id" | "source">;
-  title: string;
-  flash: boolean;
-  children: ReactNode;
-}) => (
-  <li
-    data-home-item={first.id}
-    data-home-card-stage="open"
-    {...stylex.props(cardStyles.slot, arrival.rise)}
-  >
-    <div {...stylex.props(cardStyles.slotInner)}>
-      <section
-        aria-label={title}
-        {...stylex.props(cardStyles.frame, flash && cardStyles.flash)}
-      >
-        <div {...stylex.props(cardStyles.bar)}>
-          <HomeSourceMark source={first.source} />
-          <span tabIndex={-1} {...stylex.props(focusRingText)}>
-            <Text as="span" size="lg">
-              {title}
-            </Text>
-          </span>
-        </div>
-        <div {...stylex.props(cardStyles.under, cardStyles.parts, styles.rows)}>
-          {children}
-        </div>
-      </section>
-    </div>
-  </li>
-);
-
-export interface Disclosure {
-  open: boolean;
-  onChange: (open: boolean) => void;
-}
-
-export const DraftRow = ({
-  item,
-  reply,
-  disclosure,
-  ref,
-  children,
-}: {
-  item: MailItem;
-  reply: MailReply;
-  disclosure: Disclosure;
-  ref: Ref<HTMLElement>;
+  bundle: NonNullable<ReturnType<typeof useMailStack>["bundle"]>;
+  /** All of it left and it fades out now. */
+  leaving: boolean;
+  /** On to the next item that waits, if one does. */
+  onNext: (() => void) | undefined;
+  /** Someone rests on it once all of it left: it stays while they do. */
+  onRest: (rests: boolean) => void;
   children: ReactNode;
 }) => {
   const { t } = useLingui();
-  const { entry } = item.subject;
-  const urgent = t`Urgent`;
-  const recipients = reply.prepared?.recipients;
-  const to = recipients ? formatList(recipients.to) : item.title;
-  const others = recipients ? recipients.cc.length + recipients.bcc.length : 0;
-  return (
-    <Collapsible
-      asChild
-      open={disclosure.open}
-      onOpenChange={(open) => {
-        disclosure.onChange(open);
-      }}
-    >
-      <section
-        ref={ref}
-        data-home-draft={item.id}
-        aria-label={item.title}
-        {...stylex.props(cardStyles.frame)}
-      >
-        <DraftHead
-          lead={others === 0 ? to : t`${to} +${others}`}
-          rest={entry.subject ?? item.title}
-          mark={<HomeSourceMark source={item.source} />}
-          open={disclosure.open}
-          name={item.urgent ? urgent : undefined}
-          end={
-            item.urgent ? (
-              <Badge asChild size="sm" variant="warning">
-                <span aria-hidden="true">{urgent}</span>
-              </Badge>
-            ) : undefined
-          }
-        />
-        <CollapsibleContent>
-          <div {...stylex.props(styles.body)}>{children}</div>
-        </CollapsibleContent>
-      </section>
-    </Collapsible>
+  const tray = useRef<HTMLElement>(null);
+  const { all, finished, landing, mark, progress, title, waiting } = bundle;
+  useSettledScroll(landing, tray, () =>
+    landing?.id === undefined
+      ? tray.current?.querySelector<HTMLElement>("h2")
+      : tray.current?.querySelector<HTMLElement>(
+          `[data-home-draft="${CSS.escape(landing.id)}"] button[aria-expanded]`
+        )
   );
-};
-
-// Home replies stay on the original thread. Only the body can change.
-export const DraftFields = ({
-  item,
-  reply,
-}: {
-  item: MailItem;
-  reply: MailReply;
-}) => {
-  const { t } = useLingui();
-  const { entry } = item.subject;
-  const recipients = reply.prepared?.recipients;
-  if (!recipients) {
-    return null;
-  }
-  const account = item.source?.account;
-  const people = [
-    {
-      id: "to",
-      label: t({ message: "To", context: "an email's field" }),
-      addresses: recipients.to,
-    },
-    {
-      id: "cc",
-      label: t({ message: "Cc", context: "an email's field" }),
-      addresses: recipients.cc,
-    },
-    {
-      id: "bcc",
-      label: t({ message: "Bcc", context: "an email's field" }),
-      addresses: recipients.bcc,
-    },
-  ];
-  const facts: Fact[] = people
-    .filter(({ addresses }) => addresses.length > 0)
-    .map(({ id, label, addresses }) => ({
-      id,
-      label,
-      value: <People people={addresses} editor={undefined} />,
-    }));
-  if (entry.subject !== null) {
-    facts.push({
-      id: "subject",
-      label: t({ message: "Subject", context: "an email's field" }),
-      value: entry.subject,
-    });
-  }
-  if (account !== null && account !== undefined) {
-    facts.push({
-      id: "from",
-      label: t({ message: "From", context: "an email's field" }),
-      value: account,
-    });
-  }
-  return <Facts compact items={facts} />;
+  const rests = useRestsIn(tray, finished);
+  useEffect(() => {
+    onRest(rests);
+    return () => {
+      onRest(false);
+    };
+  }, [onRest, rests]);
+  return (
+    <li
+      aria-hidden={leaving ? true : undefined}
+      data-home-card-stage={finished ? "done" : "open"}
+      data-home-item={bundle.id}
+      data-home-mail=""
+      inert={leaving}
+      {...stylex.props(
+        cardStyles.slot,
+        !leaving && arrival.rise,
+        leaving && cardStyles.slotLeaving
+      )}
+    >
+      <div
+        {...stylex.props(
+          cardStyles.slotInner,
+          leaving && cardStyles.slotClipping
+        )}
+      >
+        <article aria-label={title} ref={tray} {...stylex.props(surface.tray)}>
+          <div {...stylex.props(styles.head, layout.edge)}>
+            <output {...stylex.props(styles.count)}>
+              {mark === undefined ? null : <OutcomeMark mark={mark} />}
+              <Heading level={2} size="2xs" tabIndex={-1}>
+                {progress}
+              </Heading>
+            </output>
+            {waiting > 1 ? (
+              <span {...stylex.props(styles.all)}>
+                <Button
+                  onClick={() => {
+                    bundle.onAll(!all);
+                  }}
+                  size="xs"
+                  variant="ghost"
+                >
+                  {all ? t`Collapse all` : t`Expand all`}
+                </Button>
+              </span>
+            ) : null}
+            {finished && onNext !== undefined ? (
+              <span {...stylex.props(layout.atEnd)}>
+                <Button onClick={onNext} size="sm" variant="outline">
+                  {t({
+                    message: "Next",
+                    context: "goes to the next item on Home",
+                  })}
+                </Button>
+              </span>
+            ) : null}
+          </div>
+          <ul
+            aria-label={t`Drafts`}
+            // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+            role="list"
+            {...stylex.props(styles.drafts)}
+          >
+            {children}
+          </ul>
+        </article>
+      </div>
+    </li>
+  );
 };

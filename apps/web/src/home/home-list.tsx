@@ -1,35 +1,42 @@
+import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Item,
   ItemContent,
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import {
-  BellIcon,
-  ChevronRightIcon,
-  CircleMinusIcon,
-  Icon,
-} from "@grasp-os/ui/lib/icons";
+import { Text } from "@grasp-os/ui/components/text";
+import { BellIcon, CircleMinusIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { media } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useLinkProps } from "@tanstack/react-router";
 import type { RefObject } from "react";
 
+import { formatMeetingTime } from "../format.ts";
+import { useMinute } from "../use-minute.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
 import type { CardOutcome } from "./home-card.tsx";
 import type { DepartStage } from "./home-departed.ts";
 import type { HomeItem } from "./home-items.ts";
 import { listStyles } from "./home-list-styles.ts";
+import { OutcomeMark } from "./home-mail-parts.tsx";
+import { isMail } from "./home-mail-stack.ts";
+import { layout } from "./home-mail-styles.ts";
+import { markOf, receiptWords } from "./home-mail-words.ts";
+import type { MailMark } from "./home-mail-words.ts";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
 
 // Home's list of what waits on the person: a row each, in the cards'
-// order and with their titles, its source's mark on a tile (a done/left
-// mark once it left this visit, with a line drawn through its title) and
-// what to do, nothing more. A row leads to its card (`?item=`), which
-// comes into view with a ring; the row of the card looked at stands out,
-// and a row shows its chevron only under the pointer or with focus. Past
-// the first few, the rest fold under Show all. Only that row is the
+// order and with their titles: its source's mark on a tile (a done/left
+// mark once it left this visit, with a line drawn through its title), what
+// to do, who it is from or when on a quiet line under it, and how much or
+// how pressing at its end. The drafts ready to send are one row. A row
+// leads to its card (`?item=`), which comes into view with a ring; the row
+// of the card looked at stands out. Past the first few, the rest fold
+// under Show all. Only that row is the
 // current one (`aria-current`): the address keeps the row last picked,
 // which the person may since have scrolled away from, so the router's own
 // sense of the current link is left out.
@@ -44,7 +51,45 @@ export interface HomeRow {
   outcome?: CardOutcome | undefined;
   /** Departure stage: struck while `striking` or `done`, collapsing while `leaving`. */
   stage?: DepartStage | undefined;
+  /** The drafts ready to send, as this one row. */
+  bundle?: {
+    /** What became of them, once all of them left. */
+    mark: MailMark | undefined;
+    under: string;
+    /** How many still wait. */
+    left: number;
+  };
 }
+
+const styles = stylex.create({
+  // A phone has no room for the longest name on one line, so it goes on to
+  // a second; inline, its strike runs through both.
+  title: {
+    display: { default: "block", [media.maxSm]: "inline" },
+    whiteSpace: { default: "nowrap", [media.maxSm]: "normal" },
+  },
+});
+
+/** The quiet line under a row's title: how the drafts stand, who wrote, when it is, or whose it is. */
+const useUnder = ({ item, outcome, bundle }: HomeRow): string | undefined => {
+  const now = useMinute();
+  if (bundle !== undefined) {
+    return bundle.under;
+  }
+  const { subject, title, context } = item;
+  if (isMail(item)) {
+    return outcome === undefined
+      ? (item.subject.entry.from ?? item.subject.entry.subject ?? undefined)
+      : receiptWords(outcome);
+  }
+  if (subject.kind === "brief" && subject.entry.kind === "meeting") {
+    const { at, end } = subject.entry;
+    return formatMeetingTime(at, end, now).when ?? undefined;
+  }
+  return context === "" || title.includes(context)
+    ? item.source?.name
+    : context;
+};
 
 /** The left row's mark once an item has left, matching the card head's mark. */
 const RowLeftMark = ({ outcome }: { outcome: CardOutcome }) => {
@@ -52,7 +97,13 @@ const RowLeftMark = ({ outcome }: { outcome: CardOutcome }) => {
   if (outcome.kind === "muted") {
     return <Icon icon={CircleMinusIcon} label={t`Left out`} />;
   }
+  if (outcome.kind === "sending") {
+    return <OutcomeMark mark={markOf([outcome])} />;
+  }
   if (outcome.kind === "setAside") {
+    if (outcome.unneeded === true) {
+      return <Icon icon={CircleMinusIcon} label={t`Dismissed`} />;
+    }
     return outcome.state.status === "snoozed" ? (
       <Icon icon={BellIcon} label={t`For later`} />
     ) : (
@@ -66,8 +117,44 @@ const RowLeftMark = ({ outcome }: { outcome: CardOutcome }) => {
   );
 };
 
+/** Where a row comes from, on its tile; once it left, what became of it. */
+const RowMark = ({ item, outcome, bundle }: HomeRow) => {
+  const mark = bundle?.mark;
+  if (outcome === undefined && mark === undefined) {
+    return <HomeSourceBadge source={item.source} />;
+  }
+  return (
+    <span {...stylex.props(listStyles.tick)}>
+      {mark === undefined ? null : <OutcomeMark mark={mark} />}
+      {outcome === undefined ? null : <RowLeftMark outcome={outcome} />}
+    </span>
+  );
+};
+
+/** What stands at a row's end while it waits: how many drafts are left, or that a mail is urgent. */
+const RowEnd = ({ item, outcome, bundle }: HomeRow) => {
+  const { t } = useLingui();
+  if (bundle !== undefined) {
+    const { left } = bundle;
+    return left === 0 ? null : (
+      <Badge size="sm">
+        {plural(left, { one: "# left", other: "# left" })}
+      </Badge>
+    );
+  }
+  return outcome === undefined && item.urgent && isMail(item) ? (
+    <Badge size="sm" variant="warning">{t`Urgent`}</Badge>
+  ) : null;
+};
+
+/** Whether a row that left is finished: what was only put off comes back, and a reply on its way still may. */
+const isStruck = ({ outcome, bundle }: HomeRow): boolean => {
+  const mark = outcome === undefined ? bundle?.mark : markOf([outcome]);
+  return mark === "done" || mark === "neutral";
+};
+
 const HomeListRow = ({
-  row: { item, outcome, stage },
+  row,
   selected,
   onPick,
 }: {
@@ -75,7 +162,9 @@ const HomeListRow = ({
   selected: boolean;
   onPick: (id: string) => void;
 }) => {
-  const departed = outcome !== undefined;
+  const { item, outcome, stage, bundle } = row;
+  const under = useUnder(row);
+  const departed = outcome !== undefined || bundle?.mark !== undefined;
   const leaving = stage === "leaving";
   const link = useLinkProps({
     to: "/inbox",
@@ -124,30 +213,35 @@ const HomeListRow = ({
             aria-current={selected && !departed ? "page" : undefined}
           >
             <ItemMedia>
-              {departed ? (
-                <span {...stylex.props(listStyles.tick)}>
-                  <RowLeftMark outcome={outcome} />
-                </span>
-              ) : (
-                <HomeSourceBadge source={item.source} />
-              )}
+              <RowMark {...row} />
             </ItemMedia>
-            <ItemContent style={listStyles.rowContent}>
+            <ItemContent style={layout.grow}>
               <ItemTitle>
                 <span
+                  data-slot="home-row-title"
                   {...stylex.props(
                     listStyles.rowTitle,
-                    selected && !departed && listStyles.rowChosen,
-                    departed && listStyles.struck
+                    listStyles.rowChosen,
+                    styles.title,
+                    isStruck(row) && listStyles.struck
                   )}
                 >
                   {item.title}
                 </span>
               </ItemTitle>
+              {under === undefined ? null : (
+                <Text
+                  as="span"
+                  color="muted"
+                  size="sm"
+                  style={layout.inline}
+                  truncate
+                >
+                  {under}
+                </Text>
+              )}
             </ItemContent>
-            <span aria-hidden="true" {...stylex.props(listStyles.rowChevron)}>
-              <Icon icon={ChevronRightIcon} />
-            </span>
+            <RowEnd {...row} />
           </a>
         </Item>
       </div>

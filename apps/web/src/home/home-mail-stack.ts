@@ -1,6 +1,7 @@
 import { homeBriefLimits } from "@grasp-os/shared/home-preferences";
 import type {
   HomePrepared,
+  HomeRecipients,
   PreparedCard,
   PreparedCards,
   ReplyBriefEntry,
@@ -20,12 +21,17 @@ import type { HomeItem } from "./home-items.ts";
 import type { HomeRow } from "./home-list.tsx";
 import { fitsReply } from "./home-mail-files.tsx";
 import type { MailFile } from "./home-mail-files.tsx";
+import { useWorks } from "./home-mail-kept.ts";
+import { firstNames, markOf, progressWords } from "./home-mail-words.ts";
+import { copies, everyoneOf, sameRecipients } from "./home-recipients.ts";
+import type { Copy, Line } from "./home-recipients.ts";
 
-// Home pages through individual mails and one group of drafts. The way to the
-// one before and after it, and what was prepared for each. Sending a
-// reply, marking a mail done or putting it off shows the next at once. The
-// mail shown stays the one shown while Home reads again, and what the
-// person wrote on a card stays with it while they look at another.
+// Home shows one mail at a time, or the drafts ready to send as one bundle,
+// and knows what was prepared for each. Sending a reply, marking a mail
+// done or putting it off shows the next at once. In a bundle the next draft
+// opens instead, and the one that left stays in it as a line until all of
+// it left. The mail shown stays the one shown while Home reads again, and
+// what the person wrote on a card stays with it while they look at another.
 //
 // The first few are prepared as Home opens; after that the one shown and
 // the one after it, in one call, once the person moves on. Nobody asked for
@@ -57,10 +63,17 @@ const readyReply = (item: MailItem, prepared: HomePrepared | null) =>
 export interface MailWork {
   /** The answer picked, by its place among the card's answers. */
   choice: number;
-  editing: boolean;
+  /** A field of it had focus: the mail stays where it is until another is shown. */
+  touched: boolean;
   includeSignature?: boolean;
   /** Their own words for an answer, by its place. */
   texts: Readonly<Record<number, string>>;
+  /** Who they chose it goes to: all of them, so a newer draft adds nobody unasked. */
+  people?: HomeRecipients;
+  /** The Cc and Bcc lines they opened and put nobody on yet. */
+  lines: readonly Copy[];
+  /** Who the draft went to when they last worked on the mail: whom a newer draft adds is said. */
+  seen?: HomeRecipients | undefined;
   /** The draft their words were written on; null when there was none. */
   revision: string | null;
   /** A send with no certain outcome stays blocked even when a bundle becomes one card. */
@@ -113,8 +126,9 @@ export const pickedOf = (
 
 const untouched: MailWork = {
   choice: 0,
-  editing: false,
+  touched: false,
   texts: {},
+  lines: [],
   revision: null,
 };
 
@@ -188,86 +202,215 @@ const following = (
   return mails.slice(at + 1).find(({ id }) => ids.has(id)) ?? open[0];
 };
 
-// Once two drafts enter review, keep the same card down to the last draft.
-const useBundle = (
-  ready: MailItem[],
-  shown: MailItem | undefined,
-  works: Readonly<Record<string, MailWork>>,
-  setExpanded: (id: string) => void
-) => {
-  const [entered, setEntered] = useState(false);
-  const [single, setSingle] = useState<string>();
-  const id = shown?.id;
-  // An editor on a standalone card must keep its DOM node until Preview.
-  const holding =
-    single !== undefined &&
-    single === id &&
-    works[single]?.editing === true &&
-    ready.some((item) => item.id === id);
-  const bundle = ready.length >= (entered ? 1 : 2) && !holding;
-  if (bundle !== entered) {
-    setEntered(bundle);
+/**
+ * The Cc and Bcc lines an envelope shows: each with people on it, whatever
+ * was closed before they came, and those opened by hand.
+ */
+const linesOf = (
+  work: MailWork,
+  people: HomeRecipients | null
+): readonly Copy[] =>
+  copies.filter(
+    (line) => (people?.[line].length ?? 0) > 0 || work.lines.includes(line)
+  );
+
+/** Whom the draft goes to that it didn't when the person last worked on the mail, and whom they haven't added. */
+const joinedOf = (
+  { seen, people }: MailWork,
+  ready: HomeRecipients | null
+): string[] => {
+  if (seen === undefined || ready === null) {
+    return [];
   }
-  const drafts = bundle ? ready : [];
-  const grouped = shown !== undefined && drafts.includes(shown);
-  const solo = grouped ? undefined : id;
-  if (solo !== single) {
-    setSingle(solo);
-    if (grouped && single !== undefined && single === id) {
-      setExpanded(id);
-    }
-  }
-  return { drafts, grouped };
+  const known = new Set(
+    [
+      ...everyoneOf(seen),
+      ...(people === undefined ? [] : everyoneOf(people)),
+    ].map((address) => address.toLowerCase())
+  );
+  return everyoneOf(ready).filter(
+    (address) => !known.has(address.toLowerCase())
+  );
 };
 
-// Derive the successor from this read, never from a send's original list.
-const useReview = (
-  mails: MailItem[],
-  open: MailItem[],
-  ready: MailItem[],
-  outcomes: ReadonlyMap<string, CardOutcome>,
-  works: Readonly<Record<string, MailWork>>,
-  chosen: string | undefined
-) => {
+/** Where a press that takes itself away leads: a draft of the bundle, or its heading after the last. */
+export interface Landing {
+  id: string | undefined;
+}
+
+/**
+ * Which drafts of the bundle are open, and the one that opened by itself as
+ * another left, until the person does something with it.
+ */
+interface Folds {
+  open: Readonly<Record<string, boolean>>;
+  opened?: string;
+}
+
+/** The draft after `id` that still waits, round to the first. */
+const nextDraft = (
+  members: readonly MailItem[],
+  waiting: readonly MailItem[],
+  id: string
+): string | undefined => {
+  const at = members.findIndex((item) => item.id === id);
+  return [...members.slice(at + 1), ...members.slice(0, Math.max(0, at))].find(
+    (item) => waiting.includes(item) && item.id !== id
+  )?.id;
+};
+
+/** The drafts in the bundle: two make one, and it stays one down to its last line. */
+const membersOf = (
+  mails: readonly MailItem[],
+  waiting: readonly MailItem[],
+  settled: readonly MailItem[],
+  entered: boolean
+): readonly MailItem[] =>
+  waiting.length > 1 || (entered && waiting.length + settled.length > 0)
+    ? mails.filter((item) => waiting.includes(item) || settled.includes(item))
+    : [];
+
+// The mail or the bundle shown, and which drafts are open in it.
+const useReview = ({
+  mails,
+  open,
+  ready,
+  settled,
+  works,
+  chosen,
+}: {
+  mails: readonly MailItem[];
+  open: readonly MailItem[];
+  ready: readonly MailItem[];
+  /** The mails that left from the bundle and stay in it. */
+  settled: readonly MailItem[];
+  works: Readonly<Record<string, MailWork>>;
+  chosen: string | undefined;
+}) => {
   const [at, setAt] = useState(chosen);
-  const [expanded, setExpanded] = useState(chosen);
+  const [single, setSingle] = useState<string>();
+  const [entered, setEntered] = useState(false);
   const [moved, setMoved] = useState(false);
-  const leaving = at !== undefined && outcomes.has(at);
-  const advance = leaving && expanded === at;
-  const shown =
-    open.find((item) => item.id === at) ??
-    following(mails, advance && ready.length > 0 ? ready : open, at);
-  const id = shown?.id;
-  if (id !== at) {
-    setAt(id);
-    if (leaving) {
+  const [folds, setFolds] = useState<Folds>({ open: {} });
+  const [landing, setLanding] = useState<Landing>();
+  // What is written in on a card of its own keeps its fields until the
+  // person goes to another mail: only then it joins the bundle.
+  const writing = single === at && works[at ?? ""]?.touched === true;
+  const waiting = ready.filter(({ id }) => !(writing && id === at));
+  const members = membersOf(mails, waiting, settled, entered);
+  const bundled = members.length > 0;
+  const isMember = (id: string | undefined) =>
+    members.some((item) => item.id === id);
+  const current =
+    isMember(at) || open.some(({ id }) => id === at)
+      ? at
+      : following(mails, open, at)?.id;
+  const grouped = isMember(current);
+  if (current !== at) {
+    if (mails.some(({ id }) => id === at)) {
       setMoved(true);
     }
-    if (advance) {
-      setExpanded((was) => (was === at ? id : was));
+    setAt(current);
+  }
+  const unfold = (id: string) => {
+    setFolds((was) => ({ ...was, open: { ...was.open, [id]: true } }));
+  };
+  if (bundled !== entered) {
+    setEntered(bundled);
+    const [first] = waiting;
+    if (bundled && first !== undefined) {
+      unfold(waiting.find(({ id }) => id === current)?.id ?? first.id);
     }
   }
-  const { drafts, grouped } = useBundle(ready, shown, works, setExpanded);
-  const show = (next: string) => {
-    // A toast can restore the item that was current when it appeared.
-    setAt(next);
-    if (next !== at) {
+  const solo = grouped ? undefined : current;
+  if (solo !== single) {
+    setSingle(solo);
+    if (grouped && single !== undefined && single === current) {
+      unfold(single);
+    }
+  }
+  const show = (id: string) => {
+    // A receipt can bring back the item that was current when it left.
+    setAt(id);
+    if (id !== at) {
       setMoved(true);
     }
   };
-  return { shown, drafts, grouped, expanded, moved, show, setExpanded };
+  return {
+    /** The mail shown; of a bundle, the draft gone to last, or the next that waits. */
+    shown:
+      open.find(({ id }) => id === current) ??
+      open.find(
+        ({ id }) => grouped && id === nextDraft(members, waiting, current ?? "")
+      ),
+    members,
+    waiting,
+    grouped,
+    moved,
+    landing,
+    show,
+    isOpen: (id: string) => folds.open[id] === true,
+    /** Opens or folds drafts, as the person asked. */
+    fold: (ids: readonly string[], next: boolean) => {
+      setFolds((was) => ({
+        ...(was.opened === undefined || ids.includes(was.opened)
+          ? {}
+          : { opened: was.opened }),
+        open: {
+          ...was.open,
+          ...Object.fromEntries(ids.map((id) => [id, next])),
+        },
+      }));
+    },
+    /** The person did something with a mail: it stays open, however it came to be. */
+    touch: (id: string) => {
+      setFolds((was) => (was.opened === id ? { open: was.open } : was));
+    },
+    /** A draft leaves the bundle, and the next one that waits opens. */
+    leave: (id: string) => {
+      if (!isMember(id)) {
+        return;
+      }
+      const next = nextDraft(members, waiting, id);
+      setFolds((was) =>
+        next === undefined || was.open[next] === true
+          ? { open: was.open }
+          : { open: { ...was.open, [next]: true }, opened: next }
+      );
+      setLanding({ id: next });
+      if (next !== undefined) {
+        show(next);
+      }
+    },
+    /** It opens again as it was, and what opened in its place folds, unless the person did something with that. */
+    back: (id: string) => {
+      setFolds((was) => ({
+        open: {
+          ...was.open,
+          ...(was.opened === undefined ? {} : { [was.opened]: false }),
+          [id]: true,
+        },
+      }));
+      setLanding({ id });
+      setAt(id);
+      setMoved(true);
+    },
+  };
 };
 
 /** Home's mail among `cards`, one shown at a time. */
 export const useMailStack = ({
   cards,
   outcomes,
+  bundledIds,
   chosen,
   canPrepare,
 }: {
   /** Home's cards in their order, those that left this visit too. */
   cards: readonly HomeItem[];
   outcomes: ReadonlyMap<string, CardOutcome>;
+  /** Those that left from a bundle. */
+  bundledIds: ReadonlySet<string>;
   /** The card the address picked. */
   chosen: string | undefined;
   /** Whether the company has an AI provider to prepare with. */
@@ -275,7 +418,7 @@ export const useMailStack = ({
 }) => {
   const core = useCore();
   const router = useRouter();
-  const [works, setWorks] = useState<Readonly<Record<string, MailWork>>>({});
+  const [works, setWorks] = useWorks();
   const [made, setMade] = useState<Readonly<Record<string, HomePrepared>>>({});
   const [dropped, setDropped] = useState<readonly string[]>([]);
   const [asks, setAsks] = useState<Readonly<Record<string, Asked | undefined>>>(
@@ -295,15 +438,33 @@ export const useMailStack = ({
         !dropped.includes(prepared.revision)
     ) ?? null;
 
-  const reviewable = mails.filter((item) => readyReply(item, preparedOf(item)));
-  const ready = reviewable.filter((item) => !outcomes.has(item.id));
-  const { shown, drafts, grouped, expanded, moved, show, setExpanded } =
-    useReview(mails, open, ready, outcomes, works, chosen);
-  const [first] = drafts;
-  const ids = new Set(drafts.map(({ id }) => id));
-  const current = grouped ? first : shown;
-  const stops = open.filter((item) => !ids.has(item.id) || item === first);
-  const index = current === undefined ? -1 : stops.indexOf(current);
+  const {
+    shown,
+    members,
+    waiting,
+    grouped,
+    moved,
+    landing,
+    show,
+    isOpen,
+    fold,
+    touch,
+    leave,
+    back,
+  } = useReview({
+    mails,
+    open,
+    ready: open.filter((item) => readyReply(item, preparedOf(item))),
+    settled: mails.filter(({ id }) => bundledIds.has(id) && outcomes.has(id)),
+    works,
+    chosen,
+  });
+  // The bundle is one stop, at its first draft that waits.
+  const stops = open.filter(
+    (item) => !members.includes(item) || item === waiting[0]
+  );
+  const stop = grouped ? waiting[0] : shown;
+  const index = stop === undefined ? -1 : stops.indexOf(stop);
 
   /** Where preparing `item` stands; what was never asked for, or is asked again, is on its way. */
   const preparingOf = (item: MailItem): Preparing => {
@@ -358,13 +519,13 @@ export const useMailStack = ({
     }));
     say(({ id }) => askedOf(answered[id], items.length === 1));
     // Another run prepares these: they are looked at again until it is done.
-    const waiting = items.filter(
+    const elsewhere = items.filter(
       ({ id }) => answered[id]?.status === "preparing"
     );
-    if (waiting.length > 0) {
+    if (elsewhere.length > 0) {
       const timer = window.setTimeout(() => {
         rechecks.current.delete(timer);
-        void ask(waiting, ahead);
+        void ask(elsewhere, ahead);
       }, recheckMs);
       rechecks.current.add(timer);
     }
@@ -536,94 +697,219 @@ export const useMailStack = ({
     };
   };
 
-  const count = drafts.length;
-  const title = plural(count, {
-    one: "Review # draft",
-    other: "Review # drafts",
-  });
-  // A rail or pager selection names the first draft, even when another
-  // row is expanded. Keep the active cursor on that row.
-  const showStop = (id: string) => {
-    show(
-      id === first?.id && expanded !== undefined && ids.has(expanded)
-        ? expanded
-        : id
-    );
+  const patch = (
+    { id }: MailItem,
+    change: (work: MailWork) => Partial<MailWork>
+  ) => {
+    setWorks((was) => {
+      const work = was[id] ?? untouched;
+      return { ...was, [id]: { ...work, ...change(work) } };
+    });
   };
-  // Keep the whole mail area in the first mail's slot, including receipts.
+
+  const [first] = members;
+  const total = members.length;
+  const settled = members.flatMap(({ id }) => outcomes.get(id) ?? []);
+  const title = plural(total, {
+    one: "Created # draft for you",
+    other: "Created # drafts for you",
+  });
+  const left = waiting.length;
+  // All of it left, but for what is still on its way.
+  const finished = left === 0;
+  const progress = progressWords(total, settled);
+  const isMember = (id: string | undefined) =>
+    members.some((item) => item.id === id);
+  // Keep the whole mail area in the first mail's slot, including receipts:
+  // what is shown, what left on its own, and a bundle done with.
   const slot = Math.max(0, cards.findIndex(isMail));
+  const stage = grouped ? first : shown;
   const onPage: HomeItem[] = [
     ...cards.slice(0, slot),
-    ...(current === undefined ? [] : [current]),
-    ...mails.filter(({ id }) => outcomes.has(id)),
+    ...(stage === undefined ? [] : [stage]),
+    ...mails.filter(({ id }) => outcomes.has(id) && !isMember(id)),
+    ...(first === undefined || grouped || !finished ? [] : [first]),
     ...cards.slice(slot).filter((item) => !isMail(item)),
   ];
   return {
     onPage,
-    rowsOf: (rows: readonly HomeRow[]) =>
-      rows.flatMap((row) => {
-        const { item } = row;
-        if (item === first) {
-          return [{ ...row, item: { ...item, title } }];
+    /** The list's rows: the bundle is one, where its first draft stands. */
+    rowsOf: (rows: readonly HomeRow[]): HomeRow[] =>
+      rows.flatMap((row): HomeRow[] => {
+        const { item, stage: leaving } = row;
+        if (first === undefined || !isMember(item.id)) {
+          return [row];
         }
-        if (ids.has(item.id)) {
+        if (item.id !== first.id) {
           return [];
         }
-        return [row];
+        return [
+          {
+            item: { ...item, title },
+            stage: finished ? leaving : undefined,
+            bundle: {
+              mark: finished ? markOf(settled) : undefined,
+              under: finished
+                ? progress
+                : firstNames(
+                    waiting.map(
+                      ({ subject: { entry }, title: about }) =>
+                        entry.from ?? about
+                    )
+                  ),
+              left,
+            },
+          },
+        ];
       }),
     litFor: (id: string | undefined): string | undefined =>
-      mails.some((item) => item.id === id) ? (current?.id ?? id) : id,
-    shown: current,
-    // Keep settled rows mounted just long enough for their section to fold away.
-    bundle: grouped ? { drafts: reviewable, title, expanded } : undefined,
+      mails.some((item) => item.id === id) ? (stage?.id ?? id) : id,
+    /** The mail or the bundle shown, by the item it is kept by. */
+    stage,
+    bundle:
+      first === undefined
+        ? undefined
+        : {
+            id: first.id,
+            source: first.source,
+            title,
+            drafts: members,
+            finished,
+            mark: finished ? markOf(settled) : undefined,
+            progress,
+            isOpen,
+            /** Whether every draft that waits is open. */
+            all: waiting.every(({ id }) => isOpen(id)),
+            waiting: left,
+            landing: grouped ? landing : undefined,
+            onAll: (next: boolean) => {
+              fold(
+                waiting.map(({ id }) => id),
+                next
+              );
+            },
+          },
     toggle: (id: string, next: boolean) => {
       if (next) {
         show(id);
       }
-      setExpanded(next ? id : undefined);
+      fold([id], next);
     },
-    place: index + 1,
-    total: stops.length,
+    leave,
+    back,
+    /** A draft core refused opens again where it is, taking nothing else's place. */
+    reveal: (id: string) => {
+      fold([id], true);
+    },
+    /** Whether `id` is on the page now: shown, or in the bundle that is. */
+    inSight: (id: string) =>
+      stage === undefined || (grouped ? isMember(id) : stage.id === id),
     /** A row was picked: shows its mail, if it is one still open. */
     pick: (id: string) => {
-      if (open.some((item) => item.id === id)) {
-        showStop(id);
-      }
-    },
-    /** Shows the one `by` places on; nothing past the ends. */
-    step: (by: 1 | -1) => {
-      const next = stops[index + by];
-      if (next !== undefined) {
-        showStop(next.id);
+      // A bundle is picked as a whole: what is open in it stays so.
+      const draft = grouped ? undefined : waiting[0];
+      if (isMember(id)) {
+        if (draft !== undefined) {
+          show(draft.id);
+        }
+      } else if (open.some((item) => item.id === id)) {
+        show(id);
       }
     },
     /** What the card of `item` draws and does with its reply. */
-    replyOf: (item: MailItem) => ({
-      ...fileActions(item),
-      prepared: preparedOf(item),
-      preparing: preparingOf(item),
-      canPrepare,
-      work: works[item.id] ?? untouched,
-      includeSignature:
-        item.subject.hasSignature === true
-          ? (works[item.id]?.includeSignature ?? true)
-          : undefined,
-      onWork: (patch: Partial<MailWork>) => {
-        setWorks((was) => ({
-          ...was,
-          [item.id]: { ...(was[item.id] ?? untouched), ...patch },
-        }));
-      },
-      onPrepare: () => {
-        askFor(item);
-      },
-      /** Core said its draft answers a conversation that went on: it is made anew. */
-      onStale: (revision: string) => {
-        setDropped((was) => [...was, revision]);
-        askFor(item);
-        void router.invalidate();
-      },
-    }),
+    replyOf: (item: MailItem) => {
+      const prepared = preparedOf(item);
+      const work = works[item.id] ?? untouched;
+      const ready = prepared?.recipients ?? null;
+      const people = ready === null ? null : (work.people ?? ready);
+      return {
+        ...fileActions(item),
+        prepared,
+        preparing: preparingOf(item),
+        canPrepare,
+        work,
+        includeSignature:
+          item.subject.hasSignature === true
+            ? (work.includeSignature ?? true)
+            : undefined,
+        /** Who it goes to now; null where it can't be answered from Home. */
+        people,
+        /** The same, once the person chose others than it was made ready for. */
+        chosenPeople:
+          people === null || ready === null || sameRecipients(people, ready)
+            ? undefined
+            : people,
+        lines: linesOf(work, people),
+        /** Who is new in the conversation since the person worked on the reply. */
+        joined: joinedOf(work, ready),
+        onPeople: (line: Line, next: string[]) => {
+          touch(item.id);
+          patch(item, (was) => {
+            const before = was.people ?? ready;
+            return before === null
+              ? {}
+              : {
+                  people: { ...before, [line]: next },
+                  // With the last one taken off, the line waits for another.
+                  lines: copies.filter(
+                    (each) => each === line || was.lines.includes(each)
+                  ),
+                  revision: prepared?.revision ?? null,
+                  seen: ready ?? was.seen,
+                };
+          });
+        },
+        onLine: (line: Copy, shows: boolean) => {
+          touch(item.id);
+          patch(item, (was) => {
+            const before = was.people ?? ready;
+            return {
+              lines: copies.filter((each) =>
+                each === line ? shows : was.lines.includes(each)
+              ),
+              seen: ready ?? was.seen,
+              // Closing a line nobody is on chooses nothing.
+              ...(shows || before === null || before[line].length === 0
+                ? {}
+                : {
+                    people: { ...before, [line]: [] },
+                    revision: prepared?.revision ?? null,
+                  }),
+            };
+          });
+        },
+        onTidy: () => {
+          patch(item, () => ({ lines: [] }));
+        },
+        onWork: (change: Partial<MailWork>) => {
+          touch(item.id);
+          patch(item, (was) => ({
+            seen: was.seen ?? ready ?? undefined,
+            ...change,
+          }));
+        },
+        /** The person sent it as it stands. */
+        onSend: () => {
+          patch(item, (was) => ({
+            seen: ready ?? was.seen,
+            request: { busy: false },
+          }));
+        },
+        /** Where what was asked of core stands: nothing the person did to the reply. */
+        onRequest: (request: CardRequest) => {
+          patch(item, () => ({ request }));
+        },
+        onPrepare: () => {
+          askFor(item);
+        },
+        /** Core said its draft answers a conversation that went on: it is made anew. */
+        onStale: (revision: string) => {
+          setDropped((was) => [...was, revision]);
+          askFor(item);
+          void router.invalidate();
+        },
+      };
+    },
   };
 };
 

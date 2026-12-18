@@ -5,6 +5,7 @@ import {
   homeReadPermission,
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { replyRecipientsMax } from "@grasp-os/shared/home-preferences";
 import type { HomeRecipients } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { ConnectionId } from "@grasp-os/shared/ids";
@@ -51,8 +52,9 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   who wrote (`lookupInputOf`), never by a model; it is signed read-only,
 //   so connect refuses anything else. Only a press signs a side effect.
 // - A reply to the wrong people: who it goes to comes from the thread's
-//   own latest message as the mailbox has it now, never from a model or
-//   the page, and is shown on the card before the press. The connector
+//   own latest message as the mailbox has it now, never from a model, and
+//   is shown on the card before the press. The page may only choose among
+//   those people (home-send.ts `recipientsFor`). The connector
 //   refuses a recipient who isn't on that message (Microsoft), and the
 //   thread's headers come from the same read (Google).
 // - Sending twice: one key for each state of a thread and each attempt
@@ -504,9 +506,6 @@ export const latestOf = async (
   return { ...latest, own: latest.from !== null && own.has(latest.from) };
 };
 
-/** Most people a reply goes to in one field, as the mail tools take. */
-const recipientsMax = 100;
-
 /**
  * Who a reply to `latest` goes to: whom it asks to answer, or else its
  * sender; with `all`, also everyone else on it but the person themself
@@ -525,7 +524,7 @@ export const recipientsOf = (
       asked.length > 0 ? asked : [latest.from].filter((one) => one !== null)
     ),
   ];
-  if (senders.length === 0 || senders.length > recipientsMax) {
+  if (senders.length === 0 || senders.length > replyRecipientsMax) {
     return null;
   }
   const plain = { to: senders, cc: [], bcc: [] };
@@ -539,8 +538,8 @@ export const recipientsOf = (
   const others = rest(latest.to, senders);
   const copied = rest(latest.cc, [...senders, ...others]);
   if (
-    senders.length + others.length > recipientsMax ||
-    copied.length > recipientsMax
+    senders.length + others.length > replyRecipientsMax ||
+    copied.length > replyRecipientsMax
   ) {
     return plain;
   }
@@ -639,11 +638,14 @@ export const sendInThread = async (
     input: {
       mailbox,
       message: latest.id,
-      // Whose replies may reach more than the sender.
-      replyAll: [...recipients.to, ...recipients.cc].some(
-        (address) =>
-          address !== latest.from && !latest.replyTo.includes(address)
-      ),
+      // Whose replies may reach more than the sender: one with a Cc always
+      // is to all, whoever it names.
+      replyAll:
+        recipients.cc.length > 0 ||
+        [...recipients.to, ...recipients.bcc].some(
+          (address) =>
+            address !== latest.from && !latest.replyTo.includes(address)
+        ),
       toRecipients: asGraph(recipients.to),
       ccRecipients: asGraph(recipients.cc),
       bccRecipients: asGraph(recipients.bcc),
