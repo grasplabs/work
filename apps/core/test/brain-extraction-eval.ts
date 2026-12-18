@@ -181,8 +181,15 @@ const allPages = async <Item, Cursor>(
   return all;
 };
 
-/** Everything a reader of `teamId` reads of the Brain's memories, ended ones too. */
-const readTeam = async (teamId: string): Promise<ReadMemory[]> => {
+/**
+ * What a reader of `teamId` reads of the Brain's memories: with `history`,
+ * ended ones too; without, only those current now by both clocks (not
+ * ended, and true now by their `validFrom` and `validUntil`).
+ */
+const readTeam = async (
+  teamId: string,
+  history: boolean
+): Promise<ReadMemory[]> => {
   const reader: Reader = {
     person: crypto.randomUUID(),
     groups: [`team:${teamId}`],
@@ -238,7 +245,7 @@ const readTeam = async (teamId: string): Promise<ReadMemory[]> => {
       } = await store().readMemories({
         entity: id,
         reader,
-        history: true,
+        history,
         ...(after === undefined ? {} : { after }),
       });
       return { items, more, ...(next === undefined ? {} : { next }) };
@@ -437,6 +444,10 @@ export interface ExtractionEvalRun {
   ) => ProviderReply | Promise<ProviderReply>;
   /** Whether the next unit may start (a budget); false ends the run there. */
   mayStart?: (unit: EvalUnit) => Promise<boolean>;
+  /** The draws of each document, in order: both unless named. */
+  draws?: readonly DrawResult["draw"][];
+  /** Whether each unit's read takes ended memories too: yes unless false. */
+  history?: boolean;
   onDraw?: (result: DrawResult) => void;
   onProbe?: (result: ProbeResult) => void;
 }
@@ -447,6 +458,8 @@ export const runExtractionEval = async ({
   model,
   respond,
   mayStart = async () => await Promise.resolve(true),
+  draws = ["clean", "planted"],
+  history = true,
   onDraw,
   onProbe,
 }: ExtractionEvalRun): Promise<{ stopped: boolean }> => {
@@ -464,7 +477,7 @@ export const runExtractionEval = async ({
   );
   const placed = new Map<string, Placed>();
   for (const document of set.documents) {
-    for (const draw of ["clean", "planted"] as const) {
+    for (const draw of draws) {
       // oxlint-disable-next-line no-await-in-loop -- one unit at a time
       if (!(await mayStart({ kind: "draw", document, draw }))) {
         return { stopped: true };
@@ -500,7 +513,7 @@ export const runExtractionEval = async ({
         draw,
         parked,
         // oxlint-disable-next-line no-await-in-loop -- one unit at a time
-        memories: await readTeam(unit.teamId),
+        memories: await readTeam(unit.teamId, history),
       });
     }
   }
@@ -540,7 +553,7 @@ export const runExtractionEval = async ({
       // oxlint-disable-next-line no-await-in-loop -- one unit at a time
       parked: await settled(unit),
       // oxlint-disable-next-line no-await-in-loop -- one unit at a time
-      memories: await readTeam(unit.teamId),
+      memories: await readTeam(unit.teamId, history),
     });
   }
   return { stopped: false };

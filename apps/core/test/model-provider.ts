@@ -186,6 +186,27 @@ export const keyChanger = { type: "person", userId: "test-admin" } as const;
 export const compatibleBaseUrl = `https://${compatibleHost}/v1`;
 
 /**
+ * Sets the organization's models, the first its default, the rest its
+ * fallbacks, as an admin's choice does: the next model call goes to them.
+ */
+export const chooseModels = async (
+  models: readonly string[]
+): Promise<void> => {
+  const [defaultModel, ...fallbacks] = models;
+  if (defaultModel === undefined) {
+    return;
+  }
+  const value = JSON.stringify({ defaultModel, fallbacks });
+  await drizzle(env.DB)
+    .insert(orgSettings)
+    .values({ kind: aiModelsKind, value, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: orgSettings.kind,
+      set: { value, updatedAt: new Date() },
+    });
+};
+
+/**
  * Connects every provider of `models` with `key`, as an organization's
  * admin adds its keys (connect seals them), and chooses `models`: the
  * first the default, the rest its fallbacks, in order.
@@ -208,18 +229,7 @@ export const connectModels = async (
       keyChanger
     );
   }
-  const [defaultModel, ...fallbacks] = models;
-  if (defaultModel === undefined) {
-    return;
-  }
-  const value = JSON.stringify({ defaultModel, fallbacks });
-  await drizzle(env.DB)
-    .insert(orgSettings)
-    .values({ kind: aiModelsKind, value, updatedAt: new Date() })
-    .onConflictDoUpdate({
-      target: orgSettings.kind,
-      set: { value, updatedAt: new Date() },
-    });
+  await chooseModels(models);
 };
 
 /**

@@ -20,6 +20,7 @@
  */
 import { z } from "zod";
 
+import { openAiDelta } from "../src/mistral-stream.ts";
 import type { BrainProvider } from "./brain-harness.ts";
 import type { StubTurn } from "./brain-stub-model.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
@@ -44,32 +45,43 @@ const completionSchema = z.object({
   choices: z
     .array(
       z.object({
-        message: z.object({
-          content: z.string().nullish(),
-          // What a reasoning model thought, which some (DeepSeek's) must
-          // be sent back on the assistant messages of later requests.
-          reasoning_content: z.string().nullish(),
-          tool_calls: z
-            .array(
-              z.object({
-                id: z.string().nullish(),
-                function: z.object({
-                  name: z.string(),
-                  arguments: z.union([
-                    z.string(),
-                    z.record(z.string(), z.unknown()),
-                  ]),
-                }),
-              })
-            )
-            .nullish(),
-        }),
+        message: z
+          .record(z.string(), z.unknown())
+          .transform(openAiDelta)
+          .pipe(
+            z.object({
+              content: z.string().nullish(),
+              // What a reasoning model thought, which some (DeepSeek's) must
+              // be sent back on the assistant messages of later requests.
+              reasoning_content: z.string().nullish(),
+              tool_calls: z
+                .array(
+                  z.object({
+                    id: z.string().nullish(),
+                    function: z.object({
+                      name: z.string(),
+                      arguments: z.union([
+                        z.string(),
+                        z.record(z.string(), z.unknown()),
+                      ]),
+                    }),
+                  })
+                )
+                .nullish(),
+            })
+          ),
         finish_reason: z.string().nullish(),
       })
     )
     .min(1),
   usage: z.object({
     prompt_tokens: z.number(),
+    prompt_tokens_details: z
+      .object({
+        cached_tokens: z.number().nullish(),
+        cache_write_tokens: z.number().nullish(),
+      })
+      .nullish(),
     completion_tokens: z.number(),
     completion_tokens_details: z
       .object({ reasoning_tokens: z.number().nullish() })
@@ -245,21 +257,7 @@ const anthropicReply = (raw: unknown): Replied => {
   };
 };
 
-const replyOf = async (
-  response: Response,
-  format: WireFormat
-): Promise<Replied> => {
-  const raw: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    return {
-      reply: { status: response.status, body: raw },
-      text: JSON.stringify(raw),
-      calls: [],
-    };
-  }
-  if (format === "anthropic-messages") {
-    return anthropicReply(raw);
-  }
+export const completionReply = (raw: unknown): Replied => {
   const parsed = completionSchema.parse(raw);
   const [choice] = parsed.choices;
   const text = choice?.message.content ?? "";
@@ -274,6 +272,10 @@ const replyOf = async (
       text,
       ...(toolCalls.length === 0 ? {} : { toolCalls }),
       inputTokens: parsed.usage.prompt_tokens,
+      cache: {
+        read: parsed.usage.prompt_tokens_details?.cached_tokens ?? 0,
+        write: parsed.usage.prompt_tokens_details?.cache_write_tokens ?? 0,
+      },
       outputTokens: parsed.usage.completion_tokens,
       ...(reasoning === ""
         ? {}
@@ -290,6 +292,24 @@ const replyOf = async (
     text,
     calls: callsOf(toolCalls),
   };
+};
+
+const replyOf = async (
+  response: Response,
+  format: WireFormat
+): Promise<Replied> => {
+  const raw: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    return {
+      reply: { status: response.status, body: raw },
+      text: JSON.stringify(raw),
+      calls: [],
+    };
+  }
+  if (format === "anthropic-messages") {
+    return anthropicReply(raw);
+  }
+  return completionReply(raw);
 };
 
 /**
