@@ -25,6 +25,8 @@ export interface WorkingNow {
   words: string;
   /** They say more than that it thinks: shown as they are. */
   says: boolean;
+  /** Cut at the line's end rather than wrapped: what it names may be long, and stands whole elsewhere. */
+  oneLine?: boolean;
   /** The model's title for what it thinks now. */
   title?: string | undefined;
   /** What was asked, where its words say so plainly. */
@@ -87,6 +89,12 @@ const styles = stylex.create({
     animationName: { default: comes, [media.reducedMotion]: "none" },
     animationDuration: duration.mark,
     animationTimingFunction: "ease-out",
+  },
+  oneLine: {
+    display: "block",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
   },
   says: {
     minWidth: 0,
@@ -341,14 +349,24 @@ const Thinking = ({
  * asked where that is known: what turns, and the model's titles, are for
  * the eye alone.
  */
-export const WorkingWords = ({ words, says, title, cue }: WorkingNow) => {
+export const WorkingWords = ({
+  words,
+  says,
+  oneLine = false,
+  title,
+  cue,
+}: WorkingNow) => {
   const plain = useThinkingWords();
   const wordsFor = useCueWords();
   // Plain words start at another one each time Grasp goes to work.
   // oxlint-disable-next-line react/hook-use-state -- where it starts, never set again
   const [from] = useState(() => Math.floor(Date.now() / eachMs));
   if (says) {
-    return <span {...stylex.props(styles.says)}>{words}</span>;
+    return (
+      <span {...stylex.props(styles.says, oneLine && styles.oneLine)}>
+        {words}
+      </span>
+    );
   }
   const asked = cue === undefined ? undefined : wordsFor(cue);
   return (

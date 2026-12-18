@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { setImmediate } from "node:timers/promises";
+
 import type { ThinkingGround } from "@grasp-os/shared/brain";
 import type {
   ChatFile,
@@ -339,6 +341,77 @@ const shownWith = async (
   );
   return firstStep().line;
 };
+
+/** A web search, as stored: what it looked for, and the pages it found. */
+const searchOf = (
+  id: number,
+  input: Record<string, unknown>,
+  webSources: { title: string; url: string; host: string; id?: string }[],
+  failed = false,
+  callId = `search-${id}`
+): ChatMessage[] => [
+  {
+    id,
+    role: "assistant",
+    text: "",
+    code: [],
+    end: "done",
+    at: asked.at,
+    tools: [{ callId, tool: "webSearch", codeBefore: 0, input }],
+  },
+  {
+    id: id + 1,
+    role: "result",
+    callId,
+    text: "{}",
+    failed,
+    at: asked.at,
+    webSources,
+  },
+];
+const weather = {
+  title: "Forecast",
+  url: "https://weather.example.com/today",
+  host: "weather.example.com",
+};
+const river = {
+  title: "River levels",
+  url: "https://rivers.example.org/?a=1&b=2",
+  host: "rivers.example.org",
+};
+const unused = {
+  title: "Unused",
+  url: "https://example.com/",
+  host: "example.com",
+};
+/** Each answer's words, its numbers among them, once its Markdown has come. */
+const answerWords = async (): Promise<string[]> => {
+  await vi.waitFor(async () => {
+    // A turn of the event loop: the numbers come one after the Markdown.
+    await act(async () => {
+      await setImmediate();
+    });
+    expect(
+      document.querySelector('[data-slot="message-response"] > p:only-child')
+    ).toBeNull();
+  });
+  return [...document.querySelectorAll('[data-slot="message-response"]')].map(
+    (each) => each.textContent
+  );
+};
+
+/** The button that shows every page the answer's searches found. */
+const sourcesButton = () =>
+  [...document.querySelectorAll("button")].find((button) =>
+    /^Sources? \(\d+\)$/u.test(button.textContent)
+  );
+
+/** The pages the open list names, each with where it leads. */
+const sourceLinks = () =>
+  [...document.querySelectorAll('[data-slot="source-link"]')].map((link) => [
+    link.textContent,
+    link.getAttribute("href"),
+  ]);
 
 describe(ChatThread, () => {
   afterEach(() => {
@@ -1404,61 +1477,308 @@ describe(ChatThread, () => {
     expect(rows).toStrictEqual(["You", "Grasp", "Grasp"]);
   });
 
-  it("shows each cited web page once under its answer and the query in its work", async () => {
-    const { at } = asked;
-    const url = "https://weather.example.com/today";
+  it("numbers the web pages its own search found, and leaves every other link as it was", async () => {
     await thread([
       asked,
-      {
-        id: 2,
-        role: "assistant",
-        text: "",
-        code: [],
-        tools: [
-          {
-            callId: "weather",
-            tool: "webSearch",
-            codeBefore: 0,
-            input: { query: "Amsterdam weather" },
-          },
-        ],
-        end: "done",
-        at,
-      },
-      {
-        id: 3,
-        role: "result",
-        callId: "weather",
-        text: "{}",
-        failed: false,
-        at,
-        webSources: [
-          { title: "Forecast", url, host: "weather.example.com" },
-          { title: "Unused", url: "https://example.com/", host: "example.com" },
-        ],
-      },
+      ...searchOf(2, { query: "Amsterdam weather" }, [weather, river, unused]),
       answerBy(
         4,
-        `[Sunny](${url}) [today](${url}). \`[unused](https://example.com/)\``
+        `Dry. ([Forecast](${weather.url}), [River levels](${river.url})) It is [sunny](${weather.url}), see [the docs](https://docs.example.com/). \`[code](${unused.url})\``
       ),
       questionOf(5, "Tomorrow?"),
-      answerBy(6, `[Tomorrow](${url})`),
+      answerBy(6, `[Tomorrow](${weather.url})`),
     ]);
-    await openSteps();
-    expect(stepLines()).toContain("Searched the web for Amsterdam weather");
-    act(() => {
-      [...document.querySelectorAll("button")]
-        .find((button) => button.textContent.includes("1 source"))
+
+    await expect(answerWords()).resolves.toStrictEqual([
+      `Dry. 1 2 It is sunny1, see the docs. [code](${unused.url})`,
+      "Tomorrow",
+    ]);
+    expect(
+      [
+        ...document.querySelectorAll('[data-slot="message-response"] a[href]'),
+      ].map((link) => [
+        link.textContent,
+        link.getAttribute("aria-label"),
+        link.getAttribute("href"),
+        link.getAttribute("target"),
+        link.getAttribute("rel"),
+      ])
+    ).toStrictEqual([
+      ["1", "Source 1: Forecast", weather.url, "_blank", "noopener noreferrer"],
+      [
+        "2",
+        "Source 2: River levels",
+        river.url,
+        "_blank",
+        "noopener noreferrer",
+      ],
+      ["1", "Source 1: Forecast", weather.url, "_blank", "noopener noreferrer"],
+    ]);
+  });
+
+  it("cites a page by its short ID as by its address, never leads to an ID, and copies addresses", async () => {
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue();
+    await thread([
+      asked,
+      ...searchOf(2, { queries: ["weather"] }, [
+        { ...weather, id: "w1" },
+        { ...river, id: "w2" },
+        { ...unused, id: "w3" },
+        { ...unused, url: "https://example.com/other", id: "w3" },
+      ]),
+      answerBy(
+        4,
+        `It is sunny [1](w1). Rivers are low [2](${river.url}). Both [3](w3) unknown [4](w99).`
+      ),
+      questionOf(5, "Tomorrow?"),
+      answerBy(6, "The same [1](w1)."),
+    ]);
+
+    await expect(answerWords()).resolves.toStrictEqual([
+      "It is sunny 1. Rivers are low 2. Both 3 unknown [4].",
+      "The same [1].",
+    ]);
+    expect(
+      [...document.querySelectorAll('[data-slot="message-response"] a')].map(
+        (link) => [link.getAttribute("aria-label"), link.getAttribute("href")]
+      )
+    ).toStrictEqual([
+      ["Source 1: Forecast", weather.url],
+      ["Source 2: River levels", river.url],
+    ]);
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('button[aria-label="Copy the answer"]')
         ?.click();
+      await Promise.resolve();
     });
+    const copied = writeText.mock.calls;
+    vi.restoreAllMocks();
+
+    expect(copied).toStrictEqual([
+      [
+        String.raw`It is sunny [1](${weather.url}). Rivers are low [2](${river.url}). Both 3 unknown \[4\].`,
+      ],
+    ]);
+  });
+
+  it("cites no page of a search that failed", async () => {
+    await thread([
+      asked,
+      ...searchOf(2, { query: "weather" }, [weather], true),
+      answerBy(4, `It is [sunny](${weather.url}).`),
+    ]);
+
+    await expect(answerWords()).resolves.toStrictEqual(["It is sunny."]);
+    expect(document.querySelector("a[href]")).toBeNull();
+    expect(sourcesButton()).toBeUndefined();
+  });
+
+  it("cites no page a later turn's search found under the same call", async () => {
+    const reply = `It is [sunny](${weather.url}).`;
+    await thread([
+      asked,
+      ...searchOf(2, { query: "weather" }, [], true, "call_0"),
+      answerBy(4, reply),
+      questionOf(5, "And now?"),
+      ...searchOf(6, { query: "weather" }, [weather], false, "call_0"),
+      answerBy(8, reply),
+    ]);
+    await answerWords();
+
     expect(
       [...document.querySelectorAll('article[aria-label="Grasp"]')].map(
-        (each) =>
-          [...each.querySelectorAll('[data-slot="source-link"]')].map((link) =>
-            link.getAttribute("href")
-          )
+        (each) => [
+          each.querySelector('[data-slot="message-response"]')?.textContent,
+          each.querySelectorAll('[aria-label^="Source "]').length,
+          each.textContent.includes("Source (1)"),
+        ]
       )
-    ).toStrictEqual([[url], []]);
+    ).toStrictEqual([
+      ["It is sunny.", 0, false],
+      ["It is sunny1.", 1, true],
+    ]);
+  });
+
+  it.each([
+    "[1](https://weather.example.com/to",
+    "([Forecast](https://weather.exa",
+    "https://weather.",
+    "[1](w",
+    "[1](w1",
+  ])("shows nothing of a citation still being written: %s", async (coming) => {
+    // With less motion all there is shows at once, the last word too.
+    vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+      Object.assign(new EventTarget(), {
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn<() => void>(),
+        removeListener: vi.fn<() => void>(),
+      })
+    );
+    await thread(
+      [asked, ...searchOf(2, { query: "weather" }, [{ ...weather, id: "w1" }])],
+      {
+        text: `It is sunny. ${coming}`,
+        reasoning: "",
+        code: [],
+        tools: [],
+      }
+    );
+
+    const words = await answerWords();
+    vi.restoreAllMocks();
+
+    expect(words).toStrictEqual(["It is sunny."]);
+  });
+
+  it("keeps all the pages its searches found behind one button, those it cites first", async () => {
+    await thread([
+      asked,
+      ...searchOf(2, { query: "weather" }, [unused, weather]),
+      ...searchOf(4, { query: "rivers" }, [weather, river]),
+      answerBy(
+        6,
+        `Dry. [Rivers](${river.url}) are low, and it is sunny ([1](${weather.url})).`
+      ),
+    ]);
+    await answerWords();
+    const before = sourceLinks();
+    const button = sourcesButton();
+    await act(async () => {
+      button?.click();
+      await Promise.resolve();
+    });
+
+    expect({
+      before,
+      button: button?.textContent,
+      links: sourceLinks(),
+    }).toStrictEqual({
+      before: [],
+      button: "Sources (3)",
+      links: [
+        ["1, rivers.example.org, River levels", river.url],
+        ["2, weather.example.com, Forecast", weather.url],
+        ["example.com, Unused", unused.url],
+      ],
+    });
+  });
+
+  it("names a running web search by its first question on its one line, and by all of them in the work it opens to", async () => {
+    const [call] = searchOf(
+      2,
+      { queries: ["Rutte today", "NATO summit", "Kyiv"] },
+      []
+    );
+    await thread(
+      [asked, ...(call === undefined ? [] : [call])],
+      null,
+      [],
+      undefined,
+      false
+    );
+    const line = workingLine();
+    await openSteps();
+
+    expect({ line, steps: stepLines() }).toStrictEqual({
+      line: "Searching the web for Rutte today",
+      steps: ["Searching the web for Rutte today, NATO summit, and Kyiv"],
+    });
+  });
+
+  const nato = {
+    title: "",
+    url: "https://www.nato.int/1",
+    host: "www.nato.int",
+  };
+  const nos = { title: "", url: "https://nos.nl/1", host: "nos.nl" };
+  const others = [
+    weather,
+    river,
+    unused,
+    { ...nos, host: "bbc.com", url: "https://bbc.com/" },
+  ];
+
+  it.each([
+    [[nato], "Reading nato.int"],
+    [
+      [nato, nos, { ...nato, url: "https://www.nato.int/2" }],
+      "Reading nato.int and nos.nl",
+    ],
+    [[nato, nos, weather], "Reading nato.int, nos.nl and 1 more"],
+    [[nato, nos, ...others], "Reading nato.int, nos.nl and 4 more"],
+    [[{ ...nato, url: "http://www.nato.int/1" }], "Thinking"],
+    [[], "Thinking"],
+  ])(
+    "says which sites it reads once a web search found them (case %#)",
+    async (webSources, line) => {
+      const searched = [asked, ...searchOf(2, { query: "NATO" }, webSources)];
+      await thread(searched, null, [], undefined, false);
+
+      expect(workingLine()).toBe(line);
+    }
+  );
+
+  it("goes on saying which sites it reads while it thinks, until its first word", async () => {
+    const searched = [asked, ...searchOf(2, { query: "NATO" }, [nato, nos])];
+    const partial = {
+      text: "",
+      reasoning: "**Comparing**\n\n",
+      code: [],
+      tools: [],
+    };
+    await thread(searched, partial);
+    const thinking = { line: workingLine(), turns: thinkingWords() };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await thread(searched, { ...partial, text: "They met today. " });
+
+    expect({
+      thinking,
+      writes: answer()?.textContent.includes("Reading"),
+    }).toStrictEqual({
+      thinking: { line: "Reading nato.int and nos.nl", turns: undefined },
+      writes: false,
+    });
+  });
+
+  it.each([
+    ["a search that failed", searchOf(2, {}, [nato], true)],
+    [
+      "a search it went on from",
+      [...searchOf(2, {}, [nato]), answerBy(4, "Wait.")],
+    ],
+  ])("says nothing of the sites of %s", async (_, messages) => {
+    await thread([asked, ...messages], null, [], undefined, false);
+
+    expect(workingLine()).toBe("Thinking");
+  });
+
+  it("says what a web search looked for, whether one question or a few", async () => {
+    await thread([
+      asked,
+      ...searchOf(2, { query: "Amsterdam weather" }, []),
+      ...searchOf(4, { queries: ["river levels"] }, []),
+      ...searchOf(6, { queries: ["Rutte today", "NATO summit", "Kyiv"] }, []),
+      answerBy(8, "Done."),
+    ]);
+    await openSteps();
+
+    expect(
+      stepLines().filter(
+        (line) => line?.startsWith("Searched the web") === true
+      )
+    ).toStrictEqual([
+      "Searched the web for Amsterdam weather",
+      "Searched the web for river levels",
+      "Searched the web for Rutte today, NATO summit, and Kyiv",
+    ]);
   });
 
   it("says what each call of Grasp's tools did in one line", async () => {

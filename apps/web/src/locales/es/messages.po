@@ -724,6 +724,11 @@ msgstr "{count, plural, one {Una vez más} other {Hasta # veces más}}"
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Abrir una página web en {where}} other {Abrir páginas web en {where}}}"
 
+#. Grasp reads the web pages it just found, before it answers; {first} and {second} are websites, such as nato.int, and # is how many more websites there are.
+#: src/chat/thread.tsx
+msgid "{count, plural, one {Reading {first}, {second} and # more} other {Reading {first}, {second} and # more}}"
+msgstr "{count, plural, one {Leyendo {first}, {second} y # más} other {Leyendo {first}, {second} y # más}}"
+
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, one {Reading # piece of work} other {Reading # pieces of work}}"
 msgstr "{count, plural, one {Leyendo # tarea} other {Leyendo # tareas}}"
@@ -743,6 +748,10 @@ msgstr "{count, plural, one {Mostrar # página} other {Mostrar las # páginas}}"
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {Show # unchanged line} other {Show # unchanged lines}}"
 msgstr "{count, plural, one {Mostrar # línea sin cambios} other {Mostrar # líneas sin cambios}}"
+
+#: src/chat/web-sources.tsx
+msgid "{count, plural, one {Source (#)} other {Sources (#)}}"
+msgstr "{count, plural, one {Fuente (#)} other {Fuentes (#)}}"
 
 #: src/settings/event-sources.tsx
 msgid "{count, plural, one {Starts # workflow} other {Starts # workflows}}"
@@ -18788,6 +18797,11 @@ msgstr "Leyendo {path}"
 msgid "Reading {path} in the docs"
 msgstr "Leyendo {path} en la documentación"
 
+#. Grasp reads the web pages it just found, before it answers; {sources} is one website, or two as a list: nato.int and nos.nl.
+#: src/chat/thread.tsx
+msgid "Reading {sources}"
+msgstr "Leyendo {sources}"
+
 #: src/chat/thread.tsx
 msgid "Reading a skill"
 msgstr "Leyendo una skill"
@@ -22322,6 +22336,10 @@ msgctxt "where a citation comes from"
 msgid "Source"
 msgstr "Fuente"
 
+#: src/chat/web-sources.tsx
+msgid "Source {number}: {title}"
+msgstr "Fuente {number}: {title}"
+
 #: src/workflows/version-source.tsx
 msgid "Source files"
 msgstr "Archivos fuente"
@@ -22337,6 +22355,7 @@ msgstr "Encuentra, revisa y sigue a candidatos"
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
 #: src/chat/sources.tsx
+#: src/chat/web-sources.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Sources"
 msgstr "Fuentes"
@@ -26484,6 +26503,11 @@ msgctxt "the workflows' runs of today, laid out in time"
 msgid "Today"
 msgstr "Hoy"
 
+#: src/chat/web-sources.tsx
+msgctxt "when a web page was published"
+msgid "Today"
+msgstr "Hoy"
+
 #: src/workflows/when-words.ts
 msgid "Today {time}"
 msgstr "Hoy {time}"
@@ -29509,6 +29533,11 @@ msgid "Yes: it is unchanged and links to the event before it."
 msgstr "Sí: no ha cambiado y enlaza con el evento anterior."
 
 #: src/home/home-mail-words.ts
+msgid "Yesterday"
+msgstr "Ayer"
+
+#: src/chat/web-sources.tsx
+msgctxt "when a web page was published"
 msgid "Yesterday"
 msgstr "Ayer"
 

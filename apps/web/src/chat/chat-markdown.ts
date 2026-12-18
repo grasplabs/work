@@ -9,6 +9,8 @@ import { msg } from "@lingui/core/macro";
 import { bubbleText } from "./chat-files.tsx";
 import { answerFailureMessage } from "./failure.ts";
 import type { SourceName } from "./sources.tsx";
+import { webPagesOf, withAddresses } from "./web-citations.ts";
+import type { FoundPages } from "./web-citations.ts";
 
 // A chat as Markdown, for its export (export/export-file.tsx): its title,
 // each question and answer in turn with how each answer ended, and the
@@ -57,7 +59,11 @@ const endNote = (
 };
 
 /** One question or answer: who, on a line of its own, then what. */
-const turnOf = (message: ChatMessage, i18n: I18n): string | undefined => {
+const turnOf = (
+  message: ChatMessage,
+  i18n: I18n,
+  ids: FoundPages["ids"]
+): string | undefined => {
   // A question a stop withdrew was never asked: no turn of the chat's.
   if (message.role === "result" || message.role === "unanswered") {
     return undefined;
@@ -70,7 +76,10 @@ const turnOf = (message: ChatMessage, i18n: I18n): string | undefined => {
       bubbleText(message.text, message.files).trim() || message.text.trim();
     return `${label}\n\n${plainText(words)}`;
   }
-  const parts = [message.text.trim(), endNote(message, i18n)].filter(
+  const body = withAddresses(message.text.trim(), ids, {
+    inlineReferences: true,
+  }).trim();
+  const parts = [body, endNote(message, i18n)].filter(
     (part): part is string => part !== undefined && part !== ""
   );
   if (parts.length === 0) {
@@ -83,6 +92,39 @@ const turnOf = (message: ChatMessage, i18n: I18n): string | undefined => {
     })
   );
   return [label, ...parts].join("\n\n");
+};
+
+/** Short citation IDs resolved per answer turn, matching the thread's scoping. */
+const idsByMessage = (
+  messages: readonly ChatMessage[]
+): ReadonlyMap<number, FoundPages["ids"]> => {
+  const empty: FoundPages["ids"] = new Map();
+  const resolved = new Map<number, FoundPages["ids"]>();
+  let replies: Extract<ChatMessage, { role: "assistant" }>[] = [];
+  let results: Extract<ChatMessage, { role: "result" }>[] = [];
+  const flush = () => {
+    if (replies.length === 0) {
+      return;
+    }
+    const { ids } =
+      results.length === 0 ? { ids: empty } : webPagesOf(replies, results);
+    for (const reply of replies) {
+      resolved.set(reply.id, ids);
+    }
+    replies = [];
+    results = [];
+  };
+  for (const message of messages) {
+    if (message.role === "user" || message.role === "unanswered") {
+      flush();
+    } else if (message.role === "assistant") {
+      replies.push(message);
+    } else {
+      results.push(message);
+    }
+  }
+  flush();
+  return resolved;
 };
 
 /**
@@ -119,8 +161,11 @@ export const chatMarkdown = ({
             at: "",
           },
         ];
-  const turns = [...messages, ...writing].flatMap((message) => {
-    const turn = turnOf(message, i18n);
+  const all = [...messages, ...writing];
+  const ids = idsByMessage(all);
+  const emptyIds: FoundPages["ids"] = new Map();
+  const turns = all.flatMap((message) => {
+    const turn = turnOf(message, i18n, ids.get(message.id) ?? emptyIds);
     return turn === undefined ? [] : [turn];
   });
   const sources = provenance.sources.map(

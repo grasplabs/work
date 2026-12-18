@@ -6,14 +6,7 @@ import type {
 import type { OfferedModels } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
-import {
-  createContext,
-  use,
-  useEffect,
-  useEffectEvent,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { createContext, use, useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
 import { readUnlessFresh, useFrameRead, useKept } from "../frame/frame-read.ts";
@@ -22,6 +15,7 @@ import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { isShortcut } from "../shortcuts.ts";
 import { useCore } from "../use-core.ts";
+import { useMediaQuery } from "../use-media-query.ts";
 import {
   setActiveChat,
   showSlot,
@@ -73,20 +67,6 @@ import type { AskOptions } from "./use-ask.ts";
 
 /** Narrower than this, a phone or a narrow window: the chat stands docked, never floating. */
 const narrowQuery = "(max-width: 767px)";
-
-/** Whether the window matches `query` now, followed as it changes; never on the server. */
-const useMatches = (query: string): boolean =>
-  useSyncExternalStore(
-    (onChange) => {
-      const list = matchMedia(query);
-      list.addEventListener("change", onChange);
-      return () => {
-        list.removeEventListener("change", onChange);
-      };
-    },
-    () => matchMedia(query).matches,
-    () => false
-  );
 
 // Grasp's one chat, on every page: the person's open chat
 // (active-chat.ts), so what is asked anywhere goes on there and shows in
@@ -421,7 +401,7 @@ const useGlobalChatValue = () => {
     }
   }, [chatId, gone, slot]);
   const layout = useChatLayout();
-  const roomBeside = !useMatches(narrowQuery);
+  const roomBeside = !useMediaQuery(narrowQuery);
   // About the page's subject, it opens and closes as anywhere else: where
   // the person last left it (chat-layout.ts), docked beside the page.
   const about = slot === newAppSlot || subjectOf(slot) !== undefined;
@@ -681,7 +661,7 @@ export const useChatToggles = (): boolean => {
  */
 export const useChatEdge = (): { mode: boolean; available: boolean } => {
   const chat = use(GlobalChatContext);
-  const hover = useMatches("(hover: hover) and (pointer: fine)");
+  const hover = useMediaQuery("(hover: hover) and (pointer: fine)");
   const mode =
     hover &&
     chat !== null &&

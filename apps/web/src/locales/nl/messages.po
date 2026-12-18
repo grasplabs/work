@@ -724,6 +724,11 @@ msgstr "{count, plural, one {Nog één keer} other {Nog maximaal # keer}}"
 msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on {where}}}"
 msgstr "{count, plural, one {Een webpagina op {where} openen} other {Webpagina's op {where} openen}}"
 
+#. Grasp reads the web pages it just found, before it answers; {first} and {second} are websites, such as nato.int, and # is how many more websites there are.
+#: src/chat/thread.tsx
+msgid "{count, plural, one {Reading {first}, {second} and # more} other {Reading {first}, {second} and # more}}"
+msgstr "{count, plural, one {{first}, {second} en nog # lezen} other {{first}, {second} en nog # lezen}}"
+
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, one {Reading # piece of work} other {Reading # pieces of work}}"
 msgstr "{count, plural, one {# stuk werk lezen} other {# stukken werk lezen}}"
@@ -743,6 +748,10 @@ msgstr "{count, plural, one {# pagina tonen} other {Alle # pagina's tonen}}"
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {Show # unchanged line} other {Show # unchanged lines}}"
 msgstr "{count, plural, one {# ongewijzigde regel tonen} other {# ongewijzigde regels tonen}}"
+
+#: src/chat/web-sources.tsx
+msgid "{count, plural, one {Source (#)} other {Sources (#)}}"
+msgstr "{count, plural, one {Bron (#)} other {Bronnen (#)}}"
 
 #: src/settings/event-sources.tsx
 msgid "{count, plural, one {Starts # workflow} other {Starts # workflows}}"
@@ -18788,6 +18797,11 @@ msgstr "{path} lezen"
 msgid "Reading {path} in the docs"
 msgstr "{path} in de docs lezen"
 
+#. Grasp reads the web pages it just found, before it answers; {sources} is one website, or two as a list: nato.int and nos.nl.
+#: src/chat/thread.tsx
+msgid "Reading {sources}"
+msgstr "{sources} lezen"
+
 #: src/chat/thread.tsx
 msgid "Reading a skill"
 msgstr "Een skill lezen"
@@ -22322,6 +22336,10 @@ msgctxt "where a citation comes from"
 msgid "Source"
 msgstr "Bron"
 
+#: src/chat/web-sources.tsx
+msgid "Source {number}: {title}"
+msgstr "Bron {number}: {title}"
+
 #: src/workflows/version-source.tsx
 msgid "Source files"
 msgstr "Bronbestanden"
@@ -22337,6 +22355,7 @@ msgstr "Kandidaten werven, beoordelen en volgen"
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
 #: src/chat/sources.tsx
+#: src/chat/web-sources.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Sources"
 msgstr "Bronnen"
@@ -26484,6 +26503,11 @@ msgctxt "the workflows' runs of today, laid out in time"
 msgid "Today"
 msgstr "Vandaag"
 
+#: src/chat/web-sources.tsx
+msgctxt "when a web page was published"
+msgid "Today"
+msgstr "Vandaag"
+
 #: src/workflows/when-words.ts
 msgid "Today {time}"
 msgstr "Vandaag {time}"
@@ -29509,6 +29533,11 @@ msgid "Yes: it is unchanged and links to the event before it."
 msgstr "Ja: het is ongewijzigd en sluit aan op de vorige gebeurtenis."
 
 #: src/home/home-mail-words.ts
+msgid "Yesterday"
+msgstr "Gisteren"
+
+#: src/chat/web-sources.tsx
+msgctxt "when a web page was published"
 msgid "Yesterday"
 msgstr "Gisteren"
 

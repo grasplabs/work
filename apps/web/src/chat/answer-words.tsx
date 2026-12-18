@@ -22,13 +22,15 @@ import type { ReactNode } from "react";
 import { linkAddress } from "../link-address.ts";
 import { answerChart } from "./chat-chart.tsx";
 import { LinkMark } from "./link-mark.tsx";
+import { CitedLink } from "./web-sources.tsx";
 
 // The agent's words, as Damsko's Markdown draws them (the answer's
 // MessageResponse, its thinking's ReasoningContent), with one rule of
-// Grasp's for every link the model wrote: a link out of Grasp asks first,
-// and carries no address a middle click or the browser's own "open link"
-// could follow past the question; any other (a scheme of its own, a
-// picture) is its words alone, whatever the answer says. A `chart` code
+// Grasp's for every link the model wrote: a page its own web search found
+// is cited by its number (web-sources.tsx); any other link out of Grasp
+// asks first, and carries no address a middle click or the browser's own
+// "open link" could follow past the question; the rest (a scheme of its
+// own, a picture) is its words alone, whatever the answer says. A `chart` code
 // block is drawn as its chart (chat-chart.tsx).
 
 /** The links out of Grasp a click may open. */
@@ -101,11 +103,17 @@ export const LeavingLink = ({
   );
 };
 
-/** One of the agent's links: out of Grasp (`//host` too), asked first; else its words alone. */
+/**
+ * One of the agent's links: to a page its answer's web search found, that
+ * page's number; any other out of Grasp (`//host` too), asked first; else
+ * its words alone.
+ */
 const answerLink = (link: MarkdownLink): ReactNode =>
   link.type !== "image" &&
   (leavingSchemes.has(link.scheme) || link.href.startsWith("//")) ? (
-    <LeavingLink href={link.href}>{link.children}</LeavingLink>
+    <CitedLink href={link.href} words={link.children}>
+      <LeavingLink href={link.href}>{link.children}</LeavingLink>
+    </CitedLink>
   ) : (
     <span>{link.children}</span>
   );

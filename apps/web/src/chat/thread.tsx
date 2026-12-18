@@ -46,7 +46,7 @@ import {
   RefreshCwIcon,
 } from "@grasp-os/ui/lib/icons";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
-import { font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { font, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -102,6 +102,7 @@ import { ConnectorProposalCard } from "./connector-proposal-card.tsx";
 import { CutOff } from "./cut-off.tsx";
 import { answerFailureMessage, endsCutOff, retryMends } from "./failure.ts";
 import { pendingCard } from "./make-card.tsx";
+import { useMarkdownCame } from "./markdown-came.ts";
 import { MentionText } from "./mention-pills.tsx";
 import { shownMentionsOf } from "./mentions.tsx";
 import { ChatNote } from "./note.tsx";
@@ -123,7 +124,14 @@ import type { SourceName } from "./sources.tsx";
 import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
 import { turnsOf, workedFor } from "./turns.ts";
-import { WebSources } from "./web-sources.tsx";
+import {
+  citedAnswer,
+  siteOf,
+  webPagesOf,
+  withAddresses,
+} from "./web-citations.ts";
+import type { CitedAnswer } from "./web-citations.ts";
+import { Citations, WebSources } from "./web-sources.tsx";
 import { Working } from "./working-words.tsx";
 import type { WorkingNow } from "./working-words.tsx";
 
@@ -223,22 +231,39 @@ const styles = stylex.create({
     marginBlock: `calc(-1 * ${space["2"]})`,
   },
   // An answer's foot, as #2503's: its actions, then when it was given, on one line.
+  // Small throughout, as the line over the answer is.
   foot: {
+    "--damsko-control-sm": size.controlXs,
+    "--damsko-icon-sm": "0.875rem",
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
-    columnGap: space["3"],
+    // Where a finger presses, no button's target reaches into the next.
+    columnGap: { default: space["1"], [media.pointerCoarse]: space["3"] },
     rowGap: space["2"],
     minHeight: size.controlSm,
   },
   // When an answer was given, beside its actions.
-  beside: { alignSelf: "center" },
+  beside: { alignSelf: "center", marginInlineStart: space["2"] },
 });
 
 /** A text a tool call was given, by its field; an ellipsis while none has arrived. */
 const fieldOf = (input: Record<string, unknown>, field: string): string => {
   const value = input[field];
   return typeof value === "string" ? value : "…";
+};
+
+/** What a web search looks for: one question, or the few it was split into. */
+const queriesOf = (
+  input: Record<string, unknown>
+): readonly [string, ...string[]] => {
+  const { queries } = input;
+  const [first, ...others] = Array.isArray(queries)
+    ? queries.filter(
+        (query): query is string => typeof query === "string" && query !== ""
+      )
+    : [];
+  return first === undefined ? [fieldOf(input, "query")] : [first, ...others];
 };
 
 /** The tools that change an App's definition. */
@@ -363,7 +388,7 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
           : t`Searching the app's files for ${text}`;
       }
       case "webSearch": {
-        const query = fieldOf(input, "query");
+        const query = formatList(queriesOf(input));
         return done
           ? t`Searched the web for ${query}`
           : t`Searching the web for ${query}`;
@@ -579,6 +604,11 @@ const useAnswerSteps = (): ((
   const { t } = useLingui();
   const summary = useToolSummary();
   const callStep = useCallStep();
+  /** The line over the answer names a search by its first question; its step, by all of them. */
+  const searching = (input: Record<string, unknown>): string => {
+    const [query] = queriesOf(input);
+    return t`Searching the web for ${query}`;
+  };
   return (replies, writing, context) =>
     replies.map((reply, at) =>
       stepsOf(reply)
@@ -609,6 +639,9 @@ const useAnswerSteps = (): ((
               kind: toolKinds[step.call.tool] ?? "tool",
               label: summary(step.call, finished),
               active: summary(step.call, false),
+              ...(step.call.tool === "webSearch"
+                ? { now: searching(step.call.input) }
+                : {}),
               status,
               from: "tool",
               result: step.call.tool.startsWith("connections")
@@ -723,6 +756,8 @@ interface AnswerTurn {
   id: string;
   /** Its stored replies, oldest first. */
   replies: Answer[];
+  /** What their steps gave back, and no other answer's: a later one may use a call's ID again. */
+  results: Result[];
   /** The reply being written, once it shows something. */
   partial: ChatPartial | null;
   /** Grasp works on this answer now. */
@@ -881,6 +916,7 @@ const answerRow = (
   kind: "answer",
   id,
   replies,
+  results: [],
   partial,
   live,
   ...(again ? { again: true as const } : {}),
@@ -914,25 +950,25 @@ const addWithdrawn = (rows: Row[], message: Unanswered): void => {
 /**
  * `rows` with `reply`: joined to the answer that ends them, else an answer
  * of its own (`again`: to a question asked again); over the questions a
- * stop withdrew that end them (`withdrawnOff`).
+ * stop withdrew that end them (`withdrawnOff`). Returns that answer.
  */
-const addReply = (rows: Row[], reply: Answer, again: boolean): void => {
+const addReply = (rows: Row[], reply: Answer, again: boolean): AnswerTurn => {
   const withdrawn = withdrawnOff(rows);
-  const answer = rows.at(-1);
+  let answer = rows.at(-1);
   if (!again && answer?.kind === "answer") {
     answer.replies.push(reply);
   } else {
     const question = lastAsked(rows);
-    rows.push(
-      answerRow(
-        answerRowId(question.id, question.answers),
-        [reply],
-        null,
-        again
-      )
+    answer = answerRow(
+      answerRowId(question.id, question.answers),
+      [reply],
+      null,
+      again
     );
+    rows.push(answer);
   }
   rows.push(...withdrawn);
+  return answer;
 };
 
 /** The person's own words in a question: without what they quote, and its files. */
@@ -960,9 +996,17 @@ const rowsOf = (
   // Asked again: its answer starts a row of its own, never joined to the
   // answer that stopped.
   let again = false;
+  // The answer whose steps' results come now: none from a question on until
+  // its first reply, so no result joins the answer before it.
+  let answering: AnswerTurn | undefined;
   const keys = new Set<string>();
   for (const message of messages) {
-    if (message.role === "unanswered") {
+    if (message.role === "user") {
+      answering = undefined;
+    }
+    if (message.role === "result") {
+      answering?.results.push(message);
+    } else if (message.role === "unanswered") {
       addWithdrawn(rows, message);
     } else if (message.role === "user" && asksAgain(rows, message)) {
       again = true;
@@ -983,7 +1027,7 @@ const rowsOf = (
         message.asked === undefined || askedOf(message, messages) !== undefined
           ? message
           : withoutAsked(message);
-      addReply(rows, reply, again);
+      answering = addReply(rows, reply, again);
       again = false;
     }
   }
@@ -1025,8 +1069,7 @@ const rowsOf = (
 const progressOf = (
   messages: readonly ChatMessage[],
   partial: ChatPartial | null,
-  running: boolean,
-  results: ReadonlyMap<string, Result>
+  running: boolean
 ): {
   shown: ChatPartial | null;
   doing: WorkState | undefined;
@@ -1045,25 +1088,15 @@ const progressOf = (
   const turns = turnsOf(messages);
   const current = running ? turns.at(-1) : undefined;
   const replies = current?.replies ?? [];
+  const ran = new Set(current?.results.map(({ callId }) => callId));
   return {
     shown,
     doing: running
-      ? signOf({ partial: shown, replies, ran: (id) => results.has(id) })
+      ? signOf({ partial: shown, replies, ran: (id) => ran.has(id) })
       : undefined,
     step: (shown ?? replies.at(-1))?.code.at(-1),
     worked: workedFor(turns),
   };
-};
-
-/** Each step's result in `messages`, by the step's call. */
-const resultsOf = (messages: readonly ChatMessage[]): Map<string, Result> => {
-  const results = new Map<string, Result>();
-  for (const message of messages) {
-    if (message.role === "result") {
-      results.set(message.callId, message);
-    }
-  }
-  return results;
 };
 
 /**
@@ -1421,9 +1454,9 @@ const AnswerBody = ({
   context,
   ending,
   status,
-  text,
+  cited,
 }: {
-  text: string;
+  cited: CitedAnswer;
   turn: AnswerTurn;
   context: AnswerContext;
   ending: Ending;
@@ -1431,6 +1464,10 @@ const AnswerBody = ({
 }) => {
   const { replies, partial } = turn;
   const stepped: Stepped[] = partial === null ? replies : [...replies, partial];
+  // Until Markdown can draw the numbers, the words without them: their source never shows.
+  const text = useMarkdownCame(cited.citations.size > 0)
+    ? cited.text
+    : cited.words;
   return (
     <div {...stylex.props(styles.stack)}>
       {context.card}
@@ -1551,19 +1588,60 @@ const pureThought = (
   opening: (doing === undefined || doing === "reading") && !inBrain,
 });
 
+/** The sites of the pages its last reply's web searches found, each once. */
+const sitesFound = ({ replies, results }: AnswerTurn): string[] => [
+  ...new Set(
+    [...webPagesOf(replies.slice(-1), results).pages.values()].map(siteOf)
+  ),
+];
+
+/** That Grasp reads the pages it just found, by the first of their sites. */
+const useReadingLine = (): ((sites: readonly string[]) => string) => {
+  const { t } = useLingui();
+  return (sites) => {
+    const [first = "", second = "", ...others] = sites;
+    const count = others.length;
+    if (count === 0) {
+      const sources = formatList(sites);
+      return t({
+        message: `Reading ${sources}`,
+        comment:
+          "Grasp reads the web pages it just found, before it answers; {sources} is one website, or two as a list: nato.int and nos.nl.",
+      });
+    }
+    return t({
+      message: plural(count, {
+        one: `Reading ${first}, ${second} and # more`,
+        other: `Reading ${first}, ${second} and # more`,
+      }),
+      comment:
+        "Grasp reads the web pages it just found, before it answers; {first} and {second} are websites, such as nato.int, and # is how many more websites there are.",
+    });
+  };
+};
+
 /**
  * What the line says while Grasp works: the step, check or wait it is at;
- * else the model's title for its thought; else what was asked, from the
- * first moment; else that it thinks.
+ * else the web pages it just found (`reading`); else the model's title for
+ * its thought; else what was asked, from the first moment; else that it
+ * thinks.
  */
 const workingNow = (
   work: readonly AnswerWork[],
   question: string | undefined,
-  context: AnswerContext
+  context: AnswerContext,
+  reading: string | undefined
 ): WorkingNow => {
   const step = stepAtWork(work);
-  if (step !== undefined || context.checking || context.modelWaits) {
-    return { words: step ?? context.workingLabel, says: true };
+  if (step !== undefined) {
+    const { active, now } = step;
+    return { words: now ?? active, says: true, oneLine: now !== undefined };
+  }
+  if (context.checking || context.modelWaits) {
+    return { words: context.workingLabel, says: true };
+  }
+  if (reading !== undefined) {
+    return { words: reading, says: true, oneLine: true };
   }
   const cue =
     context.thinkingOnly || context.opening
@@ -1594,13 +1672,9 @@ const useWorkOf = (): ((
 ) => WorkingOn) => {
   const askedWords = useAskedWords();
   const summary = useWorkSummary();
-  return (
-    { replies, partial, live, question },
-    context,
-    steps,
-    thinking,
-    notes
-  ) => {
+  const readingLine = useReadingLine();
+  return (turn, context, steps, thinking, notes) => {
+    const { replies, partial, live, question } = turn;
     // Each reply's work as it happened: what it thought, its steps, what it asked.
     const rounds = [
       ...replies.map((reply) => ({
@@ -1654,13 +1728,19 @@ const useWorkOf = (): ((
           context.modelWaits ||
           partial === null));
     const activity = groupActivity(work);
+    const sites = sitesFound(turn);
     return {
       work: activity,
       showSummary: hasWorkSummary(activity, durationMs, live, hasReasoning),
       line: summary(activity, durationMs),
       working:
         busy && !workWaits(work)
-          ? workingNow(work, question, context)
+          ? workingNow(
+              work,
+              question,
+              context,
+              sites.length === 0 ? undefined : readingLine(sites)
+            )
           : undefined,
     };
   };
@@ -1708,10 +1788,13 @@ const AnswerFoot = ({
   at,
   copyText,
   retry,
+  children,
 }: {
   at: string | undefined;
   copyText: string;
   retry: (() => void) | undefined;
+  /** What stands beside its actions: the web pages it stands on. */
+  children: ReactNode;
 }) => {
   const { t } = useLingui();
   return copyText === "" ? null : (
@@ -1724,6 +1807,7 @@ const AnswerFoot = ({
           </MessageAction>
         )}
       </MessageActions>
+      {children}
       {/* Level with the actions, in the middle of their line. */}
       {at === undefined ? null : <SentAt at={at} style={styles.beside} />}
     </div>
@@ -1801,6 +1885,8 @@ const AnswerRow = ({
     context.tools,
     context.results
   );
+  const found = webPagesOf(replies, turn.results);
+  const cited = citedAnswer(body, found, turn.live);
   const written = copyText !== "";
   const { last, ending, status } = answerStateOf(
     turn,
@@ -1833,13 +1919,15 @@ const AnswerRow = ({
           />
         ) : null}
         {thinking ? null : (
-          <AnswerBody
-            context={context}
-            ending={ending}
-            status={status}
-            text={body}
-            turn={turn}
-          />
+          <Citations value={cited.citations}>
+            <AnswerBody
+              cited={cited}
+              context={context}
+              ending={ending}
+              status={status}
+              turn={turn}
+            />
+          </Citations>
         )}
         {status === "error" ? (
           <AnswerFailure
@@ -1848,26 +1936,21 @@ const AnswerRow = ({
             onContinue={onContinue}
           />
         ) : null}
-        {written && status !== "error" ? (
-          <>
-            {!turn.live && (
-              <WebSources
-                body={body}
-                replies={replies}
-                results={context.results}
-              />
-            )}
-            {context.sources}
-          </>
-        ) : null}
+        {written && status !== "error" ? context.sources : null}
         {turn.forYou === undefined ? null : (
           <MessageAfter>{turn.forYou}</MessageAfter>
         )}
         <AnswerFoot
           at={last?.at}
-          copyText={status === "error" ? "" : copyText}
+          copyText={
+            status === "error" ? "" : withAddresses(copyText, found.ids)
+          }
           retry={retry}
-        />
+        >
+          {turn.live ? null : (
+            <WebSources citations={cited.citations} pages={found.pages} />
+          )}
+        </AnswerFoot>
       </MessageContent>
     </Message>
   );
@@ -2324,14 +2407,8 @@ export const ChatThread = ({
 }) => {
   const { t } = useLingui();
   const workingLabelOf = useWorkingLabel();
-  const results = resultsOf(messages);
   const { lastAnswer, answersLast, lastFailed } = lastAnswerOf(messages);
-  const { shown, doing, step, worked } = progressOf(
-    messages,
-    partial,
-    running,
-    results
-  );
+  const { shown, doing, step, worked } = progressOf(messages, partial, running);
   const file = readingFileOf({ doing, step, tools, messages });
   const answerThinking = useAnswerThinking(messages, running);
   // On the brain's atlas the dive plays an answer's thinking; anywhere else,
@@ -2413,7 +2490,7 @@ export const ChatThread = ({
       turn.replies.includes(lastAnswer);
     return {
       chatId,
-      results,
+      results: new Map(turn.results.map((result) => [result.callId, result])),
       sourceNames,
       recovered,
       held,
