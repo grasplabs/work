@@ -19,7 +19,6 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
@@ -32,7 +31,7 @@ import {
 } from "../format.ts";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { RunAssessments } from "./opportunity-assessments.tsx";
+import { OutcomeChanges } from "./opportunity-assessments.tsx";
 
 const styles = stylex.create({
   body: {
@@ -193,89 +192,10 @@ const VersionFigures = ({
   );
 };
 
-/** Where to improve the workflow, and tracking the version published since apart. */
-const Improve = ({
-  outcome,
-  current,
-  proposal,
-  changed,
-}: {
-  outcome: WorkflowOutcome;
-  current: boolean;
-  proposal: WorkflowProposal;
-  changed: () => void;
-}) => {
-  const { t } = useLingui();
-  const { busy, run, failure } = useCoreAction();
-  const { trackable, improved } = outcome;
-  const linked = outcome.linked.label ?? formatNumber(outcome.linked.version);
-  const later = trackable?.label ?? "";
-  const track = async (version: number) => {
-    const tracked = await run(async (session) => {
-      await session.opportunities.trackVersion({ ...proposal, version });
-      return true;
-    });
-    if (tracked === true) {
-      changed();
-    }
-  };
-  return (
-    <SidePanelSection card={false} title={t`Improve the workflow`}>
-      <div {...stylex.props(styles.body)}>
-        <Text size="sm">
-          <Trans>
-            Open the workflow to look at its runs, change its steps and publish
-            a new version.
-          </Trans>
-        </Text>
-        <Button asChild size="sm" style={styles.action} variant="outline">
-          <Link
-            params={{ workflow: outcome.workflowId }}
-            to="/workflows/$workflow"
-          >
-            <Trans>Open the workflow</Trans>
-          </Link>
-        </Button>
-        {trackable === null && improved === null ? (
-          <Text size="sm" color="muted">
-            <Trans>
-              Once you publish an improved version, you can track its runs here
-              apart from version {linked}.
-            </Trans>
-          </Text>
-        ) : null}
-        {trackable === null ? null : (
-          <>
-            <Text size="sm">
-              <Trans>
-                Version {later} is published. Track it to count its runs apart
-                from version {linked}. You can do this once, and the figures so
-                far stay as they are.
-              </Trans>
-            </Text>
-            <Button
-              size="sm"
-              style={styles.action}
-              type="button"
-              disabled={busy || !current}
-              onClick={() => {
-                void track(trackable.version);
-              }}
-            >
-              <Trans>Track version {later}</Trans>
-            </Button>
-          </>
-        )}
-        <ErrorText>{failure}</ErrorText>
-      </div>
-    </SidePanelSection>
-  );
-};
-
 /**
  * The linked workflow's figures, and the changes made to them. `current`
  * is false while `outcome` is read again after `changes`, the count of
- * changes made here, which the run assessments read their page again by.
+ * changes made here, which the page of runs is read again by too.
  */
 const Measured = ({
   outcome,
@@ -309,13 +229,7 @@ const Measured = ({
           figures={outcome.improved}
         />
       )}
-      <Improve
-        outcome={outcome}
-        current={current}
-        proposal={proposal}
-        changed={changed}
-      />
-      <RunAssessments
+      <OutcomeChanges
         outcome={outcome}
         current={current}
         changes={changes}
@@ -426,8 +340,8 @@ const LinkWorkflow = ({
  * Read counts only for the open proposal, never for the whole list. Each
  * change made here (`changes`) reads the outcome again under a key of its
  * own, the one before held only for the same evidence and shut until the
- * read lands (`current`), as the run assessments read their page again: no
- * control opens on one read while the other is still under way.
+ * read lands (`current`), as the page of runs is read again: no control
+ * opens on one read while the other is still under way.
  */
 const WorkflowFigures = ({
   opportunity,

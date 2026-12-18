@@ -5405,6 +5405,7 @@ msgstr "Ne peut pas être affiché pour le moment."
 #: src/brain/interview-teams.tsx
 #: src/brain/memory-document.tsx
 #: src/brain/memory-share.tsx
+#: src/brain/opportunity-assessments.tsx
 #: src/brain/organize-spaces-dialog.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/upload-files-dialog.tsx
@@ -12448,7 +12449,7 @@ msgstr "Important"
 msgid "Imported rows into a table of an App"
 msgstr "A importé des lignes dans une table d’une application"
 
-#: src/brain/opportunity-figures.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Improve the workflow"
 msgstr "Améliorer le workflow"
 
@@ -16839,7 +16840,7 @@ msgstr "Une fois que l’équipe de Grasp a planifié le jour avec vous"
 msgid "Once it has a version, it can be copied."
 msgstr "Dès qu'elle a une version, elle peut être copiée."
 
-#: src/brain/opportunity-figures.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Once you publish an improved version, you can track its runs here apart from version {linked}."
 msgstr "Une fois une version améliorée publiée, vous pourrez suivre ses exécutions ici séparément de la version {linked}."
 
@@ -17265,11 +17266,11 @@ msgstr "Ouvrir l’onboarding"
 msgid "Open the run"
 msgstr "Ouvrir l'exécution"
 
-#: src/brain/opportunity-figures.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Open the workflow"
 msgstr "Ouvrir le workflow"
 
-#: src/brain/opportunity-figures.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Open the workflow to look at its runs, change its steps and publish a new version."
 msgstr "Ouvrez le workflow pour consulter ses exécutions, modifier ses étapes et publier une nouvelle version."
 
@@ -20353,6 +20354,10 @@ msgstr "se font d’elles-mêmes"
 msgid "Run outreach across LinkedIn, email, and calls"
 msgstr "Prospecter par LinkedIn, e-mail et téléphone"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Run started {started}: {reason}"
+msgstr "Exécution lancée le {started} : {reason}"
+
 #: src/connections/descriptions.ts
 msgid "Run workflows, assign tasks, and see where each one stands"
 msgstr "Lancer des processus, attribuer des tâches et voir leur avancement"
@@ -20598,6 +20603,10 @@ msgstr "Enregistrer d'abord"
 #: src/apps/app-own-link.tsx
 msgid "Save link"
 msgstr "Enregistrer le lien"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Save or cancel the run assessment you’re editing to track version {later}."
+msgstr "Enregistrez ou annulez l’évaluation en cours de modification pour suivre la version {later}."
 
 #: src/brain/run-bookmark.tsx
 msgid "Save privately"
@@ -26858,7 +26867,7 @@ msgstr "Suivre les tickets d'assistance de Slack et Teams"
 msgid "Track time, tasks, and timesheets"
 msgstr "Suivre temps, tâches et feuilles de temps"
 
-#: src/brain/opportunity-figures.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Track version {later}"
 msgstr "Suivre la version {later}"
 
@@ -27674,7 +27683,7 @@ msgstr "Vérifié jusqu'à {entries}"
 msgid "Version"
 msgstr "Version"
 
-#: src/brain/opportunity-figures.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Version {later} is published. Track it to count its runs apart from version {linked}. You can do this once, and the figures so far stay as they are."
 msgstr "La version {later} est publiée. Suivez-la pour compter ses exécutions séparément de la version {linked}. Vous ne pouvez le faire qu’une fois, et les chiffres obtenus jusqu’ici restent tels quels."
 
@@ -30135,10 +30144,6 @@ msgstr "Les horaires de votre réponse n’ont pas pu être vérifiés dans votr
 #: src/workflows/workflow-flow.tsx
 msgid "Your change didn't go through"
 msgstr "Votre modification n’a pas été appliquée"
-
-#: src/brain/opportunity-assessments.tsx
-msgid "Your change to the run started {started} didn’t go through. {reason}"
-msgstr "Votre modification de l’exécution démarrée le {started} n’a pas abouti. {reason}"
 
 #: src/pages/page-frame.tsx
 msgid "Your changes are coming…"

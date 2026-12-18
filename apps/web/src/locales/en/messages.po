@@ -5405,6 +5405,7 @@ msgstr "Can't be shown right now."
 #: src/brain/interview-teams.tsx
 #: src/brain/memory-document.tsx
 #: src/brain/memory-share.tsx
+#: src/brain/opportunity-assessments.tsx
 #: src/brain/organize-spaces-dialog.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/upload-files-dialog.tsx
@@ -12448,7 +12449,7 @@ msgstr "Important"
 msgid "Imported rows into a table of an App"
 msgstr "Imported rows into a table of an App"
 
-#: src/brain/opportunity-figures.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Improve the workflow"
 msgstr "Improve the workflow"
 
@@ -16839,7 +16840,7 @@ msgstr "Once Grasp’s team has planned the day with you"
 msgid "Once it has a version, it can be copied."
 msgstr "Once it has a version, it can be copied."
 
-#: src/brain/opportunity-figures.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Once you publish an improved version, you can track its runs here apart from version {linked}."
 msgstr "Once you publish an improved version, you can track its runs here apart from version {linked}."
 
@@ -17265,11 +17266,11 @@ msgstr "Open the onboarding"
 msgid "Open the run"
 msgstr "Open the run"
 
-#: src/brain/opportunity-figures.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Open the workflow"
 msgstr "Open the workflow"
 
-#: src/brain/opportunity-figures.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Open the workflow to look at its runs, change its steps and publish a new version."
 msgstr "Open the workflow to look at its runs, change its steps and publish a new version."
 
@@ -20353,6 +20354,10 @@ msgstr "run on their own"
 msgid "Run outreach across LinkedIn, email, and calls"
 msgstr "Run outreach across LinkedIn, email, and calls"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Run started {started}: {reason}"
+msgstr "Run started {started}: {reason}"
+
 #: src/connections/descriptions.ts
 msgid "Run workflows, assign tasks, and see where each one stands"
 msgstr "Run workflows, assign tasks, and see where each one stands"
@@ -20598,6 +20603,10 @@ msgstr "Save first"
 #: src/apps/app-own-link.tsx
 msgid "Save link"
 msgstr "Save link"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Save or cancel the run assessment you’re editing to track version {later}."
+msgstr "Save or cancel the run assessment you’re editing to track version {later}."
 
 #: src/brain/run-bookmark.tsx
 msgid "Save privately"
@@ -26858,7 +26867,7 @@ msgstr "Track support tickets from Slack and Teams"
 msgid "Track time, tasks, and timesheets"
 msgstr "Track time, tasks, and timesheets"
 
-#: src/brain/opportunity-figures.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Track version {later}"
 msgstr "Track version {later}"
 
@@ -27674,7 +27683,7 @@ msgstr "Verified through {entries}"
 msgid "Version"
 msgstr "Version"
 
-#: src/brain/opportunity-figures.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Version {later} is published. Track it to count its runs apart from version {linked}. You can do this once, and the figures so far stay as they are."
 msgstr "Version {later} is published. Track it to count its runs apart from version {linked}. You can do this once, and the figures so far stay as they are."
 
@@ -30135,10 +30144,6 @@ msgstr "Your calendar couldn't be checked for the times in your reply. Try again
 #: src/workflows/workflow-flow.tsx
 msgid "Your change didn't go through"
 msgstr "Your change didn't go through"
-
-#: src/brain/opportunity-assessments.tsx
-msgid "Your change to the run started {started} didn’t go through. {reason}"
-msgstr "Your change to the run started {started} didn’t go through. {reason}"
 
 #: src/pages/page-frame.tsx
 msgid "Your changes are coming…"

@@ -40,6 +40,8 @@ import {
 
 import { forgetActiveChats } from "../chat/active-chat.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
+import { CoreDroppedError, droppedChangeText } from "../core-dropped-error.ts";
+import { formatDateTime } from "../format.ts";
 import { PageWithPanel } from "../frame/page-panel.tsx";
 import { Route } from "../routes/_shell.brain.opportunities.tsx";
 import { Route as brainRoute } from "../routes/_shell.brain.tsx";
@@ -210,6 +212,7 @@ const shown = async (
   const pages = gate();
   const outcomes = gate();
   let outcomeFails = false;
+  let dropsAnswer = false;
   /** Refuses a change made over a revision core no longer holds, as core does. */
   const holds = (runId: string, revision: string | null) => {
     const now = finished.find(({ id }) => id === runId)?.assessment;
@@ -249,6 +252,11 @@ const shown = async (
           ? { ...run, assessment: { revision: token, useful, minutes } }
           : run
       );
+      if (dropsAnswer) {
+        // Core made the change; the connection dropped before its answer.
+        dropsAnswer = false;
+        throw new CoreDroppedError(new Error("Peer closed WebSocket: 1006"));
+      }
     },
     withdrawAssessment: async (withdrawal: AssessmentWithdrawal) => {
       changes.push(withdrawal);
@@ -260,7 +268,7 @@ const shown = async (
     },
     trackVersion: async (tracking: VersionTracking) => {
       changes.push(tracking);
-      await Promise.resolve();
+      await answers.passed();
       if (measured !== null) {
         measured = {
           ...measured,
@@ -466,8 +474,12 @@ const shown = async (
         };
       }
     },
-    /** Holds core's answer to the next assessments until the returned release. */
+    /** Holds core's answer to the next changes until the returned release. */
     holdAnswers: answers.hold,
+    /** Drops the connection under the next assessment, after core made it. */
+    dropAnswer: () => {
+      dropsAnswer = true;
+    },
     /** Holds core's next pages of runs until the returned release. */
     holdPages: pages.hold,
     /** Holds core's next outcome reads until the returned release. */
@@ -562,6 +574,13 @@ const pressable = (): boolean[] =>
   ["Assess", "Older", "Newer"].map(
     (words) => button(words)?.disabled === false
   );
+
+/** The button tracking version 26.12.4. */
+const trackButton = (): HTMLButtonElement | undefined =>
+  button("Track version 26.12.4");
+
+/** Whether version 26.12.4 can be tracked. */
+const trackable = (): boolean => trackButton()?.disabled === false;
 
 /**
  * What of the run list can be pressed while a change is answered; then
@@ -1399,10 +1418,8 @@ describe("Opportunities", () => {
     press("Save assessment");
     await settle();
     const refusedSays = () =>
-      (
-        sidePanel()?.textContent.match(/didn’t go through\. The workflow/gu) ??
-        []
-      ).length;
+      (sidePanel()?.textContent.match(/Run started .+?: The workflow/gu) ?? [])
+        .length;
     const refused = {
       says: refusedSays(),
       run2: runShown("run-2"),
@@ -1425,6 +1442,208 @@ describe("Opportunities", () => {
         ],
       },
       older: { says: 0, run2: { form: false, refused: false } },
+    });
+  });
+
+  it("says which run a change whose answer dropped was for, and that it may have gone through, once the read after it moved the run off the page", async () => {
+    const { measure, dropAnswer, changes } = await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+    ]);
+    measure(linkedOutcome(), [
+      finishedRun("run-1"),
+      finishedRun("run-2", {
+        revision: "theirs-1",
+        useful: true,
+        minutes: null,
+      }),
+      finishedRun("run-3"),
+    ]);
+    openRowNamed("Closing the month");
+    await settle();
+    press("Correct");
+    await settle();
+    // A newer run finishes meanwhile; core makes the change, but its answer
+    // never arrives.
+    measure(linkedOutcome(), [
+      finishedRun("run-0"),
+      finishedRun("run-1"),
+      finishedRun("run-2", {
+        revision: "theirs-1",
+        useful: true,
+        minutes: null,
+      }),
+      finishedRun("run-3"),
+    ]);
+    dropAnswer();
+    press("Save assessment");
+    await settle();
+    const text = sidePanel()?.textContent ?? "";
+    expect({
+      says: text.includes(
+        `Run started ${formatDateTime("2026-12-02T10:00:00Z")}: ${droppedChangeText()}`
+      ),
+      saysFailed: text.includes("didn’t go through"),
+      run2: runShown("run-2"),
+      sent: changes.length,
+    }).toStrictEqual({
+      says: true,
+      saysFailed: false,
+      run2: { form: false, refused: false },
+      sent: 1,
+    });
+  });
+
+  it("keeps Track shut while an assessment is answered and until both reads after it land, in either order", async () => {
+    const { measure, holdAnswers, holdPages, holdOutcomes, changes } =
+      await shown([
+        proposed(1, "closing the month", "workflow", 9, {
+          drawingSource: "source-1",
+        }),
+      ]);
+    measure(
+      linkedOutcome({ trackable: { version: 4, label: "26.12.4" } }),
+      threeRuns({ revision: "theirs-1", useful: true, minutes: null })
+    );
+    openRowNamed("Closing the month");
+    await settle();
+    press("Correct");
+    await settle();
+    const releaseAnswer = holdAnswers();
+    press("Save assessment");
+    await settle();
+    const answered = trackable();
+    let releasePages = holdPages();
+    let releaseOutcomes = holdOutcomes();
+    releaseAnswer();
+    await settle();
+    const bothRead = trackable();
+    releaseOutcomes();
+    await settle();
+    const pageRead = trackable();
+    press("Track version 26.12.4");
+    await settle();
+    releasePages();
+    await settle();
+    const firstLanded = trackable();
+
+    press("Correct");
+    await settle();
+    releasePages = holdPages();
+    releaseOutcomes = holdOutcomes();
+    press("Save assessment");
+    await settle();
+    releasePages();
+    await settle();
+    const outcomeRead = trackable();
+    press("Track version 26.12.4");
+    await settle();
+    releaseOutcomes();
+    await settle();
+    expect({
+      answered,
+      bothRead,
+      pageRead,
+      firstLanded,
+      outcomeRead,
+      bothLanded: trackable(),
+      sent: changes.map((each) => ("version" in each ? "track" : "assess")),
+    }).toStrictEqual({
+      answered: false,
+      bothRead: false,
+      pageRead: false,
+      firstLanded: true,
+      outcomeRead: false,
+      bothLanded: true,
+      sent: ["assess", "assess"],
+    });
+  });
+
+  it("tracks a version only with no run's form open, keeping its draft, and keeps every run shut while tracking is answered", async () => {
+    const { measure, holdAnswers, changes } = await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+    ]);
+    const tracking = linkedOutcome({
+      trackable: { version: 4, label: "26.12.4" },
+    });
+    measure(
+      tracking,
+      threeRuns({ revision: "theirs-1", useful: true, minutes: null })
+    );
+    openRowNamed("Closing the month");
+    await settle();
+    // The last run on the page, which a newer run would push off it.
+    press("Assess");
+    await settle();
+    const [manual] =
+      sidePanel()?.querySelectorAll<HTMLInputElement>(
+        '[data-slot="field"] input:not([type="hidden"])'
+      ) ?? [];
+    typeInto(manual, "30");
+    await settle();
+    measure(tracking, [
+      finishedRun("run-0"),
+      ...threeRuns({ revision: "theirs-1", useful: true, minutes: null }),
+    ]);
+    const says = () =>
+      sidePanel()?.textContent.includes(
+        "Save or cancel the run assessment you’re editing to track version 26.12.4."
+      ) ?? false;
+    press("Track version 26.12.4");
+    await settle();
+    const editing = {
+      track: trackButton()?.disabled,
+      says: says(),
+      draft: manual?.value,
+      sent: changes.length,
+    };
+    press("Cancel");
+    await settle();
+    const cancelled = {
+      form: runShown("run-2").form,
+      track: trackButton()?.disabled,
+      says: says(),
+    };
+    const release = holdAnswers();
+    press("Track version 26.12.4");
+    await settle();
+    const whileTracked = ["Correct", "Assess", "Older"].map(
+      (words) => button(words)?.disabled === false
+    );
+    press("Assess");
+    await settle();
+    const opened = runShown("run-0").form || runShown("run-2").form;
+    release();
+    await settle();
+    expect({
+      editing,
+      cancelled,
+      whileTracked,
+      opened,
+      tracked: {
+        shown: sidePanel()?.textContent.includes("Runs after improving"),
+        track: trackButton(),
+        runs: [
+          ...(sidePanel()?.querySelectorAll('a[href*="/runs/"]') ?? []),
+        ].map((each) => each.getAttribute("href")),
+      },
+      back: pressable(),
+      sent: changes,
+    }).toStrictEqual({
+      editing: { track: true, says: true, draft: "30", sent: 0 },
+      cancelled: { form: false, track: false, says: false },
+      whileTracked: [false, false, false],
+      opened: false,
+      tracked: {
+        shown: true,
+        track: undefined,
+        runs: ["/workflows/month/runs/run-0", "/workflows/month/runs/run-1"],
+      },
+      back: [true, true, false],
+      sent: [{ routine: "work-1", drawingSource: "source-1", version: 4 }],
     });
   });
 
