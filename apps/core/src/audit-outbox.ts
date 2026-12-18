@@ -254,47 +254,32 @@ const parseStored = (stored: string): AuditEvent | undefined => {
 };
 
 /**
- * The `audit.gap` that records rows a drain moves out of an outbox for one
- * reason: identifiers only, their row IDs as provenance, with the reason
- * and how many (the rejected table keeps their content). Its ID and time
- * come from the rows themselves, so a drain that stops before moving them
- * and runs again makes the same event, which the log keeps once.
- * `undefined` when there are none.
+ * One gap per rejected row. If the drain stops after logging the gap,
+ * the next batch can include other rows. Only the row itself determines
+ * the gap's ID and time, so the log still records it once.
  */
 const gapFor = async (
   outbox: Outbox["name"],
   reason: OutboxRejected["reason"],
-  rows: readonly OutboxedAuditEvent[]
-): Promise<AuditEvent | undefined> => {
-  if (rows.length === 0) {
-    return undefined;
-  }
+  { id, event, createdAt }: OutboxedAuditEvent
+): Promise<AuditEvent> => {
   const hash = await sha256Hex(
-    JSON.stringify([
-      "audit.gap",
-      outbox,
-      reason,
-      rows.map(({ id, event, createdAt }) => [id, createdAt, event]),
-    ])
+    JSON.stringify(["audit.gap", outbox, reason, [[id, createdAt, event]]])
   );
-  const event = createAuditEvent(
+  const gap = createAuditEvent(
     {
       actor: { type: "system" },
       action: "audit.gap",
       // A row ID too long to name is still counted.
-      provenance: rows
-        .map(({ id }) => id)
-        .filter((id) => identifierSchema.safeParse(id).success),
-      detail: { outbox, reason, count: rows.length },
+      provenance: identifierSchema.safeParse(id).success ? [id] : [],
+      detail: { outbox, reason, count: 1 },
     },
     "core"
   );
   return {
-    ...event,
+    ...gap,
     id: uuidFromHash(hash),
-    at: new Date(
-      Math.max(...rows.map(({ createdAt }) => createdAt))
-    ).toISOString(),
+    at: new Date(createdAt).toISOString(),
   };
 };
 
@@ -394,19 +379,13 @@ const drainBatch = async (
     );
   }
   // The chain records what leaves it out before it is moved aside.
-  const gaps = await Promise.all(
-    auditRejectReasons.map(
-      async (reason) =>
-        await gapFor(
-          outbox.name,
-          reason,
-          rejected.filter((row) => row.reason === reason).map(({ row }) => row)
-        )
-    )
-  );
-  const recorded = gaps.filter((gap) => gap !== undefined);
-  if (recorded.length > 0) {
-    await auditLog(env).append(recorded);
+  if (rejected.length > 0) {
+    const gaps = await Promise.all(
+      rejected.map(
+        async ({ reason, row }) => await gapFor(outbox.name, reason, row)
+      )
+    );
+    await auditLog(env).append(gaps);
   }
   // Held rows alone settle nothing.
   if (rowOf.size + rejected.length > 0) {

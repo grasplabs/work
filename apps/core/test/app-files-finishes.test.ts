@@ -288,7 +288,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
       left,
       leftAgain,
       rejected,
-      // Named by one gap, or by one a drain each, whichever took them.
+      // Each rejected row has its own gap, even if its ID was reused.
       gapped: gaps.flatMap(({ provenance }) => provenance).toSorted(),
       gapReasons: gaps.map(({ detail }) => detail.reason),
       kept: logged.filter(({ id }) => id === kept).length,
@@ -303,7 +303,7 @@ describe("an App's files", { timeout: 120_000 }, () => {
         { id: broken, event: changed.event, reason: "refused", createdAt: 5 },
       ],
       gapped: [older, broken, broken].toSorted(),
-      gapReasons: gaps.map(() => "refused"),
+      gapReasons: ["refused", "refused", "refused"],
       kept: 1,
       named: 1,
     });

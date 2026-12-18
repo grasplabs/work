@@ -297,12 +297,10 @@ describe("draining core's outbox", () => {
         event: texts[index],
         reason: "refused",
       })),
-      gaps: [
-        {
-          detail: { outbox: "core", reason: "refused", count: 3 },
-          provenance: ids,
-        },
-      ],
+      gaps: ids.map((id) => ({
+        detail: { outbox: "core", reason: "refused", count: 1 },
+        provenance: [id],
+      })),
     });
     await expect(auditLog(env).verify()).resolves.toMatchObject({ ok: true });
   });
@@ -325,7 +323,7 @@ describe("draining core's outbox", () => {
       kept: rejected.every(
         ({ event, reason }) => event === "not an event" && reason === "refused"
       ),
-      // One gap per batch, naming each row once, in order.
+      // One gap per row, in order across batches.
       gaps: gaps.map(({ detail }) => detail),
       named: gaps.flatMap(({ provenance }) => provenance),
       logged: logs
@@ -339,10 +337,10 @@ describe("draining core's outbox", () => {
       left: [],
       rejected: unreadable.length,
       kept: true,
-      gaps: [100, 100, 50].map((count) => ({
+      gaps: unreadable.map(() => ({
         outbox: "core",
         reason: "refused",
-        count,
+        count: 1,
       })),
       named: unreadable,
       logged: unreadable.length,
@@ -365,17 +363,27 @@ describe("draining core's outbox", () => {
       left: await waitingIn(env.DB, [unreadable]),
     };
 
+    // The next drain sees a different batch, including this later row.
+    const later = crypto.randomUUID();
+    await storeUnreadable([later]);
     await errorLogsDuring(runMinuteTasks);
+    const added = await gapsNaming([later]);
 
     expect({
       first: { gaps: first.gaps.length, left: first.left },
       gaps: await gapsNaming([unreadable]),
-      rejected: await rejectedWith([unreadable]),
+      added: added.map(({ provenance }) => provenance),
+      rejected: await rejectedWith([unreadable, later]),
     }).toStrictEqual({
       // Recorded, but the move didn't happen.
       first: { gaps: 1, left: [unreadable] },
       gaps: first.gaps,
-      rejected: [{ id: unreadable, event: "not an event", reason: "refused" }],
+      added: [[later]],
+      rejected: [unreadable, later].map((id) => ({
+        id,
+        event: "not an event",
+        reason: "refused",
+      })),
     });
   });
 
