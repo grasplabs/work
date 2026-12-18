@@ -1,6 +1,10 @@
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 
 import { captureGroupOf } from "./brain-next-origins.ts";
+import { isKeyPart } from "./chat-source-keys.ts";
+import { captureAllowances } from "./db/core/schema.ts";
 
 // The key of a source captured from a connection (GRA-1730,
 // connection-capture.ts): its connection, then a hash that names one item
@@ -59,6 +63,77 @@ export const captureIdOf = async (
   itemId: string
 ): Promise<string> =>
   `${captureGroupOf(connectionId).id}/${await sha256Hex(JSON.stringify([personId, action, itemId]))}`;
+
+/**
+ * The key a capture first kept under `first` (`captureIdOf`) is kept
+ * under in `generation` (capture-forgetting.ts): `first` itself in the
+ * first, then `<first>/<generation>`. Each is a key of its own, never the
+ * group of another (only the connection's is: `captureGroupOf`), so
+ * erasing one leaves the next free, and disconnecting the connection
+ * erases them all.
+ */
+export const captureKeyOf = (first: string, generation: number): string =>
+  generation === 0 ? first : `${first}/${generation}`;
+
+/** A capture key's connection, its first key, and its generation. */
+export interface CaptureKeyParts {
+  connectionId: string;
+  first: string;
+  generation: number;
+}
+
+/** Exactly `captureKeyOf`'s shape: a connection, a SHA-256, a generation past 0. */
+const captureKeyShape =
+  /^(?<connectionId>[^/]+)\/(?<hash>[0-9a-f]{64})(?:\/(?<generation>[1-9][0-9]{0,8}))?$/u;
+
+/**
+ * The parts of `id`, a capture's key as `captureKeyOf` makes it, or
+ * undefined for anything else: what a person names is read by this shape
+ * alone, so no other key, and no key of another kind, passes as one.
+ */
+export const captureKeyParts = (id: string): CaptureKeyParts | undefined => {
+  const { connectionId, hash, generation } =
+    captureKeyShape.exec(id)?.groups ?? {};
+  if (
+    connectionId === undefined ||
+    hash === undefined ||
+    !isKeyPart(connectionId)
+  ) {
+    return undefined;
+  }
+  return {
+    connectionId,
+    first: `${connectionId}/${hash}`,
+    generation: generation === undefined ? 0 : Number(generation),
+  };
+};
+
+/**
+ * The key a read core received at `readAt` of what `first` names
+ * (`captureIdOf`) is kept under now: its generation's
+ * (capture-forgetting.ts `allowCapture`), or undefined when the read came
+ * before its person chose to have it kept again, so a read under way while
+ * it was forgotten never lands in the generation that came after.
+ */
+export const captureIdAt = async (
+  env: Pick<Env, "DB">,
+  first: string,
+  readAt: Date
+): Promise<string | undefined> => {
+  const [allowed] = await drizzle(env.DB)
+    .select({
+      generation: captureAllowances.generation,
+      allowedAt: captureAllowances.allowedAt,
+    })
+    .from(captureAllowances)
+    .where(eq(captureAllowances.sourceId, first));
+  if (allowed === undefined) {
+    return first;
+  }
+  return readAt < allowed.allowedAt
+    ? undefined
+    : captureKeyOf(first, allowed.generation);
+};
 
 /**
  * The hash that names, for its whole audience, what was read through a

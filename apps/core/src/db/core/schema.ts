@@ -2753,6 +2753,31 @@ export const connectionBrainReads = sqliteTable(
 );
 
 /**
+ * A capture its person forgot and then chose to have kept again
+ * (capture-forgetting.ts): by the capture's first key (`source_id`,
+ * connection-capture-key.ts `captureIdOf`, `<connection>/<hash>`), the
+ * generation its reads are kept under now (each one up names a key never
+ * used, as every older one is erased for good) and when that was chosen
+ * (`allowed_at`): a read core received before it is kept nowhere. Hashes
+ * and IDs alone, never what was read. No row is generation 0. Gone with
+ * the person's erasure and with the connection's disconnect.
+ */
+export const captureAllowances = sqliteTable(
+  "capture_allowances",
+  {
+    sourceId: text("source_id").primaryKey(),
+    personId: text("person_id").notNull(),
+    connectionId: text("connection_id").notNull(),
+    generation: integer().notNull(),
+    allowedAt: timestamp("allowed_at").notNull(),
+  },
+  (table) => [
+    index("capture_allowances_person_idx").on(table.personId),
+    index("capture_allowances_connection_idx").on(table.connectionId),
+  ]
+);
+
+/**
  * The erasures of what the Brain kept from a shared connection
  * (shared-reads.ts, GRA-1831), one row per connection ever erased: the
  * generation the keys it keeps from now on are under (every older one is

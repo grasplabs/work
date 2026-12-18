@@ -387,6 +387,23 @@ export interface BrainSourcesApi {
    */
   deleteUpload: (uploadId: string) => Promise<void>;
   /**
+   * Forgets `source`, something the Brain kept from what their agent or
+   * run read through their own connection (a `capture` source): erases
+   * it for good, every version and what was learned from it, and keeps
+   * every later read of the same item out, until they choose otherwise
+   * (`allowCapture`). Safe to repeat. `brain.forget_missing` for anything
+   * else, alike.
+   */
+  forgetCapture: (source: BrainSourceRef) => Promise<void>;
+  /**
+   * Lets what their agent or run reads of a forgotten capture's item
+   * (`source`, as it was before they forgot it) be kept again from now on,
+   * while the connection is still their own and connected: nothing
+   * forgotten comes back, and no read from before now is kept. Safe to
+   * repeat. `brain.forget_missing`, alike, for anything else.
+   */
+  allowCapture: (source: BrainSourceRef) => Promise<void>;
+  /**
    * For an admin: a page of the uploads shared with a team or everyone,
    * newest first, after `after`, to erase one they may not read.
    */

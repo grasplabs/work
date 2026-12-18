@@ -260,6 +260,7 @@ export {
   erasePerson,
   eraseSource,
   eraseWriter,
+  ownCaptureKeyState,
   removeOwnSources,
   removeSharedSources,
   removeSource,

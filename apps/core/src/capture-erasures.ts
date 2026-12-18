@@ -3,6 +3,8 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorName, log } from "@grasp-os/shared/log";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 
 import { auditLog } from "./audit-log.ts";
 import { uuidFromHash } from "./audit-outbox.ts";
@@ -11,6 +13,7 @@ import { eraseCaptures } from "./brain-next-origins.ts";
 import { closeSyncOfDisconnect } from "./brain-sync.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
+import { captureAllowances } from "./db/core/schema.ts";
 import { eraseSharedReadsOfDisconnect } from "./shared-reads.ts";
 
 // A disconnected connection's captures (GRA-1827; the threat model and
@@ -147,11 +150,14 @@ const eraseEach = async (
           return undefined;
         }
         try {
-          return {
-            disconnect,
-            connectionId,
-            sources: await eraseCaptures(env, personId, connectionId),
-          };
+          const sources = await eraseCaptures(env, personId, connectionId);
+          // Which of its captures were chosen to be kept again
+          // (capture-forgetting.ts): their keys are closed with the group,
+          // and a new connection keys its own.
+          await drizzle(env.DB)
+            .delete(captureAllowances)
+            .where(eq(captureAllowances.connectionId, connectionId));
+          return { disconnect, connectionId, sources };
         } catch (error) {
           if (brainSourceErrors.codeOf(error) !== "brain.request_invalid") {
             throw error;
