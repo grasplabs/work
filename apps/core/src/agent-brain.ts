@@ -12,9 +12,10 @@ import type { BrainPack } from "@grasp-os/runtime/app";
 import {
   brainFoundValues,
   brainProducers,
-} from "@grasp-os/runtime/brain-operations";
+  brainRelationSideSchema,
+} from "@grasp-os/runtime/brain";
 import { delegateActorOf } from "@grasp-os/shared/audit";
-import { brainEntityKinds } from "@grasp-os/shared/brain-memories";
+import { entityKinds, identifierSchema } from "@grasp-os/shared/brain-code";
 import { brainQuestionMaxLength } from "@grasp-os/shared/brain-sources";
 import type { Json } from "@grasp-os/shared/json";
 import { z } from "zod";
@@ -375,7 +376,7 @@ const notFound = arr(str(), {
 /** An entity, as the model reads it. */
 const entity = obj({
   id: str(),
-  kind: oneOf(brainEntityKinds),
+  kind: oneOf(entityKinds),
   name: nullable(str()),
 });
 
@@ -401,8 +402,7 @@ const memory = obj(
  * an App's and a workflow's recall checks them, with the same refusal
  * (brain-recall.ts), so they read alike wherever they are asked.
  */
-const questionParameter = str();
-const budgetParameter = obj({ tokens: int() });
+const recallParameters = { question: str(), budget: obj({ tokens: int() }) };
 
 /** The model can also ask for matches that automatic recall left out. */
 const searchBrainCapability = defineCapability({
@@ -440,11 +440,7 @@ export const brainAgentApi: AgentApi = {
         'What your person may read that answers `question` (at most 2,000 characters), within `budget.tokens` (1 to 32,000), each with its source, version and place, best first. `asOf`, an ISO 8601 date-time with its offset, reads each source as it was then (for "on a day", that day\'s last millisecond).',
       // Open: what else a request names is refused as the Brain refuses it.
       parameters: obj(
-        {
-          question: questionParameter,
-          budget: budgetParameter,
-          asOf: opt(str()),
-        },
+        { ...recallParameters, asOf: opt(str()) },
         { open: true }
       ),
       returns: obj({
@@ -463,10 +459,7 @@ export const brainAgentApi: AgentApi = {
       callers: ["code"],
       description:
         "Who may know about `question`: the people whose uploads `tools.brainRecall` finds for it, as your person may read them, within `budget.tokens`, each with the one passage of theirs it found first; a person is named only while they are a member, and for a team's upload only while they are still in that team. Judge from the passage's text whether the person really knows about the topic before you name them: a passage that doesn't speak to the topic is no evidence, whatever its `found` says (`found` names only the first way recall found the passage, and a real match can say `\"stop words\"` while an unrelated one says `\"meaning\"`). Say only what the passage shows. People by name, never a ranking; someone whose passage didn't fit the budget isn't named.",
-      parameters: obj(
-        { question: questionParameter, budget: budgetParameter },
-        { open: true }
-      ),
+      parameters: obj(recallParameters, { open: true }),
       returns: obj({
         people: arr(obj({ id: str(), name: str(), passage: packItem })),
         notFound,
@@ -482,10 +475,15 @@ export const brainAgentApi: AgentApi = {
       description:
         "The entities it remembers things about (people, customers, projects and other things) that match: of a `kind`, by a whole `name` (case and accents aside), or an exact `identifier` (an email, or a reference such as `crm:ACME-1`); at least one. `next`, while more follow, is the `after` of the next page. In your person's own chat (in Grasp, or their direct message on a chat app), what their teams and the whole company may read, never what only they may; in a turn nobody started, what the whole company may read alone.",
       parameters: obj({
-        kind: opt(oneOf(brainEntityKinds)),
+        kind: opt(oneOf(entityKinds)),
         name: opt(str({ minLength: 1 })),
         identifier: opt(
-          obj({ type: oneOf(["email", "ref"]), value: str({ minLength: 1 }) })
+          obj({
+            type: oneOf(
+              identifierSchema.options.map(({ shape }) => shape.type.value)
+            ),
+            value: str({ minLength: 1 }),
+          })
         ),
         after: opt(str()),
       }),
@@ -513,7 +511,7 @@ export const brainAgentApi: AgentApi = {
           relations: arr(
             obj({
               attribute: nullable(str()),
-              side: oneOf(["about", "object"]),
+              side: oneOf(brainRelationSideSchema.options),
               other: entity,
               memory,
             })
