@@ -163,9 +163,12 @@ const styles = stylex.create({
     WebkitLineClamp: 5,
     color: colors.bodyForeground,
   },
-  // Its button, as quiet at rest as the actions beside it: full ink under a
-  // pointer, with the keyboard on it, and while its list is open.
+  // Its button, as quiet at rest as the actions beside it, its words as those
+  // of the line over the answer ("Thought for 13s"): full ink under a pointer,
+  // with the keyboard on it, and while its list is open.
   quiet: {
+    "--damsko-text-sm": font.textXs,
+    "--damsko-font-weight-medium": font.weightNormal,
     display: "contents",
     [ghostVars.ink]: {
       default: colors.mutedForeground,
@@ -173,6 +176,8 @@ const styles = stylex.create({
       ":hover": { default: null, [HOVER]: colors.foreground },
     },
   },
+  // Its icon, as light as those of the actions, which are fainter than muted words.
+  faint: { display: "inline-flex", opacity: 0.85 },
   // As wide as three or four names, and on a phone the window, as any popover.
   pages: {
     width: {
@@ -456,7 +461,9 @@ export const WebSources = ({
         <span {...stylex.props(styles.quiet)}>
           <PopoverTrigger asChild>
             <Button size="sm" variant="ghost">
-              <Icon icon={BookOpen02Icon} />
+              <span {...stylex.props(styles.faint)}>
+                <Icon icon={BookOpen02Icon} />
+              </span>
               {t`${plural(count, {
                 one: "Source (#)",
                 other: "Sources (#)",

@@ -45,7 +45,7 @@ import {
   RefreshCwIcon,
 } from "@grasp-os/ui/lib/icons";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
-import { font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { font, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -236,16 +236,20 @@ const styles = stylex.create({
     marginBlock: `calc(-1 * ${space["2"]})`,
   },
   // An answer's foot, as #2503's: its actions, then when it was given, on one line.
+  // Small throughout, as the line over the answer is.
   foot: {
+    "--damsko-control-sm": size.controlXs,
+    "--damsko-icon-sm": "0.875rem",
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
-    columnGap: space["3"],
+    // Where a finger presses, no button's target reaches into the next.
+    columnGap: { default: space["1"], [media.pointerCoarse]: space["3"] },
     rowGap: space["2"],
     minHeight: size.controlSm,
   },
   // When an answer was given, beside its actions.
-  beside: { alignSelf: "center" },
+  beside: { alignSelf: "center", marginInlineStart: space["2"] },
 });
 
 /** A text a tool call was given, by its field; an ellipsis while none has arrived. */
