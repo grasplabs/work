@@ -1,4 +1,4 @@
-import { webQueryMaxLength } from "@grasp-os/shared/capability";
+import { webQueriesMax, webQueryMaxLength } from "@grasp-os/shared/capability";
 
 /** A direct message on a chat platform can be personal too. */
 export const offersWebSearch = ({
@@ -275,4 +275,80 @@ export const queryGuard = (query: string, said: string) => {
     text
       .split("\n")
       .some((line) => matchesLine(line, unseen, options?.wholeFieldIsName));
+};
+
+export type QueryMatcher = (
+  text: string,
+  options?: { wholeFieldIsName?: boolean }
+) => boolean;
+
+/**
+ * Guards every query in a parallel batch before trimming, deduplicating
+ * case-insensitively and dispatching. Refuses the whole batch if any query
+ * would be refused, and merges unseen-term matchers into a single scan pass.
+ */
+export const batchQueryGuard = (
+  queries: readonly string[],
+  said: string
+): "refuse" | { queries: string[]; matches: "allow" | QueryMatcher } => {
+  if (queries.length === 0 || queries.length > webQueriesMax) {
+    return "refuse";
+  }
+  const matchers: QueryMatcher[] = [];
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of queries) {
+    const checked = queryGuard(raw, said);
+    if (checked === "refuse") {
+      return "refuse";
+    }
+    if (checked !== "allow") {
+      matchers.push(checked);
+    }
+    const query = raw.trim();
+    const key = query.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      normalized.push(query);
+    }
+  }
+  return {
+    queries: normalized,
+    matches:
+      matchers.length === 0
+        ? "allow"
+        : (text, options) => matchers.some((match) => match(text, options)),
+  };
+};
+
+const webSourceIdPattern = /^w(?<index>[1-9]\d*)$/u;
+
+/** Highest assigned short citation index (`wN`) and total source count in one tool result's details. */
+export const webSourcesProgress = (
+  details: unknown
+): { maxId: number; count: number } => {
+  if (
+    typeof details !== "object" ||
+    details === null ||
+    !("webSources" in details) ||
+    !Array.isArray(details.webSources)
+  ) {
+    return { maxId: 0, count: 0 };
+  }
+  const items: readonly unknown[] = details.webSources;
+  let maxId = 0;
+  for (const item of items) {
+    if (
+      typeof item === "object" &&
+      item !== null &&
+      "id" in item &&
+      typeof item.id === "string"
+    ) {
+      const index = webSourceIdPattern.exec(item.id)?.groups?.index;
+      if (index !== undefined) {
+        maxId = Math.max(maxId, Number(index));
+      }
+    }
+  }
+  return { maxId, count: items.length };
 };

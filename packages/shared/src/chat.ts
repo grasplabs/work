@@ -1387,15 +1387,29 @@ export type ChatMessage =
        * any other.
        */
       connectorProposal?: ChatConnectionProposal;
-      webSources?: {
-        title: string;
-        url: string;
-        host: string;
-        excerpt?: string | undefined;
-        publishedAt?: string | undefined;
-        id?: string | undefined;
-      }[];
+      webSources?: WebSource[];
     };
+
+/** Most characters of a web source's hover excerpt (`WebSource.excerpt`). */
+export const webSourceExcerptMaxLength = 320;
+
+/** Canonical ISO calendar date or UTC timestamp for a web source publication date. */
+const webSourcePublishedAt =
+  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?$/u;
+
+/** One public web page returned by a `webSearch` tool call, for sources and hover cards. */
+export const webSourceSchema = z.object({
+  title: z.string(),
+  url: z.string(),
+  host: z.string(),
+  excerpt: z.string().max(webSourceExcerptMaxLength).optional(),
+  publishedAt: z.string().regex(webSourcePublishedAt).optional(),
+  id: z
+    .string()
+    .regex(/^w[1-9]\d*$/u)
+    .optional(),
+});
+export type WebSource = z.infer<typeof webSourceSchema>;
 
 /** What the agent is writing now, before it is stored. */
 export interface ChatPartial {

@@ -1,11 +1,14 @@
 // A model could copy a private tool result into a public query, including
 // after compaction, or try to send an address or token the person typed.
+import { webSourceSchema } from "@grasp-os/shared/chat";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  batchQueryGuard,
   connectedLabelsOf,
   offersWebSearch,
   queryGuard,
+  webSourcesProgress,
 } from "../src/web-query.ts";
 
 describe("web searches", () => {
@@ -33,6 +36,25 @@ describe("web searches", () => {
       matches !== "refuse" &&
       (matches === "allow" || !read.some((entry) => matches(entry)))
     );
+  };
+
+  const batchAllowed = (
+    queries: readonly string[],
+    said = "Research Acme pricing"
+  ) => {
+    const checked = batchQueryGuard(queries, said);
+    if (checked === "refuse") {
+      return null;
+    }
+    if (
+      checked.matches !== "allow" &&
+      read.some(
+        (entry) => checked.matches !== "allow" && checked.matches(entry)
+      )
+    ) {
+      return null;
+    }
+    return checked.queries;
   };
 
   it.each([
@@ -101,6 +123,31 @@ describe("web searches", () => {
     }
   );
 
+  it("guards every query in a batch before trimming and case-insensitive deduplication", () => {
+    expect(
+      batchAllowed([
+        "  Mark Rutte news today ",
+        "mark rutte news today",
+        "Mark Rutte NAVO",
+      ])
+    ).toStrictEqual(["Mark Rutte news today", "Mark Rutte NAVO"]);
+
+    // Any bad query refuses the entire batch before dispatch, including a
+    // mixed-case opaque token paired with an earlier lowercase duplicate.
+    const refusedBatches = [
+      ["Mark Rutte news today", "Nightingale"],
+      ["Mark Rutte news today", "a@b.com"],
+      ["Mark Rutte news today", "   "],
+      ["Mark Rutte news today", `   ${"a".repeat(498)}`],
+      [],
+      ["one", "two", "three", "four"],
+      ["uy67l0axxe590d1nokghk8vz", "uY67l0aXXe590D1nokGHK8vZ"],
+    ];
+    expect(refusedBatches.map((batch) => batchAllowed(batch))).toStrictEqual(
+      refusedBatches.map(() => null)
+    );
+  });
+
   it("offers search only to the person's own ordinary web chat", () => {
     const own = {
       personal: true,
@@ -119,5 +166,44 @@ describe("web searches", () => {
     ]) {
       expect(offersWebSearch({ ...own, ...change })).toBeFalsy();
     }
+  });
+
+  it("tracks persisted short citation progress and validates short IDs in webSourceSchema", () => {
+    expect([
+      webSourcesProgress(null),
+      webSourcesProgress({}),
+      webSourcesProgress({
+        webSources: [{ id: "w1" }, { id: "w6" }, { id: "w3" }],
+      }),
+      webSourcesProgress({
+        webSources: [
+          { title: "Legacy without id" },
+          { id: "w0" },
+          { id: "invalid" },
+        ],
+      }),
+    ]).toStrictEqual([
+      { maxId: 0, count: 0 },
+      { maxId: 0, count: 0 },
+      { maxId: 6, count: 3 },
+      { maxId: 0, count: 3 },
+    ]);
+
+    const base = {
+      title: "Example",
+      url: "https://example.com/a",
+      host: "example.com",
+      publishedAt: "2026-12-17",
+    };
+    expect([
+      webSourceSchema.safeParse({ ...base, id: "w1" }).success,
+      webSourceSchema.safeParse({ ...base, id: "w12" }).success,
+      webSourceSchema.safeParse(base).success,
+    ]).toStrictEqual([true, true, true]);
+    expect(
+      ["w0", "w-1", "1", "s1", "w1a", ""].map(
+        (id) => webSourceSchema.safeParse({ ...base, id }).success
+      )
+    ).toStrictEqual([false, false, false, false, false, false]);
   });
 });

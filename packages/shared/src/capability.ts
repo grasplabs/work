@@ -449,16 +449,33 @@ export const verifyCapability = async (
 
 // Only a search in the actor's personal workspace. The tenant is fixed by
 // the gateway binding and its signing key. Never sign raw query text.
-const webContext = "grasp-os connect.web v1\n";
+const webContext = "grasp-os connect.web v2\n";
 const webLifetimeMs = 10_000;
 export const webQueryMaxLength = 500;
+export const webQueriesMax = 3;
+export const webFreshnessValues = ["day", "week", "month"] as const;
+export const webFreshnessSchema = z.enum(webFreshnessValues);
+export type WebFreshness = z.infer<typeof webFreshnessSchema>;
+
+const webQuerySchema = z.string().min(1).max(webQueryMaxLength).regex(/\S/u);
+
 export const webSearchRequestSchema = z.strictObject({
   actor: identifierSchema,
   agentId: identifierSchema,
   workspace: identifierSchema,
   chat: identifierSchema,
   policyRevision: identifierSchema,
-  query: z.string().min(1).max(webQueryMaxLength).regex(/\S/u),
+  queries: z
+    .array(webQuerySchema)
+    .min(1)
+    .max(webQueriesMax)
+    .refine(
+      (queries) =>
+        new Set(queries.map((query) => query.trim().toLowerCase())).size ===
+        queries.length,
+      "Duplicate queries"
+    ),
+  freshness: webFreshnessSchema.optional(),
   grant: z.string().min(1),
 });
 export type WebSearchRequest = z.infer<typeof webSearchRequestSchema>;
@@ -469,7 +486,8 @@ const webScope = async ({
   workspace,
   chat,
   policyRevision,
-  query,
+  queries,
+  freshness,
 }: WebSearchInput) => ({
   aud: "connect.web",
   operation: "web.search",
@@ -478,7 +496,12 @@ const webScope = async ({
   workspace,
   chat,
   policyRevision,
-  digest: await sha256Hex(JSON.stringify({ query })),
+  digest: await sha256Hex(
+    JSON.stringify({
+      queries,
+      ...(freshness === undefined ? {} : { freshness }),
+    })
+  ),
 });
 export const signWebGrant = async (
   secret: string,

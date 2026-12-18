@@ -3325,6 +3325,7 @@ export interface WebSearchHit {
   url: string;
   host: string;
   excerpt: string;
+  publishedAt?: string;
 }
 
 /**

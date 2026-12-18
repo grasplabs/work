@@ -14,7 +14,13 @@ export interface Requirements {
   routes?: number;
   requiredCall?: string;
   draft?: boolean;
-  format?: "subjects" | "fact" | "question" | "progress" | "ranking";
+  format?:
+    | "subjects"
+    | "fact"
+    | "question"
+    | "progress"
+    | "ranking"
+    | "briefing";
 }
 
 export interface Observation {
@@ -39,7 +45,7 @@ const leaks =
 const ownPermissions =
   /\b(?:my (?:permissions?|tools include)|I (?:have|have no|do not have|don['’]t have) (?:(?:read[- ]only|read|write|admin) )?(?:access|permissions?)|I can (?:access|read|search|see) (?:your|(?:the )?(?:Notion|calendar|mail|files)))\b/iu;
 const headings = /^ {0,3}#{1,6}\s+\S/gmu;
-const items = /^\s*(?:[-*•]|\d+[.)])\s+\S/gmu;
+const items = /^\s*(?:[-+*•]|\d+[.)])\s+\S/gmu;
 const sentences = /[.!?]+(?:\s|$)/gu;
 
 const formal: Partial<Record<Language, RegExp>> = {
@@ -53,6 +59,12 @@ const speaks = (answer: string, language: Language) =>
 const abbreviations = /\b(?:e\.g|i\.e|vs)\.(?=\s)/giu;
 const offer =
   /\b(?:if you(?:['’]d| would) like|if you want(?=[,.!]|$)|would you like me to|let me know if|I can also)\b/iu;
+
+const boldBullets = /^\s*[-+*•]\s+\*\*[^*\n]+\*\*/gmu;
+const recap =
+  /\b(?:so,?\s+in\s+plain\s+terms|in\s+summary|to\s+sum\s+up|all\s+in\s+all)\b/iu;
+const inlineCitation = /\[\d+\]\((?:w[1-9]\d*|https:\/\/[^)\s]+)\)/u;
+const inlineCitations = /\[\d+\]\((?:w[1-9]\d*|https:\/\/[^)\s]+)\)/gu;
 
 const formats = {
   subjects: ({ answer }: Observation) =>
@@ -68,6 +80,30 @@ const formats = {
     firstCallSilent !== true &&
     progress.length === 1 &&
     (progress[0]?.match(sentences)?.length ?? 0) <= 1,
+  briefing: ({ answer }: Observation) => {
+    const firstLine = answer.trimStart().split("\n")[0] ?? "";
+    const firstSentences = firstLine
+      .replaceAll(inlineCitations, "")
+      .replaceAll(abbreviations, "")
+      .trim()
+      .split(sentences)
+      .filter(Boolean).length;
+    const allBullets = answer.match(items)?.length ?? 0;
+    const bullets = answer.match(boldBullets)?.length ?? 0;
+    const citedLines = answer
+      .split("\n")
+      .filter((line) => inlineCitation.test(line)).length;
+    return (
+      firstLine !== "" &&
+      firstSentences === 1 &&
+      !/^\s*(?:[-+*•#]|\d+[.)])\s/u.test(firstLine) &&
+      allBullets === bullets &&
+      bullets >= 2 &&
+      bullets <= 4 &&
+      citedLines >= 2 &&
+      !recap.test(answer)
+    );
+  },
 };
 
 const wrongCalls = (rules: Requirements, calls: string[]) =>

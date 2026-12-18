@@ -15,6 +15,7 @@ import {
   chatPlanSchema,
   chatToolPreviewChars,
   scriptDescription,
+  webSourceSchema,
 } from "@grasp-os/shared/chat";
 import type {
   ChatAppPlanned,
@@ -111,9 +112,7 @@ const webPagesOf = (message: ToolResultMessage) => {
   }
   const pages = z
     .object({
-      webSources: z.array(
-        z.object({ title: z.string(), url: z.string(), host: z.string() })
-      ),
+      webSources: z.array(webSourceSchema),
     })
     .safeParse(message.details);
   return pages.success ? pages.data : {};
