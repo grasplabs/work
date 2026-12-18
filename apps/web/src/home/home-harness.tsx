@@ -838,15 +838,17 @@ export const openHome = async ({
   };
 };
 
-/** The button in `within` whose name is `name`: its label, else its words. */
-export const buttonIn = (
-  within: ParentNode,
-  name: string
-): HTMLButtonElement | undefined =>
-  [...within.querySelectorAll("button")].find(
-    (each) =>
-      (each.getAttribute("aria-label") ?? each.textContent.trim()) === name
-  );
+/** The one card or bundle shown beside the list: one looked at before may wait out of sight. */
+export const staged = (): HTMLElement => {
+  const cards = [
+    ...document.querySelectorAll<HTMLElement>("[data-home-item]"),
+  ].filter((card) => card.style.display !== "none");
+  const [card] = cards;
+  if (card === undefined || cards.length > 1) {
+    throw new Error(`${cards.length} cards shown`);
+  }
+  return card;
+};
 
 /** Presses `button` as a person does, and lets what it starts settle. */
 export const press = async (button: HTMLElement | undefined) => {
@@ -858,6 +860,25 @@ export const press = async (button: HTMLElement | undefined) => {
     await Promise.resolve();
   });
 };
+
+/** Shows the card or the bundle of the row of `id`, as a person does. */
+export const pickRow = async (id: string): Promise<HTMLElement> => {
+  await press(
+    document.querySelector<HTMLElement>(`[data-home-row="${id}"] a`) ??
+      undefined
+  );
+  return staged();
+};
+
+/** The button in `within` whose name is `name`: its label, else its words. */
+export const buttonIn = (
+  within: ParentNode,
+  name: string
+): HTMLButtonElement | undefined =>
+  [...within.querySelectorAll("button")].find(
+    (each) =>
+      (each.getAttribute("aria-label") ?? each.textContent.trim()) === name
+  );
 
 /** Opens a mail's rarer actions, as a person does, and gives the one called `name`. */
 export const rareAction = async (
@@ -888,18 +909,11 @@ export const homeMenu = async (name: string) => {
 /** What Home's greeting says waits, and the sidebar's count. */
 export const counts = () => {
   const text = document.body.textContent;
-  const many =
-    /(?<count>\d+) (?:things are waiting for you|emails need a reply|meetings coming up)\./u.exec(
-      text
-    );
+  const many = /(?<count>\d+) things are waiting for you\./u.exec(text);
   let home: number | undefined;
   if (many?.groups?.count !== undefined) {
     home = Number(many.groups.count);
-  } else if (
-    text.includes("One thing is waiting for you.") ||
-    text.includes("One email needs a reply.") ||
-    text.includes("You have one meeting coming up.")
-  ) {
+  } else if (text.includes("One thing is waiting for you.")) {
     home = 1;
   } else if (text.includes("You're all caught up.")) {
     home = 0;

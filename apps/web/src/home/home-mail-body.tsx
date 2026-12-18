@@ -6,7 +6,7 @@ import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState } from "react";
@@ -63,21 +63,6 @@ const styles = stylex.create({
     flexBasis: "14rem",
     minWidth: 0,
     gap: space["1"],
-  },
-  // Why core refused, on one line under what was pressed.
-  problem: {
-    margin: 0,
-    paddingBlockEnd: space["3"],
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    color: colors.destructive,
-  },
-  // With no reply over them, the actions are set apart by the card's own hairline.
-  bare: {
-    borderBlockStartWidth: size.hairline,
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
   },
 });
 
@@ -506,7 +491,7 @@ export const HomeMailBody = ({
           <FollowUps act={act} item={item} prepared={prepared} />
         </div>
       )}
-      <div {...stylex.props(layout.foot, draft === undefined && styles.bare)}>
+      <div {...stylex.props(layout.foot, draft === undefined && layout.ruled)}>
         <Answer
           anyway={canSendAnyway(act.refused)}
           busy={act.busy}
@@ -526,7 +511,10 @@ export const HomeMailBody = ({
         </div>
       </div>
       {problem === undefined ? null : (
-        <p role="alert" {...stylex.props(styles.problem, layout.edge)}>
+        <p
+          role="alert"
+          {...stylex.props(layout.under, layout.refused, layout.edge)}
+        >
           {problem}
         </p>
       )}

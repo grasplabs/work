@@ -2,21 +2,19 @@ import type {
   HeldStartItem,
   PermissionRequestItem,
 } from "@grasp-os/shared/waiting";
-import { Text } from "@grasp-os/ui/components/text";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 
 import { triggerStartOf } from "../activity/pending.tsx";
+import { formatTime, personName } from "../directory.ts";
 import type { Directory } from "../directory.ts";
 import { formatDateTime } from "../format.ts";
 import { JsonBlock } from "../inbox/json-block.tsx";
 import { RequestDetails } from "../inbox/request-details.tsx";
 import { HomeAnswers } from "./home-answers.tsx";
-import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
 import { HeldWriteBody } from "./home-held-write-body.tsx";
 import type { HomeItem } from "./home-items.ts";
-import { Details, useYesNo } from "./home-yes-no.tsx";
+import { ReasonWithDetails, useYesNo } from "./home-yes-no.tsx";
 
 // The body of something to approve: a held write (home-held-write-body.tsx),
 // a start an agent asked for, or a permission. Each yes names exactly what
@@ -47,16 +45,12 @@ const HeldStartBody = ({
   });
   const endsAt = formatDateTime(start.expiresAt);
   return (
-    <div {...stylex.props(cardStyles.parts)}>
-      <Text
-        color="muted"
-        size="sm"
-      >{t`Declined on its own at ${endsAt}.`}</Text>
-      <Details>
+    <>
+      <ReasonWithDetails why={t`Declined on its own at ${endsAt}.`}>
         <JsonBlock title={t`What it starts with`} value={start.args} />
-      </Details>
+      </ReasonWithDetails>
       <HomeAnswers act={act} answers={answers} />
-    </div>
+    </>
   );
 };
 
@@ -91,13 +85,15 @@ const RequestBody = ({
         ? t`Grant it`
         : t({ message: "Allow", context: "let a workflow's trigger start it" }),
   });
+  const requester = personName(directory, request.requestedBy);
+  const date = formatTime(request.requestedAt);
   return (
-    <div {...stylex.props(cardStyles.parts)}>
-      <Details>
+    <>
+      <ReasonWithDetails why={t`Asked by ${requester} on ${date}`}>
         <RequestDetails directory={directory} request={request} />
-      </Details>
+      </ReasonWithDetails>
       <HomeAnswers act={act} answers={answers} />
-    </div>
+    </>
   );
 };
 

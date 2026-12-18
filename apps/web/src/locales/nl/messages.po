@@ -1136,14 +1136,6 @@ msgstr "{max, plural, one {De grens van # teken is bereikt} other {De grens van 
 msgid "{max, plural, one {What was added was cut at the limit of # character} other {What was added was cut at the limit of # characters}}"
 msgstr "{max, plural, one {Wat erbij kwam, is afgekapt op de grens van # teken} other {Wat erbij kwam, is afgekapt op de grens van # tekens}}"
 
-#: src/home/home-greeting.tsx
-msgid "{meetings, plural, one {You have mail to answer and a meeting ahead.} other {You have mail to answer and meetings ahead.}}"
-msgstr "{meetings, plural, one {Je hebt mail te beantwoorden en nog een afspraak.} other {Je hebt mail te beantwoorden en nog afspraken.}}"
-
-#: src/home/home-greeting.tsx
-msgid "{meetings, plural, one {You have one meeting coming up.} other {You have # meetings coming up.}}"
-msgstr "{meetings, plural, one {Je hebt nog één afspraak.} other {Je hebt nog # afspraken.}}"
-
 #: src/brain/learned-section.tsx
 msgid "{memories, plural, one {# memory from an earlier version is no longer in this source.} other {# memories from earlier versions are no longer in this source.}}"
 msgstr "{memories, plural, one {# herinnering uit een eerdere versie staat niet meer in deze bron.} other {# herinneringen uit eerdere versies staan niet meer in deze bron.}}"
@@ -1654,10 +1646,6 @@ msgstr "{removed, plural, =0 {geen verwijderd} other {# verwijderd}}"
 #: src/frame/ui-words.tsx
 msgid "{removed} removed"
 msgstr "{removed} verwijderd"
-
-#: src/home/home-greeting.tsx
-msgid "{replies, plural, one {One email needs a reply.} other {# emails need a reply.}}"
-msgstr "{replies, plural, one {Eén mail wacht op je antwoord.} other {# mails wachten op je antwoord.}}"
 
 #: src/apps/app-settings.tsx
 #: src/connections/app/skills.tsx
@@ -3921,6 +3909,7 @@ msgstr "Antwoorden met een opmerking"
 
 #. Something that has not happened yet, on a timeline
 #: src/brain/brain.ts
+#: src/home/home-mail-words.ts
 msgid "Answered"
 msgstr "Beantwoord"
 
@@ -3928,10 +3917,6 @@ msgstr "Beantwoord"
 msgctxt "a question's step, on the Brain's list of questions"
 msgid "Answered"
 msgstr "Beantwoord"
-
-#: src/home/home-card-head.tsx
-msgid "Answered · {time}"
-msgstr "Beantwoord · {time}"
 
 #: src/brain/brain.ts
 msgid "Answered by"
@@ -4137,12 +4122,9 @@ msgstr "Goedkeuren wat {name} bereikt"
 #: src/chat/app-plan-card.tsx
 #: src/chat/approval-parts.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-mail-words.ts
 msgid "Approved"
 msgstr "Goedgekeurd"
-
-#: src/home/home-card-head.tsx
-msgid "Approved · {time}"
-msgstr "Goedgekeurd · {time}"
 
 #: src/activity/audit-words.ts
 msgid "Approved a page's code"
@@ -4568,7 +4550,7 @@ msgstr "Aangevraagd door {asker}"
 msgid "Asked by {asker} on {asked}"
 msgstr "Gevraagd door {asker} op {asked}"
 
-#: src/inbox/request-details.tsx
+#: src/home/home-action-body.tsx
 msgid "Asked by {requester} on {date}"
 msgstr "Gevraagd door {requester} op {date}"
 
@@ -5428,10 +5410,6 @@ msgstr "Annuleren: {what}"
 msgid "Cancelled"
 msgstr "Geannuleerd"
 
-#: src/home/home-page.tsx
-msgid "Cards"
-msgstr "Kaarten"
-
 #: src/settings/erasures.tsx
 msgid "Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an App wrote go when that App’s data is reset."
 msgstr "Kaarten over hen zonder het adres waarmee zij zich aanmeldden kunnen blijven. Kaarten uit documenten verdwijnen als een admin die documenten verwijdert, en kaarten die een App schreef als de gegevens van die App worden teruggezet."
@@ -6107,7 +6085,7 @@ msgstr "App controleren…"
 msgid "Checking whether Grasp can be reached"
 msgstr "Controleren of Grasp bereikbaar is"
 
-#: src/home/home-greeting.tsx
+#: src/home/home-corner.tsx
 msgid "Checking…"
 msgstr "Controleren…"
 
@@ -6776,7 +6754,7 @@ msgstr "Koppel een account om te kiezen wat Grasp mag doen."
 msgid "Connect an AI provider"
 msgstr "Koppel een AI-aanbieder"
 
-#: src/home/home-greeting.tsx
+#: src/home/home-corner.tsx
 msgid "Connect an AI provider in Settings first."
 msgstr "Koppel eerst een AI-provider in Instellingen."
 
@@ -7754,6 +7732,7 @@ msgstr "Afwijzen"
 #: src/brain/skill-doc-dialog.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
+#: src/home/home-mail-words.ts
 msgid "Declined"
 msgstr "Afgewezen"
 
@@ -7761,10 +7740,6 @@ msgstr "Afgewezen"
 msgctxt "an invitation's answer"
 msgid "Declined"
 msgstr "Afgewezen"
-
-#: src/home/home-card-head.tsx
-msgid "Declined · {time}"
-msgstr "Afgewezen · {time}"
 
 #: src/activity/audit-words.ts
 msgid "Declined a held action"
@@ -8112,6 +8087,7 @@ msgstr "Desktop"
 #: src/activity/audit-event.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
+#: src/home/home-held-write-body.tsx
 #: src/home/home-yes-no.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 #: src/settings/identity-card.tsx
@@ -8140,6 +8116,7 @@ msgstr "Details"
 
 #: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
+#: src/home/home-held-write-body.tsx
 msgid "Details · {more} more"
 msgstr "Details · nog {more}"
 
@@ -8157,11 +8134,13 @@ msgstr "Getoonde details"
 
 #: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
+#: src/home/home-held-write-body.tsx
 msgid "Details: {name}"
 msgstr "Details: {name}"
 
 #: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
+#: src/home/home-held-write-body.tsx
 msgid "Details: {name}, {more} more"
 msgstr "Details: {name}, nog {more}"
 
@@ -10190,8 +10169,8 @@ msgstr "Workflows filteren"
 msgid "Filter: {filtered}"
 msgstr "Filter: {filtered}"
 
+#: src/home/home-corner.tsx
 #: src/home/home-filtered.tsx
-#: src/home/home-tune.tsx
 msgid "Filtered by Grasp"
 msgstr "Gefilterd door Grasp"
 
@@ -11992,7 +11971,7 @@ msgstr "Home kon je overzicht dit keer niet maken. Probeer het over een minuut o
 msgid "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself."
 msgstr "Home gebruikt deze app niet meer. Zet hem aan in de voorkeuren voor Home, of doe het in de app zelf."
 
-#: src/home/home-tune.tsx
+#: src/home/home-corner.tsx
 msgid "Home menu"
 msgstr "Home-menu"
 
@@ -12401,7 +12380,6 @@ msgstr "In {team} via de directory."
 msgid "In {teams} documents"
 msgstr "In documenten van {teams}"
 
-#: src/home/home-card-tools.tsx
 #: src/home/home-mail-actions.tsx
 msgid "In an hour"
 msgstr "Over een uur"
@@ -13511,10 +13489,6 @@ msgstr "Weggelaten"
 msgid "Left out similar"
 msgstr "Vergelijkbare weggelaten"
 
-#: src/home/home-card-head.tsx
-msgid "Left out similar · {time}"
-msgstr "Vergelijkbare weggelaten · {time}"
-
 #: src/apps/release-controls.tsx
 msgid "Legal hold: {hold}"
 msgstr "Juridische bewaarplicht: {hold}"
@@ -13938,7 +13912,7 @@ msgstr "Londen"
 msgid "Look"
 msgstr "Uiterlijk"
 
-#: src/home/home-greeting.tsx
+#: src/home/home-corner.tsx
 msgctxt "Grasp checks the connected apps again"
 msgid "Look again"
 msgstr "Opnieuw kijken"
@@ -14403,10 +14377,6 @@ msgstr "Gemarkeerd als afgehandeld"
 #: src/home/home-mail-words.ts
 msgid "Marked done"
 msgstr "Afgevinkt"
-
-#: src/home/home-card-head.tsx
-msgid "Marked done · {time}"
-msgstr "Afgevinkt · {time}"
 
 #: src/home/home-card.tsx
 msgid "Marked done: {title}"
@@ -15124,10 +15094,6 @@ msgstr "Nieuwe ruimte"
 msgid "New table"
 msgstr "Nieuwe tabel"
 
-#: src/home/home-greeting.tsx
-msgid "New tasks appear here."
-msgstr "Nieuwe taken verschijnen hier."
-
 #: src/settings/teams.tsx
 msgid "New team"
 msgstr "Nieuw team"
@@ -15206,7 +15172,6 @@ msgctxt "what the Brain remembers about something"
 msgid "Next step"
 msgstr "Volgende stap"
 
-#: src/home/home-card-tools.tsx
 #: src/home/home-mail-actions.tsx
 msgid "Next week"
 msgstr "Volgende week"
@@ -24338,10 +24303,6 @@ msgstr "Het model wordt ingesteld voor de hele workflow, of door je organisatie.
 msgid "The model you chose for small tasks isn't available anymore, so Automatic is used. Choose another model, or keep Automatic."
 msgstr "Het model dat je voor kleine taken hebt gekozen is niet meer beschikbaar, dus wordt Automatisch gebruikt. Kies een ander model of houd Automatisch aan."
 
-#: src/home/home-greeting.tsx
-msgid "The most urgent comes first."
-msgstr "Het dringendste staat bovenaan."
-
 #: src/connections/connector-form.tsx
 msgid "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
 msgstr "De naam bevat een teken dat je niet ziet, zoals een spatie zonder breedte of een richtingsteken. Typ hem opnieuw in plaats van hem te plakken."
@@ -24966,7 +24927,6 @@ msgstr "Dit adres hoort bij iemand in je bedrijf of bij Grasp, dus het kan niet 
 msgid "This address can't be used. Use a public address that starts with https://."
 msgstr "Dit adres kan niet worden gebruikt. Gebruik een openbaar adres dat begint met https://."
 
-#: src/home/home-card-tools.tsx
 #: src/home/home-mail-actions.tsx
 msgid "This afternoon"
 msgstr "Vanmiddag"
@@ -26537,7 +26497,6 @@ msgstr "Verteld door het team dat het doet"
 msgid "Tomorrow {time}"
 msgstr "Morgen {time}"
 
-#: src/home/home-card-tools.tsx
 #: src/home/home-mail-actions.tsx
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
@@ -26880,7 +26839,7 @@ msgstr "Opnieuw proberen"
 msgid "Trying again…"
 msgstr "Opnieuw proberen…"
 
-#: src/home/home-tune.tsx
+#: src/home/home-corner.tsx
 msgctxt "opens Home's preferences"
 msgid "Tune Home"
 msgstr "Home afstemmen"
@@ -27029,7 +26988,6 @@ msgstr "Volgens je eerdere afspraak kun je ook alleen de audio verwijderen. Je i
 msgid "Undo"
 msgstr "Ongedaan maken"
 
-#: src/home/home-card-head.tsx
 #: src/home/home-mail-parts.tsx
 #: src/home/home-page.tsx
 msgctxt "puts a card set aside back on Home"
@@ -27283,6 +27241,7 @@ msgstr "Wordt geüpload…"
 msgid "Uploads shared with a team or everyone, which only an admin can erase."
 msgstr "Uploads die met een team of iedereen gedeeld zijn en die alleen een beheerder kan wissen."
 
+#: src/home/home-card-head.tsx
 #: src/home/home-list.tsx
 #: src/home/home-mail-parts.tsx
 msgid "Urgent"
@@ -29540,10 +29499,6 @@ msgstr "Gisteren"
 msgctxt "when a web page was published"
 msgid "Yesterday"
 msgstr "Gisteren"
-
-#: src/home/home-card-head.tsx
-msgid "yesterday {clock}"
-msgstr "gisteren {clock}"
 
 #: src/workflows/when-words.ts
 msgid "Yesterday {time}"

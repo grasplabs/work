@@ -2,7 +2,6 @@ import { visitedHosts } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
 import type { HeldWriteItem } from "@grasp-os/shared/waiting";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
-import { Card } from "@grasp-os/ui/components/card";
 import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import {
@@ -20,7 +19,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { DetailsToggle, SummaryList } from "../chat/approval-parts.tsx";
+import { SummaryList } from "../chat/approval-parts.tsx";
 import { draftOf } from "../chat/held-drafts.ts";
 import type { HeldDraft } from "../chat/held-drafts.ts";
 import { cutItems, cutOf, summaryOf } from "../chat/held-summary.ts";
@@ -39,6 +38,8 @@ import { HomeAnswers } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
+import { Reason } from "./home-mail-parts.tsx";
+import { layout, prose, surface } from "./home-mail-styles.ts";
 import { useYesNo } from "./home-yes-no.tsx";
 
 // A held write on Home: states in one plain line who wants to do what where,
@@ -50,7 +51,7 @@ import { useYesNo } from "./home-yes-no.tsx";
 // Confirming still waits until any cut-short field is viewed in full (useShown).
 
 const styles = stylex.create({
-  // Quiet inset frame for an email preview, matching the mail brief card.
+  // An email as it goes out, as a reply's envelope and letter stand.
   mailBox: {
     display: "flex",
     flexDirection: "column",
@@ -63,13 +64,15 @@ const styles = stylex.create({
     columnGap: space["3"],
     rowGap: space["1"],
     margin: 0,
-    padding: space["3"],
+    paddingBlock: space["3"],
+    paddingInline: space["4"],
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
   },
   mailBody: {
-    padding: space["3"],
+    paddingBlock: space["3"],
+    paddingInline: space["4"],
     borderBlockStartWidth: size.hairline,
     borderBlockStartStyle: "solid",
     borderBlockStartColor: colors.border,
@@ -83,14 +86,6 @@ const styles = stylex.create({
     overflowWrap: "anywhere",
     hyphens: "none",
   },
-  subject: {
-    margin: 0,
-    minWidth: 0,
-    color: colors.foreground,
-    fontWeight: font.weightMedium,
-    overflowWrap: "anywhere",
-    hyphens: "none",
-  },
   people: { display: "flex", flexWrap: "wrap", gap: space["1"] },
   person: {
     boxSizing: "border-box",
@@ -99,19 +94,9 @@ const styles = stylex.create({
     paddingBlock: `calc((${size.badgeLabelHeight} - ${font.textSmLine}) / 2)`,
     borderRadius: `calc(${size.badgeLabelHeight} / 2)`,
     backgroundColor: colors.badgeSecondary,
-    fontWeight: font.weightMedium,
     overflowWrap: "anywhere",
   },
-  text: {
-    margin: 0,
-    whiteSpace: "pre-wrap",
-    overflowWrap: "anywhere",
-    hyphens: "none",
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
-    color: colors.foreground,
-  },
+  text: { color: colors.foreground, hyphens: "none" },
   quietText: { color: colors.mutedForeground },
   moreLink: { marginInlineStart: space["1"] },
   // Structured icon-led rows for calendar events and tasks, matching draft-card.tsx.
@@ -126,7 +111,6 @@ const styles = stylex.create({
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    fontWeight: font.weightMedium,
     color: colors.foreground,
     overflowWrap: "anywhere",
   },
@@ -170,9 +154,8 @@ const styles = stylex.create({
     containerType: "inline-size",
     minWidth: 0,
   },
-  detailsToggle: {
-    alignSelf: "flex-start",
-  },
+  // Each part of what goes out, on the edge its words share.
+  part: { paddingBlock: space["3"], paddingInline: space["4"] },
 });
 
 /** Account named by `subject.source.account`, never parsed out of display labels. */
@@ -234,7 +217,7 @@ const CutText = ({
   const [all, setAll] = useState(false);
   const { start, cut } = cutOf(text);
   return (
-    <p {...stylex.props(styles.text, quiet && styles.quietText)}>
+    <p {...stylex.props(prose.text, styles.text, quiet && styles.quietText)}>
       {all || !cut ? text : `${start}…`}
       {cut ? (
         <Link asChild style={styles.moreLink}>
@@ -326,33 +309,31 @@ const DraftSubstance = ({
   const { t } = useLingui();
   if (draft.kind === "email") {
     return (
-      <Card padding="none" size="sm" variant="outline">
-        <div {...stylex.props(styles.mailBox)}>
-          <dl {...stylex.props(styles.mailHead)}>
-            <Addressees
-              name={t({ message: "To", context: "an email's field" })}
-              people={draft.to}
-            />
-            <Addressees
-              name={t({ message: "Cc", context: "an email's field" })}
-              people={draft.cc}
-            />
-            <Addressees
-              name={t({ message: "Bcc", context: "an email's field" })}
-              people={draft.bcc}
-            />
-            <div {...stylex.props(styles.field)}>
-              <dt {...stylex.props(styles.name)}>
-                {t({ message: "Subject", context: "an email's field" })}
-              </dt>
-              <dd {...stylex.props(styles.subject)}>{draft.subject}</dd>
-            </div>
-          </dl>
-          <div {...stylex.props(styles.mailBody)}>
-            <CutText onExpand={onExpandBody} text={draft.body} />
+      <div {...stylex.props(styles.mailBox)}>
+        <dl {...stylex.props(styles.mailHead)}>
+          <Addressees
+            name={t({ message: "To", context: "an email's field" })}
+            people={draft.to}
+          />
+          <Addressees
+            name={t({ message: "Cc", context: "an email's field" })}
+            people={draft.cc}
+          />
+          <Addressees
+            name={t({ message: "Bcc", context: "an email's field" })}
+            people={draft.bcc}
+          />
+          <div {...stylex.props(styles.field)}>
+            <dt {...stylex.props(styles.name)}>
+              {t({ message: "Subject", context: "an email's field" })}
+            </dt>
+            <dd {...stylex.props(styles.value)}>{draft.subject}</dd>
           </div>
+        </dl>
+        <div {...stylex.props(styles.mailBody)}>
+          <CutText onExpand={onExpandBody} text={draft.body} />
         </div>
-      </Card>
+      </div>
     );
   }
   if (draft.kind === "event") {
@@ -364,7 +345,7 @@ const DraftSubstance = ({
       now
     );
     return (
-      <div {...stylex.props(styles.eventStack)}>
+      <div {...stylex.props(styles.eventStack, styles.part)}>
         <p {...stylex.props(styles.eventTitle)}>{draft.title}</p>
         <ul {...stylex.props(styles.lines)}>
           <DetailLine icon={ClockIcon}>
@@ -411,7 +392,7 @@ const DraftSubstance = ({
   }
   const due = draft.due === undefined ? undefined : formatDue(draft.due, now);
   return (
-    <div {...stylex.props(styles.eventStack)}>
+    <div {...stylex.props(styles.eventStack, styles.part)}>
       <p {...stylex.props(styles.eventTitle)}>{draft.title}</p>
       {due === undefined ? null : (
         <ul {...stylex.props(styles.lines)}>
@@ -423,6 +404,60 @@ const DraftSubstance = ({
       {draft.notes === undefined ? null : (
         <div {...stylex.props(styles.notes)}>
           <CutText onExpand={onExpandBody} quiet text={draft.notes} />
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** What the write sends, as the tinted block that goes out in the person's name. */
+const GoesOut = ({
+  draft,
+  summary,
+  count,
+  attached,
+  onExpandBody,
+  onShowAll,
+}: {
+  draft: HeldDraft | undefined;
+  summary: Summary;
+  /** How many files go with it, and their names. */
+  count: number;
+  attached: string;
+  onExpandBody: () => void;
+  onShowAll: (key: string) => void;
+}) => {
+  const now = useMinute();
+  const hasRows = summary.rows.length > 0;
+  return (
+    <div {...stylex.props(surface.block, surface.outgoing, surface.inset)}>
+      {draft === undefined ? null : (
+        <DraftSubstance draft={draft} now={now} onExpandBody={onExpandBody} />
+      )}
+      {hasRows ? (
+        <div
+          {...stylex.props(
+            styles.summaryBox,
+            styles.part,
+            draft !== undefined && layout.ruled
+          )}
+        >
+          <SummaryList onShowAll={onShowAll} summary={summary} />
+        </div>
+      ) : null}
+      {count === 0 ? null : (
+        <div
+          {...stylex.props(
+            styles.part,
+            (draft !== undefined || hasRows) && layout.ruled
+          )}
+        >
+          <Text size="sm">
+            {plural(count, {
+              one: `It attaches one file: ${attached}.`,
+              other: `It attaches # files: ${attached}.`,
+            })}
+          </Text>
         </div>
       )}
     </div>
@@ -596,11 +631,9 @@ export const HeldWriteBody = ({
   const shown = useShown(action);
   const unreadableId = useId();
   const unseenId = useId();
-  const detailsId = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailsSeen, setDetailsSeen] = useState(false);
   const [expandedCuts, setExpandedCuts] = useState<string[]>([]);
-  const now = useMinute();
   const askedLine = useAskedLine(subject);
   const draft = draftOf(action);
   const shownByDraft = new Set(draft?.shown);
@@ -630,7 +663,6 @@ export const HeldWriteBody = ({
     },
     no: { kind: "heldWrite", id: action.id, verdict: "decline" },
     yesLabel: t`Confirm`,
-    yesFilled: true,
     heldBy,
   });
   const coveredBodyKey = coveredBodyKeyOf(action, shownByDraft);
@@ -643,73 +675,61 @@ export const HeldWriteBody = ({
   const heldText = needsDetails
     ? t`Part of what will be sent isn't shown here. Open Details to review all of it before you confirm.`
     : t`Part of what will be sent is cut short. Press Show more to read it all, or open Details, before you confirm.`;
+  const { more } = summary;
+  const name = item.title;
+  const goesOut = draft !== undefined || summary.rows.length > 0 || count > 0;
   return (
-    <div {...stylex.props(cardStyles.parts)}>
-      <Text color="muted" size="sm">
-        {askedLine}
-      </Text>
-      <HeldWarnings
-        action={action}
-        unreadable={unreadable}
-        unreadableId={unreadableId}
-      />
-      {draft === undefined ? null : (
-        <DraftSubstance
+    <>
+      <Reason
+        name={
+          more > 0 ? t`Details: ${name}, ${more} more` : t`Details: ${name}`
+        }
+        onToggle={() => {
+          if (!detailsOpen) {
+            setDetailsSeen(true);
+          }
+          setDetailsOpen(!detailsOpen);
+        }}
+        open={detailsOpen}
+        opener={more > 0 ? t`Details · ${more} more` : t`Details`}
+        panel={
+          <div {...stylex.props(cardStyles.parts, cardStyles.opened)}>
+            <HeldWriteDetails action={action} shown={shown} />
+          </div>
+        }
+        why={askedLine}
+      >
+        <HeldWarnings
+          action={action}
+          unreadable={unreadable}
+          unreadableId={unreadableId}
+        />
+        {endsAt === "" ? null : (
+          <Text
+            color="muted"
+            size="sm"
+          >{t`Declined on its own at ${endsAt}.`}</Text>
+        )}
+      </Reason>
+      {goesOut ? (
+        <GoesOut
+          attached={attached}
+          count={count}
           draft={draft}
-          now={now}
           onExpandBody={() => {
             setExpandedCuts((seen) => addSeen(seen, draftCutKey));
             if (coveredBodyKey !== undefined) {
               shown.onShowAll(coveredBodyKey);
             }
           }}
-        />
-      )}
-      {summary.rows.length === 0 ? null : (
-        <div {...stylex.props(styles.summaryBox)}>
-          <SummaryList
-            onShowAll={(key) => {
-              setExpandedCuts((seen) => addSeen(seen, `row:${key}`));
-              if (describedStringKeys.has(key)) {
-                shown.onShowAll(key);
-              }
-            }}
-            summary={summary}
-          />
-        </div>
-      )}
-      {count === 0 ? null : (
-        <Text size="sm">
-          {plural(count, {
-            one: `It attaches one file: ${attached}.`,
-            other: `It attaches # files: ${attached}.`,
-          })}
-        </Text>
-      )}
-      {endsAt === "" ? null : (
-        <Text
-          color="muted"
-          size="sm"
-        >{t`Declined on its own at ${endsAt}.`}</Text>
-      )}
-      <div {...stylex.props(styles.detailsToggle)}>
-        <DetailsToggle
-          controls={detailsId}
-          more={summary.more}
-          name={item.title}
-          onToggle={() => {
-            if (!detailsOpen) {
-              setDetailsSeen(true);
+          onShowAll={(key) => {
+            setExpandedCuts((seen) => addSeen(seen, `row:${key}`));
+            if (describedStringKeys.has(key)) {
+              shown.onShowAll(key);
             }
-            setDetailsOpen(!detailsOpen);
           }}
-          open={detailsOpen}
+          summary={summary}
         />
-      </div>
-      {detailsOpen ? (
-        <div id={detailsId} {...stylex.props(cardStyles.parts)}>
-          <HeldWriteDetails action={action} shown={shown} />
-        </div>
       ) : null}
       <HomeAnswers
         act={act}
@@ -719,7 +739,8 @@ export const HeldWriteBody = ({
             ? { id: unseenId, text: heldText }
             : undefined
         }
+        ruled={!goesOut}
       />
-    </div>
+    </>
   );
 };

@@ -130,30 +130,6 @@ export const openWaitingItems = (feed: WaitingFeed): WaitingItem[] =>
 export const countOpenHomeItems = (feed: WaitingFeed): number =>
   openWaitingItems(feed).length;
 
-/** Count the whole mail stack, but only actual replies and future meetings. */
-export const greetingCounts = (items: readonly WaitingItem[], now: Date) => {
-  let replies = 0;
-  let meetings = 0;
-  for (const item of items) {
-    if (item.kind !== "brief") {
-      continue;
-    }
-    const { entry } = item;
-    if (entry.kind === "reply") {
-      if (entry.card === "needs_reply") {
-        replies += 1;
-      }
-    } else if (
-      entry.myResponse !== "declined" &&
-      entry.at !== null &&
-      Date.parse(entry.at) > now.getTime()
-    ) {
-      meetings += 1;
-    }
-  }
-  return { open: items.length, replies, meetings };
-};
-
 /** One item on Home, from what it was made of. */
 const homeItemOf = (
   subject: WaitingItem,

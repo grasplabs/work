@@ -11,11 +11,11 @@ import {
   triggerStartOf,
 } from "../activity/pending.tsx";
 import type { PendingRequests } from "../activity/pending.tsx";
-import { formatTime, personName } from "../directory.ts";
+import { personName } from "../directory.ts";
 
 // What a permission request asks, in full, under a Home card's
-// Details, or on a trigger's ask to start its workflow: who asks, for
-// what, on what, and since when.
+// Details, or on a trigger's ask to start its workflow: for what and on
+// what. Who asked, and when, the card says over it.
 
 const styles = stylex.create({
   details: {
@@ -28,8 +28,8 @@ const styles = stylex.create({
 /**
  * What has to be read of a permission request before deciding it: the
  * name that tells it apart from its holder's other access (`binding`),
- * when a schedule next runs, the version of its App the grant trusts, and
- * who asked. A line with nothing to say is left out, and a trigger's name
+ * when a schedule next runs, and the version of its App the grant trusts.
+ * A line with nothing to say is left out, and a trigger's name
  * ("START") on its ask to start its workflow with it, as #2503 has it: its
  * title says it starts the workflow.
  */
@@ -44,7 +44,6 @@ export const RequestDetails = ({
   const nextRun = requestNextRun(request);
   const version = reviewedVersionText(request, directory);
   const requester = personName(directory, request.requestedBy);
-  const date = formatTime(request.requestedAt);
   return (
     <div {...stylex.props(styles.details)}>
       {triggerStartOf(request) === undefined ? (
@@ -67,11 +66,6 @@ export const RequestDetails = ({
           <Trans>Version to review: {version}</Trans>
         </Text>
       )}
-      <Text size="sm" color="muted">
-        <Trans>
-          Asked by {requester} on {date}
-        </Trans>
-      </Text>
       {request.requestedVia === null ? null : (
         <Text size="sm" color="muted">
           <Trans>asked for by the agent, in their chat</Trans>

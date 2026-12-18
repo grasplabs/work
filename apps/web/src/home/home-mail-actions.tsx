@@ -41,8 +41,8 @@ export interface MailSettle {
   muteFull: boolean;
 }
 
-/** When a mail that is put off comes back, as a menu's items. */
-const SnoozeItems = ({ onSnooze }: Pick<MailSettle, "onSnooze">) => {
+/** When what is put off comes back, as a menu's items. */
+export const SnoozeItems = ({ onSnooze }: Pick<MailSettle, "onSnooze">) => {
   const { t } = useLingui();
   const words = {
     inAnHour: t`In an hour`,
@@ -60,6 +60,32 @@ const SnoozeItems = ({ onSnooze }: Pick<MailSettle, "onSnooze">) => {
       {words[choice]}
     </DropdownMenuItem>
   ));
+};
+
+/** What has no room of its own at a card's foot, behind one icon. */
+export const MoreMenu = ({
+  busy,
+  children,
+}: {
+  busy: boolean;
+  children: ReactNode;
+}) => {
+  const { t } = useLingui();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          aria-label={t`More actions`}
+          disabled={busy}
+          size="icon-sm"
+          variant="ghost"
+        >
+          <Icon icon={EllipsisIcon} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">{children}</DropdownMenuContent>
+    </DropdownMenu>
+  );
 };
 
 /** What is rarely wanted: to talk the reply over in Grasp's chat, and to leave such mail out from now on. */
@@ -106,24 +132,9 @@ export const QuietActions = ({
   const dismiss =
     dismissLabel ??
     t({ message: "Dismiss", context: "a mail that needs nothing" });
-  const more = (children: ReactNode) => (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          aria-label={t`More actions`}
-          disabled={busy}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <Icon icon={EllipsisIcon} />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">{children}</DropdownMenuContent>
-    </DropdownMenu>
-  );
   if (narrow) {
-    return more(
-      <>
+    return (
+      <MoreMenu busy={busy}>
         <DropdownMenuGroup>
           <DropdownMenuLabel>{t`Snooze`}</DropdownMenuLabel>
           <SnoozeItems onSnooze={onSnooze} />
@@ -137,7 +148,7 @@ export const QuietActions = ({
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <RareItems onAsk={onAsk} settle={settle} />
-      </>
+      </MoreMenu>
     );
   }
   return (
@@ -178,7 +189,9 @@ export const QuietActions = ({
       >
         <Icon icon={CheckIcon} />
       </Button>
-      {more(<RareItems onAsk={onAsk} settle={settle} />)}
+      <MoreMenu busy={busy}>
+        <RareItems onAsk={onAsk} settle={settle} />
+      </MoreMenu>
     </>
   );
 };

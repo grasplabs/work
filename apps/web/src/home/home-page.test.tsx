@@ -28,9 +28,11 @@ import {
   closeHome,
   counts,
   openHome,
+  pickRow,
   press,
   rareAction,
   said,
+  staged,
 } from "./home-harness.tsx";
 
 // Home for every person, against core's feed of what waits faked at its
@@ -41,9 +43,9 @@ import {
 // by, naming its exact input, and why it waits said through a refusal; a
 // refusal said at the card's foot (beside Undo once it left), and pressed
 // again, tried again; Undo after a snooze or marking done, never after a
-// verdict; a card that left kept in its place, saying in a word what
-// became of it and when, its row ticked; one row the current one, that of
-// the card looked at; Ask in chat, which never takes the place of the
+// verdict; one card on the stage at a time, its row the current one, what
+// was typed in it kept while another is shown; a card that left kept in
+// its place, saying in a word what became of it, its row struck; Ask in chat, which never takes the place of the
 // person's draft but offers its question above it, and offers nothing
 // while the chat is off for want of an AI provider; the count Home says and the sidebar's, the same through
 // all of it; and a clear day, with what waits for later and Bring back.
@@ -69,23 +71,6 @@ const question: WaitingItem = {
   },
 };
 
-/** Noon `days` after the fixtures' day, by this machine's calendar, whatever its zone. */
-const localNoon = (days: number): string => {
-  const day = new Date(at);
-  return new Date(
-    day.getFullYear(),
-    day.getMonth(),
-    day.getDate() + days,
-    12
-  ).toISOString();
-};
-/** The fixtures' day, as Home writes a date on this machine's calendar. */
-const localDay = new Date(at).toLocaleDateString("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
-
 /** The chat's box, and the drafts it keeps: a chat's, and the person's next chat's. */
 const newChat = "new.chat";
 const draftKey = (chat: string): string => `grasp.chat.draft.user-1.${chat}`;
@@ -101,10 +86,10 @@ const statusSays = (text: string): boolean =>
     each.textContent.includes(text)
   );
 /** Accessible names of all buttons inside `within`, in DOM order. */
+const wordsOf = (button: HTMLElement): string =>
+  button.getAttribute("aria-label") ?? button.textContent.trim();
 const buttonNames = (within: ParentNode): string[] =>
-  [...within.querySelectorAll("button")].map(
-    (each) => each.getAttribute("aria-label") ?? each.textContent.trim()
-  );
+  [...within.querySelectorAll("button")].map(wordsOf);
 const chatBox = (): string =>
   document.querySelector('[role="textbox"]')?.textContent ?? "";
 /** Types `text` into the chat's box, in place of what it held, as a person would. */
@@ -158,39 +143,30 @@ const cardWith = (words: string): HTMLElement => {
   return card;
 };
 
-/** The card of item `id`. */
+/** The card of item `id`, which is the one on the stage. */
 const card = (id: string): HTMLElement => {
-  const found = [
-    ...document.querySelectorAll<HTMLElement>("[data-home-item]"),
-  ].find((each) => each.dataset.homeItem === id);
-  if (found === undefined) {
-    throw new Error(`No card ${id}`);
+  const shown = staged();
+  if (shown.dataset.homeItem !== id) {
+    throw new Error(`${shown.dataset.homeItem} is shown, not ${id}`);
   }
-  return found;
+  return shown;
 };
 
 /** The element whose id is `id`. */
 const byId = (id: string): Element | null =>
   document.querySelector(`[id="${id}"]`);
 
-/** What a card is named by: its title, and once it left, what became of it. */
-const nameOf = (id: string): string =>
-  (card(id).querySelector("section")?.getAttribute("aria-labelledby") ?? "")
-    .split(" ")
-    .map((each) => byId(each)?.textContent ?? "")
-    .join(" ");
+/** What the card on the stage is named by: its title, or the line it left. */
+const headingOf = (id: string): string =>
+  card(id).querySelector("h2")?.textContent ?? "";
 
-/** What a card's head says became of it. */
-const resultOf = (id: string): string => {
-  const ids = card(id)
-    .querySelector("section")
-    ?.getAttribute("aria-labelledby");
-  return byId(ids?.split(" ")[1] ?? "")?.textContent ?? "";
-};
-
-/** The mark by a card's title. */
+/** The mark of the line a card left. */
 const markOf = (id: string): string =>
-  card(id).querySelector("section > div > span > span")?.innerHTML ?? "";
+  card(id).querySelector("svg")?.outerHTML ?? "";
+
+/** Home's title and what it says under it. */
+const greeting = (): string | undefined =>
+  document.querySelector("h1")?.parentElement?.textContent;
 
 /** Whether `button` can't be pressed now. */
 const off = (button: HTMLButtonElement | undefined): boolean | undefined =>
@@ -308,11 +284,25 @@ const shutter = (): HTMLElement | null =>
 const shutterBubble = (): HTMLElement | null =>
   shutter()?.querySelector<HTMLElement>('[data-slot="shutter-bubble"]') ?? null;
 
-/** The cards, by their items, in the order Home shows them. */
-const order = () =>
-  [...document.querySelectorAll<HTMLElement>("[data-home-item]")].map(
-    (each) => each.dataset.homeItem
+/** The item whose card is on the stage; none on a clear day. */
+const stagedId = (): string | undefined =>
+  document.querySelector("[data-home-item]") === null
+    ? undefined
+    : staged().dataset.homeItem;
+
+/** Whether Confirm is held before and after what it waits for is pressed. */
+const released = async (item: WaitingItem, opener: "Show more" | "Details") => {
+  const shownCard = await pickRow(item.id);
+  const before = off(buttonIn(shownCard, "Confirm"));
+  await press(
+    [...shownCard.querySelectorAll("button")].find((each) =>
+      opener === "Details"
+        ? (each.getAttribute("aria-label") ?? "").startsWith("Details:")
+        : wordsOf(each) === opener
+    )
   );
+  return [before, off(buttonIn(shownCard, "Confirm"))];
+};
 
 const writeAnswer = async (text: string) => {
   const box = card(question.id).querySelector("textarea");
@@ -556,12 +546,12 @@ describe("Home", () => {
       apps: connectors,
     });
     await untilMoreApps();
-    // The card stands where it is read: under the list, before the cards.
-    const reading = [
+    // It stands where it is read: under the list, before the stage.
+    const read = [
       ...document.querySelectorAll(
-        '[aria-label="Connect more apps"], [aria-label="Cards"]'
+        '[aria-label="Connect more apps"], [data-home-item]'
       ),
-    ].map((each) => each.getAttribute("aria-label"));
+    ].map((each) => each.getAttribute("aria-label") ?? "stage");
     await press(buttonIn(document, "Connect Linear"));
     await escape();
     const cancelled = document.activeElement?.getAttribute("aria-label");
@@ -578,14 +568,14 @@ describe("Home", () => {
     await escape();
     await untilGone('button[aria-label="Connect Linear"]');
     expect({
-      reading,
+      read,
       cancelled,
       rows: rowsIn(moreApps()).map(([name]) => name),
       focusKept:
         document.activeElement !== document.body &&
         document.activeElement?.contains(document.querySelector("h1")),
     }).toStrictEqual({
-      reading: ["Connect more apps", "Cards"],
+      read: ["Connect more apps", "stage"],
       cancelled: "Connect Linear",
       rows: ["Notion"],
       focusKept: true,
@@ -655,36 +645,46 @@ describe("Home", () => {
     await openHome({
       items: [heldWrite(), question, appMessage("note-2", "Invoices overdue")],
     });
-    const write = card("heldWrite:write-1");
-    const asked = card("openQuestion:note-1");
-    const notice = card("appMessage:note-2");
+    const write = await pickRow("heldWrite:write-1");
+    const toApprove = {
+      // A verdict waits: never marked done.
+      buttons: buttonNames(write),
+      // A connector of no vendor Grasp knows, by its name and the account
+      // the short title leaves out.
+      from: write.textContent.includes("Custom ERP (ops@acme.test)"),
+    };
+    const asked = await pickRow("openQuestion:note-1");
+    const toAnswer = {
+      buttons: buttonNames(asked),
+      box: asked.querySelector("textarea") !== null,
+    };
+    const notice = await pickRow("appMessage:note-2");
 
     expect({
-      write: ["Confirm", "Decline", "Remind me later"].map(
-        (name) => buttonIn(write, name) !== undefined
-      ),
-      // A verdict waits: never marked done.
-      writeDone: buttonIn(write, "Mark done"),
-      askedDone: buttonIn(asked, "Mark done"),
-      // A connector of no vendor Grasp knows, with no logo: its first letter.
-      // Because the short title does not repeat the account, the mark names both provider and account.
-      writeFrom: buttonIn(write, "Custom ERP (ops@acme.test)")?.textContent,
-      writeMark: buttonIn(write, "Custom ERP (ops@acme.test)") !== undefined,
-      answer: buttonIn(asked, "Answer") !== undefined,
-      notice: [
-        notice.textContent.includes("Three invoices are overdue."),
-        buttonIn(notice, "Mark done") !== undefined,
-        notice.textContent.includes("Open the App"),
-      ],
+      toApprove,
+      toAnswer,
+      toKnow: {
+        says: notice.textContent.includes("Three invoices are overdue."),
+        done: buttonIn(notice, "Mark done") !== undefined,
+        opens: notice.textContent.includes("Open the App"),
+      },
       rows: rows().map(({ title }) => title),
     }).toStrictEqual({
-      write: [true, true, true],
-      writeDone: undefined,
-      askedDone: undefined,
-      writeFrom: "C",
-      writeMark: true,
-      answer: true,
-      notice: [true, true, true],
+      toApprove: {
+        buttons: [
+          "Details: Create an invoice",
+          "Confirm",
+          "Decline",
+          "Ask in chat",
+          "Remind me later",
+        ],
+        from: true,
+      },
+      toAnswer: {
+        buttons: ["Answer", "Ask in chat", "Remind me later"],
+        box: true,
+      },
+      toKnow: { says: true, done: true, opens: true },
       rows: [
         "Create an invoice",
         "Invoices overdue",
@@ -718,7 +718,7 @@ describe("Home", () => {
     });
   });
 
-  it("keeps a card that left in its place until it fades out, saying in a word what became of it and when, with its row kept struck for every departure", async () => {
+  it("leaves a line in the place of a card that left, saying in a word what became of it, with a way back where there is one and on to the next", async () => {
     const sent = heldWrite(
       heldAction({
         id: "write-2",
@@ -733,187 +733,139 @@ describe("Home", () => {
         question,
       ],
     });
-    const before = order();
+    const left = (id: string) => ({
+      line: headingOf(id),
+      undo: buttonIn(card(id), "Undo") !== undefined,
+      mark: markOf(id),
+    });
     await press(buttonIn(card("heldWrite:write-1"), "Confirm"));
     await vi.waitFor(() => {
       expect(card("heldWrite:write-1").dataset.homeCardStage).toBe("done");
     });
+    const approved = left("heldWrite:write-1");
+    // Next leads to what comes after it, and takes focus along.
+    await press(buttonIn(card("heldWrite:write-1"), "Next"));
+    const next = {
+      shown: stagedId(),
+      focused: document.activeElement === card(sent.id).querySelector("h2"),
+    };
     await press(buttonIn(card(sent.id), "Decline"));
     await vi.waitFor(() => {
       expect(card(sent.id).dataset.homeCardStage).toBe("done");
     });
-    const declined = said();
+    const declined = { ...left(sent.id), said: said() };
+    await press(buttonIn(card(sent.id), "Next"));
     await press(buttonIn(card("appMessage:note-2"), "Mark done"));
     await vi.waitFor(() => {
       expect(card("appMessage:note-2").dataset.homeCardStage).toBe("done");
     });
+    const done = left("appMessage:note-2");
 
     expect({
-      order: order(),
-      names: [
-        /^Create an invoice Approved · \d/u.test(nameOf("heldWrite:write-1")),
-        /^Send an invoice Declined · \d/u.test(nameOf(sent.id)),
-        nameOf("appMessage:note-2").startsWith(
-          "Invoices overdue Marked done · "
-        ),
-      ],
-      // Said once, in a word: the title isn't said again under it.
-      repeated: card("heldWrite:write-1").textContent.includes("Approved: "),
-      declined,
+      lines: [approved.line, declined.line, done.line],
+      undo: [approved.undo, declined.undo, done.undo],
+      next,
+      said: declined.said,
       // A tick for what was approved or marked done; never for a decline.
-      marks: [
-        markOf("heldWrite:write-1") === markOf("appMessage:note-2"),
-        markOf(sent.id) === markOf("heldWrite:write-1"),
-      ],
-      undo: [
-        buttonIn(card("heldWrite:write-1"), "Undo"),
-        buttonIn(card(sent.id), "Undo"),
-        buttonIn(card("appMessage:note-2"), "Undo") !== undefined,
-      ],
-      rows: rows().map(({ title, stage }) => ({ title, stage })),
+      marks: [approved.mark === done.mark, declined.mark === approved.mark],
+      rows: rows().map(({ title, stage, current }) => ({
+        title,
+        left: stage !== "open",
+        current,
+      })),
       counts: counts(),
     }).toStrictEqual({
-      order: before,
-      names: [true, true, true],
-      repeated: false,
-      declined: "Declined: Send an invoice",
+      lines: [
+        "Approved · Create an invoice",
+        "Declined · Send an invoice",
+        "Marked done · Invoices overdue",
+      ],
+      undo: [false, false, true],
+      next: { shown: sent.id, focused: true },
+      said: "Declined: Send an invoice",
       marks: [true, false],
-      undo: [undefined, undefined, true],
       rows: [
-        {
-          title: "Create an invoice",
-          stage: "done",
-        },
-        {
-          title: "Send an invoice",
-          stage: "done",
-        },
-        { title: "Invoices overdue", stage: "done" },
-        { title: "Who signs off on travel?", stage: "open" },
+        { title: "Create an invoice", left: true, current: false },
+        { title: "Send an invoice", left: true, current: false },
+        { title: "Invoices overdue", left: true, current: true },
+        { title: "Who signs off on travel?", left: false, current: false },
       ],
       counts: { home: 1, sidebar: 1 },
     });
   });
 
-  it.each([
-    { now: localNoon(1), says: /^Marked done · yesterday \d/u },
-    // Two days on: no longer yesterday, the date.
-    {
-      now: localNoon(2),
-      says: new RegExp(`^Marked done · ${localDay}, \\d`, "u"),
-    },
-  ])(
-    "dates what became of a card by the calendar, at $now",
-    async ({ now, says }) => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(now);
-      await openHome({ items: [appMessage("note-2", "Invoices overdue")] });
-      await press(buttonIn(card("appMessage:note-2"), "Mark done"));
-      await vi.waitFor(() => {
-        expect(card("appMessage:note-2").dataset.homeCardStage).toBe("done");
-      });
-
-      expect(resultOf("appMessage:note-2")).toMatch(says);
-    }
-  );
-
-  it("names a card's source by its mark, with the account its title leaves out", async () => {
-    await openHome({
-      items: [heldWrite(heldAction({ connectionName: "Custom ERP" }))],
-    });
-
-    expect(
-      buttonIn(card("heldWrite:write-1"), "Custom ERP (ops@acme.test)")
-    ).toBeDefined();
-  });
-
-  it("lights the row of the card scrolled to, and of the card a row picks", async () => {
+  it("shows one card at a time, the one its row picks, and keeps what was typed in another", async () => {
     await openHome({
       items: [heldWrite(), appMessage("note-2", "Invoices overdue"), question],
     });
-    // Laid out as when the first card has scrolled past and the second's
-    // top just went under the view's top: the second is the one looked at.
-    const tops: Record<string, number> = {
-      "heldWrite:write-1": -600,
-      "appMessage:note-2": -40,
-      "openQuestion:note-1": 900,
-    };
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-      function rect(this: HTMLElement) {
-        return new DOMRect(0, tops[this.dataset.homeItem ?? ""] ?? 0, 0, 0);
-      }
-    );
-    const atFirst = rows().map(({ current }) => current);
-    const cards = document.querySelector('[aria-label="Cards"]');
-    await act(async () => {
-      window.dispatchEvent(new Event("scroll"));
-      // Whichever scrolls Home, the page or its pane, says so.
-      for (
-        let node = cards?.parentElement ?? null;
-        node !== null;
-        node = node.parentElement
-      ) {
-        node.dispatchEvent(new Event("scroll"));
-      }
-      await Promise.resolve();
-    });
-    await vi.waitFor(() => {
-      expect(rows().map(({ current }) => current)).toStrictEqual([
-        false,
-        true,
-        false,
-      ]);
-    });
-    await press(
-      document.querySelectorAll<HTMLElement>(
-        '[aria-label="What waits on you"] a'
-      )[2]
-    );
-
-    const picked = rows().map(({ current }) => current);
-    // Scrolled on from the card picked: the light follows the view, and the
-    // row the address still names is no longer the current one.
-    await act(async () => {
-      window.dispatchEvent(new Event("scrollend"));
-      for (
-        let node = cards?.parentElement ?? null;
-        node !== null;
-        node = node.parentElement
-      ) {
-        node.dispatchEvent(new Event("scrollend"));
-      }
-      await Promise.resolve();
-    });
-    await act(async () => {
-      for (
-        let node = cards?.parentElement ?? null;
-        node !== null;
-        node = node.parentElement
-      ) {
-        node.scrollTop = 300;
-        node.dispatchEvent(new Event("scroll"));
-      }
-      window.dispatchEvent(new Event("scroll"));
-      await Promise.resolve();
-    });
-    await vi.waitFor(() => {
-      expect(rows().map(({ current }) => current)).toStrictEqual([
-        false,
-        true,
-        false,
-      ]);
-    });
+    const seen = [
+      { shown: stagedId(), rows: rows().map((row) => row.current) },
+    ];
+    await pickRow(question.id);
+    seen.push({ shown: stagedId(), rows: rows().map((row) => row.current) });
+    await writeAnswer("Finance, up to a thousand");
+    await pickRow("appMessage:note-2");
+    seen.push({ shown: stagedId(), rows: rows().map((row) => row.current) });
+    await pickRow(question.id);
 
     expect({
-      atFirst,
-      picked,
-      current: document.querySelectorAll(
-        '[aria-label="What waits on you"] [aria-current]'
-      ).length,
+      seen,
+      typed: card(question.id).querySelector("textarea")?.value,
     }).toStrictEqual({
-      atFirst: [false, false, false],
-      picked: [false, false, true],
-      current: 1,
+      seen: [
+        { shown: "heldWrite:write-1", rows: [true, false, false] },
+        { shown: question.id, rows: [false, false, true] },
+        { shown: "appMessage:note-2", rows: [false, true, false] },
+      ],
+      typed: "Finance, up to a thousand",
+    });
+  });
+
+  it("opens on the card its address names, and on the first when that one is gone", async () => {
+    const items = [
+      heldWrite(),
+      appMessage("note-2", "Invoices overdue"),
+      question,
+    ];
+    await openHome({ items, item: question.id });
+    const named = { shown: stagedId(), rows: rows().map((row) => row.current) };
+    closeHome();
+    await openHome({ items, item: "appMessage:gone" });
+
+    expect({ named, gone: stagedId() }).toStrictEqual({
+      named: { shown: question.id, rows: [false, false, true] },
+      gone: "heldWrite:write-1",
+    });
+  });
+
+  it("says core refused an answer after the person went on to another card, with the way back to it", async () => {
+    await openHome({
+      items: [heldWrite(), appMessage("note-2", "Invoices overdue")],
+      refuse: "settle",
+    });
+    const confirm = buttonIn(card("heldWrite:write-1"), "Confirm");
+    await act(async () => {
+      confirm?.click();
+      document
+        .querySelector<HTMLElement>('[data-home-row="appMessage:note-2"] a')
+        ?.click();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(buttonIn(document.body, "Open it")).toBeDefined();
+    });
+    const meanwhile = stagedId();
+    await press(buttonIn(document.body, "Open it"));
+
+    expect({
+      meanwhile,
+      shown: stagedId(),
+      says: card("heldWrite:write-1").querySelector('[role="alert"]')
+        ?.textContent,
+    }).toStrictEqual({
+      meanwhile: "appMessage:note-2",
+      shown: "heldWrite:write-1",
+      says: "That isn't an item of what waits.",
     });
   });
 
@@ -967,8 +919,10 @@ describe("Home", () => {
         appMessage("note-3", "Contract renewal"),
       ],
     });
+    await pickRow("appMessage:note-2");
     await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));
     const first = offerShown("Invoices overdue");
+    await pickRow("appMessage:note-3");
     await press(buttonIn(card("appMessage:note-3"), "Ask in chat"));
     const second = offerShown("Contract renewal");
     await press(buttonIn(offerLine() ?? document.body, "Don't add it"));
@@ -1308,6 +1262,7 @@ describe("Home", () => {
       expect(counts().sidebar).toBe(2);
     });
     seen.push(counts());
+    await pickRow("appMessage:note-2");
     await press(buttonIn(card("appMessage:note-2"), "Mark done"));
     await vi.waitFor(() => {
       expect(counts().sidebar).toBe(1);
@@ -1316,6 +1271,7 @@ describe("Home", () => {
     seen.push(counts());
     const undoAfterDismiss =
       buttonIn(card("appMessage:note-2"), "Undo") !== undefined;
+    await pickRow("heldWrite:write-1");
     await press(buttonIn(card("heldWrite:write-1"), "Confirm"));
     await vi.waitFor(() => {
       expect(counts().sidebar).toBe(0);
@@ -1356,7 +1312,7 @@ describe("Home", () => {
     expect(text).toContain("Some items may be missing.");
   });
 
-  it("plays the shutter closing on empty arrival, says new tasks appear here, and brings back what waits for later", async () => {
+  it("plays the shutter closing on empty arrival, and brings back what waits for later", async () => {
     vi.useFakeTimers({
       toFake: [
         "Date",
@@ -1387,7 +1343,6 @@ describe("Home", () => {
       shutterState: shutter()?.dataset.shutterState,
       bubbleOpen: shutterBubble()?.dataset.open,
       saysEmpty: document.body.textContent.includes("You're all caught up."),
-      saysNext: document.body.textContent.includes("New tasks appear here."),
       counts: counts(),
     };
     await press(buttonIn(document.body, "1 later"));
@@ -1402,7 +1357,6 @@ describe("Home", () => {
         shutterState: "closed",
         bubbleOpen: "true",
         saysEmpty: true,
-        saysNext: true,
         counts: { home: 0, sidebar: 0 },
       },
       reopened: [{ itemId: "appMessage:note-2" }],
@@ -1440,7 +1394,8 @@ describe("Home", () => {
       await Promise.resolve();
     });
     expect(counts()).toStrictEqual({ home: 2, sidebar: 2 });
-    expect(card("appMessage:due").textContent).toContain("Invoices overdue");
+    const due = await pickRow("appMessage:due");
+    expect(due.textContent).toContain("Invoices overdue");
     expect(asked.markRead).toStrictEqual([{ ids: ["due"], upTo: at }]);
   });
 
@@ -1551,7 +1506,7 @@ describe("Home", () => {
     });
     const body = card("stoppedEvents:brain");
     const shown = {
-      name: nameOf("stoppedEvents:brain").trim(),
+      name: headingOf("stoppedEvents:brain"),
       says: body.textContent.includes(
         "The provider refused access, so nothing new from there reaches the Brain."
       ),
@@ -1566,7 +1521,7 @@ describe("Home", () => {
 
     expect({ shown, dismissed: asked.dismiss }).toStrictEqual({
       shown: {
-        name: "The Brain stopped syncing ops@acme.test",
+        name: "The Brain stopped syncing ops@acme.test · Urgent",
         says: true,
         place: true,
         id: false,
@@ -1576,52 +1531,43 @@ describe("Home", () => {
     });
   });
 
-  it("updates the greeting as the person works through replies and upcoming meetings", async () => {
+  it("counts in the greeting what still waits, and says when nothing does", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(at);
     const mail = briefReply("1", "Renewal", {
       dismissLabel: "Already handled",
     });
-    const meeting = {
-      ...briefMeeting("2", "Planning"),
-      meetingPrep: [
-        "Mira Lawson leads procurement.",
-        "Northwind renews in September.",
-      ],
-    };
+    const meeting = briefMeeting("2", "Planning");
     await openHome({ items: [meeting, mail], brief: { canMake: true } });
-    expect(document.body.textContent).toContain(
-      "You have mail to answer and a meeting ahead."
-    );
-    const details = card(meeting.id).textContent;
-    expect(details).toContain("From the Brain");
-    expect(details).toContain("Mira Lawson leads procurement.");
-    await press(buttonIn(card(mail.id), "Already handled"));
-    expect(document.body.textContent).toContain(
-      "You have one meeting coming up."
-    );
-    await press(buttonIn(card(meeting.id), "Hide meeting"));
-    expect(document.body.textContent).toContain("You're all caught up.");
+    const lines = [greeting()];
+    await press(buttonIn(await pickRow(mail.id), "Already handled"));
+    lines.push(greeting());
+    await press(buttonIn(await pickRow(meeting.id), "Hide meeting"));
+    lines.push(greeting());
+
+    expect(lines).toStrictEqual([
+      "Good morning Anna2 things are waiting for you.",
+      "Good morning AnnaOne thing is waiting for you.",
+      "Good morning AnnaYou're all caught up.",
+    ]);
   });
 
-  it("counts replies across the stack and drops meeting prep once the meeting starts", async () => {
+  it("shows what the Brain knows of a meeting until it starts", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
     vi.setSystemTime(at);
     const meeting = {
       ...briefMeeting("3", "Planning"),
       meetingPrep: ["Northwind renews in September."],
     };
-    await openHome({
-      items: [meeting, briefReply("1", "Plan"), briefReply("2", "Quote")],
-    });
-    expect(card(meeting.id).textContent).toContain(
-      "Northwind renews in September."
-    );
+    await openHome({ items: [meeting] });
+    const before = card(meeting.id).textContent;
     await act(async () => {
       vi.setSystemTime("2026-11-17T10:00:00.000Z");
       await vi.advanceTimersByTimeAsync(60_000);
     });
-    expect(document.body.textContent).toContain("2 emails need a reply.");
+
+    expect(before).toContain("From the Brain");
+    expect(before).toContain("Northwind renews in September.");
     expect(card(meeting.id).textContent).not.toContain(
       "Northwind renews in September."
     );
@@ -1654,16 +1600,19 @@ describe("Home", () => {
     });
 
     // Urgent approval first, then meetings earliest-first, then mail replies.
-    const meetCard = card(meetingToday.id);
-    const mailCard = card(mail.id);
-    const before = {
-      rows: rows().map(({ title }) => title),
-      counts: counts(),
+    const meetCard = await pickRow(meetingToday.id);
+    const ofMeeting = {
       attendees: meetCard.textContent.includes(
         "Thomas Vermeer and Sophie Bakker +1"
       ),
       pending: meetCard.textContent.includes("Not answered"),
       meetingButtons: buttonNames(meetCard),
+    };
+    const mailCard = await pickRow(mail.id);
+    const before = {
+      rows: rows().map(({ title }) => title),
+      counts: counts(),
+      ...ofMeeting,
       subject: mailCard.textContent.includes("Renewal contract"),
       summary: mailCard.textContent.includes(
         "Lena asks you to send the signed PDF before Friday."
@@ -1688,7 +1637,6 @@ describe("Home", () => {
         attendees: true,
         pending: true,
         meetingButtons: [
-          "Google Calendar (anna@acme.test)",
           "Attendees: Thomas Vermeer and Sophie Bakker +1",
           "Ask in chat",
           "Remind me later",
@@ -1814,7 +1762,7 @@ describe("Home", () => {
     });
   });
 
-  it("shimmers Checking… while Look again runs and returns to Look again when done", async () => {
+  it("says Checking… in the corner while Look again runs, and offers it again when done", async () => {
     const refreshed = briefReply("c", "New mail from Look again");
     const home = await openHome({
       items: [],
@@ -1826,14 +1774,13 @@ describe("Home", () => {
 
     await press(buttonIn(document.body, "Look again"));
     const checkingButton = buttonIn(document.body, "Checking…");
-    const shimmer = checkingButton?.querySelector<HTMLElement>(
-      '[data-slot="shimmer"]'
-    );
     const whileChecking = {
       looking: document.body.textContent.includes("Looking for new items."),
       busy: checkingButton?.getAttribute("aria-busy"),
       disabled: checkingButton?.getAttribute("aria-disabled"),
-      shimmerActive: shimmer?.dataset.active,
+      tune:
+        buttonIn(checkingButton?.parentElement ?? document, "Tune Home") !==
+        undefined,
     };
 
     await home.letRefreshThrough();
@@ -1843,21 +1790,21 @@ describe("Home", () => {
 
     expect({
       whileChecking,
-      afterShimmer: document.querySelector('[data-slot="shimmer"]'),
+      checking: buttonIn(document.body, "Checking…"),
       counts: counts(),
     }).toStrictEqual({
       whileChecking: {
         looking: true,
         busy: "true",
         disabled: "true",
-        shimmerActive: "true",
+        tune: true,
       },
-      afterShimmer: null,
+      checking: undefined,
       counts: { home: 1, sidebar: 1 },
     });
   });
 
-  it("keeps a ticked item struck for 15 s in two beats, restores it on Undo, and fades row and card out after 15 s", async () => {
+  it("keeps a ticked item struck for 15 s, restores it on Undo, and fades row and card out after 15 s, the next card in its place", async () => {
     vi.useFakeTimers({
       toFake: ["Date", "setTimeout", "clearTimeout"],
     });
@@ -1868,94 +1815,74 @@ describe("Home", () => {
     const first = appMessage("note-1", firstTitle);
     const second = appMessage("note-2", secondTitle);
     await openHome({ items: [first, second] });
+    await pickRow(first.id);
 
-    // Beat 1: counts change at once, left row stays struck immediately, right card waits a beat.
+    // Counts change and the row is struck at once, and the card is the line it leaves, with Undo.
     await press(buttonIn(card(first.id), "Mark done"));
-    const atBeat1 = {
+    const stageOf = (title: string) =>
+      rows().find((row) => row.title === title)?.stage;
+    const atOnce = {
       counts: counts(),
-      rowStage: rows().find(({ title }) => title === firstTitle)?.stage,
-      cardStage: card(first.id).dataset.homeCardStage,
-      hasUndo: buttonIn(card(first.id), "Undo") !== undefined,
+      row: stageOf(firstTitle),
+      line: headingOf(first.id),
+      undo: buttonIn(card(first.id), "Undo") !== undefined,
     };
-
-    // Beat 2: after DEPART_BEAT_MS, the right card settles into done with Undo.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(DEPART_BEAT_MS);
     });
-    const atBeat2 = {
-      cardStage: card(first.id).dataset.homeCardStage,
-      hasUndo: buttonIn(card(first.id), "Undo") !== undefined,
-      doneTitleAttr: card(first.id)
-        .querySelector<HTMLElement>("[title]")
-        ?.getAttribute("title"),
-    };
+    const afterBeat = stageOf(firstTitle);
 
     // Before 15 s elapse, Undo brings both back as they were.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS - 1000);
     });
-    const stillThereBefore15s = order().includes(first.id);
     await press(buttonIn(card(first.id), "Undo"));
     const afterUndo = {
       counts: counts(),
-      rowStage: rows().find(({ title }) => title === firstTitle)?.stage,
-      cardStage: card(first.id).dataset.homeCardStage,
+      row: stageOf(firstTitle),
+      line: headingOf(first.id),
+      stage: card(first.id).dataset.homeCardStage,
     };
 
-    // Tick the second item off and let 15 s + leave pass: row and card are both gone.
+    // Tick the second item off and let 15 s + leave pass: its row is gone, and the first takes the stage.
+    await pickRow(second.id);
     await press(buttonIn(card(second.id), "Mark done"));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(DEPART_BEAT_MS);
     });
-    const longDoneTitle = card(second.id)
-      .querySelector<HTMLElement>("[title]")
-      ?.getAttribute("title");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS);
     });
     const whileLeaving = {
-      rowStage: rows().find(({ title }) => title === secondTitle)?.stage,
-      cardStage: card(second.id).dataset.homeCardStage,
+      row: stageOf(secondTitle),
+      card: card(second.id).dataset.homeCardStage,
     };
     await act(async () => {
       await vi.advanceTimersByTimeAsync(DEPART_LEAVE_MS);
     });
 
     expect({
-      atBeat1,
-      atBeat2,
-      stillThereBefore15s,
+      atOnce,
+      afterBeat,
       afterUndo,
-      longDoneTitle,
       whileLeaving,
-      remainingOrder: order(),
-      remainingRows: rows().map(({ title }) => title),
+      afterwards: { shown: stagedId(), rows: rows().map(({ title }) => title) },
     }).toStrictEqual({
-      atBeat1: {
+      atOnce: {
         counts: { home: 1, sidebar: 1 },
-        rowStage: "striking",
-        cardStage: "striking",
-        hasUndo: false,
+        row: "striking",
+        line: `Marked done · ${firstTitle}`,
+        undo: true,
       },
-      atBeat2: {
-        cardStage: "done",
-        hasUndo: true,
-        doneTitleAttr: "Invoices overdue",
-      },
-      stillThereBefore15s: true,
+      afterBeat: "done",
       afterUndo: {
         counts: { home: 2, sidebar: 2 },
-        rowStage: "open",
-        cardStage: "open",
+        row: "open",
+        line: firstTitle,
+        stage: "open",
       },
-      longDoneTitle:
-        "A very long notice title that truncates cleanly on a done card with its full title preserved",
-      whileLeaving: {
-        rowStage: "leaving",
-        cardStage: "leaving",
-      },
-      remainingOrder: [first.id],
-      remainingRows: ["Invoices overdue"],
+      whileLeaving: { row: "leaving", card: "leaving" },
+      afterwards: { shown: first.id, rows: [firstTitle] },
     });
   });
 
@@ -1967,6 +1894,7 @@ describe("Home", () => {
     const first = appMessage("note-1", "Invoices overdue");
     const second = appMessage("note-2", "Contract renewal");
     await openHome({ items: [first, second] });
+    await pickRow(first.id);
 
     await press(buttonIn(card(first.id), "Mark done"));
     await act(async () => {
@@ -2003,7 +1931,7 @@ describe("Home", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(9000);
     });
-    const stillPresentBeforeResumeEnd = order().includes(first.id);
+    const stillPresentBeforeResumeEnd = stagedId() === first.id;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
@@ -2014,11 +1942,11 @@ describe("Home", () => {
     expect({
       whileFocused,
       stillPresentBeforeResumeEnd,
-      afterBlur: order(),
+      afterBlur: stagedId(),
     }).toStrictEqual({
       whileFocused: { cardStage: "done", rowPresent: true },
       stillPresentBeforeResumeEnd: true,
-      afterBlur: [second.id],
+      afterBlur: second.id,
     });
   });
 
@@ -2053,7 +1981,7 @@ describe("Home", () => {
     });
 
     const whenCleared = {
-      cards: order(),
+      card: stagedId(),
       shutterState: shutter()?.dataset.shutterState,
       counts: counts(),
     };
@@ -2076,7 +2004,7 @@ describe("Home", () => {
     // A new item arrives via Look again: the shutter opens and clears away.
     await press(buttonIn(document.body, "Look again"));
     const whileOpening = {
-      cards: order(),
+      card: stagedId(),
       shutterState: shutter()?.dataset.shutterState,
       bubbleOpen: shutterBubble()?.dataset.open,
     };
@@ -2091,12 +2019,12 @@ describe("Home", () => {
       whileOpening,
       afterOpened: {
         shutter: shutter(),
-        cards: order(),
+        card: stagedId(),
         counts: counts(),
       },
     }).toStrictEqual({
       whenCleared: {
-        cards: [],
+        card: undefined,
         shutterState: "closing",
         counts: { home: 0, sidebar: 0 },
       },
@@ -2106,13 +2034,13 @@ describe("Home", () => {
       },
       bubbleStillOpen: "true",
       whileOpening: {
-        cards: [fresh.id],
+        card: fresh.id,
         shutterState: "opening",
         bubbleOpen: "false",
       },
       afterOpened: {
         shutter: null,
-        cards: [fresh.id],
+        card: fresh.id,
         counts: { home: 1, sidebar: 1 },
       },
     });
@@ -2139,14 +2067,14 @@ describe("Home", () => {
     const immediateStage = card(only.id).dataset.homeCardStage;
 
     // Hovering the done card bar pauses the 15 s hold.
-    const bar = card(only.id).querySelector("section > div");
+    const bar = card(only.id).querySelector("article > div");
     act(() => {
       bar?.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS * 2);
     });
-    const stillHovered = order().includes(only.id);
+    const stillHovered = stagedId() === only.id;
 
     // Leaving the bar resumes the full 15 s hold; under reduced motion it goes straight to closed shutter.
     act(() => {
@@ -2162,7 +2090,7 @@ describe("Home", () => {
       immediateStage,
       stillHovered,
       afterHold: {
-        cards: order(),
+        card: stagedId(),
         shutterState: shutter()?.dataset.shutterState,
         bubbleOpen: shutterBubble()?.dataset.open,
       },
@@ -2170,7 +2098,7 @@ describe("Home", () => {
       immediateStage: "done",
       stillHovered: true,
       afterHold: {
-        cards: [],
+        card: undefined,
         shutterState: "closed",
         bubbleOpen: "true",
       },
@@ -2222,11 +2150,11 @@ describe("Home", () => {
     expect({
       settledStage,
       leavingStage,
-      remaining: order(),
+      remaining: stagedId(),
     }).toStrictEqual({
       settledStage: "done",
       leavingStage: "leaving",
-      remaining: [other.id],
+      remaining: other.id,
     });
   });
 
@@ -2242,19 +2170,17 @@ describe("Home", () => {
 
     const halfBeat = Math.floor(DEPART_BEAT_MS / 2);
     const halfLeave = Math.floor(DEPART_LEAVE_MS / 2);
+    const stages = () => rows().map(({ stage }) => stage);
 
     await press(buttonIn(card(first.id), "Mark done"));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(halfBeat);
     });
-    await press(buttonIn(card(second.id), "Mark done"));
+    await press(buttonIn(await pickRow(second.id), "Mark done"));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(DEPART_BEAT_MS - halfBeat);
     });
-    const afterFirstBeat = {
-      first: card(first.id).dataset.homeCardStage,
-      second: card(second.id).dataset.homeCardStage,
-    };
+    const afterFirstBeat = stages();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(halfBeat);
@@ -2262,25 +2188,25 @@ describe("Home", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(DEPART_HOLD_MS - halfBeat);
     });
-    const firstEnteredLeaving = card(first.id).dataset.homeCardStage;
+    const afterFirstHold = stages();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(halfLeave);
     });
     // Ticking a third card mid-leave must not reset the first card's leaving timer.
-    await press(buttonIn(card(third.id), "Mark done"));
+    await press(buttonIn(await pickRow(third.id), "Mark done"));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(DEPART_LEAVE_MS - halfLeave);
     });
 
     expect({
       afterFirstBeat,
-      firstEnteredLeaving,
-      remainingAfterFirstLeave: order(),
+      afterFirstHold,
+      afterFirstLeave: rows().map(({ title }) => title),
     }).toStrictEqual({
-      afterFirstBeat: { first: "done", second: "striking" },
-      firstEnteredLeaving: "leaving",
-      remainingAfterFirstLeave: [second.id, third.id],
+      afterFirstBeat: ["done", "striking", "open"],
+      afterFirstHold: ["leaving", "done", "open"],
+      afterFirstLeave: ["Second notice", "Third notice"],
     });
   });
 
@@ -2297,7 +2223,7 @@ describe("Home", () => {
     vi.setSystemTime(at);
 
     // First arrival on an empty Home starts closing, settles to closed with the bubble always visible,
-    // keeps the space before Look again, and does not replay when Look again finds nothing new.
+    // and does not replay when Look again finds nothing new.
     await openHome({
       items: [],
       accounts: [{ scope: "personal", status: "active" }],
@@ -2306,9 +2232,6 @@ describe("Home", () => {
     const initial = {
       shutterState: shutter()?.dataset.shutterState,
       bubbleOpen: shutterBubble()?.dataset.open,
-      greetingSpacing: document.body.textContent.includes(
-        "New tasks appear here. Look again"
-      ),
     };
     await act(async () => {
       await vi.advanceTimersByTimeAsync(4000);
@@ -2368,7 +2291,6 @@ describe("Home", () => {
       initial: {
         shutterState: "closing",
         bubbleOpen: "false",
-        greetingSpacing: true,
       },
       settled: {
         shutterState: "closed",
@@ -3009,11 +2931,11 @@ describe("Home", () => {
         items: [emailHeld, noSourceEmail, eventHeld, taskHeld, sevenFieldHeld],
       });
 
-      const emailCard = card(emailHeld.id);
-      const noSourceCard = card(noSourceEmail.id);
-      const eventCard = card(eventHeld.id);
-      const taskCard = card(taskHeld.id);
-      const sevenCard = card(sevenFieldHeld.id);
+      const emailCard = await pickRow(emailHeld.id);
+      const noSourceCard = await pickRow(noSourceEmail.id);
+      const eventCard = await pickRow(eventHeld.id);
+      const taskCard = await pickRow(taskHeld.id);
+      const sevenCard = await pickRow(sevenFieldHeld.id);
 
       // With a 7th described field hidden under "Details · 1 more", expanding Notes
       // alone keeps Confirm held until Details is opened.
@@ -3126,9 +3048,9 @@ describe("Home", () => {
         brief: { canMake: true },
       });
 
-      const upcomingCard = card(upcomingToday.id);
-      const endedCard = card(endedToday.id);
-      const tomorrowCard = card(tomorrowCall.id);
+      const endedCard = await pickRow(endedToday.id);
+      const tomorrowCard = await pickRow(tomorrowCall.id);
+      const upcomingCard = await pickRow(upcomingToday.id);
 
       const hiddenBeforeExpand = !upcomingCard.textContent.includes(
         "Seventh agenda line hidden behind Show more"
@@ -3309,9 +3231,8 @@ describe("Home", () => {
 
       await openHome({ items: [m365Held, gmailHeld, tokyoEventHeld] });
 
-      const m365Card = card(m365Held.id);
-      const gmailCard = card(gmailHeld.id);
-      const tokyoCard = card(tokyoEventHeld.id);
+      const tokyoCard = await pickRow(tokyoEventHeld.id);
+      const m365Card = await pickRow(m365Held.id);
 
       // M365 send with uncovered replyTo: expanding the draft's body (the first
       // Show more button, inside the email preview) MUST keep Confirm held.
@@ -3332,6 +3253,7 @@ describe("Home", () => {
       const m365AfterDetails = off(buttonIn(m365Card, "Confirm"));
 
       // Plain Gmail send: draft covers the whole `body` field, so Show more unlocks Confirm.
+      const gmailCard = await pickRow(gmailHeld.id);
       const gmailBefore = off(buttonIn(gmailCard, "Confirm"));
       await press(buttonIn(gmailCard, "Show more"));
       const gmailAfterShowMore = off(buttonIn(gmailCard, "Confirm"));
@@ -3535,81 +3457,44 @@ describe("Home", () => {
       ],
     });
 
-    const gCard = card(gmailEight.id);
-    const sCard = card(summaryFiveHundred.id);
-    const eCard = card(eventNotes.id);
-    const tCard = card(taskNotes.id);
-    const dCard = card(detailsReleasesAll.id);
-    const iCard = card(incompleteDesc.id);
-    const pCard = card(preV2Meeting.id);
-    const cCard = card(commaMeeting.id);
-
-    const before = {
-      gmail: off(buttonIn(gCard, "Confirm")),
-      summary: off(buttonIn(sCard, "Confirm")),
-      event: off(buttonIn(eCard, "Confirm")),
-      task: off(buttonIn(tCard, "Confirm")),
-      detailsAll: off(buttonIn(dCard, "Confirm")),
-      incomplete: off(buttonIn(iCard, "Confirm")),
-      incompleteWhy: byId(
-        buttonIn(iCard, "Confirm")?.getAttribute("aria-describedby") ?? ""
-      )?.textContent,
-    };
-
-    await press(buttonIn(gCard, "Show more"));
-    await press(buttonIn(sCard, "Show more"));
-    await press(buttonIn(eCard, "Show more"));
-    await press(buttonIn(tCard, "Show more"));
-    await press(
-      [...dCard.querySelectorAll("button")].find((each) =>
-        (each.getAttribute("aria-label") ?? "").startsWith("Details:")
-      )
-    );
-    await press(
-      [...iCard.querySelectorAll("button")].find((each) =>
-        (each.getAttribute("aria-label") ?? "").startsWith("Details:")
-      )
-    );
+    await press(buttonIn(document.body, "Show all"));
+    const incompleteCard = await pickRow(incompleteDesc.id);
+    const incompleteWhy = byId(
+      buttonIn(incompleteCard, "Confirm")?.getAttribute("aria-describedby") ??
+        ""
+    )?.textContent;
+    const preV2Card = await pickRow(preV2Meeting.id);
+    const commaCard = await pickRow(commaMeeting.id);
 
     expect({
-      before,
-      after: {
-        gmail: off(buttonIn(gCard, "Confirm")),
-        summary: off(buttonIn(sCard, "Confirm")),
-        event: off(buttonIn(eCard, "Confirm")),
-        task: off(buttonIn(tCard, "Confirm")),
-        detailsAll: off(buttonIn(dCard, "Confirm")),
-        incomplete: off(buttonIn(iCard, "Confirm")),
-      },
-      preV2HasOnlyOnCalendar: pCard.textContent.includes(
+      gmail: await released(gmailEight, "Show more"),
+      summary: await released(summaryFiveHundred, "Show more"),
+      event: await released(eventNotes, "Show more"),
+      task: await released(taskNotes, "Show more"),
+      detailsAll: await released(detailsReleasesAll, "Details"),
+      incomplete: await released(incompleteDesc, "Details"),
+      incompleteWhy,
+      preV2HasOnlyOnCalendar: preV2Card.textContent.includes(
         "Only on your calendar"
       ),
-      preV2HasNoContext: pCard.textContent.includes(
+      preV2HasNoContext: preV2Card.textContent.includes(
         "No context was found for this meeting."
       ),
       preV2HasAnswerBadge:
-        pCard.textContent.includes("Accepted") ||
-        pCard.textContent.includes("Not answered"),
-      commaNames: cCard.textContent.includes("Chen, Sarah and Vermeer, Thomas"),
+        preV2Card.textContent.includes("Accepted") ||
+        preV2Card.textContent.includes("Not answered"),
+      commaNames: commaCard.textContent.includes(
+        "Chen, Sarah and Vermeer, Thomas"
+      ),
     }).toStrictEqual({
-      before: {
-        gmail: true,
-        summary: true,
-        event: true,
-        task: true,
-        detailsAll: true,
-        incomplete: true,
-        incompleteWhy:
-          "Part of what will be sent isn't shown here. Open Details to review all of it before you confirm.",
-      },
-      after: {
-        gmail: false,
-        summary: false,
-        event: false,
-        task: false,
-        detailsAll: false,
-        incomplete: false,
-      },
+      gmail: [true, false],
+      summary: [true, false],
+      event: [true, false],
+      task: [true, false],
+      detailsAll: [true, false],
+      incomplete: [true, false],
+      incompleteWhy:
+        "Part of what will be sent isn't shown here. Open Details to review all of it before you confirm.",
       preV2HasOnlyOnCalendar: false,
       preV2HasNoContext: true,
       preV2HasAnswerBadge: false,
@@ -3673,9 +3558,9 @@ describe("Home", () => {
 
     await openHome({ items: [emailApproval, bareMeeting, gmailMail] });
 
-    const approvalCard = card(emailApproval.id);
-    const mailCard = card(gmailMail.id);
-    const meetingCard = card(bareMeeting.id);
+    const approvalCard = await pickRow(emailApproval.id);
+    const meetingCard = await pickRow(bareMeeting.id);
+    const mailCard = await pickRow(gmailMail.id);
 
     const confirmButton = buttonIn(approvalCard, "Confirm");
     const declineButton = buttonIn(approvalCard, "Decline");
@@ -3713,7 +3598,7 @@ describe("Home", () => {
         "Finish the onboarding verification",
       ],
       confirmVariant: "default",
-      declineVariant: "outline",
+      declineVariant: "ghost",
       mailLinkCount: 1,
       mailLinksSafeNewTab: true,
       senderAddressShown: true,

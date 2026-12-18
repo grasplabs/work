@@ -9,28 +9,24 @@ import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
 import { cardStyles } from "./home-card-styles.ts";
 import { HomeHello } from "./home-hello.tsx";
 import { listStyles } from "./home-list-styles.ts";
-import { layout } from "./home-mail-styles.ts";
+import { layout, surface } from "./home-mail-styles.ts";
 import { homeStyles } from "./home-styles.ts";
 
 // Home before what waits is read, in the room the read page takes
 // (home-styles.ts), so nothing moves once it comes: the greeting as it will
-// stand, the line under it, the list's rows on the list's own inset, and two
-// cards with a head and a body each beside them.
+// stand, the line under it, the list's rows on the list's own inset, and
+// beside them one card in its tray: who, why, and what goes out.
 
 const styles = stylex.create({
   // A row's source, on the tile the row's mark takes.
   tile: { width: size.controlSm, height: size.controlSm },
-  // A card's source, bare beside its title.
-  mark: { width: size.iconSm, height: size.iconSm },
-  // The cards as far apart as the read ones.
-  stream: { gap: space["6"] },
-  said: { width: "48%" },
-  next: { width: "62%" },
+  said: { width: "62%" },
   lines: {
     display: "grid",
     gap: space["2"],
-    padding: space["5"],
+    padding: space["4"],
   },
+  foot: { width: "5rem", height: size.controlSm },
   long: { width: "72%" },
   middle: { width: "58%" },
   short: { width: "44%" },
@@ -38,9 +34,6 @@ const styles = stylex.create({
 
 /** The rows that wait, about the list's first fold, each title of its own length. */
 const rows = ["long", "short", "middle", "long"] as const;
-
-/** Each card's lines in its body: a fixed run, so two loads draw the same shape. */
-const cards = [3, 2];
 
 export const HomePending = () => {
   const { t } = useLingui();
@@ -60,7 +53,6 @@ export const HomePending = () => {
                   {...stylex.props(homeStyles.said, reveal)}
                 >
                   <Skeleton size="lg" style={styles.said} />
-                  <Skeleton size="lg" style={styles.next} />
                 </output>
               </div>
               <div
@@ -84,27 +76,38 @@ export const HomePending = () => {
                 ))}
               </div>
             </div>
-            <div
-              aria-hidden="true"
-              {...stylex.props(homeStyles.cards, styles.stream, reveal)}
-            >
-              {cards.map((lines, index) => (
-                <div key={index} {...stylex.props(cardStyles.frame)}>
-                  <div {...stylex.props(cardStyles.bar, cardStyles.barDone)}>
-                    <Skeleton style={styles.mark} variant="rectangular" />
-                    <Skeleton size="lg" style={styles.middle} />
+            <div aria-hidden="true" {...stylex.props(homeStyles.cards, reveal)}>
+              <div {...stylex.props(surface.tray)}>
+                <div {...stylex.props(surface.block, surface.raised)}>
+                  <div {...stylex.props(cardStyles.head, layout.edge)}>
+                    <Skeleton style={styles.tile} variant="rectangular" />
+                    <div {...stylex.props(layout.grow)}>
+                      <Skeleton size="sm" style={styles.middle} />
+                      <Skeleton size="sm" style={styles.short} />
+                    </div>
                   </div>
-                  <div {...stylex.props(cardStyles.under, styles.lines)}>
-                    {Array.from({ length: lines }, (_, line) => (
-                      <Skeleton
-                        key={line}
-                        size="default"
-                        style={line === lines - 1 ? styles.middle : undefined}
-                      />
-                    ))}
+                  <div
+                    {...stylex.props(layout.section, layout.ruled, layout.edge)}
+                  >
+                    <Skeleton size="sm" style={styles.long} />
+                  </div>
+                  <div
+                    {...stylex.props(
+                      surface.block,
+                      surface.outgoing,
+                      surface.inset,
+                      styles.lines
+                    )}
+                  >
+                    <Skeleton size="default" />
+                    <Skeleton size="default" />
+                    <Skeleton size="default" style={styles.middle} />
+                  </div>
+                  <div {...stylex.props(layout.foot)}>
+                    <Skeleton style={styles.foot} variant="rectangular" />
                   </div>
                 </div>
-              ))}
+              </div>
             </div>
           </div>
         </div>

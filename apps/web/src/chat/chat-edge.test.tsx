@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
-import { TuneButton } from "../home/home-tune.tsx";
+import { HomeCorner } from "../home/home-corner.tsx";
 import { coreStandIn } from "../test-core.ts";
 import {
   closeChat,
@@ -221,8 +221,17 @@ const renderFrame = async ({
           <AppFrame core={core} identity={identity}>
             <StateProbe />
             {withTune ? (
-              <TuneButton
-                onOpen={() => {
+              <HomeCorner
+                canLook={undefined}
+                canReview={false}
+                looking={false}
+                onFiltered={() => {
+                  // No-op in test.
+                }}
+                onLookAgain={() => {
+                  // No-op in test.
+                }}
+                onTune={() => {
                   // No-op in test.
                 }}
               />
@@ -272,7 +281,7 @@ const viewportSnapshot = () => ({
     ) !== null,
   tuneClass: document.querySelector<HTMLButtonElement>(
     '[aria-label="Tune Home"]'
-  )?.className,
+  )?.parentElement?.className,
 });
 
 const chatState = () => {
@@ -458,7 +467,7 @@ describe("ChatEdge", () => {
     });
   });
 
-  it("switches between ChatEdge, ChatToggle, and TuneButton offset on live MediaQueryList changes", async () => {
+  it("switches between ChatEdge, ChatToggle, and Home's corner offset on live MediaQueryList changes", async () => {
     const media = await renderFrame({
       entry: "/apps",
       narrow: false,

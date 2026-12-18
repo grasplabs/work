@@ -1136,14 +1136,6 @@ msgstr "{max, plural, one {The limit of # character is reached} other {The limit
 msgid "{max, plural, one {What was added was cut at the limit of # character} other {What was added was cut at the limit of # characters}}"
 msgstr "{max, plural, one {What was added was cut at the limit of # character} other {What was added was cut at the limit of # characters}}"
 
-#: src/home/home-greeting.tsx
-msgid "{meetings, plural, one {You have mail to answer and a meeting ahead.} other {You have mail to answer and meetings ahead.}}"
-msgstr "{meetings, plural, one {You have mail to answer and a meeting ahead.} other {You have mail to answer and meetings ahead.}}"
-
-#: src/home/home-greeting.tsx
-msgid "{meetings, plural, one {You have one meeting coming up.} other {You have # meetings coming up.}}"
-msgstr "{meetings, plural, one {You have one meeting coming up.} other {You have # meetings coming up.}}"
-
 #: src/brain/learned-section.tsx
 msgid "{memories, plural, one {# memory from an earlier version is no longer in this source.} other {# memories from earlier versions are no longer in this source.}}"
 msgstr "{memories, plural, one {# memory from an earlier version is no longer in this source.} other {# memories from earlier versions are no longer in this source.}}"
@@ -1654,10 +1646,6 @@ msgstr "{removed, plural, =0 {none removed} other {# removed}}"
 #: src/frame/ui-words.tsx
 msgid "{removed} removed"
 msgstr "{removed} removed"
-
-#: src/home/home-greeting.tsx
-msgid "{replies, plural, one {One email needs a reply.} other {# emails need a reply.}}"
-msgstr "{replies, plural, one {One email needs a reply.} other {# emails need a reply.}}"
 
 #: src/apps/app-settings.tsx
 #: src/connections/app/skills.tsx
@@ -3921,6 +3909,7 @@ msgstr "Answer with a comment"
 
 #. Something that has not happened yet, on a timeline
 #: src/brain/brain.ts
+#: src/home/home-mail-words.ts
 msgid "Answered"
 msgstr "Answered"
 
@@ -3928,10 +3917,6 @@ msgstr "Answered"
 msgctxt "a question's step, on the Brain's list of questions"
 msgid "Answered"
 msgstr "Answered"
-
-#: src/home/home-card-head.tsx
-msgid "Answered · {time}"
-msgstr "Answered · {time}"
 
 #: src/brain/brain.ts
 msgid "Answered by"
@@ -4137,12 +4122,9 @@ msgstr "Approve what {name} reaches"
 #: src/chat/app-plan-card.tsx
 #: src/chat/approval-parts.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-mail-words.ts
 msgid "Approved"
 msgstr "Approved"
-
-#: src/home/home-card-head.tsx
-msgid "Approved · {time}"
-msgstr "Approved · {time}"
 
 #: src/activity/audit-words.ts
 msgid "Approved a page's code"
@@ -4568,7 +4550,7 @@ msgstr "Asked by {asker}"
 msgid "Asked by {asker} on {asked}"
 msgstr "Asked by {asker} on {asked}"
 
-#: src/inbox/request-details.tsx
+#: src/home/home-action-body.tsx
 msgid "Asked by {requester} on {date}"
 msgstr "Asked by {requester} on {date}"
 
@@ -5428,10 +5410,6 @@ msgstr "Cancel: {what}"
 msgid "Cancelled"
 msgstr "Cancelled"
 
-#: src/home/home-page.tsx
-msgid "Cards"
-msgstr "Cards"
-
 #: src/settings/erasures.tsx
 msgid "Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an App wrote go when that App’s data is reset."
 msgstr "Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an App wrote go when that App’s data is reset."
@@ -6107,7 +6085,7 @@ msgstr "Checking the app…"
 msgid "Checking whether Grasp can be reached"
 msgstr "Checking whether Grasp can be reached"
 
-#: src/home/home-greeting.tsx
+#: src/home/home-corner.tsx
 msgid "Checking…"
 msgstr "Checking…"
 
@@ -6776,7 +6754,7 @@ msgstr "Connect an account to choose what Grasp may do."
 msgid "Connect an AI provider"
 msgstr "Connect an AI provider"
 
-#: src/home/home-greeting.tsx
+#: src/home/home-corner.tsx
 msgid "Connect an AI provider in Settings first."
 msgstr "Connect an AI provider in Settings first."
 
@@ -7754,6 +7732,7 @@ msgstr "Decline"
 #: src/brain/skill-doc-dialog.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
+#: src/home/home-mail-words.ts
 msgid "Declined"
 msgstr "Declined"
 
@@ -7761,10 +7740,6 @@ msgstr "Declined"
 msgctxt "an invitation's answer"
 msgid "Declined"
 msgstr "Declined"
-
-#: src/home/home-card-head.tsx
-msgid "Declined · {time}"
-msgstr "Declined · {time}"
 
 #: src/activity/audit-words.ts
 msgid "Declined a held action"
@@ -8112,6 +8087,7 @@ msgstr "Desktop"
 #: src/activity/audit-event.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
+#: src/home/home-held-write-body.tsx
 #: src/home/home-yes-no.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 #: src/settings/identity-card.tsx
@@ -8140,6 +8116,7 @@ msgstr "Details"
 
 #: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
+#: src/home/home-held-write-body.tsx
 msgid "Details · {more} more"
 msgstr "Details · {more} more"
 
@@ -8157,11 +8134,13 @@ msgstr "Details shown"
 
 #: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
+#: src/home/home-held-write-body.tsx
 msgid "Details: {name}"
 msgstr "Details: {name}"
 
 #: src/chat/approval-parts.tsx
 #: src/chat/call-foot.tsx
+#: src/home/home-held-write-body.tsx
 msgid "Details: {name}, {more} more"
 msgstr "Details: {name}, {more} more"
 
@@ -10190,8 +10169,8 @@ msgstr "Filter workflows"
 msgid "Filter: {filtered}"
 msgstr "Filter: {filtered}"
 
+#: src/home/home-corner.tsx
 #: src/home/home-filtered.tsx
-#: src/home/home-tune.tsx
 msgid "Filtered by Grasp"
 msgstr "Filtered by Grasp"
 
@@ -11992,7 +11971,7 @@ msgstr "Home couldn't make your brief this time. Try again in a minute."
 msgid "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself."
 msgstr "Home doesn't use this app any more. Turn it on in Home preferences, or do it in the app itself."
 
-#: src/home/home-tune.tsx
+#: src/home/home-corner.tsx
 msgid "Home menu"
 msgstr "Home menu"
 
@@ -12401,7 +12380,6 @@ msgstr "In {team} from the directory."
 msgid "In {teams} documents"
 msgstr "In {teams} documents"
 
-#: src/home/home-card-tools.tsx
 #: src/home/home-mail-actions.tsx
 msgid "In an hour"
 msgstr "In an hour"
@@ -13511,10 +13489,6 @@ msgstr "Left out"
 msgid "Left out similar"
 msgstr "Left out similar"
 
-#: src/home/home-card-head.tsx
-msgid "Left out similar · {time}"
-msgstr "Left out similar · {time}"
-
 #: src/apps/release-controls.tsx
 msgid "Legal hold: {hold}"
 msgstr "Legal hold: {hold}"
@@ -13938,7 +13912,7 @@ msgstr "London"
 msgid "Look"
 msgstr "Look"
 
-#: src/home/home-greeting.tsx
+#: src/home/home-corner.tsx
 msgctxt "Grasp checks the connected apps again"
 msgid "Look again"
 msgstr "Look again"
@@ -14403,10 +14377,6 @@ msgstr "Marked as done"
 #: src/home/home-mail-words.ts
 msgid "Marked done"
 msgstr "Marked done"
-
-#: src/home/home-card-head.tsx
-msgid "Marked done · {time}"
-msgstr "Marked done · {time}"
 
 #: src/home/home-card.tsx
 msgid "Marked done: {title}"
@@ -15124,10 +15094,6 @@ msgstr "New space"
 msgid "New table"
 msgstr "New table"
 
-#: src/home/home-greeting.tsx
-msgid "New tasks appear here."
-msgstr "New tasks appear here."
-
 #: src/settings/teams.tsx
 msgid "New team"
 msgstr "New team"
@@ -15206,7 +15172,6 @@ msgctxt "what the Brain remembers about something"
 msgid "Next step"
 msgstr "Next step"
 
-#: src/home/home-card-tools.tsx
 #: src/home/home-mail-actions.tsx
 msgid "Next week"
 msgstr "Next week"
@@ -24338,10 +24303,6 @@ msgstr "The model is set for the whole workflow, or by your organization."
 msgid "The model you chose for small tasks isn't available anymore, so Automatic is used. Choose another model, or keep Automatic."
 msgstr "The model you chose for small tasks isn't available anymore, so Automatic is used. Choose another model, or keep Automatic."
 
-#: src/home/home-greeting.tsx
-msgid "The most urgent comes first."
-msgstr "The most urgent comes first."
-
 #: src/connections/connector-form.tsx
 msgid "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
 msgstr "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
@@ -24966,7 +24927,6 @@ msgstr "This address belongs to someone in your company or at Grasp, so it can't
 msgid "This address can't be used. Use a public address that starts with https://."
 msgstr "This address can't be used. Use a public address that starts with https://."
 
-#: src/home/home-card-tools.tsx
 #: src/home/home-mail-actions.tsx
 msgid "This afternoon"
 msgstr "This afternoon"
@@ -26537,7 +26497,6 @@ msgstr "Told by the team that does it"
 msgid "Tomorrow {time}"
 msgstr "Tomorrow {time}"
 
-#: src/home/home-card-tools.tsx
 #: src/home/home-mail-actions.tsx
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
@@ -26880,7 +26839,7 @@ msgstr "Trying again"
 msgid "Trying again…"
 msgstr "Trying again…"
 
-#: src/home/home-tune.tsx
+#: src/home/home-corner.tsx
 msgctxt "opens Home's preferences"
 msgid "Tune Home"
 msgstr "Tune Home"
@@ -27029,7 +26988,6 @@ msgstr "Under your earlier agreement, you can also delete just the audio. This e
 msgid "Undo"
 msgstr "Undo"
 
-#: src/home/home-card-head.tsx
 #: src/home/home-mail-parts.tsx
 #: src/home/home-page.tsx
 msgctxt "puts a card set aside back on Home"
@@ -27283,6 +27241,7 @@ msgstr "Uploading…"
 msgid "Uploads shared with a team or everyone, which only an admin can erase."
 msgstr "Uploads shared with a team or everyone, which only an admin can erase."
 
+#: src/home/home-card-head.tsx
 #: src/home/home-list.tsx
 #: src/home/home-mail-parts.tsx
 msgid "Urgent"
@@ -29540,10 +29499,6 @@ msgstr "Yesterday"
 msgctxt "when a web page was published"
 msgid "Yesterday"
 msgstr "Yesterday"
-
-#: src/home/home-card-head.tsx
-msgid "yesterday {clock}"
-msgstr "yesterday {clock}"
 
 #: src/workflows/when-words.ts
 msgid "Yesterday {time}"

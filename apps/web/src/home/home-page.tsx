@@ -21,41 +21,36 @@ import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import type { CardOutcome, MailAction } from "./home-card.tsx";
-import { HomeCard } from "./home-card.tsx";
 import { HomeConnectMore } from "./home-connect-more.tsx";
+import { HomeCorner } from "./home-corner.tsx";
 import { useDeparted } from "./home-departed.ts";
-import type { DepartStage } from "./home-departed.ts";
 import { HomeDoneShutter } from "./home-done-shutter.tsx";
 import type { ShutterMode } from "./home-done-shutter.tsx";
-import { DraftBundle } from "./home-draft-bundle.tsx";
 import { FilteredDialog } from "./home-filtered.tsx";
 import { HomeGreeting } from "./home-greeting.tsx";
-import { openWaitingItems } from "./home-items.ts";
+import { countOpenHomeItems } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
 import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
 import { useLookAgain } from "./home-look-again.ts";
-import { useLookedAt } from "./home-looked-at.ts";
 import { repliesUnderWay } from "./home-mail-kept.ts";
 import { isMail, useMailStack } from "./home-mail-stack.ts";
 import type { Landing } from "./home-mail-stack.ts";
 import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
 import { useSendGrace } from "./home-send-grace.ts";
 import type { SentReply } from "./home-send-grace.ts";
+import { HomeStage, useArrival } from "./home-stage.tsx";
 import { homeStyles } from "./home-styles.ts";
-import { TuneButton } from "./home-tune.tsx";
 
 // Home: what waits on the person, for every person, in two columns. On
 // the left the greeting, which says how many things wait, the list of
-// them, and under it Show all and what waits for later; on the right a
-// card each, in the same order, to act on in place, but for the mail:
-// one mail at a time, or the drafts ready to send as one bundle. A
-// card the person settles, puts off or marks done stays where it was for a
-// while, saying what became of it, while Home reads again
-// (home-departed.ts), a mail under the next one, which takes its place at
-// once; the row of the card looked at stands out
-// (home-looked-at.ts). Tune Home stands at the card's end, beside the
-// chat's button, and opens Home's preferences (home-preferences-dialog.tsx).
+// them, and under it Show all and what waits for later; on the right the
+// one the list's lit row names, to act on in place: its card, or the
+// drafts ready to send as one bundle. A card the person settles, puts off
+// or marks done stays where it was for a while, saying what became of it,
+// with the way on, while Home reads again (home-departed.ts); then the next
+// that waits takes its place. Look again and Tune Home stand at the page's
+// corner, beside the chat's button (home-corner.tsx).
 // A card under the list offers apps the person can connect — work suites
 // first when none is connected yet — until they dismiss it (home-connect-more.tsx).
 // The count here and the sidebar's are the same read (`countOpenHomeItems`),
@@ -129,13 +124,6 @@ const useReminders = (base: WaitingFeed, role: Role): WaitingFeed => {
   return feed;
 };
 
-/** Where a card is in its leave: a mail settles at once, as the next one takes its place. */
-const stageOf = (
-  item: HomeItem,
-  stage: DepartStage | undefined
-): DepartStage | undefined =>
-  stage === "striking" && isMail(item) ? "done" : stage;
-
 // A keyboard action only hands off focus it still owns. In particular,
 // a late response must leave a different editor or the chat box alone.
 const ownsFocus = (from: HTMLElement) =>
@@ -143,48 +131,40 @@ const ownsFocus = (from: HTMLElement) =>
   from.contains(document.activeElement);
 
 /** Where a card's focus lands: its title, which is no control. */
-const headOf = (card: HTMLElement | undefined) =>
-  card?.querySelector<HTMLElement>('[tabindex="-1"]');
+const headOf = (stage: HTMLElement | null, id: string | undefined) =>
+  id === undefined
+    ? null
+    : stage?.querySelector<HTMLElement>(
+        `[data-home-item="${CSS.escape(id)}"] [tabindex="-1"]`
+      );
 
 /**
- * Where focus goes on to once what had it left with the card of `id`: the
- * draft that opened in the bundle or the bundle's own head after the last,
- * else the next card that waits, else what is left of this one.
+ * Where focus goes on to once what had it left: the draft that opened in
+ * the bundle, else the head of what is shown, the bundle's own after its
+ * last draft.
  */
 const nextFocus = (
-  stream: HTMLElement | null,
-  id: string,
+  stage: HTMLElement | null,
+  shown: string | undefined,
   landing: Landing | undefined
-): HTMLElement | null | undefined => {
-  const cards = [
-    ...(stream?.querySelectorAll<HTMLElement>("[data-home-item]") ?? []),
-  ];
-  const card = (item: string) =>
-    cards.find((each) => each.dataset.homeItem === item);
-  if (landing !== undefined) {
-    const draft =
-      landing.id === undefined
-        ? undefined
-        : stream?.querySelector<HTMLElement>(
-            `[data-home-draft="${CSS.escape(landing.id)}"]`
-          );
-    return (
-      draft?.querySelector<HTMLElement>("button[aria-expanded]") ??
-      headOf(cards.find((each) => each.querySelector("[data-home-draft]")))
-    );
+) =>
+  (landing?.id === undefined
+    ? null
+    : stage?.querySelector<HTMLElement>(
+        `[data-home-draft="${CSS.escape(landing.id)}"] button[aria-expanded]`
+      )) ?? headOf(stage, shown);
+
+/** Whether the list shows all its rows: once the lit row is among those folded, it does. */
+const useShowsAll = (lit: string | undefined, folded: boolean) => {
+  const [all, setAll] = useState(false);
+  const [was, setWas] = useState<string>();
+  if (was !== lit) {
+    setWas(lit);
+    if (folded) {
+      setAll(true);
+    }
   }
-  const open = cards.filter(({ dataset }) => dataset.homeCardStage === "open");
-  const own = card(id);
-  const mail =
-    own === undefined ? undefined : open.find((each) => each === own);
-  const after = own === undefined ? -1 : cards.indexOf(own);
-  return headOf(
-    mail ??
-      open.find((each) => each.dataset.homeMail !== undefined) ??
-      cards.slice(after + 1).find((each) => open.includes(each)) ??
-      open[0] ??
-      own
-  );
+  return [all, setAll] as const;
 };
 
 export const HomePage = ({
@@ -204,8 +184,8 @@ export const HomePage = ({
   const read = { ...loaded, feed: useReminders(loaded.feed, role) };
   const leftCol = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  const stream = useRef<HTMLDivElement>(null);
-  const [all, setAll] = useState(false);
+  const column = useRef<HTMLDivElement>(null);
+  const stageBox = useRef<HTMLDivElement>(null);
   const [filtered, setFiltered] = useState(false);
   const [dialog, setDialog] = useState({ open: false, round: 0 });
   const tune = () => {
@@ -232,10 +212,12 @@ export const HomePage = ({
     canPrepare: read.feed.brief?.canMake === true,
   });
   const rows = mail.rowsOf(allRows);
-  const { bundle } = mail;
+  const { bundle, stage } = mail;
+  const staged = rows.findIndex(({ item }) => item.id === stage?.id);
+  const [all, setAll] = useShowsAll(stage?.id, staged >= SHOWN_ROWS);
+  const [arrived, arrive] = useArrival(chosen);
   const regroupFocus = useRef<string | undefined>(undefined);
-  const advanceFocus = useRef<{ from: HTMLElement; id: string } | null>(null);
-  const { selected, flash, pick } = useLookedAt(stream, mail.litFor(chosen));
+  const advanceFocus = useRef<HTMLElement | null>(null);
   // A bundle that all of left stays while someone rests on it; one that
   // still waits keeps every line of it.
   const [rests, setRests] = useState(false);
@@ -251,10 +233,13 @@ export const HomePage = ({
     advanceFocus.current = null;
     regroupFocus.current = undefined;
     if (pending !== null) {
-      if (ownsFocus(pending.from)) {
+      if (ownsFocus(pending)) {
         (
-          nextFocus(stream.current, pending.id, bundle?.landing) ??
-          leftCol.current
+          nextFocus(
+            stageBox.current,
+            stage?.id,
+            mail.grouped ? bundle?.landing : undefined
+          ) ?? leftCol.current
         )?.focus();
       }
     } else if (
@@ -262,35 +247,56 @@ export const HomePage = ({
       bundle !== undefined &&
       document.activeElement === document.body
     ) {
-      nextFocus(stream.current, single, { id: single })?.focus();
+      nextFocus(stageBox.current, stage?.id, { id: single })?.focus();
     }
   });
   const pickRow = (id: string) => {
-    // A mail's card has to be on the page before it comes into view.
-    flushSync(() => {
-      mail.pick(id);
-    });
-    pick(id);
+    mail.pick(id);
+    arrive(id);
   };
-  /** The next item that waits after the mail of `id`, round to the first. */
-  const onNext = (id: string): (() => void) | undefined => {
-    const at = cards.findIndex((item) => item.id === id);
-    const next = [...cards.slice(at + 1), ...cards.slice(0, at)].find(
-      (item) => !outcomes.has(item.id)
-    );
-    return next === undefined
+  /** The next row that waits after the one shown, round to the first. */
+  const nextRow = [...rows.slice(staged + 1), ...rows.slice(0, staged)].find(
+    ({ item, bundle: drafts }) =>
+      drafts === undefined ? !outcomes.has(item.id) : drafts.left > 0
+  );
+  const onNext =
+    nextRow === undefined
       ? undefined
       : () => {
-          pickRow(next.id);
+          const { id } = nextRow.item;
+          flushSync(() => {
+            pickRow(id);
+          });
           // The button pressed goes with what it was on.
-          headOf(
-            [
-              ...(stream.current?.querySelectorAll<HTMLElement>(
-                "[data-home-item]"
-              ) ?? []),
-            ].find(({ dataset }) => dataset.homeItem === mail.litFor(next.id))
-          )?.focus({ preventScroll: true });
+          headOf(stageBox.current, id)?.focus({ preventScroll: true });
+          void router.navigate({
+            to: "/inbox",
+            search: { item: id },
+            replace: true,
+          });
         };
+  /** Says why core refused what was asked of a card, where the person isn't looking at it any more. */
+  const tellRefused = (item: HomeItem, reason: string) => {
+    if (mail.inSight(item.id)) {
+      return;
+    }
+    toast.error(reason, {
+      description: item.title,
+      action: {
+        label: t`Open it`,
+        onAction: () => {
+          if (router.state.location.pathname !== "/inbox") {
+            void router.navigate({ to: "/inbox", search: { item: item.id } });
+            return;
+          }
+          mail.back(item.id);
+          // A draft of the bundle comes into view by itself.
+          if (bundle?.drafts.every(({ id }) => id !== item.id) ?? true) {
+            arrive(item.id);
+          }
+        },
+      },
+    });
   };
   /** Says a notice was set aside, with the way back where its card was. */
   const tellDone = (item: HomeItem, back: boolean, done: boolean) => {
@@ -327,7 +333,7 @@ export const HomePage = ({
     const back = outcome === undefined && wasLeft;
     const from = action?.focusFrom;
     if (outcome !== undefined && from && ownsFocus(from)) {
-      advanceFocus.current = { from, id: item.id };
+      advanceFocus.current = from;
     }
     if (isMail(item)) {
       // A mail's own receipt brings it back, where it was.
@@ -345,23 +351,26 @@ export const HomePage = ({
       bundled: action?.bundled ?? false,
       quiet,
     });
-    if (back && isMail(item)) {
+    if (back) {
       if (from) {
         if (!ownsFocus(from)) {
           return;
         }
-        advanceFocus.current = { from, id: item.id };
+        advanceFocus.current = from;
       }
       mail.back(item.id);
     }
   };
   // An act's answer can come long after its press: it acts on Home as it is then.
-  const leftNow = useRef(left);
+  const now = useRef({ left, tellRefused });
   useLayoutEffect(() => {
-    leftNow.current = left;
+    now.current = { left, tellRefused };
   });
   const onLeft = async (...given: Parameters<typeof left>) => {
-    await leftNow.current(...given);
+    await now.current.left(...given);
+  };
+  const onRefused = (...given: Parameters<typeof tellRefused>) => {
+    now.current.tellRefused(...given);
   };
   const sends = useSendGrace({
     onSent: ({ item, to }) => {
@@ -387,25 +396,7 @@ export const HomePage = ({
       if (bundledIds.has(item.id)) {
         mail.reveal(item.id);
       }
-      if (!mail.inSight(item.id)) {
-        toast.error(reason, {
-          description: title,
-          action: {
-            label: t`Open it`,
-            onAction: () => {
-              if (router.state.location.pathname !== "/inbox") {
-                void router.navigate({
-                  to: "/inbox",
-                  search: { item: item.id },
-                });
-                return;
-              }
-              mail.back(item.id);
-              pick(item.id);
-            },
-          },
-        });
-      }
+      tellRefused(item, reason);
     },
   });
   const send = (reply: SentReply, action: MailAction) => {
@@ -436,6 +427,7 @@ export const HomePage = ({
     item,
     muteFull,
     onOutcome: onLeft,
+    onRefused,
     outcome: outcomes.get(item.id),
     ...(isMail(item)
       ? {
@@ -475,7 +467,7 @@ export const HomePage = ({
     }
     const leftEl = leftCol.current;
     const listEl = listRef.current;
-    const box = stream.current;
+    const box = column.current;
     if (leftEl === null || listEl === null || box === null) {
       return;
     }
@@ -506,10 +498,7 @@ export const HomePage = ({
                 complete={notLoaded.length === 0}
                 looking={look.looking}
                 name={name}
-                onLookAgain={() => {
-                  look.lookAgain();
-                }}
-                open={openWaitingItems(read.feed)}
+                open={countOpenHomeItems(read.feed)}
               />
               {rows.length === 0 ? null : (
                 <HomeList
@@ -517,7 +506,7 @@ export const HomePage = ({
                   listRef={listRef}
                   onPick={pickRow}
                   rows={rows}
-                  selected={mail.litFor(selected)}
+                  selected={stage?.id}
                 />
               )}
               <HomeListFoot
@@ -535,60 +524,24 @@ export const HomePage = ({
                 column={leftCol}
               />
             </div>
-            <div ref={stream} {...stylex.props(homeStyles.cards)}>
+            <div ref={column} {...stylex.props(homeStyles.cards)}>
               {notLoaded.length === 0 ? null : (
                 <Alert variant="warning">
                   <AlertDescription>{notLoaded.join(" ")}</AlertDescription>
                 </Alert>
               )}
-              {cards.length > 0 && (
-                <ul aria-label={t`Cards`} {...stylex.props(homeStyles.stream)}>
-                  {mail.onPage.map((item) =>
-                    item.id === bundle?.id ? (
-                      <DraftBundle
-                        bundle={bundle}
-                        key="drafts"
-                        leaving={
-                          bundle.finished && stages.get(item.id) === "leaving"
-                        }
-                        onNext={onNext(item.id)}
-                        onRest={setRests}
-                      >
-                        {bundle.drafts.map((draft) => (
-                          <HomeCard
-                            {...cardOf(draft)}
-                            disclosure={{
-                              open: bundle.isOpen(draft.id),
-                              onChange: (open) => {
-                                mail.toggle(draft.id, open);
-                              },
-                            }}
-                            flash={false}
-                            key={draft.id}
-                          />
-                        ))}
-                      </DraftBundle>
-                    ) : (
-                      <HomeCard
-                        {...cardOf(item)}
-                        flash={item.id === flash}
-                        key={item.id}
-                        onHold={onHold}
-                        onNext={
-                          // A mail that waits stands over it already.
-                          isMail(item) && mail.stage === undefined
-                            ? onNext(item.id)
-                            : undefined
-                        }
-                        regroupFocus={
-                          item === mail.stage ? regroupFocus : undefined
-                        }
-                        stage={stageOf(item, stages.get(item.id))}
-                      />
-                    )
-                  )}
-                </ul>
-              )}
+              <HomeStage
+                arrived={arrived}
+                boxRef={stageBox}
+                cardOf={cardOf}
+                mail={mail}
+                onHold={onHold}
+                onNext={onNext}
+                onRest={setRests}
+                regroupFocus={regroupFocus}
+                stages={stages}
+                waiting={cards.filter(({ id }) => !outcomes.has(id))}
+              />
               {shutter === null ? null : (
                 <HomeDoneShutter
                   mobileShift={mobileShift}
@@ -605,15 +558,17 @@ export const HomePage = ({
         </div>
       </div>
       {/* After the page, so the keyboard reaches it just before the chat's button. */}
-      <TuneButton
-        onOpen={tune}
-        onFiltered={
-          read.feed.brief?.canReviewFiltered === true
-            ? () => {
-                setFiltered(true);
-              }
-            : undefined
-        }
+      <HomeCorner
+        canLook={read.feed.brief?.canMake}
+        looking={look.looking}
+        canReview={read.feed.brief?.canReviewFiltered === true}
+        onFiltered={() => {
+          setFiltered(true);
+        }}
+        onLookAgain={() => {
+          look.lookAgain();
+        }}
+        onTune={tune}
       />
       <FilteredDialog
         key={identity.userId}

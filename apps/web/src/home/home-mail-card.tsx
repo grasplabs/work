@@ -14,13 +14,16 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode, Ref } from "react";
 
 import { CollapsibleSection } from "./collapsible-section.tsx";
+import { CardHead } from "./home-card-head.tsx";
+import type { HomeItem } from "./home-items.ts";
 import { Chevron, MailLines, Receipt, WhoLine } from "./home-mail-parts.tsx";
 import type { ReceiptProps } from "./home-mail-parts.tsx";
+import { isMail } from "./home-mail-stack.ts";
 import type { MailItem } from "./home-mail-stack.ts";
 import { layout, surface } from "./home-mail-styles.ts";
 
-// A mail's card, drawn twice from the same parts: in a tray of its own, or
-// as one draft of a bundle's (home-draft-bundle.tsx), which opens to the
+// A card in a tray of its own, whatever its kind; and a mail's again as one
+// draft of a bundle's (home-draft-bundle.tsx), which opens to the
 // whole reply and folds to two lines, who it is from and what about. What
 // was settled stays as a line, with Undo.
 
@@ -59,14 +62,14 @@ const styles = stylex.create({
   draft: { scrollMarginBlock: `calc(${size.controlLg} + ${space["6"]}) 20rem` },
 });
 
-/** One mail in a tray of its own: the mail while it waits, then the line it leaves. */
-export const MailTray = ({
+/** One card in a tray of its own: all of it while it waits, then the line it leaves. */
+export const CardTray = ({
   item,
   receipt,
   ref,
   children,
 }: {
-  item: MailItem;
+  item: HomeItem;
   /** What became of it, once it left. */
   receipt: ReceiptProps | undefined;
   ref: Ref<HTMLElement>;
@@ -76,9 +79,13 @@ export const MailTray = ({
     <div {...stylex.props(surface.block, surface.raised)}>
       {receipt === undefined ? (
         <>
-          <Heading level={2} size="2xs" tabIndex={-1}>
-            <WhoLine item={item} />
-          </Heading>
+          {isMail(item) ? (
+            <Heading level={2} size="2xs" tabIndex={-1}>
+              <WhoLine item={item} />
+            </Heading>
+          ) : (
+            <CardHead item={item} />
+          )}
           {children}
         </>
       ) : (

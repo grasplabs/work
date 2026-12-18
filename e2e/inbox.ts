@@ -36,7 +36,7 @@ export const toItem = async (page: Page, card: RegExp): Promise<Locator> => {
     throw new Error("Missing Home card address");
   }
   await expect(page).toHaveURL(href);
-  const opened = page.getByRole("region", { name: card });
+  const opened = page.getByRole("article", { name: card });
   await expect(opened).toBeVisible();
   return opened;
 };

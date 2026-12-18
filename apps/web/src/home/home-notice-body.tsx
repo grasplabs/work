@@ -9,6 +9,7 @@ import type { CardAct, DismissibleKind } from "./home-card.tsx";
 import { itemDetails } from "./home-item-details.ts";
 import type { DetailedItem } from "./home-item-details.ts";
 import type { HomeItem } from "./home-items.ts";
+import { layout } from "./home-mail-styles.ts";
 
 // The body of something to know (a schedule that stopped, a workflow that
 // changed, events that stopped or were dropped, a package's or an App's
@@ -20,7 +21,14 @@ import type { HomeItem } from "./home-items.ts";
 export const ItemFacts = ({ subject }: { subject: DetailedItem }) => {
   const { paragraphs, facts } = itemDetails(subject);
   return (
-    <>
+    <div
+      {...stylex.props(
+        layout.section,
+        layout.ruled,
+        layout.edge,
+        cardStyles.parts
+      )}
+    >
       {paragraphs.map((paragraph) => (
         <Text key={paragraph} size="sm">
           {paragraph}
@@ -32,7 +40,7 @@ export const ItemFacts = ({ subject }: { subject: DetailedItem }) => {
           orientation="horizontal"
         />
       )}
-    </>
+    </div>
   );
 };
 
@@ -60,7 +68,7 @@ const NoticeBody = ({
 }) => {
   const open = useOpenLabel(subject.kind);
   return (
-    <div {...stylex.props(cardStyles.parts)}>
+    <>
       <ItemFacts subject={subject} />
       <HomeAnswers
         act={act}
@@ -70,7 +78,7 @@ const NoticeBody = ({
             : [{ label: open, primary: true, to: item.target }]
         }
       />
-    </div>
+    </>
   );
 };
 

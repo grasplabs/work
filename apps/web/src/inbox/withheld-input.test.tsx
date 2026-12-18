@@ -77,12 +77,9 @@ const opened = async (lost: UnknownOutcome) => {
   });
   const card = document.querySelector<HTMLElement>("[data-home-item]");
   const buttons = [...(card?.querySelectorAll("button") ?? [])];
-  const titleId = card
-    ?.querySelector("section")
-    ?.getAttribute("aria-labelledby");
   return {
     asked,
-    title: document.querySelector(`[id="${titleId ?? ""}"]`)?.textContent,
+    title: card?.querySelector("h2")?.textContent,
     text: card?.textContent ?? "",
     /** Gives the answer named `label`, and confirms it as it is asked once more. */
     answer: async (label: string) => {
@@ -120,7 +117,7 @@ describe("a run's lost write on Home", () => {
       key: { ...lostSend.key, action: "outlook_send_invoice" },
     });
 
-    expect(title).toBe("Did this happen? Send invoice on Outlook");
+    expect(title).toBe("Did this happen? Send invoice on Outlook · Urgent");
     expect(text).toContain(
       "Outlook never confirmed this. Check there, then say whether it happened."
     );

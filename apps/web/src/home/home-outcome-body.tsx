@@ -6,9 +6,9 @@ import { useId } from "react";
 import { useShown } from "../chat/held-writes.tsx";
 import { isUnresolvable, OutcomeDetails } from "../inbox/outcome-details.tsx";
 import { HomeAnswers } from "./home-answers.tsx";
-import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
+import { layout } from "./home-mail-styles.ts";
 
 // The body of a change whose answer was lost, for the person it was sent
 // for to say whether it happened. Saying a change didn't happen lets it go out again, so that waits while
@@ -55,13 +55,15 @@ export const OutcomeBody = ({
     );
   };
   return (
-    <div {...stylex.props(cardStyles.parts)}>
-      <OutcomeDetails
-        outcome={outcome}
-        removedId={removedId}
-        shown={shown}
-        unresolvableId={unresolvableId}
-      />
+    <>
+      <div {...stylex.props(layout.section, layout.ruled, layout.edge)}>
+        <OutcomeDetails
+          outcome={outcome}
+          removedId={removedId}
+          shown={shown}
+          unresolvableId={unresolvableId}
+        />
+      </div>
       <HomeAnswers
         act={act}
         answers={[
@@ -92,6 +94,6 @@ export const OutcomeBody = ({
           },
         ]}
       />
-    </div>
+    </>
   );
 };
