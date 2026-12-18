@@ -4,7 +4,7 @@ import {
 } from "@grasp-os/shared/content-security-policy";
 import { z } from "zod";
 
-import { inviteOf, routeOf } from "../client/routes.ts";
+import { routeOf } from "../client/routes.ts";
 import { labLocation, originOf } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 
@@ -22,11 +22,12 @@ export const researchRoute = (request: Request, env: Settings) => {
   if (url.origin !== originOf(env)) {
     return null;
   }
-  const privateLink = inviteOf(pathname) !== null;
+  const route = routeOf(pathname);
+  const privateLink = route.page === "interview";
   const api = pathname.startsWith("/api/");
   const asset = pathname.startsWith("/assets/");
   const robots = pathname === "/robots.txt";
-  const page = privateLink || routeOf(pathname).page !== "missing";
+  const page = route.page !== "missing";
   const missing = !page && !api && !asset && !robots && pathname !== "/";
   const directives = interviewDirectives(url.origin, labLocation);
   // The 404 page links on to sign-up within the page, so it loads
