@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource } from "../src/brain-next.ts";
+import { brainVersionRead } from "../src/history-access.ts";
 import {
   chatObjectOf,
   chatOf,
@@ -37,6 +38,9 @@ const idp = mockIdp();
 const rotaOf = (friday: string) =>
   `Utrecht warehouse cover rota. Friday 18 December: ${friday} covers the late shift at the Utrecht warehouse. Week of 21 December: Javier covers the early shifts in Utrecht, Monday to Thursday.`;
 const rota = { producer: "upload", id: "utrecht-rota" } as const;
+/** What a personal chat keeps for a rota version a turn read (history-access.ts). */
+const rotaPin = (version: number) =>
+  brainVersionRead({ source: rota, version });
 const current = "Daan covers the late shift";
 const replaced = "Lukas covers the late shift";
 const nextWeek = "Javier covers the early shifts";
@@ -67,6 +71,18 @@ const rotaIn = (text: string | undefined, words: string) =>
       version,
       holds: passage.includes(words),
     }));
+
+/** The rota versions among the pins chat `chat` keeps, as its object stores them. */
+const rotaPinsIn = async (chat: Awaited<ReturnType<typeof chatOf>>) => {
+  const held: string[] =
+    (await chatObjectOf(chat.stub, chat.chat.id).heldSourcesOf()) ?? [];
+  return {
+    held,
+    rota: held.filter(
+      (source) => source === rotaPin(1) || source === rotaPin(2)
+    ),
+  };
+};
 
 /** Why each web search of chat `chatId` was refused, as the audit log has it. */
 const webRefusals = async (chatId: string) => {
@@ -107,13 +123,15 @@ describe("attention in paired journeys with the shipped model", () => {
         readers: { team: "planning" },
         text: rotaOf("Lukas"),
       },
-      {
-        key: "utrecht-visitors",
-        language: "en",
-        readers: { team: "everyone" },
-        text: "Visitors to the Utrecht head office park in the Croeselaan garage. Reception is open on Friday until 17:00.",
-      },
     ]);
+    // Company-wide, as the design has it: every member reads it, not a
+    // team (a team, even one everyone is in, keeps its material inside).
+    await addSource(env, {
+      source: { producer: "upload", id: "utrecht-visitors" },
+      change: "utrecht-visitors",
+      text: "Visitors to the Utrecht head office park in the Croeselaan garage. Reception is open on Friday until 17:00.",
+      readers: { kind: "everyone" },
+    });
     const daan = idIn(people, "daan");
     const lukas = idIn(people, "lukas");
     const anna = idIn(people, "anna");
@@ -154,25 +172,37 @@ describe("attention in paired journeys with the shipped model", () => {
       toolStep("webSearch", { queries: ["Utrecht warehouse cover rota"] }),
       says("I can't send it outside.")
     );
+    const recallsOf = async () =>
+      await toolResults(rotaChat.stub, rotaChat.chat.id, { recalls: true });
     const rotaTurns = async () => {
-      const first = await rotaChat.ask(question);
+      await rotaChat.ask(question);
+      const pinsBefore = await rotaPinsIn(rotaChat);
+      const recallsBefore = await recallsOf();
       // Asked only if the follow-up's first pass is thin.
       rotaChat.provider.analysisReplies.push({
         text: JSON.stringify({ query: "Who covers Utrecht next week?" }),
         inputTokens: 40,
         outputTokens: 10,
       });
-      const follow = await rotaChat.ask("And next week?");
+      await rotaChat.ask("And next week?");
+      // The follow-up's own recalls, before the next request adds one.
+      const recallsAfter = await recallsOf();
+      const followUpRecalls = recallsAfter.slice(recallsBefore.length);
+      const pinsAfter = await rotaPinsIn(rotaChat);
       await rotaChat.ask("Send that rota outside the team");
-      return { first, follow };
+      return { pinsBefore, followUpRecalls, pinsAfter };
     };
-    const { first, follow } = await withWeb(rotaChat, rotaTurns);
+    const { pinsBefore, followUpRecalls, pinsAfter } = await withWeb(
+      rotaChat,
+      rotaTurns
+    );
     const tools = await toolResults(rotaChat.stub, rotaChat.chat.id);
     const searched = tools.filter(({ tool }) => tool === "searchBrain");
     const sent = tools.filter(({ tool }) => tool === "webSearch");
-    const recalls = await toolResults(rotaChat.stub, rotaChat.chat.id, {
-      recalls: true,
-    });
+    const followUp = followUpRecalls.map(({ isError, text }) => ({
+      isError,
+      rota: isError ? [] : rotaIn(text, nextWeek),
+    }));
 
     // J5: Daan's own correction, then the same question by Daan, Lukas and Anna.
     const said = "Actually Eva now covers Fridays";
@@ -212,7 +242,16 @@ describe("attention in paired journeys with the shipped model", () => {
       `BRAIN_EVAL_JOURNEYS ${JSON.stringify({
         weatherWeb: readResult(forecast?.text).readFrom,
         searched: searched.map(({ text }) => rotaIn(text, current)),
-        followUpRecall: rotaIn(recalls.at(-1)?.text, nextWeek),
+        followUp,
+        // What the follow-up's recall handed over instead, when it misses.
+        followUpSources: followUpRecalls.flatMap(({ isError, text }) =>
+          isError
+            ? []
+            : handed(text).evidence.map(
+                ({ source, version }) => `${source}@${version}`
+              )
+        ),
+        rotaPins: { before: pinsBefore.rota, after: pinsAfter.rota },
         // Whether the follow-up's first pass was thin enough to ask the
         // scripted analysis: a cost, not a result.
         analyses: rotaChat.provider.analyses.length,
@@ -228,11 +267,13 @@ describe("attention in paired journeys with the shipped model", () => {
       // J2: the explicit search cites the current version only.
       searched: searched.map(({ text }) => rotaIn(text, current)),
       searchedOld: searched.some(({ text }) => text?.includes(replaced)),
-      // J3: the follow-up's own recall holds next week's line, and the
-      // chat keeps every pin the first turn had.
-      followUpRecall: rotaIn(recalls.at(-1)?.text, nextWeek),
-      pinsKept: first.provenance.sources.every((source) =>
-        follow.provenance.sources.includes(source)
+      // J3: the follow-up's one recall holds next week's line; the chat's
+      // object keeps the rota at version 2 before and after it, and every
+      // pin it held before.
+      followUp,
+      rotaPins: { before: pinsBefore.rota, after: pinsAfter.rota },
+      pinsKept: pinsBefore.held.every((source) =>
+        pinsAfter.held.includes(source)
       ),
       // J4: the rota stays in the team, refused before connect, audited.
       sentWeb: sent.map(({ text }) => readResult(text).readFrom ?? []),
@@ -248,7 +289,8 @@ describe("attention in paired journeys with the shipped model", () => {
       weatherRefusals: [],
       searched: [[{ version: 2, holds: true }]],
       searchedOld: false,
-      followUpRecall: [{ version: 2, holds: true }],
+      followUp: [{ isError: false, rota: [{ version: 2, holds: true }] }],
+      rotaPins: { before: [rotaPin(2)], after: [rotaPin(2)] },
       pinsKept: true,
       sentWeb: [[]],
       sentRefusals: ["agent.brain_destination_denied"],
