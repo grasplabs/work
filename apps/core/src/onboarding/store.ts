@@ -129,7 +129,6 @@ import type {
   OpportunityDeck,
 } from "@grasp-os/shared/opportunity-deck";
 import { interviewPagePath } from "@grasp-os/shared/page-paths";
-import { isoWeekOf } from "@grasp-os/shared/work-knowledge";
 import {
   and,
   asc,
@@ -240,7 +239,6 @@ import type {
   IntakeClaim,
   IntakeDrawing,
   OwnCount,
-  Rest,
   TeamIntake,
 } from "./brain-intake.ts";
 import {
@@ -1129,7 +1127,7 @@ export interface StandingDrawing {
   name: string;
   local?: string;
   drawing: WorkflowVersionRecord;
-  /** The ISO week of the newest agreement it still rests on (`#heardWeeks`); none where not known. */
+  /** The ISO week of the newest approval it rests on, as noted with it (`IntakeDrawing.heard`); none where not known. */
   heard?: string;
 }
 
@@ -3677,6 +3675,16 @@ export class Onboarding extends CoreObject {
    * This is the one way facts leave the store for any of those.
    */
   drawInput(person: string): DrawInput | null {
+    return this.#drawInputOf(person)?.input ?? null;
+  }
+
+  /**
+   * `drawInput`, with the facts it holds as the interview keeps them (`facts`, ids and all):
+   * for the store alone, never for a model.
+   */
+  #drawInputOf(
+    person: string
+  ): { input: DrawInput; facts: InterviewFact[] } | null {
     const [state] = this.#db
       .select()
       .from(interviewStates)
@@ -3692,15 +3700,18 @@ export class Onboarding extends CoreObject {
       return null;
     }
     return {
-      person,
-      kind: state.kind,
-      agreedAt: state.agreedAt,
-      generation: `${state.agreedAt}|${state.revocations}`,
-      admission: `${state.startedAt ?? ""}|${state.revocations}`,
-      // Who does the work they were asked about, and the work someone
-      // says they do instead, are for putting right who is asked what
-      // (`#referOne`), never shared (`sharedWithTeam` leaves them out).
-      facts: facts.map(({ tag, record }) => ({ tag, record })),
+      input: {
+        person,
+        kind: state.kind,
+        agreedAt: state.agreedAt,
+        generation: `${state.agreedAt}|${state.revocations}`,
+        admission: `${state.startedAt ?? ""}|${state.revocations}`,
+        // Who does the work they were asked about, and the work someone
+        // says they do instead, are for putting right who is asked what
+        // (`#referOne`), never shared (`sharedWithTeam` leaves them out).
+        facts: facts.map(({ tag, record }) => ({ tag, record })),
+      },
+      facts,
     };
   }
 
@@ -9831,7 +9842,7 @@ export class Onboarding extends CoreObject {
     teamId: string,
     /** The list as read once for many teams (a recount), else read here. */
     roster: Roster | null = this.#roster()
-  ): { person: string; facts: DrawInput["facts"] }[] {
+  ): TeamIntake["tellers"] {
     const team = roster?.teams.find(({ id }) => id === teamId);
     if (roster === null || team === undefined) {
       return [];
@@ -9842,10 +9853,22 @@ export class Onboarding extends CoreObject {
       if (toldHere.get(id) !== teamId || leading.includes(id)) {
         return [];
       }
-      const input = this.drawInput(id);
-      return input === null || input.kind !== "own"
-        ? []
-        : [{ person: id, facts: input.facts }];
+      const drawn = this.#drawInputOf(id);
+      if (drawn === null || drawn.input.kind !== "own") {
+        return [];
+      }
+      // When each was approved as it stands: how old what rests on it is.
+      const approved = this.#approvedAtOf(id);
+      return [
+        {
+          person: id,
+          facts: drawn.facts.map(({ id: fact, tag, record }) => ({
+            tag,
+            record,
+            at: approved.get(fact),
+          })),
+        },
+      ];
     });
   }
 
@@ -11174,7 +11197,6 @@ export class Onboarding extends CoreObject {
    * and names. Never who told what.
    */
   standingDrawings(): StandingDrawing[] {
-    const heard = this.#heardWeeks("workflowVersion");
     return this.#db
       .select()
       .from(brainDrawings)
@@ -11182,7 +11204,6 @@ export class Onboarding extends CoreObject {
       .all()
       .flatMap((row) => {
         const drawing = brainDrawingOf(row.drawing);
-        const week = heard.get(row.record);
         return drawing === null
           ? []
           : [
@@ -11193,7 +11214,7 @@ export class Onboarding extends CoreObject {
                 name: row.name,
                 ...(row.local === null ? {} : { local: row.local }),
                 drawing,
-                ...(week === undefined ? {} : { heard: week }),
+                ...(row.heard === null ? {} : { heard: row.heard }),
               },
             ];
       });
@@ -11201,11 +11222,12 @@ export class Onboarding extends CoreObject {
 
   /**
    * The week each of `sources`, claims and drawings the onboarding gave the
-   * Brain, rests on (`#heardWeeks`), by `producer:id`, as a recall cites
-   * it: only those asked about and standing now, each by its own record,
-   * so one that fell, or isn't the onboarding's, has none. For what a
-   * chat's model is handed (brain-search.ts `oldSourcesOf`): a few reads
-   * by key, never every record, and never a day, a person or a count.
+   * Brain, rests on (`heard`, noted with it: brain-intake.ts `intakeOf`),
+   * by `producer:id`, as a recall cites it: only those asked about and
+   * standing now, so one that fell, or isn't the onboarding's, has none,
+   * nor one whose week isn't known. For what a chat's model is handed
+   * (brain-search.ts `oldSourcesOf`): a few reads by key, never every
+   * record, and never a day, a person or a count.
    */
   heardOf(
     sources: readonly { producer: "claim" | "drawing"; id: string }[]
@@ -11218,20 +11240,12 @@ export class Onboarding extends CoreObject {
         )
       ),
     ];
-    const weeksOf = (
+    const noted = (
       producer: "claim" | "drawing",
-      type: Rest["type"],
-      rows: readonly { source: string; record: string }[]
+      rows: readonly { source: string; heard: string | null }[]
     ): void => {
-      if (rows.length === 0) {
-        return;
-      }
-      const weeks = this.#heardWeeks(type, [
-        ...new Set(rows.map(({ record }) => record)),
-      ]);
-      for (const { source, record } of rows) {
-        const week = weeks.get(record);
-        if (week !== undefined) {
+      for (const { source, heard: week } of rows) {
+        if (week !== null) {
           heard.set(`${producer}:${source}`, week);
         }
       }
@@ -11240,11 +11254,10 @@ export class Onboarding extends CoreObject {
     const drawings = asked("drawing");
     // A few at a time: a query binds a hundred values at most.
     for (let at = 0; at < claims.length; at += heardPage) {
-      weeksOf(
+      noted(
         "claim",
-        "statement",
         this.#db
-          .select({ source: brainClaims.source, record: brainClaims.record })
+          .select({ source: brainClaims.source, heard: brainClaims.heard })
           .from(brainClaims)
           .where(
             and(
@@ -11256,14 +11269,10 @@ export class Onboarding extends CoreObject {
       );
     }
     for (let at = 0; at < drawings.length; at += heardPage) {
-      weeksOf(
+      noted(
         "drawing",
-        "workflowVersion",
         this.#db
-          .select({
-            source: brainDrawings.source,
-            record: brainDrawings.record,
-          })
+          .select({ source: brainDrawings.source, heard: brainDrawings.heard })
           .from(brainDrawings)
           .where(
             and(
@@ -11275,47 +11284,6 @@ export class Onboarding extends CoreObject {
       );
     }
     return heard;
-  }
-
-  /**
-   * How old what each claim or drawing (`type`) rests on is, by its
-   * record: the ISO week of the newest agreement of anyone `brain_sent`
-   * notes it rests on who still counts for it (`gonePrefix` marks one who
-   * doesn't), as far as that agreement was drawn (`drawnAt`). Never when
-   * it was drawn or given to the Brain, so drawing it again from the same
-   * interviews leaves it as old as it was; never an agreement made since,
-   * which nothing drawn holds yet; never the team's first interview or
-   * anyone it doesn't rest on. A week, never a day or whose, and none
-   * where nobody's is known. One read for every record of `type`, or only
-   * `records` (at most `heardPage`): the one rule for a claim's and a
-   * drawing's age, wherever it is told.
-   */
-  #heardWeeks(
-    type: Rest["type"],
-    records?: readonly string[]
-  ): Map<string, string> {
-    const newest = new Map<string, string>();
-    const rows = this.#db
-      .select({ record: brainSent.record, drawnAt: interviewStates.drawnAt })
-      .from(brainSent)
-      .innerJoin(interviewStates, eq(interviewStates.person, brainSent.person))
-      .where(
-        and(
-          eq(brainSent.type, type),
-          records === undefined ? undefined : inArray(brainSent.record, records)
-        )
-      )
-      .all();
-    for (const { record, drawnAt } of rows) {
-      // A generation is `agreedAt|revocations` (`drawn`).
-      const [agreed = ""] = (drawnAt ?? "").split("|");
-      if (agreed !== "" && agreed > (newest.get(record) ?? "")) {
-        newest.set(record, agreed);
-      }
-    }
-    return new Map(
-      [...newest].map(([record, agreed]) => [record, isoWeekOf(agreed)])
-    );
   }
 
   /**
@@ -11689,12 +11657,25 @@ export class Onboarding extends CoreObject {
       );
     }
     const kept = new Set(held.map(({ record }) => record));
-    for (const { record, kind, text } of shown) {
-      if (!kept.has(record)) {
+    for (const { record, kind, text, heard } of shown) {
+      if (kept.has(record)) {
+        // As old as what it rests on now.
+        this.#db
+          .update(brainClaims)
+          .set({ heard: heard ?? null })
+          .where(
+            and(
+              eq(brainClaims.team, team),
+              eq(brainClaims.record, record),
+              eq(brainClaims.erase, false)
+            )
+          )
+          .run();
+      } else {
         const source = crypto.randomUUID();
         this.#db
           .insert(brainClaims)
-          .values({ source, record, team, kind, text })
+          .values({ source, record, team, kind, text, heard: heard ?? null })
           .run();
         this.#noteClaimSource(source);
       }
@@ -11734,8 +11715,21 @@ export class Onboarding extends CoreObject {
     }
     const kept = new Set(held.map(({ record }) => record));
     const at = new Date().toISOString();
-    for (const { record, workflow, name, local, drawing } of shown) {
-      if (!kept.has(record)) {
+    for (const { record, workflow, name, local, drawing, heard } of shown) {
+      if (kept.has(record)) {
+        // As old as what it rests on now.
+        this.#db
+          .update(brainDrawings)
+          .set({ heard: heard ?? null })
+          .where(
+            and(
+              eq(brainDrawings.team, team),
+              eq(brainDrawings.record, record),
+              standingDrawing
+            )
+          )
+          .run();
+      } else {
         const source = crypto.randomUUID();
         this.#db
           .insert(brainDrawings)
@@ -11748,6 +11742,7 @@ export class Onboarding extends CoreObject {
             local: local ?? null,
             drawing: JSON.stringify(drawing),
             at,
+            heard: heard ?? null,
           })
           .run();
         this.#noteHandOver("drawing", source);
@@ -13162,6 +13157,25 @@ export class Onboarding extends CoreObject {
       row === undefined ? {} : parsedJson(row.revisions)
     );
     return new Map(parsed.success ? Object.entries(parsed.data) : []);
+  }
+
+  /** When someone approved each of their facts at the revision it stands at (ISO 8601), by its id. */
+  #approvedAtOf(person: string): Map<string, string> {
+    const revisions = this.#revisionsOf(person);
+    return new Map(
+      this.#db
+        .select({
+          fact: approvals.fact,
+          revision: approvals.revision,
+          at: approvals.at,
+        })
+        .from(approvals)
+        .where(eq(approvals.person, person))
+        .all()
+        .flatMap(({ fact, revision, at }) =>
+          revisions.get(fact) === revision ? [[fact, at] as const] : []
+        )
+    );
   }
 
   /** The fact revisions someone approved (`revisionKey`). */

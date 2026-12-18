@@ -10,7 +10,9 @@
 //   statements; never a source's title, how it was collected, its
 //   transcript or its interviewee.
 // - A date pointing at the one person who talked that day. A sentence
-//   carries its ISO week alone (`2026-W42`), never a day.
+//   carries its ISO week alone (`2026-W42`), never a day: a statement its
+//   source's, a drawing's part the week its drawing rests on (`heard`),
+//   or, where that isn't known, the week it was drawn.
 // - A role pointing at one person. A role is named only beside a statement
 //   five or more conversations said, and only where five or more people of
 //   its team hold it; otherwise the team alone, or nothing. A drawing names
@@ -28,14 +30,16 @@
 //   days ago, so it says no more than the weeks shown; a sentence whose
 //   day the reader may not see counts for nothing, so a hidden source
 //   never decides it.
-// - Looking new without new evidence. A drawing is as old as the newest
-//   agreement of the people it still rests on, as drawn from them
-//   (onboarding store `#heardWeeks`), never when it was drawn: reading
-//   it, or drawing it again from the same interviews, never makes it new
-//   again, and the team's first interview or anyone it doesn't rest on
-//   never decides it. One whose agreements aren't known is `unknown`.
-//   Only that week leaves the onboarding, never a day, a person or a
-//   count.
+// - Looking new without new evidence. A team's claim is as old as the
+//   newest approval of the facts it was checked to rest on, and a drawing
+//   as the newest approval, made before it was drawn, of the people it
+//   was drawn from, never its lead's context or map, nor when it was
+//   drawn (onboarding brain-intake.ts `intakeOf`): noted with it, in the
+//   intake's own transaction, so reading it, drawing it again from the
+//   same interviews, a line only counted anonymously, a newer drawing
+//   whose intake failed or waits, or anyone it doesn't rest on never makes
+//   it new again. One whose approvals aren't known is `unknown`. Only
+//   that week leaves the onboarding, never a day, a person or a count.
 // - Offering what can't be asked. Only a piece of work the onboarding
 //   holds can be put before its team's next newcomers, so only that one
 //   is offered, to its admins alone.

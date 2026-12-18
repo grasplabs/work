@@ -54,9 +54,10 @@ import { markPrivateRead } from "./private-reads.ts";
 // what its people told, maybe long ago, though it reads as how the team
 // works now. Each one the pack holds is marked `old` where its evidence is
 // (`oldSourcesOf`), by the one rule its Knowledge tab and `show_thinking`
-// go by (`freshnessOf`, the onboarding store's `#heardWeeks`), with what
-// to do about it said once, in that pack alone. Never how old, whose or
-// how many, and nothing for a pack that holds none of them.
+// go by (`freshnessOf`, on the week noted with it: onboarding
+// brain-intake.ts `intakeOf`), with what to do about it said once, in that
+// pack alone. Never how old, whose or how many, and nothing for a pack
+// that holds none of them.
 
 /** The producers whose sources rest on what a team told (`heardOf`). */
 type Told = SourceRef & { producer: "claim" | "drawing" };

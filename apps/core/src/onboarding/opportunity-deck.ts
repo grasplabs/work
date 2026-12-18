@@ -617,7 +617,7 @@ const deckSourcesOf = async (
       smallTeams: unordered(smallTeams),
       listed: unordered(listed),
       // What the deck is made from: how old a drawing's evidence is
-      // (`heard`) moves as its people agree, and the deck never shows it.
+      // (`heard`) is noted anew with each intake, and the deck never shows it.
       drawings: unordered(drawings.map(({ heard: _heard, ...drawn }) => drawn)),
       company,
     })

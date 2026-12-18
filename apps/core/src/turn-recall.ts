@@ -563,23 +563,25 @@ export const recallForTurn = async (
     // their profile too, from their own store, whatever the search found.
     const fromOwn = searched.fromOwn || profile.length > 0;
     const ofProfile = new Set(profile.map((memory) => memoryKeyOf(memory)));
-    // Within what is left of the recall's time: a log, or the read of what
-    // is old, that doesn't answer in time fails the recall, so nothing is
-    // handed over and the turn goes on, told why. An event the log takes
-    // after that stands beside the `failed` written below.
-    const { call, old } = await withinTime(
-      async () => {
-        const marked = await oldSourcesOf(env, pack, Date.now());
-        return {
-          old: marked,
-          call: await handOver(env, scope, reads, {
-            pack,
-            fromOwn,
-            resting: searched.resting,
-            profile: ofProfile,
-          }),
-        };
-      },
+    // Within what is left of the recall's time, one after the other: the
+    // read of what is old, then the hand-over, begun only once that read
+    // answered in time. Either one that doesn't answer in time fails the
+    // recall, so nothing is handed over and the turn goes on, told why: a
+    // read that answers late hands nothing over, and marks nothing. An
+    // event the log takes after that stands beside the `failed` written
+    // below.
+    const old = await withinTime(
+      async () => await oldSourcesOf(env, pack, Date.now()),
+      leftOf(started, turnRecallDeadlineMs)
+    );
+    const call = await withinTime(
+      async () =>
+        await handOver(env, scope, reads, {
+          pack,
+          fromOwn,
+          resting: searched.resting,
+          profile: ofProfile,
+        }),
       leftOf(started, turnRecallDeadlineMs)
     );
     await recordToolCall(env, scope, call);

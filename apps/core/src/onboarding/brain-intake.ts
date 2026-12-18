@@ -15,6 +15,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { FactTag } from "@grasp-os/shared/interview-turn";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
+import { isoWeekOf } from "@grasp-os/shared/work-knowledge";
 
 import type { Support } from "./drawing-support.ts";
 import { namesOn } from "./names.ts";
@@ -95,8 +96,16 @@ export interface TeamIntake {
   team: { id: string; name: string };
   /** Everyone on the staff list, by name: no record says one. */
   names: string[];
-  /** The facts each person who told their own work agreed to, never the lead's: what its claims are put together from. */
-  tellers: { person: string; facts: { tag: FactTag; record: string }[] }[];
+  /**
+   * The facts each person who told their own work agreed to, never the
+   * lead's: what its claims are put together from. Each with when it was
+   * approved as it stands (`at`, ISO 8601; none where not known): how old
+   * what rests on it is, never shown to a model or the brain.
+   */
+  tellers: {
+    person: string;
+    facts: { tag: FactTag; record: string; at: string | undefined }[];
+  }[];
   /** Its pieces of work as drawn, each with who it rests on besides the people it was drawn from. */
   works: {
     id: string;
@@ -129,6 +138,8 @@ export interface IntakeClaim {
   record: string;
   kind: StatementKind;
   text: string;
+  /** The ISO week of the newest approval it was checked to rest on (`TeamClaim.at`); none where not known. */
+  heard?: string;
 }
 
 /**
@@ -147,6 +158,11 @@ export interface IntakeDrawing {
   /** Its name in the language its people speak, where it differs. */
   local?: string;
   drawing: WorkflowVersionRecord;
+  /**
+   * The ISO week of the newest approval, made before it was drawn, of the
+   * people it was drawn from (`heardOf`); none where not known.
+   */
+  heard?: string;
 }
 
 /** A team's claims and drawings, and who each rests on. */
@@ -155,6 +171,43 @@ export interface Intake {
   drawings: IntakeDrawing[];
   rests: Rest[];
 }
+
+/** The newest of ISO 8601 times, or none of none known. */
+export const newestOf = (
+  times: readonly (string | undefined)[]
+): string | undefined => {
+  let newest: string | undefined;
+  for (const at of times) {
+    if (at !== undefined && (newest === undefined || at > newest)) {
+      newest = at;
+    }
+  }
+  return newest;
+};
+
+/**
+ * How old what a drawing rests on is: the ISO week of the newest approval
+ * of the people it was drawn from, of what they approved before it was
+ * drawn, so an approval since, which it doesn't hold, never makes it new.
+ * Never its lead's, whose facts are only its context, nor when it was
+ * drawn; none where nobody's is known.
+ */
+const heardOf = (
+  { drawn }: TeamIntake["works"][number],
+  tellers: TeamIntake["tellers"]
+): string | undefined => {
+  const from = new Set(drawn.from);
+  const at = newestOf(
+    tellers.flatMap(({ person, facts }) =>
+      from.has(person)
+        ? facts.flatMap((fact) =>
+            fact.at !== undefined && fact.at <= drawn.at ? [fact.at] : []
+          )
+        : []
+    )
+  );
+  return at === undefined ? undefined : isoWeekOf(at);
+};
 
 /**
  * Takes the names on the staff list out of a text: each whole name, any
@@ -549,7 +602,12 @@ export const intakeOf = async (
     if (valid.length === 0 || kept.some(({ record }) => record === id)) {
       continue;
     }
-    kept.push({ record: id, kind: claim.kind, text });
+    kept.push({
+      record: id,
+      kind: claim.kind,
+      text,
+      ...(claim.at === undefined ? {} : { heard: isoWeekOf(claim.at) }),
+    });
     rests.push(
       ...claim.people.map((person) => ({
         record: id,
@@ -578,12 +636,14 @@ export const intakeOf = async (
     if (drawing?.type !== "workflowVersion") {
       continue;
     }
+    const heard = heardOf(work, intake.tellers);
     drawings.push({
       record: id,
       workflow: workflowId,
       name,
       ...(local === undefined ? {} : { local }),
       drawing,
+      ...(heard === undefined ? {} : { heard }),
     });
     // A drawing rests on whom it was drawn from, and the lead whose facts
     // were its context.

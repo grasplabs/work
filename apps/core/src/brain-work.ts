@@ -108,7 +108,10 @@ const drawingSentences = (
   team: Team | undefined,
   heard: boolean
 ): KnownSentence[] => {
-  const week = isoWeekOf(drawing.date);
+  // The week of what it rests on (`heard`), never when it was drawn: drawn
+  // again from the same interviews, it says no newer week than it rests
+  // on. Only a drawing whose evidence's week isn't known says its own.
+  const week = drawing.heard ?? isoWeekOf(drawing.date);
   const by = byOf(heard, team);
   const sentence = (
     id: string,

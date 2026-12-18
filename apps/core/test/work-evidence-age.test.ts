@@ -9,6 +9,7 @@ import { addSource } from "../src/brain-next.ts";
 import { intakeIds } from "../src/onboarding/brain-intake.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
+  chatObjectOf,
   personalChatsOf,
   readResult,
   says,
@@ -17,27 +18,35 @@ import {
   transcript,
 } from "./agent-chat.ts";
 import { handOverNow } from "./brain-next-interviews-harness.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
+import { answering as objectAnswering, withEnv } from "./chat-env-faults.ts";
 import { mockIdp } from "./idp.ts";
 import {
   answering,
+  answeringWith,
   eachAloneInTheStore,
   interviewOf,
 } from "./interview-link.ts";
 import type { Answer, ProviderReply } from "./model-provider.ts";
 import {
   agree,
+  anonymous,
+  claimsReply,
   fact,
   intake,
+  mapReply,
   mapped,
   openLink,
   sevenTeam,
   sevenTold,
+  zendeskClaim,
 } from "./onboarding-team.ts";
 import type { Ids } from "./onboarding-team.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // How old what a piece of work rests on is (packages/shared/src/
-// work-knowledge.ts, the onboarding store's `#heardWeeks`), through the
+// work-knowledge.ts, the week the onboarding notes with each claim and
+// drawing it gives the Brain: brain-intake.ts `intakeOf`), through the
 // onboarding as it draws the work and gives it to the Brain, its Knowledge
 // tab, and what a chat's model is told of its hours in a real turn
 // (`show_thinking`), and of the team's claims, drawings and routines it is
@@ -45,29 +54,51 @@ import { signedInApi } from "./sign-in.ts";
 // before a question and by its own search. The model provider is faked behind connect. Connect
 // checks a model call's grant against its own clock, which a faked `Date`
 // in the tests' isolate never reaches: so the interviews are made old
-// instead, every time the store keeps of their agreements moved back
-// alike (`agreedLongAgo`), and everything else runs now. The ways it can
-// fail, tried here:
+// instead, every time the store keeps of their agreements and approvals,
+// and the weeks it noted of them, moved back alike (`agreedLongAgo`), and
+// everything else runs now. The ways it can fail, tried here:
 //
 // - Drawing the work again from the same interviews making it look new:
-//   its Knowledge tab and the model's warning go by when it was drawn.
+//   its Knowledge tab, its sentences' weeks and the model's warning go by
+//   when it was drawn.
 // - New evidence not counting: someone who tells it again leaves it old.
 // - Withdrawn evidence still counting: the newest agreement stays after
 //   the person who made it withdrew.
+// - What isn't evidence of it making it new: a line only counted
+//   anonymously, a line the lead adds to their map, or a newer drawing
+//   whose intake waits or failed.
+// - A claim of a team whose work isn't drawn never dated.
 // - A day, or a week, told to the model.
 // - Someone's newer agreement marking new what doesn't rest on them.
 // - Anything but a team's claim, drawing or routine marked old.
+// - What is old answering after the recall's time, and the recall then
+//   handing over, and marking the chat, after all.
 
 const idp = mockIdp();
 
 const dayMs = 86_400_000;
 
-/** How far the interviews are moved back: every day of their week is then more than 180 days ago. */
-const longAgoMs = 200 * dayMs;
+/**
+ * How far the interviews are moved back: 29 weeks, so every day of their
+ * week is then more than 180 days ago, and a week noted moves to a week.
+ */
+const longAgoMs = 29 * 7 * dayMs;
 
 /** `at` (ISO 8601), `longAgoMs` earlier. */
 const back = (at: string): string =>
   new Date(Date.parse(at) - longAgoMs).toISOString();
+
+/** The ISO week (`2026-W42`) `longAgoMs` before `week`. */
+const weekBack = (week: string): string => {
+  const [year = "", number = ""] = week.split("-W");
+  // 4 January is always in week 1: its week's Monday starts the year's weeks.
+  const fourth = Date.UTC(Number(year), 0, 4);
+  const monday =
+    fourth -
+    ((new Date(fourth).getUTCDay() + 6) % 7) * dayMs +
+    (Number(number) - 1) * 7 * dayMs;
+  return isoWeekOf(new Date(monday - longAgoMs).toISOString());
+};
 
 /** Whose agreements a piece of work was drawn from, as the store keeps them. */
 const agreedSchema = z.record(z.string(), z.string());
@@ -75,9 +106,10 @@ const agreedSchema = z.record(z.string(), z.string());
 /**
  * Moves every agreement the store keeps back by `longAgoMs`, alike
  * everywhere it keeps one: when each person last agreed, the generation
- * drawn of them, and whose agreements each piece of work was drawn from.
- * Nothing else changes, so nothing is due that wasn't. When each agreed
- * then is returned, by person.
+ * drawn of them, whose agreements each piece of work was drawn from, when
+ * each fact was approved, and the week noted with each claim and drawing
+ * of them. Nothing else changes, so nothing is due that wasn't. When each
+ * agreed then is returned, by person.
  */
 const agreedLongAgo = async (): Promise<Map<string, string>> =>
   await runInDurableObject(onboardingStore(env), (_instance, state) => {
@@ -99,6 +131,36 @@ const agreedLongAgo = async (): Promise<Map<string, string>> =>
         drawn === null ? null : `${back(drawnAgreed)}|${revocations}`,
         person
       );
+    }
+    for (const { person, fact: id, revision, at } of sql
+      .exec<{
+        person: string;
+        fact: string;
+        revision: string;
+        at: string;
+      }>("SELECT person, fact, revision, at FROM approvals")
+      .toArray()) {
+      sql.exec(
+        "UPDATE approvals SET at = ? WHERE person = ? AND fact = ? AND revision = ?",
+        back(at),
+        person,
+        id,
+        revision
+      );
+    }
+    for (const table of ["brain_claims", "brain_drawings"]) {
+      for (const { source, heard } of sql
+        .exec<{
+          source: string;
+          heard: string | null;
+        }>(`SELECT source, heard FROM ${table}`)
+        .toArray()) {
+        sql.exec(
+          `UPDATE ${table} SET heard = ? WHERE source = ?`,
+          heard === null ? null : weekBack(heard),
+          source
+        );
+      }
     }
     const works = sql
       .exec<{
@@ -235,17 +297,39 @@ describe(
   () => {
     eachAloneInTheStore();
 
-    it("goes by the newest agreement it still rests on: never by drawing it again, newer once someone tells it again, and old again once they withdraw", async () => {
+    it("goes by the newest approval it rests on: never by drawing it again, a line only counted anonymously, the lead's map or an intake that waits or fails; newer once someone tells it again, and old again once they withdraw", async () => {
       const store = onboardingStore(env);
       const ids: Ids = await sevenTeam();
       await mapped(ids);
       await sevenTold(ids);
       const tellers = [ids.max, ids.mia, ids.mo, ids.noor, ids.pim, ids.rik];
-      const drawn = async (people: readonly string[]) => {
-        await answering(
-          [ticketsFrom(people)],
-          async () => await store.drawNext()
+      const rota = drawingReply({
+        steps: [{ text: "Plan the rota.", by: [ids.lea] }],
+      });
+      /** Draws whatever is due: the map, the rota from Lea alone and the tickets from `people`. */
+      const drawAll = async (people: readonly string[]) => {
+        await answeringWith(
+          (requests) => {
+            const asked = JSON.stringify(requests.at(-1)?.body ?? null);
+            if (!asked.includes("interviewed the people who do one piece")) {
+              return mapReply(ids);
+            }
+            return asked.includes("planning the rota")
+              ? rota
+              : ticketsFrom(people);
+          },
+          async () => {
+            for (let round = 0; round < 5; round += 1) {
+              // oxlint-disable-next-line no-await-in-loop -- one at a time, as the alarm draws them
+              if ((await store.drawNext()) === null) {
+                return;
+              }
+            }
+          }
         );
+      };
+      const drawn = async (people: readonly string[]) => {
+        await drawAll(people);
         await intake(ids);
       };
       await drawn(tellers);
@@ -292,6 +376,8 @@ describe(
           freshness: known.freshness,
           heard: drawing?.heard,
           drawnOn: drawing?.date,
+          // The week each of its sentences says it came in.
+          weeks: [...new Set(known.sentences.map(({ week }) => week))],
           hours: model.split("\n")[2],
           // Neither a day nor a week reaches the model.
           dated: /\d{4}-(?:\d{2}-\d{2}|W\d{2})/u.test(model),
@@ -314,6 +400,15 @@ describe(
       await store.drawWorkAgain(tickets.id, { type: "system" });
       await drawn(tellers);
       const redrawn = await seen();
+      /** As old as it was, drawn on `drawnOn`. */
+      const stillOld = (drawnOn: string | undefined) => ({
+        freshness: "old",
+        heard: longAgo[0],
+        drawnOn,
+        weeks: longAgo,
+        hours: warned,
+        dated: false,
+      });
       expect({ longAgo, fresh, old, redrawn }).toStrictEqual({
         // The six agreed within one test, so in one week.
         longAgo: [old.heard],
@@ -321,56 +416,85 @@ describe(
           freshness: "recent",
           heard: isoWeekOf(fresh.drawnOn ?? ""),
           drawnOn: fresh.drawnOn,
+          weeks: [isoWeekOf(fresh.drawnOn ?? "")],
           hours: line,
           dated: false,
         },
-        old: {
-          freshness: "old",
-          heard: longAgo[0],
-          drawnOn: fresh.drawnOn,
-          hours: warned,
-          dated: false,
-        },
-        // When it was drawn says so; how old it is stays.
-        redrawn: {
-          freshness: "old",
-          heard: longAgo[0],
-          drawnOn: redrawn.drawnOn,
-          hours: warned,
-          dated: false,
-        },
+        old: stillOld(fresh.drawnOn),
+        // When it was drawn says so; how old it is, and the week its
+        // sentences came in, stay.
+        redrawn: stillOld(redrawn.drawnOn),
       });
 
-      // Rik tells it again, today.
+      // Rik agrees to one line more, only counted anonymously: nothing
+      // new of how the team works.
+      const r1 = fact("r1", "step", "Checks the queue at noon.");
+      const r2 = anonymous(
+        fact("r2", "step", "Checks the queue again before leaving.")
+      );
+      await agree(ids.rik, [r1, r2], 1);
+      await drawn(tellers);
+      const anonymously = await seen();
+      // Lea adds a line to her map, of nothing it draws, and it is drawn
+      // again as it was: the same tickets, which rest on her only as
+      // context.
       await agree(
-        ids.rik,
+        ids.lea,
         [
-          fact("r1", "step", "Checks the queue at noon."),
-          fact("r2", "step", "Checks the queue again before leaving."),
+          fact("l1", "work", "Max, Mia and Mo handle new tickets."),
+          fact(
+            "l2",
+            "system",
+            "The team lives in Zendesk and the lead's own rota sheet."
+          ),
+          fact("l3", "rule", "The team meets on Mondays."),
         ],
         1
       );
       await drawn(tellers);
+      const remapped = await seen();
+      const mappedNow = await store.teamWorks(ids.team);
+      const sameTickets = mappedNow.some(({ id }) => id === tickets.id);
+      expect({ anonymously, remapped, sameTickets }).toStrictEqual({
+        anonymously: stillOld(anonymously.drawnOn),
+        remapped: stillOld(remapped.drawnOn),
+        sameTickets: true,
+      });
+
+      // Rik tells it again, today: drawn anew from it at once, its intake
+      // waiting, then failing, then given again.
+      await agree(
+        ids.rik,
+        [r1, r2, fact("r3", "step", "Answers the oldest ticket first.")],
+        2
+      );
+      await drawAll(tellers);
+      const waiting = await seen();
+      await intake(ids, [{ ...zendeskClaim, fails: true }]);
+      const failed = await seen();
+      await answeringWith(
+        claimsReply([zendeskClaim]),
+        // Past when its intake may be tried again.
+        async () => await store.intakeNext(Date.now() + 30 * 60_000)
+      );
       const toldAgain = await seen();
       // Rik withdraws: what rests on him goes, and it is drawn without him.
       await interviewOf(await openLink(ids.rik)).withdraw();
       await drawn(tellers.filter((person) => person !== ids.rik));
       const withdrawn = await seen();
-      expect({ toldAgain, withdrawn }).toStrictEqual({
+      expect({ waiting, failed, toldAgain, withdrawn }).toStrictEqual({
+        // The drawing given before stands, as old as it was.
+        waiting: stillOld(remapped.drawnOn),
+        failed: stillOld(failed.drawnOn),
         toldAgain: {
           freshness: "recent",
           heard: isoWeekOf(toldAgain.drawnOn ?? ""),
           drawnOn: toldAgain.drawnOn,
+          weeks: [isoWeekOf(toldAgain.drawnOn ?? "")],
           hours: line,
           dated: false,
         },
-        withdrawn: {
-          freshness: "old",
-          heard: longAgo[0],
-          drawnOn: withdrawn.drawnOn,
-          hours: warned,
-          dated: false,
-        },
+        withdrawn: stillOld(withdrawn.drawnOn),
       });
     });
 
@@ -456,6 +580,131 @@ describe(
         redrawn: both(true, true),
         toldAgain: both(true, false),
         withdrawn: both(true, true),
+      });
+    });
+
+    it("dates a team's claim by when the facts it rests on were approved, though none of its people's work is drawn", async () => {
+      const store = onboardingStore(env);
+      const ids: Ids = await sevenTeam();
+      // Lea maps only her own rota: what the others tell is never drawn.
+      await mapped(ids, {
+        map: drawingReply({
+          does: "Answers customers' questions",
+          works: [
+            {
+              name: "planning the rota",
+              local: "het rooster plannen",
+              one: "rota",
+              many: "rotas",
+              doers: [ids.lea],
+              share: 1,
+            },
+          ],
+        }),
+      });
+      await sevenTold(ids);
+      await intake(ids);
+      /** The weeks of the team's claims standing, and how many of its drawings do. */
+      const claimed = async () => {
+        const [claims, drawings] = await Promise.all([
+          store.standingClaims(),
+          store.standingDrawings(),
+        ]);
+        const own = claims.filter(({ team }) => team === ids.team);
+        const heard = await store.heardOf(
+          own.map(({ source }) => ({ producer: "claim" as const, id: source }))
+        );
+        return {
+          claims: own.length,
+          weeks: [...new Set(heard.values())],
+          drawings: drawings.filter(({ team }) => team === ids.team).length,
+        };
+      };
+      const fresh = await claimed();
+      const agreed = await agreedLongAgo();
+      const old = await claimed();
+      const longAgo = isoWeekOf(agreed.get(ids.max) ?? "");
+      expect({
+        fresh: { ...fresh, weeks: fresh.weeks.map(weekBack) },
+        old,
+      }).toStrictEqual({
+        // The week it was told, moved back as the store's agreements were.
+        fresh: { claims: 1, weeks: [longAgo], drawings: 0 },
+        old: { claims: 1, weeks: [longAgo], drawings: 0 },
+      });
+    });
+
+    it("hands nothing over, and marks nothing, when what is old answers after the recall's time", async () => {
+      const store = onboardingStore(env);
+      const ids: Ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      const tellers = [ids.max, ids.mia, ids.mo, ids.noor, ids.pim, ids.rik];
+      await answering(
+        [ticketsFrom(tellers)],
+        async () => await store.drawNext()
+      );
+      await intake(ids);
+      await handOverNow();
+      const member = await signedInApi(idp, "user");
+      // Their own: a recall handing it over marks the chat
+      // (private-reads.ts).
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: "My own Zendesk tickets are handled every evening.",
+        readers: { kind: "owner", personId: member.userId },
+      });
+      await brainWorkedNow();
+      const chats = await personalChatsOf(
+        member.userId,
+        says("I can't say."),
+        says("Noted.")
+      );
+      const { chat, ask } = await chats.newChat();
+      const held = Promise.withResolvers<boolean>();
+      let asked = 0;
+      // What is old answers only once the turn went on without it.
+      await withEnv(
+        chats,
+        {
+          ONBOARDING: objectAnswering(
+            env.ONBOARDING,
+            "heardOf",
+            async (own, ...args) => {
+              asked += 1;
+              // Read in the chat's own turn; only its answer waits.
+              const heard = await own(...args);
+              await held.promise;
+              return heard;
+            }
+          ),
+        },
+        async () => {
+          await ask("How are new tickets handled in Zendesk?");
+        }
+      );
+      const object = chatObjectOf(chats.stub, chat.id);
+      // Answered late, from within the chat's own object, and the chat
+      // goes on to its next turn: the recall the first turn let go of
+      // hands nothing over meanwhile, nor marks the chat.
+      await runInDurableObject(object, () => {
+        held.resolve(true);
+      });
+      await ask("Thanks!");
+      const [recall] = await toolResults(chats.stub, chat.id, {
+        recalls: true,
+      });
+      expect({
+        asked,
+        failed: recall?.isError,
+        told: recall?.text.includes("The recall took too long."),
+        private: await object.isPrivateRead(),
+      }).toStrictEqual({
+        asked: 1,
+        failed: true,
+        told: true,
+        private: false,
       });
     });
   }
