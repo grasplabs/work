@@ -1986,14 +1986,14 @@ const snippetOf = (words: string) =>
 
 /** Facts may refresh while the same text version is current. Do not draft
  * with a different message, sender or body from the one on the card. */
-export const wordsAsWeighed = async (
+export const messageAsWeighed = async (
   entry: ReplyBriefEntry | RelatedThread,
   {
     about,
     body,
     source,
   }: Pick<AboutSource, "about" | "source"> & { body: string }
-): Promise<string | null> => {
+): Promise<{ text: string; address: string | null } | null> => {
   if (
     !isMail(about) ||
     about.sent === true ||
@@ -2004,19 +2004,22 @@ export const wordsAsWeighed = async (
     return null;
   }
   const at = new Date(about.at).toISOString();
-  const words = redactMail(ownWordsOf(body), about.title);
+  const message = {
+    text: redactMail(ownWordsOf(body), about.title),
+    address: addressOf(about.from),
+  };
   if ("cite" in entry) {
     return at === entry.sentAt &&
-      addressOf(about.from) === entry.address &&
+      message.address === entry.address &&
       (await mailThreadKey(entry.cite.connectionId, about.thread, source)) ===
         entry.key
-      ? words
+      ? message
       : null;
   }
   return at === entry.latestAt &&
     about.thread === entry.thread &&
-    snippetOf(words) === entry.snippet
-    ? words
+    snippetOf(message.text) === entry.snippet
+    ? message
     : null;
 };
 
