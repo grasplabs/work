@@ -130,7 +130,7 @@ export const drawnWorkSchema = z.object({
     .nullable(),
   per: z.enum(["week", "month"]),
   unit: z.enum(["minutes", "hours"]),
-  heard: z.partialRecord(z.enum(heardAnswers), z.array(z.string())).optional(),
+  heard: z.partialRecord(z.enum(heardAnswers), z.array(z.string())),
   told: z.record(
     z.string(),
     z.object({
@@ -153,30 +153,24 @@ export const drawnWorkSchema = z.object({
       example: z.string().nullable(),
       term: z.boolean(),
       out: z.array(z.string()),
-      stepMinutes: z
-        .array(
-          z.object({
-            step: z.number(),
-            minutes: triple,
-            normal: z.number().nullable().optional(),
-          })
-        )
-        .optional(),
-      gave: z
-        .object({
-          quiet: z.number().nullable(),
-          busy: z.number().nullable(),
-          per: z.enum(["week", "month"]).nullable(),
-          takes: z.tuple([
-            z.number().nullable(),
-            z.number().nullable(),
-            z.number().nullable(),
-          ]),
+      stepMinutes: z.array(
+        z.object({
+          step: z.number(),
+          minutes: triple,
+          normal: z.number().nullable(),
         })
-        .optional(),
-      caseShares: z
-        .array(z.object({ case: z.number(), outOfTen: z.number() }))
-        .optional(),
+      ),
+      gave: z.object({
+        quiet: z.number().nullable(),
+        busy: z.number().nullable(),
+        per: z.enum(["week", "month"]).nullable(),
+        takes: z.tuple([
+          z.number().nullable(),
+          z.number().nullable(),
+          z.number().nullable(),
+        ]),
+      }),
+      caseShares: z.array(z.object({ case: z.number(), outOfTen: z.number() })),
     })
   ),
   open: z.array(z.string()),

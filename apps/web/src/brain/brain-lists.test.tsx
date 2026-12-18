@@ -683,16 +683,6 @@ describe("the Brain's lists", () => {
     });
   });
 
-  it("sends the Vision list's address to the Vision page", async () => {
-    const router = await listOn("/brain/sections/vision", testWorkspace());
-    await untilShown("[data-note-page]");
-    expect({
-      at: router.state.location.pathname,
-      page: document.querySelector("[data-note-page]")?.textContent,
-      list: document.querySelector("table"),
-    }).toStrictEqual({ at: "/brain/vision", page: "vision", list: null });
-  });
-
   it("shows a member only what core sends a member: no column about a team's lead, size or invitation, and no way to the connectors", async () => {
     await listOn("/brain/sections/teams", asMember(), "user");
     await untilShown("table");

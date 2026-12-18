@@ -2,7 +2,6 @@ import { isAdmin } from "@grasp-os/shared/roles";
 import { useLingui } from "@lingui/react/macro";
 import {
   createFileRoute,
-  redirect,
   useNavigate,
   useRouteContext,
 } from "@tanstack/react-router";
@@ -21,8 +20,7 @@ import { brainSections } from "../brain/brain-sections.ts";
 
 // One of the Brain's lists on its own page: Teams, Pieces of work, Tools,
 // Questions or Sources, each as rows with its filter and its search (brain-lists.tsx),
-// both kept in the address. The vision has no list: the Vision page holds
-// its goals, so its old address goes there.
+// both kept in the address.
 
 const SectionPage = () => {
   const { t } = useLingui();
@@ -60,16 +58,5 @@ const SectionPage = () => {
 export const Route = createFileRoute("/_shell/brain/sections/$sectionId")({
   validateSearch: (search: Record<string, unknown>): ListSearch =>
     listSearchOf(search),
-  // The vision's list is gone: its goals are on the Vision page.
-  beforeLoad: ({ params }) => {
-    if (params.sectionId === "vision") {
-      // oxlint-disable-next-line typescript/only-throw-error -- the router's redirect is thrown
-      throw redirect({
-        to: "/brain/$noteId",
-        params: { noteId: "vision" },
-        replace: true,
-      });
-    }
-  },
   component: SectionPage,
 });

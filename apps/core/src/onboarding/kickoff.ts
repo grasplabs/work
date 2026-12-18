@@ -73,7 +73,7 @@ export const storedReadingSchema = z.object({
     })
   ),
   sponsor: z.string().optional(),
-  // Added later: a reading from before has none, and the onboarding speaks as for anyone.
+  // None when the model wrote none that holds (`wordsOf`): the onboarding speaks as for anyone.
   words: z
     .partialRecord(z.enum(interviewLocales), storedWordsSchema)
     .optional(),

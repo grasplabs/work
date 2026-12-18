@@ -265,6 +265,9 @@ export const told = (numbers: Partial<Told>): Told => ({
   example: null,
   term: false,
   out: [],
+  stepMinutes: [],
+  caseShares: [],
+  gave: { quiet: null, busy: null, per: null, takes: [null, null, null] },
   ...numbers,
 });
 
@@ -334,5 +337,6 @@ export const orders: WorkRecord = {
       tom: told({ volume: [60, 80], wrong: 2 }),
     },
     open: ["Who takes an order when Sales is out?"],
+    heard: {},
   },
 };

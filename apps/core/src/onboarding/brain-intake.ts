@@ -431,10 +431,8 @@ const versionOf = (
     steps: kept.map(({ step: { text, documented }, index }) => {
       const minutes = shownMedian(
         toldOf(numbers.stepMinutes[index] ?? []).flatMap(({ stepMinutes }) =>
-          (stepMinutes ?? []).flatMap(({ step, normal }) =>
-            step === index && normal !== undefined && normal !== null
-              ? [normal]
-              : []
+          stepMinutes.flatMap(({ step, normal }) =>
+            step === index && normal !== null ? [normal] : []
           )
         )
       );
@@ -464,7 +462,7 @@ const versionOf = (
       }
       const outOfTen = shownMedian(
         toldOf(numbers.caseShares[index] ?? []).flatMap(({ caseShares }) =>
-          (caseShares ?? []).flatMap((share) =>
+          caseShares.flatMap((share) =>
             share.case === index ? [share.outOfTen] : []
           )
         )

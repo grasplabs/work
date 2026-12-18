@@ -453,7 +453,7 @@ const peopleOf = (
       )
     ),
     heard: Object.fromEntries(
-      Object.entries(drawn.heard ?? {}).map(([kind, labels]) => [
+      Object.entries(drawn.heard).map(([kind, labels]) => [
         kind,
         labels.flatMap(personOf),
       ])

@@ -1,5 +1,6 @@
-// @vitest-environment happy-dom
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
+// @vitest-environment happy-dom
+import type { Told } from "@grasp-os/shared/admin/org-record";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
@@ -80,7 +81,7 @@ const monthBeforeName = (iso: string): string => {
 const tellingOf = (
   volume: [number, number],
   takes: [number, number, number]
-) => ({
+): Told => ({
   start: true,
   steps: [],
   end: true,
@@ -91,7 +92,7 @@ const tellingOf = (
   own: false,
   ai: false,
   volume,
-  volumeOf: "me" as const,
+  volumeOf: "me",
   takes,
   wrong: null,
   right: false,
@@ -100,6 +101,9 @@ const tellingOf = (
   example: null,
   term: false,
   out: [],
+  stepMinutes: [],
+  caseShares: [],
+  gave: { quiet: null, busy: null, per: null, takes: [null, null, null] },
 });
 
 /** A piece of work as core draws it, of `team`, done by `doers`, with what each of `told` said of it. */
@@ -107,7 +111,7 @@ const workOf = (
   id: string,
   team: string,
   doers: string[],
-  told: Record<string, ReturnType<typeof tellingOf>>
+  told: Record<string, Told>
 ): AdminSnapshot["works"]["works"][number] => ({
   id,
   team,
@@ -135,6 +139,7 @@ const workOf = (
     unit: "minutes",
     told,
     open: [],
+    heard: {},
   },
   stale: false,
 });

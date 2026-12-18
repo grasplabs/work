@@ -271,8 +271,7 @@ export type PlanInput = z.input<typeof planSchema>;
  * The agreements that must be in place before any link opens or goes out:
  * the data processing agreement, the company's risk assessment, and the
  * works council's yes, or that the company has none. Each with the day it
- * was signed, signed off or heard, once it was (`…On`): optional, as
- * agreements kept before they had one have none.
+ * was signed, signed off or heard, once staff gave one (`…On`).
  */
 export const agreementsSchema = z.strictObject({
   processing: z.boolean(),

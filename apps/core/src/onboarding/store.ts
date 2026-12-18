@@ -838,8 +838,7 @@ const linkCheckMs = 60 * 60 * 1000;
 const drawAfterMs = 15_000;
 /** Whether a person gave no count of their own in a drawing. */
 const gaveNothing = (told: Told): boolean =>
-  told.gave === undefined ||
-  (told.gave.quiet === null && told.gave.busy === null);
+  told.gave.quiet === null && told.gave.busy === null;
 
 /** As much of a drawing as keeping a person's numbers from the one before needs (`#withNumbersKept`). */
 const keptNumbersSchema = z.object({
@@ -851,18 +850,16 @@ const keptNumbersSchema = z.object({
         volumeOf: z.enum(["me", "team", "unknown"]).optional(),
         volume: z.tuple([z.number(), z.number()]).nullable(),
         takes: z.tuple([z.number(), z.number(), z.number()]).nullable(),
-        gave: z
-          .object({
-            quiet: z.number().nullable(),
-            busy: z.number().nullable(),
-            per: z.enum(["week", "month"]).nullable(),
-            takes: z.tuple([
-              z.number().nullable(),
-              z.number().nullable(),
-              z.number().nullable(),
-            ]),
-          })
-          .optional(),
+        gave: z.object({
+          quiet: z.number().nullable(),
+          busy: z.number().nullable(),
+          per: z.enum(["week", "month"]).nullable(),
+          takes: z.tuple([
+            z.number().nullable(),
+            z.number().nullable(),
+            z.number().nullable(),
+          ]),
+        }),
       })
     ),
   }),
@@ -1250,8 +1247,7 @@ const unknownAnswers: readonly {
   {
     missing: (told) =>
       told.every(
-        ({ takes, stepMinutes }) =>
-          takes === null && (stepMinutes ?? []).length === 0
+        ({ takes, stepMinutes }) => takes === null && stepMinutes.length === 0
       ),
     ask: "how long one takes",
   },
@@ -2635,6 +2631,7 @@ export class Onboarding extends CoreObject {
             plan: JSON.stringify(plan),
             agreements: JSON.stringify(agreements),
             pausedAt: null,
+            toldAt: sql`coalesce(${onboarding.toldAt}, ${now})`,
           })
           .where(eq(onboarding.id, 1))
           .run();
@@ -6379,12 +6376,7 @@ export class Onboarding extends CoreObject {
       .from(onboarding)
       .where(eq(onboarding.id, 1))
       .all();
-    // Links sent before the store kept when the first went out count too.
-    return (
-      (row?.toldAt ?? null) !== null ||
-      this.#db.select({ person: links.person }).from(links).limit(1).all()
-        .length > 0
-    );
+    return (row?.toldAt ?? null) !== null;
   }
 
   /** Where the company's admin is in their onboarding: the screens they finished. */
@@ -6398,9 +6390,7 @@ export class Onboarding extends CoreObject {
     if (stored === null) {
       return { done: [] };
     }
-    // One kept before a screen was renamed reads as none finished: they go through them again.
-    const read = setupPlaceSchema.safeParse(JSON.parse(stored));
-    return read.success ? read.data : { done: [] };
+    return setupPlaceSchema.parse(JSON.parse(stored));
   }
 
   /**
@@ -6568,12 +6558,7 @@ export class Onboarding extends CoreObject {
     if (stored === null) {
       return noChoices;
     }
-    // Choices kept while the setup still asked about Pulse hold its
-    // answer too: read without it, as the setup no longer has that step.
-    const { pulse: _asked, ...kept } = z
-      .looseObject({})
-      .parse(JSON.parse(stored));
-    return setupChoicesSchema.parse(kept);
+    return setupChoicesSchema.parse(JSON.parse(stored));
   }
 
   /**
@@ -8312,7 +8297,7 @@ export class Onboarding extends CoreObject {
       .from(links)
       .all();
     return {
-      told: (row?.toldAt ?? null) !== null || sent.length > 0,
+      told: (row?.toldAt ?? null) !== null,
       mapped: this.#db
         .select({ id: teams.id })
         .from(teams)
@@ -9573,7 +9558,7 @@ export class Onboarding extends CoreObject {
       Object.entries(drawn.told).map(([person, now]) => {
         const was = before.data.drawn.told[person];
         if (
-          was?.gave === undefined ||
+          was === undefined ||
           (was.gave.quiet === null && was.gave.busy === null) ||
           !gaveNothing(now) ||
           before.data.agreed[person] !== due.agreed[person]
