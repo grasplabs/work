@@ -1,5 +1,7 @@
+import { interviewLimits } from "@grasp-os/shared/interview-links";
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
+import { Icon, PencilIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -10,6 +12,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { announce } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -17,13 +20,24 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ground } from "./interview.stylex.ts";
-import { agreeToSummary, useLoop } from "./loop.ts";
+import {
+  agreeToSummary,
+  changeSummary,
+  closeSummaryChange,
+  editSummaryPoint,
+  onSettleEdit,
+  removeSummaryPoint,
+  restoreSummaryPoint,
+  typingNow,
+  useLoop,
+} from "./loop.ts";
 import { OrbPress } from "./orb.tsx";
 import { useResearch } from "./research.tsx";
 import { wordsOf } from "./spoken.tsx";
 import { StephenSpot } from "./stephen-spot.tsx";
-import { introducesSummary } from "./summary-words.ts";
+import { summaryIn, summaryPoints } from "./summary-points.ts";
 import { Title } from "./title.tsx";
+import { lineRow } from "./transcript-looks.stylex.ts";
 import { surface } from "./tray-styles.ts";
 
 // A numbered card for each sentence, its words coming in as he says them.
@@ -31,87 +45,16 @@ import { surface } from "./tray-styles.ts";
 // summary follows is what the title says already: it isn't shown again. What
 // he says around it (that he gathers his notes, and his question at the end)
 // stays out: those are his words to them, not the summary. Once he asked,
-// the answer stands in the tray's foot: yes, or something to change, which
-// they then say or type to him as anything else, his notes still before them.
-
-/** A sentence that leads in before the summary itself is short; one this long is the summary. */
-const leadInChars = 45;
-
-/** Where the sentences of `text` begin, in order. */
-const sentenceStarts = (text: string): number[] => {
-  const starts = [0];
-  for (const match of text.matchAll(/[.!?…]\s+(?=\S)/gu)) {
-    starts.push(match.index + match[0].length);
-  }
-  return starts;
-};
-
-/** Only a thanks may precede the sentence introducing the summary. */
-const thanks =
-  /^(?:thanks|thank you|dank je(?:wel)?|bedankt|danke|vielen dank|merci|gracias)\b/iu;
-
-/**
- * The summary as he says it, cut where it shows: a lead-in that only says a summary follows (with
- * the thanks he may say before it), and a point for each sentence after it, each with where it
- * starts in `text`. A long thanks first ("Thanks Jakob, that was a really clear picture. Here's
- * your summary.") stood as two points to agree to (2026-12-04, 12-10).
- */
-export const summaryPoints = (
-  text: string
-): {
-  lead: { start: number; end: number } | null;
-  points: { start: number; end: number }[];
-} => {
-  const starts = sentenceStarts(text);
-  const sentences = starts.map((start, at) => ({
-    start,
-    end: starts[at + 1] ?? text.length,
-  }));
-  const [first, second] = sentences;
-  if (first && second) {
-    const opening = text.slice(first.start, first.end).trim();
-    if (introducesSummary.test(opening)) {
-      return { lead: first, points: sentences.slice(1) };
-    }
-    if (
-      sentences.length > 2 &&
-      thanks.test(opening) &&
-      introducesSummary.test(text.slice(second.start, second.end).trim())
-    ) {
-      return {
-        lead: { start: first.start, end: second.end },
-        points: sentences.slice(2),
-      };
-    }
-  }
-  return { lead: null, points: sentences };
-};
-
-/**
- * Where the summary in his line begins and ends: past the short sentences
- * he leads in with, and before the question he ends on.
- */
-export const summaryIn = (line: string): { from: number; to: number } => {
-  const starts = sentenceStarts(line);
-  let from = 0;
-  for (const [at, start] of starts.entries()) {
-    const next = starts[at + 1] ?? line.length;
-    if (next - start >= leadInChars || next === line.length) {
-      from = start;
-      break;
-    }
-  }
-  let to = line.length;
-  const last = starts.at(-1) ?? 0;
-  if (last > from && line.trimEnd().endsWith("?")) {
-    to = last;
-  }
-  return { from, to };
-};
+// each card is theirs: pressed, it is put right where it stands, and a small
+// bin takes it out, both changing what he wrote down. The answer stands in
+// the tray's foot all along: yes, or something to change, which they then say
+// or type to him as anything else, his notes still before them.
 
 /** Two columns once each card has room for a sentence. */
 const open = "@media (min-width: 48rem)";
 const low = "@container interview (max-height: 47.5rem)";
+/** A screen without a resting pointer: a card's tools can't wait for one, so they stay, quietly. */
+const touch = "@media not ((hover: hover) and (pointer: fine))";
 const orbSide = { default: "72px", [open]: "88px", [low]: "72px" };
 
 const styles = stylex.create({
@@ -141,7 +84,15 @@ const styles = stylex.create({
     flexShrink: 0,
     marginInlineStart: { default: "-11px", [open]: "-17px", [low]: "-11px" },
   },
-  count: { flexShrink: 0, fontVariantNumeric: "tabular-nums" },
+  count: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-end",
+    flexShrink: 0,
+    fontVariantNumeric: "tabular-nums",
+  },
+  // Its word ends where the count over it does.
+  undo: { marginInlineEnd: "-12px" },
   words: {
     display: "flex",
     flexDirection: "column",
@@ -176,6 +127,7 @@ const styles = stylex.create({
     listStyleType: "none",
   },
   point: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     gap: space["2"],
@@ -191,6 +143,71 @@ const styles = stylex.create({
     transitionDuration: duration.ui,
     transitionTimingFunction: duration.ease,
   },
+  // Being put right: the card's edge, the caret in it.
+  writing: { boxShadow: `inset 0 0 0 1px ${colors.border}` },
+  // The press that opens a card, over the whole of it: unseen but for the keyboard's ring.
+  open: {
+    position: "absolute",
+    inset: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.lg,
+    backgroundColor: "transparent",
+    cursor: "text",
+    outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
+    outlineOffset: "-2px",
+  },
+  // At the card's end beside its number, outside the flow: nothing moves as they come or change.
+  tools: {
+    position: "absolute",
+    insetBlockStart: "14px",
+    insetInlineEnd: space["3"],
+    display: "flex",
+    alignItems: "center",
+    gap: space["1"],
+  },
+  // Hidden till a pointer rests on the card or the keyboard reaches it; quiet on touch.
+  quiet: {
+    // Only the bin takes a press: the pencil is the card's own, under it.
+    pointerEvents: "none",
+    opacity: {
+      default: 0,
+      [touch]: 0.55,
+      [stylex.when.ancestor(":hover", lineRow)]: 1,
+      [stylex.when.ancestor(":focus-within", lineRow)]: 1,
+    },
+    transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
+    transitionDuration: duration.ui,
+  },
+  pencil: {
+    display: "grid",
+    placeItems: "center",
+    width: "28px",
+    height: "28px",
+  },
+  bin: { display: "flex", pointerEvents: "auto" },
+  // The words typed where they stood, set as the card has them: no box, no ring.
+  field: {
+    display: "block",
+    width: "100%",
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    resize: "none",
+    outline: { default: "none", [media.forcedColors]: "1px solid CanvasText" },
+    fieldSizing: "content",
+    fontFamily: font.sans,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    letterSpacing: font.trackingUi,
+    color: colors.foreground,
+    caretColor: colors.foreground,
+    textWrap: "pretty",
+    overflowWrap: "anywhere",
+  },
+  // Lines they started themselves stand.
+  own: { whiteSpace: "pre-line" },
   // It comes with its first word.
   pointUnseen: { opacity: 0 },
   number: {
@@ -367,7 +384,8 @@ const lastSpokenPointWord = (
   return activeAt;
 };
 
-type SummaryState = NonNullable<ReturnType<typeof useLoop>["summary"]>;
+type LoopSummary = ReturnType<typeof useLoop>["summary"];
+type SummaryState = NonNullable<LoopSummary>;
 
 /** While they say what to change the conversation goes on: its minutes, and the way to pause it. */
 interface WhileChanging {
@@ -377,8 +395,8 @@ interface WhileChanging {
 
 /** One of his notes as it stands now. */
 interface Note {
-  /** Where it starts in the summary: what it is told apart by. */
-  start: number;
+  /** What it is told apart by. */
+  id: string;
   /** He has begun it, or is done. */
   seen: boolean;
   /** He is saying it. */
@@ -393,7 +411,7 @@ const useNotes = (
   saying: boolean,
   fromOffset: number
 ) => {
-  const { line, asked, round } = summary;
+  const { line, points: standing, asked, round } = summary;
   const { from, to } = summaryIn(line);
   const text = line.slice(from, to).trim();
   const reached = saying ? fromOffset - from : text.length;
@@ -408,8 +426,8 @@ const useNotes = (
     asked,
     activeAt,
   });
-  const notes = points.map(({ start, end }): Note => ({
-    start,
+  const said = points.map(({ start, end }): Note => ({
+    id: `${round}-${start}`,
     seen: start < reached,
     now: activeAt !== null && activeAt >= start && activeAt < end,
     words: saying
@@ -426,7 +444,237 @@ const useNotes = (
           ))
       : text.slice(start, end).trim(),
   }));
+  // Once he has said it, as they stand on the page, put right or not.
+  const notes =
+    standing === null
+      ? said
+      : standing.map((point): Note => ({
+          id: point.id,
+          seen: true,
+          now: false,
+          words: point.text,
+        }));
   return { notes, list, fade, onListScroll };
+};
+
+/** How a point's editor was closed: from the keyboard, the card takes the focus back. */
+type Closed = "keyboard" | "pointer";
+
+/**
+ * A point open to put right in its own card: the words as they stand. Enter
+ * keeps them, as does going elsewhere; Escape leaves them as they were.
+ */
+const PointEditor = ({
+  id,
+  number,
+  text,
+  onClose,
+}: {
+  id: string;
+  number: number;
+  text: string;
+  onClose: (closed: Closed) => void;
+}) => {
+  const { t } = useLingui();
+  const [words, setWords] = useState(text);
+  // Closed once: as it goes, the field may still tell that it lost the focus.
+  const closed = useRef(false);
+  const close = (how: Closed, keep: boolean) => {
+    if (closed.current) {
+      return;
+    }
+    closed.current = true;
+    if (keep) {
+      editSummaryPoint(id, words);
+    }
+    onClose(how);
+  };
+  // Their yes to the summary, however it is pressed, is to what they were writing too.
+  useEffect(() =>
+    onSettleEdit(() => {
+      close("pointer", true);
+    })
+  );
+  return (
+    <div
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          close("pointer", true);
+        }
+      }}
+    >
+      <textarea
+        aria-label={t`Point ${number}`}
+        autoFocus
+        maxLength={interviewLimits.fact}
+        onChange={(event) => {
+          setWords(event.target.value);
+          // He waits while they write, as he does for an answer.
+          typingNow();
+        }}
+        onFocus={(event) => {
+          const end = event.currentTarget.value.length;
+          event.currentTarget.setSelectionRange(end, end);
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) {
+            return;
+          }
+          if (event.key === "Escape") {
+            event.preventDefault();
+            close("keyboard", false);
+          } else if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            close("keyboard", true);
+          }
+        }}
+        rows={1}
+        value={words}
+        {...stylex.props(styles.field)}
+      />
+      <span {...stylex.props(styles.tools)}>
+        {[
+          { keep: false, label: t`Cancel` },
+          { keep: true, label: t`Save` },
+        ].map(({ keep, label }) => (
+          <Button
+            key={label}
+            onClick={(event) => {
+              close(event.detail === 0 ? "keyboard" : "pointer", keep);
+            }}
+            // The field keeps the focus until the press itself: losing it would keep what Cancel leaves.
+            onMouseDown={(event) => {
+              event.preventDefault();
+            }}
+            size="xs"
+            variant="ghost"
+          >
+            {label}
+          </Button>
+        ))}
+      </span>
+    </div>
+  );
+};
+
+/** A point theirs to change: pressed anywhere, it opens where it stands; its bin takes it out. */
+const OwnPoint = ({
+  id,
+  number,
+  words,
+  only,
+  onWriting,
+}: {
+  id: string;
+  number: number;
+  words: string;
+  /** The last one left: it stays, so their yes is to something. */
+  only: boolean;
+  onWriting: (writing: boolean) => void;
+}) => {
+  const { t } = useLingui();
+  const [state, setState] = useState<"resting" | "writing" | "back">("resting");
+  if (state === "writing") {
+    return (
+      <PointEditor
+        id={id}
+        number={number}
+        onClose={(how) => {
+          setState(how === "keyboard" ? "back" : "resting");
+          onWriting(false);
+        }}
+        text={words}
+      />
+    );
+  }
+  return (
+    <>
+      <Text as="span" color="default">
+        {words}
+      </Text>
+      <button
+        aria-label={t`Edit point ${number}`}
+        autoFocus={state === "back"}
+        onClick={() => {
+          setState("writing");
+          onWriting(true);
+        }}
+        type="button"
+        {...stylex.props(styles.open)}
+      />
+      <span {...stylex.props(styles.tools, styles.quiet)}>
+        <span aria-hidden="true" {...stylex.props(styles.pencil)}>
+          <Icon icon={PencilIcon} />
+        </span>
+        <span {...stylex.props(styles.bin)}>
+          <Button
+            aria-label={t`Remove point ${number}`}
+            disabled={only}
+            focusableWhenDisabled
+            onClick={() => {
+              removeSummaryPoint(id);
+              announce(t`Removed.`);
+            }}
+            size="icon-xs"
+            tooltip={
+              only ? t`Your summary needs at least one point.` : t`Remove`
+            }
+            variant="ghost"
+          >
+            <Icon icon={TrashIcon} />
+          </Button>
+        </span>
+      </span>
+    </>
+  );
+};
+
+/** One of his notes on its card; `own` once it is theirs to change. */
+const NoteCard = ({
+  note: { id, seen, now, words },
+  number,
+  saying,
+  own,
+  only,
+}: {
+  note: Note;
+  number: number;
+  saying: boolean;
+  own: boolean;
+  only: boolean;
+}) => {
+  const [writing, setWriting] = useState(false);
+  return (
+    <li
+      {...stylex.props(
+        styles.point,
+        lineRow,
+        !seen && styles.pointUnseen,
+        own && styles.own,
+        own && writing && styles.writing
+      )}
+    >
+      <span
+        aria-hidden="true"
+        {...stylex.props(styles.number, now && styles.numberNow)}
+      >
+        {String(number).padStart(2, "0")}
+      </span>
+      {own && typeof words === "string" ? (
+        <OwnPoint
+          id={id}
+          number={number}
+          only={only}
+          onWriting={setWriting}
+          words={words}
+        />
+      ) : (
+        <Text as="span" color={now || !saying ? "default" : "secondary"}>
+          {words}
+        </Text>
+      )}
+    </li>
+  );
 };
 
 const SummaryWords = () => {
@@ -490,6 +738,19 @@ const SummaryCards = ({
               {plural(count, { one: `# point`, other: `# points` })}
             </Text>
           )}
+          {summary.removed === null || summary.agreed ? null : (
+            <Button
+              // The bin that was pressed is gone with its card.
+              autoFocus
+              key={summary.removed.point.id}
+              onClick={restoreSummaryPoint}
+              size="xs"
+              style={styles.undo}
+              variant="ghost"
+            >
+              {t`Undo`}
+            </Button>
+          )}
         </div>
       </div>
       <div
@@ -508,21 +769,15 @@ const SummaryCards = ({
         </div>
         {/* Heard while he says it, read once it rests. */}
         <ol aria-hidden={saying} {...stylex.props(styles.points)}>
-          {notes.map(({ start, seen, now, words }, at) => (
-            <li
-              key={start}
-              {...stylex.props(styles.point, !seen && styles.pointUnseen)}
-            >
-              <span
-                aria-hidden="true"
-                {...stylex.props(styles.number, now && styles.numberNow)}
-              >
-                {String(at + 1).padStart(2, "0")}
-              </span>
-              <Text as="span" color={now || !saying ? "default" : "secondary"}>
-                {words}
-              </Text>
-            </li>
+          {notes.map((note, at) => (
+            <NoteCard
+              key={note.id}
+              note={note}
+              number={at + 1}
+              only={count === 1}
+              own={summary.points !== null && !summary.agreed}
+              saying={saying}
+            />
           ))}
         </ol>
       </div>
@@ -550,8 +805,12 @@ export const SpokenSummary = (changing: WhileChanging) => {
   );
 };
 
-/** Their answer to it, once he asked: yes, or something to change. */
-export const SummaryAnswer = ({ onChange }: { onChange: () => void }) => {
+/**
+ * Their answer to it, once he asked: yes, or something to change. While they
+ * change something their yes stays there, beside the way back, so they can
+ * always go on, whatever becomes of the conversation.
+ */
+export const SummaryAnswer = () => {
   const { t } = useLingui();
   const loop = useLoop();
   const { summary } = loop;
@@ -571,11 +830,11 @@ export const SummaryAnswer = ({ onChange }: { onChange: () => void }) => {
       </Button>
       <Button
         disabled={summary.agreed}
-        onClick={onChange}
+        onClick={summary.changing ? closeSummaryChange : changeSummary}
         size="lg"
         variant="outline"
       >
-        {t`Change something`}
+        {summary.changing ? t`Back` : t`Change something`}
       </Button>
     </>
   );

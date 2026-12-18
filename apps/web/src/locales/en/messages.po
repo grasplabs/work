@@ -4851,6 +4851,7 @@ msgstr "Awaiting approval"
 #: src/frame/ui-words.tsx
 #: src/guest-sign-in.tsx
 #: src/interview/start.tsx
+#: src/interview/summary.tsx
 #: src/onboarding/calm-frame.tsx
 #: src/onboarding/plan-story.tsx
 msgid "Back"
@@ -5418,6 +5419,7 @@ msgstr "Can't be shown right now."
 #: src/frame/ui-words.tsx
 #: src/home/home-preferences-dialog.tsx
 #: src/inbox/decision-confirmation.tsx
+#: src/interview/summary.tsx
 #: src/interview/transcript.tsx
 #: src/link-confirmation.tsx
 #: src/onboarding/people-add.tsx
@@ -9043,6 +9045,10 @@ msgstr "Edit as SKILL.md"
 #: src/settings/billing-card.tsx
 msgid "Edit billing information"
 msgstr "Edit billing information"
+
+#: src/interview/summary.tsx
+msgid "Edit point {number}"
+msgstr "Edit point {number}"
 
 #: src/agents/agent-status.tsx
 msgid "Edit schedule"
@@ -18176,6 +18182,10 @@ msgstr "Play test sound"
 msgid "PNG, JPEG or WebP, up to {most}."
 msgstr "PNG, JPEG or WebP, up to {most}."
 
+#: src/interview/summary.tsx
+msgid "Point {number}"
+msgstr "Point {number}"
+
 #: src/activity/audit-words.ts
 msgid "Pointed Stephen at a company app"
 msgstr "Pointed Stephen at a company app"
@@ -19318,6 +19328,7 @@ msgstr "Reminded today"
 #: src/apps/field-editor.tsx
 #: src/drafts/share-access.tsx
 #: src/drafts/sharing.tsx
+#: src/interview/summary.tsx
 #: src/interview/transcript-looks.tsx
 #: src/interview/transcript.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -19439,6 +19450,10 @@ msgstr "Remove link"
 #: src/frame/ui-words.tsx
 msgid "Remove picture"
 msgstr "Remove picture"
+
+#: src/interview/summary.tsx
+msgid "Remove point {number}"
+msgstr "Remove point {number}"
 
 #: src/brain/organize-spaces-dialog.tsx
 msgid "Remove space {position}, {name}"
@@ -19575,6 +19590,7 @@ msgstr "Removed the organization's logo"
 msgid "Removed the third-party app connections, which Grasp no longer has, with a release"
 msgstr "Removed the third-party app connections, which Grasp no longer has, with a release"
 
+#: src/interview/summary.tsx
 #: src/interview/transcript-looks.tsx
 msgid "Removed."
 msgstr "Removed."
@@ -20542,6 +20558,7 @@ msgstr "Sam, like everyone who uses the App, sees every record in {table}."
 #: src/brain/interview-links.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/frame/ui-words.tsx
+#: src/interview/summary.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/instruction-file.tsx
@@ -27152,6 +27169,7 @@ msgstr "Under your earlier agreement, you can also delete just the audio. This e
 #: src/chat/saved-memory.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
+#: src/interview/summary.tsx
 #: src/settings/workspace-name.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Undo"
@@ -30502,6 +30520,10 @@ msgstr "Your skills couldn't be loaded."
 #: src/onboarding/company-step.tsx
 msgid "Your staff list is in"
 msgstr "Your staff list is in"
+
+#: src/interview/summary.tsx
+msgid "Your summary needs at least one point."
+msgstr "Your summary needs at least one point."
 
 #: src/routes/setup.tsx
 msgid "Your team"

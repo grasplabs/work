@@ -4851,6 +4851,7 @@ msgstr "En attente d’approbation"
 #: src/frame/ui-words.tsx
 #: src/guest-sign-in.tsx
 #: src/interview/start.tsx
+#: src/interview/summary.tsx
 #: src/onboarding/calm-frame.tsx
 #: src/onboarding/plan-story.tsx
 msgid "Back"
@@ -5418,6 +5419,7 @@ msgstr "Ne peut pas être affiché pour le moment."
 #: src/frame/ui-words.tsx
 #: src/home/home-preferences-dialog.tsx
 #: src/inbox/decision-confirmation.tsx
+#: src/interview/summary.tsx
 #: src/interview/transcript.tsx
 #: src/link-confirmation.tsx
 #: src/onboarding/people-add.tsx
@@ -9043,6 +9045,10 @@ msgstr "Modifier au format SKILL.md"
 #: src/settings/billing-card.tsx
 msgid "Edit billing information"
 msgstr "Modifier les informations de facturation"
+
+#: src/interview/summary.tsx
+msgid "Edit point {number}"
+msgstr "Modifier le point {number}"
 
 #: src/agents/agent-status.tsx
 msgid "Edit schedule"
@@ -18176,6 +18182,10 @@ msgstr "Jouer le son de test"
 msgid "PNG, JPEG or WebP, up to {most}."
 msgstr "PNG, JPEG ou WebP, jusqu’à {most}."
 
+#: src/interview/summary.tsx
+msgid "Point {number}"
+msgstr "Point {number}"
+
 #: src/activity/audit-words.ts
 msgid "Pointed Stephen at a company app"
 msgstr "A dirigé Stephen vers une app de l’entreprise"
@@ -19318,6 +19328,7 @@ msgstr "Relancée aujourd’hui"
 #: src/apps/field-editor.tsx
 #: src/drafts/share-access.tsx
 #: src/drafts/sharing.tsx
+#: src/interview/summary.tsx
 #: src/interview/transcript-looks.tsx
 #: src/interview/transcript.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -19439,6 +19450,10 @@ msgstr "Retirer le lien"
 #: src/frame/ui-words.tsx
 msgid "Remove picture"
 msgstr "Retirer l'image"
+
+#: src/interview/summary.tsx
+msgid "Remove point {number}"
+msgstr "Retirer le point {number}"
 
 #: src/brain/organize-spaces-dialog.tsx
 msgid "Remove space {position}, {name}"
@@ -19575,6 +19590,7 @@ msgstr "A supprimé le logo de l’organisation"
 msgid "Removed the third-party app connections, which Grasp no longer has, with a release"
 msgstr "A supprimé avec une version les connexions aux apps tierces, que Grasp n’a plus"
 
+#: src/interview/summary.tsx
 #: src/interview/transcript-looks.tsx
 msgid "Removed."
 msgstr "Supprimée."
@@ -20542,6 +20558,7 @@ msgstr "Sam, comme tous ceux qui utilisent l’App, voit tous les enregistrement
 #: src/brain/interview-links.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/frame/ui-words.tsx
+#: src/interview/summary.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/instruction-file.tsx
@@ -27152,6 +27169,7 @@ msgstr "Votre accord initial vous permet aussi de supprimer uniquement l’audio
 #: src/chat/saved-memory.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
+#: src/interview/summary.tsx
 #: src/settings/workspace-name.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Undo"
@@ -30502,6 +30520,10 @@ msgstr "Vos skills n’ont pas pu être chargés."
 #: src/onboarding/company-step.tsx
 msgid "Your staff list is in"
 msgstr "Votre liste du personnel est là"
+
+#: src/interview/summary.tsx
+msgid "Your summary needs at least one point."
+msgstr "Votre résumé doit contenir au moins un point."
 
 #: src/routes/setup.tsx
 msgid "Your team"

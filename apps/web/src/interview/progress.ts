@@ -22,6 +22,8 @@ import type {
 } from "@grasp-os/shared/interview-turn";
 import type { InterviewKind, Interviewer } from "@grasp-os/shared/onboarding";
 
+import type { PointChange } from "./summary-points.ts";
+
 // Where someone's interview stands, as their page keeps it and sends it to
 // core to be kept (`InterviewProgress`), and how each thing that happens
 // moves it on. Pure, so the page and its tests go through the same steps.
@@ -334,6 +336,42 @@ export const afterTurn = (
     facts: [...changed, ...added].map(withoutEmpty),
     phase: turn.phase,
     wants: turn.wants,
+  };
+};
+
+/**
+ * A point of his summary put right or taken out on the page: the facts it
+ * stood for change as his notes would change them, and words of theirs no
+ * fact held are written down as one. Where that one goes is the strict
+ * side, only counted anonymously: nobody judged what kind of thing it is.
+ */
+export const withPointChange = (
+  progress: InterviewProgress,
+  { changes, added }: Pick<PointChange, "changes" | "added">,
+  kind: InterviewKind
+): InterviewProgress => {
+  const next = afterTurn(
+    progress,
+    {
+      facts:
+        added === null
+          ? []
+          : [{ tag: "step", text: added, record: added, quote: "" }],
+      changes,
+      phase: progress.phase,
+      wants: progress.wants,
+    },
+    { answered: -1, kind }
+  );
+  return {
+    ...next,
+    facts: next.facts.map((fact, at) => {
+      if (at < progress.facts.length) {
+        return fact;
+      }
+      const { share: _share, ...rest } = fact;
+      return rest;
+    }),
   };
 };
 

@@ -1,7 +1,9 @@
+import type { InterviewFact } from "@grasp-os/shared/interview-links";
 import { CLOSING_LINES } from "@grasp-os/shared/interviewers/stephen";
 import { describe, expect, it } from "vite-plus/test";
 
-import { summaryIn, summaryPoints } from "./summary.tsx";
+import { freshProgress, withPointChange } from "./progress.ts";
+import { pointChange, summaryIn, summaryPoints } from "./summary-points.ts";
 
 describe(summaryIn, () => {
   it("leaves out the short lead-in and the question he ends on", () => {
@@ -103,5 +105,74 @@ describe(summaryPoints, () => {
         summary: "Sam plans the routes for the drivers every day.",
       }))
     );
+  });
+});
+
+const fact = (id: string, text: string): InterviewFact => ({
+  id,
+  tag: "step",
+  text,
+  record: text,
+  share: "team",
+});
+const point = (text: string, at: number) => ({ id: `1-${at}`, text });
+
+/** The facts still in once the point `at` says `text`, or is out. */
+const after = (
+  points: string[],
+  facts: InterviewFact[],
+  at: number,
+  text: string | null
+): string[] =>
+  withPointChange(
+    { ...freshProgress, facts },
+    pointChange(points.map(point), at, text, facts),
+    "own"
+  )
+    .facts.filter(({ out }) => out !== true)
+    .map(({ id, text: now, share }) => `${id} ${now} ${share ?? "counted"}`);
+
+describe(pointChange, () => {
+  const exact = fact("f1", "You check the invoice in Exact.");
+  const sam = fact("f2", "You send it to Sam.");
+  const month = fact("f3", "About 400 a month.");
+
+  it("changes only the fact that no longer holds when one sentence says several", () => {
+    const points = [
+      "You check the invoice in Exact, then you send it to Sam.",
+      "There are about 400 in a month.",
+    ];
+    const kim = "You check the invoice in Exact, then you send it to Kim.";
+    expect(after(points, [exact, sam, month], 0, kim)).toStrictEqual([
+      "f1 You check the invoice in Exact. team",
+      `f2 ${kim} team`,
+      "f3 About 400 a month. team",
+    ]);
+    expect(
+      after(points, [exact, sam, month], 0, "You do neither.")
+    ).toStrictEqual(["f1 You do neither. team", "f3 About 400 a month. team"]);
+    expect(after(points, [exact, sam, month], 0, null)).toStrictEqual([
+      "f3 About 400 a month. team",
+    ]);
+  });
+
+  it("writes their words down as a fact of their own, shared with nobody, when it stood for none, and touches no other", () => {
+    const points = ["Your mornings are the busiest.", "You send it to Sam."];
+    const facts = [exact, sam, month];
+    expect(after(points, facts, 0, "Your evenings are.")).toStrictEqual([
+      "f1 You check the invoice in Exact. team",
+      "f2 You send it to Sam. team",
+      "f3 About 400 a month. team",
+      "f4 Your evenings are. counted",
+    ]);
+    expect(after(points, facts, 0, null)).toHaveLength(3);
+  });
+
+  it("takes what no words tell apart in order when there are as many points as facts", () => {
+    const points = ["Invoices pass your desk first.", "You send it to Sam."];
+    expect(after(points, [exact, sam], 0, "None do.")).toStrictEqual([
+      "f1 None do. team",
+      "f2 You send it to Sam. team",
+    ]);
   });
 });

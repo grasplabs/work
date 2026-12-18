@@ -19,6 +19,8 @@ export interface AgentSide {
   closed: number;
   /** The agent says `text`, whole, as it does in a conversation without sound. */
   says: (text: string) => void;
+  /** The agent calls the page's client tool `tool`. */
+  calls: (tool: string, parameters: object) => void;
   /** The connection drops, as a network does: closed by neither side. */
   drops: () => void;
 }
@@ -48,6 +50,18 @@ export const agentSockets = (onOpening?: () => void): AgentSide[] => {
             agent_response_event: {
               agent_response: text,
               event_id: this.#events,
+            },
+          });
+        },
+        calls: (tool, parameters) => {
+          this.#events += 1;
+          this.#receive({
+            type: "client_tool_call",
+            client_tool_call: {
+              tool_name: tool,
+              tool_call_id: `call_${this.#events}`,
+              parameters,
+              expects_response: true,
             },
           });
         },

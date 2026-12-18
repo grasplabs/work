@@ -11,8 +11,7 @@ import { Composer, SaveTrouble } from "./composer.tsx";
 import { Countdown } from "./countdown.tsx";
 import { Guide } from "./guide.tsx";
 import { keepNow, update, useProgress } from "./kept.ts";
-import { changeSummary, goOn, sendTyped, typingNow, useLoop } from "./loop.ts";
-import type { LoopState } from "./loop.ts";
+import { goOn, sendTyped, typingNow, useLoop } from "./loop.ts";
 import { micProblem, muteMic, useMicMuted } from "./mic.ts";
 import { OrbPress, StephenOrb } from "./orb.tsx";
 import { withLineText, withoutLine } from "./progress.ts";
@@ -187,24 +186,6 @@ const AnswerBox = ({
   );
 };
 
-/**
- * Their answer to his summary, in the box's place: whether it stands there,
- * and the way to change something in it, which brings the box back until he
- * answers that; a new summary of his asks afresh.
- */
-const useSummaryAnswer = (summary: LoopState["summary"]) => {
-  // The saying of his summary they chose to change: its answer comes back once he answers that.
-  const [changingOf, setChangingOf] = useState<number | null>(null);
-  const round = summary?.round ?? null;
-  return {
-    changing: round !== null && changingOf === round,
-    change: () => {
-      setChangingOf(round);
-      changeSummary();
-    },
-  };
-};
-
 /** The conversation, or the summary it ends on, and the box under the tray. */
 export const Conversation = ({
   guiding = false,
@@ -237,9 +218,8 @@ export const Conversation = ({
   const loop = useLoop();
   // His summary, once he begins it, has the whole tray; not while they pause in it.
   const summary = guiding || paused ? null : loop.summary;
-  const { changing, change } = useSummaryAnswer(summary);
-  // Its answer stands in the foot, in the box's place, unless they change something in it.
-  const answering = summary !== null && !changing;
+  // Its answer stands in the foot, all along; the box is there too while they change something in it.
+  const changing = summary?.changing === true;
   const slot = (element: HTMLDivElement | null) =>
     paused || element === null ? undefined : watchHeight(element, setBoxHeight);
   // A research interview is spoken only: no box to type in.
@@ -259,7 +239,7 @@ export const Conversation = ({
   const clock = <Countdown left={left} />;
   const answerBox = (
     <TalkBox height={paused ? boxHeight : null} ref={slot}>
-      {paused || answering ? null : box}
+      {paused || (summary !== null && !changing) ? null : box}
     </TalkBox>
   );
   return (
@@ -295,11 +275,11 @@ export const Conversation = ({
           {...(changing ? { clock, onPause } : {})}
         />
       )}
-      {answering ? (
+      {summary === null ? null : (
         <Actions>
-          <SummaryAnswer onChange={change} />
+          <SummaryAnswer />
         </Actions>
-      ) : null}
+      )}
       {changing ? <UnderTray>{answerBox}</UnderTray> : null}
     </>
   );

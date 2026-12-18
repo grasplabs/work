@@ -1,0 +1,194 @@
+import type { InterviewFact } from "@grasp-os/shared/interview-links";
+import type { StephenTurn } from "@grasp-os/shared/interview-turn";
+
+import { introducesSummary } from "./summary-words.ts";
+
+// His summary as points: where each begins and ends in what he said, and
+// what of the facts he wrote down a point stands for, so a point they put
+// right or take out on the page (summary.tsx) is put right or taken out
+// there too. Pure, for the page and the conversation (loop.ts).
+
+/** A sentence that leads in before the summary itself is short; one this long is the summary. */
+const leadInChars = 45;
+
+/** Where the sentences of `text` begin, in order. */
+const sentenceStarts = (text: string): number[] => {
+  const starts = [0];
+  for (const match of text.matchAll(/[.!?…]\s+(?=\S)/gu)) {
+    starts.push(match.index + match[0].length);
+  }
+  return starts;
+};
+
+/** Only a thanks may precede the sentence introducing the summary. */
+const thanks =
+  /^(?:thanks|thank you|dank je(?:wel)?|bedankt|danke|vielen dank|merci|gracias)\b/iu;
+
+/**
+ * The summary as he says it, cut where it shows: a lead-in that only says a summary follows (with
+ * the thanks he may say before it), and a point for each sentence after it, each with where it
+ * starts in `text`. A long thanks first ("Thanks Jakob, that was a really clear picture. Here's
+ * your summary.") stood as two points to agree to (2026-12-04, 12-10).
+ */
+export const summaryPoints = (
+  text: string
+): {
+  lead: { start: number; end: number } | null;
+  points: { start: number; end: number }[];
+} => {
+  const starts = sentenceStarts(text);
+  const sentences = starts.map((start, at) => ({
+    start,
+    end: starts[at + 1] ?? text.length,
+  }));
+  const [first, second] = sentences;
+  if (first && second) {
+    const opening = text.slice(first.start, first.end).trim();
+    if (introducesSummary.test(opening)) {
+      return { lead: first, points: sentences.slice(1) };
+    }
+    if (
+      sentences.length > 2 &&
+      thanks.test(opening) &&
+      introducesSummary.test(text.slice(second.start, second.end).trim())
+    ) {
+      return {
+        lead: { start: first.start, end: second.end },
+        points: sentences.slice(2),
+      };
+    }
+  }
+  return { lead: null, points: sentences };
+};
+
+/**
+ * Where the summary in his line begins and ends: past the short sentences
+ * he leads in with, and before the question he ends on.
+ */
+export const summaryIn = (line: string): { from: number; to: number } => {
+  const starts = sentenceStarts(line);
+  let from = 0;
+  for (const [at, start] of starts.entries()) {
+    const next = starts[at + 1] ?? line.length;
+    if (next - start >= leadInChars || next === line.length) {
+      from = start;
+      break;
+    }
+  }
+  let to = line.length;
+  const last = starts.at(-1) ?? 0;
+  if (last > from && line.trimEnd().endsWith("?")) {
+    to = last;
+  }
+  return { from, to };
+};
+
+/** A point of his summary as it stands on its card: theirs to change once he has said it. */
+export interface SummaryPoint {
+  id: string;
+  text: string;
+}
+
+/** The points of the summary in `line`, as they stand once he has said it; `round` tells this saying's apart. */
+export const pointsOf = (line: string, round: number): SummaryPoint[] => {
+  const { from, to } = summaryIn(line);
+  const text = line.slice(from, to).trim();
+  return summaryPoints(text).points.map(({ start, end }) => ({
+    id: `${round}-${start}`,
+    text: text.slice(start, end).trim(),
+  }));
+};
+
+const wordsIn = (text: string): Set<string> =>
+  new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu));
+
+/** How much of a fact's words a point holds before it stands for that fact. */
+const heldBy = 0.5;
+
+/**
+ * The facts each point stands for, by their place in `facts`. He sums up in
+ * his own words, often a few facts in one sentence, so a fact is under the
+ * one point that holds most of its words, a word counting for less the more
+ * sentences it is in ("you" for next to nothing). One no point holds enough
+ * of is under none, rather than under the wrong one; only when there are as
+ * many points as facts are those left over taken in order.
+ */
+const factsByPoint = (
+  points: readonly SummaryPoint[],
+  facts: readonly InterviewFact[]
+): InterviewFact[][] => {
+  const inPoints = points.map(({ text }) => wordsIn(text));
+  const inFacts = facts.map(({ text }) => wordsIn(text));
+  const texts = [...inPoints, ...inFacts];
+  const under = points.map((): InterviewFact[] => []);
+  const over: InterviewFact[] = [];
+  for (const [at, fact] of facts.entries()) {
+    const weighed = [...(inFacts[at] ?? [])].map((word) => ({
+      word,
+      weight: 1 / texts.filter((each) => each.has(word)).length,
+    }));
+    const sum = (of: typeof weighed): number =>
+      of.reduce((total, { weight }) => total + weight, 0);
+    const most = sum(weighed);
+    const shares = inPoints.map(
+      (held) => sum(weighed.filter(({ word }) => held.has(word))) / most
+    );
+    const best = Math.max(...shares);
+    (best >= heldBy ? under[shares.indexOf(best)] : over)?.push(fact);
+  }
+  const bare = under.filter((held) => held.length === 0);
+  if (points.length === facts.length && bare.length === over.length) {
+    for (const [at, held] of bare.entries()) {
+      held.push(...over.slice(at, at + 1));
+    }
+  }
+  return under;
+};
+
+/** What a point they changed on the page changes in what he wrote down. */
+export interface PointChange {
+  /** The facts the point stood for, as they were. */
+  held: InterviewFact[];
+  changes: StephenTurn["changes"];
+  /** Their words, when he had written down nothing the point stood for. */
+  added: string | null;
+}
+
+/**
+ * The point `at` now says `text`, or is taken out (null). Taken out, every
+ * fact it stood for goes with it. Put right, the first fact it no longer
+ * says as it was takes their words, and any other it no longer says is out,
+ * so nothing they corrected is agreed to; a fact it still says stays.
+ */
+export const pointChange = (
+  points: readonly SummaryPoint[],
+  at: number,
+  text: string | null,
+  facts: readonly InterviewFact[]
+): PointChange => {
+  const held = factsByPoint(points, facts)[at] ?? [];
+  if (text === null) {
+    return {
+      held,
+      changes: held.map(({ id }) => ({ id, text: null, record: null })),
+      added: null,
+    };
+  }
+  const was = wordsIn(points[at]?.text ?? "");
+  const now = wordsIn(text);
+  const stale = held.filter(({ text: fact }) =>
+    [...wordsIn(fact)].some((word) => was.has(word) && !now.has(word))
+  );
+  const [first, ...rest] = stale.length > 0 ? stale : held.slice(0, 1);
+  return {
+    held,
+    changes:
+      first === undefined
+        ? []
+        : [
+            { id: first.id, text, record: text },
+            ...rest.map(({ id }) => ({ id, text: null, record: null })),
+          ],
+    added: first === undefined ? text : null,
+  };
+};

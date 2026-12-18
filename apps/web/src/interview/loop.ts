@@ -4,7 +4,10 @@ import {
 } from "@grasp-os/shared/interview-check-in";
 import type { CheckInPart } from "@grasp-os/shared/interview-check-in";
 import { interviewLimits } from "@grasp-os/shared/interview-links";
-import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import type {
+  InterviewFact,
+  InterviewProgress,
+} from "@grasp-os/shared/interview-links";
 import type { VoiceTag } from "@grasp-os/shared/interview-turn";
 import type { VoiceLine } from "@grasp-os/shared/interview-voice";
 import { useSyncExternalStore } from "react";
@@ -52,6 +55,7 @@ import {
   ticked,
   timeUpSecondsLeft,
   withLine,
+  withPointChange,
   withSpoken,
   withoutStranger,
 } from "./progress.ts";
@@ -67,6 +71,8 @@ import {
 } from "./research-metrics.ts";
 import { onFirstSound, setSound, stopSpeaking } from "./speech.ts";
 import { questionOf } from "./spoken.tsx";
+import { pointChange, pointsOf } from "./summary-points.ts";
+import type { PointChange, SummaryPoint } from "./summary-points.ts";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 import type { LoopWords } from "./words.ts";
 
@@ -104,6 +110,13 @@ export interface LoopTrouble {
   again: boolean;
 }
 
+/** A point of the summary they took out: where it stood, and the facts that went with it as they were. */
+interface RemovedPoint {
+  at: number;
+  point: SummaryPoint;
+  facts: InterviewFact[];
+}
+
 /** What Stephen is doing, and what is on screen with it. */
 export interface LoopState {
   /** Nothing yet, saying his line, waiting for their answer, or thinking about it. */
@@ -135,9 +148,18 @@ export interface LoopState {
    */
   summary: {
     line: string;
+    /**
+     * Its points as they stand on the page, from when he has said it: what they change there
+     * changes here and in the facts (`editSummaryPoint`), never in `line`, which is what he said.
+     */
+    points: SummaryPoint[] | null;
+    /** The point they took out last, to put back. */
+    removed: RemovedPoint | null;
     asked: boolean;
     /** They pressed "Yes, that's right": the button shows busy while he wraps up. */
     agreed: boolean;
+    /** They chose to change something: he listens and the box is there, until they put it away or he sums up anew. */
+    changing: boolean;
     /** Which saying of it this is: one more each time he sums up again or answers a change. */
     round: number;
     /**
@@ -717,8 +739,10 @@ const muteQuietly = async (session: Live, muted: boolean): Promise<void> => {
  * talk around them never reaches him or the transcript.
  */
 let summaryHeld = false;
-/** They asked to change something in his summary: his next line answers it. */
+/** They asked to change something in his summary: what he says next answers it. */
 let summaryChanging = false;
+/** Keeps the point they are still writing in, if they are (`onSettleEdit`). */
+let settleEdit: (() => void) | null = null;
 /** They agreed to his summary: nothing he says after it takes its place. */
 let summaryAgreed = false;
 /** He finished his goodbye line after they agreed to his summary. */
@@ -925,6 +949,27 @@ const keepResting = (): void => {
   }
 };
 
+/**
+ * What he says over a summary that stands, asked for nothing: only the summary itself again, which
+ * asks whether it is right, takes its place. Never a goodbye to someone quietly reading it.
+ */
+const isAside = (was: LoopState["summary"], heardText: string): boolean =>
+  was !== null &&
+  was.points !== null &&
+  !summaryChanging &&
+  !heardText.endsWith("?");
+
+/**
+ * Whether a line of his is long enough to be the summary. After a change, only the summary said
+ * again takes its place: his short answer to the change ("Sure, I'll add it: …") is no summary,
+ * however long (it replaced the summary, 2026-11-28).
+ */
+const isSummary = (was: LoopState["summary"], heardText: string): boolean =>
+  heardText.length >=
+  (was === null || !summaryChanging
+    ? summaryChars
+    : Math.max(summaryChars, was.line.length * 0.7));
+
 /** His line, as far as his summary goes: the summary itself, anew, or his answer to a change in it. */
 const takeSummary = (heardText: string, final: boolean): void => {
   const was = state.summary;
@@ -940,35 +985,36 @@ const takeSummary = (heardText: string, final: boolean): void => {
     liveSumsUp = true;
   }
   // Agreed to: what he says after it (his goodbye) is no summary, however long.
-  if (summaryAgreed) {
+  if (summaryAgreed || isAside(was, heardText)) {
     return;
   }
-  // After a change, only the summary said again takes its place: his short answer to the change
-  // ("Sure, I'll add it: …") is no summary, however long (it replaced the summary, 2026-11-28).
-  const restated =
-    was === null || !summaryChanging
-      ? heardText.length >= summaryChars
-      : heardText.length >= Math.max(summaryChars, was.line.length * 0.7);
-  if (liveSumsUp && restated) {
+  if (liveSumsUp && isSummary(was, heardText)) {
     // His summary: it stands big on the stage as he says it, in his place; anew after a change.
     // From now, reading it and answering it is no interview time: the clock stands still.
     if (was === null) {
       heldSince ??= Date.now();
     }
+    // What they were still writing in a point is kept, as he puts his points anew.
+    settleEdit?.();
     summaryChanging = false;
     set({
       summary: {
         line: heardText,
+        points: null,
+        removed: null,
         asked: false,
         agreed: false,
+        changing: false,
         round: (was?.round ?? 0) + 1,
         update: null,
       },
     });
-  } else if (was !== null && summaryChanging && final) {
+  } else if (was !== null && summaryChanging && final && !hisFirst) {
     // His answer to the change, without the summary again: under it, and they answer once more
-    // (four of four simulated people were left without the buttons, 2026-11-28).
-    summaryChanging = false;
+    // (four of four simulated people were left without the buttons, 2026-11-28). While the box is
+    // there he goes on listening: his "Sure, what would you like to change?" put it away and muted
+    // them before they could say it (Ruben, 2026-12-18). His first line back is only a welcome.
+    summaryChanging = was.changing;
     set({
       summary: {
         ...was,
@@ -1100,8 +1146,15 @@ const liveDoing = (doing: LiveDoing): void => {
   } else if (state.summary !== null && !state.summary.asked) {
     // His summary is said, and he asks whether it is right: they answer under it, with the
     // buttons, and nothing more is listened to until they want to change something.
-    set({ summary: { ...state.summary, asked: true } });
-    holdForSummary(true);
+    const { summary } = state;
+    set({
+      summary: {
+        ...summary,
+        asked: true,
+        points: summary.points ?? pointsOf(summary.line, summary.round),
+      },
+    });
+    holdForSummary(!summary.changing);
   }
   show("listening");
 };
@@ -1131,8 +1184,11 @@ const livePart = (part: CheckInPart): void => {
   update((progress) => steered(progress, { phase: part, wants: "answer" }));
 };
 
-/** The session is left, and closed. */
-const left = async (): Promise<void> => {
+/**
+ * The session is left, and closed. `keepSummary` when it went by itself: a summary he has said
+ * stands without him, to read, put right and agree to; changing something opens the next one.
+ */
+const left = async (keepSummary: boolean): Promise<void> => {
   researchMetrics()?.pause();
   const session = live;
   liveEar?.close();
@@ -1166,16 +1222,22 @@ const left = async (): Promise<void> => {
   hisVoiced = false;
   hisUnseen = null;
   clearSummaryEndTimer();
-  summaryHeld = false;
-  summaryChanging = false;
   summaryAgreed = false;
   summaryGoodbyeSaid = false;
-  set({ ahead: null, summary: null, joined: false });
+  const standing =
+    keepSummary && state.summary !== null && state.summary.points !== null
+      ? { ...state.summary, asked: true }
+      : null;
+  set({ ahead: null, summary: standing, joined: false });
   if (on) {
     // Left while on screen (it dropped, or another opens): not interview time until one is open.
     heldSince ??= Date.now();
   }
-  liveSumsUp = false;
+  if (standing === null) {
+    summaryHeld = false;
+    summaryChanging = false;
+    liveSumsUp = false;
+  }
   // Told its minutes are over: the next conversation, after a drop, a pause or a switch of
   // language, sums it up at once too.
   if (toldTimeUp) {
@@ -1267,9 +1329,25 @@ export const startVisit = (): void => {
 };
 
 /** Leaves the session (`left`), and has whoever opens the next one wait until it is left. */
-const leaveLive = async (): Promise<void> => {
-  leaving = left();
+const leaveLive = async (keepSummary = false): Promise<void> => {
+  leaving = left(keepSummary);
   await leaving;
+};
+
+/**
+ * The session went while his summary stood there to be read: nothing is said about it, as they
+ * need nothing of him until they want to change something. Reading it over, or putting a point
+ * right, took longer than the agent waits, and the cards went from under them.
+ */
+const leftReading = (): boolean => {
+  const { summary } = state;
+  if (summary === null || summary.points === null || summary.changing) {
+    return false;
+  }
+  void leaveLive(true);
+  rest();
+  show("idle", { sign: null });
+  return true;
 };
 
 /**
@@ -1537,9 +1615,12 @@ const handlersFor = (
       }
       if (mine() && words !== null) {
         researchMetrics()?.failure("connectionFailures");
+        if (leftReading()) {
+          return;
+        }
         // It dropped: what was said is kept, and they are told, with a way to go
         // on; it opens again by itself once the connection is back.
-        void leaveLive();
+        void leaveLive(true);
         notOpened(navigator.onLine ? words.dropped : words.offline, true);
         rejoinBySelf();
       }
@@ -1572,7 +1653,7 @@ const handlersFor = (
         void toEnd();
         return;
       }
-      if (mine()) {
+      if (mine() && !leftReading()) {
         // They stop for now: what was said is kept, and the interview waits for them, paused (page.tsx).
         void leaveLive();
         rest();
@@ -1596,7 +1677,7 @@ const handlersFor = (
         researchMetrics()?.failure("connectionFailures");
         // It began, but his first line never came: no conversation. Spoken, it goes on typed;
         // typed, it is said as one that could not start.
-        void leaveLive();
+        void leaveLive(true);
         if (liveTextOnly || voiceOnly) {
           notOpened(words.notStarted, true);
         } else {
@@ -1865,8 +1946,22 @@ export const sendTyped = (text: string): void => {
   live.type(typed);
 };
 
-/** They agree with the summary he gave: their yes goes to him, as said. */
+/**
+ * A point they are writing in is kept with `settle` before their yes goes, or before he puts his
+ * points anew; until what this returns is called.
+ */
+export const onSettleEdit = (settle: () => void): (() => void) => {
+  settleEdit = settle;
+  return () => {
+    if (settleEdit === settle) {
+      settleEdit = null;
+    }
+  };
+};
+
+/** They agree with the summary as it stands: their yes goes to him, as said. */
 export const agreeToSummary = (): void => {
+  settleEdit?.();
   // Once: a second press (a double click) would send him a second yes.
   if (!on || words === null || state.summary === null || summaryAgreed) {
     return;
@@ -1875,10 +1970,11 @@ export const agreeToSummary = (): void => {
   summaryGoodbyeSaid = false;
   set({
     sign: "check",
-    summary: { ...state.summary, agreed: true },
+    summary: { ...state.summary, agreed: true, changing: false },
   });
   if (live === null) {
     // No live conversation to say goodbye in: finish at once instead of opening a new one.
+    stopRejoining?.();
     void toEnd();
     return;
   }
@@ -1886,16 +1982,130 @@ export const agreeToSummary = (): void => {
   endSummaryAfter(summaryNoReplyMs);
 };
 
-/** They want to change something in his summary: he listens again, and they say or type it. */
+/**
+ * They want to change something in his summary by telling him: he listens again, and they say or
+ * type it. With no conversation open, one opens for it, the summary standing meanwhile.
+ */
 export const changeSummary = (): void => {
+  if (state.summary === null) {
+    return;
+  }
   clearSummaryEndTimer();
   summaryChanging = true;
   summaryAgreed = false;
   summaryGoodbyeSaid = false;
-  if (state.summary?.agreed === true) {
-    set({ summary: { ...state.summary, agreed: false } });
-  }
+  set({ summary: { ...state.summary, agreed: false, changing: true } });
   holdForSummary(false);
+  // One already on its way is "thinking": never a second beside it.
+  if (live === null && on && state.doing !== "thinking") {
+    // His summary stands: he isn't to say it at once, over what they came to change.
+    sumUpOnJoin = false;
+    stopRejoining?.();
+    primeRecording();
+    unstuck();
+    void converse();
+  }
+};
+
+/** They put the box away again: the summary stands to be answered, and nothing more is listened to. */
+export const closeSummaryChange = (): void => {
+  if (state.summary === null) {
+    return;
+  }
+  // What they said before still gets its answer.
+  summaryChanging = state.doing === "thinking";
+  set({ summary: { ...state.summary, changing: false } });
+  holdForSummary(true);
+};
+
+/** What they changed in a point on the page is in the facts at once, and he knows it. */
+const keepPointChange = (change: PointChange, said: string): void => {
+  update((progress) => withPointChange(progress, change, kindNow()));
+  // Kept at once, as a line put right in the transcript is.
+  keepNow();
+  live?.nudge(
+    change.changes.length > 0
+      ? `${said} What you wrote down is changed with it: ${change.changes.map(({ id }) => `[${id}]`).join(" ")}.`
+      : said
+  );
+};
+
+/** The summary's point `id`, while it is theirs to change: the points, and which it is. */
+const pointNow = (id: string) => {
+  const { summary } = state;
+  const at = summary?.points?.findIndex((point) => point.id === id) ?? -1;
+  const point = summary?.points?.[at];
+  return !on || !summary?.points || point === undefined || summary.agreed
+    ? null
+    : { summary, points: summary.points, at, point };
+};
+
+const factsNow = (): InterviewFact[] =>
+  progressNow().facts.filter(({ out }) => out !== true);
+
+/** They put a point of the summary right on its card: it, and what he wrote down of it, say so now. */
+export const editSummaryPoint = (id: string, text: string): void => {
+  const found = pointNow(id);
+  // As long as a fact is kept: what they agree to is what is kept.
+  const kept = text.trim().slice(0, interviewLimits.fact).trim();
+  if (found === null || kept === "" || kept === found.point.text) {
+    return;
+  }
+  const { summary, points, at, point } = found;
+  keepPointChange(
+    pointChange(points, at, kept, factsNow()),
+    `They put your summary right on the page. Instead of "${point.text}" it now says "${kept}".`
+  );
+  set({
+    summary: { ...summary, points: points.with(at, { ...point, text: kept }) },
+  });
+};
+
+/** They take a point out of the summary, and what he wrote down of it: never the last, so their yes is to something. */
+export const removeSummaryPoint = (id: string): void => {
+  const found = pointNow(id);
+  if (found === null || found.points.length === 1) {
+    return;
+  }
+  const { summary, points, at, point } = found;
+  const change = pointChange(points, at, null, factsNow());
+  keepPointChange(
+    change,
+    `They took "${point.text}" out of your summary on the page.`
+  );
+  set({
+    summary: {
+      ...summary,
+      points: points.toSpliced(at, 1),
+      removed: { at, point, facts: change.held },
+    },
+  });
+};
+
+/** The point they took out last stands where it stood again, with its facts as they were. */
+export const restoreSummaryPoint = (): void => {
+  const { summary } = state;
+  if (!on || !summary?.points || summary.removed === null || summary.agreed) {
+    return;
+  }
+  const { at, point, facts } = summary.removed;
+  update((progress) => ({
+    ...progress,
+    facts: progress.facts.map(
+      (fact) => facts.find(({ id }) => id === fact.id) ?? fact
+    ),
+  }));
+  keepNow();
+  live?.nudge(
+    `They put "${point.text}" back in your summary, and in what you wrote down.`
+  );
+  set({
+    summary: {
+      ...summary,
+      points: summary.points.toSpliced(at, 0, point),
+      removed: null,
+    },
+  });
 };
 
 /** This tab, among the tabs with the same interview open (`claimTab`). */
