@@ -10,7 +10,7 @@ import type {
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { isoWeekOf } from "@grasp-os/shared/work-knowledge";
+import { freshnessOf, isoWeekOf } from "@grasp-os/shared/work-knowledge";
 import type {
   KnownAbout,
   KnownSentence,
@@ -31,7 +31,9 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 // apps/core/test/work-knowledge.test.ts. A piece of work is the brain's
 // workflow, as the onboarding drew it, or a candidate the brain was given.
 // Everything is read from the brain as `brain.read` gives it to the same
-// person: nothing here reads more than they may.
+// person: nothing here reads more than they may. Whether what it rests on
+// is old comes from the same sentences' days, at the time of the read,
+// and never writes: reading it again leaves it as old as it was.
 
 /** The part of the story each of a drawing's one-line answers tells. */
 const answerAbout = {
@@ -141,12 +143,17 @@ const drawingSentences = (
 
 /**
  * What `ws`, the brain as one person reads it, knows about the piece of
- * work `id`; undefined when it knows of no such piece of work.
+ * work `id` at `now` (ms); undefined when it knows of no such piece of
+ * work.
  */
 export const knowledgeOf = (
   ws: Workspace,
   id: string,
-  { canAskMore, moreAsked }: { canAskMore: boolean; moreAsked: boolean }
+  {
+    canAskMore,
+    moreAsked,
+    now,
+  }: { canAskMore: boolean; moreAsked: boolean; now: number }
 ): WorkKnowledge | undefined => {
   const workflow = ws.workflows.find((each) => each.id === id);
   const candidate = ws.candidates.find((each) => each.id === id);
@@ -178,10 +185,24 @@ export const knowledgeOf = (
   // share. A drawing names its team alone, as the team's (GRA-1987).
   const statementsHeard = conversations.size >= minTeamShown;
   const heard = drawing !== undefined || statementsHeard;
+  // Old when the newest week of what the reader is shown ended more than
+  // 180 days ago: the drawing's and each statement's source's, as this
+  // reader may see it, so a source hidden from them never decides it.
+  const freshness = freshnessOf(
+    [
+      drawing?.date,
+      ...statements.map(
+        ({ sourceId }) =>
+          ws.sources.find(({ id: source }) => source === sourceId)?.date
+      ),
+    ],
+    now
+  );
   // More of its team may still be heard about a drawn piece of work: it
   // shows from the first who told it (GRA-1987), and asking only puts it
-  // first for the team's next newcomers. Any other, only until it is heard.
-  const askable = drawing !== undefined || !heard;
+  // first for the team's next newcomers. Any other, until it is heard, or
+  // again once what it rests on is old.
+  const askable = drawing !== undefined || !heard || freshness === "old";
   return {
     id,
     name: workflow?.name ?? candidate?.name ?? id,
@@ -192,6 +213,7 @@ export const knowledgeOf = (
       ),
     ],
     confidence: heard ? "heard" : "waiting",
+    freshness,
     canAskMore: canAskMore && askable,
     moreAsked: moreAsked && askable,
   };
@@ -218,6 +240,7 @@ export const workKnowledge = async (
   const known = knowledgeOf(ws, work, {
     canAskMore: isAdmin(person.role),
     moreAsked: asked.includes(work),
+    now: Date.now(),
   });
   if (known === undefined) {
     throw brainErrors.create("brain.work_not_found");

@@ -23,6 +23,11 @@
 //   brain lets go of (an erasure, a purge) is gone from the tab with it.
 //   Asking for more voices keeps the piece of work alone, never who asked
 //   beyond the audit log.
+// - How old it is pointing at a day. Whether what it rests on is old is
+//   decided by the newest week alone, once all of it is more than 180
+//   days ago, so it says no more than the weeks shown; a sentence whose
+//   day the reader may not see counts for nothing, so a hidden source
+//   never decides it. Reading it never makes it new again.
 
 /** What a sentence rests on: people said it, a document says it, Grasp saw it in use, or a run did it. */
 export type RestsOn = "said" | "written" | "seen" | "done";
@@ -37,6 +42,9 @@ export type KnownAbout =
   | "rule"
   | "wish"
   | "goal";
+
+/** Whether what a piece of work rests on is old (`WorkKnowledge.freshness`). */
+export type Freshness = "recent" | "old" | "unknown";
 
 /** One thing Grasp knows about a piece of work, in its own words. */
 export interface KnownSentence {
@@ -63,6 +71,13 @@ export interface WorkKnowledge {
   sentences: KnownSentence[];
   /** Whether its team told it (a drawing stands, or five or more conversations said it), never how many. */
   confidence: "heard" | "waiting";
+  /**
+   * Whether what it rests on is old: the newest week a sentence came in
+   * ended more than 180 days ago (`old`), or not (`recent`); `unknown`
+   * where no sentence's day is known. Never how old, and never more or
+   * less sure: `confidence` stays as the team told it.
+   */
+  freshness: Freshness;
   /** Whether the reader may ask for it in Stephen's next interviews. */
   canAskMore: boolean;
   /** Whether more voices were asked for already, and not yet heard. */
@@ -82,4 +97,46 @@ export const isoWeekOf = (iso: string): string => {
   const start = Date.UTC(weekYear, 0, 1);
   const week = Math.ceil(((date.getTime() - start) / 86_400_000 + 1) / 7);
   return `${weekYear}-W${String(week).padStart(2, "0")}`;
+};
+
+const dayMs = 86_400_000;
+
+/** How long after its week ends evidence counts as old. */
+const oldAfterMs = 180 * dayMs;
+
+/** When the ISO week a day (`YYYY-MM-DD`, or a time) is in ends: its next Monday, UTC; undefined for no day. */
+const weekEndOf = (iso: string): number | undefined => {
+  const day = /^(?<year>\d{4})-(?<month>\d{2})-(?<date>\d{2})/u.exec(
+    iso
+  )?.groups;
+  if (day === undefined) {
+    return undefined;
+  }
+  const at = Date.UTC(
+    Number(day.year),
+    Number(day.month) - 1,
+    Number(day.date)
+  );
+  const sinceMonday = (new Date(at).getUTCDay() + 6) % 7;
+  return at + (7 - sinceMonday) * dayMs;
+};
+
+/**
+ * Whether evidence of `days` is old at `now` (ms): the newest of their
+ * weeks ended more than 180 days ago, every day of it, so a day within a
+ * week never shows. A day not known (undefined) counts for nothing:
+ * `unknown` where none is known.
+ */
+export const freshnessOf = (
+  days: readonly (string | undefined)[],
+  now: number
+): Freshness => {
+  const ends = days.flatMap((day) => {
+    const end = day === undefined ? undefined : weekEndOf(day);
+    return end === undefined ? [] : [end];
+  });
+  if (ends.length === 0) {
+    return "unknown";
+  }
+  return now - Math.max(...ends) >= oldAfterMs ? "old" : "recent";
 };
