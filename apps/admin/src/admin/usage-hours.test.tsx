@@ -1,5 +1,4 @@
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
-// @vitest-environment happy-dom
 import type { Told } from "@grasp-os/shared/admin/org-record";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 

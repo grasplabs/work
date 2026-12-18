@@ -78,9 +78,8 @@ import { teamsWithMembers } from "./organization-teams.ts";
 // system whole, or a system its proposal found in that text is the
 // catalog's (`namesWhole`, the same test as for what is connected). Then
 // it is one opportunity, described and seen, with where the two differ by
-// system. A seen one
-// matching none is an opportunity of its own, seen only: its name its
-// first and last steps, no model asked.
+// system. A seen one matching none is an opportunity of its own, seen
+// only: its name its first and last steps, no model asked.
 
 /** What joins a drawing's evidence and what was seen of it, in a paired card's (`pairedEvidenceOf`). */
 const seenAfter = "+seen-";
@@ -532,9 +531,9 @@ const comparisonOf = (
 
 /**
  * Pairs each seen routine with the described one it is (see the top): of
- * its team, by the team's one id (staff-list-teams.ts), describing the most of its systems, at least one;
- * each described one with one seen one at most, the first that matches it
- * best.
+ * its team, by the team's one id (staff-list-teams.ts), describing the
+ * most of its systems, at least one; each described one with one seen one
+ * at most, the first that matches it best.
  */
 const pairsOf = (
   described: readonly Described[],

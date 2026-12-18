@@ -45,8 +45,11 @@ import { unique } from "./sign-in.ts";
 const dayMs = 24 * 60 * 60 * 1000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** A team led by Lea, with Max, Mia, Mo and Noor, in a fresh onboarding that started yesterday. */
-const team = async () => {
+/**
+ * A team led by Lea, with Max, Mia, Mo and Noor, in a fresh onboarding
+ * that started yesterday; Mo by the id given, where one is.
+ */
+const team = async ({ mo }: { mo?: string } = {}) => {
   const store = onboardingStore(env);
   const id = unique();
   const ids = {
@@ -54,7 +57,7 @@ const team = async () => {
     lea: `lea-${id}`,
     max: `max-${id}`,
     mia: `mia-${id}`,
-    mo: `mo-${id}`,
+    mo: mo ?? `mo-${id}`,
     noor: `noor-${id}`,
   };
   const person = (
@@ -265,6 +268,13 @@ const mapped = async (ids: Ids) => {
   return { lea, tickets: tickets?.id ?? "", rota: rota?.id ?? "" };
 };
 
+/** What the model answers for a drawing with no steps: only each person's `numbers`. */
+const countsReply = (numbers: unknown[]): ProviderReply => ({
+  text: JSON.stringify({ steps: [], open: [], numbers }),
+  inputTokens: 100,
+  outputTokens: 10,
+});
+
 /** The text of every message a request sent, in one string. */
 const sentOf = (body: unknown): string => JSON.stringify(body);
 
@@ -420,6 +430,93 @@ describe("a piece of work, drawn", { timeout: 60_000 }, () => {
       saidByMo: false,
       due: [],
       counted: true,
+    });
+  });
+
+  it("keeps a person's numbers from the drawing before where it is drawn again without them, and draws in whoever is new to it, whatever their id", async () => {
+    const store = onboardingStore(env);
+    // Mo's id is one every object has from its prototype.
+    const ids = await team({ mo: "constructor" });
+    const { tickets } = await mapped(ids);
+    await agree(await openLink(ids.max), 0, [
+      fact("m1", "number", "Max does 30 to 50 a week, ten minutes each."),
+    ]);
+    await agree(await openLink(ids.mia), 0, [
+      fact("i1", "number", "Mia does about 45 in a busy week."),
+    ]);
+    const mia = {
+      person: ids.mia,
+      quiet: -1,
+      busy: 45,
+      of: "unknown",
+      per: "week",
+      minutes: [-1, 12, -1],
+      wrong: -1,
+    };
+    await answering(
+      [
+        countsReply([]),
+        countsReply([
+          {
+            person: ids.max,
+            quiet: 30,
+            busy: 50,
+            of: "me",
+            per: "week",
+            minutes: [3, 10, 45],
+            wrong: -1,
+          },
+          mia,
+        ]),
+      ],
+      async () => [await store.drawNext(), await store.drawNext()]
+    );
+    // Mo, new to it, agrees: drawn again, and this time the model leaves
+    // out Max's count.
+    await agree(await openLink(ids.mo), 0, [
+      fact("o1", "number", "Mo does 20 a week, five minutes each."),
+    ]);
+    const { result: drew } = await answering(
+      [
+        countsReply([
+          mia,
+          {
+            person: ids.mo,
+            quiet: 20,
+            busy: 20,
+            of: "me",
+            per: "week",
+            minutes: [-1, 5, -1],
+            wrong: -1,
+          },
+        ]),
+      ],
+      async () => await store.drawNext()
+    );
+    const drawnWorks = await store.teamWorks(ids.team);
+    const work = drawnWorks.find(({ id }) => id === tickets);
+    const told = work?.drawn?.told ?? {};
+    // By who they are, not their id: an object with its own `constructor`
+    // is never strictly equal to another.
+    const numbersOf = (person: string) => {
+      const each = Object.hasOwn(told, person) ? told[person] : undefined;
+      return each === undefined
+        ? null
+        : { volume: each.volume, of: each.volumeOf ?? null, takes: each.takes };
+    };
+    expect({
+      drew,
+      tellers: Object.keys(told).toSorted(),
+      max: numbersOf(ids.max),
+      mia: numbersOf(ids.mia),
+      mo: numbersOf(ids.mo),
+    }).toStrictEqual({
+      drew: `work:${tickets}`,
+      tellers: [ids.max, ids.mia, ids.mo].toSorted(),
+      // Kept from the drawing before: what he said is still what he said.
+      max: { volume: [30, 50], of: "me", takes: [3, 10, 45] },
+      mia: { volume: [45, 45], of: "unknown", takes: [12, 12, 12] },
+      mo: { volume: [20, 20], of: "me", takes: [5, 5, 5] },
     });
   });
 

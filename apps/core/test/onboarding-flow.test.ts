@@ -10,6 +10,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { emailHashOf } from "../src/erased-people.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   adminCommands,
@@ -33,6 +34,8 @@ import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 //   off or the whole onboarding: people were told they'd be heard.
 // - An interview link going out before an agreement the company is asked
 //   for is in; or waiting for one it isn't asked for.
+// - An interview link going out, or the interviews open, while the flow
+//   has no interviews: a flow without them asks for no agreement.
 // - What the admin gave on a step lost when the step is switched off.
 //
 // Then that a flow is kept as given and taken back, on record by the
@@ -163,6 +166,66 @@ describe("a company's onboarding flow", { timeout: 60_000 }, () => {
     const kept = await store.choices();
     await adminCommands().setFlow(null);
     expect(kept).toStrictEqual(choices);
+  });
+
+  it("sends no link and keeps the interviews closed while the flow has none, though it asks for no agreement", async () => {
+    const store = onboardingStore(env);
+    const commands = adminCommands();
+    const ids = await team(["lea", "max"], (id) => `${id}@acme.test`);
+    await store.setAgreements(
+      { processing: false, assessment: false, council: "waiting" },
+      system
+    );
+    await commands.setFlow(defaultFlow);
+    // Max is erased before any link went out: his is closed for good, and
+    // the team is still not told.
+    const erased = await store.eraseEntries(
+      "account",
+      await emailHashOf(env, `${ids.max}@acme.test`)
+    );
+    const now = async () => {
+      const snapshot = await adminSnapshot();
+      return {
+        open: await store.isOpen(),
+        out: snapshot.links.some(
+          ({ person, sentAt }) => person === ids.lea && sentAt !== null
+        ),
+      };
+    };
+    const waiting = await now();
+    // No onboarding at all, its plan due and nobody told.
+    const noOnboarding = await outcome(
+      commands.setFlow({ ...defaultFlow, on: false })
+    );
+    const off = await now();
+    // An onboarding without the interviews, asking for no agreement.
+    const noInterviews = await outcome(
+      commands.setFlow({
+        ...defaultFlow,
+        steps: stepsOf(["interviews"]),
+        grasp: {
+          kickoff: true,
+          agreements: { processing: false, assessment: false, council: false },
+        },
+      })
+    );
+    const interviewsOff = await now();
+    await commands.setFlow(null);
+    expect({
+      erased,
+      waiting,
+      noOnboarding,
+      off,
+      noInterviews,
+      interviewsOff,
+    }).toStrictEqual({
+      erased: 1,
+      waiting: { open: false, out: false },
+      noOnboarding: "ok",
+      off: { open: false, out: false },
+      noInterviews: "ok",
+      interviewsOff: { open: false, out: false },
+    });
   });
 
   it("sends links once the agreements the flow asks for are in, and keeps the interviews once the team is told", async () => {

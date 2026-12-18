@@ -837,8 +837,8 @@ const linkCheckMs = 60 * 60 * 1000;
 /** How long after someone agrees before the alarm draws what they said. */
 const drawAfterMs = 15_000;
 /** Whether a person gave no count of their own in a drawing. */
-const gaveNothing = (told: Told): boolean =>
-  told.gave.quiet === null && told.gave.busy === null;
+const gaveNothing = ({ gave }: Pick<Told, "gave">): boolean =>
+  gave.quiet === null && gave.busy === null;
 
 /** As much of a drawing as keeping a person's numbers from the one before needs (`#withNumbersKept`). */
 const keptNumbersSchema = z.object({
@@ -1930,10 +1930,15 @@ export class Onboarding extends CoreObject {
         );
   }
 
-  /** Whether interviews may happen now: not paused, and the agreements in. */
+  /**
+   * Whether interviews may happen now: the flow has them, they are not
+   * paused, and the agreements are in. A flow without them asks for no
+   * agreements (`flowAgreementsOf`), so that alone never opens them.
+   */
   isOpen(): boolean {
     const row = this.#row();
     return (
+      flowInterviews(row.flow) &&
       row.pausedAt === null &&
       agreementsIn(row.agreements, flowAgreementsOf(row.flow))
     );
@@ -9556,10 +9561,14 @@ export class Onboarding extends CoreObject {
     }
     const told = Object.fromEntries(
       Object.entries(drawn.told).map(([person, now]) => {
-        const was = before.data.drawn.told[person];
+        // Someone new to it has no telling before, whatever their id
+        // (`constructor` too: never one the prototype gives).
+        const was = Object.hasOwn(before.data.drawn.told, person)
+          ? before.data.drawn.told[person]
+          : undefined;
         if (
           was === undefined ||
-          (was.gave.quiet === null && was.gave.busy === null) ||
+          gaveNothing(was) ||
           !gaveNothing(now) ||
           before.data.agreed[person] !== due.agreed[person]
         ) {
@@ -12814,7 +12823,10 @@ export class Onboarding extends CoreObject {
       if (row.pausedAt !== null) {
         return refused("interview.paused");
       }
-      if (!agreementsIn(row.agreements, flowAgreementsOf(row.flow))) {
+      if (
+        !flowInterviews(row.flow) ||
+        !agreementsIn(row.agreements, flowAgreementsOf(row.flow))
+      ) {
         return refused("interview.not_yet");
       }
     }
