@@ -364,7 +364,8 @@ export interface AgentWrite {
  * spec gives no tools, or it and they are more than a draft holds, nor
  * for one who no longer builds once they are generated (their role read
  * again then). A chat's agent's (`AgentWrite`) is admitted right before
- * its draft is written, after the tools were generated, as its turn's.
+ * its draft is written, after the tools were generated, as its turn's,
+ * and again right before its row lands.
  */
 export const createClientConnectorFromSpec = async (
   env: Env,
@@ -427,12 +428,18 @@ export const createClientConnectorFromSpec = async (
     }
   );
   let connector: ClientConnector;
+  let admitted = false;
   try {
+    // Admitted again right before the row lands, after the draft's write:
+    // a run that ended, was revoked or whose approval was paused meanwhile
+    // makes nothing anyone sees.
+    await admit?.();
+    admitted = true;
     connector = await inserted(env, by, id, title);
   } catch (error) {
-    // No longer one who builds as the row would land: its draft goes too,
-    // so nothing of the creation is left.
-    if (roleErrors.codeOf(error) === "role.forbidden") {
+    // Not admitted, or no longer one who builds as the row would land:
+    // its draft goes too, so nothing of the creation is left.
+    if (!admitted || roleErrors.codeOf(error) === "role.forbidden") {
       await eraseDraft(env, "connector", id).catch((error_: unknown) => {
         // Unreachable all the same: no row names it.
         log.warn("draft.unerased", {
@@ -533,10 +540,12 @@ export const writeConnectorDraft = async (
     });
   }
   const writer = await chat?.();
-  await admit?.();
-  // Checked again last, right before the write: a connector deleted
-  // meanwhile, or a person who no longer builds, writes nothing.
+  // Checked again right before the write: a connector deleted meanwhile,
+  // or a person who no longer builds, writes nothing; and the run's
+  // admission last, after every lookup, so a run that ended, was revoked
+  // or whose approval was paused meanwhile writes nothing either.
   const writable = await connectorDrafted(env, by, drafted.subject.id);
+  await admit?.();
   return await writeToObject(writable, by, {
     revision,
     changes: parsed,

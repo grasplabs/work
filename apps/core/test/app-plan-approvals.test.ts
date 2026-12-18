@@ -4,6 +4,7 @@ import type {
   ChatPlanStanding,
   ChatUpdate,
 } from "@grasp-os/shared/chat";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -12,9 +13,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { BuildApi } from "../src/agent-builds.ts";
 import { ConnectorBuildApi } from "../src/agent-connector-build.ts";
+import { admitEffect } from "../src/agent-scope.ts";
 import type { AgentScope } from "../src/agent-scope.ts";
 import { WorkflowBuildApi } from "../src/agent-workflow-build.ts";
 import { appDraftedAt } from "../src/app-drafted.ts";
+import { callAppFunction } from "../src/app-functions.ts";
+import { loadRelease } from "../src/app-releases.ts";
 import { writeToObject } from "../src/object-drafts.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
@@ -32,9 +36,12 @@ import {
   toolStep,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
+import { testApp } from "./app-definitions.ts";
+import { commitApp, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
+import { makeLive } from "./live-version.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
@@ -69,6 +76,35 @@ const slow = { timeout: 120_000 };
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
 const app = (id: string): ChatSubject => ({ kind: "app", id });
+
+/** A Notes App's files: a mutation that writes a note, and a query that lists them. */
+const notesFiles = testApp(
+  {
+    tables: {
+      notes: {
+        fields: { title: "v.string().min(1).max(200)" },
+        access: { read: "appMembers", write: "appMembers" },
+      },
+    },
+  },
+  {
+    "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
+import { mutation, query } from "@server/_generated/server";
+
+export const create = mutation({
+  args: { title: v.string().min(1).max(200) },
+  returns: v.id("notes"),
+  handler: async (ctx, args) => await ctx.db.insert("notes", args),
+});
+
+export const titles = query({
+  args: {},
+  returns: v.array(v.string()),
+  handler: async (ctx) => (await ctx.db.query("notes").take(100)).map((note) => note.title),
+});
+`,
+  }
+);
 
 /** The model writes a plan called `title` (`writeAppPlan`). */
 const plans = (title: string): ProviderReply =>
@@ -272,6 +308,61 @@ const withBefore = (method: string, before: () => Promise<void>): Env => ({
       },
   }) as Env["CHAT_SESSIONS"],
 });
+
+/**
+ * `base`, with `before` done first as the `nth` statement whose SQL holds
+ * `sql` is run against core's database: a change that lands while a read
+ * of it is on its way.
+ */
+const withBeforeStatement = (
+  base: Env,
+  sql: string,
+  nth: number,
+  before: () => Promise<void>
+): Env => {
+  let seen = 0;
+  const steered = (statement: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(statement, {
+      get: (target, name): unknown => {
+        const value: unknown = Reflect.get(target, name);
+        if (typeof value !== "function") {
+          return value;
+        }
+        if (name === "bind") {
+          return (...args: unknown[]) =>
+            // SAFETY: a statement's `bind` answers a statement.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+            steered(Reflect.apply(value, target, args) as D1PreparedStatement);
+        }
+        if (["all", "first", "raw", "run"].includes(String(name))) {
+          return async (...args: unknown[]): Promise<unknown> => {
+            seen += 1;
+            if (seen === nth) {
+              await before();
+            }
+            return await Reflect.apply(value, target, args);
+          };
+        }
+        return (...args: unknown[]): unknown =>
+          Reflect.apply(value, target, args);
+      },
+    });
+  const DB = new Proxy(base.DB, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      if (name === "prepare") {
+        return (query: string) => {
+          const prepared = target.prepare(query);
+          return query.includes(sql) ? steered(prepared) : prepared;
+        };
+      }
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+  return { ...base, DB };
+};
 
 describe("a chat's mode", slow, () => {
   it("stays Plan mode for a question that says nothing of it, through a restart, until its person leaves it, in that chat alone", async () => {
@@ -832,6 +923,287 @@ describe("approving a chat's plan", slow, () => {
       late: "agent.plan_paused",
       made: [],
       revision: before.revision,
+    });
+  });
+
+  it("makes and changes no connector once its build is paused as its write is on its way, after every lookup", async () => {
+    const { builder, stub, approved } = await aBuilder();
+    const { chat, scope, pause } = await approved();
+    const title = `Stock ${unique()}`;
+    const existing = await builder.api.clientConnectors.create(title);
+    const subject = { kind: "connector", id: existing.id } as const;
+    // One its build made, which it may change.
+    await chatObjectOf(stub, chat).agentMade(builder.userId, subject);
+    const spec = JSON.stringify({
+      openapi: "3.1.0",
+      info: { title: "Deals", version: "1" },
+      servers: [{ url: "https://api.example.test/v1" }],
+      paths: {
+        "/deals": {
+          get: {
+            operationId: "listDeals",
+            responses: { "200": { description: "The deals." } },
+          },
+        },
+      },
+    });
+    // Paused once its new draft is kept, before its row lands.
+    let staged = false;
+    const stagedThenPaused: Env = {
+      ...env,
+      // SAFETY: a namespace steered keeps its namespace's shape.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      CONNECTOR_DRAFTS: steeredObjects(env.CONNECTOR_DRAFTS, {
+        write:
+          (own) =>
+          async (...args) => {
+            const written = await own(...args);
+            if (!staged) {
+              staged = true;
+              await pause();
+            }
+            return written;
+          },
+      }) as Env["CONNECTOR_DRAFTS"],
+    };
+    const created = await outcome(
+      new ConnectorBuildApi(stagedThenPaused, scope).fromSpec({
+        title,
+        spec,
+        url: "https://api.example.test/openapi.json",
+      })
+    );
+    // Paused as the connector is looked up again, right before its write.
+    const edited = await outcome(
+      new ConnectorBuildApi(
+        withBeforeStatement(
+          env,
+          'select "draft_generation" from "client_connectors"',
+          2,
+          pause
+        ),
+        scope
+      ).write(existing.id, 0, { "connector.ts": "export {};\n" })
+    );
+    const listed = await builder.api.clientConnectors.list();
+
+    expect({
+      staged,
+      created,
+      edited,
+      made: listed.filter((each) => each.title === title).map(({ id }) => id),
+      draft: await builder.api.drafts.files(subject),
+    }).toStrictEqual({
+      staged: true,
+      created: "agent.plan_paused",
+      edited: "agent.plan_paused",
+      made: [existing.id],
+      draft: {},
+    });
+  });
+
+  it("holds no App write once its build is paused, in the hold's own step", async () => {
+    const { builder, stub, approved } = await aBuilder();
+    const { chat, scope, pause } = await approved();
+    const object = chatObjectOf(stub, chat);
+    const hold = async (title: string) =>
+      await outcome(
+        object.holdAppCall(
+          builder.userId,
+          {
+            agentId: scope.agentId,
+            appId: crypto.randomUUID(),
+            function: "notes.create",
+            kind: "mutation",
+            request: title,
+            requestHash: await sha256Hex(title),
+          },
+          Date.now(),
+          { teams: [], runId: scope.runId, approved: scope.approved }
+        )
+      );
+    const before = await hold("one");
+    await pause();
+    const after = await hold("two");
+    const waiting = await object.heldAppCalls(
+      builder.userId,
+      "web",
+      Date.now()
+    );
+
+    expect({
+      before,
+      after,
+      waiting: waiting.map(({ request }) => request),
+    }).toStrictEqual({
+      before: "ok",
+      after: "agent.plan_paused",
+      waiting: ["one"],
+    });
+  });
+
+  it("writes nothing through an App's function once its build is paused while its person's role is read for the write", async () => {
+    const { builder, approved } = await aBuilder();
+    const { scope, pause } = await approved();
+    const { id } = await builder.api.apps.create({ name: `Notes ${unique()}` });
+    const { version } = await commitApp(builder.api, id, notesFiles);
+    await makeLive(env, await builder.api.whoami(), id, version);
+    const release = await loadRelease(env, id, version);
+    // The agent's write grant: what the App's sources are read for.
+    await requestGranted(idp, builder, {
+      subject: { type: "agent", agentId: scope.agentId },
+      object: { type: "app", appId: id },
+      actions: ["write"],
+      binding: "NOTES",
+    });
+    const call = (title: string) =>
+      JSON.stringify({
+        reference: {
+          name: "notes.create",
+          kind: release.app.functions["notes.create"]?.kind,
+        },
+        args: { title },
+      });
+    const person = {
+      userId: builder.userId,
+      role: "builder" as const,
+      teams: [],
+    };
+    const admitted = async () => {
+      await admitEffect(env, scope, { destination: "internal" });
+    };
+    // The App's sources are walked as the call is admitted, as it starts,
+    // and as its write commits: paused as that last walk is on its way.
+    const { result } = await callAppFunction(
+      withBeforeStatement(env, "WITH frontier", 3, pause),
+      person,
+      id,
+      call("raced"),
+      "code_mode",
+      Date.now() + 30_000,
+      admitted
+    );
+    const { result: titles } = await callAppFunction(
+      env,
+      person,
+      id,
+      JSON.stringify({
+        reference: {
+          name: "notes.titles",
+          kind: release.app.functions["notes.titles"]?.kind,
+        },
+        args: {},
+      }),
+      "workflow"
+    );
+
+    expect({
+      raced: result.ok ? "ok" : result.error.code,
+      titles,
+    }).toStrictEqual({
+      raced: "agent.plan_paused",
+      titles: { ok: true, value: [] },
+    });
+  });
+
+  it("goes on over no write it can't show is its own: a draft another writer changes while the build finds none of its checkpoints", async () => {
+    const { builder, id, shown, approved } = await aBuilder();
+    const { chat, scope } = await approved();
+    let changed = false;
+    // Another writer's revision 1, as the build has read the draft's
+    // checkpoints and found none, before it reads the draft's revision.
+    const racing = new BuildApi(
+      {
+        ...env,
+        // SAFETY: a namespace steered keeps its namespace's shape.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        APP_PREVIEWS: steeredObjects(env.APP_PREVIEWS, {
+          checkpoints:
+            (own) =>
+            async (...args) => {
+              const page = await own(...args);
+              if (!changed && Array.isArray(page) && page.length === 0) {
+                changed = true;
+                await changes(builder, id, "theirs.md");
+              }
+              return page;
+            },
+        }) as Env["APP_PREVIEWS"],
+      },
+      scope
+    );
+    const raced = await outcome(
+      racing.write(id, { "one.md": "one" }, { revision: 1 })
+    );
+    const { mode, plan } = await shown(chat);
+
+    expect({
+      changed,
+      raced,
+      files: await draftOf(builder, id, "one.md", "theirs.md"),
+      paused: { mode, state: plan?.state },
+    }).toStrictEqual({
+      changed: true,
+      raced: "agent.plan_paused",
+      files: [undefined, "theirs"],
+      paused: { mode: "plan", state: "pending" },
+    });
+  });
+
+  it("keeps an approved build owed through a start that fails short of a refusal, and starts it once that passes", async () => {
+    const { builder, id, stub, shown, start } = await aBuilder();
+    await personalChatsOf(
+      builder.userId,
+      plans("A board"),
+      writes(id, "one.md", "one"),
+      says("It's ready to try.")
+    );
+    const chat = await start({ planMode: true });
+    const plan = planOf(await shown(chat));
+    const object = () => chatObjectOf(stub, chat);
+    // Approved, its build yet to start, which fails once as its turn is
+    // set up: its store away for a moment.
+    await runInDurableObject(object(), async (instance) => {
+      const conversation = conversationIn(instance);
+      conversation.binding.approve(
+        {
+          callId: plan.callId,
+          revision: plan.revision,
+          now: plan.revision,
+          changed: [],
+          question: { text: "Approved. Build it.", model },
+        },
+        () => {}
+      );
+      const own = conversation.turnChat.bind(conversation);
+      conversation.turnChat = async () => {
+        conversation.turnChat = own;
+        await Promise.resolve();
+        throw new Error("The chat's store is away.");
+      };
+      await Promise.resolve();
+    });
+    const failed = await outcome(builder.api.chats.setMode(chat, "plan"));
+    const owed = await runInDurableObject(object(), (instance) =>
+      conversationIn(instance).binding.owedBuild()
+    );
+    const waiting = planOf(await shown(chat)).state;
+    await builder.api.chats.setMode(chat, "plan");
+    await idle(builder, chat);
+    const { mode: after } = await shown(chat);
+
+    expect({
+      failed,
+      owed: owed?.question.text,
+      waiting,
+      file: await draftOf(builder, id, "one.md"),
+      after,
+    }).toStrictEqual({
+      failed: "agent.busy",
+      owed: "Approved. Build it.",
+      waiting: "approved",
+      file: ["one"],
+      after: "plan",
     });
   });
 

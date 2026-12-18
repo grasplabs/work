@@ -805,13 +805,16 @@ export class AgentConversation {
    * whose chat it must be: the same request still waiting is the same hold.
    * Refused while its model may still have what an erasure took
    * (`#erasedUnseen`), and when an erasure found meanwhile withdrew what
-   * waited: this too.
+   * waited: this too. From a code run (`origin`), in the same transaction
+   * as the hold, refused once that run closed or, for one that builds by
+   * an approval (`origin.approved`), once that approval was paused or is
+   * over, as `admitFromCodeRun` refuses it.
    */
   async holdAppCall(
     personId: string,
     held: HeldAppCallInput,
     now: number,
-    origin?: { teams: readonly string[]; runId: string }
+    origin?: { teams: readonly string[]; runId: string; approved?: string }
   ): Promise<HeldAppCallRow> {
     const counted = await this.holdChecked(personId);
     const boundary = await boundaryOf(
@@ -827,6 +830,12 @@ export class AgentConversation {
         const { call } = this.runs.admit(origin.runId);
         if (call !== "open") {
           throw runRefusal(call);
+        }
+        if (
+          origin.approved !== undefined &&
+          this.binding.approval(origin.approved) === undefined
+        ) {
+          throw runRefusal("paused");
         }
       }
       const row = this.#held.hold(personId, held, now);

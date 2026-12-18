@@ -125,7 +125,11 @@ export const holdAppCall = async (
       requestHash: await sha256Hex(request),
     },
     Date.now(),
-    { teams, runId: scope.runId }
+    {
+      teams,
+      runId: scope.runId,
+      ...(scope.approved === undefined ? {} : { approved: scope.approved }),
+    }
   );
   return {
     held: { id: held.id, expiresAt: new Date(held.expiresAt).toISOString() },

@@ -18,6 +18,7 @@ import type {
   ChatWaits,
 } from "@grasp-os/shared/chat";
 import type { SealedChatSecret } from "@grasp-os/shared/connect";
+import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
@@ -29,7 +30,6 @@ import { AgentConversation } from "./agent-conversation.ts";
 import type { ConversationSurface, TurnEnded } from "./agent-conversation.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { changedSince } from "./agent-targets.ts";
-import { builtNoteText } from "./agent.ts";
 import type { QuestionBuilt } from "./agent.ts";
 import { editableApp } from "./apps.ts";
 import { doublingMs } from "./backoff.ts";
@@ -223,6 +223,15 @@ type FollowerRead = { replacedThrough: number | undefined } & (
   | { frame: Frame; replaced: Shown[] }
   | { window: Window; replaced?: undefined }
 );
+
+/**
+ * Whether `error`, as an approved build's turn couldn't start, refuses that
+ * build for good: an expected refusal that says why, never one that says
+ * only that a turn is under way (`agent.busy`), nor an unexpected failure
+ * (a store or a call away), which starting it again may get past.
+ */
+const refusesBuild = (error: unknown): boolean =>
+  isExpectedError(error) && agentErrors.codeOf(error) !== "agent.busy";
 
 /**
  * The updates a follower is sent from `read` on: those it had (`had`), but
@@ -966,8 +975,9 @@ export class ChatSession extends ConversationObject {
   /**
    * Has the chat's agent build the plan its person approved, once, whoever
    * asks and however often: resolves once pi has it, at once when it has it
-   * already or none is owed. A build that can't start leaves its plan
-   * waiting for approval again, with why (thrown).
+   * already or none is owed. A build refused leaves its plan waiting for
+   * approval again, with why (thrown); one that failed short of a refusal
+   * stays owed, to start again (`refusesBuild`).
    */
   async #startBuild(): Promise<void> {
     this.#building ??= (async () => {
@@ -1058,9 +1068,16 @@ export class ChatSession extends ConversationObject {
     } catch (error) {
       // A failure that came after pi had it lost only its answer.
       if (!(await this.conversation.asked(turnId))) {
-        binding.buildRefused(turnId);
-        this.#tellList();
-        this.#watchChanged();
+        // A refusal that says why (the plan, the draft, the person's
+        // rights, the chat) leaves its plan to approve again. One that says
+        // nothing of the build (a store or a call away, a turn under way
+        // that never takes it) leaves it owed, as its mark still is, to
+        // start again (`#goOnWithBuild`).
+        if (refusesBuild(error)) {
+          binding.buildRefused(turnId);
+          this.#tellList();
+          this.#watchChanged();
+        }
         throw error;
       }
     }
@@ -1426,10 +1443,13 @@ export class ChatSession extends ConversationObject {
   /**
    * Keeps Build it on `personId`'s own chat when what it made can't go on
    * in a turn (chats-rpc.ts): their `text` with what was made (`built`),
-   * shown as a question is, so the plan waits no more; the chat stopped
-   * for `stopped`, to try again; and its agent told what was made. Refused
-   * while the agent works (`agent.busy`): the plan stays to build, with
-   * what was made of it.
+   * shown as a question is, so the plan waits no more; and the chat
+   * stopped for `stopped`, to try again. Its agent is told nothing: what
+   * was made, and to build it, goes only with the same Build it asked
+   * again (`ChatsApi.build`), in its own turn, held to what it made, never
+   * as a note any other turn, under way or next, would read. Refused while
+   * the agent works (`agent.busy`): the plan stays to build, with what was
+   * made of it.
    */
   async keepBuilt(
     personId: string,
@@ -1456,15 +1476,6 @@ export class ChatSession extends ConversationObject {
     this.conversation.shown.stopped = stopped;
     this.#tellList();
     this.#watchChanged();
-    try {
-      await this.note(builtNoteText(built), crypto.randomUUID());
-    } catch (error) {
-      // Kept and shown all the same.
-      log.warn("agent.built_untold", {
-        chatSession: this.ctx.id.name,
-        ...errorFields(error),
-      });
-    }
   }
 
   /**

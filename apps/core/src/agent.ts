@@ -545,7 +545,7 @@ const makeNoteText = ({ kind }: ChatMake): string =>
     : `The person started this chat from ${kind === "app" ? '"New app", to make an App: a page their team opens' : "Chat's start, to make a workflow: something that runs on its own"}. Make it as Grasp makes anything new: a plan first, with proposePlan.`;
 
 /** What the model reads beside Build it: what was made, and building it. */
-export const builtNoteText = ({ app, workflow }: QuestionBuilt): string => {
+const builtNoteText = ({ app, workflow }: QuestionBuilt): string => {
   const made = [
     ...(app === undefined
       ? []

@@ -2772,9 +2772,10 @@ export class ChatHarness {
     const kept: TurnRequest = continues
       ? { ...request, continues: { ...request.continues, after: newest?.id } }
       : request;
-    // The record of the turn a continue picks up, as it was before the
-    // continue took its place.
-    let continued: TurnRecord | undefined;
+    // The record of the turn before this one, as it was before this one
+    // took its place: what a continue picks up, and what asking the last
+    // question again is held to (`lastScope`).
+    let replaced: TurnRecord | undefined;
     await this.#conversation.commit(async (tx) => {
       // The turn's record, before anything else of it: a fresh one.
       const turn = await tx.doc(TurnDoc);
@@ -2793,8 +2794,8 @@ export class ChatHarness {
       ) {
         throw agentErrors.create("agent.nothing_to_continue");
       }
-      if (continues && requestOf(turn)?.turnId !== request.turnId) {
-        continued = { ...turn };
+      if (requestOf(turn)?.turnId !== request.turnId) {
+        replaced = { ...turn };
       }
       turn.request = JSON.stringify(kept);
       turn.ended = false;
@@ -2806,10 +2807,15 @@ export class ChatHarness {
     try {
       return await this.#setUpAndSubmit(request, admitted);
     } catch (error) {
-      // A continue that never reached pi leaves the chat as cut off as it
-      // was: the turn it continues has its record back, for the next.
-      if (continued !== undefined) {
-        await this.#restore(request.turnId, continued);
+      // A turn that never reached pi gives the one before it its record
+      // back: a continue leaves the chat as cut off as it was, for the
+      // next; and any other leaves what the last question pi took may
+      // change as it was, for asking it again, never this turn's.
+      if (
+        replaced !== undefined &&
+        (continues || (await this.submissionFor(request.turnId)) === undefined)
+      ) {
+        await this.#restore(request.turnId, replaced);
       }
       throw error;
     }

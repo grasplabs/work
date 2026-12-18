@@ -1648,6 +1648,12 @@ describe("a chat's own page", () => {
       { kind: "app", id: "desk" } as const,
       ["askAgain chat-a openai/gpt-5"],
     ],
+    [
+      "a question asked into Build it's turn, in a chat about nothing",
+      {},
+      null,
+      ["askAgain chat-a openai/gpt-5"],
+    ],
   ])(
     "leaves asking again to core, which holds it to what it might change: %s",
     async (_what, more, about, expected) => {
@@ -2269,7 +2275,7 @@ describe("a chat's own page", () => {
     const both = {
       tryAgain: true,
       askAgain: true,
-      asked: ["send chat-a France?"],
+      asked: ["askAgain chat-a openai/gpt-5"],
     };
 
     expect({

@@ -872,19 +872,17 @@ export const useAsk = (
   /**
    * Asks chat `id`'s last question again, `asked`. Build it goes on with
    * what it made (`ChatsApi.build`) until the agent has it. From then on,
-   * and in a chat about an App or a workflow, core asks it again itself
-   * (`ChatsApi.askAgain`), held to what it might change: what was made, or
-   * what an approval covers.
+   * and for any other question, core asks it again itself
+   * (`ChatsApi.askAgain`), held to what the turn that took it might change,
+   * as core kept it: what was made, what an approval covers, or anything
+   * its person may. Never sent as a new question, which would be held to
+   * nothing it ran under, as one asked inside Build it's turn was.
    */
   const askAgain = async (
     id: string,
     asked: Extract<ChatMessage, { role: "user" }>
   ): Promise<void> => {
     const { text: said, built } = asked;
-    if (built === undefined && (view.binding?.about ?? null) === null) {
-      await ask(said);
-      return;
-    }
     if (model === undefined || sending.current) {
       return;
     }

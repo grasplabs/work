@@ -24,6 +24,8 @@ import {
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { release } from "./apps.ts";
 import { followedChat, workedOf } from "./chat-follow.ts";
+import { withHostedHarness } from "./chat-harness-host.ts";
+import type { HostGates } from "./chat-harness-host.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider, fakeProviderFor } from "./model-provider.ts";
 import type { Answer } from "./model-provider.ts";
@@ -750,6 +752,40 @@ describe("Make something", { timeout: 120_000 }, () => {
     expect(made.workflow).toBeUndefined();
   });
 
+  it("tells only its own turn to build what it made: a question asked after a Build it that couldn't go on is answered as itself", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { chat, callId } = await plannedChat(builder, closePlan);
+    // Room for no more workflows: the App is made, Build it kept.
+    await builder.api.workflowResources.create(`taken-${unique()}`);
+    env.TEST_QUOTA_LIMITS = {
+      ...configuredLimits,
+      workflowResourcesPerPerson: 1,
+    };
+    let made: Awaited<ReturnType<typeof builder.api.chats.build>>;
+    try {
+      made = await builder.api.chats.build(chat.id, {
+        plan: callId,
+        text: "Build it",
+        model,
+      });
+    } finally {
+      env.TEST_QUOTA_LIMITS = configuredLimits;
+    }
+    const told: boolean[] = [];
+    await answeringProvider((requests) => {
+      told.push(
+        JSON.stringify(requests.at(-1)?.body).includes("Build them now")
+      );
+      return says("Sunny.");
+    });
+    await make(builder, chat.id, "And the weather?");
+
+    expect({ made: made.app?.name, told }).toStrictEqual({
+      made: "Month-end close",
+      told: [false],
+    });
+  });
+
   it("goes on with what it made when the chat couldn't keep it as made, making nothing twice and staying about nothing", async () => {
     const owner = await signedInApi(idp, "builder");
     const { chat, callId, stub } = await plannedChat(owner, closePlan);
@@ -962,6 +998,46 @@ describe("Make something", { timeout: 120_000 }, () => {
       apps: 1,
       said: ["Keep track of the month-end close.", "And the weather?", words],
     });
+  });
+
+  it("asks a question again held to what the last turn pi took might change, never a turn that failed before pi had it", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const chats = await personalChatsOf(builder.userId, says("Built."));
+    const { chat } = await chats.newChat();
+    const made = { kind: "app", id: crypto.randomUUID() } as const;
+    const gates: HostGates = {};
+    const seen = await withHostedHarness(
+      chatObjectOf(chats.stub, chat.id),
+      builder.userId,
+      gates,
+      async (hosted) => {
+        // Build it's turn, held to what it made.
+        const built = await hosted.request("Build it");
+        await hosted
+          .harness()
+          .run({ ...built, scope: { ...built.scope, targets: [made] } });
+        await hosted.settled();
+        // A question that fails as it is set up, before pi has it.
+        gates.turnGuard = async () => {
+          await Promise.resolve();
+          throw new Error("The guard is away.");
+        };
+        const failed = await outcome(
+          hosted.harness().run(await hosted.request("And the weather?"))
+        );
+        await hosted.settled();
+        const last = await hosted.harness().lastScope();
+        return { ran: failed === "ok", targets: last?.targets };
+      }
+    );
+
+    expect({ ...seen, requests: chats.provider.requests.length }).toStrictEqual(
+      {
+        ran: false,
+        targets: [made],
+        requests: 1,
+      }
+    );
   });
 
   it("makes each part once and asks once when Build it is pressed twice at the same time", async () => {

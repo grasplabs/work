@@ -56,8 +56,11 @@ interface OwnWrites {
  * What changed in App `id`'s draft since revision `since` but for `own`
  * writes: the revision it is at now, the paths others changed
  * (`definition` for the data model), and whether every change since is
- * `own`. All as of one moment: the newest checkpoint is at the draft's
- * revision (draft-store.ts), and those before it change no more.
+ * `own`, which takes a checkpoint of its own to say so. All as of one
+ * moment: the newest checkpoint is at the draft's revision (draft-store.ts),
+ * and those before it change no more. A draft that showed no checkpoint
+ * has its revision read after them, which a write that landed between the
+ * two may have moved: that is never `own`, as nothing showed whose it was.
  */
 export const changedSince = async (
   env: Env,
@@ -69,6 +72,7 @@ export const changedSince = async (
   const paths = new Set<string>();
   let revision: number | undefined;
   let others = 0;
+  let owned = 0;
   let before: number | undefined;
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- a page after the other, newest first
@@ -86,6 +90,8 @@ export const changedSince = async (
         for (const path of touched) {
           paths.add(path);
         }
+      } else {
+        owned += 1;
       }
     }
     const last = page.at(-1);
@@ -99,7 +105,7 @@ export const changedSince = async (
   return {
     revision,
     paths: [...paths].toSorted(),
-    ownOnly: revision > since && others === 0,
+    ownOnly: revision > since && others === 0 && owned > 0,
   };
 };
 

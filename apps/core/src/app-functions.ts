@@ -193,10 +193,11 @@ const callerActor = (
 /**
  * What `by` may do through the functions of `release` now, for a gate
  * that reads again (`authorize` past a call's start), in one round trip:
- * refused unless the release is in force (`requireInForceIn`), then by
- * the caller's own check
- * (`stillAllowed`, an agent's permission), then as `functionRoles`
- * refuses.
+ * refused unless the release is in force (`requireInForceIn`), then as
+ * `functionRoles` refuses, then, last, by the caller's own check
+ * (`stillAllowed`, an agent's permission, its code run still open and its
+ * approval not paused), with nothing awaited after it but the step it
+ * lets in.
  */
 const rolesNow = async (
   env: Env,
@@ -214,8 +215,9 @@ const rolesNow = async (
     ...functionRoleReads(env, db, by.userId, app),
   ]);
   requireInForceIn(standing);
+  const decided = await decidedFunctionRoles(env, by, app, roles);
   await stillAllowed?.();
-  return await decidedFunctionRoles(env, by, app, roles);
+  return decided;
 };
 
 /**
@@ -592,9 +594,9 @@ const referenceIn = (
 /**
  * The gate a call core answers itself passes before it reads, its start:
  * the person's role in the App as the call was admitted (`rolesAdmitted`),
- * or else the caller's own check (an agent's permission, say), then the
- * release not revoked and that role read again; and the call's deadline,
- * as its invocation would hold it. Answers their roles.
+ * or else the release not revoked and that role read again, then, last,
+ * the caller's own check (an agent's permission, say: `rolesNow`); and the
+ * call's deadline, as its invocation would hold it. Answers their roles.
  */
 const coreAnsweredGate = async (
   env: Env,
@@ -613,11 +615,10 @@ const coreAnsweredGate = async (
   }
 ): Promise<FunctionRoles> => {
   requireAdmitted(admitted, by, release);
-  let roles = rolesAdmitted(admitted, release, stillAllowed);
-  if (roles === undefined) {
-    await stillAllowed?.();
-    roles = await rolesNow(env, by, release);
-  }
+  // The caller's own check last, after the roles are read (`rolesNow`).
+  const roles =
+    rolesAdmitted(admitted, release, stillAllowed) ??
+    (await rolesNow(env, by, release, stillAllowed));
   if (Date.now() >= deadline) {
     throw functionErrors.create("function.deadline_exceeded");
   }
