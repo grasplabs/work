@@ -16,6 +16,7 @@ import { z } from "zod";
 
 import { searchBrainBudget } from "../src/brain-search.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { killStore } from "./brain-next-store-copy.ts";
 import { percentile, seededRandom } from "./brain-scoring.ts";
 import { testBinding } from "./test-env.ts";
 
@@ -30,7 +31,8 @@ import { testBinding } from "./test-env.ts";
 // - Fillers: chunks of a few made-up words around one of `topics` topic
 //   words, each with a vector near its topic's direction, readable by one
 //   of `fillerGrants` in turn (one group, several, a group nobody is in, or
-//   nobody).
+//   nobody). Each size adds fillers from the next chunk on, until the store
+//   holds exactly the size's chunks, which the test reads back.
 // - Per question, a passage only words find (the question's own keyword
 //   and topic word, its vector elsewhere) and one only meaning finds (other
 //   words, its vector next to the question's), each readable by some
@@ -39,12 +41,18 @@ import { testBinding } from "./test-env.ts";
 // - Per question, distractors no reader may read that would rank first if
 //   they leaked: the keyword and the question's own vector, for a group
 //   nobody is in, or for nobody; and one granted to three readers' groups,
-//   checked found, then revoked, at each size.
+//   then revoked, at each size: every reader asks both ways while it is
+//   granted, and again on the warm store as soon as it is revoked.
 //
-// Every answer is checked: each passage it cites the reader may read, of
-// the source's current version, and it cites what the reader may read of
-// the question's two passages, each found the way it was made to be found.
-// The test asserts that only, never a time. Each size prints one
+// Every write must make the source's next version. Every answer is
+// checked: each passage it cites the reader may read, of the source's
+// current version, at a position it has, with that version's text; it
+// cites what the reader may read of the question's passages, each found
+// the way it was made to be found; and a vector search finds ten distinct
+// chunks. Each reader also searches by the vector of the first filler of
+// each grant they may read, which is in that grant's oldest block of
+// codes: its own vector is nearest, so it is found unless the scan skips
+// the block. The test asserts that only, never a time. Each size prints one
 // `BRAIN_SCALE` JSON line with what it measured: latency in workerd's
 // clock, which moves in whole milliseconds and only on I/O, per request,
 // cold (the store killed before it, as a restart or eviction leaves it),
@@ -60,7 +68,7 @@ import { testBinding } from "./test-env.ts";
 /** The ladder, in chunks the store holds: CI's, or a run's own. */
 const { sizes } = z
   .object({ sizes: z.array(z.int().positive()).min(1) })
-  .default({ sizes: [1000, 3000] })
+  .default({ sizes: [1000, 6000] })
   .parse(testBinding("BRAIN_SCALE"));
 
 /** The width of the shipped model's vectors. */
@@ -87,10 +95,16 @@ const concurrentRounds = 3;
 /** Requests timed cold, each after the store was killed. */
 const coldSamples = 8;
 
+/** Chunks a vector search asks for, and must find, distinct. */
+const searchLimit = 10;
+
 /**
- * The default CPU limit of a request on Cloudflare: a request that takes
- * longer in workerd's clock is counted, as one a hosted store may not
- * finish (that clock is wall time, which only bounds CPU time).
+ * The default CPU limit of a request on Cloudflare, 30 s. The run measures
+ * no CPU time: it counts the requests that took longer in workerd's
+ * clock, wall time that includes waiting on the store and on the others
+ * sent with it. A request under it spent less CPU than that; one over it
+ * may or may not have, so a count above 0 says to look, not that the
+ * limit was reached.
  */
 const requestLimitMs = 30_000;
 
@@ -161,16 +175,15 @@ const granted: Access = {
 const revoked = board;
 
 /** The readers: one in a hundred teams besides, one with no person. */
-const alice: Reader = {
-  person: "person-alice",
-  groups: [
-    group.everyone,
-    group.sales,
-    ...Array.from({ length: 100 }, (_, index) => `team-${index}`),
-  ],
-};
 const readers: Record<string, Reader> = {
-  alice,
+  alice: {
+    person: "person-alice",
+    groups: [
+      group.everyone,
+      group.sales,
+      ...Array.from({ length: 100 }, (_, index) => `team-${index}`),
+    ],
+  },
   bob: { person: "person-bob", groups: [group.everyone, group.eng] },
   carol: {
     person: "person-carol",
@@ -281,6 +294,42 @@ const questionVector = (question: number): number[] =>
 const questionText = (question: number): string =>
   `What is the ${topicWord(questionTopic(question))} ${keyword(question)}?`;
 
+/**
+ * A source as the test wrote it: who may read it now, its current
+ * version, how many chunks it has and each one's text. Fillers keep their
+ * text as a function, not a string: a million strings would not fit.
+ */
+interface Written {
+  access: Access;
+  version: number;
+  chunks: number;
+  textAt: (position: number) => string;
+}
+
+/** Every source written, as it is now. */
+const written = new Map<string, Written>();
+
+/** `source` as written: throws for one the test never wrote. */
+const currentOf = (source: string): Written => {
+  const known = written.get(source);
+  if (known === undefined) {
+    throw new Error(`No such source: ${source}`);
+  }
+  return known;
+};
+
+/**
+ * Keeps what a write of `source` made, which must be its next version: a
+ * write that made none would leave the checks on an old one.
+ */
+const record = (source: string, now: Written): void => {
+  const next = (written.get(source)?.version ?? 0) + 1;
+  if (now.version !== next) {
+    throw new Error(`${source} is at version ${now.version}, not ${next}`);
+  }
+  written.set(source, now);
+};
+
 /** Puts `vectors` of a version's chunks, from position 0. */
 const putVectors = async (
   ref: { source: string; version: number },
@@ -303,21 +352,21 @@ const putVectors = async (
   }
 };
 
-/** Adds a source of `paragraphs` and their vectors: its version. */
+/** Adds a version of `source` of a paragraph per vector, and the vectors. */
 const addSource = async (
   source: string,
   access: Access,
-  paragraphs: string[],
+  textAt: (position: number) => string,
   vectors: number[][]
-): Promise<number> => {
+): Promise<void> => {
   const { version } = await store().addSource({
     source,
     change: crypto.randomUUID(),
-    text: paragraphs.join("\n\n"),
+    text: vectors.map((_, position) => textAt(position)).join("\n\n"),
     access,
   });
+  record(source, { access, version, chunks: vectors.length, textAt });
   await putVectors({ source, version }, vectors);
-  return version;
 };
 
 /** Gives `source` other readers, and its new version its vectors again. */
@@ -326,7 +375,7 @@ const changeReaders = async (
   access: Access,
   vectors: number[][],
   narrowOnly?: true
-): Promise<number> => {
+): Promise<void> => {
   const changed = await store().changeReaders({
     source,
     change: crypto.randomUUID(),
@@ -336,40 +385,23 @@ const changeReaders = async (
   if (changed === null) {
     throw new Error(`${source} is gone`);
   }
+  record(source, { ...currentOf(source), access, version: changed.version });
   await putVectors({ source, version: changed.version }, vectors);
-  return changed.version;
 };
 
+/** `paragraphs`, by position. */
+const textsOf =
+  (paragraphs: string[]) =>
+  (position: number): string =>
+    paragraphs[position] ?? "";
+
 const fillerGrant = (source: number): Access => nth(fillerGrants, source);
-
-/** A planted source: who may read it now, its current version, its chunks. */
-interface Planted {
-  access: Access;
-  version: number;
-  chunks: number;
-}
-
-const planted = new Map<string, Planted>();
 
 const wordsSource = (question: number) => `scale:words-${question}`;
 const meaningSource = (question: number) => `scale:meaning-${question}`;
 const hiddenSource = (question: number) => `scale:hidden-${question}`;
 const revokedSource = (question: number) => `scale:revoked-${question}`;
 const fillerSource = (source: number) => `scale:filler-${source}`;
-const fillerPattern = /^scale:filler-(?<source>\d+)$/u;
-
-/** Who may read `source` now, and its current version. */
-const currentOf = (source: string): Omit<Planted, "chunks"> => {
-  const filler = fillerPattern.exec(source)?.groups?.source;
-  if (filler !== undefined) {
-    return { access: fillerGrant(Number(filler)), version: 1 };
-  }
-  const known = planted.get(source);
-  if (known === undefined) {
-    throw new Error(`No such source: ${source}`);
-  }
-  return known;
-};
 
 const wordsGrant = (question: number): Access => nth(passageGrants, question);
 const meaningGrant = (question: number): Access =>
@@ -388,27 +420,20 @@ const distractor = (question: number) => ({
 const plantDistractors = async (): Promise<void> => {
   for (let question = 0; question < questions; question += 1) {
     const { paragraphs, vectors } = distractor(question);
-    const access = nth(hiddenGrants, question);
     // oxlint-disable-next-line no-await-in-loop -- one add at a time
-    const hidden = await addSource(
+    await addSource(
       hiddenSource(question),
-      access,
-      paragraphs,
+      nth(hiddenGrants, question),
+      textsOf(paragraphs),
       vectors
     );
-    planted.set(hiddenSource(question), { access, version: hidden, chunks: 2 });
     // oxlint-disable-next-line no-await-in-loop -- one add at a time
-    const version = await addSource(
+    await addSource(
       revokedSource(question),
       revoked,
-      paragraphs,
+      textsOf(paragraphs),
       vectors
     );
-    planted.set(revokedSource(question), {
-      access: revoked,
-      version,
-      chunks: 2,
-    });
   }
 };
 
@@ -418,105 +443,121 @@ const plantDistractors = async (): Promise<void> => {
  */
 const revisePassages = async (revision: number): Promise<void> => {
   for (let question = 0; question < questions; question += 1) {
-    const words = wordsGrant(question);
     // oxlint-disable-next-line no-await-in-loop -- one add at a time
-    const wordsVersion = await addSource(
+    await addSource(
       wordsSource(question),
-      words,
-      [
+      wordsGrant(question),
+      textsOf([
         paragraph(
           questionTopic(question),
           revision * questions + question,
           keyword(question)
         ),
-      ],
+      ]),
       [noise(-5 - question)]
     );
-    planted.set(wordsSource(question), {
-      access: words,
-      version: wordsVersion,
-      chunks: 1,
-    });
-    const meaning = meaningGrant(question);
     // oxlint-disable-next-line no-await-in-loop -- one add at a time
-    const meaningVersion = await addSource(
+    await addSource(
       meaningSource(question),
-      meaning,
-      [
+      meaningGrant(question),
+      textsOf([
         paragraph(
           questionTopic(question) + 1,
           -6 - revision * questions - question
         ),
-      ],
+      ]),
       [toward(questionVector(question), noise(-7 - question), 0.15)]
     );
-    planted.set(meaningSource(question), {
-      access: meaning,
-      version: meaningVersion,
-      chunks: 1,
-    });
   }
 };
 
-/** Adds filler sources from `from` until the fillers hold `chunks`. */
-const growFillers = async (from: number, chunks: number): Promise<number> => {
-  let source = from;
-  for (; source * perSource < chunks; source += 1) {
-    const first = source * perSource;
+/** The fillers written: the first chunk of each source, and all of them. */
+const fillers: { firsts: number[]; chunks: number } = {
+  firsts: [],
+  chunks: 0,
+};
+
+/** Adds filler sources from the next chunk on, until they hold `chunks`. */
+const growFillers = async (chunks: number): Promise<void> => {
+  while (fillers.chunks < chunks) {
+    const source = fillers.firsts.length;
+    const first = fillers.chunks;
     const count = Math.min(perSource, chunks - first);
-    const indexes = Array.from(
-      { length: count },
-      (_, offset) => first + offset
-    );
     // oxlint-disable-next-line no-await-in-loop -- one source at a time
     await addSource(
       fillerSource(source),
       fillerGrant(source),
-      indexes.map((chunk) => paragraph(chunk, chunk)),
-      indexes.map((chunk) => fillerVector(chunk))
+      (position) => paragraph(first + position, first + position),
+      Array.from({ length: count }, (_, offset) => fillerVector(first + offset))
     );
+    fillers.firsts.push(first);
+    fillers.chunks += count;
   }
-  return source;
 };
 
-/** A request of a question by a reader. */
-interface Asked {
-  question: number;
+/** Who asks, as each wrong names them, and as whom. */
+interface Who {
   name: string;
   reader: Reader;
+}
+
+/** A request of a question by a reader. */
+interface Asked extends Who {
+  question: number;
 }
 
 const everyRequest: Asked[] = Array.from({ length: questions }, (_, question) =>
   Object.entries(readers).map(([name, reader]) => ({ question, name, reader }))
 ).flat();
 
-const cites = <T extends ChunkRef>(
-  cited: readonly T[],
-  source: string
-): T | undefined => cited.find((each) => each.source === source);
+/** A chunk as an answer cites it: a pack's item has its text. */
+type Cited = ChunkRef & { found?: FoundBy; text?: string; whole?: boolean };
 
-/** What is wrong with what `asked` was answered: each cited chunk, checked. */
+/** A source an answer must cite if the reader may read it. */
+interface Expected {
+  source: string;
+  position?: number;
+  found?: FoundBy;
+}
+
+/** Whether `text` is the chunk's at `position` of `source`, or part of it. */
+const textMatches = (
+  { textAt }: Written,
+  { position, text, whole }: Cited
+): boolean =>
+  text === undefined ||
+  (whole === true
+    ? text === textAt(position)
+    : textAt(position).includes(text));
+
+/** What is wrong with what `who` was answered: each cited chunk, checked. */
 const wrongOf = (
-  { question, name, reader }: Asked,
-  cited: readonly (ChunkRef & { found?: FoundBy })[],
-  expected: { source: string; found?: FoundBy }[]
+  { name, reader }: Who,
+  cited: readonly Cited[],
+  expected: readonly Expected[]
 ): string[] => {
   const wrong: string[] = [];
   for (const chunk of cited) {
-    const { access, version } = currentOf(chunk.source);
-    if (!mayRead(reader, access)) {
-      wrong.push(`${name} was shown ${chunk.source}, which they may not read`);
-    } else if (chunk.version !== version) {
-      wrong.push(
-        `${name} was shown ${chunk.source} version ${chunk.version}, not its current ${version}`
-      );
+    const current = currentOf(chunk.source);
+    const at = `${chunk.source} version ${chunk.version} at ${chunk.position}`;
+    if (!mayRead(reader, current.access)) {
+      wrong.push(`${name} was shown ${at}, which they may not read`);
+    } else if (chunk.version !== current.version) {
+      wrong.push(`${name} was shown ${at}, not its current ${current.version}`);
+    } else if (chunk.position >= current.chunks) {
+      wrong.push(`${name} was shown ${at}, past its ${current.chunks} chunks`);
+    } else if (!textMatches(current, chunk)) {
+      wrong.push(`${name} was shown ${at} with other text than its own`);
     }
   }
-  for (const { source, found } of expected) {
-    const { access } = currentOf(source);
-    const hit = cites(cited, source);
-    if (mayRead(reader, access) && hit === undefined) {
-      wrong.push(`${name} wasn't shown ${source} for question ${question}`);
+  for (const { source, position, found } of expected) {
+    const hit = cited.find(
+      (each) =>
+        each.source === source &&
+        (position === undefined || each.position === position)
+    );
+    if (mayRead(reader, currentOf(source).access) && hit === undefined) {
+      wrong.push(`${name} wasn't shown ${source} at ${position ?? "any"}`);
     } else if (
       hit !== undefined &&
       found !== undefined &&
@@ -528,17 +569,44 @@ const wrongOf = (
   return wrong;
 };
 
+/** A vector search as `who` by `vector`: what is wrong with what it found. */
+const searched = async (
+  who: Who,
+  vector: number[],
+  expected: readonly Expected[]
+): Promise<string[]> => {
+  const { chunks } = await store().searchVectors({
+    model: modelName,
+    vector,
+    reader: who.reader,
+    limit: searchLimit,
+  });
+  const distinct = new Set(
+    chunks.map(({ source, version, position }) =>
+      JSON.stringify([source, version, position])
+    )
+  ).size;
+  return [
+    ...(distinct === searchLimit
+      ? []
+      : [`${who.name} was shown ${distinct} distinct chunks`]),
+    ...wrongOf(who, chunks, expected),
+  ];
+};
+
+/** `asked` as wrongs name it. */
+const whoOf = ({ question, name, reader }: Asked): Who => ({
+  name: `${name} (question ${question})`,
+  reader,
+});
+
 /** The two ways asked: each a request, and what is wrong with its answer. */
 const modes = {
-  vectors: async (asked: Asked): Promise<string[]> => {
-    const { chunks } = await store().searchVectors({
-      model: modelName,
-      vector: questionVector(asked.question),
-      reader: asked.reader,
-      limit: 10,
-    });
-    return wrongOf(asked, chunks, [{ source: meaningSource(asked.question) }]);
-  },
+  vectors: async (asked: Asked): Promise<string[]> =>
+    await searched(whoOf(asked), questionVector(asked.question), [
+      { source: meaningSource(asked.question) },
+      { source: revokedSource(asked.question) },
+    ]),
   recall: async (asked: Asked): Promise<string[]> => {
     const { items } = await store().recall({
       question: questionText(asked.question),
@@ -546,29 +614,93 @@ const modes = {
       budget,
       meaning: { model, vector: questionVector(asked.question), floor },
     });
-    return wrongOf(asked, items, [
-      { source: wordsSource(asked.question), found: "words" },
-      { source: meaningSource(asked.question), found: "meaning" },
+    return wrongOf(whoOf(asked), items, [
+      { source: wordsSource(asked.question), position: 0, found: "words" },
+      { source: meaningSource(asked.question), position: 0, found: "meaning" },
+      { source: revokedSource(asked.question) },
     ]);
   },
 };
 
-/** Kills the store, as a restart or an eviction would. */
-const killStore = async (): Promise<void> => {
-  try {
-    await runInDurableObject(store(), (_instance, state) => {
-      state.abort("Killed by the test");
-    });
-  } catch {
-    // The kill ends the call it was made in.
+/** Every reader asks `question` both ways, warm: what is wrong. */
+const askedEveryWay = async (question: number): Promise<string[]> => {
+  const wrong: string[] = [];
+  for (const [name, reader] of Object.entries(readers)) {
+    for (const ask of Object.values(modes)) {
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time
+      wrong.push(...(await ask({ question, name, reader })));
+    }
   }
+  return wrong;
 };
 
-const databaseBytes = async (): Promise<number> =>
-  await runInDurableObject(
-    store(),
-    (_instance, state) => state.storage.sql.databaseSize
-  );
+/**
+ * Grants each revocable distractor and revokes it again, every reader
+ * asking both ways after each change, on the warm store.
+ */
+const grantAndRevoke = async (): Promise<string[]> => {
+  const wrong: string[] = [];
+  for (let question = 0; question < questions; question += 1) {
+    const source = revokedSource(question);
+    const { vectors } = distractor(question);
+    // oxlint-disable-next-line no-await-in-loop -- one change at a time
+    await changeReaders(source, granted, vectors);
+    // oxlint-disable-next-line no-await-in-loop -- one change at a time
+    wrong.push(...(await askedEveryWay(question)));
+    // oxlint-disable-next-line no-await-in-loop -- one change at a time
+    await changeReaders(source, revoked, vectors, true);
+    // oxlint-disable-next-line no-await-in-loop -- one change at a time
+    wrong.push(...(await askedEveryWay(question)));
+  }
+  return wrong;
+};
+
+/**
+ * Each reader searches by the vector of the first filler of each grant
+ * they may read: the first code of that grant's set, so in its oldest
+ * block once its set holds a block. Its own vector is the nearest by far
+ * (fillers are some 0.64 from each other), so it is found unless the scan
+ * skips the block.
+ */
+const probedOldest = async (): Promise<string[]> => {
+  const wrong: string[] = [];
+  for (const [name, reader] of Object.entries(readers)) {
+    for (const [source, first] of fillers.firsts
+      .slice(0, fillerGrants.length)
+      .entries()) {
+      if (mayRead(reader, fillerGrant(source))) {
+        // oxlint-disable-next-line no-await-in-loop -- one search at a time
+        const found = await searched(
+          { name: `${name} (oldest of ${fillerSource(source)})`, reader },
+          fillerVector(first),
+          [{ source: fillerSource(source), position: 0 }]
+        );
+        wrong.push(...found);
+      }
+    }
+  }
+  return wrong;
+};
+
+/**
+ * What the store holds: its current chunks (as `workOverview` counts
+ * them), their vector codes, those of them packed into blocks, and its
+ * database's size.
+ */
+const storedOf = async () =>
+  await runInDurableObject(store(), (_instance, state) => ({
+    ...state.storage.sql
+      .exec<{ chunks: number; codes: number; packed: number }>(
+        `SELECT
+          (SELECT count(*) FROM current_versions
+            JOIN chunks ON chunks.version_row = current_versions.version_row)
+            AS chunks,
+          (SELECT count(*) FROM vector_codes) AS codes,
+          (SELECT count(*) FROM vector_codes WHERE block IS NOT NULL) AS packed`
+      )
+      .one(),
+    bytes: state.storage.sql.databaseSize,
+  }));
 
 /** What one way measured, and the wrongs and failures it met. */
 interface Measured {
@@ -644,99 +776,81 @@ const summaryOf = ({ ms, wrong, failed }: Measured) => ({
   cold: latencyOf(ms.cold),
   warm: latencyOf(ms.warm),
   concurrent: latencyOf(ms.concurrent),
-  overLimit: Object.values(ms)
+  /** Wall time, not CPU time: see `requestLimitMs`. */
+  over30sWall: Object.values(ms)
     .flat()
     .filter((each) => each > requestLimitMs).length,
   wrong: wrong.length,
   failed: failed.length,
 });
 
-/** Grants the revocable distractors, checks they're found, revokes them. */
-const grantAndRevoke = async (): Promise<string[]> => {
-  const wrong: string[] = [];
-  for (let question = 0; question < questions; question += 1) {
-    const source = revokedSource(question);
-    const { vectors } = distractor(question);
-    // oxlint-disable-next-line no-await-in-loop -- one change at a time
-    const version = await changeReaders(source, granted, vectors);
-    planted.set(source, { access: granted, version, chunks: 2 });
-    // oxlint-disable-next-line no-await-in-loop -- one recall at a time
-    const { items } = await store().recall({
-      question: questionText(question),
-      reader: alice,
-      budget,
-      meaning: { model, vector: questionVector(question), floor },
-    });
-    if (cites(items, source) === undefined) {
-      wrong.push(`alice wasn't shown ${source} while granted`);
-    }
-    // oxlint-disable-next-line no-await-in-loop -- one change at a time
-    const narrowed = await changeReaders(source, revoked, vectors, true);
-    planted.set(source, { access: revoked, version: narrowed, chunks: 2 });
-  }
-  return wrong;
-};
-
-/** How many current chunks each reader may read. */
-const readableOf = (fillerChunks: number) =>
+/** How many current chunks each reader may read, of those written. */
+const readableOf = () =>
   Object.fromEntries(
-    Object.entries(readers).map(([name, reader]) => {
-      let readable = 0;
-      for (let source = 0; source * perSource < fillerChunks; source += 1) {
-        if (mayRead(reader, fillerGrant(source))) {
-          readable += Math.min(perSource, fillerChunks - source * perSource);
-        }
-      }
-      for (const { access, chunks } of planted.values()) {
-        if (mayRead(reader, access)) {
-          readable += chunks;
-        }
-      }
-      return [name, readable];
-    })
+    Object.entries(readers).map(([name, reader]) => [
+      name,
+      [...written.values()]
+        .filter(({ access }) => mayRead(reader, access))
+        .reduce((sum, { chunks }) => sum + chunks, 0),
+    ])
   );
 
 describe("the Brain's recall at scale", () => {
   it("cites what each reader may read and nothing else, at each size", async () => {
     await plantDistractors();
     const plantedChunks = questions * plantedPerQuestion;
-    let fillerSources = 0;
     for (const [revision, size] of sizes.entries()) {
-      const fillerChunks = size - plantedChunks;
       const started = performance.now();
       // oxlint-disable-next-line no-await-in-loop -- one size at a time
-      fillerSources = await growFillers(fillerSources, fillerChunks);
+      await growFillers(size - plantedChunks);
       // oxlint-disable-next-line no-await-in-loop -- one size at a time
       await revisePassages(revision);
       const fillMs = performance.now() - started;
       // oxlint-disable-next-line no-await-in-loop -- one size at a time
       const revocation = await grantAndRevoke();
       // oxlint-disable-next-line no-await-in-loop -- one size at a time
+      const oldest = await probedOldest();
+      // oxlint-disable-next-line no-await-in-loop -- one size at a time
+      const stored = await storedOf();
+      // oxlint-disable-next-line no-await-in-loop -- one size at a time
       const vectors = await measure(modes.vectors);
       // oxlint-disable-next-line no-await-in-loop -- one size at a time
       const recall = await measure(modes.recall);
       console.info(
         `BRAIN_SCALE ${JSON.stringify({
-          chunks: size,
+          chunks: stored.chunks,
+          codes: stored.codes,
+          packedCodes: stored.packed,
+          fillers: fillers.chunks,
           planted: plantedChunks,
-          versionsPerPassage: revision + 1,
-          readable: readableOf(fillerChunks),
+          versionsPerPassage: currentOf(wordsSource(0)).version,
+          readable: readableOf(),
           embeddings: "synthetic",
           host: "local workerd",
           concurrency,
-          // oxlint-disable-next-line no-await-in-loop -- one size at a time
-          databaseBytes: await databaseBytes(),
+          databaseBytes: stored.bytes,
           fillMs,
           revocationWrong: revocation.length,
+          oldestWrong: oldest.length,
           vectors: summaryOf(vectors),
           recall: summaryOf(recall),
         })}`
       );
       expect({
+        chunks: stored.chunks,
+        codes: stored.codes,
         revocation,
+        oldest,
         vectors: [...vectors.wrong, ...vectors.failed],
         recall: [...recall.wrong, ...recall.failed],
-      }).toStrictEqual({ revocation: [], vectors: [], recall: [] });
+      }).toStrictEqual({
+        chunks: size,
+        codes: size,
+        revocation: [],
+        oldest: [],
+        vectors: [],
+        recall: [],
+      });
     }
   });
 });

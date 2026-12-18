@@ -40,7 +40,7 @@ if (bavail * bsize < needed) {
   );
 }
 
-/** Minutes the run may take before Vitest stops it: the ladder took 7. */
+/** Minutes the run may take before Vitest stops it: the ladder took 8. */
 const maxMinutes = 60;
 
 export default coreProject(

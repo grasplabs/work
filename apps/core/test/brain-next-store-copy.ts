@@ -23,16 +23,19 @@ const store = (storeName = "brain") =>
 
 /**
  * Kills the store, as a crash or a restart would: its next call starts it
- * afresh. The kill's own error is the test's: observed here and dropped.
+ * afresh. The kill ends the call it was made in: that error, and only
+ * that one, is dropped.
  */
 export const killStore = async (storeName?: string): Promise<void> => {
-  try {
-    await runInDurableObject(store(storeName), (_instance, state) => {
-      state.abort("Killed by the test");
-    });
-  } catch {
-    // The kill ends the call it was made in.
-  }
+  await runInDurableObject(store(storeName), (_instance, state) => {
+    state.abort("Killed by the test");
+  }).catch((error: unknown) => {
+    if (!(
+      error instanceof Error && /Killed by the test/u.test(error.message)
+    )) {
+      throw error;
+    }
+  });
 };
 
 /** A row of a table, as the store keeps it. */
