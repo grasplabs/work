@@ -10,8 +10,7 @@ import { logoOf } from "../connections/saved-logos.ts";
 import { GraspMark } from "../frame/grasp-mark.ts";
 
 // Where an item on Home comes from: the connection it is about, by its
-// catalog entry's mark (the product's own for a connector Grasp knows by its
-// exact id, else its logo, else the first letter), whatever the
+// catalog entry's mark (logo or first letter), whatever the
 // vendor, or Grasp's own mark for what Grasp itself asks. On a tile in the
 // list (`HomeSourceBadge`), beside the row's title; bare beside a card's
 // title (`HomeSourceMark`), in the control that names it
@@ -73,7 +72,8 @@ export const HomeSourceMark = ({
     );
   }
   const { id, name } = source;
-  if (isBrand(id)) {
+  const logo = logoOf(id, source.logo);
+  if (logo === null && isBrand(id)) {
     return (
       <BrandIcon
         decorative
@@ -84,7 +84,6 @@ export const HomeSourceMark = ({
       />
     );
   }
-  const logo = logoOf(id, source.logo);
   const letter = (
     <span aria-hidden="true" {...stylex.props(styles.letter)}>
       {firstLetter(name)}

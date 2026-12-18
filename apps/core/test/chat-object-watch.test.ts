@@ -12,6 +12,7 @@ import { ChatTranscript, frameBytes } from "../src/chat-transcript.ts";
 import { ChatWorkRecord } from "../src/chat-work.ts";
 import { maxQueuedChat } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
+import { brainPersonRead } from "../src/history-access.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
 import {
   askIn,
@@ -628,7 +629,8 @@ describe("a chat followed on its own object", () => {
         workspaceId: chats.id,
         chatId: chatIdSchema.parse(chat.id),
       });
-      // More results that read a source than one statement binds values.
+      // More distinct pins than one statement binds values. Each result
+      // named a different person who is no longer a member.
       const runs = Array.from({ length: 150 }, (_, run) => run);
       await storedInChat(chats.stub, chat.id, userId, [
         stepsOf(runs),
@@ -639,7 +641,7 @@ describe("a chat followed on its own object", () => {
           state.storage.sql.exec(
             "INSERT INTO run_sources (run_id, source_id) VALUES (?, ?)",
             `run-${run}`,
-            `upload:${crypto.randomUUID()}`
+            brainPersonRead(crypto.randomUUID())
           );
         }
       });

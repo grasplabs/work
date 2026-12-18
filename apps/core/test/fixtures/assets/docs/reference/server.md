@@ -1,4 +1,4 @@
-# @grasp-os/sdk/server
+# @grasp-os/sdk/app/server
 
 ## Functions
 

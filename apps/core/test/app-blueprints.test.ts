@@ -49,7 +49,7 @@ const notesCode = testApp(
     },
   },
   {
-    "server/notes.ts": `import { v } from "@grasp-os/sdk";
+    "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 export const add = mutation({
@@ -77,7 +77,7 @@ const notesOf = async (person: Person, app: string): Promise<unknown> =>
 /** A copy has every file of it, whatever its name: `AGENTS.md` too. */
 const v1 = withFiles(notesCode, {
   "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@grasp-os/sdk/react";
+import { useQuery } from "@grasp-os/sdk/app/react";
 import { api } from "@server/_generated/api";
 
 function Notes() {

@@ -19,6 +19,7 @@ import { JiraLogo } from "../connections/brand-logos.ts";
 import { brands, isBrand } from "../connections/brands.ts";
 import { productOf } from "../connections/products.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
+import { logoOf } from "../connections/saved-logos.ts";
 import { formatDraftEventTime, formatDue, formatList } from "../format.ts";
 import { BrandGitHub, BrandSlack, BrandTeams } from "../frame/brands.ts";
 import { useMinute } from "../use-minute.ts";
@@ -138,7 +139,7 @@ export const DraftMark = ({
   const product = productOf(provider, makes);
   const id = product?.brand ?? provider;
   const logo = isBrand(id) ? brands[id].logo : chatMarks.get(id);
-  return logo === undefined ? (
+  return logo === undefined || logoOf(id, null) !== null ? (
     <ProviderMark
       decorative={false}
       id={id}

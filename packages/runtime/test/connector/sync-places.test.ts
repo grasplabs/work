@@ -131,8 +131,8 @@ const allItems = tool({
 /** A shelves connector with `events`. */
 const shelves = (events: Readonly<Record<string, ConnectorEvent>>) =>
   defineConnector({
-    name: "shelves",
-    title: "Shelves",
+    id: "shelves",
+    name: "Shelves",
     hosts: [host],
     auth: auth.apiKey({
       header: "x-api-token",

@@ -1321,6 +1321,7 @@ export type ChatMessage =
        * any other.
        */
       connectorProposal?: ChatConnectionProposal;
+      webSources?: { title: string; url: string; host: string }[];
     };
 
 /** What the agent is writing now, before it is stored. */

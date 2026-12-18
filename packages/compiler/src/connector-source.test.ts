@@ -118,7 +118,8 @@ describe("a connector made from a URL", () => {
         calls: "defineConnector",
         fields: [
           {
-            ...fields,
+            id: fields.name,
+            name: fields.title,
             mcp: { ...fields.mcp, url: new URL(fields.mcp.url).href },
           },
         ],
@@ -133,53 +134,25 @@ describe("a connector made from a URL", () => {
       Reflect.set(fields.mcp, "network", network);
       return definedIn(mcpConnectorSource(fields)).fields;
     };
-    expect({
-      company: definedWith("company"),
-      none: definedIn(mcpConnectorSource(orders())).fields,
-      hostile: hostile.map((value) => definedWith(`company" ${value}`)),
-      object: definedWith({ toString: () => "company" }),
-    }).toStrictEqual({
-      company: [
-        {
-          name: `mcp_${"a".repeat(32)}`,
-          title: "Orders",
-          mcp: {
-            url: "http://10.0.0.8:8080/mcp",
-            registration: { header: "X-Api-Key" },
-            network: "company",
-          },
-        },
-      ],
-      none: [
-        {
-          name: `mcp_${"a".repeat(32)}`,
-          title: "Orders",
-          mcp: {
-            url: "http://10.0.0.8:8080/mcp",
-            registration: { header: "X-Api-Key" },
-          },
-        },
-      ],
-      hostile: hostile.map(() => [
-        {
-          name: `mcp_${"a".repeat(32)}`,
-          title: "Orders",
-          mcp: {
-            url: "http://10.0.0.8:8080/mcp",
-            registration: { header: "X-Api-Key" },
-          },
-        },
-      ]),
-      object: [
-        {
-          name: `mcp_${"a".repeat(32)}`,
-          title: "Orders",
-          mcp: {
-            url: "http://10.0.0.8:8080/mcp",
-            registration: { header: "X-Api-Key" },
-          },
-        },
-      ],
-    });
+    const expected = {
+      id: `mcp_${"a".repeat(32)}`,
+      name: "Orders",
+      mcp: {
+        url: "http://10.0.0.8:8080/mcp",
+        registration: { header: "X-Api-Key" },
+      },
+    };
+    expect(definedWith("company")).toStrictEqual([
+      { ...expected, mcp: { ...expected.mcp, network: "company" } },
+    ]);
+    expect(definedIn(mcpConnectorSource(orders())).fields).toStrictEqual([
+      expected,
+    ]);
+    for (const value of hostile) {
+      expect(definedWith(`company" ${value}`)).toStrictEqual([expected]);
+    }
+    expect(definedWith({ toString: () => "company" })).toStrictEqual([
+      expected,
+    ]);
   });
 });

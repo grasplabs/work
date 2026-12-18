@@ -30,6 +30,8 @@ import type { Code, Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { describe, expect, it } from "vite-plus/test";
 
+import { ultraciteOf } from "../../packages/compiler/src/ultracite.ts";
+import { ultraciteConfig } from "../../packages/compiler/ultracite-config.ts";
 import { examplesDir } from "./vite.config.ts";
 
 // Every TypeScript block in the guides is an App's file, checked as Grasp
@@ -50,7 +52,9 @@ import { examplesDir } from "./vite.config.ts";
 
 // The route tree reads the pages' syntax with oxc, as the compiler's
 // isolate does.
-startOxc(await oxcWasmModule());
+const oxc = await oxcWasmModule();
+startOxc(oxc);
+const linter = ultraciteOf(oxc, ultraciteConfig());
 
 const content = path.join(import.meta.dirname, "content");
 const basePage = "guides/project.md";
@@ -298,6 +302,19 @@ const withCode = pages().filter(
 );
 
 describe("the guides' code", () => {
+  it.each(withCode)("passes the App lint gate after saving %s", (page) => {
+    const files = filesOf(page);
+    for (const [file, text] of Object.entries(linter.tidy(files))) {
+      if (text !== null) {
+        files[file] = text;
+      }
+    }
+    const findings = Object.values(linter.lintCode(files)).flat();
+    expect(
+      findings.filter(({ severity }) => severity === "error")
+    ).toStrictEqual([]);
+  });
+
   it.each(withCode)(
     "type-checks in %s, importing only what a page build allows",
     async (page) => {

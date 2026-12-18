@@ -122,10 +122,10 @@ describe("mention pills", () => {
       />
     );
     expect(host.textContent).toBe(text);
-    expect(host.querySelectorAll("svg")).toHaveLength(1);
-    expect(host.querySelector('[title="/Capture notes"] svg')?.innerHTML).toBe(
-      render(<Icon icon={brands.notion.logo} />).firstElementChild?.innerHTML
-    );
+    expect(host.querySelectorAll("img")).toHaveLength(1);
+    expect(
+      host.querySelector('[title="/Capture notes"] img')?.getAttribute("src")
+    ).toContain("/connectors/notion/logo.png");
   });
 
   it("gives the stylesheet each palette's own Orb colour, for the wash of an agent's pill", () => {
@@ -215,7 +215,7 @@ describe("mention pills", () => {
           mentions={[
             {
               kind: "connector",
-              id: "connector:example",
+              id: `connector:mcp_${"0".repeat(32)}`,
               label: "Example",
               hasLogo: true,
             },
@@ -226,7 +226,7 @@ describe("mention pills", () => {
     expect(host.textContent).toBe("Post update@Example");
     const logo = host.querySelector("img");
     expect(logo?.getAttribute("src")).toBe(
-      "/api/catalog/logos/connector/example"
+      `/api/catalog/logos/connector/mcp_${"0".repeat(32)}`
     );
     expect(logo?.alt).toBe("");
     act(() => {
@@ -256,7 +256,7 @@ describe("mention pills", () => {
     );
     expect(logos).toHaveLength(2);
     for (const logo of logos) {
-      expect(logo).toMatch(/\/built-in-logos\/miro\.png/u);
+      expect(logo).toMatch(/\/connectors\/miro\/logo\.png/u);
     }
   });
 });

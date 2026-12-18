@@ -476,6 +476,9 @@ export const coreProject = (
               bindings: Object.freeze({
                 RUNTIME_PROFILE: "cloudflare",
                 DURABLE_OBJECT_JURISDICTION: "none",
+                LINKUP_API_KEY: "test-search-key",
+                WEB_SEARCH_DAILY_MILLIDOLLARS: "100",
+                LINKUP_PROCESSING_POLICY: "standard",
                 VERTEX_DECISION_APPROVED: "true",
                 VERTEX_DECISION_PROJECT: "approved-project",
                 VERTEX_DECISION_SERVICE_ACCOUNT: JSON.stringify({
@@ -548,6 +551,7 @@ export default {
       "test/brain-next-vector-timings.test.ts",
       // The Brain evaluation, on request only: vite.brain-eval.config.ts.
       "test/brain-eval.test.ts",
+      "test/brain-eval-turns.test.ts",
       // The Brain evaluation against a real model, which costs money, on
       // request only: vite.brain-eval-model.config.ts.
       "test/brain-eval-model.test.ts",

@@ -4,7 +4,7 @@ import type { AgentsApi } from "./agents.ts";
 import type { AiProviderConnectApi } from "./ai-providers.ts";
 import type { WebhookOutcome, WebhookPost } from "./app-webhooks.ts";
 import type { OutboxedAuditEvent, OutboxRejected } from "./audit.ts";
-import type { HeldBinding } from "./capability.ts";
+import type { HeldBinding, WebSearchRequest } from "./capability.ts";
 import { chatPlatformSchema, chatSecretInputSchema, askLine } from "./chat.ts";
 import {
   companyToolClasses,
@@ -318,7 +318,7 @@ export const builtInClientSchema = z.strictObject({
 
 /**
  * An admin adding a connector by its MCP server's URL: what core
- * generates its one-line `defineConnector({ name, title, mcp })` from,
+ * generates its one-line `defineConnector({ id, name, mcp })` from,
  * and how its server signs in.
  * OAuth (MCP's authorization), with the client ID and secret its vendor
  * issued where the server registers no clients itself; or a fixed key in
@@ -1806,10 +1806,8 @@ export interface CatalogEntry {
    */
   toolCount: number | null;
   /**
-   * Where its logo is, on the deployment's own origin
-   * ({@link catalogLogoUrl}), or `null` when it has none: the page draws its
-   * first letter. Never its provider's address: a browser loading that
-   * would call outside connect, and tell the provider who looks.
+   * A same-origin image for a connector added by URL, or null. Built-in
+   * logos ship with the web app. Never send a provider URL to the browser.
    */
   logo: string | null;
   /**
@@ -1903,9 +1901,11 @@ export type CatalogAuth = "managed" | "key";
  */
 export const catalogLogoPath = "/api/catalog/logos";
 
-/** Where one catalog entry's logo is served. */
-export const catalogLogoUrl = (source: CatalogSource, id: string): string =>
-  `${catalogLogoPath}/${source}/${encodeURIComponent(id)}`;
+/** Only connectors added by URL have a served logo. */
+export const catalogLogoUrl = (id: string): string | null =>
+  urlConnectorIdSchema.safeParse(id).success
+    ? `${catalogLogoPath}/connector/${id}`
+    : null;
 
 /**
  * A catalog entry's logo, as connect hands it to core: an image, of
@@ -2262,8 +2262,10 @@ export const catalogToolsRequestSchema = z.strictObject({
 });
 export type CatalogToolsRequest = z.input<typeof catalogToolsRequestSchema>;
 
-export const catalogLogoRequestSchema = catalogToolsRequestSchema;
-export type CatalogLogoRequest = CatalogToolsRequest;
+export const catalogLogoRequestSchema = z.strictObject({
+  id: urlConnectorIdSchema,
+});
+export type CatalogLogoRequest = z.input<typeof catalogLogoRequestSchema>;
 
 // Side effects held for their person (threat model R7). Connect holds a
 // side effect from chat, from a person using an App, or from a turn nobody
@@ -3318,6 +3320,13 @@ export interface WebhookApi {
   webhookPost: (post: WebhookPost) => Promise<WebhookOutcome>;
 }
 
+export interface WebSearchHit {
+  title: string;
+  url: string;
+  host: string;
+  excerpt: string;
+}
+
 /**
  * What core reaches in connect, over the `CONNECT` service binding: the
  * npm registry among the rest (`PackageRegistryApi`), the chat platforms
@@ -3325,6 +3334,8 @@ export interface WebhookApi {
  */
 export interface ConnectApi
   extends PackageRegistryApi, ChannelApi, AiProviderConnectApi, WebhookApi {
+  webSearchPolicy: () => Promise<string | null>;
+  webSearch: (request: WebSearchRequest) => Promise<WebSearchHit[]>;
   call: (call: ConnectCall) => Promise<ConnectResult>;
   /**
    * The provider URL to send the person's browser to, and whether connect
@@ -3598,8 +3609,8 @@ export interface ConnectApi
   catalogTools: (request: CatalogToolsRequest) => Promise<CatalogTool[]>;
   /**
    * One catalog entry's logo, fetched and checked: a connector made from
-   * a URL's from logo.dev by its server's domain, else the icon that
-   * domain's website serves. `null` when the catalog lists none for it, or
+   * a URL uses Logo.dev with the server's public domain. `null` when
+   * the catalog lists none for it, or
    * the one fetched isn't an image connect serves (`catalogLogoTypes`,
    * size-capped) or doesn't come.
    */

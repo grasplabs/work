@@ -256,7 +256,9 @@ export const stephenGraphFake = () => {
       }
       const set: Record<string, unknown> = await request.json();
       const { failNext: failing, mailbox, table, drive } = set;
-      if (typeof failing === "string") {
+      if (failing === null) {
+        failNext = undefined;
+      } else if (typeof failing === "string") {
         failNext = failing;
       }
       if (typeof mailbox === "string") {

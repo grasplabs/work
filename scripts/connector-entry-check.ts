@@ -39,7 +39,6 @@ import type { SignIn } from "../apps/connect/src/mcp-discovery.ts";
 import { McpError, modernMcpServer } from "../apps/connect/src/mcp.ts";
 import type { ListedServerTool } from "../apps/connect/src/mcp.ts";
 import { readCapped } from "../apps/connect/src/oauth-client.ts";
-import { vendorServers } from "../apps/connect/vendor-servers.ts";
 import {
   classByRules,
   isDispatchKey,
@@ -932,8 +931,14 @@ export const checkServer = async (
 };
 
 /** The release's connectors that serve a vendor's MCP server, by name. */
-const builtIns = (): Server[] =>
-  vendorServers.map(({ title, mcp }) => ({ name: title, url: mcp.url }));
+const builtIns = async (): Promise<Server[]> => {
+  const { connectorManifests, connectorEntries } =
+    await import("../apps/connect/build.ts");
+  const manifests = await connectorManifests(connectorEntries());
+  return manifests.flatMap(({ name, title, mcp }) =>
+    mcp === undefined ? [] : [{ name: title ?? name, url: mcp.url }]
+  );
+};
 
 /** The credential in the environment `env`; its value is in no error. */
 export const credentialIn = (
@@ -1014,7 +1019,9 @@ const main = async (): Promise<void> => {
     );
   }
   const servers: Server[] =
-    positionals.length === 0 ? builtIns() : positionals.map((url) => ({ url }));
+    positionals.length === 0
+      ? await builtIns()
+      : positionals.map((url) => ({ url }));
   for (const server of servers) {
     // oxlint-disable-next-line no-await-in-loop -- one server after another (`checkServer`)
     const block = await checkServer(server, internet, credential);

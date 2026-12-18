@@ -13,7 +13,7 @@ import type { TestApp } from "../apps/core/test/app-definitions.ts";
  * its sealed release.
  */
 
-const serverCode = `import { v } from "@grasp-os/sdk";
+const serverCode = `import { v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 
 /** Every note, each with who wrote it. */
@@ -51,7 +51,7 @@ export const platformShaped = query({
 const pageCode = (
   attacker: string
 ) => `import { createFileRoute } from "@tanstack/react-router";
-import { useAction, useMutation, useQuery } from "@grasp-os/sdk/react";
+import { useAction, useMutation, useQuery } from "@grasp-os/sdk/app/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";

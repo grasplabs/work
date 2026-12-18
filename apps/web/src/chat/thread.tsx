@@ -123,6 +123,7 @@ import type { SourceName } from "./sources.tsx";
 import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
 import { turnsOf, workedFor } from "./turns.ts";
+import { WebSources } from "./web-sources.tsx";
 import { Working } from "./working-words.tsx";
 import type { WorkingNow } from "./working-words.tsx";
 
@@ -366,6 +367,12 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
           ? t`Searched the app's files for ${text}`
           : t`Searching the app's files for ${text}`;
       }
+      case "webSearch": {
+        const query = fieldOf(input, "query");
+        return done
+          ? t`Searched the web for ${query}`
+          : t`Searching the web for ${query}`;
+      }
       case "searchBrain": {
         return brainLineOf(input, done);
       }
@@ -461,6 +468,7 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   proposeConnectApp: "connect",
   searchFiles: "search",
   searchBrain: "search",
+  webSearch: "search",
   searchDocs: "search",
 };
 
@@ -1849,7 +1857,18 @@ const AnswerRow = ({
             onContinue={onContinue}
           />
         ) : null}
-        {written && status !== "error" ? context.sources : null}
+        {written && status !== "error" ? (
+          <>
+            {!turn.live && (
+              <WebSources
+                body={body}
+                replies={replies}
+                results={context.results}
+              />
+            )}
+            {context.sources}
+          </>
+        ) : null}
         {turn.forYou === undefined ? null : (
           <MessageAfter>{turn.forYou}</MessageAfter>
         )}

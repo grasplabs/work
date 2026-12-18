@@ -546,11 +546,17 @@ const addAgain = "The Brain lost the file while adding it: add it again";
 export const addVersion = async (
   { storage, db, bucket, groups }: SourcesStore,
   added: Adding["added"],
-  { indexed }: { indexed: boolean }
+  {
+    indexed,
+    proposal,
+  }: {
+    indexed: boolean;
+    proposal?: { checkAccess: () => Promise<void>; settle: () => void };
+  }
 ): Promise<AddedVersion> => {
   const body = encoder.encode(added.text);
   const adding: Adding = {
-    added,
+    added: proposal === undefined ? added : { ...added, after: null },
     subject: await subjectOf(added.source),
     group: added.group === undefined ? null : await subjectOf(added.group),
     // The shared store holds no group: nothing under one to look up.
@@ -574,10 +580,11 @@ export const addVersion = async (
   if (isRestoring(storage.sql)) {
     throw new Error(restoringNow);
   }
-  // A matching version can take a new change and its facts here too,
-  // before the path that writes a file and calls record.
+  // A matching version can take a new change and its facts here too.
+  // For a proposal, after: null makes this a read-only check for a taken
+  // name or a retry. Even a retry must pass the live check and settle below.
   const before = storage.transactionSync(() => madeBefore(db, storage, adding));
-  if (before !== undefined) {
+  if (before !== undefined && proposal === undefined) {
     return before;
   }
   // A delete of this file may still land (a sweep gave up waiting for R2):
@@ -593,7 +600,18 @@ export const addVersion = async (
       httpMetadata: { contentType: "text/plain; charset=utf-8" },
     });
   }
-  const recorded = storage.transactionSync(() => record(db, storage, adding));
+  // Access can change while the file is in flight. Check it last, even
+  // for a file already held, then commit the version and settlement together.
+  if (proposal !== undefined) {
+    await proposal.checkAccess();
+  }
+  const recorded = storage.transactionSync(() => {
+    const version = record(db, storage, adding);
+    if (version !== undefined) {
+      proposal?.settle();
+    }
+    return version;
+  });
   if (recorded === undefined) {
     throw new Error(addAgain);
   }
@@ -796,16 +814,11 @@ JOIN source_versions ON source_versions.row = current_versions.version_row
 WHERE source_versions.reader_set IN (SELECT reader_set FROM readable)
 ORDER BY asked.key`;
 
-/**
- * The current version of each of `sources`, whole from its file, in the
- * order given: leaving out each that doesn't exist, each `reader` may
- * not read and each whose file is gone, alike.
- */
-export const readCurrent = async (
-  { storage, bucket }: SourcesStore,
+const currentRows = (
+  { storage }: SourcesStore,
   { sources, reader }: CurrentRequest
-): Promise<SourceVersion[]> => {
-  const found = storage.sql
+) =>
+  storage.sql
     .exec<{ source: string; version: number; file: string; added_at: number }>(
       currentSql,
       JSON.stringify(sources),
@@ -813,9 +826,30 @@ export const readCurrent = async (
       JSON.stringify(reader.groups)
     )
     .toArray();
+
+/** Only the references leave the store, never a file key. */
+export const currentVersionRefs = (
+  store: SourcesStore,
+  request: CurrentRequest
+): SourceVersionRef[] =>
+  currentRows(store, request).map(({ source, version }) => ({
+    source,
+    version,
+  }));
+
+/**
+ * The current version of each of `sources`, whole from its file, in the
+ * order given: leaving out each that doesn't exist, each `reader` may
+ * not read and each whose file is gone, alike.
+ */
+export const readCurrent = async (
+  store: SourcesStore,
+  request: CurrentRequest
+): Promise<SourceVersion[]> => {
+  const found = currentRows(store, request);
   const read = await Promise.all(
     found.map(async ({ source, version, file, added_at: addedAt }) => {
-      const text = await textOf(bucket, file);
+      const text = await textOf(store.bucket, file);
       return text === null
         ? []
         : [{ source, version, text, addedAt: new Date(addedAt) }];
@@ -825,15 +859,9 @@ export const readCurrent = async (
   // readable now are answered, so an erasure or a new version that landed
   // meanwhile is never read past.
   const now = new Set(
-    storage.sql
-      .exec<{ source: string; version: number }>(
-        currentSql,
-        JSON.stringify(sources),
-        reader.person,
-        JSON.stringify(reader.groups)
-      )
-      .toArray()
-      .map(({ source, version }) => JSON.stringify([source, version]))
+    currentRows(store, request).map(({ source, version }) =>
+      JSON.stringify([source, version])
+    )
   );
   return read
     .flat()

@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -25,6 +25,7 @@ const violationsWith = (
   copies.push(copy);
   cpSync(fixture, copy, { recursive: true });
   for (const [file, source] of Object.entries(changes)) {
+    mkdirSync(path.dirname(path.join(copy, file)), { recursive: true });
     writeFileSync(path.join(copy, file), source);
   }
   return runtimeBoundaryViolations(copy);
@@ -63,7 +64,7 @@ describe(runtimeBoundaryViolations, () => {
     expect(
       violationsWith({
         "packages/runtime/test/value-cases.js":
-          'import { v } from "../src/common/values.js";\nimport { query } from "@grasp-os/sdk/server";\nexport const runValueCases = () => [v, query];\n',
+          'import { v } from "../src/common/values.js";\nimport { query } from "@grasp-os/sdk/app/server";\nexport const runValueCases = () => [v, query];\n',
       })
     ).toContainEqual({
       rule: "browser-values",
@@ -174,6 +175,23 @@ describe(runtimeBoundaryViolations, () => {
     ).toStrictEqual([]);
   });
 
+  it("checks a standalone connector that imports App code", () => {
+    expect(
+      violationsWith({
+        "packages/connectors/vendor/index.ts":
+          'export { host } from "@grasp-os/runtime/host";\n',
+      })
+    ).toStrictEqual([
+      {
+        rule: "connector-package",
+        chain: [
+          "packages/connectors/vendor/index.ts",
+          "packages/runtime/src/app/host.js",
+        ],
+      },
+    ]);
+  });
+
   it("refuses the App host reached from a connector's own file", () => {
     expect(
       violationsWith({
@@ -196,7 +214,7 @@ describe(runtimeBoundaryViolations, () => {
     expect(
       violationsWith({
         "packages/connectors/sample/src/list.js":
-          'export { defineTable as list } from "@grasp-os/sdk/server";\n',
+          'export { defineTable as list } from "@grasp-os/sdk/app/server";\n',
       })
     ).toStrictEqual([
       {

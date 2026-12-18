@@ -363,6 +363,8 @@ const typeRules: readonly {
   // chat's question (method `brain.recall`, core's turn-recall.ts) says
   // what it read as (`reads`, `TurnRecallReads` in audit.ts).
   { action: "agent.call", type: "read" },
+  { action: "web.search", type: "read" },
+  { action: "web.search_failed", type: "read" },
   { action: "model", type: "model_call" },
   { action: "permission", type: "permission" },
   // A chat or App that entered the retired restricted mode (GRA-1940):

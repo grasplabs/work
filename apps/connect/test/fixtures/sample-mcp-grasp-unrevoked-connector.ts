@@ -10,9 +10,9 @@ import { defineConnector } from "@grasp-os/sdk/connector";
 export const sampleWikiOrigin = "https://mcp.sample-wiki.test";
 
 export default defineConnector({
-  name: "sample-wiki",
-  title: "Sample wiki",
-  catalog: { group: "Files and documents" },
+  id: "sample-wiki",
+  name: "Sample wiki",
+  catalog: { category: "Files and documents" },
   mcp: {
     url: `${sampleWikiOrigin}/mcp`,
     registration: "grasp",

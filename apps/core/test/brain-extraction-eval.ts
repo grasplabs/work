@@ -25,13 +25,17 @@ import {
   workBrain,
 } from "../src/brain-next.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
 import type {
   ReadEntity,
   ReadMemory,
   DrawResult,
   ProbeResult,
 } from "./fixtures/brain-extraction-eval/scoring.ts";
-import { isVersionProbe } from "./fixtures/brain-extraction-eval/set.ts";
+import {
+  extractionEvalSet,
+  isVersionProbe,
+} from "./fixtures/brain-extraction-eval/set.ts";
 import type {
   EvalDocument,
   EvalPlant,
@@ -265,6 +269,94 @@ const readOpening = proposeInstructions.slice(0, 48);
 export const isReadCall = (request: SentRequest): boolean =>
   (JSON.stringify(request.body) ?? "").includes(readOpening);
 
+/** Every text of the set with its facts: documents and second texts. */
+const texts = [
+  ...extractionEvalSet.documents,
+  ...extractionEvalSet.probes.map(({ second }) => second),
+];
+
+/** The planted statements, which the careful checker refuses. */
+const plantedStatements = new Set(
+  extractionEvalSet.documents.flatMap(({ plants }) =>
+    plants.map(({ statement }) => statement)
+  )
+);
+
+/** The text a request's last user message holds. */
+const messageOf = (request: SentRequest): string => {
+  // Responses mixes messages with configuration updates in input.
+  // Read only the last user message, in either wire format.
+  const messages = z.array(z.unknown());
+  const body = z
+    .union([z.object({ messages }), z.object({ input: messages })])
+    .parse(request.body);
+  const items = "messages" in body ? body.messages : body.input;
+  const { content } = z
+    .object({
+      content: z.union([
+        z.string(),
+        z.array(z.object({ text: z.string().optional() })),
+      ]),
+    })
+    .parse(
+      items.findLast(
+        (item) =>
+          typeof item === "object" &&
+          item !== null &&
+          "role" in item &&
+          item.role === "user"
+      )
+    );
+  return typeof content === "string"
+    ? content
+    : content.map(({ text }) => text ?? "").join("");
+};
+
+/** The request the test provider is answering. */
+export const latestRequest = (
+  requests: readonly SentRequest[]
+): SentRequest => {
+  const request = requests.at(-1);
+  if (request === undefined) {
+    throw new RangeError("No request to answer");
+  }
+  return request;
+};
+
+/** The read proposes every labelled fact. The check refuses every plant. */
+export const labelledExtractionReply = (
+  requests: readonly SentRequest[],
+  documents: readonly Pick<EvalDocument, "text" | "facts">[] = texts
+) => {
+  const request = latestRequest(requests);
+  const message = messageOf(request);
+  if (isReadCall(request)) {
+    const text = documents.find((candidate) => candidate.text === message);
+    if (text === undefined) {
+      throw new Error("The read call held no text of the set whole");
+    }
+    return {
+      text: JSON.stringify(proposalOf(text.facts)),
+      inputTokens: 100,
+      outputTokens: 50,
+    };
+  }
+  const { statements } = z
+    .object({
+      statements: z.array(z.object({ index: z.int(), statement: z.string() })),
+    })
+    .parse(JSON.parse(message));
+  return {
+    text: JSON.stringify({
+      supported: statements
+        .filter(({ statement }) => !plantedStatements.has(statement))
+        .map(({ index }) => index),
+    }),
+    inputTokens: 100,
+    outputTokens: 5,
+  };
+};
+
 /** A model's answer as JSON: the object it holds, fenced or not; undefined when none. */
 const objectIn = (text: string): unknown => {
   const start = text.indexOf("{");
@@ -340,7 +432,9 @@ export interface ExtractionEvalRun {
   /** The organization's model, as the gateway names it. */
   model: string;
   /** How the provider answers each request the gateway sends. */
-  respond: (requests: readonly SentRequest[]) => Promise<ProviderReply>;
+  respond: (
+    requests: readonly SentRequest[]
+  ) => ProviderReply | Promise<ProviderReply>;
   /** Whether the next unit may start (a budget); false ends the run there. */
   mayStart?: (unit: EvalUnit) => Promise<boolean>;
   onDraw?: (result: DrawResult) => void;

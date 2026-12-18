@@ -9,8 +9,8 @@ import { defineConnector } from "@grasp-os/sdk/connector";
 export const sampleOutreachOrigin = "https://mcp.sample-outreach.test";
 
 export default defineConnector({
-  name: "sample-outreach",
-  title: "Sample outreach",
+  id: "sample-outreach",
+  name: "Sample outreach",
   mcp: {
     url: `${sampleOutreachOrigin}/mcp`,
     registration: { header: "X-Api-Key" },

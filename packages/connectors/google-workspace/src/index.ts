@@ -260,14 +260,15 @@ const googleAuth = auth.oauth2({
  * calendar-items.ts).
  */
 export default defineConnector({
-  name: "google-workspace",
+  id: "google-workspace",
+  name: "Google Workspace",
+  domain: "google.com",
   provider: "google",
-  title: "Google Workspace",
   // First mail and calendar to the people connecting it, whatever its
   // category would say.
   catalog: {
-    group: "Email and calendar",
-    categories: ["Productivity"],
+    category: "Email and calendar",
+    tags: ["Productivity"],
     products: ["Gmail", "Google Calendar", "Google Drive"],
   },
   auth: googleAuth,

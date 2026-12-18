@@ -70,7 +70,7 @@ import {
 import type { AskedConnection } from "./chat-connections.ts";
 import { connectionAudienceOf } from "./connection-audiences.ts";
 import { captureRead } from "./connection-capture.ts";
-import { connectionOwnersOf } from "./connections.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import { channelConversation, conversation } from "./durable-objects.ts";
 import { endOfCompanyDay } from "./organization.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
@@ -1077,6 +1077,9 @@ export class ConnectionsApi extends RunApi {
   async describe(connection: unknown, actions: unknown): Promise<string> {
     const { scope } = this;
     await requireOpenRun(this.env, scope, "connections.describe");
+    // The audit log is shared. Only name a connection the catalog
+    // actually returned, never a guess supplied by chat code.
+    let verified: string | null = null;
     try {
       return await auditedCall(
         this.env,
@@ -1084,9 +1087,9 @@ export class ConnectionsApi extends RunApi {
         {
           method: "connections.describe",
           detail: {
-            connection: connectionNameSchema.safeParse(connection).data ?? null,
             actions: Array.isArray(actions) ? actions.length : null,
           },
+          detailOf: () => ({ connection: verified }),
         },
         async () => {
           const [name, named] = connectErrors.parse(
@@ -1102,6 +1105,7 @@ export class ConnectionsApi extends RunApi {
           const found = tools.filter(
             (tool) => tool.connection === name && named.includes(tool.action)
           );
+          verified = found[0]?.connection ?? null;
           const described = await searchable(
             this.env,
             owners,
@@ -1209,12 +1213,12 @@ export class ConnectionsApi extends RunApi {
           method: "connections.request",
           detailOf: (asked: AskedConnection) => ({ permission: asked.id }),
         },
-        async () => {
-          await admitEffect(this.env, scope);
-          return await askInChat(this.env, scope, ask, async () => {
-            await admitEffect(this.env, scope);
-          });
-        }
+        // Only the person sees this request. Calling the tool, even
+        // through their own connection, checks its arguments below.
+        async () =>
+          await askInChat(this.env, scope, ask, async () => {
+            await admitEffect(this.env, scope, { destination: "internal" });
+          })
       );
     } catch (error) {
       throw forSandbox(error);
@@ -1281,13 +1285,8 @@ export class ConnectionsApi extends RunApi {
         await auditRefusal(
           this.env,
           scope,
-          {
-            method: "connections.call",
-            detail: {
-              connection: typeof connection === "string" ? connection : null,
-              action: typeof action === "string" ? action : null,
-            },
-          },
+          // Unverified names can themselves contain restricted text.
+          { method: "connections.call" },
           forSandbox(error)
         )
     );
@@ -1305,10 +1304,13 @@ export class ConnectionsApi extends RunApi {
         ...(shape === undefined ? {} : { app: shape.provider }),
       },
     };
+    let sources: string[];
     try {
       // Admitted as it goes to connect, not only as the call began; a
       // refusal here is recorded here, as nothing else records this call.
-      await admitEffect(this.env, scope, "connections.call");
+      sources = await admitEffect(this.env, scope, {
+        method: "connections.call",
+      });
     } catch (error) {
       throw forSandbox(error);
     }
@@ -1353,7 +1355,8 @@ export class ConnectionsApi extends RunApi {
         kept = await conversation(this.env, scope).keepHeld(
           scope.personId,
           scope.runId,
-          id
+          id,
+          sources
         );
       } finally {
         if (kept !== "open") {

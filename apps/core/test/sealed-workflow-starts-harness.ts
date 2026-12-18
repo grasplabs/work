@@ -36,7 +36,7 @@ export const files = (): TestApp =>
       ],
     },
     {
-      "server/requests.ts": `import { v } from "@grasp-os/sdk";
+      "server/requests.ts": `import { v } from "@grasp-os/sdk/app";
 import { action, mutation } from "@server/_generated/server";
 import { bindings } from "../grasp.config.ts";
 
@@ -193,7 +193,7 @@ export const requestsApp = async (
     rolesOf(fixture.owner)
   );
   await grantPermission(env, admin, asked.id, { version: 1 });
-  return { ...fixture, release, binding };
+  return { ...fixture, release, binding, permissionId: asked.id };
 };
 
 /** `count` runs of `workflowId` App `app` started for `principal`, as their rows. */

@@ -69,7 +69,7 @@ const notesSpec = (more: AppSpec["tables"] = {}): AppSpec => ({
 const notesFiles = (title = "Notes"): TestApp =>
   testApp(notesSpec(), {
     "server/notes.ts": `// ${title}
-import { v } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 export const create = mutation({
@@ -92,7 +92,7 @@ export const titles = query({
 const emptyFiles: TestApp = testApp(
   { tables: {} },
   {
-    "server/hello.ts": `import { v } from "@grasp-os/sdk";
+    "server/hello.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const hello = query({
@@ -200,7 +200,7 @@ const evolvingFiles = (
       },
     },
     {
-      "server/notes.ts": `import { v } from "@grasp-os/sdk";
+      "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 const note = v.object({ ${fields} });
@@ -631,6 +631,25 @@ describe("an App's store", { timeout: 120_000 }, () => {
     ]);
   });
 
+  it("identifies a revoked version that still binds the store", async () => {
+    const { owner, app } = await appWith(notesFiles());
+    await makeLive(env, owner, app, 1);
+    const [recorded] = await defaultStores(app);
+    const admin = await person("admin");
+    await revokeRelease(
+      env,
+      admin,
+      { app, version: 1 },
+      "Withdraw this release"
+    );
+    await expect(
+      deleteStore(env, admin, recorded?.storeId ?? "")
+    ).rejects.toMatchObject({
+      code: "data.store_bound",
+      details: { version: 1, revoked: true },
+    });
+  });
+
   it("is managed by none of the App's users, nor anyone outside it, nor a builder whose organization role no longer builds", async () => {
     const { owner, app } = await appWith(notesFiles());
     await makeLive(env, owner, app, 1);
@@ -802,7 +821,7 @@ const teamRenamedMigration = async (
     owner,
     app,
     withFiles(renamed, {
-      "server/migrations/title.ts": `import { defineMigration, v } from "@grasp-os/sdk";
+      "server/migrations/title.ts": `import { defineMigration, v } from "@grasp-os/sdk/app";
 
 ${prelude}
 
@@ -847,7 +866,7 @@ const migratedFiles = async (
 ): Promise<TestApp> => {
   const files = evolvingFiles({ category: "v.number()" });
   return withFiles(files, {
-    "server/migrations/category.ts": `import { defineMigration, v } from "@grasp-os/sdk";
+    "server/migrations/category.ts": `import { defineMigration, v } from "@grasp-os/sdk/app";
 
 export default defineMigration({
   name: "category",

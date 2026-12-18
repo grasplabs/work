@@ -1507,11 +1507,18 @@ export class BuildApi extends RunApi {
           ? { ok: true, plan: defined.plan, ...defined.saved }
           : defined;
       },
-      (defined) => ({
-        app: typeof app === "string" ? app : null,
-        ...operationDetail(operation),
-        ok: defined.ok,
-      })
+      (defined) => {
+        // A refused edit never reached the save check. Its names may
+        // contain private text, so record only the operation and count.
+        const detail = operationDetail(operation);
+        return {
+          app: typeof app === "string" ? app : null,
+          ...(defined.ok
+            ? detail
+            : { op: detail.op ?? null, changes: detail.changes ?? 1 }),
+          ok: defined.ok,
+        };
+      }
     );
   }
 
@@ -1611,7 +1618,7 @@ export class BuildApi extends RunApi {
       async (by) => {
         const id = await this.#buildable(by, app);
         const subject = { type: "app", appId: id };
-        await admitEffect(this.env, this.scope);
+        await admitEffect(this.env, this.scope, { destination: "internal" });
         return await requestPermission(
           this.env,
           by,
@@ -1787,6 +1794,8 @@ export class BuildApi extends RunApi {
           return answeredBy(loaded, failed);
         }
         await turn?.(kind);
+        // Even a query can put its arguments in the shared preview log.
+        await this.#admit();
         // What the draft's code threw, for the agent's own call: as data
         // in its tool's result, never in any page's answer.
         let thrown: string | undefined;
@@ -1810,7 +1819,7 @@ export class BuildApi extends RunApi {
       },
       (called) => ({
         app: typeof app === "string" ? app : null,
-        method: typeof method === "string" ? method : null,
+        method: called.ok && typeof method === "string" ? method : null,
         ok: called.ok,
       }),
       app,
@@ -2791,7 +2800,7 @@ only then \`ctx.people\` reads them: \`find(ids)\`,
 \`search(query, { limit?, cursor? })\` (at least 2 letters or digits)
 and \`team(teamId, { limit?, cursor? })\`, at most 100 a read, each
 person \`{ id, name, email, teams }\`; a guest is refused it. Pages
-get the same from \`@grasp-os/sdk/react\`: \`useUser()\` (undefined
+get the same from \`@grasp-os/sdk/app/react\`: \`useUser()\` (undefined
 while loading; for showing, never deciding) and \`usePeople()\` (the same
 three reads). The top-level \`people\` path is the platform's: no
 function registers there.

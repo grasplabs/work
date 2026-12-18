@@ -270,7 +270,7 @@ describe(
         "app/src/components/typo.tsx": 'export const count: number = "none";\n',
         "app/server/typo.ts":
           "export const half = (value: number): string => value / 2;\n",
-        "app/server/migrations/retitle.ts": `import { defineMigration, v } from "@grasp-os/sdk";
+        "app/server/migrations/retitle.ts": `import { defineMigration, v } from "@grasp-os/sdk/app";
 
 export default defineMigration({
   name: "retitle",
@@ -311,7 +311,7 @@ export default defineMigration({
         "app/server/dom.ts":
           '/// <reference lib="dom" />\nexport const title = (): string => document.title;\n',
         ...Object.fromEntries(
-          steeringCases("@grasp-os/sdk/server").map(([, source], index) => [
+          steeringCases("@grasp-os/sdk/app/server").map(([, source], index) => [
             `app/server/steering-${index}.ts`,
             source,
           ])

@@ -199,7 +199,7 @@ export const boardFiles = ({
   paginationOptionsValidator,
   paginationResultValidator,
   v,
-} from "@grasp-os/sdk";
+} from "@grasp-os/sdk/app";
 import { doc, mutation, query } from "@server/_generated/server";
 
 const stage = v.enum(${JSON.stringify(Object.keys(stages))});
@@ -237,7 +237,7 @@ export const setStage = mutation({
   },
 });
 `,
-    "src/routes/index.tsx": `import { useMutation, useQuery } from "@grasp-os/sdk/react";
+    "src/routes/index.tsx": `import { useMutation, useQuery } from "@grasp-os/sdk/app/react";
 import {
   Card,
   CardContent,

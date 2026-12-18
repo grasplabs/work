@@ -316,7 +316,7 @@ export const appFiles = (page: string, server: string): TestApp =>
       },
     },
     {
-      "server/points.ts": `import { v } from "@grasp-os/sdk";
+      "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { action, query } from "@server/_generated/server";
 import { double, reach } from ${JSON.stringify(server)};
 
@@ -343,7 +343,7 @@ export const Route = createFileRoute("/")({ component: () => <Bars /> });
 /** An App whose pages alone import `page`: its server code imports none. */
 export const pageOnlyFiles = (page: string): TestApp =>
   withFiles(appFiles(page, page), {
-    "server/points.ts": `import { v } from "@grasp-os/sdk";
+    "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const doubled = query({
@@ -504,10 +504,10 @@ export const typeMistakes: Record<string, string> = {
   "src/components/m-prop.tsx":
     'import { Button } from "@grasp-os/app-kit/components/button";\n\nexport const Wrong = () => <Button nope={1}>x</Button>;\n',
   "src/components/m-query.tsx":
-    'import { useQuery } from "@grasp-os/sdk/react";\n\nimport { api } from "@server/_generated/api";\n\nexport const useWrong = () => useQuery(api.points.doubled, { n: "x" });\n',
+    'import { useQuery } from "@grasp-os/sdk/app/react";\n\nimport { api } from "@server/_generated/api";\n\nexport const useWrong = () => useQuery(api.points.doubled, { n: "x" });\n',
   "src/components/m-assign.tsx": 'export const wrong: number = "x";\n',
   "server/mistakes.ts":
-    'import { v } from "@grasp-os/sdk";\nimport { query } from "@server/_generated/server";\n\nexport const wrong = query({ args: {}, returns: v.string(), handler: () => 1 });\n',
+    'import { v } from "@grasp-os/sdk/app";\nimport { query } from "@server/_generated/server";\n\nexport const wrong = query({ args: {}, returns: v.string(), handler: () => 1 });\n',
 };
 
 /** A build's type errors (`TS<code>`), as `file:line:column rule`, sorted. */

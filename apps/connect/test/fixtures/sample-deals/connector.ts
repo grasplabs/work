@@ -410,8 +410,8 @@ const wonPayload = v.object({
 });
 
 export default defineConnector({
-  name: "sample-deals",
-  title: "Sample deals",
+  id: "sample-deals",
+  name: "Sample deals",
   hosts: [sampleDealsHost],
   base: "/api/v2",
   auth: auth.apiKey({

@@ -23,8 +23,8 @@ const connector = `import { defineConnector } from "@grasp-os/sdk/connector";
 import { title } from "./title.ts";
 
 export default defineConnector({
-  name: "tracker",
-  title,
+  id: "tracker",
+  name: title,
   mcp: { url: "https://mcp.tracker.test/mcp", registration: "dcr" },
 });
 `;
@@ -45,8 +45,8 @@ const reading = (imports: string, read: string): string =>
   `import { auth, defineConnector, tool, v } from "@grasp-os/sdk/connector";
 ${imports}
 export default defineConnector({
-  name: "pages",
-  title: "Pages",
+  id: "pages",
+  name: "Pages",
   hosts: ["api.pages.test"],
   auth: auth.apiKey({
     header: "x-api-key",
@@ -164,8 +164,8 @@ for (const [name, own] of Object.entries(Object.getOwnPropertyDescriptors(tools)
 }
 
 export default defineConnector({
-  name: "deals",
-  title: "Deals",
+  id: "deals",
+  name: "Deals",
   hosts,
   base,
   auth: auth.apiKey({

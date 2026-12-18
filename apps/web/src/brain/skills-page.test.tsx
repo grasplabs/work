@@ -26,6 +26,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { logoOf } from "../connections/saved-logos.ts";
 import { SkillsPage } from "./skills-page.tsx";
 
 // The skills page, against core's `skills` as the page reaches it over
@@ -562,9 +563,7 @@ describe("the skills page", () => {
     ].map((each) => each.textContent);
     expect({
       title: title(),
-      mark: dialog()
-        ?.querySelector('[data-slot="brand-icon"]')
-        ?.getAttribute("aria-hidden"),
+      mark: dialog()?.querySelector("img")?.getAttribute("src"),
       heading: dialog()?.querySelector("h3")?.textContent,
       bold: dialog()?.querySelector("strong")?.textContent,
       description: text.includes("When a tender comes in"),
@@ -574,7 +573,7 @@ describe("the skills page", () => {
       offered,
     }).toStrictEqual({
       title: "Quote a tender Skill",
-      mark: "true",
+      mark: logoOf("microsoft", null),
       heading: "Quoting a tender",
       bold: "deadline",
       description: true,
@@ -676,7 +675,7 @@ describe("the skills page", () => {
     await press(card("Draw a board"));
     expect(dialogText()).toContain("Needs Miro");
     expect(dialog()?.querySelector("img")?.getAttribute("src")).toMatch(
-      /\/built-in-logos\/miro\.png/u
+      /\/connectors\/miro\/logo\.png/u
     );
   });
 
@@ -850,9 +849,12 @@ describe("the skills page", () => {
       listed,
       pill,
       proposedTab,
-      basis: read.includes(
-        "From your last 2 runs of send-report, version 3, which all succeeded"
-      ),
+      basis: read.includes("You completed 2 runs of send-report, version 3."),
+      retention: read
+        .split(proposalOf("key-1", "weekly-report").text)[0]
+        ?.includes(
+          "as a private skill, even if you lose access to the runs or they are deleted"
+        ),
       text: read.includes(proposalOf("key-1", "weekly-report").text),
       added,
       pillAfter: standing("Weekly report"),
@@ -868,6 +870,7 @@ describe("the skills page", () => {
       pill: "Proposed",
       proposedTab: "Proposed2",
       basis: true,
+      retention: true,
       text: true,
       added: "Weekly report Skill",
       pillAfter: undefined,

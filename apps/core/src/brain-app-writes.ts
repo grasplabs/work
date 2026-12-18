@@ -91,6 +91,8 @@ export interface AppWriteCaller {
    * builder role (`BindingCaller.builtInCall`).
    */
   readonly builtInCall: boolean;
+  /** Captured before App code runs, absent for callers that cannot write. */
+  readonly writerEpoch: number | undefined;
 }
 
 /**
@@ -308,7 +310,10 @@ const writeFor = async (
   change: string
 ): Promise<Written> => {
   const person = caller.authority.onBehalfOf;
-  const as = { app: caller.app, change };
+  if (caller.writerEpoch === undefined) {
+    throw functionErrors.create("permission.unavailable");
+  }
+  const as = { app: caller.app, change, writerEpoch: caller.writerEpoch };
   if (operation === "remember") {
     const { memory, entity, learnedAt } = await landed(
       async () => await rememberForAppAs(env, person, as, input)

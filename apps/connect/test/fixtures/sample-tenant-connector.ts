@@ -26,8 +26,8 @@ const Item = v.object({ id: v.string(), title: v.string() });
 const Items = page(Item);
 
 export default defineConnector({
-  name: "sample-tenant",
-  title: "Sample tenant app",
+  id: "sample-tenant",
+  name: "Sample tenant app",
   hosts: [sampleTenantApiHost],
   auth: auth.oauth2({
     authorizeUrl: `${login}/{tenant}/oauth2/authorize`,

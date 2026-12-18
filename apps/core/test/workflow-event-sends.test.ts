@@ -29,21 +29,26 @@ import type { Authority } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
+import { decode } from "@grasp-os/workerflow/codec";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
+import { addSource, changeSourceReaders } from "../src/brain-next.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";
+import { workspace } from "../src/durable-objects.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
 import type { HostedApp, Runner } from "../src/function-host.ts";
+import { appRead, brainVersionRead } from "../src/history-access.ts";
 import type { OutboxConsumer } from "../src/outbox-delivery.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import {
@@ -51,25 +56,32 @@ import {
   requestPermission,
   revokePermission,
 } from "../src/permissions.ts";
+import { erasePerson } from "../src/person-erasure.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { StoreHost } from "../src/store-host.ts";
 import { storeOutboxConsumers } from "../src/store-outbox-consumers.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";
 import { dispatchSendEventIntent } from "../src/workflow-event-sends.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { appWorkflowStarts } from "../src/workflow-start-intents.ts";
+import type { CallingAgent } from "../src/workflow-start-intents.ts";
 import { startWorkflow } from "../src/workflow-starts.ts";
+import { runEngine } from "../src/workflows/engine.ts";
 import {
   resourceRunFor,
   terminateResourceRun,
 } from "../src/workflows/resource-runs.ts";
+import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { admittedCallOf } from "./admitted-call.ts";
+import { chatObjectOf, openTestRun } from "./agent-chat.ts";
 import { storeOfNewApp } from "./app-stores.ts";
-import { standInBinding, standInLive } from "./apps.ts";
+import { endEarlierChatGrants, standInBinding, standInLive } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { teamOf } from "./brain-writing-app.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { grantSharedMail } from "./mail-connection.ts";
 import { losingDb } from "./racing-db.ts";
-import { liveStatus } from "./runs.ts";
+import { liveStatus, runObject } from "./runs.ts";
 import { unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
 import { connectionOwnerOutage, goneFromConnect } from "./test-env.ts";
@@ -510,11 +522,14 @@ const call = async (
   fx: Fixture,
   by: Identity,
   path: keyof typeof kinds,
-  args: Json
+  args: Json,
+  agent?: CallingAgent
 ): Promise<FunctionResult> => {
   const invocation = invocationFor(env, fx.release, {
     by,
-    origin: "page",
+    kind: kinds[path],
+    origin: agent === undefined ? "page" : "agent",
+    ...(agent === undefined ? {} : { agent }),
     admitted: await admittedCallOf(env, by, fx.release),
     requestId: crypto.randomUUID(),
     deadline: Date.now() + 30_000,
@@ -526,6 +541,101 @@ const call = async (
     args
   );
 };
+
+const grantChatWrites = async (fx: Fixture) => {
+  const subject = { type: "agent", agentId: chatAgentId } as const;
+  const grant = { subject, binding: "JOBS" };
+  await endEarlierChatGrants(grant);
+  const permission = await requestPermission(
+    env,
+    fx.ada,
+    {
+      ...grant,
+      object: { type: "app", appId: fx.app },
+      actions: ["write"],
+    },
+    rolesOf(fx.ada)
+  );
+  await grantPermission(env, fx.admin, permission.id, { version: null });
+};
+
+const jobChat = async ({ userId }: Identity) => {
+  const workspaceId = personalWorkspaceId(userId);
+  const stub = workspace(env, workspaceId);
+  const { id: chatId } = await stub.createChat("Jobs", userId);
+  const chat = chatObjectOf(stub, chatId);
+  const read = async (source: string) => {
+    const run = await openTestRun(stub, chatId, userId);
+    await expect(chat.recordRunReads(userId, run, [source])).resolves.toBe(
+      "open"
+    );
+    await chat.endTurnRun(userId, run, "completed");
+  };
+  return { chat, read, agent: { agentId: chatAgentId, workspaceId, chatId } };
+};
+
+/** The sender keeps access when the workflow loses it. */
+const readJobSource = async (
+  personReading: Identity,
+  read: (source: string) => Promise<void>
+) => {
+  const version = await addSource(env, {
+    source: { producer: "upload", id: crypto.randomUUID() },
+    change: crypto.randomUUID(),
+    text: "The completed job is job-1.",
+    readers: { kind: "everyone" },
+  });
+  await read(brainVersionRead(version));
+  return async () => {
+    await changeSourceReaders(env, {
+      source: version.source,
+      change: crypto.randomUUID(),
+      readers: { kind: "team", teamId: await teamOf(personReading) },
+    });
+  };
+};
+
+/** Bob confirms a mutation based on a company read. His chat continues
+ * with a different read that the workflow must never inherit. */
+const stagedFromChat = async (fx: Fixture, runId: string) => {
+  await grantChatWrites(fx);
+  const { userId } = fx.bob;
+  const { chat, read, agent } = await jobChat(fx.bob);
+  const narrow = await readJobSource(fx.bob, read);
+  const args = { runId, jobId: "job-1" };
+  const request = JSON.stringify(args);
+  const held = await chat.holdAppCall(
+    userId,
+    {
+      agentId: chatAgentId,
+      appId: fx.app,
+      function: "jobs.markDone",
+      kind: "mutation",
+      request,
+      requestHash: await sha256Hex(request),
+    },
+    Date.now()
+  );
+  await read(
+    brainVersionRead({
+      source: { producer: "upload", id: crypto.randomUUID() },
+      version: 1,
+    })
+  );
+  const committed = await call(fx, fx.bob, "jobs.markDone", args, {
+    ...agent,
+    heldAppCallId: held.id,
+  });
+  expect(committed.ok).toBeTruthy();
+  return narrow;
+};
+
+const senderPins = async (sender: Identity) =>
+  await env.DB.prepare(
+    "SELECT count(*) AS n FROM run_chat_sources WHERE person_id = ?"
+  )
+    .bind(sender.userId)
+    .first<number>("n");
 
 /** What `send` answers for each of `names`, one after the other. */
 const eachOf = async (
@@ -548,7 +658,8 @@ const answerOf = (result: FunctionResult): unknown =>
 const startedRun = async (
   fx: Pick<Fixture, "app">,
   by: Identity,
-  jobId = "job-1"
+  jobId = "job-1",
+  agent?: CallingAgent
 ): Promise<string> => {
   const authority: Authority = {
     subject: { type: "app", appId: fx.app },
@@ -556,7 +667,7 @@ const startedRun = async (
     mode: "interactive",
     appVersion: 1,
   };
-  const handle = await appWorkflowStarts(env, authority).start(
+  const handle = await appWorkflowStarts(env, authority, agent).start(
     "review",
     { jobId },
     unique()
@@ -722,6 +833,192 @@ describe(
           sameEvent: true,
         })),
       });
+    });
+
+    it("refuses a staged event after its source narrows without restricting the next sender", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      const narrow = await stagedFromChat(fx, runId);
+      await narrow();
+      await drainWith(fx.store, dispatch);
+      await expect(outboxOf(fx.store)).resolves.toStrictEqual([
+        {
+          kind: "workflow.send_event",
+          settled: true,
+          undeliverable: "workflow.event_denied",
+        },
+      ]);
+      await call(fx, fx.ada, "jobs.markDone", { runId, jobId: "job-2" });
+      await drainWith(fx.store, dispatch);
+      const run = await ended(fx, runId);
+      expect(run.result).toStrictEqual({
+        status: `urn:grasp:app:${fx.app}:version:1:person:${fx.ada.userId}:mutation job-2`,
+      });
+    });
+
+    it("keeps an accepted event on retry and rechecks its source when a paused run takes it", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      await runEngine(env).pause(runId, 1);
+      const narrow = await stagedFromChat(fx, runId);
+      await drainWith(fx.store, killedDispatch);
+      await narrow();
+      await drainWith(fx.store, dispatch, Date.now() + hour);
+      await expect(outboxOf(fx.store)).resolves.toStrictEqual([
+        { kind: "workflow.send_event", settled: true, undeliverable: null },
+      ]);
+      await runEngine(env).resume(runId, 2);
+      const run = await ended(fx, runId);
+      expect({
+        status: run.status,
+        code: run.error?.code,
+        result: run.result,
+      }).toStrictEqual({
+        status: "failed",
+        code: "brain.revoked",
+        result: undefined,
+      });
+    });
+
+    it("refuses a waiting event after its sender's evidence is erased", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      await runEngine(env).pause(runId, 1);
+      await stagedFromChat(fx, runId);
+      await drainWith(fx.store, dispatch);
+      await env.DB.prepare(
+        "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ? WHERE id = ?"
+      )
+        .bind(Date.now(), fx.bob.userId)
+        .run();
+      await erasePerson(env, fx.admin, fx.bob.userId, fx.bob.name);
+      await expect(senderPins(fx.bob)).resolves.toBe(0);
+      await runEngine(env).resume(runId, 2);
+      const run = await ended(fx, runId);
+      expect({ status: run.status, code: run.error?.code }).toStrictEqual({
+        status: "failed",
+        code: "brain.revoked",
+      });
+    });
+
+    it("withholds a completed result once the confirmed event's source narrows", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      const narrow = await stagedFromChat(fx, runId);
+      await drainWith(fx.store, dispatch);
+      const run = await ended(fx, runId);
+      expect(run.result).toStrictEqual({
+        status: `urn:grasp:app:${fx.app}:version:1:person:${fx.bob.userId}:mutation job-1`,
+      });
+      await narrow();
+      const withheld = await resourceRunFor(env, fx.ada, fx.workflowId, runId);
+      expect({
+        code: withheld.error?.code,
+        result: withheld.result,
+      }).toStrictEqual({ code: "brain.revoked", result: undefined });
+    });
+
+    it("wakes a wait again with the original event when the sending chat has continued", async () => {
+      const fx = await fixture();
+      await grantChatWrites(fx);
+      const sender = await jobChat(fx.bob);
+      await sender.read(appRead("write", fx.app));
+      const runId = await startedRun(fx, fx.ada);
+      await runEngine(env).pause(runId, 1);
+      const committed = await call(
+        fx,
+        fx.bob,
+        "jobs.markDone",
+        { runId, jobId: "job-1" },
+        sender.agent
+      );
+      expect(committed.ok).toBeTruthy();
+      await drainWith(fx.store, killedDispatch);
+      const narrowLaterRead = await readJobSource(fx.bob, sender.read);
+      await narrowLaterRead();
+      // The inbox committed, but its wake was interrupted. Only a
+      // duplicate delivery can arm the waiting run again.
+      const sent = await runInDurableObject(
+        runObject(runId),
+        async (_, state) => {
+          await state.storage.deleteAlarm();
+          state.storage.sql.exec(
+            "UPDATE run SET status = 'waiting', paused_at = NULL"
+          );
+          return state.storage.sql
+            .exec<{ key: string; payload: string }>(
+              "SELECT key, payload FROM events WHERE consumed_by IS NULL"
+            )
+            .one();
+        }
+      );
+      expect(decode(sent.payload)).toStrictEqual({
+        id: sent.key,
+        type: completed,
+        source: `urn:grasp:app:${fx.app}:version:1:person:${fx.bob.userId}:mutation`,
+        datacontenttype: "application/json",
+        data: { jobId: "job-1" },
+      });
+      await drainWith(fx.store, dispatch, Date.now() + hour);
+      await expect(outboxOf(fx.store)).resolves.toStrictEqual([
+        { kind: "workflow.send_event", settled: true, undeliverable: null },
+      ]);
+      const run = await ended(fx, runId);
+      expect(run.result).toStrictEqual({
+        status: `urn:grasp:app:${fx.app}:version:1:person:${fx.bob.userId}:mutation job-1`,
+      });
+    });
+
+    it("binds a result only to the event taken and sweeps the other chat with the inbox", async () => {
+      const fx = await fixture();
+      const runId = await startedRun(fx, fx.ada);
+      await runEngine(env).pause(runId, 1);
+      await call(fx, fx.ada, "jobs.markDone", { runId, jobId: "job-2" });
+      const narrow = await stagedFromChat(fx, runId);
+      await drainWith(fx.store, dispatch);
+      await expect(senderPins(fx.bob)).resolves.toBe(1);
+      await narrow();
+      await runEngine(env).resume(runId, 2);
+      const run = await ended(fx, runId);
+      expect(run.result).toStrictEqual({
+        status: `urn:grasp:app:${fx.app}:version:1:person:${fx.ada.userId}:mutation job-2`,
+      });
+      const later = new Date(Date.now() + hour);
+      await sweepWorkflowStartDetails(env, later, later);
+      await expect(senderPins(fx.bob)).resolves.toBe(0);
+    });
+
+    it("checks both chats when the start and an event carry the same App read", async () => {
+      const fx = await fixture();
+      await grantChatWrites(fx);
+      const starter = await jobChat(fx.ada);
+      const sender = await jobChat(fx.bob);
+      const source = appRead("write", fx.app);
+      await starter.read(source);
+      await sender.read(source);
+      const runId = await startedRun(fx, fx.ada, "job-1", starter.agent);
+      const committed = await call(
+        fx,
+        fx.bob,
+        "jobs.markDone",
+        { runId, jobId: "job-1" },
+        sender.agent
+      );
+      expect(committed.ok).toBeTruthy();
+      await drainWith(fx.store, dispatch);
+      const run = await ended(fx, runId);
+      expect(run.status).toBe("completed");
+      // Only the event sender loses access. The starter still owns the App.
+      await env.DB.prepare(
+        "DELETE FROM app_members WHERE app_id = ? AND member_type = 'person' AND member_id = ?"
+      )
+        .bind(fx.app, fx.bob.userId)
+        .run();
+      const withheld = await resourceRunFor(env, fx.ada, fx.workflowId, runId);
+      expect({
+        code: withheld.error?.code,
+        result: withheld.result,
+      }).toStrictEqual({ code: "brain.revoked", result: undefined });
     });
 
     it("stages nothing for a mutation that fails, and refuses an event the release doesn't declare for the workflow (another workflow's, a key every object inherits, a forged reference's), data the declared event doesn't take, or a run that isn't the App's before anything is staged", async () => {

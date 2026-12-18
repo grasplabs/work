@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { memberOf } from "../src/auth/identity.ts";
 import type { Acting } from "../src/auth/identity.ts";
+import { addSource } from "../src/brain-next.ts";
 import { say } from "../src/channels/words.ts";
 import { pressOffer } from "../src/channels/workflow-offers.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
@@ -12,13 +13,15 @@ import {
   setWorkflowAskable,
   workflowAskable,
 } from "../src/workflow-resources.ts";
+import { newTeam } from "./admin-teams.ts";
 import { codeStep, says } from "./agent-chat.ts";
-import { racingDb } from "./apps.ts";
+import { racingDb, requestGranted } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { anyNamesOf, greetingOf } from "./json-workflow-apps.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
-import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { outcome, signedInApi, unique, uniqueWord } from "./sign-in.ts";
+import { storedGrant } from "./stored-grants.ts";
 import {
   member,
   memberAnsweredBy,
@@ -200,6 +203,63 @@ describe("a workflow its owner lets people ask for", setUpTime, () => {
       { start: false, line: true },
       { start: true, line: false },
     ]);
+  });
+
+  it("offers a team recall only to a workflow that protects the team and checks it on Start", async () => {
+    const topic = uniqueWord();
+    const marker = uniqueWord();
+    const ann = await member(
+      idp,
+      codeStep(`
+      const pack = await tools.brainRecall({question:"${topic}", budget:{tokens:500}});
+      const who = pack.items[0].text;
+      for (const workflow of await tools.workflowsAskable()) {
+        await tools.workflowsOffer({ workflow:workflow.id, args:{who} }).catch(() => undefined);
+      }
+      return who;`),
+      says("Please confirm.")
+    );
+    const by = await owner();
+    const builder = await signedInApi(idp, "builder");
+    const admin = await signedInApi(idp, "admin");
+    const team = await newTeam(admin, [ann, by, builder]);
+    const text = `${topic} is led by ${marker}.`;
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text,
+      readers: { kind: "team", teamId: team },
+    });
+    const gated = await sharedWorkflow(by, ann.userId, true);
+    const open = await sharedWorkflow(by, ann.userId, true);
+    const app = await builder.api.apps.create({ name: "Notes" });
+    await requestGranted(idp, builder, {
+      subject: { type: "app", appId: app.id },
+      object: { type: "platform", teams: [team] },
+      actions: ["brain"],
+      binding: "TEAM_BRAIN",
+    });
+    await storedGrant(
+      { type: "app", id: app.id },
+      { type: "workflow", id: gated.id },
+      ["start"],
+      "GREET"
+    );
+    await post(messageFrom(ann.teams, { text: "Run the greeting" }));
+    const offers = await offersIn(ann.teams.conversation);
+    expect(offers).toHaveLength(1);
+    const { activities } = await reached(ann.teams.conversation);
+    expect(JSON.stringify(activities)).toContain(marker);
+    await post(pressStart(ann.teams, offers[0] ?? ""));
+    await vi.waitFor(
+      async () => {
+        await expect(runsOf(gated.id)).resolves.toStrictEqual([
+          { principal: ann.userId, status: "completed" },
+        ]);
+      },
+      { timeout: 60_000, interval: 200 }
+    );
+    await expect(runsOf(open.id)).resolves.toStrictEqual([]);
   });
 
   it("is offered on a card, started once as the person who pressed Start, and its end told", async () => {

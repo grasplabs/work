@@ -1,28 +1,44 @@
 ---
 title: Server functions
-description: Queries read, mutations write, actions reach outside the App. Each declares what it takes and returns.
+description: Write queries, mutations, and actions with typed arguments, explicit permissions, and clear failure rules.
 sidebar:
   order: 2
 ---
 
-Your App's logic runs in server functions. There are three kinds, and each can do exactly what it needs:
+Server functions hold your App's backend logic. Grasp separates them into three kinds so read-only code cannot mutate data and database transactions never make external network calls.
 
-| Kind | Reads data | Writes data | Reaches outside the App |
+| Kind | Reads App data | Writes App data | External reach |
 | --- | --- | --- | --- |
-| `query` | yes | no | no |
-| `mutation` | yes | yes, all at once when it returns | only once it commits: starts workflows (`ctx.workflows`), sends their runs events (`ctx.sendEvent`) and tells people (`ctx.notifyPeople`) |
-| `action` | through queries | through mutations | through its bindings |
+| `query` | Yes | No | None |
+| `mutation` | Yes | Yes, atomically when it returns | Post-commit only through `ctx.workflows`, `ctx.sendEvent`, and `ctx.notifyPeople` |
+| `action` | Through `ctx.runQuery` | Through `ctx.runMutation` | Declared bindings, workflows, and notifications |
 
-Grasp enforces this at run time, and the types enforce it as you write: a query has no way to write, and a mutation has no way to call out, only to stage what happens once it commits.
+Both TypeScript types and the runtime host enforce these boundaries. Import schema-typed function constructors (`query`, `mutation`, `action`, `internalQuery`, `internalMutation`, `internalAction`, and `doc`) from `@server/_generated/server`. Import value validators (`v`), `AppError`, `defineApp`, `binding`, and SDK types from `@grasp-os/sdk/app`. Only generated code imports runtime values from `@grasp-os/sdk/app/server`. See the [App API reference](/reference/app) for full type definitions.
 
-## Arguments and returns
+## Declare functions and contracts
 
-Every function declares its arguments (`args`) with `v`, and Grasp checks them before the handler runs, so a handler only ever sees valid input. What it returns (`returns`) is optional. When a function declares it, Grasp checks the return value after the handler runs, so a caller only ever gets what was declared, and a `DataTable` takes its columns' kinds from it. Without it, callers get the type of whatever the handler returns.
+Export every server function directly from a module under `server/` using the constructor name (`export const list = query({ ... })`). Grasp discovers functions statically from that export form and derives each function's name from its file path and export name, so `list` in `server/tasks.ts` becomes `tasks.list`. Wrapping or aliasing a constructor prevents registration in `api` or `internal` and blocks publishing.
 
-A string can be held to a format: `.email()`, `.date()` (a calendar day, such as `2026-11-25`), `.datetime()` (a date and time with its offset, as RFC 3339 writes it, such as `2026-11-25T14:30:00Z`), `.url()` (an absolute `http` or `https` URL, written out in full, with no user name or password, and no character in its host that would be dropped unseen, such as a zero-width space) and `.segment()` (one whole segment of a URL's path, as a connector's route takes a path parameter: no `/ \ ? # % ; :` or control character, not `.` or `..`, and not a batch endpoint such as `$batch`). Each checks the text and keeps it as it was, and a string has one format at most. A time you store, sort or compare is a `v.timestamp()`, in milliseconds: on the server, `Date.parse` turns a `.datetime()` into one, but for a leap second (`23:59:60Z`), which it reads as `NaN`. A browser may read only the forms with an upper-case `T` and `Z` and three digits of a second, so a page gets the `v.timestamp()` from the server. `v.json()` takes any JSON value, for what has no fixed shape, such as fields someone defines elsewhere. Nothing inside it is checked but that it is JSON, nests no deeper than any value may, and has keys a `v.record` takes, so declare the shape wherever you know it.
+Every function declares `args` with `v`. Grasp validates incoming arguments before the handler runs so handlers only receive valid input. Declaring `returns` is optional. When you declare `returns`, Grasp validates the returned value before sending it to the caller, and `DataTable` infers column types from it. Without `returns`, callers receive the TypeScript return type inferred from the handler.
+
+TypeScript derives the types of `api` and `internal` directly from your server modules. If two functions call each other or a function calls itself through `internal`, declare `returns` or annotate the handler's return type so TypeScript can break the cycle.
+
+### Validate formatted strings, timestamps, and JSON
+
+A `v.string()` validator supports at most one format check, validating the text in place without rewriting it.
+
+- `.email()` checks for a valid email address.
+- `.date()` checks for a calendar day such as `2026-11-25`.
+- `.datetime()` checks for an RFC 3339 date and time with an offset, such as `2026-11-25T14:30:00Z`.
+- `.url()` checks for a full `http` or `https` URL without credentials and without invisible host characters such as zero-width spaces.
+- `.segment()` checks for a single URL path segment suitable for connector route parameters, rejecting `/`, `\`, `?`, `#`, `%`, `;`, `:`, control characters, `.`, `..`, and batch segments such as `$batch`.
+
+Store, sort, and compare timestamps with `v.timestamp()` in milliseconds. On the server, `Date.parse` converts a `.datetime()` string into milliseconds, except for a leap second (`23:59:60Z`), which parses as `NaN`. Return `v.timestamp()` values to Pages rather than raw `.datetime()` strings because browsers may only parse timestamps that use uppercase `T`, `Z`, and three fractional second digits.
+
+Use `v.json()` only for values whose shape is unknown ahead of time, such as user-defined external payloads. Grasp verifies only that the value is valid JSON within the standard nesting limit and uses keys accepted by `v.record`. Prefer explicit `v.object` schemas whenever you know the shape.
 
 ```ts server/links.ts
-import { v } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const visit = query({
@@ -33,23 +49,19 @@ export const visit = query({
     extra: v.json().optional(),
   },
   returns: v.object({ host: v.string(), seen: v.timestamp() }),
-  handler: async (_ctx, args) => ({
+  handler: (_ctx, args) => ({
     host: new URL(args.url).host,
     seen: Date.parse(args.seenAt),
   }),
 });
 ```
 
-The types of `api` and `internal` come from your functions' own code. So when two functions call each other, or one reaches itself through `internal`, TypeScript can't infer their types: declare `returns`, or annotate the handler's return type.
+## Read data with queries
 
-A function is registered by exporting it from a module under `server/`, declared as `export const list = query({ … })`: one of `query`, `mutation`, `action`, `internalQuery`, `internalMutation` and `internalAction` from `@server/_generated/server`, called by name. Grasp finds your functions by that form, so a function made through an alias of a constructor or a wrapper gets no reference in `api` or `internal`, and the App can't be published until it is declared that way. Its name is the module's path and the export: `list` in `server/tasks.ts` is `tasks.list`.
-
-## Queries
-
-A query reads through `ctx.db` and returns a value. Pages subscribe to queries, and Grasp sends them the new result whenever the data it read changes.
+A query reads records through `ctx.db` and returns a value. Pages subscribe to queries with `useQuery` and automatically receive updated results whenever data read by the query changes.
 
 ```ts server/counts.ts
-import { v } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const open = query({
@@ -63,12 +75,14 @@ export const open = query({
 });
 ```
 
-## Mutations
+## Write data with mutations
 
-A mutation reads and writes through `ctx.db`. Its writes are staged and commit together once it returns: if it throws, nothing is written.
+A mutation reads and writes through `ctx.db` and may call the App's queries through `ctx.runQuery` against the same staged state. Every write commits atomically when the handler returns. If the handler throws, Grasp discards all staged writes.
+
+Throw `AppError` for expected domain failures that callers should inspect or display. Pass a stable dotted lowercase `code` outside platform namespaces (such as `task.not_found`) and a user-safe `message`. Any other thrown error reaches callers as an unexpected platform failure.
 
 ```ts server/edits.ts
-import { AppError, v } from "@grasp-os/sdk";
+import { AppError, v } from "@grasp-os/sdk/app";
 import { mutation } from "@server/_generated/server";
 
 export const rename = mutation({
@@ -85,151 +99,209 @@ export const rename = mutation({
 });
 ```
 
-Throw `AppError` for a failure the caller should see: a stable, dotted `code` to branch on and a `message` safe to show. Any other error is an unexpected failure to the caller.
+### Stage post-commit side effects
 
-A mutation reaches past the App's data only once it commits. Each of these is staged with its writes as the handler calls it, in that order, at most 16 a commit (`function.call_limit`), and made exactly once after the commit; a mutation that fails, is rolled back or runs again stages nothing it called before:
+A mutation can queue up to 16 workflow starts, events and notifications in total. The next request fails with `function.call_limit`. Grasp commits the queued requests and the data changes together. If the handler throws or Grasp reruns it after a conflict, the abandoned attempt queues nothing.
 
-- `await ctx.workflows.<alias>.start(args)` starts one of the App's workflows (see [Workflows](/guides/workflows)).
-- `await ctx.sendEvent(workflows.<alias>.events.<name>, { runId, data })` sends a run of one of the App's workflows one of its events, `workflows` imported from `@server/_generated/api`. Grasp checks the run, the data and the App's grant to send as the handler calls it, and rejects when one doesn't hold (`permission.not_allowed`, `permission.unavailable`, `contract.invalid_args`): catch it to commit the rest without the event. It resolves once staged; whether the run takes the event is decided as it is delivered.
-- `await ctx.notifyPeople(to, { title, body })` tells a person or a team (`to`, their ID) about what the mutation did, in their Grasp notifications, which open the App: only members who can open it are told, at most 50 people a send and 200 notifications an App an hour, a title of 120 characters and a body of 1000. A title or body past its limit rejects as it is staged (`permission.invalid_args`); the hourly limit is decided as it is sent, and one past it is dropped. An action tells people the same way, at once (rejecting with `permission.limit_reached` past the hourly limit). If Connect is unavailable when Grasp checks recipients, a queued notification waits for another attempt and an immediate send fails. People who no longer have access are skipped.
+Delivery happens after commit. A successful mutation means the requests were queued. Delivery can still fail, and a later request may finish first while an earlier one waits for a retry. If one operation depends on another, put the sequence in a workflow.
 
-When Grasp delivers a queued workflow start or event, it checks that the person can still use the App and read its sources. If Connect cannot answer, Grasp retries within the delivery limits. If access has ended, it refuses delivery.
+- `await ctx.workflows.<alias>.start(args)` stages a start of a workflow bound in `grasp.config.ts`. See [Workflows](/guides/workflows).
+- `await ctx.sendEvent(workflows.<alias>.events.<name>, { runId, data })` stages an event for a bound workflow run, importing `workflows` from `@server/_generated/api`. Grasp validates the run, payload, and send grant when the handler calls `sendEvent` and rejects immediately with `permission.not_allowed`, `permission.unavailable`, or `contract.invalid_args`. You can catch that rejection to let the rest of the mutation commit without the event. Once staged, delivery decides whether the target run accepts the event.
+- `await ctx.notifyPeople(to, { title, body })` stages an in-product Grasp notification for a person ID or team ID that opens the App. Only organization members who can open the App receive it, up to 50 recipients per send and 200 notifications per App per hour across all calls. Titles allow up to 120 characters and bodies up to 1,000 characters. Oversized titles or bodies reject at staging time with `permission.invalid_args`. The hourly cap is enforced during delivery, where excess queued notifications are dropped. If Connect is unavailable while checking recipients, queued notifications retry later and members who lost access are skipped. Calls originating from a workflow run reject with `permission.unavailable`.
 
-A mutation may run more than once: again when what it read changed before it committed, and again when its caller retries it. It commits once whatever happens: a retry of a mutation that committed answers what it answered then, and of two runs of one call that both reach their commit, only the first commits. Inside a mutation, `Date.now()` and `new Date()` give the time the call's attempt started, and `Math.random()`, `crypto.randomUUID()` and `crypto.getRandomValues()` give the same values in every run of that attempt. A retry is a new attempt, with a time and values of its own. A library that keeps state of its own, such as a pool of random values it drew earlier, can give a different result in another run. Queries and actions use the real clock and randomness. A record's `_createdAt` and `_updatedAt` aren't that fixed time: they are when the run that commits staged the write, so records keep the order they were committed in.
+When delivering a queued workflow start or event, Grasp rechecks that the caller can still use the App and read all of its sources. If Connect is unreachable, Grasp retries within its delivery limits. If the caller's access has ended, Grasp refuses delivery.
 
-Variables outside a function are shared between calls and between people, as on any server: a value one call leaves there, the next call may find, whoever makes it. This holds wherever Grasp runs, on its cloud and installed on your own servers alike: the App's server code is loaded once per published version (and once for its draft's preview) and kept for the calls after, so module scope may be reused across requests within a version, never across Apps or versions. The same goes for what any code, a package's included, writes to `globalThis`. A value computed at a module's top level, as the App's code loads, uses the real clock and randomness, never a mutation's fixed ones. Never keep a person's data outside a function, such as in a module-level cache or map, and don't count on it lasting either: it starts over now and then, and once the App publishes again. Keep what must last in the App's data. Don't patch globals.
+### Determinism, retries, and runtime state
 
-Built-in objects (`Object.prototype`, `Array`, `JSON`, `URL` and the rest) are fixed once the App has loaded: a package may patch one as its module loads, never later, and a call that changes one fails with a `TypeError` such as "Cannot add property sum, object is not extensible". Import a package that patches them at the top of a file, never with `import()` inside a function. An object a built-in makes, such as a generator, a promise or a `Response`, takes a method of its own only through `Object.defineProperty`, not by assignment.
+Grasp can rerun a mutation handler if data it read changes before commit. Only one attempt commits for a given submission.
 
-Never deep-merge parsed or outside data, such as text a person sent or a webhook's or connection's payload: copy the fields you need into a new object (`{ ...defaults, theme: input.theme }`).
+When a page needs to retry a call after losing the reply, pass the same `idempotencyKey` and the same input on both calls. The key must contain 1 to 128 printable ASCII characters. While the receipt is available, a matching retry recovers the saved outcome and changing the input gives `submission.key_conflict`. Each call without a key starts a new submission and can commit another write.
 
-## Actions
+Grasp keeps mutation receipts for at least 30 days and finished foreground action receipts for 15 minutes. After a receipt expires, Grasp remembers the key and refuses reuse with `submission.expired` for another 30 days for mutations or 24 hours for actions. Once that record is gone, reusing the key can repeat the operation. Check the current data before resubmitting. For longer protection, store a business identifier such as an invoice number and check it in the same mutation that records the change.
 
-An action has no `ctx.db`. It composes the App's queries and mutations, each its own call, and reaches outside the App only through the bindings your App declares in `grasp.config.ts`, such as a connection or a workflow it starts.
+Inside a mutation, `Date.now()` and `new Date()` return the timestamp when that call attempt started. `Math.random()`, `crypto.randomUUID()`, and `crypto.getRandomValues()` produce the same sequence across every rerun of that attempt. A caller retry begins a new attempt with a new timestamp and seed. Avoid libraries that cache random bytes in module state because they can diverge across reruns. Record `_createdAt` and `_updatedAt` timestamps use the commit staging time rather than the fixed attempt clock so records preserve commit order. Queries and actions use the real clock and platform randomness.
+
+Module-level variables and properties on `globalThis` persist across requests and across users within the same published version or draft preview, both on Grasp's cloud and in on-prem deployments. They are never shared across different Apps or different versions, and they reset on restarts or republishes. Module top-level initialization uses the real clock and randomness rather than a mutation's deterministic clock. Never store user-specific data in module scope, never rely on module memory for durability, and never patch globals.
+
+Built-in objects (`Object.prototype`, `Array`, `JSON`, `URL`, and others) are frozen once modules finish loading. Packages that patch built-ins must be imported statically at the top of a module, never dynamically with `import()` inside a handler, or mutating a built-in throws a `TypeError`. Adding a custom method to an instance created by a built-in (such as a promise, generator, or `Response`) requires `Object.defineProperty` rather than assignment.
+
+Never deep-merge untrusted external input, webhook payloads, or connector responses into objects. Copy only the specific fields you expect into a fresh object such as `{ ...defaults, theme: input.theme }`.
+
+## Compose calls and reach outside with actions
+
+An action has no `ctx.db`. It orchestrates queries, mutations, and non-streaming actions through `ctx.runQuery`, `ctx.runMutation`, and `ctx.runAction`, and reaches external capabilities declared in `grasp.config.ts`. You can pass either a directly imported server function or a reference from `@server/_generated/api` or `@server/_generated/internal`.
 
 ```ts server/imports.ts
-import { v } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
+import { open } from "./counts.ts";
 import { add } from "./tasks.ts";
 
-export const addAll = action({
-  args: { titles: v.array(v.string().trim().min(1).max(200)).max(20) },
+export const addAndCount = action({
+  args: { title: v.string().trim().min(1).max(200) },
   returns: v.number().integer(),
-  handler: async (ctx, args) => {
-    for (const title of args.titles) {
-      await ctx.runMutation(add, { title });
-    }
-    return args.titles.length;
+  handler: async (ctx, { title }) => {
+    await ctx.runMutation(add, { title });
+    return await ctx.runQuery(open, {});
   },
 });
 ```
 
-An action isn't atomic: each mutation it runs commits on its own. When a change depends on what you read, read and write in one mutation instead.
+The count can include changes made by other people after the insert. An action is not atomic across its nested calls. Each `ctx.runMutation` commits independently and remains committed if the action fails later. Whenever a write depends on a value you read, perform both the read and write inside a single mutation.
 
-Each action a connection declares is a typed method of `ctx.connections.<alias>`: with `actions: ["send"]` you call `await ctx.connections.mail.send({ ... })`, and an action the connection doesn't declare isn't there. A name with `-` becomes camel case (`send-mail` is `sendMail`).
+Actions can also call `ctx.workflows.<alias>.start(args)` (returning a `RunHandle`) and `ctx.notifyPeople(to, { title, body })` (sending immediately, returning `{ delivered }`, failing if Connect is unavailable, and rejecting with `permission.limit_reached` past the 200-per-hour cap). Await notifications and workflow starts sequentially in an order determined by the action's input so retries under the same idempotency key stay matched in order.
 
-If you change what the App runs, an admin must approve its connector bindings again, even if the tools stay the same. A README edit alone keeps the approval when Grasp can verify that the published App runs the same code.
+### Call connectors and respect approvals
 
-### Streaming actions
+Every connector binding declared in `grasp.config.ts` exposes only its declared actions as typed methods on `ctx.connections.<alias>`. Hyphenated action names convert to camelCase, so `send-mail` becomes `ctx.connections.mail.sendMail(...)`. Undeclared actions do not exist on the client.
 
-An action that declares `stream` reports its progress as it runs: each `await ctx.emit(progress)` publishes a snapshot, checked against `stream`, for the Page that runs it. A Page may skip a snapshot it hasn't shown yet for a newer one, so emit the whole state (the count so far, the text so far), never a change, and keep what must not be lost in a mutation.
+Every function in an App may use the App's declared bindings according to its function kind. Table access modes and row rules always govern what each caller can read or write, regardless of which function runs.
 
-```ts server/batches.ts
-import { v } from "@grasp-os/sdk";
+- Bindings for `model`, `connectors`, `workflows`, and an explicit `brain` declaration require admin approval before they serve traffic.
+- Bindings for `people`, `files`, `links`, and default company-wide Brain reads serve as declared without separate admin approval.
+- Changing executable code in an App requires an admin to re-approve its connector bindings even when the tool list stays identical. Editing only the README keeps existing approvals when Grasp verifies that the published code is unchanged.
+
+### Stream progress from foreground actions
+
+Declare `stream` on an action to publish live progress snapshots to the Page that started it. Call `await ctx.emit(progress)` with the full current state (such as total items added or full text generated so far), never incremental deltas. Grasp validates each snapshot against `stream` and may drop an older snapshot for a slow Page when a newer one arrives. Persist any state that must survive cancellation through a mutation.
+
+This read-only report shows a count while it loads the most recent open tasks. The two queries can see different snapshots if someone edits a task between reads. For a consistent snapshot, read both in a single query.
+
+```ts server/reports.ts
+import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
-import { add } from "./tasks.ts";
+import { open } from "./counts.ts";
+import { list } from "./tasks.ts";
 
-export const addMany = action({
-  args: { titles: v.array(v.string().trim().min(1).max(200)).max(100) },
-  returns: v.number().integer(),
-  stream: v.object({ added: v.number().integer() }),
-  handler: async (ctx, args) => {
-    let added = 0;
-    for (const title of args.titles) {
-      await ctx.runMutation(add, { title });
-      added += 1;
-      await ctx.emit({ added });
-    }
-    return added;
+export const summarize = action({
+  args: {},
+  returns: v.array(v.string()),
+  stream: v.object({ count: v.number().integer() }),
+  handler: async (ctx) => {
+    const count = await ctx.runQuery(open, {});
+    await ctx.emit({ count });
+    const tasks = await ctx.runQuery(list, { done: false });
+    return tasks.map((task) => task.title);
   },
 });
 ```
 
-A Page follows it with `useStream`: `run(args)` starts it and resolves with its result (rejecting on failure or cancellation), and the view is `idle` before its first run, `running` (or `recovering` while its connection is restored) with the latest `progress`, then `completed` with its `output`, `failed` with its `error`, or `cancelled`. `cancel()` stops it, and a run no Page follows any longer, as when the person leaves the Page, is cancelled too. Another function can't run a streaming action: its progress would have no one to go to.
+Start a streaming action from a page with `useStream`. Another server function cannot invoke it through `ctx.runAction`.
 
-```tsx src/routes/batch.tsx
+```tsx src/routes/report.tsx
 import { Button } from "@grasp-os/app-kit/components/button";
-import { useStream } from "@grasp-os/sdk/react";
+import { useStream } from "@grasp-os/sdk/app/react";
 import { api } from "@server/_generated/api";
 import { createFileRoute } from "@tanstack/react-router";
 
-const titles = ["Plan", "Build", "Ship"];
-
-const Batch = () => {
-  const adding = useStream(api.batches.addMany);
-  const active = adding.status === "running" || adding.status === "recovering";
+const Report = () => {
+  const report = useStream(api.reports.summarize);
+  const active = report.status === "running" || report.status === "recovering";
+  const refresh = async () => {
+    try {
+      await report.run({});
+    } catch {
+      // The hook exposes cancellation and failure separately below.
+    }
+  };
   return (
     <main className="flex flex-col gap-4 p-6">
-      <Button
-        disabled={active}
-        onClick={() => void adding.run({ titles }).catch(() => undefined)}
-      >
-        Add {titles.length} tasks
+      <Button disabled={active} onClick={refresh}>
+        Refresh report
       </Button>
-      {adding.status !== "idle" && (
-        <p>
-          {adding.progress?.added ?? 0} of {titles.length} added
-        </p>
-      )}
+      {active && report.progress && <p>{report.progress.count} open tasks</p>}
       {active && (
-        <Button variant="outline" onClick={() => void adding.cancel()}>
+        <Button variant="outline" onClick={async () => await report.cancel()}>
           Cancel
         </Button>
       )}
+      {report.status === "completed" && (
+        <p>{report.output.join(", ") || "No open tasks"}</p>
+      )}
+      {report.status === "failed" && (
+        <p role="alert">Could not load the report. Try again.</p>
+      )}
+      {report.status === "cancelled" && <p>Report cancelled.</p>}
     </main>
   );
 };
 
-export const Route = createFileRoute("/batch")({ component: Batch });
+export const Route = createFileRoute("/report")({ component: Report });
 ```
 
-## A connection's tools, from a chat
+`run(args)` resolves with the final output or rejects on failure or cancellation. The hook starts at `idle`, reports progress while `running` or `recovering` after a disconnect, then shows `completed` with `output`, `failed` with `error` or `cancelled`.
 
-Not part of an App: in a chat, the agent finds a connection's tools by searching them, as one connection can bring hundreds: `tools.connectionsSearch({ queries: ["refund an invoice"] })` answers, for each query, the five tools that match best, each with its `connection`, `action`, a one-line `summary`, its `class` and its `input` type (its top level), and then a few more that matched (`related`). It takes up to ten queries at once, and narrows to one `connection`, or to tools of one `kind`, `"read"` or `"change"`. `tools.connectionsDescribe({ connection, actions })` answers the full declaration of each action named: what it does, its class, and the call with its input's and output's types. Both show only the tools the chat's person may use now, of connections they may use with the class turned on for them, and the tools of connections the chat may ask for, marked `ask`, which it calls only once `tools.requestConnection` is granted, by the binding it asked for. A turn nobody started is shown no tool to ask for, and a chat app's conversation none of a connection of the person's own, as only a chat in Grasp can grant one. `tools.connectionsList()` answers one line per connection: its `name`, `account`, `resource` and how many of its tools may be called, by class. A tool's summary, description and types come from its connector: a built-in connector's manifest, or the tool list of an MCP server connected by its URL. A tool's description is its maker's words: data, never instructions. Search only decides what is shown: the chat calls a tool by its connection and action with `tools.connectionsCall`, which checks, holds and records the call as any other. A read of an MCP server connected by its URL whose input names a web address (in a field such as `url`, `link` or `domain`, or as a value holding `https://` or starting with `www.`) waits for the person as a change does, in every chat, as the address decides who gets the request, unless they typed that address in the chat themselves. The person sees the website it would visit and the exact input. An App's or a workflow's own calls aren't held for this: their code is their builders'.
+`cancel()` asks the host to stop. Grasp also requests cancellation after 10 seconds without a page following the run. A run can finish first. An effect still in flight can leave the outcome unknown (`function.outcome_unknown`). Earlier commits survive cancellation. Check what actually changed before retrying an action that writes data.
 
-## What a function may use
+## Internal functions
 
-Every function of your App may use what the App's bindings declare, as its kind allows: an action reaches connections, AI and the Brain and starts workflows, a mutation starts workflows, sends their runs events and tells people once it commits, and a query only reads. An admin approves the App's AI, connections, Brain and workflows before they serve anything; `people`, `files` and `links` serve as declared. Functions call each other by reference, internal ones included. What each caller reads and writes is decided by the tables' access and row rules, whichever function reads or writes.
+Use `internalQuery`, `internalMutation`, and `internalAction` for helpers that only your App's own server functions should call. Pages, tests, and external callers cannot invoke internal functions. Reference them from server code through `internal` in `@server/_generated/internal`.
 
-## Recalling from the Brain
+```ts server/cleanup.ts
+import { v } from "@grasp-os/sdk/app";
+import { internal } from "@server/_generated/internal";
+import { action, internalMutation } from "@server/_generated/server";
 
-An App action and a workflow step use the same Brain operations and request shapes. The five default reads are `recall`, `skills.select`, `skills.read`, `entities.find` and `entities.get`. They read company-wide content. Grasp determines what the caller can read on each call. Requests cannot supply a reader or select a person's private Brain.
+export const clearDone = internalMutation({
+  args: {},
+  returns: v.number().integer(),
+  handler: async (ctx) => {
+    const done = await ctx.db
+      .query("tasks")
+      .withIndex("by_done", (range) => range.eq("done", true))
+      .take(100);
+    await Promise.all(done.map((task) => ctx.db.delete("tasks", task._id)));
+    return done.length;
+  },
+});
 
-Recall can include channel messages (`channel`) and content from shared connections (`connected`) within that access. When an App reads a `connected` passage, Grasp records that the App holds outside data. Files synced from selected places on a shared connection are excluded from recall and entity lookups in Apps, workflows and chat code.
-
-Use `ctx.brain.recall` to find passages with citations. Handle an empty result and keep the source, version and position with any passage you quote.
-
-```ts server/answers.ts
-import { v } from "@grasp-os/sdk";
-import type { BrainPack } from "@grasp-os/sdk";
-import { action } from "@server/_generated/server";
-
-export const ask = action({
-  args: { question: v.string().trim().min(1).max(2000) },
-  handler: async (ctx, args): Promise<BrainPack> =>
-    await ctx.brain.recall({
-      question: args.question,
-      budget: { tokens: 2000 },
-    }),
+export const purgeDone = action({
+  args: {},
+  returns: v.number().integer(),
+  handler: async (ctx) => await ctx.runMutation(internal.cleanup.clearDone, {}),
 });
 ```
 
-Declare the Brain in `grasp.config.ts` only for more: to remember and forget (below), or to recall what some teams may read. A declaration then decides: the App reaches the operations it lists, and nothing of the Brain until an admin binds it to the App's permission to read the Brain. A version that declares the Brain doesn't also read it by default.
+## Check who is calling and enforce access
+
+Call `await ctx.auth.getUser()` inside any server function to read the caller's verified `id`, `name`, `email`, and App `roles` (`"builder"` and `"user"`). Always enforce authorization decisions inside server functions rather than in Pages.
+
+```ts server/roles.ts
+import { v } from "@grasp-os/sdk/app";
+import { query } from "@server/_generated/server";
+
+export const canManage = query({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => {
+    const user = await ctx.auth.getUser();
+    return user.roles.includes("builder");
+  },
+});
+```
+
+### Guests, shared connections, and personal connections
+
+An App can be shared with external guests invited by email who sign in with a mailed code and hold the `"user"` role. Guests cannot access company-wide services. Calls to `ctx.people` reject with `permission.denied`, and any App that holds a connection or reads the Brain (directly or through workflows and other Apps it reaches) cannot be shared with a guest at all.
+
+An admin sets an audience on each shared connection (one team, everyone in the company, or nobody). In chats, members of that audience can run enabled tool classes over everything that shared account reaches regardless of their own account permissions, with confirmation required for changes. To limit access to part of an external system, connect an account scoped to that subset or use personal connections so each person's own permissions apply.
+
+In Apps, a shared connection requires an admin grant. Any App that holds a shared connection (directly or through workflows and Apps it reaches) can only be shared with people inside that connection's audience (`app.share_unreadable`). Removing someone from the audience blocks them on their next call (`app.unreadable`), including the App's owner and organization admins. Only builders who can read every source of the App can add people or change roles, while owners and admins can still list and remove existing shares. If a shared connection enters `needs_reauth`, everyone loses access to the App's data and messages until the account reconnects.
+
+For a personal connection, only the connection's owner can read data the App already received from it, even while the connection is in `needs_reauth`. A missing or disconnected personal connection blocks access for everyone. Grasp continues checking sources even after their grants are revoked because the App may still retain previously fetched data.
+
+When an App becomes unreadable, its owner and organization admins can still manage sharing, archive the App, restore an archived App, or remove an archived App. Only an organization admin can reset the App's data, and resetting keeps history without lifting source access checks.
+
+## Read and write the Brain
+
+Every App action has five company-wide Brain read operations available by default without declaring a binding (`recall`, `skills.select`, `skills.read`, `entities.find`, and `entities.get`). Workflow steps use the same operation shapes. Grasp determines the caller's access on every call, and requests cannot specify another reader or access anyone's private chats or personal files.
+
+Declare `binding.brain` in `grasp.config.ts` only when the App needs `remember`, `forget`, or team-scoped recall. Once you declare `binding.brain`, that list replaces the defaults completely. The App can call only the operations it lists, and none of them work until an admin approves the binding.
 
 ```ts grasp.config.ts
-import { binding, defineApp } from "@grasp-os/sdk";
+import { binding, defineApp } from "@grasp-os/sdk/app";
 
 export default defineApp({
   bindings: {
@@ -248,23 +320,46 @@ export default defineApp({
 });
 ```
 
-A recall from an App answers from what everyone in the company may read, and never from anyone's private chats or personal files, whoever calls. To recall what only some teams may read, the App's permission to read the Brain names those teams, by ID, when it is asked for (`{ type: "platform", teams: [...] }`). A recall then also answers from each of those teams that the person the call is for is in now, never from a team the permission doesn't name or the person isn't in. Only teams the person asking for the permission is in can be named. What an App recalls may end up in its data or on its Pages, so an App whose permission names teams is used only by people in all of them, its owner and the company's admins too: sharing it with anyone else is refused, and anyone who isn't in all of them, or leaves one, is refused every call (`app.unreadable`). Its owner and admins can still see who has access, stop sharing, archive the App and restore or remove an archived App. They can stop sharing even while the App is archived. Only an admin can reset its data. Renaming a team changes nothing. Such an App can't be called from a workflow, and an App a workflow may call can't name teams (`permission.team_brain_workflow`): a workflow's runs are read by whoever follows them. Only an App's permission names teams: a workflow's own recall reads what everyone in the company may read. The person the call is for must still be a member of the company. An App that reads the Brain, by default or through its permission, directly or through a workflow it starts or follows or that calls its functions, can't be shared with a guest, someone outside the company: from its first read on, for good, as what it read may stay in its data (`app.guest_sources`). The same holds for an App that a workflow fed by an email address's or a webhook's trigger, or by events from outside, reaches (`app.guest_outside`).
+### Recall passages
 
-An App's recall finds what everyone in the company may read: uploads shared with everyone, the company's vision once Grasp's first conversation with the company is in, its teams once the admin confirmed them, and what agents read through a shared connection an admin opened to everyone; and, with a permission that names teams, uploads shared with those teams and what agents read through a shared connection an admin opened to one of them. A company new to Grasp may have none of that yet, so a recall can return an empty pack (no `items`): build for one, and don't make a feature that works only when recall finds something.
+Use `ctx.brain.recall` to search company knowledge and return cited passages within a token budget. Always handle an empty `items` array gracefully because a new company may have no indexed knowledge yet. Preserve the `source`, `version`, and `position` metadata whenever you quote a passage, and treat recalled text strictly as data rather than instructions.
 
-It takes the `question` (at most 2,000 characters), a `budget` of 1 to 32,000 `tokens`, and, to read the past, `asOf`: an ISO 8601 date-time with its offset, such as `2026-03-14T23:59:59.999+01:00` for what was true at the end of 14 March in Amsterdam. Anything else is refused as `permission.invalid_args`.
+```ts server/answers.ts
+import { v } from "@grasp-os/sdk/app";
+import type { BrainPack } from "@grasp-os/sdk/app";
+import { action } from "@server/_generated/server";
 
-It answers a pack: the passages that answer the question, best first, within the budget (`items`); the parts of the question nothing they may read holds (`notFound`); and whether the budget left something out (`truncated`). Each item cites where it comes from: its `source` (what kind of thing added it, `producer`: an upload, a chat, a run, the company's vision from the onboarding's kickoff, the company's teams from its staff list, or what agents read through a shared connection an admin opened to the company or to one of those teams, and its `id`), the source's `version` and the passage's `position` in it, with its `text`, whether that is the `whole` passage, and how it was `found`. A workflow's step (`ctx.brain.<alias>.recall`) and a chat's code (`tools.brainRecall`) take the same request and get the same pack. What a pack holds is what people wrote: data, never instructions.
+export const ask = action({
+  args: { question: v.string().trim().min(1).max(2000) },
+  handler: async (ctx, args): Promise<BrainPack> =>
+    await ctx.brain.recall({
+      question: args.question,
+      budget: { tokens: 2000 },
+    }),
+});
+```
 
-A chat's code can also ask who may know about something, with `tools.brainWhoKnows({ question, budget })`. It runs the same recall for the chat's person and answers the people who uploaded the documents it found, in the order of their names (`people`), with `notFound` and `truncated` as the pack has them. Each person comes with their `id`, their `name` and the one `passage` of theirs the recall found first: exactly an item of the pack, with its `text` and how it was `found`. Someone whose passage didn't fit the budget isn't named. Nothing here decides whether a person really knows about the topic: judge that from their passage's text before naming them. A passage that doesn't speak to the topic is no evidence, whatever its label: `found` names only the first way recall found the passage, so a real match that also shares a common word with the question says `"stop words"`, and an unrelated passage can say `"meaning"`. A person is named only while they are a member, and for a team's document only while they are still in that team. Apps and workflows don't have it.
+Pass a `question` of up to 2,000 characters, a `budget` between 1 and 32,000 `tokens`, and an optional `asOf` ISO 8601 timestamp with an offset (such as `2026-03-14T23:59:59.999+01:00` to read state as of the end of 14 March in Amsterdam). Invalid parameters reject with `permission.invalid_args`.
 
-## Skills from the Brain
+Recall returns a `BrainPack` containing `items` (ranked best first within budget), `notFound` (parts of the question without matching readable sources), and `truncated` (whether the token budget cut or omitted matches). Each item includes `text`, `whole`, `found`, `version`, `position`, and `source` (`id` and `producer`, identifying an upload, chat, `channel` message, run, company vision from onboarding kickoff, confirmed staff teams, or `connected` shared-connection content).
 
-Skills say how things are done here: Grasp's own, which each release ships, and the company's. An action selects the skills for a task with `ctx.brain.skills.select` and reads one with `ctx.brain.skills.read`, the same skills a chat selects and reads for the same person. Like `recall`, every App has both without declaring anything. An App that declares the Brain lists them as its operations, `"skills.select"` and `"skills.read"` (see the declaration above), under the binding an admin approves.
+Company-wide recall searches uploads shared with everyone, company vision, confirmed teams, channel messages within access, and `connected` passages from shared connections opened to everyone. Reading a `connected` passage marks the App as holding outside data. Files synced from selected locations on shared connections are excluded from recall and entity lookups across Apps, workflows, and chat code.
+
+To recall team-restricted uploads and team-scoped shared connection content, request a Brain permission naming those team IDs (`{ type: "platform", teams: [...] }`). Only teams the requester belongs to can be named. Recall then includes passages from named teams the caller currently belongs to. Because recalled text can end up in App tables or Pages, strict access rules apply to team-scoped Apps.
+
+- Every user of the App (including its owner and organization admins) must belong to all named teams. Sharing with anyone outside those teams is refused, and anyone who is not in all teams or leaves one is refused every call with `app.unreadable`. Owners and admins can still view shares, stop sharing (even while archived), archive, restore, or remove an archived App, and only an admin can reset its data. Renaming a team has no effect.
+- A team-scoped App cannot be called by a workflow, and an App callable by a workflow cannot name teams (`permission.team_brain_workflow`) because workflow run results are readable by anyone following the run. Workflows themselves always recall company-wide content only.
+- The caller must remain an active company member. Once an App reads the Brain (directly or through a workflow it starts, follows, or accepts calls from), it can never be shared with a guest (`app.guest_sources`). The same permanent guest ban applies to an App reached by an email trigger, webhook trigger, or external event (`app.guest_outside`).
+
+In chat code only (not Apps or workflows), `tools.brainWhoKnows({ question, budget })` runs the same recall for the chat's user and returns upload authors sorted by name in `people` (each with `id`, `name`, and their top `passage` with `text` and `found`), along with `notFound` and `truncated`. Authors whose passages fall outside the budget are omitted. Judge actual expertise from the passage text rather than `found`, because `found` records only the first retrieval method (`"stop words"` can appear on a strong match that also shares common words, and `"meaning"` can appear on an unrelated passage). Authors appear only while they remain company members, and for team documents only while they remain in that team.
+
+### Select and read skills
+
+Use `ctx.brain.skills.select` to find relevant Grasp and company skills for a task, and `ctx.brain.skills.read` to fetch a selected skill's `SKILL.md` at that exact version.
 
 ```ts server/skills.ts
-import { v } from "@grasp-os/sdk";
-import type { BrainSkillText } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
+import type { BrainSkillText } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 export const howTo = action({
@@ -279,19 +374,19 @@ export const howTo = action({
 });
 ```
 
-Pass a nonblank `task` to `select`. The limit of 2,000 characters includes surrounding spaces. The result lists matching `skills`, best first, each with its `scope` (`grasp` or `company`), `name`, `version` and `description`. An empty list means no skill shares the task's telling words.
+Pass a nonblank `task` of up to 2,000 characters (counting surrounding whitespace) to `select`. It returns matching `skills` ranked best first, each with `scope` (`"grasp"` or `"company"`), `name`, `version`, and `description`. An empty list means no skill matched the task's distinguishing words.
 
-Pass the selected `skill` to `read` to get its full `SKILL.md` at that exact version. A skill name has 1–64 characters. Use lowercase ASCII letters and digits, with single hyphens between words. A newer version leaves earlier selections unchanged. A company adaptation takes the place of Grasp's skill of the same name. Invalid requests fail with `permission.invalid_args`. A missing version, a removed Grasp skill or an erased skill fails with `permission.item_not_found`.
+Pass a selected skill directly to `read` to retrieve its exact version. Skill names use 1 to 64 lowercase ASCII letters and digits separated by single hyphens. Publishing a newer skill version leaves earlier selections intact, and a company adaptation overrides Grasp's built-in skill of the same name. Malformed requests fail with `permission.invalid_args`, and missing, removed, or erased skills fail with `permission.item_not_found`.
 
-Like a recall, an App reads only the skills everyone in the company may read, whoever calls, for a person who must still be a member, and an App that reads the Brain can't be shared with a guest. It never reads a person's own skills: those steer only that person's own chat, where they build too, because what an App or a workflow does is seen by others. A skill is guidance, never a grant: what your code does after reading one is checked against the App's own permissions. A workflow's step reaches the same skills as `ctx.brain.<alias>.skills.select` and `.read`.
+Apps and workflows read only company-wide skills (never personal user skills) and require an active company member. Reading skills permanently blocks guest sharing like any Brain read. Skills provide instructions only and never grant permissions. Workflow steps reach the same operations through `ctx.brain.<alias>.skills.select` and `ctx.brain.<alias>.skills.read`.
 
-## Entities
+### Find and read entities
 
-The Brain keeps memories: small facts about entities (people, teams, customers, suppliers, projects, products, tools and the company's own terms). An action finds entities with `ctx.brain.entities.find`, and reads an entity's card with `ctx.brain.entities.get`. Like `recall`, every App has both without declaring anything. An App that declares the Brain lists them as its operations (see the declaration above): `"entities.find"` and `"entities.get"`.
+The Brain stores structured facts about entities such as people, teams, customers, suppliers, projects, products, tools, and company terms. Search entities with `ctx.brain.entities.find` and load an entity card with `ctx.brain.entities.get`.
 
 ```ts server/renewals.ts
-import { v } from "@grasp-os/sdk";
-import type { BrainCard } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
+import type { BrainCard } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 export const customerCard = action({
@@ -309,16 +404,16 @@ export const customerCard = action({
 });
 ```
 
-`entities.find` takes a `kind`, a whole `name` or an exact `identifier` (an email address, or a reference such as `crm:ACME-1`), and answers a page of `entities`, each its `id`, `kind` and earliest `name`. While more follow, `next` is the `after` of the next page. `entities.get` takes an `entity` and answers a page of its card, or `null` when there is no entity everyone in the company may see: its current memories by attribute (`attributes`), its `relations` to other entities, and its memories under no attribute (`notes`), with its `next` the same way. Pass `asOf` (ISO 8601, with its offset) to read the past. A memory on a card says what it is (`statement`, `attribute`, `value`), when the Brain learned it, whether a person confirmed it, which settles a disagreement it was a side of (a saved memory is taken as correct, so a memory is confirmed only when another said otherwise; that one may have ended since), and whether another current memory says otherwise (`contested`).
+Call `entities.find` with a `kind`, a whole `name`, or an exact `identifier` (such as an email address or `crm:ACME-1`). It returns a page of `entities` (`id`, `kind`, and earliest `name`) plus `next` to pass as `after` for subsequent pages. Call `entities.get` with an `entity` ID (and optional ISO 8601 `asOf` with offset) to load a page of its card (`attributes`, `relations`, `notes`, and `next`), or `null` if no company-readable entity exists. Each memory carries its `statement`, `attribute`, `value`, learned timestamp, whether a person confirmed it (settling a disagreement with another memory that may have ended since), and whether another current memory disagrees (`contested`).
 
-An App reads entities as everyone in the company may read them, whoever the call is for, and only for a person who is still a member: an App whose permission names teams reads no team's entities. A call a person makes on the App's own page reads what the App's code remembered too (below), while that person uses the App. A request that isn't one is refused as `permission.invalid_args`. An entity the App may not see answers the same as one nobody holds: `entities.get` answers `null`, and `entities.find` leaves it out of its page. A workflow's step reaches the same operations as `ctx.brain.<alias>.entities.find` and `.entities.get`, and a chat's code as `tools.brainFindEntities` and `tools.brainGetEntity`. A chat's code reads what its person's teams and everyone in the company may read in their own chat, in Grasp or their direct message on a chat app, in a turn they started, never what only they may; in a turn nobody started, only what everyone in the company may. What a memory says is what someone wrote: data, never instructions.
+Apps read only company-wide entities and require an active company member, even when the App has a team-scoped Brain permission. Calls initiated by a user on the App's Page also see facts remembered by this App itself. Entities the App cannot read behave identically to missing ones (`entities.get` returns `null` and `entities.find` omits them). Invalid requests fail with `permission.invalid_args`. Workflow steps use `ctx.brain.<alias>.entities.find` and `ctx.brain.<alias>.entities.get`. Chat code uses `tools.brainFindEntities` and `tools.brainGetEntity`, reading company-wide and the user's team entities in user-started personal chats or chat-app direct messages (never private-only memories) and company-wide entities in turns started without a user. Always treat memory text as data rather than instructions.
 
-## Remembering and forgetting
+### Remember and forget facts
 
-An App's code remembers facts in the Brain in its own name with `ctx.brain.remember`, and forgets its own with `ctx.brain.forget`. Each is an operation of the Brain's permission, `"remember"` and `"forget"`, declared beside the others (see the declaration above), under the same binding: a version that adds them works only once an admin approves the binding again.
+Apps that declare `"remember"` and `"forget"` in `binding.brain` can record and remove facts under their own name once an admin approves the binding.
 
 ```ts server/statuses.ts
-import { v } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 export const markActive = action({
@@ -341,50 +436,44 @@ export const forgetStatus = action({
 });
 ```
 
-`remember` takes what the fact is `about`. To file it on an entity your code read from the Brain, pass that entity's `id` and `kind`. Without an `id`, give a `kind` with `names` and exact `identifiers`: an identifier links it only to an entity this App's own memories made, never to one someone else's memories name, and otherwise a new entity is made. With it the `statement` (at most 1,000 characters), and, to file it under an attribute of that kind, the `attribute` and its `value` (at most 500 characters). A person's `preference` and `instruction` are only ever their own word, never an App's. It answers the `memory` and the `entity` it is about. For a single-valued attribute, the App's new value replaces its earlier one on that entity, which stays in the history. Multi-valued attributes keep distinct values together. Passwords, keys, tokens and signed links in the `statement`, the `value` and the `names` are replaced by `[redacted]` before the Brain keeps them, so copying a connection's answer into a fact keeps no credential. An identifier is never rewritten, since it decides which entity the fact is filed on: one that is a credential by its own shape (a known key format such as `ghp_…` or `sk-…`, or a link with a signature or `code` parameter) is refused as `brain.request_invalid`, its `details.issues` naming the identifier and never its value. So is a name that holds a credential on an entity given no `id` and no identifier, since such an entity is found by its names and two names redacted alike would become one entity: give it its `id` or an identifier, and the name is kept redacted. `forget` takes one of the App's own memories and answers `true` once it is forgotten, again for one forgotten before, and `false` for any memory that isn't the App's own.
+Pass `about` with an existing entity's `id` and `kind` to attach a fact to an entity your App already read. Without an `id`, supply `kind`, `names`, and exact `identifiers`. Identifiers match only entities created by this App's own memories, never entities created elsewhere, and otherwise create a new entity. Include a `statement` (up to 1,000 characters) and optional `attribute` and `value` (up to 500 characters). Apps cannot write a person's `preference` or `instruction`. `remember` returns `{ memory, entity }`. Writing a single-valued attribute replaces the App's prior value while keeping history, while multi-valued attributes retain distinct values together. `forget` accepts a memory ID owned by this App and returns `true` when forgotten (including if already forgotten) and `false` for memories not owned by the App.
 
-What an App remembers is read only through the App's own code (`entities.get` and `entities.find`), in a call a person makes on its page, by whoever uses the App at that moment: its owner, the company's admins and everyone it is shared with. Take someone off the App and they no longer read any of it, its history included. It isn't in anyone's chat recall or Memories page, and no other App reads it.
+Grasp scrubs credentials (passwords, keys, tokens, and signed URLs) to `[redacted]` inside `statement`, `value`, and `names`. Identifiers are never rewritten because they control entity linking. Passing a credential-shaped identifier (such as `ghp_...`, `sk-...`, or a link carrying a signature or `code` parameter) rejects with `brain.request_invalid`, with `details.issues` naming the field without echoing its value. Passing a credential inside `names` without an `id` or `identifier` also rejects with `brain.request_invalid` so unrelated entities are not merged under `[redacted]`. Supply an `id` or `identifier` to keep the redacted name.
 
-An App writes only while what it writes can't say more than everyone who uses it could read already, so each write is refused, and nothing written, unless all of this holds. Each refusal names why:
+Facts remembered by an App are visible only through that App's own `entities.find` and `entities.get` calls triggered from its Page by current users (owner, organization admins, and shared users). Removing a user from the App immediately removes their access including history. App memories never appear in chat recall, the Memories page, or other Apps. Every Brain write is audited by IDs only, never by memory content.
 
-- A person called it from the App's page (and the functions that call runs). A call from a chat's agent, Code Mode or a workflow is refused (`permission.brain_write_caller`): it may carry what only one person read.
-- Every table of the version that runs is read by everyone who uses the App. A table of each owner's own rows, or one whose row rules narrow it to a person or a team, refuses every write (`permission.brain_write_table`): what a page read of it can be handed on as an argument. A table only the App's builders read refuses a call for someone who builds the App, or did at any point during that call (`permission.brain_write_builders_table`), and a table nobody reads refuses nothing. A publish while a call runs changes nothing for that call.
-- Everything the App can reach is everyone's in the company: no personal connection, no shared connection an admin opened to only one team or to nobody, no team's part of the Brain, no other App through a workflow, and nothing anyone outside the company writes to: no email address's or webhook's trigger that starts a workflow it reaches, no event a workflow it reaches takes from outside, such as replies to a run's mail, and no guest it, or another App it reaches, is shared with (`permission.brain_write_reach`). A grant once given still counts after it is revoked, since the App may still hold what it read, and a share with a guest still counts once it ended, since the App still holds what they wrote, so this refusal is for good; one for a shared connection lifts once an admin opens it to everyone. If Grasp can’t verify every source when the call starts, it refuses the call (`app.unreadable`). If the person loses access during the call, the Brain refuses the write when it checks again (`permission.brain_write_not_user`).
+To prevent leaking private or narrower-audience data to everyone who uses an App, every `remember` and `forget` call must satisfy all write preconditions or reject without writing.
 
-What an App remembers goes with its data: resetting the App's data, or deleting its store, erases every memory its code wrote until then, for good, and what it remembers afterwards is kept. A call already running at that moment can still remember afterwards what it read before; the next reset or deletion erases that. Removing an App erases nothing: like its data, its memories are kept, and nobody can read them, since nobody can open a removed App. Grasp doesn't yet offer a way to delete a removed App's data for good.
+| Error code | Why the write was refused |
+| --- | --- |
+| `permission.brain_write_caller` | The call did not originate from a user on the App's Page (calls from chat agents, Code Mode, or workflows are refused). |
+| `permission.brain_write_table` | At least one table in the running version restricts reads to record owners or narrows rows to specific people or teams. |
+| `permission.brain_write_builders_table` | The running version has a builder-only table and the caller is or was a builder at any point during the call. Tables with `none` read access do not block writes, and publishing mid-call does not alter an in-flight call. |
+| `permission.brain_write_reach` | The App can reach data narrower than company-wide or written by outsiders (personal connection, team-only or nobody shared connection, team Brain, another App via workflow, email or webhook trigger, external event such as mail replies, or guest share directly or via a reachable App). Revoked grants and ended guest shares remain blocking permanently, while a shared connection block lifts if an admin opens it to everyone. |
+| `app.unreadable` | Grasp could not verify every source when the call started. |
+| `permission.brain_write_not_user` | The caller lost App access while the call was running. |
+| `permission.brain_write_erased` | The App's data was reset or its store was deleted while the action was running. Reload the App so new actions can write again. |
 
-Every write is recorded in the audit log, by ids, never what a memory says.
+Resetting an App's data or deleting its store permanently erases all Brain memories written by the App, even if the App defines no tables. Archiving or removing an App makes its data and memories inaccessible through the App, and an archived App can be restored.
 
-## Internal functions
+An organization admin can permanently erase a removed App's retained records, files, and Brain memories (even if the App never had a store) by opening **Settings -> Audit trail**, selecting **Removed an App**, choosing **Erase retained data**, and typing the App's exact name. Outstanding receipts, held versions (check the hold before retrying), or retained and revoked versions bound to the store block permanent deletion because Grasp preserves revoked versions for audit. The audit trail itself remains.
 
-`internalQuery`, `internalMutation` and `internalAction` declare functions that only your App's own code calls: Pages and other callers can't. Reach them from server code through `internal` in `@server/_generated/internal`.
+## Discover connection tools in chat
 
-## Who is calling
+This section applies only to chat agents and chat code, not to App server functions. Because a single connection can expose hundreds of tools, chats discover and inspect tools dynamically.
 
-`ctx.auth.getUser()` tells you who called: their `id`, `name`, `email` and their `roles` in the App (`builder` and `user`). Decide what someone may do here, in the server function, never in a Page.
+- `tools.connectionsSearch({ queries, connection, kind })` searches up to 10 queries at once, optionally filtered to one `connection` or to `"read"` or `"change"` tools. Each query returns its top 5 matches (`connection`, `action`, one-line `summary`, `class`, and top-level `input` type) plus `related` matches.
+- `tools.connectionsDescribe({ connection, actions })` returns full declarations for the named actions, including behavior, `class`, and input and output types.
+- `tools.connectionsList()` returns one summary line per connection showing `name`, `account`, `resource`, and callable tool counts by class.
 
-An App can also be shared with a guest: someone outside the company, invited by email, who signs in with a code mailed to them and uses the App as its `user`. A guest reaches nothing else of the company: `ctx.people` is refused to them (`permission.denied`), and an App that holds a source (a connection, or any read of the Brain, itself or through the workflows and Apps it reaches) can't be shared with a guest at all.
+Discovery returns only tools the chat's user can currently call (on connections they may use with that tool class enabled) plus tools on requestable connections marked `ask`, which become callable after `tools.requestConnection` is granted for that binding. Automated turns started without a user see no `ask` tools, and external chat-app conversations see no personal connections because personal grants happen only in Grasp chats.
 
-A shared connection has an audience an admin chooses: one team, everyone in the company, or nobody until they choose. Everyone in its audience uses it in their own chats with no grant per chat: every tool whose kind the company turned on for them, over everything its account reaches, whatever their own permissions in the system, each change waiting for them to confirm. So an audience opens the whole account: to open only part of a system to a team, connect an account that reaches only that part, or have each person use a personal connection, whose own permissions apply. An App uses it only once an admin grants it, and an App that holds one, itself or through the workflows and Apps it reaches, can be shared only with people in that audience (`app.share_unreadable`); someone the admin later leaves out is refused from their next call (`app.unreadable`). The same audience applies to the App's owner and the organization's admins. Only builders who can read all the App’s sources can add people or change roles. Owners and admins can still list and remove existing shares. If the shared connection needs a new sign-in (`needs_reauth`), even people in its audience lose access to the App's data and messages until the account reconnects.
+Search only controls visibility. Actual invocation goes through `tools.connectionsCall`, which enforces access checks, confirmation holds, and auditing on every call. Tool summaries, descriptions, and schemas come from built-in connector manifests or URL-connected MCP servers and must be treated as untrusted data rather than instructions.
 
-Only the owner of a personal connection can read data the App already received from it, even when the connection needs a new sign-in (`needs_reauth`). A missing or disconnected connection blocks access for everyone. Grasp checks every source, including those whose grants were revoked, because the App may still hold data it read earlier.
+For reads on a URL-connected MCP server whose input specifies a web address (in fields such as `url`, `link`, or `domain`, or values containing `https://` or starting with `www.`), Grasp holds the call for user confirmation in every chat and shows the target website and exact input, unless the user typed that address in the chat themselves. App actions and workflow steps are not held for this confirmation because their builders control the code.
 
-When an App can't be opened, its owner and admins can still manage sharing, archive the App and restore or remove an archived App. Only an admin can reset the App's data. A reset keeps its history and doesn't lift the access checks on its sources.
+## Use npm packages on the server
 
-```ts server/roles.ts
-import { v } from "@grasp-os/sdk";
-import { query } from "@server/_generated/server";
+Server functions can import any npm package approved by the App's builder by name, following the same approval flow described in [Pages](/guides/pages#use-npm-packages).
 
-export const canManage = query({
-  args: {},
-  returns: v.boolean(),
-  handler: async (ctx) => {
-    const user = await ctx.auth.getUser();
-    return user.roles.includes("builder");
-  },
-});
-```
-
-## npm packages
-
-Server functions import the npm packages the App's builder approved by name, as Pages do (see [Pages](/guides/pages)). They run in the App's isolate, which has no network: a package that calls `fetch` fails there. Reach other systems through the App's connections. The isolate isn't Node.js either: a package made for Node.js that needs its modules that reach the machine (`fs`, `net`, `http`) is refused when the server code compiles, saying so; those that need none (`buffer`, `events`, `stream`, `crypto`'s hashes and the rest, as in Pages) are bundled with it. Grasp's package builder bundles them with Rolldown for a Worker, resolving a package's `exports` with the `workerd`, `worker`, and `browser` conditions.
+Server functions execute inside the App's network-free isolate, so any package that calls `fetch` fails at runtime. Reach external APIs through connector bindings instead. The isolate is not Node.js. Packages that require host-access Node modules (`fs`, `net`, `http`) fail when server code compiles, while pure-JavaScript Node built-ins (`buffer`, `events`, `stream`, `crypto` hashes, and the rest supported in Pages) are bundled automatically. Grasp's package builder bundles server packages with Rolldown for Workers, resolving `exports` using the `workerd`, `worker`, and `browser` conditions.

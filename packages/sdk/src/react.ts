@@ -1,7 +1,10 @@
-// `@grasp-os/sdk/react`: the hooks an App's pages call its functions,
-// files, people and workflows with, and the error their calls reject
-// with. Re-exported by name from @grasp-os/runtime, which implements them;
-// the platform mounts the client they read around every page.
+/**
+ * Call App functions from React pages with the hooks below. Pass a function
+ * reference from `@server/_generated/api`. Grasp supplies the client when it
+ * mounts the page.
+ *
+ * @module
+ */
 
 export {
   GraspError,

@@ -6,7 +6,7 @@ import {
   toolClasses,
 } from "./connect.ts";
 import type { CompanyToolClass, ToolClass } from "./connect.ts";
-import { fromBase64Url, toBase64Url } from "./encoding.ts";
+import { fromBase64Url, sha256Hex, toBase64Url } from "./encoding.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
   connectionIdSchema,
@@ -443,6 +443,105 @@ export const verifyCapability = async (
       claims.origin.context.type === "home");
   if (!matches || (grantless && !claims.readOnly && !heldForPerson)) {
     throw invalid("scope");
+  }
+  return claims;
+};
+
+// Only a search in the actor's personal workspace. The tenant is fixed by
+// the gateway binding and its signing key. Never sign raw query text.
+const webContext = "grasp-os connect.web v1\n";
+const webLifetimeMs = 10_000;
+export const webQueryMaxLength = 500;
+export const webSearchRequestSchema = z.strictObject({
+  actor: identifierSchema,
+  agentId: identifierSchema,
+  workspace: identifierSchema,
+  chat: identifierSchema,
+  policyRevision: identifierSchema,
+  query: z.string().min(1).max(webQueryMaxLength).regex(/\S/u),
+  grant: z.string().min(1),
+});
+export type WebSearchRequest = z.infer<typeof webSearchRequestSchema>;
+type WebSearchInput = Omit<WebSearchRequest, "grant">;
+const webScope = async ({
+  actor,
+  agentId,
+  workspace,
+  chat,
+  policyRevision,
+  query,
+}: WebSearchInput) => ({
+  aud: "connect.web",
+  operation: "web.search",
+  actor,
+  agentId,
+  workspace,
+  chat,
+  policyRevision,
+  digest: await sha256Hex(JSON.stringify({ query })),
+});
+export const signWebGrant = async (
+  secret: string,
+  input: WebSearchInput,
+  now = Date.now()
+): Promise<string> => {
+  const claims = {
+    ...(await webScope(input)),
+    requestId: crypto.randomUUID(),
+    expiresAt: now + webLifetimeMs,
+    deadline: now + webLifetimeMs,
+  };
+  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    await macKey(secret, "sign"),
+    macInput(payload, webContext)
+  );
+  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+};
+
+export const verifyWebGrant = async (
+  keys: readonly string[],
+  input: WebSearchRequest
+) => {
+  const expected = await webScope(input);
+  const parsed = z
+    .strictObject({
+      aud: z.literal(expected.aud),
+      operation: z.literal(expected.operation),
+      actor: identifierSchema,
+      agentId: identifierSchema,
+      workspace: identifierSchema,
+      chat: identifierSchema,
+      policyRevision: identifierSchema,
+      digest: z.literal(expected.digest),
+      requestId: z.uuid(),
+      expiresAt: z.int(),
+      deadline: z.int(),
+    })
+    .safeParse(await readPayload(keys, input.grant, webContext));
+  if (!parsed.success) {
+    throw invalid("malformed");
+  }
+  const claims = parsed.data;
+  if (
+    claims.actor !== input.actor ||
+    claims.agentId !== input.agentId ||
+    claims.workspace !== input.workspace ||
+    claims.chat !== input.chat ||
+    claims.workspace !== `person:${claims.actor}` ||
+    claims.policyRevision !== input.policyRevision
+  ) {
+    throw invalid("scope");
+  }
+  const now = Date.now();
+  if (
+    claims.expiresAt <= now ||
+    claims.expiresAt > now + webLifetimeMs + capabilityClockSkewMs ||
+    claims.deadline > claims.expiresAt ||
+    claims.deadline <= now
+  ) {
+    throw invalid("expired");
   }
   return claims;
 };

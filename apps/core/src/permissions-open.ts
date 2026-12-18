@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { agentNamesOf } from "./agents.ts";
 import { appsFoundBy, appsReadableBy } from "./app-access.ts";
 import type { Member } from "./auth/identity.ts";
-import { connectionOwnersOf } from "./connections.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import { workflowResources } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { listPermissions } from "./permissions.ts";

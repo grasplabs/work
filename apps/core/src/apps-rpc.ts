@@ -24,7 +24,7 @@ import { openAppLink, setAppLink } from "./app-own-links.ts";
 import { setPicture } from "./app-pictures.ts";
 import { AppPreviewRpc } from "./app-preview-rpc.ts";
 import { AppReleasesRpc } from "./app-releases-rpc.ts";
-import { removeApp } from "./app-removal.ts";
+import { eraseRemovedAppData, removeApp } from "./app-removal.ts";
 import { defineDraft, draftDataModel, reviewChanges } from "./app-review.ts";
 import { resetAppData } from "./app-schema.ts";
 import { appAnswerers, updateApp } from "./app-settings.ts";
@@ -220,6 +220,12 @@ export class AppsRpc extends CoreRpcTarget implements AppsApi {
   async remove(app: string): Promise<void> {
     await withPerson(this.#check, async (by) => {
       await removeApp(this.#env, by, app);
+    });
+  }
+
+  async eraseRemovedData(app: string, name: string): Promise<void> {
+    await withPerson(this.#check, async (by) => {
+      await eraseRemovedAppData(this.#env, by, app, name);
     });
   }
 

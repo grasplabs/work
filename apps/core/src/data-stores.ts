@@ -22,20 +22,27 @@ import type {
   StoredRecord,
 } from "@grasp-os/shared/stores";
 import { submissionErrors } from "@grasp-os/shared/submissions";
-import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { requireAppRole, requireNotArchived } from "./app-access.ts";
-import { eraseAppMemories } from "./app-memory-erasure.ts";
+import { eraseResetMemories } from "./app-memory-erasure.ts";
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
-import { appDefaultStores, apps, businessStores } from "./db/core/schema.ts";
+import {
+  appDefaultStores,
+  appReleaseStores,
+  apps,
+  businessStores,
+  sdkReleaseManifests,
+} from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { callObject, inJurisdiction } from "./durable-objects.ts";
 import type { FileReader } from "./file-host.ts";
+import { requireStillAdmin, stillAdminSql } from "./permissions.ts";
 import { recordStoreDeleted, storeClosingMs } from "./store-deletion.ts";
 import type { StoreDeletionMark } from "./store-deletion.ts";
 import type {
@@ -365,9 +372,7 @@ export const appStoreFor = async (
  * its data (app-memory-erasure.ts), whether or not it has a store (an App
  * without tables never gets one, yet may remember): erased first, under
  * one change for this request, so a reset that fails afterwards leaves
- * data without memories, never memories without data. A call already
- * running can still remember afterwards what it read before the reset:
- * the next erasure of the App erases that, not this one.
+ * data without memories, never memories without data.
  */
 export const resetAppStore = async (
   env: Env,
@@ -378,16 +383,11 @@ export const resetAppStore = async (
   }
 ): Promise<StoreId | null> => {
   const actor = by.actor ?? actorOf(by);
-  await eraseAppMemories(env, {
-    app,
-    change: `app-data-reset:${crypto.randomUUID()}`,
-    actor,
-    cause: "data_reset",
-  });
   const { store: knownStore, ...storeReset } = reset;
   const store =
     "store" in reset ? (knownStore ?? null) : await liveStoreOf(env, app);
   if (store === null) {
+    await eraseResetMemories(env, app, actor);
     return null;
   }
   await inJurisdiction(env, env.DATA_STORES)
@@ -450,7 +450,7 @@ const managedBy = async (
   env: Env,
   by: Acting,
   id: string
-): Promise<StoreId> => {
+): Promise<{ store: StoreId; removed: boolean }> => {
   const parsed = storeIdSchema.safeParse(id);
   if (!parsed.success) {
     throw dataErrors.create("data.store_unavailable");
@@ -487,7 +487,7 @@ const managedBy = async (
   if (row === undefined) {
     throw dataErrors.create("data.store_unavailable");
   }
-  return parsed.data;
+  return { store: parsed.data, removed: app.removed };
 };
 
 /**
@@ -514,7 +514,8 @@ const markClosing = async (
   env: Env,
   id: StoreId,
   owner: string,
-  now: Date
+  now: Date,
+  whileAllowed?: SQL
 ): Promise<boolean> => {
   const marked = await drizzle(env.DB)
     .update(businessStores)
@@ -530,6 +531,7 @@ const markClosing = async (
             new Date(now.getTime() - storeClosingMs)
           )
         ),
+        whileAllowed,
         sql`NOT ${boundSql(id)}`
       )
     )
@@ -537,14 +539,18 @@ const markClosing = async (
   return marked[0]?.owner === owner;
 };
 
-/** Whether some sealed release is bound to store `id`. */
-const boundToRelease = async (env: Env, id: StoreId): Promise<boolean> => {
-  const row = await drizzle(env.DB)
-    .select({ one: sql`1` })
-    .from(businessStores)
-    .where(and(eq(businessStores.id, id), boundSql(id)))
+/** Explain a refused deletion, with a permanent blocker first. The
+ * closing write itself still checks every binding, even a missing seal. */
+const blockingRelease = async (env: Env, id: StoreId) => {
+  const { appId, version, storeId } = appReleaseStores;
+  const seal = sdkReleaseManifests;
+  return await drizzle(env.DB)
+    .select({ version, revokedAt: seal.revokedAt })
+    .from(appReleaseStores)
+    .leftJoin(seal, and(eq(seal.appId, appId), eq(seal.version, version)))
+    .where(eq(storeId, id))
+    .orderBy(desc(seal.revokedAt), desc(version))
     .get();
-  return row !== undefined;
 };
 
 /**
@@ -563,22 +569,33 @@ export const deleteStore = async (
   by: Acting,
   id: string
 ): Promise<void> => {
-  const store = await managedBy(env, by, id);
+  const { store, removed } = await managedBy(env, by, id);
   const actor = by.actor ?? actorOf(by);
   // Marked closing first, by this deletion alone, before its object is
   // touched: refused while any sealed release binds it, or while
   // another deletion holds the mark (it alone closes the store, or clears
   // the mark if its close is refused).
   const owner = crypto.randomUUID();
-  if (!(await markClosing(env, store, owner, new Date()))) {
-    const reason = (await boundToRelease(env, store))
-      ? "data.store_bound"
-      : "data.store_closing";
+  // A removed App has no builders. Check the admin again in the write
+  // that authorizes its permanent deletion, even on a cached session.
+  const allowed = removed ? stillAdminSql(env, by) : undefined;
+  if (!(await markClosing(env, store, owner, new Date(), allowed))) {
+    if (removed) {
+      await requireStillAdmin(env, by);
+    }
+    const binding = await blockingRelease(env, store);
+    const reason = binding ? "data.store_bound" : "data.store_closing";
     const db = drizzle(env.DB);
     await auditedBatch(env, db, [
       outboxed(db, storeEntry(by, "store.delete_refused", store, { reason })),
     ]);
-    throw dataErrors.create(reason);
+    throw dataErrors.create(
+      reason,
+      binding && {
+        version: binding.version,
+        revoked: binding.revokedAt !== null,
+      }
+    );
   }
   let mark: StoreDeletionMark;
   try {

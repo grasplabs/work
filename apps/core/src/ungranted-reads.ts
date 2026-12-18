@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { teamsOf } from "./auth/identity.ts";
 import { offeredToChat } from "./chat-connections.ts";
 import { audiencesRead } from "./connection-audiences.ts";
-import { connectionOwnersOf } from "./connections.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import { readsOnly } from "./tool-classes.ts";
 
 // What the chat's agent uses with no request and no grant (GRA-2203,

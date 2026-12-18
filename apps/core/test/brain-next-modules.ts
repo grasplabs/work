@@ -142,6 +142,8 @@ export const brainModules = {
   // store is deleted or its data reset (GRA-1883), and hands on only the
   // count it answers, in that erasure's audit event.
   "apps/core/src/app-memory-erasure.ts": "core",
+  // Reads only the App writer's erasure stamp, never exposed to its code.
+  "apps/core/src/app-functions.ts": "core",
   // An App's code remembering and forgetting (GRA-1883): its own
   // surface, each export probed through real Apps that remember.
   "apps/core/src/brain-app-writes.ts": "appWrites",

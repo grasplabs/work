@@ -14,6 +14,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { logoOf } from "../../connections/saved-logos.ts";
 import { layoutOf } from "./canvas-layout.ts";
 import { catalogOf } from "./step-app.tsx";
 import { WorkflowCanvas } from "./workflow-canvas.tsx";
@@ -709,6 +710,7 @@ describe("a workflow's canvas", () => {
 
   it("shows the app a step acts in by its logo and in its line, the product's own mark, else the logo the web app ships or core serves once it has loaded, else the step's kind, as for a step whose app isn't known", async () => {
     const madeFromUrl = `mcp_${"0".repeat(32)}`;
+    const broken = `mcp_${"1".repeat(32)}`;
     await drawn(
       {
         tasks: [
@@ -725,7 +727,7 @@ describe("a workflow's canvas", () => {
           calling("broken", {
             kind: "connection",
             source: "connector",
-            id: "trello",
+            id: broken,
           }),
           calling("outside", {
             kind: "connection",
@@ -747,20 +749,10 @@ describe("a workflow's canvas", () => {
         ],
       },
       [
-        entry(
-          "connector",
-          madeFromUrl,
-          "Ledger",
-          catalogLogoUrl("connector", madeFromUrl)
-        ),
+        entry("connector", madeFromUrl, "Ledger", catalogLogoUrl(madeFromUrl)),
         // A built-in: the web app ships its logo, core serves none.
         entry("connector", "miro", "Miro", null),
-        entry(
-          "connector",
-          "trello",
-          "Trello",
-          catalogLogoUrl("connector", "trello")
-        ),
+        entry("connector", broken, "Trello", catalogLogoUrl(broken)),
         // A logo from anywhere but core's own route is never shown.
         entry("connector", "asana", "Asana", "https://logos.example/asana.png"),
         entry("native", "microsoft", "Microsoft 365", null),
@@ -770,11 +762,12 @@ describe("a workflow's canvas", () => {
     const saved = card("saved").querySelector("img")?.getAttribute("src");
     await act(async () => {
       card("served").querySelector("img")?.dispatchEvent(new Event("load"));
+      card("own").querySelector("img")?.dispatchEvent(new Event("load"));
       card("broken").querySelector("img")?.dispatchEvent(new Event("error"));
       await Promise.resolve();
     });
 
-    expect(saved).toMatch(/\/built-in-logos\/miro\.png/u);
+    expect(saved).toMatch(/\/connectors\/miro\/logo\.png/u);
     expect({
       // What a screen reader hears of each card: its name, then its line.
       names: ["served", "own", "unlisted", "unknown", "notes"].map((id) =>
@@ -810,7 +803,7 @@ describe("a workflow's canvas", () => {
       },
       // One that doesn't load: never a broken image, the kind's icon.
       broken: {
-        image: "/api/catalog/logos/connector/trello",
+        image: `/api/catalog/logos/connector/${broken}`,
         imageShown: false,
         brandMark: false,
         kindIcon: true,
@@ -821,7 +814,12 @@ describe("a workflow's canvas", () => {
         brandMark: false,
         kindIcon: true,
       },
-      own: { image: null, imageShown: false, brandMark: true, kindIcon: false },
+      own: {
+        image: logoOf("microsoft", null),
+        imageShown: true,
+        brandMark: false,
+        kindIcon: false,
+      },
       unlisted: {
         image: null,
         imageShown: false,

@@ -55,14 +55,14 @@ export const notesSpec = (): AppSpec => ({
 export const notesFiles = (label = "Notes"): TestApp =>
   testApp(notesSpec(), {
     "values.ts": `// ${label}
-import { v } from "@grasp-os/sdk";
+import { v } from "@grasp-os/sdk/app";
 
 export const noteFields = {
   title: v.string().trim().min(1).max(200),
   body: v.string().max(100_000).default(""),
 };
 `,
-    "server/notes.ts": `import { v } from "@grasp-os/sdk";
+    "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
 import { internal } from "@server/_generated/internal";
 import { action, doc, internalQuery, mutation, query } from "@server/_generated/server";
 import { noteFields } from "../values.ts";
@@ -136,7 +136,7 @@ export const tablelessFiles = (): TestApp =>
   testApp(
     { tables: {} },
     {
-      "server/hello.ts": `import { v } from "@grasp-os/sdk";
+      "server/hello.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 export const hello = query({ args: {}, returns: v.string(), handler: () => "hello" });
 `,
@@ -595,7 +595,7 @@ export const platformModules = [
   "@grasp-os/runtime/forms",
   "@grasp-os/sdk/client",
   "@grasp-os/sdk/host",
-  "@grasp-os/sdk/src/index.ts",
+  "@grasp-os/sdk/src/app.ts",
   "@grasp-os/sdk/",
   "@grasp-os/runtime",
   "@grasp-os/app-kit/../runtime/host",
@@ -653,13 +653,13 @@ export const errorsOf = (built: object): string[] =>
     .diagnostics.filter(({ severity }) => severity === "error")
     .map(({ message }) => message);
 
-/** Types a page may name that its values may not: only `{ v }` is the SDK root's. */
+/** Types a page may name that its values may not: the App SDK only supplies `v` at runtime. */
 export const pageTypes =
-  'import type { FunctionReturn } from "@grasp-os/sdk";\nimport type { ReactNode } from "react";\nexport type Shown = FunctionReturn<never> | ReactNode;';
+  'import type { FunctionReturn } from "@grasp-os/sdk/app";\nimport type { ReactNode } from "react";\nexport type Shown = FunctionReturn<never> | ReactNode;';
 
 /** Types other App code may name from a module its values may not reach. */
 export const codeTypes =
-  'import type { Doc } from "@grasp-os/sdk/server";\nexport type Stored = Doc<never>;';
+  'import type { Doc } from "@grasp-os/sdk/app/server";\nexport type Stored = Doc<never>;';
 
 /** Each kind of App file, the build that reads it, and what it holds besides. */
 export const targets = {

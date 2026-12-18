@@ -16,6 +16,7 @@ import {
   returnedOf,
   says,
 } from "./agent-chat.ts";
+import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -195,6 +196,7 @@ describe("a chat's tool search", setUpTime, () => {
       codeStep(
         `const [found] = await tools.connectionsSearch({ queries: ["send mail"] });
           const send = found.matches.find(({ action }) => action === "users.sendMail");
+          await tools.connectionsDescribe({ connection: "PRIVATE_GUESS", actions: ["users.sendMail"] });
           const declared = await tools.connectionsDescribe({ connection: ${JSON.stringify(outlook.id)}, actions: ["users.sendMail"] });
           return { send, declared: declared.split("\\n") };`
       ),
@@ -217,6 +219,18 @@ describe("a chat's tool search", setUpTime, () => {
         declared: z.array(z.string()),
       })
       .parse(returnedOf(result?.text));
+    const events = await allEvents();
+    const described = events.filter(
+      ({ action, detail }) =>
+        action === "agent.call" &&
+        detail.chat === chat.chat.id &&
+        detail.method === "connections.describe"
+    );
+    expect(described.map(({ detail }) => detail.connection)).toStrictEqual([
+      null,
+      outlook.id,
+      outlook.id,
+    ]);
     expect({
       connection: send.connection,
       summarised: send.summary !== "",

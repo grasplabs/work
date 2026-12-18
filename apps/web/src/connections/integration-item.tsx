@@ -24,9 +24,13 @@ import { useState } from "react";
 
 import { canReconnect, ConnectDialog } from "./connect-dialog.tsx";
 import { descriptionOf } from "./descriptions.ts";
-import { isNotOffered, useNotOfferedTip } from "./integration-facts.ts";
+import {
+  categoryOf,
+  isNotOffered,
+  useNotOfferedTip,
+} from "./integration-facts.ts";
 import type { Integration } from "./integrations.ts";
-import { kindOf, stateOf } from "./integrations.ts";
+import { stateOf } from "./integrations.ts";
 import { ProviderMark } from "./provider-mark.tsx";
 import { UsedBy } from "./workflows-using.tsx";
 import type { ConnectionUses } from "./workflows-using.tsx";
@@ -142,7 +146,7 @@ export const IntegrationItem = ({
 }) => {
   const notOffered = isNotOffered(integration);
   const notOfferedTip = useNotOfferedTip(identity);
-  const kind = kindOf(integration);
+  const kind = categoryOf(integration);
   const details =
     kind === undefined && uses === undefined ? null : (
       <>

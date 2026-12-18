@@ -333,7 +333,7 @@ const withoutTables = (): TestApp =>
   testApp(
     { bindings: ["binding.model({ maxOutputTokens: 100 })"] },
     {
-      "server/notes.ts": `import { v } from "@grasp-os/sdk";
+      "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const titles = query({
@@ -675,7 +675,7 @@ const categoryMigration = (
   fromSchema: string,
   toSchema: string,
   handler: string
-): string => `import { defineMigration, v } from "@grasp-os/sdk";
+): string => `import { defineMigration, v } from "@grasp-os/sdk/app";
 
 export default defineMigration({
   name: "derive-category",

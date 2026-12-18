@@ -294,8 +294,8 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
         [
           4,
           "addTable,addField,addBinding,addField",
-          "invoices,invoices,,payments",
-          ",,people,",
+          undefined,
+          undefined,
           false,
         ],
         [
@@ -305,12 +305,12 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
           null,
           true,
         ],
-        // Whole names as far as they fit, the cut marked; `changes` says how many.
+        // Even long batches record only operation names on refusal.
         [
           8,
           Array.from({ length: 8 }, () => "addField").join(","),
-          `${ledgers.slice(0, 6).join(",")},…`,
-          null,
+          undefined,
+          undefined,
           false,
         ],
       ],

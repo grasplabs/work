@@ -33,7 +33,7 @@ export const deepFiles: TestApp = testApp(
     },
   },
   {
-    "server/deep.ts": `import { v } from "@grasp-os/sdk";
+    "server/deep.ts": `import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 
 const nested = (): unknown => {

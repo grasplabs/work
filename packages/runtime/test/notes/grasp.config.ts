@@ -1,4 +1,4 @@
-import { defineApp, binding, v } from "@grasp-os/sdk";
+import { defineApp, binding, v } from "@grasp-os/sdk/app";
 
 export const files = binding.files({
   operations: ["upload", "read", "attach"],

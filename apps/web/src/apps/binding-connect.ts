@@ -19,7 +19,7 @@ import type {
 } from "@grasp-os/shared/permissions";
 
 import { grantReviewed } from "../activity/pending.tsx";
-import { brands, isBrand } from "../connections/brands.ts";
+import { brands, isBrand, suiteByServer } from "../connections/brands.ts";
 import { integrationKey } from "../connections/integrations.ts";
 import { timeoutMs, withTimeout } from "../core.ts";
 import type { Session } from "../core.ts";
@@ -68,14 +68,6 @@ export interface ConnectorDisplay {
   label: string;
   logo: string | null;
 }
-
-/** Native suite contract prefixes whose provider IDs differ from their connector names. */
-const suiteByServer: Readonly<
-  Record<string, { provider: string; label: string }>
-> = {
-  "google-workspace": { provider: "google", label: "Google Workspace" },
-  "microsoft-365": { provider: "microsoft", label: "Microsoft 365" },
-};
 
 const clientConnectorPattern = /^cc_[0-9a-f]{32}$/u;
 
@@ -133,9 +125,7 @@ export const parseConnectorContract = (
       integrationKey: integrationKey("connector", rest),
     };
   }
-  const suite = Object.hasOwn(suiteByServer, head)
-    ? suiteByServer[head]
-    : undefined;
+  const suite = suiteByServer.get(head);
   const provider = suite?.provider ?? head;
   const label = suite?.label ?? humanizeSlug(provider);
   return {

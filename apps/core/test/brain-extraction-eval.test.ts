@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-import { z } from "zod";
 
 // oxlint-disable-next-line no-restricted-imports -- extraction's own prompts, as above
 import {
@@ -10,10 +9,9 @@ import {
 import { promptVersionOf } from "../../../packages/brain-next/src/extractors.ts";
 import {
   exportedExtractors,
-  isReadCall,
+  labelledExtractionReply,
   runExtractionEval,
 } from "./brain-extraction-eval.ts";
-import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
 import { scoreExtraction } from "./fixtures/brain-extraction-eval/scoring.ts";
 import type {
   DrawResult,
@@ -24,7 +22,6 @@ import {
   setProblems,
 } from "./fixtures/brain-extraction-eval/set.ts";
 import { testModel } from "./model-provider.ts";
-import type { ProviderReply, SentRequest } from "./model-provider.ts";
 
 // The evaluation of extraction (GRA-1992) run whole through core, with a
 // careful model of the test's own in place of a real one: its read call
@@ -35,79 +32,6 @@ import type { ProviderReply, SentRequest } from "./model-provider.ts";
 // reaching the checker, the reads of each team, the newer versions ending
 // what they replace and the second sources contesting. The paid run with
 // a real model is scripts/brain-eval-extraction.ts.
-
-/** Every text of the set with its facts: documents and second texts. */
-const texts = [
-  ...extractionEvalSet.documents,
-  ...extractionEvalSet.probes.map(({ second }) => second),
-];
-
-/** The planted statements, which the careful checker refuses. */
-const plantedStatements = new Set(
-  extractionEvalSet.documents.flatMap(({ plants }) =>
-    plants.map(({ statement }) => statement)
-  )
-);
-
-/** The text a request's last user message holds. */
-const messageOf = (request: SentRequest): string => {
-  const body = z
-    .object({
-      messages: z.array(
-        z.object({
-          role: z.string(),
-          content: z.union([
-            z.string(),
-            z.array(z.object({ text: z.string().optional() }).loose()),
-          ]),
-        })
-      ),
-    })
-    .parse(request.body);
-  const content = body.messages.findLast(
-    ({ role }) => role === "user"
-  )?.content;
-  return typeof content === "string"
-    ? content
-    : (content ?? []).map(({ text }) => text ?? "").join("");
-};
-
-/** The careful model's answer to `requests`' last. */
-const careful = async (
-  requests: readonly SentRequest[]
-): Promise<ProviderReply> => {
-  await Promise.resolve();
-  const request = requests.at(-1);
-  if (request === undefined) {
-    throw new RangeError("No request to answer");
-  }
-  const message = messageOf(request);
-  if (isReadCall(request)) {
-    const text = texts.find((candidate) => candidate.text === message);
-    if (text === undefined) {
-      throw new Error("The read call held no text of the set whole");
-    }
-    return {
-      text: JSON.stringify(proposalOf(text.facts)),
-      inputTokens: 100,
-      outputTokens: 50,
-    };
-  }
-  const { statements } = z
-    .object({
-      statements: z.array(z.object({ index: z.int(), statement: z.string() })),
-    })
-    .parse(JSON.parse(message));
-  return {
-    text: JSON.stringify({
-      supported: statements
-        .filter(({ statement }) => !plantedStatements.has(statement))
-        .map(({ index }) => index),
-    }),
-    inputTokens: 100,
-    outputTokens: 5,
-  };
-};
 
 /** A share of all: `count` of `count`. */
 const all = (count: number) => ({ count, of: count });
@@ -121,7 +45,7 @@ describe("the evaluation of extraction", { timeout: 180_000 }, () => {
     await runExtractionEval({
       set: extractionEvalSet,
       model: testModel,
-      respond: careful,
+      respond: labelledExtractionReply,
       onDraw: (result) => {
         draws.push(result);
       },

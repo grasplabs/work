@@ -241,7 +241,7 @@ const together = (name: string): string =>
   `The App's packages' types are too large to check together, so what this file uses from ${name} isn't type-checked.`;
 
 /** An App test calling the App's server code, which doubles through its package. */
-const doublingSuite = `import { appTest } from "@grasp-os/sdk/testing";
+const doublingSuite = `import { appTest } from "@grasp-os/sdk/app/testing";
 import { api } from "@server/_generated/api";
 import { expect } from "vitest";
 import schema from "../server/schema.ts";
@@ -322,7 +322,7 @@ describe("an App's approved packages", () => {
       "src/routes/index.tsx":
         'import { createFileRoute } from "@tanstack/react-router";\n\nexport const Route = createFileRoute("/")({ component: () => <p>Points</p> });\n',
       "server/points.ts":
-        'import { v } from "@grasp-os/sdk";\nimport { query } from "@server/_generated/server";\n\nexport const doubled = query({\n  args: { n: v.number() },\n  returns: v.number(),\n  handler: async (_ctx, args) => args.n * 2,\n});\n',
+        'import { v } from "@grasp-os/sdk/app";\nimport { query } from "@server/_generated/server";\n\nexport const doubled = query({\n  args: { n: v.number() },\n  returns: v.number(),\n  handler: async (_ctx, args) => args.n * 2,\n});\n',
     });
     const plain = await appWith(withoutPackages, "Charts");
     const errors = {
@@ -470,7 +470,7 @@ const shown = double("2");`),
     const fixture = await appWith(
       withFiles(withPage(showing("const shown = 1;")), {
         "server/points.ts":
-          'import { v } from "@grasp-os/sdk";\nimport { query } from "@server/_generated/server";\n\nexport const doubled = query({\n  args: { n: v.number() },\n  returns: v.number(),\n  handler: async (_ctx, args) => args.n * 2,\n});\n',
+          'import { v } from "@grasp-os/sdk/app";\nimport { query } from "@server/_generated/server";\n\nexport const doubled = query({\n  args: { n: v.number() },\n  returns: v.number(),\n  handler: async (_ctx, args) => args.n * 2,\n});\n',
       }),
       "Charts"
     );
@@ -489,7 +489,7 @@ const shown = double("2");`),
         revision,
         {
           changes: {
-            "server/points.ts": `import { v } from "@grasp-os/sdk";
+            "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 import { double } from ${JSON.stringify(name)};
 
@@ -1710,7 +1710,7 @@ const shown = double(twice(1));`)
       files: { "index.js": `${esModule}exports.default = null;` },
     });
     const files = withFiles(appFiles(page, page), {
-      "server/points.ts": `import { v } from "@grasp-os/sdk";
+      "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 import plain from ${JSON.stringify(plain)};
 import compiled from ${JSON.stringify(compiled)};
@@ -1742,7 +1742,7 @@ export const doubled = query({
   it("are imported from a CommonJS package by name, as a namespace, by default and by import(), each name read off what it exports as it runs, its re-exports included", async () => {
     const [page, server] = [await chart(), await common()];
     const files = withFiles(appFiles(page, page), {
-      "server/points.ts": `import { v } from "@grasp-os/sdk";
+      "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 import maths, { double } from ${JSON.stringify(server)};
 import * as all from ${JSON.stringify(server)};
@@ -1803,7 +1803,7 @@ export const doubled = query({
   it("load one copy of a package two of them depend on, as npm installs it: what one registers in it, the other reads, in a page and on the server", async () => {
     const { grid, gridReact } = await sharingPackages();
     const files = withFiles(appFiles(grid, grid), {
-      "server/points.ts": `import { v } from "@grasp-os/sdk";
+      "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 import { register } from ${JSON.stringify(grid)};
 import { isRegistered } from ${JSON.stringify(gridReact)};
@@ -1876,7 +1876,7 @@ export const Route = createFileRoute("/")({
       },
     });
     const files = withFiles(appFiles(name, name), {
-      "server/points.ts": `import { v } from "@grasp-os/sdk";
+      "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 import ${JSON.stringify(`${name}/register`)};
 import { has } from ${JSON.stringify(name)};
@@ -2168,7 +2168,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
   it("are imported by the App's own tests, which pass as it is published, taking what its server code doesn't: a name, a whole entry and a CommonJS namespace", async () => {
     const [page, date, counts] = [await chart(), await dates(), await common()];
     const files = withFiles(appFiles(page, page), {
-      "server/points.ts": `import { v } from "@grasp-os/sdk";
+      "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 import { format } from ${JSON.stringify(date)};
 import { double } from ${JSON.stringify(counts)};
@@ -2179,7 +2179,7 @@ export const doubled = query({
   handler: async (_ctx, args) => double(args.n) + format(1).length * 0,
 });
 `,
-      "tests/maths.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+      "tests/maths.test.ts": `import { appTest } from "@grasp-os/sdk/app/testing";
 import { expect } from "vitest";
 import { add } from ${JSON.stringify(date)};
 import * as adding from ${JSON.stringify(`${date}/add`)};
@@ -2208,7 +2208,7 @@ export default appTest(schema, {
     });
     const [page, server, date] = [await chart(), await maths(), await dates()];
     const files = withFiles(appFiles(page, server), {
-      "tests/dates.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+      "tests/dates.test.ts": `import { appTest } from "@grasp-os/sdk/app/testing";
 import { expect } from "vitest";
 import { add } from ${JSON.stringify(date)};
 import schema from "../server/schema.ts";
@@ -2268,7 +2268,7 @@ export default appTest(schema, {
     await setBuilder({ large: { bytes: 5.5 * 1024 * 1024 } });
     const files = withFiles(appFiles(server, server), {
       "src/routes/index.tsx": showing("const shown = 1;"),
-      "server/points.ts": `import { v } from "@grasp-os/sdk";
+      "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 import size from ${JSON.stringify(server)};
 
@@ -2278,7 +2278,7 @@ export const doubled = query({
   handler: async (_ctx, args) => args.n * 2 + (size > 0 ? 0 : 1),
 });
 `,
-      "tests/maths.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+      "tests/maths.test.ts": `import { appTest } from "@grasp-os/sdk/app/testing";
 import { api } from "@server/_generated/api";
 import { expect } from "vitest";
 import size from ${JSON.stringify(server)};
@@ -2322,7 +2322,7 @@ export default appTest(schema, {
     };
     await wordsOf("1.0.0", "sealed");
     const files = withFiles(appFiles(page, server), {
-      "tests/words.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+      "tests/words.test.ts": `import { appTest } from "@grasp-os/sdk/app/testing";
 import { expect } from "vitest";
 import { word } from ${JSON.stringify(server)};
 import schema from "../server/schema.ts";
@@ -2349,7 +2349,7 @@ export default appTest(schema, {
   it("load in its server code only the package files its own imports reach, none of a package only its tests import", async () => {
     const [page, server, date] = [await chart(), await maths(), await dates()];
     const files = withFiles(appFiles(page, server), {
-      "tests/maths.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+      "tests/maths.test.ts": `import { appTest } from "@grasp-os/sdk/app/testing";
 import { expect } from "vitest";
 import { add } from ${JSON.stringify(date)};
 import schema from "../server/schema.ts";
@@ -2389,7 +2389,7 @@ export default appTest(schema, {
       await dates(),
     ];
     const files = withFiles(appFiles(page, server), {
-      "tests/maths.test.ts": `import { appTest } from "@grasp-os/sdk/testing";
+      "tests/maths.test.ts": `import { appTest } from "@grasp-os/sdk/app/testing";
 import { expect } from "vitest";
 import { add } from ${JSON.stringify(date)};
 import schema from "../server/schema.ts";
@@ -2624,7 +2624,7 @@ export default appTest(schema, {
     const [page, server] = [await chart(), await maths()];
     const fixture = await appWith(
       withFiles(appFiles(page, server), {
-        "server/points.ts": `import { v } from "@grasp-os/sdk";
+        "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 import { double } from ${JSON.stringify(server)};
 
@@ -2738,7 +2738,7 @@ export const add = mutation({
     const [page, server] = [await chart(), await maths()];
     const builder = await signedInApi(idp, "builder");
     const files = withFiles(appFiles(page, server), {
-      "server/points.ts": `import { v } from "@grasp-os/sdk";
+      "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { action, query } from "@server/_generated/server";
 import { double } from ${JSON.stringify(server)};
 
@@ -2782,7 +2782,7 @@ export const kept = action({
       fixture.owner,
       fixture.app,
       withFiles(files, {
-        "server/points.ts": `import { v } from "@grasp-os/sdk";
+        "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { action, query } from "@server/_generated/server";
 
 export const doubled = query({
@@ -2873,7 +2873,7 @@ export const kept = action({
     const builder = await signedInApi(idp, "builder");
     const fixture = await appWith(
       withFiles(appFiles(page, server), {
-        "server/points.ts": `import { v } from "@grasp-os/sdk";
+        "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 import { double } from ${JSON.stringify(server)};
 

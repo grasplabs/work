@@ -323,15 +323,18 @@ const auditDetail = ({
   const { type: objectType, ...ids } =
     object.type === "platform" ? { type: object.type } : object;
   const { subjectType, subjectId } = subjectColumns(subject);
+  // A chat's private request can contain Brain text in the binding and
+  // resource as well as the reason. Keep only the verified identifiers.
+  const target: Record<string, AuditDetailValue> =
+    chat !== null && object.type === "connection"
+      ? { connectionId: object.connectionId }
+      : { ...ids, binding };
   return {
     subjectType,
     subjectId,
     objectType,
-    ...ids,
+    ...target,
     actions: actions.join(" "),
-    binding,
-    // A chat's own permission: which chat, as its person's other events
-    // name it.
     ...(chat === null
       ? {}
       : { workspace: chat.workspaceId, chat: chat.chatId }),
@@ -374,8 +377,10 @@ export const changeEntry = (
  * the very update that grants or revokes, so an admin demoted or removed
  * after their session was checked changes nothing.
  */
-export const stillAdminSql = (env: Pick<Env, "SIGN_IN">, by: Identity): SQL =>
-  activeMember(env, by.userId, ["admin"]);
+export const stillAdminSql = (
+  env: Pick<Env, "SIGN_IN">,
+  by: Pick<Identity, "userId">
+): SQL => activeMember(env, by.userId, ["admin"]);
 
 /**
  * After a grant or revoke changed nothing: refuses with `role.forbidden`
@@ -383,7 +388,7 @@ export const stillAdminSql = (env: Pick<Env, "SIGN_IN">, by: Identity): SQL =>
  */
 export const requireStillAdmin = async (
   env: Env,
-  by: Identity
+  by: Pick<Identity, "userId">
 ): Promise<void> => {
   const row = await drizzle(env.DB).get<{ admin: number }>(
     sql`SELECT ${stillAdminSql(env, by)} AS admin`
@@ -753,7 +758,7 @@ const auditDetailSql = sql`json_patch(
   CASE ${permissions.objectType}
     WHEN 'connection' THEN json_patch(
       json_object('connectionId', ${permissions.objectId}),
-      CASE WHEN ${permissions.resource} IS NULL THEN '{}' ELSE json_object('resource', ${permissions.resource}) END
+      CASE WHEN ${permissions.chatId} IS NOT NULL OR ${permissions.resource} IS NULL THEN '{}' ELSE json_object('resource', ${permissions.resource}) END
     )
     WHEN 'app' THEN json_patch(
       json_object('appId', ${permissions.objectId}),
@@ -788,7 +793,7 @@ const revokedWhere = (
     'detail', json_set(
       ${auditDetailSql},
       '$.actions', ${joined(permissions.actions)},
-      '$.binding', ${permissions.binding}
+      '$.binding', CASE WHEN ${permissions.chatId} IS NULL THEN ${permissions.binding} END
     )
   )`;
   return [

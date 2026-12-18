@@ -168,6 +168,7 @@ describe("an App's chat in Plan mode", { timeout: 120_000 }, () => {
           "searchFiles",
           "show_thinking",
           "skillsRead",
+          "skillsSelect",
           "writeAppPlan",
         ].join(","),
       ],

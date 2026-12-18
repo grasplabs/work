@@ -437,7 +437,7 @@ describe("type-checking a workflow's expressions", () => {
 // The SDK's types that the expressions' scope and module write as text
 // (@grasp-os/workflow-schema's expression-scope.ts, `sdkValueTypes`),
 // each held to the SDK's own declaration, as the generated module's
-// check reads it (`@grasp-os/sdk` and `@grasp-os/sdk/workflow` in the
+// check reads it (`@grasp-os/sdk/app` and `@grasp-os/sdk/workflow` in the
 // release's kit): the same type exactly, so a copy that drifts, a
 // `readonly` included, fails whichever side changed.
 
@@ -472,7 +472,7 @@ const pairs: Record<string, readonly [string, string]> = {
 };
 
 /** The module's start: the SDK's types, the text ones and the comparison. */
-const sameHeader = `import type { FileValue, Id, JsonValue, MoneyValue, ScheduleValue } from "@grasp-os/sdk";
+const sameHeader = `import type { FileValue, Id, JsonValue, MoneyValue, ScheduleValue } from "@grasp-os/sdk/app";
 import type { BrainActions, BrainEntity, BrainMemory, CaughtError, Decision, EventWait, FilesActions, RunFile } from "@grasp-os/sdk/workflow";
 import type * as Text from "./values.ts";
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
@@ -510,7 +510,10 @@ describe(
           },
           // As the expressions are checked: no DOM, and the SDK's modules
           // the header imports.
-          serverTarget({}, new Set(["@grasp-os/sdk", "@grasp-os/sdk/workflow"]))
+          serverTarget(
+            {},
+            new Set(["@grasp-os/sdk/app", "@grasp-os/sdk/workflow"])
+          )
         )
       );
       return diagnostics.map(

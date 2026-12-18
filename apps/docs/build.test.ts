@@ -25,6 +25,11 @@ const buildTimeout = 300_000;
 const files = (): string[] =>
   readdirSync(site, { recursive: true, encoding: "utf-8" });
 
+const searchIndex = () =>
+  docsPagesSchema.parse(
+    JSON.parse(readFileSync(path.join(site, docsSearchIndexFile), "utf-8"))
+  );
+
 const pages = (): string[] =>
   files()
     .filter((file) => file.endsWith(".html"))
@@ -118,9 +123,7 @@ describe("the docs' build", () => {
 
   it("writes the search index the agent's docs tools read, and each page it lists as Markdown", () => {
     // As core's `searchDocs` and `readDocs` read them (apps/core/src/agent-docs.ts).
-    const listed = docsPagesSchema.parse(
-      JSON.parse(readFileSync(path.join(site, docsSearchIndexFile), "utf-8"))
-    );
+    const listed = searchIndex();
 
     expect(listed.map(({ route }) => route)).toStrictEqual(
       expect.arrayContaining(["/guides/project"])
@@ -132,12 +135,23 @@ describe("the docs' build", () => {
     ).toStrictEqual([]);
   });
 
+  it.each([
+    ["app", "defineApp"],
+    ["app/react", "useQuery"],
+    ["app/server", "@server/_generated/server"],
+    ["app/testing", "appTest"],
+    ["workflow", "defineWorkflow"],
+    ["connector", "defineConnector"],
+    ["connector/formats", "readHtml"],
+  ])("indexes @grasp-os/sdk/%s with its %s documentation", (entry, member) => {
+    const page = searchIndex().find(
+      ({ title }) => title === `@grasp-os/sdk/${entry}`
+    );
+    expect(page?.content).toContain(member);
+  });
+
   it("writes only what core serves to people and the agent: pages, their assets, each listed page's Markdown and the files core and the agent read", () => {
-    const listed = docsPagesSchema
-      .parse(
-        JSON.parse(readFileSync(path.join(site, docsSearchIndexFile), "utf-8"))
-      )
-      .map(({ route }) => docsMarkdownFile(route));
+    const listed = searchIndex().map(({ route }) => docsMarkdownFile(route));
     // The agent's index and whole text, its search index and each listed
     // page's Markdown, and the hashes core reads: by their place in the site.
     const read = new Set(

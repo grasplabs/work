@@ -346,16 +346,16 @@ describe("requesting an app", () => {
     expect(row?.textContent).toMatch(
       /Notion.*Asked by a former member.*Requested .*Oct/u
     );
-    expect(row?.querySelector('[data-slot="item-media"] svg')).toBeInstanceOf(
-      SVGElement
-    );
+    expect(
+      row?.querySelector('[data-slot="item-media"] img')?.getAttribute("src")
+    ).toMatch(/\/connectors\/notion\/logo\.png/u);
   });
 
   it("shows the logo the web app ships for an app asked for by a built-in's name", async () => {
     await opened({ ...earlier, name: "Miro" });
     const [row] = await requestedRows("1 requested app");
     expect(row?.querySelector("img")?.getAttribute("src")).toMatch(
-      /\/built-in-logos\/miro\.png/u
+      /\/connectors\/miro\/logo\.png/u
     );
   });
 

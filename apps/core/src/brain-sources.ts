@@ -1,4 +1,8 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
+import {
+  oversizedRunResult,
+  runStatusText,
+} from "@grasp-os/shared/brain-sources";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
@@ -32,11 +36,8 @@ import type {
   Producers,
   SourceRef,
 } from "./brain-next.ts";
-import {
-  appStartedSql,
-  holdsWorkflowSql,
-  runSourceInUse,
-} from "./brain-run-sources.ts";
+import { holdsRunSql } from "./brain-run-access.ts";
+import { runSourceInUse } from "./brain-run-sources.ts";
 import {
   brainHandOvers,
   workflowResourceRuns,
@@ -160,8 +161,8 @@ const read = (handed: Handed): PromiseSettledResult<Handed> => ({
 
 /**
  * A run can echo data a caller supplied without ever reading the source
- * itself. Personal Brain reads don't recheck a workflow's sources, so
- * keep only the status for these runs, without fetching their results
+ * itself. Run access alone cannot prove every input is still readable.
+ * Keep only the status for these runs, without fetching their results
  * or failures. A later change of audience then leaves no copy behind.
  */
 const resultsForBrain = async (env: Env, rows: readonly RunRow[]) => {
@@ -188,8 +189,8 @@ const resultsForBrain = async (env: Env, rows: readonly RunRow[]) => {
 
 /**
  * Runs `ids`, each ended, as it ended: how, and what it returned or failed
- * with; in their order. Read together: their rows, receipts, whether an
- * App started each and whether its person still holds its workflow in
+ * with; in their order. Read together: their rows, receipts, whether the
+ * person still holds the workflow or its originating App's binding in
  * one statement, their persons' erasures in one, and what they returned
  * (`resultsOf`) and whether they read anything (`readAnythingOf`) a few
  * statements for all.
@@ -203,8 +204,7 @@ const runsOfIds = async (
     .select({
       row: runs,
       detailsRemovedAt: workflowStartReceipts.detailsRemovedAt,
-      app: sql<number>`${appStartedSql(runs.id)}`,
-      held: sql<number>`${holdsWorkflowSql(env, runs.principalId, runs.workflowResourceId)}`,
+      held: sql<number>`${holdsRunSql(env)}`,
     })
     .from(runs)
     .leftJoin(workflowStartReceipts, eq(workflowStartReceipts.id, runs.id))
@@ -230,12 +230,9 @@ const runsOfIds = async (
       const readers = { kind: "owner", personId: row.principalId } as const;
       if (erased.has(row.principalId)) {
         handed.set(id, read({ kind: "erased", readers }));
-      } else if (found.app !== 1 && found.held !== 1) {
-        // Only while its person still holds the workflow, as the run page
-        // shows its result: a hand-over that read the role before they
-        // lost it is of a run their revocation covers
-        // (brain-run-sources.ts). Not for a run an App started for them,
-        // whose App can show the result without a workflow role.
+      } else if (found.held !== 1) {
+        // The workflow role or, for an App start, the originating App's
+        // live binding must still allow the result at hand-over.
         handed.set(id, read({ kind: "gone", skipped: "no_role" }));
       } else if (
         detailsRemoved({
@@ -272,13 +269,14 @@ const runsOfIds = async (
       const { result: returned, error } = result.value;
       // How it ended, and a failure by its code alone, which the run's
       // row keeps: the same text whether the engine still answers or not.
+      const restricted = readAny.has(row.id);
       const ending = [
-        `Workflow run ${row.status}.`,
-        ...(error?.code === undefined || error.code === null
+        runStatusText(row.status),
+        ...(restricted || error?.code === undefined || error.code === null
           ? []
           : [`Failed: ${error.code}`]),
       ];
-      const shown = readAny.has(row.id) ? undefined : returned;
+      const shown = restricted ? undefined : returned;
       handed.set(
         row.id,
         read({
@@ -295,9 +293,7 @@ const runsOfIds = async (
           ),
           // Never a cut part of a result, which would read as half a
           // document.
-          whenTooLarge: [...ending, "Its result was too large to keep."].join(
-            "\n\n"
-          ),
+          whenTooLarge: [...ending, oversizedRunResult].join("\n\n"),
           readers: { kind: "owner", personId: row.principalId },
         })
       );

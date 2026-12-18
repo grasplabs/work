@@ -21,11 +21,11 @@ import {
   builtInClientSchema,
   blockConnectorToolsSchema,
   catalogLogoPath,
+  catalogLogoRequestSchema,
   catalogSourceSchema,
   appProviderSchema,
   connectErrors,
   connectionErrors,
-  connectionOwnersMax,
   connectionCallbackPath,
   connectionScopeSchema,
   connectorClientMetadataPath,
@@ -49,7 +49,6 @@ import type {
   ConnectionScope,
   CatalogTool,
   ConsentAsked,
-  ConnectionOwner,
   ConnectionPerson,
   ConnectionSummary,
   ConnectionsApi,
@@ -127,6 +126,7 @@ import {
   setConnectionAudience,
 } from "./connection-audiences.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import {
   accounts,
   hiddenConnectors,
@@ -304,24 +304,6 @@ export const memberOf = async (
     expiresAt: new Date().toISOString(),
   };
   return { identity, person: await personOf(env, identity) };
-};
-
-/**
- * Whose each of the connections `ids` is, from connect, a page of IDs at
- * a time (`ConnectApi.connectionOwners`); unknown ones are left out.
- */
-export const connectionOwnersOf = async (
-  env: Env,
-  ids: readonly string[]
-): Promise<ConnectionOwner[]> => {
-  const pages: string[][] = [];
-  for (let start = 0; start < ids.length; start += connectionOwnersMax) {
-    pages.push(ids.slice(start, start + connectionOwnersMax));
-  }
-  const owners = await Promise.all(
-    pages.map(async (page) => await env.CONNECT.connectionOwners(page))
-  );
-  return owners.flat();
 };
 
 /** Rechecks open pages in the background, retried by Connect's outbox. */
@@ -1846,22 +1828,13 @@ export const handleConnectionCallback = async (
 
 /** A logo's address: `catalogLogoUrl`'s path, with the entry it names. */
 const catalogLogoPattern = new RegExp(
-  `^${catalogLogoPath}/(?<source>[a-z]+)/(?<id>[a-z0-9_-]+)$`,
+  `^${catalogLogoPath}/connector/(?<id>[^/]+)$`,
   "u"
 );
 
 /** Whether `pathname` is a catalog entry's logo's. */
 export const isCatalogLogoPath = (pathname: string): boolean =>
   pathname.startsWith(`${catalogLogoPath}/`);
-
-/** How long a browser keeps a logo. */
-const logoMaxAgeSeconds = 24 * 60 * 60;
-
-/**
- * How long a browser keeps that an entry has no logo: shorter, as a logo
- * that didn't come in time is none too.
- */
-const noLogoMaxAgeSeconds = 10 * 60;
 
 /**
  * A catalog entry's logo, from the deployment's own origin, for anyone
@@ -1883,8 +1856,8 @@ export const catalogLogoResponse = async (
   const notFound = () =>
     errorResponse(404, requestErrors.create("request.not_found"), requestId);
   const named = catalogLogoPattern.exec(pathname)?.groups;
-  const source = catalogSourceSchema.safeParse(named?.source);
-  if (request.method !== "GET" || !source.success || named?.id === undefined) {
+  const logoRequest = catalogLogoRequestSchema.safeParse(named);
+  if (request.method !== "GET" || !logoRequest.success) {
     return notFound();
   }
   // A staff member's ask is in the client's audit log, refused or
@@ -1902,27 +1875,17 @@ export const catalogLogoResponse = async (
     );
   }
   const { listedTo } = await catalogListing(env, person.role);
-  if (!listedTo(source.data, named.id)) {
+  if (!listedTo("connector", logoRequest.data.id)) {
     return notFound();
   }
-  const logo = await env.CONNECT.catalogLogo({
-    source: source.data,
-    id: named.id,
-  });
+  const logo = await env.CONNECT.catalogLogo(logoRequest.data);
   if (logo === null) {
-    const none = notFound();
-    // The page draws the first letter instead: no need to ask each time.
-    none.headers.set(
-      "cache-control",
-      `private, max-age=${noLogoMaxAgeSeconds}`
-    );
-    return none;
+    return notFound();
   }
   return new Response(logo.bytes, {
     headers: {
       "content-type": logo.contentType,
       "content-length": String(logo.bytes.byteLength),
-      "cache-control": `private, max-age=${logoMaxAgeSeconds}`,
     },
   });
 };

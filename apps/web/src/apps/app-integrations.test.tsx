@@ -202,26 +202,23 @@ describe("an App's connectors in its settings", () => {
       await Promise.resolve();
     });
 
+    expect(googleOption?.querySelector("img")?.getAttribute("src")).toContain(
+      "/connectors/google-workspace/logo.png"
+    );
+    const rows = document.querySelector('[aria-label="Connectors it needs"]');
+    expect(rows?.querySelector("img")?.getAttribute("src")).toContain(
+      "/connectors/notion/logo.png"
+    );
+    // HubSpot has a drawn mark even without a built-in connector.
+    expect(
+      rows?.querySelector('[data-slot="brand-icon"]:not([data-fallback]) svg')
+    ).toBeTruthy();
     expect({
-      // Each listed by its name, with real brand SVGs (not fallback letters) for known brands.
       offered: offered.map(visibleText),
-      googlePickerHasBrandSvg:
-        googleOption?.querySelector('[data-slot="brand-icon"] svg') !== null,
-      googlePickerHasFallbackLetter:
-        googleOption?.querySelector(
-          '[data-slot="brand-icon"][data-fallback]'
-        ) !== null,
-      rowBrandsUseSvg:
-        document.querySelectorAll(
-          '[aria-label="Connectors it needs"] [data-slot="brand-icon"] svg'
-        ).length >= 2,
       changes: asked.changes,
       readAgain: asked.loads > before,
     }).toStrictEqual({
       offered: ["Jira", "Google Workspace"],
-      googlePickerHasBrandSvg: true,
-      googlePickerHasFallbackLetter: false,
-      rowBrandsUseSvg: true,
       changes: [["add", "app-1", { source: "connector", id: "jira" }]],
       readAgain: true,
     });

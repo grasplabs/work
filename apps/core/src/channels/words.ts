@@ -865,6 +865,13 @@ const lines = {
     fr: "Cette carte a expiré, et rien n’a été lancé. Redemandez-moi si vous en avez encore besoin.",
     es: "Esta tarjeta ha caducado y no se ha iniciado nada. Vuelve a pedírmelo si todavía lo necesitas.",
   },
+  startRestricted: {
+    en: "This chat used Brain information that can’t be shared here. Start a new chat and ask again without the restricted information.",
+    de: "Dieser Chat hat Informationen aus Brain verwendet, die hier nicht geteilt werden dürfen. Starten Sie einen neuen Chat und fragen Sie erneut, ohne die geschützten Informationen zu verwenden.",
+    nl: "Deze chat heeft informatie uit Brain gebruikt die hier niet gedeeld mag worden. Start een nieuwe chat en stel je vraag opnieuw zonder de afgeschermde informatie.",
+    es: "Este chat usó información de Brain que no se puede compartir aquí. Inicia un chat nuevo y vuelve a preguntar sin incluir la información restringida.",
+    fr: "Ce chat a utilisé des informations de Brain qui ne peuvent pas être partagées ici. Ouvrez un nouveau chat et reformulez votre demande sans les informations confidentielles.",
+  },
   /** A press the workflow, or who may start it, no longer allows. */
   startRefused: {
     en: "I couldn't start {workflow}. It may have changed, or who can start it may have. Ask me again to try once more.",

@@ -48,7 +48,7 @@ const cards = {
 };
 
 /** The board's functions: list the cards, add one, move one on. */
-const serverCode = `import { v } from "@grasp-os/sdk";
+const serverCode = `import { v } from "@grasp-os/sdk/app";
 import { doc, mutation, query } from "@server/_generated/server";
 
 import { columns } from "../values.ts";
@@ -84,14 +84,14 @@ export const move = mutation({
 `;
 
 /** A config written by hand, as a model that guessed would write it. */
-const handwritten = `import { defineApp } from "@grasp-os/sdk";
+const handwritten = `import { defineApp } from "@grasp-os/sdk/app";
 
 export default defineApp({});
 `;
 
 /** The board's one page: four columns of cards. */
 const page = `import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@grasp-os/sdk/react";
+import { useMutation, useQuery } from "@grasp-os/sdk/app/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import {
   Card,
@@ -332,7 +332,7 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
       .map(({ target, outcome }) => ({ target, outcome }));
     const drafts = [await builder.api.drafts.get({ kind: "app", id: app.id })];
     expect({
-      docs: docs?.text.includes("# @grasp-os/sdk/server"),
+      docs: docs?.text.includes("# @grasp-os/sdk/app/server"),
       // The generated config is never written by hand: the refusal points
       // to the definition tools.
       handwritten: {

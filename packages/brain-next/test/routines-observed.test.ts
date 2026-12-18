@@ -108,21 +108,38 @@ describe("routines seen in activity", () => {
               step: "deals.read",
               writes: false,
               hoursAfter: null,
-              copied: false,
+              possibleCrossSystemEffect: false,
             },
             {
               system: "mail",
               step: "mail.send",
               writes: true,
               hoursAfter: 1,
-              // Read in one system, written into another: copied.
-              copied: true,
+              possibleCrossSystemEffect: true,
             },
           ],
           variants: [],
         },
       ],
       four: [],
+    });
+  });
+
+  it("join consecutive pairs taken by different groups of five, dropping only the pair left with four", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    await peopleTake(team, 5, () => dealThenMail(0));
+    const others = await peopleTake(team, 5, () => [
+      { system: "mail", step: "mail.send", writes: true, hour: 1 },
+      { system: "crm", step: "deals.update", writes: true, hour: 3 },
+    ]);
+    const joined = await routinesOf(team);
+    await erased(others.slice(0, 1));
+    expect({
+      joined: stepsOf(joined),
+      remaining: stepsOf(await routinesOf(team)),
+    }).toStrictEqual({
+      joined: [["deals.read", "mail.send", "deals.update"]],
+      remaining: [["deals.read", "mail.send"]],
     });
   });
 
@@ -185,18 +202,23 @@ describe("routines seen in activity", () => {
     const [routine] = await routinesOf(team);
 
     expect({
-      steps: routine?.steps.map(({ step, hoursAfter, copied }) => ({
-        step,
-        hoursAfter,
-        copied,
-      })),
+      steps: routine?.steps.map(
+        ({ step, hoursAfter, possibleCrossSystemEffect }) => ({
+          step,
+          hoursAfter,
+          possibleCrossSystemEffect,
+        })
+      ),
       variants: routine?.variants,
     }).toStrictEqual({
       steps: [
-        { step: "deals.read", hoursAfter: null, copied: false },
-        { step: "mail.send", hoursAfter: 1, copied: true },
+        {
+          step: "deals.read",
+          hoursAfter: null,
+          possibleCrossSystemEffect: false,
+        },
+        { step: "mail.send", hoursAfter: 1, possibleCrossSystemEffect: true },
       ],
-      // Written in the system it was read in: no copy.
       variants: [{ after: 0, system: "crm", step: "deals.update" }],
     });
   });
@@ -216,14 +238,14 @@ describe("routines seen in activity", () => {
     const [routine] = await routinesOf(team);
 
     expect(
-      routine?.steps.map(({ step, writes, copied }) => ({
+      routine?.steps.map(({ step, writes, possibleCrossSystemEffect }) => ({
         step,
         writes,
-        copied,
+        possibleCrossSystemEffect,
       }))
     ).toStrictEqual([
-      { step: "deals.read", writes: false, copied: false },
-      { step: "mail.draft", writes: false, copied: false },
+      { step: "deals.read", writes: false, possibleCrossSystemEffect: false },
+      { step: "mail.draft", writes: false, possibleCrossSystemEffect: false },
     ]);
   });
 

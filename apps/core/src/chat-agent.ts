@@ -133,6 +133,7 @@ export interface ChatAgent {
   canRequestSecret: (callId: string) => boolean;
   /** The tool that shows the turn's thinking in the brain (agent-thinking.ts), if it may. */
   thinking?: ToolRegistration;
+  web?: { prompt: string; tool: ToolRegistration } | undefined;
   /**
    * The tool that keeps what the person said worth keeping
    * (agent-remember.ts): only in their own chat, in a turn they started.
@@ -504,6 +505,43 @@ const answers = (message: Message): boolean =>
   (message.stopReason === "stop" || message.stopReason === "length");
 
 /**
+ * A direct skill call can repeat a card selected on an earlier turn.
+ * Its arguments precede the result, so find the matching calls before
+ * editing the context. Keep the IDs that pair calls with their results.
+ */
+const withheldSkillCalls = (view: ContextView, withheld: ReadonlySet<string>) =>
+  new Set(
+    view.messages.flatMap((message) => {
+      if (
+        message.role !== "toolResult" ||
+        (message.toolName !== "skillsRead" &&
+          message.toolName !== "skillsSelect")
+      ) {
+        return [];
+      }
+      const run = resultRunId(message);
+      return run !== undefined && withheld.has(run) ? [message.toolCallId] : [];
+    })
+  );
+
+const maskSkillArguments = (
+  message: Message,
+  calls: ReadonlySet<string>
+): Message => {
+  if (message.role !== "assistant" || calls.size === 0) {
+    return message;
+  }
+  return {
+    ...message,
+    content: message.content.map((block) =>
+      block.type === "toolCall" && calls.has(block.id)
+        ? { type: block.type, id: block.id, name: block.name, arguments: {} }
+        : block
+    ),
+  };
+};
+
+/**
  * pi's edits that keep `withheld`'s runs out of `view`, the context as the
  * model reads it now, each replacing what one entry gives the model: the
  * result of each run in it, a code step's or a part of a run's (`runPart`:
@@ -543,6 +581,7 @@ const editsFor = (
   cut: CutRuns
 ): ContextEdit[] => {
   const edits: ContextEdit[] = [];
+  const skillCalls = withheldSkillCalls(view, withheld);
   const kept = new Set<string>();
   // Read as a note with no answer of the model's after it yet: the next
   // it writes read it, whatever question comes first.
@@ -580,7 +619,7 @@ const editsFor = (
         unanswered &&= !answers(message);
         messages.push(withheldAssistant(message));
       } else {
-        messages.push(message);
+        messages.push(maskSkillArguments(message, skillCalls));
       }
     }
     if (JSON.stringify(messages) !== JSON.stringify(given)) {
@@ -1139,7 +1178,12 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
       ? chatAskLimits.questions
       : makeQuestionsLeft(agent.history);
   const plans = offersPlans(agent.context);
-  const told = sectionsOf({ context: agent.context, plans });
+  const { web } = agent;
+  const told = sectionsOf({
+    context: agent.context,
+    plans,
+    web,
+  });
   const given = ({ name, text }: (typeof told.before)[number]) =>
     section(name, () => text ?? undefined, { tag: false });
   // Plan mode: only reads, asks and writes the plan (`AgentScope.plan`).
@@ -1159,6 +1203,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
   const code = codeParts(sandbox);
   const tools: ToolRegistration[] = [
     ...(code.tools ?? []),
+    ...(web ? [web.tool] : []),
     ...(agent.context.builds === true
       ? [searchDocs(assets), readDocs(assets)]
       : []),

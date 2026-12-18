@@ -99,7 +99,7 @@ const filesWith = (tests: Record<string, string> = {}): TestApp =>
       ],
     },
     {
-      "server/requests.ts": `import { v } from "@grasp-os/sdk";
+      "server/requests.ts": `import { v } from "@grasp-os/sdk/app";
 import { mutation, query } from "@server/_generated/server";
 import { bindings } from "../grasp.config.ts";
 
@@ -287,7 +287,7 @@ const leftOf = async (app: string) => {
 /** A suite of one test of the App's workflow, `body` with `owner` at hand. */
 const suiteOf = (
   body: string
-): string => `import { appTest } from "@grasp-os/sdk/testing";
+): string => `import { appTest } from "@grasp-os/sdk/app/testing";
 import { ${["api", "workflows"].filter((name) => body.includes(`${name}.`)).join(", ")} } from "@server/_generated/api";
 import { expect } from "vitest";
 import schema from "../server/schema.ts";

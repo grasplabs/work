@@ -11,7 +11,7 @@ import type { TestApp } from "../apps/core/test/app-definitions.ts";
  * the test runs itself.
  */
 
-const serverCode = `import { v } from "@grasp-os/sdk";
+const serverCode = `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 
 export const secret = query({ args: {}, returns: v.string(), handler: () => "fictional-marker-7f3a" });
@@ -32,7 +32,7 @@ export const html = query({
 const leavingPage = (
   attacker: string
 ): string => `import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@grasp-os/sdk/react";
+import { useQuery } from "@grasp-os/sdk/app/react";
 import { useEffect } from "react";
 import { api } from "@server/_generated/api";
 
@@ -73,7 +73,7 @@ export const Route = createFileRoute("/")({ component: Wandering });
 const postingPage = (
   attacker: string
 ): string => `import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@grasp-os/sdk/react";
+import { useQuery } from "@grasp-os/sdk/app/react";
 import { useEffect } from "react";
 import { api } from "@server/_generated/api";
 
@@ -439,7 +439,7 @@ export const Route = createFileRoute("/")({ component: Turn });
  * whatever ran marks the frame's body.
  */
 const injectingPage = `import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@grasp-os/sdk/react";
+import { useQuery } from "@grasp-os/sdk/app/react";
 import { useEffect, useState } from "react";
 import { api } from "@server/_generated/api";
 
@@ -1871,8 +1871,8 @@ export const readingAppFiles = (): TestApp =>
  * it opens.
  */
 const savingPage = `import { createFileRoute } from "@tanstack/react-router";
-import { GraspError, useClient, useUpload } from "@grasp-os/sdk/react";
-import type { FileRef } from "@grasp-os/sdk/react";
+import { GraspError, useClient, useUpload } from "@grasp-os/sdk/app/react";
+import type { FileRef } from "@grasp-os/sdk/app/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { CodeBlockCopyButton } from "@grasp-os/app-kit/components/code-block";
 import { Input } from "@grasp-os/app-kit/components/input";

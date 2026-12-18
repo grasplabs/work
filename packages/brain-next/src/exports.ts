@@ -1053,7 +1053,8 @@ export const latestExportStatus = (sql: SqlStorage): ExportStatus | null => {
 export const exportFile = async (
   sql: SqlStorage,
   bucket: BrainBucket,
-  { id, file }: ExportFileRequest
+  { id, file }: ExportFileRequest,
+  withheld?: (sources: Iterable<string>) => Promise<Set<string>>
 ): Promise<string | null> => {
   const servable = (): boolean => {
     const row = rowOf(sql, id);
@@ -1068,6 +1069,19 @@ export const exportFile = async (
   }
   const object = await bucket.get(exportKeyOf(id, file));
   const text = object === null ? null : await object.text();
+  // Recheck the actual part, including files made before this read rule.
+  // Never edit a part in place: its checksum belongs to the manifest.
+  if (text !== null && file !== manifestFile && withheld !== undefined) {
+    const partLine = z.object({ source: z.string().nullish() });
+    const sources = text
+      .trimEnd()
+      .split("\n")
+      .flatMap((line) => partLine.parse(JSON.parse(line)).source ?? []);
+    const blocked = await withheld(sources);
+    if (blocked.size > 0) {
+      return null;
+    }
+  }
   return text !== null && servable() ? text : null;
 };
 
@@ -1914,7 +1928,8 @@ const versionsPart = async (
   sql: SqlStorage,
   bucket: BrainBucket,
   scope: ExportScope,
-  row: ExportRow
+  row: ExportRow,
+  withheldSources: WorkContext["withheldSources"]
 ): Promise<NextPart | "failed" | undefined> => {
   const selected = sql
     .exec<Selected>(
@@ -1928,7 +1943,20 @@ const versionsPart = async (
   if (selected.length === 0) {
     return undefined;
   }
-  const read = await linesOf(bucket, selected);
+  const withheld =
+    scope.kind === "person" && withheldSources !== undefined
+      ? await withheldSources(
+          scope.person,
+          selected.map(({ source }) => source),
+          "retry"
+        )
+      : undefined;
+  const read = await linesOf(
+    bucket,
+    withheld !== undefined && withheld.size > 0
+      ? selected.filter(({ source }) => !withheld.has(source))
+      : selected
+  );
   const lines: Uint8Array[] = [];
   const groupOf = new Map(
     selected.map(({ row: versionRow, group_subject }) => [
@@ -1941,7 +1969,7 @@ const versionsPart = async (
     version: number;
     group: string | null;
   }[] = [];
-  let last = row.cursor;
+  let last = selected.at(-1)?.row ?? row.cursor;
   for (const { row: versionRow, source, version, line } of read) {
     if (line === null) {
       // Gone: only an erasure deletes a held file, and then its source is
@@ -2067,7 +2095,7 @@ const memoriesPart = (
  */
 const writePart = async (
   id: string,
-  { storage, bucket, again, owner }: WorkContext
+  { storage, bucket, again, owner, withheldSources }: WorkContext
 ): Promise<void> => {
   const { sql } = storage;
   const scope = exportScopeOf(owner);
@@ -2085,7 +2113,7 @@ const writePart = async (
   const row: WritingRow = { ...found, stamp, changes_up_to: changesUpTo };
   const versions =
     row.phase === null
-      ? await versionsPart(sql, bucket, scope, row)
+      ? await versionsPart(sql, bucket, scope, row, withheldSources)
       : undefined;
   if (versions === "failed") {
     fail(storage, id);
@@ -2102,6 +2130,14 @@ const writePart = async (
     now?.state === "writing" &&
     now.cursor === row.cursor &&
     now.phase === row.phase;
+  // A whole page may be withheld. Advance without writing an empty part.
+  if (lines.length === 0) {
+    if (unmoved(rowOf(sql, id))) {
+      sql.exec("UPDATE exports SET cursor = ? WHERE id = ?", next.cursor, id);
+      again(1);
+    }
+    return;
+  }
   // Written ahead: what the part holds is on record before any of its
   // files are put, so a store that stops between the puts and the part's
   // record leaves files an erasure of what they hold still reaches (the

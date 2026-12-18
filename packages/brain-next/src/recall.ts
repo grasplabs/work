@@ -17,7 +17,7 @@ import { exactsOf } from "./exact.ts";
 import type { Exact } from "./exact.ts";
 import { readMoment } from "./memories.ts";
 import { readAtOf } from "./read-at.ts";
-import { readableSql } from "./reader-sets.ts";
+import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
 import { findMemories, memoriesByTheirWords } from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
@@ -81,8 +81,11 @@ import type { Terms } from "./words.ts";
 // into words, each asked for as a quoted string (words.ts `termsOf`,
 // exact.ts).
 
-/** A statement's last binding: the moment as of, in milliseconds, if any. */
-type AsOf = [] | [number];
+/** Optional restrictions on the sources searched, shared by every passage way. */
+interface Search {
+  asOf: number | undefined;
+  withheld: string | undefined;
+}
 
 /**
  * The joins and conditions that keep a statement to the chunks the reader
@@ -120,6 +123,24 @@ const searched = (asOf: number | undefined): string =>
     AND current.reader_set IN (SELECT reader_set FROM readable)`;
 
 /**
+ * Bind the moment and withheld source keys after the way's own bindings.
+ * Exclude the whole source even for a past version, before grouping or
+ * limiting any matches. Withheld sources never give rise to memories.
+ */
+const scopeOf = ({ asOf, withheld }: Search, first: number) => {
+  const bindings: (number | string)[] = [];
+  let scope = searched(asOf === undefined ? undefined : first);
+  if (asOf !== undefined) {
+    bindings.push(asOf);
+  }
+  if (withheld !== undefined) {
+    scope += ` AND source_versions.source NOT IN (${withheldSourcesSql(first + bindings.length)})`;
+    bindings.push(withheld);
+  }
+  return { scope, bindings };
+};
+
+/**
  * The chunks `index` finds for each of the question's telling terms (its
  * `query`, a path into the term), that the reader may read in a version
  * searched: one row per chunk, term and lookup. Any other match is dropped
@@ -131,13 +152,13 @@ const foundBy = (
   index: "chunk_words" | "chunk_stems",
   query: "$.exact" | "$.forms",
   exact: 0 | 1,
-  asOf: number | undefined
+  scope: string
 ): string => `
   SELECT chunks.row AS row, asked.key AS term, ${exact} AS exact
   FROM json_each(?1) AS asked
   CROSS JOIN blocks
   CROSS JOIN ${index}
-  JOIN chunks ON chunks.row = ${index}.rowid${searched(asOf)}
+  JOIN chunks ON chunks.row = ${index}.rowid${scope}
     AND ${index} MATCH asked.value ->> '${query}'
     AND ${index}.rowid BETWEEN blocks.first AND blocks.last`;
 
@@ -158,12 +179,12 @@ const chunkColumns = `chunks.row AS row, source_versions.source AS source,
  * Each row carries the terms (by index) that any chunk found holds: those
  * no chunk the reader may read holds are what was not found.
  */
-const recallSql = (asOf: number | undefined): string => `
+const recallSql = (scope: string): string => `
 WITH ${readableSql},
 ${blocksSql},
-found AS MATERIALIZED (${foundBy("chunk_words", "$.exact", 1, asOf)}
-  UNION ALL${foundBy("chunk_words", "$.forms", 0, asOf)}
-  UNION ALL${foundBy("chunk_stems", "$.forms", 0, asOf)}
+found AS MATERIALIZED (${foundBy("chunk_words", "$.exact", 1, scope)}
+  UNION ALL${foundBy("chunk_words", "$.forms", 0, scope)}
+  UNION ALL${foundBy("chunk_stems", "$.forms", 0, scope)}
 ),
 matched AS (
   SELECT row, count(DISTINCT term) AS words, sum(exact) AS exact
@@ -203,7 +224,7 @@ LIMIT ?4`;
  * `?5` the chunks already found (JSON). Ranked after every chunk a telling
  * word found, by how many stop words they hold, then as above.
  */
-const stopsOnlySql = (asOf: number | undefined): string => `
+const stopsOnlySql = (scope: string): string => `
 WITH ${readableSql},
 ${blocksSql},
 found AS (
@@ -211,7 +232,7 @@ found AS (
   FROM json_each(?1) AS asked
   CROSS JOIN blocks
   CROSS JOIN chunk_words
-  JOIN chunks ON chunks.row = chunk_words.rowid${searched(asOf)}
+  JOIN chunks ON chunks.row = chunk_words.rowid${scope}
     AND chunk_words MATCH asked.value
     AND chunk_words.rowid BETWEEN blocks.first AND blocks.last
     AND chunks.row NOT IN (SELECT value FROM json_each(?5))
@@ -240,7 +261,7 @@ LIMIT ?4`;
  * candidates are the chunks that mention one of its days (`chunk_days`):
  * the same day, of the same year or of none written on either side.
  */
-const exactSql = (asOf: number | undefined): string => `
+const exactSql = (scope: string): string => `
 WITH ${readableSql},
 ${blocksSql},
 asked AS (
@@ -259,7 +280,7 @@ found AS (
   FROM asked
   CROSS JOIN blocks
   CROSS JOIN chunk_words
-  JOIN chunks ON chunks.row = chunk_words.rowid${searched(asOf)}
+  JOIN chunks ON chunks.row = chunk_words.rowid${scope}
     AND chunk_words MATCH asked.query
     AND chunk_words.rowid BETWEEN blocks.first AND blocks.last
   UNION
@@ -267,7 +288,7 @@ found AS (
   FROM dated
   CROSS JOIN blocks
   CROSS JOIN chunk_days INDEXED BY chunk_days_day_chunk_idx
-  JOIN chunks ON chunks.row = +chunk_days.chunk${searched(asOf)}
+  JOIN chunks ON chunks.row = +chunk_days.chunk${scope}
     AND chunk_days.month_day = dated.month_day
     AND chunk_days.chunk BETWEEN blocks.first AND blocks.last
     AND (dated.year = 0 OR chunk_days.year IN (dated.year, 0))
@@ -359,19 +380,18 @@ const byWords = (
   sql: SqlStorage,
   { telling, stops }: Terms,
   reader: Reader,
-  asOf: AsOf
+  search: Search
 ): Pick<Finding, "words" | "stopWords" | "terms"> => {
-  // The moment, if any, follows the five bindings of each statement.
-  const as = asOf.length > 0 ? 6 : undefined;
+  const { scope, bindings } = scopeOf(search, 6);
   const rows = sql
     .exec<Row & { words: number; stops: number; exact: number; terms: string }>(
-      recallSql(as),
+      recallSql(scope),
       JSON.stringify(telling.map(({ exact, forms }) => ({ exact, forms }))),
       reader.person,
       JSON.stringify(reader.groups),
       recallLimit,
       JSON.stringify(stops),
-      ...asOf
+      ...bindings
     )
     .toArray();
   // A question whose telling words find little is asked again by its
@@ -380,13 +400,13 @@ const byWords = (
     rows.length < recallLimit && stops.length > 0
       ? sql
           .exec<Row & { stops: number }>(
-            stopsOnlySql(as),
+            stopsOnlySql(scope),
             JSON.stringify(stops),
             reader.person,
             JSON.stringify(reader.groups),
             recallLimit - rows.length,
             JSON.stringify(rows.map(({ row }) => row)),
-            ...asOf
+            ...bindings
           )
           .toArray()
       : [];
@@ -413,11 +433,12 @@ const byExact = (
   sql: SqlStorage,
   exacts: readonly Exact[],
   reader: Reader,
-  asOf: AsOf
+  search: Search
 ): Pick<Finding, "exact" | "capped"> => {
+  const { scope, bindings } = scopeOf(search, 5);
   const rows = sql
     .exec<Row & { parts: string; near_parts: string; past: string }>(
-      exactSql(asOf.length > 0 ? 5 : undefined),
+      exactSql(scope),
       JSON.stringify(
         exacts.map((exact, part) =>
           exact.kind === "date"
@@ -434,7 +455,7 @@ const byExact = (
       reader.person,
       JSON.stringify(reader.groups),
       exactCandidatesMax,
-      ...asOf
+      ...bindings
     )
     .toArray();
   return {
@@ -462,7 +483,8 @@ const byExact = (
 const byMeaning = (
   sql: SqlStorage,
   meaning: NonNullable<RecallRequest["meaning"]>,
-  reader: Reader
+  reader: Reader,
+  withheld: string | undefined
 ): Finding["meaning"] =>
   nearChunks(
     sql,
@@ -470,7 +492,8 @@ const byMeaning = (
     meaning.vector,
     reader,
     recallLimit,
-    meaning.floor
+    meaning.floor,
+    withheld
   );
 
 /**
@@ -493,13 +516,20 @@ const byMeaning = (
 export const find = (
   sql: SqlStorage,
   { question, reader, asOf, meaning, used, only }: RecallRequest,
-  way: WayRunner
+  way: WayRunner,
+  withheld?: ReadonlySet<string>
 ): Finding => {
   const withMemories = only !== "passages";
   const withPassages = only !== "memories";
   const exacts = withPassages ? exactsOf(question) : [];
   const terms = termsOf(question);
-  const at: AsOf = asOf === undefined ? [] : [asOf.getTime()];
+  const search = {
+    asOf: asOf?.getTime(),
+    withheld:
+      withheld === undefined || withheld.size === 0
+        ? undefined
+        : JSON.stringify([...withheld]),
+  };
   const asks = withPassages && terms.telling.length + exacts.length > 0;
   // Memories are read as of the moment asked, or the store's read moment
   // (memories.ts `readMoment`), never the caller's clock: a memory written
@@ -518,7 +548,7 @@ export const find = (
     terms.telling.length === 0
       ? { ...empty, memoryWords: [] }
       : way("words", () => ({
-          ...(withPassages ? byWords(sql, terms, reader, at) : empty),
+          ...(withPassages ? byWords(sql, terms, reader, search) : empty),
           memoryWords: withMemories
             ? memoriesByTheirWords(sql, {
                 question,
@@ -531,11 +561,11 @@ export const find = (
   const exact =
     exacts.length === 0
       ? { exact: [], capped: [] }
-      : way("exact", () => byExact(sql, exacts, reader, at));
+      : way("exact", () => byExact(sql, exacts, reader, search));
   const meant =
     meaning === undefined || !asks || asOf !== undefined
       ? []
-      : way("meaning", () => byMeaning(sql, meaning, reader));
+      : way("meaning", () => byMeaning(sql, meaning, reader, search.withheld));
   const memories = withMemories
     ? findMemories(
         sql,
@@ -562,8 +592,9 @@ export const find = (
 export const recall = (
   sql: SqlStorage,
   request: RecallRequest,
-  way: WayRunner
+  way: WayRunner,
+  withheld?: ReadonlySet<string>
 ): Pack =>
   packAcross(request.question, request.budget.tokens, [
-    find(sql, request, way),
+    find(sql, request, way, withheld),
   ]);

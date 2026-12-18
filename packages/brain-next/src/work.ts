@@ -267,6 +267,12 @@ export interface WorkContext {
    * shared store. What an export of it may hold (exports.ts `ExportScope`).
    */
   owner?: string;
+  /** Personal sources whose upstream access the host no longer grants. */
+  withheldSources?: (
+    person: string,
+    sources: Iterable<string>,
+    failure?: "deny" | "retry"
+  ) => Promise<Set<string>>;
   /**
    * The host's pick of the sources a skill's draft is drawn from, as it
    * runs (contract.ts `ProposalSources`): a person's own store's alarm
@@ -322,6 +328,7 @@ export interface WorkHost {
   handOvers?: HandOvers;
   /** A person's own store's tick only (`WorkContext.owner`). */
   owner?: string;
+  withheldSources?: WorkContext["withheldSources"];
   /** A person's own store's alarm only (`WorkContext.proposalSources`). */
   proposalSources?: ProposalSources;
 }
@@ -1169,6 +1176,9 @@ interface Attempt {
   calls: number;
 }
 
+/** The watched sources became unreadable. Finish the item without retrying. */
+const sourcesWithheld = new Error("The watched sources are no longer readable");
+
 /**
  * `request` asked of the host's model for an item of `kind` (rules 2 and
  * 3): in its turn, given what is left of the item's time less a moment, so
@@ -1177,7 +1187,8 @@ interface Attempt {
 const askWithin = async (
   storage: DurableObjectStorage,
   state: WorkState,
-  ask: AskModel,
+  host: WorkHost,
+  watched: Iterable<string> | undefined,
   kind: string,
   { system, input, step, role = "careful" }: AskRequest,
   attempt: Attempt
@@ -1199,10 +1210,19 @@ const askWithin = async (
   }
   attempt.calls += 1;
   await takeTurn(storage, state, attempt);
+  // A proposal can wait for file reads and a turn at the model after
+  // the host picked its runs. Check access again at dispatch.
+  if (watched && host.owner !== undefined && host.withheldSources) {
+    const withheld = await host.withheldSources(host.owner, watched);
+    if (withheld.size > 0) {
+      throw sourcesWithheld;
+    }
+  }
+  signal.throwIfAborted();
   const left = deadline - Date.now();
   let reply: unknown;
   try {
-    reply = await ask({
+    reply = await host.ask({
       purpose,
       role,
       system,
@@ -1456,6 +1476,7 @@ const runItem = async (
         contextTokens: host.contextTokens,
         handOvers,
         owner: host.owner,
+        withheldSources: host.withheldSources,
         proposalSources: host.proposalSources,
         watch: (keys) => {
           for (const key of keys) {
@@ -1480,7 +1501,8 @@ const runItem = async (
           await askWithin(
             storage,
             state,
-            host.ask,
+            host,
+            watched.size > 0 ? watched.keys() : undefined,
             item.kind,
             request,
             attempt
@@ -1497,7 +1519,11 @@ const runItem = async (
         timedOut: signal.aborted,
       };
     } catch (error) {
-      return { done: false, error, timedOut: signal.aborted };
+      return {
+        done: error === sourcesWithheld,
+        error,
+        timedOut: signal.aborted,
+      };
     } finally {
       clearTimeout(limit);
       for (const [key, set] of [[item.key, ofKey] as const, ...watched]) {

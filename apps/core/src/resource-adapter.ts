@@ -25,7 +25,7 @@ import type { ResourceContext } from "./function-host.ts";
  * Where what an invocation read through its resources comes from: each
  * connection it read from with the resources (messages, files) that
  * connection's connector named; and each connection whose data the Brain
- * kept that its Brain reads handed it (`recalled`: brain-next-origins.ts
+ * kept that its Brain reads handed it (`recalled`: source-connections.ts
  * `connectionOfSource`), `null` for such data kept under a key that names
  * none. It goes back to the caller with the answer.
  */
@@ -149,6 +149,8 @@ export interface BindingCaller {
    * it stays read once they no longer do.
    */
   readonly builtInCall: () => boolean;
+  /** Shared by all nested calls and retries of this page action. */
+  readonly writerEpoch: () => number | undefined;
   readonly authority: Authority;
   readonly context: WorkContext;
   readonly sources: InvocationSources;

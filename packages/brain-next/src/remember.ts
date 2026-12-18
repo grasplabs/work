@@ -19,7 +19,7 @@ import {
   linkedBy,
   mayName,
 } from "./entities.ts";
-import { subjectOf, writerSubjectOf } from "./erasure.ts";
+import { requireWriterEpoch, subjectOf, writerSubjectOf } from "./erasure.ts";
 import { extractorRowOf } from "./extractors.ts";
 import type { Extractor } from "./extractors.ts";
 import { fileKeyOf, hashOf } from "./files.ts";
@@ -784,6 +784,11 @@ export const writeAdd = (
     // lineage's memories in their order, which an add between would break.
     if (isRestoring(sql)) {
       throw new Error(restoringNow);
+    }
+    if (asked.writerEpoch !== undefined) {
+      for (const subject of writers.values()) {
+        requireWriterEpoch(sql, subject, asked.writerEpoch);
+      }
     }
     const [before] = sql
       .exec<{ hash: string; answer: string }>(

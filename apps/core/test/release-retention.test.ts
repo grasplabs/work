@@ -67,7 +67,7 @@ const files = (label: string, bindings: string[] = []): TestApp =>
       bindings,
     },
     {
-      "server/notes.ts": `import { v } from "@grasp-os/sdk";
+      "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 
 export const label = query({
@@ -631,6 +631,7 @@ describe("revocation", { timeout: 120_000 }, () => {
     };
     const invocation = invocationFor(env, second, {
       by: owner,
+      kind: "action",
       origin: "page",
       admitted: await admitCall(env, owner, app),
       requestId: crypto.randomUUID(),

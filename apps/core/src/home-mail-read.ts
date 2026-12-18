@@ -10,7 +10,7 @@ import type { z } from "zod";
 import { ownSyncedReaderAs } from "./brain-next.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HomeCard } from "./home-brief-cache.ts";
-import { wordsAsWeighed } from "./home-brief.ts";
+import { messageAsWeighed } from "./home-brief.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import { visibleCards } from "./home-drafts.ts";
 import { mailBodyMax } from "./home-mail-text.ts";
@@ -67,11 +67,11 @@ export const originalEmailOf = async (
     },
     version: entry.version,
   });
-  const words = read === null ? null : await wordsAsWeighed(entry, read);
-  if (read === null || words === null) {
+  const weighed = read === null ? null : await messageAsWeighed(entry, read);
+  if (read === null || weighed === null) {
     throw homePreferencesErrors.create("home.filtered_unavailable");
   }
-  return { text: words, truncated: read.body.length > mailBodyMax };
+  return { text: weighed.text, truncated: read.body.length > mailBodyMax };
 };
 
 /** The signature the mailbox of the card `itemId` adds to a reply; null for none. */

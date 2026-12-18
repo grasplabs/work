@@ -696,10 +696,6 @@ msgstr "{count, plural, one {# gebeurtenis laten vallen van een verbinding die w
 msgid "{count, plural, one {Fine-tune # action} other {Fine-tune # actions}}"
 msgstr "{count, plural, one {# actie fijnafstemmen} other {# acties fijnafstemmen}}"
 
-#: src/brain/skill-doc-dialog.tsx
-msgid "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
-msgstr "{count, plural, one {Uit je laatste run van {workflow}, versie {version}, die slaagde op {ended}.} other {Uit je laatste # runs van {workflow}, versie {version}, die allemaal slaagden, de laatste op {ended}.}}"
-
 #: src/activity/audit-words.ts
 msgid "{count, plural, one {Gave up handing # event to waiting runs a day after it came} other {Gave up handing # events to waiting runs a day after they came}}"
 msgstr "{count, plural, one {Gestopt met het doorgeven van # gebeurtenis aan wachtende runs, een dag nadat die binnenkwam} other {Gestopt met het doorgeven van # gebeurtenissen aan wachtende runs, een dag nadat ze binnenkwamen}}"
@@ -771,6 +767,10 @@ msgstr "{count, plural, one {# bestand schrijven} other {# bestanden schrijven}}
 #: src/chat/thread.tsx
 msgid "{count, plural, one {Wrote # file} other {Wrote # files}}"
 msgstr "{count, plural, one {# bestand geschreven} other {# bestanden geschreven}}"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "{count, plural, one {You completed a run of {workflow}, version {version}, on {ended}.} other {You completed # runs of {workflow}, version {version}. The last of these finished on {ended}.}}"
+msgstr "{count, plural, one {Je hebt op {ended} een run van {workflow}, versie {version}, afgerond.} other {Je hebt # runs van {workflow}, versie {version}, afgerond. De laatste daarvan eindigde op {ended}.}}"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, other {# not counted yet}}"
@@ -1472,8 +1472,8 @@ msgid "{number}. {system}: {step}"
 msgstr "{number}. {system}: {step}"
 
 #: src/brain/opportunity-drafts.ts
-msgid "{number}. {system}: {step} (copied from another system)"
-msgstr "{number}. {system}: {step} (overgenomen uit een ander systeem)"
+msgid "{number}. {system}: {step} (action in another system may have side effects)"
+msgstr "{number}. {system}: {step} (actie in een ander systeem kan neveneffecten hebben)"
 
 #: src/workflows/workflow-settings.tsx
 msgid "{on, plural, one {# trigger on} other {# triggers on}}"
@@ -2419,6 +2419,10 @@ msgstr "Een run van versie {version} is voor jou gestart"
 msgid "A run starts with a JSON value."
 msgstr "Een run start met een JSON-waarde."
 
+#: src/error-words.ts
+msgid "A saved App version still needs this data. Check whether the version is on hold or was revoked."
+msgstr "Een opgeslagen App-versie gebruikt deze gegevens nog. Controleer of de versie wordt vastgehouden of is ingetrokken."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "A schedule"
 msgstr "Een schema"
@@ -2674,6 +2678,10 @@ msgstr "Gehandeld op het rapport van het Brain"
 #: src/workflows/step-inspector.tsx
 msgid "Action"
 msgstr "Actie"
+
+#: src/brain/opportunities-page.tsx
+msgid "Action in another system may have side effects"
+msgstr "Actie in een ander systeem kan neveneffecten hebben"
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
@@ -4021,6 +4029,10 @@ msgstr "App niet gevonden"
 msgid "App version"
 msgstr "Appversie"
 
+#: src/error-words.ts
+msgid "App version {version} still needs this data. Check for a hold before trying again."
+msgstr "App-versie {version} gebruikt deze gegevens nog. Controleer of de versie wordt vastgehouden voordat je het opnieuw probeert."
+
 #: src/frame/person-menu.tsx
 #: src/settings/sections.ts
 msgid "Appearance"
@@ -5311,9 +5323,9 @@ msgstr "Kan nu niet worden getoond."
 #: src/agents/agent-page.tsx
 #: src/agents/agent-wakes.tsx
 #: src/apps/app-access-requests.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/apps/app-data-model.tsx
 #: src/apps/app-own-link.tsx
-#: src/apps/app-reset.tsx
 #: src/apps/app-status.tsx
 #: src/apps/app-webhooks.tsx
 #: src/apps/app-workflows.tsx
@@ -7085,10 +7097,6 @@ msgstr "Gekopieerd uit een gekoppeld systeem"
 msgid "Copied from a connected system, version {version}"
 msgstr "Gekopieerd uit een gekoppeld systeem, versie {version}"
 
-#: src/brain/opportunities-page.tsx
-msgid "Copied from another system"
-msgstr "Overgenomen uit een ander systeem"
-
 #: src/home/home-mail-body.tsx
 msgid "Copied without your signature. It couldn't be read."
 msgstr "Gekopieerd zonder je handtekening. Die kon niet worden gelezen."
@@ -7258,6 +7266,10 @@ msgstr "Kon niet worden gewijzigd"
 msgid "Could not delete"
 msgstr "Verwijderen mislukt"
 
+#: src/apps/app-data-confirmation.tsx
+msgid "Could not erase"
+msgstr "Wissen is mislukt"
+
 #: src/apps/app-export.tsx
 msgid "Could not export"
 msgstr "Exporteren mislukt"
@@ -7274,7 +7286,7 @@ msgstr "Suggesties konden niet worden geladen"
 msgid "Could not play this file"
 msgstr "Dit bestand kon niet worden afgespeeld"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/apps/reset-test-data.tsx
 msgid "Could not reset"
 msgstr "Niet teruggezet"
@@ -8003,10 +8015,6 @@ msgstr "Beschrijf je app in de chat."
 #: src/brain/opportunities-page.tsx
 msgid "Described and seen"
 msgstr "Beschreven en gezien"
-
-#: src/brain/opportunities-page.tsx
-msgid "Described in the team's interviews, and seen in its activity."
-msgstr "Beschreven in de interviews van het team, en gezien in zijn activiteit."
 
 #: src/brain/opportunities-page.tsx
 msgid "Described in the team's interviews."
@@ -9248,10 +9256,19 @@ msgstr "{name} voorgoed wissen"
 msgid "Erase {name}?"
 msgstr "{name} wissen?"
 
+#: src/apps/app-data-confirmation.tsx
+msgid "Erase {name}’s retained data?"
+msgstr "De bewaarde gegevens van {name} wissen?"
+
+#: src/apps/app-data-confirmation.tsx
 #: src/brain/sources-page.tsx
 #: src/connections/connection-audience.tsx
 msgid "Erase for good"
 msgstr "Voorgoed wissen"
+
+#: src/apps/app-data-confirmation.tsx
+msgid "Erase retained data"
+msgstr "Bewaarde gegevens wissen"
 
 #: src/onboarding/forget-teams.tsx
 msgid "Erase them"
@@ -9285,6 +9302,7 @@ msgstr "Je teams uit je Brain wissen?"
 msgid "Erase…"
 msgstr "Wissen…"
 
+#: src/apps/app-data-confirmation.tsx
 #: src/onboarding/leads-step.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/settings/erasures.tsx
@@ -9331,6 +9349,7 @@ msgstr "Gewist. Je Brain bewaart niets meer van je teams tot je ze opnieuw beves
 msgid "Erasing, {done} of {total}"
 msgstr "Wordt gewist, {done} van {total}"
 
+#: src/apps/app-data-confirmation.tsx
 #: src/settings/erasures.tsx
 msgid "Erasing…"
 msgstr "Wordt gewist…"
@@ -9502,7 +9521,7 @@ msgstr "Elke maandag"
 msgid "Every Monday at {time}"
 msgstr "Elke maandag om {time}"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "Every record it holds and every file in them is gone for good, and its current version runs again with no records. Its pages, versions, members and history stay."
 msgstr "Alle records en alle bestanden erin zijn voorgoed weg en de huidige versie draait opnieuw zonder records. Pagina's, versies, leden en geschiedenis blijven."
 
@@ -9723,7 +9742,7 @@ msgctxt "how search found a passage"
 msgid "Exact match"
 msgstr "Exacte overeenkomst"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/settings/erasures.tsx
 msgid "Exactly as it’s written here."
 msgstr "Precies zoals het hier staat."
@@ -9794,6 +9813,14 @@ msgstr "Verloopt morgen om {time}"
 #: src/connections/descriptions.ts
 msgid "Explore customer feedback from every channel"
 msgstr "Klantfeedback uit elk kanaal verkennen"
+
+#: src/brain/opportunities-page.tsx
+msgid "Explore in chat"
+msgstr "Verkennen in de chat"
+
+#: src/brain/opportunities-page.tsx
+msgid "Explore in chat: “{title}”"
+msgstr "Verkennen in de chat: ‘{title}’"
 
 #: src/connections/descriptions.ts
 msgid "Explore product usage and draft user surveys"
@@ -11346,6 +11373,10 @@ msgstr "Grasp bewaart geen audio en traint nooit AI met je interview. We bewaren
 msgid "Grasp keeps no copy of it, so type it in full."
 msgstr "Grasp bewaart er geen kopie van, dus typ het volledig."
 
+#: src/error-words.ts
+msgid "Grasp keeps revoked App version {version} for audit. Its data can’t be erased."
+msgstr "Grasp bewaart de ingetrokken App-versie {version} voor controles. De gegevens kunnen niet worden gewist."
+
 #: src/connections/connect-dialog.tsx
 msgid "Grasp keeps these sign-in details sealed, uses them only to sign in to {app}, and never shows them again."
 msgstr "Grasp bewaart deze inloggegevens verzegeld, gebruikt ze alleen om bij {app} in te loggen en toont ze nooit meer."
@@ -11742,6 +11773,10 @@ msgstr "Help me {who} te antwoorden over ‘{about}’."
 #: src/chat/home-starters.ts
 msgid "Help me draft an email. Ask me who it is for and what it should say."
 msgstr "Help me een e-mail op te stellen. Vraag me voor wie hij is en wat erin moet staan."
+
+#: src/brain/opportunity-drafts.ts
+msgid "Help me explore “{title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything."
+msgstr "Help me om ‘{title}’ te verkennen. Vraag me of deze acties samenhangen voordat je verbeteringen voorstelt. Maak of wijzig niets."
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -13804,6 +13839,10 @@ msgstr "Logo"
 #: src/settings/workspace-name.tsx
 msgid "Logo removed"
 msgstr "Logo verwijderd"
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "Logos provided by Logo.dev"
+msgstr "Logo’s van Logo.dev"
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -19487,13 +19526,13 @@ msgstr "Content voor zoekmachines onderzoeken, schrijven en verbeteren"
 msgid "Reserved"
 msgstr "Terughoudend"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/apps/reset-test-data.tsx
 #: src/workflows/kept-state.tsx
 msgid "Reset"
 msgstr "Resetten"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "Reset {name}’s data?"
 msgstr "Gegevens van {name} resetten?"
 
@@ -19505,11 +19544,11 @@ msgstr "De gegevens van een app teruggezet"
 msgid "Reset an App's preview"
 msgstr "De preview van een app teruggezet"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "Reset data"
 msgstr "Gegevens resetten"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 msgid "Reset for good"
 msgstr "Definitief resetten"
 
@@ -19537,7 +19576,7 @@ msgstr "Wat het bewaart resetten?"
 msgid "Reset zoom"
 msgstr "Zoom herstellen"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/apps/reset-test-data.tsx
 msgid "Resetting"
 msgstr "Wordt teruggezet"
@@ -20790,6 +20829,14 @@ msgstr "In het brein gezocht naar je vraag"
 msgid "Searched the docs for {query}"
 msgstr "In de docs gezocht naar {query}"
 
+#: src/activity/audit-words.ts
+msgid "Searched the web"
+msgstr "Op internet gezocht"
+
+#: src/chat/thread.tsx
+msgid "Searched the web for {query}"
+msgstr "Op internet gezocht naar {query}"
+
 #: src/frame/ui-words.tsx
 msgctxt "a list fetching results"
 msgid "Searching"
@@ -20822,6 +20869,10 @@ msgstr "Het brein doorzoeken…"
 #: src/chat/thread.tsx
 msgid "Searching the docs for {query}"
 msgstr "Zoekt in de docs naar {query}"
+
+#: src/chat/thread.tsx
+msgid "Searching the web for {query}"
+msgstr "Zoeken op internet naar {query}"
 
 #: src/error-words.ts
 msgid "Searching your chats isn't available right now. Your chats are all still here."
@@ -23065,6 +23116,10 @@ msgstr "Team {teamName}"
 msgid "Team access"
 msgstr "Teamtoegang"
 
+#: src/brain/opportunity-drafts.ts
+msgid "Team activity shows each pair of consecutive actions for at least five people. Different pairs may involve different people."
+msgstr "Elk paar opeenvolgende acties is bij minstens vijf teamleden vastgelegd. Dat kunnen per paar andere mensen zijn."
+
 #: src/settings/directory-placement.tsx
 msgid "Team doesn’t match the directory"
 msgstr "Team klopt niet met de directory"
@@ -24345,6 +24400,10 @@ msgstr "het team in {field}"
 msgid "The team in {field}"
 msgstr "Het team in {field}"
 
+#: src/brain/opportunities-page.tsx
+msgid "The team’s interviews and activity have at least one system in common."
+msgstr "In de interviews en de activiteit van het team komt minstens één systeem overeen."
+
 #: src/apps/reset-test-data.tsx
 msgid "The test data wasn't reset. Try again."
 msgstr "De testgegevens zijn niet teruggezet. Probeer het opnieuw."
@@ -24757,6 +24816,10 @@ msgstr "Dit AI-model kan geen antwoorden schrijven die zo lang zijn als deze app
 msgid "This AI model isn't allowed for your company. Choose another one."
 msgstr "Dit AI-model is niet toegestaan voor je bedrijf. Kies een ander model."
 
+#: src/apps/app-data-confirmation.tsx
+msgid "This also erases what the App saved in the Brain. Actions already running can no longer change those memories."
+msgstr "Ook wat de App in het Brein heeft opgeslagen, wordt gewist. Acties die al lopen, kunnen die herinneringen niet meer wijzigen."
+
 #: src/error-words.ts
 msgid "This answer can't be saved. Check that it isn't empty or too long."
 msgstr "Dit antwoord kan niet worden opgeslagen. Controleer of het niet leeg of te lang is."
@@ -25041,6 +25104,10 @@ msgid "This chat read private information or content from others. Check each val
 msgstr "Deze chat heeft privégegevens of inhoud van anderen gelezen. Controleer elke waarde."
 
 #: src/error-words.ts
+msgid "This chat used Brain information that can’t be shared here. Start a new chat and ask again without the restricted information."
+msgstr "Deze chat heeft informatie uit Brain gebruikt die hier niet gedeeld mag worden. Start een nieuwe chat en stel je vraag opnieuw zonder de afgeschermde informatie."
+
+#: src/error-words.ts
 msgid "This code package doesn't exist. Ask Grasp in the chat to use another."
 msgstr "Dit codepakket bestaat niet. Vraag Grasp in de chat om een ander te gebruiken."
 
@@ -25122,10 +25189,6 @@ msgid "This couldn't be exported. Try again."
 msgstr "Dit kon niet worden geëxporteerd. Probeer het opnieuw."
 
 #: src/error-words.ts
-msgid "This data can't be deleted while an App still uses it."
-msgstr "Deze gegevens kunnen niet verwijderd worden zolang een app ze nog gebruikt."
-
-#: src/error-words.ts
 msgid "This data can't be deleted yet. Try again later."
 msgstr "Deze gegevens kunnen nog niet verwijderd worden. Probeer het later opnieuw."
 
@@ -25189,6 +25252,10 @@ msgstr "Dit komt nog niet door de controle"
 #: src/error-words.ts
 msgid "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it."
 msgstr "Dit werkt niet in een preview: die kan geen koppelingen, andere apps, workflows of het Brain gebruiken. Publiceer de app om het te proberen."
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "This draft uses the available results. Adding it saves these instructions as a private skill, even if you lose access to the runs or they are deleted."
+msgstr "Dit concept is gebaseerd op de beschikbare resultaten. Als je het toevoegt, blijven deze instructies bewaard als privéskill, ook als je geen toegang meer hebt tot de runs of als ze worden verwijderd."
 
 #: src/workflows/workflow-flow.tsx
 msgid "This draft was made by an older version of Grasp, so it now starts from an empty workflow. Ask Grasp in the chat to build it again."
@@ -25592,6 +25659,10 @@ msgstr "Deze pagina is gestopt"
 #: src/interview/closed.tsx
 msgid "This permanently deletes your interview, including the audio, transcript, feedback and measurements. Your consent is withdrawn and your link stops working. Backups may keep a copy for up to 30 days."
 msgstr "Je verwijdert je interview definitief, inclusief de audio, het transcript, je feedback en de meetgegevens. Je trekt je toestemming in en je link werkt niet meer. In back-ups kan nog maximaal 30 dagen een kopie staan."
+
+#: src/apps/app-data-confirmation.tsx
+msgid "This permanently erases the removed App’s records, their files and what its code remembered in the Brain. The audit trail stays."
+msgstr "Hiermee wis je definitief de records van de verwijderde App, de bijbehorende bestanden en wat de code van de App in het Brain heeft opgeslagen. Het auditlogboek blijft bewaard."
 
 #: src/error-words.ts
 msgid "This person is no longer on the list."
@@ -26702,7 +26773,7 @@ msgstr "Twee of meer woorden in kleine letters met punten ertussen, zoals invoic
 msgid "Type"
 msgstr "Type"
 
-#: src/apps/app-reset.tsx
+#: src/apps/app-data-confirmation.tsx
 #: src/settings/erasures.tsx
 msgid "Type {name} to confirm"
 msgstr "Typ {name} om te bevestigen"
@@ -26723,6 +26794,10 @@ msgstr "Typ een heel getal."
 #: src/frame/ui-words.tsx
 msgid "Type instead"
 msgstr "Liever typen"
+
+#: src/error-words.ts
+msgid "Type the removed App's name exactly to erase its data."
+msgstr "Typ de naam van de verwijderde App precies over om de gegevens te wissen."
 
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
@@ -27775,6 +27850,10 @@ msgstr "We zijn er bijna. Voordat ik iemand benader, helpt het als ze eerst van 
 msgid "We’re nearly there. Before I reach out to anyone, it helps if they hear about me from you first. People open up a lot more when they know why I’m asking. So send them this message yourself, and then pick the day I can start."
 msgstr "We zijn er bijna. Voordat ik iemand benader, helpt het als ze eerst van jou over mij horen. Mensen vertellen veel meer als ze weten waarom ik het vraag. Stuur ze dit bericht dus zelf, en kies daarna de dag waarop ik kan beginnen."
 
+#: src/activity/audit-words.ts
+msgid "Web search failed"
+msgstr "Zoeken op internet is mislukt"
+
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Webhook"
@@ -27908,10 +27987,6 @@ msgstr "Wat iedereen in het bedrijf in het Brein mag lezen, alleen lezen"
 #: src/interview/role.tsx
 msgid "What experience taught you"
 msgstr "Wat ervaring je heeft geleerd"
-
-#: src/brain/opportunity-drafts.ts
-msgid "What five or more of the team were seen doing:"
-msgstr "Wat vijf of meer mensen van het team zijn zien doen:"
 
 #: src/brain/work-knowledge.tsx
 #: src/interview/role.tsx
@@ -28077,10 +28152,6 @@ msgstr "Waarvoor het is"
 #: src/workflows/item-test.tsx
 msgid "What its calls answer"
 msgstr "Wat de aanroepen antwoorden"
-
-#: src/apps/app-reset.tsx
-msgid "What its code remembered in the Brain until now goes too; a call already running may still remember what it read before."
-msgstr "Wat haar code tot nu toe in het Brein onthield, gaat ook; een aanroep die al loopt, kan nog onthouden wat hij eerder las."
 
 #: src/workflows/kept-state.tsx
 msgid "What its steps keep for later runs, which each run reads as it starts."

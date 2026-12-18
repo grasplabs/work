@@ -116,7 +116,7 @@ import type { Vault } from "./vault.ts";
 // `mcp`), and connect learns how it signs in and registers there on its
 // first connection (connector-providers.ts `prepareBuiltIn`). Any other
 // is made from its URL (GRA-1375): an admin enters it, core generates the
-// one-line `defineConnector({ name, title, mcp })` and builds it, and
+// one-line `defineConnector({ id, name, mcp })` and builds it, and
 // connect keeps it as the connector's version (GRA-2325), checks where it
 // leads, learns how it signs in and registers there (mcp-discovery.ts),
 // and keeps that as its state in `connectors`. People then connect to

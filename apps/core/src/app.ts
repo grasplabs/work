@@ -1,22 +1,26 @@
 import { fileLimits } from "@grasp-os/shared/app-file-limits";
-import type { AuditEntry } from "@grasp-os/shared/audit";
+import { actorOf } from "@grasp-os/shared/audit";
+import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import {
   actionMaxRunning,
   streamMaxRunning,
 } from "@grasp-os/shared/function-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
+import type { AppId, StoreId } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { liveReadLimitsOf, pageLimits } from "@grasp-os/shared/pages";
 import type { AppErrorLog } from "@grasp-os/shared/pages";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
 import { drizzle } from "drizzle-orm/d1";
 
 import { ErrorLog } from "./app-error-log.ts";
 import type { ReportedProblem } from "./app-error-log.ts";
 import { acceptAppFollower, tellAppFollowers } from "./app-followers.ts";
+import { eraseStorelessAppMemories } from "./app-memory-erasure.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { CoreObject } from "./durable-objects.ts";
+import { stillAdmin } from "./organization-admin.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 
 // An App's host object: one per App, which every connection of every
@@ -43,6 +47,11 @@ const appBucket = "app";
 /** Where the App's object keeps `userId`'s held places of one kind. */
 const invocationHoldsKey = (userId: string, streaming: boolean): string =>
   `${streaming ? "stream" : "action"}-holds:${userId}`;
+
+const erasureKey = "removed-app-erasure";
+const erasureRetryMs = 60_000;
+const finalStoreErasureKey = (store: StoreId): string =>
+  `final-store-erasure:${store}`;
 
 /**
  * One App's host object (see above): core reaches it through `appHost`;
@@ -96,6 +105,68 @@ export class App extends CoreObject {
 
   get #app(): AppId {
     return appIdSchema.parse(this.ctx.id.name);
+  }
+
+  /**
+   * Only a deletion begun after removal covers the App's final memories.
+   * Decide before the Brain write. The alarm can resume a live App's
+   * deletion after removal, replaying the old change and erasing no more.
+   */
+  beginStoreErasure(store: StoreId, removed: boolean): void {
+    const { kv } = this.ctx.storage;
+    const key = finalStoreErasureKey(store);
+    if (kv.get(key) === undefined) {
+      kv.put(key, removed);
+    }
+  }
+
+  /**
+   * Only after core confirms removal and no live store (eraseRemovedAppData).
+   * Keep the first admin until the Brain and audit write finish. Two
+   * admins retrying must never submit different actors for one event ID.
+   * After that even a retry past audit retention has nothing left to do.
+   */
+  async eraseRemovedMemories(
+    by: Pick<Identity, "userId" | "staff">,
+    deletedStore: StoreId | null
+  ): Promise<boolean> {
+    // Check the caller before reading the saved actor. Another admin can
+    // claim the erasure while the membership check is in flight.
+    if (!(await stillAdmin(this.env, by.userId))) {
+      return false;
+    }
+    const { kv } = this.ctx.storage;
+    const pending = kv.get<AuditActor | "done">(erasureKey);
+    if (
+      pending === "done" ||
+      (deletedStore !== null &&
+        kv.get<boolean>(finalStoreErasureKey(deletedStore)) === true)
+    ) {
+      return true;
+    }
+    const actor = pending ?? actorOf(by);
+    if (pending === undefined) {
+      kv.put(erasureKey, actor);
+    }
+    await this.#finishErasure(actor);
+    return true;
+  }
+
+  // Arm before the Brain write. A restart between erasure and its audit
+  // must replay both with the original change ID and initiating actor.
+  async #finishErasure(actor: AuditActor): Promise<void> {
+    const { storage } = this.ctx;
+    await storage.setAlarm(Date.now() + erasureRetryMs);
+    await eraseStorelessAppMemories(this.env, this.#app, actor);
+    storage.kv.put(erasureKey, "done");
+    await storage.deleteAlarm();
+  }
+
+  override async alarm(): Promise<void> {
+    const pending = this.ctx.storage.kv.get<AuditActor | "done">(erasureKey);
+    if (pending !== undefined && pending !== "done") {
+      await this.#finishErasure(pending);
+    }
   }
 
   /**

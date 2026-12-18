@@ -11,8 +11,8 @@ const Order = v.object({ id: v.string(), title: v.string() });
 const Orders = v.object({ items: v.array(Order) });
 
 export default defineConnector({
-  name: "sample-login-host",
-  title: "Sample login app on a host of its own",
+  id: "sample-login-host",
+  name: "Sample login app on a host of its own",
   hosts: ["{host}"],
   base: "/api",
   auth: auth.login({

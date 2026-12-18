@@ -11,9 +11,9 @@ import { defineConnector } from "@grasp-os/sdk/connector";
 export const sampleNotesOrigin = "https://mcp.sample-notes.test";
 
 export default defineConnector({
-  name: "sample-notes",
-  title: "Sample notes",
-  catalog: { group: "Files and documents" },
+  id: "sample-notes",
+  name: "Sample notes",
+  catalog: { category: "Files and documents" },
   mcp: {
     url: `${sampleNotesOrigin}/mcp`,
     registration: "grasp",

@@ -12,8 +12,8 @@ const Person = v.object({ id: v.string() });
 const People = v.object({ items: v.array(Person) });
 
 export default defineConnector({
-  name: "sample-paid",
-  title: "Sample paid app",
+  id: "sample-paid",
+  name: "Sample paid app",
   hosts: [samplePaidHost],
   auth: auth.apiKey({
     header: "x-api-key",

@@ -950,15 +950,9 @@ describe("a connected app's page", () => {
       }
     );
     const page = document.querySelector('[data-slot="app-page"]');
-    // The head's mark: the hero's questions draw it again, small.
-    const marks = [
-      ...(page
-        ?.querySelector("header")
-        ?.querySelectorAll<HTMLElement>('[data-slot="brand-icon"]') ?? []),
-    ].map((mark) =>
-      Object.hasOwn(mark.dataset, "fallback") ? "first letter" : "drawn"
+    expect(page?.querySelector("header img")?.getAttribute("src")).toContain(
+      "/connectors/notion/logo.png"
     );
-    expect(marks).toStrictEqual(["drawn"]);
     expect(page === null ? "" : wordsOf(page)).toContain(
       "Pagina's, wiki's en databases doorzoeken en bijwerken"
     );

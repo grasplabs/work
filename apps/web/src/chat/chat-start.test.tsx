@@ -833,7 +833,9 @@ describe("Chat's start", () => {
     });
     const bubble = document.querySelector('[data-slot="bubble-content"]');
     expect(bubble?.textContent).toContain("/Knowledge capture");
-    expect(bubble?.querySelector("svg")).toBeTruthy();
+    expect(bubble?.querySelector("img")?.getAttribute("src")).toContain(
+      "/connectors/notion/logo.png"
+    );
   });
 
   it("keeps a skill and a person around pasted images through removal and retry", async () => {
@@ -1041,7 +1043,7 @@ describe("Chat's start", () => {
     });
     // The logo the web app ships for the built-in the skill needs.
     expect(dialog()?.querySelector("img")?.getAttribute("src")).toMatch(
-      /\/built-in-logos\/miro\.png/u
+      /\/connectors\/miro\/logo\.png/u
     );
     await press(buttonNamed("Use skill"));
     await vi.waitFor(() => {

@@ -18,8 +18,8 @@ const Item = v.object({ id: v.string(), title: v.string() });
 const Items = v.object({ items: v.array(Item) });
 
 export default defineConnector({
-  name: "sample-books",
-  title: "Sample books app",
+  id: "sample-books",
+  name: "Sample books app",
   hosts: [sampleBooksTemplate],
   base: "/v1",
   auth: auth.apiKey({

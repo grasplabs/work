@@ -8,12 +8,7 @@ import {
   triggerIdSchema,
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
-import type {
-  AppId,
-  ChatId,
-  WorkflowResourceId,
-  WorkspaceId,
-} from "@grasp-os/shared/ids";
+import type { AppId, ChatRef, WorkflowResourceId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 import {
@@ -22,7 +17,10 @@ import {
   workflowResourceErrors,
   workflowStartSchema,
 } from "@grasp-os/shared/workflow-resources";
-import type { WorkflowStart } from "@grasp-os/shared/workflow-resources";
+import type {
+  WorkflowStart,
+  WorkflowStartIntent,
+} from "@grasp-os/shared/workflow-resources";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -30,9 +28,10 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { chatAgentId } from "./agent-scope.ts";
 import { heldBy, outsideHeld, readableWorkflows } from "./app-provenance.ts";
+import { appRoleSql } from "./app-roles-sql.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
-import { activeMember, organizationId } from "./auth/auth.ts";
 import { isStaffUser } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
 import {
@@ -47,13 +46,13 @@ import {
   workflowResources,
   workflowResourceVersions,
   workflowStartReceipts,
-  runChatSources,
   keptRunEvidence,
   runStateWriters,
 } from "./db/core/schema.ts";
 import { isUniqueViolation } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
 import { conversation } from "./durable-objects.ts";
+import { requireBrainAccess } from "./history-access.ts";
 import { allowingPermissionSql } from "./permissions.ts";
 import { releaseRevocationSql } from "./release-in-force.ts";
 import { readWorkflowRow } from "./versions.ts";
@@ -75,7 +74,8 @@ import type { LineagePlace } from "./workflows/quotas.ts";
 import { frozenBindingsOf } from "./workflows/resource-authority.ts";
 import { runAdmitted, startResourceRun } from "./workflows/resource-runs.ts";
 import { tellQueryFollowers } from "./workflows/run-changes.ts";
-import { runEvidenceMaxRows } from "./workflows/run-evidence.ts";
+import { pinsAdmitted, runEvidenceMaxRows } from "./workflows/run-evidence.ts";
+import type { ChatPins } from "./workflows/run-evidence.ts";
 import { startFilesDropped } from "./workflows/run-files.ts";
 import { inboxesAdmitted } from "./workflows/run-inboxes.ts";
 import { handFiles } from "./workflows/start-files.ts";
@@ -182,17 +182,18 @@ import type { StateSnapshot } from "./workflows/state-snapshots.ts";
 //   against.
 
 /** The agent whose call of an App made the App's start, and its chat. */
-export interface StartingAgent {
-  readonly agentId: string;
-  readonly workspaceId: WorkspaceId;
-  readonly chatId: ChatId;
-}
+export type StartingAgent = Readonly<NonNullable<WorkflowStartIntent["agent"]>>;
 
 /** Who starts a workflow: what the host established, never the caller. */
 export type StartInvoker =
-  | { type: "person"; person: Acting }
+  | { type: "person"; person: Acting; offer?: ChatRef & { id: string } }
   | { type: "app"; authority: Authority; agent?: StartingAgent | null }
-  | { type: "agent"; authority: Authority; context?: WorkContext }
+  | {
+      type: "agent";
+      authority: Authority;
+      context?: WorkContext;
+      evidence?: { hold: string } | { release: string };
+    }
   /**
    * A trigger fired by mail a workflow run sent (a stamped message,
    * workflows/connector-triggers.ts) starts its run as that run's
@@ -455,65 +456,6 @@ const contractArgsSchema = z.object({ args: z.json() });
 /** The input descriptor of a version's stored contract, as JSON text. */
 const descriptorOfContract = (contract: string): string =>
   JSON.stringify(contractArgsSchema.parse(JSON.parse(contract)).args);
-
-/** That `person` is an active member of the organization, as SQL. */
-const activeSql = (env: Pick<Env, "SIGN_IN">, person: string): SQL =>
-  activeMember(env, person);
-
-/**
- * That App `app` lets `person` in now, as SQL, beside their role
- * (`appRoleSql`), as `stillOpenTo` decides it (app-access.ts): never an
- * archived App, and one not live yet only for its builders, in a role
- * that builds.
- */
-const appStatusAdmitsSql = (
-  env: Pick<Env, "SIGN_IN">,
-  person: string,
-  app: string
-): SQL => sql`(
-  EXISTS (SELECT 1 FROM apps AS lived
-    WHERE lived.id = ${app} AND lived.archived_at IS NULL)
-  AND (EXISTS (SELECT 1 FROM apps AS out
-      WHERE out.id = ${app} AND out.current_version IS NOT NULL)
-    OR (${activeMember(env, person, ["admin", "builder"])}
-      AND (${activeMember(env, person, ["admin"])}
-        OR EXISTS (SELECT 1 FROM apps AS owned
-          WHERE owned.id = ${app} AND owned.owner_id = ${person})
-        OR EXISTS (SELECT 1 FROM app_members AS shared
-          WHERE shared.app_id = ${app} AND shared.role = 'builder'
-            AND shared.member_type = 'person' AND shared.member_id = ${person})
-        OR EXISTS (SELECT 1 FROM app_members AS shared
-          JOIN teams ON teams.id = shared.member_id
-            AND teams.organization_id = ${organizationId}
-          JOIN team_members ON team_members.team_id = shared.member_id
-            AND team_members.user_id = ${person}
-          WHERE shared.app_id = ${app} AND shared.role = 'builder'
-            AND shared.member_type = 'team')))))`;
-
-/**
- * That `person` has a role in App `app` now, as SQL: an admin of the
- * organization, its owner, or someone it is shared with, as a person or
- * through a team they are in now, while the App lets them in
- * (`appStatusAdmitsSql`). Only while they are an active member.
- */
-const appRoleSql = (
-  env: Pick<Env, "SIGN_IN">,
-  person: string,
-  app: string
-): SQL => sql`(${activeSql(env, person)}
-  AND (${activeMember(env, person, ["admin"])}
-    OR EXISTS (SELECT 1 FROM apps AS owned
-      WHERE owned.id = ${app} AND owned.owner_id = ${person})
-    OR EXISTS (SELECT 1 FROM app_members AS shared
-      WHERE shared.app_id = ${app}
-        AND shared.member_type = 'person' AND shared.member_id = ${person})
-    OR EXISTS (SELECT 1 FROM app_members AS shared
-      JOIN teams ON teams.id = shared.member_id
-        AND teams.organization_id = ${organizationId}
-      JOIN team_members ON team_members.team_id = shared.member_id
-        AND team_members.user_id = ${person}
-      WHERE shared.app_id = ${app} AND shared.member_type = 'team'))
-  AND ${appStatusAdmitsSql(env, person, app)})`;
 
 /** That a permission allowing `start` on `id` for the invoker holds, as SQL. */
 const grantSql = (allowing: SQL): SQL =>
@@ -1074,6 +1016,9 @@ const deniedAt = async (
  * made. None for any other start.
  */
 const startingChatOf = (invoker: StartInvoker): StartingAgent | undefined => {
+  if (invoker.type === "person" && invoker.offer) {
+    return { ...invoker.offer, agentId: chatAgentId };
+  }
   if (invoker.type === "app") {
     return invoker.agent ?? undefined;
   }
@@ -1092,35 +1037,47 @@ const startingChatOf = (invoker: StartInvoker): StartingAgent | undefined => {
 };
 
 /**
- * What the chat behind a start by `invoker` has read, withheld or not
+ * What the chat behind a start or event by `invoker` has read, withheld or not
  * (GRA-1093): the chat of the agent that started it, itself or through
- * an App's call (`startingChatOf`). Its run is held to them
+ * an App's call, or a person pressing an offer in their own conversation
+ * (`startingChatOf`). Its run is held to them
  * (workflows/resource-reads.ts), as its input may carry any. None for any
  * other start. More than a run keeps is refused (`brain.budget_exceeded`),
  * never cut short.
  *
- * Refused (`workflow.start_denied`, recorded by `refuse`) once that chat
+ * Refused (`workflow.start_denied`) once that chat
  * is deleted, or being deleted. A start its
  * agent's call staged in an App's outbox is delivered later, its input
  * still carrying what the chat had read, while the chat's sources went
  * with it: the start is refused rather than admitted unheld. Refused, not
  * held to a copy taken as it was staged: what a run is held to is always
  * read from the chat as the start is admitted, one place and one time,
- * and a deleted chat's starts go with it, as its held writes do.
+ * and a deleted chat's starts go with it, as its held writes do. For
+ * held starts and offers, read only the verified prefix that could have
+ * reached the input, even when the chat has continued since.
  */
-const chatPinsOf = async (
+export const chatPinsOf = async (
   env: Env,
-  invoker: StartInvoker,
-  refuse: () => Promise<void>
+  invoker: StartInvoker
 ): Promise<ChatPins | undefined> => {
   const agent = startingChatOf(invoker);
-  if (agent === undefined || !("authority" in invoker)) {
+  if (agent === undefined || invoker.type === "trigger") {
     return undefined;
   }
-  const sources = await conversation(env, agent).heldSourcesOf();
+  let boundary;
+  if (invoker.type === "person" && invoker.offer) {
+    boundary = { release: invoker.offer.id };
+  } else if (invoker.type === "app" && agent.heldAppCallId !== undefined) {
+    boundary = { heldAppCallId: agent.heldAppCallId };
+  } else if (invoker.type === "agent") {
+    boundary = invoker.evidence;
+  }
+  const sources = await conversation(env, agent).heldSourcesOf(boundary);
   if (sources === null) {
-    await refuse();
     throw denied();
+  }
+  if (sources.length === 0) {
+    return undefined;
   }
   if (sources.length > runEvidenceMaxRows) {
     throw workflowResourceErrors.create("brain.budget_exceeded");
@@ -1130,53 +1087,13 @@ const chatPinsOf = async (
       workspaceId: agent.workspaceId,
       chatId: agent.chatId,
       agentId: agent.agentId,
-      personId: invoker.authority.onBehalfOf,
+      personId:
+        invoker.type === "person"
+          ? invoker.person.userId
+          : invoker.authority.onBehalfOf,
     },
     sources,
   };
-};
-
-/** The chat a run was started from, and what it had read. */
-interface ChatPins {
-  scope: {
-    workspaceId: string;
-    chatId: string;
-    agentId: string;
-    personId: string;
-  };
-  sources: readonly string[];
-}
-
-/** `pins` copied onto run `runId`, once it is `admitted`. */
-const pinsAdmitted = (
-  env: Env,
-  runId: string,
-  pins: ChatPins | undefined,
-  admitted: SQL
-): BatchItem<"sqlite">[] => {
-  if (pins === undefined || pins.sources.length === 0) {
-    return [];
-  }
-  const { workspaceId, chatId, agentId, personId } = pins.scope;
-  const db = drizzle(env.DB);
-  return [
-    db
-      .insert(runChatSources)
-      .select(
-        db
-          .select({
-            runId: value(runId, "run_id"),
-            sourceId: sql<string>`value`.as("source_id"),
-            workspaceId: value(workspaceId, "workspace_id"),
-            chatId: value(chatId, "chat_id"),
-            agentId: value(agentId, "agent_id"),
-            personId: value(personId, "person_id"),
-          })
-          .from(sql`json_each(${JSON.stringify(pins.sources)})`)
-          .where(admitted)
-      )
-      .onConflictDoNothing(),
-  ];
 };
 
 /**
@@ -1430,9 +1347,7 @@ export const decideWorkflowStart = async (
   };
   // What the chat behind it had read, copied onto its run as it is
   // admitted (`chatPinsOf`).
-  const pins = await chatPinsOf(env, invoker, async () => {
-    await refuse({ ...base, inputHash }, "workflow.start_denied");
-  });
+  const pins = await refusedAudited(async () => await chatPinsOf(env, invoker));
   // Frozen now, from what was read above: the parameter values of the
   // revision in force, and what serves each binding.
   const params = await refusedAudited(
@@ -1447,6 +1362,16 @@ export const decideWorkflowStart = async (
   if (sources === undefined) {
     await refuse({ ...base, inputHash }, "workflow.start_denied");
     throw denied();
+  }
+  if (pins !== undefined) {
+    await refusedAudited(async () => {
+      await requireBrainAccess(
+        env,
+        pins.scope.personId,
+        pins.sources,
+        sources.brainTeams
+      );
+    });
   }
   const state = await frozenState(env, id, rule.principal);
   // Read again as the admitting statement runs: the workflow live at the
@@ -1506,7 +1431,9 @@ export const decideWorkflowStart = async (
       id: runId,
       alsoAdmitted: (admitted) => [
         ...(handed.admitted?.(admitted) ?? []),
-        ...pinsAdmitted(env, runId, pins, admitted),
+        ...(pins === undefined
+          ? []
+          : [pinsAdmitted(drizzle(env.DB), runId, pins, admitted)]),
         ...writersAdmitted(env, runId, state, admitted),
         ...inboxes(admitted),
       ],

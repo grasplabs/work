@@ -60,6 +60,7 @@ import type {
   Embedders,
   HandOvers,
   Reader,
+  SkillProposal,
   VectorModel,
   VectorsToPut,
 } from "@grasp-os/brain-next/contract";
@@ -1299,6 +1300,7 @@ type CoreCodeMember = "codeCardAs" | "codeEntitiesAs" | "isCodeEntitiesRequest";
 
 /** The exports of core's brain-next.ts for an App's code's writes, probed after code's entities (`coreAppWrites`). */
 type CoreAppMember =
+  | "appMemoryEpoch"
   | "rememberForAppAs"
   | "forgetForAppAs"
   | "isCodeWriteRequest"
@@ -2082,36 +2084,38 @@ const proposalKey = async (): Promise<string> =>
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
 
-/**
- * Someone else's open skill proposal, holding every marker, in their own
- * store (skill-proposals.ts): its person and key. Written as the store
- * keeps a draft, so no model is asked; it rests on no version, so it is
- * listed to its person whatever they read.
- */
+/** Someone else's open draft, with a retained example, holding every marker. */
 const strangersProposal = async ({
   markers,
-}: Probing): Promise<{ person: string; key: string }> => {
+}: Probing): Promise<{ person: string; draft: SkillProposal }> => {
   const person = stranger();
-  const key = await proposalKey();
-  await personalStore(person).proposeSkill({
-    person,
-    key,
-    about: markedText(markers),
-    subject: "probe@1",
+  const source = `run:${crypto.randomUUID()}`;
+  const { version } = await personalStore(person).addSource({
+    source,
+    change: "end",
+    text: "Workflow run completed.\n\nSent the report.",
+    access: { kind: "owner", person },
   });
+  const draft = {
+    key: await proposalKey(),
+    text: `---\nname: marked\ndescription: ${markedText(markers)}\n---\n${markedText(markers)}\n`,
+    restsOn: [{ source, version }],
+    draftedAt: new Date(),
+  };
   await runInDurableObject(
     inJurisdiction(env, env.BRAIN_STORE).getByName(`person:${person}`),
     (_instance, state) => {
       state.storage.sql.exec(
         `INSERT INTO skill_proposals (key, state, text, rests_on, drafted_at)
-        VALUES (?, 'open', ?, '[]', ?)`,
-        key,
-        `---\nname: marked\ndescription: ${markedText(markers)}\n---\n${markedText(markers)}\n`,
-        Date.now()
+        VALUES (?, 'open', ?, ?, ?)`,
+        draft.key,
+        draft.text,
+        JSON.stringify(draft.restsOn),
+        draft.draftedAt.getTime()
       );
     }
   );
-  return { person, key };
+  return { person, draft };
 };
 
 /**
@@ -2946,6 +2950,57 @@ export const coreProbes = {
       )
     );
     return asked;
+  },
+  coversBrainReads: async (probing) => {
+    const { personId, hiddenVersions } = probing;
+    const fixture = await recallFixture(probing);
+    const check = async (
+      name: string,
+      versions: typeof hiddenVersions,
+      memories: string[],
+      about: "nothing" | "hidden"
+    ) =>
+      await answer(
+        name,
+        async () =>
+          await coreBrain.coversBrainReads(
+            env,
+            personId,
+            [],
+            versions.map((ref) => ({
+              ...ref,
+              personal: probing.personal && !probing.company,
+            })),
+            memories
+          ),
+        about
+      );
+    return [
+      await check(
+        "an unknown source",
+        [{ source: missingSource(), version: 1 }],
+        [],
+        "nothing"
+      ),
+      await check(
+        "another group's memory",
+        [],
+        [fixture.hiddenMemory],
+        "hidden"
+      ),
+      await check(
+        "a memory drawn from a hidden version",
+        [],
+        [fixture.drawnMemory],
+        "hidden"
+      ),
+      ...(await Promise.all(
+        hiddenVersions.map(
+          async (version, index) =>
+            await check(`hidden version ${index}`, [version], [], "hidden")
+        )
+      )),
+    ];
   },
   readableVersionsAs: async ({ personId, hiddenVersions, markers }) => {
     const check = async (
@@ -4415,8 +4470,22 @@ export const coreProbes = {
         })
     )),
   ],
-  // Pure: an audience as core stores it, and back; never the company for
-  // anything that doesn't say so.
+  // Pure: a skill is valid only as a pin, with a scope the Brain knows.
+  pinnedVersionRefSchema: async () => [
+    await answer(
+      "skill scopes",
+      async () =>
+        await Promise.resolve(
+          ["person:probe", "gone:probe"].map(
+            (id) =>
+              coreBrain.pinnedVersionRefSchema.safeParse({
+                source: { producer: "skill", id },
+                version: 1,
+              }).success
+          )
+        )
+    ),
+  ],
   versionRefSchema: async () => [
     await answer(
       "a version",
@@ -4644,36 +4713,32 @@ export const coreProbes = {
   // one nobody proposed, and their proposal stays open.
   settleOwnSkillProposal: async (probing) => {
     const others = await strangersProposal(probing);
+    const dismiss = async (draft: SkillProposal) =>
+      await refusalOf(async () => {
+        await coreBrain.settleOwnSkillProposal(env, probing.personId, draft);
+      });
     return [
       await answer(
         "someone else's marked proposal",
         async () => {
-          await coreBrain.settleOwnSkillProposal(
-            env,
-            probing.personId,
-            others.key
-          );
+          const refusal = await dismiss(others.draft);
           const left = await personalStore(others.person).skillProposals({
             reader: { person: others.person, groups: [] },
           });
-          return left.length;
+          return { refusal, open: left.length };
         },
         "hidden"
       ),
       await answer(
         "a proposal nobody made",
-        async () => {
-          await coreBrain.settleOwnSkillProposal(
-            env,
-            probing.personId,
-            await proposalKey()
-          );
-          return 1;
-        },
+        async () => ({
+          refusal: await dismiss({ ...others.draft, key: await proposalKey() }),
+          open: 1,
+        }),
         "nothing"
       ),
       await answer("as someone who isn't a member", async () => {
-        await coreBrain.settleOwnSkillProposal(env, stranger(), others.key);
+        await coreBrain.settleOwnSkillProposal(env, stranger(), others.draft);
       }),
     ];
   },
@@ -4815,6 +4880,15 @@ export const coreProbes = {
       ]),
     ];
   },
+  personalSourceAccess: async ({ personId }) => [
+    await answer("a missing run among ordinary sources", async () => {
+      const access = coreBrain.personalSourceAccess(env);
+      return [
+        ...(await access.withheld(personId, ["run:missing", "upload:sample"])),
+      ];
+    }),
+  ],
+
   // The host of a store's own alarm: refused for any name but a person's
   // own store's; for the reader's own, its report kept and summed into
   // staff's totals, which hold numbers alone.
@@ -9004,6 +9078,18 @@ const isCodeWriteAnswer = async (
 // an id no one holds, and so is forgetting what isn't its own. Nothing is
 // written that holds a marker: a write's answer holds ids alone.
 const coreAppWrites = {
+  appMemoryEpoch: async ({ markers }) => [
+    await answer(
+      "a writer named by the markers",
+      async () =>
+        await coreBrain.appMemoryEpoch(env, unchecked(markers[0] ?? stranger()))
+    ),
+    await answer(
+      "an unknown App",
+      async () =>
+        await coreBrain.appMemoryEpoch(env, unchecked(crypto.randomUUID()))
+    ),
+  ],
   rememberForAppAs: async (probing) => {
     const { personId, markers } = probing;
     const [fixture, others] = await Promise.all([
@@ -9025,7 +9111,11 @@ const coreAppWrites = {
           await coreBrain.rememberForAppAs(
             env,
             as,
-            { app: unchecked(app), change: `app:${crypto.randomUUID()}` },
+            {
+              app: unchecked(app),
+              change: `app:${crypto.randomUUID()}`,
+              writerEpoch: 0,
+            },
             { about, statement: "Plain" }
           ),
         kind
@@ -9090,6 +9180,7 @@ const coreAppWrites = {
             as,
             {
               app: unchecked(crypto.randomUUID()),
+              writerEpoch: 0,
               change: `app:${crypto.randomUUID()}`,
             },
             {
@@ -9256,6 +9347,7 @@ const writeCallerOf = (
   actor: { type: "app", appId: unchecked(app.app), part: "server" },
   key: `call-${crypto.randomUUID()}`,
   builtInCall: false,
+  writerEpoch: 0,
 });
 
 /** A fact an App's code says, of `statement`. */
@@ -10951,6 +11043,26 @@ export const storeProbes = {
     );
     return asked;
   },
+  currentVersionRefs: async ({ reader, hiddenInstructionFiles }) => [
+    await answer(
+      "a missing source",
+      async () =>
+        await store().currentVersionRefs({
+          sources: [keyOf(missingSource())],
+          reader,
+        }),
+      "nothing"
+    ),
+    await answer(
+      "the hidden instructions",
+      async () =>
+        await store().currentVersionRefs({
+          sources: hiddenInstructionFiles.map(instructionKeyOf),
+          reader,
+        }),
+      "hidden"
+    ),
+  ],
   readCurrent: async ({ reader, markers, hiddenInstructionFiles }) => {
     const read = async (
       name: string,
@@ -11301,6 +11413,17 @@ export const storeProbes = {
       }),
     ];
   },
+  writerEpoch: async ({ markers }) => [
+    await answer(
+      "only a stamp for a marked writer",
+      async () => await store().writerEpoch(markers[0] ?? stranger())
+    ),
+    await answer(
+      "a personal store",
+      async () =>
+        await personalStore(stranger()).writerEpoch(markers[0] ?? stranger())
+    ),
+  ],
   // No reader either: the host names the writer. Its answer is a time and
   // a count, alike for a writer with marked memories and one with none.
   eraseWriter: async ({ markers }) => {
@@ -11794,37 +11917,33 @@ export const storeProbes = {
   settleSkillProposal: async (probing) => {
     const others = await strangersProposal(probing);
     const { person } = probing.reader;
+    const dismiss = async (draft: SkillProposal) =>
+      await refusedWith(
+        async () =>
+          await personalStore(person).settleSkillProposal({ person, draft })
+      );
     return [
       await answer(
         "someone else's marked proposal, in the reader's own store",
-        async () => {
-          await personalStore(person).settleSkillProposal({
-            person,
-            key: others.key,
-          });
-        },
+        async () => await dismiss(others.draft),
         "hidden"
       ),
       await answer(
         "a proposal nobody made",
-        async () => {
-          await personalStore(person).settleSkillProposal({
-            person,
-            key: await proposalKey(),
-          });
-        },
+        async () =>
+          await dismiss({ ...others.draft, key: await proposalKey() }),
         "nothing"
       ),
       await answer("someone else's own store, as the reader", async () => {
         await personalStore(others.person).settleSkillProposal({
           person,
-          key: others.key,
+          draft: others.draft,
         });
       }),
       await answer("the shared store", async () => {
         await store().settleSkillProposal({
           person,
-          key: others.key,
+          draft: others.draft,
         });
       }),
     ];

@@ -186,7 +186,7 @@ test("an App's own chat writes its page and server code, and its workspace previ
     // The agent writes the page again: the preview takes the write, and
     // its store keeps what was added.
     await askOnceIdle(chat, "Rename the button.");
-    await expect(chat.getByText("Renaming the button.")).toBeVisible({
+    await expect(chat.getByText("The button is renamed.")).toBeVisible({
       timeout: 30_000,
     });
     await expect(

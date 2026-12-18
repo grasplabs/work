@@ -111,6 +111,10 @@ export const onlyInOwnStore =
 export const staleVersion =
   "The Brain refused it: the current version is not the one expected";
 
+/** A write from a call that began before the writer's last erasure. */
+export const staleWriter =
+  "The Brain refused it: this writer was erased during the call";
+
 /** Most groups a reader can be in. */
 export const readerGroupsMax = 1000;
 
@@ -819,6 +823,11 @@ export const currentRequestSchema = z.strictObject({
   reader: readerSchema,
 });
 export type CurrentRequest = z.infer<typeof currentRequestSchema>;
+
+/** The same check without file reads, at the bound for version checks. */
+export const currentRefsRequestSchema = currentRequestSchema.extend({
+  sources: z.array(sourceIdSchema).max(readableCheckMax),
+});
 
 /** Most sources, or versions of one, a listing answers at a time. */
 export const listPageMax = 50;
@@ -1569,11 +1578,7 @@ export const newEventSchema = z.strictObject({
   key: changeKeySchema,
   team: principalSchema,
   step: wellFormedString().min(1).max(identifierMaxLength),
-  /**
-   * The system the step was in: its connector, as the host's catalog names
-   * it. A step that writes into another system than the one before it is
-   * data copied between them (`observedRoutines`).
-   */
+  /** The connector for this step, as the host's catalog names it. */
   system: wellFormedString().min(1).max(identifierMaxLength),
   /** Whether the step changed something in its system. */
   writes: z.boolean(),
@@ -1601,7 +1606,7 @@ export interface ObservedRoutineStep {
   system: string;
   /** What kind of step, as the event names it. */
   step: string;
-  /** Whether it changes something in its system. */
+  /** Whether the action may have side effects, including charges for a read. */
   writes: boolean;
   /**
    * How many hours after the step before it comes: the middle of each
@@ -1609,11 +1614,8 @@ export interface ObservedRoutineStep {
    * Events are kept to the hour, so this is whole hours and halves.
    */
   hoursAfter: number | null;
-  /**
-   * It writes into another system than the step before it was in: the
-   * same data copied from one system into the other, a friction.
-   */
-  copied: boolean;
+  /** A step flagged for possible side effects in a different system than the previous step. */
+  possibleCrossSystemEffect: boolean;
 }
 
 /** A step some take instead of the routine's next one: a variant. */
@@ -1626,8 +1628,8 @@ export interface ObservedVariant {
 
 /**
  * A routine seen in a team's activity (`Brain.observedRoutines`): its
- * steps in order and its variants, each made by at least `minTeamShown`
- * distinct people of the team. Never who, how many, an item or a time.
+ * transitions, including variants, each involve at least `minTeamShown`
+ * distinct teammates. Different transitions may involve different people.
  */
 export interface ObservedRoutine {
   /** The team's group, as the host named it on its events. */
@@ -1863,21 +1865,35 @@ export const proposalsRequestSchema = z.strictObject({
 });
 export type ProposalsRequest = z.infer<typeof proposalsRequestSchema>;
 
-/** An open proposal: its key, the `SKILL.md` drafted, and the versions it rests on. */
-export interface SkillProposal {
-  key: string;
-  text: string;
-  restsOn: SourceVersionRef[];
-  draftedAt: Date;
-}
+/** The exact draft shown to a person, including its source versions. */
+export const proposalBasisSchema = z
+  .array(z.strictObject({ source: sourceIdSchema, version: versionSchema }))
+  .max(currentReadMax);
 
-/**
- * A person settling one of their own proposals, accepted or dismissed
- * alike: nothing is drafted under its key again.
- */
+const skillProposalSchema = z.strictObject({
+  key: proposalKeySchema,
+  text: instructionsTextSchema,
+  restsOn: proposalBasisSchema,
+  draftedAt: z.date(),
+});
+export type SkillProposal = z.infer<typeof skillProposalSchema>;
+
+/** A stale decision must never settle a replacement under the same key. */
+export const staleProposal =
+  "The Brain refused it: the proposal is no longer open";
+
+/** Dismiss this draft, or save it as a new private skill in the same transaction. */
 export const proposalSettleSchema = z.strictObject({
   person: principalSchema,
-  key: proposalKeySchema,
+  draft: skillProposalSchema,
+  add: z
+    .strictObject({
+      source: sourceIdSchema.refine((source) =>
+        source.startsWith("skill:person:")
+      ),
+      change: changeKeySchema,
+    })
+    .optional(),
 });
 export type ProposalSettle = z.infer<typeof proposalSettleSchema>;
 
@@ -2291,6 +2307,8 @@ export type NewMemory = z.infer<typeof newMemorySchema>;
  */
 export const newMemoriesSchema = z
   .strictObject({
+    /** When given, every writer must still have this epoch at commit. */
+    writerEpoch: z.int().nonnegative().optional(),
     change: changeKeySchema,
     access: accessSchema,
     entities: z.array(newEntitySchema).max(memoriesPerAddMax),
@@ -2622,6 +2640,8 @@ export interface Erased {
  * a reader of no person. The writer is the host's to decide, as an add's.
  */
 export const retireRequestSchema = z.strictObject({
+  /** The writer's epoch at the start of the call, when guarded. */
+  writerEpoch: z.int().nonnegative().optional(),
   memory: memoryIdSchema,
   reader: readerSchema,
   writer: principalSchema,
@@ -3228,6 +3248,8 @@ export interface Brain {
    * current version the reader may not read.
    */
   readCurrent: (request: CurrentRequest) => Promise<SourceVersion[]>;
+  /** Current, readable versions in request order, without reading files. */
+  currentVersionRefs: (request: CurrentRequest) => Promise<SourceVersionRef[]>;
   /**
    * What this store has of the key `source`, whoever may read it: `erased`
    * when an erasure closed it, `held` when a version of it is kept
@@ -3437,6 +3459,8 @@ export interface Brain {
    * The shared store's alone: a person's own store refuses.
    */
   eraseWriter: (request: WriterErasure) => Promise<WriterErased>;
+  /** The last erasure stamp, zero before the first. Shared store only. */
+  writerEpoch: (writer: string) => Promise<number>;
   /**
    * Erases from the shared store what it derived about `person`, and what
    * is in their own word, for an erasure of the person (erasure.ts
@@ -3526,11 +3550,12 @@ export interface Brain {
    */
   skillProposals: (request: ProposalsRequest) => Promise<SkillProposal[]>;
   /**
-   * Settles one of `person`'s open proposals, accepted or dismissed alike,
-   * keeping its key alone. Only their own store takes it, and only for
-   * them.
+   * Settles the exact open draft in its owner's store, returning the new
+   * version for acceptance or null for dismissal. Refuses a stale draft.
    */
-  settleSkillProposal: (request: ProposalSettle) => Promise<void>;
+  settleSkillProposal: (
+    request: ProposalSettle
+  ) => Promise<AddedVersion | null>;
   /**
    * Starts restoring the company export `id` of `deployment` from the
    * bucket into this shared store, which must hold no version: a part a

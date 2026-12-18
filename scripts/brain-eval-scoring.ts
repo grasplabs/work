@@ -97,6 +97,7 @@ export const questionResultSchema = z.object({
   brain: packSchema.partial({ packTokens: true }).extend({
     ms: z.number().nonnegative(),
   }),
+  explicit: packSchema.optional(),
   chat: packSchema
     .extend({
       ms: z.number().nonnegative().optional(),
@@ -468,7 +469,7 @@ export const chatRewriteOf = (
  */
 export const packUsageOf = (
   results: readonly QuestionResult[],
-  arm: "brain" | "chat"
+  arm: "brain" | "explicit" | "chat"
 ) => {
   let tokens = 0;
   let hits = 0;
@@ -501,7 +502,7 @@ export const packUsageOf = (
  * have no eligible quote. A missing chat pass is unmeasured, never empty.
  */
 const evidenceOf = (results: readonly QuestionResult[]) => {
-  const counts = (arm: "brain" | "chat") => {
+  const counts = (arm: "brain" | "explicit" | "chat") => {
     let supported = 0;
     let empty = 0;
     for (const result of results) {
@@ -524,8 +525,22 @@ const evidenceOf = (results: readonly QuestionResult[]) => {
   return {
     questions: results.length,
     brain: counts("brain"),
+    explicit: counts("explicit"),
     chat: counts("chat"),
   };
+};
+
+/** Compare the same questions at the same token budget. An older run
+ * missing either pass cannot tell us what automatic selection cost. */
+const equalBudgetOf = (answerable: readonly QuestionResult[]) => {
+  const pairs: [boolean, boolean][] = [];
+  for (const { explicit, chat } of answerable) {
+    if (!explicit || !chat) {
+      return null;
+    }
+    pairs.push([explicit.rank !== null, chat.rank !== null]);
+  }
+  return pairs.length === 0 ? null : signTestOf(pairs);
 };
 
 export interface Summary {
@@ -538,6 +553,8 @@ export interface Summary {
   leaks: { id: string; leaks: string[] }[];
   latency: Latency | null;
   packUsage: ReturnType<typeof packUsageOf>;
+  explicitOverChat: SignTest | null;
+  explicitUsage: ReturnType<typeof packUsageOf>;
   chatUsage: ReturnType<typeof packUsageOf>;
   chatRewrite: ChatRewriteSummary | null;
 }
@@ -553,12 +570,20 @@ export const summarize = (results: readonly QuestionResult[]): Summary => {
     answerable: evidenceOf(answerable),
     absent: evidenceOf(absent),
     hidden: evidenceOf(hidden),
-    leaks: results.flatMap(({ id, brain, chat }) => {
-      const leaks = [...new Set([...brain.leaks, ...(chat?.leaks ?? [])])];
+    leaks: results.flatMap(({ id, brain, explicit, chat }) => {
+      const leaks = [
+        ...new Set([
+          ...brain.leaks,
+          ...(explicit?.leaks ?? []),
+          ...(chat?.leaks ?? []),
+        ]),
+      ];
       return leaks.length === 0 ? [] : [{ id, leaks }];
     }),
     latency: latencyOf(results),
     packUsage: packUsageOf(results, "brain"),
+    explicitOverChat: equalBudgetOf(answerable),
+    explicitUsage: packUsageOf(results, "explicit"),
     chatUsage: packUsageOf(results, "chat"),
     chatRewrite: chatRewriteOf(results),
   };
@@ -710,7 +735,7 @@ const usageLine = (usage: NonNullable<Summary["packUsage"]>): string => {
 const evidenceRow = (label: string, group: Summary["answerable"]): string[] => [
   label,
   String(group.questions),
-  ...[group.brain, group.chat].flatMap((counts) =>
+  ...[group.brain, group.explicit, group.chat].flatMap((counts) =>
     counts === null
       ? ["–", "–", "–"]
       : [
@@ -757,7 +782,7 @@ export const report = (
       [
         "Evidence",
         "n",
-        ...["Full", "Chat"].flatMap((arm) => [
+        ...["Full", "Explicit", "Chat"].flatMap((arm) => [
           `${arm} quote`,
           `${arm} candidates only`,
           `${arm} empty`,
@@ -780,6 +805,17 @@ export const report = (
   if (summary.packUsage !== null) {
     lines.push(
       `Full recall packs across all questions (Brain estimate, excludes model calls): ${usageLine(summary.packUsage)}`
+    );
+  }
+  if (summary.explicitUsage !== null) {
+    lines.push(
+      `Explicit search at chat's budget: ${usageLine(summary.explicitUsage)}`
+    );
+  }
+  if (summary.explicitOverChat !== null) {
+    const { gained, lost } = summary.explicitOverChat;
+    lines.push(
+      `Equal-budget quotes at any rank: ${gained} explicit only, ${lost} automatic only.`
     );
   }
   if (summary.chatUsage !== null) {

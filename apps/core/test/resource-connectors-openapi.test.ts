@@ -43,7 +43,7 @@ const dealsFiles = (status: string) =>
       ],
     },
     {
-      "server/deals.ts": `import { v } from "@grasp-os/sdk";
+      "server/deals.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 import { bindings } from "../grasp.config.ts";
 

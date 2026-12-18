@@ -60,7 +60,7 @@ const notesFiles = (): TestApp =>
       },
     },
     {
-      "values.ts": `import { v } from "@grasp-os/sdk";
+      "values.ts": `import { v } from "@grasp-os/sdk/app";
 
 export const noteFields = {
   title: v.string().trim().min(1).max(200),
@@ -72,7 +72,7 @@ export const noteFields = {
   paginationOptionsValidator,
   paginationResultValidator,
   v,
-} from "@grasp-os/sdk";
+} from "@grasp-os/sdk/app";
 import { internal } from "@server/_generated/internal";
 import { action, doc, internalQuery, mutation, query } from "@server/_generated/server";
 import { noteFields } from "../values.ts";
@@ -901,7 +901,7 @@ const undeclaredReturnFiles: TestApp = testApp(
     },
   },
   {
-    "server/notes.ts": `import { v } from "@grasp-os/sdk";
+    "server/notes.ts": `import { v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 
 export const greet = query({
@@ -954,7 +954,7 @@ const diceFiles: TestApp = testApp(
     },
   },
   {
-    "server/dice.ts": `import { AppError, v } from "@grasp-os/sdk";
+    "server/dice.ts": `import { AppError, v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 
 const heldRandom = Math.random;
@@ -1451,7 +1451,7 @@ const titlesFiles: TestApp = testApp(
     },
   },
   {
-    "server/titles.ts": `import { AppError, v } from "@grasp-os/sdk";
+    "server/titles.ts": `import { AppError, v } from "@grasp-os/sdk/app";
 import { internalQuery, mutation, query } from "@server/_generated/server";
 
 export const tally = internalQuery({
@@ -1888,11 +1888,11 @@ describe("the SDK a release runs with", { timeout: 120_000 }, () => {
   it("is the one sealed with it, never the one the host serves now", async () => {
     const notes = await sealedNotes();
     const before = valueOf(await call(notes, notes.owner, "notes.sdkMark", {}));
-    // The sealed SDK differs from the host's from here on: its root
+    // The sealed SDK differs from the host's from here on: its App
     // module marks the isolate.
     await rewriteSdk(
       notes,
-      "sdk/@grasp-os~sdk.js",
+      "sdk/@grasp-os~sdk~app.js",
       (text) => `globalThis.sealedSdkMark = "sealed";\n${text}`
     );
     const after = valueOf(await call(notes, notes.owner, "notes.sdkMark", {}));

@@ -1,4 +1,3 @@
-import type { ChatPlanKind } from "@grasp-os/shared/chat";
 import type { Opportunity, SeenRoutine } from "@grasp-os/shared/opportunities";
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -9,12 +8,9 @@ import { formatDecimal, formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
 import { skillSlugOf } from "./skill-card/skill-name.ts";
 
-// An admin starts a workflow or App chat with the opportunity's brief, or
-// drafts a skill on Brain › Skills. The brief only holds what the
-// opportunity's details show them.
-// For a routine only seen in activity (GRA-1764), its steps are the ones
-// seen, each with its system and the steps that copy data marked, as the
-// details show them.
+// A chat brief or skill draft holds only what the opportunity shows.
+// The store counts each transition separately, including variants.
+export const observedEvidence = msg`Team activity shows each pair of consecutive actions for at least five people. Different pairs may involve different people.`;
 
 /** The opportunity `routine`, as the admin reads it now; none when it is gone. */
 export const opportunityOf = async (
@@ -79,26 +75,24 @@ const describedLinesOf = (
   });
 };
 
-/** Its steps as seen in activity, a line each, numbered: each with its system, the ones that copy data marked. */
-const seenLinesOf = (seen: SeenRoutine, i18n: I18n): string[] =>
-  seen.steps.map(({ system, step, copied }, at) => {
+/** Its steps as seen in activity, marking possible side effects after switching systems. */
+const seenLinesOf = (seen: SeenRoutine, i18n: I18n): string[] => [
+  i18n._(observedEvidence),
+  ...seen.steps.map(({ system, step, possibleCrossSystemEffect }, at) => {
     const number = at + 1;
-    return copied
-      ? i18n._(msg`${number}. ${system}: ${step} (copied from another system)`)
+    return possibleCrossSystemEffect
+      ? i18n._(
+          msg`${number}. ${system}: ${step} (action in another system may have side effects)`
+        )
       : i18n._(msg`${number}. ${system}: ${step}`);
-  });
+  }),
+];
 
 /** Whether `opportunity` was only seen in activity: its steps are the ones seen. */
-const onlySeen = (
+export const onlySeen = (
   opportunity: Opportunity
 ): opportunity is Opportunity & { seen: SeenRoutine } =>
   opportunity.basis === "observed" && opportunity.seen !== null;
-
-/** Its steps, a line each, numbered: as described, or as seen for one only seen. */
-const stepLinesOf = (opportunity: Opportunity, i18n: I18n): string[] =>
-  onlySeen(opportunity)
-    ? seenLinesOf(opportunity.seen, i18n)
-    : describedLinesOf(opportunity, i18n);
 
 /** Its figures and what to connect first, a line each: only those it has. */
 const figureLinesOf = (opportunity: Opportunity, i18n: I18n): string[] => {
@@ -131,27 +125,25 @@ const figureLinesOf = (opportunity: Opportunity, i18n: I18n): string[] => {
   return lines;
 };
 
-/**
- * The opening question for `opportunity`, drafted as `kind`: what to make
- * and from which opportunity, its steps, its figures and what to connect
- * first, sent as the first message in chat.
- */
-export const briefOf = (
-  opportunity: Opportunity,
-  kind: ChatPlanKind,
-  i18n: I18n
-): string => {
+/** Explore activity in an ordinary chat. Only a proposed App or workflow starts a build. */
+export const briefOf = (opportunity: Opportunity, i18n: I18n): string => {
   const title = titleOf(opportunity, i18n.locale);
+  if (onlySeen(opportunity)) {
+    return [
+      i18n._(
+        msg`Help me explore “${title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything.`
+      ),
+      ...seenLinesOf(opportunity.seen, i18n),
+    ].join("\n");
+  }
   const opening =
-    kind === "app"
+    opportunity.form === "app"
       ? i18n._(msg`Draft an App for the opportunity “${title}”.`)
       : i18n._(msg`Draft a workflow for the opportunity “${title}”.`);
   return [
     opening,
-    onlySeen(opportunity)
-      ? i18n._(msg`What five or more of the team were seen doing:`)
-      : i18n._(msg`How the team does it today:`),
-    ...stepLinesOf(opportunity, i18n),
+    i18n._(msg`How the team does it today:`),
+    ...describedLinesOf(opportunity, i18n),
     ...figureLinesOf(opportunity, i18n),
   ].join("\n");
 };
@@ -193,7 +185,9 @@ export const skillOf = (opportunity: Opportunity, i18n: I18n): string => {
     "",
     `# ${title}`,
     "",
-    ...stepLinesOf(opportunity, i18n),
+    ...(onlySeen(opportunity)
+      ? seenLinesOf(opportunity.seen, i18n)
+      : describedLinesOf(opportunity, i18n)),
     ...(figures.length === 0 ? [] : ["", ...figures]),
   ].join("\n");
 };

@@ -54,7 +54,7 @@ import {
 import { withBuildLock } from "./build-lock.ts";
 import { oxcWasm, oxcWasmModule } from "./oxc-wasm/wasm.ts";
 import { NodeModule } from "./pinned-wasm.ts";
-import { serverSdkImports } from "./src/app-code.ts";
+import { serverSdkImports, testExpect } from "./src/app-code.ts";
 import { withBrotliTwins } from "./src/brotli.ts";
 import { extractCandidates } from "./src/candidates.ts";
 import { compileReact } from "./src/compile.ts";
@@ -75,7 +75,8 @@ import {
   routerSpecifier,
   pageRuntime,
   pageSdk,
-  sdkRoot,
+  appSdk,
+  testingSdk,
   compilerLock,
 } from "./src/kit.ts";
 import type { Kit, KitFiles, KitModules } from "./src/kit.ts";
@@ -343,14 +344,14 @@ const kitSourceOf = (specifier: string): string => {
 };
 
 /**
- * The page modules of the SDK and the runtime: the SDK's root and React
+ * The page modules of the SDK and the runtime: the App SDK and React
  * hooks App code imports, and the runtime that renders a page in its
  * frame and mounts the session client (see kit.ts). The SDK re-exports
  * the runtime, so all share the client's module, and the provider the
  * runtime mounts is the one the hooks read.
  */
 const sdkEntries = (extra: readonly string[] = []): Entry[] =>
-  [sdkRoot, pageSdk, pageRuntime, ...extra].map((specifier) => ({
+  [appSdk, pageSdk, pageRuntime, ...extra].map((specifier) => ({
     specifier,
     id: kitSourceOf(specifier),
   }));
@@ -906,7 +907,7 @@ const kitChunks: Readonly<Record<string, readonly string[]>> = {
   ].map(component),
   form: [
     "@grasp-os/app-kit/form",
-    sdkRoot,
+    appSdk,
     component("input-otp"),
     component("questionnaire"),
   ],
@@ -1588,7 +1589,7 @@ const collectTypes = (specifiers: string[]): Record<string, string> => {
 /**
  * The type chunks: the platform's own packages as App code type-checks
  * against them, rolled up into one declaration file per module it may
- * import (`@grasp-os/sdk/react`, `@grasp-os/app-kit/components/button`, the
+ * import (`@grasp-os/sdk/app/react`, `@grasp-os/app-kit/components/button`, the
  * server and workflow modules, …) and chunks for what those
  * share, with the packages they reach inlined. A check parses only the
  * chunks the modules it imports reach, never the sources of everything
@@ -2608,8 +2609,8 @@ const surfaceReport = (
 What an App page can import from the kit and the page-side SDK, as its
 type check gets them: the libraries a page can name, at the part of
 their version whose change may break it (the major; the minor below
-1.0.0), then each module of \`@grasp-os/app-kit\`, \`@grasp-os/sdk\` and
-\`@grasp-os/sdk/react\` rolled up into one declaration without doc
+1.0.0), then each module of \`@grasp-os/app-kit\`, \`${appSdk}\` and
+\`${pageSdk}\` rolled up into one declaration without doc
 comments, and the chunks they share. The connector catalog is the
 release's, not the kit's, so its \`ConnectorCatalog\` is empty here.
 When this changes, add an entry to CHANGELOG.md beside it.
@@ -2689,7 +2690,7 @@ const buildAppCompiler = async (
     chartsSpecifier,
     ...components.map(({ specifier }) => specifier),
     pageSdk,
-    sdkRoot,
+    appSdk,
   ];
   const stylesheets = collectStylesheets();
   // A page is type-checked against its imports and lucide-react's icons;
@@ -2704,8 +2705,8 @@ const buildAppCompiler = async (
     ...serverSdkImports,
     // And its tests, against the SDK's testing module and vitest's
     // `expect`, which they import as `vitest` (app-code.ts).
-    "@grasp-os/sdk/testing",
-    "@grasp-os/runtime/vitest",
+    testingSdk,
+    testExpect.module,
     // A connector's source, against the SDK's connector entries alone
     // (type-check.ts `connectorTarget`).
     ...connectorSdkEntries,

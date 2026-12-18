@@ -1259,6 +1259,68 @@ describe("a mail card on Home", slow, () => {
     });
   });
 
+  it("looks up the author of the cited mail and skips public mail hosts and other participants", async () => {
+    const spoke = `home-people-${crypto.randomUUID().slice(0, 8)}`;
+    await storeSkill(
+      "company",
+      spoke,
+      `---\nname: ${spoke}\ndescription: Looks up who wrote on Home.\nhome:\n  only: true\n  readTools: [CRM_SEARCH]\n---\n\n# People on Home\n\nLook the sender up.\n`
+    );
+    await homeModel({
+      triage: () => ({
+        cards: ["t1", "t2", "t3"].map((id) =>
+          triaged(id, { consultSkills: [spoke] })
+        ),
+      }),
+      draft: () => ({
+        c1: drafted("I'll check."),
+        c2: drafted("I'll check."),
+        c3: drafted("I'll check."),
+      }),
+    });
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person, new Date());
+    const crm = await appConnection(
+      [],
+      [{ name: "CRM_SEARCH", read: true, inputSchema: textFields("query") }],
+      { name: "crm", owner: person.userId }
+    );
+    await crm.answers({ CRM_SEARCH: { content: [] } });
+    const to = "pat@recipient.test";
+    await gmail.receive({
+      ...contract,
+      from: "Bob Vos <bob@mail.acme.co.uk>",
+      to,
+    });
+    await gmail.receive({ ...quote, from: "Lena Smit <lena@yahoo.co.uk>", to });
+    await gmail.receive({
+      ...contract,
+      thread: "unknown",
+      from: "",
+      to,
+      ago: 15,
+    });
+    await person.api.home.makeBrief();
+    const cards = await cardsOf(person);
+    // Another participant can write in the same millisecond as the cited mail.
+    await gmail.receive({ ...contract, from: to }, { unsynced: true });
+
+    const prepared = await person.api.home.prepareCards({
+      itemIds: cards.map(({ id }) => id),
+      ahead: false,
+    });
+    const searches = await crm.ran();
+
+    expect(Object.values(standings(prepared))).toStrictEqual([
+      "ready",
+      "ready",
+      "ready",
+    ]);
+    expect(new Set(searches.map((ran) => ran.arguments))).toStrictEqual(
+      new Set([{ query: "acme" }, { query: "Bob Vos" }, { query: "Lena Smit" }])
+    );
+  });
+
   it("looks a sender up in the person's own app, keeps what it found out of the reply, and writes to it only once they press", async () => {
     const spoke = `home-crm-${crypto.randomUUID().slice(0, 8)}`;
     await storeSkill(

@@ -42,14 +42,15 @@ import { workbookTools } from "./workbook.ts";
  * `Files.ReadWrite.All` for a library's drive, delta and content.
  */
 export default defineConnector({
-  name: "microsoft-365",
+  id: "microsoft-365",
+  name: "Microsoft 365",
+  domain: "microsoft.com",
   provider: "microsoft",
-  title: "Microsoft 365",
   // First mail and calendar to the people connecting it, whatever its
   // category would say.
   catalog: {
-    group: "Email and calendar",
-    categories: ["Productivity"],
+    category: "Email and calendar",
+    tags: ["Productivity"],
     products: ["Outlook", "OneDrive", "SharePoint"],
   },
   auth: microsoftAuth,

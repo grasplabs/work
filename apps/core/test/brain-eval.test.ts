@@ -54,9 +54,9 @@ import { mockIdp } from "./idp.ts";
 // Brain's chunker cuts the sources into, with the same access. It prints
 // what each returned, one JSON line per question (`BRAIN_EVAL_RESULT`),
 // for the script to score, and each chunk it returned that the set didn't
-// cut (`BRAIN_EVAL_UNCUT`). A second pass measures how often the answer
-// survives in chat's first recall pack, after all timed recalls are done.
-// Both passes must respect permissions and run with working embeddings.
+// cut (`BRAIN_EVAL_UNCUT`). After timing full search, compare explicit
+// search and automatic recall with the same first-turn budget. All three
+// passes must respect permissions and run with working embeddings.
 //
 // It first has core embed every passage with the shipped model
 // by default (vite.brain-eval.config.ts), through the Brain's
@@ -162,16 +162,37 @@ describe("the Brain evaluation", () => {
       }
     }
     const full = await brainWorkOverview(env);
-    const fullSearches = full.recall.ways.meaning.recalls - before;
+    const limited = [];
     for (const { question, brain } of measured) {
-      const asker = askerOf(question);
-      const chatStarted = performance.now();
       // oxlint-disable-next-line no-await-in-loop -- one recall at a time
-      const { pack } = await recallOwnedAs(env, idIn(people, asker), {
+      const pack = await recallAs(env, idIn(people, askerOf(question)), {
         personal: true,
         question: question.question,
         budget: turnRecallBudget,
       });
+      const score = scorePack(question, pack);
+      expect(score.packTokens).toBeLessThanOrEqual(turnRecallBudget.tokens);
+      limited.push({ question, brain, explicit: score });
+    }
+    const afterExplicit = await brainWorkOverview(env);
+    const explicitSearches =
+      afterExplicit.recall.ways.meaning.recalls -
+      full.recall.ways.meaning.recalls;
+    const fullSearches = full.recall.ways.meaning.recalls - before;
+    for (const { question, brain, explicit } of limited) {
+      const asker = askerOf(question);
+      const chatStarted = performance.now();
+      // oxlint-disable-next-line no-await-in-loop -- one recall at a time
+      const { pack } = await recallOwnedAs(
+        env,
+        idIn(people, asker),
+        {
+          personal: true,
+          question: question.question,
+          budget: turnRecallBudget,
+        },
+        "automatic"
+      );
       const chatMs = performance.now() - chatStarted;
       const scoredChat = scorePack(question, pack);
       expect(scoredChat.packTokens).toBeLessThanOrEqual(
@@ -184,7 +205,7 @@ describe("the Brain evaluation", () => {
         budgetLeft: turnRecallBudget.tokens - scoredChat.packTokens,
       };
       expect(secondPassBudget(pack)).toBe(chat.thin ? chat.budgetLeft : 0);
-      if (brain.leaks.length + chat.leaks.length > 0) {
+      if (brain.leaks.length + explicit.leaks.length + chat.leaks.length > 0) {
         leaking.push(question.id);
       }
       const grep = grepRecall(passages, asker, question.question, recallLimit);
@@ -195,6 +216,7 @@ describe("the Brain evaluation", () => {
           digest: await questionDigestOf(brainEvalSet, question),
           ...groupingOf(sources, question),
           brain,
+          explicit,
           chat,
           grep: {
             rank: rankOf(question, grep),
@@ -229,7 +251,7 @@ describe("the Brain evaluation", () => {
         embeddingFailures,
       })}`
     );
-    // Both passes search by meaning exactly where the store's parser
+    // All three passes search by meaning exactly where the store's parser
     // finds signal. Count only the shared store, once per eligible query.
     const eligible = questions.filter(
       ({ question }) =>
@@ -238,10 +260,12 @@ describe("the Brain evaluation", () => {
     expect({
       embeddingFailures,
       fullSearches,
-      chatSearches: vectorSearches - fullSearches,
+      explicitSearches,
+      chatSearches: vectorSearches - fullSearches - explicitSearches,
     }).toStrictEqual({
       embeddingFailures: 0,
       fullSearches: eligible,
+      explicitSearches: eligible,
       chatSearches: eligible,
     });
     expect(leaking).toStrictEqual([]);

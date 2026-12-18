@@ -52,7 +52,7 @@ const entry = (
   source,
   id,
   name,
-  categories: ["chat"],
+  categories: ["Messaging", "Productivity"],
   toolCount: 3,
   logo: null,
   group: "Chat",
@@ -348,8 +348,8 @@ describe("the Connectors overview", () => {
       "Microsoft 365Needs youada@acme.test is signed out.",
       // One of Grasp's own says what it is for; any other, its category.
       "Google WorkspaceNeeds sign-inGmail, Google Calendar, and Drive files",
-      "Acme CRMchat",
-      "Ledgerchat",
+      "Acme CRMChat",
+      "LedgerChat",
     ]);
     expect(rows.map(endOf)).toStrictEqual([
       [],
@@ -395,7 +395,7 @@ describe("the Connectors overview", () => {
     }).toStrictEqual({
       google:
         "Google WorkspaceWaiting for an adminGmail, Google Calendar, and Drive files",
-      books: "BooksConnect againchat",
+      books: "BooksConnect againChat",
     });
   });
 
@@ -574,7 +574,7 @@ describe("the Connectors overview", () => {
     );
     const [unoffered] = integrationsOf([notion], []);
     const [uncategorized] = integrationsOf(
-      [{ ...notion, id: "blank", name: "Blank", categories: [] }],
+      [{ ...notion, id: "blank", name: "Blank", group: "Other" }],
       []
     );
     if (

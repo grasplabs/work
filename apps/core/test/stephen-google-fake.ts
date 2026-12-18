@@ -448,7 +448,9 @@ export const stephenGoogleFake = () => {
       }
       const set: Record<string, unknown> = await request.json();
       const { failNext: failing, mailbox, drive, spreadsheet } = set;
-      if (typeof failing === "string") {
+      if (failing === null) {
+        failNext = undefined;
+      } else if (typeof failing === "string") {
         failNext = failing;
         failStatus = typeof set.failStatus === "number" ? set.failStatus : 503;
       }

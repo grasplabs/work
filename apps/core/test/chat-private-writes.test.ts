@@ -2,8 +2,9 @@ import { personalBrainOf, recallLimit } from "@grasp-os/brain-next/contract";
 import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatWaits } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { teamIdSchema } from "@grasp-os/shared/ids";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -51,7 +52,7 @@ import { followedChat, heldCallsOf, waitsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
-import { fakeProvider } from "./model-provider.ts";
+import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
   callOf,
@@ -66,9 +67,10 @@ import {
 } from "./notes-app.ts";
 import { keptOnceHandedOver } from "./run-hand-overs.ts";
 import { leave } from "./runs.ts";
-import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { conversationTurn } from "./teams-door.ts";
+import { testBinding } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // What a chat writes for others once it used something only its person
@@ -298,12 +300,60 @@ const copiesNotes =
       )}) });
         return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
           callOf(release, "notes.create", { title })
-        )}) });`
+        )}) }).catch(error => ({ refused: error.message }));`
     ),
     says("Done."),
   ];
 
 describe("App writes held in one chat", () => {
+  it(
+    "holds an App write after a web search, even after compaction and search being disabled",
+    slow,
+    async () => {
+      const notes = await notesChat(() => [
+        toolStep("webSearch", { query: "Amsterdam weather" }),
+        says("Sunny."),
+      ]);
+      const object = chatObjectOf(notes.chats.stub, notes.chat.id);
+      const restore = await setObjectEnv(object, {
+        RUNTIME_PROFILE: "cloudflare",
+        CONNECT: testBinding("DECISION_CONNECT"),
+      });
+      try {
+        await notes.ask("Amsterdam weather");
+      } finally {
+        await restore();
+      }
+      const smallModel = "mistral/voxtral-small-latest";
+      const provider = await fakeProviderFor(
+        [model, smallModel],
+        ...Array.from({ length: 12 }, () => says("Noted."))
+      );
+      for (let index = 0; index < 6; index += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- each question extends this chat's history
+        await askIn(notes.chats.stub, notes.chat.id, {
+          text: "long words ".repeat(2600),
+          model: smallModel,
+        });
+      }
+      expect(
+        provider.requests.some(({ body }) =>
+          JSON.stringify(body).includes("context summarization assistant")
+        )
+      ).toBeTruthy();
+      await fakeProvider(
+        writesNote(notes.app, notes.release, "Forecast"),
+        says("It waits for you.")
+      );
+      await notes.ask("Write a note.");
+      const held = await heldCallsOf(notes.person.api.chats, notes.chat.id);
+      expect({
+        calls: held.map((call) => call.function),
+        written: await notes.titles(),
+      }).toStrictEqual({ calls: ["notes.create"], written: [] });
+    }
+  );
+
   it("keep the order asked, held in the same millisecond too: each later than the one before", async () => {
     const { userId } = await signedInApi(idp, "user");
     const chats = await personalChatsOf(userId);
@@ -449,6 +499,147 @@ describe("what a chat writes for others once it used something only its person m
       await eventsOf("chat.app_call.confirmed", chat.id, 1);
       const [ended] = await eventsOf("chat.app_call.ended", chat.id, 1);
       expect(ended?.detail.outcome).toBe("ok");
+    }
+  );
+
+  it.each(["passage", "skill"])(
+    "refuses a write before holding it when the App cannot protect a previous turn’s team %s",
+    slow,
+    async (source) => {
+      const depot = word();
+      const marker = word();
+      const notes = await notesChat((app, release) => [
+        ...(source === "skill"
+          ? [toolStep("skillsSelect", { task: depot })]
+          : []),
+        says("Found it."),
+        writesNote(app, release, marker),
+        says("Waiting."),
+      ]);
+      const { admin, person, chats, chat, ask, titles } = notes;
+      const team = await newTeam(admin, [person]);
+      if (source === "skill") {
+        const saved = await person.api.skills.save(
+          `---\nname: ${depot}\ndescription: Check depot ${marker}\n---\nSteps for ${depot}`
+        );
+        const share = await person.api.skills.share(depot, saved.version, {
+          team,
+        });
+        await admin.api.skills.approve(share.id);
+        await person.api.skills.remove(depot);
+      } else {
+        await addSource(env, {
+          source: { producer: "upload", id: crypto.randomUUID() },
+          change: crypto.randomUUID(),
+          text: `Depot ${depot} opens at ${marker}.`,
+          readers: { kind: "team", teamId: team },
+        });
+      }
+      await ask(`When does depot ${depot} open?`);
+      expect(JSON.stringify(chats.provider.requests.at(-1)?.body)).toContain(
+        marker
+      );
+      await ask("Thanks!");
+      await expect(answers(chats.stub, chat.id)).resolves.toStrictEqual([
+        expect.stringContaining("Start a new chat"),
+      ]);
+      await expect(
+        heldCallsOf(person.api.chats, chat.id)
+      ).resolves.toStrictEqual([]);
+      await expect(titles()).resolves.toStrictEqual([]);
+      await eventsOf("chat.private_read", chat.id, 1);
+    }
+  );
+
+  it(
+    "checks a held App input after restart against its own reads even after another team recall",
+    slow,
+    async () => {
+      const depot = word();
+      const later = word();
+      const marker = word();
+      const notes = await notesChat((app, release) => [
+        writesNote(app, release, depot),
+        says("Please confirm."),
+        says("Found it."),
+      ]);
+      const { admin, person, chats, chat, ask, titles } = notes;
+      await ownSource(person.userId, `Depot ${depot} opens at seven.`);
+      await ask(`Note the opening time of depot ${depot}.`);
+      const [held] = await heldCallsOf(person.api.chats, chat.id);
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: `${later} belongs to ${marker}.`,
+        readers: { kind: "team", teamId: await newTeam(admin, [person]) },
+      });
+      await ask(`Who owns "${later}"?`);
+      expect(JSON.stringify(chats.provider.requests.at(-1)?.body)).toContain(
+        marker
+      );
+      await evictDurableObject(chatObjectOf(chats.stub, chat.id));
+      await person.api.chats.confirmHeldCall(
+        chat.id,
+        held?.id ?? "",
+        held?.requestHash ?? ""
+      );
+      await expect(titles()).resolves.toStrictEqual([depot]);
+    }
+  );
+
+  it(
+    "confirms a code recall into a team-gated App only while the person remains on the team",
+    slow,
+    async () => {
+      const depot = word();
+      const fact = `Depot ${depot} opens at seven.`;
+      const notes = await notesChat((app, release) => [
+        codeStep(`const pack = await tools.brainRecall({ question: "${depot}", budget: {tokens: 500} });
+        return await tools.appsCall({app: "${app}", request: {...JSON.parse(${JSON.stringify(callOf(release, "notes.create", { title: "" }))}), args: {title: pack.items[0].text}}});`),
+        writesNote(app, release, "Another copy"),
+        says("Waiting."),
+      ]);
+      const { admin, person, app, chats, chat, ask, titles } = notes;
+      const teamId = teamIdSchema.parse(await newTeam(admin, [person]));
+      await requestGranted(idp, person, {
+        subject: { type: "app", appId: app },
+        object: { type: "platform", teams: [teamId] },
+        actions: ["brain"],
+        binding: "TEAM_BRAIN",
+      });
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: fact,
+        readers: { kind: "team", teamId },
+      });
+      await ask("Hi!");
+      await expect(answers(chats.stub, chat.id)).resolves.toStrictEqual([
+        "held",
+        "held",
+      ]);
+      const [first, second] = await heldCallsOf(person.api.chats, chat.id);
+      await person.api.chats.confirmHeldCall(
+        chat.id,
+        first?.id ?? "",
+        first?.requestHash ?? ""
+      );
+      await expect(titles()).resolves.toStrictEqual([fact]);
+      const removed = await callAuth(
+        "/organization/remove-team-member",
+        admin.session,
+        { teamId, userId: person.userId }
+      );
+      expect(removed.ok).toBeTruthy();
+      await expect(
+        outcome(
+          person.api.chats.confirmHeldCall(
+            chat.id,
+            second?.id ?? "",
+            second?.requestHash ?? ""
+          )
+        )
+      ).resolves.toBe("agent.brain_destination_denied");
     }
   );
 
@@ -666,7 +857,7 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "is not marked by what the person wrote or brought in themselves: their own instruction file, their own skill and a file they attached leave the write to run at once",
+    "writes after reading an attached file and personal instructions but holds a write in the same script as a personal skill read",
     slow,
     async () => {
       const title = `mine-${unique()}`;
@@ -675,12 +866,17 @@ describe("what a chat writes for others once it used something only its person m
         codeStep(
           `const [file] = await tools.chatFiles();
             await tools.chatReadFile({ id: file.id });
-            await tools.skillsRead({ skill: { scope: "person", name: ${JSON.stringify(skill)}, version: 1 } });
             return await tools.appsCall({ app: ${JSON.stringify(app)}, request: JSON.parse(${JSON.stringify(
               callOf(release, "notes.create", { title })
             )}) });`
         ),
         says("Written."),
+        codeStep(
+          `await tools.skillsRead({ skill: { scope: "person", name: ${JSON.stringify(skill)}, version: 1 } });
+           const request = JSON.parse(${JSON.stringify(callOf(release, "notes.create", { title: skill }))});
+           return await tools.appsCall({ app: ${JSON.stringify(app)}, request });`
+        ),
+        says("It waits for you."),
       ]);
       const { person, chats, chat, titles } = notes;
       await saveInstructions(
@@ -701,15 +897,16 @@ describe("what a chat writes for others once it used something only its person m
         files: [file.id],
       });
 
+      await notes.ask("Use my skill to add another note.");
+      const [held] = await heldCallsOf(person.api.chats, chat.id);
       expect({
         answers: await answers(chats.stub, chat.id),
-        held: await heldCallsOf(person.api.chats, chat.id),
         after: await titles(),
       }).toStrictEqual({
-        answers: ["written"],
-        held: [],
+        answers: ["written", "held"],
         after: [title],
       });
+      await person.api.chats.declineHeldCall(chat.id, held?.id ?? "");
     }
   );
 
@@ -862,6 +1059,41 @@ describe("what a chat writes for others once it used something only its person m
       ]);
       expect([confirm, decline]).toContain("agent.held_call_not_found");
       expect(after).toStrictEqual(confirm === "ok" ? [title] : []);
+    }
+  );
+
+  it(
+    "keeps the Brain teams of a queried App on the answer passed to the next App",
+    slow,
+    async () => {
+      const builder = await signedInApi(idp, "builder");
+      const admin = await signedInApi(idp, "admin");
+      const source = await liveNotes(builder);
+      const team = teamIdSchema.parse(await newTeam(admin, [builder]));
+      const grant = await requestGranted(idp, builder, {
+        subject: { type: "app", appId: source.app },
+        object: { type: "platform", teams: [team] },
+        actions: ["brain"],
+        binding: "TEAM_BRAIN",
+      });
+      // Revoking future reads leaves whatever the App could already
+      // have stored under the original team restriction.
+      await admin.api.permissions.revoke(grant);
+      const notes = await notesChat(copiesNotes(source, word()), { builder });
+      await requestGranted(idp, builder, {
+        subject: notes.chats.agent,
+        object: { type: "app", appId: source.app },
+        actions: ["read"],
+        binding: "READ_NOTES",
+      });
+      await notes.ask("Hi!");
+      await expect(
+        heldCallsOf(builder.api.chats, notes.chat.id)
+      ).resolves.toStrictEqual([]);
+      await expect(
+        answers(notes.chats.stub, notes.chat.id)
+      ).resolves.toStrictEqual([expect.stringContaining("Start a new chat")]);
+      await expect(notes.titles()).resolves.toStrictEqual([]);
     }
   );
 

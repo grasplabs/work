@@ -14,9 +14,8 @@ import { union } from "drizzle-orm/sqlite-core";
 
 import { teamsOf } from "./auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
-import { connectionOfSource } from "./brain-next-origins.ts";
 import { audienceOf, audiencesRead } from "./connection-audiences.ts";
-import { connectionOwnersOf } from "./connections.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import {
   apps as appsTable,
   brainDefaultReads,
@@ -27,6 +26,10 @@ import {
   workflowCatalogContracts,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { connectionOfSource } from "./source-connections.ts";
+
+/** What the walk reads: core's database, members' teams and connect's owners. */
+type ProvenanceEnv = Pick<Env, "DB" | "SIGN_IN" | "CONNECT">;
 
 // Workflow threat model. The runner, a builder, an admin, and a decision's
 // recipient can all be different people. A workflow can retain an App's
@@ -347,7 +350,7 @@ const edgesSql = (nodes: readonly (readonly [string, string])[]): SQL => {
  * query; none for a frontier with nothing to look up.
  */
 const edgesOf = async (
-  env: Env,
+  env: ProvenanceEnv,
   frontier: { apps: AppId[]; workflows: string[] }
 ): Promise<Map<string, Edges>> => {
   const { apps: frontierApps, workflows } = frontier;
@@ -386,7 +389,7 @@ const edgesOf = async (
  * and may not.
  */
 const edgesThrough = async (
-  env: Env,
+  env: ProvenanceEnv,
   walked: Walked,
   nodes: readonly string[],
   mayQuery: () => boolean
@@ -422,7 +425,7 @@ interface Budget {
  * runs out, as at a cap.
  */
 const walk = async <Start extends string>(
-  env: Env,
+  env: ProvenanceEnv,
   walked: Walked,
   apps: readonly Start[],
   budget: Budget
@@ -483,19 +486,26 @@ const walk = async <Start extends string>(
   }
   const reach = new Map<Start, Reach>(
     apps.map((app) => {
-      const reached = new Set<string>([app]);
-      const queue: string[] = [app];
-      for (let at = queue.shift(); at !== undefined; at = queue.shift()) {
+      // Share edge queries, never a starting node's allowance. A second
+      // start inside this graph could otherwise shorten a long path or
+      // let this start borrow extra width.
+      const unresolved = new Set<string>();
+      const reached = new Map<string, number>([[app, 0]]);
+      // Insertion order visits the nearest nodes first, including cycles.
+      for (const [at, distance] of reached) {
         for (const held of holds.get(at) ?? []) {
-          if (!reached.has(held)) {
-            reached.add(held);
-            queue.push(held);
+          if (reached.has(held)) {
+            continue;
           }
+          if (distance + 1 >= sourceWalkDepth || reached.size > maxReached) {
+            unresolved.add(sourceId("app", "*"));
+            break;
+          }
+          reached.set(held, distance + 1);
         }
       }
-      const unresolved = new Set<string>();
       const nodes = new Set<string>();
-      for (const id of reached) {
+      for (const id of reached.keys()) {
         const isApp = appIdSchema.safeParse(id).success;
         if (unexpanded.has(id)) {
           unresolved.add(sourceId("app", "*"));
@@ -522,7 +532,7 @@ const walk = async <Start extends string>(
  * caps (`app:*`). One query a level of the graph, both directions at once.
  */
 const reachedThroughCalls = async <Node extends string>(
-  env: Env,
+  env: ProvenanceEnv,
   apps: readonly Node[]
 ): Promise<Map<Node, Reach>> => {
   const walked: Walked = { edges: new Map(), known: new Map() };
@@ -658,7 +668,7 @@ export type OnSourceFailure = "deny" | "retry";
 
 /** Grants and unresolved sources in Core, before asking Connect who owns them. */
 const sourceGrantsOf = async <Node extends string>(
-  env: Env,
+  env: ProvenanceEnv,
   apps: readonly Node[],
   walked?: ReadonlyMap<Node, Reach>
 ) => {
@@ -741,10 +751,32 @@ const sourceGrantsOf = async <Node extends string>(
   return { granted, reach, outsideOf };
 };
 
+/** Permanent Brain teams enforced on workflow readers, including through
+ * Apps. An unresolved graph cannot establish a destination audience. */
+export const workflowBrainTeamsOf = async (
+  env: Env,
+  ids: readonly string[]
+): Promise<Map<string, string[]>> => {
+  const unique = [...new Set(ids)];
+  const { granted, reach } = await sourceGrantsOf(
+    env,
+    unique.map(workflowNode)
+  );
+  const teams = new Map<string, string[]>();
+  for (const id of unique) {
+    const node = workflowNode(id);
+    const held = granted.get(node);
+    if (held && reach.get(node)?.unresolved.size === 0) {
+      teams.set(id, held.teams);
+    }
+  }
+  return teams;
+};
+
 /** The Brain needs only the presence of a grant. No connection lookup
  * can turn an existing grant into a source-free workflow. */
 export const workflowsWithoutSources = async (
-  env: Env,
+  env: ProvenanceEnv,
   ids: readonly string[]
 ): Promise<Set<string>> => {
   const unique = [...new Set(ids)];
@@ -773,7 +805,7 @@ export const workflowsWithoutSources = async (
  * pages to connect for all their connections.
  */
 const sourcesOfNodes = async <Node extends string>(
-  env: Env,
+  env: ProvenanceEnv,
   apps: readonly Node[],
   /** The walk of `apps`, when the caller made it already (`holdingsOf`). */
   walked?: ReadonlyMap<Node, Reach>,
@@ -854,7 +886,7 @@ export const sourcesOfApps = sourcesOfNodes<AppId>;
  * past its caps, is among `sources.unresolved`.
  */
 export const holdingsOf = async (
-  env: Env,
+  env: ProvenanceEnv,
   app: AppId
 ): Promise<{ sources: AppSources; otherApps: string[] }> => {
   const reach = await reachedThroughCalls(env, [app]);
@@ -869,7 +901,7 @@ export const holdingsOf = async (
 
 /** The sources `app` may have read, as they are now. */
 export const sourcesOf = async (
-  env: Env,
+  env: ProvenanceEnv,
   app: AppId,
   onFailure: OnSourceFailure = "deny"
 ): Promise<AppSources> => {
@@ -880,7 +912,7 @@ export const sourcesOf = async (
 /** One graph walk per batch. Only display callers can opt to keep
  * unrelated results if connection ownership cannot be checked. */
 const workflowSourcesById = async (
-  env: Env,
+  env: ProvenanceEnv,
   ids: readonly string[],
   unchecked?: Set<string>
 ): Promise<Map<string, AppSources>> => {
@@ -903,7 +935,7 @@ const workflowSourcesById = async (
 };
 
 export const workflowSourcesOf = async (
-  env: Env,
+  env: ProvenanceEnv,
   id: string
 ): Promise<AppSources> => {
   const sources = await workflowSourcesById(env, [id]);
@@ -951,7 +983,7 @@ const unplacedHeld: Held = {
  * company (`outsideHeld`). One walk, and one round trip past it; no call
  * to connect.
  */
-export const heldBy = async (env: Env, app: AppId): Promise<Held> => {
+export const heldBy = async (env: ProvenanceEnv, app: AppId): Promise<Held> => {
   const walked = await reachedThroughCalls(env, [app]);
   const reach = walked.get(app);
   if (reach === undefined || reach.unresolved.size > 0) {
@@ -1063,7 +1095,7 @@ export const outsideHeld = (held: Held): boolean =>
  * marks nothing. A mark that can't be written refuses the read.
  */
 export const markBrainOutsideRead = async (
-  env: Env,
+  env: ProvenanceEnv,
   subject: { type: "app" | "workflow"; id: string },
   restsOn: readonly {
     readonly source: Parameters<typeof connectionOfSource>[0];
@@ -1091,7 +1123,10 @@ export const markBrainOutsideRead = async (
  * every one the answer may hold. A failure of the walk can't undo a
  * call that ran, so it counts as what the walk can't place.
  */
-export const heldOnceAnswered = async (env: Env, app: AppId): Promise<Held> => {
+export const heldOnceAnswered = async (
+  env: ProvenanceEnv,
+  app: AppId
+): Promise<Held> => {
   try {
     return await heldBy(env, app);
   } catch (error) {
@@ -1115,6 +1150,24 @@ export const unreadableTeamsBy = (
   teams.flatMap((team) =>
     reader.teamIds.includes(team) ? [] : [sourceId("brain", team)]
   );
+
+/** Only the permanent team grants matter for a chat's Brain check.
+ * Walking the graph needn't ask Connect about unrelated connections. */
+export const appBrainReadsFit = async (
+  env: Env,
+  apps: readonly AppId[],
+  teamIds: readonly string[]
+): Promise<boolean> => {
+  const { granted, reach } = await sourceGrantsOf(env, apps);
+  return apps.every((app) => {
+    const held = granted.get(app);
+    return (
+      held !== undefined &&
+      reach.get(app)?.unresolved.size === 0 &&
+      unreadableTeamsBy(held.teams, { teamIds }).length === 0
+    );
+  });
+};
 
 /** Whether an App has read from anything at all. */
 export const hasSources = (sources: AppSources): boolean =>
@@ -1162,19 +1215,12 @@ export const unreadableBy = (sources: AppSources, reader: Reader): string[] => [
   ...sources.unresolved,
 ];
 
-/**
- * A shared workflow can retain what any step read, including through an
- * App or a trigger. A role, an approval or a later revocation cannot give
- * another person the right to that data. Use the same graph as Apps,
- * including past grants. An unresolved source keeps the data private.
- */
-export const readableWorkflows = async (
-  env: Env,
-  ids: readonly string[],
+/** Check all the sources against the same current team memberships. */
+const readableSources = async (
+  env: ProvenanceEnv,
   person: string,
-  unchecked?: Set<string>
+  sources: Map<string, AppSources>
 ): Promise<Map<string, AppSources>> => {
-  const sources = await workflowSourcesById(env, ids, unchecked);
   const teams = [...sources.values()].some(
     (of) =>
       of.brainTeams.length > 0 ||
@@ -1191,8 +1237,51 @@ export const readableWorkflows = async (
   );
 };
 
+/** A run's workflow and the App that started it, checked in one walk. */
+export const runsWithReadableSources = async <
+  Run extends { workflowId: string; app: string | null },
+>(
+  env: ProvenanceEnv,
+  person: string,
+  runs: readonly Run[]
+): Promise<Run[]> => {
+  const nodes = new Set<string>();
+  for (const { workflowId, app } of runs) {
+    nodes.add(workflowNode(workflowId));
+    if (app !== null) {
+      nodes.add(appNode(app));
+    }
+  }
+  const readable = await readableSources(
+    env,
+    person,
+    await sourcesOfNodes(env, [...nodes])
+  );
+  return runs.filter(
+    ({ workflowId, app }) =>
+      readable.has(workflowNode(workflowId)) &&
+      (app === null || readable.has(appNode(app)))
+  );
+};
+
+/**
+ * A shared workflow can retain what any step read, including through an
+ * App or a trigger. A role, an approval or a later revocation cannot give
+ * another person the right to that data. Use the same graph as Apps,
+ * including past grants. An unresolved source keeps the data private.
+ */
+export const readableWorkflows = async (
+  env: ProvenanceEnv,
+  ids: readonly string[],
+  person: string,
+  unchecked?: Set<string>
+): Promise<Map<string, AppSources>> => {
+  const sources = await workflowSourcesById(env, ids, unchecked);
+  return await readableSources(env, person, sources);
+};
+
 export const mayReadWorkflowData = async (
-  env: Env,
+  env: ProvenanceEnv,
   id: string,
   person: string
 ): Promise<boolean> => {

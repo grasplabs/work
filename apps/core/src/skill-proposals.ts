@@ -1,3 +1,4 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { skillErrors } from "@grasp-os/shared/skills";
@@ -7,6 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { mayReadWorkflowData, readableWorkflows } from "./app-provenance.ts";
 import { runSource } from "./brain-next-origins.ts";
 import {
   addOwnSkill,
@@ -17,7 +19,7 @@ import {
   settleOwnSkillProposal,
 } from "./brain-next.ts";
 import type { OwnSkillProposal, SourceRef } from "./brain-next.ts";
-import { holdsWorkflowSql } from "./brain-run-sources.ts";
+import { holdsWorkflowSql } from "./brain-run-access.ts";
 import {
   workflowResourceRuns,
   workflowResources,
@@ -40,42 +42,32 @@ import { detailsRemoved } from "./workflows/retention.ts";
 //   are counted; the draft is asked of, kept in and listed from their own
 //   store alone, by their own reader; every call here names them from
 //   their session (`Identity`), never from what they send.
-// - Content they can't read in it: the model sees only the current
-//   versions of their own run sources (what core handed over to them:
-//   redacted, and only how a run ended when it read the Brain) and the
+// - Content they can't read in it: the model sees only the redacted
+//   results kept in their current run sources (never a bare status) and the
 //   workflow's name, which they read as a holder of the workflow. A
 //   proposal is listed only while every run source it rests on is still
 //   current and theirs (their store's statement), and only while they
 //   hold the workflow and each run is theirs (`basisOf`'s statement): a
-//   role lost or a run erased hides it; an erasure deletes it.
+//   role lost or a run erased hides it; an erasure deletes it. A role
+//   alone does not give access to a workflow's sources. Check those
+//   before queuing, again when drafting and before showing or accepting.
 // - An erased run's id kept in queued work: a draft is queued naming no
 //   run (its workflow at a version, in core's words: `subjectOf`); it asks
 //   core which runs as it runs (`proposalRunsFor`), among those that still
 //   have their details, so what retention erased is never among them.
-// - A model asked for nothing new: only once a run's hand-over to them
-//   landed (`proposeAfterRuns`, from brain-sources.ts), and once per
-//   workflow version, as the store drafts a key once, open or settled.
-// - Which workflow a skill came from kept: a proposal's key is the SHA-256
-//   of its workflow and version, its basis is dropped once settled, and
-//   the skill's change key is the SHA-256 of its text.
+// - A model asked for nothing new: only after hand-over and only until
+//   a draft exists for that workflow version. A decline leaves room for
+//   better examples on a later run.
+// - Accepting a replacement after erasure: the person's decision names
+//   the exact draft and runs shown, not just the store's workflow key.
+//   Adding it deliberately saves the text as an independent private skill.
+//   Settlement drops the basis. No run access or sharing comes with it.
 // - Not audited, as writing an own skill isn't (skill-shares.ts): it
 //   affects no one else. The model's call is metered and audited by the
 //   gateway, as the Brain's upkeep.
 
 /** How many of a person's latest runs of a workflow must have succeeded, all at one version. */
 export const proposalStreak = 5;
-
-const encoder = new TextEncoder();
-
-/** The SHA-256 of `text`, as hex. */
-const sha256Of = async (text: string): Promise<string> =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest("SHA-256", encoder.encode(text))
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
 
 /** A run of a streak. */
 interface StreakRun {
@@ -228,12 +220,13 @@ export const proposeAfterRuns = async (
         if (
           streak === null ||
           newest === undefined ||
-          !streak.some(({ id }) => ids.has(id))
+          !streak.some(({ id }) => ids.has(id)) ||
+          !(await mayReadWorkflowData(env, newest.workflow, person))
         ) {
           return;
         }
         await proposeOwnSkill(env, person, {
-          key: await sha256Of(`${newest.workflow}:${newest.version}`),
+          key: await sha256Hex(`${newest.workflow}:${newest.version}`),
           about: `Workflow "${newest.name}"`,
           subject: subjectOf(newest.workflow, newest.version),
         });
@@ -259,7 +252,9 @@ export const proposalRunsFor = async (
   const workflow = subject.slice(0, at);
   const version = Number(subject.slice(at + 1));
   const streak = at > 0 ? await streakOf(env, person, workflow) : null;
-  return streak !== null && streak[0]?.version === version
+  return streak !== null &&
+    streak[0]?.version === version &&
+    (await mayReadWorkflowData(env, workflow, person))
     ? streak.map(({ id }) => runSource(id))
     : [];
 };
@@ -303,6 +298,7 @@ const basisOf = async (
     .where(
       and(
         inArray(workflowResourceRuns.id, ids),
+        inArray(workflowStartReceipts.invokerType, ["person", "agent"]),
         eq(workflowResourceRuns.principalId, person),
         isNotNull(workflowResourceRuns.endedAt),
         holdsWorkflowSql(env, person, workflowResourceRuns.workflowResourceId)
@@ -350,28 +346,41 @@ const addableText = (text: string): boolean => {
 const proposalsOf = async (
   env: Env,
   by: Identity
-): Promise<(SkillProposal & { own: OwnSkillProposal })[]> => {
+): Promise<{ draft: OwnSkillProposal["draft"]; proposal: SkillProposal }[]> => {
   const listed = await ownSkillProposalsAs(env, by.userId);
   const shown = await Promise.all(
     listed
-      .filter(({ text }) => addableText(text))
+      .filter(({ draft }) => addableText(draft.text))
       .map(async (own) => {
         const basis = await basisOf(env, by.userId, own);
-        return basis === null
-          ? []
-          : [
-              {
-                key: own.key,
-                name: own.name,
-                description: own.description,
-                text: own.text,
-                basis,
-                own,
-              },
-            ];
+        if (basis === null) {
+          return [];
+        }
+        const { name, description, draft } = own;
+        const key = await sha256Hex(JSON.stringify(draft));
+        return [
+          {
+            draft,
+            proposal: { key, name, description, text: draft.text, basis },
+          },
+        ];
       })
   );
-  return shown.flat();
+  const proposals = shown.flat();
+  if (proposals.length === 0) {
+    return [];
+  }
+  // One source walk for all bases. A connection lookup that fails hides
+  // only proposals depending on a connection we could not check.
+  const readable = await readableWorkflows(
+    env,
+    proposals.map(({ proposal }) => proposal.basis.workflow.id),
+    by.userId,
+    new Set()
+  );
+  return proposals.filter(({ proposal }) =>
+    readable.has(proposal.basis.workflow.id)
+  );
 };
 
 /**
@@ -386,7 +395,7 @@ export const skillProposalsFor = async (
 ): Promise<SkillProposal[]> => {
   const proposals = await proposalsOf(env, by);
   const shown = await Promise.all(
-    proposals.map(async ({ own: _own, ...proposal }) => {
+    proposals.map(async ({ proposal }) => {
       const current = await readCurrentSkillAs(env, by.userId, {
         scope: "person",
         name: proposal.name,
@@ -397,40 +406,35 @@ export const skillProposalsFor = async (
   return shown.flat();
 };
 
-/** A proposal's key, as the Brain keys it: a SHA-256, as hex. */
+/** The key of the draft the person saw. */
 const proposalKeySchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
-/** `key`, refused (`skills.invalid`) unless a proposal's. */
-const keyOf = (key: unknown): string =>
-  skillErrors.parse("skills.invalid", proposalKeySchema, key);
+/** Recheck access and match the exact draft for either decision. */
+const proposalForDecision = async (env: Env, by: Identity, key: unknown) => {
+  const wanted = skillErrors.parse("skills.invalid", proposalKeySchema, key);
+  const shown = await proposalsOf(env, by);
+  const match = shown.find(({ proposal }) => proposal.key === wanted);
+  if (match === undefined) {
+    throw skillErrors.create("skills.not_found");
+  }
+  return match;
+};
 
 /**
- * Adds `by`'s proposal `key` as their own skill, then settles it, so it
- * isn't proposed again: `skills.not_found` for one they aren't shown now
- * (none of theirs, settled, or resting on what they no longer see). Added
- * only while they have no skill of its name, checked in the very write
- * in their own store (`addOwnSkill`'s `onlyNew`): `skills.name_taken`
- * otherwise, theirs untouched, whatever they saved meanwhile. Its change
- * key is its text's SHA-256: a retry after the add landed answers what it
- * wrote, and settles.
+ * Save the exact draft as a new skill and settle it in one transaction
+ * in the person's own store. A stale decision or a name taken meanwhile
+ * changes neither the proposal nor the person's skills.
  */
 export const acceptProposal = async (
   env: Env,
   by: Identity,
   key: unknown
 ): Promise<ListedSkill> => {
-  const wanted = keyOf(key);
-  const shown = await proposalsOf(env, by);
-  const proposal = shown.find((each) => each.key === wanted);
-  if (proposal === undefined) {
-    throw skillErrors.create("skills.not_found");
-  }
+  const { proposal, draft } = await proposalForDecision(env, by, key);
   const added = await addOwnSkill(env, by.userId, {
-    change: `proposal-${await sha256Of(proposal.text)}`,
-    text: proposal.text,
-    onlyNew: true,
+    change: `proposal-${proposal.key}`,
+    draft,
   });
-  await settleOwnSkillProposal(env, by.userId, wanted);
   return {
     name: proposal.name,
     version: added.version,
@@ -447,10 +451,6 @@ export const dismissProposal = async (
   by: Identity,
   key: unknown
 ): Promise<void> => {
-  const wanted = keyOf(key);
-  const shown = await proposalsOf(env, by);
-  if (!shown.some((each) => each.key === wanted)) {
-    throw skillErrors.create("skills.not_found");
-  }
-  await settleOwnSkillProposal(env, by.userId, wanted);
+  const { draft } = await proposalForDecision(env, by, key);
+  await settleOwnSkillProposal(env, by.userId, draft);
 };

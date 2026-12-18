@@ -7,11 +7,13 @@ import {
   isRelative,
   joinRelative,
   pageImportError,
+  testExpect,
   typeImportError,
 } from "./app-code.ts";
 import { isTypeOnlyFile, routeTreePath } from "./inputs.ts";
 import {
   appModuleName,
+  appSdk,
   iconFactory,
   kitModuleName,
   ownEntry,
@@ -21,9 +23,9 @@ import {
   pageDataModel,
   pageIcons,
   pageReferences,
-  pageRootNames,
+  pageValueNames,
   routerSpecifier,
-  sdkRoot,
+  testingSdk,
 } from "./kit.ts";
 import type { BundledPackages, Kit } from "./kit.ts";
 import type { Transformed } from "./oxc.ts";
@@ -444,7 +446,7 @@ export const typeFileError = (
 /**
  * Why a type-only import in a page, component or declaration file isn't
  * allowed, or undefined when it is: held to what its values may import,
- * but for the names they may take (a type of the SDK root's beyond
+ * but for the names they may take (a type from the App SDK beyond
  * `{ v }`, any lucide-react name). An allowlist, so no path reaches what
  * the kit doesn't list: nothing under node_modules, nothing absolute,
  * only the build's own files and the kit's modules by name.
@@ -567,10 +569,10 @@ export const importError = (
     return names === undefined ? iconsByName : undefined;
   }
   if (
-    specifier === sdkRoot &&
-    (names === undefined || names.some((name) => !pageRootNames.has(name)))
+    specifier === appSdk &&
+    (names === undefined || names.some((name) => !pageValueNames.has(name)))
   ) {
-    return `Pages import only { v } from ${sdkRoot}, and its types: the rest is the App's server code.`;
+    return `Pages import only { v } from ${appSdk}, and its types: the rest is the App's server code.`;
   }
   if (
     kit.imports.includes(specifier) ||
@@ -680,17 +682,17 @@ export const rewriteImports = (
  * (`@grasp-os/runtime/workflow`, sealed-isolate.ts) and the test runner
  * an App's tests run on (`@grasp-os/runtime/testing`, app-tests.ts), and
  * what those tests import beside it, built with the runner: the SDK's
- * testing entry, so the suites they declare are the ones it runs; its
- * root, whose `defineSchema` made the schema a suite runs over, so the
+ * testing entry, so the suites they declare are the ones it runs; the
+ * App SDK, whose `defineSchema` made the schema a suite runs over, so the
  * runner reads it; and vitest's `expect`, which they import as `vitest`
  * (app-code.ts).
  */
 export const sdkImports = [
   "@grasp-os/runtime/workflow",
   "@grasp-os/runtime/testing",
-  "@grasp-os/sdk/testing",
-  "@grasp-os/sdk",
-  "@grasp-os/runtime/vitest",
+  testingSdk,
+  appSdk,
+  testExpect.module,
 ] as const;
 
 /**

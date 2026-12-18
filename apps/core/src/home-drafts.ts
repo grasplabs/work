@@ -17,6 +17,7 @@ import {
 import type { HomeDraftOutput } from "@grasp-os/shared/home-skills";
 import type { ConnectionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { nameOfDomain } from "@grasp-os/shared/organization";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
@@ -30,7 +31,7 @@ import {
   companyDayOf,
   cutText,
   daysAround,
-  wordsAsWeighed,
+  messageAsWeighed,
 } from "./home-brief.ts";
 import {
   busyTimesOf,
@@ -144,12 +145,12 @@ const publicMailHosts: ReadonlySet<string> = new Set([
   "aol",
 ]);
 
-/** What a lookup about `entry`'s sender searches for: their company, then their name. */
-const searchedFor = (entry: ReplyBriefEntry): string[] => {
-  const host = entry.people[0]?.split("@")[1]?.split(".").at(-2) ?? "";
-  const name =
-    entry.from === null || entry.from.includes("@") ? "" : entry.from;
-  return [publicMailHosts.has(host) ? "" : host, name].filter(
+/** Search for the cited sender's company, then their display name. */
+const searchedFor = (address: string | null, from: string | null): string[] => {
+  const domain = address?.split("@")[1] ?? "";
+  const company = nameOfDomain(domain)?.toLowerCase() ?? "";
+  const name = from === null || from.includes("@") ? "" : from;
+  return [publicMailHosts.has(company) ? "" : company, name].filter(
     (words) => words.length > 1
   );
 };
@@ -197,11 +198,10 @@ type Lookup = { skill: string; tool: string } & (
 const lookupsOf = async (
   env: Env,
   person: Identity,
-  entry: ReplyBriefEntry,
+  words: readonly string[],
   spokes: readonly HomeSkill[],
   inputs: ToolInputs
 ): Promise<Lookup[]> => {
-  const words = searchedFor(entry);
   const reads = spokes.flatMap((spoke): SpokeRead<unknown>[] => {
     for (const tool of spoke.home.readTools) {
       const described = inputs.get(tool);
@@ -367,10 +367,10 @@ interface Run {
 }
 
 /** The message as it was weighed, limited to the draft's share. */
-const textOf = async (
+const messageOf = async (
   { reader }: Run,
   entry: ReplyBriefEntry | RelatedThread
-): Promise<string | null> => {
+): Promise<{ text: string; address: string | null } | null> => {
   const related = "cite" in entry;
   const key = related ? entry.cite.key : entry.cites[0]?.key;
   if (key === undefined) {
@@ -382,8 +382,13 @@ const textOf = async (
     version: entry.version,
   });
   const most = related ? relatedTextMax : draftTextMax;
-  const words = read === null ? null : await wordsAsWeighed(entry, read);
-  return words?.slice(0, most).toWellFormed() ?? null;
+  const message = read === null ? null : await messageAsWeighed(entry, read);
+  return message === null
+    ? null
+    : {
+        address: message.address,
+        text: message.text.slice(0, most).toWellFormed(),
+      };
 };
 
 /**
@@ -400,8 +405,8 @@ const relatedOf = async (
       .toSorted((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt))
       .slice(0, relatedMax)
       .map(async (item) => {
-        const text = await textOf(run, item);
-        if (text === null) {
+        const message = await messageOf(run, item);
+        if (message === null) {
           return null;
         }
         return {
@@ -409,7 +414,7 @@ const relatedOf = async (
           from: item.from,
           subject: item.subject,
           sentAt: item.sentAt,
-          text,
+          text: message.text,
           onCard: item.address !== null && people.includes(item.address),
         };
       })
@@ -467,12 +472,12 @@ const materialOf = async (
   const spokes = routed.filter(({ card: { name } }) =>
     entry.consultSkills.includes(name)
   );
-  const [text, latest, related] = await Promise.all([
-    textOf(run, entry),
+  const [message, latest, related] = await Promise.all([
+    messageOf(run, entry),
     latestFor(run, entry),
     relatedOf(run, entry),
   ]);
-  if (text === null || latest === "moved") {
+  if (message === null || latest === "moved") {
     return "moved";
   }
   if (latest === "unread") {
@@ -486,14 +491,17 @@ const materialOf = async (
         : [latest.from ?? "", ...latest.replyTo, ...latest.to, ...latest.cc]),
     ]),
   ].filter((address) => address !== "" && !reach.own.has(address));
+  // Another participant can write at the same time. Only the cited message
+  // ties the sender to the request we are drafting for.
+  const words = searchedFor(message.address, entry.from);
   const [lookups, colleagues] = await Promise.all([
-    lookupsOf(env, person, entry, spokes, inputs),
+    lookupsOf(env, person, words, spokes, inputs),
     colleaguesAmong(env, people),
   ]);
   return {
     card,
     latest,
-    text,
+    text: message.text,
     related,
     spokes,
     lookups,

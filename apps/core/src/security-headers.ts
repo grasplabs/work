@@ -232,7 +232,7 @@ export const pageFramePolicy = ({
 
 /**
  * The policy of every answer on the path of catalog logos (connections.ts):
- * logo.dev's and websites' icons, raster images only. Were one an SVG,
+ * Logo.dev's logos, raster images only. Were one an SVG,
  * which can carry script: shown in an `<img>`, an SVG runs none; opened on
  * its own, as a document, this policy runs none either: nothing
  * loads, and `sandbox` gives it an opaque origin, so nothing in it reaches
@@ -329,6 +329,8 @@ export const setSecurityHeaders = (
     // code a frame opens with, nor the address to another site.
     headers.set("referrer-policy", "no-referrer");
   } else if (url.pathname.startsWith(`${catalogLogoPath}/`)) {
+    // Connect caches the bytes. Recheck visibility even after a miss or sign-out.
+    headers.set("cache-control", "private, no-store");
     headers.set("content-security-policy", catalogLogoPolicy);
     // Drawn by this origin's pages alone: no other site embeds a logo, or
     // learns from one which connectors this deployment holds.

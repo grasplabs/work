@@ -7,6 +7,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { formatList } from "../format.ts";
+import { BareLogo } from "./bare-logo.tsx";
 import { brands, isBrand } from "./brands.ts";
 import {
   ConnectorRow,
@@ -14,6 +15,7 @@ import {
   ConnectorSection,
 } from "./connector-row.tsx";
 import type { Reason, Recommendation } from "./recommended.ts";
+import { logoOf } from "./saved-logos.ts";
 
 // Recommended, the overview's first run of rows (Ruben's direction B,
 // RUB-68): each app with the one reason it is there in place of what it is
@@ -42,8 +44,6 @@ const Why = ({ reason, name }: { reason: Reason; name: string }) => {
   let mark = <Icon icon={FileDocIcon} />;
   let words: string;
   if (reason.kind === "suite") {
-    // The product's own mark for the suite, where it has one; else the
-    // app's first letter.
     const brand = isBrand(reason.suite) ? brands[reason.suite] : undefined;
     mark = (
       <BrandIcon
@@ -54,6 +54,10 @@ const Why = ({ reason, name }: { reason: Reason; name: string }) => {
         tile={false}
       />
     );
+    const logo = logoOf(reason.suite, null);
+    if (logo !== null) {
+      mark = <BareLogo fallback={mark} src={logo} />;
+    }
     words = t`You work in ${name}`;
   } else if (reason.kind === "documents") {
     const teams = formatList(reason.teams);

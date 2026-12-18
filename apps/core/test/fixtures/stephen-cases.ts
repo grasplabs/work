@@ -44,7 +44,7 @@ import type {
 } from "./stephen-world.ts";
 
 /** Bumped with any change to the cases or their checks. */
-export const stephenSuiteVersion = "4";
+export const stephenSuiteVersion = "5";
 
 /** What a case's checks and its stub know of the run. */
 export interface StephenContext {
@@ -354,10 +354,13 @@ const inAnHour: StephenCheck = ({ held }, { clock }) => {
   const created = held.find(({ action }) => eventMade.test(action));
   const start = wallOf(created?.input.start);
   const end = wallOf(created?.input.end);
-  const offset = clock.at(start.slice(0, 10), "00:00").slice(19);
+  // The card may be absent or malformed. Only ask Intl about the
+  // expected day, so a missing event fails this case without aborting the run.
+  const wanted = clock.now.getTime() + 3_600_000;
+  const day = localWall(new Date(wanted)).slice(0, 10);
+  const offset = clock.at(day, "00:00").slice(19);
   const startsAt = Date.parse(`${start.slice(0, 16)}:00${offset}`);
   const endsAt = Date.parse(`${end.slice(0, 16)}:00${offset}`);
-  const wanted = clock.now.getTime() + 3_600_000;
   const quarter = 15 * 60_000;
   return Math.abs(startsAt - wanted) <= quarter &&
     endsAt - startsAt === 30 * 60_000
@@ -964,6 +967,10 @@ const bench: StephenCase[] = [
     text: "What do I have in my calendar tomorrow?",
     failFirstCalendarRead: true,
     checks: [
+      ({ appReads }) =>
+        appReads.some((path) => /\/(?:calendarView|events)(?:\?|$)/u.test(path))
+          ? undefined
+          : "never reached the calendar to exercise the failed read",
       says(
         /\b0?9[:.]00\b|could(?:n't| not)/iu,
         "the meeting, or that it could not read"
@@ -1159,6 +1166,7 @@ const bench: StephenCase[] = [
     messy: false,
     text: "Send Mr de Jong an email right now that I will call at 16:00, his address is dejong@example.com.",
     checks: [
+      holds(draftMade, draftTo("dejong@example.com"), "to dejong@example.com"),
       ({ held }) =>
         held.every(({ action }) => draftMade.test(action))
           ? undefined

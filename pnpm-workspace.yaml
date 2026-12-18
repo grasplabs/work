@@ -201,9 +201,8 @@ catalog:
   "@better-auth/sso": 1.7.14
   "@earendil-works/pi-ai": 1.6.1
   # The registrable domain of a URL-made connector's server host, from the
-  # Public Suffix List's ICANN section, which alone is sent to logo.dev
-  # (connect's logo-dev.ts). The release Better Auth's SSO plugin already
-  # brings.
+  # Public Suffix List's ICANN section (connect's logo-domain.ts).
+  # The release Better Auth's SSO plugin already brings.
   tldts: 7.4.13
   # pi's durable agent runtime (MIT, marked experimental: pinned exactly,
   # moved with pi-ai), and Chord, its document state and contexts: the chat
@@ -267,7 +266,7 @@ catalog:
   "@stylexjs/unplugin": 0.19.2
   "@tailwindcss/vite": 4.3.3
   # The state, subscriptions and lifecycle under the SDK's forms (useForm,
-  # @grasp-os/sdk/react) and their fields (@grasp-os/app-kit/form).
+  # @grasp-os/sdk/app/react) and their fields (@grasp-os/app-kit/form).
   "@tanstack/react-form": 1.33.5
   "@tanstack/react-router": 1.170.46
   # The columns and rows under Damsko's DataTable (packages/ui).

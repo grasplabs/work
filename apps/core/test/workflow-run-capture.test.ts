@@ -284,6 +284,17 @@ const recalled = async (
   ];
 };
 
+const shareWithEveryone = async (admin: Identity, mail: Mail) => {
+  await setConnectionAudience(
+    env,
+    admin,
+    mail.id,
+    { kind: "everyone" },
+    { kind: "nobody" },
+    { kind: "everyone" }
+  );
+};
+
 /** The capture events about `connectionId`. */
 const capturesOf = async (connectionId: string): Promise<AuditEvent[]> => {
   const events = await allEvents();
@@ -583,14 +594,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       `The team's quote ${marker}`
     );
     // Everyone in the company may read what agents read through it.
-    await setConnectionAudience(
-      env,
-      admin,
-      shared.id,
-      { kind: "everyone" },
-      { kind: "nobody" },
-      { kind: "everyone" }
-    );
+    await shareWithEveryone(admin, shared);
     const { workflow, serving } = await reading(ada, admin, shared);
     const trigger = await triggerOf(ada, admin, workflow.id);
     const personRun = await startedAs(
@@ -655,14 +659,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
     await expect(start()).rejects.toMatchObject({
       code: "workflow.start_denied",
     });
-    await setConnectionAudience(
-      env,
-      admin,
-      shared.id,
-      { kind: "everyone" },
-      { kind: "nobody" },
-      { kind: "everyone" }
-    );
+    await shareWithEveryone(admin, shared);
     const runId = await start();
     const finished = await ended(ada, workflow.id, runId);
     await captures(shared.id, 1);
@@ -721,13 +718,21 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       });
     }
     await handedOver();
-    expect({
+    const whileRestricted = {
       kept: await keptOf(ada.userId, runId),
       recalled: await recalled(ada.userId, marker),
-    }).toStrictEqual({ kept: "Workflow run completed.", recalled: [] });
+    };
+    await shareWithEveryone(admin, shared);
+    expect({
+      whileRestricted,
+      restored: await keptOf(ada.userId, runId),
+    }).toStrictEqual({
+      whileRestricted: { kept: undefined, recalled: [] },
+      restored: "Workflow run completed.",
+    });
   });
 
-  it("keeps only the status before and after the audience narrows, even when the run just echoes its input", async () => {
+  it("withholds both earlier and later captures while the audience is restricted, even for an echo", async () => {
     const [admin, ada] = await Promise.all([
       person("admin"),
       person("builder"),
@@ -738,14 +743,7 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       [marker],
       `The team's quote ${marker}`
     );
-    await setConnectionAudience(
-      env,
-      admin,
-      shared.id,
-      { kind: "everyone" },
-      { kind: "nobody" },
-      { kind: "everyone" }
-    );
+    await shareWithEveryone(admin, shared);
     // A caller can supply data it already read. The run itself never
     // calls the connector, so its own reads alone wouldn't protect this.
     const { workflow, serving } = await reading(ada, admin, shared, {
@@ -777,9 +775,21 @@ describe("what a workflow run reads through a connection", setUpTime, () => {
       { kind: "everyone" }
     );
     await handedOver();
-    await expect(keptOf(ada.userId, after)).resolves.toBe(
-      "Workflow run completed."
-    );
-    await expect(recalled(ada.userId, marker)).resolves.toStrictEqual([]);
+    // A run source could contain a full result from an earlier hand-over.
+    // Withhold the entire source until the reader has access again.
+    const statuses = async () =>
+      await Promise.all([
+        keptOf(ada.userId, before),
+        keptOf(ada.userId, after),
+      ]);
+    expect({
+      statuses: await statuses(),
+      recalled: await recalled(ada.userId, marker),
+    }).toStrictEqual({ statuses: [undefined, undefined], recalled: [] });
+    await shareWithEveryone(admin, shared);
+    await expect(statuses()).resolves.toStrictEqual([
+      "Workflow run completed.",
+      "Workflow run completed.",
+    ]);
   });
 });

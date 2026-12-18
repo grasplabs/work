@@ -2423,8 +2423,13 @@ export const Route = createFileRoute("/")({ component: Desk });
       state.storage.kv.put("built", { ...kept, kitEntries: kitEntries - 1 });
     });
     await evictDurableObject(previewOf(app));
+    // A valid page from the previous release imports hooks at the old path.
+    const page = deskSaying("Fixed");
     const revision = await writeDraft(builder, app, {
-      "src/routes/index.tsx": "export default function Desk( {\n",
+      "src/routes/index.tsx": page.replace(
+        "@grasp-os/sdk/app/react",
+        "@grasp-os/sdk/react"
+      ),
     });
     const afterRelease = await previewOf(app).checked(revision);
     const checked = await checkedDraft(env, app, revision);
@@ -2434,7 +2439,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       ?.trim();
     const fixed = await previewOf(app).checked(
       await writeDraft(builder, app, {
-        "src/routes/index.tsx": deskSaying("Fixed"),
+        "src/routes/index.tsx": page,
       })
     );
 

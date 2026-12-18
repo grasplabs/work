@@ -26,7 +26,7 @@ export const linearIssuer = linearOrigin;
 /**
  * Where tests stand the same server up at an address of its own, as a
  * company might run one like it: what they add by its URL, since Linear's
- * own address is the built-in Linear's (vendor-servers.ts).
+ * own address is the built-in Linear's (packages/connectors/linear).
  */
 export const linearCopyOrigin = "https://mcp.linear-copy.example";
 

@@ -6,7 +6,7 @@ import { tablesOf } from "./define-schema.ts";
 import type { SchemaDefinition } from "./schema-types.ts";
 import type { AnyTables } from "./server-function.ts";
 
-// App tests, as `@grasp-os/sdk/testing` exports them.
+// App tests, as `@grasp-os/sdk/app/testing` exports them.
 //
 // `appTest` describes a suite and runs nothing itself. Core's trusted test
 // runner loads an App's `tests/*.test.ts` in a sandboxed isolate, with the
@@ -83,7 +83,7 @@ export const readSuite = (schema: unknown, tests: unknown): AppTestSuite => {
  * empty as it starts; assert with `expect`, imported from `vitest`.
  *
  * ```ts
- * import { appTest } from "@grasp-os/sdk/testing";
+ * import { appTest } from "@grasp-os/sdk/app/testing";
  * import { api } from "@server/_generated/api";
  * import { expect } from "vitest";
  * import schema from "../server/schema";

@@ -105,6 +105,20 @@ const connectorProposalOf = (
   return proposal.success ? proposal.data : undefined;
 };
 
+const webPagesOf = (message: ToolResultMessage) => {
+  if (message.toolName !== "webSearch" || message.isError) {
+    return {};
+  }
+  const pages = z
+    .object({
+      webSources: z.array(
+        z.object({ title: z.string(), url: z.string(), host: z.string() })
+      ),
+    })
+    .safeParse(message.details);
+  return pages.success ? pages.data : {};
+};
+
 /** Adjacent text streams together. After a tool call a new paragraph may start. */
 const textOf = (
   content: string | readonly { type: string; text?: string }[]
@@ -504,6 +518,7 @@ export const chatMessageOf = (
       ...(thinking === undefined ? {} : { thinking }),
       ...(saved === undefined ? {} : { saved }),
       ...(connectorProposal === undefined ? {} : { connectorProposal }),
+      ...webPagesOf(message),
     };
   }
   return undefined;

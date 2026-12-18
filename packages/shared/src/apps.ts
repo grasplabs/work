@@ -682,6 +682,12 @@ export interface AppsApi {
    */
   remove: (app: string) => Promise<void>;
   /**
+   * Permanently erases a removed App's retained store and what its code
+   * remembered in the Brain, even without a store. Admins only, confirmed
+   * by the exact App name. Safe to repeat once retention permits deletion.
+   */
+  eraseRemovedData: (app: string, name: string) => Promise<void>;
+  /**
    * Who may answer for the App now, by ID and name (no email): each current
    * member of the organization core would accept as `responsible`, those
    * it is shared with through a team too. For whoever may name them: its
@@ -701,7 +707,7 @@ export interface AppsApi {
   dataModel: (app: string) => Promise<DraftDataModel>;
   /**
    * Changes the definition in the App's draft by `operation` (an
-   * operation of `@grasp-os/sdk/definition`, or a few made as one), or
+   * operation of `@grasp-os/runtime/definition`, or a few made as one), or
    * writes it whole (`{ op: "setDefinition", definition }`, an
    * `AppDefinition` of `@grasp-os/runtime`), over `revision`, the one the
    * person read (`draft.conflict` once the draft moved past it, as
@@ -759,6 +765,8 @@ export const appErrors = defineErrorFamily({
   "app.remove_unarchived": "Archive the App before removing it.",
   "app.publish_unfinished":
     "Your changes were only partly published. Publish again to finish.",
+  "app.erase_name_mismatch":
+    "Type the removed App's name exactly to erase its data.",
   "app.reset_name_mismatch":
     "Type the App's name exactly as it is to reset its data.",
   "app.remove_forbidden":

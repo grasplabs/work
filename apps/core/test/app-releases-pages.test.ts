@@ -154,7 +154,7 @@ function Notes() {
 export const Route = createFileRoute("/")({ component: Notes });
 `,
       "probe.d.ts":
-        'declare namespace Probe {\n  type Server = typeof import("@grasp-os/sdk/server");\n}\n',
+        'declare namespace Probe {\n  type Server = typeof import("@grasp-os/sdk/app/server");\n}\n',
     });
     const built = await buildPages(env, files.files, "app-test");
     expect(
@@ -168,7 +168,7 @@ export const Route = createFileRoute("/")({ component: Notes });
     [
       "imports inside it, in a declaration file",
       "leak.d.ts",
-      'declare module "x-probe" {\n  import type { runPage } from "@grasp-os/runtime/page";\n  import type { serverModule } from "@grasp-os/sdk/server";\n  global {\n    type Leak = [typeof runPage, typeof serverModule];\n  }\n}\n',
+      'declare module "x-probe" {\n  import type { runPage } from "@grasp-os/runtime/page";\n  import type { serverModule } from "@grasp-os/sdk/app/server";\n  global {\n    type Leak = [typeof runPage, typeof serverModule];\n  }\n}\n',
     ],
     [
       "imports inside it, in a component's declarations",
@@ -178,7 +178,7 @@ export const Route = createFileRoute("/")({ component: Notes });
     [
       "one that shadows a kit module",
       "shadow.d.ts",
-      'declare module "@grasp-os/sdk/react" {\n  export const useQuery: (reference: unknown) => unknown;\n}\n',
+      'declare module "@grasp-os/sdk/app/react" {\n  export const useQuery: (reference: unknown) => unknown;\n}\n',
     ],
   ])("never declare a module by name: %s", async (_case, file, source) => {
     const built = await buildPages(
@@ -395,7 +395,10 @@ export const Route = createFileRoute("/")({ component: Notes });
       "a migration in a dotted folder",
       'import derive from "../../server/migrations/v1.0/derive.ts";',
     ],
-    ["the SDK's server side", 'import { query } from "@grasp-os/sdk/server";'],
+    [
+      "the SDK's server side",
+      'import { query } from "@grasp-os/sdk/app/server";',
+    ],
   ])(
     "never import %s: the build fails before it starts",
     async (_case, line) => {

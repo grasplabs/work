@@ -122,7 +122,7 @@ const shown = all;`)
       });
     }
     const files = withFiles(appFiles(page, page), {
-      "server/points.ts": `import { v } from "@grasp-os/sdk";
+      "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 import ${JSON.stringify(lacking)};
 import { Missing } from ${JSON.stringify(lacking)};
@@ -227,7 +227,7 @@ const shown = ${taken}();`)
       },
     });
     const files = withFiles(appFiles(page, page), {
-      "server/points.ts": `import { v } from "@grasp-os/sdk";
+      "server/points.ts": `import { v } from "@grasp-os/sdk/app";
 import { query } from "@server/_generated/server";
 import * as all from ${JSON.stringify(starred)};
 

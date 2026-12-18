@@ -49,7 +49,7 @@ import type { Audience } from "./store-rules.ts";
 //   its context is the migration's own metadata and the record's ID, and
 //   its row the record's fields alone. Building it from server code is
 //   refused at compile time too (compiler: migrations import only the
-//   schema, values and the SDK's root).
+//   schema, values and the App SDK).
 // - The transform writes what the target table doesn't accept: a managed
 //   field (`_id`, `_rev`, ...), a key the table doesn't declare, a value of
 //   the wrong type, a document past the store's limit. Each output is

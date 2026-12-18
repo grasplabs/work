@@ -52,7 +52,8 @@ import { z } from "zod";
 import type { AppsRpc } from "./apps-rpc.ts";
 import { activeMember } from "./auth/auth.ts";
 import type { BindingApprovalsRpc } from "./binding-approvals-rpc.ts";
-import { connectionOwnersOf, offeredAmong } from "./connections.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
+import { offeredAmong } from "./connections.ts";
 import type { ConnectionsRpc } from "./connections.ts";
 import {
   brainSyncItems,

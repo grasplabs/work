@@ -85,7 +85,7 @@ const lookCapMs = 400;
 // whether it answered. One that is held waits after its read until the
 // test lets it go (`<step>: release`, marked once the test has done what
 // it does meanwhile), never for a time that a slow runner could outlast.
-const functionsCode = `import { AppError, v } from "@grasp-os/sdk";
+const functionsCode = `import { AppError, v } from "@grasp-os/sdk/app";
 import { action, mutation, query } from "@server/_generated/server";
 
 const secret = ${JSON.stringify(secret)};
@@ -200,7 +200,7 @@ const appCode = testApp(
 const pageOf = (
   label: string
 ): string => `import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@grasp-os/sdk/react";
+import { useQuery } from "@grasp-os/sdk/app/react";
 import { Button } from "@grasp-os/app-kit/components/button";
 import { api } from "@server/_generated/api";
 
@@ -556,7 +556,7 @@ const classifiedIn = (events: Awaited<ReturnType<typeof auditedDuring>>) =>
  * declaring no permission to: what it read, counted.
  */
 const recallingFiles = {
-  "server/brain.ts": `import { v } from "@grasp-os/sdk";
+  "server/brain.ts": `import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 export const ask = action({

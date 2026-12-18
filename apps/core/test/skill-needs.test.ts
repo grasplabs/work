@@ -57,17 +57,6 @@ const agentOf = (userId: string) =>
 const said = (selected: boolean, read: string): string =>
   returnedText({ selected, read });
 
-/** Every string in `value`, however deep: what a request to the model carried. */
-const stringsIn = (value: unknown): string[] => {
-  if (typeof value === "string") {
-    return [value];
-  }
-  if (typeof value === "object" && value !== null) {
-    return Object.values(value).flatMap((each: unknown) => stringsIn(each));
-  }
-  return [];
-};
-
 /** Notion's search and fetch, as its server lists them. */
 const searchAndFetch = [
   {
@@ -88,7 +77,7 @@ const searchAndFetch = [
   },
 ];
 
-/** A connection of `owner`'s of the built-in Notion's provider (connect's vendor-servers.ts), whose server lists its search and fetch. */
+/** A connection of `owner`'s of the built-in Notion's provider (packages/connectors/notion), whose server lists its search and fetch. */
 const notionConnection = async (owner: string) =>
   await connectorConnection(searchAndFetch, owner, "notion");
 
@@ -99,10 +88,6 @@ const signedOut = async (id: string): Promise<void> => {
     .bind(id)
     .run();
 };
-
-/** Per phase of a chat, whether a skill was listed in each of its two requests to the model. */
-const inPhases = (...listed: boolean[]): boolean[] =>
-  listed.flatMap((each) => [each, each]);
 
 describe("what a skill needs", setUpTime, () => {
   it("keeps chat skills out of Home and Home-only skills out of chat", async () => {
@@ -275,7 +260,7 @@ describe("what a skill needs", setUpTime, () => {
     });
   });
 
-  it("lists, selects and reads a skill in a chat only once its agent holds the connection and tool it needs", async () => {
+  it("selects and reads a skill in a chat only once its agent holds the connection and tool it needs", async () => {
     const author = await signedInApi(idp, "user");
     const suffix = unique();
     const needing = `send-the-tender-${suffix}`;
@@ -329,36 +314,14 @@ describe("what a skill needs", setUpTime, () => {
       .run();
     await chat.ask("Send the tender.");
     const results = await codeResults(chat.stub, chat.chat.id);
-    const listedIn = (name: string) =>
-      chat.provider.requests.map(({ body }) =>
-        stringsIn(body).some((text) => text.includes(`- ${name} (person`))
-      );
-
-    expect({
-      results: results.map(({ text }) => text),
-      listed: {
-        needing: listedIn(needing),
-        plain: listedIn(plain),
-        elsewhere: listedIn(elsewhere),
-      },
-    }).toStrictEqual({
-      results: [
-        returnedText({ selected: [plain], read: "refused" }),
-        returnedText({
-          selected: [plain, needing].toSorted(),
-          read: "read",
-        }),
-      ],
-      listed: {
-        needing: [false, false, true, true],
-        plain: [true, true, true, true],
-        elsewhere: [false, false, false, false],
-      },
-    });
+    expect(results.map(({ text }) => text)).toStrictEqual([
+      returnedText({ selected: [plain], read: "refused" }),
+      returnedText({ selected: [plain, needing].toSorted(), read: "read" }),
+    ]);
   });
 
   it(
-    "gives a chat's agent the Notion skills Grasp ships, listed and read, only once it may call search and fetch on a Notion connection of its person's",
+    "gives a chat's agent the Notion skills Grasp ships, selected and read, only once it may call search and fetch on a Notion connection of its person's",
     { timeout: 120_000 },
     async () => {
       const [author, other] = await Promise.all([
@@ -407,7 +370,8 @@ describe("what a skill needs", setUpTime, () => {
         for (const name of ${JSON.stringify(names)}) {
           try { await tools.skillsRead({ skill: { scope: "person", name, version: 1 } }); reads[name] = "read"; } catch { reads[name] = "refused"; }
         }
-        return JSON.stringify(reads);`
+        const { skills } = await tools.skillsSelect({ task: "anywhere" });
+        return { reads, selected: skills.map(({ name }) => name).sort() };`
       );
       const phases = [
         "none",
@@ -454,30 +418,25 @@ describe("what a skill needs", setUpTime, () => {
       await notionConnection(author.userId);
       await ask();
       const results = await codeResults(chat.stub, chat.chat.id);
-      const listedIn = (name: string) =>
-        chat.provider.requests.map(({ body }) =>
-          stringsIn(body).some((text) => text.includes(`- ${name} (person`))
-        );
-      const reads = (read: string) =>
-        returnedText(Object.fromEntries(names.map((name) => [name, read])));
+      const reads = (read: string, ...selected: string[]) =>
+        returnedText({
+          reads: Object.fromEntries(names.map((name) => [name, read])),
+          selected: selected.toSorted(),
+        });
 
       expect({
         found: notion.map((skill) => skill?.name),
         results: results.map(({ text }) => text),
-        listed: names.map((name) => listedIn(name)),
-        anyNotion: listedIn(anyNotion),
-        anySearch: listedIn(anySearch),
       }).toStrictEqual({
         found: names,
         results: [
-          ...phases.slice(0, -1).map(() => reads("refused")),
-          reads("read"),
+          reads("refused"),
+          reads("refused"),
+          reads("refused"),
+          reads("refused", anySearch),
+          reads("refused", anyNotion),
+          reads("read", anyNotion, anySearch),
         ],
-        listed: names.map(() =>
-          inPhases(false, false, false, false, false, true)
-        ),
-        anyNotion: inPhases(false, false, false, false, true, true),
-        anySearch: inPhases(false, false, false, true, false, true),
       });
     }
   );

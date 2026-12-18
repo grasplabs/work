@@ -93,10 +93,6 @@ const refusedEndpoints = [
   "auth.example.test/oauth/token",
 ];
 
-// An app without its record, which connect couldn't sign in to: no
-// release holds one. A connector of the old kit may leave its record
-// to the suite whose connections it runs on, the release's connector
-// whose record pins its sign-in to the tenant.
 const parsed = (fields: Record<string, unknown>) =>
   connectorManifestSchema.parse(manifest(fields));
 

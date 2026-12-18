@@ -83,13 +83,15 @@ const asctimeDate =
 
 /**
  * The seconds a `retry-after` header asks for, if it gives them: as
- * seconds, or as the HTTP date to wait until; at most an hour. A value
- * that is neither is ignored, as RFC 9110 says.
+ * seconds, or as the HTTP date to wait until; at most an hour. RFC 9110
+ * has whole seconds, but some providers write a decimal ("2.0"): it is
+ * rounded up, so a retry never comes too early. A value that is neither is
+ * ignored, as the RFC says.
  */
 export const retryAfterOf = (response: Response): number | undefined => {
   const value = response.headers.get("retry-after")?.trim() ?? "";
-  if (/^\d+$/u.test(value)) {
-    return Math.min(Number(value), maxRetryAfterSeconds);
+  if (/^\d+(?:\.\d+)?$/u.test(value)) {
+    return Math.min(Math.ceil(Number(value)), maxRetryAfterSeconds);
   }
   let date: string;
   if (httpDates.some((form) => form.test(value))) {

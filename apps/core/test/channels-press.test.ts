@@ -15,7 +15,6 @@ import {
 import type { LineName } from "../src/channels/words.ts";
 import { say } from "../src/channels/words.ts";
 import { channelConversation, inJurisdiction } from "../src/durable-objects.ts";
-import { newTeam } from "./admin-teams.ts";
 import {
   codeStep,
   conversationIn,
@@ -387,7 +386,7 @@ const failedToolsOf = async (turn: Turn): Promise<number> => {
 
 /**
  * A member whose Teams turn's recall, before their question, read a marked
- * upload of a team of theirs alone, and whose script then held a mail to
+ * company-wide upload, and whose script then held a mail to
  * Ben quoting it, on its card; `erase` erases the upload for good,
  * `narrow` narrows it to a team they aren't in.
  */
@@ -414,10 +413,7 @@ const recalledThenHeld = async () => {
     says(carriedOnWith)
   );
   const source = { producer: "upload", id: crypto.randomUUID() } as const;
-  const readers = {
-    kind: "team",
-    teamId: await newTeam(admin, [person]),
-  } as const;
+  const readers = { kind: "everyone" } as const;
   const text = `Depot ${depot} keeps code ${marker} at the gate`;
   await addSource(env, { source, change: crypto.randomUUID(), text, readers });
   await brainWorkedNow();

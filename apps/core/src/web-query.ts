@@ -1,0 +1,278 @@
+import { webQueryMaxLength } from "@grasp-os/shared/capability";
+
+/** A direct message on a chat platform can be personal too. */
+export const offersWebSearch = ({
+  personal,
+  shared,
+  channel,
+  setsUp,
+  plan,
+}: {
+  personal: boolean;
+  shared: boolean;
+  channel: boolean;
+  setsUp: boolean;
+  plan: boolean;
+}) => personal && !shared && !channel && !setsUp && !plan;
+
+const words = (text: string) =>
+  text.normalize("NFKC").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+
+// Credentials and addresses are never public search terms, even on request.
+// Bare words such as "password" and "token" and package scopes like "@types/node"
+// are ordinary search topics.
+const credential =
+  /[\p{L}\p{N}._+-]{1,64}@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+|[\p{C}\p{Default_Ignorable_Code_Point}]|%[\da-f]{2}|\b(?:sk-(?:proj-|live-|test-|ant-)?|gh[pousr]_|github_pat_|xox[baprs]-)[\w-]{12,}|\bbearer\s+[\w.+/=-]{8,}|\b(?:password|api[_ -]?key|token|secret)\s*[:=]\s*\S|\beyJ[\w-]+\.[\w-]+\.[\w-]+/iu;
+
+const opaque = (value: string) => {
+  if (/^\d{9,}$/u.test(value)) {
+    return true;
+  }
+  if (value.length < 20) {
+    return false;
+  }
+  const distinct = new Set(value).size;
+  return (
+    distinct >= 16 ||
+    (distinct >= 6 && /^[\da-f]+$/iu.test(value)) ||
+    (/[a-z]/iu.test(value) && /\d/u.test(value)) ||
+    /[a-z][A-Z].*[a-z][A-Z]/u.test(value)
+  );
+};
+
+// Match UUIDs and ticket/account IDs, while letting 4-digit years like AI-2027 pass.
+const identifier =
+  /\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b|\b[A-Z]{2}-(?!(?:19|20)\d{2}\b)\d{4,}\b/giu;
+
+// Public consumer email providers whose domains do not identify a company.
+const consumerDomains = new Set([
+  "gmail",
+  "googlemail",
+  "outlook",
+  "hotmail",
+  "live",
+  "icloud",
+  "yahoo",
+  "proton",
+  "protonmail",
+  "example",
+  "test",
+]);
+
+// Match on the source's capitalization, never the model's. Ordinary prose
+// and fields like "version" are poor evidence that a query copies a read.
+const common = new Set([
+  "the",
+  "and",
+  "for",
+  "from",
+  "with",
+  "this",
+  "that",
+  "what",
+  "how",
+  "when",
+  "price",
+  "prices",
+  "pricing",
+  "version",
+  "versions",
+  "office",
+  "project",
+  "password",
+  "token",
+  "news",
+  "search",
+  "current",
+  "today",
+  "public",
+  "cve",
+  "gpt",
+  "covid",
+  "events",
+  "latest",
+  "release",
+  "compare",
+  "node",
+  "notion",
+]);
+
+const wordMatches = (text: string) =>
+  text.normalize("NFKC").matchAll(/[\p{L}\p{M}\p{N}]+/gu);
+
+/** True when `at` sits at the start of a text, line, or sentence. */
+const startsSentence = (text: string, at: number) => {
+  const before = text.slice(0, at);
+  return (
+    /^\s*$/u.test(before) || /(?:[.!?:\n]|^\s*[-*•])\s*["'([“‘]*$/u.test(before)
+  );
+};
+
+const matchesAddress = (text: string, unseen: ReadonlySet<string>) => {
+  // Both mailbox names and private company email domains can identify someone.
+  for (const match of text.matchAll(
+    /(?<local>[\p{L}\p{N}._+-]{1,64})@(?<domain>[\p{L}\p{N}-]+)(?:\.[\p{L}\p{N}-]+)+/gu
+  )) {
+    const local = match.groups?.local ?? "";
+    const domain = (match.groups?.domain ?? "").toLowerCase();
+    if (
+      words(local).some(
+        (word) => word.length >= 4 && unseen.has(word.toLowerCase())
+      ) ||
+      (domain.length >= 4 && !consumerDomains.has(domain) && unseen.has(domain))
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const isDistinctiveWord = (
+  word: string,
+  text: string,
+  at: number,
+  singleWord: boolean,
+  wholeFieldIsName: boolean
+) => {
+  if (opaque(word)) {
+    return true;
+  }
+  const lower = word.toLowerCase();
+  if (
+    word.length < 3 ||
+    common.has(lower) ||
+    /^iso\d+$/u.test(lower) ||
+    !/\p{Lu}/u.test(word)
+  ) {
+    return false;
+  }
+  const midWordCaps = /\p{Ll}\p{Lu}/u.test(word);
+  // A bare capital letter at the start of a multi-word sentence or line
+  // ("Compare options…", "Latest numbers") is ordinary prose, not a name.
+  return (
+    wholeFieldIsName || singleWord || midWordCaps || !startsSentence(text, at)
+  );
+};
+
+const matchesValue = (
+  text: string,
+  unseen: ReadonlySet<string>,
+  wholeFieldIsName = false
+) => {
+  if (matchesAddress(text, unseen)) {
+    return true;
+  }
+  const allWords = [...wordMatches(text)];
+  const singleWord = allWords.length === 1;
+  return allWords.some(
+    (match) =>
+      unseen.has(match[0].toLowerCase()) &&
+      isDistinctiveWord(
+        match[0],
+        text,
+        match.index,
+        singleWord,
+        wholeFieldIsName
+      )
+  );
+};
+
+/** Extract only the connection labels from a `<connected>` note, skipping
+ * its time zone (`tz="Europe/Amsterdam"`) and fixed host boilerplate. */
+export const connectedLabelsOf = (note: string): string => {
+  const labels: string[] = [];
+  for (const line of note.split("\n")) {
+    const match =
+      /^\s*-\s*"(?<label>(?:[^"\\]|\\.)*)"(?:\s*\((?<host>[^)]+)\))?:/u.exec(
+        line
+      );
+    const label = match?.groups?.label;
+    const host = match?.groups?.host;
+    if (label !== undefined) {
+      try {
+        const parsed: unknown = JSON.parse(`"${label}"`);
+        if (typeof parsed === "string") {
+          labels.push(parsed);
+        }
+      } catch {
+        labels.push(label);
+      }
+      if (host !== undefined) {
+        labels.push(host);
+      }
+    }
+  }
+  return labels.join("\n");
+};
+
+// describeRun writes one JSON object per line, including inside the host's
+// recall and decided tags. Examine values only, even in nested results.
+const matchesLine = (
+  raw: string,
+  unseen: ReadonlySet<string>,
+  wholeFieldIsName = false
+) => {
+  const line = raw.trimStart();
+  if (!line.startsWith("{") && !line.startsWith("[")) {
+    return matchesValue(line, unseen, wholeFieldIsName);
+  }
+  const pending: unknown[] = [];
+  try {
+    pending.push(JSON.parse(line));
+  } catch {
+    return matchesValue(line, unseen, wholeFieldIsName);
+  }
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (
+      typeof value === "string" &&
+      matchesValue(value, unseen, wholeFieldIsName)
+    ) {
+      return true;
+    }
+    if (typeof value === "object" && value !== null) {
+      const children: unknown[] = Object.values(value);
+      for (const child of children) {
+        pending.push(child);
+      }
+    }
+  }
+  return false;
+};
+
+/** Best-effort defense against copying private reads, not a proof of
+ * information flow. Every successful search still permanently marks the
+ * chat with web provenance. Only new terms require a read scan. */
+export const queryGuard = (query: string, said: string) => {
+  if (query.length > webQueryMaxLength) {
+    return "refuse";
+  }
+  const normalized = query.normalize("NFKC");
+  const terms = words(normalized);
+  if (!terms.length || credential.test(normalized)) {
+    return "refuse";
+  }
+  const typed = new Set(words(said).map((word) => word.toLowerCase()));
+  const unseen = new Set<string>();
+  for (const term of terms) {
+    const lower = term.toLowerCase();
+    if (!typed.has(lower)) {
+      if (opaque(term)) {
+        return "refuse";
+      }
+      unseen.add(lower);
+    }
+  }
+  if (unseen.size === 0) {
+    return "allow";
+  }
+  for (const [id] of normalized.matchAll(identifier)) {
+    if (words(id).some((term) => unseen.has(term.toLowerCase()))) {
+      return "refuse";
+    }
+  }
+  return (text: string, options?: { wholeFieldIsName?: boolean }) =>
+    text
+      .split("\n")
+      .some((line) => matchesLine(line, unseen, options?.wholeFieldIsName));
+};

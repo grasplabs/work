@@ -3,5 +3,5 @@
 // renameField, renameTable, moveField, setAccess, addIndex, addBinding,
 // bindWorkflow, renameFunction, removeTable, removeField, removeIndex,
 // removeBinding).
-import { defineApp } from "@grasp-os/sdk";
+import { defineApp } from "@grasp-os/sdk/app";
 export default defineApp({});

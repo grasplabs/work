@@ -65,6 +65,11 @@ export const envelopeOf = (
   acceptedAt: Date
 ): EventEnvelope => ({
   specversion: specVersion,
-  ...stored,
+  id: stored.id,
+  source: stored.source,
+  type: stored.type,
+  ...(stored.subject === undefined ? {} : { subject: stored.subject }),
+  datacontenttype: stored.datacontenttype,
+  data: stored.data,
   time: acceptedAt.toISOString(),
 });
