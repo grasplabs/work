@@ -358,6 +358,7 @@ export const Composer = ({
             {...stylex.props(styles.editor)}
           />
           <Button
+            variant="ghost"
             size="icon-lg"
             type="submit"
             disabled={!typed}
