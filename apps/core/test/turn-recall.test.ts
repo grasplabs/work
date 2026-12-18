@@ -4469,7 +4469,18 @@ describe("memories a person never uses fade for them", setUpTime, () => {
         runId,
       },
       memories.map((memory) =>
-        brainMemoryRead({ store: "shared", memory, basis: null })
+        brainMemoryRead({
+          store: "shared",
+          memory,
+          basis: {
+            source: null,
+            writer: "app:crm",
+            learnedAt: 0,
+            speaker: { kind: "system" },
+            about: crypto.randomUUID(),
+            object: null,
+          },
+        })
       )
     );
 

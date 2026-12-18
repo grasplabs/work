@@ -1779,11 +1779,13 @@ export type ErasureStatus =
 export const refusalPrefix = "The Brain refused it:";
 
 /**
- * What an add answers while a restore runs (restoring.ts): a refusal to
- * make again shortly, once the restore is done, as a producer makes an add
- * again after any failure.
+ * What an add answers while a restore runs (restoring.ts), and a read of
+ * which entity a memory is on or what names one while the restore has
+ * links left to recount (links.ts): a refusal to make again shortly, once
+ * the restore is done, as a producer makes an add again after any
+ * failure.
  */
-export const restoringNow = `${refusalPrefix} it is restoring an export, so it adds nothing until that is done: add it again shortly`;
+export const restoringNow = `${refusalPrefix} it is restoring an export, so it adds nothing, nor reads an entity's links, until that is done: ask again shortly`;
 
 /**
  * The keys of what is kept whole, never indexed: instruction files
@@ -2655,6 +2657,18 @@ export const readableMemoriesRequestSchema = z.strictObject({
 export type ReadableMemoriesRequest = z.infer<
   typeof readableMemoriesRequestSchema
 >;
+
+/**
+ * A memory `readableMemories` answers, with the entities it is about and
+ * relates to now: a recount of links may have moved either since a host
+ * read it (links.ts), so a host that names it by an entity it was on
+ * compares them.
+ */
+export interface ReadableMemory {
+  memory: MemoryId;
+  about: EntityId;
+  object: EntityId | null;
+}
 
 /**
  * A memory to ask whether an erasure took it (`Brain.erasedOf`), with what
@@ -3769,9 +3783,12 @@ export interface Brain {
    * version the reader may no longer read, or was retired. One ended by a
    * newer memory of its lineage, or whose time is over, stays: as a
    * source's older version stays readable once a newer one is added.
-   * With `about`, one about another entity now is left out too.
+   * With `about`, one about another entity now is left out too. Each with
+   * the entities it is about and relates to now (`ReadableMemory`).
    */
-  readableMemories: (request: ReadableMemoriesRequest) => Promise<MemoryId[]>;
+  readableMemories: (
+    request: ReadableMemoriesRequest
+  ) => Promise<ReadableMemory[]>;
   /**
    * Of the keys and memories asked, those an erasure took for good, as
    * the erasure ledger alone says it, whoever may read them, in the order

@@ -17,6 +17,7 @@ import type {
   Memory,
   MemoryChangeOutcome,
   MemoryId,
+  ReadableMemory,
   PersonReader,
   Reader,
   RetiredMemory,
@@ -1008,23 +1009,28 @@ ORDER BY fact_first, about, attribute, side`,
  * every read decides it) and that their writer had not retired by then,
  * or, with `?5`, those about that entity now, retired or not (a retired
  * memory stays history the reader may read: where it is, not whether it
- * is current), a seek by id each. Whether a newer memory ended one, or its
- * time is over, is not asked: a memory once recalled stays as readable as
- * a passage of an older version does.
+ * is current), a seek by id each; with the entities each is about and
+ * relates to now. Whether a newer memory ended one, or its time is over,
+ * is not asked: a memory once recalled stays as readable as a passage of
+ * an older version does.
  */
 const readableMemoriesSql = `
 WITH ${readableSql}
-SELECT m.id AS id FROM json_each(?1) AS asked
+SELECT m.id AS id, about.id AS about, object.id AS object
+FROM json_each(?1) AS asked
 CROSS JOIN memories AS m ON m.id = asked.value
+JOIN entities AS about ON about.row = m.entity
+LEFT JOIN entities AS object ON object.row = m.object
 WHERE m.learned_at <= ?4
   AND (?5 IS NOT NULL OR m.retired_at IS NULL OR m.retired_at > ?4)
-  AND (?5 IS NULL OR m.entity = (SELECT row FROM entities WHERE id = ?5))
+  AND (?5 IS NULL OR about.id = ?5)
   AND ${visibleSql("m")}`;
 
 /**
  * Of `memories`, those the reader may read now and their writer has not
  * retired (contract.ts `readableMemories`), or, with `about`, those about
- * that entity now, retired or not, in the order asked, each once.
+ * that entity now, retired or not, in the order asked, each once, with
+ * the entities each is on now.
  */
 export const readableMemories = (
   sql: SqlStorage,
@@ -1033,14 +1039,14 @@ export const readableMemories = (
     reader,
     about,
   }: { memories: readonly MemoryId[]; reader: Reader; about?: EntityId }
-): MemoryId[] => {
+): ReadableMemory[] => {
   const asked = [...new Set(memories)];
   if (asked.length === 0) {
     return [];
   }
-  const readable = new Set(
+  const readable = new Map(
     sql
-      .exec<{ id: string }>(
+      .exec<{ id: string; about: string; object: string | null }>(
         readableMemoriesSql,
         JSON.stringify(asked),
         reader.person,
@@ -1049,9 +1055,14 @@ export const readableMemories = (
         about ?? null
       )
       .toArray()
-      .map(({ id }) => id)
+      .map((row) => [row.id, row])
   );
-  return asked.filter((id) => readable.has(id));
+  return asked.flatMap((id) => {
+    const row = readable.get(id);
+    return row === undefined
+      ? []
+      : [{ memory: id, about: row.about, object: row.object }];
+  });
 };
 
 /**

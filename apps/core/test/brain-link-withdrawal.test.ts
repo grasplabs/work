@@ -1,17 +1,30 @@
 import { brainOf } from "@grasp-os/brain-next/contract";
-import type { NewEntity, NewMemory } from "@grasp-os/brain-next/contract";
+import type {
+  Memory,
+  NewEntity,
+  NewMemory,
+} from "@grasp-os/brain-next/contract";
 import type {
   BrainEntityListed,
   BrainShelfEntity,
 } from "@grasp-os/shared/brain-memories";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
+import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { addSource, eraseSource, recallOwnedAs } from "../src/brain-next.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import {
+  brainMemoryRead,
+  brainRestingMemoryRead,
+} from "../src/history-access.ts";
+import type { MemoryPin } from "../src/history-access.ts";
+import { chatObjectOf, chatOf, codeStep, says } from "./agent-chat.ts";
+import type { WorkspaceStub } from "./agent-chat.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -229,6 +242,48 @@ const joinedByMistake = async (note = "Prefers calls") => {
     recalled,
     split,
   };
+};
+
+/** The pin of `memory` of the shared store (drawn from an upload, if from any), as a recall handed it over with what it rests on. */
+const pinOf = (memory: Memory): MemoryPin => ({
+  store: "shared",
+  memory: memory.id,
+  basis: {
+    source:
+      memory.source === null
+        ? null
+        : {
+            producer: "upload",
+            id: memory.source.source.slice("upload:".length),
+          },
+    writer: memory.writer,
+    learnedAt: memory.learnedAt.getTime(),
+    speaker: memory.speaker,
+    about: memory.about,
+    object: memory.object,
+  },
+});
+
+/** The code run `index` of the chat (never the recall before a question) now rests on `source` too. */
+const pinRun = async (
+  stub: WorkspaceStub,
+  chatId: string,
+  index: number,
+  source: string
+): Promise<void> => {
+  await runInDurableObject(chatObjectOf(stub, chatId), (_instance, state) => {
+    const [run] = state.storage.sql
+      .exec<{ run: string }>(
+        "SELECT id AS run FROM code_runs WHERE tool_call_id NOT LIKE 'recall\\_%' ESCAPE '\\' ORDER BY rowid LIMIT 1 OFFSET ?",
+        index
+      )
+      .toArray();
+    state.storage.sql.exec(
+      "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES (?, ?, NULL)",
+      run?.run ?? "",
+      source
+    );
+  });
 };
 
 describe("a link withdrawn once its evidence is erased", () => {
@@ -472,6 +527,95 @@ describe("a link withdrawn once its evidence is erased", () => {
       unreadable: false,
       standsFor: known.entity,
       preview: [`${anna} leads purchasing`],
+    });
+  });
+
+  it("withholds from the model a chat's result that named a memory on the card it was on, once a recount moves its subject or its object, and keeps one whose card stands", async () => {
+    const { member, sales, anna, known, procurement, split } =
+      await joinedByMistake();
+    const sam = `Sam Bakker ${crypto.randomUUID().slice(0, 8)}`;
+    const reports = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: `team:${sales}` },
+      entities: [
+        { key: "s", kind: "person", names: [sam] },
+        { key: "m", kind: "person", names: [anna] },
+      ],
+      memories: [
+        {
+          about: "s",
+          object: "m",
+          type: "fact",
+          statement: `${sam} reports to ${anna}`,
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: "app:crm" },
+        },
+      ],
+    });
+    const reader = { person: member.userId, groups: [`team:${sales}`] };
+    /** The pin of `memory` on `entity`'s card, as a recall reads it now. */
+    const pinned = async (entity: string, memory: string) => {
+      const { memories } = await shared().readMemories({ entity, reader });
+      const found = memories.find(({ id }) => id === memory);
+      if (found === undefined) {
+        throw new Error("Not on the card");
+      }
+      return pinOf(found);
+    };
+    const relation = reports.memories[0] ?? "";
+    const before = {
+      // Her fact on Jan's card, and who Sam reports to: Jan's card.
+      subject: await pinned(known.entity, procurement.memory),
+      object: await pinned(reports.entities.s ?? "", relation),
+      kept: await pinned(known.entity, known.memory),
+    };
+    const canaries = ["subject", "object", "kept", "now"].map(
+      (run) => `CANARY-${run}-${crypto.randomUUID()}`
+    );
+    const { stub, chat, provider, ask } = await chatOf(
+      member.userId,
+      ...canaries.flatMap((word) => [
+        // Joined as it runs: only its result holds the word, never its code.
+        codeStep(`return ${JSON.stringify(word.split("-"))}.join("-");`),
+        says("Noted."),
+      ]),
+      says("Sent before."),
+      says("Sent after.")
+    );
+    for (const _ of canaries) {
+      // oxlint-disable-next-line no-await-in-loop -- a question at a time
+      await ask("What does the plan say?");
+    }
+    await pinRun(stub, chat.id, 0, brainMemoryRead(before.subject));
+    await pinRun(stub, chat.id, 1, brainRestingMemoryRead(before.object));
+    await pinRun(stub, chat.id, 2, brainMemoryRead(before.kept));
+    await ask("And before?");
+    const sentBefore = JSON.stringify(provider.requests.at(-1)?.body);
+
+    const own = await split();
+    // Another pin of the same memory, made after the move: on her card.
+    const now = await pinned(reports.entities.s ?? "", relation);
+    await pinRun(stub, chat.id, 3, brainMemoryRead(now));
+    await ask("And now?");
+    const sent = JSON.stringify(provider.requests.at(-1)?.body);
+
+    const shownIn = (body: string) =>
+      Object.fromEntries(
+        ["subject", "object", "kept", "now"].map((run, at) => [
+          run,
+          body.includes(canaries[at] ?? ""),
+        ])
+      );
+    expect({
+      moved: { object: before.object.basis?.object, now: now.basis?.object },
+      before: shownIn(sentBefore),
+      after: shownIn(sent),
+      withheld: sent.split(withheldResult).length - 1,
+    }).toStrictEqual({
+      moved: { object: known.entity, now: own },
+      before: { subject: true, object: true, kept: true, now: true },
+      after: { subject: false, object: false, kept: true, now: true },
+      withheld: 2,
     });
   });
 });

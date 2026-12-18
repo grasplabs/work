@@ -7,6 +7,7 @@ import {
 import type {
   Brain,
   ErasedMemory,
+  ReadableMemory,
   Reader,
   Speaker,
 } from "@grasp-os/brain-next/contract";
@@ -151,12 +152,12 @@ export const readableIn = async (
     async (part) => await store.readableVersions({ versions: part, reader })
   );
 
-/** Of `memories` (ids), those `reader` may read in `store` now, not retired. */
+/** Of `memories` (ids), those `reader` may read in `store` now, not retired, each with the entities it is on now. */
 export const readableMemoriesIn = async (
   store: Brain,
   reader: Reader,
   memories: readonly string[]
-): Promise<string[]> =>
+): Promise<ReadableMemory[]> =>
   await checkedInParts(
     memories,
     async (part) => await store.readableMemories({ memories: part, reader })
@@ -273,7 +274,7 @@ export const coversBrainReads = async (
     readableIn(shared, reader, keys.filter(mayBeShared)),
     readableMemoriesIn(shared, reader, memories),
   ]);
-  const allowed = new Set(readable);
+  const allowed = new Set(readable.map(({ memory }) => memory));
   if (!memories.every((id) => allowed.has(id))) {
     return false;
   }
@@ -299,26 +300,34 @@ export const coversBrainReads = async (
   return missing.every((key) => privateKeys.has(versionKeyOf(key)));
 };
 
+/** A memory of a store, with the entities it is about and relates to now (`ReadableMemory`). */
+export interface PlacedMemory extends StoredMemoryPlace {
+  about: string;
+  object: string | null;
+}
+
 /**
  * Of `memories`, those the member `personId` may read now and their
  * writer has not retired, as the store judges it (`readableMemories`):
  * read with the teams core counts them in now, in the order given and
- * each once. One a newer memory ended, or whose time is over, stays, as
- * an older version of a source does. As far as `reach` goes, as the recall
- * that handed them read: below `person`, no memory of their own store is
- * readable, as that store is never asked. For core to check what a chat
- * once handed over before it sends it again (history-access.ts). Each is asked of the store it names, and of
- * no other: the shared one, or their own. Their own store refusing
- * answers none of its own; failing, it throws (`refusedOr`), as what can't
- * be checked is never taken as unreadable. Refused once they are no longer
- * a member. For the server only, as `addSource`.
+ * each once, with the entities each is on now, which a recount of links
+ * may have moved since it was handed over. One a newer memory ended, or
+ * whose time is over, stays, as an older version of a source does. As
+ * far as `reach` goes, as the recall that handed them read: below
+ * `person`, no memory of their own store is readable, as that store is
+ * never asked. For core to check what a chat once handed over before it
+ * sends it again (history-access.ts). Each is asked of the store it
+ * names, and of no other: the shared one, or their own. Their own store
+ * refusing answers none of its own; failing, it throws (`refusedOr`), as
+ * what can't be checked is never taken as unreadable. Refused once they
+ * are no longer a member. For the server only, as `addSource`.
  */
 export const readableMemoriesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   memories: readonly StoredMemoryPlace[],
   { reach = "person" }: { reach?: Reach } = {}
-): Promise<StoredMemoryPlace[]> => {
+): Promise<PlacedMemory[]> => {
   const asked = checked(memoryPlacesSchema, memories);
   if (asked.length === 0) {
     return [];
@@ -341,18 +350,21 @@ export const readableMemoriesAs = async (
           []
         ),
   ]);
-  const kept = new Set([
-    ...inShared.map((memory) => memoryKeyOf({ store: "shared", memory })),
-    ...inOwn.map((memory) => memoryKeyOf({ store: "own", memory })),
-  ]);
+  const placed = new Map<string, PlacedMemory>(
+    [
+      ...inShared.map((found) => ({ store: "shared" as const, ...found })),
+      ...inOwn.map((found) => ({ store: "own" as const, ...found })),
+    ].map((found) => [memoryKeyOf(found), found])
+  );
   const seen = new Set<string>();
-  return asked.filter((ref) => {
+  return asked.flatMap((ref) => {
     const key = memoryKeyOf(ref);
-    if (!kept.has(key) || seen.has(key)) {
-      return false;
+    const found = placed.get(key);
+    if (found === undefined || seen.has(key)) {
+      return [];
     }
     seen.add(key);
-    return true;
+    return [found];
   });
 };
 

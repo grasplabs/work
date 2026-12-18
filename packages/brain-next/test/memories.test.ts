@@ -21,6 +21,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { memoriesByWords } from "../src/memories.ts";
 import { readerSetKeyOf } from "../src/reader-sets.ts";
 import type { BrainStore } from "../src/store.ts";
+import { readableIds } from "./entity-helpers.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 
 /** A store, as its namespace gives it. */
@@ -1408,7 +1409,7 @@ describe("ending a memory", () => {
       current: await statementsAbout(entity, reader),
       found: found.entities.map(({ id }) => id),
       card: await shared().readCard({ entity, reader }),
-      readable: await shared().readableMemories({ memories: [mine], reader }),
+      readable: await readableIds(shared(), { memories: [mine], reader }),
       history: history.map(({ id, statement, endedAt }) => ({
         id,
         statement,
@@ -3712,9 +3713,9 @@ describe("which memories a reader may still read", () => {
     const reader = readerOf(writer, group);
     const asked = [sourced, crypto.randomUUID(), mine, hidden, mine];
 
-    const before = await shared().readableMemories({ memories: asked, reader });
+    const before = await readableIds(shared(), { memories: asked, reader });
     // Someone who left the group reads none of it.
-    const left = await shared().readableMemories({
+    const left = await readableIds(shared(), {
       memories: asked,
       reader: readerOf(writer),
     });
@@ -3724,7 +3725,7 @@ describe("which memories a reader may still read", () => {
       writer,
       change: "retire",
     });
-    const retired = await shared().readableMemories({
+    const retired = await readableIds(shared(), {
       memories: asked,
       reader,
     });
@@ -3785,10 +3786,10 @@ describe("which memories a reader may still read", () => {
     const reader = readerOf(unique("reader"), group);
     const both = readerOf(unique("both"), group, right);
 
-    const before = await shared().readableMemories({ memories: asked, reader });
+    const before = await readableIds(shared(), { memories: asked, reader });
     // The same writer's newer status ends the older one for `both`, who
     // may still read the older one, as an older version of a source.
-    const lineage = await shared().readableMemories({
+    const lineage = await readableIds(shared(), {
       memories: asked,
       reader: both,
     });
@@ -3801,7 +3802,7 @@ describe("which memories a reader may still read", () => {
       source: erasedSource.source,
       reason: "deleted",
     });
-    const after = await shared().readableMemories({ memories: asked, reader });
+    const after = await readableIds(shared(), { memories: asked, reader });
 
     expect({ before, lineage, after }).toStrictEqual({
       before: [narrowed, erased, active],
@@ -3831,7 +3832,7 @@ describe("which memories a reader may still read", () => {
       ]
     );
     const reader = readerOf(unique("reader"), group);
-    const before = await shared().readableMemories({
+    const before = await readableIds(shared(), {
       memories: [leave],
       reader,
     });
@@ -3844,7 +3845,7 @@ describe("which memories a reader may still read", () => {
 
     expect({
       before,
-      after: await shared().readableMemories({ memories: [leave], reader }),
+      after: await readableIds(shared(), { memories: [leave], reader }),
     }).toStrictEqual({ before: [leave], after: [leave] });
   });
 });

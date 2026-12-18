@@ -286,7 +286,7 @@ export const publishAs = async (
     keptMemory(store, reader, about, saved),
     store.readableMemories({ memories: [saved], reader }),
   ]);
-  if (copy === undefined || !readable.includes(saved)) {
+  if (copy === undefined || !readable.some((found) => found.memory === saved)) {
     throw brainMemoryErrors.create("brain.share_taken_back");
   }
   return {

@@ -7,6 +7,7 @@
 // again ends as one that never failed. A link by the entity's id is its
 // add's own word and stays. Each test has its own groups, names and
 // addresses, so what others left in the shared store is hidden from it.
+import { recallBudgetMax, restoringNow } from "@grasp-os/brain-next/contract";
 import type {
   Access,
   NewEntity,
@@ -476,6 +477,126 @@ const failedAtLastPart = async (
   }
   const status = await shared().restoreStatus(id);
   return status?.state;
+};
+
+/** Whether `read` is refused as a store restoring an export refuses, or answers. */
+const whileRestoring = async (
+  read: () => Promise<unknown>
+): Promise<"refused" | "answered"> => {
+  try {
+    await read();
+    return "answered";
+  } catch (error) {
+    if (error instanceof Error && error.message === restoringNow) {
+      return "refused";
+    }
+    throw error;
+  }
+};
+
+/** Whether the shared store holds links still to recount (`link_seeds`). */
+const linksToRecount = async (): Promise<boolean> =>
+  await runInDurableObject(
+    shared(),
+    (_instance, state) =>
+      state.storage.sql.exec("SELECT 1 FROM link_seeds LIMIT 1").toArray()
+        .length > 0
+  );
+
+/**
+ * How each read of `at`'s cards answers while the running restore of `id`
+ * reads its last part to write it, the parts before it written: those
+ * naming which entity a memory is on, and those that don't (a version);
+ * and whether links were left to recount then. Read from within that
+ * read, so nothing waits on a promise of another request. Then the
+ * restore's state once it ends.
+ */
+const readsBetweenParts = async (
+  id: string,
+  at: Awaited<ReturnType<typeof setUp>>
+) => {
+  const bucket = env.BRAIN_OBJECTS;
+  const parts = await partsOf(id);
+  const last = `exports/${id}/${parts.at(-1) ?? ""}`;
+  const reads = { last: 0 };
+  const { reader } = at;
+  const entity = { entity: at.entity, reader };
+  const observe = async () => {
+    const pending = await linksToRecount();
+    const [linked, unlinked] = await Promise.all([
+      Promise.all(
+        [
+          async () => await shared().findEntities({ reader, name: at.anna }),
+          async () => await shared().readMemories(entity),
+          async () => await shared().readEntity(entity),
+          async () => await shared().readEntityNames(entity),
+          async () => await shared().readCard(entity),
+          async () => await shared().listContested({ reader }),
+          async () =>
+            await shared().readableMemories({
+              memories: [at.procurement],
+              reader,
+            }),
+          async () =>
+            await shared().recall({
+              question: at.anna,
+              reader,
+              budget: { tokens: recallBudgetMax },
+            }),
+          async () =>
+            await shared().readVersionChange({ ...at.janDoc, reader }),
+        ].map(whileRestoring)
+      ),
+      Promise.all(
+        [
+          async () => await shared().readVersion({ ...at.janDoc, reader }),
+          async () =>
+            await shared().readableVersions({
+              versions: [at.janDoc],
+              reader,
+            }),
+        ].map(whileRestoring)
+      ),
+    ]);
+    return { pending, linked, unlinked };
+  };
+  let between: Awaited<ReturnType<typeof observe>> | undefined;
+  Reflect.set(env, "BRAIN_OBJECTS", {
+    head: async (key: string) => await bucket.head(key),
+    list: async (options?: R2ListOptions) => await bucket.list(options),
+    put: async (key: string, value: ArrayBuffer | string) =>
+      await bucket.put(key, value),
+    delete: async (keys: string | string[]) => {
+      await bucket.delete(keys);
+    },
+    get: async (key: string) => {
+      if (key === last) {
+        reads.last += 1;
+      }
+      // Checked first, then read to write it.
+      if (key === last && reads.last === 2) {
+        between = await observe();
+      }
+      return await bucket.get(key);
+    },
+  });
+  try {
+    await shared().startRestore(id, "test");
+    for (let step = 0; step < 40 && reads.last < 2; step += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one tick at a time
+      await tick();
+    }
+  } finally {
+    Reflect.set(env, "BRAIN_OBJECTS", bucket);
+  }
+  return { between, ended: await settled(id) };
+};
+
+/** Every read of `readsBetweenParts` refused that names a link, none other. */
+const heldBetweenParts = {
+  pending: true,
+  linked: Array.from({ length: 9 }, () => "refused"),
+  unlinked: ["answered", "answered"],
 };
 
 /**
@@ -1904,6 +2025,51 @@ describe("a link whose evidence is erased", () => {
         again: "done",
         ended: partedFromJan,
       });
+    }
+  );
+
+  it.each(["first", "started again after it failed"] as const)(
+    "refuses every read naming a link between the parts of a restore that leaves links to recount, answers a version's, and parts Anna once it ends, run %s",
+    async (run) => {
+      await restore(shared(), empty);
+      const at = await setUp();
+      // Enough memories after hers that a later part follows the one
+      // that passes over what the erased document gave.
+      for (let batch = 0; batch < 6; batch += 1) {
+        const name = unique("Filler Name");
+        // oxlint-disable-next-line no-await-in-loop -- an add's most at a time
+        await add(
+          at.access,
+          [person(name)],
+          Array.from({ length: 90 }, (_, step) =>
+            byWriter(`${name} step ${step}`)
+          )
+        );
+      }
+      const { id } = await shared().startExport("test");
+      await exportSettled(shared, id);
+      await shared().eraseSource({
+        source: at.mistaken.source,
+        reason: "deleted",
+      });
+      await (run === "first"
+        ? restore(shared(), empty)
+        : failedAtLastPart(id, "missing"));
+      // Failed, it holds nothing to recount and reads answer.
+      const before = await joinOf(at);
+      const { between, ended } = await readsBetweenParts(id, at);
+
+      expect({ before, between, ended, after: await joinOf(at) }).toStrictEqual(
+        {
+          before:
+            run === "first"
+              ? { found: [], factOnJan: false, janIntact: false }
+              : partedFromJan,
+          between: heldBetweenParts,
+          ended: "done",
+          after: partedFromJan,
+        }
+      );
     }
   );
 

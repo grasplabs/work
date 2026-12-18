@@ -112,9 +112,9 @@ import type {
   MemoriesRead,
   MemoriesRequest,
   MemoryChangeOutcome,
-  MemoryId,
   NewMemories,
   ReadableMemoriesRequest,
+  ReadableMemory,
   Erased,
   ErasedMemory,
   ErasedRequest,
@@ -1059,17 +1059,40 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * alone when there are none.
    */
   #relink(): void {
-    const { sql } = this.ctx.storage;
-    if (
-      !this.#schema ||
-      this.#erased ||
-      sql.exec("SELECT 1 FROM link_seeds LIMIT 1").toArray().length === 0
-    ) {
+    if (!this.#linksPending()) {
       return;
     }
     this.ctx.storage.transactionSync(() => {
-      relinkLost(sql);
+      relinkLost(this.ctx.storage.sql);
     });
+  }
+
+  /** Whether links are left to recount (`#relink`): a seek of the seeds. */
+  #linksPending(): boolean {
+    return (
+      this.#schema &&
+      !this.#erased &&
+      this.ctx.storage.sql.exec("SELECT 1 FROM link_seeds LIMIT 1").toArray()
+        .length > 0
+    );
+  }
+
+  /**
+   * `read`, of which entity a memory is on or what names an entity, on
+   * links recounted first, at the point of use: a read that passed
+   * `#ready` may resume after an await, past an erasure that hid what a
+   * link held since (its own wait on the bucket comes before the call's
+   * recount). While a restore runs, which recounts once it ends, a store
+   * with links left to recount refuses it as an add (`restoringNow`):
+   * never an association the restore's passed-over lines took away. A
+   * read of what names no entity (a version) answers all along.
+   */
+  #linked<T>(read: () => T): T {
+    this.#relink();
+    if (this.#linksPending()) {
+      throw new Error(restoringNow);
+    }
+    return read();
   }
 
   /**
@@ -1161,11 +1184,13 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     await this.#wakeForModel(asked);
     return await this.#search(
       (withheld) =>
-        recall(
-          this.ctx.storage.sql,
-          asked,
-          countingInto(this.#recallCounts),
-          withheld
+        this.#linked(() =>
+          recall(
+            this.ctx.storage.sql,
+            asked,
+            countingInto(this.#recallCounts),
+            withheld
+          )
         ),
       asked.only
     );
@@ -1186,11 +1211,13 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     await this.#wakeForModel(asked);
     return await this.#search(
       (withheld) =>
-        find(
-          this.ctx.storage.sql,
-          asked,
-          countingInto(this.#recallCounts),
-          withheld
+        this.#linked(() =>
+          find(
+            this.ctx.storage.sql,
+            asked,
+            countingInto(this.#recallCounts),
+            withheld
+          )
         ),
       asked.only
     );
@@ -1200,7 +1227,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const asked = checked(counterpartsRequestSchema, request);
     this.#mayRead(asked.reader);
     return (await this.#readable())
-      ? counterpartsOf(this.ctx.storage.sql, asked)
+      ? this.#linked(() => counterpartsOf(this.ctx.storage.sql, asked))
       : { subjects: [], rivals: [] };
   }
 
@@ -2781,26 +2808,28 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return { memories: [], more: false };
     }
     const { sql } = this.ctx.storage;
-    if (attribute !== undefined) {
-      const seen = readEntity(sql, {
+    return this.#linked(() => {
+      if (attribute !== undefined) {
+        const seen = readEntity(sql, {
+          entity: asked.entity,
+          reader: asked.reader,
+        });
+        if (
+          seen !== null &&
+          attributeRuleOf(seen.kind, attribute) === undefined
+        ) {
+          throw new Error(noSuchAttribute);
+        }
+      }
+      return readMemories(sql, {
         entity: asked.entity,
         reader: asked.reader,
+        ...(attribute === undefined ? {} : { attribute }),
+        ...this.#pageMoments(asked.after, asked.asOf),
+        history: asked.history ?? false,
+        ...(asked.after === undefined ? {} : { after: asked.after }),
+        limit: asked.limit,
       });
-      if (
-        seen !== null &&
-        attributeRuleOf(seen.kind, attribute) === undefined
-      ) {
-        throw new Error(noSuchAttribute);
-      }
-    }
-    return readMemories(sql, {
-      entity: asked.entity,
-      reader: asked.reader,
-      ...(attribute === undefined ? {} : { attribute }),
-      ...this.#pageMoments(asked.after, asked.asOf),
-      history: asked.history ?? false,
-      ...(asked.after === undefined ? {} : { after: asked.after }),
-      limit: asked.limit,
     });
   }
 
@@ -2811,13 +2840,15 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (!(await this.#readable())) {
       return { facts: [], at: asked.after?.at ?? new Date(), more: false };
     }
-    return listContested(this.ctx.storage.sql, {
-      ...(asked.entity === undefined ? {} : { entity: asked.entity }),
-      reader: asked.reader,
-      ...this.#pageMoments(asked.after),
-      ...(asked.after === undefined ? {} : { after: asked.after }),
-      limit: asked.limit,
-    });
+    return this.#linked(() =>
+      listContested(this.ctx.storage.sql, {
+        ...(asked.entity === undefined ? {} : { entity: asked.entity }),
+        reader: asked.reader,
+        ...this.#pageMoments(asked.after),
+        ...(asked.after === undefined ? {} : { after: asked.after }),
+        limit: asked.limit,
+      })
+    );
   }
 
   /**
@@ -2832,29 +2863,32 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (!(await this.#readable(asked.source))) {
       return null;
     }
-    return readVersionChange(this.ctx.storage.sql, {
-      source: asked.source,
-      version: asked.version,
-      reader: asked.reader,
-      at: this.#pageMoments(asked.after).at,
-      ...(asked.after === undefined ? {} : { after: asked.after }),
-      limit: asked.limit,
-    });
+    return this.#linked(() =>
+      readVersionChange(this.ctx.storage.sql, {
+        source: asked.source,
+        version: asked.version,
+        reader: asked.reader,
+        at: this.#pageMoments(asked.after).at,
+        ...(asked.after === undefined ? {} : { after: asked.after }),
+        limit: asked.limit,
+      })
+    );
   }
 
   /**
    * Of some memories, by id, those the reader may read now and their
    * writer has not retired (memories.ts), replaced and expired ones
-   * included: never a way to tell which are current. None in a store that
-   * holds nothing.
+   * included: never a way to tell which are current. Each with the
+   * entities it is on now, so links are recounted first (`#linked`). None
+   * in a store that holds nothing.
    */
   async readableMemories(
     request: ReadableMemoriesRequest
-  ): Promise<MemoryId[]> {
+  ): Promise<ReadableMemory[]> {
     const asked = checked(readableMemoriesRequestSchema, request);
     this.#mayRead(asked.reader);
     return (await this.#readable())
-      ? readableMemories(this.ctx.storage.sql, asked)
+      ? this.#linked(() => readableMemories(this.ctx.storage.sql, asked))
       : [];
   }
 
@@ -2901,13 +2935,15 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return { memories: [], more: false };
     }
     const subject = await writerSubjectOf(writer);
-    return listWritten(this.ctx.storage.sql, {
-      writer,
-      subject,
-      reader,
-      after,
-      limit,
-    });
+    return this.#linked(() =>
+      listWritten(this.ctx.storage.sql, {
+        writer,
+        subject,
+        reader,
+        after,
+        limit,
+      })
+    );
   }
 
   /** Retires one of a writer's own memories, whoever may read it (written.ts). */
@@ -2977,19 +3013,21 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         restsOnMemories: [],
       };
     }
-    return findEntities(this.ctx.storage.sql, {
-      reader: asked.reader,
-      ...this.#pageMoments(asked.after),
-      ...(asked.kind === undefined ? {} : { kind: asked.kind }),
-      ...(asked.identifier === undefined
-        ? {}
-        : { identifier: asked.identifier }),
-      ...(asked.name === undefined ? {} : { name: asked.name }),
-      ...(asked.search === undefined ? {} : { search: asked.search }),
-      ...(asked.after === undefined ? {} : { after: asked.after }),
-      limit: asked.limit,
-      forgotten: asked.forgotten === true,
-    });
+    return this.#linked(() =>
+      findEntities(this.ctx.storage.sql, {
+        reader: asked.reader,
+        ...this.#pageMoments(asked.after),
+        ...(asked.kind === undefined ? {} : { kind: asked.kind }),
+        ...(asked.identifier === undefined
+          ? {}
+          : { identifier: asked.identifier }),
+        ...(asked.name === undefined ? {} : { name: asked.name }),
+        ...(asked.search === undefined ? {} : { search: asked.search }),
+        ...(asked.after === undefined ? {} : { after: asked.after }),
+        limit: asked.limit,
+        forgotten: asked.forgotten === true,
+      })
+    );
   }
 
   /** A page of the names and identifiers of an entity the reader may see (entities.ts). */
@@ -3002,14 +3040,16 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (!(await this.#readable())) {
       return { names: [], more: false };
     }
-    return readEntityNames(this.ctx.storage.sql, {
-      entity: asked.entity,
-      reader: asked.reader,
-      ...this.#pageMoments(asked.after),
-      ...(asked.after === undefined ? {} : { after: asked.after }),
-      limit: asked.limit,
-      forgotten: asked.forgotten === true,
-    });
+    return this.#linked(() =>
+      readEntityNames(this.ctx.storage.sql, {
+        entity: asked.entity,
+        reader: asked.reader,
+        ...this.#pageMoments(asked.after),
+        ...(asked.after === undefined ? {} : { after: asked.after }),
+        limit: asked.limit,
+        forgotten: asked.forgotten === true,
+      })
+    );
   }
 
   /** An entity, if the reader may see it (entities.ts). */
@@ -3020,7 +3060,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       this.#ownOnly(asked.reader.person ?? "");
     }
     return (await this.#readable())
-      ? readEntity(this.ctx.storage.sql, asked)
+      ? this.#linked(() => readEntity(this.ctx.storage.sql, asked))
       : null;
   }
 
@@ -3032,7 +3072,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async ownEntity(request: OwnEntityRequest): Promise<EntityId | null> {
     const { reader } = checked(ownEntityRequestSchema, request);
     this.#ownOnly(reader.person);
-    return (await this.#readable()) ? ownEntityId(this.ctx.storage.sql) : null;
+    return (await this.#readable())
+      ? this.#linked(() => ownEntityId(this.ctx.storage.sql))
+      : null;
   }
 
   /** The reader's profile, in their own store, built now (own-entity.ts). */
@@ -3040,11 +3082,13 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const { reader, budget } = checked(profileRequestSchema, request);
     this.#ownOnly(reader.person);
     return (await this.#readable())
-      ? readProfile(this.ctx.storage.sql, {
-          reader,
-          tokens: budget.tokens,
-          ...this.#pageMoments(),
-        })
+      ? this.#linked(() =>
+          readProfile(this.ctx.storage.sql, {
+            reader,
+            tokens: budget.tokens,
+            ...this.#pageMoments(),
+          })
+        )
       : { memories: [] };
   }
 
@@ -3053,13 +3097,15 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const asked = checked(cardRequestSchema, request);
     this.#mayRead(asked.reader);
     return (await this.#readable())
-      ? readCard(this.ctx.storage.sql, {
-          entity: asked.entity,
-          reader: asked.reader,
-          ...this.#pageMoments(asked.after, asked.asOf),
-          ...(asked.after === undefined ? {} : { after: asked.after }),
-          limit: asked.limit,
-        })
+      ? this.#linked(() =>
+          readCard(this.ctx.storage.sql, {
+            entity: asked.entity,
+            reader: asked.reader,
+            ...this.#pageMoments(asked.after, asked.asOf),
+            ...(asked.after === undefined ? {} : { after: asked.after }),
+            limit: asked.limit,
+          })
+        )
       : null;
   }
 

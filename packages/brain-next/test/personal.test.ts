@@ -36,6 +36,7 @@ import {
 } from "../src/contract.ts";
 import { eraseChunksPerBatch } from "../src/erasure.ts";
 import { BrainStore } from "../src/store.ts";
+import { readableIds } from "./entity-helpers.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 /** The floor of the model core ships, which its recalls by meaning carry. */
@@ -626,7 +627,7 @@ describe("a person's own store", () => {
       )
     ).rejects.toThrow(refused);
     await expect(
-      own(who).readableMemories({ memories: [memory], reader: readerOf(who) })
+      readableIds(own(who), { memories: [memory], reader: readerOf(who) })
     ).resolves.toStrictEqual([memory]);
   });
 

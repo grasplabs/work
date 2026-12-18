@@ -331,7 +331,7 @@ const sharedForTurn = async (
   const open = new Set(visible.map(versionKeyOf));
   const restricted = (hit: { source: string; version: number }) =>
     !open.has(versionKeyOf(hit));
-  const allowed = new Set(readable);
+  const allowed = new Set(readable.map(({ memory }) => memory));
   // Count every side when deciding whether a contested fact is restricted.
   // Never show just the company side of a disagreement the person can see.
   const contested = new Set<string>();

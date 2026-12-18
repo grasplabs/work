@@ -357,7 +357,9 @@ export const surfaces = async (
   );
   const base = {
     states,
-    readable: ids.map((id) => id !== undefined && readable.includes(id)),
+    readable: ids.map(
+      (id) => id !== undefined && readable.some(({ memory }) => memory === id)
+    ),
     found,
   };
   if (!every) {
