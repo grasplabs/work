@@ -26,7 +26,7 @@ import { z } from "zod";
 import { auditLog } from "./audit-log.ts";
 import type { AuditLogEnv } from "./audit-log.ts";
 import { handOverNotes } from "./brain-hand-overs.ts";
-import { auditOutbox } from "./db/core/schema.ts";
+import { auditOutbox, auditOutboxRejected } from "./db/core/schema.ts";
 import { isRemovedAppRefusal } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 
@@ -607,16 +607,16 @@ export const outboxedEventWithDetailWhere = (
 
 /**
  * `outboxedEventWhere` for an event another store kept (a Durable Object's
- * own, handed over: file-host.ts), as its text and its row's ID are,
- * never read here: core's drain reads it, and moves one it can't take
- * aside with an `audit.gap` (`drainBatch`), as any row of the outbox.
+ * own, handed over: file-host.ts), as its text, its row's ID and the time
+ * it was kept are, never read here: core's drain reads it, and moves one
+ * it can't take aside with an `audit.gap` (`drainBatch`), as any row of
+ * the outbox.
  */
 export const outboxedTextWhere = (
   db: DrizzleD1Database,
-  { id, event }: { id: string; event: string },
+  { id, event, createdAt }: { id: string; event: string; createdAt: Date },
   condition: SQL
-) =>
-  insertWhere(db, auditOutbox, { id, event, createdAt: new Date() }, condition);
+) => insertWhere(db, auditOutbox, { id, event, createdAt }, condition);
 
 /**
  * `outboxedWhere` for an event made already (`createAuditEvent`), so the
@@ -630,7 +630,7 @@ export const outboxedEventWhere = (
 ) =>
   outboxedTextWhere(
     db,
-    { id: event.id, event: JSON.stringify(event) },
+    { id: event.id, event: JSON.stringify(event), createdAt: new Date() },
     condition
   );
 
@@ -651,6 +651,17 @@ export const outboxedWhere = (
  */
 export const storedEvent = (id: string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${auditOutbox} WHERE ${auditOutbox.id} = ${id})`;
+
+/**
+ * That core holds the row `id` another store hands over with these very
+ * bytes (`outboxedTextWhere`), in its outbox or moved aside from it: a
+ * hand-over cut short after its batch landed, tried again. Only that
+ * very row: one with other bytes under the ID is evidence of its own and
+ * goes in (or, while the outbox still holds the ID, fails the batch until
+ * the drain settles it), so its drain keeps it too.
+ */
+export const handedOver = ({ id, event }: { id: string; event: string }) =>
+  sql`(EXISTS (SELECT 1 FROM ${auditOutbox} WHERE ${auditOutbox.id} = ${id} AND ${auditOutbox.event} = ${event}) OR EXISTS (SELECT 1 FROM ${auditOutboxRejected} WHERE ${auditOutboxRejected.id} = ${id} AND ${auditOutboxRejected.event} = ${event}))`;
 
 /**
  * Stores the event for `entry` only if the batch's previous statement

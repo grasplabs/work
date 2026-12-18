@@ -662,7 +662,8 @@ const cascadeBatchesPerAlarm = 10;
 /**
  * How often in a row a cascade job's batch may fail before the job fails:
  * audited (`store.cascade_failed`), set aside while the store's other jobs
- * go on, and tried again `cascadeFailedRetryMs` later. Its records stay
+ * go on, and tried again `cascadeFailedRetryMs` later (never, for a job
+ * whose commit's actor no longer reads: `#cascadeFailed`). Its records stay
  * deleting meanwhile: a batch may have cut references among them
  * (`#cascadeBatchOf`), which only finishing the job makes whole again.
  */
@@ -4308,9 +4309,14 @@ export class StoreHost {
    * its records still deleting, and tried again `cascadeFailedRetryMs`
    * later. Its members are never released: references among them may have
    * been cut (`#cascadeBatchOf`), and records written again would then
-   * disagree with the index. A job whose commit's actor this release can't
-   * read is set aside by the platform, as its event says: it names no one
-   * the commit may not have been.
+   * disagree with the index.
+   *
+   * A job whose commit's actor this release can't read (`storedActorOf`)
+   * fails every batch alike, as no later try changes: it is set aside for
+   * good (`finishedAt`, with `stopped` in its event), and by the platform,
+   * as its event says, naming no one the commit may not have been. Its
+   * records stay deleting until a person decides whose deletion finishes
+   * them, or the store is deleted.
    */
   #cascadeFailed(job: CascadeJob): void {
     const actor = storedActorOf(job.actor);
@@ -4321,9 +4327,15 @@ export class StoreHost {
     this.ctx.storage.transactionSync(() => {
       const attempts = job.attempts + 1;
       const failing = attempts >= cascadeJobMaxAttempts;
+      const stopped = failing && actor === undefined;
+      const now = Date.now();
       this.#db
         .update(cascadeJobs)
-        .set({ attempts, ...(failing ? { failedAt: Date.now() } : {}) })
+        .set({
+          attempts,
+          ...(failing ? { failedAt: now } : {}),
+          ...(stopped ? { finishedAt: now } : {}),
+        })
         .where(eq(cascadeJobs.jobId, job.jobId))
         .run();
       if (!failing) {
@@ -4342,6 +4354,7 @@ export class StoreHost {
         left: left?.count ?? 0,
         app: job.resourceId,
         run: job.runId,
+        ...(stopped ? { stopped: "actor_unreadable" } : {}),
       });
     });
   }
@@ -5299,7 +5312,8 @@ export class StoreHost {
 
   /**
    * A deleted store's alarm: records the deletion in core first (store-
-   * deletion.ts), then purges, a page per transaction, table after table,
+   * deletion.ts), hands its audit events over (`FileHost.flushEvents`),
+   * then purges, a page per transaction, table after table,
    * until nothing is left but the deletion mark or its time is up; the
    * next alarm continues (`schedule`).
    */
@@ -5321,6 +5335,12 @@ export class StoreHost {
       }
       this.#db.update(store).set({ inventoriedAt: Date.now() }).run();
     }
+    // Its audit events before anything goes: they wait in a table the
+    // purge empties (`sdk_file_events`), whatever they record (its files,
+    // its schema, an import, a reset, a cascade), files or none. One core
+    // can't take is moved aside there with an `audit.gap`, so none holds
+    // the purge back.
+    await this.files.flushEvents();
     // Its files' bytes before their rows: a purge stopped between them
     // finds the bytes gone and the rows still there, never the reverse.
     if (this.#db.select({ id: files.fileId }).from(files).get() !== undefined) {

@@ -55,8 +55,10 @@ import { recordChanges, store } from "./db/data-store/schema.ts";
 //   (`renameHistoryFields`), so a state is never rebuilt from a field's
 //   value now and its old name's then.
 // - A change kept by a release before, its actor in a format this one
-//   refuses: never shown as anyone's, nor stepped over. A history ends
-//   there, as past a change that kept no values (`changeOf`).
+//   refuses: never shown as anyone's, nor stepped over to rebuild a state.
+//   A history ends there, as past a change that kept no values
+//   (`changeOf`): its pages lead no further (`historyOf`), and one by row
+//   rules shows nothing from it back (`admittedHistoryOf`).
 
 const dayMs = 24 * 60 * 60 * 1000;
 
@@ -581,7 +583,14 @@ export const admittedHistoryOf = (
 /**
  * A page of the history of record `recordId` of table `tableId`, newest
  * first, before change `before` if given, and where the next page starts:
- * none past a change this release can't read (`changeOf`), where it ends.
+ * none at a change this release can't read (`changeOf`), where it ends,
+ * however the pages fall, the change after a full page included. Read so,
+ * a reader may read every change of the record, and each stands on its
+ * own actor and values, rebuilding no state: a `before` the caller names
+ * past that change reads on from there, as it asked, and finding whether
+ * one lies newer would read every change newer than `before` on every
+ * page. A history by row rules rebuilds each state from now
+ * (`admittedHistoryOf`), so it never reads past it.
  */
 export const historyOf = (
   db: DrizzleSqliteDODatabase,
@@ -602,20 +611,16 @@ export const historyOf = (
     .orderBy(desc(recordChanges.id))
     .limit(recordChangeLimits.pageSize + 1)
     .all();
-  const page = rows.slice(0, recordChangeLimits.pageSize);
   const changes: RecordChange[] = [];
-  for (const row of page) {
+  for (const row of rows) {
     const change = changeOf(row);
     if (change === undefined) {
       return { changes, next: null };
     }
+    if (changes.length === recordChangeLimits.pageSize) {
+      return { changes, next: changes.at(-1)?.id ?? null };
+    }
     changes.push(change);
   }
-  return {
-    changes,
-    next:
-      rows.length > recordChangeLimits.pageSize
-        ? (page.at(-1)?.id ?? null)
-        : null,
-  };
+  return { changes, next: null };
 };

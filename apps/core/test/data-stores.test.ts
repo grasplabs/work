@@ -2902,7 +2902,7 @@ describe("a store's cascade jobs", { timeout: 180_000 }, () => {
     });
   });
 
-  it("sets a job whose commit's actor this release can't read aside, as Grasp's, deleting none of it, while the store's other jobs go on", async () => {
+  it("sets a job whose commit's actor this release can't read aside for good, as Grasp's, deleting none of it, while the store's other jobs go on", async () => {
     const store = await newCascadeStore();
     const [stuck = "", other = ""] = await insertCascading(
       store,
@@ -2930,6 +2930,18 @@ describe("a store's cascade jobs", { timeout: 180_000 }, () => {
       );
     });
     await cascadeDone(store);
+    // A day later, when a job set aside is tried again, it isn't: no try
+    // could read its actor, and it is audited once.
+    await runInDurableObject(objectOf(store.id), async (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE sdk_cascade_jobs SET failed_at = failed_at - 86400000"
+      );
+      await state.storage.setAlarm(Date.now());
+    });
+    for (let alarms = 0; alarms < 5; alarms += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one alarm after the other
+      await alarmOnce(store);
+    }
     const jobs = await cascadeJobsOf(store);
     const logged = await allEvents();
     const stuckEvents = logged
@@ -2980,7 +2992,7 @@ describe("a store's cascade jobs", { timeout: 180_000 }, () => {
       jobs: [
         {
           job: stuckJob,
-          finished: false,
+          finished: true,
           failed: true,
           attempts: 3,
           left: commitMaxCascade + 6,
@@ -3018,6 +3030,7 @@ describe("a store's cascade jobs", { timeout: 180_000 }, () => {
             left: commitMaxCascade + 6,
             app: scope.resource,
             run: null,
+            stopped: "actor_unreadable",
           },
         },
       ],

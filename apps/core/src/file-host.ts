@@ -36,11 +36,7 @@ import {
 import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
-import {
-  auditedBatch,
-  outboxedTextWhere,
-  storedEvent,
-} from "./audit-outbox.ts";
+import { auditedBatch, handedOver, outboxedTextWhere } from "./audit-outbox.ts";
 import {
   fileChunks,
   fileDeleteKeys,
@@ -1439,17 +1435,23 @@ export class FileHost {
 
   /**
    * Hands the audit events waiting in the store to core's audit outbox,
-   * a page at a time, each stored once by its row's ID (`storedEvent`),
-   * then removes them, once the batch that stores them has landed. One
-   * that core already holds is only removed. Each goes as it was kept,
-   * never read here (`outboxedTextWhere`): core's drain moves one this
-   * release can't take (an older format, or no event at all) aside with an
-   * `audit.gap`, so it holds no other back, nor the store's purge.
+   * a page at a time, then removes them, once the batch that stores them
+   * has landed. Each goes as it was kept, never read here, under its row's
+   * ID and the time the store kept it (`outboxedTextWhere`): core's drain
+   * moves one this release can't take (an older format, or no event at
+   * all) aside with an `audit.gap`, so it holds no other back, nor the
+   * store's purge. A row core already holds as it is, in its outbox or
+   * moved aside (`handedOver`), is only removed: a hand-over cut short
+   * before its removals, tried again, records nothing twice.
    */
   async flushEvents(): Promise<void> {
     for (;;) {
       const rows = this.#db
-        .select({ id: fileEvents.id, event: fileEvents.event })
+        .select({
+          id: fileEvents.id,
+          event: fileEvents.event,
+          createdAt: fileEvents.createdAt,
+        })
         .from(fileEvents)
         .orderBy(asc(fileEvents.createdAt))
         .limit(eventsPage)
@@ -1459,8 +1461,12 @@ export class FileHost {
         return;
       }
       const db = drizzleD1(this.#env.DB);
-      const insert = (row: { id: string; event: string }) =>
-        outboxedTextWhere(db, row, not(storedEvent(row.id)));
+      const insert = (row: { id: string; event: string; createdAt: number }) =>
+        outboxedTextWhere(
+          db,
+          { ...row, createdAt: new Date(row.createdAt) },
+          not(handedOver(row))
+        );
       // oxlint-disable-next-line no-await-in-loop -- page after page, in order
       await auditedBatch(this.#env, db, [insert(first), ...rest.map(insert)]);
       for (const { id } of rows) {
@@ -1568,8 +1574,8 @@ export class FileHost {
 
   /**
    * A deleted store's files' bytes, all of them, from R2 (its purge,
-   * store-host.ts), once their audit events are with core; its rows go
-   * with the store's tables.
+   * store-host.ts, which hands the store's audit events to core first);
+   * its rows go with the store's tables.
    */
   async purgeStore(storeId: StoreId, now = Date.now()): Promise<void> {
     // A chunk write admitted before the store was deleted may still land:
@@ -1584,7 +1590,6 @@ export class FileHost {
       throw new Error("A chunk write of the deleted store may still land");
     }
     try {
-      await this.flushEvents();
       await this.#purge(filesPrefix(storeId));
       log.info("app_file.store_purged", { store: storeId });
     } catch (error) {

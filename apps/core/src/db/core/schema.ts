@@ -931,7 +931,10 @@ export const auditOutboxRejected = sqliteTable(
     id: text().notNull(),
     event: text().notNull(),
     reason: text({ enum: auditRejectReasons }).notNull(),
-    /** When the row was stored in the outbox. */
+    /**
+     * When the row was stored in the outbox; for one another store handed
+     * over (an App's store's, file-host.ts), when that store kept it.
+     */
     createdAt: timestamp("created_at").notNull(),
     rejectedAt: timestamp("rejected_at").notNull(),
   },
