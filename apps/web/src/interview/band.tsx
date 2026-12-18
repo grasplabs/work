@@ -91,6 +91,7 @@ const styles = stylex.create({
       [media.reducedMotion]: "none",
     },
     pointerEvents: { default: "none", ":focus-within": "auto" },
+    transitionProperty: "none",
   },
   // On the interview's own screens a pair in the foot's middle.
   pair: {
