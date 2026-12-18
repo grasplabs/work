@@ -2,7 +2,7 @@ import { nameKey } from "@grasp-os/shared/thinking";
 import { isoWeekOf } from "@grasp-os/shared/work-knowledge";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource } from "../src/brain-next.ts";
@@ -28,6 +28,7 @@ import {
   eachAloneInTheStore,
   interviewOf,
 } from "./interview-link.ts";
+import { meantAs } from "./meaning-vectors.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { Answer, ProviderReply } from "./model-provider.ts";
 import {
@@ -82,7 +83,10 @@ import { signedInApi } from "./sign-in.ts";
 //   on the new backers at the old week, dropping or rewording what it had
 //   noted before, or its team never given again; or a withdrawal of
 //   someone the intake isn't made from (in another team) keeping it from
-//   being given, its model asked again.
+//   being given, its model asked again; or its last try, made from
+//   someone taken off the list, withdrawn or deleted meanwhile, or due
+//   again in the very millisecond it was due at, settling the team with
+//   what the others told unnoted.
 // - A claim or drawing that no longer stands, as while a withdrawal waits
 //   on a Brain being restored, handed to the model, or said to be old; or
 //   another side of a contested fact handed over without it, still
@@ -95,7 +99,8 @@ import { signedInApi } from "./sign-in.ts";
 // - Someone's newer agreement marking new what doesn't rest on them.
 // - Anything but a team's claim, drawing or routine marked old.
 // - What is old answering after the recall's time, and the recall then
-//   handing over, and marking the chat, after all.
+//   handing over, and marking the chat, after all; or read twice for a
+//   first question, which asks no analysis.
 
 const idp = mockIdp();
 
@@ -376,6 +381,90 @@ const both = (claim: boolean, drawing: boolean) => {
     told: false,
   };
   return { recall: marked, search: marked };
+};
+
+/**
+ * Ops given once, from the seven and Ada, then due again for what Rik
+ * tells since, its intake on its last try (`#intakeDue`) while
+ * `meanwhile` happens, once, as its claims are put together, by the
+ * clock at `frozen` (ms) when given: what that try gave, what the next
+ * intake gave, and the weeks of the team's claims then.
+ */
+const lastTryWhile = async (
+  meanwhile: (ids: Ids) => Promise<void>,
+  frozen?: number
+) => {
+  const store = onboardingStore(env);
+  const ids: Ids = await eightTeam();
+  await mapped(ids, { map: rotaOnly(ids) });
+  await sevenTold(ids);
+  await agree(ids.ada, [fact("a1", "step", "Answers the chat.")]);
+  await intake(ids);
+  await agreedLongAgo();
+  if (frozen !== undefined) {
+    vi.useFakeTimers({ toFake: ["Date"], now: frozen });
+  }
+  try {
+    await agree(
+      ids.rik,
+      [
+        fact("r1", "step", "Checks the queue at noon."),
+        fact("r2", "system", "Tickets arrive in Zendesk."),
+      ],
+      1
+    );
+    const rikAgreed = await runInDurableObject(store, (_instance, state) => {
+      const { sql } = state.storage;
+      // Every try but the last used, and, on a frozen clock, due at
+      // the very millisecond whatever comes meanwhile notes.
+      sql.exec(
+        "INSERT INTO draw_failures (item, tries, after) VALUES (?, 11, ?) ON CONFLICT (item) DO UPDATE SET tries = 11, after = excluded.after",
+        `brain:${ids.team}`,
+        new Date(0).toISOString()
+      );
+      if (frozen !== undefined) {
+        sql.exec(
+          "UPDATE brain_teams SET due_at = ? WHERE team = ?",
+          new Date(frozen).toISOString(),
+          ids.team
+        );
+      }
+      return sql
+        .exec<{ agreed_at: string }>(
+          "SELECT agreed_at FROM interview_states WHERE person = ?",
+          ids.rik
+        )
+        .one().agreed_at;
+    });
+    const lastCited = { ...zendeskClaim, cites: zendeskSaid.toReversed() };
+    const reply = claimsReply([lastCited]);
+    let happened = false;
+    const { result: last } = await answeringWith(
+      async (requests) => {
+        if (!happened) {
+          happened = true;
+          await meanwhile(ids);
+        }
+        return reply(requests);
+      },
+      async () => await store.intakeNext()
+    );
+    vi.useRealTimers();
+    const { gave: next } = await intake(ids, [lastCited]);
+    const claims = await store.standingClaims();
+    const heard = await store.heardOf(
+      claims
+        .filter(({ team }) => team === ids.team)
+        .map(({ source }) => ({ producer: "claim" as const, id: source }))
+    );
+    return {
+      team: ids.team,
+      rikWeek: isoWeekOf(rikAgreed),
+      result: { last, next, weeks: [...heard.values()] },
+    };
+  } finally {
+    vi.useRealTimers();
+  }
 };
 
 describe(
@@ -1505,6 +1594,65 @@ describe(
       });
     });
 
+    it("gives a team again what the others told though its last intake try was made from someone taken off the list meanwhile", async () => {
+      const { team, rikWeek, result } = await lastTryWhile(async (ids) => {
+        const store = onboardingStore(env);
+        const { roster } = await store.view();
+        if (roster === null) {
+          throw new Error("There is no list");
+        }
+        await store.saveRoster(
+          {
+            ...roster,
+            people: roster.people.filter(({ id }) => id !== ids.ada),
+          },
+          { type: "system" }
+        );
+      });
+      expect(result).toStrictEqual({
+        last: `brain:${team}`,
+        // Never settled with what Rik told unnoted: given at once.
+        next: `brain:${team}`,
+        weeks: [rikWeek],
+      });
+    });
+
+    it("gives a team again what the others told though its last intake try was made from someone who withdrew or deleted their interview meanwhile", async () => {
+      const withdrawn = await lastTryWhile(async (ids) => {
+        await interviewOf(await openLink(ids.ada)).withdraw();
+      });
+      const deleted = await lastTryWhile(async (ids) => {
+        await interviewOf(await openLink(ids.ada)).delete();
+      });
+      expect([withdrawn, deleted].map(({ result }) => result)).toStrictEqual(
+        [withdrawn, deleted].map(({ team, rikWeek }) => ({
+          last: `brain:${team}`,
+          next: `brain:${team}`,
+          weeks: [rikWeek],
+        }))
+      );
+    });
+
+    it("keeps a team due for what comes in the very millisecond it was due at, during its last intake try", async () => {
+      const { team, result } = await lastTryWhile(async (ids) => {
+        // Rik tells one thing more as its claims are put together, on a
+        // clock that doesn't move.
+        await agree(
+          ids.rik,
+          [
+            fact("r1", "step", "Checks the queue at noon."),
+            fact("r2", "system", "Tickets arrive in Zendesk."),
+            fact("r3", "step", "Answers the oldest ticket first."),
+          ],
+          2
+        );
+      }, Date.now());
+      expect({ last: result.last, next: result.next }).toStrictEqual({
+        last: `brain:${team}`,
+        next: `brain:${team}`,
+      });
+    });
+
     it("gives a team at once though someone of another team withdraws during its intake", async () => {
       const store = onboardingStore(env);
       const ids: Ids = await newTeam([
@@ -1886,6 +2034,79 @@ describe(
         });
       }
     );
+
+    it("reads what stands once for a chat's first question that finds only the team's claim by its meaning: no analysis is asked, so nothing is read again", async () => {
+      const store = onboardingStore(env);
+      const ids: Ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      const tellers = [ids.max, ids.mia, ids.mo, ids.noor, ids.pim, ids.rik];
+      await answering(
+        [ticketsFrom(tellers)],
+        async () => await store.drawNext()
+      );
+      await intake(ids);
+      await handOverNow();
+      const claims = await store.standingClaims();
+      const claim = claims.find(({ team }) => team === ids.team);
+      if (claim === undefined) {
+        throw new Error("The team's claim wasn't given");
+      }
+      // No word of it, nor any stop word: found by its meaning alone, so
+      // the first pass is thin, and a second would have room.
+      const question = "Quokka zyxt?";
+      await brainWorkedNow();
+      const brain = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
+      // The test model's own vector of it, put as the Brain's queue
+      // embedded it, gives way to the question's (`meantAs`).
+      await runInDurableObject(brain, (_instance, state) => {
+        state.storage.sql.exec(
+          "DELETE FROM vector_codes WHERE chunk IN (SELECT chunks.row FROM chunks JOIN source_versions ON source_versions.row = chunks.version_row WHERE source_versions.source = ?)",
+          `claim:${claim.source}`
+        );
+      });
+      await meantAs(
+        brain,
+        { producer: "claim", id: claim.source },
+        1,
+        question
+      );
+      const member = await signedInApi(idp, "user");
+      const chats = await personalChatsOf(
+        member.userId,
+        says("Hello."),
+        says("I can't say.")
+      );
+      // The question's embedder loaded, in a chat of its own.
+      const warmUp = await chats.newChat();
+      await warmUp.ask("Warm-up.");
+      const { chat, ask } = await chats.newChat();
+      let asked = 0;
+      await withEnv(
+        chats,
+        {
+          ONBOARDING: objectAnswering(
+            env.ONBOARDING,
+            "heardOf",
+            async (own, ...args) => {
+              asked += 1;
+              return await own(...args);
+            }
+          ),
+        },
+        async () => {
+          await ask(question);
+        }
+      );
+      const [recall] = await toolResults(chats.stub, chat.id, {
+        recalls: true,
+      });
+      expect({
+        asked,
+        failed: recall?.isError,
+        claim: recall?.text.includes(claim.text),
+      }).toStrictEqual({ asked: 1, failed: false, claim: true });
+    });
 
     it("hands nothing over, and marks nothing, when what is old answers after the recall's time", async () => {
       const store = onboardingStore(env);

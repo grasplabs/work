@@ -385,19 +385,25 @@ const fitted = (
   return kept;
 };
 
+/**
+ * The analysis's words for `question` (`query`, null where it gave none,
+ * failed or was let go of), and whether it was asked at all (`asked`):
+ * never for a chat with nothing before the question, nor once the
+ * recall's time for it has gone.
+ */
 const rewriteFor = async (
   recalling: Recalling,
   question: string,
   started: number
-): Promise<string | null> => {
+): Promise<{ asked: boolean; query: string | null }> => {
   const input = analysisInput(recalling.history, question);
   if (input.chat.length === 0) {
-    return null;
+    return { asked: false, query: null };
   }
   const waitMs = analysisBudgetMs(Date.now() - started);
   if (waitMs < 1) {
     log.warn("chat.recall_analysis_late", {});
-    return null;
+    return { asked: false, query: null };
   }
   const analysis = new AbortController();
   try {
@@ -405,10 +411,10 @@ const rewriteFor = async (
       async () => await analyse(recalling, input, analysis.signal),
       waitMs
     );
-    return query ?? null;
+    return { asked: true, query: query ?? null };
   } catch {
     log.warn("chat.recall_analysis_late", {});
-    return null;
+    return { asked: true, query: null };
   } finally {
     analysis.abort();
   }
@@ -481,7 +487,8 @@ const standingNow = async (
  * asked for, what of the team's claims and drawings the passes found is
  * read again before either is handed over (`standingNow`): the analysis
  * and the second pass take up to most of the recall's time, in which a
- * withdrawal can take them down.
+ * withdrawal can take them down. None asked, nothing is read again: the
+ * first pass read what stands as it found it, a moment ago.
  */
 const recalled = async (
   recalling: Recalling,
@@ -493,7 +500,7 @@ const recalled = async (
 ): Promise<Owned> => {
   const first = await withinTime(
     async () => await search.first,
-    leftOf(started, turnRecallDeadlineMs)
+    timeLeftOf(started)
   );
   // What the first left of the budget: the second takes no more, so
   // nothing of either is left out when they are merged. Start no rewrite
@@ -502,7 +509,10 @@ const recalled = async (
   if (!mayRewrite || left < 1) {
     return first;
   }
-  const query = await rewriteFor(recalling, question, started);
+  const { asked, query } = await rewriteFor(recalling, question, started);
+  if (!asked) {
+    return first;
+  }
   const remaining = leftOf(started, followUpDeadlineMs);
   let second: TurnPass | undefined;
   if (query !== null && !sameWords(query, question) && remaining >= 1) {
@@ -597,7 +607,7 @@ export const recallForTurn = async (
   // Its acknowledgement alone can match unrelated private documents.
   let query = asked;
   if (accepted) {
-    const subject = await rewriteFor(recalling, asked, started);
+    const { query: subject } = await rewriteFor(recalling, asked, started);
     if (subject === null || isPhatic(subject)) {
       return undefined;
     }

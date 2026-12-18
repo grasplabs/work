@@ -192,7 +192,7 @@ const checkedIn = (found: Findings, prefixes: readonly string[]): string[] =>
           ...finding.meaning,
           ...finding.checkedTerms,
         ].map(({ source }) => source),
-        ...finding.capped.map(({ past }) => past),
+        ...finding.capped.flatMap(({ past }) => (past === null ? [] : [past])),
         ...Object.values(finding.memories).flatMap((list) =>
           list.flatMap(({ source }) => (source === null ? [] : [source.source]))
         ),
@@ -209,8 +209,16 @@ const findingsLeft = (
   if (withheld.size === 0) {
     return found;
   }
-  const [shared, own] = findingsWithout(request, found, (source) =>
-    withheld.has(source)
+  const { question, checked: prefixes } = request;
+  if (prefixes === undefined) {
+    throw new Error(
+      "A recall withholds sources the stores weren't told it checks"
+    );
+  }
+  const [shared, own] = findingsWithout(
+    { question, checked: prefixes },
+    found,
+    (source) => withheld.has(source)
   );
   if (shared === undefined) {
     throw new Error("A recall found nothing in the shared store");

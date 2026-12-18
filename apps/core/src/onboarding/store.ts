@@ -2242,11 +2242,9 @@ export class Onboarding extends CoreObject {
     const forgetting: string[] = [...written.forgetting];
     // Whoever left keeps nothing: no link, nothing said, no state.
     for (const person of gone) {
-      this.#keepLeftAddresses(
-        person,
-        before?.people.find(({ id }) => id === person)?.email,
-        hashes
-      );
+      const was = before?.people.find(({ id }) => id === person);
+      this.#keepLeftAddresses(person, was?.email, hashes);
+      this.#bumpDueIfPending(was?.team, now);
       forgetting.push(...this.#erase(person));
       erased.push(person);
       // Off the list, they take part in nothing: no mark of theirs stays,
@@ -9737,7 +9735,13 @@ export class Onboarding extends CoreObject {
     }
   }
 
-  /** Notes that something new of a team waits to be given to the brain. */
+  /**
+   * Notes that something new of a team waits to be given to the brain, at
+   * `at` or, where the team was due as late already, a moment after: always
+   * later than what an intake under way was due for, so it can't settle
+   * the team with this unnoted (`#brainSettled`), though both came in the
+   * same millisecond.
+   */
   #brainDue(team: string, at: string): void {
     // A team whose every try was used, the last cut off with its claim
     // still standing, starts afresh with what is new: never given up for
@@ -9751,12 +9755,44 @@ export class Onboarding extends CoreObject {
         )
       )
       .run();
+    const [was] = this.#db
+      .select({ dueAt: brainTeams.dueAt })
+      .from(brainTeams)
+      .where(eq(brainTeams.team, team))
+      .all();
+    const current = was?.dueAt ?? null;
+    const dueAt =
+      current === null || at > current
+        ? at
+        : new Date(Date.parse(current) + 1).toISOString();
     this.#db
       .insert(brainTeams)
-      .values({ team, dueAt: at })
-      .onConflictDoUpdate({ target: brainTeams.team, set: { dueAt: at } })
+      .values({ team, dueAt })
+      .onConflictDoUpdate({ target: brainTeams.team, set: { dueAt } })
       .run();
     this.#armSoon();
+  }
+
+  /**
+   * Notes a team that waits to be given to the brain due again
+   * (`#brainDue`), and nothing for one that doesn't: what someone took
+   * away from it (off the list, withdrawn, deleted or taken back) brings
+   * nothing new to give, but an intake under way may have been made from
+   * it and give nothing, its last try too, which must not settle the team
+   * with what the others brought unnoted.
+   */
+  #bumpDueIfPending(team: string | null | undefined, at: string): void {
+    if (team === null || team === undefined) {
+      return;
+    }
+    const [pending] = this.#db
+      .select({ team: brainTeams.team })
+      .from(brainTeams)
+      .where(and(eq(brainTeams.team, team), isNotNull(brainTeams.dueAt)))
+      .all();
+    if (pending !== undefined) {
+      this.#brainDue(team, at);
+    }
   }
 
   /**
@@ -13399,6 +13435,9 @@ export class Onboarding extends CoreObject {
         .set({ agreedAt: null, drawnAt: null })
         .where(eq(interviewStates.person, person.id))
         .run();
+      if (lost) {
+        this.#bumpDueIfPending(person.team, now);
+      }
     }
     // A claim or drawing resting on them, or a team it left with nobody
     // who told its work, is out of use in the Brain before this transaction
@@ -13425,12 +13464,14 @@ export class Onboarding extends CoreObject {
    */
   #forget(person: string, now: string, what: string, by: string): string[] {
     const forgetting = this.#erase(person);
+    const team = this.#teamOfPerson(person);
     // A claim or drawing resting on them, or a team it left with nobody
     // who told its work, is out of use in the Brain before this transaction
     // commits (`#recountStanding`). A roster save, which erases everyone it
     // takes off the list, recounts once for them all at the end of its
     // own transaction (`#writeRoster`).
-    this.#recountStanding([this.#teamOfPerson(person)]);
+    this.#recountStanding([team]);
+    this.#bumpDueIfPending(team, now);
     this.#noted(person, what, now, by);
     return forgetting;
   }

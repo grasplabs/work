@@ -10,6 +10,7 @@ import {
   recallBudgetMax,
   recallLimit,
 } from "../src/contract.ts";
+import { countRowsRead } from "./rows-read.ts";
 
 // What the host withholds of what a store found (a team's claim or drawing
 // the onboarding no longer holds standing: core's brain-search.ts
@@ -22,7 +23,11 @@ import {
 // it takes past the exact way's cap. Each is compared with the store
 // before the withheld sources were added: the pack must be the same. And
 // what stands of the sources the host checks still counts as found past
-// the lists, as it did before the host checked them.
+// the lists, as it did before the host checked them; a phrase that
+// sources the host doesn't check take past the cap alone stays capped
+// whatever it withholds; and the sources it checks cost a recall nothing
+// of theirs the reader doesn't find: neither their old versions nor those
+// the reader may not read are read.
 
 const reader = { person: "reader", groups: [] };
 const store = () => env.BRAIN_STORE.getByName(`person:${reader.person}`);
@@ -41,7 +46,9 @@ const gone = (source: string): boolean => source.startsWith("drawing:");
 const checked = ["drawing:"];
 
 /** The pack of what the store finds for `request`, without what is withheld. */
-const packedWithout = async (request: RecallRequest) =>
+const packedWithout = async (
+  request: RecallRequest & { checked: readonly string[] }
+) =>
   packAcross(
     request.question,
     request.budget.tokens,
@@ -211,5 +218,89 @@ describe("recall without what the host withholds", () => {
       standing: ["queued"],
       without: before,
     });
+  });
+
+  it("keeps a phrase capped that unchecked candidates alone take past the exact way's cap, though a withheld one ranks first", async () => {
+    // One more candidate than the exact way checks, each holding the
+    // phrase's words apart, never the phrase.
+    await add(
+      "upload:candidates",
+      Array.from({ length: exactCandidatesMax + 1 }, (_, index) =>
+        `tickets of the zendesk ${index} `.padEnd(650, "x")
+      ).join("\n\n")
+    );
+    const request = {
+      question: 'Are "Zendesk tickets" queued?',
+      reader,
+      budget: { tokens: recallBudgetMax },
+      checked,
+    };
+    const before = await store().recall(request);
+    // Shorter than all of them: the first candidate.
+    await add("drawing:first", "tickets of the zendesk");
+    const without = await packedWithout(request);
+    expect({
+      before: before.notFound,
+      without: without.notFound,
+    }).toStrictEqual({
+      // Capped, so never said not found.
+      before: ["queued"],
+      without: ["queued"],
+    });
+  });
+
+  it("reads no row more for a recall of the sources the host checks however many of their versions it can't read the store holds", async () => {
+    await reset();
+    const shared = env.BRAIN_STORE.getByName("brain");
+    const rowsReadBy = await countRowsRead(shared);
+    const teamReader = { person: "reader", groups: ["team:reader"] };
+    const addTo = async (source: string, text: string, group: string) =>
+      await shared.addSource({
+        source,
+        change: crypto.randomUUID(),
+        text,
+        access: { kind: "audience", group },
+      });
+    await addTo("upload:kept", "Tickets arrive in Zendesk.", "team:reader");
+    await addTo("drawing:mine", "Open the ticket in Zendesk.", "team:reader");
+    const request = {
+      question: 'Do tickets arrive in "Zendesk tickets" queues?',
+      reader: teamReader,
+      budget: { tokens: recallBudgetMax },
+      checked: ["claim:", "drawing:"],
+    };
+    const { checked: _all, ...unchecked } = request;
+    /** The rows a recall reads with the sources checked, and without. */
+    const read = async () => ({
+      checked: await rowsReadBy(async () => await shared.find(request)),
+      unchecked: await rowsReadBy(async () => await shared.find(unchecked)),
+    });
+    const alone = await read();
+    // Claims and drawings of another team, and old versions of the
+    // reader's own drawing, none holding a word of the question.
+    for (let index = 0; index < 100; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one add at a time
+      await addTo(
+        `claim:other-${index}`,
+        `Waters plant ${index}.`,
+        "team:other"
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one add at a time
+      await addTo(
+        `drawing:other-${index}`,
+        `Feeds fish ${index}.`,
+        "team:other"
+      );
+    }
+    for (let index = 0; index < 50; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one version at a time
+      await addTo("drawing:mine", `Sorted the mail ${index}.`, "team:reader");
+    }
+    await addTo("drawing:mine", "Open the ticket in Zendesk.", "team:reader");
+    const beside = await read();
+    // What checking costs stays what it cost alone.
+    expect(beside.checked - beside.unchecked).toBe(
+      alone.checked - alone.unchecked
+    );
   });
 });

@@ -749,10 +749,11 @@ export interface Finding {
   terms: number[];
   /**
    * The other telling terms that a passage the reader may read holds,
-   * each with the source of one that does (the first such passage the
-   * store holds): of a source a `checked` prefix names. One source a term,
-   * whatever holds it: a term counts as found while that source stands,
-   * or a passage listed that stands holds it.
+   * each with the source of one that does (the newest such passage the
+   * store holds, the likeliest to stand still): of a source a `checked`
+   * prefix names. One source a term, whatever holds it: a term counts as
+   * found while that source stands, or a passage listed that stands
+   * holds it.
    */
   checkedTerms: { term: number; source: SourceId }[];
   /**
@@ -764,9 +765,11 @@ export interface Finding {
   /**
    * The exact parts, by index, more than `exactCandidatesMax` passages may
    * hold, each with the source of the first candidate past them (`past`):
-   * the one that makes it capped.
+   * the one that makes it capped. Null where passages of sources no
+   * `checked` prefix names are more than that alone: capped whatever of
+   * the checked ones is withheld.
    */
-  capped: { part: number; past: SourceId }[];
+  capped: { part: number; past: SourceId | null }[];
   /**
    * The passages nearest the question's vector, nearest first, with their
    * cosine and when their version was added, which ties are ordered by.

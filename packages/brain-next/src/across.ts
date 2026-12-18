@@ -460,15 +460,16 @@ const passagesOf = ({
  * behind it: a telling term a checked source holds (`checkedTerms`) only
  * while the one source it names isn't gone or a passage listed and kept
  * holds it, and a capped part only while the candidate past its most
- * isn't gone, nor any of its candidates. On the safe side: such a term
- * or part may then be said not found though another passage past the
- * lists holds it. A telling term a source no prefix names holds
+ * isn't gone, nor any of its candidates, unless those of sources no
+ * prefix names take it past its most alone (`past` null). On the safe
+ * side: such a term or part may then be said not found though another
+ * passage past the lists holds it. A telling term a source no prefix names holds
  * (`terms`) stays found. The names found (`subjects`, `otherSubjects`)
  * stay: their pins are checked again on every replay. `findings` itself
  * where nothing is gone.
  */
 export const findingsWithout = (
-  { question, checked = [] }: { question: string; checked?: readonly string[] },
+  { question, checked }: { question: string; checked: readonly string[] },
   findings: readonly Finding[],
   gone: (source: string) => boolean
 ): readonly Finding[] => {
@@ -483,7 +484,7 @@ export const findingsWithout = (
         passagesOf(finding).some(passageGoes) ||
         Object.values(finding.memories).some((list) => list.some(memoryGoes)) ||
         finding.checkedTerms.some(({ source }) => goes(source)) ||
-        finding.capped.some(({ past }) => goes(past))
+        finding.capped.some(({ past }) => past !== null && goes(past))
     )
   ) {
     return findings;
@@ -522,7 +523,8 @@ export const findingsWithout = (
         return word !== undefined && (!goes(source) || holds(remaining, word));
       }),
       capped: finding.capped.filter(
-        ({ part, past }) => !goes(past) && !goneParts.has(part)
+        ({ part, past }) =>
+          past === null || (!goes(past) && !goneParts.has(part))
       ),
       memories: {
         words: finding.memories.words.filter(memoryKept),
