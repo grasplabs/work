@@ -246,7 +246,7 @@ describe("a placed client's names", () => {
       db: `grasp-${longest}-core-db`,
       connectDb: `grasp-${longest}-connect-db`,
       refused: [],
-      longestLength: 31,
+      longestLength: 28,
       unnamed: undefined,
       idLength: 10,
       alphabet: true,

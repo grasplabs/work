@@ -6,6 +6,8 @@
  * deploy runs exactly the bytes CI built even if the bucket changed since
  * the import.
  */
+import { manifestRefusalCodes } from "@grasp-os/shared/deployer/stop-codes";
+import type { ManifestRefusal } from "@grasp-os/shared/deployer/stop-codes";
 import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
@@ -48,27 +50,41 @@ export type ManifestStore = Pick<R2Bucket, "get">;
 
 /**
  * The manifest `bytes` hold, when they're the ones its import recorded
- * (`sha256`) and still parse as the deployer's; undefined otherwise. What
- * the import parsed, its hash matching, is JSON.
+ * (`sha256`) and still parse as the deployer's; `changed` when they
+ * aren't those, `unread` when they no longer parse (a manifest of an
+ * older format, which this deployer refuses). What the import parsed,
+ * its hash matching, is JSON.
  */
-export const heldManifest = async (
+const readHeldManifest = async (
   bytes: Bytes,
   sha256: string
-): Promise<ReleaseManifest | undefined> => {
+): Promise<ReleaseManifest | "changed" | "unread"> => {
   if ((await sha256OfBytes(bytes)) !== sha256) {
-    return undefined;
+    return "changed";
   }
   const parsed = releaseManifestSchema.safeParse(
     JSON.parse(new TextDecoder().decode(bytes))
   );
-  return parsed.success ? parsed.data : undefined;
+  return parsed.success ? parsed.data : "unread";
+};
+
+/** The manifest `bytes` hold, as `readHeldManifest` reads it; undefined when it isn't one. */
+export const heldManifest = async (
+  bytes: Bytes,
+  sha256: string
+): Promise<ReleaseManifest | undefined> => {
+  const held = await readHeldManifest(bytes, sha256);
+  return typeof held === "string" ? undefined : held;
 };
 
 /**
  * Release `release.id`'s manifest from `store`, held to the hash its
- * import recorded: one that's gone, larger than any manifest imports, or
+ * import recorded: one that's gone, larger than any manifest imports or
  * changed since is refused (`release_blob_mismatch`), as a changed blob
- * is, its body never read past that size.
+ * is, its body never read past that size; one that is what was imported
+ * but of a format this deployer no longer reads, apart
+ * (`release_format_retired`): nothing about it is wrong but its age, and
+ * staff are told to choose a current release, not to import it again.
  */
 export const storedManifest = async (
   store: ManifestStore,
@@ -83,15 +99,35 @@ export const storedManifest = async (
     await object.body.cancel();
     throw mismatch(file, "is larger than any manifest imports");
   }
-  const manifest = await heldManifest(
+  const manifest = await readHeldManifest(
     new Uint8Array(await object.arrayBuffer()),
     release.manifestSha256
   );
-  if (manifest === undefined) {
+  if (manifest === "changed") {
     throw mismatch(file, "doesn't match its hash");
+  }
+  if (manifest === "unread") {
+    throw new DeployError(
+      "release_format_retired",
+      `${file.r2Key} (${file.name}) is of a format this deployer no longer reads: an older release's, refused`
+    );
   }
   return manifest;
 };
+
+/**
+ * Whether `error` is a release's manifest refused (`storedManifest`):
+ * changed since its import, or of a retired format.
+ */
+export const isManifestRefusal = (
+  error: unknown
+): error is DeployError & { code: ManifestRefusal } =>
+  error instanceof DeployError &&
+  manifestRefusalCodes.some((code) => code === error.code);
+
+/** Whether `error` is a manifest refused for its retired format (`storedManifest`). */
+export const isRetiredFormat = (error: unknown): boolean =>
+  error instanceof DeployError && error.code === "release_format_retired";
 
 /** Whether release `id` is imported: its record alone, no manifest read. */
 export const isImported = async (
@@ -118,6 +154,28 @@ export const importedManifest = async (
   return row === undefined
     ? null
     : await storedManifest(store, { id, manifestSha256: row.manifestSha256 });
+};
+
+/**
+ * Release `id`'s manifest, as imported, where only what a release still
+ * deployable says matters: null when it isn't imported, or is of a
+ * retired format (`release_format_retired`), which nothing deploys or
+ * rolls back to. A changed one is still refused. Never for what a move
+ * is checked against (src/hosting/operation.ts `assertCanGo`).
+ */
+export const deployableManifest = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  id: string
+): Promise<ReleaseManifest | null> => {
+  try {
+    return await importedManifest(db, store, id);
+  } catch (error) {
+    if (isRetiredFormat(error)) {
+      return null;
+    }
+    throw error;
+  }
 };
 
 /**

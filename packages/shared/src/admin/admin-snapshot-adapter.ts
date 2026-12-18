@@ -22,10 +22,10 @@ import { present } from "./present.ts";
 /**
  * Where the company's own admin is in their onboarding, from the screens
  * core says they finished: the first one they haven't, and that they
- * started. As new where core keeps no place yet, or they finished none.
+ * started. As new where they finished none.
  */
 const clientOf = (snapshot: AdminSnapshot): typeof NEW_CLIENT => {
-  const done = snapshot.place?.done ?? [];
+  const { done } = snapshot.place;
   if (done.length === 0) {
     return NEW_CLIENT;
   }
@@ -140,9 +140,7 @@ const interviewOf = (
       startedAt: started ? Date.parse(interview.startedAt ?? "") : null,
       confirmed: interview.confirmed,
       ...(interview.rating === null ? {} : { rating: interview.rating }),
-      ...((interview.feedback ?? null) === null
-        ? {}
-        : { feedback: interview.feedback ?? "" }),
+      ...(interview.feedback === null ? {} : { feedback: interview.feedback }),
     },
     version: 0,
     updated: interview.updatedAt,
@@ -308,7 +306,7 @@ export const staffSnapshotOf = (
     members: membersOf(snapshot),
     known: snapshot.gate.known,
     paused: snapshot.paused,
-    reviews: snapshot.reviews ?? null,
+    reviews: snapshot.reviews,
     unknown: {
       contract: snapshot.contract === null,
       // Core sends the work as it draws it, none before a lead named any.

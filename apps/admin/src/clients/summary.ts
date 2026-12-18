@@ -14,15 +14,16 @@
  * a few at a time (src/live-reads.ts), each within the grid's deadline
  * from when its own read starts, as the snapshots are read, so one slow or
  * failing core never holds up the others. One whose core doesn't answer is
- * unreachable; one not deployed yet, not deployed; one on a release from
- * before the summary, older, read in full as before until it updates. An answer is kept a
+ * unreachable; one not deployed yet, not deployed; one whose core has no
+ * summary (it answers 404), or answers one in a shape this admin doesn't
+ * read (a release from before a field it requires), older: it needs a
+ * current release. An answer is kept a
  * minute in the Worker's cache, as the grid keeps its live answers: the
  * frame reads it on every load, for every staff member, and its weekly
  * count of active people reads weeks of the company's audit log. Counts
  * and dates only, never persisted: the admin holds no client data.
  */
 import "@tanstack/react-start/server-only";
-import type { Staff } from "@grasp-os/shared/access-token";
 import {
   adminSummaryPath,
   adminSummaryPurpose,
@@ -42,8 +43,8 @@ import { listBillings } from "../billing/billing.ts";
 import type { ListBilling } from "../billing/billing.ts";
 import { adminDatabase } from "../db/act.ts";
 import type { AdminCaller } from "./admin-call.ts";
-import { defaultAdminReadOptions, readSnapshot } from "./admin.ts";
-import type { AdminReadOptions, ListedAnswer } from "./admin.ts";
+import { defaultAdminReadOptions } from "./admin.ts";
+import type { AdminReadOptions } from "./admin.ts";
 import { answeredByCore } from "./core-address.ts";
 
 const encoder = new TextEncoder();
@@ -60,14 +61,17 @@ export type ClientSummary =
   | {
       client: GridRow;
       /**
-       * Its core is on a release from before the summary (it answers 404):
-       * its full snapshot is read instead, as before, so what needs Grasp
-       * there stays readable until it updates.
+       * Its core has no summary (it answers 404), or answers one this
+       * admin doesn't read: a release older than this admin reads, which
+       * needs a current one deployed. A newer core's additions read
+       * (`adminSummarySchema`), so this is never a newer core's. Or its
+       * core didn't answer.
        */
-      state: "older";
-      admin: ListedAnswer;
+      state: "older" | "unreachable";
+      /** What Stripe says is overdue, or why that isn't read: read apart from its core. */
+      billing: ListBilling;
     }
-  | { client: GridRow; state: "not_deployed" | "unreachable" };
+  | { client: GridRow; state: "not_deployed" };
 
 /** The cache summaries are kept in, and for how long. */
 const cacheName = "admin-summary";
@@ -189,8 +193,9 @@ const keep = async (
  * Client `row`'s summary, asked of its core within `timeoutMs` from when
  * this is called, signed for the summary's purpose alone, never following
  * a redirect (it would take the signed body elsewhere); `older` when its
- * core answers 404, a release from before the summary; null when it can't
- * be asked or doesn't answer with one. Never throws.
+ * core answers 404, a release without the summary, or a summary this
+ * admin doesn't read; null when it can't be asked or doesn't answer.
+ * Never throws.
  */
 const askedSummary = async (
   coreOf: AdminCaller | null,
@@ -234,7 +239,13 @@ const askedSummary = async (
             : null;
         }
         const parsed = adminSummarySchema.safeParse(await response.json());
-        return parsed.success ? parsed.data : null;
+        if (parsed.success) {
+          return parsed.data;
+        }
+        // Signed for and answered by core, in a shape this admin doesn't
+        // read: shown as needing a current release, never as unreachable.
+        log.warn("admin.summary_unread_shape", { clientId: row.id });
+        return answeredByCore(response) ? "older" : null;
       } catch (error) {
         log.warn("admin.summary_unread", {
           clientId: row.id,
@@ -275,7 +286,6 @@ const summaryOf = async (
  */
 export const clientSummaries = async (
   env: Env,
-  staff: Staff,
   rows: readonly GridRow[],
   coreOf: AdminCaller | null,
   options: AdminReadOptions = defaultAdminReadOptions
@@ -288,15 +298,7 @@ export const clientSummaries = async (
       if (client.status !== "active") {
         return null;
       }
-      const summary = await summaryOf(coreOf, client, options.timeoutMs);
-      // As before the summary: its full snapshot, read as `staff`, whom
-      // its audit log records, for this client alone.
-      return summary === "older"
-        ? await readSnapshot(
-            { coreOf, staff, timeoutMs: options.timeoutMs },
-            client
-          )
-        : summary;
+      return await summaryOf(coreOf, client, options.timeoutMs);
     }),
     listBillings(env, adminDatabase(env.ADMIN_DB), options.timeoutMs),
   ]);
@@ -305,24 +307,13 @@ export const clientSummaries = async (
     if (client.status !== "active") {
       return { client, state: "not_deployed" };
     }
-    // Not read, or an older core whose snapshot wasn't read either: a
-    // client whose core didn't answer.
-    if (answer === null || "error" in answer) {
-      return { client, state: "unreachable" };
-    }
     const billing = listed(client.id);
-    return "snapshot" in answer
-      ? {
-          client,
-          state: "older",
-          admin: {
-            client,
-            state: "answered",
-            snapshot: answer.snapshot,
-            at: answer.at.toISOString(),
-            billing,
-          },
-        }
-      : { client, state: "answered", summary: answer, billing };
+    if (answer === null) {
+      return { client, state: "unreachable", billing };
+    }
+    if (answer === "older") {
+      return { client, state: "older", billing };
+    }
+    return { client, state: "answered", summary: answer, billing };
   });
 };

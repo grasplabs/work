@@ -24,7 +24,7 @@ import {
   clientSealedSecrets,
   clientWorkers,
 } from "../db/schema.ts";
-import { importedManifest, needsNewerAdmin } from "../deploy/release.ts";
+import { deployableManifest, needsNewerAdmin } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import { bucketNames, databaseNames } from "../deploy/resources.ts";
 import { getProvisioning } from "../provision/queries.ts";
@@ -144,14 +144,18 @@ const sealedSecretsOf = async (
     .where(eq(clientSealedSecrets.clientId, clientId))
     .orderBy(clientSealedSecrets.name);
 
-/** What release `releaseId` keeps in an account, as its manifest names it. */
+/**
+ * What release `releaseId` keeps in an account, as its manifest names it;
+ * null for none, or one of a retired format, whose operation says why it
+ * stopped.
+ */
 const resourcesOf = async (
   db: AdminDatabase,
   store: ManifestStore,
   releaseId: string | null
 ): Promise<ClientSetup["resources"]> => {
   const manifest =
-    releaseId === null ? null : await importedManifest(db, store, releaseId);
+    releaseId === null ? null : await deployableManifest(db, store, releaseId);
   if (manifest === null) {
     return null;
   }

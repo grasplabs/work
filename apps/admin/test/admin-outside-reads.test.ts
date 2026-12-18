@@ -356,7 +356,6 @@ describe("what the admin asks Stripe and Attio as Grasp gets more clients", () =
 
     const read = clientSummaries(
       env,
-      staff,
       await clientGrid(env),
       await adminCaller(env, await deployer(env).directory()),
       { concurrency: 2, timeoutMs: 5000 }

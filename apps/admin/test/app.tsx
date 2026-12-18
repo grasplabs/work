@@ -126,20 +126,27 @@ export const answeredSummary = ({
   billing,
 });
 
+/** Billing for a client with no Stripe account linked. */
+export const notLinked: ListBilling = { state: "not_linked" };
+
 /**
  * What `fetchClientSummaries` answers of a client the frame also reads in
  * full (`admin`): answered with its apps asked for and its billing, and
- * `needs` as given (core works them out); else not deployed or unreachable.
+ * `needs` as given (core works them out); else not deployed, or
+ * unreachable with no Stripe account linked.
  */
 export const summaryOf = (
   admin: ClientAdmin,
   needs: AdminSummary["needs"] = []
 ): ClientSummary => {
   if (admin.state !== "answered") {
-    return {
-      client: admin.client,
-      state: admin.error === "not_deployed" ? "not_deployed" : "unreachable",
-    };
+    return admin.error === "not_deployed"
+      ? { client: admin.client, state: "not_deployed" }
+      : {
+          client: admin.client,
+          state: "unreachable",
+          billing: notLinked,
+        };
   }
   return answeredSummary({
     client: admin.client,

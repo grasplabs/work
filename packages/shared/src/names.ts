@@ -33,7 +33,7 @@
  * | A client's                   | Name                                    |
  * | ---------------------------- | --------------------------------------- |
  * | core and connect Workers     | `grasp-{id}-core`, `grasp-{id}-connect` |
- * | core's databases (D1)        | `grasp-{id}-core-db`, `-core-knowledge` |
+ * | core's database (D1)         | `grasp-{id}-core-db`                    |
  * | core's buckets (R2)          | `grasp-{id}-core-files`, `-core-audit`, `-core-brain`, `-core-models` |
  * | connect's database (D1)      | `grasp-{id}-connect-db`                 |
  * | Durable Object classes       | `<its script>:<class>`                  |
@@ -369,9 +369,6 @@ export const clientRoleNames: Readonly<Record<string, string>> = {
   "worker:grasp-os-core": "core",
   "worker:grasp-os-connect": "connect",
   "d1:grasp-os-core": "core-db",
-  // Knowledge's database, which releases since GRA-1941 no longer bind:
-  // named while a channel may still deploy a release from before then.
-  "d1:grasp-os-knowledge": "core-knowledge",
   "r2:grasp-os-files": "core-files",
   "r2:grasp-os-audit-archive": "core-audit",
   "r2:grasp-os-brain-objects": "core-brain",

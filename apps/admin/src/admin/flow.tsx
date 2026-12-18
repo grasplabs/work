@@ -1,6 +1,5 @@
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import {
-  defaultFlow,
   flowAgreements,
   flowOpening,
   flowOpenings,
@@ -17,12 +16,6 @@ import type {
 } from "@grasp-os/shared/onboarding-flow";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import {
   Section as Part,
@@ -227,24 +220,10 @@ export const OrgFlow = ({
   clientId: string;
   flow: AdminSnapshot["flow"];
 }) => {
-  const saved = kept?.flow ?? defaultFlow;
+  const saved = kept.flow;
   const { busy, failure, give } = useCommand(clientId);
   // What staff changed and haven't saved; none while the page shows what is kept.
   const [draft, setDraft] = useState<OnboardingFlow | null>(null);
-  if (kept === undefined) {
-    return (
-      <Empty align="start" size="sm">
-        <EmptyHeader>
-          <EmptyTitle>Custom flow not supported yet</EmptyTitle>
-          <EmptyDescription>
-            This organization’s Grasp doesn’t support custom onboarding flows
-            yet, so it runs the full onboarding. Deploy a newer release from
-            Setup to configure it.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
   const flow = draft ?? saved;
   const preset = presetOf(flow);
   const problem = flow.on ? flowProblemOf(flow.steps) : null;

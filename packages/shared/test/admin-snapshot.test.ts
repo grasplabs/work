@@ -54,17 +54,27 @@ const snapshot = (changes: Record<string, unknown> = {}) => ({
     over: false,
     openedAt: null,
   },
+  flow: { flow: defaultFlow, changed: false },
+  place: { done: [] },
   contract: null,
   members: [],
   integrations: null,
+  asked: [],
   usage: [],
+  stephen: null,
+  reviews: null,
+  graspAi: null,
   ...changes,
 });
 
+/** Whether the admin reads `answer` as a core's snapshot. */
+const read = (answer: unknown): boolean =>
+  adminSnapshotSchema.safeParse(answer).success;
+
 describe("the admin snapshot as the console reads it", () => {
-  it("reads a newer core's answer, dropping what it doesn't know", () => {
+  it("reads a core's answer, dropping what this schema doesn't name", () => {
     const base = snapshot();
-    const newer = snapshot({
+    const more = snapshot({
       roster: {
         ...base.roster,
         teams: base.roster.teams.map((team) => ({ ...team, colour: "red" })),
@@ -72,8 +82,6 @@ describe("the admin snapshot as the console reads it", () => {
       },
       plan: { ...base.plan, rhythm: "weekly" },
       agreements: { ...base.agreements, insurance: true },
-      contacts: { sponsor: "Ann" },
-      contract: { signed: true },
       integrations: {
         connected: [],
         personal: [],
@@ -81,26 +89,10 @@ describe("the admin snapshot as the console reads it", () => {
         requests: [],
         builds: [{ app: "acme_erp" }],
       },
-      usage: [
-        {
-          day: "2026-10-16",
-          use: {
-            dreams: {
-              "a-model": {
-                calls: 1,
-                tokensIn: 1,
-                kept: 0,
-                tokensOut: 1,
-                seconds: 0,
-              },
-            },
-          },
-        },
-      ],
       added: "a field this console doesn't know",
     });
 
-    expect(adminSnapshotSchema.parse(newer)).toStrictEqual(
+    expect(adminSnapshotSchema.parse(more)).toStrictEqual(
       adminSnapshotSchema.parse(
         snapshot({
           integrations: {
@@ -109,44 +101,131 @@ describe("the admin snapshot as the console reads it", () => {
             needed: [],
             requests: [],
           },
-          usage: [{ day: "2026-10-16", use: {} }],
         })
       )
     );
   });
 
-  it("drops a purpose it doesn't know whatever that purpose's numbers look like", () => {
-    const newer = snapshot({
-      usage: [
+  it("refuses an answer of an older core, which lacks what this release sends or says it otherwise", () => {
+    const { opens: _opens, ...flowWithoutOpens } = {
+      ...defaultFlow,
+      on: false,
+    };
+    const without = (field: string) =>
+      Object.fromEntries(
+        Object.entries(snapshot()).filter(([key]) => key !== field)
+      );
+
+    expect({
+      current: read(snapshot()),
+      withoutFlow: read(without("flow")),
+      withoutPlace: read(without("place")),
+      withoutAsked: read(without("asked")),
+      withoutStephen: read(without("stephen")),
+      withoutReviews: read(without("reviews")),
+      withoutGraspAi: read(without("graspAi")),
+      flowWithoutOpens: read(
+        snapshot({ flow: { flow: flowWithoutOpens, changed: true } })
+      ),
+      // Read as strictly under a purpose it doesn't know as under one it does.
+      unknownPurposeUnread: read(
+        snapshot({
+          usage: [
+            {
+              day: "2026-10-16",
+              use: { dreams: { "a-model": { minutes: 3 } } },
+            },
+          ],
+        })
+      ),
+      removedSource: read(
+        snapshot({
+          integrations: {
+            connected: [
+              {
+                source: "composio",
+                provider: "gmail",
+                state: "works",
+                hidden: false,
+                connectedBy: null,
+                connectedAt: now,
+                account: null,
+              },
+            ],
+            personal: [],
+            needed: [],
+            requests: [],
+          },
+        })
+      ),
+      contactsHeld: read(snapshot({ contacts: { sponsor: "Ann" } })),
+    }).toStrictEqual({
+      current: true,
+      withoutFlow: false,
+      withoutPlace: false,
+      withoutAsked: false,
+      withoutStephen: false,
+      withoutReviews: false,
+      withoutGraspAi: false,
+      flowWithoutOpens: false,
+      unknownPurposeUnread: false,
+      removedSource: false,
+      contactsHeld: false,
+    });
+  });
+
+  it("reads a newer core's use under a purpose it doesn't know apart, naming it, and adds nothing of it to what it knows", () => {
+    const took = { calls: 2, tokensIn: 10, kept: 0, tokensOut: 5, seconds: 0 };
+    const parsed = adminSnapshotSchema.parse(
+      snapshot({
+        usage: [
+          {
+            day: "2026-10-16",
+            use: { reading: { "a-model": took }, dreams: { "a-model": took } },
+          },
+          { day: "2026-10-17", use: { reading: { "a-model": took } } },
+        ],
+      })
+    );
+
+    expect(parsed.usage).toStrictEqual([
+      {
+        day: "2026-10-16",
+        use: { reading: { "a-model": took } },
+        leftOut: ["dreams"],
+      },
+      { day: "2026-10-17", use: { reading: { "a-model": took } } },
+    ]);
+  });
+
+  it("reads a newer core's Grasp's AI, with a provider and a source this admin doesn't know, as their ids", () => {
+    const graspAi = {
+      source: "someone_else",
+      chosen: null,
+      model: null,
+      defaultModel: null,
+      limitUsd: 250,
+      limitChosen: false,
+      spentUsd: 0,
+      models: [
         {
-          day: "2026-10-16",
-          use: { dreams: { "a-model": { minutes: 3 } }, wishes: 4 },
+          model: "kugel/one",
+          name: "Kugel One",
+          provider: "kugel",
+          inputUsd: 1,
+          outputUsd: 2,
+          keyed: false,
+          whereItRuns: "Kugel, EU",
         },
       ],
-    });
+    };
 
-    expect(adminSnapshotSchema.parse(newer)).toStrictEqual(
-      adminSnapshotSchema.parse(
-        snapshot({ usage: [{ day: "2026-10-16", use: {} }] })
-      )
-    );
+    expect(
+      adminSnapshotSchema.parse(snapshot({ graspAi })).graspAi
+    ).toStrictEqual(graspAi);
   });
 
-  it("reads an older core's flow, which doesn't say how its Grasp opens, as opening once its admin finishes", () => {
-    const { opens: _opens, ...older } = { ...defaultFlow, on: false };
-    const read = adminSnapshotSchema.safeParse(
-      snapshot({ flow: { flow: older, changed: true } })
-    );
-
-    expect(read.data?.flow).toStrictEqual({
-      flow: { ...older, opens: "finished" },
-      changed: true,
-    });
-  });
-
-  // Grasp's AI as staff set it: production's admin is deployed apart from
-  // the cores, and can be older or newer than the one it reads.
-  describe("Grasp's AI", () => {
+  it("reads Grasp's AI as staff set it, and null while its core couldn't read Grasp's keys there", () => {
     const graspAi = {
       source: "grasp",
       chosen: "anthropic/claude-opus-5-5",
@@ -168,53 +247,9 @@ describe("the admin snapshot as the console reads it", () => {
       ],
     };
 
-    it("reads an older core's answer, which has none, as nothing chosen there yet", () => {
-      const read = adminSnapshotSchema.parse(snapshot());
-
-      expect(read.graspAi).toBeUndefined();
-    });
-
-    it("is read by an admin of an earlier release, which doesn't know it, as if it weren't there", () => {
-      const older = adminSnapshotSchema.omit({ graspAi: true });
-
-      expect(older.parse(snapshot({ graspAi }))).toStrictEqual(
-        older.parse(snapshot())
-      );
-    });
-
-    it("reads a newer core's, with a provider and fields this admin doesn't know, keeping what it knows", () => {
-      const [opus] = graspAi.models;
-      const read = adminSnapshotSchema.parse(
-        snapshot({
-          graspAi: {
-            ...graspAi,
-            source: "someone_else",
-            budgetAlerts: [80, 100],
-            models: [
-              { ...opus, context: 1_000_000 },
-              {
-                model: "gemini/gemini-4-pro",
-                name: "Gemini 4 Pro",
-                provider: "gemini",
-                inputUsd: 2,
-                outputUsd: 12,
-                keyed: false,
-                whereItRuns: "Google, United States",
-              },
-            ],
-          },
-        })
-      );
-
-      expect({
-        source: read.graspAi?.source,
-        providers: read.graspAi?.models.map(({ provider }) => provider),
-        opus: read.graspAi?.models[0],
-      }).toStrictEqual({
-        source: "someone_else",
-        providers: ["anthropic", "gemini"],
-        opus,
-      });
-    });
+    expect({
+      set: adminSnapshotSchema.parse(snapshot({ graspAi })).graspAi,
+      unread: adminSnapshotSchema.parse(snapshot()).graspAi,
+    }).toStrictEqual({ set: graspAi, unread: null });
   });
 });

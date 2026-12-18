@@ -171,11 +171,9 @@ export interface CoreState {
         asClient?: string;
         down?: readonly string[];
         clocksDown?: readonly ("core" | "connect")[];
-        /** As a core from before connect's version: neither in its probe nor asked for. */
-        noConnectVersion?: boolean;
-        /** As a core from before a company could start closed: it says nothing of it. */
-        beforeStartingClosed?: boolean;
-        /** As a core from before the probe named its release and schema: it names neither. */
+        /** As a core whose deploy asked it to start open: it says it does, whatever was deployed. */
+        startsOpen?: boolean;
+        /** As a core of an older release, whose probe names neither its release nor its schema. */
         beforeRelease?: boolean;
         /** The release it names instead of the one its deploy set, as a misdeployed core would; null for none. */
         asRelease?: string | null;
@@ -201,10 +199,11 @@ export interface CoreState {
   onboarding?: OnboardingSummary | "absent";
   /**
    * What its core answers the admin's signed summary request with
-   * (@grasp-os/shared/admin-summary): nothing begun or run unless set, or
-   * `absent` for a core from before the summary, which answers 404.
+   * (@grasp-os/shared/admin-summary): nothing begun or run unless set,
+   * another shape, as a core of another release would answer, or `absent`
+   * for a core without the summary, which answers 404.
    */
-  summary?: AdminSummary | "absent";
+  summary?: AdminSummary | Record<string, unknown> | "absent";
   /**
    * What its core does once a summary request arrives, before answering it
    * with the summary it held when the request arrived: waits, as a slow
@@ -230,8 +229,8 @@ export interface CoreState {
   /**
    * What its core answers the admin's signed AI status request with
    * (@grasp-os/shared/ai-status-report): no provider connected unless set.
-   * As JSON, so a core on an earlier release, which answers an older shape
-   * (`AiStatusReport` as it was then), can be played too.
+   * As JSON, so a core on an earlier release, which answers an older shape,
+   * can be played too.
    */
   ai?: unknown;
   /**
@@ -268,10 +267,10 @@ export interface CoreState {
   commands: AdminCommandEnvelope[];
   /**
    * What its core answers the admin's signed Brain report request with
-   * (@grasp-os/shared/brain-report): unset, it doesn't answer (404, a
-   * release from before the report).
+   * (@grasp-os/shared/brain-report), or another shape, as a core of
+   * another release would; unset, it doesn't answer (404).
    */
-  brain?: BrainReport;
+  brain?: BrainReport | Record<string, unknown>;
   /** What its core does once a Brain report request arrives, before answering it: waits, as a slow one does. */
   brainHeld?: () => Promise<void>;
   /** What its core answers a signed Brain action with: `done` unless set. */

@@ -58,9 +58,9 @@ export const clockRegistrationSchema = z.strictObject({
 export type ClockRegistration = z.infer<typeof clockRegistrationSchema>;
 
 /**
- * What core answers the probe with. A field this admin doesn't know is
- * dropped, not refused: client releases reach production apart from the
- * admin, so a core newer than the admin may answer more than it reads.
+ * What core answers the probe with: every field below, or the probe
+ * fails. A field this admin doesn't know is dropped, not refused, as
+ * `z.object` does.
  */
 export const provisionProbeSchema = z.object({
   /** The version answering (version metadata); null where there is none. */
@@ -68,28 +68,25 @@ export const provisionProbeSchema = z.object({
   /**
    * The version connect answers as, as connect named it to core over its
    * binding (through the gateway, in a namespace); null where it
-   * has none or didn't answer; absent from a core of a release from
-   * before it, which the admin may still roll a client back to. Either way
-   * no version of connect's is recorded, which holds every secret it holds.
+   * has none or didn't answer, and then no version of connect's is
+   * recorded, which holds every secret it holds.
    */
-  connectVersion: z.string().nullable().optional(),
+  connectVersion: z.string().nullable(),
   /** The client id its deploy set (`CLIENT_ID`); null where none is set. */
   clientId: z.string().nullable(),
   /**
    * The release this version runs, as its deploy named it
    * (`PLATFORM_CHANGE`, @grasp-os/shared/platform-change); null where its
-   * deploy named none. Absent from a core of a release from before it,
-   * which the admin may still roll a client back to.
+   * deploy named none.
    */
-  release: z.string().nullable().optional(),
+  release: z.string().nullable(),
   /**
    * Each D1 database core binds, by binding: the name of the last
    * migration applied to it (its last row in `d1_migrations`), null where
    * none is or it didn't answer. The admin holds it to the last migration
-   * the release lists for that database. Absent from a core of a release
-   * from before it, as `release` is.
+   * the release lists for that database.
    */
-  schema: z.record(z.string(), z.string().nullable()).optional(),
+  schema: z.record(z.string(), z.string().nullable()),
   /**
    * Each private binding, by name: whether it answered a no-op call.
    * Connect's own are `connect.<name>`, as connect answered core.
@@ -98,16 +95,15 @@ export const provisionProbeSchema = z.object({
   /**
    * Whether this core starts closed for its company's onboarding, as its
    * deploy asked (`ONBOARDING_CLOSED_FROM`; core's onboarding/gate.ts):
-   * false where its deploy asked for none; absent from a core of a
-   * release from before it, which starts open whatever its deploy asked.
+   * false where its deploy asked for none.
    */
-  startsClosed: z.boolean().optional(),
+  startsClosed: z.boolean(),
   /**
    * How many members the organization has who may use it (a suspended
    * one not), from core's own database: how many people a deploy
    * reaches, the order a rollout takes organizations in, smallest first
    * (the admin's src/rollout/plan.ts). Absent where its database didn't
-   * answer, and from a core of a release from before it.
+   * answer.
    */
   people: z.int().nonnegative().optional(),
   /** Core's clock and connect's, each armed if it wasn't; null for one that didn't answer. */
