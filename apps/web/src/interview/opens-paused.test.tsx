@@ -262,7 +262,7 @@ describe("opening a spoken interview again before anything was pressed", () => {
     }).toStrictEqual({ thanked: true, pausedAgain: false });
   });
 
-  it("asks core once to keep that they take part, though Let’s start is pressed twice at once", async () => {
+  it("asks core once to keep that they take part, though Let’s begin is pressed twice at once", async () => {
     await opened(
       {
         ...underWay,
@@ -280,13 +280,13 @@ describe("opening a spoken interview again before anything was pressed", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(100);
       });
-      if (button("Let’s start") === undefined) {
+      if (button("Let’s begin") === undefined) {
         throw new Error("Not asked yet");
       }
     });
     await act(async () => {
-      button("Let’s start")?.click();
-      button("Let’s start")?.click();
+      button("Let’s begin")?.click();
+      button("Let’s begin")?.click();
       await vi.advanceTimersByTimeAsync(1000);
     });
     expect(

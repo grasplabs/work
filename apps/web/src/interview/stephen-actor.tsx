@@ -6,7 +6,13 @@ import { AgentOrb } from "../agents/orb/agent-orb.tsx";
 import { clamp, ease, mix, pose as orbPose } from "../agents/orb/engine.ts";
 import type { Frame, OrbState, Rig } from "../agents/orb/engine.ts";
 import { stephensPalette } from "../agents/orb/palette.ts";
-import { moveFor, standing, stephenGround } from "./stephen-moves.ts";
+import { playLetter, pocketAt, prepareLetter } from "./letter.ts";
+import {
+  moveFor,
+  standing,
+  stephenGround,
+  welcomeMove,
+} from "./stephen-moves.ts";
 import type { Move, Pose } from "./stephen-moves.ts";
 import { hisLevelNow } from "./stephen-voice.ts";
 
@@ -54,6 +60,7 @@ export interface StageRect {
 
 /** The place he is to be. */
 export interface StephenTarget {
+  element: HTMLElement;
   /**
    * Which place it is ("card:nl", "welcome"). A new id is another place, to
    * go to; the same id with another rect is the same place, moved under him
@@ -105,6 +112,14 @@ const styles = stylex.create({
     backgroundImage: `${contactShade}, ${groundShade}`,
   },
   orb: { width: "100%", height: "100%" },
+  film: {
+    position: "absolute",
+    insetBlockStart: 0,
+    insetInlineStart: 0,
+    width: "480px",
+    height: "240px",
+    visibility: "hidden",
+  },
   unplaced: { visibility: "hidden" },
   box: (drawn: number) => ({ width: drawn, height: drawn }),
 });
@@ -132,6 +147,7 @@ interface Jump {
   from: Pose;
   start: number;
   move: Move;
+  arriving?: boolean;
 }
 
 /** Where he is, as last drawn: one source for his place on the stage and for the sphere in it. */
@@ -230,8 +246,57 @@ const perform = (time: number, frame: Frame, journey: Journey | null): Rig => {
   };
 };
 
+const enterRoom = (
+  target: StephenTarget,
+  canvas: HTMLCanvasElement | null,
+  sheets: ReturnType<typeof prepareLetter> | null
+) => {
+  const room = target.element.closest<HTMLElement>("[data-talk-room]");
+  const box = room?.querySelector<HTMLElement>('[data-guide="answer"]');
+  const transcript = room?.querySelector<HTMLElement>(
+    ':scope > [data-guide="transcript"]'
+  );
+  const opening: Animation[] = [];
+  if (room && transcript && transcript.clientWidth > 0) {
+    const timing = {
+      delay: 328,
+      duration: 420,
+      fill: "backwards",
+      easing: "cubic-bezier(.42,0,.58,1)",
+    } as const;
+    opening.push(
+      room.animate(
+        [
+          {
+            gridTemplateColumns: "minmax(0, 1fr) minmax(0, 0rem)",
+            columnGap: "0px",
+            marginBottom: "68px",
+          },
+          {
+            gridTemplateColumns: `minmax(0, 1fr) minmax(0, ${transcript.offsetWidth}px)`,
+            columnGap: "8px",
+            marginBottom: "0px",
+          },
+        ],
+        timing
+      ),
+      transcript.animate([{ opacity: 0 }, { opacity: 1 }], timing)
+    );
+  }
+  return {
+    letter:
+      box && sheets && canvas ? playLetter(canvas, box, sheets, opening) : null,
+    opening,
+  };
+};
+
 // Keep the canvas backing crisp at >=184px and scale via GPU transform so hops never resize WebGL mid-flight.
 export const StephenActor = ({ step, state, target }: StephenActorProps) => {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const slit = useRef<{ x: number; y: number } | undefined>(undefined);
+  const sheets = useRef<ReturnType<typeof prepareLetter> | null>(null);
+  const opening = useRef<Animation[]>([]);
+  const take = useRef<ReturnType<typeof playLetter>>(null);
   const body = useRef<HTMLDivElement>(null);
   const shadow = useRef<HTMLDivElement>(null);
   const journey = useRef<Journey | null>(null);
@@ -241,6 +306,37 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
     // Up, never to nearest: a place 662.4px large would stay larger than what is drawn for it.
     setDrawn(Math.ceil(target.size));
   }
+  const id = target?.id;
+  const paused = state === "paused";
+  useLayoutEffect(() => {
+    if (
+      id === "welcome" &&
+      !reduced &&
+      !matchMedia("(forced-colors: active)").matches
+    ) {
+      sheets.current = prepareLetter();
+    }
+    const stop = () => {
+      for (const animation of opening.current) {
+        animation.cancel();
+      }
+      opening.current = [];
+      take.current?.finish();
+      take.current = null;
+      sheets.current = null;
+    };
+    if (paused || reduced) {
+      stop();
+    }
+    if (id !== "welcome") {
+      window.addEventListener("resize", stop);
+      return () => {
+        window.removeEventListener("resize", stop);
+        stop();
+      };
+    }
+    return nothing;
+  }, [id, reduced, paused]);
   useLayoutEffect(() => {
     const actor = body.current;
     const shade = shadow.current;
@@ -253,20 +349,69 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
     // destination changes only the endpoint, never the jump's clock.
     const start = performance.now();
     let jump: Jump | null = null;
-    if (before !== null && !reduced) {
-      if (before.id === target.id) {
+    const phone = matchMedia("(width < 40rem)").matches;
+    if (!reduced) {
+      if (before?.id === target.id) {
         ({ jump } = before);
-      } else {
-        const moving = before.jump !== null;
+      } else if (target.id === "welcome" && step === "welcome") {
+        jump = { from: to, start, move: welcomeMove(phone), arriving: true };
+      } else if (before !== null) {
+        const entering =
+          before.id === "welcome" &&
+          (target.id === "guide" || target.id === "talk");
+        const moving = before.jump !== null && !entering;
         const move = moveFor({ ...before, moving }, target.id, to);
-        jump = move === null ? null : { from: before.pose, start, move };
+        jump =
+          move === null
+            ? null
+            : {
+                from: entering
+                  ? { ...before.pose, lift: 0, stretch: 1 }
+                  : before.pose,
+                start,
+                move,
+              };
+        if (entering && jump) {
+          const room = enterRoom(target, canvas.current, sheets.current);
+          opening.current = room.opening;
+          take.current = room.letter;
+          sheets.current = null;
+        }
       }
     }
     let frame = 0;
     const draw = (now: number) => {
       const ms = jump === null ? 0 : Math.max(0, now - jump.start);
-      const flight = jump !== null && ms < jump.move.span ? jump : null;
-      const pose = flight === null ? to : flight.move.at(flight.from, to, ms);
+      const flight =
+        jump !== null && (ms < jump.move.span || take.current !== null)
+          ? jump
+          : null;
+      const pose =
+        flight === null || ms >= flight.move.span
+          ? { ...to }
+          : flight.move.at(flight.from, to, ms);
+      const arriving = flight?.arriving === true;
+      const behind = arriving && !phone && ms < 1370;
+      actor.style.clipPath = behind
+        ? `inset(0 0 ${100 * (1 - stephenGround - pose.lift / (pose.size * pose.stretch))}% 0)`
+        : "";
+      actor.style.opacity =
+        arriving && phone ? String(clamp((ms - 320) / 110)) : "";
+      const reach = ms - 980;
+      if (take.current && reach >= 0) {
+        pose.lean =
+          -8 * ease(0, 220, reach) -
+          2.5 * ease(480, 600, reach) +
+          14 * ease(740, 950, reach) -
+          3.5 * ease(1460, 1670, reach);
+        pose.gaze = ease(0, 190, reach);
+        pose.gazeX = 0.8 * (1 - ease(900, 1460, reach));
+        pose.gazeY = -0.8;
+        pose.excitement = 0.55 * ease(1650, 1840, reach);
+        if (!take.current.paint(reach, pose, slit.current)) {
+          take.current = null;
+        }
+      }
       place(actor, shade, drawn, pose);
       journey.current = { id: target.id, pose, jump: flight, step };
       if (flight !== null) {
@@ -301,13 +446,26 @@ export const StephenActor = ({ step, state, target }: StephenActorProps) => {
           levelOf={state === "speaking" ? hisLevelNow : undefined}
           live
           palette={stephensPalette}
-          perform={(time, frame) => perform(time, frame, journey.current)}
+          perform={(time, frame) => {
+            const here = journey.current;
+            const rig = perform(time, frame, here);
+            if (take.current && here) {
+              slit.current = pocketAt(here.pose, rig, frame, time);
+            }
+            return rig;
+          }}
           shadow={false}
           size="hero"
           state={orbStates[state]}
           style={styles.orb}
         />
       </div>
+      <canvas
+        ref={canvas}
+        width={960}
+        height={480}
+        {...stylex.props(styles.film)}
+      />
     </>
   );
 };

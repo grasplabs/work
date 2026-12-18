@@ -13661,7 +13661,7 @@ msgid "Let your agent stay ahead"
 msgstr "Laat je agent vooruitwerken"
 
 #: src/interview/start.tsx
-msgid "Let’s start"
+msgid "Let’s begin"
 msgstr "Laten we beginnen"
 
 #: src/onboarding/platform-entry.tsx
@@ -16144,6 +16144,10 @@ msgstr "Niet geladen"
 msgid "Not mine"
 msgstr "Niet van mij"
 
+#: src/interview/start.tsx
+msgid "Not now"
+msgstr "Nu even niet"
+
 #: src/connections/integration-facts.ts
 msgid "Not offered in your organization yet. Open to enable it."
 msgstr "Nog niet aangeboden in je organisatie. Open om het in te schakelen."
@@ -16193,10 +16197,6 @@ msgstr "Niet beoordeeld door Grasp"
 #: src/workflows/files-and-apps.tsx
 msgid "Not revoked"
 msgstr "Niet ingetrokken"
-
-#: src/interview/start.tsx
-msgid "Not right now"
-msgstr "Nu even niet"
 
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx

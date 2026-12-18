@@ -12,6 +12,7 @@ import {
 } from "@grasp-os/ui/components/alert-dialog";
 import {
   MessageScroller,
+  MessageScrollerButton,
   MessageScrollerContent,
   MessageScrollerItem,
   MessageScrollerProvider,
@@ -49,6 +50,7 @@ const styles = stylex.create({
     minHeight: 0,
     height: "100%",
   },
+
   thread: { display: "flex", flexGrow: 1, minHeight: 0 },
   // A new turn stands apart from the one before; lines of one turn keep the scroller's own rhythm.
   turn: { paddingBlockStart: space["2"] },
@@ -248,6 +250,16 @@ export const useShown = (lines: InterviewLine[]) => {
   };
 };
 
+// The scroller exposes layout alone. Keep scroll gestures inside its log.
+const containScroll = (thread: HTMLDivElement | null) => {
+  const log = thread?.querySelector<HTMLElement>(
+    '[data-slot="message-scroller-viewport"]'
+  );
+  if (log) {
+    log.style.overscrollBehaviorY = "none";
+  }
+};
+
 export const Transcript = ({
   typing,
   lines,
@@ -273,7 +285,7 @@ export const Transcript = ({
     >
       {/* Nothing said yet: empty, as the first words are about to roll in (Ruben). */}
       {shown.lines.length === 0 ? null : (
-        <div {...stylex.props(styles.thread)}>
+        <div ref={containScroll} {...stylex.props(styles.thread)}>
           <MessageScrollerProvider autoScroll>
             <MessageScroller>
               <MessageScrollerViewport aria-label={t`Transcript`}>
@@ -292,6 +304,7 @@ export const Transcript = ({
                   />
                 </MessageScrollerContent>
               </MessageScrollerViewport>
+              <MessageScrollerButton />
             </MessageScroller>
           </MessageScrollerProvider>
         </div>

@@ -310,9 +310,20 @@ describe("Stephen on his stage", () => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
     Object.defineProperty(reduce, "matches", { value: true });
     vi.spyOn(window, "matchMedia").mockReturnValue(reduce);
-    places.set("Welcome", 40).set("Guide", 300);
-    await show(<Screen name="Welcome" />);
-    await show(<Screen name="Guide" />);
+    places.set("welcome", 40).set("guide", 300);
+    await show(
+      <div>
+        welcome
+        <StephenSpot id="welcome" step="welcome" />
+      </div>
+    );
+    expect(picture().body).toStrictEqual({ x: 40, y: 220 });
+    await show(
+      <div>
+        guide
+        <StephenSpot id="guide" step="guide" />
+      </div>
+    );
     const arrived = picture();
     expect(arrived.body).toStrictEqual({ x: 300, y: 220 });
     expect(arrived.opacity).toBe(1);

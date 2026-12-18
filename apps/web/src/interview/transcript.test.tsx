@@ -102,6 +102,18 @@ describe("the transcript", () => {
     document.body.replaceChildren();
   });
 
+  it("pairs the quiet interviewer label with the start bubble and puts the answer at the other end", () => {
+    const first = document.querySelector('[data-line-from="stephen"]');
+    expect(first?.textContent).toContain("Stephen");
+    expect(first?.querySelector('[data-align="start"]')?.textContent).toBe(
+      "What starts one?"
+    );
+    expect(
+      document.querySelector('[data-line-from="person"] [data-align="end"]')
+        ?.textContent
+    ).toBe("A tiket.");
+  });
+
   it("puts their own line right with Enter, and leaves it as it was with Escape", async () => {
     await press("Edit your message: A tiket.");
     await write("Something else.", "Escape");

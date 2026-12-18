@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { moveFor, standing, stephenGround } from "./stephen-moves.ts";
+import { letterAt } from "./letter.ts";
+import {
+  moveFor,
+  standing,
+  stephenGround,
+  welcomeMove,
+  greetingAt,
+} from "./stephen-moves.ts";
 import type { Move, Pose } from "./stephen-moves.ts";
 
 // The two ways Stephen acts out, read as a film: the pose every 10 ms, from
@@ -55,6 +62,38 @@ const between = (shots: Film, from: number, to: number) =>
 /** Where his feet are, down the window. */
 const feet = ({ ground, lift }: Pose) => ground - lift;
 const highest = (shots: Film) => Math.min(...shots.map(feet));
+
+describe("the welcome and the folded letter", () => {
+  it("peeks over the edge and lands before the cloud grows, dropping in directly on a phone", () => {
+    const desktop = film(welcomeMove(false), perch, perch);
+    const peek = desktop.at(80);
+    expect(peek?.lift).toBeLessThan(0);
+    expect(peek?.lift).toBeGreaterThan(-perch.size * 0.69);
+    expect(highest(desktop)).toBeCloseTo(perch.ground - 30, 0);
+    for (const phone of [true, false]) {
+      const move = welcomeMove(phone);
+      const at = move.at(perch, perch, greetingAt(phone));
+      expect(feet(at)).toBe(perch.ground);
+      expect(at.contact.strength).toBe(1);
+    }
+    expect(welcomeMove(true).at(perch, perch, 320).lift).toBeGreaterThan(0);
+  });
+
+  it("pulls the fold free, tumbles twice and opens both leaves at the editor", () => {
+    const pocket = { x: 580, y: 490 };
+    const editor = { x: 532, y: 682 };
+    const shot = (ms: number) => letterAt(ms, pocket, editor, false, 1440);
+    expect(shot(480).out).toBeGreaterThan(shot(535).out);
+    expect(shot(740).out).toBe(1);
+    expect(shot(950).y).toBeLessThan(pocket.y);
+    expect([740, 920, 1100, 1280].map((ms) => shot(ms).index)).toStrictEqual([
+      0, 12, 0, 12,
+    ]);
+    expect([1460, 2090, 2530].map(shot)).toMatchObject(
+      [0, 20, 39].map((index) => ({ ...editor, opening: true, index }))
+    );
+  });
+});
 
 describe("off the tray's edge, into the conversation", () => {
   const move = moved(["welcome", perch], "talk", stage);

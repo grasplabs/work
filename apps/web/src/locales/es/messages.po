@@ -13661,7 +13661,7 @@ msgid "Let your agent stay ahead"
 msgstr "Deja que tu agente se adelante"
 
 #: src/interview/start.tsx
-msgid "Let’s start"
+msgid "Let’s begin"
 msgstr "Empecemos"
 
 #: src/onboarding/platform-entry.tsx
@@ -16144,6 +16144,10 @@ msgstr "No cargado"
 msgid "Not mine"
 msgstr "No es mía"
 
+#: src/interview/start.tsx
+msgid "Not now"
+msgstr "Ahora no"
+
 #: src/connections/integration-facts.ts
 msgid "Not offered in your organization yet. Open to enable it."
 msgstr "Todavía no se ofrece en tu organización. Ábrelo para activarlo."
@@ -16193,10 +16197,6 @@ msgstr "No revisado por Grasp"
 #: src/workflows/files-and-apps.tsx
 msgid "Not revoked"
 msgstr "No revocado"
-
-#: src/interview/start.tsx
-msgid "Not right now"
-msgstr "Ahora mismo no"
 
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx

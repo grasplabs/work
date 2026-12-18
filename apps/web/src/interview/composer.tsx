@@ -1,68 +1,120 @@
 import { turnAnswerMax } from "@grasp-os/shared/interview-turn";
+import { Button } from "@grasp-os/ui/components/button";
+import type {
+  VoiceField,
+  VoiceFieldMode,
+} from "@grasp-os/ui/components/prompt-input-voice-field";
+import { useI18n } from "@grasp-os/ui/lib/i18n";
 import {
-  PromptInput,
-  PromptInputBody,
-  PromptInputButton,
-  PromptInputFooter,
-  PromptInputSubmit,
-  PromptInputTextarea,
-  PromptInputTools,
-  PromptInputVoice,
-} from "@grasp-os/ui/components/prompt-input";
-import { AudioWaveformIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { size } from "@grasp-os/ui/lib/tokens.stylex";
+  AudioWaveformIcon,
+  Icon,
+  MicIcon,
+  MicOffIcon,
+  ArrowUpIcon,
+} from "@grasp-os/ui/lib/icons";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { announce, nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
+import { ground } from "./interview.stylex.ts";
 import { useSaveState } from "./kept.ts";
 import type { LoopState } from "./loop.ts";
 import { micLevel, muteMic, useMicMuted } from "./mic.ts";
 import type { MicProblem } from "./mic.ts";
 
-// The box under the tray, as wide as it is (prototype `interview-view.tsx`, `Composer` and
-// `ChatBox`): Damsko's PromptInput, as in any chat. Enter sends,
-// Shift+Enter starts a new line, and an answer stops at the most the
-// notes read of one. For whoever chose to talk, the card is a spoken conversation
-// (PromptInputVoice) while Stephen talks or thinks and while he listens:
-// one slim row with the sound as a field of light, the
-// way to mute themselves for a moment, and the way to type instead, which
-// brings the box back at once for the rest of his line. The product hears
-// and speaks (mic.ts, speech.ts); the card only draws what it is told. What
-// they say stands on the stage as it is heard (heard.tsx), and in the
-// transcript once kept.
-
+// A single row, anchored at its foot. The canvas owns only the space left by
+// the two controls, including when their labels change language.
 const styles = stylex.create({
-  // Long answers scroll inside the editor, leaving its Send button in view.
-  editor: {
-    maxHeight: {
-      default: size.promptInputHeight,
-      "@container interview (max-height: 32rem)": "max(3rem, 22cqh)",
+  card: {
+    display: "flex",
+    alignItems: "flex-end",
+    gap: space["1"],
+    paddingInline: space["1"],
+    paddingBlock: "1px",
+    minHeight: "48px",
+    boxSizing: "border-box",
+    margin: 0,
+    backgroundColor: colors.muted,
+    borderWidth: size.hairline,
+    borderColor: colors.border,
+    borderStyle: "solid",
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+    outline: {
+      default: "none",
+      ":has(textarea:focus-visible)": `${size.hairline} solid ${colors.ring}`,
     },
+    overflow: "hidden",
   },
-  // As wide as the tray over it, not the width Damsko gives a box that stands alone.
-  card: { width: "100%", maxWidth: "none" },
-  // Only the card: the light Damsko throws over its edge would lie on the page as a strip of dots.
-  edge: { clipPath: `inset(calc(-1 * ${size.ringWidth}))` },
+  wave: {
+    flex: "1 1 0",
+    minWidth: 0,
+    height: "44px",
+    marginInlineEnd: space["2"],
+    pointerEvents: "none",
+    "--damsko-primary": ground.jade,
+    "--damsko-ring": ground.jade,
+  },
+  editor: {
+    flex: "1 1 0",
+    minWidth: 0,
+    // Keep the breathing room outside the scrollport, so a fifth line
+    // scrolls the first completely out of view.
+    minHeight: "24px",
+    maxHeight: "clamp(24px, 22cqh - 20px, 96px)",
+    paddingBlock: 0,
+    marginBlock: "10px",
+    paddingInline: space["2"],
+    boxSizing: "border-box",
+    fontFamily: font.sans,
+    fontSize: { default: "16px", [media.sm]: "15px" },
+    lineHeight: "24px",
+    color: colors.foreground,
+    backgroundColor: "transparent",
+    borderWidth: 0,
+    resize: "none",
+    outline: "none",
+    fieldSizing: "content",
+  },
+  growing: {
+    height: "var(--answer-height, 48px)",
+    transitionProperty: { default: "height", [media.reducedMotion]: "none" },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
+  },
 });
 
-/** Whether `target` is in the box's text, where they type. */
-const inText = (target: EventTarget | null): boolean =>
-  target instanceof Element &&
-  target.closest('[data-slot="prompt-input-body"]') !== null;
+// Measure the field at its native line breaks. Only the frame eases to the
+// new height, so measuring again never feeds the transition back into itself.
+const fitAnswer = (field: HTMLTextAreaElement | null) => {
+  const form = field?.form;
+  if (!field || !form) {
+    return nothing;
+  }
+  const fit = () => {
+    form.style.setProperty("--answer-height", `${field.offsetHeight + 24}px`);
+  };
+  fit();
+  const watch = new ResizeObserver(fit);
+  watch.observe(field);
+  return () => {
+    watch.disconnect();
+    form.style.removeProperty("--answer-height");
+  };
+};
 
-/** Whether a PromptInput's value holds anything but spaces. */
-const holdsWords = (value: readonly unknown[]): boolean =>
-  value.some((part) => typeof part !== "string" || part.trim() !== "");
-
-/**
- * The conversation, spoken, in the card's place: the microphone theirs to
- * mute, and "Type instead" as the way out. The card answers their voice
- * alone: while Stephen talks or thinks its field lies flat, and no time
- * runs in it, for the minutes left stand over Stephen.
- */
 const Spoken = ({
   doing,
   onType,
@@ -70,17 +122,86 @@ const Spoken = ({
   doing: LoopState["doing"];
   onType: () => void;
 }) => {
+  const { speechButton, voice } = useI18n().promptInput;
   const muted = useMicMuted();
-  const listening = doing === "listening";
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const still = useReducedMotion();
+  const active = doing === "listening" ? "listening" : "speaking";
+  const mode = useRef<VoiceFieldMode>(active);
+  const hill = useRef<VoiceField | null>(null);
+  const turn = voice[active];
+  const escapeToType = (event: React.KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onType();
+    }
+  };
+  useEffect(() => {
+    announce(turn);
+  }, [turn]);
+  useLayoutEffect(() => {
+    mode.current = muted ? "muted" : active;
+    hill.current?.mode(mode.current);
+  }, [muted, active]);
+  useEffect(() => {
+    const wave = canvas.current;
+    if (!wave) {
+      return nothing;
+    }
+    let gone = false;
+    const draw = async () => {
+      let start;
+      try {
+        start = await loadVoiceHill();
+      } catch {
+        // Voice and its controls still work if the drawing cannot load.
+        return;
+      }
+      if (gone) {
+        return;
+      }
+      const field = start(wave, {
+        sample: () => ({
+          level: mode.current === "listening" ? micLevel() : 0,
+        }),
+        still,
+      });
+      hill.current = field;
+      field.mode(mode.current);
+      field.run(true);
+    };
+    void draw();
+    return () => {
+      gone = true;
+      hill.current?.stop();
+      hill.current = null;
+    };
+  }, [still]);
   return (
-    <PromptInputVoice
-      muted={muted}
-      onClose={onType}
-      onMutedChange={muteMic}
-      sample={() => ({ level: listening ? micLevel() : 0 })}
-      status={listening ? "listening" : "speaking"}
-      timed={false}
-    />
+    <>
+      <canvas aria-hidden="true" ref={canvas} {...stylex.props(styles.wave)} />
+      <Button
+        onKeyDown={escapeToType}
+        data-guide="mute"
+        size="icon-lg"
+        variant="ghost"
+        aria-label={muted ? speechButton.unmute : speechButton.mute}
+        onClick={() => {
+          muteMic(!muted);
+        }}
+      >
+        <Icon icon={muted ? MicOffIcon : MicIcon} />
+      </Button>
+      <Button
+        onKeyDown={escapeToType}
+        data-guide="type"
+        size="lg"
+        variant="ghost"
+        onClick={onType}
+      >
+        {voice.close}
+      </Button>
+    </>
   );
 };
 
@@ -116,7 +237,8 @@ export const Composer = ({
 }) => {
   const { t } = useLingui();
   // Whether something is typed: the card is spoken only while the box is empty.
-  const [typed, setTyped] = useState(false);
+  const [draft, setDraft] = useState("");
+  const typed = draft.trim() !== "";
   // The line during which they asked to type instead: the box stays until his next, or "Talk".
   const [typing, setTyping] = useState<number | null>(null);
   // While they are in the box it stays theirs, his next line or not: it never goes from under
@@ -124,95 +246,105 @@ export const Composer = ({
   const [inBox, setInBox] = useState(false);
   const typingOn = typing === line || (typing !== null && inBox);
   const spoken = talking && !typed && !typingOn && doing !== "idle";
+  const words = useI18n().promptInput;
+  const typeInstead = () => {
+    setTyping(line);
+    onType?.();
+  };
+  const send = () => {
+    if (typed) {
+      onSend(draft.trim());
+      setDraft("");
+    }
+  };
   return (
-    <div
-      onBlur={(event) => {
-        if (!inText(event.relatedTarget)) {
-          setInBox(false);
-        }
-      }}
-      onFocus={(event) => {
-        setInBox(inText(event.target));
+    <form
+      {...stylex.props(styles.card, !spoken && styles.growing)}
+      aria-label={spoken ? words.voice.label : undefined}
+      onSubmit={(event) => {
+        event.preventDefault();
+        send();
       }}
     >
-      <div {...stylex.props(styles.edge)}>
-        <PromptInput
-          compact
-          style={styles.card}
-          voiceField={loadVoiceHill}
-          maxLength={turnAnswerMax}
-          onSubmit={({ text }) => {
-            const trimmed = text.trim();
-            if (trimmed !== "") {
-              onSend(trimmed);
-            }
-          }}
-          onValueChange={(value) => {
-            const holds = holdsWords(value);
-            setTyped(holds);
-            if (holds) {
-              onTyping();
-            }
-          }}
-        >
-          {/* No microphone: said in the top bar, like every error here; the voice button in the card asks again. */}
-          {micTrouble === null ? null : (
-            <TopError>
-              {micTrouble === "blocked"
-                ? t`Your browser blocked the microphone.`
-                : t`The microphone is not available here. Type your answer.`}
-            </TopError>
-          )}
-          {micTrouble === null && fellBack ? (
-            <TopError>
-              {t`Talking isn’t working right now, so we switched to typing. Press the voice button to try again.`}
-            </TopError>
-          ) : null}
-          {spoken ? (
-            <Spoken
-              doing={doing}
-              onType={() => {
-                setTyping(line);
-                onType?.();
-              }}
-            />
-          ) : (
-            <>
-              <PromptInputBody>
-                <PromptInputTextarea
-                  style={styles.editor}
-                  aria-label={t({
-                    message: "Your answer",
-                    context: "the person interviewed",
-                  })}
-                  // The cursor is in the box, so typing is all it takes.
-                  autoFocus
-                  placeholder={placeholder}
-                />
-              </PromptInputBody>
-              <PromptInputFooter>
-                <PromptInputTools>
-                  <PromptInputButton
-                    aria-label={t`Switch back to voice`}
-                    onClick={() => {
-                      if (talking) {
-                        setTyping(null);
-                      } else {
-                        onTalk();
-                      }
-                    }}
-                    tooltip={t`Switch back to voice`}
-                  >
-                    <Icon icon={AudioWaveformIcon} />
-                  </PromptInputButton>
-                </PromptInputTools>
-                <PromptInputSubmit />
-              </PromptInputFooter>
-            </>
-          )}
-        </PromptInput>
-      </div>
-    </div>
+      {/* No microphone: said in the top bar, like every error here; the voice button in the card asks again. */}
+      {micTrouble === null ? null : (
+        <TopError>
+          {micTrouble === "blocked"
+            ? t`Your browser blocked the microphone.`
+            : t`The microphone is not available here. Type your answer.`}
+        </TopError>
+      )}
+      {micTrouble === null && fellBack ? (
+        <TopError>
+          {t`Talking isn’t working right now, so we switched to typing. Press the voice button to try again.`}
+        </TopError>
+      ) : null}
+      {spoken ? (
+        <Spoken doing={doing} onType={typeInstead} />
+      ) : (
+        <>
+          <Button
+            size="icon-lg"
+            variant="ghost"
+            aria-label={t`Switch back to voice`}
+            onClick={() => {
+              if (talking) {
+                setTyping(null);
+                setInBox(false);
+              } else {
+                onTalk();
+              }
+            }}
+          >
+            <Icon icon={AudioWaveformIcon} />
+          </Button>
+          <textarea
+            ref={fitAnswer}
+            aria-label={t({
+              message: "Your answer",
+              context: "the person interviewed",
+            })}
+            autoFocus
+            placeholder={placeholder}
+            maxLength={turnAnswerMax}
+            rows={1}
+            value={draft}
+            onFocus={() => {
+              setInBox(true);
+            }}
+            onBlur={() => {
+              setInBox(false);
+            }}
+            onChange={(event) => {
+              const text = event.currentTarget.value;
+              setDraft(text);
+              if (text.trim() !== "") {
+                onTyping();
+              }
+            }}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                send();
+              }
+            }}
+            {...stylex.props(styles.editor)}
+          />
+          <Button
+            size="icon-lg"
+            type="submit"
+            disabled={!typed}
+            aria-label={words.submit}
+          >
+            <Icon icon={ArrowUpIcon} />
+          </Button>
+        </>
+      )}
+    </form>
   );
 };
 

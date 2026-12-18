@@ -71,7 +71,7 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
   await installReadingClock(page);
   await page.goto(link);
   await page.getByRole("button", { name: "English" }).click();
-  await page.getByRole("button", { name: "Let’s start" }).click();
+  await page.getByRole("button", { name: "Let’s begin" }).click();
   await page.getByRole("button", { name: "Type instead" }).click();
   // The interview, typed.
   // Typed on a phone, his question stands under him to be read.

@@ -494,6 +494,75 @@ const celebrate: Move = {
   }),
 };
 
+/** The breath before the speech cloud opens, after he has settled on the edge. */
+export const greetingAt = (phone: boolean) => (phone ? 950 : 1860);
+
+export const welcomeMove = (phone: boolean): Move => ({
+  span: greetingAt(phone) + 680,
+  at: paced((_from, to, ms) => {
+    const down = phone ? 650 : 1560;
+    const size = to.size * 0.69;
+    const peek = -size * 0.46;
+    const from = peek - size * 0.16;
+    const t = clamp((ms - 1120) / 440);
+    const top = 30;
+    const peak =
+      Math.sqrt(top - from) / (Math.sqrt(top - from) + Math.sqrt(top));
+    const rise = mix(
+      -size * 1.12,
+      peek,
+      1 - (1 - clamp((ms - 320) / 330)) ** 3
+    );
+    const jump =
+      t < peak
+        ? top - (top - from) * ((peak - t) / peak) ** 2
+        : top * (1 - ((t - peak) / (1 - peak)) ** 2);
+    const desktop =
+      ms < 1120 ? rise - size * 0.16 * ease(1000, 1120, ms) : jump;
+    const landing = ms - down;
+    const lift = phone ? 54 * (1 - clamp((ms - 320) / 330) ** 2) : desktop;
+    const inAir = phone
+      ? 1 + 0.07 * ease(320, 650, ms)
+      : 1 -
+        0.05 * ease(1000, 1120, ms) +
+        0.14 * ease(0, 0.3, t) -
+        0.06 * ease(0.5, 0.75, t) +
+        0.04 * ease(0.8, 1, t);
+    const stretch =
+      landing < 0
+        ? inAir
+        : through(
+            [
+              [0, 0.88],
+              [160, 1.03],
+              [300, 1.045],
+              [400, 0.98],
+              [550, 1],
+            ],
+            landing
+          );
+    return {
+      ...to,
+      lift,
+      stretch,
+      contact: { ...to.contact, strength: ease(down - 60, down, ms) },
+      yaw: phone ? 0 : -0.25 * (1 - ease(740, 1000, ms)),
+      roll: phone ? 0 : -0.09 * (1 - ease(740, 1000, ms)),
+      excitement: through(
+        [
+          [0, 0.3],
+          [down - 450, 0.75],
+          [down + 190, 0.15],
+          [down + 600, 0],
+        ],
+        ms
+      ),
+      gaze: 1 - ease(800, 980, landing),
+      gazeY: -0.8 * ease(300, 520, landing),
+    };
+  }),
+});
+
 // ---- Which way ------------------------------------------------------------------------------------
 
 /** Near enough to where he stands that there is nowhere to go, in px. */

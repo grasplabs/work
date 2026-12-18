@@ -408,7 +408,7 @@ describe("lab participation", () => {
     const { asked } = await showRole();
     await press("Continue");
     await press("Start interview");
-    expect(document.querySelector('[data-slot="prompt-input"]')).toBeNull();
+    expect(document.querySelector('[data-guide="answer"]')).toBeNull();
     await press("Your role");
     await vi.waitFor(() => {
       expect(document.body.textContent).toContain("Back to the interview");
@@ -513,7 +513,7 @@ describe("lab participation", () => {
           "Your browser blocked the microphone. Allow it for this site"
         );
       });
-      expect(document.querySelector('[data-slot="prompt-input"]')).toBeNull();
+      expect(document.querySelector('[data-guide="answer"]')).toBeNull();
       expect(asked.some(({ method }) => method === "openVoice")).toBeFalsy();
     }
   );

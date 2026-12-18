@@ -81,9 +81,9 @@ type Spot = (typeof spots)[number];
 
 /** Where each step points; the last goes back to where they start. */
 const targetOf: Record<Spot, string> = {
-  answer: '[data-guide="answer"] [data-slot="prompt-input"]',
-  type: '[data-guide="answer"] [data-slot="prompt-input-voice-close"]',
-  mute: '[data-guide="answer"] [data-slot="prompt-input-voice-mute"]',
+  answer: '[data-guide="answer"]',
+  type: '[data-guide="type"]',
+  mute: '[data-guide="mute"]',
   language: '[data-guide="language"]',
   transcript: '[data-guide="transcript"]',
   pause: '[data-guide="pause"]',
@@ -224,7 +224,7 @@ const styles = stylex.create({
   // stage's foot: he stands where he will while they talk. Not where the stage is too low for them.
   steps: {
     position: "absolute",
-    insetBlockEnd: space["5"],
+    insetBlockEnd: space["3"],
     insetInline: 0,
     display: {
       default: "none",

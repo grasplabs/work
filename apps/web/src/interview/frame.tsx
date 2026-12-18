@@ -178,7 +178,10 @@ const styles = stylex.create({
     maxWidth: "62rem",
   },
   underShell: {
-    display: "block",
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "flex-end",
+    flexGrow: { default: 0, [media.sm]: 1 },
     minHeight: { default: 0, [media.sm]: "var(--under)" },
     marginBlockStart: { default: space["2"], [media.sm]: space["3"] },
     paddingInline: { default: space["4"], [media.sm]: 0 },

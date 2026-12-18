@@ -106,7 +106,12 @@ const Stage = ({ children }: { children: ReactNode }) => {
       id === undefined
       ? undefined
       : follow(element, root, over, (rect) => {
-          setTarget({ id, rect, size: Math.min(rect.width, rect.height) });
+          setTarget({
+            element,
+            id,
+            rect,
+            size: Math.min(rect.width, rect.height),
+          });
         });
   }, [element, id]);
   return (

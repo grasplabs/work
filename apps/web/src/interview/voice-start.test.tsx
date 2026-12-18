@@ -372,7 +372,7 @@ const atTheStart = async (
   // The language's messages load on their own time, then the start shows.
   await vi.waitFor(async () => {
     await after(100);
-    if (button("Let’s start") === undefined) {
+    if (button("Let’s begin") === undefined) {
       throw new Error("Not at the start yet");
     }
   });
@@ -430,6 +430,53 @@ describe("the voice as the interview starts", () => {
     vi.restoreAllMocks();
   });
 
+  it("keeps the whole greeting readable, the privacy link below the tray and the controls available at once", async () => {
+    await atTheStart();
+    expect(document.querySelector("main h1")?.textContent).toBe(
+      "Hi Oli, got a few minutes to talk about your work?"
+    );
+    expect(button("Not now")).toBeDefined();
+    const privacy = button("what happens to them");
+    if (!privacy) {
+      throw new Error("Missing privacy link");
+    }
+    expect(
+      document.querySelector("footer")?.compareDocumentPosition(privacy)
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    act(() => {
+      privacy.click();
+    });
+    await after(100);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "No audio kept"
+    );
+  });
+
+  it("puts the voice controls and typed answer in Stephen’s card while the guide runs", async () => {
+    await atTheStart();
+    act(() => {
+      button("Let’s begin")?.click();
+    });
+    await after(1000);
+    const card = document.querySelector("[data-stephen-room]")?.parentElement;
+    expect(card?.contains(button("Type instead") ?? null)).toBeTruthy();
+    act(() => {
+      button("Mute")?.click();
+    });
+    expect(card?.contains(button("Unmute") ?? null)).toBeTruthy();
+    act(() => {
+      button("Unmute")?.click();
+    });
+    expect(card?.contains(button("Mute") ?? null)).toBeTruthy();
+    act(() => {
+      button("Type instead")?.click();
+    });
+    await after(100);
+    expect(card?.querySelector("textarea")?.getAttribute("aria-label")).toBe(
+      "Your answer"
+    );
+  });
+
   it("asks for the guide's first words while they read the start, a sentence each, in the guide's voice", async () => {
     await atTheStart();
 
@@ -438,11 +485,11 @@ describe("the voice as the interview starts", () => {
     );
   });
 
-  it("lets his voice be heard on the press of Let’s start itself, before core answered", async () => {
+  it("lets his voice be heard on the press of Let’s begin itself, before core answered", async () => {
     await atTheStart();
     const before = resumes;
     act(() => {
-      button("Let’s start")?.click();
+      button("Let’s begin")?.click();
     });
     const onThePress = resumes - before;
     await after(1000);
@@ -457,7 +504,7 @@ describe("the voice as the interview starts", () => {
       DOMRect.fromRect({ x: 0, y: 0, width: 120, height: 40 })
     );
     await act(async () => {
-      button("Let’s start")?.click();
+      button("Let’s begin")?.click();
       await vi.advanceTimersByTimeAsync(1000);
     });
     await toReady();
@@ -479,7 +526,7 @@ describe("the voice as the interview starts", () => {
   it("asks core for the conversation and the microphone only on I’m ready, never while waiting for it, and lets go of it when the guide is left", async () => {
     await atTheStart();
     await act(async () => {
-      button("Let’s start")?.click();
+      button("Let’s begin")?.click();
       await vi.advanceTimersByTimeAsync(1000);
     });
     await toReady();
@@ -513,7 +560,7 @@ describe("the voice as the interview starts", () => {
   it("lets go of the conversation asked on I’m ready as the loop stops: paused, withdrawn or taken over", async () => {
     await atTheStart();
     await act(async () => {
-      button("Let’s start")?.click();
+      button("Let’s begin")?.click();
       await vi.advanceTimersByTimeAsync(1000);
     });
     await toReady();
@@ -541,7 +588,7 @@ describe("the voice as the interview starts", () => {
     bridgeComes = Promise.withResolvers<null>();
     await atTheStart();
     await act(async () => {
-      button("Let’s start")?.click();
+      button("Let’s begin")?.click();
       await vi.advanceTimersByTimeAsync(1000);
     });
     await toReady();
@@ -569,7 +616,7 @@ describe("the voice as the interview starts", () => {
   it("asks someone back with lines said already for the microphone on their press, before their yes goes to core, and talks on with it", async () => {
     await atTheStart(returning, { mic: "given" });
     act(() => {
-      button("Let’s start")?.click();
+      button("Let’s begin")?.click();
     });
     const onThePress = [...order];
     await after(1000);
@@ -595,7 +642,7 @@ describe("the voice as the interview starts", () => {
   it("asks for the microphone where the browser can't tell its permission, and says why when it is refused, never typing without a word", async () => {
     await atTheStart(returning, { permission: "unknown" });
     act(() => {
-      button("Let’s start")?.click();
+      button("Let’s begin")?.click();
     });
     const onThePress = micAsks;
     await after(1000);

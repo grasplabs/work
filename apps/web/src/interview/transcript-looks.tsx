@@ -1,4 +1,5 @@
 import type { InterviewLine } from "@grasp-os/shared/interview-links";
+import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, PencilIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
@@ -7,7 +8,7 @@ import {
   duration,
   font,
   media,
-  radius,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -15,13 +16,14 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { ground } from "./interview.stylex.ts";
 import { Marked } from "./marked.tsx";
 import { useSmoothWords } from "./smooth-words.ts";
 import { lineRow } from "./transcript-looks.stylex.ts";
 import { useInterviewWords } from "./words.ts";
 
 // How a line of the transcript looks: a chat. Stephen's lines at the
-// start, his name over each turn, no bubble; theirs at the end in a soft
+// start, his name over each turn; theirs at the end in a soft
 // bubble, as a message they sent. A line is removed from a small bin that
 // shows under a pointer resting on the line or with the keyboard on it,
 // and always, quietly, on a touch screen. Every line wraps evenly, so no
@@ -95,6 +97,13 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     whiteSpace: "nowrap",
   },
+  whoHim: {
+    paddingInlineStart: space["1"],
+    color: {
+      default: `color-mix(in oklch, ${ground.jade} 58%, ${colors.foreground})`,
+      [media.forcedColors]: "CanvasText",
+    },
+  },
   whoThem: { color: colors.pine },
 
   chatHis: {
@@ -110,7 +119,15 @@ const styles = stylex.create({
     gap: space["3"],
     paddingBlockEnd: space["1"],
   },
-  chatHisText: { gridColumn: "1" },
+  emerald: {
+    borderRadius: "20px 20px 20px 4px",
+    backgroundColor: `color-mix(in oklch, ${ground.jade} 13%, ${ground.block})`,
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: `color-mix(in oklch, ${ground.jade} 22%, transparent)`,
+    paddingBlock: "10px",
+    paddingInline: "15px",
+  },
   // The bubble's tools, side by side, shown as the bin is: never squeezed by a long bubble, and
   // at its foot, where a long one ends, a little apart from it.
   tools: {
@@ -162,8 +179,8 @@ const styles = stylex.create({
     minWidth: 0,
     paddingInline: space["4"],
     paddingBlock: space["2"],
-    borderRadius: radius.xl,
-    borderEndEndRadius: radius.sm,
+    borderRadius: "20px 20px 4px 20px",
+    outline: { default: null, [media.forcedColors]: "1px solid CanvasText" },
     // The veil of ink on the page's own ground, so nothing behind shows through it.
     backgroundColor: colors.background,
     backgroundImage: `linear-gradient(${colors.secondary}, ${colors.secondary})`,
@@ -296,7 +313,9 @@ const BinFor = ({
 const Who = ({ stephen, who }: { stephen: boolean; who: string }) => {
   const { t } = useLingui();
   return (
-    <span {...stylex.props(styles.who, !stephen && styles.whoThem)}>
+    <span
+      {...stylex.props(styles.who, stephen ? styles.whoHim : styles.whoThem)}
+    >
       {stephen ? who : t({ message: "You", context: "the person interviewed" })}
     </span>
   );
@@ -399,9 +418,11 @@ const TheirChatLine = ({
   const words = startOf(line.text);
   return (
     <div {...stylex.props(styles.chatTheirs, lineRow)}>
-      <div {...stylex.props(styles.bubble)}>
-        <Words line={line} />
-      </div>
+      <Bubble align="end" variant="ghost">
+        <BubbleContent>
+          <Words extra={styles.bubble} line={line} />
+        </BubbleContent>
+      </Bubble>
       <span {...stylex.props(styles.bin, styles.tools)}>
         {onEdit === undefined ? null : (
           <Button
@@ -453,11 +474,18 @@ export const ChatLine = ({
             <Who stephen who={who} />
           </div>
         ) : null}
-        <Words
-          extra={[styles.chatHisText, placed.asks === true && styles.asks]}
-          line={placed.line}
-          streaming={placed.saying === true}
-        />
+        <Bubble variant="ghost">
+          <BubbleContent>
+            <Words
+              extra={[
+                placed.line.removed !== true && styles.emerald,
+                placed.asks === true && styles.asks,
+              ]}
+              line={placed.line}
+              streaming={placed.saying === true}
+            />
+          </BubbleContent>
+        </Bubble>
         {placed.saying === true || placed.guide === true ? null : (
           <BinFor line={placed.line} onRemove={onRemove} who={who} />
         )}

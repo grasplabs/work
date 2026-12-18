@@ -17,62 +17,62 @@ import {
   ItemTitle,
 } from "@grasp-os/ui/components/item";
 import { Link } from "@grasp-os/ui/components/link";
-import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
 import { colors, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
 import { Actions, UnderTray, useShell } from "./band.tsx";
 import { Page, Words } from "./calm.tsx";
+import { ground } from "./interview.stylex.ts";
 import { budgetMinutes } from "./progress.ts";
-import { stephenGround } from "./stephen-moves.ts";
+import { stephenGround, greetingAt } from "./stephen-moves.ts";
 import { StephenSpot } from "./stephen-spot.tsx";
 import { Title } from "./title.tsx";
-import { surface } from "./tray-styles.ts";
 
-// The start of the interview, once their language is picked
-// (language-step.tsx): one screen, one decision, agree and start. Stephen
-// stands on the tray's edge (on a phone, which has no tray, over the title),
-// the title and one short line in the one block in it; in its foot the one button and "Not right now". Under the tray,
-// outside what they agree to, the line on their answers, whose last words,
-// underlined, open what becomes of them in a dialog.
-// Then the way out of it, in as few words as honestly do: "Not now" offers
-// a time to be reminded. And the pause in the conversation, which keeps the
-// place and the minutes.
+// The welcome, scheduling a reminder and pausing. The promise about their answers
+// stays outside the tray, with its full terms one press away.
 
 /** A laptop's low window: he and the gaps draw in, so the whole of it is seen at once. */
 const low = "@container interview (max-height: 47.5rem)";
 /** A phone on its side: no room over the tray, and he waits in the header. */
 const short = "@container interview (max-height: 32rem)";
-const side = {
+const orbSide = {
   default: "10rem",
   [low]: {
     default: "7rem",
-    "@container interview (max-height: 40rem)": {
-      default: "5rem",
-      [media.sm]: "7rem",
-    },
+    "@container interview (max-height: 40rem)": "6rem",
   },
 };
 
 const styles = stylex.create({
-  // One block: the greeting and its one line, in its middle.
-  page: {
+  cloud: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "safe center",
-    // On a phone he and the greeting stand in the middle of the screen together.
     flexGrow: { default: 0, [media.sm]: 1 },
     marginBlockEnd: { default: "auto", [media.sm]: 0 },
+    marginBlockStart: { default: "18px", [media.sm]: 0 },
+    marginInline: { default: space["4"], [media.sm]: 0 },
     minHeight: 0,
-    overflowY: "auto",
-    padding: { default: space["4"], [media.sm]: space["8"], [low]: space["5"] },
     textAlign: "center",
+  },
+  outline: {
+    position: "absolute",
+    inset: 0,
+    width: "100%",
+    height: "100%",
+    overflow: "visible",
+    fill: { default: colors.muted, [media.sm]: ground.block },
+    stroke: { default: colors.border, [media.forcedColors]: "CanvasText" },
+    pointerEvents: "none",
   },
   // On the tray's upper edge, the edge's own hairline included: his place is the tray's, not the
   // block's, so nothing in it cuts him off.
@@ -85,14 +85,20 @@ const styles = stylex.create({
     marginBlockStart: { default: "auto", [media.sm]: 0 },
     display: { default: "block", [short]: "none" },
   },
-  standing: (ground: number) => ({
+  standing: (feet: number) => ({
     transform: {
       default: "none",
-      [media.sm]: `translate(-50%, ${-100 * ground}%)`,
+      [media.sm]: `translate(-50%, ${-100 * feet}%)`,
     },
   }),
-  stephen: { width: side, height: side },
+  stephen: { width: orbSide, height: orbSide },
+  word: { display: "inline-block", maxWidth: "100%", overflowWrap: "anywhere" },
   words: {
+    position: "relative",
+    overflowY: "auto",
+    paddingBlock: { default: "18px", [media.sm]: space["5"] },
+    paddingInline: { default: space["5"], [media.sm]: space["8"] },
+    boxSizing: "content-box",
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
@@ -100,16 +106,25 @@ const styles = stylex.create({
     maxWidth: "38rem",
   },
   title: { maxWidth: "30rem" },
-  // Under the tray, in its middle.
   answers: {
-    maxWidth: "36rem",
     marginInline: "auto",
     textAlign: "center",
     textWrap: "balance",
+    color: {
+      default: `color-mix(in oklch, ${colors.mutedForeground} 80%, transparent)`,
+      [media.forcedColors]: "CanvasText",
+    },
+    fontSize: "12.5px",
+    lineHeight: "20px",
+    whiteSpace: { default: "normal", "@media (width >= 52rem)": "nowrap" },
+    paddingBlockEnd: { default: 0, [media.sm]: space["1"] },
   },
-  // Its two lines, each on its own where the window has room for both.
-  line: { display: { default: "inline", [media.sm]: "block" } },
-  lead: { textWrap: "balance" },
+  lead: {
+    textWrap: "balance",
+    color: colors.mutedForeground,
+    fontSize: "15px",
+    lineHeight: "24px",
+  },
   // The promises: a list in the dialog's words, its dots lined up at the start.
   list: {
     marginBlock: 0,
@@ -171,6 +186,146 @@ const Answers = ({
   );
 };
 
+/** Lay the whole sentence out once. Only the ink arrives word by word. */
+const WordsInCloud = ({ text }: { text: string }) =>
+  Array.from(text.matchAll(/\S+/gu), ({ index, 0: word }) => (
+    <span key={index}>
+      {index === 0 ? "" : " "}
+      <span data-word="" {...stylex.props(styles.word)}>
+        {word}
+      </span>
+    </span>
+  ));
+
+/** Draw the tail as part of the same stroked outline, right up to his side. */
+const outline = (w: number, h: number, side: number, phone: boolean) => {
+  const mid = w / 2;
+  const tip = mid + (phone ? 2 : side * 0.56);
+  const base = mid + (phone ? 26 : side * 0.86);
+  const len = phone ? 18 : 9 + side * 0.27;
+  const b = phone ? 20 : 17;
+  const bend = tip + (base - tip) * 0.34;
+  const e = Math.min((phone ? 24 : 13) * 1.28, w / 2, h / 2);
+  const c = e * 0.34;
+  const tail =
+    side === 0
+      ? ""
+      : `H${base - b}C${base - b * 0.36} 0 ${bend - 4.5} ${-len * 0.52} ${tip - 2.1} ${1.8 - len}Q${tip} ${-len - 1.2} ${tip + 2.1} ${1.8 - len}C${bend + 4.5} ${-len * 0.52} ${base + b * 0.36} 0 ${base + b} 0`;
+  return {
+    origin: `${tip}px ${-len}px`,
+    path: `M${e} 0${tail}H${w - e}C${w - c} 0 ${w} ${c} ${w} ${e}V${h - e}C${w} ${h - c} ${w - c} ${h} ${w - e} ${h}H${e}C${c} ${h} 0 ${h - c} 0 ${h - e}V${e}C0 ${c} ${c} 0 ${e} 0Z`,
+  };
+};
+
+const useCloud = () => {
+  const [speaking, setSpeaking] = useState(false);
+  const cloud = useRef<HTMLDivElement>(null);
+  const perch = useRef<HTMLDivElement>(null);
+  const reduced = useReducedMotion();
+  useLayoutEffect(() => {
+    const card = cloud.current;
+    const place = perch.current;
+    if (!card || !place) {
+      return nothing;
+    }
+    const phone = () => getComputedStyle(place).position === "static";
+    const fit = () => {
+      const { origin, path } = outline(
+        card.offsetWidth,
+        card.offsetHeight,
+        place.offsetWidth * 0.69,
+        phone()
+      );
+      card.querySelector("path")?.setAttribute("d", path);
+      card.style.transformOrigin = origin;
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(card);
+    watch.observe(place);
+    const animations: Animation[] = [];
+    let say = 0;
+    let rest = 0;
+    if (
+      !reduced &&
+      place.offsetWidth > 0 &&
+      typeof card.animate === "function"
+    ) {
+      const compact = phone();
+      const delay = greetingAt(compact);
+      animations.push(
+        card.animate(
+          [
+            { opacity: 0, transform: "scale(.04)" },
+            { opacity: 1, transform: "scale(.52)", offset: 0.25 },
+            {
+              opacity: 1,
+              transform: compact ? "scale(1.05)" : "scale(1.004)",
+              offset: 0.7,
+            },
+            { opacity: 1, transform: "scale(1)" },
+          ],
+          {
+            delay,
+            duration: compact ? 540 : 500,
+            fill: "backwards",
+            easing: "cubic-bezier(.33,.6,.35,1)",
+          }
+        )
+      );
+      let at = delay + (compact ? 210 : 260);
+      say = window.setTimeout(() => {
+        setSpeaking(true);
+      }, at);
+      for (const word of card.querySelectorAll<HTMLElement>("[data-word]")) {
+        const text = word.textContent;
+        if (
+          word.closest("h1") === null &&
+          word.parentElement?.previousElementSibling === null
+        ) {
+          at += 290;
+        }
+        animations.push(
+          word.animate(
+            [
+              {
+                opacity: 0,
+                transform: "translateY(.26em)",
+                filter: "blur(2.5px)",
+              },
+              { opacity: 1, transform: "none", filter: "none" },
+            ],
+            {
+              delay: at,
+              duration: 300,
+              easing: "cubic-bezier(.22,1,.36,1)",
+              fill: "backwards",
+            }
+          )
+        );
+        const wait = /[,—]$/u.test(text)
+          ? 115
+          : 30 + Math.min(28, text.length * 3);
+        const last = word.parentElement?.nextElementSibling === null;
+        const pause = /[.?!]$/u.test(text) && text !== "(max." ? 190 : wait;
+        at += last ? 50 : pause;
+      }
+      rest = window.setTimeout(() => {
+        setSpeaking(false);
+      }, at + 90);
+    }
+    return () => {
+      clearTimeout(say);
+      clearTimeout(rest);
+      watch.disconnect();
+      for (const animation of animations) {
+        animation.cancel();
+      }
+    };
+  }, [reduced]);
+  return { cloud, perch, speaking: speaking && !reduced };
+};
+
 /** What the interview is, and their yes. */
 export const Consent = ({
   name,
@@ -193,6 +348,7 @@ export const Consent = ({
 }) => {
   const { t } = useLingui();
   useShell();
+  const { cloud, perch, speaking } = useCloud();
   const minutes = budgetMinutes;
   // Not the setup's "Your company": German speaks to the person interviewed with "du", to an admin with "Sie".
   const company =
@@ -233,50 +389,50 @@ to talk about your work?`.split("\n");
   ];
   return (
     <>
-      <div {...stylex.props(styles.perch, styles.standing(stephenGround))}>
-        <StephenSpot id="welcome" step="welcome" style={styles.stephen} />
+      <div
+        ref={perch}
+        {...stylex.props(styles.perch, styles.standing(stephenGround))}
+      >
+        <StephenSpot
+          id="welcome"
+          step="welcome"
+          state={speaking ? "speaking" : "idle"}
+          style={styles.stephen}
+        />
       </div>
-      <div {...stylex.props(surface.block, styles.page)}>
-        <div {...stylex.props(styles.words, fadeIn)}>
+      <div ref={cloud} {...stylex.props(styles.cloud)}>
+        <svg aria-hidden="true" {...stylex.props(styles.outline)}>
+          <path />
+        </svg>
+        <div {...stylex.props(styles.words)}>
           <div {...stylex.props(styles.title)}>
             <Title>
-              {lines.map((line, at) => (
-                <span key={line} {...stylex.props(styles.line)}>
-                  {/* In one run the two lines need a space between them. */}
-                  {at === 0 ? "" : " "}
-                  {line}
-                </span>
-              ))}
+              <WordsInCloud text={lines.join(" ")} />
             </Title>
           </div>
           <div {...stylex.props(styles.lead)}>
-            <Text as="div" color="muted">
-              <Trans>
-                {company} asks everyone for a conversation with {who}, our AI
-                interviewer ({minutes} min at most).
-              </Trans>
-            </Text>
+            <WordsInCloud
+              text={t`${company} asks everyone for a conversation with ${who}, our AI interviewer (${minutes} min at most).`}
+            />
           </div>
         </div>
       </div>
       {/* As the notice says (`participationNotice`): the first thing unsure people asked. */}
       <UnderTray>
         <div {...stylex.props(styles.answers, fadeIn)}>
-          <Text as="div" color="muted" size="sm">
-            <Trans>
-              Your answers are only shared anonymously at team level. You decide{" "}
-              <Answers promises={promises}>what happens to them</Answers>.
-            </Trans>
-          </Text>
+          <Trans>
+            Your answers are only shared anonymously at team level. You decide{" "}
+            <Answers promises={promises}>what happens to them</Answers>.
+          </Trans>
         </div>
       </UnderTray>
       <Actions>
         <Button onClick={onAgree} size="lg">
-          {t`Let’s start`}
+          {t`Let’s begin`}
         </Button>
         {onNotNow === undefined ? null : (
           <Button onClick={onNotNow} size="lg" variant="ghost">
-            {t`Not right now`}
+            {t`Not now`}
           </Button>
         )}
         {refusal === null ? null : <TopError>{refusal}</TopError>}

@@ -14,7 +14,6 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode, Ref } from "react";
 
-import { UnderTray } from "./band.tsx";
 import { Transcript, useShown } from "./transcript.tsx";
 import { surface } from "./tray-styles.ts";
 
@@ -23,7 +22,7 @@ import { surface } from "./tray-styles.ts";
 // is wide enough the transcript beside it, there all the time. On a phone
 // the two under each other leave neither any room (Ruben, 2026-12-17): the
 // stage has the tray, and a button on it opens the transcript under him.
-// Under the tray, as wide as it is, the box they answer in. Only the
+// At the foot of the stage, the box they answer in. Only the
 // places: whose turn it is, and what is said, is the conversation's.
 
 /** From this wide the transcript stands beside the stage. */
@@ -32,12 +31,14 @@ const beside = "@media (min-width: 64rem)";
 const low = "@container interview (max-height: 47.5rem)";
 
 const one = "minmax(0, 1fr)";
-const two = "minmax(0, 1fr) minmax(0, 23rem)";
+// Keep space for the mic and type button even on a phone turned sideways.
+const two = "minmax(0, 1fr) minmax(0, min(23rem, 48%))";
 /** Stephen, as large as the stage has room for when it has the tray's whole height. */
 const large = "min(15rem, 26cqh)";
 
 const styles = stylex.create({
   room: {
+    position: "relative",
     display: "grid",
     gridTemplateColumns: {
       default: one,
@@ -54,9 +55,12 @@ const styles = stylex.create({
   // On a phone with the transcript open: a low stage, and the lines under it.
   roomOpen: {
     gridTemplateRows: {
-      default: "9rem minmax(0, 1fr)",
+      default: "9rem minmax(0, 1fr) auto",
       [beside]: one,
-      [low]: { default: "8rem minmax(0, 1fr)", [media.sm]: one },
+      [low]: {
+        default: "min(8rem, 34cqh) minmax(0, 1fr) auto",
+        [media.sm]: one,
+      },
     },
     "--him": {
       default: "7rem",
@@ -65,7 +69,27 @@ const styles = stylex.create({
     },
   },
   // Stephen in its middle, and what he hears them say at its foot (heard.tsx).
-  stage: {
+  stage: { display: "flex", flexDirection: "column", minHeight: 0 },
+  // With the transcript underneath him, let the same editor take the last grid row.
+  stacked: {
+    display: {
+      default: "contents",
+      [beside]: "flex",
+      [low]: { default: "contents", [media.sm]: "flex" },
+    },
+  },
+  dock: {
+    gridRow: 3,
+    flexShrink: 0,
+    paddingInline: space["4"],
+    paddingBlockEnd: { default: 0, [media.sm]: space["4"] },
+  },
+  center: {
+    flexGrow: 1,
+    paddingBlockStart: {
+      default: 0,
+      [media.sm]: "min(4rem, max(0px, 100cqh - 43rem))",
+    },
     position: "relative",
     display: "flex",
     flexDirection: "column",
@@ -148,6 +172,7 @@ const styles = stylex.create({
     },
   },
   transcript: {
+    overflow: "hidden",
     borderBlockStartWidth: size.hairline,
     flexDirection: "column",
     minHeight: 0,
@@ -197,6 +222,7 @@ const Asked = ({
 
 /** The blocks: the stage, and the transcript beside it, or under it once opened on a phone. */
 export const TalkRoom = ({
+  box,
   lines,
   onEdit,
   onRemove,
@@ -207,6 +233,7 @@ export const TalkRoom = ({
   heard = null,
   children,
 }: {
+  box: ReactNode;
   lines: InterviewLine[];
   onEdit: (at: number, text: string) => void;
   onRemove: (at: number) => void;
@@ -228,44 +255,48 @@ export const TalkRoom = ({
   const [open, setOpen] = useState(false);
   const asking = typing && !open;
   return (
-    <div {...stylex.props(styles.room, open && styles.roomOpen)}>
+    <div
+      data-talk-room=""
+      {...stylex.props(styles.room, open && styles.roomOpen)}
+    >
       <div
-        data-stephen-room=""
-        {...stylex.props(
-          surface.block,
-          styles.stage,
-          asking && styles.stageAsking
-        )}
+        {...stylex.props(surface.block, styles.stage, open && styles.stacked)}
       >
-        <div {...stylex.props(styles.top)}>
-          {/* Its own box, so the guide's light can find it (guide.tsx). */}
-          <span
-            data-guide="transcript"
-            {...stylex.props(styles.button, styles.stackedOnly)}
-          >
-            <Button
-              aria-expanded={open}
-              aria-label={t`Transcript`}
-              onClick={() => {
-                setOpen(!open);
-              }}
-              // Open, it is only the way to close it: beside him there is no room for its name.
-              size={open ? "icon-sm" : "sm"}
-              variant="ghost"
+        <div
+          data-stephen-room=""
+          {...stylex.props(styles.center, asking && styles.stageAsking)}
+        >
+          <div {...stylex.props(styles.top)}>
+            {/* Its own box, so the guide's light can find it (guide.tsx). */}
+            <span
+              data-guide="transcript"
+              {...stylex.props(styles.button, styles.stackedOnly)}
             >
-              <Icon icon={open ? XIcon : MessageSquareIcon} />
-              {open ? null : t`Transcript`}
-            </Button>
-          </span>
-          <div {...stylex.props(styles.clock)}>{clock}</div>
+              <Button
+                aria-expanded={open}
+                aria-label={t`Transcript`}
+                onClick={() => {
+                  setOpen(!open);
+                }}
+                // Open, it is only the way to close it: beside him there is no room for its name.
+                size={open ? "icon-sm" : "sm"}
+                variant="ghost"
+              >
+                <Icon icon={open ? XIcon : MessageSquareIcon} />
+                {open ? null : t`Transcript`}
+              </Button>
+            </span>
+            <div {...stylex.props(styles.clock)}>{clock}</div>
+          </div>
+          <div {...stylex.props(styles.him, open && styles.himOpen)}>
+            {children}
+          </div>
+          {asking ? <Asked lines={lines} lit={lit} paused={paused} /> : null}
+          <div {...stylex.props(styles.heard, open && styles.heardOpen)}>
+            {heard}
+          </div>
         </div>
-        <div {...stylex.props(styles.him, open && styles.himOpen)}>
-          {children}
-        </div>
-        {asking ? <Asked lines={lines} lit={lit} paused={paused} /> : null}
-        <div {...stylex.props(styles.heard, open && styles.heardOpen)}>
-          {heard}
-        </div>
+        <div {...stylex.props(styles.dock)}>{box}</div>
       </div>
       <div
         // Its own box, so the guide's light can find it (guide.tsx).
@@ -291,7 +322,7 @@ export const TalkRoom = ({
   );
 };
 
-/** Under the tray, what they answer in; nothing while paused, its place kept as it was. */
+/** At the foot, what they answer in; nothing while paused, its place kept as it was. */
 export const TalkBox = ({
   ref,
   height,
@@ -302,12 +333,10 @@ export const TalkBox = ({
   height: number | null;
   children: ReactNode;
 }) => (
-  <UnderTray>
-    <div
-      ref={ref}
-      {...stylex.props(styles.box, height !== null && styles.boxHeld(height))}
-    >
-      {children}
-    </div>
-  </UnderTray>
+  <div
+    ref={ref}
+    {...stylex.props(styles.box, height !== null && styles.boxHeld(height))}
+  >
+    {children}
+  </div>
 );

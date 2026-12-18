@@ -98,7 +98,7 @@ test("a lead has their interview about their team, agrees to its summary, and th
   await installReadingClock(page);
   await page.goto(interviewPagePath);
   await page.getByRole("button", { name: "English" }).click();
-  await page.getByRole("button", { name: "Let’s start" }).click();
+  await page.getByRole("button", { name: "Let’s begin" }).click();
   await page.getByRole("button", { name: "Type instead" }).click();
   // He asks about the team; the lead answers, and agrees to his summary.
   await throughTheGuide(page, {

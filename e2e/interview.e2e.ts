@@ -132,10 +132,56 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   await expect(
     page.getByRole("heading", { name: /^Hi Noor, got a few minutes/u })
   ).toBeVisible();
-  await page.getByRole("button", { name: "Let’s start" }).click();
+  const privacy = page.getByRole("button", { name: "what happens to them" });
+  await expect(privacy).toBeInViewport();
+  expect(
+    await privacy.evaluate((button) => {
+      const line = button.parentElement;
+      if (!line) {
+        return null;
+      }
+      const rect = line.getBoundingClientRect();
+      const style = getComputedStyle(line);
+      const padding = Number(style.paddingBottom.slice(0, -2));
+      return {
+        bottom: Math.round(innerHeight - rect.bottom + padding),
+        lines: Math.round(
+          (rect.height - padding) / Number(style.lineHeight.slice(0, -2))
+        ),
+      };
+    })
+  ).toStrictEqual({ bottom: 20, lines: 1 });
+  await page.getByRole("button", { name: "Let’s begin" }).click();
 
   // The guide shows the way round; they choose to type, read it through,
   // and say they're ready.
+  const answerBox = page.locator('[data-guide="answer"] form');
+  await expect(answerBox).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        await answerBox.evaluate((form) => {
+          const card = form
+            .closest("[data-talk-room]")
+            ?.firstElementChild?.getBoundingClientRect();
+          const wave = form.querySelector("canvas")?.getBoundingClientRect();
+          const mic = form
+            .querySelector('[data-guide="mute"]')
+            ?.getBoundingClientRect();
+          const box = form.getBoundingClientRect();
+          return (
+            card &&
+            wave &&
+            mic &&
+            box.left > card.left &&
+            box.right < card.right &&
+            box.bottom < card.bottom &&
+            wave.width > 0 &&
+            wave.right < mic.left
+          );
+        })
+    )
+    .toBe(true);
   await page.getByRole("button", { name: "Type instead" }).click();
   // He asks, in the transcript beside him; they answer by typing, and what he
   // wrote down is marked in their words.
@@ -155,6 +201,15 @@ test("someone has their interview typed, stops for now and carries on, puts the 
     "send it to Sam",
   ]);
 
+  await expect(
+    transcript.locator('[data-slot="message-scroller-viewport"]')
+  ).toHaveCSS("overscroll-behavior-y", "none");
+  const question = transcript.locator('[data-line-from="stephen"] p').last();
+  const reply = transcript.locator('[data-line-from="person"] p').last();
+  await expect(question).toHaveCSS("border-bottom-left-radius", "4px");
+  await expect(question).toHaveCSS("border-bottom-right-radius", "20px");
+  await expect(reply).toHaveCSS("border-bottom-right-radius", "4px");
+  await expect(reply).toHaveCSS("border-bottom-left-radius", "20px");
   // They have to go: he asks whether they are sure, and lets them go.
   await answer.fill("Sorry, I have to go now.");
   await answer.press("Enter");
@@ -293,7 +348,7 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   await installReadingClock(page);
   await page.goto(link);
   await page.getByRole("button", { name: "English" }).click();
-  await page.getByRole("button", { name: "Let’s start" }).click();
+  await page.getByRole("button", { name: "Let’s begin" }).click();
   await page.getByRole("button", { name: "Type instead" }).click();
   await throughTheGuide(page, {
     ready: page.getByRole("button", { name: "I’m ready" }),

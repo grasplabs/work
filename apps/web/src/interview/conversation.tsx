@@ -3,10 +3,10 @@ import { Icon, MicIcon, MicOffIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
-import { Actions, useShell } from "./band.tsx";
+import { Actions, UnderTray, useShell } from "./band.tsx";
 import { Composer, SaveTrouble } from "./composer.tsx";
 import { Countdown } from "./countdown.tsx";
 import { Guide } from "./guide.tsx";
@@ -22,8 +22,8 @@ import { SpokenSummary, SummaryAnswer } from "./summary.tsx";
 import { TalkBox, TalkRoom } from "./talk-room.tsx";
 
 // The conversation, after the yes: in the tray Stephen on his stage and the
-// minutes left, the transcript at its end (talk-room.tsx), under the tray
-// Damsko's PromptInput, spoken while it may be (PromptInputVoice), typed
+// minutes left, the transcript at its end (talk-room.tsx), in the card
+// the answer box, spoken while it may be, typed
 // otherwise. He is the pause himself: one press, and one more to go on.
 // What he says is read in the transcript, word by word with his voice. A screen reader is told each line of his once, whole, as it
 // rests. The engine (loop.ts, speech.ts, mic.ts) says, hears and decides
@@ -162,7 +162,7 @@ const VoiceOnlyBox = () => {
   );
 };
 
-/** The box under the tray, with what they must know about saving. */
+/** The box in the card, with what they must know about saving. */
 const AnswerBox = ({
   guiding,
   onTalk,
@@ -242,15 +242,9 @@ export const Conversation = ({
   onPause?: () => void;
 }) => {
   useShell();
-  const slot = useRef<HTMLDivElement>(null);
+
   /** How tall the box stood before the pause, so the tray over its place stays as it was. */
   const [boxHeight, setBoxHeight] = useState(0);
-  useEffect(() => {
-    const element = slot.current;
-    return paused || element === null
-      ? undefined
-      : watchHeight(element, setBoxHeight);
-  }, [paused]);
   const { lines, mode } = useProgress();
   const loop = useLoop();
   // His summary, once he begins it, has the whole tray; not while they pause in it.
@@ -258,6 +252,8 @@ export const Conversation = ({
   const { changing, change } = useSummaryAnswer(summary);
   // Its answer stands in the foot, in the box's place, unless they change something in it.
   const answering = summary !== null && !changing;
+  const slot = (element: HTMLDivElement | null) =>
+    paused || element === null ? undefined : watchHeight(element, setBoxHeight);
   // A research interview is spoken only: no box to type in.
   const research = useResearch();
   const box =
@@ -273,11 +269,17 @@ export const Conversation = ({
     );
   const typing = mode === "type";
   const clock = <Countdown left={left} />;
+  const answerBox = (
+    <TalkBox height={paused ? boxHeight : null} ref={slot}>
+      {paused || answering ? null : box}
+    </TalkBox>
+  );
   return (
     <>
       <TurnTrouble />
       {summary === null ? (
         <TalkRoom
+          box={answerBox}
           // The minutes count from his first question, not while he shows them round.
           clock={guiding ? null : clock}
           heard={paused ? null : <HeardNow />}
@@ -315,9 +317,7 @@ export const Conversation = ({
           <SummaryAnswer onChange={change} />
         </Actions>
       ) : null}
-      <TalkBox height={paused ? boxHeight : null} ref={slot}>
-        {paused || answering ? null : box}
-      </TalkBox>
+      {changing ? <UnderTray>{answerBox}</UnderTray> : null}
     </>
   );
 };
