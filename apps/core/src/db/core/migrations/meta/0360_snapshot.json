@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "fd4df6f8-068d-49f7-897b-d7928dd3406e",
+  "id": "34d4e156-6e89-447c-8397-0b5b4af87d39",
   "prevId": "147d9e87-54af-4e42-8594-9945ab62d471",
   "tables": {
     "access_revocations": {
@@ -4410,6 +4410,60 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "capture_consents": {
+      "name": "capture_consents",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "consent": {
+          "name": "consent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "capture_consents_person_idx": {
+          "name": "capture_consents_person_idx",
+          "columns": [
+            "person_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "capture_consents_connection_id_revision_pk": {
+          "columns": [
+            "connection_id",
+            "revision"
+          ],
+          "name": "capture_consents_connection_id_revision_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "capture_generations": {
       "name": "capture_generations",
       "columns": {
@@ -4448,6 +4502,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "retired_from": {
+          "name": "retired_from",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "erasing": {
           "name": "erasing",
           "type": "integer",
@@ -4458,13 +4519,6 @@
         "revision": {
           "name": "revision",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "consent": {
-          "name": "consent",
-          "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -4502,14 +4556,6 @@
           ],
           "isUnique": false,
           "where": "erasing = 1"
-        },
-        "capture_generations_revision_idx": {
-          "name": "capture_generations_revision_idx",
-          "columns": [
-            "connection_id",
-            "revision"
-          ],
-          "isUnique": false
         }
       },
       "foreignKeys": {},

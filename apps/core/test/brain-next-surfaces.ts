@@ -4586,6 +4586,17 @@ export const coreProbes = {
         )
     ),
   ],
+  // Pure: the Brain's key of a source, as its producer names it; the same
+  // for everyone.
+  sourceKeyOf: async () => [
+    await answer(
+      "a capture",
+      async () =>
+        await Promise.resolve(
+          coreBrain.sourceKeyOf({ producer: "capture", id: "probe/key" })
+        )
+    ),
+  ],
   versionRefSchema: async () => [
     await answer(
       "a version",

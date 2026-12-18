@@ -1,7 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { captureGenerations } from "./db/core/schema.ts";
+import { captureConsents, captureGenerations } from "./db/core/schema.ts";
 
 // Core's record of the captures people forgot (capture-forgetting.ts), as
 // capture and every read of a person's own store consult it: which key an
@@ -34,10 +34,23 @@ export const choiceKeyOf = (first: string, generation: number): string =>
   `${captureKeyOf(first, generation)}/chosen`;
 
 /**
+ * The key that records the retirement of the item `first` names in
+ * `generation` (capture-forgetting.ts `opened`: a generation a choice
+ * opened whose record core's database lost, recorded forgotten by the
+ * choice after it): erased in both of the Brain's stores before that
+ * generation's own key is, so a restore of core's database alone to before
+ * the retirement still tells it from a forget, whose erasure writes none.
+ * Never a source's key, as `choiceKeyOf`.
+ */
+export const retiredKeyOf = (first: string, generation: number): string =>
+  `${captureKeyOf(first, generation)}/retired`;
+
+/**
  * A connection's consent as a call through it saw it just before it was
  * sent (connection-capture.ts `captureConsentOf`): the revision of its
  * latest choice to keep a forgotten item again, and the random token that
- * choice wrote (capture-forgetting.ts `allowCapture`); 0 and "" for none.
+ * choice drew (`capture_consents`, capture-forgetting.ts `allowCapture`);
+ * 0 and "" for none.
  */
 export interface Consent {
   revision: number;
@@ -49,7 +62,7 @@ export const noChoice: Consent = { revision: 0, consent: "" };
 
 /**
  * The consent of `connectionId` now (`Consent`): its latest choice, the
- * row of the highest consent revision, in one indexed step.
+ * highest revision of its record, in one indexed step.
  */
 export const consentOf = async (
   env: Pick<Env, "DB">,
@@ -57,12 +70,12 @@ export const consentOf = async (
 ): Promise<Consent> => {
   const [row] = await drizzle(env.DB)
     .select({
-      revision: captureGenerations.revision,
-      consent: captureGenerations.consent,
+      revision: captureConsents.revision,
+      consent: captureConsents.consent,
     })
-    .from(captureGenerations)
-    .where(eq(captureGenerations.connectionId, connectionId))
-    .orderBy(desc(captureGenerations.revision))
+    .from(captureConsents)
+    .where(eq(captureConsents.connectionId, connectionId))
+    .orderBy(desc(captureConsents.revision))
     .limit(1);
   return row ?? noChoice;
 };
@@ -79,13 +92,14 @@ export const consentOf = async (
  * database lost in a restore) stays closed in the Brain, which refuses
  * the read. An item with a row is kept only if the choice that opened its
  * generation was made before the call was sent (its revision no later
- * than the one the call saw), and only while the choice the call saw is
- * still core's (its revision still holds its token): so a choice on
- * another item of the connection never costs a read under way its item,
- * while a read whose call may predate its own item's choice, or saw a
- * choice core's database lost in a restore (whose revisions then repeat,
- * and tokens never), is kept nowhere, however its hosts' clocks run. Its
- * row and the choice the call saw in one batch, each by an index.
+ * than the one the call saw), and only while the revision the call saw
+ * still holds the token it saw (`capture_consents`, never changed once
+ * written): so a choice on another item of the connection, however often
+ * made since, never costs a read under way its item, while a read whose
+ * call may predate its own item's choice, or saw a choice core's database
+ * lost in a restore (whose revisions then repeat, and tokens never), is
+ * kept nowhere, however its hosts' clocks run. Its row and the choice the
+ * call saw in one batch, each by its key.
  */
 export const captureIdAt = async (
   env: Pick<Env, "DB">,
@@ -106,15 +120,14 @@ export const captureIdAt = async (
       .from(captureGenerations)
       .where(eq(captureGenerations.sourceId, first)),
     db
-      .select({ consent: captureGenerations.consent })
-      .from(captureGenerations)
+      .select({ consent: captureConsents.consent })
+      .from(captureConsents)
       .where(
         and(
-          eq(captureGenerations.connectionId, connectionId),
-          eq(captureGenerations.revision, seen.revision)
+          eq(captureConsents.connectionId, connectionId),
+          eq(captureConsents.revision, seen.revision)
         )
-      )
-      .limit(1),
+      ),
   ]);
   if (row === undefined) {
     return first;
