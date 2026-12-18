@@ -12,9 +12,13 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { union } from "drizzle-orm/sqlite-core";
 
-import { teamsOf } from "./auth/identity.ts";
+import { memberReads, teamsOf } from "./auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
-import { audienceOf, audiencesRead } from "./connection-audiences.ts";
+import {
+  audienceOf,
+  audiencesRead,
+  sameAudience,
+} from "./connection-audiences.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import {
   apps as appsTable,
@@ -798,20 +802,6 @@ export const workflowsWithoutSources = async (
 };
 
 /**
- * When a walk of sources reads the shared connections' audiences.
- * `"beside"` connect's answer, for a check that read its reader's role
- * and teams before the walk and takes them as they were then: an
- * audience read later could meet a role already lost (a workflow
- * unshared, then a connection opened to everyone, while connect was
- * asked). `"after"` it, only for one that reads its reader's teams and
- * role again once the walk is done (`runsWithReadableSources`, through
- * brain-run-access.ts `withheldRunsOf`): an audience narrowed while
- * connect was asked then holds, and one widened meanwhile meets a role
- * read after it.
- */
-type AudienceRead = "beside" | "after";
-
-/**
  * The current sources of each starting App or workflow, including those
  * of the Apps, workflows and triggers whose data they may hold
  * (`reachedThroughCalls`), in a few queries whatever their number: those
@@ -823,8 +813,7 @@ const sourcesOfNodes = async <Node extends string>(
   apps: readonly Node[],
   /** The walk of `apps`, when the caller made it already (`holdingsOf`). */
   walked?: ReadonlyMap<Node, Reach>,
-  onFailure: OnSourceFailure | ((node: Node) => void) = "deny",
-  audienceRead: AudienceRead = "beside"
+  onFailure: OnSourceFailure | ((node: Node) => void) = "deny"
 ): Promise<Map<Node, AppSources>> => {
   const { granted, reach, outsideOf } = await sourceGrantsOf(env, apps, walked);
   const connectionIds = [
@@ -832,40 +821,30 @@ const sourcesOfNodes = async <Node extends string>(
       [...granted.values()].flatMap(({ connected }) => [...connected])
     ),
   ];
-  // Keep unrelated results visible. Workflow displays also mark affected
-  // runs as unchecked. Execution must retry the lookup.
-  const ownersAsked = async (): Promise<ConnectionOwner[]> =>
-    await connectionOwnersOf(env, connectionIds).catch((error: unknown) => {
-      if (onFailure === "retry") {
-        throw error;
-      }
-      log.warn("apps.connection_owners_failed", {
-        errorName: errorName(error),
-      });
-      if (typeof onFailure === "function") {
-        for (const [node, { connected }] of granted) {
-          if (connected.size > 0) {
-            onFailure(node);
-          }
-        }
-      }
-      return [];
-    });
-  const ownersThenAudiences = async () => {
-    const answered = await ownersAsked();
-    return [
-      answered,
-      answered.some(({ ownerUserId }) => ownerUserId === null)
-        ? await audiencesRead(drizzle(env.DB))
-        : [],
-    ] as const;
-  };
   const [owners, audiences] =
     connectionIds.length === 0
       ? [[], []]
-      : await (audienceRead === "after"
-          ? ownersThenAudiences()
-          : Promise.all([ownersAsked(), audiencesRead(drizzle(env.DB))]));
+      : await Promise.all([
+          // Keep unrelated results visible. Workflow displays also mark
+          // affected runs as unchecked. Execution must retry the lookup.
+          connectionOwnersOf(env, connectionIds).catch((error: unknown) => {
+            if (onFailure === "retry") {
+              throw error;
+            }
+            log.warn("apps.connection_owners_failed", {
+              errorName: errorName(error),
+            });
+            if (typeof onFailure === "function") {
+              for (const [node, { connected }] of granted) {
+                if (connected.size > 0) {
+                  onFailure(node);
+                }
+              }
+            }
+            return [];
+          }),
+          audiencesRead(drizzle(env.DB)),
+        ]);
   const ownerOf = new Map(owners.map((owner) => [owner.id, owner]));
   const audienceIn = new Map(
     audiences.map(({ connectionId, teamId }) => [connectionId, teamId])
@@ -1263,11 +1242,17 @@ const readableSources = async (
 };
 
 /**
- * A run's workflow and the App that started it, checked in one walk, its
- * shared connections' audiences read after connect answers. Only for a
- * caller that reads the runs' roles again after it (brain-run-access.ts
- * `withheldRunsOf`): a role read before it could meet an audience
- * widened after the role was lost.
+ * A run's workflow and the App that started it, checked in one walk, for
+ * a person's own store (brain-run-access.ts `withheldRunsOf`), which reads
+ * the runs' roles before the walk and again after it. The walk waits on
+ * connect, and what it reads is of other moments: the grants before
+ * connect is asked, the audiences beside it. So the person's teams are
+ * read beside the walk and, with the audiences, once more after connect
+ * answers, in one snapshot: a team counts only if they were in it both
+ * times, and a node with a shared connection whose audience changed
+ * meanwhile (narrowed, widened, set or taken away) is withheld. What
+ * opened while connect was asked never meets a source granted meanwhile,
+ * which the walk didn't see, and what closed meanwhile holds.
  */
 export const runsWithReadableSources = async <
   Run extends { workflowId: string; app: string | null },
@@ -1283,11 +1268,37 @@ export const runsWithReadableSources = async <
       nodes.add(appNode(app));
     }
   }
-  // The person's teams are read after the audiences (`readableSources`).
-  const readable = await readableSources(
-    env,
+  const [sources, teamsBefore] = await Promise.all([
+    sourcesOfNodes(env, [...nodes]),
+    teamsOf(env, person),
+  ]);
+  const db = drizzle(env.DB);
+  const [teamsAfter, audiences] = [...sources.values()].some(
+    (of) =>
+      of.brainTeams.length > 0 ||
+      of.connections.some(({ ownerUserId }) => ownerUserId === null)
+  )
+    ? await db.batch([memberReads(env, db, person)[1], audiencesRead(db)])
+    : [[], []];
+  const stillIn = new Set(teamsAfter.map(({ id }) => id));
+  const reader = readerOf(
     person,
-    await sourcesOfNodes(env, [...nodes], undefined, "deny", "after")
+    teamsBefore.flatMap(({ id }) => (stillIn.has(id) ? [id] : []))
+  );
+  const heldNow = new Map(
+    audiences.map(({ connectionId, teamId }) => [connectionId, teamId])
+  );
+  const readable = new Set(
+    [...sources].flatMap(([node, held]) =>
+      unreadableBy(held, reader).length === 0 &&
+      held.connections.every(
+        ({ id, ownerUserId, audience }) =>
+          ownerUserId !== null ||
+          sameAudience(audience, audienceOf(heldNow.get(id)))
+      )
+        ? [node]
+        : []
+    )
   );
   return runs.filter(
     ({ workflowId, app }) =>

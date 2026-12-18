@@ -12,7 +12,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { addSource, eraseSource, workBrain } from "../src/brain-next.ts";
+import {
+  addSource,
+  eraseSource,
+  personalSourceAccess,
+  workBrain,
+} from "../src/brain-next.ts";
 import { skillsFor } from "../src/brain-skills.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -1052,6 +1057,107 @@ describe("skill proposals", setUpTime, () => {
       reopened: [mailing.id, plain.id].toSorted(),
       unshared: [mailing.id],
       removed: [],
+    });
+  });
+
+  it("neither drafts from nor adds a proposal whose source is narrowed while connect names its owner", async () => {
+    const name = `weekly-report-${unique()}`;
+    await draftingProvider(name);
+    const [builder, admin, ada] = await Promise.all([
+      person("builder"),
+      person("admin"),
+      person("user"),
+    ]);
+    const workflow = await workflowOf(builder.by, [ada.userId]);
+    const ids = await runs(ada.by, workflow.id, 5);
+    const mail = await appConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    await storedGrant(
+      { type: "workflow", id: workflow.id },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    const [proposal] = await proposedFrom(ada.api, workflow.id);
+    const gate = { failing: false, armed: false, held: false, released: false };
+    /** `act`, while its next lookup of owners waits and the mail is closed to everyone. */
+    const narrowedDuring = async <T>(act: () => Promise<T>): Promise<T> => {
+      Object.assign(gate, { armed: true, held: false, released: false });
+      const acting = act();
+      await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+      await chooseAudience(admin.api, mail.id, { kind: "nobody" });
+      gate.released = true;
+      const done = await acting;
+      await chooseAudience(admin.api, mail.id, { kind: "everyone" });
+      return done;
+    };
+    // Her own store asks connect through the gate when it checks the runs
+    // again: just before it asks the model for a draft, and as it saves a
+    // proposal as her skill, after core decided it.
+    const store = ownStore(ada.userId);
+    await runInDurableObject(store, (instance) => {
+      Reflect.set(
+        objectIn(instance),
+        "personalAccess",
+        personalSourceAccess(connectGated(gate))
+      );
+    });
+    /** How many times her store asks the model for a draft under `key`. */
+    const draftsSent = async (key: string): Promise<number> => {
+      await store.proposeSkill({
+        person: ada.userId,
+        key,
+        about: workflow.name,
+        subject: `${workflow.id}@1`,
+      });
+      let sent = 0;
+      await store.work({
+        at: new Date(),
+        ask: async () => {
+          sent += 1;
+          return await Promise.resolve({
+            kind: "answer",
+            text: "NO_SKILL",
+            model: "test/model",
+          });
+        },
+        embedders: {
+          model: null,
+          embed: async () => await Promise.resolve({ kind: "unavailable" }),
+        },
+        handOvers: {
+          handOver: async (sources) =>
+            await Promise.resolve(
+              sources.map(() => ({ kind: "nothing" as const }))
+            ),
+        },
+        contextTokens: null,
+        proposalSources: async () =>
+          await Promise.resolve(ids.map((id) => `run:${id}`)),
+      });
+      return sent;
+    };
+    const drafting = await narrowedDuring(
+      async () => await draftsSent("c".repeat(64))
+    );
+    const adding = await narrowedDuring(
+      async () =>
+        await outcome(acceptProposal(env, identityOf(ada.by), proposal?.key))
+    );
+    // Open all along: drafted, and still proposed.
+    const open = await draftsSent("d".repeat(64));
+    const listed = await proposedFrom(ada.api, workflow.id);
+    expect({
+      drafting,
+      adding,
+      open,
+      listed: listed.map(({ key }) => key),
+    }).toStrictEqual({
+      drafting: 0,
+      adding: "skills.not_found",
+      open: 1,
+      listed: [proposal?.key],
     });
   });
 });

@@ -163,10 +163,9 @@ export const withheldRunsOf = async (
   if (readable.length === 0) {
     return asked;
   }
-  // The walk of the sources waits on other reads (connect's owners, the
-  // person's teams) and reads the audiences only after connect answers:
-  // a role or retention lost meanwhile would otherwise pass, beside an
-  // audience widened after it. Their statement, again, decides last.
+  // The walk of the sources waits on connect (its teams and audiences are
+  // read beside it and again after it): a role or retention lost meanwhile
+  // would otherwise pass. Their statement, again, decides last.
   const held = await candidatesFor(
     env,
     personId,

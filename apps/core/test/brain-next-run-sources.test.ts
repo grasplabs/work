@@ -4,6 +4,7 @@ import {
 } from "@grasp-os/brain-next/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { AuditFilter } from "@grasp-os/shared/audit-log";
+import type { ConnectionAudience } from "@grasp-os/shared/connect";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
@@ -1952,6 +1953,91 @@ describe("a person's run results as their own store serves them", () => {
       during: { result: false, withheld: "refused" },
       after: "workflow.resource_unavailable",
       both: { result: true, withheld: null },
+    });
+  });
+
+  it("withhold a result when a source she can't read is granted while connect is asked, and another opened or its team joined meanwhile", async () => {
+    const [owner, user, admin] = await Promise.all([
+      builder(),
+      builder("user"),
+      person("admin"),
+    ]);
+    const secret = word();
+    const id = await sharedWorkflow(owner, secret, user);
+    const runId = await endedRun(user, id);
+    await handOverNow();
+    const granted = async (connectionId: string, binding: string) => {
+      await storedGrant(
+        { type: "workflow", id },
+        { type: "connection", id: connectionId },
+        ["mail.search"],
+        binding
+      );
+    };
+    const opened = async (
+      connectionId: string,
+      audience: ConnectionAudience
+    ) => {
+      await setConnectionAudience(
+        env,
+        admin,
+        connectionId,
+        audience,
+        { kind: "nobody" },
+        audience
+      );
+    };
+    const read = async () =>
+      await answerOf(
+        async () =>
+          await readSourceVersionAs(env, user.userId, {
+            source: runSource(runId),
+            version: 1,
+          })
+      );
+    /** Her read, its walk of the sources held at connect while `meanwhile` runs. */
+    const readWhile = async (meanwhile: () => Promise<void>) => {
+      const gate = { armed: true, held: false, released: false };
+      await holdNextOwners(user.userId, gate);
+      const reading = read();
+      await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+      await meanwhile();
+      gate.released = true;
+      return await reading;
+    };
+    // Three sources nobody may read yet; the workflow is granted one.
+    const first = await appConnection([], mailWithSearch);
+    const second = await appConnection([], mailWithSearch);
+    const third = await appConnection([], mailWithSearch);
+    await granted(first.id, "FIRST");
+    // A second is granted, and only then the first opened to everyone:
+    // she could read the workflow's sources neither before nor after.
+    const opening = await readWhile(async () => {
+      await granted(second.id, "SECOND");
+      await opened(first.id, { kind: "everyone" });
+    });
+    // The second is opened to a team she isn't in. A third is granted,
+    // and only then does she join that team.
+    const teamId = await newTeam();
+    await opened(second.id, { kind: "team", teamId });
+    const joining = await readWhile(async () => {
+      await granted(third.id, "THIRD");
+      await joinTeam(teamId, user.userId);
+    });
+    // All three readable: her result is served.
+    await opened(third.id, { kind: "everyone" });
+    const all = await read();
+    const missing = await answerOf(
+      async () =>
+        await readSourceVersionAs(env, user.userId, {
+          source: runSource(crypto.randomUUID()),
+          version: 1,
+        })
+    );
+    expect({ opening, joining, all: all.includes(secret) }).toStrictEqual({
+      opening: missing,
+      joining: missing,
+      all: true,
     });
   });
 });
