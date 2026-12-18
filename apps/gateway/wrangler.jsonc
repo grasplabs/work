@@ -39,13 +39,18 @@
   "dispatch_namespaces": [
     { "binding": "CLIENTS", "namespace": "grasp-clients" },
   ],
-  // Cloudflare's Email Sending, from the stage's one sender alone
-  // (@grasp-os/shared/names, `platformMailSender`), its sending domain
-  // onboarded in this account.
+  // Cloudflare's Email Sending: `MAIL` is locked to the stage's one
+  // onboarding sender (@grasp-os/shared/names, `platformMailSender`);
+  // `TEAMMATE_MAIL` carries dynamically minted managed teammate addresses
+  // (`<handle>.<org>-<4digits>@<teammateMailDomainForStage>`), strictly
+  // validated per-organization and per-stage in `src/mail.ts`.
   "send_email": [
     {
       "name": "MAIL",
       "allowed_sender_addresses": ["onboarding@mail.joingrasp.app"],
+    },
+    {
+      "name": "TEAMMATE_MAIL",
     },
   ],
   // One organization's mail a minute (src/mail.ts), keyed by its id: the
@@ -139,6 +144,9 @@
         {
           "name": "MAIL",
           "allowed_sender_addresses": ["onboarding@mail.staging.joingrasp.app"],
+        },
+        {
+          "name": "TEAMMATE_MAIL",
         },
       ],
       "durable_objects": {

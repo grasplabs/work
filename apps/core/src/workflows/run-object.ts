@@ -512,7 +512,7 @@ export class WorkflowRuns extends WorkflowRun<Env> {
       await this.#independentNotified(pin, latest);
       // Core's record has the status now: a page reads it.
       tellRunFollowers(this.ctx);
-    } else if (pin?.type === "teammate") {
+    } else if (pin?.type === "teammate" && pin.kind === "follow_up") {
       await projectTeammateFollowUp(
         this.env,
         latest.instanceId,

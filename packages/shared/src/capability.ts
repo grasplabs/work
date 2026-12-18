@@ -95,6 +95,11 @@ export const capabilityDecisionSchema = z.discriminatedUnion("kind", [
     choice: z.enum(["happened", "not_happened"]),
     claimedAt: z.int().nonnegative(),
   }),
+  z.strictObject({
+    kind: z.literal("approve_proposal"),
+    proposalId: identifierSchema,
+    approvedBy: identifierSchema,
+  }),
 ]);
 export type CapabilityDecision = z.infer<typeof capabilityDecisionSchema>;
 

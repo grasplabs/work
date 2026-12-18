@@ -102,10 +102,11 @@ export interface ExecutionEnvelopeInput {
   /** Optional workflow task instruction when invoked from a workflow step. */
   readonly taskInstruction?: string;
   /**
-   * Optional set of connection IDs the calling workflow also holds permission
-   * for: enforces strict permission intersection on workflow -> teammate calls.
+   * Optional map of `(connectionId -> allowed actions)` the calling workflow
+   * also holds permission for: enforces strict action-level permission
+   * intersection on workflow -> teammate calls.
    */
-  readonly allowedConnectionIds?: ReadonlySet<string>;
+  readonly allowedConnectionActions?: ReadonlyMap<string, ReadonlySet<string>>;
   /** Clock override for deterministic tests. */
   readonly now?: Date;
 }
@@ -329,7 +330,9 @@ const readCalendarBusySpans = async (
 /**
  * Reads free calendar slots strictly from calendar connections explicitly
  * granted to this Teammate principal (`subjectType: "agent"`, `subjectId: tm_*`).
- * Fails CLOSED: if ANY granted calendar fails to read or truncates, returns
+ * Fails CLOSED: if ANY configured/granted calendar connection is ungranted,
+ * inactive, non-native, missing the calendar read action (including in a
+ * workflow's intersected action set), fails to read, or truncates, returns
  * ZERO slots so an unread busy calendar is never mistaken for free time!
  */
 export const readGrantedCalendarSlots = async (
@@ -337,10 +340,11 @@ export const readGrantedCalendarSlots = async (
   input: ExecutionEnvelopeInput,
   now: Date
 ): Promise<ProposedCalendarSlot[]> => {
-  const { teammate, latestMessage, taskInstruction, allowedConnectionIds } =
+  const { teammate, latestMessage, taskInstruction, allowedConnectionActions } =
     input;
+  const configuredIds = [...new Set(teammate.calendarConnectionIds)];
   if (
-    teammate.calendarConnectionIds.length === 0 ||
+    configuredIds.length === 0 ||
     !needsCalendarCheck(
       latestMessage.subject,
       latestMessage.body,
@@ -350,23 +354,18 @@ export const readGrantedCalendarSlots = async (
     return [];
   }
 
-  const candidateIds = teammate.calendarConnectionIds.filter(
-    (id) => allowedConnectionIds === undefined || allowedConnectionIds.has(id)
-  );
-  if (candidateIds.length === 0) {
-    return [];
-  }
-
   const grantByConnection = await loadTeammateCalendarGrants(
     env,
     teammate.id,
-    candidateIds
+    configuredIds
   );
-  if (grantByConnection.size === 0) {
+  // Fail closed if ANY configured calendar lacks an active teammate grant.
+  if (grantByConnection.size < configuredIds.length) {
     return [];
   }
 
-  const owners = await connectionOwnersOf(env, [...grantByConnection.keys()]);
+  const owners = await connectionOwnersOf(env, configuredIds);
+  const ownerById = new Map(owners.map((owner) => [owner.id, owner]));
   const timeZone = await organizationTimeZone(env.DB);
   const from = now;
   const until = new Date(now.getTime() + offerWindow.ahead);
@@ -374,13 +373,15 @@ export const readGrantedCalendarSlots = async (
   let primaryConnectionId: ConnectionId | undefined;
 
   try {
-    for (const owner of owners) {
+    for (const connectionId of configuredIds) {
+      const owner = ownerById.get(connectionId);
       if (
+        owner === undefined ||
         owner.status !== "active" ||
         owner.source !== "native" ||
         (owner.provider !== "google" && owner.provider !== "microsoft")
       ) {
-        continue;
+        return [];
       }
       const grant = grantByConnection.get(owner.id);
       const action =
@@ -388,7 +389,13 @@ export const readGrantedCalendarSlots = async (
           ? "calendar.calendars.primary.events.list"
           : "me.calendarView.list";
       if (grant === undefined || !grant.actions.includes(action)) {
-        continue;
+        return [];
+      }
+      if (
+        allowedConnectionActions !== undefined &&
+        allowedConnectionActions.get(owner.id)?.has(action) !== true
+      ) {
+        return [];
       }
       primaryConnectionId ??= connectionIdSchema.parse(owner.id);
       // oxlint-disable-next-line no-await-in-loop -- sequential granted calendar reads
@@ -655,6 +662,42 @@ const parseCitedRef = (
   return parsed.success ? parsed.data : null;
 };
 
+const verifyPlaybookVersion = async (
+  env: Env,
+  teammateId: TeammateId,
+  expectedVersion: number,
+  playbookOverride: { readonly version: number } | null | undefined
+): Promise<{ ok: true } | { ok: false; reason: string }> => {
+  const playbook =
+    playbookOverride === undefined
+      ? await readTeammatePlaybook(env, teammateId)
+      : playbookOverride;
+  if (playbook === null) {
+    return { ok: false, reason: "playbook_missing" };
+  }
+  if (expectedVersion > 0 && playbook.version !== expectedVersion) {
+    return { ok: false, reason: "playbook_version_changed" };
+  }
+  return { ok: true };
+};
+
+const citedVersionRefsOf = (
+  citedFacts: TeammateDraftEvidence["citedFacts"]
+): PinnedVersionRef[] => {
+  const uniqueRefs = new Map<string, PinnedVersionRef>();
+  for (const fact of citedFacts) {
+    if (fact.source === "brain:memory" || fact.version <= 0) {
+      continue;
+    }
+    const ref = parseCitedRef(fact.source, fact.version);
+    if (ref !== null) {
+      const key = `${ref.source.producer}:${ref.source.id}:${String(ref.version)}`;
+      uniqueRefs.set(key, ref);
+    }
+  }
+  return [...uniqueRefs.values()];
+};
+
 /**
  * Re-verifies evidence dependencies before sending an outbound message:
  * - External disclosure policy still allows sending to external recipients.
@@ -673,47 +716,45 @@ export const verifyEvidenceBeforeSend = async (
   options?: {
     readonly playbookOverride?: { readonly version: number } | null;
     readonly requireUncontested?: boolean;
+    /**
+     * Whether to fail if the playbook version changed since drafting (default `true`).
+     * Set `false` for human-approved dispatches where the sponsor already reviewed
+     * and approved the exact outbound message text.
+     */
+    readonly checkPlaybookVersion?: boolean;
+    /** Live external-recipient classification re-checked at approval/send time. */
+    readonly externalRecipient?: boolean;
   }
 ): Promise<{ ok: true } | { ok: false; reason: string }> => {
-  if (
-    evidence.externalRecipient &&
-    teammate.externalDisclosurePolicy === "never_external"
-  ) {
+  const isExternal = options?.externalRecipient ?? evidence.externalRecipient;
+  if (isExternal && teammate.externalDisclosurePolicy === "never_external") {
     return { ok: false, reason: "external_disclosure_blocked" };
   }
-  if (options?.requireUncontested === true && evidence.hasContestedFacts) {
-    return { ok: false, reason: "contested_fact" };
-  }
-
-  const playbook =
-    options?.playbookOverride === undefined
-      ? await readTeammatePlaybook(env, teammate.id)
-      : options.playbookOverride;
-  if (playbook === null) {
-    return { ok: false, reason: "playbook_missing" };
-  }
-  if (
-    evidence.playbookVersion > 0 &&
-    playbook.version !== evidence.playbookVersion
-  ) {
-    return { ok: false, reason: "playbook_version_changed" };
-  }
-
-  const uniqueRefs = new Map<string, PinnedVersionRef>();
-  for (const fact of evidence.citedFacts) {
-    if (fact.source === "brain:memory" || fact.version <= 0) {
-      continue;
+  if (options?.requireUncontested === true) {
+    if (evidence.hasContestedFacts) {
+      return { ok: false, reason: "contested_fact" };
     }
-    const ref = parseCitedRef(fact.source, fact.version);
-    if (ref !== null) {
-      const key = `${ref.source.producer}:${ref.source.id}:${String(ref.version)}`;
-      uniqueRefs.set(key, ref);
+    if (isExternal && teammate.externalDisclosurePolicy === "confirm_each") {
+      return { ok: false, reason: "external_disclosure_blocked" };
     }
   }
-  if (uniqueRefs.size === 0) {
+
+  if (options?.checkPlaybookVersion !== false) {
+    const playbookCheck = await verifyPlaybookVersion(
+      env,
+      teammate.id,
+      evidence.playbookVersion,
+      options?.playbookOverride
+    );
+    if (!playbookCheck.ok) {
+      return playbookCheck;
+    }
+  }
+
+  const refs = citedVersionRefsOf(evidence.citedFacts);
+  if (refs.length === 0) {
     return { ok: true };
   }
-  const refs = [...uniqueRefs.values()];
   const readable = await readableVersionsAs(env, teammate.sponsor, refs, {
     reach: "company",
   });

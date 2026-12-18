@@ -67,7 +67,8 @@ export const reauthorizedCapability = async (
   // Recording that it happened closes the call and can never send it.
   if (
     call.context.type === "chat" &&
-    (decision.kind === "confirm" || decision.choice === "not_happened")
+    (decision.kind === "confirm" ||
+      (decision.kind === "resolve" && decision.choice === "not_happened"))
   ) {
     // Connect keys a chat call by its chat and pending action ID. A
     // resolution must use that same evidence after the wait is gone.

@@ -563,11 +563,58 @@ describe("platform names", () => {
         gatewayFile,
         sending([staging], [production])
       ),
+      restrictedTeammate: platformNameErrors(
+        gatewayFile,
+        JSON.stringify({
+          ...JSON.parse(gateway()),
+          send_email: [
+            { name: "MAIL", allowed_sender_addresses: [production] },
+            { name: "TEAMMATE_MAIL", allowed_sender_addresses: [production] },
+          ],
+          env: {
+            staging: {
+              name: "grasp-gateway-staging",
+              vars: { STAGE: "staging" },
+              observability: tracing(1),
+              send_email: [
+                { name: "MAIL", allowed_sender_addresses: [staging] },
+                { name: "TEAMMATE_MAIL" },
+              ],
+            },
+          },
+        })
+      ),
+      missingStagingTeammate: platformNameErrors(
+        gatewayFile,
+        JSON.stringify({
+          ...JSON.parse(gateway()),
+          send_email: [
+            { name: "MAIL", allowed_sender_addresses: [production] },
+            { name: "TEAMMATE_MAIL" },
+          ],
+          env: {
+            staging: {
+              name: "grasp-gateway-staging",
+              vars: { STAGE: "staging" },
+              observability: tracing(1),
+              send_email: [
+                { name: "MAIL", allowed_sender_addresses: [staging] },
+              ],
+            },
+          },
+        })
+      ),
     }).toStrictEqual({
       own: [],
       swapped: [
         `${gatewayFile}: the senders of MAIL is ["${staging}"], not ["${production}"].`,
         `${gatewayFile} (env staging): the senders of MAIL is ["${production}"], not ["${staging}"].`,
+      ],
+      restrictedTeammate: [
+        `${gatewayFile}: TEAMMATE_MAIL must not restrict allowed_sender_addresses; teammate senders are dynamic per org and checked in src/mail.ts.`,
+      ],
+      missingStagingTeammate: [
+        `${gatewayFile} (env staging): declare the send_email binding TEAMMATE_MAIL as the top level does, as an environment inherits none.`,
       ],
     });
   });

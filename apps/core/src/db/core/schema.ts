@@ -5789,6 +5789,7 @@ export const teammatePrincipals = sqliteTable(
     calendarConnectionIds: text("calendar_connection_ids")
       .notNull()
       .default("[]"),
+    look: text(),
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
   },

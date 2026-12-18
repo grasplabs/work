@@ -42,6 +42,7 @@ import type { QuotaEnv } from "./mail-quota.ts";
 interface MailEnv extends QuotaEnv {
   STAGE: string;
   MAIL: SendEmail;
+  TEAMMATE_MAIL: SendEmail;
   MAIL_LIMIT: RateLimit;
 }
 
@@ -123,7 +124,11 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
           { limit: admission.cap }
         );
       }
-      const sent = await cloudflareTransport(this.env.MAIL).send(mail);
+      // Route onboarding mail strictly through `MAIL` (locked to the stage's
+      // single onboarding address) and managed Teammate mail strictly through
+      // `TEAMMATE_MAIL` (validated above against org + stage teammate domain).
+      const binding = isTeammateSender ? this.env.TEAMMATE_MAIL : this.env.MAIL;
+      const sent = await cloudflareTransport(binding).send(mail);
       log.info("gateway.mail_sent", {
         organization,
         messageId: sent.messageId,

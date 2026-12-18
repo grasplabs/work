@@ -14,6 +14,7 @@ import { HomeAnswers } from "./home-answers.tsx";
 import type { CardAct } from "./home-card.tsx";
 import { HeldWriteBody } from "./home-held-write-body.tsx";
 import type { HomeItem } from "./home-items.ts";
+import { TeammateProposalBody } from "./home-teammate-body.tsx";
 import { ReasonWithDetails, useYesNo } from "./home-yes-no.tsx";
 
 // The body of something to approve: a held write (home-held-write-body.tsx),
@@ -123,6 +124,9 @@ export const HomeActionBody = ({
         subject={subject}
       />
     );
+  }
+  if (subject.kind === "teammateProposal") {
+    return <TeammateProposalBody act={act} item={item} subject={subject} />;
   }
   return null;
 };

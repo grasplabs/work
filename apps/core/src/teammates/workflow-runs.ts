@@ -14,6 +14,7 @@ import {
   teammatePrincipals,
 } from "../db/core/schema.ts";
 import { agentOffice } from "../durable-objects.ts";
+import { isErasedEmail } from "../erased-people.ts";
 import type { TeammateRunPin } from "../workflows/engine.ts";
 import { isTimeout } from "../workflows/host.ts";
 import type { RunStep } from "../workflows/host.ts";
@@ -187,7 +188,10 @@ export const runTeammateFollowUp = async (
       }
 
       const office = agentOffice(env, principal.id);
-      if (await office.isPersonErased(runRow.contact)) {
+      if (
+        (await isErasedEmail(env, runRow.contact)) ||
+        (await office.isPersonErased(runRow.contact))
+      ) {
         await db
           .update(teammateFollowUpRuns)
           .set({

@@ -91,7 +91,7 @@ export interface PinnedCandidateRun {
  */
 export interface TeammateRunPin {
   principal: TeammateId;
-  kind: "follow_up";
+  kind: "follow_up" | "workflow_step";
   generation: number;
 }
 
@@ -156,7 +156,7 @@ const pinSchema = z.union([
     .tuple([
       z.literal("teammate"),
       teammateIdSchema,
-      z.literal("follow_up"),
+      z.enum(["follow_up", "workflow_step"]),
       z.int().positive(),
     ])
     .transform(([, principal, kind, generation]): RunPin => ({

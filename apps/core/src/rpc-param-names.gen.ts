@@ -530,6 +530,7 @@ export const rpcParamNames: ParamNames = {
     "promoteTrust": ["teammateId"],
     "proposal": ["teammateId","proposalId"],
     "reconcileUnknownOutcome": ["input"],
+    "redraftProposal": ["input"],
     "rehearseShadow": ["input"],
     "resume": ["teammateId"],
     "retryProposal": ["input"],

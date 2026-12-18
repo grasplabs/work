@@ -166,8 +166,8 @@ interface ErasureStep {
    * that fails marks nothing.
    */
   readonly erase: (env: Env, userId: string) => Promise<void>;
-  /** An area it runs only once complete: one still pending holds it, as a wait, nothing failed. */
-  readonly after?: ErasureAreaName;
+  /** Area(s) it runs only once complete: any still pending holds it, as a wait, nothing failed. */
+  readonly after?: ErasureAreaName | readonly ErasureAreaName[];
 }
 
 /** Where one area of a person's erasure stands, as its schema stores it. */
@@ -232,9 +232,9 @@ const erasedEmail = (userId: string): string =>
 const identity: ErasureStep = {
   area: "identity",
   // Their address is what the Brain's erasure of what it derived about
-  // them goes by (`brainShared`): it stays until that is done, so a try of
-  // it again never runs without it.
-  after: "brain_shared",
+  // them (`brainShared`) AND autonomous Teammate erasure (`teammates`) go by:
+  // it stays until both are complete, so a retry of either never runs without it.
+  after: ["brain_shared", "teammates"],
   erase: async (env, userId) => {
     const db = drizzle(env.DB);
     const [held, [user], signedInAs] = await db.batch([
@@ -441,103 +441,153 @@ const brainShared: ErasureStep = {
  * removes their pending sponsor proposals, and erases/tombstones the person
  * inside every non-erased AgentOffice DO before `identity` clears `users.email`.
  */
+const pauseSponsoredTeammateForErasure = async (
+  env: Env,
+  teammateId: string,
+  userId: string,
+  actor: AuditActor,
+  requestedBy: string | undefined,
+  now: Date
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const principalId = teammateIdSchema.parse(teammateId);
+  let fencedGeneration: number | null = null;
+  let settled = false;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- CAS retry per Teammate
+    const latest = await db
+      .select({
+        status: teammatePrincipals.status,
+        generation: teammatePrincipals.generation,
+        sponsor: teammatePrincipals.sponsor,
+      })
+      .from(teammatePrincipals)
+      .where(eq(teammatePrincipals.id, teammateId))
+      .get();
+    if (
+      latest === undefined ||
+      latest.status === "erased" ||
+      latest.sponsor !== userId
+    ) {
+      settled = true;
+      break;
+    }
+    const nextGeneration = latest.generation + 1;
+    // oxlint-disable-next-line no-await-in-loop -- CAS update with requesting admin actor
+    const [result] = await auditedBatch(env, db, [
+      db
+        .update(teammatePrincipals)
+        .set({
+          status: "paused",
+          trustMode: "asks_first",
+          generation: nextGeneration,
+          cleanApprovals: 0,
+          recentRejections: 0,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(teammatePrincipals.id, teammateId),
+            eq(teammatePrincipals.generation, latest.generation),
+            eq(teammatePrincipals.sponsor, userId),
+            ne(teammatePrincipals.status, "erased")
+          )
+        ),
+      outboxedIfChanged(db, {
+        actor,
+        action: "teammate.paused",
+        target: { type: "teammate", id: teammateId },
+        detail: {
+          generation: nextGeneration,
+          reason: "sponsor_erased",
+        },
+      }),
+    ]);
+    if (result.meta.changes === 1) {
+      fencedGeneration = nextGeneration;
+      settled = true;
+      break;
+    }
+  }
+  if (!settled) {
+    throw new Error(
+      `Failed to pause and fence teammate ${teammateId} after CAS retries during person erasure`
+    );
+  }
+  if (fencedGeneration !== null) {
+    await agentOffice(env, teammateId).advanceGeneration(
+      principalId,
+      fencedGeneration,
+      "sponsor_erased",
+      requestedBy
+    );
+    await propagateConnectFence(env, principalId, fencedGeneration);
+  }
+};
+
 const teammates: ErasureStep = {
   area: "teammates",
   erase: async (env, userId) => {
     const db = drizzle(env.DB);
-    const [person] = await db
-      .select({ email: users.email })
-      .from(users)
-      .where(eq(users.id, userId));
+    const [[erasure], [person], activeTeammates] = await db.batch([
+      db
+        .select({ requestedBy: personErasures.requestedBy })
+        .from(personErasures)
+        .where(eq(personErasures.userId, userId)),
+      db.select({ email: users.email }).from(users).where(eq(users.id, userId)),
+      db
+        .select({
+          id: teammatePrincipals.id,
+          sponsor: teammatePrincipals.sponsor,
+          generation: teammatePrincipals.generation,
+        })
+        .from(teammatePrincipals)
+        .where(ne(teammatePrincipals.status, "erased")),
+    ]);
     const email =
       person?.email !== undefined && !person.email.startsWith("erased-")
         ? person.email.toLowerCase()
         : null;
-    const activeTeammates = await db
-      .select({
-        id: teammatePrincipals.id,
-        sponsor: teammatePrincipals.sponsor,
-        generation: teammatePrincipals.generation,
-      })
-      .from(teammatePrincipals)
-      .where(ne(teammatePrincipals.status, "erased"));
+    const actor: AuditActor =
+      erasure === undefined
+        ? { type: "system" }
+        : await requesterOf(env, erasure);
 
     const now = new Date();
     const erasedProposalIds: string[] = [];
+    const cleanupByOffice: { id: string; proposalIds: string[] }[] = [];
     const sponsoredPrincipalIds: string[] = [];
 
     for (const tm of activeTeammates) {
-      const principalId = teammateIdSchema.parse(tm.id);
       if (tm.sponsor === userId) {
         sponsoredPrincipalIds.push(tm.id);
-        // CAS retry loop: ensure generation is actually bumped before fencing DO/Connect.
-        let fencedGeneration: number | null = null;
-        for (let attempt = 0; attempt < 5; attempt += 1) {
-          // oxlint-disable-next-line no-await-in-loop -- CAS retry per Teammate
-          const latest = await db
-            .select({
-              status: teammatePrincipals.status,
-              generation: teammatePrincipals.generation,
-              sponsor: teammatePrincipals.sponsor,
-            })
-            .from(teammatePrincipals)
-            .where(eq(teammatePrincipals.id, tm.id))
-            .get();
-          if (
-            latest === undefined ||
-            latest.status === "erased" ||
-            latest.sponsor !== userId
-          ) {
-            break;
-          }
-          const nextGeneration = latest.generation + 1;
-          // oxlint-disable-next-line no-await-in-loop -- CAS update
-          const result = await db
-            .update(teammatePrincipals)
-            .set({
-              status: "paused",
-              trustMode: "asks_first",
-              generation: nextGeneration,
-              cleanApprovals: 0,
-              recentRejections: 0,
-              updatedAt: now,
-            })
-            .where(
-              and(
-                eq(teammatePrincipals.id, tm.id),
-                eq(teammatePrincipals.generation, latest.generation),
-                eq(teammatePrincipals.sponsor, userId),
-                ne(teammatePrincipals.status, "erased")
-              )
-            );
-          if (result.meta.changes === 1) {
-            fencedGeneration = nextGeneration;
-            break;
-          }
-        }
-        if (fencedGeneration !== null) {
-          // oxlint-disable-next-line no-await-in-loop -- sequential fence propagation
-          await Promise.all([
-            agentOffice(env, tm.id).advanceGeneration(
-              principalId,
-              fencedGeneration,
-              "sponsor_erased",
-              userId
-            ),
-            propagateConnectFence(env, principalId, fencedGeneration),
-          ]);
-        }
+        // oxlint-disable-next-line no-await-in-loop -- sequential CAS fence per sponsored Teammate
+        await pauseSponsoredTeammateForErasure(
+          env,
+          tm.id,
+          userId,
+          actor,
+          erasure?.requestedBy,
+          now
+        );
       }
       // oxlint-disable-next-line no-await-in-loop -- one Teammate office at a time
       const erased = await agentOffice(env, tm.id).eraseForPerson(
         userId,
         email
       );
-      erasedProposalIds.push(...erased.erasedProposalIds);
+      if (erased.erasedProposalIds.length > 0) {
+        erasedProposalIds.push(...erased.erasedProposalIds);
+        cleanupByOffice.push({
+          id: tm.id,
+          proposalIds: erased.erasedProposalIds,
+        });
+      }
     }
 
-    // Cancel and scrub any follow-up runs addressed to the erased person's email
-    // or belonging to a Teammate they sponsored.
+    // Terminate AND remove any follow-up runs addressed to the erased person's
+    // email or belonging to a Teammate they sponsored so Workerflow PII is
+    // deleted immediately (never retained 30 days, never swallowing errors!).
     const followUpConditions: SQL[] = [];
     if (email !== null) {
       followUpConditions.push(
@@ -557,15 +607,16 @@ const teammates: ErasureStep = {
             .from(teammateFollowUpRuns)
             .where(or(...followUpConditions))
             .all();
+    const engine = runEngine(env);
     for (const run of followUpsToScrub) {
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- sequential termination
-        await runEngine(env).terminate(run.id);
-      } catch {
-        // Already ended.
-      }
+      // oxlint-disable-next-line no-await-in-loop -- sequential resumable termination + removal
+      await engine.terminate(run.id);
+      // oxlint-disable-next-line no-await-in-loop -- immediate Workerflow PII deletion
+      await engine.remove(run.id);
     }
 
+    // Delete D1 Home projections & scrub follow-ups FIRST; only acknowledge DO
+    // `office_erased_proposal_cleanup` tombstones AFTER D1 cleanup succeeds!
     await db.batch([
       db
         .delete(teammatePendingProposals)
@@ -597,8 +648,16 @@ const teammates: ErasureStep = {
               ),
           ]
         : []),
-      completed(db, userId, "teammates"),
     ]);
+
+    for (const entry of cleanupByOffice) {
+      // oxlint-disable-next-line no-await-in-loop -- ack durable cleanup tombstones after D1 delete
+      await agentOffice(env, entry.id).ackErasedProposalCleanup(
+        entry.proposalIds
+      );
+    }
+
+    await completed(db, userId, "teammates");
   },
 };
 
@@ -1285,7 +1344,13 @@ const runErasure = async (env: Env, userId: string): Promise<void> => {
       continue;
     }
     const { area } = step;
-    if (step.after !== undefined && unfinished.has(step.after)) {
+    let dependencies: readonly ErasureAreaName[] = [];
+    if (typeof step.after === "string") {
+      dependencies = [step.after];
+    } else if (step.after !== undefined) {
+      dependencies = step.after;
+    }
+    if (dependencies.some((dep) => unfinished.has(dep))) {
       unfinished.add(area);
       continue;
     }

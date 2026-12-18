@@ -317,6 +317,38 @@ const euBuckets: Partial<Record<PlatformWorker, (stage: Stage) => string>> = {
   "interview-lab": researchAudioBucketName,
 };
 
+/**
+ * Mail bindings: `TEAMMATE_MAIL` on gateway carries dynamically minted teammate
+ * addresses validated per-org and per-stage in gateway's `mail.ts`; every other
+ * `send_email` binding (`MAIL`, `RESEARCH_MAIL`) is locked to the stage's one
+ * onboarding sender alone.
+ */
+const sendEmailBindingErrors = (
+  where: string,
+  worker: PlatformWorker,
+  stage: Stage,
+  config: unknown
+): string[] => {
+  const errors: string[] = [];
+  const expectedSenders = JSON.stringify([platformMailSender(stage).address]);
+  for (const mail of list(field(config, "send_email"))) {
+    const bindingName = String(field(mail, "name"));
+    const senders = field(mail, "allowed_sender_addresses");
+    if (worker === "gateway" && bindingName === "TEAMMATE_MAIL") {
+      if (senders !== undefined) {
+        errors.push(
+          `${where}: ${bindingName} must not restrict allowed_sender_addresses; teammate senders are dynamic per org and checked in src/mail.ts.`
+        );
+      }
+    } else if (JSON.stringify(senders) !== expectedSenders) {
+      errors.push(
+        `${where}: the senders of ${bindingName} is ${JSON.stringify(senders)}, not ${expectedSenders}.`
+      );
+    }
+  }
+  return errors;
+};
+
 /** `config`'s names that aren't what @grasp-os/shared/names gives `worker` in `stage`. */
 const stageNameErrors = (
   where: string,
@@ -414,14 +446,7 @@ const stageNameErrors = (
       );
     }
   }
-  // The gateway's mail from the stage's one sender alone.
-  for (const mail of list(field(config, "send_email"))) {
-    expect(
-      `the senders of ${String(field(mail, "name"))}`,
-      JSON.stringify(field(mail, "allowed_sender_addresses")),
-      JSON.stringify([platformMailSender(stage).address])
-    );
-  }
+  errors.push(...sendEmailBindingErrors(where, worker, stage, config));
   if (worker === "admin" || worker === "deployer") {
     const vars = field(config, "vars");
     expect(
@@ -489,6 +514,7 @@ const notInStaging = (
   [
     ["durable_objects", "name", "Durable Object binding"],
     ["containers", "class_name", "container of"],
+    ["send_email", "name", "send_email binding"],
   ].flatMap(([kind = "", key = "", what = ""]) => {
     const own = bindingNamesOf(staging, kind, key);
     return bindingNamesOf(config, kind, key)

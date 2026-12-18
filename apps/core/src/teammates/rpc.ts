@@ -5,6 +5,7 @@ import type {
   DismissProposalInput,
   FollowUpRunView,
   ReconcileUnknownOutcomeInput,
+  RedraftProposalInput,
   RehearseShadowInput,
   RetryProposalInput,
   ShadowRehearsalResult,
@@ -43,6 +44,7 @@ import {
   pendingForSponsor,
   promoteTeammateTrust,
   reconcileTeammateProposal,
+  redraftTeammateProposal,
   rehearseTeammateShadow,
   resumeTeammate,
   retryTeammateProposal,
@@ -187,6 +189,15 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await withPerson(
       this.#check,
       async (person) => await retryTeammateProposal(this.#env, person, input)
+    );
+  }
+
+  async redraftProposal(
+    input: RedraftProposalInput
+  ): Promise<TeammateProposal> {
+    return await withPerson(
+      this.#check,
+      async (person) => await redraftTeammateProposal(this.#env, person, input)
     );
   }
 

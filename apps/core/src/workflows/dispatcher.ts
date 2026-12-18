@@ -1,9 +1,12 @@
+import { runIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type {
   WorkflowEvent,
   WorkflowStep,
 } from "@grasp-os/workerflow/contracts";
+import { z } from "zod";
 
 import { runTeammateFollowUp } from "../teammates/workflow-runs.ts";
+import { invokeTeammateFromWorkflow } from "../teammates/workflow-step.ts";
 import { runCandidateWorkflow } from "./candidate-runs.ts";
 import { engineCall } from "./engine-asks.ts";
 import type { RunPin } from "./engine.ts";
@@ -105,6 +108,25 @@ export interface RunMemory {
   now?: () => number;
 }
 
+const teammateWorkflowStepInputSchema = z.strictObject({
+  workflowId: workflowResourceIdSchema,
+  workflowRunId: runIdSchema,
+  task: z.string().trim().min(1).max(16_000),
+  recipient: z.email().max(254),
+  subject: z.string().trim().min(1).max(300),
+  threadId: z.string().min(1).max(256).optional(),
+  requiredGrants: z
+    .array(
+      z.strictObject({
+        connectionId: z.string().min(1).max(128),
+        action: z.string().min(1).max(256),
+      })
+    )
+    .max(20)
+    .optional(),
+  stepKey: z.string().min(1).max(128).optional(),
+});
+
 /**
  * Runs (or resumes) one activation of the run `event` names, as it is
  * pinned (engine.ts, `RunPin`).
@@ -112,7 +134,7 @@ export interface RunMemory {
 export const runPinned = async (
   env: Env,
   pin: RunPin,
-  event: Pick<WorkflowEvent, "instanceId">,
+  event: Pick<WorkflowEvent, "instanceId" | "payload">,
   engineStep: WorkflowStep,
   memory: RunMemory
 ): Promise<unknown> => {
@@ -126,6 +148,40 @@ export const runPinned = async (
     return await runCandidateWorkflow(env, pin, event.instanceId, step, memory);
   }
   if (pin.type === "teammate") {
+    if (pin.kind === "workflow_step") {
+      // A workflow invoking an autonomous Teammate step through the production
+      // dispatcher with strict permission intersection and hold-by-default.
+      const payloadInput: unknown =
+        typeof event.payload === "object" && event.payload !== null
+          ? Reflect.get(event.payload, "input")
+          : undefined;
+      const parsed = teammateWorkflowStepInputSchema.parse(payloadInput);
+      return await step.do(
+        "invoke-teammate",
+        {
+          retries: { limit: 2, delay: 2000, backoff: "exponential" },
+          timeout: 60_000,
+        },
+        async () =>
+          await invokeTeammateFromWorkflow(env, {
+            workflowId: parsed.workflowId,
+            workflowRunId: parsed.workflowRunId,
+            teammateId: pin.principal,
+            task: parsed.task,
+            recipient: parsed.recipient,
+            subject: parsed.subject,
+            ...(parsed.threadId === undefined
+              ? {}
+              : { threadId: parsed.threadId }),
+            ...(parsed.requiredGrants === undefined
+              ? {}
+              : { requiredGrants: parsed.requiredGrants }),
+            ...(parsed.stepKey === undefined
+              ? {}
+              : { stepKey: parsed.stepKey }),
+          })
+      );
+    }
     // A durable autonomous Teammate responsibility (e.g., 4-day quote follow-up).
     return await runTeammateFollowUp(env, pin, event.instanceId, step);
   }

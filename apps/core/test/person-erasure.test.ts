@@ -830,6 +830,7 @@ describe("erasing a person", () => {
         // Exactly what this erasure runs: nothing more is promised.
         areas: [
           "brain_shared",
+          "teammates",
           "identity",
           "channels",
           "connect",
@@ -846,6 +847,7 @@ describe("erasing a person", () => {
         completedAt: "string",
         areas: [
           { area: "brain_shared", state: "complete" },
+          { area: "teammates", state: "complete" },
           { area: "identity", state: "complete" },
           { area: "channels", state: "complete" },
           { area: "connect", state: "complete" },
@@ -1446,6 +1448,7 @@ describe("erasing a person", () => {
         completedAt: null,
         areas: [
           { area: "brain_shared", state: "complete" },
+          { area: "teammates", state: "complete" },
           { area: "identity", state: "pending" },
           { area: "channels", state: "complete" },
           // It keeps the connections' accounts `identity` forgets.
@@ -1465,6 +1468,7 @@ describe("erasing a person", () => {
         completed: "string",
         areas: [
           { area: "brain_shared", state: "complete" },
+          { area: "teammates", state: "complete" },
           { area: "identity", state: "complete" },
           { area: "channels", state: "complete" },
           { area: "connect", state: "complete" },

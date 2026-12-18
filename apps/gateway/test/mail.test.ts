@@ -57,11 +57,32 @@ const handed = (more: Record<string, unknown> = {}) => ({
   ...more,
 });
 
-/** Email Sending as the gateway's `MAIL` binding: what it was given, and how it answers. */
-const emailSending = (refusal?: string) => {
+/** Email Sending as a `send_email` binding: enforces optional `allowedSenderAddresses` just like Cloudflare. */
+const emailSending = (
+  refusal?: string,
+  allowedSenderAddresses?: readonly string[]
+) => {
   const given: unknown[] = [];
   const binding = {
     send: async (message: unknown) => {
+      if (allowedSenderAddresses !== undefined) {
+        const fromField: unknown =
+          typeof message === "object" && message !== null
+            ? Reflect.get(message, "from")
+            : undefined;
+        const fromEmail: unknown =
+          typeof fromField === "object" && fromField !== null
+            ? Reflect.get(fromField, "email")
+            : fromField;
+        if (
+          typeof fromEmail !== "string" ||
+          !allowedSenderAddresses.includes(fromEmail)
+        ) {
+          throw Object.assign(new Error("sender not allowed by binding"), {
+            code: "E_SENDER_NOT_VERIFIED",
+          });
+        }
+      }
       given.push(message);
       if (refusal !== undefined) {
         throw Object.assign(new Error("refused"), { code: refusal });
@@ -77,7 +98,8 @@ const mailFor = (
   props: unknown,
   binding: object,
   limiter: object = rateLimiter(100),
-  stage = "staging"
+  stage = "staging",
+  teammateBinding: object = binding
 ) => {
   const context = {
     props,
@@ -89,6 +111,7 @@ const mailFor = (
     {
       STAGE: stage,
       MAIL: binding,
+      TEAMMATE_MAIL: teammateBinding,
       MAIL_LIMIT: limiter,
       MAIL_QUOTA: env.MAIL_QUOTA,
       DURABLE_OBJECT_JURISDICTION: "none",
@@ -122,10 +145,19 @@ describe("the gateway's mail", () => {
     vi.restoreAllMocks();
   });
 
-  it("allows stage-scoped single-domain managed Teammate mail and refuses cross-org or cross-stage spoofing", async () => {
-    const { given, binding } = emailSending();
+  it("routes onboarding mail through MAIL and teammate mail through TEAMMATE_MAIL with binding-level sender restriction", async () => {
+    // MAIL is locked strictly to the stage onboarding address (matches wrangler.jsonc).
+    const onboarding = emailSending(undefined, [staging.email]);
+    const teammate = emailSending();
     // Gateway test env runs with STAGE = "staging" -> uses `graspmail-staging.com`.
-    const entrypoint = mailFor({ organization: "acme" }, binding);
+    const entrypoint = mailFor(
+      { organization: "acme" },
+      onboarding.binding,
+      rateLimiter(100),
+      "staging",
+      teammate.binding
+    );
+    await entrypoint.send(handed());
     await entrypoint.send(
       handed({
         from: { name: "Nova", email: "nova.acme-4821@graspmail-staging.com" },
@@ -137,6 +169,27 @@ describe("the gateway's mail", () => {
         },
       })
     );
+
+    // Cross-binding rejection: if TEAMMATE_MAIL were wrongly restricted to onboarding, teammate send fails.
+    const misconfigured = mailFor(
+      { organization: "acme" },
+      onboarding.binding,
+      rateLimiter(100),
+      "staging",
+      emailSending(undefined, [staging.email]).binding
+    );
+    const crossBindingRejected = await outcome(async () => {
+      await misconfigured.send(
+        handed({
+          from: {
+            name: "Nova",
+            email: "nova.acme-4821@graspmail-staging.com",
+          },
+          replyTo: "nova.acme-4821@graspmail-staging.com",
+          headers: { "Auto-Submitted": "auto-generated" },
+        })
+      );
+    });
 
     // Cross-organization spoofing (valid teammate headers, wrong org) -> E_SENDER_NOT_VERIFIED!
     const spoofedOrg = await outcome(async () => {
@@ -163,17 +216,36 @@ describe("the gateway's mail", () => {
       );
     });
 
-    expect(given[0]).toMatchObject({
+    // Real workerd binding check across exports.Mail (uses real Miniflare MAIL + TEAMMATE_MAIL).
+    const acrossTeammate = await across(
+      { organization: "acme-tm" },
+      {
+        from: {
+          name: "Nova",
+          email: "nova.acme-tm-4821@graspmail-staging.com",
+        },
+        replyTo: "nova.acme-tm-4821@graspmail-staging.com",
+        headers: { "Auto-Submitted": "auto-generated" },
+      }
+    );
+
+    expect(teammate.given[0]).toMatchObject({
       headers: { "Auto-Submitted": "auto-generated" },
     });
     expect({
-      sentCount: given.length,
+      onboardingCount: onboarding.given.length,
+      teammateCount: teammate.given.length,
+      crossBindingRejected,
       spoofedOrg,
       spoofedStage,
+      acrossTeammate,
     }).toStrictEqual({
-      sentCount: 1,
+      onboardingCount: 1,
+      teammateCount: 1,
+      crossBindingRejected: "E_SENDER_NOT_VERIFIED",
       spoofedOrg: "E_SENDER_NOT_VERIFIED",
       spoofedStage: "E_SENDER_NOT_VERIFIED",
+      acrossTeammate: "sent",
     });
   });
 

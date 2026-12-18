@@ -68,38 +68,46 @@ export const fenceAutonomous = async (
 
 /**
  * Monotonic generation fence in Connect: once generation `G` is admitted (or
- * fenced via `fenceAutonomous`) for `(principal, responsibility)`, no stale
- * activation with `generation < G` can ever execute through Connect.
+ * fenced via `fenceAutonomous`) for `(principal, responsibility)` or the
+ * wildcard `(principal, "*")`, no stale activation with `generation < G` can
+ * ever execute through Connect.
+ *
+ * Atomically enforces BOTH the wildcard fence check AND the responsibility
+ * upsert in a SINGLE SQLite statement so a concurrent `fenceAutonomous` can
+ * NEVER race between a separate read and write!
  */
 export const admitGeneration = async (
   env: Env,
   context: AutonomousContext
 ): Promise<void> => {
   const { generation, principal, responsibility } = context;
-  const db = drizzle(env.DB);
-  const globalFence = await db
-    .select({ generation: autonomousFences.generation })
-    .from(autonomousFences)
-    .where(
-      and(
-        eq(autonomousFences.principal, principal.id),
-        eq(autonomousFences.responsibility, allResponsibilities)
-      )
+  const result = await env.DB.prepare(
+    `INSERT INTO autonomous_fences (principal, responsibility, generation)
+     SELECT ?, ?, ?
+     WHERE NOT EXISTS (
+       SELECT 1 FROM autonomous_fences
+       WHERE principal = ? AND responsibility = ? AND generation > ?
+     )
+     ON CONFLICT(principal, responsibility) DO UPDATE SET
+       generation = excluded.generation
+     WHERE autonomous_fences.generation <= excluded.generation
+       AND NOT EXISTS (
+         SELECT 1 FROM autonomous_fences
+         WHERE principal = excluded.principal AND responsibility = ? AND generation > excluded.generation
+       )
+     RETURNING principal, responsibility, generation`
+  )
+    .bind(
+      principal.id,
+      responsibility,
+      generation,
+      principal.id,
+      allResponsibilities,
+      generation,
+      allResponsibilities
     )
-    .get();
-  if (globalFence !== undefined && generation < globalFence.generation) {
-    throw connectErrors.create("connect.invalid");
-  }
-  const [admitted] = await db
-    .insert(autonomousFences)
-    .values({ generation, principal: principal.id, responsibility })
-    .onConflictDoUpdate({
-      target: [autonomousFences.principal, autonomousFences.responsibility],
-      set: { generation },
-      setWhere: sql`${autonomousFences.generation} <= ${generation}`,
-    })
-    .returning();
-  if (!admitted) {
+    .first<{ principal: string; responsibility: string; generation: number }>();
+  if (result === null) {
     throw connectErrors.create("connect.invalid");
   }
 };
@@ -141,8 +149,11 @@ export const checkAutonomous = async (
       throw connectErrors.create("connect.invalid");
     }
     // Under `asks_first`, Connect never executes an autonomous write without
-    // an explicit signed human decision on the capability.
-    if (context.trust === "asks_first" && claims.decision === undefined) {
+    // an explicit signed human `approve_proposal` decision on the capability.
+    if (
+      context.trust === "asks_first" &&
+      claims.decision?.kind !== "approve_proposal"
+    ) {
       throw connectErrors.create("connect.invalid");
     }
     const digest = await proposalHash({

@@ -1,0 +1,1 @@
+ALTER TABLE `teammate_principals` ADD `look` text;

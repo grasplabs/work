@@ -60,6 +60,9 @@ export default defineProject({
                 "onboarding@mail.staging.joingrasp.app",
               ],
             },
+            {
+              name: "TEAMMATE_MAIL",
+            },
           ],
         },
       },

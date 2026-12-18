@@ -1,6 +1,7 @@
 import {
   connectionIdSchema,
   runIdSchema,
+  workflowIdSchema,
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
@@ -26,6 +27,7 @@ import {
   teammatePrincipals,
   teamMembers,
   teams,
+  users,
 } from "../src/db/core/schema.ts";
 import { agentOffice } from "../src/durable-objects.ts";
 import {
@@ -35,6 +37,7 @@ import {
   resolveEffectiveTrustMode,
 } from "../src/teammates/draft.ts";
 import { receiveTeammateEmail } from "../src/teammates/inbound-mail.ts";
+import { eraseTeammate } from "../src/teammates/service.ts";
 import {
   intersectWorkflowAndTeammatePermissions,
   invokeTeammateFromWorkflow,
@@ -75,6 +78,77 @@ const requireValue = <T>(value: T | null | undefined, label: string): T => {
     throw new Error(`Expected ${label} to be present`);
   }
   return value;
+};
+
+interface OfficeSqlStorage {
+  exec: (query: string, ...bindings: unknown[]) => void;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const getOfficeSql = (office: object): OfficeSqlStorage => {
+  const ctx: unknown = Reflect.get(objectIn(office), "ctx");
+  if (!isRecord(ctx) || !isRecord(ctx.storage) || !isRecord(ctx.storage.sql)) {
+    throw new Error("Expected ctx.storage.sql on AgentOffice");
+  }
+  const { sql } = ctx.storage;
+  const execFn = sql.exec;
+  if (typeof execFn !== "function") {
+    throw new TypeError("Expected exec function on AgentOffice sql storage");
+  }
+  return {
+    exec: (query: string, ...bindings: unknown[]) => {
+      Reflect.apply(execFn, sql, [query, ...bindings]);
+    },
+  };
+};
+
+const withFlakyPendingDb = async <T>(
+  office: object,
+  realDb: D1Database,
+  shouldFail: () => boolean,
+  run: () => Promise<T>
+): Promise<T> => {
+  const objectEnv: unknown = Reflect.get(objectIn(office), "env");
+  if (!isRecord(objectEnv)) {
+    throw new Error("Expected env on AgentOffice");
+  }
+  const previous: unknown = Reflect.get(objectEnv, "DB");
+  const failingStatement = {
+    bind: () => ({
+      run: async () =>
+        await Promise.reject(new Error("Transient D1 write blip")),
+      all: async () =>
+        await Promise.reject(new Error("Transient D1 write blip")),
+      first: async () =>
+        await Promise.reject(new Error("Transient D1 write blip")),
+      raw: async () =>
+        await Promise.reject(new Error("Transient D1 write blip")),
+    }),
+  };
+  const flakyDb = {
+    prepare: (query: string) => {
+      if (
+        shouldFail() &&
+        query.includes("teammate_pending_proposals") &&
+        query.toLowerCase().includes("insert")
+      ) {
+        return failingStatement;
+      }
+      return realDb.prepare(query);
+    },
+    batch: async (statements: D1PreparedStatement[]) =>
+      await realDb.batch(statements),
+    exec: async (query: string) => await realDb.exec(query),
+    withSession: (bookmark?: string) => realDb.withSession(bookmark),
+  };
+  Reflect.set(objectEnv, "DB", flakyDb);
+  try {
+    return await run();
+  } finally {
+    Reflect.set(objectEnv, "DB", previous);
+  }
 };
 
 /** Builds a raw RFC 5322 inbound email with Cloudflare Email Routing ARC/DMARC headers. */
@@ -1205,6 +1279,14 @@ describe("Teammates OS v2 — Hardened Core Backend", () => {
       proposalHash: item2.proposal.proposalHash,
       verdict: "approve",
     });
+    // Wait until confirmed `sent` (trust metrics count ONLY confirmed `sent`, never `approved`/`sending`!).
+    await waitFor(async () => {
+      const p = await sponsor.api.teammates.proposal(
+        teammate.id,
+        item2.proposal.id
+      );
+      return p.status === "sent" ? p : undefined;
+    });
     const afterUneditedRow = await drizzle(env.DB)
       .select({ cleanApprovals: teammatePrincipals.cleanApprovals })
       .from(teammatePrincipals)
@@ -1742,6 +1824,1019 @@ describe("Teammates OS v2 — Hardened Core Backend", () => {
         subject: "erased",
         outcome: "erased",
       },
+    });
+  });
+
+  it("11. handles playbook edit + updatePlaybook during approve, redraftProposal preserving trust promotion, and look persistence", async () => {
+    const sponsor = await signedInApi(idp, "admin");
+    const teammate = await sponsor.api.teammates.create({
+      name: "Nova Redraft",
+      handle: "nova-redraft",
+      role: "Handles quotes and tests playbook redrafting.",
+      look: { shape: "oval", hue: "amber" },
+    });
+    expect(teammate.look).toStrictEqual({ shape: "oval", hue: "amber" });
+
+    const updatedLook = await sponsor.api.teammates.update({
+      teammateId: teammate.id,
+      look: { shape: "hex", hue: "teal" },
+    });
+    expect(updatedLook.look).toStrictEqual({ shape: "hex", hue: "teal" });
+
+    const threadId = "<redraft-1@graspmail.com>";
+    await agentOffice(env, teammate.id).seedThread({
+      principal: teammate.id,
+      generation: teammate.generation,
+      threadId,
+      contact: "femke@hofstra.test",
+      subject: "Re: Playbook test",
+      initialBody: "Hi Femke, here is our pricing.",
+      fromAddress: teammate.address,
+      external: true,
+    });
+
+    // Deliver 2 inbound messages so we have 2 pending proposals at playbook v1.
+    await deliverInbound({
+      from: "femke@hofstra.test",
+      to: teammate.address,
+      subject: "Re: Playbook test",
+      body: "Question 1: what is delivery time?",
+      messageId: "<redraft-m1@hofstra.test>",
+      inReplyTo: threadId,
+    });
+    await deliverInbound({
+      from: "femke@hofstra.test",
+      to: teammate.address,
+      subject: "Re: Playbook test",
+      body: "Question 2: do you include setup?",
+      messageId: "<redraft-m2@hofstra.test>",
+      inReplyTo: threadId,
+    });
+    const pending = await sponsor.api.teammates.pendingForSponsor();
+    const p1 = requireValue(
+      pending.find((p) => p.principal === teammate.id),
+      "proposal 1"
+    );
+    const p2 = requireValue(
+      pending.find((p) => p.principal === teammate.id && p.id !== p1.id),
+      "proposal 2"
+    );
+
+    // Approve p1 WITH `updatePlaybook`:
+    // - p1 MUST still dispatch and commit `sent` (NOT fail on playbookVersion bump!)
+    // - p2 (still pending at v1) MUST fail approveProposal with `evidence_changed`.
+    await sponsor.api.teammates.approveProposal({
+      teammateId: teammate.id,
+      proposalId: p1.id,
+      generation: p1.generation,
+      revision: p1.revision,
+      proposalHash: p1.proposalHash,
+      updatePlaybook: "Always mention standard 5-business-day onboarding.",
+    });
+    const p1Settled = await waitFor(async () => {
+      const p = await sponsor.api.teammates.proposal(teammate.id, p1.id);
+      return p.status === "sent" ? p : undefined;
+    });
+
+    await expect(
+      sponsor.api.teammates.approveProposal({
+        teammateId: teammate.id,
+        proposalId: p2.id,
+        generation: p2.generation,
+        revision: p2.revision,
+        proposalHash: p2.proposalHash,
+      })
+    ).rejects.toMatchObject({ code: "teammate.evidence_changed" });
+
+    // Redraft p2 -> mints revision 2 under playbook v2 without penalizing trust!
+    const p2Redrafted = await sponsor.api.teammates.redraftProposal({
+      teammateId: teammate.id,
+      proposalId: p2.id,
+      generation: p2.generation,
+    });
+    expect({
+      revision: p2Redrafted.revision,
+      status: p2Redrafted.status,
+      playbookVersion: p2Redrafted.evidence.playbookVersion,
+    }).toStrictEqual({
+      revision: 2,
+      status: "pending",
+      playbookVersion: 2,
+    });
+
+    // Approve redrafted p2 cleanly -> succeeds and counts toward cleanApprovals (no rejection penalty!).
+    await sponsor.api.teammates.approveProposal({
+      teammateId: teammate.id,
+      proposalId: p2Redrafted.id,
+      generation: p2Redrafted.generation,
+      revision: p2Redrafted.revision,
+      proposalHash: p2Redrafted.proposalHash,
+    });
+    const p2Settled = await waitFor(async () => {
+      const p = await sponsor.api.teammates.proposal(teammate.id, p2.id);
+      return p.status === "sent" ? p : undefined;
+    });
+
+    const profileAfter = await sponsor.api.teammates.get(teammate.id);
+    expect({
+      p1Status: p1Settled.status,
+      p2Status: p2Settled.status,
+      cleanApprovals: profileAfter.trustEligibility.cleanApprovals,
+      recentRejections: profileAfter.trustEligibility.recentRejections,
+    }).toStrictEqual({
+      p1Status: "sent",
+      p2Status: "sent",
+      cleanApprovals: 2,
+      recentRejections: 0,
+    });
+  });
+
+  it("12. keeps sent status when D1 Home indexing fails post-send, heals on alarm, normalizes bare messageId, and preserves unknown_outcome across pause", async () => {
+    const sponsor = await signedInApi(idp, "admin");
+    const teammate = await sponsor.api.teammates.create({
+      name: "Nova Durable",
+      handle: "nova-durable",
+      role: "Tests post-send Home failure isolation and recovery.",
+      externalDisclosurePolicy: "known_thread_allowed",
+    });
+
+    // Promote to `does_it_then_tells_you` by seeding 3 clean sent proposals via D1 trust counters.
+    await drizzle(env.DB)
+      .update(teammatePrincipals)
+      .set({ cleanApprovals: 3, recentRejections: 0 })
+      .where(eq(teammatePrincipals.id, teammate.id));
+    await sponsor.api.teammates.promoteTrust(teammate.id);
+
+    const threadId = "<durable-1@graspmail.com>";
+    await agentOffice(env, teammate.id).seedThread({
+      principal: teammate.id,
+      generation: 1,
+      threadId,
+      contact: "femke@hofstra.test",
+      subject: "Re: Durable send",
+      initialBody: "Initial quote sent.",
+      fromAddress: teammate.address,
+      external: true,
+    });
+
+    // Simulate:
+    // 1. EMAIL.send succeeds returning a BARE messageId (no angle brackets!)
+    // 2. D1 `DB.prepare` throws ONLY on `teammate_pending_proposals` upsert right after send.
+    // Result MUST stay `sent` (NEVER `unknown_outcome`), canonicalize `<bare@graspmail.com>`,
+    // and heal on `office.alarm()`!
+    let healedProposalId = "";
+    await runInDurableObject(agentOffice(env, teammate.id), async (office) => {
+      let failPendingInsert = true;
+      await withFlakyPendingDb(
+        office,
+        env.DB,
+        () => failPendingInsert,
+        async () => {
+          await withMockEmail(
+            office,
+            async () =>
+              await Promise.resolve({
+                messageId: "bare-cf-id-42@graspmail.com",
+              }),
+            async () => {
+              const received = await office.receiveInbound({
+                id: "prop_home_blip_1",
+                principal: {
+                  id: teammate.id,
+                  name: teammate.name,
+                  handle: teammate.handle,
+                  role: teammate.role,
+                  address: teammate.address,
+                  sponsor: sponsor.userId,
+                  generation: 1,
+                  trustMode: "does_it_then_tells_you",
+                  externalDisclosurePolicy: "known_thread_allowed",
+                  playbookSkillName: teammate.playbookSkillName,
+                  playbookVersion: teammate.playbookVersion,
+                  calendarConnectionIds: [],
+                },
+                contact: "femke@hofstra.test",
+                subject: "Re: Durable send",
+                body: "Looks good, please confirm!",
+                messageId: "<femke-bare-1@hofstra.test>",
+                threadId,
+                inReplyTo: threadId,
+                badge: "outside",
+                external: true,
+              });
+              healedProposalId = requireValue(
+                received.proposal?.id,
+                "auto proposal"
+              );
+              await waitFor(() => {
+                const p = office.getProposal(healedProposalId);
+                return p !== null && p.status === "sent" ? p : undefined;
+              });
+            }
+          );
+        }
+      );
+
+      // Immediately after D1 blip: proposal is STILL `sent` with canonical `<...>` messageId,
+      // NOT downgraded to `unknown_outcome`, and Home row is not yet in D1!
+      const beforeHeal = office.getProposal(healedProposalId);
+      const beforeHomeRows = await drizzle(env.DB)
+        .select({ id: teammatePendingProposals.id })
+        .from(teammatePendingProposals)
+        .where(eq(teammatePendingProposals.id, healedProposalId))
+        .all();
+
+      // Restore D1, make `office_home_sync` row due now, and run `alarm()` -> self-heals!
+      failPendingInsert = false;
+      getOfficeSql(office).exec(
+        "UPDATE office_home_sync SET next_attempt_at = 0 WHERE proposal_id = ?",
+        healedProposalId
+      );
+      await office.alarm();
+
+      const afterHomeRows = await drizzle(env.DB)
+        .select({
+          id: teammatePendingProposals.id,
+          status: teammatePendingProposals.status,
+        })
+        .from(teammatePendingProposals)
+        .where(eq(teammatePendingProposals.id, healedProposalId))
+        .all();
+
+      expect({
+        status: beforeHeal?.status,
+        messageId: beforeHeal?.receipt?.messageId,
+        beforeHomeCount: beforeHomeRows.length,
+        afterHome: afterHomeRows,
+      }).toStrictEqual({
+        status: "sent",
+        messageId: "<bare-cf-id-42@graspmail.com>",
+        beforeHomeCount: 0,
+        afterHome: [{ id: healedProposalId, status: "sent_autonomously" }],
+      });
+    });
+
+    // Now test `unknown_outcome` surviving `pause` + reconcile("happened") recording known thread
+    // without incrementing `cleanApprovals`!
+    const unknownThread = "<first-contact-reconcile@graspmail.com>";
+    await runInDurableObject(agentOffice(env, teammate.id), async (office) => {
+      await office.createProposal({
+        id: "prop_reconcile_fc",
+        principal: {
+          id: teammate.id,
+          name: teammate.name,
+          handle: teammate.handle,
+          role: teammate.role,
+          address: teammate.address,
+          sponsor: sponsor.userId,
+          generation: 1,
+          trustMode: "asks_first",
+          externalDisclosurePolicy: "known_thread_allowed",
+          playbookSkillName: teammate.playbookSkillName,
+          playbookVersion: teammate.playbookVersion,
+          calendarConnectionIds: [],
+        },
+        requester: { type: "person", userId: sponsor.userId },
+        audience: {
+          type: "external",
+          addresses: ["pieter@client.test"],
+          policy: "known_thread_allowed",
+        },
+        threadId: unknownThread,
+        recipient: "pieter@client.test",
+        subject: "Intro quote",
+        draftBody: "Hi Pieter, sharing your quote.",
+        effectiveTrustMode: "asks_first",
+        forcedAsksFirstReason: "default_asks_first",
+        evidence: {
+          citedFacts: [],
+          hasContestedFacts: false,
+          contestedSummaries: [],
+          calendarSlots: [],
+          playbookSkillName: teammate.playbookSkillName,
+          playbookVersion: teammate.playbookVersion,
+          threadMessageCount: 0,
+          threadMessageIds: [],
+          externalRecipient: true,
+          evidenceHash: "a".repeat(64),
+        },
+      });
+      const created = requireValue(
+        office.getProposal("prop_reconcile_fc"),
+        "reconcile proposal"
+      );
+      await withMockEmail(
+        office,
+        async () =>
+          await Promise.reject(
+            Object.assign(new Error("Ambiguous 500"), {
+              code: "E_INTERNAL_SERVER_ERROR",
+            })
+          ),
+        async () => {
+          await office.approveProposal({
+            principal: {
+              id: teammate.id,
+              name: teammate.name,
+              handle: teammate.handle,
+              role: teammate.role,
+              address: teammate.address,
+              sponsor: sponsor.userId,
+              generation: 1,
+              trustMode: "asks_first",
+              externalDisclosurePolicy: "known_thread_allowed",
+              playbookSkillName: teammate.playbookSkillName,
+              playbookVersion: teammate.playbookVersion,
+              calendarConnectionIds: [],
+            },
+            proposalId: created.id,
+            generation: created.generation,
+            revision: created.revision,
+            proposalHash: created.proposalHash,
+            decidedBy: sponsor.userId,
+          });
+          await waitFor(() => {
+            const p = office.getProposal(created.id);
+            return p?.status === "unknown_outcome" ? p : undefined;
+          });
+        }
+      );
+    });
+
+    // Pause teammate -> `unknown_outcome` card MUST remain visible in `pendingForSponsor`!
+    const paused = await sponsor.api.teammates.pause(teammate.id);
+    const pendingWhilePaused = await sponsor.api.teammates.pendingForSponsor();
+    const stillVisible = pendingWhilePaused.some(
+      (item) =>
+        item.id === "prop_reconcile_fc" && item.status === "unknown_outcome"
+    );
+
+    // Reconcile as `happened`: records known thread (so Pieter's reply won't bounce!)
+    // and MUST NOT count as a clean approval!
+    await sponsor.api.teammates.reconcileUnknownOutcome({
+      teammateId: teammate.id,
+      proposalId: "prop_reconcile_fc",
+      generation: paused.generation,
+      outcome: "happened",
+    });
+    const knownAfterReconcile = await agentOffice(
+      env,
+      teammate.id
+    ).isKnownThread(unknownThread, "pieter@client.test");
+    const afterReconcileProfile = await sponsor.api.teammates.get(teammate.id);
+
+    expect({
+      stillVisibleWhilePaused: stillVisible,
+      knownAfterReconcile,
+      cleanApprovalsAfterPauseAndReconcile:
+        afterReconcileProfile.trustEligibility.cleanApprovals,
+    }).toStrictEqual({
+      stillVisibleWhilePaused: true,
+      knownAfterReconcile: true,
+      cleanApprovalsAfterPauseAndReconcile: 0,
+    });
+  });
+
+  it("13. enforces thread contact ownership on WRITE, workflow calendar action intersection + inactive calendar fail-closed, atomic 24h auto-reply cap, and production workflow dispatcher", async () => {
+    const sponsor = await signedInApi(idp, "admin");
+    const teammate = await sponsor.api.teammates.create({
+      name: "Nova Strict",
+      handle: "nova-strict",
+      role: "Tests thread ownership, calendar intersection, cap, and dispatcher.",
+      externalDisclosurePolicy: "known_thread_allowed",
+    });
+
+    const ownedThread = "<owned-by-femke@graspmail.com>";
+    await agentOffice(env, teammate.id).seedThread({
+      principal: teammate.id,
+      generation: 1,
+      threadId: ownedThread,
+      contact: "femke@hofstra.test",
+      subject: "Femke quote",
+      initialBody: "Confidential pricing for Femke.",
+      fromAddress: teammate.address,
+      external: true,
+    });
+
+    // 1. Thread ownership on WRITE: targeting Femke's threadId for a different contact MUST throw `teammate.forbidden`!
+    await expect(
+      sponsor.api.teammates.startFollowUp({
+        teammateId: teammate.id,
+        threadId: ownedThread,
+        contact: "intruder@evil.test",
+        subject: "Hijack attempt",
+        waitMs: 60_000,
+      })
+    ).rejects.toMatchObject({ code: "teammate.forbidden" });
+
+    const workflowId = workflowResourceIdSchema.parse("wf_strict_cal_1");
+    await expect(
+      invokeTeammateFromWorkflow(env, {
+        workflowId,
+        workflowRunId: runIdSchema.parse("run_hijack_1"),
+        teammateId: teammate.id,
+        task: "Reply to thread",
+        recipient: "intruder@evil.test",
+        subject: "Hijack",
+        threadId: ownedThread,
+      })
+    ).rejects.toMatchObject({ code: "teammate.forbidden" });
+
+    // Starting a second follow-up on the SAME thread cleanly supersedes the first!
+    const fu1 = await sponsor.api.teammates.startFollowUp({
+      teammateId: teammate.id,
+      threadId: ownedThread,
+      contact: "femke@hofstra.test",
+      subject: "Follow-up 1",
+      waitMs: 60_000,
+    });
+    const fu2 = await sponsor.api.teammates.startFollowUp({
+      teammateId: teammate.id,
+      threadId: ownedThread,
+      contact: "femke@hofstra.test",
+      subject: "Follow-up 2",
+      waitMs: 60_000,
+    });
+    const fu1Row = await drizzle(env.DB)
+      .select({
+        status: teammateFollowUpRuns.status,
+        outcome: teammateFollowUpRuns.outcome,
+      })
+      .from(teammateFollowUpRuns)
+      .where(eq(teammateFollowUpRuns.id, fu1.id))
+      .get();
+    expect({
+      fu1Superseded: fu1Row,
+      fu2Distinct: fu2.id !== fu1.id,
+    }).toStrictEqual({
+      fu1Superseded: { status: "terminated", outcome: "superseded" },
+      fu2Distinct: true,
+    });
+
+    // 2. Workflow calendar action intersection: sharing a NON-calendar action (`mail.messages.list`)
+    // on a connection MUST NOT authorize a calendar read (0 slots)!
+    const db = drizzle(env.DB);
+    const now = new Date();
+    const sharedConn = connectionIdSchema.parse("conn_wf_noncal");
+    await db.insert(permissions).values([
+      {
+        id: "perm_wf_mail_only",
+        subjectType: "workflow",
+        subjectId: workflowId,
+        objectType: "connection",
+        objectId: sharedConn,
+        actions: JSON.stringify(["mail.messages.list"]),
+        binding: "wf_mail",
+        status: "active",
+        requestedBy: sponsor.userId,
+        requestedAt: now,
+        grantedBy: sponsor.userId,
+        grantedAt: now,
+      },
+      {
+        id: "perm_tm_mail_and_cal",
+        subjectType: "agent",
+        subjectId: teammate.id,
+        objectType: "connection",
+        objectId: sharedConn,
+        actions: JSON.stringify([
+          "mail.messages.list",
+          "calendar.calendars.primary.events.list",
+        ]),
+        binding: "tm_cal",
+        status: "active",
+        requestedBy: sponsor.userId,
+        requestedAt: now,
+        grantedBy: sponsor.userId,
+        grantedAt: now,
+      },
+    ]);
+    const intersection = await intersectWorkflowAndTeammatePermissions(
+      env,
+      workflowId,
+      teammate.id
+    );
+    const nonCalSlots = await readGrantedCalendarSlots(
+      env,
+      {
+        teammate: {
+          id: teammate.id,
+          name: teammate.name,
+          handle: teammate.handle,
+          role: teammate.role,
+          address: teammate.address,
+          sponsor: sponsor.userId,
+          generation: 1,
+          trustMode: "asks_first",
+          externalDisclosurePolicy: "confirm_each",
+          playbookSkillName: teammate.playbookSkillName,
+          playbookVersion: 1,
+          calendarConnectionIds: [sharedConn],
+        },
+        requester: {
+          type: "workflow",
+          workflowId: workflowIdSchema.parse(workflowId),
+          runId: runIdSchema.parse("run_cal_check"),
+        },
+        audience: { type: "company" },
+        threadId: ownedThread,
+        threadHistory: [],
+        latestMessage: {
+          from: "femke@hofstra.test",
+          subject: "Schedule a call",
+          body: "Can we meet tomorrow?",
+          messageId: "<cal-int@hofstra.test>",
+          badge: "outside",
+        },
+        knownThread: true,
+        externalRecipient: true,
+        allowedConnectionActions: intersection.grants,
+      },
+      new Date("2026-12-18T09:00:00.000Z")
+    );
+
+    // Inactive/missing granted calendar also fails closed with 0 offered slots!
+    const inactiveCalSlots = await readGrantedCalendarSlots(
+      env,
+      {
+        teammate: {
+          id: teammate.id,
+          name: teammate.name,
+          handle: teammate.handle,
+          role: teammate.role,
+          address: teammate.address,
+          sponsor: sponsor.userId,
+          generation: 1,
+          trustMode: "asks_first",
+          externalDisclosurePolicy: "confirm_each",
+          playbookSkillName: teammate.playbookSkillName,
+          playbookVersion: 1,
+          calendarConnectionIds: [sharedConn],
+        },
+        requester: {
+          type: "external_mail",
+          address: "femke@hofstra.test",
+          badge: "outside",
+        },
+        audience: { type: "company" },
+        threadId: ownedThread,
+        threadHistory: [],
+        latestMessage: {
+          from: "femke@hofstra.test",
+          subject: "Schedule a call",
+          body: "Can we meet tomorrow?",
+          messageId: "<cal-inactive@hofstra.test>",
+          badge: "outside",
+        },
+        knownThread: true,
+        externalRecipient: true,
+      },
+      new Date("2026-12-18T09:00:00.000Z")
+    );
+
+    // 3. Atomic 24-hour auto-reply cap inside `createProposal` transactionSync:
+    // 5 auto-replies permitted; 6th MUST be downgraded atomically to `asks_first` (`auto_reply_cap`)!
+    await drizzle(env.DB)
+      .update(teammatePrincipals)
+      .set({ cleanApprovals: 3, recentRejections: 0 })
+      .where(eq(teammatePrincipals.id, teammate.id));
+    await sponsor.api.teammates.promoteTrust(teammate.id);
+    const capStatuses: { status: string; reason: string | null }[] = [];
+    for (let i = 1; i <= 6; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- test exact 5-reply boundary
+      const prop = await agentOffice(env, teammate.id).createProposal({
+        id: `prop_cap_${String(i)}`,
+        principal: {
+          id: teammate.id,
+          name: teammate.name,
+          handle: teammate.handle,
+          role: teammate.role,
+          address: teammate.address,
+          sponsor: sponsor.userId,
+          generation: 1,
+          trustMode: "does_it_then_tells_you",
+          externalDisclosurePolicy: "known_thread_allowed",
+          playbookSkillName: teammate.playbookSkillName,
+          playbookVersion: 1,
+          calendarConnectionIds: [],
+        },
+        requester: {
+          type: "external_mail",
+          address: "femke@hofstra.test",
+          badge: "outside",
+        },
+        audience: {
+          type: "external",
+          addresses: ["femke@hofstra.test"],
+          policy: "known_thread_allowed",
+        },
+        threadId: ownedThread,
+        recipient: "femke@hofstra.test",
+        subject: `Re: Cap ${String(i)}`,
+        draftBody: `Reply ${String(i)}`,
+        effectiveTrustMode: "does_it_then_tells_you",
+        forcedAsksFirstReason: null,
+        evidence: {
+          citedFacts: [],
+          hasContestedFacts: false,
+          contestedSummaries: [],
+          calendarSlots: [],
+          playbookSkillName: teammate.playbookSkillName,
+          playbookVersion: 1,
+          threadMessageCount: 1,
+          threadMessageIds: [ownedThread],
+          externalRecipient: true,
+          evidenceHash: "b".repeat(64),
+        },
+      });
+      capStatuses.push({
+        status: prop.status,
+        reason: prop.forcedAsksFirstReason,
+      });
+    }
+
+    // 4. Production workflow dispatcher (`WORKFLOW_RUNS` -> `dispatcher.ts` -> `invokeTeammateFromWorkflow`):
+    const wfStepRunId = runIdSchema.parse("run_wf_dispatch_tm_1");
+    await runEngine(env).createTeammate({
+      id: wfStepRunId,
+      pinned: {
+        principal: teammate.id,
+        kind: "workflow_step",
+        generation: 1,
+      },
+      input: {
+        workflowId,
+        workflowRunId: wfStepRunId,
+        task: "Send a polite follow-up note.",
+        recipient: "femke@hofstra.test",
+        subject: "Dispatcher follow-up",
+        threadId: ownedThread,
+        stepKey: "step_dispatch_1",
+      },
+    });
+    const wfStatus = await waitFor(async () => {
+      const s = await runEngine(env).status(wfStepRunId);
+      return s?.status === "complete" ? s : undefined;
+    });
+
+    expect({
+      nonCalSlots,
+      inactiveCalSlots,
+      sixthReply: capStatuses[5],
+      dispatcherStatus: wfStatus.status,
+    }).toStrictEqual({
+      nonCalSlots: [],
+      inactiveCalSlots: [],
+      sixthReply: { status: "pending", reason: "auto_reply_cap" },
+      dispatcherStatus: "complete",
+    });
+  });
+
+  it("14. enforces eraseTeammate CAS conflict, Workerflow remove, durable proposal cleanup replay, and deployment-keyed erasure across new offices", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const formerSponsor = await signedInApi(idp, "user");
+    const colleague = await signedInWithRole(idp, "user");
+    const colleagueUserRow = await drizzle(env.DB)
+      .select({ email: users.email, name: users.name })
+      .from(users)
+      .where(eq(users.id, colleague.userId))
+      .get();
+    const colleagueEmail = requireValue(
+      colleagueUserRow?.email,
+      "colleague email"
+    );
+    const colleagueName = requireValue(
+      colleagueUserRow?.name,
+      "colleague name"
+    );
+
+    // 1. `eraseTeammate` CAS fence: former sponsor transfers to admin -> concurrent stale erase MUST fail!
+    const tmCas = await formerSponsor.api.teammates.create({
+      name: "Nova Erase CAS",
+      handle: "nova-erase-cas",
+      role: "Tests erasure CAS against sponsor transfer.",
+    });
+    await admin.api.teammates.update({
+      teammateId: tmCas.id,
+      sponsorId: admin.userId,
+    });
+    await expect(
+      eraseTeammate(
+        env,
+        {
+          userId: formerSponsor.userId,
+          email: "former@acme.test",
+          name: "Former",
+          role: "user",
+          staff: false,
+          teams: [],
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        },
+        tmCas.id
+      )
+    ).rejects.toMatchObject({ code: "teammate.forbidden" });
+
+    // Admin erasure terminates AND removes Workerflow DO immediately (not retained 30 days!).
+    const followUpToRemove = await admin.api.teammates.startFollowUp({
+      teammateId: tmCas.id,
+      threadId: "<remove-wf-1@graspmail.com>",
+      contact: "prospect@remove.test",
+      subject: "Check-in",
+      waitMs: 60_000,
+    });
+    await waitFor(async () => await runEngine(env).status(followUpToRemove.id));
+    await admin.api.teammates.erase(tmCas.id);
+    const wfAfterErase = await runEngine(env).status(followUpToRemove.id);
+
+    // 2. Durable `office_erased_proposal_cleanup`: replay of `eraseForPerson` keeps returning
+    // erased proposal IDs until `ackErasedProposalCleanup` is explicitly called!
+    const tmDurableErase = await admin.api.teammates.create({
+      name: "Nova Erase Replay",
+      handle: "nova-erase-replay",
+      role: "Tests durable person erasure proposal cleanup.",
+      externalDisclosurePolicy: "never_external",
+    });
+    await agentOffice(env, tmDurableErase.id).createProposal({
+      id: "prop_replay_clean_1",
+      principal: {
+        id: tmDurableErase.id,
+        name: tmDurableErase.name,
+        handle: tmDurableErase.handle,
+        role: tmDurableErase.role,
+        address: tmDurableErase.address,
+        sponsor: admin.userId,
+        generation: 1,
+        trustMode: "asks_first",
+        externalDisclosurePolicy: "never_external",
+        playbookSkillName: tmDurableErase.playbookSkillName,
+        playbookVersion: 1,
+        calendarConnectionIds: [],
+      },
+      requester: { type: "person", userId: admin.userId },
+      audience: { type: "company" },
+      threadId: "<colleague-internal@graspmail.com>",
+      recipient: colleagueEmail,
+      subject: "Internal note",
+      draftBody: "Hi colleague, internal update.",
+      effectiveTrustMode: "asks_first",
+      forcedAsksFirstReason: "default_asks_first",
+      evidence: {
+        citedFacts: [],
+        hasContestedFacts: false,
+        contestedSummaries: [],
+        calendarSlots: [],
+        playbookSkillName: tmDurableErase.playbookSkillName,
+        playbookVersion: 1,
+        threadMessageCount: 0,
+        threadMessageIds: [],
+        externalRecipient: false,
+        evidenceHash: "c".repeat(64),
+      },
+    });
+    const firstErase = await agentOffice(env, tmDurableErase.id).eraseForPerson(
+      colleague.userId,
+      colleagueEmail
+    );
+    const replayErase = await agentOffice(
+      env,
+      tmDurableErase.id
+    ).eraseForPerson(colleague.userId, colleagueEmail);
+    await agentOffice(env, tmDurableErase.id).ackErasedProposalCleanup(
+      replayErase.erasedProposalIds
+    );
+    const afterAckErase = await agentOffice(
+      env,
+      tmDurableErase.id
+    ).eraseForPerson(colleague.userId, colleagueEmail);
+
+    // 3. Full person erasure (`members.remove` -> `members.erase`): a BRAND-NEW Teammate created
+    // AFTER erasure immediately refuses `colleagueEmail` via deployment-keyed `isErasedEmail`!
+    await admin.api.members.remove(colleague.userId);
+    await admin.api.members.erase(colleague.userId, colleagueName);
+    const brandNewTeammate = await admin.api.teammates.create({
+      name: "Nova Post-Erasure",
+      handle: "nova-post-erasure",
+      role: "Tests deployment-wide erased-people check on new offices.",
+    });
+    const refusedOnNewOffice = await agentOffice(
+      env,
+      brandNewTeammate.id
+    ).isPersonErased(colleagueEmail);
+    await expect(
+      admin.api.teammates.startFollowUp({
+        teammateId: brandNewTeammate.id,
+        threadId: "<post-erase@graspmail.com>",
+        contact: colleagueEmail,
+        subject: "Should fail",
+        waitMs: 60_000,
+      })
+    ).rejects.toMatchObject({ code: "teammate.erased" });
+
+    const erasedUser = await drizzle(env.DB)
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, colleague.userId))
+      .get();
+
+    expect({
+      wfAfterErase,
+      firstIds: firstErase.erasedProposalIds,
+      replayIds: replayErase.erasedProposalIds,
+      afterAckIds: afterAckErase.erasedProposalIds,
+      refusedOnNewOffice,
+      emailErased: erasedUser?.email.startsWith("erased-") ?? false,
+    }).toStrictEqual({
+      wfAfterErase: undefined,
+      firstIds: ["prop_replay_clean_1"],
+      replayIds: ["prop_replay_clean_1"],
+      afterAckIds: [],
+      refusedOnNewOffice: true,
+      emailErased: true,
+    });
+  });
+
+  it("15. enforces live colleague-departure disclosure check and live sponsor memberMayAct at send time", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const departingSponsor = await signedInApi(idp, "user");
+    const colleague = await signedInWithRole(idp, "user");
+    const colleagueUserRow = await drizzle(env.DB)
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, colleague.userId))
+      .get();
+    const colleagueEmail = requireValue(
+      colleagueUserRow?.email,
+      "colleague email"
+    );
+
+    // 1. Live colleague-departure re-check under `never_external`:
+    // Drafted while colleague is an active internal member (`externalRecipient: false`),
+    // then colleague is removed from the company -> `approveProposal` MUST reject!
+    const tmInternal = await admin.api.teammates.create({
+      name: "Nova Live Disclosure",
+      handle: "nova-live-disclosure",
+      role: "Tests live recipient membership check at approval and dispatch.",
+      externalDisclosurePolicy: "never_external",
+    });
+    await agentOffice(env, tmInternal.id).createProposal({
+      id: "prop_live_depart_1",
+      principal: {
+        id: tmInternal.id,
+        name: tmInternal.name,
+        handle: tmInternal.handle,
+        role: tmInternal.role,
+        address: tmInternal.address,
+        sponsor: admin.userId,
+        generation: 1,
+        trustMode: "asks_first",
+        externalDisclosurePolicy: "never_external",
+        playbookSkillName: tmInternal.playbookSkillName,
+        playbookVersion: 1,
+        calendarConnectionIds: [],
+      },
+      requester: { type: "person", userId: admin.userId },
+      audience: { type: "company" },
+      threadId: "<live-depart@graspmail.com>",
+      recipient: colleagueEmail,
+      subject: "Internal note",
+      draftBody: "Hi colleague, internal update.",
+      effectiveTrustMode: "asks_first",
+      forcedAsksFirstReason: "default_asks_first",
+      evidence: {
+        citedFacts: [],
+        hasContestedFacts: false,
+        contestedSummaries: [],
+        calendarSlots: [],
+        playbookSkillName: tmInternal.playbookSkillName,
+        playbookVersion: 1,
+        threadMessageCount: 0,
+        threadMessageIds: [],
+        externalRecipient: false,
+        evidenceHash: "d".repeat(64),
+      },
+    });
+    const pendingDepart = requireValue(
+      await admin.api.teammates.proposal(tmInternal.id, "prop_live_depart_1"),
+      "internal proposal"
+    );
+    await admin.api.members.remove(colleague.userId);
+    await expect(
+      admin.api.teammates.approveProposal({
+        teammateId: tmInternal.id,
+        proposalId: pendingDepart.id,
+        generation: pendingDepart.generation,
+        revision: pendingDepart.revision,
+        proposalHash: pendingDepart.proposalHash,
+      })
+    ).rejects.toMatchObject({ code: "teammate.external_blocked" });
+
+    // 2. Live sponsor `memberMayAct` re-check at dispatch time:
+    // Sponsor is removed AFTER proposal creation/approval (before alarm dispatch) ->
+    // dispatch MUST invalidate the proposal instead of sending mail!
+    const tmSponsorCheck = await departingSponsor.api.teammates.create({
+      name: "Nova Sponsor Guard",
+      handle: "nova-sponsor-guard",
+      role: "Tests live sponsor memberMayAct guard at dispatch time.",
+      externalDisclosurePolicy: "confirm_each",
+    });
+    const propSponsor = await agentOffice(
+      env,
+      tmSponsorCheck.id
+    ).createProposal({
+      id: "prop_live_sponsor_1",
+      principal: {
+        id: tmSponsorCheck.id,
+        name: tmSponsorCheck.name,
+        handle: tmSponsorCheck.handle,
+        role: tmSponsorCheck.role,
+        address: tmSponsorCheck.address,
+        sponsor: departingSponsor.userId,
+        generation: 1,
+        trustMode: "asks_first",
+        externalDisclosurePolicy: "confirm_each",
+        playbookSkillName: tmSponsorCheck.playbookSkillName,
+        playbookVersion: 1,
+        calendarConnectionIds: [],
+      },
+      requester: { type: "person", userId: departingSponsor.userId },
+      audience: {
+        type: "external",
+        addresses: ["client@hofstra.test"],
+        policy: "confirm_each",
+      },
+      threadId: "<live-sponsor@graspmail.com>",
+      recipient: "client@hofstra.test",
+      subject: "Update",
+      draftBody: "Here is the update.",
+      effectiveTrustMode: "asks_first",
+      forcedAsksFirstReason: "default_asks_first",
+      evidence: {
+        citedFacts: [],
+        hasContestedFacts: false,
+        contestedSummaries: [],
+        calendarSlots: [],
+        playbookSkillName: tmSponsorCheck.playbookSkillName,
+        playbookVersion: 1,
+        threadMessageCount: 0,
+        threadMessageIds: [],
+        externalRecipient: true,
+        evidenceHash: "e".repeat(64),
+      },
+    });
+    // Remove sponsor from company via real public API before triggering dispatch!
+    await admin.api.members.remove(departingSponsor.userId);
+    let emailCalls = 0;
+    await runInDurableObject(
+      agentOffice(env, tmSponsorCheck.id),
+      async (office) => {
+        await withMockEmail(
+          office,
+          async () => {
+            emailCalls += 1;
+            return await Promise.resolve({
+              messageId: "<should-not-send@graspmail.com>",
+            });
+          },
+          async () => {
+            await office.approveProposal({
+              principal: {
+                id: tmSponsorCheck.id,
+                name: tmSponsorCheck.name,
+                handle: tmSponsorCheck.handle,
+                role: tmSponsorCheck.role,
+                address: tmSponsorCheck.address,
+                sponsor: departingSponsor.userId,
+                generation: 1,
+                trustMode: "asks_first",
+                externalDisclosurePolicy: "confirm_each",
+                playbookSkillName: tmSponsorCheck.playbookSkillName,
+                playbookVersion: 1,
+                calendarConnectionIds: [],
+              },
+              proposalId: propSponsor.id,
+              generation: propSponsor.generation,
+              revision: propSponsor.revision,
+              proposalHash: propSponsor.proposalHash,
+              decidedBy: departingSponsor.userId,
+            });
+            await waitFor(() => {
+              const p = office.getProposal(propSponsor.id);
+              return p !== null && p.status === "invalidated" ? p : undefined;
+            });
+          }
+        );
+      }
+    );
+    const finalProp = await admin.api.teammates.proposal(
+      tmSponsorCheck.id,
+      propSponsor.id
+    );
+    expect({
+      status: finalProp?.status,
+      emailCalls,
+    }).toStrictEqual({
+      status: "invalidated",
+      emailCalls: 0,
     });
   });
 });

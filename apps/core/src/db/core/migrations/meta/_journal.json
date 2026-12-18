@@ -2535,6 +2535,13 @@
       "when": 1797605589581,
       "tag": "0361_solid_rawhide_kid",
       "breakpoints": true
+    },
+    {
+      "idx": 362,
+      "version": "6",
+      "when": 1797608866029,
+      "tag": "0362_foamy_leader",
+      "breakpoints": true
     }
   ]
 }

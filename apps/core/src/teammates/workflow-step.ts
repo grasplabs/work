@@ -23,6 +23,7 @@ import {
   teammatePrincipals,
 } from "../db/core/schema.ts";
 import { agentOffice } from "../durable-objects.ts";
+import { isErasedEmail } from "../erased-people.ts";
 import { draftTeammateReply } from "./draft.ts";
 import {
   isActiveInternalMemberEmail,
@@ -253,14 +254,19 @@ export const invokeTeammateFromWorkflow = async (
   };
 
   const office = agentOffice(env, teammate.id);
-  if (await office.isPersonErased(recipient)) {
+  if (
+    (await isErasedEmail(env, recipient)) ||
+    (await office.isPersonErased(recipient))
+  ) {
     throw teammateErrors.create("teammate.erased");
   }
   const threadHash = await sha256Hex(`${input.workflowRunId}:${recipient}`);
   const threadId =
     input.threadId ??
     `<wf-${threadHash.slice(0, 16)}@${teammateMailDomainOf(env)}>`;
-  // Enforce thread contact ownership so a workflow cannot read another contact's thread.
+  // Enforce thread contact ownership on BOTH reads and writes so a workflow
+  // cannot read or target another contact's thread!
+  await office.assertThreadOwner(threadId, recipient);
   const threadHistory = await office.getThreadMessages(threadId, recipient);
   const knownThread = await office.isKnownThread(threadId, recipient);
 
@@ -280,8 +286,8 @@ export const invokeTeammateFromWorkflow = async (
     knownThread,
     externalRecipient: external,
     taskInstruction: input.task,
-    // Restrict calendar / connector reads strictly to the permission intersection!
-    allowedConnectionIds: intersection.connectionIds,
+    // Restrict calendar / connector reads strictly to the intersected action set!
+    allowedConnectionActions: intersection.grants,
   });
 
   // External writes invoked from a workflow ALWAYS hold by default (`asks_first`).

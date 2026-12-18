@@ -544,6 +544,13 @@ export const teammateRoleMax = 120;
 export const teammateDraftBodyMax = 20_000;
 export const teammateInstructionMax = 4000;
 
+/** Optional visual appearance metadata for a Teammate character. */
+export const teammateLookSchema = z.strictObject({
+  shape: z.string().trim().min(1).max(32),
+  hue: z.string().trim().min(1).max(32),
+});
+export type TeammateLook = z.infer<typeof teammateLookSchema>;
+
 /** Input to create and activate a new autonomous Teammate. */
 export const createTeammateSchema = z.strictObject({
   name: z.string().trim().min(1).max(teammateNameMax),
@@ -563,6 +570,8 @@ export const createTeammateSchema = z.strictObject({
     .optional(),
   /** Explicitly granted calendar connections (never implicit sponsor calendars). */
   calendarConnectionIds: z.array(connectionIdSchema).max(5).default([]),
+  /** Optional character look metadata persisted for the UI. */
+  look: teammateLookSchema.optional(),
 });
 export type CreateTeammateInput = z.input<typeof createTeammateSchema>;
 
@@ -574,6 +583,7 @@ export const updateTeammateSchema = z.strictObject({
   sponsorId: identifierSchema.optional(),
   externalDisclosurePolicy: externalDisclosurePolicySchema.optional(),
   calendarConnectionIds: z.array(connectionIdSchema).max(5).optional(),
+  look: teammateLookSchema.nullable().optional(),
 });
 export type UpdateTeammateInput = z.input<typeof updateTeammateSchema>;
 
@@ -620,6 +630,14 @@ export const retryProposalSchema = z.strictObject({
   generation: z.int().positive(),
 });
 export type RetryProposalInput = z.input<typeof retryProposalSchema>;
+
+/** Input to re-draft a pending, failed, or invalidated proposal with fresh evidence without penalizing trust. */
+export const redraftProposalSchema = z.strictObject({
+  teammateId: teammateIdSchema,
+  proposalId: identifierSchema,
+  generation: z.int().positive(),
+});
+export type RedraftProposalInput = z.input<typeof redraftProposalSchema>;
 
 /** Input to explicitly reconcile an `unknown_outcome` delivery. */
 export const reconcileUnknownOutcomeSchema = z.strictObject({
@@ -706,6 +724,7 @@ export interface TeammateProfile {
   readonly playbookSkillName: string;
   readonly playbookVersion: number;
   readonly calendarConnectionIds: readonly string[];
+  readonly look?: TeammateLook;
   readonly pendingCount: number;
   /** True when the signed-in caller is this Teammate's sponsor or an org admin. */
   readonly canManage: boolean;
@@ -818,6 +837,8 @@ export interface TeammatesApi {
   undoProposal: (input: UndoProposalInput) => Promise<TeammateProposal>;
   /** Mints a fresh immutable revision for a definitively failed proposal. */
   retryProposal: (input: RetryProposalInput) => Promise<TeammateProposal>;
+  /** Re-runs drafting with fresh Brain/Calendar/Playbook evidence without penalizing trust. */
+  redraftProposal: (input: RedraftProposalInput) => Promise<TeammateProposal>;
   /** Explicitly reconciles an `unknown_outcome` external delivery. */
   reconcileUnknownOutcome: (
     input: ReconcileUnknownOutcomeInput

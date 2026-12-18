@@ -11,12 +11,14 @@ import {
   dismissProposalSchema,
   evaluateTrustEligibility,
   reconcileUnknownOutcomeSchema,
+  redraftProposalSchema,
   rehearseShadowSchema,
   retryProposalSchema,
   simulateInboundSchema,
   startFollowUpSchema,
   teammateErrors,
   teammateIdSchema,
+  teammateLookSchema,
   teammateWaitingProposalSchema,
   trustPromotionRequirements,
   undoProposalSchema,
@@ -30,6 +32,7 @@ import type {
   DismissProposalInput,
   FollowUpRunView,
   ReconcileUnknownOutcomeInput,
+  RedraftProposalInput,
   RehearseShadowInput,
   RetryProposalInput,
   ShadowRehearsalResult,
@@ -38,6 +41,7 @@ import type {
   StartFollowUpInput,
   TeammateCursorPage,
   TeammateId,
+  TeammateLook,
   TeammatePlaybook,
   TeammateProfile,
   TeammateProposal,
@@ -48,7 +52,7 @@ import type {
   UpdatePlaybookInput,
   UpdateTeammateInput,
 } from "@grasp-os/shared/teammates";
-import { and, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, ne, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -61,6 +65,7 @@ import {
   teammatePrincipals,
 } from "../db/core/schema.ts";
 import { agentOffice } from "../durable-objects.ts";
+import { isErasedEmail } from "../erased-people.ts";
 import { mailInbox } from "../mail.ts";
 import { runEngine } from "../workflows/engine.ts";
 import { receiveEmail } from "../workflows/inbound-email.ts";
@@ -114,12 +119,29 @@ const parseCalendarIds = (raw: string): string[] => {
   }
 };
 
+const parseLook = (raw: string | null): TeammateLook | undefined => {
+  if (raw === null) {
+    return undefined;
+  }
+  try {
+    const parsed = teammateLookSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 const isUniqueConstraintError = (error: unknown): boolean => {
   const message = error instanceof Error ? error.message : String(error);
   return /UNIQUE constraint failed/iu.test(message);
 };
 
-/** Propagates a monotonic revocation fence to Connect (best-effort when Connect is absent in unit tests). */
+/**
+ * Propagates a monotonic revocation fence to Connect and fails closed on
+ * transport errors while also enqueueing a durable retry in `AgentOffice`'s
+ * alarm so Core never reports pause/demote/erase success while Connect keeps
+ * stale authority.
+ */
 export const propagateConnectFence = async (
   env: Env,
   principal: TeammateId,
@@ -128,14 +150,20 @@ export const propagateConnectFence = async (
   if (typeof env.CONNECT?.fenceAutonomous !== "function") {
     return;
   }
+  const office = agentOffice(env, principal);
   try {
     await env.CONNECT.fenceAutonomous({ principal, generation });
+    await office.ackConnectFence(generation);
   } catch (error) {
+    // Durably persist the unacked fence in AgentOffice so DO alarm retries even
+    // if the caller gives up, then rethrow to fail closed!
+    await office.markConnectFenceNeeded(principal, generation);
     log.warn("teammate.connect_fence_failed", {
       principal,
       generation,
       ...errorFields(error),
     });
+    throw error;
   }
 };
 
@@ -165,6 +193,7 @@ const toProfile = (
   pendingCount: number
 ): TeammateProfile => {
   const steward = isSteward(person, row);
+  const look = parseLook(row.look);
   // Non-steward colleagues receive a clean directory projection only:
   // no calendar connection IDs, no pending counts, no private operational metrics.
   if (!steward) {
@@ -190,6 +219,7 @@ const toProfile = (
       playbookSkillName: row.playbookSkillName,
       playbookVersion: row.playbookVersion,
       calendarConnectionIds: [],
+      ...(look === undefined ? {} : { look }),
       pendingCount: 0,
       canManage: false,
       createdAt: row.createdAt.toISOString(),
@@ -216,6 +246,7 @@ const toProfile = (
     playbookSkillName: row.playbookSkillName,
     playbookVersion: row.playbookVersion,
     calendarConnectionIds: parseCalendarIds(row.calendarConnectionIds),
+    ...(look === undefined ? {} : { look }),
     pendingCount,
     canManage: true,
     createdAt: row.createdAt.toISOString(),
@@ -283,9 +314,18 @@ const pendingCountsByPrincipal = async (
       teammatePrincipals,
       and(
         eq(teammatePendingProposals.principal, teammatePrincipals.id),
-        eq(teammatePendingProposals.sponsor, teammatePrincipals.sponsor),
-        eq(teammatePendingProposals.generation, teammatePrincipals.generation),
-        eq(teammatePrincipals.status, "active")
+        ne(teammatePrincipals.status, "erased"),
+        or(
+          and(
+            eq(teammatePendingProposals.sponsor, teammatePrincipals.sponsor),
+            eq(
+              teammatePendingProposals.generation,
+              teammatePrincipals.generation
+            ),
+            eq(teammatePrincipals.status, "active")
+          ),
+          eq(teammatePendingProposals.status, "unknown_outcome")
+        )
       )
     )
     .groupBy(teammatePendingProposals.principal)
@@ -340,8 +380,14 @@ export const getTeammate = async (
       .where(
         and(
           eq(teammatePendingProposals.principal, row.id),
-          eq(teammatePendingProposals.sponsor, row.sponsor),
-          eq(teammatePendingProposals.generation, row.generation)
+          or(
+            and(
+              eq(teammatePendingProposals.sponsor, row.sponsor),
+              eq(teammatePendingProposals.generation, row.generation),
+              sql`${row.status === "active" ? 1 : 0} = 1`
+            ),
+            eq(teammatePendingProposals.status, "unknown_outcome")
+          )
         )
       )
       .all();
@@ -418,6 +464,7 @@ export const createTeammate = async (
         playbookSkillName: skillName,
         playbookVersion: 1,
         calendarConnectionIds: JSON.stringify(input.calendarConnectionIds),
+        look: input.look === undefined ? null : JSON.stringify(input.look),
         createdAt: now,
         updatedAt: now,
       }),
@@ -448,6 +495,43 @@ export const createTeammate = async (
   return await getTeammate(env, person, id);
 };
 
+const buildTeammatePatch = (
+  input: UpdateTeammateInput,
+  sponsorChanged: boolean,
+  nextGeneration: number,
+  nextTrustMode: (typeof teammatePrincipals.$inferSelect)["trustMode"],
+  now: Date
+): Partial<typeof teammatePrincipals.$inferInsert> => {
+  const patch: Partial<typeof teammatePrincipals.$inferInsert> = {
+    generation: nextGeneration,
+    trustMode: nextTrustMode,
+    updatedAt: now,
+  };
+  if (input.name !== undefined) {
+    patch.name = input.name;
+  }
+  if (input.role !== undefined) {
+    patch.role = input.role;
+  }
+  if (input.sponsorId !== undefined) {
+    patch.sponsor = input.sponsorId;
+  }
+  if (input.externalDisclosurePolicy !== undefined) {
+    patch.externalDisclosurePolicy = input.externalDisclosurePolicy;
+  }
+  if (input.calendarConnectionIds !== undefined) {
+    patch.calendarConnectionIds = JSON.stringify(input.calendarConnectionIds);
+  }
+  if (input.look !== undefined) {
+    patch.look = input.look === null ? null : JSON.stringify(input.look);
+  }
+  if (sponsorChanged) {
+    patch.cleanApprovals = 0;
+    patch.recentRejections = 0;
+  }
+  return patch;
+};
+
 /**
  * Updates Teammate settings or transfers sponsorship using CAS + `outboxedIfChanged`.
  * Any sponsor change, disclosure policy change, or calendar grant change
@@ -467,49 +551,40 @@ export const updateTeammate = async (
   const current = await loadPrincipal(env, input.teammateId);
   requireSteward(person, current);
 
-  if (input.sponsorId !== undefined && input.sponsorId !== current.sponsor) {
+  const sponsorChanged =
+    input.sponsorId !== undefined && input.sponsorId !== current.sponsor;
+  if (sponsorChanged && input.sponsorId !== undefined) {
     const nextSponsor = await memberOf(env, input.sponsorId);
     if (nextSponsor === undefined) {
       throw teammateErrors.create("teammate.invalid");
     }
   }
 
-  const sponsorChanged =
-    input.sponsorId !== undefined && input.sponsorId !== current.sponsor;
   const policyChanged =
     input.externalDisclosurePolicy !== undefined &&
     input.externalDisclosurePolicy !== current.externalDisclosurePolicy;
-  const calendarChanged = input.calendarConnectionIds !== undefined;
-  const shouldFence = sponsorChanged || policyChanged || calendarChanged;
+  const shouldFence =
+    sponsorChanged ||
+    policyChanged ||
+    input.calendarConnectionIds !== undefined;
   const nextGeneration = shouldFence
     ? current.generation + 1
     : current.generation;
   const nextTrustMode = sponsorChanged ? "asks_first" : current.trustMode;
-  const now = new Date();
   const db = drizzle(env.DB);
 
   const [updated] = await auditedBatch(env, db, [
     db
       .update(teammatePrincipals)
-      .set({
-        ...(input.name === undefined ? {} : { name: input.name }),
-        ...(input.role === undefined ? {} : { role: input.role }),
-        ...(input.sponsorId === undefined ? {} : { sponsor: input.sponsorId }),
-        ...(input.externalDisclosurePolicy === undefined
-          ? {}
-          : { externalDisclosurePolicy: input.externalDisclosurePolicy }),
-        ...(input.calendarConnectionIds === undefined
-          ? {}
-          : {
-              calendarConnectionIds: JSON.stringify(
-                input.calendarConnectionIds
-              ),
-            }),
-        generation: nextGeneration,
-        trustMode: nextTrustMode,
-        ...(sponsorChanged ? { cleanApprovals: 0, recentRejections: 0 } : {}),
-        updatedAt: now,
-      })
+      .set(
+        buildTeammatePatch(
+          input,
+          sponsorChanged,
+          nextGeneration,
+          nextTrustMode,
+          new Date()
+        )
+      )
       .where(
         and(
           eq(teammatePrincipals.id, current.id),
@@ -570,6 +645,8 @@ export const pauseTeammate = async (
         status: "paused",
         trustMode: "asks_first",
         generation: nextGeneration,
+        cleanApprovals: 0,
+        recentRejections: 0,
         updatedAt: now,
       })
       .where(
@@ -786,9 +863,45 @@ export const eraseTeammate = async (
   const nextGeneration =
     current.status === "erased" ? current.generation : current.generation + 1;
 
-  // Write permanent D1 tombstone, CAS-transition principal to `erased` (auditing
-  // only once via `outboxedIfChanged`), clear pending projections, and scrub follow-ups.
-  await auditedBatch(env, db, [
+  if (current.status !== "erased") {
+    // Enforce steward + expected `generation` CAS inside the D1 write so a
+    // concurrent sponsor transfer cannot let the former sponsor erase or
+    // overwrite a newer generation!
+    const [updated] = await auditedBatch(env, db, [
+      db
+        .update(teammatePrincipals)
+        .set({
+          status: "erased",
+          trustMode: "asks_first",
+          generation: nextGeneration,
+          cleanApprovals: 0,
+          recentRejections: 0,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(teammatePrincipals.id, current.id),
+            eq(teammatePrincipals.generation, current.generation),
+            ne(teammatePrincipals.status, "erased"),
+            ...(isAdmin(person.role)
+              ? []
+              : [eq(teammatePrincipals.sponsor, person.userId)])
+          )
+        ),
+      outboxedIfChanged(db, {
+        actor: actorOf(person),
+        action: "teammate.erased",
+        target: { type: "teammate", id: current.id },
+        detail: { reason },
+      }),
+    ]);
+    if (updated.meta.changes === 0) {
+      throw teammateErrors.create("teammate.conflict");
+    }
+  }
+
+  // Write permanent D1 tombstone and clear pending projections (idempotent on retry).
+  await db.batch([
     db
       .insert(teammateErasures)
       .values({
@@ -800,45 +913,23 @@ export const eraseTeammate = async (
       })
       .onConflictDoNothing(),
     db
-      .update(teammatePrincipals)
-      .set({
-        status: "erased",
-        trustMode: "asks_first",
-        generation: nextGeneration,
-        cleanApprovals: 0,
-        recentRejections: 0,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(teammatePrincipals.id, current.id),
-          ne(teammatePrincipals.status, "erased")
-        )
-      ),
-    outboxedIfChanged(db, {
-      actor: actorOf(person),
-      action: "teammate.erased",
-      target: { type: "teammate", id: current.id },
-      detail: { reason },
-    }),
-    db
       .delete(teammatePendingProposals)
       .where(eq(teammatePendingProposals.principal, current.id)),
   ]);
 
-  // Terminate active follow-up runs on WORKFLOW_RUNS and scrub personal fields.
+  // Terminate AND remove follow-up runs on WORKFLOW_RUNS so contact/subject/contextNote
+  // are deleted immediately instead of retained 30 days. Never swallow errors!
   const activeRuns = await db
     .select({ id: teammateFollowUpRuns.id })
     .from(teammateFollowUpRuns)
     .where(eq(teammateFollowUpRuns.principal, current.id))
     .all();
+  const engine = runEngine(env);
   for (const run of activeRuns) {
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- sequential cleanup
-      await runEngine(env).terminate(run.id);
-    } catch {
-      // Already ended.
-    }
+    // oxlint-disable-next-line no-await-in-loop -- sequential resumable cleanup
+    await engine.terminate(run.id);
+    // oxlint-disable-next-line no-await-in-loop -- sequential resumable cleanup
+    await engine.remove(run.id);
   }
   if (activeRuns.length > 0) {
     await db
@@ -854,16 +945,24 @@ export const eraseTeammate = async (
       .where(eq(teammateFollowUpRuns.principal, current.id));
   }
 
-  await Promise.all([
-    propagateConnectFence(env, current.id, nextGeneration),
-    agentOffice(env, current.id).eraseOffice(current.id, reason, person.userId),
-  ]);
+  // Erase the AgentOffice first (recording durable Connect fence target in DO),
+  // then propagate Connect fence (fails closed if Connect is unreachable while
+  // DO alarm keeps retrying!).
+  await agentOffice(env, current.id).eraseOffice(
+    current.id,
+    reason,
+    person.userId,
+    nextGeneration
+  );
+  await propagateConnectFence(env, current.id, nextGeneration);
 };
 
 /**
  * Fast indexed D1 query returning pending, failed, autonomous receipt, and
- * unknown_outcome Teammate items for Home. Enforces `pending.sponsor === current_principal.sponsor`
- * and matching generation so sponsor transfers never leak stale cards.
+ * unknown_outcome Teammate items for Home. Enforces `current_principal.sponsor === person.userId`
+ * and matching generation for normal cards, while ALWAYS surfacing unresolved
+ * `unknown_outcome` cards to the current sponsor across generations and pauses
+ * so pausing/transferring mid-send never hides uncertain delivery!
  */
 export const pendingForSponsor = async (
   env: Env,
@@ -872,18 +971,29 @@ export const pendingForSponsor = async (
   const rows = await drizzle(env.DB)
     .select({
       payload: teammatePendingProposals.payload,
+      status: teammatePendingProposals.status,
+      principalSponsor: teammatePrincipals.sponsor,
     })
     .from(teammatePendingProposals)
     .innerJoin(
       teammatePrincipals,
       and(
         eq(teammatePendingProposals.principal, teammatePrincipals.id),
-        eq(teammatePendingProposals.sponsor, teammatePrincipals.sponsor),
-        eq(teammatePendingProposals.generation, teammatePrincipals.generation),
-        eq(teammatePrincipals.status, "active")
+        ne(teammatePrincipals.status, "erased"),
+        eq(teammatePrincipals.sponsor, person.userId),
+        or(
+          and(
+            eq(teammatePendingProposals.sponsor, teammatePrincipals.sponsor),
+            eq(
+              teammatePendingProposals.generation,
+              teammatePrincipals.generation
+            ),
+            eq(teammatePrincipals.status, "active")
+          ),
+          eq(teammatePendingProposals.status, "unknown_outcome")
+        )
       )
     )
-    .where(eq(teammatePendingProposals.sponsor, person.userId))
     .orderBy(desc(teammatePendingProposals.createdAt))
     .all();
 
@@ -894,7 +1004,11 @@ export const pendingForSponsor = async (
         JSON.parse(row.payload)
       );
       if (parsed.success) {
-        items.push(parsed.data);
+        items.push(
+          row.status === "unknown_outcome"
+            ? { ...parsed.data, sponsor: row.principalSponsor }
+            : parsed.data
+        );
       }
     } catch {
       // Ignore malformed legacy payload.
@@ -1112,6 +1226,34 @@ export const retryTeammateProposal = async (
   });
 };
 
+/**
+ * Re-runs drafting for a `pending`, `failed`, or `invalidated` proposal with
+ * fresh Brain/Calendar/Playbook evidence, minting a fresh revision without
+ * penalizing trust or rejection counters.
+ */
+export const redraftTeammateProposal = async (
+  env: Env,
+  person: Identity,
+  rawInput: RedraftProposalInput
+): Promise<TeammateProposal> => {
+  const input = teammateErrors.parse(
+    "teammate.invalid",
+    redraftProposalSchema,
+    rawInput
+  );
+  const current = await loadPrincipal(env, input.teammateId);
+  requireSteward(person, current);
+  if (current.status !== "active") {
+    throw teammateErrors.create("teammate.paused");
+  }
+  return await agentOffice(env, current.id).redraftProposal({
+    principal: toPrincipalInfo(current),
+    proposalId: input.proposalId,
+    generation: input.generation,
+    decidedBy: person.userId,
+  });
+};
+
 /** Explicitly reconciles an `unknown_outcome` external delivery. */
 export const reconcileTeammateProposal = async (
   env: Env,
@@ -1254,22 +1396,62 @@ export const startTeammateFollowUp = async (
   if (current.status !== "active") {
     throw teammateErrors.create("teammate.paused");
   }
-  // Enforce person erasure tombstone before scheduling a follow-up!
-  if (await agentOffice(env, current.id).isPersonErased(input.contact)) {
+  // Enforce deployment-wide + local person erasure tombstones before scheduling!
+  const contact = input.contact.trim().toLowerCase();
+  const office = agentOffice(env, current.id);
+  if (
+    (await isErasedEmail(env, contact)) ||
+    (await office.isPersonErased(contact))
+  ) {
     throw teammateErrors.create("teammate.erased");
   }
+  // Enforce thread contact ownership on WRITE before touching D1 or Workerflow!
+  await office.assertThreadOwner(input.threadId, contact);
 
   const runId = `tmrun_${crypto.randomUUID()}`;
   const now = new Date();
   const waitUntil = new Date(now.getTime() + input.waitMs);
   const db = drizzle(env.DB);
 
+  // Cleanly cancel any prior active follow-up run on the same thread before starting a new one.
+  const priorRuns = await db
+    .select({ id: teammateFollowUpRuns.id })
+    .from(teammateFollowUpRuns)
+    .where(
+      and(
+        eq(teammateFollowUpRuns.principal, current.id),
+        eq(teammateFollowUpRuns.threadId, input.threadId),
+        inArray(teammateFollowUpRuns.status, ["queued", "running", "waiting"])
+      )
+    )
+    .all();
+  const engine = runEngine(env);
+  for (const prior of priorRuns) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential cancellation
+    await engine.terminate(prior.id);
+  }
+  if (priorRuns.length > 0) {
+    await db
+      .update(teammateFollowUpRuns)
+      .set({
+        status: "terminated",
+        outcome: "superseded",
+        updatedAt: now,
+      })
+      .where(
+        inArray(
+          teammateFollowUpRuns.id,
+          priorRuns.map(({ id }) => id)
+        )
+      );
+  }
+
   await auditedBatch(env, db, [
     db.insert(teammateFollowUpRuns).values({
       id: runId,
       principal: current.id,
       threadId: input.threadId,
-      contact: input.contact.toLowerCase(),
+      contact,
       subject: input.subject,
       contextNote: input.contextNote ?? null,
       generation: current.generation,
@@ -1293,13 +1475,9 @@ export const startTeammateFollowUp = async (
     }),
   ]);
 
-  await agentOffice(env, current.id).setThreadFollowUpRun(
-    current.id,
-    input.threadId,
-    runId
-  );
+  await office.setThreadFollowUpRun(current.id, input.threadId, runId, contact);
 
-  await runEngine(env).createTeammate({
+  await engine.createTeammate({
     id: runId,
     pinned: {
       principal: current.id,
@@ -1308,7 +1486,7 @@ export const startTeammateFollowUp = async (
     },
     input: {
       threadId: input.threadId,
-      contact: input.contact.toLowerCase(),
+      contact,
       subject: input.subject,
       waitMs: input.waitMs,
     },

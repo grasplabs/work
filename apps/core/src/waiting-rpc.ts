@@ -133,6 +133,7 @@ export interface WaitingSources {
     | "acknowledgeProposal"
     | "undoProposal"
     | "retryProposal"
+    | "redraftProposal"
     | "reconcileUnknownOutcome"
   >;
 }
@@ -1827,6 +1828,12 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
           });
         } else if (verdict.verdict === "acknowledge") {
           await sources.teammates.acknowledgeProposal({
+            teammateId: verdict.principal,
+            proposalId: verdict.proposalId,
+            generation: verdict.generation,
+          });
+        } else if (verdict.verdict === "redraft") {
+          await sources.teammates.redraftProposal({
             teammateId: verdict.principal,
             proposalId: verdict.proposalId,
             generation: verdict.generation,

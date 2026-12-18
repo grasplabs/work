@@ -498,10 +498,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
       "autonomous Teammate directory; paused and fenced when its sponsor is erased",
   },
   "core.teammate_pending_proposals": { erased: "teammates" },
-  "core.teammate_follow_up_runs": {
-    company:
-      "durable follow-up runs of autonomous Teammates, keyed by tm_* principal",
-  },
+  "core.teammate_follow_up_runs": { erased: "teammates" },
   "core.teammate_erasures": {
     kept: "permanent GDPR erasure tombstones for erased Teammates",
   },
@@ -848,6 +845,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     none: "a person's own store's entity for its person (own-entity.ts): the shared store holds none, and their own store is erased whole",
   },
   "agentOffice.office_playbook": { erased: "teammates" },
+  "agentOffice.office_erased_proposal_cleanup": {
+    kept: "opaque erased proposal IDs awaiting D1 Home projection cleanup, deleted once D1 cleanup completes",
+  },
+  "agentOffice.office_home_sync": { erased: "teammates" },
 };
 
 /**

@@ -551,6 +551,13 @@ export const waitingVerdictSchema = z.union([
     generation: z.int().positive(),
     verdict: z.literal("acknowledge"),
   }),
+  z.strictObject({
+    kind: z.literal("teammateProposal"),
+    principal: teammateIdSchema,
+    proposalId: identifierSchema,
+    generation: z.int().positive(),
+    verdict: z.literal("redraft"),
+  }),
 ]);
 export type WaitingVerdict = z.input<typeof waitingVerdictSchema>;
 

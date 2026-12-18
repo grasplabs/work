@@ -1249,9 +1249,16 @@ export default class Connect
     let claims: CapabilityClaims;
     try {
       claims = await verifyCapability(signingKeys(this.env), capability, call);
-      // A decision's capability decides its call through `confirmAction`
-      // or `resolveOutcome`, never anything here.
-      requireDecision(claims);
+      // A held-action `confirm` or `resolve` decision decides its call through
+      // `confirmAction` or `resolveOutcome`, never `call()`. Autonomous
+      // Teammates under `asks_first` carry a signed `approve_proposal` decision
+      // verified in `checkAutonomous`.
+      if (!(
+        claims.authority.mode === "autonomous" &&
+        claims.decision?.kind === "approve_proposal"
+      )) {
+        requireDecision(claims);
+      }
     } catch (error) {
       const reason = codeOf(error);
       await auditFailure(this.env, {

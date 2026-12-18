@@ -15,7 +15,7 @@ import {
 } from "@grasp-os/shared/teammates";
 import type { SenderBadge } from "@grasp-os/shared/teammates";
 import { inboundEmailMaxBytes } from "@grasp-os/shared/workflows";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Email } from "postal-mime";
 import { z } from "zod";
@@ -28,6 +28,7 @@ import {
   users,
 } from "../db/core/schema.ts";
 import { agentOffice } from "../durable-objects.ts";
+import { isErasedEmail } from "../erased-people.ts";
 import { mailInbox } from "../mail.ts";
 import {
   authenticationOf,
@@ -284,39 +285,45 @@ const cancelWaitingFollowUp = async (
   messageId: string,
   officeFollowUpRunId: string | null
 ): Promise<string | null> => {
-  let activeFollowUp = officeFollowUpRunId;
-  if (activeFollowUp === null) {
-    const waitingRow = await drizzle(env.DB)
-      .select({ id: teammateFollowUpRuns.id })
-      .from(teammateFollowUpRuns)
-      .where(
-        and(
-          eq(teammateFollowUpRuns.principal, principalId),
-          eq(teammateFollowUpRuns.threadId, threadId),
-          eq(teammateFollowUpRuns.status, "waiting")
-        )
+  const waitingRows = await drizzle(env.DB)
+    .select({ id: teammateFollowUpRuns.id })
+    .from(teammateFollowUpRuns)
+    .where(
+      and(
+        eq(teammateFollowUpRuns.principal, principalId),
+        eq(teammateFollowUpRuns.threadId, threadId),
+        inArray(teammateFollowUpRuns.status, ["queued", "running", "waiting"])
       )
-      .get();
-    activeFollowUp = waitingRow?.id ?? null;
-  }
-  if (activeFollowUp === null) {
+    )
+    .all();
+  const runIds = [
+    ...new Set([
+      ...(officeFollowUpRunId === null ? [] : [officeFollowUpRunId]),
+      ...waitingRows.map(({ id }) => id),
+    ]),
+  ];
+  if (runIds.length === 0) {
     return null;
   }
-  try {
-    await runEngine(env).sendEvent(
-      activeFollowUp,
-      "prospect_reply",
-      `reply:${messageId}`
-    );
-    return activeFollowUp;
-  } catch (error) {
-    log.warn("teammate.follow_up_cancel_failed", {
-      principal: principalId,
-      runId: activeFollowUp,
-      ...errorFields(error),
-    });
-    return null;
+  let firstCancelled: string | null = null;
+  for (const runId of runIds) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- cancel every active follow-up on this thread
+      await runEngine(env).sendEvent(
+        runId,
+        "prospect_reply",
+        `reply:${messageId}`
+      );
+      firstCancelled ??= runId;
+    } catch (error) {
+      log.warn("teammate.follow_up_cancel_failed", {
+        principal: principalId,
+        runId,
+        ...errorFields(error),
+      });
+    }
   }
+  return firstCancelled;
 };
 
 /**
@@ -391,6 +398,10 @@ export const receiveTeammateEmail = async (
   }
   const { contact, subject, body, messageId, inReplyTo, references, read } =
     validated.value;
+
+  if (await isErasedEmail(env, contact)) {
+    return reject("No matching conversation.");
+  }
 
   const { badge, external } = await badgeOf(env, read, contact);
   if (badge === "unverified") {

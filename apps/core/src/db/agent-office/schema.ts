@@ -9,6 +9,10 @@ export const officeMeta = sqliteTable("office_meta", {
   generation: integer().notNull().default(1),
   erasedAt: integer("erased_at"),
   erasedReason: text("erased_reason"),
+  connectFenceTarget: integer("connect_fence_target").notNull().default(0),
+  connectFenceAcked: integer("connect_fence_acked").notNull().default(0),
+  alarmBackoffAttempts: integer("alarm_backoff_attempts").notNull().default(0),
+  alarmBackoffUntil: integer("alarm_backoff_until"),
 });
 
 /**
@@ -126,6 +130,7 @@ export const officeDispatchJobs = sqliteTable(
     revision: integer().notNull(),
     deliveryKey: text("delivery_key").notNull(),
     attempt: integer().notNull().default(0),
+    transientFailures: integer("transient_failures").notNull().default(0),
     nextAttemptAt: integer("next_attempt_at").notNull(),
     status: text({
       enum: ["pending", "in_flight", "unknown_outcome", "done", "failed"],
@@ -147,4 +152,22 @@ export const officeLocalCaptures = sqliteTable("office_local_captures", {
   body: text().notNull(),
   messageId: text("message_id").notNull(),
   capturedAt: integer("captured_at").notNull(),
+});
+
+/** Erased proposal IDs awaiting D1 Home projection cleanup, cleared only after D1 delete succeeds. */
+export const officeErasedProposalCleanup = sqliteTable(
+  "office_erased_proposal_cleanup",
+  {
+    proposalId: text("proposal_id").primaryKey(),
+    createdAt: integer("created_at").notNull(),
+  }
+);
+
+/** Pending D1 Home-index writes/deletes, drained by alarm on transient D1 failure. */
+export const officeHomeSync = sqliteTable("office_home_sync", {
+  proposalId: text("proposal_id").primaryKey(),
+  action: text({ enum: ["upsert", "delete"] }).notNull(),
+  waitingStatus: text("waiting_status"),
+  attempts: integer().notNull().default(0),
+  nextAttemptAt: integer("next_attempt_at").notNull(),
 });

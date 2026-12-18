@@ -1392,6 +1392,10 @@ msgstr "{name} entfernt"
 msgid "{name} restored an earlier state"
 msgstr "{name} hat einen früheren Stand wiederhergestellt"
 
+#: src/home/home-teammate-body.tsx
+msgid "{name} sent this reply to {recipient}."
+msgstr "{name} hat diese Antwort an {recipient} gesendet."
+
 #: src/frame/ui-words.tsx
 msgid "{name} uploaded."
 msgstr "{name} hochgeladen."
@@ -2697,6 +2701,14 @@ msgstr "Konto"
 msgctxt "what the Brain remembers about something"
 msgid "Account owner"
 msgstr "Kundenverantwortliche Person"
+
+#: src/home/home-teammate-body.tsx
+msgid "Acknowledge"
+msgstr "Zur Kenntnis nehmen"
+
+#: src/home/home-teammate-body.tsx
+msgid "Acknowledged: {title}"
+msgstr "Zur Kenntnis genommen: {title}"
 
 #: src/activity/audit-words.ts
 msgid "Acted on the Brain's report"
@@ -6048,6 +6060,10 @@ msgstr "Prüfen Sie die Angaben zum Teammate und versuchen Sie es erneut."
 msgid "Check uptime, incidents, and response times"
 msgstr "Verfügbarkeit, Störungen und Antwortzeiten prüfen"
 
+#: src/home/home-teammate-body.tsx
+msgid "Check whether this reply to {recipient} was sent."
+msgstr "Prüfe, ob diese Antwort an {recipient} gesendet wurde."
+
 #: src/error-words.ts
 msgid "Check who your reply goes to: at least one in To, each a full address, each once."
 msgstr "Prüfen Sie, an wen Ihre Antwort geht: mindestens eine Adresse in „An“, jede vollständig und nur einmal."
@@ -7393,6 +7409,10 @@ msgstr "Konnte nicht speichern. Ihre Auswahl bleibt erhalten."
 msgid "Could not send the answer"
 msgstr "Die Antwort konnte nicht gesendet werden"
 
+#: src/home/home-teammate-body.tsx
+msgid "Could not send this reply to {recipient}."
+msgstr "Diese Antwort konnte nicht an {recipient} gesendet werden."
+
 #: src/frame/ui-words.tsx
 msgid "Could not send. Your message is kept."
 msgstr "Nicht gesendet. Ihre Nachricht bleibt erhalten."
@@ -8435,6 +8455,7 @@ msgstr "Verbindung wird getrennt… Dein Mikrofon ist möglicherweise noch an. W
 #: src/agents/agents-off.tsx
 #: src/brain/repeated-request.tsx
 #: src/home/home-connect-more.tsx
+#: src/home/home-teammate-body.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
 msgstr "Schließen"
@@ -8473,6 +8494,7 @@ msgid "Dismissed an opportunity"
 msgstr "Eine Chance verworfen"
 
 #: src/home/home-card.tsx
+#: src/home/home-teammate-body.tsx
 msgid "Dismissed: {title}"
 msgstr "Verworfen: {title}"
 
@@ -8807,6 +8829,10 @@ msgstr "Newsletter entwerfen und Abonnenten verwalten"
 #: src/connections/descriptions.ts
 msgid "Draft newsletters and manage email contacts"
 msgstr "Newsletter entwerfen und E-Mail-Kontakte verwalten"
+
+#: src/home/home-teammate-body.tsx
+msgid "Draft reply to {recipient}."
+msgstr "Antwortentwurf an {recipient}."
 
 #: src/brain/opportunities-page.tsx
 msgctxt "drafts a skill from an opportunity"
@@ -14476,6 +14502,14 @@ msgstr "Als erledigt markiert"
 msgid "Marked done: {title}"
 msgstr "Als erledigt markiert: {title}"
 
+#: src/home/home-teammate-body.tsx
+msgid "Marked not sent: {title}"
+msgstr "Als nicht gesendet markiert: {title}"
+
+#: src/home/home-teammate-body.tsx
+msgid "Marked sent: {title}"
+msgstr "Als gesendet markiert: {title}"
+
 #: src/activity/audit-words.ts
 msgid "Marked which tools of a connected app only read"
 msgstr "Markiert, welche Tools einer verbundenen App nur lesen"
@@ -16218,6 +16252,7 @@ msgstr "Nicht gespeichert"
 msgid "Not saved yet. Trying again."
 msgstr "Noch nicht gespeichert. Neuer Versuch folgt."
 
+#: src/home/home-teammate-body.tsx
 #: src/settings/invitations.tsx
 msgid "Not sent"
 msgstr "Nicht gesendet"
@@ -19984,6 +20019,14 @@ msgstr "Wird außer Betrieb genommen"
 msgid "Retried"
 msgstr "Erneut versucht"
 
+#: src/home/home-teammate-body.tsx
+msgid "Retried: {title}"
+msgstr "Erneut versucht: {title}"
+
+#: src/home/home-teammate-body.tsx
+msgid "Retry"
+msgstr "Erneut versuchen"
+
 #: src/home/home-mail-files.tsx
 msgid "Retry uploading {name}"
 msgstr "{name} erneut hochladen"
@@ -21344,6 +21387,10 @@ msgstr "E-Mails senden sowie Kampagnen und Kontakte verwalten"
 msgid "Send invites"
 msgstr "Einladungen senden"
 
+#: src/home/home-teammate-body.tsx
+msgid "Send it"
+msgstr "Senden"
+
 #: src/apps/app-webhooks.tsx
 msgid "Send it when"
 msgstr "Senden, wenn"
@@ -21428,6 +21475,7 @@ msgstr "Sensible Datensätze"
 #: src/brain/interview-links.tsx
 #: src/home/home-item-details.ts
 #: src/home/home-mail-words.ts
+#: src/home/home-teammate-body.tsx
 msgid "Sent"
 msgstr "Gesendet"
 

@@ -1,3 +1,4 @@
+import { signCapability } from "@grasp-os/shared/capability";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import { connectErrors } from "@grasp-os/shared/connect";
 import {
@@ -8,7 +9,7 @@ import {
 } from "@grasp-os/shared/ids";
 import { proposalHash, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { TeammateTrustMode } from "@grasp-os/shared/teammates";
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -16,6 +17,17 @@ import {
   checkAutonomous,
   fenceAutonomous,
 } from "../src/autonomous.ts";
+import { hashCall } from "../src/idempotency.ts";
+import { addConnection, choose, outcome, serverUrl } from "./connect.ts";
+import { fakeMcpServer } from "./mcp-server.ts";
+
+fakeMcpServer(serverUrl, [
+  {
+    name: "notes.read",
+    readOnly: true,
+    run: () => ({ output: { ok: true } }),
+  },
+]);
 
 const makeClaims = async ({
   generation,
@@ -96,7 +108,13 @@ const makeClaims = async ({
     mailboxes: [],
     classesOn: [],
     ...(withDecision
-      ? { decision: { kind: "confirm" as const, pendingActionId: "act_1" } }
+      ? {
+          decision: {
+            kind: "approve_proposal" as const,
+            proposalId: "prop_1",
+            approvedBy: "user_sponsor_1",
+          },
+        }
       : {}),
   };
   return { claims, inputHash };
@@ -184,5 +202,149 @@ describe("Connect autonomous Teammate guards", () => {
     await expect(
       checkAutonomous(env, stale.claims, stale.inputHash, true, true)
     ).rejects.toMatchObject({ code: "connect.invalid" });
+  });
+
+  it("enforces atomic revocation and end-to-end asks_first approve_proposal through Connect.call()", async () => {
+    const connectionId = connectionIdSchema.parse(await addConnection());
+    await choose(connectionId, "notes.read", "read");
+
+    const principalId = teammateIdSchema.parse("tm_e2e_connect_01");
+    const runId = runIdSchema.parse("run_tm_e2e_1");
+    const permissionId = permissionIdSchema.parse("perm_e2e_1");
+    const key = env.CAPABILITY_SIGNING_KEY;
+    const input = { limit: 1 };
+    const inputHash = await hashCall(null, input);
+
+    const signAutonomous = async ({
+      generation,
+      trust,
+      decision,
+    }: {
+      generation: number;
+      trust: TeammateTrustMode;
+      decision?: CapabilityClaims["decision"];
+    }) => {
+      const idempotencyKey = `e2e_${String(generation)}`;
+      const digest = await proposalHash({
+        principal: principalId,
+        sponsor: "user_sponsor_1",
+        responsibility: "notes_sync",
+        generation,
+        trust,
+        runId,
+        permissionId,
+        connectionId,
+        action: "notes.read",
+        idempotencyKey,
+        inputHash,
+      });
+      return {
+        idempotencyKey,
+        capability: await signCapability(
+          key,
+          {
+            subject: {
+              type: "agent",
+              agentId: agentIdSchema.parse(principalId),
+            },
+            onBehalfOf: "user_sponsor_1",
+            mode: "autonomous",
+            autonomous: {
+              principal: { id: principalId, sponsor: "user_sponsor_1" },
+              requester: { type: "system" },
+              audience: { type: "company" },
+              responsibility: "notes_sync",
+              generation,
+              trust,
+              proposalHash: digest,
+            },
+          },
+          {
+            origin: {
+              permissionId,
+              context: { type: "teammate", runId },
+            },
+            connectionId,
+            action: "notes.read",
+            idempotencyKey,
+            readOnly: true,
+            sensitive: false,
+            mailboxes: [],
+            classesOn: [],
+            ...(decision === undefined ? {} : { decision }),
+          }
+        ),
+      };
+    };
+
+    // 1. A chat `confirm` decision is rejected on `call()` (only `approve_proposal` allowed).
+    const chatConfirm = await signAutonomous({
+      generation: 1,
+      trust: "asks_first",
+      decision: { kind: "confirm", pendingActionId: crypto.randomUUID() },
+    });
+    const confirmRejected = await outcome(
+      exports.default.call({
+        connectionId,
+        action: "notes.read",
+        input,
+        idempotencyKey: chatConfirm.idempotencyKey,
+        capability: chatConfirm.capability,
+      })
+    );
+
+    // 2. Signed `approve_proposal` decision succeeds end-to-end through `Connect.call()`.
+    const approved = await signAutonomous({
+      generation: 2,
+      trust: "asks_first",
+      decision: {
+        kind: "approve_proposal",
+        proposalId: "prop_approved_1",
+        approvedBy: "user_sponsor_1",
+      },
+    });
+    const approvedOk = await outcome(
+      exports.default.call({
+        connectionId,
+        action: "notes.read",
+        input,
+        idempotencyKey: approved.idempotencyKey,
+        capability: approved.capability,
+      })
+    );
+
+    // 3. Principal-wide fence via RPC atomically blocks stale generation even with `approve_proposal`.
+    await exports.default.fenceAutonomous({
+      principal: principalId,
+      generation: 5,
+    });
+    const staleAfterFence = await signAutonomous({
+      generation: 4,
+      trust: "asks_first",
+      decision: {
+        kind: "approve_proposal",
+        proposalId: "prop_stale_1",
+        approvedBy: "user_sponsor_1",
+      },
+    });
+    const fencedRejected = await outcome(
+      exports.default.call({
+        connectionId,
+        action: "notes.read",
+        input,
+        idempotencyKey: staleAfterFence.idempotencyKey,
+        capability: staleAfterFence.capability,
+      })
+    );
+
+    expect({
+      confirmRejected,
+      approvedOk,
+      fencedRejected,
+    }).toStrictEqual({
+      confirmRejected: "capability.invalid",
+      approvedOk: "ok",
+      fencedRejected: "connect.invalid",
+    });
   });
 });
