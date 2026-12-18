@@ -14,6 +14,7 @@ import { errorName, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
 import { withheldRunsOf } from "../brain-run-access.ts";
+import { owedForgetsOf } from "../capture-generations.ts";
 import { connectionOwnersOf } from "../connection-owners.ts";
 import { refusedOr } from "../refused.ts";
 import { connectionOfSource } from "../source-connections.ts";
@@ -67,6 +68,30 @@ const readableCapturesOf = async (
   );
 };
 
+// A forget recorded before its erasure (capture-forgetting.ts): its key
+// alone is withheld until both of the Brain's stores erased it, as the
+// erasure may fail or be cut off and be finished later by the clock. Only
+// the erasures owed are read, by an index that holds them alone. One that
+// can't be read withholds every capture of the read, as a connection
+// whose owner can't be told does.
+const owedCapturesOf = async (
+  env: ReaderEnv,
+  person: string,
+  connections: string[],
+  failure: "deny" | "retry"
+): Promise<Set<string> | undefined> => {
+  try {
+    const keys = await owedForgetsOf(env, person, connections);
+    return new Set(keys.map((id) => sourceKeyOf({ producer: "capture", id })));
+  } catch (error) {
+    if (failure === "retry") {
+      throw error;
+    }
+    log.warn("brain.capture_forgets_failed", { errorName: errorName(error) });
+    return undefined;
+  }
+};
+
 /** The same live check for searches, individual reads, pins and exports. */
 export const personalSourceAccess = (env: ReaderEnv) => ({
   prefixes: [{ prefix: runPrefix }, { prefix: capturePrefix, grouped: true }],
@@ -95,16 +120,28 @@ export const personalSourceAccess = (env: ReaderEnv) => ({
         captures.set(connection, group);
       }
     }
-    const [lost, readable] = await Promise.all([
+    const connections = [...captures.keys()];
+    const [lost, readable, owed] = await Promise.all([
       withheldRunsOf(env, person, runs),
-      readableCapturesOf(env, person, [...captures.keys()], failure),
+      readableCapturesOf(env, person, connections, failure),
+      owedCapturesOf(env, person, connections, failure),
     ]);
     for (const run of lost) {
       withheld.add(runPrefix + run);
     }
     for (const [connection, sources] of captures) {
-      if (!readable.has(connection)) {
-        for (const source of sources) {
+      for (const source of sources) {
+        if (!readable.has(connection) || owed === undefined) {
+          withheld.add(source);
+        } else if (source.endsWith("/")) {
+          // A search's whole group of the connection: each key of it whose
+          // erasure is owed.
+          for (const key of owed) {
+            if (key.startsWith(source)) {
+              withheld.add(key);
+            }
+          }
+        } else if (owed.has(source)) {
           withheld.add(source);
         }
       }
@@ -445,9 +482,10 @@ const sourceRefsSchema = z.array(z.union([sourceRefSchema, skillSourceSchema]));
  * keeps showing those. Skills are checked only in their own store. Other
  * sources and the shared memories are asked of the
  * shared store, whose ledger an erasure from a person's own store closes
- * too, in one call; then, in one more, their own store: the sources it
- * didn't call erased (a key under an erased group of theirs: a deleted
- * chat's turns) and the memories of their own. Refused once they are no
+ * too, in one call, beside core's record of the captures they forgot
+ * whose erasure is still owed; then, in one more, their own store: the
+ * sources it didn't call erased (a key under an erased group of theirs: a
+ * deleted chat's turns) and the memories of their own. Refused once they are no
  * longer a member, as their own store is named for them alone. Throws
  * what a store throws (one restoring an export refuses): the caller then
  * shows none of what it would replace. For the server only, as
@@ -493,12 +531,33 @@ export const erasedForGoodAs = async (
           ]
         : []
     );
-  const shared = await erasedIn(
-    brain(env),
-    keys.filter((key) => !key.startsWith(ownSkillPrefix)),
-    askedIn("shared")
-  );
-  const closed = new Set(shared.sources);
+  // A capture whose forget is recorded and its erasure still owed
+  // (capture-forgetting.ts) is erased for good once that erasure is
+  // finished, which nothing undoes: told so from the record on, as every
+  // read of their store withholds it (`personalSourceAccess`). A record
+  // that can't be read throws, as a store does.
+  const captureConnections = [
+    ...new Set(
+      refs.flatMap((ref) => {
+        const connection = connectionOfSource(ref);
+        return ref.producer === "capture" && typeof connection === "string"
+          ? [connection]
+          : [];
+      })
+    ),
+  ];
+  const [shared, owed] = await Promise.all([
+    erasedIn(
+      brain(env),
+      keys.filter((key) => !key.startsWith(ownSkillPrefix)),
+      askedIn("shared")
+    ),
+    owedForgetsOf(env, personId, captureConnections),
+  ]);
+  const closed = new Set([
+    ...shared.sources,
+    ...owed.map((id) => sourceKeyOf({ producer: "capture", id })),
+  ]);
   const inOwn = await erasedIn(
     own,
     keys.filter((key) => mayBeOwn(key) && !closed.has(key)),

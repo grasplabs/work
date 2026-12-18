@@ -654,8 +654,14 @@ interface Applying {
   replay: boolean;
 }
 
-/** That a disconnect closed `connectionId` for the sync, as SQL. */
-const closed = (connectionId: SQL | string): SQL =>
+/**
+ * That a disconnect closed `connectionId` for the sync, as SQL: written by
+ * the drain of connect's disconnect event before the connection's captures
+ * are erased (capture-erasures.ts), and kept for good, so a write that
+ * checks it in its own statement never lands after that drain (also
+ * capture-forgetting.ts).
+ */
+export const closed = (connectionId: SQL | string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${brainSyncDisconnects} WHERE ${brainSyncDisconnects.connectionId} = ${connectionId})`;
 
 /**
@@ -2589,6 +2595,8 @@ export const closeSyncOfDisconnect = async (
         });
   const db = drizzle(env.DB);
   await db.batch([
+    // Over the stand-in a disconnect wrote as it answered (`fenceDisconnect`)
+    // alone: a repeat of a disconnect already closed changes nothing.
     db
       .insert(brainSyncDisconnects)
       .values({
@@ -2599,7 +2607,17 @@ export const closeSyncOfDisconnect = async (
         erasing: true,
         erased,
       })
-      .onConflictDoNothing(),
+      .onConflictDoUpdate({
+        target: brainSyncDisconnects.connectionId,
+        set: {
+          request,
+          actor: JSON.stringify(actor),
+          requestedAt: at,
+          erasing: true,
+          erased,
+        },
+        setWhere: sql`${brainSyncDisconnects.request} = ''`,
+      }),
     db
       .delete(brainSyncSources)
       .where(eq(brainSyncSources.connectionId, connectionId)),
@@ -2621,6 +2639,32 @@ export const closeSyncOfDisconnect = async (
         )
       ),
   ]);
+};
+
+/**
+ * Closes a person's own native connection `connectionId` here as its
+ * disconnect answers (connections.ts `disconnect`), before connect's
+ * event of it is drained: a stand-in of the row that drain writes
+ * (`closeSyncOfDisconnect`, which takes its place), naming no disconnect
+ * and owing nothing, so every write fenced by `closed` (sync's, and the
+ * forgetting of single captures: capture-forgetting.ts) stops at once,
+ * while the Brain's erasures still wait for the drain. Safe to repeat.
+ */
+export const fenceDisconnect = async (
+  env: Pick<Env, "DB">,
+  connectionId: string
+): Promise<void> => {
+  await drizzle(env.DB)
+    .insert(brainSyncDisconnects)
+    .values({
+      connectionId,
+      request: "",
+      actor: null,
+      requestedAt: new Date(),
+      erasing: false,
+      erased: 0,
+    })
+    .onConflictDoNothing();
 };
 
 /** The event that ends a disconnect's erasure: by who disconnected, when they did. */

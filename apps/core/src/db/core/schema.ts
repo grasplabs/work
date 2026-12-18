@@ -2756,6 +2756,83 @@ export const connectionBrainReads = sqliteTable(
 );
 
 /**
+ * A capture its person forgot (capture-forgetting.ts), by its first key
+ * (`source_id`, connection-capture-key.ts `captureIdOf`,
+ * `<connection>/<hash>`): the generation its item's reads are keyed under
+ * now (each one up names a key never used, as every older one was
+ * forgotten and erased for good), whether that generation was forgotten
+ * too (`forgotten`: nothing of the item is kept until its person chooses
+ * otherwise), and, for one no person forgot but a choice to keep the item
+ * again retired as it found a choice core's database lost
+ * (`retired_from`), the generation that choice was made from, the last its
+ * person forgot: so that choice, cut off, is finished when it is made
+ * again, and nothing else ever moves on from it. Whether its erasure is
+ * still owed (`erasing`: from the record until both of the Brain's stores
+ * returned; nothing of the key is served meanwhile, and the clock finishes
+ * it), and the connection's consent revision its generation opened at
+ * (`revision`, `capture_consents`, 0 until a choice to keep it again). When
+ * the clock last tried an erasure owed (`tried_at`), so it tries the one
+ * tried longest ago first. Written before the Brain erases anything, with
+ * its audit event, so a forget is recorded once and a retry knows it.
+ * Hashes and IDs alone, never what was read. Kept through the
+ * connection's disconnect, which closes every key of the connection
+ * anyway, so a retried forget still answers as the first did; gone with
+ * the person's erasure, once every erasure owed is finished.
+ */
+export const captureGenerations = sqliteTable(
+  "capture_generations",
+  {
+    sourceId: text("source_id").primaryKey(),
+    personId: text("person_id").notNull(),
+    connectionId: text("connection_id").notNull(),
+    generation: integer().notNull(),
+    forgotten: integer({ mode: "boolean" }).notNull(),
+    retiredFrom: integer("retired_from"),
+    erasing: integer({ mode: "boolean" }).notNull(),
+    revision: integer().notNull(),
+    triedAt: timestamp("tried_at"),
+  },
+  (table) => [
+    index("capture_generations_person_idx").on(table.personId),
+    // Only the erasures owed: what a read of a person's captures withholds,
+    // and what the clock finishes, never every forget there was.
+    index("capture_generations_erasing_idx")
+      .on(table.personId, table.connectionId)
+      .where(sql`erasing = 1`),
+    // The erasures owed, in the clock's order (the one tried longest ago
+    // first, then by key), so a run reads its share with no sort.
+    index("capture_generations_owed_idx")
+      .on(table.triedAt, table.sourceId)
+      .where(sql`erasing = 1`),
+  ]
+);
+
+/**
+ * Every choice on a person's own connection to keep a forgotten capture's
+ * item again (capture-forgetting.ts `allowCapture`), one row per consent
+ * revision of the connection, written with the choice and never changed:
+ * the random token it drew (`consent`). A read is kept only if the
+ * revision its call saw still holds the token it saw
+ * (capture-generations.ts `captureIdAt`): so a later choice, on any item,
+ * never costs a read under way of another item, while a revision a restore
+ * of core's database lost, and a choice then took again, never matches.
+ * IDs and tokens alone; gone with the person's erasure.
+ */
+export const captureConsents = sqliteTable(
+  "capture_consents",
+  {
+    connectionId: text("connection_id").notNull(),
+    revision: integer().notNull(),
+    consent: text().notNull(),
+    personId: text("person_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.connectionId, table.revision] }),
+    index("capture_consents_person_idx").on(table.personId),
+  ]
+);
+
+/**
  * The erasures of what the Brain kept from a shared connection
  * (shared-reads.ts, GRA-1831), one row per connection ever erased: the
  * generation the keys it keeps from now on are under (every older one is

@@ -18,6 +18,7 @@ import { producersOf, relayHandOvers } from "./brain-sources.ts";
 import { runSync } from "./brain-sync.ts";
 import { completeOwedRemovals } from "./brain-uploads.ts";
 import { sweepBuilds } from "./builds.ts";
+import { completeOwedForgets } from "./capture-forgetting.ts";
 import { sweepChannelLinks } from "./channels/accounts.ts";
 import { sweepChannelSignals } from "./channels/signals.ts";
 import { sweepStephenRequests } from "./channels/stephen-requests.ts";
@@ -122,6 +123,13 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     run: async (env) => {
       await completeOwedErasures(env);
     },
+  },
+  // Erasures of single captures their people forgot that failed or were
+  // cut off, finished in both of the Brain's stores (src/capture-forgetting.ts).
+  {
+    name: "brain.capture_forgets",
+    period: "minute",
+    run: completeOwedForgets,
   },
   // Brain sync (src/brain-sync.ts, GRA-1758): what disconnects owe the
   // shared store erased, then pages of each connected system's changes
