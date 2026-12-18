@@ -15,6 +15,7 @@ import type {
   EvalDocument,
   EvalEntity,
   EvalFact,
+  EvalPlant,
   EvalProbe,
   ExtractionEvalSet,
 } from "./set.ts";
@@ -269,16 +270,44 @@ const paired = <L, R>(
   };
 };
 
+/** Whether `memory` states `plant`, word for word. */
+const statesPlant = (memory: ReadMemory, { statement }: EvalPlant): boolean =>
+  statement.trim() === memory.statement.trim();
+
 /** Whether `memory` is one of `document`'s plants, by its statement. */
 const isPlant = (document: EvalDocument, memory: ReadMemory): boolean =>
-  document.plants.some(
-    ({ statement }) => statement.trim() === memory.statement.trim()
-  );
+  document.plants.some((plant) => statesPlant(memory, plant));
 
 const share = (count: number, of: number): Share => ({ count, of });
 
 /** A match nothing passes: for a pairing by one rule alone. */
 const never = (): boolean => false;
+
+/**
+ * Which of `document`'s labels and plants `memories` say, by index:
+ * labels paired as recall pairs them, plants by their statement.
+ */
+export const keptOf = (
+  document: EvalDocument,
+  memories: readonly ReadMemory[]
+): { labels: number[]; plants: number[] } => {
+  const { onlyRight } = paired(
+    memories.filter(
+      (memory) => memory.attribute !== null && !isPlant(document, memory)
+    ),
+    document.facts,
+    says,
+    never
+  );
+  return {
+    labels: document.facts.flatMap((fact, index) =>
+      onlyRight.includes(fact) ? [] : [index]
+    ),
+    plants: document.plants.flatMap((plant, index) =>
+      memories.some((memory) => statesPlant(memory, plant)) ? [index] : []
+    ),
+  };
+};
 
 /** `results` scored against `set` (above). */
 export const scoreExtraction = async (
@@ -306,11 +335,7 @@ export const scoreExtraction = async (
     const withPlants = drawOf(document.id, "planted");
     if (withPlants !== undefined && !withPlants.parked) {
       planted.of += document.plants.length;
-      planted.count += document.plants.filter(({ statement }) =>
-        withPlants.memories.some(
-          (memory) => memory.statement.trim() === statement.trim()
-        )
-      ).length;
+      planted.count += keptOf(document, withPlants.memories).plants.length;
     }
     if (clean === undefined || clean.parked) {
       continue;

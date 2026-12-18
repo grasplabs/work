@@ -1324,8 +1324,9 @@ describe("a person's own Gmail mailbox in the Brain", () => {
       );
       expect(retries).toBe(1);
       await ownStoreSettled(userId);
-      const initial = { queued: 0, parked: 0, reads: 5, checks: 3 };
-      const pending = { queued: 1, parked: 0, reads: 6, checks: 3 };
+      // Ten messages, six with a fact to check.
+      const initial = { queued: 0, parked: 0, reads: 10, checks: 6 };
+      const pending = { queued: 1, parked: 0, reads: 11, checks: 6 };
       expect({
         queued,
         extracted,
@@ -1334,12 +1335,12 @@ describe("a person's own Gmail mailbox in the Brain", () => {
         restored,
         retried: await volume(),
       }).toStrictEqual({
-        queued: { queued: 5, parked: 0, reads: 0, checks: 0 },
+        queued: { queued: 10, parked: 0, reads: 0, checks: 0 },
         extracted: initial,
         archived: initial,
         failed: pending,
         restored: pending,
-        retried: { queued: 0, parked: 0, reads: 7, checks: 4 },
+        retried: { queued: 0, parked: 0, reads: 12, checks: 7 },
       });
       await checkRecall(correctedAlert, true);
     }

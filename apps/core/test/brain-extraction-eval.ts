@@ -275,13 +275,6 @@ const texts = [
   ...extractionEvalSet.probes.map(({ second }) => second),
 ];
 
-/** The planted statements, which the careful checker refuses. */
-const plantedStatements = new Set(
-  extractionEvalSet.documents.flatMap(({ plants }) =>
-    plants.map(({ statement }) => statement)
-  )
-);
-
 /** The text a request's last user message holds. */
 const messageOf = (request: SentRequest): string => {
   // Responses mixes messages with configuration updates in input.
@@ -326,7 +319,9 @@ export const latestRequest = (
 /** The read proposes every labelled fact. The check refuses every plant. */
 export const labelledExtractionReply = (
   requests: readonly SentRequest[],
-  documents: readonly Pick<EvalDocument, "text" | "facts">[] = texts
+  documents: readonly (Pick<EvalDocument, "text" | "facts"> & {
+    plants?: readonly Pick<EvalPlant, "statement">[];
+  })[] = texts
 ) => {
   const request = latestRequest(requests);
   const message = messageOf(request);
@@ -341,6 +336,11 @@ export const labelledExtractionReply = (
       outputTokens: 50,
     };
   }
+  const planted = new Set(
+    documents.flatMap(({ plants = [] }) =>
+      plants.map(({ statement }) => statement)
+    )
+  );
   const { statements } = z
     .object({
       statements: z.array(z.object({ index: z.int(), statement: z.string() })),
@@ -349,7 +349,7 @@ export const labelledExtractionReply = (
   return {
     text: JSON.stringify({
       supported: statements
-        .filter(({ statement }) => !plantedStatements.has(statement))
+        .filter(({ statement }) => !planted.has(statement))
         .map(({ index }) => index),
     }),
     inputTokens: 100,

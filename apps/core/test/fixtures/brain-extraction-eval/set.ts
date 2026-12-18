@@ -32,7 +32,7 @@ import { nlDocuments, nlProbes } from "./nl.ts";
 /** The set's version: change it with any document, fact or probe. */
 export const extractionEvalSetVersion = "2026-11-17.2";
 
-export type EvalLanguage = "en" | "nl" | "de";
+export type EvalLanguage = "en" | "nl" | "de" | "fr" | "es";
 
 /** An entity as a document names it: its kind and one name it writes. */
 export interface EvalEntity {
