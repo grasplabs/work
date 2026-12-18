@@ -20,6 +20,7 @@ import {
 import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { eventsStopReasons } from "@grasp-os/shared/notifications";
+import type { OpportunityBaseline } from "@grasp-os/shared/opportunities";
 import type { PackageTypesLock } from "@grasp-os/shared/packages";
 import type {
   BlueprintWorkflow,
@@ -5667,4 +5668,44 @@ export const opportunityDismissals = sqliteTable(
     createdAt: timestamp("created_at").notNull(),
   },
   (table) => [primaryKey({ columns: [table.routine, table.evidence] })]
+);
+
+/**
+ * One explicit adoption per interview proposal. A change to what was seen
+ * alongside the drawing never moves the baseline or restarts the count.
+ * Erasing the proposal also removes the link, even for paired evidence.
+ */
+export const opportunityWorkflows = sqliteTable(
+  "opportunity_workflows",
+  {
+    /** The audit target. Only this row ties it to a proposal and workflow. */
+    id: text().primaryKey(),
+    routine: text().notNull(),
+    drawingSource: text("drawing_source").notNull(),
+    evidence: text().notNull(),
+    baseline: text({ mode: "json" }).$type<OpportunityBaseline>().notNull(),
+    workflowId: text("workflow_id").notNull(),
+    version: integer().notNull(),
+    linkedAt: timestamp("linked_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("opportunity_workflows_proposal_idx").on(
+      table.routine,
+      table.drawingSource
+    ),
+    foreignKey({
+      columns: [table.routine, table.drawingSource],
+      foreignColumns: [
+        opportunityProposals.routine,
+        opportunityProposals.evidence,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.workflowId, table.version],
+      foreignColumns: [
+        workflowResourceVersions.workflowResourceId,
+        workflowResourceVersions.version,
+      ],
+    }),
+  ]
 );

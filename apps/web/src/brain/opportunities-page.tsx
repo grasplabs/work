@@ -33,7 +33,6 @@ import {
   SidePanelContent,
   SidePanelSection,
 } from "@grasp-os/ui/components/side-panel";
-import { StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   AppWindowIcon,
@@ -57,7 +56,7 @@ import { useNewChat } from "../chat/use-new-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
-import { formatDecimal, formatList } from "../format.ts";
+import { formatList } from "../format.ts";
 import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
@@ -78,6 +77,7 @@ import {
   onlySeen,
   titleOf,
 } from "./opportunity-drafts.ts";
+import { OpportunityFigures } from "./opportunity-figures.tsx";
 
 // Opportunities (GRA-1750): what Grasp could automate or improve, from how
 // the company's teams describe their work and pairs of actions recorded
@@ -657,10 +657,6 @@ const OpportunityAction = ({
   );
 };
 
-/** A figure of an opportunity, or a dash for one not known. */
-const figure = (value: number | null): string =>
-  value === null ? "–" : formatDecimal(value);
-
 /** One opportunity as a single calm row: icon, what · for whom, saving, and one clear action. */
 const OpportunityRow = ({
   opportunity,
@@ -809,34 +805,10 @@ const OpportunityPanel = ({
           )}
         </div>
 
-        {opportunity.hoursPerWeek !== null ||
-        opportunity.casesPerWeek !== null ? (
-          <SidePanelSection card={false} title={t`What it takes now`}>
-            <StatGroup
-              aria-label={t`What it takes now`}
-              columns={2}
-              items={[
-                {
-                  label: t`Hours a week`,
-                  value: figure(opportunity.hoursPerWeek),
-                },
-                {
-                  label: t`Cases a week`,
-                  value: figure(opportunity.casesPerWeek),
-                  ...(opportunity.casesRange === null ||
-                  opportunity.casesRange === undefined
-                    ? {}
-                    : {
-                        change:
-                          opportunity.casesRange.between === "people"
-                            ? t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, going by the quietest to the busiest person`
-                            : t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, quiet to busy week`,
-                      }),
-                },
-              ]}
-            />
-          </SidePanelSection>
-        ) : null}
+        <OpportunityFigures
+          key={opportunity.evidence}
+          opportunity={opportunity}
+        />
 
         {covers === null ? null : (
           <SidePanelSection title={t`Existing App`}>

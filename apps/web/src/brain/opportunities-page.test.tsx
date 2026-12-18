@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import type { ChatQuestion } from "@grasp-os/shared/chat";
-import type { Opportunity } from "@grasp-os/shared/opportunities";
+import type {
+  Opportunity,
+  OpportunityLink,
+  WorkflowOutcome,
+  WorkflowProposal,
+} from "@grasp-os/shared/opportunities";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
@@ -105,7 +110,34 @@ const shown = async (
   models: Promise<string[]> = Promise.resolve(["openai/gpt-5"])
 ) => {
   const calls: string[] = [];
+  const linked: OpportunityLink[] = [];
+  let measured: WorkflowOutcome | null = null;
   const opportunities = {
+    workflowOutcome: async ({ routine }: WorkflowProposal) => {
+      calls.push(`outcome ${routine}`);
+      await Promise.resolve();
+      return measured;
+    },
+    linkWorkflow: async (link: OpportunityLink) => {
+      linked.push(link);
+      measured = {
+        linkedAt: "2026-12-01T10:00:00Z",
+        name: "Month end",
+        version: 3,
+        label: "26.12.3",
+        evidence: link.evidence,
+        baseline: {
+          casesPerWeek: 12,
+          hoursPerWeek: 7.5,
+          casesRange: { low: 8, high: 16, between: "weeks" },
+        },
+        runs: 0,
+        completed: 0,
+        failed: 0,
+        reviewed: 0,
+      };
+      await Promise.resolve();
+    },
     list: async () => {
       await Promise.resolve();
       calls.push("list");
@@ -125,6 +157,27 @@ const shown = async (
   const sent: { id: string; question: ChatQuestion }[] = [];
   const session = {
     opportunities,
+    workflowResources: {
+      list: async () => {
+        await Promise.resolve();
+        return [
+          {
+            id: "draft",
+            name: "unfinished",
+            title: null,
+            currentVersion: null,
+            liveLabel: null,
+          },
+          {
+            id: "month",
+            name: "monthly",
+            title: "Month end",
+            currentVersion: 3,
+            liveLabel: "26.12.3",
+          },
+        ];
+      },
+    },
     chats: {
       offered: async () => ({ models: await models, efforts: {} }),
       send: async (id: string, question: ChatQuestion) => {
@@ -250,6 +303,18 @@ const shown = async (
   };
   return {
     calls,
+    linked,
+    recordRuns: () => {
+      if (measured !== null) {
+        measured = {
+          ...measured,
+          runs: 8,
+          completed: 6,
+          failed: 1,
+          reviewed: 2,
+        };
+      }
+    },
     sent,
     router,
     loaded,
@@ -505,6 +570,77 @@ describe("Opportunities", () => {
       hasApproval: true,
       hasConnectorsLink: true,
     });
+  });
+
+  it("links only the selected publication and separates the frozen estimate from percentages of started runs", async () => {
+    const { linked, recordRuns } = await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+      proposed(2, "another routine", "app", 4),
+    ]);
+    openRowNamed("Closing the month");
+    await settle();
+    const select = sidePanel()?.querySelector<HTMLElement>('[role="combobox"]');
+    act(() => {
+      select?.click();
+    });
+    await settle();
+    const options = [
+      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    ];
+    expect(options.map((option) => option.textContent)).toStrictEqual([
+      "Month end · monthly · 26.12.3",
+    ]);
+    act(() => {
+      options[0]?.click();
+    });
+    await settle();
+    expect(linked).toStrictEqual([]);
+    press("Link workflow");
+    await settle();
+    expect(linked).toStrictEqual([
+      {
+        routine: "work-1",
+        evidence: "drawing-1",
+        drawingSource: "source-1",
+        workflowId: "month",
+        version: 3,
+      },
+    ]);
+    const initial = sidePanel()?.textContent ?? "";
+    expect({
+      estimate: initial.includes("Interview estimate when linked"),
+      hours: initial.includes("7.5"),
+      range: initial.includes("8–16, quiet to busy week"),
+      rate: initial.includes("%"),
+      version: initial.includes("26.12.3"),
+    }).toStrictEqual({
+      estimate: true,
+      hours: true,
+      range: true,
+      rate: false,
+      version: true,
+    });
+    recordRuns();
+    openRowNamed("Another routine");
+    await settle();
+    openRowNamed("Closing the month");
+    await settle();
+    const figures = [
+      ...document.querySelectorAll(
+        '[aria-label="Workflow runs"] [data-slot="stat"] span'
+      ),
+    ];
+    expect(figures.map(wordsOf)).toStrictEqual([
+      "8",
+      "6",
+      "75.0%",
+      "1",
+      "12.5%",
+      "2",
+      "25.0%",
+    ]);
   });
 
   it("filters by pill tabs and search, and clears search back to the list", async () => {

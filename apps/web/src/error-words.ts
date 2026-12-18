@@ -484,6 +484,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "brain.upload_retry_refused": msg`This upload can't go on. Choose the file again to upload it.`,
   "brain.upload_busy": msg`Files are being read for many people at the moment. Upload it again in a minute.`,
   "request.forbidden": msg`You don't have access to this.`,
+  "opportunity.changed": msg`The opportunity or workflow changed. Reload the page before linking.`,
   "request.not_found": msg`This page or item doesn't exist.`,
   "auth.principal_changed": msg`Someone else signed in on this browser. Reload the page to continue as them.`,
   "auth.unauthenticated": msg`Sign in to continue.`,
