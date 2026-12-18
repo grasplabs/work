@@ -14,6 +14,7 @@ import type { Acting } from "../src/auth/identity.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import {
   addSource,
+  alarmHostOf,
   eraseSource,
   personalSourceAccess,
   workBrain,
@@ -1103,6 +1104,12 @@ describe("skill proposals", setUpTime, () => {
         personalSourceAccess(connectGated(gate))
       );
     });
+    const { drafted } = await draftingProvider(name, { decline: true });
+    const { ask } = await alarmHostOf(
+      env,
+      store.id.name,
+      async (personId, subject) => await proposalRunsFor(env, personId, subject)
+    );
     /** How many times her store asks the model for a draft under `key`. */
     const draftsSent = async (key: string): Promise<number> => {
       await store.proposeSkill({
@@ -1111,17 +1118,10 @@ describe("skill proposals", setUpTime, () => {
         about: workflow.name,
         subject: `${workflow.id}@1`,
       });
-      let sent = 0;
+      const before = drafted().length;
       await store.work({
         at: new Date(),
-        ask: async () => {
-          sent += 1;
-          return await Promise.resolve({
-            kind: "answer",
-            text: "NO_SKILL",
-            model: "test/model",
-          });
-        },
+        ask,
         embedders: {
           model: null,
           embed: async () => await Promise.resolve({ kind: "unavailable" }),
@@ -1136,7 +1136,7 @@ describe("skill proposals", setUpTime, () => {
         proposalSources: async () =>
           await Promise.resolve(ids.map((id) => `run:${id}`)),
       });
-      return sent;
+      return drafted().length - before;
     };
     const drafting = await narrowedDuring(
       async () => await draftsSent("c".repeat(64))
