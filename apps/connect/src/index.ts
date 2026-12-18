@@ -111,6 +111,7 @@ import {
 } from "./ai-providers.ts";
 import { ackAuditEvents, auditCall, takeAuditEvents } from "./audit.ts";
 import type { CallOutcome, CallRecord } from "./audit.ts";
+import { fenceAutonomous } from "./autonomous.ts";
 import {
   carryOut,
   connectionFor,
@@ -415,6 +416,14 @@ export default class Connect
    */
   async probeBindings(): Promise<Record<string, boolean>> {
     return await probeBindings(this.env);
+  }
+
+  async fenceAutonomous(input: {
+    principal: string;
+    generation: number;
+    responsibility?: string;
+  }): Promise<void> {
+    await fenceAutonomous(this.env, input);
   }
 
   /**

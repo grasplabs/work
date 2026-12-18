@@ -259,10 +259,10 @@ export interface BriefItem extends ItemBase {
  */
 export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
 
-/** A Teammate draft or unknown-outcome delivery waiting on its sponsor in Home. */
+/** A Teammate draft, failed send, autonomous receipt, or unknown-outcome delivery in Home. */
 export interface TeammateProposalItem extends ItemBase {
   kind: "teammateProposal";
-  verdicts: ("approve" | "dismiss" | "reconcile")[];
+  verdicts: ("approve" | "dismiss" | "reconcile" | "retry" | "acknowledge")[];
   proposal: TeammateWaitingProposal;
 }
 
@@ -536,6 +536,20 @@ export const waitingVerdictSchema = z.union([
     generation: z.int().positive(),
     verdict: z.literal("reconcile"),
     outcome: z.enum(["happened", "not_happened"]),
+  }),
+  z.strictObject({
+    kind: z.literal("teammateProposal"),
+    principal: teammateIdSchema,
+    proposalId: identifierSchema,
+    generation: z.int().positive(),
+    verdict: z.literal("retry"),
+  }),
+  z.strictObject({
+    kind: z.literal("teammateProposal"),
+    principal: teammateIdSchema,
+    proposalId: identifierSchema,
+    generation: z.int().positive(),
+    verdict: z.literal("acknowledge"),
   }),
 ]);
 export type WaitingVerdict = z.input<typeof waitingVerdictSchema>;

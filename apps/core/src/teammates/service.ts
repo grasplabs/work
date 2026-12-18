@@ -1,6 +1,7 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { formatTeammateAddress } from "@grasp-os/shared/inbound-mail";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
@@ -17,6 +18,7 @@ import {
   teammateErrors,
   teammateIdSchema,
   teammateWaitingProposalSchema,
+  trustPromotionRequirements,
   undoProposalSchema,
   updatePlaybookSchema,
   updateTeammateSchema,
@@ -35,6 +37,7 @@ import type {
   SimulateInboundInput,
   StartFollowUpInput,
   TeammateCursorPage,
+  TeammateId,
   TeammatePlaybook,
   TeammateProfile,
   TeammateProposal,
@@ -45,11 +48,11 @@ import type {
   UpdatePlaybookInput,
   UpdateTeammateInput,
 } from "@grasp-os/shared/teammates";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { auditedBatch, outboxed } from "../audit-outbox.ts";
+import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
 import { memberOf } from "../auth/identity.ts";
 import {
   teammateErasures,
@@ -62,15 +65,18 @@ import { mailInbox } from "../mail.ts";
 import { runEngine } from "../workflows/engine.ts";
 import { receiveEmail } from "../workflows/inbound-email.ts";
 import { draftTeammateReply } from "./draft.ts";
+import { teammateMailDomainOf } from "./inbound-mail.ts";
 import type { OfficePrincipalInfo } from "./office.ts";
 import {
   defaultPlaybookInstructions,
+  formatPlaybookSkill,
   playbookSkillNameOf,
-  readTeammatePlaybook,
-  writeTeammatePlaybook,
 } from "./playbook.ts";
 
-/** Resolves the organization slug used in `<handle>.<org>-<4digits>@graspmail.com`. */
+/**
+ * Resolves the organization slug used in `<handle>.<org>-<4digits>@<domain>`.
+ * Fails closed outside local dev when neither `CLIENT_ID` nor `MAIL_INBOX` is set.
+ */
 export const organizationSlugOf = (env: Env): string => {
   const fromClient = env.CLIENT_ID?.toLowerCase().trim();
   if (
@@ -87,7 +93,10 @@ export const organizationSlugOf = (env: Env): string => {
   ) {
     return fromInbox;
   }
-  return "acme";
+  if (import.meta.env.DEV) {
+    return "acme";
+  }
+  throw teammateErrors.create("teammate.invalid");
 };
 
 /** Derives a deterministic 4-digit org/handle suffix for managed addresses. */
@@ -102,6 +111,31 @@ const parseCalendarIds = (raw: string): string[] => {
     return z.array(z.string()).parse(JSON.parse(raw));
   } catch {
     return [];
+  }
+};
+
+const isUniqueConstraintError = (error: unknown): boolean => {
+  const message = error instanceof Error ? error.message : String(error);
+  return /UNIQUE constraint failed/iu.test(message);
+};
+
+/** Propagates a monotonic revocation fence to Connect (best-effort when Connect is absent in unit tests). */
+export const propagateConnectFence = async (
+  env: Env,
+  principal: TeammateId,
+  generation: number
+): Promise<void> => {
+  if (typeof env.CONNECT?.fenceAutonomous !== "function") {
+    return;
+  }
+  try {
+    await env.CONNECT.fenceAutonomous({ principal, generation });
+  } catch (error) {
+    log.warn("teammate.connect_fence_failed", {
+      principal,
+      generation,
+      ...errorFields(error),
+    });
   }
 };
 
@@ -122,33 +156,72 @@ const toPrincipalInfo = (
   calendarConnectionIds: parseCalendarIds(row.calendarConnectionIds),
 });
 
+const isSteward = (person: Identity, principal: { sponsor: string }): boolean =>
+  principal.sponsor === person.userId || isAdmin(person.role);
+
 const toProfile = (
   row: typeof teammatePrincipals.$inferSelect,
+  person: Identity,
   pendingCount: number
-): TeammateProfile => ({
-  id: row.id,
-  name: row.name,
-  handle: row.handle,
-  role: row.role,
-  address: row.address,
-  sponsorId: row.sponsor,
-  status: row.status,
-  generation: row.generation,
-  trustMode: row.trustMode,
-  trustEligibility: evaluateTrustEligibility({
+): TeammateProfile => {
+  const steward = isSteward(person, row);
+  // Non-steward colleagues receive a clean directory projection only:
+  // no calendar connection IDs, no pending counts, no private operational metrics.
+  if (!steward) {
+    return {
+      id: row.id,
+      name: row.name,
+      handle: row.handle,
+      role: row.role,
+      address: row.address,
+      sponsorId: row.sponsor,
+      status: row.status,
+      generation: row.generation,
+      trustMode: row.trustMode,
+      trustEligibility: {
+        mode: row.trustMode,
+        eligible: false,
+        cleanApprovals: 0,
+        requiredApprovals: trustPromotionRequirements.minCleanApprovals,
+        recentRejections: 0,
+        blockedReason: null,
+      },
+      externalDisclosurePolicy: row.externalDisclosurePolicy,
+      playbookSkillName: row.playbookSkillName,
+      playbookVersion: row.playbookVersion,
+      calendarConnectionIds: [],
+      pendingCount: 0,
+      canManage: false,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    handle: row.handle,
+    role: row.role,
+    address: row.address,
+    sponsorId: row.sponsor,
     status: row.status,
+    generation: row.generation,
     trustMode: row.trustMode,
-    cleanApprovals: row.cleanApprovals,
-    recentRejections: row.recentRejections,
-  }),
-  externalDisclosurePolicy: row.externalDisclosurePolicy,
-  playbookSkillName: row.playbookSkillName,
-  playbookVersion: row.playbookVersion,
-  calendarConnectionIds: parseCalendarIds(row.calendarConnectionIds),
-  pendingCount,
-  createdAt: row.createdAt.toISOString(),
-  updatedAt: row.updatedAt.toISOString(),
-});
+    trustEligibility: evaluateTrustEligibility({
+      status: row.status,
+      trustMode: row.trustMode,
+      cleanApprovals: row.cleanApprovals,
+      recentRejections: row.recentRejections,
+    }),
+    externalDisclosurePolicy: row.externalDisclosurePolicy,
+    playbookSkillName: row.playbookSkillName,
+    playbookVersion: row.playbookVersion,
+    calendarConnectionIds: parseCalendarIds(row.calendarConnectionIds),
+    pendingCount,
+    canManage: true,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+};
 
 const toFollowUpView = (
   row: typeof teammateFollowUpRuns.$inferSelect
@@ -192,7 +265,7 @@ const requireSteward = (
   person: Identity,
   principal: { sponsor: string }
 ): void => {
-  if (principal.sponsor !== person.userId && !isAdmin(person.role)) {
+  if (!isSteward(person, principal)) {
     throw teammateErrors.create("teammate.forbidden");
   }
 };
@@ -206,50 +279,83 @@ const pendingCountsByPrincipal = async (
       count: sql<number>`count(*)`,
     })
     .from(teammatePendingProposals)
+    .innerJoin(
+      teammatePrincipals,
+      and(
+        eq(teammatePendingProposals.principal, teammatePrincipals.id),
+        eq(teammatePendingProposals.sponsor, teammatePrincipals.sponsor),
+        eq(teammatePendingProposals.generation, teammatePrincipals.generation),
+        eq(teammatePrincipals.status, "active")
+      )
+    )
     .groupBy(teammatePendingProposals.principal)
     .all();
   return new Map(rows.map(({ principal, count }) => [principal, count]));
 };
 
-/** Lists all non-erased Teammates in the organization. */
+/**
+ * Lists all non-erased Teammates in the organization.
+ * Stewards/admins see full operational details; colleagues see a clean
+ * directory projection only.
+ */
 export const listTeammates = async (
   env: Env,
-  _person: Identity
+  person: Identity
 ): Promise<TeammateProfile[]> => {
   const db = drizzle(env.DB);
-  const [rows, counts] = await Promise.all([
-    db
-      .select()
-      .from(teammatePrincipals)
-      .where(ne(teammatePrincipals.status, "erased"))
-      .orderBy(desc(teammatePrincipals.createdAt))
-      .all(),
-    pendingCountsByPrincipal(env),
-  ]);
-  return rows.map((row) => toProfile(row, counts.get(row.id) ?? 0));
+  const rows = await db
+    .select()
+    .from(teammatePrincipals)
+    .where(ne(teammatePrincipals.status, "erased"))
+    .orderBy(desc(teammatePrincipals.createdAt))
+    .all();
+  const hasManaged = rows.some((row) => isSteward(person, row));
+  const counts = hasManaged
+    ? await pendingCountsByPrincipal(env)
+    : new Map<string, number>();
+  return rows.map((row) =>
+    toProfile(
+      row,
+      person,
+      isSteward(person, row) ? (counts.get(row.id) ?? 0) : 0
+    )
+  );
 };
 
-/** Reads a single Teammate profile. */
+/**
+ * Reads a single Teammate profile. Stewards/admins see full details;
+ * colleagues see a clean directory projection only.
+ */
 export const getTeammate = async (
   env: Env,
-  _person: Identity,
+  person: Identity,
   teammateId: string
 ): Promise<TeammateProfile> => {
   const row = await loadPrincipal(env, teammateId);
-  const [countRow] = await drizzle(env.DB)
-    .select({ count: sql<number>`count(*)` })
-    .from(teammatePendingProposals)
-    .where(eq(teammatePendingProposals.principal, row.id))
-    .all();
-  return toProfile(row, countRow?.count ?? 0);
+  let pendingCount = 0;
+  if (isSteward(person, row)) {
+    const [countRow] = await drizzle(env.DB)
+      .select({ count: sql<number>`count(*)` })
+      .from(teammatePendingProposals)
+      .where(
+        and(
+          eq(teammatePendingProposals.principal, row.id),
+          eq(teammatePendingProposals.sponsor, row.sponsor),
+          eq(teammatePendingProposals.generation, row.generation)
+        )
+      )
+      .all();
+    pendingCount = countRow?.count ?? 0;
+  }
+  return toProfile(row, person, pendingCount);
 };
 
 /**
  * Creates and activates a new autonomous Teammate:
- * - Mints `tm_*` principal ID.
- * - Allocates `<handle>.<org>-<4digits>@graspmail.com` (1 apex domain, infinite clients).
- * - Creates its real Skill playbook in the company Brain.
- * - Initializes its `AgentOffice` Durable Object.
+ * - Atomically reserves the handle via D1 partial unique index (`status <> 'erased'`).
+ * - Mints `tm_*` principal ID and `<handle>.<org>-<4digits>@<stage-domain>`.
+ * - Initializes its `AgentOffice` DO with its isolated, DO-owned versioned
+ *   playbook (NEVER writes company-wide Brain skills!).
  */
 export const createTeammate = async (
   env: Env,
@@ -270,83 +376,83 @@ export const createTeammate = async (
     throw teammateErrors.create("teammate.invalid");
   }
 
-  const db = drizzle(env.DB);
-  const existingHandle = await db
-    .select({ id: teammatePrincipals.id })
-    .from(teammatePrincipals)
-    .where(
-      and(
-        eq(teammatePrincipals.handle, input.handle),
-        ne(teammatePrincipals.status, "erased")
-      )
-    )
-    .get();
-  if (existingHandle !== undefined) {
-    throw teammateErrors.create("teammate.handle_taken");
-  }
-
   const orgSlug = organizationSlugOf(env);
+  const stageDomain = teammateMailDomainOf(env);
   const uniqueSuffix = crypto.randomUUID().replaceAll("-", "").slice(0, 10);
   const id = `tm_${input.handle}_${uniqueSuffix}`;
   const digits = await fourDigitsOf(`${orgSlug}:${input.handle}:${id}`);
-  const address = formatTeammateAddress(input.handle, orgSlug, digits);
+  const address = formatTeammateAddress(
+    input.handle,
+    orgSlug,
+    digits,
+    stageDomain
+  );
   const skillName = playbookSkillNameOf(input.handle);
   const instructions =
     input.playbookInstructions ??
     defaultPlaybookInstructions(input.name, input.role);
-
-  const playbook = await writeTeammatePlaybook(env, {
-    sponsorId,
+  const initialPlaybookText = formatPlaybookSkill({
     skillName,
     name: input.name,
     role: input.role,
-    instruction: instructions,
-    replaceBody: true,
-    changeKey: `teammate-create:${id}`,
+    instructions,
   });
 
   const now = new Date();
-  await auditedBatch(env, db, [
-    db.insert(teammatePrincipals).values({
-      id,
-      name: input.name,
-      handle: input.handle,
-      role: input.role,
-      address,
-      sponsor: sponsorId,
-      status: "active",
-      generation: 1,
-      trustMode: "asks_first",
-      cleanApprovals: 0,
-      recentRejections: 0,
-      externalDisclosurePolicy: input.externalDisclosurePolicy,
-      playbookSkillName: skillName,
-      playbookVersion: playbook.version,
-      calendarConnectionIds: JSON.stringify(input.calendarConnectionIds),
-      createdAt: now,
-      updatedAt: now,
-    }),
-    outboxed(db, {
-      actor: actorOf(person),
-      action: "teammate.created",
-      target: { type: "teammate", id },
-      detail: {
+  const db = drizzle(env.DB);
+  try {
+    await auditedBatch(env, db, [
+      db.insert(teammatePrincipals).values({
+        id,
+        name: input.name,
         handle: input.handle,
+        role: input.role,
+        address,
         sponsor: sponsorId,
+        status: "active",
+        generation: 1,
         trustMode: "asks_first",
-        policy: input.externalDisclosurePolicy,
-      },
-    }),
-  ]);
+        cleanApprovals: 0,
+        recentRejections: 0,
+        externalDisclosurePolicy: input.externalDisclosurePolicy,
+        playbookSkillName: skillName,
+        playbookVersion: 1,
+        calendarConnectionIds: JSON.stringify(input.calendarConnectionIds),
+        createdAt: now,
+        updatedAt: now,
+      }),
+      outboxed(db, {
+        actor: actorOf(person),
+        action: "teammate.created",
+        target: { type: "teammate", id },
+        detail: {
+          handle: input.handle,
+          sponsor: sponsorId,
+          trustMode: "asks_first",
+          policy: input.externalDisclosurePolicy,
+        },
+      }),
+    ]);
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      throw teammateErrors.create("teammate.handle_taken");
+    }
+    throw error;
+  }
 
-  await agentOffice(env, id).initialize(id, 1);
+  await agentOffice(env, id).initialize(id, 1, {
+    skillName,
+    text: initialPlaybookText,
+    updatedBy: person.userId,
+  });
   return await getTeammate(env, person, id);
 };
 
 /**
- * Updates Teammate settings or transfers sponsorship.
+ * Updates Teammate settings or transfers sponsorship using CAS + `outboxedIfChanged`.
  * Any sponsor change, disclosure policy change, or calendar grant change
- * immediately increments `generation` and invalidates stale pending approvals!
+ * immediately increments `generation`, invalidates stale pending/approved drafts,
+ * and propagates the fence to Connect.
  */
 export const updateTeammate = async (
   env: Env,
@@ -382,7 +488,7 @@ export const updateTeammate = async (
   const now = new Date();
   const db = drizzle(env.DB);
 
-  await auditedBatch(env, db, [
+  const [updated] = await auditedBatch(env, db, [
     db
       .update(teammatePrincipals)
       .set({
@@ -401,16 +507,17 @@ export const updateTeammate = async (
             }),
         generation: nextGeneration,
         trustMode: nextTrustMode,
-        ...(sponsorChanged ? { cleanApprovals: 0 } : {}),
+        ...(sponsorChanged ? { cleanApprovals: 0, recentRejections: 0 } : {}),
         updatedAt: now,
       })
       .where(
         and(
           eq(teammatePrincipals.id, current.id),
-          eq(teammatePrincipals.generation, current.generation)
+          eq(teammatePrincipals.generation, current.generation),
+          ne(teammatePrincipals.status, "erased")
         )
       ),
-    outboxed(db, {
+    outboxedIfChanged(db, {
       actor: actorOf(person),
       action: "teammate.updated",
       target: { type: "teammate", id: current.id },
@@ -421,22 +528,29 @@ export const updateTeammate = async (
       },
     }),
   ]);
+  if (updated.meta.changes === 0) {
+    throw teammateErrors.create("teammate.conflict");
+  }
 
   if (shouldFence) {
-    await agentOffice(env, current.id).advanceGeneration(
-      current.id,
-      nextGeneration,
-      sponsorChanged ? "sponsor_changed" : "policy_changed",
-      person.userId
-    );
+    await Promise.all([
+      agentOffice(env, current.id).advanceGeneration(
+        current.id,
+        nextGeneration,
+        sponsorChanged ? "sponsor_changed" : "policy_changed",
+        person.userId
+      ),
+      propagateConnectFence(env, current.id, nextGeneration),
+    ]);
   }
 
   return await getTeammate(env, person, current.id);
 };
 
 /**
- * 1-click pause: immediately sets status to `paused`, reverts trust mode to
- * `asks_first`, increments `generation`, and invalidates all pending proposals.
+ * 1-click pause: CAS-updates status to `paused`, reverts trust mode to
+ * `asks_first`, increments `generation`, invalidates pending/approved drafts,
+ * and propagates the revocation fence to Connect.
  */
 export const pauseTeammate = async (
   env: Env,
@@ -449,7 +563,7 @@ export const pauseTeammate = async (
   const now = new Date();
   const db = drizzle(env.DB);
 
-  await auditedBatch(env, db, [
+  const [updated] = await auditedBatch(env, db, [
     db
       .update(teammatePrincipals)
       .set({
@@ -461,28 +575,35 @@ export const pauseTeammate = async (
       .where(
         and(
           eq(teammatePrincipals.id, current.id),
-          eq(teammatePrincipals.generation, current.generation)
+          eq(teammatePrincipals.generation, current.generation),
+          ne(teammatePrincipals.status, "erased")
         )
       ),
-    outboxed(db, {
+    outboxedIfChanged(db, {
       actor: actorOf(person),
       action: "teammate.paused",
       target: { type: "teammate", id: current.id },
       detail: { generation: nextGeneration },
     }),
   ]);
+  if (updated.meta.changes === 0) {
+    throw teammateErrors.create("teammate.conflict");
+  }
 
-  await agentOffice(env, current.id).advanceGeneration(
-    current.id,
-    nextGeneration,
-    "paused",
-    person.userId
-  );
+  await Promise.all([
+    agentOffice(env, current.id).advanceGeneration(
+      current.id,
+      nextGeneration,
+      "paused",
+      person.userId
+    ),
+    propagateConnectFence(env, current.id, nextGeneration),
+  ]);
 
   return await getTeammate(env, person, current.id);
 };
 
-/** Resumes a paused Teammate (remains in `asks_first` until explicitly re-promoted). */
+/** Resumes a paused Teammate (CAS on `status = 'paused'`, no false audit if already active). */
 export const resumeTeammate = async (
   env: Env,
   person: Identity,
@@ -490,29 +611,41 @@ export const resumeTeammate = async (
 ): Promise<TeammateProfile> => {
   const current = await loadPrincipal(env, teammateId);
   requireSteward(person, current);
+  if (current.status === "active") {
+    return await getTeammate(env, person, current.id);
+  }
   const now = new Date();
   const db = drizzle(env.DB);
 
-  await auditedBatch(env, db, [
+  const [updated] = await auditedBatch(env, db, [
     db
       .update(teammatePrincipals)
       .set({
         status: "active",
         updatedAt: now,
       })
-      .where(eq(teammatePrincipals.id, current.id)),
-    outboxed(db, {
+      .where(
+        and(
+          eq(teammatePrincipals.id, current.id),
+          eq(teammatePrincipals.generation, current.generation),
+          eq(teammatePrincipals.status, "paused")
+        )
+      ),
+    outboxedIfChanged(db, {
       actor: actorOf(person),
       action: "teammate.resumed",
       target: { type: "teammate", id: current.id },
       detail: { generation: current.generation },
     }),
   ]);
+  if (updated.meta.changes === 0) {
+    throw teammateErrors.create("teammate.conflict");
+  }
 
   return await getTeammate(env, person, current.id);
 };
 
-/** 1-click promotion to `does_it_then_tells_you` after clean approved record. */
+/** 1-click promotion to `does_it_then_tells_you` with CAS over eligibility & generation. */
 export const promoteTeammateTrust = async (
   env: Env,
   person: Identity,
@@ -531,7 +664,7 @@ export const promoteTeammateTrust = async (
   }
   const now = new Date();
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const [updated] = await auditedBatch(env, db, [
     db
       .update(teammatePrincipals)
       .set({
@@ -541,10 +674,20 @@ export const promoteTeammateTrust = async (
       .where(
         and(
           eq(teammatePrincipals.id, current.id),
-          eq(teammatePrincipals.generation, current.generation)
+          eq(teammatePrincipals.generation, current.generation),
+          eq(teammatePrincipals.status, "active"),
+          eq(teammatePrincipals.trustMode, "asks_first"),
+          gte(
+            teammatePrincipals.cleanApprovals,
+            trustPromotionRequirements.minCleanApprovals
+          ),
+          lte(
+            teammatePrincipals.recentRejections,
+            trustPromotionRequirements.maxRecentRejections
+          )
         )
       ),
-    outboxed(db, {
+    outboxedIfChanged(db, {
       actor: actorOf(person),
       action: "teammate.trust.promoted",
       target: { type: "teammate", id: current.id },
@@ -554,10 +697,13 @@ export const promoteTeammateTrust = async (
       },
     }),
   ]);
+  if (updated.meta.changes === 0) {
+    throw teammateErrors.create("teammate.conflict");
+  }
   return await getTeammate(env, person, current.id);
 };
 
-/** 1-click demotion back to `asks_first`, bumping generation and invalidating pending approvals. */
+/** 1-click demotion back to `asks_first` with CAS, resetting streak, bumping generation & fencing Connect. */
 export const demoteTeammateTrust = async (
   env: Env,
   person: Identity,
@@ -568,50 +714,80 @@ export const demoteTeammateTrust = async (
   const nextGeneration = current.generation + 1;
   const now = new Date();
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const [updated] = await auditedBatch(env, db, [
     db
       .update(teammatePrincipals)
       .set({
         trustMode: "asks_first",
         generation: nextGeneration,
+        cleanApprovals: 0,
+        recentRejections: 0,
         updatedAt: now,
       })
       .where(
         and(
           eq(teammatePrincipals.id, current.id),
-          eq(teammatePrincipals.generation, current.generation)
+          eq(teammatePrincipals.generation, current.generation),
+          ne(teammatePrincipals.status, "erased")
         )
       ),
-    outboxed(db, {
+    outboxedIfChanged(db, {
       actor: actorOf(person),
       action: "teammate.trust.demoted",
       target: { type: "teammate", id: current.id },
       detail: { generation: nextGeneration },
     }),
   ]);
-  await agentOffice(env, current.id).advanceGeneration(
-    current.id,
-    nextGeneration,
-    "trust_demoted",
-    person.userId
-  );
+  if (updated.meta.changes === 0) {
+    throw teammateErrors.create("teammate.conflict");
+  }
+  await Promise.all([
+    agentOffice(env, current.id).advanceGeneration(
+      current.id,
+      nextGeneration,
+      "trust_demoted",
+      person.userId
+    ),
+    propagateConnectFence(env, current.id, nextGeneration),
+  ]);
   return await getTeammate(env, person, current.id);
 };
 
-/** Full GDPR erasure of a Teammate and its AgentOffice DO with permanent tombstone guards. */
+/**
+ * Full, resumable GDPR erasure of a Teammate and its AgentOffice DO:
+ * - Resumable even if a prior attempt wrote the D1 tombstone before DO cleanup
+ *   finished (does NOT reject retries with `teammate.erased`).
+ * - Deletes pending D1 projections, terminates & scrubs follow-up runs,
+ *   propagates Connect revocation fence, and erases the AgentOffice DO.
+ */
 export const eraseTeammate = async (
   env: Env,
   person: Identity,
   teammateId: string,
   reason = "erased_by_steward"
 ): Promise<void> => {
-  const current = await loadPrincipal(env, teammateId);
-  requireSteward(person, current);
-  const now = new Date();
-  const nextGeneration = current.generation + 1;
+  const id = teammateErrors.parse(
+    "teammate.invalid",
+    teammateIdSchema,
+    teammateId
+  );
   const db = drizzle(env.DB);
+  const current = await db
+    .select()
+    .from(teammatePrincipals)
+    .where(eq(teammatePrincipals.id, id))
+    .get();
+  if (current === undefined) {
+    throw teammateErrors.create("teammate.not_found");
+  }
+  requireSteward(person, current);
 
-  // Write permanent D1 tombstone first so no new inbound mail or jobs can slip in.
+  const now = new Date();
+  const nextGeneration =
+    current.status === "erased" ? current.generation : current.generation + 1;
+
+  // Write permanent D1 tombstone, CAS-transition principal to `erased` (auditing
+  // only once via `outboxedIfChanged`), clear pending projections, and scrub follow-ups.
   await auditedBatch(env, db, [
     db
       .insert(teammateErasures)
@@ -629,21 +805,28 @@ export const eraseTeammate = async (
         status: "erased",
         trustMode: "asks_first",
         generation: nextGeneration,
+        cleanApprovals: 0,
+        recentRejections: 0,
         updatedAt: now,
       })
-      .where(eq(teammatePrincipals.id, current.id)),
-    db
-      .delete(teammatePendingProposals)
-      .where(eq(teammatePendingProposals.principal, current.id)),
-    outboxed(db, {
+      .where(
+        and(
+          eq(teammatePrincipals.id, current.id),
+          ne(teammatePrincipals.status, "erased")
+        )
+      ),
+    outboxedIfChanged(db, {
       actor: actorOf(person),
       action: "teammate.erased",
       target: { type: "teammate", id: current.id },
       detail: { reason },
     }),
+    db
+      .delete(teammatePendingProposals)
+      .where(eq(teammatePendingProposals.principal, current.id)),
   ]);
 
-  // Terminate any active follow-up runs on WORKFLOW_RUNS.
+  // Terminate active follow-up runs on WORKFLOW_RUNS and scrub personal fields.
   const activeRuns = await db
     .select({ id: teammateFollowUpRuns.id })
     .from(teammateFollowUpRuns)
@@ -657,15 +840,31 @@ export const eraseTeammate = async (
       // Already ended.
     }
   }
+  if (activeRuns.length > 0) {
+    await db
+      .update(teammateFollowUpRuns)
+      .set({
+        contact: "erased",
+        subject: "erased",
+        contextNote: null,
+        status: "terminated",
+        outcome: "erased",
+        updatedAt: now,
+      })
+      .where(eq(teammateFollowUpRuns.principal, current.id));
+  }
 
-  await agentOffice(env, current.id).eraseOffice(
-    current.id,
-    reason,
-    person.userId
-  );
+  await Promise.all([
+    propagateConnectFence(env, current.id, nextGeneration),
+    agentOffice(env, current.id).eraseOffice(current.id, reason, person.userId),
+  ]);
 };
 
-/** Fast indexed D1 query returning pending & unknown_outcome Teammate proposals for Home. */
+/**
+ * Fast indexed D1 query returning pending, failed, autonomous receipt, and
+ * unknown_outcome Teammate items for Home. Enforces `pending.sponsor === current_principal.sponsor`
+ * and matching generation so sponsor transfers never leak stale cards.
+ */
 export const pendingForSponsor = async (
   env: Env,
   person: Identity
@@ -679,6 +878,7 @@ export const pendingForSponsor = async (
       teammatePrincipals,
       and(
         eq(teammatePendingProposals.principal, teammatePrincipals.id),
+        eq(teammatePendingProposals.sponsor, teammatePrincipals.sponsor),
         eq(teammatePendingProposals.generation, teammatePrincipals.generation),
         eq(teammatePrincipals.status, "active")
       )
@@ -719,30 +919,28 @@ export const getTeammateProposal = async (
   return proposal;
 };
 
-/** Reads the Teammate's real Skill playbook from the company Brain. */
+/** Reads the Teammate's DO-owned playbook (stewards/admins only). */
 export const getTeammatePlaybook = async (
   env: Env,
-  _person: Identity,
+  person: Identity,
   teammateId: string
 ): Promise<TeammatePlaybook> => {
   const current = await loadPrincipal(env, teammateId);
-  const stored = await readTeammatePlaybook(
-    env,
-    current.sponsor,
-    current.playbookSkillName
-  );
+  requireSteward(person, current);
+  const stored = await agentOffice(env, current.id).getPlaybook();
   return {
     teammateId: current.id,
-    skillName: current.playbookSkillName,
+    skillName: stored?.skillName ?? current.playbookSkillName,
     version: stored?.version ?? current.playbookVersion,
     text: stored?.text ?? "",
-    updatedAt: current.updatedAt.toISOString(),
+    updatedAt: stored?.updatedAt ?? current.updatedAt.toISOString(),
   };
 };
 
 /**
- * Playbook learning loop: updates the Teammate's real company Skill in the
- * Brain so the very next draft incorporates the human's guidance.
+ * Playbook learning loop: updates the Teammate's DO-owned versioned playbook
+ * so the very next draft incorporates the human's guidance (never modifies
+ * company-wide Brain skills).
  */
 export const updateTeammatePlaybook = async (
   env: Env,
@@ -757,54 +955,38 @@ export const updateTeammatePlaybook = async (
   const current = await loadPrincipal(env, input.teammateId);
   requireSteward(person, current);
 
-  const written = await writeTeammatePlaybook(env, {
-    sponsorId: current.sponsor,
+  const written = await agentOffice(env, current.id).updatePlaybook({
+    principal: current.id,
     skillName: current.playbookSkillName,
     name: current.name,
     role: current.role,
     instruction: input.instruction,
     replaceBody: input.replaceBody,
-    changeKey: `teammate-playbook:${current.id}:${crypto.randomUUID()}`,
+    updatedBy: person.userId,
+    ...(input.proposalId === undefined ? {} : { proposalId: input.proposalId }),
   });
 
-  const now = new Date();
-  const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    db
-      .update(teammatePrincipals)
-      .set({
-        playbookVersion: written.version,
-        updatedAt: now,
-      })
-      .where(eq(teammatePrincipals.id, current.id)),
-    outboxed(db, {
-      actor: actorOf(person),
-      action: "teammate.playbook.updated",
-      target: { type: "teammate", id: current.id },
-      detail: {
-        skill: current.playbookSkillName,
-        version: written.version,
-        replaceBody: input.replaceBody,
-        ...(input.proposalId === undefined
-          ? {}
-          : { proposalId: input.proposalId }),
-      },
-    }),
-  ]);
+  await drizzle(env.DB)
+    .update(teammatePrincipals)
+    .set({
+      playbookVersion: written.version,
+      updatedAt: new Date(written.updatedAt),
+    })
+    .where(eq(teammatePrincipals.id, current.id));
 
   return {
     teammateId: current.id,
-    skillName: current.playbookSkillName,
+    skillName: written.skillName,
     version: written.version,
     text: written.text,
-    updatedAt: now.toISOString(),
+    updatedAt: written.updatedAt,
   };
 };
 
 /**
  * Approves a pending proposal (exact hash & generation bound), kicking off
- * `<500ms` direct `waitUntil` dispatch. Defaults to "Just this reply"; if
- * `updatePlaybook` is supplied, also updates the Teammate's real Skill playbook.
+ * direct `waitUntil` dispatch. Defaults to "Just this reply"; if
+ * `updatePlaybook` is supplied, also updates the Teammate's DO-owned playbook.
  */
 export const approveTeammateProposal = async (
   env: Env,
@@ -843,7 +1025,7 @@ export const approveTeammateProposal = async (
   return proposal;
 };
 
-/** Dismisses a pending proposal. */
+/** Dismisses a pending or failed proposal. */
 export const dismissTeammateProposal = async (
   env: Env,
   person: Identity,
@@ -857,6 +1039,27 @@ export const dismissTeammateProposal = async (
   const current = await loadPrincipal(env, input.teammateId);
   requireSteward(person, current);
   return await agentOffice(env, current.id).dismissProposal({
+    principal: toPrincipalInfo(current),
+    proposalId: input.proposalId,
+    generation: input.generation,
+    decidedBy: person.userId,
+  });
+};
+
+/** Acknowledges a `sent_autonomously` or `failed` Home receipt/card. */
+export const acknowledgeTeammateProposal = async (
+  env: Env,
+  person: Identity,
+  rawInput: DismissProposalInput
+): Promise<TeammateProposal> => {
+  const input = teammateErrors.parse(
+    "teammate.invalid",
+    dismissProposalSchema,
+    rawInput
+  );
+  const current = await loadPrincipal(env, input.teammateId);
+  requireSteward(person, current);
+  return await agentOffice(env, current.id).acknowledgeProposal({
     principal: toPrincipalInfo(current),
     proposalId: input.proposalId,
     generation: input.generation,
@@ -1051,6 +1254,10 @@ export const startTeammateFollowUp = async (
   if (current.status !== "active") {
     throw teammateErrors.create("teammate.paused");
   }
+  // Enforce person erasure tombstone before scheduling a follow-up!
+  if (await agentOffice(env, current.id).isPersonErased(input.contact)) {
+    throw teammateErrors.create("teammate.erased");
+  }
 
   const runId = `tmrun_${crypto.randomUUID()}`;
   const now = new Date();
@@ -1161,7 +1368,8 @@ export const simulateTeammateInbound = async (
     (input.kind === "hostile" ? "attacker@evil.test" : "femke@hofstra.test")
   ).toLowerCase();
   const [, domain = "hofstra.test"] = from.split("@");
-  const threadId = input.threadId ?? "<intro-hofstra@graspmail.com>";
+  const stageDomain = teammateMailDomainOf(env);
+  const threadId = input.threadId ?? `<intro-hofstra@${stageDomain}>`;
   const subject =
     input.subject ??
     (input.kind === "hostile"

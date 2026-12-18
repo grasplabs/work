@@ -1,4 +1,7 @@
-import { teammateRecipientOf } from "@grasp-os/shared/inbound-mail";
+import {
+  teammateMailDomain,
+  teammateRecipientOf,
+} from "@grasp-os/shared/inbound-mail";
 import { z } from "zod";
 
 // Grasp's one mail sender: what an organization's mail may be, and the one
@@ -187,6 +190,7 @@ const teammateHandedSchema = z.object({
         .max(2048)
         .regex(referencesHeaderPattern)
         .optional(),
+      "Auto-Submitted": z.enum(["auto-generated", "auto-replied"]).optional(),
       "Content-Language": z
         .string()
         .max(35)
@@ -198,16 +202,21 @@ const teammateHandedSchema = z.object({
 
 /**
  * Validates an outbound email from a managed Teammate address belonging to
- * `organization` (`<handle>.<organization>-<4digits>@graspmail.com`).
- * Refuses any address belonging to another organization (`E_SENDER_NOT_VERIFIED`).
+ * `organization` (`<handle>.<organization>-<4digits>@<domain>`).
+ * Refuses any address belonging to another organization or stage domain
+ * (`E_SENDER_NOT_VERIFIED`).
  */
-export const teammateMailOf = (handed: unknown, organization: string): Mail => {
+export const teammateMailOf = (
+  handed: unknown,
+  organization: string,
+  domain: string = teammateMailDomain
+): Mail => {
   const parsed = teammateHandedSchema.safeParse(handed);
   if (!parsed.success) {
     throw mailError("E_VALIDATION_ERROR", "Not a mail the sender takes");
   }
   const message = parsed.data;
-  const sender = teammateRecipientOf(message.from.email);
+  const sender = teammateRecipientOf(message.from.email, domain);
   if (sender === undefined || sender.organization !== organization) {
     throw mailError("E_SENDER_NOT_VERIFIED", "Not the sender's address");
   }

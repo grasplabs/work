@@ -115,15 +115,6 @@ export const teammateAudienceSchema = z.discriminatedUnion("type", [
 ]);
 export type TeammateAudience = z.infer<typeof teammateAudienceSchema>;
 
-/** All four separate actors carried through execution, approval, and audit. */
-export const teammateActorsSchema = z.strictObject({
-  principal: teammateIdSchema,
-  sponsor: identifierSchema,
-  requester: teammateRequesterSchema,
-  audience: teammateAudienceSchema,
-});
-export type TeammateActors = z.infer<typeof teammateActorsSchema>;
-
 /** The two enforceable trust modes for an autonomous Teammate. */
 export const teammateTrustModeSchema = z.enum([
   "asks_first",
@@ -169,6 +160,7 @@ export const forcedAsksFirstReasonSchema = z.enum([
   "evidence_changed",
   "unverified_thread",
   "workflow_external_write",
+  "auto_reply_cap",
 ]);
 export type ForcedAsksFirstReason = z.infer<typeof forcedAsksFirstReasonSchema>;
 
@@ -414,9 +406,15 @@ export interface TeammateWaitingProposal {
   readonly sponsor: string;
   readonly requester: TeammateRequester;
   readonly audience: TeammateAudience;
-  readonly status: "pending" | "unknown_outcome";
+  readonly status:
+    | "pending"
+    | "unknown_outcome"
+    | "failed"
+    | "sent_autonomously";
   readonly trustMode: TeammateTrustMode;
   readonly forcedAsksFirstReason: ForcedAsksFirstReason | null;
+  readonly failureCode?: string | null;
+  readonly dispatchedAt?: string | null;
   readonly threadId: string;
   readonly recipient: string;
   readonly subject: string;
@@ -445,9 +443,11 @@ export const teammateWaitingProposalSchema = z.strictObject({
   sponsor: identifierSchema,
   requester: teammateRequesterSchema,
   audience: teammateAudienceSchema,
-  status: z.enum(["pending", "unknown_outcome"]),
+  status: z.enum(["pending", "unknown_outcome", "failed", "sent_autonomously"]),
   trustMode: teammateTrustModeSchema,
   forcedAsksFirstReason: forcedAsksFirstReasonSchema.nullable(),
+  failureCode: z.string().nullable().optional(),
+  dispatchedAt: z.iso.datetime().nullable().optional(),
   threadId: z.string(),
   recipient: z.email(),
   subject: z.string(),
@@ -533,6 +533,8 @@ export const teammateErrors = defineErrorFamily({
     "External email disclosure is blocked by this teammate's policy.",
   "teammate.playbook_unavailable":
     "Could not update this teammate's playbook right now. Try again in a moment.",
+  "teammate.conflict":
+    "This teammate changed at the same time. Reload and try again.",
   "teammate.dev_only":
     "Simulated inbound mail is available only in local development.",
 });
@@ -705,6 +707,8 @@ export interface TeammateProfile {
   readonly playbookVersion: number;
   readonly calendarConnectionIds: readonly string[];
   readonly pendingCount: number;
+  /** True when the signed-in caller is this Teammate's sponsor or an org admin. */
+  readonly canManage: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -804,8 +808,12 @@ export interface TeammatesApi {
    * triggering `<500ms` direct `waitUntil` dispatch.
    */
   approveProposal: (input: ApproveProposalInput) => Promise<TeammateProposal>;
-  /** Dismisses a pending proposal (undoable while generation is unchanged). */
+  /** Dismisses a pending or failed proposal (undoable while generation is unchanged). */
   dismissProposal: (input: DismissProposalInput) => Promise<TeammateProposal>;
+  /** Acknowledges a `sent_autonomously` or `failed` Home notice. */
+  acknowledgeProposal: (
+    input: DismissProposalInput
+  ) => Promise<TeammateProposal>;
   /** Undoes a dismissed or pre-dispatch approved proposal. */
   undoProposal: (input: UndoProposalInput) => Promise<TeammateProposal>;
   /** Mints a fresh immutable revision for a definitively failed proposal. */

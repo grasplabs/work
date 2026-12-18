@@ -5794,6 +5794,9 @@ export const teammatePrincipals = sqliteTable(
   },
   (table) => [
     uniqueIndex("teammate_principals_address_idx").on(table.address),
+    uniqueIndex("teammate_principals_active_handle_idx")
+      .on(table.handle)
+      .where(sql`${table.status} <> 'erased'`),
     index("teammate_principals_sponsor_idx").on(table.sponsor, table.status),
   ]
 );
@@ -5813,7 +5816,9 @@ export const teammatePendingProposals = sqliteTable(
     sponsor: text().notNull(),
     generation: integer().notNull(),
     revision: integer().notNull(),
-    status: text({ enum: ["pending", "unknown_outcome"] }).notNull(),
+    status: text({
+      enum: ["pending", "unknown_outcome", "failed", "sent_autonomously"],
+    }).notNull(),
     payload: text().notNull(),
     createdAt: timestamp("created_at").notNull(),
   },

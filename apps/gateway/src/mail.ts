@@ -3,7 +3,11 @@ import { mailError, mailOf, teammateMailOf } from "@grasp-os/mail/sender";
 import { clientIdPattern } from "@grasp-os/shared/client-secrets";
 import { teammateRecipientOf } from "@grasp-os/shared/inbound-mail";
 import { log } from "@grasp-os/shared/log";
-import { platformMailSender, stageNamed } from "@grasp-os/shared/names";
+import {
+  platformMailSender,
+  stageNamed,
+  teammateMailDomainForStage,
+} from "@grasp-os/shared/names";
 import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
@@ -90,11 +94,13 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
         typeof fromField === "object" && fromField !== null
           ? Reflect.get(fromField, "email")
           : undefined;
+      const teammateDomain = teammateMailDomainForStage(stage);
       const isTeammateSender =
         typeof senderEmail === "string" &&
-        teammateRecipientOf(senderEmail) !== undefined;
+        (teammateRecipientOf(senderEmail, teammateDomain) !== undefined ||
+          teammateRecipientOf(senderEmail) !== undefined);
       const mail = isTeammateSender
-        ? teammateMailOf(message, organization)
+        ? teammateMailOf(message, organization, teammateDomain)
         : mailOf(message, platformMailSender(stage));
       const { success } = await this.env.MAIL_LIMIT.limit({
         key: organization,

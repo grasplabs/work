@@ -4130,6 +4130,10 @@ msgstr "Keur het goed in de instellingen van de app"
 msgid "Approve it on the workflow's page"
 msgstr "Keur het goed op de pagina van de workflow"
 
+#: src/error-words.ts
+msgid "Approve more drafts without edits before enabling autonomous delivery."
+msgstr "Keur meer concepten zonder wijzigingen goed voordat je automatisch verzenden inschakelt."
+
 #: src/chat/package-requests.tsx
 msgid "Approve the packages for {subject}"
 msgstr "Pakketten voor {subject} goedkeuren"
@@ -6036,6 +6040,10 @@ msgstr "Controleer de bestandsnaam en het formaat en probeer het opnieuw."
 msgid "Check the instructions."
 msgstr "Controleer de instructies."
 
+#: src/error-words.ts
+msgid "Check the teammate details and try again."
+msgstr "Controleer de gegevens van het teammate en probeer het opnieuw."
+
 #: src/connections/descriptions.ts
 msgid "Check uptime, incidents, and response times"
 msgstr "Uptime, incidenten en responstijden bekijken"
@@ -7388,6 +7396,10 @@ msgstr "Het antwoord kon niet worden verstuurd"
 #: src/frame/ui-words.tsx
 msgid "Could not send. Your message is kept."
 msgstr "Niet verstuurd. Je bericht blijft bewaard."
+
+#: src/error-words.ts
+msgid "Could not update this teammate's playbook right now. Try again in a moment."
+msgstr "Het playbook van dit teammate kan nu niet worden bijgewerkt. Probeer het zo meteen opnieuw."
 
 #: src/frame/ui-words.tsx
 msgid "Could not upload"
@@ -9966,6 +9978,10 @@ msgstr "Het auditlogboek geëxporteerd"
 #: src/apps/app-export.tsx
 msgid "Exporting"
 msgstr "Wordt geëxporteerd"
+
+#: src/error-words.ts
+msgid "External email disclosure is blocked by this teammate's policy."
+msgstr "Externe e-mailverzending wordt geblokkeerd door het beleid van dit teammate."
 
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
@@ -16877,6 +16893,14 @@ msgstr "Je kunt alleen een connector verwijderen die je bedrijf zelf met een adr
 msgid "Only a deleted workflow's name can be freed up."
 msgstr "Alleen de naam van een verwijderde workflow kan vrijgegeven worden."
 
+#: src/error-words.ts
+msgid "Only a draft with an unknown delivery outcome can be reconciled."
+msgstr "Alleen een concept met een onbekende bezorgstatus kan worden afgehandeld."
+
+#: src/error-words.ts
+msgid "Only a failed draft can be retried as a new revision."
+msgstr "Alleen een mislukt concept kan opnieuw worden geprobeerd als nieuwe versie."
+
 #: src/settings/use-team-change.ts
 msgid "Only admins can change teams."
 msgstr "Alleen beheerders kunnen teams wijzigen."
@@ -16994,6 +17018,10 @@ msgstr "Alleen de gepubliceerde versie van een workflow kan gestart worden."
 #: src/home/home-mail-parts.tsx
 msgid "Only the start of this email can be shown here."
 msgstr "Hier kan alleen het begin van deze e-mail worden getoond."
+
+#: src/error-words.ts
+msgid "Only this teammate's sponsor or an organization owner can do that."
+msgstr "Alleen de verantwoordelijke van dit teammate of een eigenaar van de organisatie kan dit doen."
 
 #: src/settings/stephen-audience.tsx
 msgid "Only whoever made it"
@@ -22093,6 +22121,10 @@ msgstr "Digitaal ondertekenen"
 msgid "Signing up"
 msgstr "Aanmelden"
 
+#: src/error-words.ts
+msgid "Simulated inbound mail is available only in local development."
+msgstr "Gesimuleerde inkomende e-mail is alleen beschikbaar tijdens lokale ontwikkeling."
+
 #: src/home/home-item-details.ts
 #: src/routes/_shell.settings.members.tsx
 msgid "Since"
@@ -23676,6 +23708,10 @@ msgstr "Dat is niet gelukt. Probeer het opnieuw."
 msgid "That didn’t work. You can see what happened at the top."
 msgstr "Dat is niet gelukt. Bovenaan zie je wat er misging."
 
+#: src/error-words.ts
+msgid "That email handle is already assigned to another teammate. Choose a different handle."
+msgstr "Die e-mailnaam is al toegewezen aan een ander teammate. Kies een andere naam."
+
 #: src/frame/ui-words.tsx
 msgid "That file is empty."
 msgstr "Dat bestand is leeg."
@@ -24008,6 +24044,10 @@ msgstr "Brain"
 msgid "The Brain"
 msgstr "Het brein"
 
+#: src/error-words.ts
+msgid "The Brain facts or playbook this draft relied on changed. Generate a fresh draft before sending."
+msgstr "De Brain-feiten of het playbook waarop dit concept steunde zijn gewijzigd. Maak een nieuw concept voordat je verzendt."
+
 #: src/brain/learned-section.tsx
 msgid "The Brain hasn't learned anything from this version."
 msgstr "Het Brain heeft nog niets uit deze versie geleerd."
@@ -24239,6 +24279,10 @@ msgstr "De tekst van het document kon nu niet worden gelezen. Voeg het zo opnieu
 #: src/agents/agent-documents.tsx
 msgid "The documents couldn't be loaded. Reload the page."
 msgstr "De documenten konden niet worden geladen. Laad de pagina opnieuw."
+
+#: src/error-words.ts
+msgid "The draft changed before approval. Reload and review the exact text before approving."
+msgstr "Het concept is gewijzigd vóór goedkeuring. Laad de pagina opnieuw en controleer de exacte tekst voordat je goedkeurt."
 
 #: src/workflows/workflow-flow.tsx
 msgid "The draft changed meanwhile"
@@ -25499,6 +25543,10 @@ msgstr "Deze gegevens kunnen nog niet verwijderd worden. Probeer het later opnie
 msgid "This data is already being deleted."
 msgstr "Deze gegevens worden al verwijderd."
 
+#: src/error-words.ts
+msgid "This decision can no longer be undone because delivery already started or the teammate changed."
+msgstr "Deze beslissing kan niet meer ongedaan worden gemaakt omdat de verzending al is gestart of het teammate is gewijzigd."
+
 #: src/inbox/decision-card.tsx
 msgid "This decision has closed."
 msgstr "Deze beslissing is gesloten."
@@ -25555,6 +25603,14 @@ msgstr "Dit komt nog niet door de controle"
 #: src/error-words.ts
 msgid "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it."
 msgstr "Dit werkt niet in een preview: die kan geen koppelingen, andere apps, workflows of het Brain gebruiken. Publiceer de app om het te proberen."
+
+#: src/error-words.ts
+msgid "This draft expired because the teammate's settings, sponsor, or status changed. Review the latest draft instead."
+msgstr "Dit concept is verlopen omdat de instellingen, verantwoordelijke of status van het teammate zijn gewijzigd. Bekijk in plaats daarvan het nieuwste concept."
+
+#: src/error-words.ts
+msgid "This draft is no longer waiting for a decision."
+msgstr "Dit concept wacht niet meer op een beslissing."
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "This draft uses the available results. Adding it saves these instructions as a private skill, even if you lose access to the runs or they are deleted."
@@ -26237,6 +26293,22 @@ msgstr "Dit team staat op de personeelslijst. Haal het daar af en bevestig eerst
 #: src/settings/use-team-change.ts
 msgid "This team no longer exists. Reload the page."
 msgstr "Dit team bestaat niet meer. Laad de pagina opnieuw."
+
+#: src/error-words.ts
+msgid "This teammate changed at the same time. Reload the page and try again."
+msgstr "Dit teammate is tegelijkertijd gewijzigd. Laad de pagina opnieuw en probeer het opnieuw."
+
+#: src/error-words.ts
+msgid "This teammate could not be found. Reload the page."
+msgstr "Dit teammate is niet gevonden. Laad de pagina opnieuw."
+
+#: src/error-words.ts
+msgid "This teammate has been erased and can no longer act."
+msgstr "Dit teammate is gewist en kan niet meer handelen."
+
+#: src/error-words.ts
+msgid "This teammate is paused. Resume it before approving or sending."
+msgstr "Dit teammate is gepauzeerd. Hervat het voordat je goedkeurt of verzendt."
 
 #: src/error-words.ts
 msgid "This test no longer exists, or you can't see it."

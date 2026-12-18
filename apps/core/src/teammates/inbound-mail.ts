@@ -1,14 +1,21 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { readAtMost } from "@grasp-os/shared/http";
-import { teammateRecipientOf } from "@grasp-os/shared/inbound-mail";
+import {
+  teammateMailDomain,
+  teammateRecipientOf,
+} from "@grasp-os/shared/inbound-mail";
 import { errorFields, log } from "@grasp-os/shared/log";
+import {
+  inboundMailDomain,
+  teammateMailDomainForStage,
+} from "@grasp-os/shared/names";
 import {
   teammateHandleSchema,
   teammateIdSchema,
 } from "@grasp-os/shared/teammates";
 import type { SenderBadge } from "@grasp-os/shared/teammates";
 import { inboundEmailMaxBytes } from "@grasp-os/shared/workflows";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Email } from "postal-mime";
 import { z } from "zod";
@@ -21,6 +28,7 @@ import {
   users,
 } from "../db/core/schema.ts";
 import { agentOffice } from "../durable-objects.ts";
+import { mailInbox } from "../mail.ts";
 import {
   authenticationOf,
   domainOf,
@@ -30,17 +38,32 @@ import type { InboundMessage } from "../workflows/inbound-email.ts";
 import type { ReadMail } from "../workflows/mail-reading.ts";
 import type { OfficePrincipalInfo } from "./office.ts";
 
-// Inbound mail handler for `<handle>.<org>-<4digits>@graspmail.com`:
+// Inbound mail handler for `<handle>.<org>-<4digits>@<stage-domain>`:
+// - Resolves stage-scoped managed mail domain (`graspmail.com` in prod/dev,
+//   `graspmail-staging.com` in staging).
 // - Looks up the active Teammate by exact managed address (never an erased or
 //   paused Teammate, never one whose sponsor is inactive).
-// - Verifies ARC/DMARC/SPF authentication headers from Cloudflare Email Routing.
-// - Rejects malformed, oversized, looped, or unverified messages at SMTP time.
-// - Routes verified replies into `AgentOffice.receiveInbound`, enforcing the
-//   outside-mail known-thread guard.
+// - Verifies aligned ARC DMARC pass OR aligned SPF+DKIM pass from Cloudflare
+//   Email Routing.
+// - Classifies internal senders ONLY by exact lowercase email match against an
+//   active member passing `memberMayAct` (never by domain matching!).
+// - Rejects malformed, oversized, Auto-Submitted, loopback, or teammate-to-
+//   teammate emails at SMTP time.
+// - Passes `In-Reply-To` and `References` into `AgentOffice.receiveInbound`
+//   so replies resolve through recorded `office_messages.message_id` lineage.
 // - Automatically cancels any active durable follow-up run (`WORKFLOW_RUNS`)
-//   waiting on that thread when the prospect replies.
+//   waiting on the resolved thread when the prospect replies.
 
 const messageIdPattern = /^<[^<>\s]+@[^<>\s]+>$/u;
+
+/** Stage-scoped managed Teammate mail domain derived from Core's `MAIL_INBOX`. */
+export const teammateMailDomainOf = (env: Env): string => {
+  const inbox = mailInbox(env);
+  if (inbox?.endsWith(`@${inboundMailDomain("staging")}`) === true) {
+    return teammateMailDomainForStage("staging");
+  }
+  return teammateMailDomain;
+};
 
 const isAutoSubmitted = (parsed: Email): boolean => {
   const header = parsed.headers.find(
@@ -50,21 +73,56 @@ const isAutoSubmitted = (parsed: Email): boolean => {
   return value !== undefined && value !== "no";
 };
 
-const isInternalDomain = async (
-  env: Env,
-  senderDomain: string
-): Promise<boolean> => {
-  const members = await drizzle(env.DB)
-    .select({ email: users.email })
-    .from(users)
-    .limit(50)
-    .all();
-  return members.some(({ email }) => {
-    const domain = domainOf(email);
-    return domain !== null && domain === senderDomain;
-  });
+const parseReferences = (raw: string | undefined): string[] => {
+  if (raw === undefined) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const token of raw.split(/\s+/u)) {
+    const trimmed = token.trim();
+    if (
+      trimmed.length > 0 &&
+      trimmed.length <= 250 &&
+      messageIdPattern.test(trimmed) &&
+      !seen.has(trimmed)
+    ) {
+      seen.add(trimmed);
+      ids.push(trimmed);
+      if (ids.length >= 20) {
+        break;
+      }
+    }
+  }
+  return ids;
 };
 
+/**
+ * Checks whether `email` belongs to an active organization member who may act.
+ * NEVER matches by domain alone — requires an exact lowercase email match on
+ * an active non-removed, non-banned, non-erased member.
+ */
+export const isActiveInternalMemberEmail = async (
+  env: Pick<Env, "DB">,
+  email: string
+): Promise<boolean> => {
+  const normalized = email.trim().toLowerCase();
+  const row = await drizzle(env.DB)
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(sql`lower(${users.email}) = ${normalized}`, memberMayAct(users.id))
+    )
+    .get();
+  return row !== undefined;
+};
+
+/**
+ * Verifies Cloudflare Email Routing ARC authentication alignment AND exact
+ * active-member email match. Every unaligned sender is rejected as `unverified`;
+ * every non-member sender (even at the company's domain!) is classified as
+ * `outside` (`external: true`).
+ */
 const badgeOf = async (
   env: Env,
   read: ReadMail,
@@ -75,14 +133,17 @@ const badgeOf = async (
     return { badge: "unverified", external: true };
   }
   const auth = authenticationOf(read.parsed.headers, contact);
-  const dmarcPassed =
+  const dmarcAligned =
     auth.dmarc?.result === "pass" && auth.dmarc.domain === senderDomain;
-  const spfPassed = auth.spf?.result === "pass";
-  const dkimPassed = auth.dkim?.result === "pass";
-  if (!dmarcPassed && !(spfPassed && dkimPassed)) {
+  const spfDkimAligned =
+    auth.spf?.result === "pass" &&
+    auth.spf.domain === senderDomain &&
+    auth.dkim?.result === "pass" &&
+    auth.dkim.domain === senderDomain;
+  if (!dmarcAligned && !spfDkimAligned) {
     return { badge: "unverified", external: true };
   }
-  const internal = await isInternalDomain(env, senderDomain);
+  const internal = await isActiveInternalMemberEmail(env, contact);
   return {
     badge: internal ? "verified" : "outside",
     external: !internal,
@@ -122,6 +183,7 @@ interface ValidatedInbound {
   readonly body: string;
   readonly messageId: string;
   readonly inReplyTo: string | null;
+  readonly references: readonly string[];
   readonly read: ReadMail;
 }
 
@@ -147,7 +209,8 @@ const isMalformedFields = ({
 
 const parseAndValidateInbound = async (
   message: InboundMessage,
-  recipientAddress: string
+  recipientAddress: string,
+  stageDomain: string
 ): Promise<
   { ok: true; value: ValidatedInbound } | { ok: false; reason: string }
 > => {
@@ -167,7 +230,14 @@ const parseAndValidateInbound = async (
   const contact = read.from?.address.toLowerCase();
   const body = parsed.text?.trim() ?? "";
   const subject = parsed.subject?.trim() ?? "";
-  const inReplyTo = parsed.inReplyTo?.trim() ?? null;
+  const rawInReplyTo = parsed.inReplyTo?.trim();
+  const inReplyTo =
+    rawInReplyTo !== undefined &&
+    rawInReplyTo.length <= 250 &&
+    messageIdPattern.test(rawInReplyTo)
+      ? rawInReplyTo
+      : null;
+  const references = parseReferences(parsed.references);
   const { messageId } = parsed;
   if (
     isMalformedFields({
@@ -184,6 +254,15 @@ const parseAndValidateInbound = async (
   if (contact === recipientAddress) {
     return { ok: false, reason: "Loopback mail is not accepted." };
   }
+  if (
+    teammateRecipientOf(contact, stageDomain) !== undefined ||
+    teammateRecipientOf(contact, teammateMailDomain) !== undefined
+  ) {
+    return {
+      ok: false,
+      reason: "Teammate-to-teammate loops are not accepted.",
+    };
+  }
   return {
     ok: true,
     value: {
@@ -192,6 +271,7 @@ const parseAndValidateInbound = async (
       body,
       messageId,
       inReplyTo,
+      references,
       read,
     },
   };
@@ -241,7 +321,7 @@ const cancelWaitingFollowUp = async (
 
 /**
  * Handles an inbound message addressed to a managed Teammate address
- * (`<handle>.<org>-<4digits>@graspmail.com`).
+ * (`<handle>.<org>-<4digits>@<stage-domain>`).
  * Returns `{ handled: true, ... }` when `message.to` is a teammate address,
  * or `{ handled: false }` for ordinary organization inbox / trigger mail.
  */
@@ -255,7 +335,8 @@ export const receiveTeammateEmail = async (
   proposalId: string | null;
   cancelledFollowUpRunId: string | null;
 }> => {
-  const recipient = teammateRecipientOf(message.to);
+  const stageDomain = teammateMailDomainOf(env);
+  const recipient = teammateRecipientOf(message.to, stageDomain);
   if (recipient === undefined) {
     return {
       handled: false,
@@ -300,11 +381,15 @@ export const receiveTeammateEmail = async (
     return reject("No such address.");
   }
 
-  const validated = await parseAndValidateInbound(message, recipient.address);
+  const validated = await parseAndValidateInbound(
+    message,
+    recipient.address,
+    stageDomain
+  );
   if (!validated.ok) {
     return reject(validated.reason);
   }
-  const { contact, subject, body, messageId, inReplyTo, read } =
+  const { contact, subject, body, messageId, inReplyTo, references, read } =
     validated.value;
 
   const { badge, external } = await badgeOf(env, read, contact);
@@ -312,11 +397,11 @@ export const receiveTeammateEmail = async (
     return reject("Could not verify the sender.");
   }
 
-  const threadId = inReplyTo ?? messageId;
-  if (external && inReplyTo === null) {
+  if (external && inReplyTo === null && references.length === 0) {
     return reject("Only replies to an existing conversation are accepted.");
   }
 
+  const fallbackThreadId = inReplyTo ?? references.at(-1) ?? messageId;
   const hash = await sha256Hex(
     JSON.stringify([recipient.address, contact, messageId])
   );
@@ -329,8 +414,9 @@ export const receiveTeammateEmail = async (
     subject,
     body,
     messageId,
-    threadId,
+    threadId: fallbackThreadId,
     inReplyTo,
+    references,
     badge,
     external,
     allowNewThread: !external,
@@ -340,10 +426,11 @@ export const receiveTeammateEmail = async (
     return reject("No matching conversation.");
   }
 
+  const resolvedThreadId = result.threadId ?? fallbackThreadId;
   const cancelledFollowUpRunId = await cancelWaitingFollowUp(
     env,
     principal.id,
-    threadId,
+    resolvedThreadId,
     messageId,
     result.followUpRunId
   );

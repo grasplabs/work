@@ -847,6 +847,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "brainStore.own_entity": {
     none: "a person's own store's entity for its person (own-entity.ts): the shared store holds none, and their own store is erased whole",
   },
+  "agentOffice.office_playbook": { erased: "teammates" },
 };
 
 /**
@@ -1049,6 +1050,7 @@ export const reviewedPersonColumns: Readonly<
   "core.teammate_follow_up_runs": ["principal", "subject"],
   "core.teammate_erasures": ["erased_by", "principal"],
   "agentOffice.office_meta": ["principal"],
+  "agentOffice.office_playbook": ["updated_by"],
   "agentOffice.office_erased_people": ["email_hash", "person_id"],
   "agentOffice.office_threads": ["subject"],
   "agentOffice.office_messages": ["recipient", "sender", "subject"],

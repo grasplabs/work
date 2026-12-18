@@ -4130,6 +4130,10 @@ msgstr "Approve it on the App's settings"
 msgid "Approve it on the workflow's page"
 msgstr "Approve it on the workflow's page"
 
+#: src/error-words.ts
+msgid "Approve more drafts without edits before enabling autonomous delivery."
+msgstr "Approve more drafts without edits before enabling autonomous delivery."
+
 #: src/chat/package-requests.tsx
 msgid "Approve the packages for {subject}"
 msgstr "Approve the packages for {subject}"
@@ -6036,6 +6040,10 @@ msgstr "Check the file name and format, then try again."
 msgid "Check the instructions."
 msgstr "Check the instructions."
 
+#: src/error-words.ts
+msgid "Check the teammate details and try again."
+msgstr "Check the teammate details and try again."
+
 #: src/connections/descriptions.ts
 msgid "Check uptime, incidents, and response times"
 msgstr "Check uptime, incidents, and response times"
@@ -7388,6 +7396,10 @@ msgstr "Could not send the answer"
 #: src/frame/ui-words.tsx
 msgid "Could not send. Your message is kept."
 msgstr "Could not send. Your message is kept."
+
+#: src/error-words.ts
+msgid "Could not update this teammate's playbook right now. Try again in a moment."
+msgstr "Could not update this teammate's playbook right now. Try again in a moment."
 
 #: src/frame/ui-words.tsx
 msgid "Could not upload"
@@ -9966,6 +9978,10 @@ msgstr "Exported the audit trail"
 #: src/apps/app-export.tsx
 msgid "Exporting"
 msgstr "Exporting"
+
+#: src/error-words.ts
+msgid "External email disclosure is blocked by this teammate's policy."
+msgstr "External email disclosure is blocked by this teammate's policy."
 
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
@@ -16877,6 +16893,14 @@ msgstr "Only a connector your company added by its address can be removed. This 
 msgid "Only a deleted workflow's name can be freed up."
 msgstr "Only a deleted workflow's name can be freed up."
 
+#: src/error-words.ts
+msgid "Only a draft with an unknown delivery outcome can be reconciled."
+msgstr "Only a draft with an unknown delivery outcome can be reconciled."
+
+#: src/error-words.ts
+msgid "Only a failed draft can be retried as a new revision."
+msgstr "Only a failed draft can be retried as a new revision."
+
 #: src/settings/use-team-change.ts
 msgid "Only admins can change teams."
 msgstr "Only admins can change teams."
@@ -16994,6 +17018,10 @@ msgstr "Only the published version of a workflow can be started."
 #: src/home/home-mail-parts.tsx
 msgid "Only the start of this email can be shown here."
 msgstr "Only the start of this email can be shown here."
+
+#: src/error-words.ts
+msgid "Only this teammate's sponsor or an organization owner can do that."
+msgstr "Only this teammate's sponsor or an organization owner can do that."
 
 #: src/settings/stephen-audience.tsx
 msgid "Only whoever made it"
@@ -22093,6 +22121,10 @@ msgstr "Signing"
 msgid "Signing up"
 msgstr "Signing up"
 
+#: src/error-words.ts
+msgid "Simulated inbound mail is available only in local development."
+msgstr "Simulated inbound mail is available only in local development."
+
 #: src/home/home-item-details.ts
 #: src/routes/_shell.settings.members.tsx
 msgid "Since"
@@ -23676,6 +23708,10 @@ msgstr "That didn’t go through. Try again."
 msgid "That didn’t work. You can see what happened at the top."
 msgstr "That didn’t work. You can see what happened at the top."
 
+#: src/error-words.ts
+msgid "That email handle is already assigned to another teammate. Choose a different handle."
+msgstr "That email handle is already assigned to another teammate. Choose a different handle."
+
 #: src/frame/ui-words.tsx
 msgid "That file is empty."
 msgstr "That file is empty."
@@ -24008,6 +24044,10 @@ msgstr "the Brain"
 msgid "The Brain"
 msgstr "The Brain"
 
+#: src/error-words.ts
+msgid "The Brain facts or playbook this draft relied on changed. Generate a fresh draft before sending."
+msgstr "The Brain facts or playbook this draft relied on changed. Generate a fresh draft before sending."
+
 #: src/brain/learned-section.tsx
 msgid "The Brain hasn't learned anything from this version."
 msgstr "The Brain hasn't learned anything from this version."
@@ -24239,6 +24279,10 @@ msgstr "The document's text couldn't be read just now. Add it again in a moment.
 #: src/agents/agent-documents.tsx
 msgid "The documents couldn't be loaded. Reload the page."
 msgstr "The documents couldn't be loaded. Reload the page."
+
+#: src/error-words.ts
+msgid "The draft changed before approval. Reload and review the exact text before approving."
+msgstr "The draft changed before approval. Reload and review the exact text before approving."
 
 #: src/workflows/workflow-flow.tsx
 msgid "The draft changed meanwhile"
@@ -25499,6 +25543,10 @@ msgstr "This data can't be deleted yet. Try again later."
 msgid "This data is already being deleted."
 msgstr "This data is already being deleted."
 
+#: src/error-words.ts
+msgid "This decision can no longer be undone because delivery already started or the teammate changed."
+msgstr "This decision can no longer be undone because delivery already started or the teammate changed."
+
 #: src/inbox/decision-card.tsx
 msgid "This decision has closed."
 msgstr "This decision has closed."
@@ -25555,6 +25603,14 @@ msgstr "This doesn't pass yet"
 #: src/error-words.ts
 msgid "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it."
 msgstr "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it."
+
+#: src/error-words.ts
+msgid "This draft expired because the teammate's settings, sponsor, or status changed. Review the latest draft instead."
+msgstr "This draft expired because the teammate's settings, sponsor, or status changed. Review the latest draft instead."
+
+#: src/error-words.ts
+msgid "This draft is no longer waiting for a decision."
+msgstr "This draft is no longer waiting for a decision."
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "This draft uses the available results. Adding it saves these instructions as a private skill, even if you lose access to the runs or they are deleted."
@@ -26237,6 +26293,22 @@ msgstr "This team is on the staff list. Take it off there and confirm the list f
 #: src/settings/use-team-change.ts
 msgid "This team no longer exists. Reload the page."
 msgstr "This team no longer exists. Reload the page."
+
+#: src/error-words.ts
+msgid "This teammate changed at the same time. Reload the page and try again."
+msgstr "This teammate changed at the same time. Reload the page and try again."
+
+#: src/error-words.ts
+msgid "This teammate could not be found. Reload the page."
+msgstr "This teammate could not be found. Reload the page."
+
+#: src/error-words.ts
+msgid "This teammate has been erased and can no longer act."
+msgstr "This teammate has been erased and can no longer act."
+
+#: src/error-words.ts
+msgid "This teammate is paused. Resume it before approving or sending."
+msgstr "This teammate is paused. Resume it before approving or sending."
 
 #: src/error-words.ts
 msgid "This test no longer exists, or you can't see it."

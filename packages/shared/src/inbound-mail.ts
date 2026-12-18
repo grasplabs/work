@@ -105,30 +105,33 @@ export const taggedAddress = (inbox: string, tag: string): string => {
 };
 
 /**
- * Single apex domain for every managed Teammate address across every client:
- * `<handle>.<org>-<4digits>@graspmail.com` (1 zone, infinite clients, zero
- * Cloudflare 30-subdomain Email Routing wall).
+ * Single apex domain for production managed Teammate addresses across every
+ * client: `<handle>.<org>-<4digits>@graspmail.com` (1 zone, infinite clients,
+ * zero Cloudflare 30-subdomain Email Routing wall). Staging uses
+ * `teammateMailDomainForStage("staging")` (`graspmail-staging.com`).
  */
 export const teammateMailDomain = "graspmail.com";
 
 /** Parsed components of a managed Teammate email address. */
 export interface TeammateRecipient {
-  /** Normalized full address (`<handle>.<org>-<4digits>@graspmail.com`). */
+  /** Normalized full address (`<handle>.<org>-<4digits>@<domain>`). */
   readonly address: string;
   readonly handle: string;
   readonly organization: string;
   readonly digits: string;
+  readonly domain: string;
 }
 
-const teammateAddressPattern =
-  /^(?<handle>[a-z](?:[a-z0-9-]{0,22}[a-z0-9])?)\.(?<org>[a-z0-9](?:[a-z0-9-]{0,31}[a-z0-9])?)-(?<digits>\d{4})@graspmail\.com$/u;
+const teammateLocalPartPattern =
+  /^(?<handle>[a-z](?:[a-z0-9-]{0,22}[a-z0-9])?)\.(?<org>[a-z0-9](?:[a-z0-9-]{0,31}[a-z0-9])?)-(?<digits>\d{4})$/u;
 
 /**
- * Parses a managed Teammate address `<handle>.<org>-<4digits>@graspmail.com`.
+ * Parses a managed Teammate address `<handle>.<org>-<4digits>@<domain>`.
  * Subaddresses (`+tag`) are rejected. Local part is bounded to RFC 5321's 64 chars.
  */
 export const teammateRecipientOf = (
-  to: string
+  to: string,
+  expectedDomain: string = teammateMailDomain
 ): TeammateRecipient | undefined => {
   const recipient = inboundRecipientOf(to);
   if (recipient === undefined || recipient.tag !== null) {
@@ -138,7 +141,12 @@ export const teammateRecipientOf = (
   if (at <= 0 || at > maxLocalPartLength) {
     return undefined;
   }
-  const match = teammateAddressPattern.exec(recipient.inbox);
+  const local = recipient.inbox.slice(0, at);
+  const domain = recipient.inbox.slice(at + 1);
+  if (domain !== expectedDomain.toLowerCase()) {
+    return undefined;
+  }
+  const match = teammateLocalPartPattern.exec(local);
   if (
     match?.groups?.handle === undefined ||
     match.groups.org === undefined ||
@@ -151,17 +159,20 @@ export const teammateRecipientOf = (
     handle: match.groups.handle,
     organization: match.groups.org,
     digits: match.groups.digits,
+    domain,
   };
 };
 
-/** Formats a canonical managed Teammate address `<handle>.<org>-<4digits>@graspmail.com`. */
+/** Formats a canonical managed Teammate address `<handle>.<org>-<4digits>@<domain>`. */
 export const formatTeammateAddress = (
   handle: string,
   organization: string,
-  digits: string
+  digits: string,
+  domain: string = teammateMailDomain
 ): string => {
-  const candidate = `${handle.toLowerCase()}.${organization.toLowerCase()}-${digits}@${teammateMailDomain}`;
-  const parsed = teammateRecipientOf(candidate);
+  const normalizedDomain = domain.toLowerCase();
+  const candidate = `${handle.toLowerCase()}.${organization.toLowerCase()}-${digits}@${normalizedDomain}`;
+  const parsed = teammateRecipientOf(candidate, normalizedDomain);
   if (parsed === undefined) {
     throw new RangeError(`Invalid teammate address components: ${candidate}`);
   }

@@ -18,6 +18,7 @@ import type { TeammateRunPin } from "../workflows/engine.ts";
 import { isTimeout } from "../workflows/host.ts";
 import type { RunStep } from "../workflows/host.ts";
 import { draftTeammateReply } from "./draft.ts";
+import { isActiveInternalMemberEmail } from "./inbound-mail.ts";
 
 // Durable Teammate multi-step responsibilities running on `WORKFLOW_RUNS`
 // (`type: "teammate"`): e.g., a 4-day quote follow-up that waits on
@@ -186,8 +187,28 @@ export const runTeammateFollowUp = async (
       }
 
       const office = agentOffice(env, principal.id);
-      const threadHistory = await office.getThreadMessages(runRow.threadId);
+      if (await office.isPersonErased(runRow.contact)) {
+        await db
+          .update(teammateFollowUpRuns)
+          .set({
+            contact: "erased",
+            subject: "erased",
+            contextNote: null,
+            outcome: "erased",
+            updatedAt: new Date(),
+          })
+          .where(eq(teammateFollowUpRuns.id, runId));
+        return "erased";
+      }
+      const threadHistory = await office.getThreadMessages(
+        runRow.threadId,
+        runRow.contact
+      );
       const latestMessageId = threadHistory.at(-1)?.messageId ?? null;
+      const external = !(await isActiveInternalMemberEmail(
+        env,
+        runRow.contact
+      ));
       const principalInfo = {
         id: teammateIdSchema.parse(principal.id),
         name: principal.name,
@@ -208,11 +229,13 @@ export const runTeammateFollowUp = async (
         workflowId: workflowIdSchema.parse("wf_teammate_followup"),
         runId: runIdSchema.parse(runId),
       };
-      const audience = {
-        type: "external" as const,
-        addresses: [runRow.contact],
-        policy: principal.externalDisclosurePolicy,
-      };
+      const audience = external
+        ? {
+            type: "external" as const,
+            addresses: [runRow.contact],
+            policy: principal.externalDisclosurePolicy,
+          }
+        : { type: "company" as const };
 
       const drafted = await draftTeammateReply(env, {
         teammate: principalInfo,
@@ -227,10 +250,10 @@ export const runTeammateFollowUp = async (
             runRow.contextNote ??
             "No reply received after waiting window. Draft a polite quote follow-up.",
           messageId: latestMessageId,
-          badge: "outside",
+          badge: external ? "outside" : "verified",
         },
         knownThread: true,
-        externalRecipient: true,
+        externalRecipient: external,
         taskInstruction:
           runRow.contextNote ??
           "Follow up politely on our earlier message since the prospect has not replied yet.",

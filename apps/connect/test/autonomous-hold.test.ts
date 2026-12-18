@@ -7,21 +7,31 @@ import {
   runIdSchema,
 } from "@grasp-os/shared/ids";
 import { proposalHash, teammateIdSchema } from "@grasp-os/shared/teammates";
+import type { TeammateTrustMode } from "@grasp-os/shared/teammates";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { admitGeneration, checkAutonomous } from "../src/autonomous.ts";
+import {
+  admitGeneration,
+  checkAutonomous,
+  fenceAutonomous,
+} from "../src/autonomous.ts";
 
 const makeClaims = async ({
   generation,
+  trust = "asks_first",
+  withDecision = true,
   proposalHashOverride,
   permissionId = permissionIdSchema.parse("perm_1"),
+  principalId = teammateIdSchema.parse("tm_nova_connect_test"),
 }: {
   generation: number;
+  trust?: TeammateTrustMode;
+  withDecision?: boolean;
   proposalHashOverride?: string;
   permissionId?: ReturnType<typeof permissionIdSchema.parse> | null;
+  principalId?: ReturnType<typeof teammateIdSchema.parse>;
 }): Promise<{ claims: CapabilityClaims; inputHash: string }> => {
-  const principalId = teammateIdSchema.parse("tm_nova_connect_test");
   const connectionId = connectionIdSchema.parse("conn_cal_1");
   const runId = runIdSchema.parse("run_tm_1");
   const idempotencyKey = `idem_${String(generation)}`;
@@ -34,7 +44,7 @@ const makeClaims = async ({
       sponsor: "user_sponsor_1",
       responsibility: "quote_reply",
       generation,
-      trust: "asks_first",
+      trust,
       runId,
       permissionId: permissionId ?? "none",
       connectionId,
@@ -68,7 +78,7 @@ const makeClaims = async ({
         },
         responsibility: "quote_reply",
         generation,
-        trust: "asks_first",
+        trust,
         proposalHash: computed,
       },
     },
@@ -85,15 +95,19 @@ const makeClaims = async ({
     chatApp: false,
     mailboxes: [],
     classesOn: [],
+    ...(withDecision
+      ? { decision: { kind: "confirm" as const, pendingActionId: "act_1" } }
+      : {}),
   };
   return { claims, inputHash };
 };
 
 describe("Connect autonomous Teammate guards", () => {
-  it("enforces monotonic generation fences and rejects stale generations", async () => {
+  it("enforces monotonic generation fences and principal-wide revocation propagation", async () => {
+    const principalId = teammateIdSchema.parse("tm_fence_01");
     const base = {
       principal: {
-        id: teammateIdSchema.parse("tm_fence_01"),
+        id: principalId,
         sponsor: "user_sponsor_1",
       },
       requester: { type: "system" as const },
@@ -104,20 +118,46 @@ describe("Connect autonomous Teammate guards", () => {
     };
 
     await admitGeneration(env, { ...base, generation: 2 });
-    // Same generation is allowed (idempotent).
     await admitGeneration(env, { ...base, generation: 2 });
-    // Advancing generation succeeds.
     await admitGeneration(env, { ...base, generation: 3 });
 
-    // Stale generation < 3 is strictly refused!
+    // Stale generation < 3 is strictly refused.
     await expect(
       admitGeneration(env, { ...base, generation: 2 })
     ).rejects.toMatchObject({
       code: connectErrors.create("connect.invalid").code,
     });
+
+    // Principal-wide fence propagation immediately blocks EVERY responsibility below generation 5.
+    await fenceAutonomous(env, { principal: principalId, generation: 5 });
+    await expect(
+      admitGeneration(env, {
+        ...base,
+        responsibility: "other_responsibility",
+        generation: 4,
+      })
+    ).rejects.toMatchObject({
+      code: connectErrors.create("connect.invalid").code,
+    });
   });
 
-  it("refuses autonomous calls lacking explicit permission or matching proposalHash", async () => {
+  it("enforces asks_first human decision requirement, explicit permission, and exact proposalHash", async () => {
+    // Under asks_first, a raw proposalHash WITHOUT an explicit signed human decision MUST be refused!
+    const unapprovedWrite = await makeClaims({
+      generation: 1,
+      trust: "asks_first",
+      withDecision: false,
+    });
+    await expect(
+      checkAutonomous(
+        env,
+        unapprovedWrite.claims,
+        unapprovedWrite.inputHash,
+        true,
+        true
+      )
+    ).rejects.toMatchObject({ code: "connect.invalid" });
+
     // Missing explicit permissionId is rejected (sponsor owns zero implicit access).
     const noPerm = await makeClaims({ generation: 1, permissionId: null });
     await expect(
@@ -133,14 +173,14 @@ describe("Connect autonomous Teammate guards", () => {
       checkAutonomous(env, wrongHash.claims, wrongHash.inputHash, true, true)
     ).rejects.toMatchObject({ code: "connect.invalid" });
 
-    // Valid hash + explicit permission + monotonic generation succeeds.
-    const valid = await makeClaims({ generation: 2 });
+    // Valid hash + explicit decision + explicit permission + monotonic generation succeeds.
+    const valid = await makeClaims({ generation: 2, withDecision: true });
     await expect(
       checkAutonomous(env, valid.claims, valid.inputHash, true, true)
     ).resolves.toBeUndefined();
 
     // Stale generation 1 after generation 2 was admitted is rejected.
-    const stale = await makeClaims({ generation: 1 });
+    const stale = await makeClaims({ generation: 1, withDecision: true });
     await expect(
       checkAutonomous(env, stale.claims, stale.inputHash, true, true)
     ).rejects.toMatchObject({ code: "connect.invalid" });

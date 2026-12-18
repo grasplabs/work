@@ -122,31 +122,59 @@ describe("the gateway's mail", () => {
     vi.restoreAllMocks();
   });
 
-  it("allows single-domain managed Teammate mail for the matching org and refuses cross-org spoofing", async () => {
+  it("allows stage-scoped single-domain managed Teammate mail and refuses cross-org or cross-stage spoofing", async () => {
     const { given, binding } = emailSending();
+    // Gateway test env runs with STAGE = "staging" -> uses `graspmail-staging.com`.
     const entrypoint = mailFor({ organization: "acme" }, binding);
     await entrypoint.send(
       handed({
-        from: { name: "Nova", email: "nova.acme-4821@graspmail.com" },
-        replyTo: "nova.acme-4821@graspmail.com",
+        from: { name: "Nova", email: "nova.acme-4821@graspmail-staging.com" },
+        replyTo: "nova.acme-4821@graspmail-staging.com",
         headers: {
+          "Auto-Submitted": "auto-generated",
           "In-Reply-To": "<thread-1@hofstra.test>",
           References: "<thread-1@hofstra.test>",
         },
       })
     );
-    expect(given).toHaveLength(1);
 
-    // Cross-organization spoofing is refused!
-    const spoofed = await outcome(async () => {
+    // Cross-organization spoofing (valid teammate headers, wrong org) -> E_SENDER_NOT_VERIFIED!
+    const spoofedOrg = await outcome(async () => {
       await entrypoint.send(
         handed({
-          from: { name: "Nova", email: "nova.globex-9999@graspmail.com" },
-          replyTo: "nova.globex-9999@graspmail.com",
+          from: {
+            name: "Nova",
+            email: "nova.globex-9999@graspmail-staging.com",
+          },
+          replyTo: "nova.globex-9999@graspmail-staging.com",
+          headers: { "Auto-Submitted": "auto-generated" },
         })
       );
     });
-    expect(spoofed).toBe("E_VALIDATION_ERROR");
+
+    // Cross-stage spoofing (staging gateway trying to send as prod graspmail.com) -> E_SENDER_NOT_VERIFIED!
+    const spoofedStage = await outcome(async () => {
+      await entrypoint.send(
+        handed({
+          from: { name: "Nova", email: "nova.acme-4821@graspmail.com" },
+          replyTo: "nova.acme-4821@graspmail.com",
+          headers: { "Auto-Submitted": "auto-generated" },
+        })
+      );
+    });
+
+    expect(given[0]).toMatchObject({
+      headers: { "Auto-Submitted": "auto-generated" },
+    });
+    expect({
+      sentCount: given.length,
+      spoofedOrg,
+      spoofedStage,
+    }).toStrictEqual({
+      sentCount: 1,
+      spoofedOrg: "E_SENDER_NOT_VERIFIED",
+      spoofedStage: "E_SENDER_NOT_VERIFIED",
+    });
   });
 
   it("sends an organization's mail from the stage's one sender, to its one recipient, with its reply-to and headers", async () => {

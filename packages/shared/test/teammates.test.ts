@@ -3,32 +3,60 @@ import {
   teammateMailDomain,
   teammateRecipientOf,
 } from "@grasp-os/shared/inbound-mail";
+import { teammateMailDomainForStage } from "@grasp-os/shared/names";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import {
+  autonomousContextSchema,
   computeProposalHash,
   evaluateTrustEligibility,
   isTeammatePrincipalId,
-  teammateActorsSchema,
   teammateIdSchema,
   trustPromotionRequirements,
 } from "@grasp-os/shared/teammates";
 import { describe, expect, it } from "vite-plus/test";
 
 describe("Teammates OS v2 shared contract", () => {
-  it("formats and parses single-domain managed email addresses without subdomains", () => {
+  it("formats and parses stage-scoped single-domain managed email addresses without subdomains", () => {
     const address = formatTeammateAddress("nova", "acme", "4821");
-    expect(address).toBe(`nova.acme-4821@${teammateMailDomain}`);
-    expect(teammateRecipientOf(address)).toStrictEqual({
-      handle: "nova",
-      organization: "acme",
-      digits: "4821",
+    const stagingDomain = teammateMailDomainForStage("staging");
+    const stagingAddress = formatTeammateAddress(
+      "nova",
+      "acme",
+      "4821",
+      stagingDomain
+    );
+    expect({
       address,
-    });
-    expect(teammateRecipientOf("NOVA.ACME-4821@GRASPMAIL.COM")).toStrictEqual({
-      handle: "nova",
-      organization: "acme",
-      digits: "4821",
-      address,
+      stagingAddress,
+      parsedProd: teammateRecipientOf(address),
+      parsedUpper: teammateRecipientOf("NOVA.ACME-4821@GRASPMAIL.COM"),
+      parsedStaging: teammateRecipientOf(stagingAddress, stagingDomain),
+      crossStageRejected: teammateRecipientOf(address, stagingDomain),
+    }).toStrictEqual({
+      address: `nova.acme-4821@${teammateMailDomain}`,
+      stagingAddress: "nova.acme-4821@graspmail-staging.com",
+      parsedProd: {
+        handle: "nova",
+        organization: "acme",
+        digits: "4821",
+        domain: teammateMailDomain,
+        address,
+      },
+      parsedUpper: {
+        handle: "nova",
+        organization: "acme",
+        digits: "4821",
+        domain: teammateMailDomain,
+        address,
+      },
+      parsedStaging: {
+        handle: "nova",
+        organization: "acme",
+        digits: "4821",
+        domain: stagingDomain,
+        address: stagingAddress,
+      },
+      crossStageRejected: undefined,
     });
     // Rejects subdomains, missing 4 digits, or other domains.
     expect(
@@ -42,9 +70,8 @@ describe("Teammates OS v2 shared contract", () => {
   });
 
   it("validates all four separate actors and autonomous authority boundaries", () => {
-    const actors = teammateActorsSchema.parse({
-      principal: "tm_nova_01",
-      sponsor: "user_sponsor",
+    const autonomous = autonomousContextSchema.parse({
+      principal: { id: "tm_nova_01", sponsor: "user_sponsor" },
       requester: {
         type: "external_mail",
         address: "femke@hofstra.test",
@@ -55,82 +82,73 @@ describe("Teammates OS v2 shared contract", () => {
         addresses: ["femke@hofstra.test"],
         policy: "confirm_each",
       },
+      responsibility: "quote_reply",
+      generation: 1,
+      trust: "asks_first",
+      proposalHash: "a".repeat(64),
     });
-    expect(isTeammatePrincipalId(actors.principal)).toBeTruthy();
-    expect(isTeammatePrincipalId("user_sponsor")).toBeFalsy();
 
     // Autonomous authority requires tm_* subject, autonomous context, and matching sponsor.
     const validAuthority = authoritySchema.safeParse({
       subject: { type: "agent", agentId: "tm_nova_01" },
       onBehalfOf: "user_sponsor",
       mode: "autonomous",
-      autonomous: {
-        principal: { id: "tm_nova_01", sponsor: "user_sponsor" },
-        requester: actors.requester,
-        audience: actors.audience,
-        responsibility: "quote_reply",
-        generation: 1,
-        trust: "asks_first",
-        proposalHash: "a".repeat(64),
-      },
+      autonomous,
     });
-    expect(validAuthority.success).toBeTruthy();
 
     // Mismatched sponsor or non-tm_* agent is rejected.
-    expect(
-      authoritySchema.safeParse({
-        subject: { type: "agent", agentId: "agent_regular" },
-        onBehalfOf: "user_sponsor",
-        mode: "autonomous",
-        autonomous: {
-          principal: { id: "tm_nova_01", sponsor: "user_sponsor" },
-          requester: actors.requester,
-          audience: actors.audience,
-          responsibility: "quote_reply",
-          generation: 1,
-          trust: "asks_first",
-          proposalHash: "a".repeat(64),
-        },
-      }).success
-    ).toBeFalsy();
+    const invalidAuthority = authoritySchema.safeParse({
+      subject: { type: "agent", agentId: "agent_regular" },
+      onBehalfOf: "user_sponsor",
+      mode: "autonomous",
+      autonomous,
+    });
+
+    expect({
+      isTm: isTeammatePrincipalId(autonomous.principal.id),
+      isHumanTm: isTeammatePrincipalId("user_sponsor"),
+      validSuccess: validAuthority.success,
+      invalidSuccess: invalidAuthority.success,
+    }).toStrictEqual({
+      isTm: true,
+      isHumanTm: false,
+      validSuccess: true,
+      invalidSuccess: false,
+    });
   });
 
   it("enforces two real trust modes and exact promotion requirements", () => {
-    expect(
-      evaluateTrustEligibility({
+    expect({
+      tooFew: evaluateTrustEligibility({
         status: "active",
         trustMode: "asks_first",
         cleanApprovals: trustPromotionRequirements.minCleanApprovals - 1,
         recentRejections: 0,
-      }).eligible
-    ).toBeFalsy();
-
-    expect(
-      evaluateTrustEligibility({
+      }).eligible,
+      exactMin: evaluateTrustEligibility({
         status: "active",
         trustMode: "asks_first",
         cleanApprovals: trustPromotionRequirements.minCleanApprovals,
         recentRejections: 0,
-      }).eligible
-    ).toBeTruthy();
-
-    expect(
-      evaluateTrustEligibility({
+      }).eligible,
+      withRejection: evaluateTrustEligibility({
         status: "active",
         trustMode: "asks_first",
         cleanApprovals: 10,
         recentRejections: 1,
-      }).eligible
-    ).toBeFalsy();
-
-    expect(
-      evaluateTrustEligibility({
+      }).eligible,
+      paused: evaluateTrustEligibility({
         status: "paused",
         trustMode: "asks_first",
         cleanApprovals: 10,
         recentRejections: 0,
-      }).eligible
-    ).toBeFalsy();
+      }).eligible,
+    }).toStrictEqual({
+      tooFew: false,
+      exactMin: true,
+      withRejection: false,
+      paused: false,
+    });
   });
 
   it("binds exact text, recipients, generation, revision, and evidence into proposalHash", async () => {

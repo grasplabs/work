@@ -4130,6 +4130,10 @@ msgstr "Apruébalo en la configuración de la aplicación"
 msgid "Approve it on the workflow's page"
 msgstr "Apruébalo en la página del flujo"
 
+#: src/error-words.ts
+msgid "Approve more drafts without edits before enabling autonomous delivery."
+msgstr "Aprueba más borradores sin cambios antes de activar el envío autónomo."
+
 #: src/chat/package-requests.tsx
 msgid "Approve the packages for {subject}"
 msgstr "Aprobar los paquetes para {subject}"
@@ -6036,6 +6040,10 @@ msgstr "Comprueba el nombre y el formato del archivo y vuelve a intentarlo."
 msgid "Check the instructions."
 msgstr "Revisa las instrucciones."
 
+#: src/error-words.ts
+msgid "Check the teammate details and try again."
+msgstr "Revisa los datos del teammate e inténtalo de nuevo."
+
 #: src/connections/descriptions.ts
 msgid "Check uptime, incidents, and response times"
 msgstr "Revisa disponibilidad, incidentes y tiempos de respuesta"
@@ -7388,6 +7396,10 @@ msgstr "No se pudo enviar la respuesta"
 #: src/frame/ui-words.tsx
 msgid "Could not send. Your message is kept."
 msgstr "No se pudo enviar. Tu mensaje se conserva."
+
+#: src/error-words.ts
+msgid "Could not update this teammate's playbook right now. Try again in a moment."
+msgstr "No se pudo actualizar el playbook de este teammate ahora mismo. Inténtalo de nuevo en un momento."
 
 #: src/frame/ui-words.tsx
 msgid "Could not upload"
@@ -9966,6 +9978,10 @@ msgstr "Exportó el registro de auditoría"
 #: src/apps/app-export.tsx
 msgid "Exporting"
 msgstr "Exportando"
+
+#: src/error-words.ts
+msgid "External email disclosure is blocked by this teammate's policy."
+msgstr "La política de este teammate bloquea el envío de correos externos."
 
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
@@ -16877,6 +16893,14 @@ msgstr "Solo se puede eliminar un conector que tu empresa haya añadido con su d
 msgid "Only a deleted workflow's name can be freed up."
 msgstr "Solo se puede liberar el nombre de un flujo de trabajo eliminado."
 
+#: src/error-words.ts
+msgid "Only a draft with an unknown delivery outcome can be reconciled."
+msgstr "Solo se puede conciliar un borrador con resultado de envío desconocido."
+
+#: src/error-words.ts
+msgid "Only a failed draft can be retried as a new revision."
+msgstr "Solo se puede reintentar un borrador fallido como una nueva revisión."
+
 #: src/settings/use-team-change.ts
 msgid "Only admins can change teams."
 msgstr "Solo los administradores pueden cambiar los equipos."
@@ -16994,6 +17018,10 @@ msgstr "Solo se puede iniciar la versión publicada de un flujo de trabajo."
 #: src/home/home-mail-parts.tsx
 msgid "Only the start of this email can be shown here."
 msgstr "Aquí solo se puede mostrar el principio de este correo."
+
+#: src/error-words.ts
+msgid "Only this teammate's sponsor or an organization owner can do that."
+msgstr "Solo la persona responsable de este teammate o un propietario de la organización puede hacerlo."
 
 #: src/settings/stephen-audience.tsx
 msgid "Only whoever made it"
@@ -22093,6 +22121,10 @@ msgstr "Firma electrónica"
 msgid "Signing up"
 msgstr "Inscripción"
 
+#: src/error-words.ts
+msgid "Simulated inbound mail is available only in local development."
+msgstr "El correo entrante simulado solo está disponible en desarrollo local."
+
 #: src/home/home-item-details.ts
 #: src/routes/_shell.settings.members.tsx
 msgid "Since"
@@ -23676,6 +23708,10 @@ msgstr "No ha funcionado. Inténtalo de nuevo."
 msgid "That didn’t work. You can see what happened at the top."
 msgstr "Eso no ha funcionado. Arriba puedes ver qué ha pasado."
 
+#: src/error-words.ts
+msgid "That email handle is already assigned to another teammate. Choose a different handle."
+msgstr "Ese identificador de correo ya está asignado a otro teammate. Elige otro."
+
 #: src/frame/ui-words.tsx
 msgid "That file is empty."
 msgstr "Ese archivo está vacío."
@@ -24008,6 +24044,10 @@ msgstr "Brain"
 msgid "The Brain"
 msgstr "El cerebro"
 
+#: src/error-words.ts
+msgid "The Brain facts or playbook this draft relied on changed. Generate a fresh draft before sending."
+msgstr "Los datos del Brain o el playbook en los que se basaba este borrador cambiaron. Genera un nuevo borrador antes de enviarlo."
+
 #: src/brain/learned-section.tsx
 msgid "The Brain hasn't learned anything from this version."
 msgstr "El Brain todavía no ha aprendido nada de esta versión."
@@ -24239,6 +24279,10 @@ msgstr "No se ha podido leer el texto del documento ahora mismo. Vuelve a añadi
 #: src/agents/agent-documents.tsx
 msgid "The documents couldn't be loaded. Reload the page."
 msgstr "No se pudieron cargar los documentos. Recarga la página."
+
+#: src/error-words.ts
+msgid "The draft changed before approval. Reload and review the exact text before approving."
+msgstr "El borrador cambió antes de aprobarlo. Recarga y revisa el texto exacto antes de aprobarlo."
 
 #: src/workflows/workflow-flow.tsx
 msgid "The draft changed meanwhile"
@@ -25499,6 +25543,10 @@ msgstr "Estos datos todavía no se pueden eliminar. Vuelve a intentarlo más tar
 msgid "This data is already being deleted."
 msgstr "Estos datos ya se están eliminando."
 
+#: src/error-words.ts
+msgid "This decision can no longer be undone because delivery already started or the teammate changed."
+msgstr "Esta decisión ya no se puede deshacer porque el envío ya comenzó o el teammate cambió."
+
 #: src/inbox/decision-card.tsx
 msgid "This decision has closed."
 msgstr "Esta decisión está cerrada."
@@ -25555,6 +25603,14 @@ msgstr "Esto aún no pasa la comprobación"
 #: src/error-words.ts
 msgid "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it."
 msgstr "Esto no funciona en una vista previa: no puede usar conexiones, otras aplicaciones, flujos de trabajo ni el Brain. Publica la aplicación para probarlo."
+
+#: src/error-words.ts
+msgid "This draft expired because the teammate's settings, sponsor, or status changed. Review the latest draft instead."
+msgstr "Este borrador caducó porque cambiaron los ajustes, la persona responsable o el estado del teammate. Revisa el borrador más reciente."
+
+#: src/error-words.ts
+msgid "This draft is no longer waiting for a decision."
+msgstr "Este borrador ya no espera una decisión."
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "This draft uses the available results. Adding it saves these instructions as a private skill, even if you lose access to the runs or they are deleted."
@@ -26237,6 +26293,22 @@ msgstr "Este equipo está en la lista de personal. Quítalo de ahí y confirma p
 #: src/settings/use-team-change.ts
 msgid "This team no longer exists. Reload the page."
 msgstr "Este equipo ya no existe. Vuelve a cargar la página."
+
+#: src/error-words.ts
+msgid "This teammate changed at the same time. Reload the page and try again."
+msgstr "Este teammate cambió al mismo tiempo. Recarga la página e inténtalo de nuevo."
+
+#: src/error-words.ts
+msgid "This teammate could not be found. Reload the page."
+msgstr "No se encontró este teammate. Recarga la página."
+
+#: src/error-words.ts
+msgid "This teammate has been erased and can no longer act."
+msgstr "Este teammate ha sido eliminado y ya no puede actuar."
+
+#: src/error-words.ts
+msgid "This teammate is paused. Resume it before approving or sending."
+msgstr "Este teammate está en pausa. Reanúdalo antes de aprobar o enviar."
 
 #: src/error-words.ts
 msgid "This test no longer exists, or you can't see it."

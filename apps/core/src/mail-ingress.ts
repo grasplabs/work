@@ -3,6 +3,7 @@ import { requestErrors } from "@grasp-os/shared/errors";
 import { readAtMost } from "@grasp-os/shared/http";
 import {
   inboundRecipientOf,
+  teammateMailDomain,
   teammateRecipientOf,
 } from "@grasp-os/shared/inbound-mail";
 import { log } from "@grasp-os/shared/log";
@@ -19,6 +20,10 @@ import {
   verifyMail,
 } from "@grasp-os/shared/mail-ingress";
 import type { SignedMail } from "@grasp-os/shared/mail-ingress";
+import {
+  inboundMailDomain,
+  teammateMailDomainForStage,
+} from "@grasp-os/shared/names";
 
 import { errorResponse } from "./errors.ts";
 import { mailInbox } from "./mail.ts";
@@ -90,8 +95,12 @@ const misrouted = (
   if (inbox === undefined) {
     return forbidden(requestId, "not_configured");
   }
+  const teammateDomain = inbox.endsWith(`@${inboundMailDomain("staging")}`)
+    ? teammateMailDomainForStage("staging")
+    : teammateMailDomain;
   if (
-    teammateRecipientOf(mail.to)?.organization === inbox.split("@")[0] ||
+    teammateRecipientOf(mail.to, teammateDomain)?.organization ===
+      inbox.split("@")[0] ||
     inboundRecipientOf(mail.to)?.inbox === inbox
   ) {
     return undefined;

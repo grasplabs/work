@@ -28,6 +28,7 @@ import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
 import {
+  acknowledgeTeammateProposal,
   approveTeammateProposal,
   createTeammate,
   demoteTeammateTrust,
@@ -165,6 +166,16 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     );
   }
 
+  async acknowledgeProposal(
+    input: DismissProposalInput
+  ): Promise<TeammateProposal> {
+    return await withPerson(
+      this.#check,
+      async (person) =>
+        await acknowledgeTeammateProposal(this.#env, person, input)
+    );
+  }
+
   async undoProposal(input: UndoProposalInput): Promise<TeammateProposal> {
     return await withPerson(
       this.#check,
@@ -259,6 +270,10 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
   async simulateInbound(
     input: SimulateInboundInput
   ): Promise<SimulatedInboundResult> {
+    if (!import.meta.env.DEV) {
+      const { teammateErrors } = await import("@grasp-os/shared/teammates");
+      throw teammateErrors.create("teammate.dev_only");
+    }
     return await withPerson(
       this.#check,
       async (person) => await simulateTeammateInbound(this.#env, person, input)

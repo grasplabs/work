@@ -16,7 +16,7 @@ import type {
 import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
@@ -73,6 +73,7 @@ import {
   skillShares,
   teamMembers,
   teamPins,
+  teammateFollowUpRuns,
   teammatePendingProposals,
   teammatePrincipals,
   users,
@@ -114,6 +115,8 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
 import { channelWorkspaceId } from "./personal-workspace.ts";
 import { forgetTokens, keptAccountKeysOf } from "./source-readers.ts";
+import { propagateConnectFence } from "./teammates/service.ts";
+import { runEngine } from "./workflows/engine.ts";
 import { deleteKeptOfOwner, noneKeptOf } from "./workflows/event-waits.ts";
 import { stopRunsFor } from "./workflows/resource-runs.ts";
 import { erasedChatPin } from "./workflows/run-evidence.ts";
@@ -448,7 +451,7 @@ const teammates: ErasureStep = {
       .where(eq(users.id, userId));
     const email =
       person?.email !== undefined && !person.email.startsWith("erased-")
-        ? person.email
+        ? person.email.toLowerCase()
         : null;
     const activeTeammates = await db
       .select({
@@ -460,41 +463,140 @@ const teammates: ErasureStep = {
       .where(ne(teammatePrincipals.status, "erased"));
 
     const now = new Date();
+    const erasedProposalIds: string[] = [];
+    const sponsoredPrincipalIds: string[] = [];
+
     for (const tm of activeTeammates) {
       const principalId = teammateIdSchema.parse(tm.id);
       if (tm.sponsor === userId) {
-        const nextGeneration = tm.generation + 1;
-        // oxlint-disable-next-line no-await-in-loop -- one Teammate office at a time
-        await db
-          .update(teammatePrincipals)
-          .set({
-            status: "paused",
-            trustMode: "asks_first",
-            generation: nextGeneration,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(teammatePrincipals.id, tm.id),
-              eq(teammatePrincipals.generation, tm.generation)
-            )
-          );
-        // oxlint-disable-next-line no-await-in-loop -- one Teammate office at a time
-        await agentOffice(env, tm.id).advanceGeneration(
-          principalId,
-          nextGeneration,
-          "sponsor_erased",
-          userId
-        );
+        sponsoredPrincipalIds.push(tm.id);
+        // CAS retry loop: ensure generation is actually bumped before fencing DO/Connect.
+        let fencedGeneration: number | null = null;
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- CAS retry per Teammate
+          const latest = await db
+            .select({
+              status: teammatePrincipals.status,
+              generation: teammatePrincipals.generation,
+              sponsor: teammatePrincipals.sponsor,
+            })
+            .from(teammatePrincipals)
+            .where(eq(teammatePrincipals.id, tm.id))
+            .get();
+          if (
+            latest === undefined ||
+            latest.status === "erased" ||
+            latest.sponsor !== userId
+          ) {
+            break;
+          }
+          const nextGeneration = latest.generation + 1;
+          // oxlint-disable-next-line no-await-in-loop -- CAS update
+          const result = await db
+            .update(teammatePrincipals)
+            .set({
+              status: "paused",
+              trustMode: "asks_first",
+              generation: nextGeneration,
+              cleanApprovals: 0,
+              recentRejections: 0,
+              updatedAt: now,
+            })
+            .where(
+              and(
+                eq(teammatePrincipals.id, tm.id),
+                eq(teammatePrincipals.generation, latest.generation),
+                eq(teammatePrincipals.sponsor, userId),
+                ne(teammatePrincipals.status, "erased")
+              )
+            );
+          if (result.meta.changes === 1) {
+            fencedGeneration = nextGeneration;
+            break;
+          }
+        }
+        if (fencedGeneration !== null) {
+          // oxlint-disable-next-line no-await-in-loop -- sequential fence propagation
+          await Promise.all([
+            agentOffice(env, tm.id).advanceGeneration(
+              principalId,
+              fencedGeneration,
+              "sponsor_erased",
+              userId
+            ),
+            propagateConnectFence(env, principalId, fencedGeneration),
+          ]);
+        }
       }
       // oxlint-disable-next-line no-await-in-loop -- one Teammate office at a time
-      await agentOffice(env, tm.id).eraseForPerson(userId, email);
+      const erased = await agentOffice(env, tm.id).eraseForPerson(
+        userId,
+        email
+      );
+      erasedProposalIds.push(...erased.erasedProposalIds);
+    }
+
+    // Cancel and scrub any follow-up runs addressed to the erased person's email
+    // or belonging to a Teammate they sponsored.
+    const followUpConditions: SQL[] = [];
+    if (email !== null) {
+      followUpConditions.push(
+        sql`lower(${teammateFollowUpRuns.contact}) = ${email}`
+      );
+    }
+    if (sponsoredPrincipalIds.length > 0) {
+      followUpConditions.push(
+        inList(teammateFollowUpRuns.principal, sponsoredPrincipalIds)
+      );
+    }
+    const followUpsToScrub =
+      followUpConditions.length === 0
+        ? []
+        : await db
+            .select({ id: teammateFollowUpRuns.id })
+            .from(teammateFollowUpRuns)
+            .where(or(...followUpConditions))
+            .all();
+    for (const run of followUpsToScrub) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- sequential termination
+        await runEngine(env).terminate(run.id);
+      } catch {
+        // Already ended.
+      }
     }
 
     await db.batch([
       db
         .delete(teammatePendingProposals)
         .where(eq(teammatePendingProposals.sponsor, userId)),
+      ...(erasedProposalIds.length > 0
+        ? [
+            db
+              .delete(teammatePendingProposals)
+              .where(inList(teammatePendingProposals.id, erasedProposalIds)),
+          ]
+        : []),
+      ...(followUpsToScrub.length > 0
+        ? [
+            db
+              .update(teammateFollowUpRuns)
+              .set({
+                contact: "erased",
+                subject: "erased",
+                contextNote: null,
+                status: "terminated",
+                outcome: "erased",
+                updatedAt: now,
+              })
+              .where(
+                inList(
+                  teammateFollowUpRuns.id,
+                  followUpsToScrub.map(({ id }) => id)
+                )
+              ),
+          ]
+        : []),
       completed(db, userId, "teammates"),
     ]);
   },

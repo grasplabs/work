@@ -3347,6 +3347,16 @@ export interface ConnectApi
   webIcon: (token: string) => Promise<CatalogLogo | null>;
   call: (call: ConnectCall) => Promise<ConnectResult>;
   /**
+   * Advances the monotonic autonomous generation fence in Connect for a
+   * Teammate principal (e.g. on pause, sponsor change, trust demotion, or
+   * erasure) so any stale in-flight capability is immediately refused.
+   */
+  fenceAutonomous: (input: {
+    principal: string;
+    generation: number;
+    responsibility?: string;
+  }) => Promise<void>;
+  /**
    * The provider URL to send the person's browser to, and whether connect
    * sent its provider back through the relay (`callbackOrigin`), whose
    * state core then relays: never for a connector served by an MCP

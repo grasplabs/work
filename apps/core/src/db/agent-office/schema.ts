@@ -11,6 +11,19 @@ export const officeMeta = sqliteTable("office_meta", {
   erasedReason: text("erased_reason"),
 });
 
+/**
+ * Teammate-owned versioned playbook stored strictly inside its AgentOffice DO
+ * (never bypassing company-wide Brain skill admin approval).
+ */
+export const officePlaybook = sqliteTable("office_playbook", {
+  singleton: integer().primaryKey(),
+  skillName: text("skill_name").notNull(),
+  version: integer().notNull().default(1),
+  text: text().notNull(),
+  updatedAt: integer("updated_at").notNull(),
+  updatedBy: text("updated_by"),
+});
+
 /** Tombstone ledger of erased people so late jobs never recreate their records. */
 export const officeErasedPeople = sqliteTable("office_erased_people", {
   personId: text("person_id").primaryKey(),
@@ -54,7 +67,10 @@ export const officeMessages = sqliteTable(
     badge: text(),
     createdAt: integer("created_at").notNull(),
   },
-  (table) => [index("office_messages_thread_idx").on(table.threadId, table.seq)]
+  (table) => [
+    index("office_messages_thread_idx").on(table.threadId, table.seq),
+    index("office_messages_message_id_idx").on(table.messageId),
+  ]
 );
 
 /** Immutable-revision proposals owned by this AgentOffice. */

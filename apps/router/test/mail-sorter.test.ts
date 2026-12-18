@@ -160,7 +160,7 @@ describe("the mail sorter", () => {
     ).resolves.toBeFalsy();
   });
 
-  it("hands single-domain Teammate managed mail (<handle>.<org>-<4digits>@graspmail.com) to that client's core", async () => {
+  it("hands stage-scoped Teammate managed mail (<handle>.<org>-<4digits>@<stage-domain>) to that client's core and refuses cross-stage domains", async () => {
     await mapHost("acme.joingrasp.app", {
       clientId: "acme",
       script: "grasp-core-acme",
@@ -168,16 +168,22 @@ describe("the mail sorter", () => {
     });
     cores.answerWith(() => new Response(null, { status: 202 }));
 
-    const disposition = await deliver("nova.acme-4821@graspmail.com");
+    const prodOk = await deliver("nova.acme-4821@graspmail.com");
+    const wrongStage = await deliver("nova.acme-4821@graspmail-staging.com");
 
-    expect(disposition).toStrictEqual({});
-    expect(
-      cores.received.some(
+    expect({
+      prodOk,
+      wrongStageRejected: typeof wrongStage.rejected === "string",
+      deliveredToAcme: cores.received.some(
         (sent) =>
           sent.url === `https://acme.joingrasp.app${mailIngressPath}` &&
           sent.headers.get(mailToHeader) === "nova.acme-4821@graspmail.com"
-      )
-    ).toBeTruthy();
+      ),
+    }).toStrictEqual({
+      prodOk: {},
+      wrongStageRejected: true,
+      deliveredToAcme: true,
+    });
   });
 
   it("hands mail for an inbox with a +tag to its client's core, signed for the whole recipient, tag and all", async () => {

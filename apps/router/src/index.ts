@@ -30,6 +30,7 @@ import {
   stageNamed,
   stageOfHost,
   stages,
+  teammateMailDomainForStage,
 } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 import {
@@ -210,7 +211,7 @@ const clientHostOfMail = (
   if (stage === undefined) {
     return undefined;
   }
-  const teammate = teammateRecipientOf(to);
+  const teammate = teammateRecipientOf(to, teammateMailDomainForStage(stage));
   if (teammate !== undefined) {
     return clientLabel.test(teammate.organization) &&
       !reservedClientIds.has(teammate.organization)

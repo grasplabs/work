@@ -130,7 +130,9 @@ export interface WaitingSources {
     | "pendingForSponsor"
     | "approveProposal"
     | "dismissProposal"
+    | "acknowledgeProposal"
     | "undoProposal"
+    | "retryProposal"
     | "reconcileUnknownOutcome"
   >;
 }
@@ -705,21 +707,39 @@ const parts: Parts = {
       })),
     };
   },
-  // Autonomous Teammate drafts and unknown-outcome deliveries waiting on
-  // their accountable sponsor in Home's unified Waiting feed.
+  // Autonomous Teammate drafts, failed sends, autonomous sent receipts, and
+  // unknown-outcome deliveries waiting on their accountable sponsor in Home.
   teammates: async ({ teammates }, { forMe }) => {
     const proposals = await teammates.pendingForSponsor();
+    const verdictsFor = (
+      status: (typeof proposals)[number]["status"]
+    ): ("approve" | "dismiss" | "reconcile" | "retry" | "acknowledge")[] => {
+      switch (status) {
+        case "unknown_outcome": {
+          return ["reconcile"];
+        }
+        case "failed": {
+          return ["retry", "dismiss"];
+        }
+        case "sent_autonomously": {
+          return ["acknowledge"];
+        }
+        case "pending": {
+          return ["approve", "dismiss"];
+        }
+        default: {
+          return status satisfies never;
+        }
+      }
+    };
     return {
       items: proposals.map((proposal) => ({
         kind: "teammateProposal",
         id: `teammateProposal:${proposal.principal}:${proposal.id}`,
-        at: proposal.createdAt,
-        urgent: true,
+        at: proposal.dispatchedAt ?? proposal.createdAt,
+        urgent: proposal.status !== "sent_autonomously",
         waitsOn: forMe,
-        verdicts:
-          proposal.status === "unknown_outcome"
-            ? ["reconcile"]
-            : ["approve", "dismiss"],
+        verdicts: verdictsFor(proposal.status),
         proposal,
       })),
     };
@@ -1795,6 +1815,18 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
           });
         } else if (verdict.verdict === "undo") {
           await sources.teammates.undoProposal({
+            teammateId: verdict.principal,
+            proposalId: verdict.proposalId,
+            generation: verdict.generation,
+          });
+        } else if (verdict.verdict === "retry") {
+          await sources.teammates.retryProposal({
+            teammateId: verdict.principal,
+            proposalId: verdict.proposalId,
+            generation: verdict.generation,
+          });
+        } else if (verdict.verdict === "acknowledge") {
+          await sources.teammates.acknowledgeProposal({
             teammateId: verdict.principal,
             proposalId: verdict.proposalId,
             generation: verdict.generation,

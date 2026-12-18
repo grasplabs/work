@@ -194,10 +194,22 @@ export const appsDomain = (stage: Stage): string =>
 export const inboundMailDomain = (stage: Stage): string =>
   stage === "staging" ? "joingrasp-staging.email" : "joingrasp.email";
 
+/**
+ * Single apex domain per stage for managed Teammate addresses
+ * (`<handle>.<org>-<4digits>@<domain>`): staging never shares production's
+ * apex zone.
+ */
+export const teammateMailDomainForStage = (stage: Stage): string =>
+  stage === "staging" ? "graspmail-staging.com" : "graspmail.com";
+
 /** The platform's own zones, every stage's: no vendor's host is in them. */
 const platformZones: readonly string[] = [
   platformZone,
-  ...stages.flatMap((stage) => [appsDomain(stage), inboundMailDomain(stage)]),
+  ...stages.flatMap((stage) => [
+    appsDomain(stage),
+    inboundMailDomain(stage),
+    teammateMailDomainForStage(stage),
+  ]),
 ];
 
 /**

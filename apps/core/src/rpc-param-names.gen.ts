@@ -513,6 +513,7 @@ export const rpcParamNames: ParamNames = {
     "release": [],
   },
   "TeammatesRpc": {
+    "acknowledgeProposal": ["input"],
     "approveProposal": ["input"],
     "create": ["input"],
     "demoteTrust": ["teammateId"],

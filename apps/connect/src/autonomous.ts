@@ -1,23 +1,96 @@
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import { connectErrors } from "@grasp-os/shared/connect";
-import { proposalHash } from "@grasp-os/shared/teammates";
+import { proposalHash, teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { AutonomousContext } from "@grasp-os/shared/teammates";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { z } from "zod";
 
 import { autonomousFences } from "./db/schema.ts";
 
+/** Wildcard responsibility sentinel for principal-wide revocation fences. */
+const allResponsibilities = "*";
+
+const fenceInputSchema = z.strictObject({
+  principal: teammateIdSchema,
+  generation: z.int().positive(),
+  responsibility: z.string().min(1).max(128).optional(),
+});
+
 /**
- * Monotonic generation fence in Connect: once generation `G` is admitted for
- * `(principal, responsibility)`, no stale activation with `generation < G` can
- * ever execute through Connect.
+ * Propagates a revocation / pause / sponsor-change / erasure generation fence
+ * from Core into Connect so stale generations across every responsibility of
+ * `principal` are refused immediately.
+ */
+export const fenceAutonomous = async (
+  env: Env,
+  rawInput: {
+    principal: string;
+    generation: number;
+    responsibility?: string;
+  }
+): Promise<void> => {
+  const parsed = fenceInputSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw connectErrors.create("connect.invalid");
+  }
+  const { principal, generation, responsibility } = parsed.data;
+  const targetResponsibility = responsibility ?? allResponsibilities;
+  const db = drizzle(env.DB);
+  await db.batch([
+    db
+      .insert(autonomousFences)
+      .values({
+        principal,
+        responsibility: targetResponsibility,
+        generation,
+      })
+      .onConflictDoUpdate({
+        target: [autonomousFences.principal, autonomousFences.responsibility],
+        set: { generation },
+        setWhere: sql`${autonomousFences.generation} <= ${generation}`,
+      }),
+    ...(responsibility === undefined
+      ? [
+          db
+            .update(autonomousFences)
+            .set({ generation })
+            .where(
+              and(
+                eq(autonomousFences.principal, principal),
+                sql`${autonomousFences.generation} < ${generation}`
+              )
+            ),
+        ]
+      : []),
+  ]);
+};
+
+/**
+ * Monotonic generation fence in Connect: once generation `G` is admitted (or
+ * fenced via `fenceAutonomous`) for `(principal, responsibility)`, no stale
+ * activation with `generation < G` can ever execute through Connect.
  */
 export const admitGeneration = async (
   env: Env,
   context: AutonomousContext
 ): Promise<void> => {
   const { generation, principal, responsibility } = context;
-  const [admitted] = await drizzle(env.DB)
+  const db = drizzle(env.DB);
+  const globalFence = await db
+    .select({ generation: autonomousFences.generation })
+    .from(autonomousFences)
+    .where(
+      and(
+        eq(autonomousFences.principal, principal.id),
+        eq(autonomousFences.responsibility, allResponsibilities)
+      )
+    )
+    .get();
+  if (globalFence !== undefined && generation < globalFence.generation) {
+    throw connectErrors.create("connect.invalid");
+  }
+  const [admitted] = await db
     .insert(autonomousFences)
     .values({ generation, principal: principal.id, responsibility })
     .onConflictDoUpdate({
@@ -36,10 +109,13 @@ export const admitGeneration = async (
  * - Always requires a valid `autonomous` context, `teammate` work context, and
  *   explicit permission grant (`permissionId !== null`) — sponsor ownership
  *   alone grants ZERO implicit access to personal connections.
- * - For side effects, verifies exact `proposalHash` binding over principal,
- *   sponsor, responsibility, generation, trust, runId, permissionId,
- *   connectionId, action, idempotencyKey, and inputHash.
- * - Enforces the monotonic generation fence (`admitGeneration`).
+ * - For side effects:
+ *   - Requires native connector + idempotency key + exact `proposalHash` binding.
+ *   - Under `asks_first`, REQUIRES an explicit signed human approval decision
+ *     (`claims.decision !== undefined`) — a raw `proposalHash` alone NEVER
+ *     bypasses `asks_first` hold-by-default!
+ * - Enforces the monotonic generation fence (`admitGeneration`) including
+ *   principal-wide revocation fences (`fenceAutonomous`).
  */
 export const checkAutonomous = async (
   env: Env,
@@ -62,6 +138,11 @@ export const checkAutonomous = async (
   }
   if (sideEffect) {
     if (!native || idempotencyKey === null) {
+      throw connectErrors.create("connect.invalid");
+    }
+    // Under `asks_first`, Connect never executes an autonomous write without
+    // an explicit signed human decision on the capability.
+    if (context.trust === "asks_first" && claims.decision === undefined) {
       throw connectErrors.create("connect.invalid");
     }
     const digest = await proposalHash({

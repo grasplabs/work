@@ -24,6 +24,10 @@ import {
 } from "../db/core/schema.ts";
 import { agentOffice } from "../durable-objects.ts";
 import { draftTeammateReply } from "./draft.ts";
+import {
+  isActiveInternalMemberEmail,
+  teammateMailDomainOf,
+} from "./inbound-mail.ts";
 
 // Workflows -> Teammates step invocation with strict permission intersection:
 //
@@ -49,7 +53,6 @@ export interface InvokeTeammateFromWorkflowInput {
   readonly recipient: string;
   readonly subject: string;
   readonly threadId?: string;
-  readonly external?: boolean;
   /** Optional connection actions required by this workflow step (checked against intersection). */
   readonly requiredGrants?: readonly {
     readonly connectionId: string;
@@ -218,7 +221,9 @@ export const invokeTeammateFromWorkflow = async (
     calendarConnectionIds = [];
   }
 
-  const external = input.external !== false;
+  const recipient = input.recipient.trim().toLowerCase();
+  // Derive `external` strictly server-side from active member identity (never trust caller flag!).
+  const external = !(await isActiveInternalMemberEmail(env, recipient));
   const requester: TeammateRequester = {
     type: "workflow",
     workflowId: workflowIdSchema.parse(input.workflowId),
@@ -227,7 +232,7 @@ export const invokeTeammateFromWorkflow = async (
   const audience: TeammateAudience = external
     ? {
         type: "external",
-        addresses: [input.recipient.toLowerCase()],
+        addresses: [recipient],
         policy: teammate.externalDisclosurePolicy,
       }
     : { type: "company" };
@@ -248,13 +253,16 @@ export const invokeTeammateFromWorkflow = async (
   };
 
   const office = agentOffice(env, teammate.id);
-  const threadHash = await sha256Hex(
-    `${input.workflowRunId}:${input.recipient}`
-  );
+  if (await office.isPersonErased(recipient)) {
+    throw teammateErrors.create("teammate.erased");
+  }
+  const threadHash = await sha256Hex(`${input.workflowRunId}:${recipient}`);
   const threadId =
-    input.threadId ?? `<wf-${threadHash.slice(0, 16)}@graspmail.com>`;
-  const threadHistory = await office.getThreadMessages(threadId);
-  const knownThread = await office.isKnownThread(threadId, input.recipient);
+    input.threadId ??
+    `<wf-${threadHash.slice(0, 16)}@${teammateMailDomainOf(env)}>`;
+  // Enforce thread contact ownership so a workflow cannot read another contact's thread.
+  const threadHistory = await office.getThreadMessages(threadId, recipient);
+  const knownThread = await office.isKnownThread(threadId, recipient);
 
   const drafted = await draftTeammateReply(env, {
     teammate: principalInfo,
@@ -263,7 +271,7 @@ export const invokeTeammateFromWorkflow = async (
     threadId,
     threadHistory,
     latestMessage: {
-      from: input.recipient.toLowerCase(),
+      from: recipient,
       subject: input.subject,
       body: input.task,
       messageId: threadHistory.at(-1)?.messageId ?? null,
@@ -300,7 +308,7 @@ export const invokeTeammateFromWorkflow = async (
     requester,
     audience,
     threadId,
-    recipient: input.recipient.toLowerCase(),
+    recipient,
     subject: drafted.subject,
     draftBody: drafted.body,
     effectiveTrustMode,
