@@ -15,7 +15,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   activeChat,
@@ -190,6 +190,7 @@ describe("New app", () => {
     forgetActiveChats();
     localStorage.clear();
     sessionStorage.clear();
+    vi.restoreAllMocks();
     await settle();
   });
 
@@ -314,6 +315,28 @@ describe("New app", () => {
     await settle();
     expect(router.state.location.pathname).toBe("/apps");
     expect(panel()).toBe("false");
+  });
+
+  it("keeps the chat's button on a phone only where the chat is about the page", async () => {
+    // A phone's window: the chat there covers the page.
+    const media = window.matchMedia.bind(window);
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+      const result = media(query);
+      if (query === "(width < 40rem)") {
+        Object.defineProperty(result, "matches", { value: true });
+      }
+      return result;
+    });
+    const { router } = await show("/apps/new", "builder");
+    const onNewApp = panel();
+    await act(async () => {
+      await router.navigate({ to: "/apps" });
+    });
+    await settle();
+    expect({ onNewApp, onApps: panel() }).toStrictEqual({
+      onNewApp: "true",
+      onApps: undefined,
+    });
   });
 
   it("resumes the chat in the address, leaving the personal chat alone", async () => {

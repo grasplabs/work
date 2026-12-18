@@ -17,8 +17,9 @@ import { chatKey, useChatToggles } from "./global-chat.tsx";
  * Shows or hides Grasp's chat beside the page, at the card's end at the
  * page bar's height (frame/app-frame.tsx lays it there, and the bar keeps
  * room for it: frame/site-header.tsx), as #2503's shell has it: on every
- * page whose chat it may open and close (every width, a phone's too), so
- * its history opens without asking.
+ * page whose chat it may open and close, so its history opens without
+ * asking; on a phone only where the chat is about the page
+ * (`useChatToggles`).
  */
 export const ChatToggle = ({ style }: { style?: LayoutStyle }) => {
   const { t } = useLingui();

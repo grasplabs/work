@@ -205,7 +205,8 @@ export const AppFrame = ({
   const { covered, phone } = cover.place;
   // Full screen the chat's own head stands where its button does, with
   // its Close and Leave full screen: the button would lie over them. On a
-  // phone the chat starts under the corner's row, which keeps the button.
+  // phone the chat starts under the corner's row, which keeps the button
+  // where it has one (only where the chat is about the page).
   const chatOver = panels?.covered === true && !phone;
   // Room at the page bar's end for the chat's corner button wherever it is
   // shown (mobile, touch, or narrow windows): on desktop the right-edge opener
