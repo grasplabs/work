@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { researchRoute } from "../src/routing.ts";
 
 const origin = "https://research.joingrasp.app";
-const legacy = "https://interviews.joingrasp.app";
 const id = "155131fc-435a-436b-a029-f3b218bcb5ac";
 const visit = (path: string, host = origin, stage = "production") =>
   researchRoute(new Request(host + path), { STAGE: stage });
@@ -53,16 +52,14 @@ describe("Research origin routing", () => {
     }
   );
 
-  it("routes robots.txt on both hosts without Turnstile", () => {
-    for (const host of [origin, legacy]) {
-      const route = visit("/robots.txt", host);
-      expect(route).toMatchObject({
-        page: false,
-        privateLink: false,
-        url: { origin: host },
-      });
-      expect(route?.csp).not.toContain("challenges.cloudflare.com");
-    }
+  it("routes robots.txt without Turnstile", () => {
+    const route = visit("/robots.txt");
+    expect(route).toMatchObject({
+      page: false,
+      privateLink: false,
+      url: { origin },
+    });
+    expect(route?.csp).not.toContain("challenges.cloudflare.com");
   });
 
   it("keeps invitation pages private and excludes Turnstile", () => {
@@ -73,7 +70,7 @@ describe("Research origin routing", () => {
     expect(visit(`/?i=${id}`)).toMatchObject({ privateLink: false });
   });
 
-  it("answers any other path on the site with its page and a 404, but not on the old host", () => {
+  it("answers any other path on the site with its page and a 404", () => {
     for (const path of [
       "/interviews/invalid",
       "/about",
@@ -89,33 +86,20 @@ describe("Research origin routing", () => {
       expect(route?.csp).toContain(
         "frame-src https://challenges.cloudflare.com"
       );
-      expect(visit(path, legacy)).toBeNull();
     }
     for (const path of ["/interviews", `/interviews/${id}`, "/robots.txt"]) {
       expect(visit(path)).toMatchObject({ missing: false });
     }
   });
 
-  it("keeps issued personal links and their sessions on the original host", () => {
-    for (const path of ["/", "/experiments/interview"]) {
-      expect(visit(`${path}?i=${id}`, legacy)).toMatchObject({
-        page: true,
-        privateLink: true,
-        url: { origin: legacy },
-      });
-    }
-    expect(visit("/api/session", legacy)?.url.origin).toBe(legacy);
-    expect(visit("/assets/app.js", legacy)?.page).toBeFalsy();
+  it("serves nothing on the retired first host", () => {
     for (const path of [
-      "/api/catalog",
-      "/api/enroll",
       "/",
-      "/?i=bad",
-      "/interviews",
+      `/?i=${id}`,
       `/interviews/${id}`,
-      "/privacy",
+      "/api/session",
     ]) {
-      expect(visit(path, legacy)).toBeNull();
+      expect(visit(path, "https://interviews.joingrasp.app")).toBeNull();
     }
   });
 });

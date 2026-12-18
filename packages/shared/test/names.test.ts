@@ -186,10 +186,7 @@ describe("the platform's names", () => {
         ],
         [],
         [{ pattern: "joingrasp.app/schemas/*", zone_name: "joingrasp.app" }],
-        [
-          { pattern: "research.joingrasp.app/*", zone_name: "joingrasp.app" },
-          { pattern: "interviews.joingrasp.app/*", zone_name: "joingrasp.app" },
-        ],
+        [{ pattern: "research.joingrasp.app/*", zone_name: "joingrasp.app" }],
       ],
       staging: [
         [
@@ -216,10 +213,6 @@ describe("the platform's names", () => {
         [
           {
             pattern: "research.staging.joingrasp.app/*",
-            zone_name: "joingrasp.app",
-          },
-          {
-            pattern: "interviews.staging.joingrasp.app/*",
             zone_name: "joingrasp.app",
           },
         ],

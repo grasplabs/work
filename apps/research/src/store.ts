@@ -43,7 +43,6 @@ import { z } from "zod";
 import { ResearchAudio } from "./audio.ts";
 import type { Upload } from "./audio.ts";
 import { ResearchCatalogStore } from "./catalog.ts";
-import { importLegacy, setAside } from "./db/legacy.ts";
 import migrations from "./db/migrations/migrations.js";
 import { accessLog, benchmarks } from "./db/schema.ts";
 import { InterviewStore } from "./interviews.ts";
@@ -419,18 +418,10 @@ export class InterviewLab extends DurableObject<Settings> {
     this.#catalog = new ResearchCatalogStore(this.#db);
     this.#versions = new InterviewerVersions(this.#db);
     this.#interviews = new InterviewStore(this.#db);
-    // Nothing reaches the object before its schema is current. An object
-    // from before this schema moves its data over first (src/db/legacy.ts)
-    // and its alarm then picks up whatever came due meanwhile.
+    // Nothing reaches the object before its schema is current.
     void ctx.blockConcurrencyWhile(async () => {
-      setAside(ctx.storage);
       await migrate(this.#db, migrations);
-      const now = Date.now();
-      const imported = importLegacy(ctx.storage, this.#db, now);
-      this.#catalog.seed(now);
-      if (imported) {
-        this.#arm();
-      }
+      this.#catalog.seed(Date.now());
     });
   }
 
