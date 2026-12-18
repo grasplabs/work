@@ -1,6 +1,6 @@
-import type { ChatQuestion } from "@grasp-os/shared/chat";
 // @vitest-environment happy-dom
-import { opportunityErrors } from "@grasp-os/shared/opportunities";
+import { brainErrors } from "@grasp-os/shared/brain";
+import type { ChatQuestion } from "@grasp-os/shared/chat";
 import type {
   Opportunity,
   OpportunityLink,
@@ -140,7 +140,7 @@ const shown = async (
       await Promise.resolve();
       if (link.workflowId === "other") {
         // Another admin already linked the workflow with the same title.
-        throw opportunityErrors.create("opportunity.changed");
+        throw brainErrors.create("brain.opportunity_changed");
       }
     },
     list: async () => {

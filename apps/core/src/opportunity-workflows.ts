@@ -1,6 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
+import { brainErrors } from "@grasp-os/shared/brain";
 import { requestErrors } from "@grasp-os/shared/errors";
-import { opportunityErrors } from "@grasp-os/shared/opportunities";
 import type {
   OpportunityLink,
   WorkflowOutcome,
@@ -72,7 +72,7 @@ export const linkWorkflow = async (
       each.evidence === evidence
   );
   if (card === undefined) {
-    throw opportunityErrors.create("opportunity.changed");
+    throw brainErrors.create("brain.opportunity_changed");
   }
   const db = drizzle(env.DB);
   const live = db
@@ -144,7 +144,7 @@ export const linkWorkflow = async (
     }),
   ]);
   if (inserted.length === 0) {
-    throw opportunityErrors.create("opportunity.changed");
+    throw brainErrors.create("brain.opportunity_changed");
   }
 };
 

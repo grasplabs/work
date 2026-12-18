@@ -410,9 +410,9 @@ describe("opportunities", { timeout: 120_000 }, () => {
       attempts: attempts.toSorted(),
     }).toStrictEqual({
       before: null,
-      draft: "opportunity.changed",
-      stale: "opportunity.changed",
-      attempts: ["ok", "opportunity.changed"],
+      draft: "brain.opportunity_changed",
+      stale: "brain.opportunity_changed",
+      attempts: ["brain.opportunity_changed", "ok"],
     });
     const first = await read();
     if (first === null) {

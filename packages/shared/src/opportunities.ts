@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { defineErrorFamily } from "./errors.ts";
 import { identifierSchema } from "./ids.ts";
 
 // What could be automated or improved in how the company works (GRA-1750):
@@ -113,11 +112,6 @@ export const opportunityDismissalSchema = z.strictObject({
   evidence: z.string().min(1).max(200),
 });
 export type OpportunityDismissal = z.infer<typeof opportunityDismissalSchema>;
-
-export const opportunityErrors = defineErrorFamily({
-  "opportunity.changed":
-    "The opportunity or workflow changed. Reload the page before linking.",
-});
 
 export const workflowProposalSchema = z.strictObject({
   routine: opportunityDismissalSchema.shape.routine,
