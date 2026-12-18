@@ -42,6 +42,7 @@ import {
   stillDeletingTooLong,
 } from "./brain-next.ts";
 import { endHandOversOf } from "./brain-sources.ts";
+import { finishOwedForgetsOf } from "./capture-forgetting.ts";
 import { channelThreadsOf } from "./channel-threads.ts";
 import { personalWorkspaceId } from "./chats-rpc.ts";
 import {
@@ -784,6 +785,11 @@ const connect: ErasureStep = {
     // disconnect's drain, which erases those keys by them and then
     // deletes every row of the connection.
     const theirs = sql`SELECT ${brainSyncSources.connectionId} FROM ${brainSyncSources} WHERE ${brainSyncSources.personId} = ${userId}`;
+    // A forget's erasure still owed, finished in both of the Brain's
+    // stores first, so their rows never go while the shared ledger may
+    // lack one; none is recorded from when their erasure began
+    // (capture-forgetting.ts).
+    await finishOwedForgetsOf(env, userId);
     await db.batch([
       db.delete(brainSyncSequences).where(
         sql`EXISTS (SELECT 1 FROM ${brainSyncSources} WHERE ${brainSyncSources.personId} = ${userId}

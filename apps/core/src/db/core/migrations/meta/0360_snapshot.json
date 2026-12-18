@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "718ede8d-c451-4559-b8a3-6e4941a49ded",
+  "id": "c0c6097c-e3f2-45de-b8dd-2bc469771649",
   "prevId": "147d9e87-54af-4e42-8594-9945ab62d471",
   "tables": {
     "access_revocations": {
@@ -4461,6 +4461,20 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "consent": {
+          "name": "consent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tried_at": {
+          "name": "tried_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -4476,6 +4490,14 @@
           "columns": [
             "person_id",
             "connection_id"
+          ],
+          "isUnique": false,
+          "where": "erasing = 1"
+        },
+        "capture_generations_owed_idx": {
+          "name": "capture_generations_owed_idx",
+          "columns": [
+            "tried_at"
           ],
           "isUnique": false,
           "where": "erasing = 1"

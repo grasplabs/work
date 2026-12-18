@@ -1,12 +1,13 @@
-import { and, eq, max, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { captureGenerations } from "./db/core/schema.ts";
 
 // Core's record of the captures people forgot (capture-forgetting.ts), as
 // capture and every read of a person's own store consult it: which key an
 // item's reads go to now, which keys' erasure is still owed, and each
-// connection's consent revision. Reads of core's database alone, with
+// connection's consent. Reads of core's database alone, with
 // nothing of the Brain's, so the Brain's own module may read it too
 // (brain-host/access.ts).
 
@@ -22,57 +23,70 @@ export const captureKeyOf = (first: string, generation: number): string =>
   generation === 0 ? first : `${first}/${generation}`;
 
 /**
- * The consent revision of `connectionId` (capture-forgetting.ts): the
- * highest its choices to keep a forgotten item again opened, 0 for none,
- * read from the one place every choice writes it, in one indexed step.
- * Taken before a call that may be kept is sent (connection-capture.ts
- * `captureRevisionOf`), so what a choice opened is told from a call
- * already under way as it was made by core's database alone, never by any
- * host's clock.
+ * The latest choice on `connectionId` (capture-forgetting.ts) to keep a
+ * forgotten item again, as SQL: its row, the one of the highest consent
+ * revision, in one indexed step.
  */
-export const consentRevisionOf = async (
+const latestChoiceOf = (db: DrizzleD1Database, connectionId: string) =>
+  db
+    .select({ consent: captureGenerations.consent })
+    .from(captureGenerations)
+    .where(eq(captureGenerations.connectionId, connectionId))
+    .orderBy(desc(captureGenerations.revision))
+    .limit(1);
+
+/**
+ * The consent of `connectionId` now: the token its latest choice to keep
+ * a forgotten item again wrote, random and its own (capture-forgetting.ts
+ * `allowCapture`), "" for none. Taken before a call that may be kept is
+ * sent (connection-capture.ts `captureConsentOf`) and compared as its
+ * read is kept (`captureIdAt`): a revision alone may repeat once core's
+ * database is restored and a choice made again, a token never does.
+ */
+export const consentOf = async (
   env: Pick<Env, "DB">,
   connectionId: string
-): Promise<number> => {
-  const [row] = await drizzle(env.DB)
-    .select({ revision: max(captureGenerations.revision) })
-    .from(captureGenerations)
-    .where(eq(captureGenerations.connectionId, connectionId));
-  return row?.revision ?? 0;
+): Promise<string> => {
+  const [row] = await latestChoiceOf(drizzle(env.DB), connectionId);
+  return row?.consent ?? "";
 };
 
 /**
- * The key a read of what `first` names (`captureIdOf`) is kept under now,
- * given the consent revision of its connection seen before its call was
- * sent (`seen`, `consentRevisionOf`; undefined when it couldn't be read):
- * its generation's (capture-forgetting.ts), or undefined to keep it
- * nowhere. Nowhere while its person has it forgotten, and nowhere for a
- * read whose call may predate the choice that opened its generation: one
- * that saw a revision below the one the choice wrote, or none at all. So a
- * read already under way as they chose, however its hosts' clocks run, is
- * never kept in the generation the choice opened. An item never forgotten
- * is kept as ever, a revision seen or not.
+ * The key a read of what `first` names (`captureIdOf`) through
+ * `connectionId` is kept under now, given the consent of its connection
+ * seen before its call was sent (`seen`, `consentOf`; undefined when it
+ * couldn't be read): its generation's (capture-forgetting.ts), or
+ * undefined to keep it nowhere. Nowhere while its person has it
+ * forgotten, and nowhere, for any item of the connection, forgotten ever
+ * or not, for a read whose call crossed a change of the connection's
+ * consent (a choice made, or one core's database lost in a restore) or
+ * saw none: what is kept is optional, so a read that may predate the
+ * choice it would be kept under, however its hosts' clocks run, is kept
+ * nowhere. Its row and the connection's consent in one batch.
  */
 export const captureIdAt = async (
   env: Pick<Env, "DB">,
-  first: string,
-  seen: number | undefined
+  { connectionId, first }: { connectionId: string; first: string },
+  seen: string | undefined
 ): Promise<string | undefined> => {
-  const [row] = await drizzle(env.DB)
-    .select({
-      generation: captureGenerations.generation,
-      forgotten: captureGenerations.forgotten,
-      revision: captureGenerations.revision,
-    })
-    .from(captureGenerations)
-    .where(eq(captureGenerations.sourceId, first));
+  const db = drizzle(env.DB);
+  const [[row], [latest]] = await db.batch([
+    db
+      .select({
+        generation: captureGenerations.generation,
+        forgotten: captureGenerations.forgotten,
+      })
+      .from(captureGenerations)
+      .where(eq(captureGenerations.sourceId, first)),
+    latestChoiceOf(db, connectionId),
+  ]);
+  if (seen === undefined || seen !== (latest?.consent ?? "")) {
+    return undefined;
+  }
   if (row === undefined) {
     return first;
   }
-  if (row.forgotten || seen === undefined || seen < row.revision) {
-    return undefined;
-  }
-  return captureKeyOf(first, row.generation);
+  return row.forgotten ? undefined : captureKeyOf(first, row.generation);
 };
 
 /**

@@ -2763,13 +2763,16 @@ export const connectionBrainReads = sqliteTable(
  * record until both of the Brain's stores returned; nothing of the key is
  * served meanwhile, and the clock finishes it), and the connection's
  * consent revision its generation opened at (`revision`, 0 until a
- * choice to keep it again): only a read whose call saw that revision
- * before it was sent is kept. Written before the Brain erases anything,
+ * choice to keep it again), with the random token that choice wrote
+ * (`consent`, "" for none): only a read whose call saw the token of the
+ * connection's latest choice before it was sent, and still sees it, is
+ * kept. When the clock last tried an erasure owed (`tried_at`), so it
+ * tries the one tried longest ago first. Written before the Brain erases anything,
  * with its audit event, so a forget is recorded once and a retry knows
  * it. Hashes and IDs alone, never what was read. Kept through the
  * connection's disconnect, which closes every key of the connection
  * anyway, so a retried forget still answers as the first did; gone with
- * the person's erasure.
+ * the person's erasure, once every erasure owed is finished.
  */
 export const captureGenerations = sqliteTable(
   "capture_generations",
@@ -2781,6 +2784,8 @@ export const captureGenerations = sqliteTable(
     forgotten: integer({ mode: "boolean" }).notNull(),
     erasing: integer({ mode: "boolean" }).notNull(),
     revision: integer().notNull(),
+    consent: text().notNull(),
+    triedAt: timestamp("tried_at"),
   },
   (table) => [
     index("capture_generations_person_idx").on(table.personId),
@@ -2789,7 +2794,11 @@ export const captureGenerations = sqliteTable(
     index("capture_generations_erasing_idx")
       .on(table.personId, table.connectionId)
       .where(sql`erasing = 1`),
-    // A connection's consent revision, its highest, in one step.
+    // The erasures owed, the one the clock tried longest ago first.
+    index("capture_generations_owed_idx")
+      .on(table.triedAt)
+      .where(sql`erasing = 1`),
+    // A connection's latest choice, by its consent revision, in one step.
     index("capture_generations_revision_idx").on(
       table.connectionId,
       table.revision

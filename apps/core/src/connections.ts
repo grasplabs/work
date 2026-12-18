@@ -1182,15 +1182,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       person,
       connectionId,
     });
-    // Their own connection, captures and sync alike: closed in core's
-    // database before this answers, also when it was already stopped, so
-    // no forget or choice about one of its captures, and no sync, writes
-    // anything from then on, whenever connect's record of it is drained
-    // (brain-sync.ts `fenceDisconnect`). A close that fails fails the
-    // disconnect; disconnecting again closes it.
-    if (owner?.id === connectionId && mayHoldCapturesOf(owner, person.userId)) {
-      await fenceDisconnect(this.#env, connectionId);
-    }
     waitUntil(eraseCapturesSoon(this.#env, person, connectionId));
     // A shared connection's records in the Brain: closed before this
     // answers, so nobody reads them from then on and no audience is
@@ -1209,6 +1200,16 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       // Clear idle pages now. Connect's outbox covers an interrupted
       // request, a failed write and disconnects made elsewhere.
       waitUntil(recheckPersonalDisconnect(this.#env, connectionId));
+    }
+    // Their own connection, captures and sync alike: closed in core's
+    // database before this answers, also when it was already stopped, so
+    // no forget or choice about one of its captures, and no sync, writes
+    // anything from then on, whenever connect's record of it is drained
+    // (brain-sync.ts `fenceDisconnect`). Last, so a close that fails
+    // holds back none of the work above; it fails the disconnect, and
+    // disconnecting again closes it.
+    if (owner?.id === connectionId && mayHoldCapturesOf(owner, person.userId)) {
+      await fenceDisconnect(this.#env, connectionId);
     }
     return disconnected;
   }

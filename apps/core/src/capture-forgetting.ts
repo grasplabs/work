@@ -2,7 +2,7 @@ import { brainErrors } from "@grasp-os/shared/brain";
 import { connectionOwnersSchema } from "@grasp-os/shared/connect";
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import { errorName, log } from "@grasp-os/shared/log";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -10,7 +10,11 @@ import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { memberMayAct } from "./auth/membership-sql.ts";
-import { eraseSource, ownCaptureKeyState } from "./brain-next.ts";
+import {
+  brainErasureForStaff,
+  eraseSource,
+  ownCaptureKeyState,
+} from "./brain-next.ts";
 import { closed as disconnected } from "./brain-sync.ts";
 import { captureKeyOf } from "./capture-generations.ts";
 import {
@@ -64,10 +68,13 @@ import { erasureBegan } from "./source-readers.ts";
 //   only from a generation the record says they forgot: its erasure
 //   finished first, then the item's next generation (a key their store
 //   never closed, `captureKeyOf`) opened at the connection's next consent
-//   revision, written in one statement with its event. A read is kept in
-//   it only if its call saw that revision before it was sent
-//   (capture-generations.ts `consentRevisionOf`): a read under way as
-//   they chose is kept nowhere, however its hosts' clocks run.
+//   revision with a random token of its own, written in one statement
+//   with its event. A read of the connection is kept only if its call saw
+//   the token of the connection's latest choice before it was sent and it
+//   is still the latest (capture-generations.ts `consentOf`): a read under
+//   way as they chose, or across a restore of core's database that lost
+//   a choice, is kept nowhere, however its hosts' clocks run, even when a
+//   choice made again repeats the revision.
 // - Every record and choice is written only while the person may act,
 //   their erasure hasn't begun, and no disconnect of the connection was
 //   drained (brain-sync.ts `closed`, written by that drain before it
@@ -90,11 +97,17 @@ import { erasureBegan } from "./source-readers.ts";
 // A restore of core's database to before a record or a choice moves the
 // row back while the Brain keeps its ledger: reads then go to a key the
 // Brain refuses (kept nowhere, the safe side), and a forget of a
-// generation past the row's records it there. A choice to keep it again
-// never opens a generation the Brain closed since: each one its store says
-// is erased is recorded forgotten again and its erasure finished in both
-// stores before the next is tried, so the choice opens the first key their
-// store never closed, and its event names that one.
+// generation past the row's records it there. A forget or a choice named
+// from a generation the row no longer records forgotten (none, or one it
+// says is kept) is recorded forgotten again, with no second event, when
+// the shared ledger holds the erasure of exactly that key (`ledgerErased`),
+// which only its forget writes there: so the person can still keep the
+// item again, and never by a key nothing erased, or a group's closing. A
+// choice to keep it again never opens a generation the Brain closed since:
+// each one its store says is erased is recorded forgotten again and its
+// erasure finished in both stores before the next is tried, so the choice
+// opens the first key their store never closed, and its event names that
+// one.
 
 /** What a person names: a source of the Sources page. */
 const sourceSchema = z.object({
@@ -170,7 +183,10 @@ const rowOf = async (
  * Whether `row` records `generation` forgotten: forgotten now, or one
  * since let go past (each is forgotten before the next opens).
  */
-const recordsForgotten = (row: Row | undefined, generation: number) =>
+const recordsForgotten = (
+  row: Row | undefined,
+  generation: number
+): row is Row =>
   row !== undefined &&
   (row.generation > generation ||
     (row.generation === generation && row.forgotten));
@@ -191,6 +207,7 @@ const moved = (
     forgotten: boolean;
     erasing: boolean;
     revision?: SQL;
+    consent?: string;
   }
 ) => {
   const mayStill = sql`NOT ${disconnected(connectionId)} AND NOT ${erasureBegan(personId)} AND ${memberMayAct(personId)}`;
@@ -198,7 +215,15 @@ const moved = (
     return insertWhere(
       db,
       captureGenerations,
-      { sourceId: first, personId, connectionId, revision: 0, ...to },
+      {
+        sourceId: first,
+        personId,
+        connectionId,
+        revision: 0,
+        consent: "",
+        triedAt: null,
+        ...to,
+      },
       sql`NOT EXISTS (SELECT 1 FROM ${captureGenerations} WHERE ${captureGenerations.sourceId} = ${first}) AND ${mayStill}`
     );
   }
@@ -218,8 +243,8 @@ const moved = (
 
 /**
  * The connection's next consent revision, as SQL: one past the highest
- * any choice on it opened (capture-generations.ts `consentRevisionOf`),
- * taken in the statement that writes it, so no two choices share one.
+ * any choice on it opened (capture-generations.ts `consentOf`), taken in
+ * the statement that writes it, so no two choices share one.
  */
 const nextRevision = (connectionId: string): SQL =>
   sql`(SELECT COALESCE(MAX(${captureGenerations.revision}), 0) + 1 FROM ${captureGenerations} WHERE ${captureGenerations.connectionId} = ${connectionId})`;
@@ -282,6 +307,53 @@ const stateOf = async (env: Env, personId: string, key: string) =>
   await ownCaptureKeyState(env, { personId, source: captureSource(key) });
 
 /**
+ * Whether the shared store's ledger holds an erasure of exactly the
+ * capture `key` (brain-next.ts `brainErasureForStaff`, by its key alone):
+ * which only a forget of it writes there, once their own store erased it
+ * (`erased`). A disconnect's closing of its connection's group is recorded
+ * by the group's key, never this one's. Throws while the ledger can't be
+ * read, to be asked again.
+ */
+const ledgerErased = async (env: Env, key: string): Promise<boolean> => {
+  const { state } = await brainErasureForStaff(env, `capture:${key}`);
+  if (state === "unavailable") {
+    throw new Error("The Brain's ledger can't be read now: try again");
+  }
+  return state !== "not_erased";
+};
+
+/**
+ * Core's row of `capture`'s item, recorded forgotten in its generation
+ * again where core's database lost it (`read`: a restore of it alone to
+ * before the forget, or to an older row), only if the shared ledger holds
+ * that very key's erasure (`ledgerErased`), and settled. No event: the
+ * forget was audited as it was made. Throws `brain.forget_missing` for a
+ * key the ledger never erased, and once they may no longer act or the
+ * connection was disconnected.
+ */
+const recordedAgain = async (
+  env: Env,
+  db: DrizzleD1Database,
+  capture: OwnCapture,
+  read: Row | undefined
+): Promise<Row> => {
+  const { first, generation } = capture;
+  if (!(await ledgerErased(env, captureKeyOf(first, generation)))) {
+    throw missing();
+  }
+  await moved(db, capture, read, {
+    generation,
+    forgotten: true,
+    erasing: true,
+  });
+  const now = await settledRowOf(env, db, first);
+  if (!recordsForgotten(now, generation)) {
+    throw missing();
+  }
+  return now;
+};
+
+/**
  * Forgets `source`, one of `personId`'s own captures: records it, then
  * erases it for good from both of the Brain's stores (the header). Answers
  * only once that is done. Safe to repeat, also at once and once its
@@ -315,7 +387,16 @@ export const forgetCapture = async (
   // Only a key their own store holds, through a connection not
   // disconnected: not one nothing kept, nor one a disconnect closed with
   // its connection, or is about to, which its drain erases with the rest.
-  if (state !== "held" || capture.status === "disconnected") {
+  // One it closed while core's record of its forget was lost: recorded
+  // again (`recordedAgain`).
+  if (capture.status === "disconnected") {
+    throw missing();
+  }
+  if (state === "erased") {
+    await recordedAgain(env, db, capture, read);
+    return;
+  }
+  if (state !== "held") {
     throw missing();
   }
   await auditedBatch(env, db, [
@@ -341,15 +422,33 @@ const owedForgetsPerTick = 100;
 /**
  * Finishes the erasures recorded forgets still owe (`finished`), a run's
  * share at a time, so one that failed or was cut off ends without anyone
- * asking again. One that fails again is logged and left for the next run.
- * The clock calls it.
+ * asking again: those never tried by the clock first, then the one tried
+ * longest ago, each noted as tried at `at` first, so a few that keep
+ * failing, or hang past the clock's time, never keep the rest waiting.
+ * One that fails again is logged and left for a later run. The clock
+ * calls it.
  */
-export const completeOwedForgets = async (env: Env): Promise<void> => {
-  const owed = await drizzle(env.DB)
+export const completeOwedForgets = async (
+  env: Env,
+  at: Date
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const owed = await db
     .select()
     .from(captureGenerations)
     .where(sql`${captureGenerations.erasing} = 1`)
+    .orderBy(asc(captureGenerations.triedAt), asc(captureGenerations.sourceId))
     .limit(owedForgetsPerTick);
+  if (owed.length === 0) {
+    return;
+  }
+  await db
+    .update(captureGenerations)
+    .set({ triedAt: at })
+    // One bound value, whatever the share: D1 binds at most 100.
+    .where(
+      sql`${captureGenerations.sourceId} IN (SELECT value FROM json_each(${JSON.stringify(owed.map(({ sourceId }) => sourceId))}))`
+    );
   for (const row of owed) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
@@ -360,6 +459,33 @@ export const completeOwedForgets = async (env: Env): Promise<void> => {
         errorName: errorName(error),
       });
     }
+  }
+};
+
+/**
+ * Finishes every erasure `personId`'s forgets still owe (`finished`), one
+ * at a time, for their own erasure (person-erasure.ts) before it drops
+ * their rows, so none is dropped while the shared ledger may still lack
+ * it: their own store answers an erasure alike once it was erased whole.
+ * None is recorded once their erasure began. Throws, owing it still, when
+ * a store failed: their erasure tries again.
+ */
+export const finishOwedForgetsOf = async (
+  env: Env,
+  personId: string
+): Promise<void> => {
+  const owed = await drizzle(env.DB)
+    .select()
+    .from(captureGenerations)
+    .where(
+      and(
+        eq(captureGenerations.personId, personId),
+        sql`${captureGenerations.erasing} = 1`
+      )
+    );
+  for (const row of owed) {
+    // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
+    await finished(env, row);
   }
 };
 
@@ -385,13 +511,14 @@ export const allowCapture = async (
   }
   const db = drizzle(env.DB);
   // Any erasure owed finished first, so nothing of what they forgot stays
-  // while its item is kept again.
-  const read = await settledRowOf(env, db, first);
-  if (read !== undefined && read.generation > generation) {
+  // while its item is kept again. A forget core's database lost since is
+  // recorded again first (`recordedAgain`).
+  const settled = await settledRowOf(env, db, first);
+  const read = recordsForgotten(settled, generation)
+    ? settled
+    : await recordedAgain(env, db, capture, settled);
+  if (read.generation > generation) {
     return;
-  }
-  if (read?.generation !== generation || !read.forgotten) {
-    throw missing();
   }
   const next = generation + 1;
   const state = await stateOf(env, personId, captureKeyOf(first, next));
@@ -418,6 +545,10 @@ export const allowCapture = async (
       forgotten: false,
       erasing: false,
       revision: nextRevision(connectionId),
+      // Its own, never repeated, also after a restore of core's database
+      // and the same revision taken again (capture-generations.ts
+      // `consentOf`).
+      consent: crypto.randomUUID(),
     }),
     outboxedIfChanged(db, {
       actor: { type: "person", userId: personId },

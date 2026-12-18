@@ -13,8 +13,10 @@ import {
   drainAuditOutboxes,
   drainConnectOutboxSoon,
 } from "../src/audit-drains.ts";
+import { captureGroupOf } from "../src/brain-next-origins.ts";
 import {
   addSource,
+  eraseOwnGroup,
   erasePerson,
   eraseSource,
   listSourcesAs,
@@ -26,8 +28,12 @@ import {
   recallAs,
   startOwnBrainExport,
 } from "../src/brain-next.ts";
-import { allowCapture, forgetCapture } from "../src/capture-forgetting.ts";
-import { consentRevisionOf } from "../src/capture-generations.ts";
+import {
+  allowCapture,
+  completeOwedForgets,
+  forgetCapture,
+} from "../src/capture-forgetting.ts";
+import { consentOf } from "../src/capture-generations.ts";
 import { captureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -376,7 +382,7 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
         connectionId,
         "gmail.users.messages.get",
         { userId: mailbox, id },
-        { result: read, seen: 0, readAt }
+        { result: read, seen: "", readAt }
       );
     };
     const key = await captureIdOf(
@@ -732,7 +738,7 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
         provenance: [id],
         keep: true as const,
       },
-      seen: 0,
+      seen: "",
       readAt: new Date(at),
     });
     const at = Date.now();
@@ -829,7 +835,7 @@ const scopeOf = (personId: string) => ({
  * Captures the message `id` (`subject`) read with
  * `gmail.users.messages.get` through `connectionId` for `personId`, as
  * connect answered it, through `withEnv`, its call sent now (its
- * connection's consent revision read first) and answered `at`: the key of
+ * connection's consent read first) and answered `at`: the key of
  * the source it is kept as, if it is.
  */
 const capturedRead = async (
@@ -841,7 +847,7 @@ const capturedRead = async (
   withEnv: Env = env,
   at = new Date()
 ): Promise<string> => {
-  const seen = await consentRevisionOf(env, connectionId);
+  const seen = await consentOf(env, connectionId);
   await captureRead(
     withEnv,
     scopeOf(personId),
@@ -1989,7 +1995,7 @@ const capturedAttachment = async (
     { userId: mailbox, messageId: id, id, as: "text" },
     {
       result: { output: text, provenance: [id], keep: true },
-      seen: await consentRevisionOf(env, connectionId),
+      seen: await consentOf(env, connectionId),
       readAt: at,
     }
   );
@@ -2289,14 +2295,14 @@ describe("forgetting one capture", setUpTime, () => {
       on(0)
     );
     await person.api.brainSources.forgetCapture(sourceOf(kept));
-    // A call under way as they choose: its connection's revision read
+    // A call under way as they choose: its connection's consent read
     // before the choice.
-    const underWay = await consentRevisionOf(env, connectionId);
+    const underWay = await consentOf(env, connectionId);
     const allowed = await Promise.all([
       outcome(person.api.brainSources.allowCapture(sourceOf(kept))),
       outcome(person.api.brainSources.allowCapture(sourceOf(kept))),
     ]);
-    const readSeeing = async (seen: number | undefined, text: string) => {
+    const readSeeing = async (seen: string | undefined, text: string) => {
       await captureRead(
         env,
         scopeOf(person.userId),
@@ -2321,7 +2327,7 @@ describe("forgetting one capture", setUpTime, () => {
     const next = `${kept}/1`;
     const statesBefore = await ownKeyStates(person.userId, [kept, next]);
     // Sent afresh after the choice: kept, under a key never used.
-    await readSeeing(await consentRevisionOf(env, connectionId), "now");
+    await readSeeing(await consentOf(env, connectionId), "now");
     const found = await recalledKeys(person.userId, marker);
     const retried = await outcome(
       person.api.brainSources.allowCapture(sourceOf(kept))
@@ -2332,7 +2338,9 @@ describe("forgetting one capture", setUpTime, () => {
     expect({
       allowed,
       retried,
-      revisions: [underWay, await consentRevisionOf(env, connectionId)],
+      consents: [underWay, await consentOf(env, connectionId)].map(
+        (consent) => consent.length
+      ),
       statesBefore,
       found: [kept, next].map((key) => found.has(key)),
       states: await ownKeyStates(person.userId, [kept, next]),
@@ -2352,7 +2360,8 @@ describe("forgetting one capture", setUpTime, () => {
     }).toStrictEqual({
       allowed: ["ok", "ok"],
       retried: "ok",
-      revisions: [0, 1],
+      // None before the choice, a random token of its own after.
+      consents: [0, 36],
       statesBefore: ["erased", "free"],
       found: [false, true],
       states: ["erased", "held"],
@@ -2631,6 +2640,45 @@ describe("forgetting one capture", setUpTime, () => {
       held: [1, 1],
       refused: "brain.forget_missing",
       left: [1, 0],
+    });
+  });
+
+  it("forgets a capture of a connection waiting to be signed in again, and keeps its item again only once it is active", async () => {
+    const person = await signedInApi(idp, "user");
+    const marker = markerOf();
+    const { connectionId, mailbox } = await ownGmail(person);
+    const kept = await capturedRead(
+      person.userId,
+      connectionId,
+      mailbox,
+      `quote-${marker}`,
+      `Quote ${marker}`
+    );
+    const statusIs = async (status: string) => {
+      await connectDb()
+        .prepare("UPDATE connections SET status = ? WHERE id = ?")
+        .bind(status, connectionId)
+        .run();
+    };
+    await statusIs("needs_reauth");
+    const forgotten = await forget(person, sourceOf(kept));
+    const waiting = await allow(person, sourceOf(kept));
+    const recordWaiting = await recordOf(kept);
+    await statusIs("active");
+    const active = await allow(person, sourceOf(kept));
+
+    expect({
+      forgotten,
+      waiting,
+      recordWaiting,
+      active,
+      record: await recordOf(kept),
+    }).toStrictEqual({
+      forgotten: "ok",
+      waiting: "brain.forget_missing",
+      recordWaiting: { generation: 0, forgotten: 1, erasing: 0, revision: 0 },
+      active: "ok",
+      record: { generation: 1, forgotten: 0, erasing: 0, revision: 1 },
     });
   });
 });
@@ -2978,3 +3026,292 @@ describe("a forget whose erasure fails", setUpTime, () => {
     });
   });
 });
+
+/** Core's row of capture `key`, whole, as a copy of core's database holds it. */
+const rowCopyOf = async (key: string) =>
+  await env.DB.prepare("SELECT * FROM capture_generations WHERE source_id = ?")
+    .bind(sourceOf(key).id)
+    .first();
+
+/**
+ * Core's database alone restored to `copy` of capture `key`'s row: none,
+ * as before it was ever forgotten, or the row as it was copied.
+ */
+const restoredRowOf = async (
+  key: string,
+  copy: Record<string, unknown> | null
+): Promise<void> => {
+  await env.DB.prepare("DELETE FROM capture_generations WHERE source_id = ?")
+    .bind(sourceOf(key).id)
+    .run();
+  if (copy === null) {
+    return;
+  }
+  const columns = Object.keys(copy);
+  await env.DB.prepare(
+    `INSERT INTO capture_generations (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`
+  )
+    .bind(...Object.values(copy))
+    .run();
+};
+
+/** The text of version 1 of capture `key`, as `person` reads it. */
+const firstVersionOf = async (person: Person, key: string) => {
+  const read = await person.api.brainSources.read(sourceOf(key), 1);
+  return read?.text ?? null;
+};
+
+// Core's database restored alone while the Brain keeps its ledger, and the
+// erasures forgets owe, from the ways they fail: a person can never keep
+// an item again that they forgot before the restore; a read under way
+// across a restore and a choice made again at the same revision is kept;
+// a person's erasure drops a forget whose erasure the shared ledger still
+// owes; a few owed erasures that keep failing hold up every other.
+describe(
+  "core's database restored alone, and the erasures forgets owe",
+  setUpTime,
+  () => {
+    it("lets its person keep an item again once core's database lost their forget, by the shared ledger's erasure of that very key, never a key it never erased or a group's closing", async () => {
+      const person = await signedInApi(idp, "user");
+      const marker = markerOf();
+      const { connectionId, mailbox } = await ownGmail(person);
+      const read = async (name: string, minute: number) =>
+        await capturedRead(
+          person.userId,
+          connectionId,
+          mailbox,
+          `${name}-${marker}`,
+          `${name} ${marker} ${minute}`,
+          env,
+          on(minute)
+        );
+      const kept = await read("quote", 0);
+      const next = `${kept}/1`;
+      await person.api.brainSources.forgetCapture(sourceOf(kept));
+      // Restored to before the forget: no row of the item.
+      await restoredRowOf(kept, null);
+      const recovered = await allow(person, sourceOf(kept));
+      const retried = await allow(person, sourceOf(kept));
+      await read("quote", 1);
+      const allowedRow = await rowCopyOf(kept);
+      await person.api.brainSources.forgetCapture(sourceOf(next));
+      // Restored to the generation they had kept, before they forgot it: a
+      // forget repeated answers as before, recording nothing again.
+      await restoredRowOf(kept, allowedRow);
+      const forgottenAgain = await forget(person, sourceOf(next));
+      const reRecorded = await recordOf(kept);
+      await restoredRowOf(kept, allowedRow);
+      const fromKept = await allow(person, sourceOf(next));
+      await read("quote", 2);
+      // A later generation's key that was never erased.
+      const never = await allow(person, sourceOf(`${kept}/5`));
+      // Another capture of the connection, its group closed in their own
+      // store but no erasure of its own key in the ledger.
+      const other = await read("order", 3);
+      await eraseOwnGroup(env, {
+        personId: person.userId,
+        group: captureGroupOf(connectionId),
+        reason: "deleted",
+      });
+      const grouped = await allow(person, sourceOf(other));
+      const forgotten = await eventsOf("brain.capture.forgotten", connectionId);
+      const allowed = await eventsOf("brain.capture.allowed", connectionId);
+
+      expect({
+        recovered,
+        retried,
+        forgottenAgain,
+        reRecorded,
+        fromKept,
+        never,
+        grouped,
+        record: await recordOf(kept),
+        otherRecord: await recordOf(other),
+        states: await ownKeyStates(person.userId, [kept, next, `${kept}/2`]),
+        forgotten: forgotten.map(({ detail }) => detail.source),
+        allowed: allowed.map(({ detail }) => detail.generation),
+      }).toStrictEqual({
+        recovered: "ok",
+        retried: "ok",
+        forgottenAgain: "ok",
+        reRecorded: { generation: 1, forgotten: 1, erasing: 0, revision: 1 },
+        fromKept: "ok",
+        never: "brain.forget_missing",
+        grouped: "brain.forget_missing",
+        record: { generation: 2, forgotten: 0, erasing: 0, revision: 2 },
+        otherRecord: null,
+        states: ["erased", "erased", "erased"],
+        forgotten: [sourceOf(kept).id, sourceOf(next).id],
+        allowed: [1, 2],
+      });
+    });
+
+    it("keeps nowhere a read whose call crossed a choice on its connection, an independent item's included, nor one that saw a choice core's database lost and made again at the same revision, and keeps what is read after", async () => {
+      const person = await signedInApi(idp, "user");
+      const marker = markerOf();
+      const { connectionId, mailbox } = await ownGmail(person);
+      const consentNow = async () => await consentOf(env, connectionId);
+      const readSeeing = async (
+        id: string,
+        seen: Awaited<ReturnType<typeof consentNow>> | undefined,
+        text: string,
+        minute: number
+      ): Promise<string> => {
+        const action = "gmail.users.messages.get";
+        await captureRead(
+          env,
+          scopeOf(person.userId),
+          connectionId,
+          action,
+          { userId: mailbox, id },
+          {
+            result: {
+              output: gmailRead(id, `${text} ${marker}`),
+              provenance: [id],
+              keep: true,
+            },
+            seen,
+            readAt: on(minute),
+          }
+        );
+        return `capture:${await captureIdOf(connectionId, person.userId, action, id)}`;
+      };
+      const [quote, order] = [`quote-${marker}`, `order-${marker}`];
+      const kept = await readSeeing(quote, await consentNow(), "Quote", 0);
+      await person.api.brainSources.forgetCapture(sourceOf(kept));
+      const beforeChoice = await rowCopyOf(kept);
+      await person.api.brainSources.allowCapture(sourceOf(kept));
+      // A call sent after the choice, then core's database restored alone to
+      // before it, and the choice made again.
+      const lost = await consentNow();
+      await restoredRowOf(kept, beforeChoice);
+      // An independent item's call, sent before the choice made again.
+      const independent = await consentNow();
+      await person.api.brainSources.allowCapture(sourceOf(kept));
+      await readSeeing(quote, lost, "Quote lost", 1);
+      const orderKey = await readSeeing(
+        order,
+        independent,
+        "Order crossing",
+        2
+      );
+      // Sent afresh: kept.
+      await readSeeing(quote, await consentNow(), "Quote now", 3);
+      await readSeeing(order, await consentNow(), "Order now", 4);
+
+      expect({
+        record: await recordOf(kept),
+        firstVersions: [
+          await firstVersionOf(person, `${kept}/1`),
+          await firstVersionOf(person, orderKey),
+        ].map((text) => text?.match(/(?:Quote|Order) \w+/u)?.[0] ?? null),
+      }).toStrictEqual({
+        record: { generation: 1, forgotten: 0, erasing: 0, revision: 1 },
+        firstVersions: ["Quote now", "Order now"],
+      });
+    });
+
+    it("finishes in both stores every erasure a forget still owes before a person's erasure drops their forgets, also once their own store was erased whole", async () => {
+      const [person, admin] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "admin"),
+      ]);
+      const marker = markerOf();
+      const { connectionId, mailbox } = await ownGmail(person);
+      const kept = await capturedRead(
+        person.userId,
+        connectionId,
+        mailbox,
+        `quote-${marker}`,
+        `Quote ${marker}`
+      );
+      // Recorded and erased in their own store; the shared ledger out of
+      // reach: its erasure owed.
+      const failed = await outcome(
+        forgetCapture(sharedEraseFailing(), person.userId, sourceOf(kept))
+      );
+      const owed = await recordOf(kept);
+      await admin.api.members.remove(person.userId);
+      // The erasure's first run, the shared ledger still out of reach.
+      const { core } = await openRpc(admin.session, {
+        coreEnv: sharedEraseFailing(),
+      });
+      await core
+        .authenticate()
+        .members.erase(person.userId, String(person.person.name));
+      const ledgerDuring = await sharedKeyState(kept);
+      await finishedByTheClock(person.userId);
+
+      expect({
+        failed,
+        owed,
+        ledgerDuring,
+        ledger: await sharedKeyState(kept),
+        left: await recordsOf("person_id", person.userId),
+      }).toStrictEqual({
+        failed: "Error: Out of reach, for the test",
+        owed: { generation: 0, forgotten: 1, erasing: 1, revision: 0 },
+        ledgerDuring: "free",
+        ledger: "erased",
+        left: 0,
+      });
+    });
+
+    it("gives every owed erasure its turn, however many before it keep failing", async () => {
+      const person = await signedInApi(idp, "user");
+      const marker = markerOf();
+      const { connectionId, mailbox } = await ownGmail(person);
+      // More owed erasures than a run of the clock takes, ahead of the one
+      // that can finish, each failing every time.
+      const stuck = Array.from(
+        { length: 100 },
+        (_, index) => `${connectionId}/${index.toString(16).padStart(64, "0")}`
+      );
+      for (const id of stuck) {
+        // oxlint-disable-next-line no-await-in-loop -- in order
+        await env.DB.prepare(
+          "INSERT INTO capture_generations (source_id, person_id, connection_id, generation, forgotten, erasing, revision, consent) VALUES (?, ?, ?, 0, 1, 1, 0, '')"
+        )
+          .bind(id, person.userId, connectionId)
+          .run();
+      }
+      const stuckKeys = new Set(stuck.map((id) => `capture:${id}`));
+      const kept = await capturedRead(
+        person.userId,
+        connectionId,
+        mailbox,
+        `quote-${marker}`,
+        `Quote ${marker}`
+      );
+      await outcome(
+        forgetCapture(sharedEraseFailing(), person.userId, sourceOf(kept))
+      );
+      const failing = ownStoreWith(
+        person.userId,
+        "eraseSource",
+        async (real, args) => {
+          const [request] = args;
+          return stuckKeys.has(
+            z.object({ source: z.string() }).parse(request).source
+          )
+            ? await outOfReach()
+            : await real(...args);
+        }
+      );
+      await completeOwedForgets(failing, on(10));
+      await completeOwedForgets(failing, on(11));
+
+      expect({
+        record: await recordOf(kept),
+        ledger: await sharedKeyState(kept),
+        stillOwed: await env.DB.prepare(
+          "SELECT count(*) AS count FROM capture_generations WHERE erasing = 1"
+        ).first<{ count: number }>(),
+      }).toStrictEqual({
+        record: { generation: 0, forgotten: 1, erasing: 0, revision: 0 },
+        ledger: "erased",
+        stillOwed: { count: 100 },
+      });
+    });
+  }
+);
