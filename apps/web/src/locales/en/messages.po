@@ -1431,8 +1431,8 @@ msgid "{number}. {system}: {step}"
 msgstr "{number}. {system}: {step}"
 
 #: src/brain/opportunity-drafts.ts
-msgid "{number}. {system}: {step} (copied from another system)"
-msgstr "{number}. {system}: {step} (copied from another system)"
+msgid "{number}. {system}: {step} (action in another system may have side effects)"
+msgstr "{number}. {system}: {step} (action in another system may have side effects)"
 
 #: src/workflows/workflow-settings.tsx
 msgid "{on, plural, one {# trigger on} other {# triggers on}}"
@@ -2593,6 +2593,10 @@ msgstr "Acted on the Brain's report"
 #: src/workflows/step-inspector.tsx
 msgid "Action"
 msgstr "Action"
+
+#: src/brain/opportunities-page.tsx
+msgid "Action in another system may have side effects"
+msgstr "Action in another system may have side effects"
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
@@ -6986,10 +6990,6 @@ msgstr "Copied from a connected system"
 msgid "Copied from a connected system, version {version}"
 msgstr "Copied from a connected system, version {version}"
 
-#: src/brain/opportunities-page.tsx
-msgid "Copied from another system"
-msgstr "Copied from another system"
-
 #: src/onboarding/team-step.tsx
 msgid "Copied. Send it from your own email."
 msgstr "Copied. Send it from your own email."
@@ -7904,10 +7904,6 @@ msgstr "Describe your app in chat."
 #: src/brain/opportunities-page.tsx
 msgid "Described and seen"
 msgstr "Described and seen"
-
-#: src/brain/opportunities-page.tsx
-msgid "Described in the team's interviews, and seen in its activity."
-msgstr "Described in the team's interviews, and seen in its activity."
 
 #: src/brain/opportunities-page.tsx
 msgid "Described in the team's interviews."
@@ -9681,6 +9677,14 @@ msgstr "Expires tomorrow at {time}"
 #: src/connections/descriptions.ts
 msgid "Explore customer feedback from every channel"
 msgstr "Explore customer feedback from every channel"
+
+#: src/brain/opportunities-page.tsx
+msgid "Explore in chat"
+msgstr "Explore in chat"
+
+#: src/brain/opportunities-page.tsx
+msgid "Explore in chat: “{title}”"
+msgstr "Explore in chat: “{title}”"
 
 #: src/connections/descriptions.ts
 msgid "Explore product usage and draft user surveys"
@@ -11633,6 +11637,10 @@ msgstr "Help me answer {who} about “{about}”."
 #: src/chat/home-starters.ts
 msgid "Help me draft an email. Ask me who it is for and what it should say."
 msgstr "Help me draft an email. Ask me who it is for and what it should say."
+
+#: src/brain/opportunity-drafts.ts
+msgid "Help me explore “{title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything."
+msgstr "Help me explore “{title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything."
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -22905,6 +22913,10 @@ msgstr "Team {teamName}"
 msgid "Team access"
 msgstr "Team access"
 
+#: src/brain/opportunity-drafts.ts
+msgid "Team activity shows each pair of consecutive actions for at least five people. Different pairs may involve different people."
+msgstr "Team activity shows each pair of consecutive actions for at least five people. Different pairs may involve different people."
+
 #: src/settings/directory-placement.tsx
 msgid "Team doesn’t match the directory"
 msgstr "Team doesn’t match the directory"
@@ -24184,6 +24196,10 @@ msgstr "the team in {field}"
 #: src/apps/access-view.tsx
 msgid "The team in {field}"
 msgstr "The team in {field}"
+
+#: src/brain/opportunities-page.tsx
+msgid "The team’s interviews and activity have at least one system in common."
+msgstr "The team’s interviews and activity have at least one system in common."
 
 #: src/apps/reset-test-data.tsx
 msgid "The test data wasn't reset. Try again."
@@ -27749,10 +27765,6 @@ msgstr "What everyone in the company may read in the Brain, read only"
 #: src/interview/role.tsx
 msgid "What experience taught you"
 msgstr "What experience taught you"
-
-#: src/brain/opportunity-drafts.ts
-msgid "What five or more of the team were seen doing:"
-msgstr "What five or more of the team were seen doing:"
 
 #: src/brain/work-knowledge.tsx
 #: src/interview/role.tsx

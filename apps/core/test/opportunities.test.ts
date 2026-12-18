@@ -900,7 +900,88 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
-  it("show a routine five people were seen doing, beside the one described or alone, with where the two differ and data copied, until it rests on four", async () => {
+  it("keep activity on its own until the team describes enough to pair it", async () => {
+    const ids = await team(seven);
+    await mapped(ids);
+    await told(ids);
+    const sam = await agree(ids.sam, [
+      fact("s1", "step", "Answers the phone."),
+    ]);
+    const five = [ids.max, ids.mia, ids.mo, ids.noor, ids.pim];
+    const store = onboardingStore(env);
+    await answering(
+      [
+        proposing({
+          starts: "A ticket arrives in Zendesk.",
+          starts_by: five,
+          steps: ["Open the ticket.", "Read the question."].map((text) => ({
+            text,
+            who: "Agent",
+            tool: "Zendesk",
+            by: five,
+          })),
+          notes: [],
+          numbers: [],
+          open: [],
+        }),
+      ],
+      async () => await store.drawNext()
+    );
+    await intake(ids, [zendeskClaim]);
+    const drawings = await store.standingDrawings();
+    expect(drawings.map(({ drawing }) => drawing.steps.length)).toStrictEqual([
+      2,
+    ]);
+
+    const admin = await signedInApi(idp, "admin");
+    const ops = await membersOf(5);
+    await teamAs(ids.team, "Ops", ...ops);
+    await recordEvents(
+      env,
+      eachTook(
+        ops,
+        { step: "tickets.read", system: "zendesk", writes: false },
+        { step: "mail.send", system: "microsoft", writes: true }
+      )
+    );
+    const listed = async () => {
+      const cards = await admin.api.opportunities.list();
+      return cards.filter((card) => card.team === ids.team);
+    };
+    const observed = await listed();
+    await agree(
+      ids.sam,
+      [
+        fact("s1", "step", "Answers the phone."),
+        fact("s2", "step", "Sends the answer."),
+      ],
+      sam
+    );
+    await drawTickets(ids);
+    const paired = await listed();
+    await erasedBy(admin, ops[0] ?? "");
+
+    expect(observed).toMatchObject([
+      {
+        basis: "observed",
+        steps: [],
+        form: null,
+        seen: { steps: [{ step: "tickets.read" }, { step: "mail.send" }] },
+      },
+    ]);
+    expect(paired).toMatchObject([
+      {
+        name: "handling new tickets",
+        basis: "both",
+        seen: observed[0]?.seen,
+      },
+    ]);
+    await expect(listed()).resolves.toMatchObject([
+      { basis: "described", seen: null },
+    ]);
+  });
+
+  it("show paired and observed actions with system differences and writes until only four people remain", async () => {
     const { ids } = await drawnTeam("Send the answer from the Excel sheet.");
     // The systems the tickets were told in, as their proposal found them.
     await proposed([
@@ -973,13 +1054,13 @@ describe("opportunities", { timeout: 120_000 }, () => {
                 system: "zendesk",
                 step: "tickets.read",
                 hoursAfter: null,
-                copied: false,
+                possibleCrossSystemEffect: false,
               },
               {
                 system: "Microsoft 365",
                 step: "mail.send",
                 hoursAfter: 1,
-                copied: true,
+                possibleCrossSystemEffect: true,
               },
             ],
             variants: [],
@@ -997,13 +1078,13 @@ describe("opportunities", { timeout: 120_000 }, () => {
                 system: "exact",
                 step: "invoices.read",
                 hoursAfter: null,
-                copied: false,
+                possibleCrossSystemEffect: false,
               },
               {
                 system: "sheets",
                 step: "rows.add",
                 hoursAfter: 1,
-                copied: true,
+                possibleCrossSystemEffect: true,
               },
             ],
             variants: [],
@@ -1140,7 +1221,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
-  it("show a hidden opportunity again when activity is first seen for it, or copying first is, and not when only a timing moves", async () => {
+  it("resurface hidden opportunities for new activity or a new cross-system write while ignoring timing changes", async () => {
     const { ids } = await drawnTeam();
     const admin = await signedInApi(idp, "admin");
     const ops = await membersOf(10);
@@ -1193,7 +1274,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     const pairedTiming = await listedWhere(
       ({ name }) => name === "handling new tickets"
     );
-    // Seen only: hidden, then a timing moves, then five copy the data.
+    // Seen only: hidden, then a timing moves, then five write in another system.
     await recordEvents(env, eachTook(finance.slice(0, 5), invoicesRead, rows));
     const observed = await listedWhere(({ basis }) => basis === "observed");
     await hide(observed);
@@ -1208,21 +1289,23 @@ describe("opportunities", { timeout: 120_000 }, () => {
       env,
       eachTook(finance.slice(10), invoicesRead, { ...rows, writes: true })
     );
-    const copied = await observedOf();
+    const written = await observedOf();
 
     expect({
       seenFirst: seenFirst?.dismissed,
       pairedTiming: pairedTiming?.dismissed,
       observedTiming: observedTiming?.dismissed,
-      copied: {
-        dismissed: copied?.dismissed,
-        copies: copied?.seen?.steps.map(({ copied: copies }) => copies),
+      written: {
+        dismissed: written?.dismissed,
+        writes: written?.seen?.steps.map(
+          ({ possibleCrossSystemEffect }) => possibleCrossSystemEffect
+        ),
       },
     }).toStrictEqual({
       seenFirst: false,
       pairedTiming: true,
       observedTiming: true,
-      copied: { dismissed: false, copies: [false, true] },
+      written: { dismissed: false, writes: [false, true] },
     });
   });
 

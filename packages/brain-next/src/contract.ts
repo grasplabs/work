@@ -1578,11 +1578,7 @@ export const newEventSchema = z.strictObject({
   key: changeKeySchema,
   team: principalSchema,
   step: wellFormedString().min(1).max(identifierMaxLength),
-  /**
-   * The system the step was in: its connector, as the host's catalog names
-   * it. A step that writes into another system than the one before it is
-   * data copied between them (`observedRoutines`).
-   */
+  /** The connector for this step, as the host's catalog names it. */
   system: wellFormedString().min(1).max(identifierMaxLength),
   /** Whether the step changed something in its system. */
   writes: z.boolean(),
@@ -1610,7 +1606,7 @@ export interface ObservedRoutineStep {
   system: string;
   /** What kind of step, as the event names it. */
   step: string;
-  /** Whether it changes something in its system. */
+  /** Whether the action may have side effects, including charges for a read. */
   writes: boolean;
   /**
    * How many hours after the step before it comes: the middle of each
@@ -1618,11 +1614,8 @@ export interface ObservedRoutineStep {
    * Events are kept to the hour, so this is whole hours and halves.
    */
   hoursAfter: number | null;
-  /**
-   * It writes into another system than the step before it was in: the
-   * same data copied from one system into the other, a friction.
-   */
-  copied: boolean;
+  /** A step flagged for possible side effects in a different system than the previous step. */
+  possibleCrossSystemEffect: boolean;
 }
 
 /** A step some take instead of the routine's next one: a variant. */
@@ -1635,8 +1628,8 @@ export interface ObservedVariant {
 
 /**
  * A routine seen in a team's activity (`Brain.observedRoutines`): its
- * steps in order and its variants, each made by at least `minTeamShown`
- * distinct people of the team. Never who, how many, an item or a time.
+ * transitions, including variants, each involve at least `minTeamShown`
+ * distinct teammates. Different transitions may involve different people.
  */
 export interface ObservedRoutine {
   /** The team's group, as the host named it on its events. */

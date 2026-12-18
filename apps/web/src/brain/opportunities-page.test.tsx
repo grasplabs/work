@@ -360,13 +360,48 @@ const both = (id: number, toldOnly: string[] | null): Opportunity => ({
         system: "zendesk",
         step: "tickets.read",
         hoursAfter: null,
-        copied: false,
+        possibleCrossSystemEffect: false,
       },
     ],
     variants: [],
   },
   differs: { seenOnly: [], toldOnly },
 });
+
+const observed = proposed(
+  2,
+  "exact invoices.read → … → sheets rows.add",
+  null,
+  null,
+  {
+    steps: [],
+    casesPerWeek: null,
+    basis: "observed",
+    seen: {
+      steps: [
+        {
+          system: "exact",
+          step: "invoices.read",
+          hoursAfter: null,
+          possibleCrossSystemEffect: false,
+        },
+        {
+          system: "exact",
+          step: "invoices.list",
+          hoursAfter: 0,
+          possibleCrossSystemEffect: false,
+        },
+        {
+          system: "sheets",
+          step: "rows.add",
+          hoursAfter: 1,
+          possibleCrossSystemEffect: true,
+        },
+      ],
+      variants: [],
+    },
+  }
+);
 
 describe("Opportunities", () => {
   beforeEach(() => {
@@ -750,33 +785,57 @@ describe("Opportunities", () => {
     expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
   });
 
+  it("explores team activity from the panel in an ordinary chat with only the observed evidence", async () => {
+    const { sent, router } = await shown([observed]);
+    const title = "Exact invoices.read → … → sheets rows.add";
+    expect(controlNamed(`Explore in chat: “${title}”`)?.textContent).toBe(
+      "Explore in chat"
+    );
+    openRowNamed(title);
+    await settle();
+    const evidence =
+      "Team activity shows each pair of consecutive actions for at least five people. Different pairs may involve different people.";
+    const panel = sidePanel();
+    expect(panel?.textContent).toContain(evidence);
+    expect(panel?.textContent).toContain(
+      "Action in another system may have side effects"
+    );
+    const explore = [...(panel?.querySelectorAll("button") ?? [])].find(
+      (each) => wordsOf(each) === "Explore in chat"
+    );
+    act(() => {
+      explore?.click();
+    });
+    await settle();
+    expect(
+      sent.map(({ question }) => ({
+        make: question.start?.make,
+        text: question.text,
+      }))
+    ).toStrictEqual([
+      {
+        make: undefined,
+        text: [
+          `Help me explore “${title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything.`,
+          evidence,
+          "1. exact: invoices.read",
+          "2. exact: invoices.list",
+          "3. sheets: rows.add (action in another system may have side effects)",
+        ].join("\n"),
+      },
+    ]);
+    expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
+  });
+
   it("keeps unstartable opportunities focusable and says why on hover and focus", async () => {
     const { sent } = await shown([
       proposed(1, "filing receipts", "connection", 6, { setup: ["HubSpot"] }),
-      proposed(2, "exact invoices.read → sheets rows.add", null, null, {
-        steps: [],
-        casesPerWeek: null,
-        basis: "observed",
-        seen: {
-          steps: [
-            {
-              system: "exact",
-              step: "invoices.read",
-              hoursAfter: null,
-              copied: false,
-            },
-            { system: "sheets", step: "rows.add", hoursAfter: 1, copied: true },
-          ],
-          variants: [],
-        },
-      }),
+      proposed(2, "reviewing invoices", null, 2),
     ]);
 
     const connectionBtn = controlNamed("Start: “Filing receipts”");
-    const observedBtn = controlNamed(
-      "Start: “Exact invoices.read → sheets rows.add”"
-    );
-    if (connectionBtn === undefined || observedBtn === undefined) {
+    const pendingBtn = controlNamed("Start: “Reviewing invoices”");
+    if (connectionBtn === undefined || pendingBtn === undefined) {
       throw new Error("Missing disabled Start buttons");
     }
 
@@ -809,22 +868,22 @@ describe("Opportunities", () => {
       await Promise.resolve();
     });
 
-    // Hover shows the tooltip explaining why an observed-only unproposed row cannot be started.
+    // Hover shows the tooltip explaining why a description awaiting a proposal cannot be started.
     await act(async () => {
-      observedBtn.dispatchEvent(
+      pendingBtn.dispatchEvent(
         new PointerEvent("pointerenter", { pointerType: "mouse" })
       );
       vi.advanceTimersByTime(durations.tooltipDelay + 50);
       await Promise.resolve();
     });
-    const observedReason = "Grasp hasn't proposed how to build this yet.";
+    const pendingReason = "Grasp hasn't proposed how to build this yet.";
     expect({
       tooltip: openTooltip()?.textContent,
-      description: descriptionOf(observedBtn),
+      description: descriptionOf(pendingBtn),
       sent: sent.length,
     }).toStrictEqual({
-      tooltip: observedReason,
-      description: observedReason,
+      tooltip: pendingReason,
+      description: pendingReason,
       sent: 0,
     });
     vi.useRealTimers();
@@ -876,7 +935,7 @@ describe("Opportunities", () => {
   it("disables Start visually while keeping it focusable with a tooltip when no AI provider is connected", async () => {
     const models = Promise.withResolvers<string[]>();
     const { sent } = await shown(
-      [proposed(1, "closing the month", "workflow", 9)],
+      [proposed(1, "closing the month", "workflow", 9), observed],
       undefined,
       "/brain/opportunities",
       models.promise
@@ -892,14 +951,19 @@ describe("Opportunities", () => {
     });
     await settle();
     const reason = "No AI provider connected.";
+    const explore = controlNamed(
+      "Explore in chat: “Exact invoices.read → … → sheets rows.add”"
+    );
 
     expect({
+      exploreDisabled: explore?.getAttribute("aria-disabled"),
       ariaDisabled: startChat.getAttribute("aria-disabled"),
       dataDisabled: startChat.dataset.disabled !== undefined,
       ariaDescription: startChat.getAttribute("aria-description"),
       nativeDisabled: startChat.disabled,
       tabIndex: startChat.tabIndex,
     }).toStrictEqual({
+      exploreDisabled: "true",
       ariaDisabled: "true",
       dataDisabled: true,
       ariaDescription: null,
@@ -908,6 +972,7 @@ describe("Opportunities", () => {
     });
 
     await act(async () => {
+      explore?.click();
       startChat.click();
       for (const key of ["Enter", " "]) {
         startChat.dispatchEvent(
