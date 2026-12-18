@@ -3,8 +3,10 @@ import type {
   ChatBuilt,
   ChatPlanned,
   ChatPlanNeed,
+  ChatSummary,
 } from "@grasp-os/shared/chat";
 import type { ModelEffort } from "@grasp-os/shared/models";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -13,7 +15,7 @@ import { markMade } from "../apps/made-tip.ts";
 import { useCoreRead } from "../apps/use-core-read.ts";
 import { formatList } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
-import { setActiveChat } from "./active-chat.ts";
+import { setActiveChat, useShownSlot } from "./active-chat.ts";
 import { slotOf } from "./chat-subject.ts";
 import { PlanCard } from "./plan-card.tsx";
 
@@ -21,10 +23,13 @@ import { PlanCard } from "./plan-card.tsx";
 // proposes (plan-card.tsx), with Build it while it waits for the person,
 // off while a connection it needs isn't there yet (read again whenever
 // the window comes back, from connecting it on the integration's page).
-// Build it makes what the plan lists and lands the person on it at once,
-// the App first, with this chat docked beside it, where the agent goes on
-// building it and the page says it is setting it up until it works
-// (apps/app-workspace.tsx). That turn shows in the chat as any other.
+// Build it makes what the plan lists. A chat started to make it is about it
+// from then on: the person lands on it at once, with this chat docked
+// beside it, where the agent goes on building it and the page says it is
+// setting it up until it works (apps/app-workspace.tsx). Any other chat
+// stays where it is, as it is about none of it, and its card opens what was
+// made, whose own page has a chat of its own. That turn shows in the chat
+// as any other.
 
 /** What Build it asks with: the model and effort the box names, and the way to the box. */
 export interface ThreadBuild {
@@ -49,6 +54,24 @@ const useReturns = (): number => {
   return returns;
 };
 
+/**
+ * What of `built` a chat is about, as `summary` says it stood before: the one
+ * it was started to make, or is about already; none for any other chat.
+ */
+const homeOf = (
+  { about, make }: Pick<ChatSummary, "about" | "make">,
+  built: ChatBuilt
+): ChatSubject | undefined => {
+  const kind = about?.kind ?? make?.kind;
+  if (kind !== "app" && kind !== "workflow") {
+    return undefined;
+  }
+  const id = built[kind]?.id;
+  return id === undefined || (about !== null && about.id !== id)
+    ? undefined
+    : { kind, id };
+};
+
 /** Build it and Change plan, Build it off while a connection is missing. */
 const usePlanActions = ({
   chatId,
@@ -67,19 +90,15 @@ const usePlanActions = ({
   const navigate = useNavigate();
   const { busy, failure, run } = useCoreAction();
   const missing = formatList(unmet.map(({ name }) => name));
-  const land = (built: ChatBuilt): void => {
-    const { app, workflow } = built;
-    if (app !== undefined) {
-      setActiveChat(chatId, slotOf({ kind: "app", id: app.id }));
-      markMade(app.id);
-      void navigate({ to: "/apps/$app", params: { app: app.id } });
-    } else if (workflow !== undefined) {
-      setActiveChat(chatId, slotOf({ kind: "workflow", id: workflow.id }));
+  const land = (home: ChatSubject): void => {
+    const { kind, id } = home;
+    setActiveChat(chatId, slotOf(home));
+    if (kind === "app") {
+      markMade(id);
+      void navigate({ to: "/apps/$app", params: { app: id } });
+    } else {
       // Its canvas, where the chat that draws it is docked.
-      void navigate({
-        to: "/workflows/$workflow",
-        params: { workflow: workflow.id },
-      });
+      void navigate({ to: "/workflows/$workflow", params: { workflow: id } });
     }
   };
   if (build === undefined) {
@@ -96,17 +115,18 @@ const usePlanActions = ({
       if (!ready || busy || model === undefined) {
         return;
       }
-      const built = await run(
-        async (session) =>
-          await session.chats.build(chatId, {
-            plan: plan.callId,
-            text: t`Build it`,
-            model,
-            ...(effort === undefined ? {} : { effort }),
-          })
-      );
-      if (built !== undefined) {
-        land(built);
+      const home = await run(async (session) => {
+        const summary = await session.chats.summary(chatId);
+        const built = await session.chats.build(chatId, {
+          plan: plan.callId,
+          text: t`Build it`,
+          model,
+          ...(effort === undefined ? {} : { effort }),
+        });
+        return homeOf(summary, built);
+      });
+      if (home !== undefined) {
+        land(home);
       }
     },
   };
@@ -115,19 +135,29 @@ const usePlanActions = ({
 /**
  * A plan in the thread: its card, and while it waits for the person
  * (`waiting`, and the thread can build: `build`), Build it, which waits
- * for every connection the plan needs.
+ * for every connection the plan needs; after, what it made (`built`), each
+ * a press away, but for the one whose page the chat stands beside.
  */
 export const ThreadPlan = ({
   chatId,
   plan,
   waiting,
   build,
+  built,
 }: {
   chatId: string;
   plan: ChatPlanned;
   waiting: boolean;
   build: ThreadBuild | undefined;
+  built: ChatBuilt | undefined;
 }) => {
+  const slot = useShownSlot();
+  const made = (["app", "workflow"] as const).flatMap((kind) => {
+    const id = built?.[kind]?.id;
+    return id === undefined || slotOf({ kind, id }) === slot
+      ? []
+      : [{ kind, id }];
+  });
   const needs = plan.parts.some(({ needs: some = [] }) => some.length > 0);
   const returns = useReturns();
   const read = useCoreRead(
@@ -144,5 +174,7 @@ export const ThreadPlan = ({
     ready: unmet?.length === 0,
     unmet: unmet ?? [],
   });
-  return <PlanCard actions={actions} plan={plan} unmet={unmet ?? []} />;
+  return (
+    <PlanCard actions={actions} made={made} plan={plan} unmet={unmet ?? []} />
+  );
 };

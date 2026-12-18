@@ -79,6 +79,7 @@ import { drainObjectOutbox } from "./audit-outbox.ts";
 import { doublingMs } from "./backoff.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { turnNotedEvent } from "./brain-next-origins.ts";
+import { repeatedChatRequestsAs } from "./brain-next.ts";
 import type { MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
@@ -92,7 +93,8 @@ import {
   chatSaidSchema,
 } from "./chat-transcript.ts";
 import type { ChatFacts, SaidPage, TurnTold } from "./chat-transcript.ts";
-import type { Question, TurnListed } from "./chat-turn.ts";
+import type { AskedQuestion, Question, TurnListed } from "./chat-turn.ts";
+import { chunks, inList } from "./db/d1.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/workspace/migrations/migrations.js";
 import {
@@ -191,6 +193,15 @@ export interface SetupAgents {
   making: string | null;
 }
 
+/** What `chat` is about, as its own object told last (`chatChanged`); null for nothing. */
+const subjectOf = ({
+  subjectKind,
+  subjectId,
+}: Pick<Chat, "subjectKind" | "subjectId">): ChatSubject | null =>
+  subjectKind === null || subjectId === null
+    ? null
+    : { kind: subjectKind, id: subjectId };
+
 /** What a chat's row in its person's list is read from (`#summaryOf`). */
 const summaryColumns = {
   id: chats.id,
@@ -203,12 +214,16 @@ const summaryColumns = {
   archivedAt: chats.archivedAt,
   readUpTo: chats.readUpTo,
   lastAnswerId: chats.lastAnswerId,
+  subjectKind: chats.subjectKind,
+  subjectId: chats.subjectId,
+  planMode: chats.planMode,
 };
 
 /** What `chat`'s turn reads of its list row (chat-turn.ts `TurnListed`). */
 const listedOf = (chat: Chat): TurnListed => ({
   title: chat.title,
   make: makeOf(chat),
+  ...(chat.madeAgentId === null ? {} : { madeAgent: true as const }),
 });
 
 /** When this person last used each memory, in milliseconds, by store. */
@@ -1020,7 +1035,7 @@ export class Workspace extends CoreObject {
   async send(
     chatId: unknown,
     personId: string,
-    question: Question,
+    question: AskedQuestion,
     /**
      * The page's key for this question (`ChatQuestion.key`): a repeat is
      * the same question, taken once. One that comes while the first is
@@ -1076,7 +1091,7 @@ export class Workspace extends CoreObject {
   async continueTurn(
     chatId: unknown,
     personId: string,
-    model: Pick<Question, "model" | "effort" | "planMode">
+    model: Pick<Question, "model" | "effort">
   ): Promise<void> {
     const chat = this.#graspChat(chatId, personId);
     await this.#whileTaken(chat.id, async () => {
@@ -1085,6 +1100,22 @@ export class Workspace extends CoreObject {
         listedOf(chat),
         model
       );
+    });
+  }
+
+  /**
+   * Asks `personId`'s own chat's last question again
+   * (`ChatSession.askAgain`), with `model` at its effort, and resolves once
+   * pi has it, as `send` does; refused as it refuses.
+   */
+  async askAgain(
+    chatId: unknown,
+    personId: string,
+    model: Pick<Question, "model" | "effort">
+  ): Promise<void> {
+    const chat = this.#graspChat(chatId, personId);
+    await this.#whileTaken(chat.id, async () => {
+      await this.#session(chat.id).askAgain(personId, listedOf(chat), model);
     });
   }
 
@@ -1433,14 +1464,17 @@ export class Workspace extends CoreObject {
    * A page of `personId`'s chats in Grasp (`shownInGrasp`), in the list's
    * order (`listOrder`): at most `chatListPage`, from the start or after
    * `before`. Those they archived only with `archived`, and then only
-   * those. Read by the index on the list's order, so a page costs its rows, however many
+   * those. With `about`, only those about that App or workflow
+   * (`ChatBinding.about`), as their own objects told last, by the index on
+   * it (`chats_subject`). Read by the index on the list's order, so a page costs its rows, however many
    * chats there are: SQLite plans the page after `before` as `SEARCH chats
    * USING INDEX chats_person (person_id=? AND (last_at,id)<(?,?))`, in
    * the index's order, with no sort.
    */
   chats(
     personId: string,
-    { archived = false, before }: ChatListOptions = {}
+    { archived = false, before }: ChatListOptions = {},
+    about?: ChatSubject
   ): ChatSummary[] {
     return this.#db
       .select(summaryColumns)
@@ -1448,6 +1482,12 @@ export class Workspace extends CoreObject {
       .where(
         and(
           shownInGrasp(personId),
+          about === undefined
+            ? undefined
+            : and(
+                eq(chats.subjectKind, about.kind),
+                eq(chats.subjectId, about.id)
+              ),
           archived ? isNotNull(chats.archivedAt) : isNull(chats.archivedAt),
           before === undefined
             ? undefined
@@ -1727,13 +1767,33 @@ export class Workspace extends CoreObject {
   /**
    * Keeps what chat `chatId`'s own object told of its turn (`chatChanged`):
    * a title for its first question while it is still called after that
-   * question, whether a turn runs, and whether it waits on its person.
+   * question, whether a turn runs, and whether it waits on its person; and
+   * what the chat is about, once and for good, and its mode: a copy to find
+   * it by and show, which nothing it may change goes by (chat-binding.ts).
    * Whether any of it changed.
    */
   #keepTurnTold(
     chatId: ChatId,
-    { title, running, waiting }: TurnTold
+    { title, running, waiting, about, planMode }: TurnTold
   ): boolean {
+    const bound =
+      about === undefined || about === null
+        ? []
+        : this.#db
+            .update(chats)
+            .set({ subjectKind: about.kind, subjectId: about.id })
+            .where(and(eq(chats.id, chatId), isNull(chats.subjectId)))
+            .returning({ id: chats.id })
+            .all();
+    const moded =
+      planMode === undefined
+        ? []
+        : this.#db
+            .update(chats)
+            .set({ planMode })
+            .where(and(eq(chats.id, chatId), ne(chats.planMode, planMode)))
+            .returning({ id: chats.id })
+            .all();
     const titled =
       title === undefined
         ? []
@@ -1755,7 +1815,9 @@ export class Workspace extends CoreObject {
     };
     const ran = kept(runningKeyPrefix, running);
     const waited = kept(waitingKeyPrefix, waiting);
-    return titled.length > 0 || ran || waited;
+    return (
+      titled.length > 0 || bound.length > 0 || moded.length > 0 || ran || waited
+    );
   }
 
   /**
@@ -1785,6 +1847,8 @@ export class Workspace extends CoreObject {
       make: makeOf(chat),
       madeAgentId: chat.madeAgentId,
       archived: chat.archivedAt !== null,
+      about: subjectOf(chat),
+      planMode: chat.planMode,
     };
   }
 
@@ -1827,34 +1891,6 @@ export class Workspace extends CoreObject {
       this.#listChanged(chat.id);
     }
     return chat.readUpTo;
-  }
-
-  /**
-   * `personId`'s chat for `subject`, an App or a workflow: of `drafted`,
-   * the chats that worked on it (its object's `chats`: whose agent wrote its
-   * draft, or whose Build it made it), the one active last, as their list
-   * shows it, so its page carries on where they left it, with all it
-   * knows; `null` while they have none, when the next question there
-   * starts one. Only a chat Grasp shows them (`shownInGrasp`): never a
-   * chat app's conversation, theirs alone or shared.
-   */
-  subjectChat(
-    personId: string,
-    subject: ChatSubject,
-    drafted: readonly string[]
-  ): ChatSummary | null {
-    const chat = this.#db
-      .select()
-      .from(chats)
-      .where(
-        and(
-          shownInGrasp(personId),
-          sql`${chats.id} IN (SELECT value FROM json_each(${JSON.stringify(drafted)}))`
-        )
-      )
-      .orderBy(desc(chats.lastAt))
-      .get();
-    return chat === undefined ? null : this.#summaryOf(chat);
   }
 
   /** `personId`'s chat `chatId`, as their list shows it, listed or not. */
@@ -2309,6 +2345,46 @@ export class Workspace extends CoreObject {
       throw authErrors.create("auth.unauthenticated");
     }
     return name;
+  }
+
+  /** Check every contributing chat, including pending deletions, in the
+   * same synchronous turn as a dismissal. Keep only the evidence key. */
+  async repeatedRequest(
+    personId: string,
+    action?: { kind: "explore" | "dismiss"; key: string }
+  ) {
+    this.#ownPersonal(personId);
+    for await (const { key, opening, chatIds } of repeatedChatRequestsAs(
+      this.env,
+      personId
+    )) {
+      if (action !== undefined && key !== action.key) {
+        continue;
+      }
+      this.#ownPersonal(personId);
+      const dismissed = `dismissed-request:${key}`;
+      const [chatId] = chatIds;
+      if (chatId === undefined || this.ctx.storage.kv.get(dismissed) === true) {
+        continue;
+      }
+      const live = chunks(chatIds, chatListPage).every(
+        (ids) =>
+          this.#db
+            .select({ chats: count() })
+            .from(chats)
+            .where(and(shownInGrasp(personId), inList(chats.id, ids)))
+            .get()?.chats === ids.length
+      );
+      if (!live) {
+        continue;
+      }
+      if (action?.kind === "dismiss") {
+        this.ctx.storage.kv.put(dismissed, true);
+        return null;
+      }
+      return { request: { key, opening, chats: chatIds.length }, chatId };
+    }
+    return null;
   }
 
   /**

@@ -26,12 +26,14 @@ export const setObjectDb = async <O extends Rpc.DurableObjectBranded>(
  * person, never the batches its context reads theirs in) first going
  * through `before`, told how many there were from the first: a hold, or a
  * throw, as D1 out of reach does. The rest of its database is untouched.
- * Set back however it ends.
+ * Each read of the member with their teams, in a batch, is only told to
+ * `batched`, as it is made. Set back however it ends.
  */
 export const withMembershipReads = async <O extends Rpc.DurableObjectBranded>(
   stub: DurableObjectStub<O>,
   before: (read: number) => Promise<void>,
-  during: () => Promise<void>
+  during: () => Promise<void>,
+  batched?: () => void
 ): Promise<void> => {
   const real = env.DB;
   let reads = 0;
@@ -41,11 +43,12 @@ export const withMembershipReads = async <O extends Rpc.DurableObjectBranded>(
       if (property === "prepare") {
         return (query: string) => {
           const statement = target.prepare(query);
-          if (
-            // `memberReads`' first read: the membership's role, or staff's.
-            !query.startsWith("select role, staff from (") ||
-            (new Error("A read's caller").stack ?? "").includes(".batch")
-          ) {
+          // `memberReads`' first read: the membership's role, or staff's.
+          if (!query.startsWith("select role, staff from (")) {
+            return statement;
+          }
+          if ((new Error("A read's caller").stack ?? "").includes(".batch")) {
+            batched?.();
             return statement;
           }
           reads += 1;

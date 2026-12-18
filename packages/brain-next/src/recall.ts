@@ -17,7 +17,7 @@ import { exactsOf } from "./exact.ts";
 import type { Exact } from "./exact.ts";
 import { readMoment } from "./memories.ts";
 import { readAtOf } from "./read-at.ts";
-import { readableSql } from "./reader-sets.ts";
+import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
 import { findMemories, memoriesByTheirWords } from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
@@ -134,7 +134,7 @@ const scopeOf = ({ asOf, withheld }: Search, first: number) => {
     bindings.push(asOf);
   }
   if (withheld !== undefined) {
-    scope += ` AND source_versions.source NOT IN (SELECT value FROM json_each(?${first + bindings.length}))`;
+    scope += ` AND source_versions.source NOT IN (${withheldSourcesSql(first + bindings.length)})`;
     bindings.push(withheld);
   }
   return { scope, bindings };
@@ -515,7 +515,7 @@ const byMeaning = (
  */
 export const find = (
   sql: SqlStorage,
-  { question, reader, asOf, meaning, used, only }: RecallRequest,
+  { question, reader, asOf, meaning, used, only, links }: RecallRequest,
   way: WayRunner,
   withheld?: ReadonlySet<string>
 ): Finding => {
@@ -566,7 +566,7 @@ export const find = (
     meaning === undefined || !asks || asOf !== undefined
       ? []
       : way("meaning", () => byMeaning(sql, meaning, reader, search.withheld));
-  const memories = withMemories
+  const found = withMemories
     ? findMemories(
         sql,
         {
@@ -574,13 +574,14 @@ export const find = (
           reader,
           at: memoriesAt,
           used: usedAt,
+          links,
           words: memoryWords,
           withPassages,
         },
         way
       )
-    : { words: [], entities: [], rivals: [] };
-  return { ...words, ...exact, meaning: meant, memories };
+    : { subjects: [], memories: { words: [], entities: [], rivals: [] } };
+  return { ...words, ...exact, meaning: meant, ...found };
 };
 
 /**

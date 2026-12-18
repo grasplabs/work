@@ -11,7 +11,6 @@ import {
   ChevronDownIcon,
   FileIcon,
   FilePenIcon,
-  HourglassIcon,
   Icon,
   MessageCircleIcon,
   SearchIcon,
@@ -42,6 +41,7 @@ import * as stylex from "@stylexjs/stylex";
 import { createContext, use, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { SidebarOrb } from "../agents/orb/sidebar-orb.tsx";
 import { formatList } from "../format.ts";
 import type { AnswerStep, AnswerWork, StepKind } from "./answer-parts.ts";
 import type { StepStatus } from "./chat-states.ts";
@@ -122,6 +122,12 @@ const styles = stylex.create({
     color: colors.subtleForeground,
   },
   atWork: { color: colors.foreground },
+  // The Orb stands a little past an icon's room, so the words keep their line.
+  waitingOrb: {
+    display: "inline-flex",
+    width: size.iconSm,
+    justifyContent: "center",
+  },
   // What a line opens to, under it: its own room above.
   detail: {
     display: "grid",
@@ -255,8 +261,6 @@ const styles = stylex.create({
     },
     transitionTimingFunction: duration.ease,
   },
-  // What waits for the person, in the colour of what needs someone.
-  waiting: { color: colors.warning },
   // What the model thought, part after part, no larger than the steps.
   thoughts: {
     "--damsko-message-text": font.textXs,
@@ -385,13 +389,13 @@ const KeepWorkOpen = createContext<((open: boolean) => void) | undefined>(
 const Line = ({
   icon,
   mark,
-  look,
+  atWork,
   words,
   children,
 }: {
   icon: IconData;
   mark?: ReactNode;
-  look?: "waiting" | "atWork" | undefined;
+  atWork?: boolean;
   words: ReactNode;
   /** What it opens to; a line without it doesn't open. */
   children?: ReactNode;
@@ -402,7 +406,7 @@ const Line = ({
     <li {...stylex.props(styles.row)}>
       <span
         aria-hidden="true"
-        {...stylex.props(styles.mark, look !== undefined && styles[look])}
+        {...stylex.props(styles.mark, atWork === true && styles.atWork)}
       >
         {mark ?? <Icon icon={icon} />}
       </span>
@@ -443,14 +447,6 @@ const Line = ({
       )}
     </li>
   );
-};
-
-/** How a step's mark stands out: while it works, and while it waits for the person. */
-const lookOf = (status: StepStatus): "waiting" | "atWork" | undefined => {
-  if (stepWorking(status)) {
-    return "atWork";
-  }
-  return status === "waiting" ? "waiting" : undefined;
 };
 
 /** How a step stands, after its words: set off by a middle dot, read out after a comma. */
@@ -506,7 +502,7 @@ const StepWords = ({ step }: { step: AnswerStep }) => {
         </Aside>
       ) : null}
       {/* The card under the answer says what waits, and is where to act: the
-        hourglass says it here, the words only to a screen reader. */}
+        Orb says it here, the words only to a screen reader. */}
       {step.status === "waiting" ? (
         <span
           {...stylex.props(visuallyHidden)}
@@ -523,6 +519,23 @@ const StepWords = ({ step }: { step: AnswerStep }) => {
 /** What a person reads of a step's result: where it read from, and how it ended when it didn't complete. */
 const resultOf = (step: AnswerStep): StepResult | undefined =>
   step.result === undefined ? undefined : stepResultOf(step.result, step.from);
+
+/** What stands before a step instead of its kind's icon: the Orb while it waits, else the mark of what it asked. */
+const markOf = (
+  step: AnswerStep,
+  sourceNames: ReadonlyMap<string, SourceName>
+) => {
+  if (step.status === "waiting") {
+    return (
+      <span {...stylex.props(styles.waitingOrb)}>
+        <SidebarOrb state="waiting" />
+      </span>
+    );
+  }
+  return step.connection === undefined ? undefined : (
+    <ConnectionMark source={sourceNames.get(step.connection)} />
+  );
+};
 
 /** One step: its line, opening to what a person reads of it where there is any. */
 const StepLine = ({
@@ -542,14 +555,9 @@ const StepLine = ({
     reason !== undefined || readFrom.length > 0 || step.calls.length > 0;
   return (
     <Line
-      icon={step.status === "waiting" ? HourglassIcon : kindIcons[step.kind]}
-      mark={
-        step.status === "waiting" ||
-        step.connection === undefined ? undefined : (
-          <ConnectionMark source={sourceNames.get(step.connection)} />
-        )
-      }
-      look={lookOf(step.status)}
+      icon={kindIcons[step.kind]}
+      mark={markOf(step, sourceNames)}
+      atWork={stepWorking(step.status)}
       words={<StepWords step={step} />}
     >
       {more ? (
@@ -678,10 +686,12 @@ const WorkLines = ({
 };
 
 /** The step an answer is at: it works on it now. */
-export const stepAtWork = (work: readonly AnswerWork[]): string | undefined => {
+export const stepAtWork = (
+  work: readonly AnswerWork[]
+): AnswerStep | undefined => {
   for (const each of work) {
     if (each.kind === "step" && stepWorking(each.step.status)) {
-      return each.step.active;
+      return each.step;
     }
   }
   return undefined;

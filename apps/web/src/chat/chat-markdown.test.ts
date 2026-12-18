@@ -175,6 +175,152 @@ describe(chatMarkdown, () => {
       })
     ).toBe("# Hello\n\n**You:**\n\nHi");
   });
+
+  it("expands verified short web citation IDs per turn without leaking across turns", () => {
+    expect(
+      chatMarkdown({
+        title: "Briefing",
+        messages: [
+          asked(1, "First question"),
+          answered(2, "No search here [1](w1)."),
+          asked(3, "Latest news"),
+          {
+            id: 4,
+            role: "assistant",
+            text: "",
+            code: [],
+            tools: [
+              {
+                callId: "s1",
+                tool: "webSearch",
+                input: { queries: ["news"] },
+                codeBefore: 0,
+              },
+            ],
+            end: "done",
+            at,
+          },
+          {
+            id: 5,
+            role: "result",
+            callId: "s1",
+            text: "ok",
+            failed: false,
+            at,
+            webSources: [
+              {
+                title: "NATO advisory",
+                url: "https://nato.int/advisory",
+                host: "nato.int",
+                id: "w1",
+              },
+            ],
+          },
+          answered(6, "Met in Brussels [1](w1)."),
+        ],
+        provenance: none,
+        names: new Map(),
+        i18n,
+      })
+    ).toBe(
+      [
+        "# Briefing",
+        "**You:**\n\nFirst question",
+        "**Grasp:**\n\nNo search here \\[1\\].",
+        "**You:**\n\nLatest news",
+        "**Grasp:**\n\nMet in Brussels [1](https://nato.int/advisory).",
+      ].join("\n\n")
+    );
+  });
+
+  it("inlines verified short-ID reference links per turn so two turns reusing [1] keep distinct URLs", () => {
+    const exported = chatMarkdown({
+      title: "Two turns",
+      messages: [
+        asked(1, "Brussels news"),
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [
+            {
+              callId: "s1",
+              tool: "webSearch",
+              input: { queries: ["Brussels"] },
+              codeBefore: 0,
+            },
+          ],
+          end: "done",
+          at,
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "s1",
+          text: "ok",
+          failed: false,
+          at,
+          webSources: [
+            {
+              title: "NATO advisory",
+              url: "https://nato.int/advisory",
+              host: "nato.int",
+              id: "w1",
+            },
+          ],
+        },
+        answered(4, "Met in Brussels [1].\n\n[1]: w1"),
+        asked(5, "Dutch coverage"),
+        {
+          id: 6,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [
+            {
+              callId: "s2",
+              tool: "webSearch",
+              input: { queries: ["NOS"] },
+              codeBefore: 0,
+            },
+          ],
+          end: "done",
+          at,
+        },
+        {
+          id: 7,
+          role: "result",
+          callId: "s2",
+          text: "ok",
+          failed: false,
+          at,
+          webSources: [
+            {
+              title: "NOS artikel",
+              url: "https://nos.nl/artikel",
+              host: "nos.nl",
+              id: "w2",
+            },
+          ],
+        },
+        answered(8, "Dutch outlet [NOS][1].\n\n[1]: w2"),
+      ],
+      provenance: none,
+      names: new Map(),
+      i18n,
+    });
+
+    expect(exported).toBe(
+      [
+        "# Two turns",
+        "**You:**\n\nBrussels news",
+        "**Grasp:**\n\nMet in Brussels [1](https://nato.int/advisory).",
+        "**You:**\n\nDutch coverage",
+        "**Grasp:**\n\nDutch outlet [NOS](https://nos.nl/artikel).",
+      ].join("\n\n")
+    );
+  });
 });
 
 describe(plainText, () => {

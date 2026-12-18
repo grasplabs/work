@@ -25,6 +25,8 @@ const chat = (title: string, lastAt: string): ChatSummary => ({
   make: null,
   madeAgentId: null,
   archived: false,
+  about: null,
+  planMode: false,
 });
 
 describe("chat history", () => {

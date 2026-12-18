@@ -1,7 +1,8 @@
-import type { ChatAppPlanned } from "@grasp-os/shared/chat";
+import type { ChatAppPlanned, ChatPlanStanding } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card, CardFooter } from "@grasp-os/ui/components/card";
 import { parseMarkdown } from "@grasp-os/ui/components/markdown";
+import { Text } from "@grasp-os/ui/components/text";
 import {
   CheckIcon,
   Icon,
@@ -16,16 +17,19 @@ import {
   radius,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+
+import { formatList } from "../format.ts";
 
 // The plan Grasp's agent wrote in Plan mode (`writeAppPlan`), as a card in
 // an App's chat: Plan, its title, and the start of what it says, faded
 // after a few lines. The card opens the plan over the App's preview to
 // read it whole and comment on it (Review, or a press on the card), and
-// Approve has the agent build it, out of Plan mode. Only the newest plan
-// acts: an older one is what the agent revised. Once the person went on
-// out of Plan mode after it, it is approved.
+// Approve has the agent build it, out of Plan mode. Only the plan core
+// keeps as the chat's acts: an older one is what the agent revised. Once
+// the App changed under it, the card says where before it is approved again.
 
 const styles = stylex.create({
   open: {
@@ -101,8 +105,10 @@ export interface ThreadAppPlan {
   open: boolean;
   /** Opens the plan over the App's preview. */
   onReview: () => void;
-  /** Approves the newest plan: the agent builds it. */
-  onApprove: () => Promise<unknown>;
+  /** Where the chat's plan stands, as core keeps it; null for none. */
+  standing: ChatPlanStanding | null;
+  /** Approves the chat's plan, which the agent then builds: whether it went through. */
+  onApprove: () => Promise<boolean>;
   /** Whether a question can be asked now: not while Grasp works. */
   ready: boolean;
 }
@@ -139,24 +145,92 @@ export const PlanPreview = ({
 
 export const planButton = stylex.props(styles.open, focusRing);
 
+/** The paths a changed plan names before it only counts the rest. */
+const changedNamed = 3;
+
+/**
+ * Where the App changed since its plan was written (`standing`), on one
+ * line: what its person looks at before they approve it again. Nothing
+ * while it didn't.
+ */
+export const PlanChanged = ({
+  standing: { changed },
+}: {
+  standing: ChatPlanStanding;
+}) => {
+  const { t } = useLingui();
+  if (changed.length === 0) {
+    return null;
+  }
+  const named = changed
+    .slice(0, changedNamed)
+    .map((path) => (path === "definition" ? t`its data model` : path));
+  const more = changed.length - named.length;
+  const files = formatList(
+    more === 0
+      ? named
+      : [...named, t`${plural(more, { one: "# more", other: "# more" })}`]
+  );
+  return (
+    <Text color="muted" size="sm">
+      <Trans>The app changed since this plan: {files}.</Trans>
+    </Text>
+  );
+};
+
+/**
+ * Approve, on the chat's plan (`standing`): Approved from then on, and
+ * nothing once its person left Plan mode without approving it.
+ */
+export const ApprovePlan = ({
+  standing,
+  ready,
+  onApprove,
+}: {
+  standing: ChatPlanStanding;
+  ready: boolean;
+  /** Approves it: whether it went through. */
+  onApprove: () => Promise<boolean>;
+}) => {
+  if (standing.state === "cancelled") {
+    return null;
+  }
+  return standing.state === "approved" ? (
+    <Button disabled size="sm" variant="outline">
+      <Icon icon={CheckIcon} />
+      <Trans>Approved</Trans>
+    </Button>
+  ) : (
+    <Button
+      disabled={!ready}
+      onClick={async () => {
+        if (!(await onApprove())) {
+          // The button says it failed, never a tick. Why is said beside it.
+          throw new Error("The plan wasn't approved.");
+        }
+      }}
+      size="sm"
+    >
+      <Trans>Approve</Trans>
+    </Button>
+  );
+};
+
 /** The plan, as a card: Plan, its title, the start of it, Review and Approve. */
 export const AppPlanCard = ({
   plan,
   actions,
-  latest,
-  approved,
 }: {
   plan: ChatAppPlanned;
   /** What the card does; none outside an App's chat. */
   actions: ThreadAppPlan | undefined;
-  /** It is the newest plan, which Review and Approve act on. */
-  latest: boolean;
-  /** The person went on out of Plan mode after it: approved. */
-  approved: boolean;
 }) => {
   const { t } = useLingui();
   const { title } = plan;
-  const acts = actions !== undefined && latest;
+  // The chat's plan, which Review and Approve act on: none for an older one.
+  const standing =
+    actions?.standing?.callId === plan.callId ? actions.standing : undefined;
+  const acts = actions !== undefined && standing !== undefined;
   const preview = planPreviewOf(plan.markdown);
   const body = <PlanPreview preview={preview} title={title} />;
   return (
@@ -176,6 +250,7 @@ export const AppPlanCard = ({
         ) : (
           <div {...stylex.props(styles.open)}>{body}</div>
         )}
+        {standing === undefined ? null : <PlanChanged standing={standing} />}
         {acts ? (
           <CardFooter>
             <Button
@@ -188,20 +263,11 @@ export const AppPlanCard = ({
               <Icon icon={MessageSquareIcon} />
               <Trans>Review</Trans>
             </Button>
-            {approved ? (
-              <Button disabled size="sm" variant="outline">
-                <Icon icon={CheckIcon} />
-                <Trans>Approved</Trans>
-              </Button>
-            ) : (
-              <Button
-                disabled={!actions.ready}
-                onClick={async () => await actions.onApprove()}
-                size="sm"
-              >
-                <Trans>Approve</Trans>
-              </Button>
-            )}
+            <ApprovePlan
+              onApprove={async () => await actions.onApprove()}
+              ready={actions.ready}
+              standing={standing}
+            />
           </CardFooter>
         ) : null}
       </section>

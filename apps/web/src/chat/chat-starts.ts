@@ -1,4 +1,5 @@
 import type { ChatStart } from "@grasp-os/shared/chat";
+import { useSyncExternalStore } from "react";
 
 // The chats this tab named and is starting (`ChatStart`), as T3 Code and
 // the AI SDK's chat template name a new thread in the browser: its first
@@ -14,13 +15,35 @@ const starts = new Map<string, ChatStart>();
 /** Told when a chat started here is made, by its ID. */
 const waiting = new Map<string, Set<() => void>>();
 
+/** Told whenever the tab starts a chat, or is done starting one. */
+const listeners = new Set<() => void>();
+
+const notify = (): void => {
+  for (const listener of listeners) {
+    listener();
+  }
+};
+
 /** The start of chat `chatId`, while the tab is still starting it. */
 export const startOf = (chatId: string | undefined): ChatStart | undefined =>
   chatId === undefined ? undefined : starts.get(chatId);
 
+/** Whether the tab is still starting chat `chatId` (`startOf`), followed as it changes. */
+export const useStarting = (chatId: string | undefined): boolean =>
+  useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    () => startOf(chatId) !== undefined
+  );
+
 /** Keeps that the tab is starting chat `chatId` with `start`. */
 export const starting = (chatId: string, start: ChatStart): void => {
   starts.set(chatId, start);
+  notify();
 };
 
 /**
@@ -43,12 +66,14 @@ export const startTried = (chatId: string): void => {
  */
 export const startRefused = (chatId: string): void => {
   starts.delete(chatId);
+  notify();
   startTried(chatId);
 };
 
 /** Chat `chatId` is made: the tab starts it no more, and whoever waited is told. */
 export const chatMade = (chatId: string): void => {
   starts.delete(chatId);
+  notify();
   startTried(chatId);
 };
 
@@ -60,11 +85,11 @@ export const whenTried = (
   chatId: string,
   listener: () => void
 ): (() => void) => {
-  const listeners = waiting.get(chatId) ?? new Set<() => void>();
-  listeners.add(listener);
-  waiting.set(chatId, listeners);
+  const told = waiting.get(chatId) ?? new Set<() => void>();
+  told.add(listener);
+  waiting.set(chatId, told);
   return () => {
-    listeners.delete(listener);
+    told.delete(listener);
   };
 };
 

@@ -1,5 +1,13 @@
-import { brainOf, recallBudgetMax } from "@grasp-os/brain-next/contract";
-import type { Brain, SourceErasure } from "@grasp-os/brain-next/contract";
+import {
+  brainOf,
+  listPageMax,
+  recallBudgetMax,
+} from "@grasp-os/brain-next/contract";
+import type {
+  Brain,
+  RepeatedSourcesRequest,
+  SourceErasure,
+} from "@grasp-os/brain-next/contract";
 import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId } from "@grasp-os/shared/ids";
@@ -15,7 +23,7 @@ import { organizationId } from "../src/auth/auth.ts";
 import { handOverNotes, loneNotesPerDrain } from "../src/brain-hand-overs.ts";
 import {
   chatSource,
-  chatTurnOf,
+  chatTurnSource,
   uploadSource,
 } from "../src/brain-next-origins.ts";
 import {
@@ -31,6 +39,7 @@ import {
   producersOf,
   relayHandOvers,
 } from "../src/brain-sources.ts";
+import { chatTurnOf, oversizedChatQuestion } from "../src/chat-source-keys.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
@@ -436,6 +445,8 @@ const holdBrainErase = async (stub: ReturnType<typeof workspace>) => {
     };
     Reflect.set(objectIn(instance), gateKey, gate);
     const held = (store: Brain) => ({
+      repeatedSources: async (request: RepeatedSourcesRequest) =>
+        await store.repeatedSources(request),
       eraseSource: async (request: SourceErasure) => {
         gate.reached = true;
         if ((await gate.end.promise) === "fail") {
@@ -776,6 +787,131 @@ describe("a person's chat turn", () => {
       found,
       noted: chatsOf(kept.flatMap(({ target }) => target ?? [])),
     }).toStrictEqual({ found: both, noted: both });
+  });
+});
+
+// A request must never cross owners, count a channel, an old version or
+// a duplicate, or let a stale click act on different or deleted evidence.
+describe("repeated private requests", () => {
+  it("counts distinct chats for the owner and dismisses only the evidence shown", async () => {
+    const { person, stub, chatId, ask } = await chatter(
+      says("One."),
+      says("Two.")
+    );
+    const request = `Summarize this week's orders for ${word()}.`;
+    const mine = person.api.brainMemories;
+    await ask(request);
+    const made = await startedChat(person, "Second");
+    const second = chatIdSchema.parse(made.id);
+    await askIn(stub, second, { text: request, model });
+    const first = await vi.waitFor(
+      async () => {
+        await handOverNow();
+        const shown = await mine.repeatedRequest();
+        if (shown === null) {
+          throw new Error("Waiting for both questions");
+        }
+        return shown;
+      },
+      { timeout: 15_000, interval: 200 }
+    );
+    const admin = await signedInApi(idp, "admin");
+    const other = await signedInApi(idp, "user");
+    await admin.api.brainMemories.dismissRequest(first.key);
+    expect({
+      shown: first,
+      other: await other.api.brainMemories.repeatedRequest(),
+      admin: await admin.api.brainMemories.repeatedRequest(),
+      explored: await admin.api.brainMemories.exploreRequest(first.key),
+    }).toStrictEqual({
+      shown: { key: first.key, opening: request, chats: 2 },
+      other: null,
+      admin: null,
+      explored: null,
+    });
+    expect([chatId, second]).toContain(await mine.exploreRequest(first.key));
+    await mine.dismissRequest(first.key);
+    const dismissed = await mine.repeatedRequest();
+    const explored = await mine.exploreRequest(first.key);
+
+    const add = async (id: string) =>
+      await addSource(env, {
+        source: chatTurnSource(person.userId, id, 100),
+        group: chatSource(person.userId, id),
+        change: "answer",
+        text: request,
+        readers: { kind: "owner", personId: person.userId },
+      });
+    await add(second);
+    const duplicate = await mine.repeatedRequest();
+    const third = await startedChat(person, "Third");
+    await add(third.id);
+    await mine.dismissRequest(first.key);
+    const next = await mine.repeatedRequest();
+    expect({ dismissed, explored, duplicate, next }).toMatchObject({
+      dismissed: null,
+      explored: null,
+      duplicate: null,
+      next: { opening: request, chats: 3 },
+    });
+
+    const held = await holdBrainErase(stub);
+    const deleting = person.api.chats.remove(third.id);
+    await held.reached();
+    try {
+      expect({
+        explored: await mine.exploreRequest(next?.key ?? ""),
+        shown: await mine.repeatedRequest(),
+      }).toStrictEqual({ explored: null, shown: null });
+    } finally {
+      await held.end("go");
+      await deleting;
+      await held.putBack();
+    }
+    await expect(mine.repeatedRequest()).resolves.toBeNull();
+  });
+
+  it("matches the full current question only across private web chats", async () => {
+    const person = await signedInApi(idp, "user");
+    const first = await startedChat(person, "First");
+    const second = await startedChat(person, "Second");
+    const mine = person.api.brainMemories;
+    const add = async (
+      id: string,
+      answer: number,
+      text: string,
+      producer: "chat" | "channel" = "chat"
+    ) =>
+      await addSource(env, {
+        source: chatTurnSource(person.userId, id, answer, producer),
+        group: chatSource(person.userId, id, producer),
+        change: crypto.randomUUID(),
+        text,
+        readers: { kind: "owner", personId: person.userId },
+      });
+    const opening = "Compare these monthly invoices ".repeat(9);
+    const request = `${opening}for April.`;
+    await add(first.id, 1, request);
+    await add(first.id, 2, request);
+    await add(second.id, 1, request, "channel");
+    await add(second.id, 2, `${opening}for May.`);
+    await add(first.id, 3, "Yes, thanks!");
+    await add(second.id, 3, "Yes, thanks!");
+    await add(first.id, 4, oversizedChatQuestion);
+    await add(second.id, 4, oversizedChatQuestion);
+    await expect(mine.repeatedRequest()).resolves.toBeNull();
+    // A higher-ranked request spans two pages but its chats are missing
+    // from the Workspace. Continue to the live request behind it.
+    for (let id = 0; id <= listPageMax; id += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- add one private turn per missing chat
+      await add(`missing-${id}`, 1, "Compare last quarter's dispatches.");
+    }
+    await add(second.id, 2, request);
+    const shown = await mine.repeatedRequest();
+    expect(shown).toMatchObject({ chats: 2 });
+    await add(second.id, 2, `${opening}for June.`);
+    await expect(mine.exploreRequest(shown?.key ?? "")).resolves.toBeNull();
+    await expect(mine.repeatedRequest()).resolves.toBeNull();
   });
 });
 

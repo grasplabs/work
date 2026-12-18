@@ -51,6 +51,8 @@ const chat: ChatSummary = {
   make: null,
   madeAgentId: null,
   archived: false,
+  about: null,
+  planMode: false,
 };
 
 /** The sidebar with the recent chats, and the phone's sheet: whether it is open, and a way to open it. */
@@ -502,6 +504,8 @@ const endOf = (chatId: string) => {
     working: mark("working"),
     dot: mark("unread"),
     waits: mark("status"),
+    // The one Orb its mark is, in the mark's place.
+    orbs: item.querySelectorAll("[data-slot^=sidebar-row-] canvas").length,
     said: linkIn(item).textContent.includes("Waiting for you"),
   };
 };
@@ -657,7 +661,13 @@ describe("renaming a recent chat from its row", () => {
         chatNamed("chat-2", "Board pack", true),
       ],
     });
-    const quiet = { working: false, dot: false, waits: false, said: false };
+    const quiet = {
+      working: false,
+      dot: false,
+      waits: false,
+      orbs: 1,
+      said: false,
+    };
     await vi.waitFor(() => {
       expect({
         waiting: endOf("chat-1"),

@@ -98,6 +98,7 @@ const texts: Record<string, string> = {
   "u-1@2": "Handbook\nInvoices are paid on Fridays.",
   "u-1@1": "Handbook draft\nInvoices are paid monthly.",
   "c-1@1": "Board minutes",
+  "run-1@1": "Workflow run completed.\n\nInvoice ready",
   "u-8@1": "Pricing sheet",
 };
 
@@ -416,8 +417,30 @@ const shown = async (
   const uploadIds: string[] = [];
   /** The version id each new version was sent with, in order. */
   const versionIds: string[] = [];
+  let saved = true;
   const brainSources = {
-    list: async (after?: BrainSourcesAfter) => {
+    runBookmark: async (id: string, mark?: boolean) => {
+      await Promise.resolve();
+      saved = mark ?? saved;
+      calls.push(`bookmark ${id} ${String(saved)}`);
+      return { version: 1, saved };
+    },
+    list: async (after?: BrainSourcesAfter, savedOnly = false) => {
+      if (savedOnly) {
+        return {
+          sources: saved
+            ? [
+                listed(
+                  { producer: "run", id: "run-1" },
+                  "Invoice ready",
+                  1,
+                  true
+                ),
+              ]
+            : [],
+          next: null,
+        };
+      }
       await Promise.resolve();
       calls.push(
         `list${after === undefined ? "" : ` after ${after.source.id}`}`
@@ -1276,6 +1299,32 @@ describe(SourcesPage, () => {
     });
   });
 
+  it("drops a pending page after visiting Saved results and returning to a fresh first page", async () => {
+    const later = Promise.withResolvers<boolean>();
+    const { router } = await shown([], { laterPage: later.promise });
+    await press("Show more");
+    await act(async () => {
+      await router.navigate({
+        to: "/brain/sources",
+        search: { scope: "saved" },
+      });
+    });
+    await settle();
+    expect(document.body.textContent).toContain("Invoice ready");
+    await act(async () => {
+      await router.navigate({ to: "/brain/sources", search: {} });
+    });
+    await settle();
+    await act(async () => {
+      later.resolve(true);
+      await later.promise;
+    });
+    await settle();
+    expect(document.body.textContent).not.toContain("No first line");
+    await press("Show more");
+    expect(document.body.textContent).toContain("No first line");
+  });
+
   it("drops a later page asked for before an upload read the list again", async () => {
     const later = Promise.withResolvers<boolean>();
     await shown([], { laterPage: later.promise });
@@ -2062,6 +2111,24 @@ describe(SourcesPage, () => {
       origin: [true, true, true, true],
       at: "/brain/src-finance",
     });
+  });
+
+  it("opens a saved result at its pinned version and updates the shelf when unsaved", async () => {
+    const { router, calls } = await shown([], {
+      at: "/brain/sources?scope=saved",
+    });
+    await press("Invoice ready");
+    expect(router.state.location.search).toMatchObject({
+      scope: "saved",
+      producer: "run",
+      id: "run-1",
+      version: 1,
+    });
+    expect(panel()).toContain("Invoice ready");
+    await press("Unsave");
+    expect(calls).toContain("bookmark run-1 false");
+    expect(document.body.textContent).toContain("No saved results");
+    expect(panel()).toContain("Invoice ready");
   });
 
   it("holds on Only you what only the person may read, keeps the shelf in the address, and opens the source and version a link names", async () => {

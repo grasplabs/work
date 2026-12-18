@@ -16,7 +16,7 @@ const startOfDay = (date: Date): number =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
 /** Whole days between the day `at` fell on and the day `now` falls on, here. */
-const daysAgo = (at: Date, now: Date): number =>
+export const daysAgo = (at: Date, now: Date): number =>
   Math.round((startOfDay(now) - startOfDay(at)) / aDay);
 
 /** The period a chat last used at `lastAt` is in, as of `now`. */

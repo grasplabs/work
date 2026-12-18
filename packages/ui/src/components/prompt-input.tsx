@@ -1440,7 +1440,6 @@ const styles = stylex.create({
     boxShadow: `inset 0 0 0 ${size.hairline} ${colors.border}`,
     color: colors.foreground,
   },
-  tokenSquared: { borderRadius: radius.sm, cornerShape: radius.shape },
   tokenInfo: {
     "--token-ground": colors.infoSubtle,
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.info} 24%, transparent)`,
@@ -2431,10 +2430,10 @@ const FileToken = ({ token, disabled, readOnly }: TokenInputTokenState) => {
 const tokenStyles = new Map([
   ["plain", [styles.tokenPlain]],
   ["pill", [styles.tokenNeutral]],
-  ["neutral", [styles.tokenNeutral, styles.tokenSquared]],
-  ["info", [styles.tokenNeutral, styles.tokenSquared, styles.tokenInfo]],
-  ["warning", [styles.tokenNeutral, styles.tokenSquared, styles.tokenWarning]],
-  ["success", [styles.tokenNeutral, styles.tokenSquared, styles.tokenSuccess]],
+  ["neutral", [styles.tokenNeutral]],
+  ["info", [styles.tokenNeutral, styles.tokenInfo]],
+  ["warning", [styles.tokenNeutral, styles.tokenWarning]],
+  ["success", [styles.tokenNeutral, styles.tokenSuccess]],
 ]);
 
 const Chip = () => (

@@ -8,6 +8,7 @@ import type {
   ConnectionPerson,
 } from "@grasp-os/shared/connect";
 import type { ChatId } from "@grasp-os/shared/ids";
+import { chatSubjectKinds } from "@grasp-os/shared/subject";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -102,6 +103,18 @@ export const chats = sqliteTable(
      * there is room (`#catchUpSearch`). Null while all of it is.
      */
     unindexedAfter: integer("unindexed_after"),
+    /**
+     * What the chat is about, an App or a workflow, and whether it is in
+     * Plan mode: a copy for its person's lists (`ChatsApi.listForSubject`),
+     * as the chat's own object, which alone decides by it, told them
+     * (`Workspace.chatChanged`). Null until it told, and for a chat about
+     * nothing in particular.
+     */
+    subjectKind: text("subject_kind", { enum: chatSubjectKinds }),
+    subjectId: text("subject_id"),
+    planMode: integer("plan_mode", { mode: "boolean" })
+      .notNull()
+      .default(false),
   },
   // A person's list in its order, most recently active first, then by ID
   // (`listOrder`): a page of it reads its own rows alone.
@@ -115,6 +128,17 @@ export const chats = sqliteTable(
     index("chats_unindexed")
       .on(table.personId, table.unindexedAfter)
       .where(sql`${table.unindexedAfter} IS NOT NULL`),
+    // A person's chats about one App or workflow, in the list's order: a
+    // page of them reads its own rows alone.
+    index("chats_subject")
+      .on(
+        table.personId,
+        table.subjectKind,
+        table.subjectId,
+        table.lastAt,
+        table.id
+      )
+      .where(sql`${table.subjectKind} IS NOT NULL`),
   ]
 );
 

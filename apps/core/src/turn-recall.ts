@@ -18,8 +18,7 @@ import type { CodeTurn } from "./agent.ts";
 import {
   memoryKeyOf,
   mergeRecalled,
-  profileAs,
-  recallOwnedAs,
+  startTurnRecallAs,
   recallQuestionMaxLength,
   recalledTokens,
 } from "./brain-next.ts";
@@ -291,7 +290,7 @@ const leftOf = (started: number, ms: number): number =>
   Math.max(0, started + ms - Date.now());
 
 /**
- * The profile the turn starts with (GRA-1745, brain-next.ts `profileAs`):
+ * The profile the turn starts with (GRA-1745, brain-next.ts `startTurnRecallAs`):
  * for a recall as the person alone, what the Brain holds about them in
  * their own word, from their own store, newest first. Read alongside the
  * question's search, from the same moment, and never waited for: `take`
@@ -302,20 +301,15 @@ const leftOf = (started: number, ms: number): number =>
  * room (`fitted`).
  */
 const profileOf = (
-  { env, turn }: Recalling,
-  reads: Reads
+  profile: Promise<RecalledMemory[]> | undefined
 ): { take: () => RecalledMemory[] } => {
-  if (!reads.personal) {
+  if (!profile) {
     return { take: () => [] };
   }
   let found: RecalledMemory[] | "failed" | undefined;
   const read = async () => {
     try {
-      ({ memories: found } = await profileAs(
-        env,
-        turn.scope.personId,
-        turnRecallBudget
-      ));
+      found = await profile;
     } catch {
       found = "failed";
     }
@@ -406,29 +400,17 @@ const rewriteFor = async (
  * budget the first left, when the first is thin with room left and the
  * analysis answers in time with words of its own; and whether the
  * person's own store made what either hands over differ
- * (`recallOwnedAs`), which marks the chat.
+ * (`startTurnRecallAs`), which marks the chat.
  */
 const recalled = async (
   recalling: Recalling,
-  reads: Reads,
+  search: ReturnType<typeof startTurnRecallAs>,
   question: string,
   started: number,
   mayRewrite: boolean
-): Promise<{ pack: RecalledPack; fromOwn: boolean }> => {
-  const { env, turn } = recalling;
-  const recall = async (query: string, tokens: number) =>
-    await recallOwnedAs(
-      env,
-      turn.scope.personId,
-      {
-        question: query,
-        budget: { tokens },
-        ...reads,
-      },
-      "automatic"
-    );
+): ReturnType<typeof startTurnRecallAs>["first"] => {
   const first = await withinTime(
-    async () => await recall(question, turnRecallBudget.tokens),
+    async () => await search.first,
     leftOf(started, turnRecallDeadlineMs)
   );
   // What the first left of the budget: the second takes no more, so
@@ -445,12 +427,13 @@ const recalled = async (
   }
   try {
     const second = await withinTime(
-      async () => await recall(query, left),
+      async () => await search.followUp(query, left),
       remaining
     );
     return {
       pack: mergeRecalled(first.pack, second.pack),
       fromOwn: first.fromOwn || second.fromOwn,
+      resting: [...first.resting, ...second.resting],
     };
   } catch {
     log.warn("chat.recall_second_pass_failed", {});
@@ -557,10 +540,15 @@ export const recallForTurn = async (
   let result: string | undefined;
   let failure = "The recall failed.";
   try {
-    const profiling = profileOf(recalling, reads);
+    const search = startTurnRecallAs(env, turn.scope.personId, {
+      question: query,
+      budget: turnRecallBudget,
+      personal: reads.personal,
+    });
+    const profiling = profileOf(search.profile);
     const searched = await recalled(
       recalling,
-      reads,
+      search,
       query,
       started,
       !accepted
@@ -583,6 +571,7 @@ export const recallForTurn = async (
         await handOver(env, scope, reads, {
           pack,
           fromOwn,
+          resting: searched.resting,
           profile: ofProfile,
         }),
       leftOf(started, turnRecallDeadlineMs)

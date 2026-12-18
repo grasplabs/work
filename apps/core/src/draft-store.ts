@@ -18,7 +18,6 @@ import {
   base,
   baseFiles,
   blobs,
-  chats,
   checkpoints,
   draft,
 } from "./db/draft-store/schema.ts";
@@ -191,12 +190,6 @@ const checkpointsPerPage = 50;
  * (but one kept aside, `kept`), with the contents only they held.
  */
 const checkpointsSincePublish = 100;
-
-/**
- * Most chats of one workspace kept as having worked on the draft, and so
- * most one `chats` call answers: those that wrote last.
- */
-const chatsPerWorkspace = 100;
 
 /**
  * The most one stored content or one checkpoint's map takes, in UTF-8: a
@@ -415,6 +408,7 @@ const describedOf = async (
   contentHash: await contentHashOf(row.base, row.files, row.definition),
   personId: row.personId,
   chatId: row.chatId,
+  turnId: row.turnId,
   callId: row.callId,
   restoredFrom: row.restoredFrom,
   discarded: row.discard,
@@ -760,57 +754,6 @@ export class DraftStore {
   }
 
   /**
-   * Keeps the draft as it is as a checkpoint of `writer`'s chat before
-   * anything is written to it, under `key`: a subject that chat just
-   * made, which is then among those it worked on (`chats`) whether its
-   * agent writes or not. The draft doesn't move: its revision stays,
-   * nothing is audited.
-   */
-  async keepMade(live: Live, writer: Writer, key: string): Promise<void> {
-    await this.#follow(live);
-    const changeHash = await hashRequest("keepMade", { key }, writer);
-    this.#commit(() => {
-      const row = this.#rowAt(live);
-      if (this.#landedAs(key, changeHash) !== undefined) {
-        return;
-      }
-      const head = this.#head(row);
-      this.#keep({
-        live,
-        number: row.head + 1,
-        revision: row.revision,
-        base: this.#meta().base,
-        staged: {
-          files: mapOf(head?.files ?? {}),
-          definition: head?.definition ?? null,
-          contents: new Map(),
-        },
-        by: writer,
-        restoredFrom: null,
-        request: { key, hash: changeHash },
-      });
-    });
-  }
-
-  /**
-   * The chats of workspace `workspaceId` whose agent wrote the draft, or
-   * which made its subject (`keepMade`): those that wrote last first, at
-   * most `chatsPerWorkspace` (kept apart from the checkpoints, which a
-   * publish lets go of).
-   */
-  async chats(live: Live, workspaceId: string): Promise<string[]> {
-    await this.#follow(live);
-    return this.#db
-      .select({ chatId: chats.chatId })
-      .from(chats)
-      .where(eq(chats.workspaceId, workspaceId))
-      .orderBy(desc(chats.last))
-      .limit(chatsPerWorkspace)
-      .all()
-      .map(({ chatId }) => chatId);
-  }
-
-  /**
    * What is live changed (a publish that just landed): the
    * draft follows it now (`#follow`), rather than at its next call.
    */
@@ -923,7 +866,7 @@ export class DraftStore {
    */
   async erase(): Promise<void> {
     this.#ctx.storage.transactionSync(() => {
-      for (const table of [draft, checkpoints, chats, blobs, base, baseFiles]) {
+      for (const table of [draft, checkpoints, blobs, base, baseFiles]) {
         this.#db.delete(table).run();
       }
       this.#ctx.storage.kv.put(erasedKey, true);
@@ -1020,8 +963,7 @@ export class DraftStore {
   /**
    * Whether a change over revision `over` under `key` landed already as
    * `changeHash`: the checkpoint it kept, while nothing moved the draft past
-   * the revision it set (a change that keeps the revision, `keepMade`,
-   * doesn't); undefined to land it now; `draft.conflict` when another
+   * the revision it set; undefined to land it now; `draft.conflict` when another
    * change landed since `over`.
    */
   #landedOver(
@@ -1125,9 +1067,6 @@ export class DraftStore {
       .onConflictDoUpdate({ target: checkpoints.number, set: kept })
       .run();
     this.#prune(amends);
-    if (by.chat !== null) {
-      this.#workedOn(by.chat.workspaceId, by.chat.chatId, number);
-    }
     const row = {
       base: over,
       revision,
@@ -1268,31 +1207,6 @@ export class DraftStore {
       throw new Error("A checkpoint names a content the draft doesn't hold.");
     }
     return found.content;
-  }
-
-  /**
-   * Keeps that chat `chatId` of workspace `workspaceId` worked on the
-   * draft, at checkpoint `number`, and only the newest
-   * `chatsPerWorkspace` of that workspace's. Within `#commit`.
-   */
-  #workedOn(workspaceId: string, chatId: string, number: number): void {
-    this.#db
-      .insert(chats)
-      .values({ workspaceId, chatId, last: number })
-      .onConflictDoUpdate({
-        target: [chats.workspaceId, chats.chatId],
-        set: { last: number },
-      })
-      .run();
-    this.#db
-      .delete(chats)
-      .where(
-        and(
-          eq(chats.workspaceId, workspaceId),
-          sql`${chats.chatId} NOT IN (SELECT ${chats.chatId} FROM ${chats} WHERE ${chats.workspaceId} = ${workspaceId} ORDER BY ${chats.last} DESC LIMIT ${chatsPerWorkspace})`
-        )
-      )
-      .run();
   }
 
   /**

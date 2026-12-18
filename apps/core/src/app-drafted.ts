@@ -84,10 +84,6 @@ const objectOf = (env: Env, id: AppId): DraftObject => {
     discard: async (live, by, discarded) =>
       await stub().discardDraft(live, by, discarded),
     checkpoints: async (live, before) => await stub().checkpoints(live, before),
-    keepMade: async (live, writer, key) => {
-      await stub().keepMade(live, writer, key);
-    },
-    chats: async (live, workspaceId) => await stub().chats(live, workspaceId),
     activated: async (live) => {
       await stub().activated(live);
     },

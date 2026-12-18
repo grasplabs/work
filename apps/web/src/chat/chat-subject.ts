@@ -21,8 +21,9 @@ import type { ChatSlot } from "./active-chat.ts";
 // they were. There it stays docked open beside the page: the page is
 // where its subject is made, so the chat is part of it, and never closes.
 //
-// Each question asked there carries the subject to core (`ChatQuestion`),
-// which tells the agent, by name, what "this" and "it" mean.
+// The question that starts a chat there makes it about the subject, for
+// good (`ChatQuestion.about`): core finds it by that from then on, and
+// tells the agent, by name, what "this" and "it" mean.
 //
 //   useChatAbout({ kind: "app", id: app.id }, app.name);
 
@@ -62,8 +63,8 @@ export const subjectOf = (slot: ChatSlot): ChatSubject | undefined => {
  * Asks core for the subject's chat while its slot (`slot`) holds none
  * (`chatId`), and keeps it there: whether it is looking, why not when core
  * couldn't say, and a way to ask again. Nothing for the person's own
- * slot, one left to start afresh, or a subject core has no chat for yet
- * (none worked on it with them): its next question starts one.
+ * slot, one left to start afresh, or a subject core has no chat about yet:
+ * its next question starts one.
  */
 export const useSubjectChat = (
   slot: ChatSlot,
@@ -95,17 +96,21 @@ export const useSubjectChat = (
     const find = async (): Promise<void> => {
       const found = await loadFromCore(
         core,
-        async (session) => await session.chats.forSubject(subject)
+        async (session) => await session.chats.listForSubject(subject)
       );
       if (!live) {
         return;
       }
       if (found.state !== "ready") {
         setFailure({ slot, read: found });
-      } else if (found.data === null) {
+        return;
+      }
+      // The one they were in last.
+      const [last] = found.data;
+      if (last === undefined) {
         setNone(slot);
       } else {
-        setActiveChat(found.data.id, slot);
+        setActiveChat(last.id, slot);
       }
     };
     void find();

@@ -51,20 +51,6 @@ export const cardStyles = stylex.create({
     marginInline: `calc(-1 * ${space["3"]})`,
     paddingInline: space["3"],
   },
-  // The edge of the next card under this one, a little narrower.
-  pileEdge: {
-    display: "block",
-    height: space["2"],
-    marginInline: space["3"],
-    backgroundColor: colors.card,
-    borderWidth: size.hairline,
-    borderBlockStartWidth: 0,
-    borderStyle: "solid",
-    borderColor: colors.border,
-    borderEndStartRadius: radius.xl,
-    borderEndEndRadius: radius.xl,
-  },
-  pileEdgeLast: { marginInline: space["6"] },
   frame: {
     backgroundColor: colors.card,
     borderWidth: size.hairline,

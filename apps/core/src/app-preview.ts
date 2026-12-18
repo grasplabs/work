@@ -620,14 +620,6 @@ export class AppPreview extends CoreObject {
     return await this.#store().checkpoints(live, before);
   }
 
-  async keepMade(live: Live, writer: Writer, key: string): Promise<void> {
-    await this.#store().keepMade(live, writer, key);
-  }
-
-  async chats(live: Live, workspaceId: string): Promise<string[]> {
-    return await this.#store().chats(live, workspaceId);
-  }
-
   /**
    * What is live changed (a publish that just landed): the draft follows
    * it (draft-store.ts), and, while a page follows it, is built for it,

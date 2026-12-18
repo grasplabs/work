@@ -1,4 +1,3 @@
-import type { Message } from "@earendil-works/pi-ai";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import { chatHistoryPage, chatPlanSchema } from "@grasp-os/shared/chat";
 import type {
@@ -7,6 +6,7 @@ import type {
   ChatRating,
   ShownMention,
 } from "@grasp-os/shared/chat";
+import { chatSubjectSchema } from "@grasp-os/shared/subject";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
@@ -202,7 +202,8 @@ export type ChatListed = z.infer<typeof chatListedSchema>;
  * What a chat's own object tells its person's list of its turn
  * (`Workspace.chatChanged`): whether one runs, whether it waits on its
  * person's decision on a change instead, and a title for its first
- * question with the seed it replaces.
+ * question with the seed it replaces; and what the chat is about (null for
+ * nothing so far) and whether it is in Plan mode (chat-binding.ts).
  */
 export const turnToldSchema = z.strictObject({
   running: z.boolean().optional(),
@@ -210,6 +211,8 @@ export const turnToldSchema = z.strictObject({
   title: z
     .strictObject({ seed: z.string(), title: z.string().min(1) })
     .optional(),
+  about: chatSubjectSchema.nullable().optional(),
+  planMode: z.boolean().optional(),
 });
 export type TurnTold = z.infer<typeof turnToldSchema>;
 
@@ -270,6 +273,10 @@ export interface Shown {
   id: number;
   shown: ShownMessage;
 }
+
+/** The person's words of question `asked` (`questionText`), trimmed; empty for none. */
+const wordsOf = ({ message }: ShownMessage): string =>
+  message.role === "user" ? questionText(message).trim() : "";
 
 /**
  * When answer `messageId` was said, in ms, as `log` shows it: when its
@@ -923,12 +930,21 @@ export class ChatTranscript {
   }
 
   /**
-   * The person's words of the chat's last question (`questionText`): what
-   * a turn that continues it goes on from. None before any, or for one
-   * of no words.
+   * The chat's last question, in the person's words (`questionText`), with
+   * what Build it made where it is that: what a turn that continues it, or
+   * asks it again, goes on from. None before any, or for one of no words.
    */
-  async lastQuestion(): Promise<string | undefined> {
-    return await this.#questionBefore();
+  async lastQuestion(): Promise<
+    { text: string; built?: ShownBuilt } | undefined
+  > {
+    const asked = await this.#askedBefore();
+    const text = asked === undefined ? "" : wordsOf(asked);
+    return text === ""
+      ? undefined
+      : {
+          text,
+          ...(asked?.built === undefined ? {} : { built: asked.built }),
+        };
   }
 
   /**
@@ -936,7 +952,14 @@ export class ChatTranscript {
    * all, without it), trimmed; none for none, or one of no words.
    */
   async #questionBefore(before?: number): Promise<string | undefined> {
-    let asked: Message | undefined;
+    const asked = await this.#askedBefore(before);
+    const question = asked === undefined ? "" : wordsOf(asked);
+    return question === "" ? undefined : question;
+  }
+
+  /** The last question before message `before` (of all, without it), but a secret card's answer. */
+  async #askedBefore(before?: number): Promise<ShownMessage | undefined> {
+    let asked: ShownMessage | undefined;
     await this.#each(
       "descending",
       before === undefined ? {} : { before },
@@ -944,12 +967,11 @@ export class ChatTranscript {
         if (shown.message.role !== "user" || isSecretAnswer(shown.key)) {
           return true;
         }
-        asked = shown.message;
+        asked = shown;
         return false;
       }
     );
-    const question = asked?.role === "user" ? questionText(asked).trim() : "";
-    return question === "" ? undefined : question;
+    return asked;
   }
 
   /** Whether message `id` is an answer of the chat's. */

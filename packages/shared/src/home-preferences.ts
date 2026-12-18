@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { attachmentLimits } from "./connector-attachment-rules.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { recipientEmailSchema } from "./held-edits.ts";
 import {
   homeDismissLabelSchema,
   homeDraftConfidenceSchema,
@@ -65,7 +66,20 @@ export const homePreferencesErrors = defineErrorFamily({
     "An attachment is no longer available. Remove it and attach it again.",
   "home.attachment_limit": `Attach up to ${attachmentLimits.files} files totalling ${attachmentLimits.totalBytes / 1024 / 1024} MiB or less.`,
   "home.invalid_attachment": "Check the file name and format, then try again.",
+  "home.invalid_rewrite":
+    "Check your reply and rewrite instructions, then try again.",
+  "home.rewrite_failed":
+    "Grasp couldn’t rewrite this text safely. Try a different instruction.",
   "home.invalid_reply": "Write your reply first, then send it.",
+  "home.invalid_recipients":
+    "Check who your reply goes to: at least one in To, each a full address, each once.",
+  // Only someone on the message it answers: a person added by hand could
+  // be anyone, and a draft may quote the whole conversation.
+  "home.recipient_not_allowed":
+    "Your reply can only go to people in this conversation. Remove anyone else, or write to them from your mailbox.",
+  // Microsoft addresses a reply with files to the original sender anyway.
+  "home.sender_required":
+    "A reply with files also goes to whoever wrote to you. Add them to To, or remove the files.",
   "home.filtered_unavailable":
     "This message is no longer available. Check your mailbox.",
   // What the person saw on the card is no longer so: a newer message came,
@@ -205,6 +219,7 @@ export const homeBriefLimits = {
   maxPeople: 6,
   /** Longest reply, in characters. */
   maxReplyLength,
+  maxRewriteInstruction: 500,
   /** Most cards prepared at once. */
   maxPrepared: 3,
 } as const;
@@ -443,6 +458,30 @@ export const homeRecipientsSchema = z.strictObject({
 });
 export type HomeRecipients = z.output<typeof homeRecipientsSchema>;
 
+/** Most people a reply goes to in one field, as the mail tools take. */
+export const replyRecipientsMax = 100;
+
+const replyAddresses = z.array(recipientEmailSchema).max(replyRecipientsMax);
+
+/**
+ * Who a reply goes to as the person left it: each a full address, once
+ * over all three fields, whatever its case. Whether each may be written to
+ * is core's to say (home-send.ts).
+ */
+export const replyRecipientsSchema = z
+  .strictObject({
+    to: replyAddresses.min(1),
+    cc: replyAddresses,
+    bcc: replyAddresses,
+  })
+  .refine(
+    ({ to, cc, bcc }) => {
+      const all = [...to, ...cc, ...bcc].map((each) => each.toLowerCase());
+      return new Set(all).size === all.length;
+    },
+    { message: "Each address once." }
+  );
+
 /** A follow-up a card offers: exactly what it would do, for the person to press or not. */
 const homeOfferedActionSchema = homeFollowUpActionSchema.extend({
   /** What the tool is given, as JSON. */
@@ -488,6 +527,12 @@ export const homePreparedSchema = z.strictObject({
     .max(homeSkillLimits.followUpActions),
   /** Null when the thread couldn't be read: then it can't be sent here. */
   recipients: homeRecipientsSchema.nullable(),
+  /**
+   * The address the mail it answers came from, as the mailbox has it: the
+   * one address the card's sender name (`ReplyBriefEntry.from`) stands for.
+   * A reply may go to another (Reply-To, or an introduction).
+   */
+  sender: z.string().min(3).max(254).nullable(),
 });
 export type HomePrepared = z.output<typeof homePreparedSchema>;
 
@@ -533,6 +578,49 @@ const replyDraft = {
   revision: z.string().min(1).max(128),
 };
 
+export const rewriteDraftSchema = z
+  .strictObject({
+    ...replyDraft,
+    body: z.string().min(1).max(maxReplyLength),
+    selection: z
+      .strictObject({ start: z.int().nonnegative(), end: z.int().positive() })
+      .nullable(),
+    instruction: z.discriminatedUnion("tone", [
+      z.strictObject({
+        tone: z.enum(["shorter", "warmer", "direct", "formal"]),
+      }),
+      z.strictObject({
+        tone: z.literal("other"),
+        text: z
+          .string()
+          .trim()
+          .min(1)
+          .max(homeBriefLimits.maxRewriteInstruction),
+      }),
+    ]),
+  })
+  .refine(({ body, selection }) => {
+    const { start, end } = selection ?? { start: 0, end: body.length };
+    return (
+      start < end &&
+      end <= body.length &&
+      body.slice(start, end).trim() !== "" &&
+      body.slice(start, end).isWellFormed()
+    );
+  });
+
+export const rewriteResultSchema = z.strictObject({
+  replacement: z
+    .string()
+    .max(maxReplyLength)
+    .refine(
+      (text) =>
+        text.isWellFormed() && !/(?![\n\t])[\p{Cc}\p{Bidi_Control}]/u.test(text)
+    )
+    .trim()
+    .min(1),
+});
+
 export const uploadAttachmentSchema = z.strictObject({
   ...replyDraft,
   name: z.string().min(1).max(runFileLimits.nameLength),
@@ -554,6 +642,8 @@ export const sendReplySchema = z.strictObject({
     .refine((ids) => new Set(ids).size === ids.length)
     .optional(),
   body: z.string().trim().min(1).max(homeBriefLimits.maxReplyLength),
+  /** Who it goes to instead of those the draft was prepared for. */
+  recipients: replyRecipientsSchema.optional(),
   /** Omit to include the primary mailbox signature when available. */
   includeSignature: z.boolean().optional(),
   /** Whether the body turns the ask down, so no time in the draft counts. */
@@ -561,6 +651,22 @@ export const sendReplySchema = z.strictObject({
   /** They saw a time is taken, or that the calendar couldn't be read. */
   anyway: z.boolean(),
 });
+
+/** Reads the mail a card answers, in the state the person sees it. */
+export const originalEmailSchema = z.strictObject({
+  itemId: briefItemId,
+  state: z.string().min(1).max(128),
+});
+
+/** The mail a card answers: its sender's own words, as plain text. */
+export interface OriginalEmail {
+  text: string;
+  /** Whether it goes on past what Home reads of one mail. */
+  truncated: boolean;
+}
+
+/** Reads the signature the mailbox of a card adds to a reply. */
+export const homeSignatureSchema = z.strictObject({ itemId: briefItemId });
 
 /** Carries out one follow-up of a card, which the person pressed. */
 export const followUpSchema = z.strictObject({
@@ -604,6 +710,9 @@ export interface HomeApi {
   filtered: () => Promise<FilteredMail[]>;
   openFiltered: (id: string) => Promise<string>;
   restoreFiltered: (id: string) => Promise<void>;
+  rewriteDraft: (
+    input: z.input<typeof rewriteDraftSchema>
+  ) => Promise<z.output<typeof rewriteResultSchema>>;
   uploadAttachment: (
     input: z.input<typeof uploadAttachmentSchema>
   ) => Promise<{ attachmentId: string; name: string }>;
@@ -662,8 +771,23 @@ export interface HomeApi {
     input: z.input<typeof prepareCardsSchema>
   ) => Promise<PreparedCards>;
   /**
+   * The mail a card answers, read when the person opens it: refused once
+   * the card is of another state (`home.thread_moved`), Home no longer uses
+   * its mailbox (`home.app_off`) or the mail can't be read as the card
+   * weighed it (`home.filtered_unavailable`).
+   */
+  originalEmail: (
+    input: z.input<typeof originalEmailSchema>
+  ) => Promise<OriginalEmail>;
+  /** The signature a card's mailbox adds to a reply, or null for none: read to copy it. */
+  signature: (
+    input: z.input<typeof homeSignatureSchema>
+  ) => Promise<string | null>;
+  /**
    * Sends their reply in the card's own thread, from their own mailbox, to
-   * the people the card showed, and marks the card done. Refused with
+   * the people the card showed, or those of the conversation they chose
+   * instead (`recipients`; `home.invalid_recipients`,
+   * `home.recipient_not_allowed`), and marks the card done. Refused with
    * nothing sent while a gap in brackets is left (`home.placeholder_left`),
    * once the thread or its people changed (`home.thread_moved`), once Home
    * no longer uses its mailbox (`home.app_off`), and, unless `anyway`, for a

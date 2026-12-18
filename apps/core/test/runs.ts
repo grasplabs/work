@@ -435,6 +435,7 @@ export const admittedFreely = async (): Promise<AttemptAdmission> =>
 
 /** A run of an independent workflow, as core keeps it. */
 export interface SeededResourceRun {
+  version?: number;
   workflow: string;
   principal: string;
   status: "starting" | "running" | "completed" | "failed" | "cancelled";
@@ -457,20 +458,22 @@ export const seedResourceRun = async (
       : run.createdAt;
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO workflow_start_receipts (id, invoker_type, invoker_id, idempotency_key, workflow_resource_id, workflow_resource_version, manifest_hash, principal_id, authority_generation, input_hash, created_at) VALUES (?, 'person', ?, ?, ?, 1, 'm', ?, 1, 'h', ?)"
+      "INSERT INTO workflow_start_receipts (id, invoker_type, invoker_id, idempotency_key, workflow_resource_id, workflow_resource_version, manifest_hash, principal_id, authority_generation, input_hash, created_at) VALUES (?, 'person', ?, ?, ?, ?, 'm', ?, 1, 'h', ?)"
     ).bind(
       id,
       run.principal,
       `key-${id}`,
       run.workflow,
+      run.version ?? 1,
       run.principal,
       run.createdAt
     ),
     env.DB.prepare(
-      "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, created_at, ended_at) VALUES (?, ?, 1, 'm', 'b', ?, ?, ?, ?)"
+      "INSERT INTO workflow_resource_runs (id, workflow_resource_id, version, manifest_hash, build_hash, principal_id, status, created_at, ended_at) VALUES (?, ?, ?, 'm', 'b', ?, ?, ?, ?)"
     ).bind(
       id,
       run.workflow,
+      run.version ?? 1,
       run.principal,
       run.status,
       run.createdAt,

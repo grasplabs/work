@@ -9,6 +9,7 @@ import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
 import { cardStyles } from "./home-card-styles.ts";
 import { HomeHello } from "./home-hello.tsx";
 import { listStyles } from "./home-list-styles.ts";
+import { layout } from "./home-mail-styles.ts";
 import { homeStyles } from "./home-styles.ts";
 
 // Home before what waits is read, in the room the read page takes
@@ -75,8 +76,9 @@ export const HomePending = () => {
                     <ItemMedia>
                       <Skeleton style={styles.tile} variant="rectangular" />
                     </ItemMedia>
-                    <ItemContent style={listStyles.rowContent}>
+                    <ItemContent style={layout.grow}>
                       <Skeleton size="default" style={styles[length]} />
+                      <Skeleton size="sm" style={styles.short} />
                     </ItemContent>
                   </Item>
                 ))}

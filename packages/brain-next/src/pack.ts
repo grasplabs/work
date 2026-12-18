@@ -282,9 +282,14 @@ type Held =
  * The contested facts among `memories`: each entity's attribute for
  * which the pack holds more than one side, in the order of its first.
  */
-const contestedOf = (packed: readonly PackMemory[]): PackContested[] => {
+const contestedOf = (packed: readonly Held[]): PackContested[] => {
   const facts = new Map<string, PackContested>();
-  for (const { memory, about, attribute, contested } of packed) {
+  for (const hold of packed) {
+    if (hold.kind !== "memory") {
+      continue;
+    }
+    const { memory, attribute, contested } = hold.item;
+    const about = hold.found.linkedAbout ?? hold.item.about;
     if (!contested || attribute === null) {
       continue;
     }
@@ -431,7 +436,7 @@ export const packOf = (
   return {
     items,
     memories,
-    contested: contestedOf(memories),
+    contested: contestedOf(held),
     notFound,
     truncated,
   };

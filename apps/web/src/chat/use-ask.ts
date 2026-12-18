@@ -6,7 +6,13 @@ import {
   chatPictureMaxBytes,
   seedTitleOf,
 } from "@grasp-os/shared/chat";
-import type { ChatMake, ChatStart } from "@grasp-os/shared/chat";
+import type {
+  ChatMake,
+  ChatMessage,
+  ChatMode,
+  ChatPlanStanding,
+  ChatStart,
+} from "@grasp-os/shared/chat";
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useRouteContext } from "@tanstack/react-router";
@@ -31,6 +37,7 @@ import { useFollowedChat } from "./chat-watch.ts";
 import type { Problem, StopNote } from "./dictation.ts";
 import { draftKeyOf, emptyDraft, moveNewDraft, useDraft } from "./drafts.ts";
 import type { Draft } from "./drafts.ts";
+import type { ChatView } from "./follow-chat.ts";
 import type { BoxMention } from "./mentions.tsx";
 import { chatMentionsOf } from "./mentions.tsx";
 import {
@@ -184,14 +191,17 @@ export interface AskOptions {
    */
   onChat?: (chatId: string) => void;
   /**
-   * What each question is about: the page it is asked on (chat-subject.ts).
+   * The page each question is asked on (chat-subject.ts): what a chat it
+   * starts is about (`ChatQuestion.about`), and, in one that stands, what
+   * the person has open (`ChatQuestion.viewing`).
    */
   subject?: ChatSubject;
   /** What a new chat for this box is making. */
   make?: ChatMake;
   /**
-   * Whether its questions go in Plan mode (`ChatQuestion.planMode`): an
-   * App's chat only (app-plan.ts).
+   * Whether a question puts its chat in Plan mode (`ChatQuestion.planMode`):
+   * an App's chat only, and none that core has in a mode already
+   * (app-plan.ts).
    */
   planMode?: boolean;
 }
@@ -255,6 +265,25 @@ export const askedWith = (asked: {
   make?: ChatMake;
   planMode?: true;
 }): string => JSON.stringify(asked);
+
+/**
+ * What a question says of the page it is asked on (`AskOptions.subject`).
+ * Its chat's first says what the chat is about, for good: one that starts
+ * the chat, or is the first in one core has (`view`). A later one only says
+ * what the person looks at.
+ */
+const saidOf = (
+  subject: ChatSubject | undefined,
+  { loaded, messages }: Pick<ChatView, "loaded" | "messages">,
+  start: object | undefined
+): { about?: ChatSubject; viewing?: ChatSubject } => {
+  if (subject === undefined) {
+    return {};
+  }
+  return start !== undefined || (loaded && messages.length === 0)
+    ? { about: subject }
+    : { viewing: subject };
+};
 
 /**
  * The key a question goes with (`ChatQuestion.key`): the one it failed to
@@ -402,7 +431,8 @@ export const useAsk = (
   // Whether the box that sent it is still on the page: once it goes, this
   // one takes back what failed (`takesBack`).
   const senderHere = useSenderHere(here);
-  const { messages, queued, running } = useFollowedChat(chatId).view;
+  const { view } = useFollowedChat(chatId);
+  const { messages, queued, running } = view;
   const reconnecting = useReconnecting(busy || running);
   // A question from the box that failed to send comes back into it, which
   // says why: the box that sent it, or, once that one is gone (Chat's
@@ -608,7 +638,7 @@ export const useAsk = (
         model,
         ...(asksEffort === undefined ? {} : { effort: asksEffort }),
         ...(fileIds.length === 0 ? {} : { files: fileIds }),
-        ...(subject === undefined ? {} : { subject }),
+        ...saidOf(subject, view, start),
         ...(named.length === 0 ? {} : { mentions: named }),
         ...(start === undefined ? {} : { start }),
         ...(planned ? { planMode: true } : {}),
@@ -733,9 +763,8 @@ export const useAsk = (
    * Until then the question, its files and why it failed are in this page
    * alone: no navigation loads the page anew meanwhile (newer-build.ts),
    * that of its chat's page opening as it failed included, which goes
-   * client-side as it starts, so that page takes the question back. In
-   * Plan mode as the box is (`planMode`), unless `planned` says otherwise:
-   * a plan's approval goes out of it, a comment on it in it.
+   * client-side as it starts, so that page takes the question back. With
+   * `planned`, it puts its chat in Plan mode, as a comment on a plan does.
    */
   const ask = async (
     question: string,
@@ -770,8 +799,8 @@ export const useAsk = (
   };
   /**
    * Picks up chat `id`'s last turn where it was cut off, with the model and
-   * effort chosen now, in Plan mode as the box is: one at a time, as a
-   * question goes, so a second press takes nothing twice.
+   * effort chosen now: one at a time, as a question goes, so a second press
+   * takes nothing twice.
    */
   const continueTurn = async (id: string): Promise<void> => {
     if (sending.current) {
@@ -782,8 +811,103 @@ export const useAsk = (
       await session.chats.continueTurn(id, {
         model,
         ...(asksEffort === undefined ? {} : { effort: asksEffort }),
-        ...(planMode ? { planMode: true } : {}),
       });
+    });
+    sending.current = false;
+  };
+  /** Puts chat `id` in `mode`, for every question from now on: whether it is. */
+  const setMode = async (id: string, mode: ChatMode): Promise<boolean> =>
+    (await run(
+      async (session) => {
+        await session.chats.setMode(id, mode);
+        return true;
+      },
+      undefined,
+      { repeatable: true }
+    )) === true;
+  /**
+   * Approves chat `id`'s plan (`ChatsApi.approvePlan`), which its agent then
+   * builds, with the model and effort chosen now, in the person's words
+   * (`text`): whether core took it, however often it is pressed. Why not
+   * goes to `report`, if given, but for an App that changed since, which
+   * its plan says itself (`ChatPlanStanding.changed`).
+   */
+  const approve = async (
+    id: string,
+    { callId, revision }: Pick<ChatPlanStanding, "callId" | "revision">,
+    said: string,
+    report?: (reason: string) => void
+  ): Promise<boolean> => {
+    if (model === undefined) {
+      return false;
+    }
+    let moved = false;
+    const took = await run(
+      async (session) => {
+        try {
+          await session.chats.approvePlan(id, {
+            plan: callId,
+            revision,
+            text: said,
+            model,
+            ...(asksEffort === undefined ? {} : { effort: asksEffort }),
+          });
+        } catch (error) {
+          moved = agentErrors.codeOf(error) === "agent.plan_draft_moved";
+          throw error;
+        }
+        return true;
+      },
+      report === undefined
+        ? undefined
+        : (reason) => {
+            if (!moved) {
+              report(reason);
+            }
+          },
+      { repeatable: true }
+    );
+    return took === true;
+  };
+  /**
+   * Asks chat `id`'s last question again, `asked`. Build it goes on with
+   * what it made (`ChatsApi.build`) until the agent has it. From then on,
+   * and for any other question, core asks it again itself
+   * (`ChatsApi.askAgain`), held to what the turn that took it might change,
+   * as core kept it: what was made, what an approval covers, or anything
+   * its person may. Never sent as a new question, which would be held to
+   * nothing it ran under, as one asked inside Build it's turn was.
+   */
+  const askAgain = async (
+    id: string,
+    asked: Extract<ChatMessage, { role: "user" }>
+  ): Promise<void> => {
+    const { text: said, built } = asked;
+    if (model === undefined || sending.current) {
+      return;
+    }
+    sending.current = true;
+    const by = {
+      model,
+      ...(asksEffort === undefined ? {} : { effort: asksEffort }),
+    };
+    await run(async (session) => {
+      if (built !== undefined) {
+        try {
+          await session.chats.build(id, {
+            plan: built.plan,
+            text: said,
+            ...by,
+          });
+          return;
+        } catch (error) {
+          // The agent has it: asked again, held to what was made.
+          if (agentErrors.codeOf(error) !== "agent.plan_not_found") {
+            throw error;
+          }
+        }
+      }
+      await session.chats.askAgain(id, by);
     });
     sending.current = false;
   };
@@ -870,5 +994,8 @@ export const useAsk = (
     box,
     sendNow,
     continueTurn,
+    setMode,
+    approve,
+    askAgain,
   };
 };

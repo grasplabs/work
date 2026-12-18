@@ -468,7 +468,12 @@ const record = (
   }
   // Its memories judged against it as it becomes current, the text in
   // hand, and marked judged with the pointer (quotes.ts).
-  const pointer = { versionRow: row, judgedRow: row, ...factsOf(added.about) };
+  const pointer = {
+    versionRow: row,
+    savedVersion: null,
+    judgedRow: row,
+    ...factsOf(added.about),
+  };
   db.insert(currentVersions)
     .values({ source: added.source, ...pointer })
     .onConflictDoUpdate({
@@ -546,11 +551,17 @@ const addAgain = "The Brain lost the file while adding it: add it again";
 export const addVersion = async (
   { storage, db, bucket, groups }: SourcesStore,
   added: Adding["added"],
-  { indexed }: { indexed: boolean }
+  {
+    indexed,
+    proposal,
+  }: {
+    indexed: boolean;
+    proposal?: { checkAccess: () => Promise<void>; settle: () => void };
+  }
 ): Promise<AddedVersion> => {
   const body = encoder.encode(added.text);
   const adding: Adding = {
-    added,
+    added: proposal === undefined ? added : { ...added, after: null },
     subject: await subjectOf(added.source),
     group: added.group === undefined ? null : await subjectOf(added.group),
     // The shared store holds no group: nothing under one to look up.
@@ -574,10 +585,11 @@ export const addVersion = async (
   if (isRestoring(storage.sql)) {
     throw new Error(restoringNow);
   }
-  // A matching version can take a new change and its facts here too,
-  // before the path that writes a file and calls record.
+  // A matching version can take a new change and its facts here too.
+  // For a proposal, after: null makes this a read-only check for a taken
+  // name or a retry. Even a retry must pass the live check and settle below.
   const before = storage.transactionSync(() => madeBefore(db, storage, adding));
-  if (before !== undefined) {
+  if (before !== undefined && proposal === undefined) {
     return before;
   }
   // A delete of this file may still land (a sweep gave up waiting for R2):
@@ -593,7 +605,18 @@ export const addVersion = async (
       httpMetadata: { contentType: "text/plain; charset=utf-8" },
     });
   }
-  const recorded = storage.transactionSync(() => record(db, storage, adding));
+  // Access can change while the file is in flight. Check it last, even
+  // for a file already held, then commit the version and settlement together.
+  if (proposal !== undefined) {
+    await proposal.checkAccess();
+  }
+  const recorded = storage.transactionSync(() => {
+    const version = record(db, storage, adding);
+    if (version !== undefined) {
+      proposal?.settle();
+    }
+    return version;
+  });
   if (recorded === undefined) {
     throw new Error(addAgain);
   }

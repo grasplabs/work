@@ -116,6 +116,7 @@ const { ok, output } = runInWorkerd();
 const currentRun = runInfoSchema.required();
 const currentResult = questionResultSchema.extend({
   brain: questionResultSchema.shape.brain.required(),
+  explicit: questionResultSchema.shape.explicit.unwrap(),
   chat: questionResultSchema.shape.chat.unwrap().required(),
 });
 const [info] = linesAfter(output, "BRAIN_EVAL_RUN").map((line) =>
@@ -123,6 +124,12 @@ const [info] = linesAfter(output, "BRAIN_EVAL_RUN").map((line) =>
 );
 const results = linesAfter(output, "BRAIN_EVAL_RESULT").map((line) =>
   currentResult.parse(line)
+);
+// Only the shipped model runs the scripted connector turns.
+const [tools] = linesAfter(output, "BRAIN_EVAL_TOOLS").map((line) =>
+  z
+    .object({ cases: z.array(z.string()), failed: z.array(z.string()) })
+    .parse(line)
 );
 const uncut = linesAfter(output, "BRAIN_EVAL_UNCUT").map((line) =>
   uncutSchema.parse(line)
@@ -169,14 +176,22 @@ const file = path.join(
 // not read it, or the Brain returned a chunk the set didn't cut.
 const passed = ok && summary.leaks.length === 0 && uncut.length === 0;
 if (passed) {
-  writeFileSync(file, `${JSON.stringify({ ...run, summary }, null, 2)}\n`);
+  writeFileSync(
+    file,
+    `${JSON.stringify({ ...run, summary, tools }, null, 2)}\n`
+  );
 }
 
 const passagesLine = ` (${info.longDocuments} long documents, ${info.passages} passages)`;
 const head = [
   `Brain evaluation · set ${info.set} · ${info.questions} questions over ${info.sources} sources${passagesLine} · vectors: ${info.vectors ?? "none"} · ${run.identity.target} · ${sha.slice(0, 8)}${run.identity.dirty ? " (uncommitted changes)" : ""}`,
   `R@${resultBudget}: the passage that answers the question among the first ${resultBudget} results. Both ranking metrics use this cutoff. The coverage table checks the whole returned pack. Latency targets (${latencyTargetsMs.p50} ms / ${latencyTargetsMs.p95} ms) are for production.`,
-  `Each question runs twice, first at ${info.fullBudget} tokens (timed), then at chat's ${info.chatBudget} tokens. Shared-store vector searches across both passes: ${info.vectorSearches}. Question embedding failures: ${info.embeddingFailures}.`,
+  `Each question runs three times, first at ${info.fullBudget} tokens (timed), then explicit search and automatic recall each at ${info.chatBudget} tokens. Shared-store vector searches across all passes: ${info.vectorSearches}. Question embedding failures: ${info.embeddingFailures}.`,
+  ...(tools === undefined
+    ? []
+    : [
+        `Scripted first-turn tool checks with embedded team notes: ${tools.failed.length} of ${tools.cases.length} failed.`,
+      ]),
   before === undefined
     ? "No earlier run to compare with."
     : `Compared with ${againstPath} (set ${before.identity.run.set}, ${before.identity.sha.slice(0, 8)}).`,

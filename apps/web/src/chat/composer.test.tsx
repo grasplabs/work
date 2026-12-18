@@ -35,7 +35,7 @@ const controlsOf = async (compact: boolean) => {
           onModel={nothing}
           onSend={nothing}
           onText={nothing}
-          plan={{ on: false, onToggle: nothing }}
+          plan={{ on: false, disabled: false, onToggle: nothing }}
           text=""
         />
       ),

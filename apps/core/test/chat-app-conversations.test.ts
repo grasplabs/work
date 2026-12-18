@@ -1,6 +1,6 @@
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -8,12 +8,10 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { appDraftedAt } from "../src/app-drafted.ts";
 import { ChannelConversation } from "../src/channel-conversation.ts";
 import { undoAction } from "../src/channels/cards.tsx";
 import { inertOn } from "../src/channels/inert.ts";
 import { channelConversation } from "../src/durable-objects.ts";
-import { keepMadeInObject } from "../src/object-drafts.ts";
 import {
   decideDependency,
   packagesDecidedNote,
@@ -1253,35 +1251,6 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
         );
       })
     ).toBeTruthy();
-  });
-
-  it("is never an App's chat, though it worked on the App last", async () => {
-    const { api, userId, teams } = await memberAnsweredBy(
-      idp,
-      await fakeProvider(says("Noted.")),
-      "builder"
-    );
-    const { id: appId } = await api.apps.create({ name: `Desk ${unique()}` });
-    await post(messageFrom(teams, { text: "Hello." }));
-    const [conversation] = await conversationsOf(userId);
-    if (conversation === undefined) {
-      throw new Error("Expected the Teams conversation to be kept");
-    }
-    // As Build it, or its agent's write, keeps the chat that worked on it.
-    await keepMadeInObject(
-      await appDraftedAt(env, appIdSchema.parse(appId)),
-      { userId, staff: false },
-      {
-        workspaceId: channelWorkspaceId(userId),
-        chatId: chatIdSchema.parse(conversation),
-        turnId: null,
-        callId: null,
-      }
-    );
-
-    await expect(
-      api.chats.forSubject({ kind: "app", id: appId })
-    ).resolves.toBeNull();
   });
 
   it("is compacted when it outgrows the model's window, and goes on answering", async () => {

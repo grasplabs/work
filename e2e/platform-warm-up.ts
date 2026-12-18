@@ -43,7 +43,7 @@ export const warmPlatform = async (builder: Person): Promise<void> => {
       id: await askInNewChat(api, app.name, {
         text: modelScripts.buildsTally.opener,
         model: e2eModel,
-        subject: { kind: "app", id: app.id },
+        about: { kind: "app", id: app.id },
       }),
     };
     const until = Date.now() + turnMs;

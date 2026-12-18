@@ -55,7 +55,9 @@ const button = (text: string): HTMLButtonElement | undefined =>
 
 const link = (text: string): HTMLAnchorElement | undefined =>
   [...document.querySelectorAll("a")].find(
-    (each) => each.textContent?.trim() === text
+    (each) =>
+      each.getAttribute("aria-label") === text ||
+      each.textContent?.trim() === text
   );
 
 /** The text field labelled `label`. */
@@ -457,9 +459,34 @@ describe(ConnectorProposalCard, () => {
 
     expect(document.body.textContent).toContain("Granola is already added");
     expect(document.body.textContent).toContain("https://mcp.granola.ai/mcp");
-    expect(
-      decodeURIComponent(link("Open and connect")?.getAttribute("href") ?? "")
-    ).toBe("/connectors/connector:granola");
+    const connectLink = link("Connect Granola");
+    expect(connectLink?.textContent?.trim()).toBe("Connect");
+    expect(decodeURIComponent(connectLink?.getAttribute("href") ?? "")).toBe(
+      "/connectors/connector:granola"
+    );
+  });
+
+  it("shows the catalog tagline and concise outline Connect action for built-in apps", async () => {
+    await renderCard({
+      kind: "connect_app",
+      source: "native",
+      id: "microsoft",
+      name: "Microsoft 365",
+      offered: true,
+      connected: false,
+      canConnect: true,
+    });
+
+    expect(document.body.textContent).toContain("Microsoft 365");
+    expect(document.body.textContent).toContain(
+      "Outlook email and calendar, OneDrive and SharePoint files"
+    );
+    const connectLink = link("Connect Microsoft 365");
+    expect(connectLink?.textContent?.trim()).toBe("Connect");
+    expect(connectLink?.dataset.variant).toBe("outline");
+    expect(decodeURIComponent(connectLink?.getAttribute("href") ?? "")).toBe(
+      "/connectors/native:microsoft"
+    );
   });
 
   it("renders a connect_app card inline inside ChatThread", async () => {

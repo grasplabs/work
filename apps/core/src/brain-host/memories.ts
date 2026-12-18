@@ -21,6 +21,7 @@ import type {
   MemoryChangeOutcome,
   MemoryId,
   PackMemory,
+  PersonReader,
   Reader,
 } from "@grasp-os/brain-next/contract";
 import {
@@ -358,7 +359,7 @@ export const ownEntityIdAs = async (
 };
 
 /**
- * The member `personId`'s profile (the Brain's `readProfile`, GRA-1745):
+ * The verified reader's profile (the Brain's `readProfile`, GRA-1745):
  * the current memories about their own entity in their own word, from
  * their own store, as their recall hands memories over (each with its
  * store, source and whose word), newest first, as many as fit
@@ -366,34 +367,31 @@ export const ownEntityIdAs = async (
  * may read, never kept. Each is `found` along their own entity
  * (`entities`). Refused once they are no longer a member.
  */
-export const profileAs = async (
-  env: BrainEnv & ReaderEnv,
-  personId: string,
+export const profileFor = async (
+  env: BrainEnv,
+  reader: PersonReader,
   budget: { tokens: number }
-): Promise<{ memories: RecalledMemory[] }> => {
-  const reader = await personReaderOf(env, personId);
+): Promise<RecalledMemory[]> => {
   const { memories } = await ownBrain(env, reader.person).readProfile({
     reader,
     budget,
   });
-  return {
-    memories: memories.map((memory) => {
-      const { id, value: _value, endedAt: _endedAt, ...held } = memory;
-      const packed: PackMemory = {
-        ...held,
-        memory: id,
-        context: null,
-        confirmed: memory.confirmed !== null,
-        found: "entities",
-      };
-      return {
-        ...packed,
-        store: "own",
-        source: versionRefOf(memory.source),
-        said: saidOf(packed, personId),
-      };
-    }),
-  };
+  return memories.map((memory) => {
+    const { id, value: _value, endedAt: _endedAt, ...held } = memory;
+    const packed: PackMemory = {
+      ...held,
+      memory: id,
+      context: null,
+      confirmed: memory.confirmed !== null,
+      found: "entities",
+    };
+    return {
+      ...packed,
+      store: "own",
+      source: versionRefOf(memory.source),
+      said: saidOf(packed, reader.person),
+    };
+  });
 };
 
 /**

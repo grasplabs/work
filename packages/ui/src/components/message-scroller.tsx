@@ -263,9 +263,8 @@ export interface MessageScrollerVisibility {
 
 const REDUCED = media.reducedMotion;
 
-// The fade at an edge with more rows past it: space-6 tall, about a line of words, and clear only at
-// the edge itself, so a row cut there softens without washing out the lines being read.
-const fadeTop = `transparent, black ${space["6"]}`;
+// Ease into full ink within the first 16px, so only the line leaving the top fades.
+const fadeTop = `transparent, rgb(0 0 0 / 20%) ${space["1"]}, rgb(0 0 0 / 60%) ${space["2"]}, rgb(0 0 0 / 90%) ${space["3"]}, black ${space["4"]}`;
 const fadeBottom = `black calc(100% - ${space["6"]}), transparent`;
 
 // A row arriving: it fades in, a little lower first; with reduced motion it is simply there.
@@ -304,7 +303,7 @@ const styles = stylex.create({
     gridRow: 2,
     minHeight: 0,
     overflowY: "auto",
-    overscrollBehavior: "auto",
+    overscrollBehaviorY: "none",
     borderRadius: "inherit",
     cornerShape: "inherit",
     maskImage: {

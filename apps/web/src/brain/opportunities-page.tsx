@@ -33,7 +33,6 @@ import {
   SidePanelContent,
   SidePanelSection,
 } from "@grasp-os/ui/components/side-panel";
-import { StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   AppWindowIcon,
@@ -57,7 +56,7 @@ import { useNewChat } from "../chat/use-new-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
-import { formatDecimal, formatList } from "../format.ts";
+import { formatList } from "../format.ts";
 import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
@@ -72,11 +71,17 @@ import {
   matchesOpportunity,
 } from "./opportunities-view.ts";
 import type { FormFilter, OpportunitiesTab } from "./opportunities-view.ts";
-import { briefOf, titleOf } from "./opportunity-drafts.ts";
+import {
+  briefOf,
+  observedEvidence,
+  onlySeen,
+  titleOf,
+} from "./opportunity-drafts.ts";
+import { OpportunityFigures } from "./opportunity-figures.tsx";
 
 // Opportunities (GRA-1750): what Grasp could automate or improve, from how
-// the company's teams describe their work and how five or more of a team
-// were seen doing it (GRA-1764), for admins. Built in the family of Brain ›
+// the company's teams describe their work and pairs of actions recorded
+// for at least five teammates (GRA-1764), for admins. Built in the family of Brain ›
 // Sources: pill tabs and search laid out by their own width, calm flat rows
 // with hairlines only (what · for whom, saving, and one clear action at wide
 // widths; full wrapping name and saving alone on narrow screens where the row
@@ -295,7 +300,7 @@ const formIconOf = (form: OpportunityForm | null): IconData => {
 };
 
 /** What Grasp proposes, as a short label. */
-const useFormLabel = (): ((form: OpportunityForm | null) => string) => {
+const useFormLabel = (): ((opportunity: Opportunity) => string) => {
   const { t } = useLingui();
   const labels: Record<OpportunityForm, string> = {
     workflow: t({
@@ -319,7 +324,13 @@ const useFormLabel = (): ((form: OpportunityForm | null) => string) => {
       context: "what an opportunity could become",
     }),
   };
-  return (form) => (form === null ? t`Nothing proposed yet` : labels[form]);
+  return (opportunity) => {
+    if (onlySeen(opportunity)) {
+      return "";
+    }
+    const { form } = opportunity;
+    return form === null ? t`Nothing proposed yet` : labels[form];
+  };
 };
 
 /** Short weekly saving for the one-line row: whole hours (or under an hour), or cases when hours are unknown. */
@@ -383,7 +394,7 @@ const BasisText = ({ basis }: { basis: OpportunityBasis }) => {
   if (basis === "both") {
     return (
       <Trans>
-        Described in the team&apos;s interviews, and seen in its activity.
+        The team’s interviews and activity have at least one system in common.
       </Trans>
     );
   }
@@ -401,9 +412,9 @@ const AfterText = ({ hours }: { hours: number }) => {
       })}`;
 };
 
-/** One step seen, with when it comes and whether it copies data. */
+/** One step seen, with when it comes and whether it may have side effects in another system. */
 const SeenStepItem = ({
-  seen: { system, step, hoursAfter, copied },
+  seen: { system, step, hoursAfter, possibleCrossSystemEffect },
 }: {
   seen: SeenStep;
 }) => (
@@ -414,9 +425,9 @@ const SeenStepItem = ({
           {system}: {step}
         </Trans>
       </Text>
-      {copied ? (
-        <Badge size="sm" variant="warning">
-          <Trans>Copied from another system</Trans>
+      {possibleCrossSystemEffect ? (
+        <Badge size="sm">
+          <Trans>Action in another system may have side effects</Trans>
         </Badge>
       ) : null}
     </span>
@@ -429,31 +440,37 @@ const SeenStepItem = ({
 );
 
 /** What was seen of a routine in activity: its steps, and what some do instead. */
-const SeenDetails = ({ seen }: { seen: SeenRoutine }) => (
-  <div {...stylex.props(styles.panelBody)}>
-    <ol {...stylex.props(styles.steps)}>
-      {seen.steps.map((step, at) => (
-        <SeenStepItem key={`${at}:${step.system}:${step.step}`} seen={step} />
-      ))}
-    </ol>
-    {seen.variants.length === 0 ? null : (
-      <ul {...stylex.props(styles.plain)}>
-        {seen.variants.map(({ after, system, step }) => {
-          const position = after + 1;
-          return (
-            <li key={`${after}:${system}:${step}`}>
-              <Text size="sm" color="muted">
-                <Trans>
-                  After step {position}, some go to {system}: {step}
-                </Trans>
-              </Text>
-            </li>
-          );
-        })}
-      </ul>
-    )}
-  </div>
-);
+const SeenDetails = ({ seen }: { seen: SeenRoutine }) => {
+  const { i18n } = useLingui();
+  return (
+    <div {...stylex.props(styles.panelBody)}>
+      <Text size="sm" color="muted">
+        {i18n._(observedEvidence)}
+      </Text>
+      <ol {...stylex.props(styles.steps)}>
+        {seen.steps.map((step, at) => (
+          <SeenStepItem key={`${at}:${step.system}:${step.step}`} seen={step} />
+        ))}
+      </ol>
+      {seen.variants.length === 0 ? null : (
+        <ul {...stylex.props(styles.plain)}>
+          {seen.variants.map(({ after, system, step }) => {
+            const position = after + 1;
+            return (
+              <li key={`${after}:${system}:${step}`}>
+                <Text size="sm" color="muted">
+                  <Trans>
+                    After step {position}, some go to {system}: {step}
+                  </Trans>
+                </Text>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+};
 
 /** Whether `differs` has something to say (wait until a proposal names systems when nothing was seen-only). */
 const hasDiffers = (differs: Opportunity["differs"]): boolean =>
@@ -517,6 +534,7 @@ const useCannotStartReason = (): ((opportunity: Opportunity) => string) => {
 
 /**
  * One clear action for an opportunity:
+ * - Activity alone: explore the observed actions in a regular chat.
  * - Workflow or App: starts a new chat immediately with the first prompt sent (`useNewChat("page")`).
  * - Skill: opens Brain › Skills pre-filled with the skill draft.
  * - Change to an existing App: opens that App (core drops any change with no known App into no proposal).
@@ -550,22 +568,27 @@ const OpportunityAction = ({
       })
     : t`Start chat`;
 
-  if (form === "workflow" || form === "app") {
+  const explore = onlySeen(opportunity);
+  const make =
+    !explore && (form === "workflow" || form === "app")
+      ? { kind: form }
+      : undefined;
+  if (explore || make !== undefined) {
     const blocked = start.reason !== undefined;
     return (
       <Button
-        aria-label={startName}
+        aria-label={
+          explore && compact ? t`Explore in chat: “${title}”` : startName
+        }
         disabled={blocked}
         focusableWhenDisabled={blocked}
         size="sm"
         tooltip={start.reason}
         type="button"
         variant={variant}
-        onClick={() =>
-          start.send?.(briefOf(opportunity, form, i18n), { kind: form })
-        }
+        onClick={() => start.send?.(briefOf(opportunity, i18n), make)}
       >
-        {startLabel}
+        {explore ? t`Explore in chat` : startLabel}
       </Button>
     );
   }
@@ -633,10 +656,6 @@ const OpportunityAction = ({
     </Button>
   );
 };
-
-/** A figure of an opportunity, or a dash for one not known. */
-const figure = (value: number | null): string =>
-  value === null ? "–" : formatDecimal(value);
 
 /** One opportunity as a single calm row: icon, what · for whom, saving, and one clear action. */
 const OpportunityRow = ({
@@ -735,7 +754,7 @@ const OpportunityPanel = ({
   const summary = hoursSummary(opportunity.hoursPerWeek);
   const meta: ReactNode[] = [
     opportunity.teamName,
-    formLabel(opportunity.form),
+    formLabel(opportunity),
     summary,
   ].filter((part): part is string => part !== undefined && part !== "");
 
@@ -786,34 +805,10 @@ const OpportunityPanel = ({
           )}
         </div>
 
-        {opportunity.hoursPerWeek !== null ||
-        opportunity.casesPerWeek !== null ? (
-          <SidePanelSection card={false} title={t`What it takes now`}>
-            <StatGroup
-              aria-label={t`What it takes now`}
-              columns={2}
-              items={[
-                {
-                  label: t`Hours a week`,
-                  value: figure(opportunity.hoursPerWeek),
-                },
-                {
-                  label: t`Cases a week`,
-                  value: figure(opportunity.casesPerWeek),
-                  ...(opportunity.casesRange === null ||
-                  opportunity.casesRange === undefined
-                    ? {}
-                    : {
-                        change:
-                          opportunity.casesRange.between === "people"
-                            ? t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, going by the quietest to the busiest person`
-                            : t`${figure(opportunity.casesRange.low)}–${figure(opportunity.casesRange.high)}, quiet to busy week`,
-                      }),
-                },
-              ]}
-            />
-          </SidePanelSection>
-        ) : null}
+        <OpportunityFigures
+          key={opportunity.evidence}
+          opportunity={opportunity}
+        />
 
         {covers === null ? null : (
           <SidePanelSection title={t`Existing App`}>
@@ -1116,12 +1111,7 @@ export const OpportunitiesPage = ({
     chosenTab
   );
   const shown = baseList.filter((each) =>
-    matchesOpportunity(
-      each,
-      titleOf(each, i18n.locale),
-      formLabel(each.form),
-      query
-    )
+    matchesOpportunity(each, titleOf(each, i18n.locale), formLabel(each), query)
   );
   const selected =
     currentOpened === undefined

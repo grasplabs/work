@@ -20,6 +20,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useMatch, useNavigate } from "@tanstack/react-router";
@@ -31,12 +32,13 @@ import type { AppIdea } from "../apps/app-ideas.ts";
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
+import { setActiveChat } from "./active-chat.ts";
 import type { ThreadAppPlan } from "./app-plan-card.tsx";
 import { openPlan, usePlanOpen } from "./app-plan.ts";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
-import { newAppSlot } from "./chat-subject.ts";
+import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useOlder } from "./chat-watch.ts";
 import { boxOff, showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
@@ -47,7 +49,7 @@ import { pendingCard } from "./make-card.tsx";
 import { unavailableText } from "./models-unavailable.tsx";
 import { shownPending, usePending } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
-import { reading } from "./reading.stylex.ts";
+import { reading, readingStyles } from "./reading.stylex.ts";
 import { ChatSources } from "./sources.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import { useSubjectBar } from "./subject-bar.tsx";
@@ -145,13 +147,16 @@ const styles = stylex.create({
   box: { maxWidth: "none" },
 });
 
-/**
- * One reading column in the middle, down what holds the chat: its thread
- * over its box, as a chat's own page (chat-page.tsx) and the chat full
- * screen (chat-panel.tsx) both lay it out, so the two are the same width
- * and the box's edges are the thread's words' (`ChatFooter`'s `inColumn`).
- */
+// The log fills the canvas. Only its content and the foot below it
+// share a reading width. The agent editor keeps its own narrow column.
 export const chatColumn = stylex.create({
+  canvas: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+  },
+  foot: { flexShrink: 0 },
   column: {
     display: "flex",
     flexDirection: "column",
@@ -191,14 +196,16 @@ export const preloadThread = async (): Promise<void> => {
 };
 
 /** The chat loading, in the thread's place: the shape of a question and its answer. */
-const Loading = () => {
+const Loading = ({ compact }: { compact: boolean }) => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(styles.grow)}>
       <MessageScrollerProvider loading>
         <MessageScroller>
           <MessageScrollerViewport aria-label={t`Messages`}>
-            <MessageScrollerContent>
+            <MessageScrollerContent
+              style={(!compact && readingStyles.column) satisfies LayoutStyle}
+            >
               <MessageScrollerItem>
                 <div {...stylex.props(styles.stack)}>
                   <MessageSkeleton align="end" />
@@ -366,12 +373,17 @@ const quotesInto = (
 /**
  * What the thread's plan cards do in an App's chat (`ChatPlan`), with
  * whether its plan is open over the App's preview; nothing elsewhere.
+ * Reviewed from another page, as the chat's own, the App's opens with it,
+ * this chat beside it.
  */
 const useThreadPlan = ({
+  chatId,
   plan,
+  slot,
   view,
   composer,
 }: GlobalChat): { appPlan?: ThreadAppPlan } => {
+  const navigate = useNavigate();
   const open = usePlanOpen(plan?.appId);
   return plan === undefined
     ? {}
@@ -379,9 +391,16 @@ const useThreadPlan = ({
         appPlan: {
           open,
           onReview: () => {
-            openPlan(plan.appId);
+            const { appId } = plan;
+            const ofApp = slotOf({ kind: "app", id: appId });
+            openPlan(appId);
+            if (slot !== ofApp) {
+              setActiveChat(chatId, ofApp);
+              void navigate({ to: "/apps/$app", params: { app: appId } });
+            }
           },
-          onApprove: plan.approve,
+          onApprove: async () => await plan.approve(),
+          standing: plan.standing,
           ready: !view.running && !composer.busy,
         },
       };
@@ -419,7 +438,7 @@ export const ChatConversation = ({
     view,
     failure,
     empty,
-    ask,
+    askAgain,
     sendNow,
     continueTurn,
     composer,
@@ -438,7 +457,7 @@ export const ChatConversation = ({
   // A subject's chat, while core finds it, or why it gave none.
   if (finding.searching || finding.failure !== undefined) {
     return finding.failure === undefined ? (
-      <Loading />
+      <Loading compact={compact} />
     ) : (
       <div {...stylex.props(styles.centre)}>
         <FailureLine>{notLoadedText(finding.failure, i18n)}</FailureLine>
@@ -462,7 +481,9 @@ export const ChatConversation = ({
       <div {...stylex.props(styles.grow, styles.greeting)}>{greeting}</div>
     );
   }
-  const lastQuestion = view.messages.findLast(({ role }) => role === "user");
+  const lastQuestion = view.messages.findLast(
+    (message) => message.role === "user"
+  );
   // A turn cut off says why in the thread, with Continue, where core said
   // (core says an unplanned failure in no words: the thread says it was
   // cut off).
@@ -470,7 +491,7 @@ export const ChatConversation = ({
   const stopped = view.cutOff ? null : said;
   const ChatThread = loadedThread ?? LazyThread;
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<Loading compact={compact} />}>
       <ChatThread
         chatId={chatId}
         compact={compact}
@@ -485,7 +506,7 @@ export const ChatConversation = ({
         onRetry={whileAsked(view, () => {
           if (lastQuestion !== undefined) {
             focusBox();
-            void ask(lastQuestion.text);
+            void askAgain(chatId, lastQuestion);
           }
         })}
         // It goes on in the answer it cut off: the person is taken to the
@@ -540,7 +561,7 @@ export const ChatConversation = ({
                   // It goes as the question runs again: the box takes the focus.
                   onClick={() => {
                     focusBox();
-                    void ask(lastQuestion.text);
+                    void askAgain(chatId, lastQuestion);
                   }}
                   size="sm"
                   variant="outline"

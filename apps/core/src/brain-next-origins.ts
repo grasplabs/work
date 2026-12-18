@@ -5,6 +5,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { uuidFromHash } from "./audit-outbox.ts";
 import { eraseOwnGroup, eraseSource, removeOwnSources } from "./brain-next.ts";
 import type { SourceReaders, SourceRef } from "./brain-next.ts";
+import { isKeyPart } from "./chat-source-keys.ts";
 
 // What core hands the Brain comes from an origin core keeps (an upload, a
 // workflow run), and each origin's sources are named here alone, one
@@ -59,9 +60,6 @@ export const removeRunSources = async (
   });
 };
 
-/** Whether `id` can stand in a chat's key: never holding "/", which parts it. */
-const isKeyPart = (id: string): boolean => id !== "" && !id.includes("/");
-
 /**
  * Who adds the turns of a person's own conversations with the platform's
  * assistant: `chat` for their chats in Grasp, `channel` for their direct
@@ -84,18 +82,6 @@ export const chatSource = (
     throw new Error("A chat's key is made of ids without /");
   }
   return { producer, id: `${personId}/${chatId}` };
-};
-
-/**
- * What the id of every source of `personId`'s chats starts with: each
- * chat's group and each of its turns. Throws for an id holding "/", as
- * `chatSource` does.
- */
-export const chatsOf = (personId: string): string => {
-  if (!isKeyPart(personId)) {
-    throw new Error("A chat's key is made of ids without /");
-  }
-  return `${personId}/`;
 };
 
 /**
@@ -145,27 +131,6 @@ export const turnNotedEvent = async ({
     at: new Date(answeredAt).toISOString(),
     source: "core",
   });
-};
-
-/** A chat turn's source, read back into its parts: undefined for any other id. */
-export const chatTurnOf = (
-  id: string
-): { personId: string; chatId: string; answerId: number } | undefined => {
-  const [personId, chatId, answer, ...rest] = id.split("/");
-  const answerId = Number(answer);
-  if (
-    personId === undefined ||
-    chatId === undefined ||
-    rest.length > 0 ||
-    !isKeyPart(personId) ||
-    !isKeyPart(chatId) ||
-    !Number.isSafeInteger(answerId) ||
-    answerId < 1 ||
-    String(answerId) !== answer
-  ) {
-    return undefined;
-  }
-  return { personId, chatId, answerId };
 };
 
 /**

@@ -1,0 +1,1 @@
+ALTER TABLE `current_versions` ADD `saved_version` integer;

@@ -197,6 +197,11 @@ const styles = stylex.create({
     // corner token, which is 22px only where corner-shape draws a squircle.
     "--damsko-prompt-input-radius": "22px",
   },
+  // At rest the chat clips itself. An extra clip on the outer card
+  // costs WebKit the last few pixels of the log's wheel target.
+  openChat: {
+    overflow: { default: "clip", ":has([data-slot='chat-panel'])": "visible" },
+  },
   // Docked beside the page at rest, the panels are no card: their words stand on the window's ground,
   // the gutter's seam their only edge. The seam is the page's margin from the page's card (the
   // gutter); the panels stand that margin again past it, so the seam sits in the middle of an open
@@ -993,6 +998,18 @@ const dockedOf = (over: boolean, cover: Cover, floatMoving: boolean) =>
 const openLook = (docked: boolean, measured: boolean) =>
   docked ? [styles.docked, !measured && styles.dockedGuess] : [];
 
+/** Drops outer `overflow: clip` at rest for docked or full-screen chat so WebKit doesn't drop edge wheel events. */
+const openChatLook = (
+  docked: boolean,
+  cover: Cover,
+  crowded: boolean,
+  floating: boolean,
+  phase: Phase
+) =>
+  phase === "open" && (docked || (cover === "covered" && !crowded && !floating))
+    ? styles.openChat
+    : null;
+
 /** The docked panels' close gesture: tracks drag 1:1, then glides smoothly out. */
 const dockedCloseLook = (
   docked: boolean,
@@ -1044,6 +1061,7 @@ const PanelsCard = ({
             styles.panelsNarrow,
             ...placeLook({ measured, covered, crowded, moving, cover, shown }),
             ...openLook(docked, measured),
+            openChatLook(docked, cover, crowded, float.on, phase),
             dockedCloseLook(docked, phase, closePull, endDirection),
             styles.panelsUnderRow,
             aside && styles.panelsAside,

@@ -82,6 +82,8 @@ const chat = (id: string, title: string, minutesAgo = 0): ChatSummary => ({
   make: null,
   madeAgentId: null,
   archived: false,
+  about: null,
+  planMode: false,
 });
 
 /** The frame's sidebar, its search the chats window, as app-sidebar.tsx wires it. */

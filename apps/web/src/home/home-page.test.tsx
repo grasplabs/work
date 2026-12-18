@@ -29,6 +29,7 @@ import {
   counts,
   openHome,
   press,
+  rareAction,
   said,
 } from "./home-harness.tsx";
 
@@ -1696,13 +1697,12 @@ describe("Home", () => {
         subject: true,
         summary: true,
         mailButtons: [
-          "Gmail (anna@acme.test)",
-          "Renewal contract",
+          "Original email",
           "Prepare reply",
-          "Don't show similar",
-          "Adjust in chat",
-          "Remind me later",
+          "Snooze",
           "Skip reply",
+          "Mark done",
+          "More actions",
         ],
       },
       dismissed: [{ itemId: mail.id, kind: "brief" }],
@@ -1716,12 +1716,12 @@ describe("Home", () => {
       brief: { canMake: true },
     });
 
-    await press(buttonIn(card(mail.id), "Don't show similar"));
+    await press(await rareAction(card(mail.id), "Don't show similar"));
     await vi.waitFor(() => {
       expect(counts()).toStrictEqual({ home: 0, sidebar: 0 });
       expect(buttonIn(card(mail.id), "Undo")).toBeDefined();
     });
-    const mutedResult = resultOf(mail.id);
+    const mutedResult = card(mail.id).textContent;
     const mutedAnnouncement = said();
 
     // Open Home preferences and verify the rule is visibly listed there.
@@ -1753,11 +1753,15 @@ describe("Home", () => {
       },
       brief: { canMake: true, muteRuleCount: 20 },
     });
-    const fullDisabled = off(buttonIn(card(fullMail.id), "Don't show similar"));
+    const full = await rareAction(
+      card(fullMail.id),
+      "Your Don't show me list is full. Remove one in Home preferences."
+    );
+    const fullDisabled = full?.getAttribute("aria-disabled") === "true";
 
     expect({
       muted: asked.muted,
-      resultMatches: mutedResult.startsWith("Left out similar · "),
+      resultMatches: mutedResult.startsWith("Left out similar"),
       mutedAnnouncement,
       inDialog,
       undoneRules: asked.saves[0]?.preferences.muteRules,
@@ -2182,9 +2186,9 @@ describe("Home", () => {
     const other = appMessage("note-2", "Contract renewal");
     await openHome({ items: [mail, other], brief: { canMake: true } });
 
-    const muteBtn = buttonIn(card(mail.id), "Don't show similar");
+    const muteBtn = await rareAction(card(mail.id), "Don't show similar");
     if (muteBtn === undefined) {
-      throw new Error("Expected Don't show similar button");
+      throw new Error("Expected Don't show similar");
     }
     act(() => {
       muteBtn.dispatchEvent(
@@ -2200,7 +2204,7 @@ describe("Home", () => {
     const settledStage = card(mail.id).dataset.homeCardStage;
 
     // A touch pointerover on the done bar does not stick hover or pause fade-out.
-    const bar = card(mail.id).querySelector("section > div");
+    const bar = card(mail.id).querySelector("article > div");
     act(() => {
       bar?.dispatchEvent(
         new PointerEvent("pointerover", { bubbles: true, pointerType: "touch" })
@@ -3613,7 +3617,7 @@ describe("Home", () => {
     });
   });
 
-  it("expands quoted mail before offering a link to Gmail, shows email senders without NR initials, and uses short approval titles with a filled Confirm button", async () => {
+  it("expands the email before offering a link to Gmail, shows email senders without NR initials, and uses short approval titles with a filled Confirm button", async () => {
     const gmailMail = briefReply("e", "Finish the onboarding verification", {
       from: "no-reply@onboarding.test",
       subject: "Complete your verification",
@@ -3675,7 +3679,7 @@ describe("Home", () => {
 
     const confirmButton = buttonIn(approvalCard, "Confirm");
     const declineButton = buttonIn(approvalCard, "Decline");
-    const preview = buttonIn(mailCard, "Complete your verification");
+    const preview = buttonIn(mailCard, "Original email");
     await press(preview);
     expect(preview?.getAttribute("aria-expanded")).toBe("true");
     const mailLinks = [

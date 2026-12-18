@@ -14,11 +14,11 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { formatDateTime } from "../format.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { listStyles } from "./home-list-styles.ts";
+import { backWords } from "./home-mail-words.ts";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
 
 // Under Home's list, on one row on the greeting's line, one quiet pill
@@ -57,9 +57,7 @@ const LaterList = ({
         {items.map((item) => {
           const { title, state } = item;
           const back =
-            state?.status === "snoozed"
-              ? formatDateTime(state.snoozeUntil)
-              : "";
+            state?.status === "snoozed" ? backWords(state.snoozeUntil) : "";
           return (
             <li key={item.id}>
               <Item size="sm">
@@ -68,7 +66,7 @@ const LaterList = ({
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{title}</ItemTitle>
-                  <ItemDescription>{t`Back at ${back}`}</ItemDescription>
+                  <ItemDescription>{back}</ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <Button

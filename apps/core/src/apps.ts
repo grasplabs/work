@@ -849,7 +849,9 @@ export const createApp = async (
   by: Acting,
   input: unknown,
   /** Admits the write, called right before it is committed: throws to refuse it. */
-  admit?: () => Promise<void>
+  admit?: () => Promise<void>,
+  /** Its ID, where one was kept for it before (chat-binding.ts `parts`). */
+  id: string = crypto.randomUUID()
 ): Promise<App> => {
   requireBuilder(by);
   const { name, description, blueprint } = appErrors.parse(
@@ -858,7 +860,7 @@ export const createApp = async (
     input
   );
   const row: typeof apps.$inferSelect = {
-    id: crypto.randomUUID(),
+    id,
     name,
     description,
     ownerId: by.userId,

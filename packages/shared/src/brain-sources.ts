@@ -44,6 +44,31 @@ export type BrainSourceProducer =
   | "connected"
   | "sync";
 
+/** Run hand-over and skill drafting share the stored format. Only the result
+ * after a success can be an example. Never fetch a withheld result again. */
+export const runStatusText = (status: string): string =>
+  `Workflow run ${status}.`;
+export const oversizedRunResult = "Its result was too large to keep.";
+
+const completedPrefix = `${runStatusText("completed")}\n\n`;
+const emptyResults = new Set([
+  "",
+  "null",
+  '""',
+  "[]",
+  "{}",
+  oversizedRunResult,
+]);
+
+/** The redacted result kept by hand-over, if any. */
+export const completedRunResult = (text: string): string | null => {
+  if (!text.startsWith(completedPrefix)) {
+    return null;
+  }
+  const result = text.slice(completedPrefix.length).trim();
+  return emptyResults.has(result) ? null : result;
+};
+
 /** A source, as its producer names it. */
 export interface BrainSourceRef {
   producer: BrainSourceProducer;
@@ -289,10 +314,21 @@ export interface BrainLearned {
   next: BrainStoreCursor | null;
 }
 
+/** A private bookmark of a workflow result, tied to the captured version. */
+export interface RunBookmark {
+  version: number;
+  saved: boolean;
+}
+
 /** The Brain's sources, for the person signed in. */
 export interface BrainSourcesApi {
   /** A page of the sources they may read, newest first, after `after`. */
-  list: (after?: BrainSourcesAfter | null) => Promise<BrainSourcePage>;
+  list: (
+    after?: BrainSourcesAfter | null,
+    savedOnly?: boolean
+  ) => Promise<BrainSourcePage>;
+  /** Omit saved to check availability. Only the run's person can bookmark it. */
+  runBookmark: (runId: string, saved?: boolean) => Promise<RunBookmark | null>;
   /** A page of a source's versions they may read, newest first, below `before`. */
   versions: (
     source: BrainSourceRef,

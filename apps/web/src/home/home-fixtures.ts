@@ -258,5 +258,6 @@ export const preparedReply = (
   slots: [],
   followUps: [],
   recipients: { to: ["lena@client.test"], cc: [], bcc: [] },
+  sender: "lena@client.test",
   ...more,
 });

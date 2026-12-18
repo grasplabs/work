@@ -411,6 +411,18 @@ const readerGroupsOf = (
   );
 };
 
+/** The personal reader of an already checked membership. */
+export const personReaderFor = ({
+  person,
+  groups,
+  audiences,
+  accountGroups,
+  sourceGroups,
+}: Awaited<ReturnType<typeof memberGroupsOf>>): PersonReader => ({
+  person,
+  groups: readerGroupsOf(groups, audiences, accountGroups, sourceGroups),
+});
+
 /**
  * The member `personId` as the Brain's reader: the person, their teams as
  * core counts them now, the company, the members reading as themselves
@@ -420,14 +432,8 @@ const readerGroupsOf = (
 export const personReaderOf = async (
   env: ReaderEnv,
   personId: string
-): Promise<PersonReader> => {
-  const { person, groups, audiences, accountGroups, sourceGroups } =
-    await memberGroupsOf(env, personId, "person");
-  return {
-    person,
-    groups: readerGroupsOf(groups, audiences, accountGroups, sourceGroups),
-  };
-};
+): Promise<PersonReader> =>
+  personReaderFor(await memberGroupsOf(env, personId, "person"));
 
 /**
  * The member `personId` as the Brain's reader, as far as `reach` goes
@@ -435,22 +441,14 @@ export const personReaderOf = async (
  * Refused once they have no current membership, whatever the reach.
  */
 export const readerFor = (
-  {
-    person,
-    groups,
-    audiences,
-    accountGroups,
-    sourceGroups,
-  }: Awaited<ReturnType<typeof memberGroupsOf>>,
+  member: Awaited<ReturnType<typeof memberGroupsOf>>,
   reach: Reach,
   teams: readonly string[] = []
 ): Reader => {
+  const { groups, audiences } = member;
   switch (reach) {
     case "person": {
-      return {
-        person,
-        groups: readerGroupsOf(groups, audiences, accountGroups, sourceGroups),
-      };
+      return personReaderFor(member);
     }
     case "teams": {
       // Never what members read as themselves alone (`membersGroup`).

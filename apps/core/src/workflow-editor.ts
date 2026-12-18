@@ -271,7 +271,7 @@ interface Edit {
 /**
  * Saves `source` over `revision` into `drafted`, the draft of a workflow
  * `by` may write (`workflowDrafted`, checked by the caller before
- * anything of the text is read): as their own checkpoint, or the turn of
+ * anything of the text is read, and again right before the write): as their own checkpoint, or the turn of
  * `chat`'s agent's; a text that is the live version's again is no change
  * (draft-store.ts). The text is kept canonical (`canonicalDraft`), or as
  * written when it isn't JSON, problems and all. `admit`, if given, is
@@ -295,17 +295,20 @@ const saveText = async (
     workflowDraftEditSchema,
     { revision, source: canonicalDraft(named.source) }
   );
-  // The chat's agent's turn and code step, before `admit`, which stays
-  // the last check before the write.
-  const writer = await chat?.({ kind: "workflow", id: drafted.subject.id });
+  // The chat's agent's turn and code step, before `admit`.
+  const { id } = drafted.subject;
+  const writer = await chat?.({ kind: "workflow", id });
+  // Checked again right before the write: one who no longer builds it, or
+  // a workflow deleted meanwhile, writes nothing.
+  const writable = await workflowDrafted(env, by, id);
   await admit?.();
-  const draft = await writeToObject(drafted, by, {
+  const draft = await writeToObject(writable, by, {
     revision,
     changes: {},
     definition: source,
     ...(writer === undefined ? {} : { chat: writer }),
   });
-  return await shown(env, by, drafted.subject.id, draft.revision, source, {
+  return await shown(env, by, id, draft.revision, source, {
     permitted: named.permitted,
   });
 };

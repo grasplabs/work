@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import type { CoreConnection } from "../core-connection.ts";
@@ -58,9 +58,12 @@ type Asking =
 export const useAsk = (key: string, shownFor: string = key) => {
   const core = useCore();
   // The key now, for an answer that arrives after a render moved on.
-  const current = useRef(key);
-  useEffect(() => {
+  const current = useRef<string | null>(null);
+  useLayoutEffect(() => {
     current.current = key;
+    return () => {
+      current.current = null;
+    };
   }, [key]);
   // The key a call is out for, set as it is sent: two clicks in one tick
   // send one call.

@@ -75,6 +75,10 @@ export const brainModules = {
   // again with core's ownSyncedReaderAs, as the brief does, for the same
   // person's model call and Workspace object alone.
   "apps/core/src/home-drafts.ts": "core",
+  // Opens the mail one of those cards answers: the version the card cites,
+  // read with core's ownSyncedReaderAs and answered to the same person
+  // alone, its own words only, with sign-in codes left out.
+  "apps/core/src/home-mail-read.ts": "core",
   // Meeting cards show a subset of recallAs's company-visible fact
   // statements, verbatim, only to the person whose calendar listed them.
   "apps/core/src/home-meeting-prep.ts": "core",
@@ -127,6 +131,8 @@ export const brainModules = {
   // Remembers, forgets and corrects for a person, and reads entities for
   // them: its own surface, each export probed as the person.
   "apps/core/src/brain-memories.ts": "memories",
+  // Checks the chats behind a repeated request for the Memories page alone.
+  "apps/core/src/workspace.ts": "memoriesRpc",
   // The chat's undo and the Brain's Memories page, for people: its own
   // surface, each method probed as the signed-in person.
   "apps/core/src/brain-memories-rpc.ts": "memoriesRpc",

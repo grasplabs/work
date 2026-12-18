@@ -26,13 +26,14 @@ import {
   recallOwnedAs,
   recallQuestionMaxLength,
 } from "./brain-next.ts";
-import type { RecalledPack } from "./brain-next.ts";
+import type { PinnedMemory, RecalledPack } from "./brain-next.ts";
 import {
   brainCompanyMemoryRead,
   brainCompanyVersionRead,
   brainMemoryRead,
   brainProfileMemoryRead,
   brainReadsFit,
+  brainRestingMemoryRead,
   brainVersionRead,
   recalledMemoryPin,
 } from "./history-access.ts";
@@ -206,7 +207,13 @@ export const handOver = async (
     pack,
     fromOwn,
     profile,
-  }: { pack: RecalledPack; fromOwn: boolean; profile: ReadonlySet<string> }
+    resting,
+  }: {
+    pack: RecalledPack;
+    fromOwn: boolean;
+    resting: PinnedMemory[];
+    profile: ReadonlySet<string>;
+  }
 ) => {
   const versions = [
     ...new Set(
@@ -231,7 +238,12 @@ export const handOver = async (
       reads: readsOf(reads),
     },
   };
-  await recordBrainReads(env, scope, [...versions, ...memories], fromOwn);
+  await recordBrainReads(
+    env,
+    scope,
+    [...versions, ...memories, ...resting.map(brainRestingMemoryRead)],
+    fromOwn
+  );
   await appendAuditEvent(env, agentCallEntry(scope, call));
   return call;
 };
@@ -259,14 +271,19 @@ export const searchBrainFor = async (
   await requireOpenRun(env, scope, turnRecallMethod);
   const reads = ownReadsAs(scope.ownChat === true);
   try {
-    const { pack, fromOwn } = await recallOwnedAs(env, scope.personId, {
-      question: asQuestion(question),
-      budget: searchBrainBudget,
-      ...reads,
-    });
+    const { pack, fromOwn, resting } = await recallOwnedAs(
+      env,
+      scope.personId,
+      {
+        question: asQuestion(question),
+        budget: searchBrainBudget,
+        ...reads,
+      }
+    );
     const call = await handOver(env, scope, reads, {
       pack,
       fromOwn,
+      resting,
       profile: new Set(),
     });
     await recordToolCall(env, scope, call);

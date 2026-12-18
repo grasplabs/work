@@ -9,6 +9,8 @@ import { eraseOwedOnboardingSources } from "../src/onboarding/new-brain.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
 import { proposerOf } from "../src/opportunities.ts";
+import { allEvents } from "./audit-events.ts";
+import { intakesWith } from "./brain-intakes.ts";
 import { consentCode } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -19,6 +21,7 @@ import {
   interviewOf,
   noReviewsOwed,
 } from "./interview-link.ts";
+import { greetingOf } from "./json-workflow-apps.ts";
 import {
   agree,
   fact,
@@ -32,14 +35,25 @@ import {
 } from "./onboarding-team.ts";
 import type { Ids, Key } from "./onboarding-team.ts";
 import type { ProviderReply } from "./provider-streams.ts";
+import { seedResourceRun } from "./runs.ts";
 import { acmeTenant } from "./sign-in-config.ts";
-import { outcome, routed, signedInApi, signedInWithRole } from "./sign-in.ts";
+import {
+  outcome,
+  routed,
+  signedInApi,
+  signedInWithRole,
+  unique,
+} from "./sign-in.ts";
 import { namedTeam, teamAs } from "./teams.ts";
+import { publishAs } from "./workflow-publishing.ts";
 
 // Opportunities (GRA-1750): each of a team's routines (GRA-1749) as an
 // admin reads it, ranked by the hours a week it takes, with its evidence
 // and what Grasp proposes for it. The ways it can fail, tried here:
 //
+// - Staff, another role or a demoted admin learning outcomes or linking;
+//   forged evidence, an unpublished or replaced version, a second link,
+//   erased proposals, or unrelated runs changing the figures.
 // - Anyone but an admin reading the list or dismissing one.
 // - A model's answer taken on trust: an App it wasn't given, a system the
 //   routine never names (or names only as part of a word), a step it hasn't.
@@ -340,6 +354,219 @@ describe("opportunities", { timeout: 120_000 }, () => {
       },
       listCalls: 0,
     });
+  });
+
+  it("pins one published version to the interview estimate and counts only its subsequent runs and actual reviews", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "workflow", systems: ["Zendesk"] })]);
+    const admin = await signedInApi(idp, "admin");
+    const { api } = admin;
+    const people = await membersOf(5);
+    await teamAs(ids.team, "Ops", ...people);
+    await recordEvents(
+      env,
+      eachTook(
+        people,
+        { step: "tickets.read", system: "zendesk", writes: false },
+        { step: "mail.send", system: "microsoft", writes: true }
+      )
+    );
+    const { tickets } = await ticketsOf(api, ids);
+    if (tickets?.drawingSource === undefined || tickets.basis !== "both") {
+      throw new Error("Expected the interview proposal paired with activity.");
+    }
+    const proposal = {
+      routine: tickets.routine,
+      drawingSource: tickets.drawingSource,
+    };
+    const workflow = await api.workflowResources.create(
+      `tickets-${unique()}`,
+      "Review tickets"
+    );
+    const link = {
+      ...proposal,
+      evidence: tickets.evidence,
+      workflowId: workflow.id,
+      version: 1,
+    };
+    const read = async () => await api.opportunities.workflowOutcome(proposal);
+    const before = await read();
+    const draft = await outcome(api.opportunities.linkWorkflow(link));
+    const published = await publishAs(admin, workflow.id, greetingOf());
+    const stale = await outcome(
+      api.opportunities.linkWorkflow({
+        ...link,
+        evidence: tickets.drawingSource,
+      })
+    );
+    const attempts = await Promise.all([
+      outcome(api.opportunities.linkWorkflow(link)),
+      outcome(api.opportunities.linkWorkflow(link)),
+    ]);
+    expect({
+      before,
+      draft,
+      stale,
+      attempts: attempts.toSorted(),
+    }).toStrictEqual({
+      before: null,
+      draft: "brain.opportunity_changed",
+      stale: "brain.opportunity_changed",
+      attempts: ["brain.opportunity_changed", "ok"],
+    });
+    const first = await read();
+    if (first === null) {
+      throw new Error("Expected the adopted workflow.");
+    }
+    expect(first).toStrictEqual({
+      name: workflow.name,
+      title: "Review tickets",
+      version: 1,
+      label: published.label,
+      linkedAt: new Date(first.linkedAt).toISOString(),
+      baseline: { casesPerWeek: 42, casesRange: null, hoursPerWeek: 16.8 },
+      runs: 0,
+      completed: 0,
+      failed: 0,
+      reviewed: 0,
+    });
+    const at = Date.parse(first.linkedAt);
+    const run = {
+      workflow: workflow.id,
+      principal: admin.userId,
+      createdAt: at,
+    };
+    const [reviewed, failed, waiting] = await Promise.all([
+      seedResourceRun({ ...run, status: "completed" }),
+      seedResourceRun({ ...run, status: "failed" }),
+      seedResourceRun({ ...run, status: "running" }),
+      seedResourceRun({ ...run, status: "cancelled" }),
+      seedResourceRun({
+        ...run,
+        status: "completed",
+        createdAt: at - 1,
+        endedAt: at + 1,
+      }),
+    ]);
+    const decision = (id: string, step: string, status: string) =>
+      env.DB.prepare(
+        "INSERT INTO workflow_decisions (id, resource_run_id, step, deciders, description, status, opened_at, expires_at, decided_by) VALUES (?, ?, ?, 'role:admin', 'Private text', ?, ?, ?, ?)"
+      ).bind(
+        unique(),
+        id,
+        step,
+        status,
+        at,
+        at + 1,
+        status === "open" ? null : admin.userId
+      );
+    await env.DB.batch([
+      decision(reviewed, "a", "approved"),
+      decision(reviewed, "b", "approved"),
+      decision(failed, "a", "rejected"),
+      decision(waiting, "a", "open"),
+    ]);
+    await publishAs(admin, workflow.id, greetingOf(undefined, "Updated"));
+    await seedResourceRun({ ...run, version: 2, status: "completed" });
+    await erasedBy(admin, people[0] ?? "");
+    const current = await ticketsOf(api, ids);
+    expect({
+      basis: current.tickets?.basis,
+      outcome: await read(),
+    }).toStrictEqual({
+      basis: "described",
+      outcome: { ...first, runs: 4, completed: 1, failed: 1, reviewed: 2 },
+    });
+    const linkedId = await env.DB.prepare(
+      "SELECT id FROM opportunity_workflows WHERE routine = ?"
+    )
+      .bind(tickets.routine)
+      .first<string>("id");
+    const logged = await allEvents();
+    const events = logged.filter(
+      ({ action }) => action === "opportunity.workflow_linked"
+    );
+    expect(
+      events.map(({ target, detail, actor }) => ({ target, detail, actor }))
+    ).toStrictEqual([
+      {
+        target: { type: "opportunity_link", id: linkedId },
+        detail: {},
+        actor: { type: "person", userId: admin.userId },
+      },
+    ]);
+    await interviewOf(await openLink(ids.pim)).withdraw();
+    const withdrawn = await outcome(read());
+    await eraseOwedOnboardingSources(env);
+    const kept = await env.DB.prepare(
+      "SELECT COUNT(*) AS kept FROM opportunity_workflows WHERE routine = ?"
+    )
+      .bind(tickets.routine)
+      .first("kept");
+    expect({ withdrawn, kept }).toStrictEqual({
+      withdrawn: "request.not_found",
+      kept: 0,
+    });
+  });
+
+  it("keeps adoption private to current organization admins", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "workflow" })]);
+    const admin = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(admin.api, ids);
+    if (tickets?.drawingSource === undefined) {
+      throw new Error("Expected an interview proposal.");
+    }
+    const proposal = {
+      routine: tickets.routine,
+      drawingSource: tickets.drawingSource,
+    };
+    const workflow = await admin.api.workflowResources.create(
+      `tickets-${unique()}`
+    );
+    await publishAs(admin, workflow.id, greetingOf());
+    const link = {
+      ...proposal,
+      evidence: tickets.evidence,
+      workflowId: workflow.id,
+      version: 1,
+    };
+    const staff = await intakesWith(idp).asStaff();
+    const builder = await signedInApi(idp, "builder");
+    const staffList = await staff.opportunities.list();
+    const refusedLinks = await Promise.all(
+      [staff, builder.api].map(
+        async (api) => await outcome(api.opportunities.linkWorkflow(link))
+      )
+    );
+    expect({
+      source: staffList.find(({ routine }) => routine === tickets.routine)
+        ?.drawingSource,
+      refusedLinks,
+    }).toStrictEqual({
+      source: undefined,
+      refusedLinks: ["role.forbidden", "role.forbidden"],
+    });
+    await admin.api.opportunities.linkWorkflow(link);
+    const refused = await Promise.all(
+      [staff, builder.api].map(
+        async (api) =>
+          await outcome(api.opportunities.workflowOutcome(proposal))
+      )
+    );
+    expect(refused).toStrictEqual(["role.forbidden", "role.forbidden"]);
+    const other = await signedInApi(idp, "admin");
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+      .bind(admin.userId)
+      .run();
+    const demoted = await outcome(
+      admin.api.opportunities.workflowOutcome(proposal)
+    );
+    expect(["request.not_found", "role.forbidden"]).toContain(demoted);
+    await other.api.workflowResources.delete(workflow.id);
+    await expect(
+      outcome(other.api.opportunities.workflowOutcome(proposal))
+    ).resolves.toBe("workflow.resource_unavailable");
   });
 
   it("size a routine people counted only for themselves by the middle of their counts times how many do it, ranging from the quietest person to the busiest, saying how many it rests on", async () => {
@@ -900,7 +1127,88 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
-  it("show a routine five people were seen doing, beside the one described or alone, with where the two differ and data copied, until it rests on four", async () => {
+  it("keep activity on its own until the team describes enough to pair it", async () => {
+    const ids = await team(seven);
+    await mapped(ids);
+    await told(ids);
+    const sam = await agree(ids.sam, [
+      fact("s1", "step", "Answers the phone."),
+    ]);
+    const five = [ids.max, ids.mia, ids.mo, ids.noor, ids.pim];
+    const store = onboardingStore(env);
+    await answering(
+      [
+        proposing({
+          starts: "A ticket arrives in Zendesk.",
+          starts_by: five,
+          steps: ["Open the ticket.", "Read the question."].map((text) => ({
+            text,
+            who: "Agent",
+            tool: "Zendesk",
+            by: five,
+          })),
+          notes: [],
+          numbers: [],
+          open: [],
+        }),
+      ],
+      async () => await store.drawNext()
+    );
+    await intake(ids, [zendeskClaim]);
+    const drawings = await store.standingDrawings();
+    expect(drawings.map(({ drawing }) => drawing.steps.length)).toStrictEqual([
+      2,
+    ]);
+
+    const admin = await signedInApi(idp, "admin");
+    const ops = await membersOf(5);
+    await teamAs(ids.team, "Ops", ...ops);
+    await recordEvents(
+      env,
+      eachTook(
+        ops,
+        { step: "tickets.read", system: "zendesk", writes: false },
+        { step: "mail.send", system: "microsoft", writes: true }
+      )
+    );
+    const listed = async () => {
+      const cards = await admin.api.opportunities.list();
+      return cards.filter((card) => card.team === ids.team);
+    };
+    const observed = await listed();
+    await agree(
+      ids.sam,
+      [
+        fact("s1", "step", "Answers the phone."),
+        fact("s2", "step", "Sends the answer."),
+      ],
+      sam
+    );
+    await drawTickets(ids);
+    const paired = await listed();
+    await erasedBy(admin, ops[0] ?? "");
+
+    expect(observed).toMatchObject([
+      {
+        basis: "observed",
+        steps: [],
+        form: null,
+        seen: { steps: [{ step: "tickets.read" }, { step: "mail.send" }] },
+      },
+    ]);
+    expect(paired).toMatchObject([
+      {
+        name: "handling new tickets",
+        basis: "both",
+        seen: observed[0]?.seen,
+      },
+    ]);
+    await expect(listed()).resolves.toMatchObject([
+      { basis: "described", seen: null },
+    ]);
+  });
+
+  it("show paired and observed actions with system differences and writes until only four people remain", async () => {
     const { ids } = await drawnTeam("Send the answer from the Excel sheet.");
     // The systems the tickets were told in, as their proposal found them.
     await proposed([
@@ -973,13 +1281,13 @@ describe("opportunities", { timeout: 120_000 }, () => {
                 system: "zendesk",
                 step: "tickets.read",
                 hoursAfter: null,
-                copied: false,
+                possibleCrossSystemEffect: false,
               },
               {
                 system: "Microsoft 365",
                 step: "mail.send",
                 hoursAfter: 1,
-                copied: true,
+                possibleCrossSystemEffect: true,
               },
             ],
             variants: [],
@@ -997,13 +1305,13 @@ describe("opportunities", { timeout: 120_000 }, () => {
                 system: "exact",
                 step: "invoices.read",
                 hoursAfter: null,
-                copied: false,
+                possibleCrossSystemEffect: false,
               },
               {
                 system: "sheets",
                 step: "rows.add",
                 hoursAfter: 1,
-                copied: true,
+                possibleCrossSystemEffect: true,
               },
             ],
             variants: [],
@@ -1140,7 +1448,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
-  it("show a hidden opportunity again when activity is first seen for it, or copying first is, and not when only a timing moves", async () => {
+  it("resurface hidden opportunities for new activity or a new cross-system write while ignoring timing changes", async () => {
     const { ids } = await drawnTeam();
     const admin = await signedInApi(idp, "admin");
     const ops = await membersOf(10);
@@ -1193,7 +1501,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     const pairedTiming = await listedWhere(
       ({ name }) => name === "handling new tickets"
     );
-    // Seen only: hidden, then a timing moves, then five copy the data.
+    // Seen only: hidden, then a timing moves, then five write in another system.
     await recordEvents(env, eachTook(finance.slice(0, 5), invoicesRead, rows));
     const observed = await listedWhere(({ basis }) => basis === "observed");
     await hide(observed);
@@ -1208,21 +1516,23 @@ describe("opportunities", { timeout: 120_000 }, () => {
       env,
       eachTook(finance.slice(10), invoicesRead, { ...rows, writes: true })
     );
-    const copied = await observedOf();
+    const written = await observedOf();
 
     expect({
       seenFirst: seenFirst?.dismissed,
       pairedTiming: pairedTiming?.dismissed,
       observedTiming: observedTiming?.dismissed,
-      copied: {
-        dismissed: copied?.dismissed,
-        copies: copied?.seen?.steps.map(({ copied: copies }) => copies),
+      written: {
+        dismissed: written?.dismissed,
+        writes: written?.seen?.steps.map(
+          ({ possibleCrossSystemEffect }) => possibleCrossSystemEffect
+        ),
       },
     }).toStrictEqual({
       seenFirst: false,
       pairedTiming: true,
       observedTiming: true,
-      copied: { dismissed: false, copies: [false, true] },
+      written: { dismissed: false, writes: [false, true] },
     });
   });
 

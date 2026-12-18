@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
   exactCandidatesMax,
+  listPageMax,
   recallBudgetMax,
   recallLimit,
   vectorModelNameOf,
@@ -30,11 +31,14 @@ const add = async (source: string, text: string) =>
 const withdraw = async () => {
   await runInDurableObject(store(), (instance) => {
     Reflect.set(instance, "personalAccess", {
-      prefix: "run:",
+      prefixes: [{ prefix: "run:" }, { prefix: "capture:", grouped: true }],
       withheld: async (_person: string, sources: Iterable<string>) => {
         await Promise.resolve();
         return new Set(
-          [...sources].filter((source) => source.startsWith("run:hidden"))
+          [...sources].filter(
+            (source) =>
+              source.startsWith("run:hidden") || source === "capture:hidden/"
+          )
         );
       },
     });
@@ -120,17 +124,91 @@ describe("recall after a personal source loses access", () => {
     });
   });
 
+  it("pages one copy per readable group and skips acknowledgements and retries", async () => {
+    const text = "Summarize the warehouse dispatches for this week";
+    const turn = async (group: string, message: string, id = 1) =>
+      await store().addSource({
+        group,
+        source: `${group}/${id}`,
+        change: "answer",
+        text: message,
+        access: { kind: "owner", person: reader.person },
+      });
+    await turn("run:hidden", text);
+    await turn("other:copy", text);
+    await turn("run:first", text);
+    await turn("run:first", text, 2);
+    await turn("run:ack", "OK");
+    await turn("capture:hidden", text);
+    await turn("capture:hidden2", text);
+    await turn("capture:visible", text);
+    await withdraw();
+    const request = { reader, prefix: "run:" };
+    using before = await store().repeatedSources(request);
+    await expect(before.next()).resolves.toStrictEqual([]);
+    using captures = await store().repeatedSources({
+      reader,
+      prefix: "capture:",
+    });
+    const visible = await captures.next();
+    expect(
+      Object.fromEntries(visible.map(({ source, groups }) => [source, groups]))
+    ).toStrictEqual({
+      "capture:hidden2/1": 2,
+      "capture:visible/1": 2,
+    });
+
+    // A long history of acknowledgements from distinct chats, with the
+    // same file, reader set and opening as the real turn above.
+    await runInDurableObject(store(), (_instance, state) => {
+      const { sql } = state.storage;
+      sql.exec(`WITH RECURSIVE ids(id) AS (
+          SELECT 1 UNION ALL SELECT id + 1 FROM ids WHERE id < 5000
+        )
+        INSERT INTO source_versions (source, version, file, reader_set, added_at)
+        SELECT 'run:many' || id || '/1', 1, file, reader_set, added_at
+        FROM ids, source_versions WHERE source = 'run:ack/1'`);
+      sql.exec(`INSERT INTO source_subjects (source, subject, group_subject)
+        SELECT source, source, source FROM source_versions WHERE source GLOB 'run:many*'`);
+      sql.exec(`INSERT INTO chunks (version_row, position, text)
+        SELECT row, 0, 'OK' FROM source_versions WHERE source GLOB 'run:many*'`);
+      sql.exec(`INSERT INTO current_versions (source, version_row)
+        SELECT source, row FROM source_versions WHERE source GLOB 'run:many*'`);
+    });
+    for (let id = 0; id < listPageMax; id += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- independent groups in insertion order
+      await turn(`run:visible${id}`, text);
+    }
+    using copies = await store().repeatedSources(request);
+    const first = await copies.next();
+    const last = await copies.next();
+    const all = [...first, ...last];
+    expect([first.length, last.length]).toStrictEqual([listPageMax, 1]);
+    expect(
+      new Set(all.map(({ groups, opening }) => [groups, opening].join(" ")))
+    ).toStrictEqual(new Set([`${listPageMax + 1} ${text}`]));
+    expect(
+      new Set(all.map(({ source }) => source.split("/")[0]))
+    ).toStrictEqual(
+      new Set([
+        "run:first",
+        ...Array.from({ length: listPageMax }, (_, id) => `run:visible${id}`),
+      ])
+    );
+  });
+
   it("fills a page with readable sources and reports only readable continuations", async () => {
-    await add("run:visible", "A visible answer");
+    await add("capture:hidden2/item", "A visible answer");
+    await add("capture:hidden/item", "Another lost answer");
     await add("run:hidden", "An answer the reader lost");
     await withdraw();
     const page = await store().listSources({
       reader,
-      prefixes: ["run:"],
+      prefixes: ["run:", "capture:"],
       limit: 1,
     });
     expect(page.sources.map(({ source }) => source)).toStrictEqual([
-      "run:visible",
+      "capture:hidden2/item",
     ]);
     expect(page.more).toBeFalsy();
   });
@@ -153,7 +231,7 @@ describe("recall after a personal source loses access", () => {
     });
 
     await add(
-      "run:hidden",
+      "capture:hidden/one",
       passages(`the zebras of ${match}`, exactCandidatesMax + 1)
     );
     await add("run:hidden-stops", passages("the rest of", recallLimit));
@@ -182,7 +260,7 @@ describe("recall after a personal source loses access", () => {
     // All withheld codes are closer by Hamming distance. Either the block
     // or the tail alone would take every place away from both visible codes.
     await put("run:packed", 1, [1, 0.5]);
-    await put("run:hidden", blockSize - 1 + rescoreCandidates, [1, 0]);
+    await put("capture:hidden/two", blockSize - 1 + rescoreCandidates, [1, 0]);
     await put("tail", 1, [1, 1]);
     const vector = [1, 0];
     const request = {
@@ -194,8 +272,8 @@ describe("recall after a personal source loses access", () => {
     const search = { reader, model: name, vector, limit: 2 };
     const unfiltered = await store().searchVectors(search);
     expect(unfiltered.chunks.map(({ source }) => source)).toStrictEqual([
-      "run:hidden",
-      "run:hidden",
+      "capture:hidden/two",
+      "capture:hidden/two",
     ]);
 
     await withdraw();

@@ -21,7 +21,7 @@ describe("what a person's own source's version changed", () => {
   it("reads it from their own store for them, naming its memories and entities as their own store's, and gives a colleague none", async () => {
     const owner = await person("user");
     const colleague = await person("user");
-    const source: SourceRef = { producer: "capture", id: crypto.randomUUID() };
+    const source: SourceRef = { producer: "upload", id: crypto.randomUUID() };
     const text = "Acme is Active. Acme renews in March.";
     await addSource(env, {
       source,

@@ -648,6 +648,10 @@ export const actionWordList: readonly ActionWords[] = [
     action: "onboarding.hr_read",
     text: msg`Read the HR system for the onboarding`,
   },
+  {
+    action: "opportunity.workflow_linked",
+    text: msg`Linked a workflow to an opportunity`,
+  },
   { action: "opportunity.dismissed", text: msg`Dismissed an opportunity` },
   {
     action: "opportunity.restored",
@@ -1047,6 +1051,10 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "chat.unarchived", text: msg`Brought back an archived chat` },
   { action: "chat.deleted", text: msg`Deleted a chat` },
   { action: "chat.answer_rated", text: msg`Rated an answer` },
+  {
+    action: "chat.plan_approved",
+    text: msg`Approved a plan to change an app`,
+  },
   {
     action: "chat.channel_turn_noted",
     text: msg`Noted a question asked in a chat app, to keep in its person's own Brain`,

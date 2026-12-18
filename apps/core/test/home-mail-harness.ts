@@ -99,6 +99,10 @@ const sentSchema = z.object({
   ),
 });
 
+const headersSchema = z.object({
+  headers: z.array(z.object({ name: z.string(), value: z.string() })),
+});
+
 /** The text `base64` holds, over however many lines. */
 const textOf = (base64: string): string =>
   new TextDecoder().decode(
@@ -312,6 +316,29 @@ export const ownGmail = async (person: Person, clock?: Date) => {
       }));
       await set();
     },
+    /** The latest mail of `thread` names `cc` in Cc from the next read of the calendar on. */
+    readdressedAfterCalendar: async (
+      thread: string,
+      cc: string
+    ): Promise<void> => {
+      const messageId = latest.get(thread);
+      await google({
+        ...world,
+        messagesAfterEvents: messages.map((message) => {
+          const { headers } = headersSchema.parse(message.payload);
+          return headers.some(({ value }) => value === messageId)
+            ? {
+                ...message,
+                payload: {
+                  headers: headers.map((header) =>
+                    header.name === "Cc" ? { ...header, value: cc } : header
+                  ),
+                },
+              }
+            : message;
+        }),
+      });
+    },
     /** Google fails the next read of the conversation `thread`. */
     failRead: async (thread: string): Promise<void> => {
       await google({ failNext: thread, failStatus: 400 });
@@ -381,6 +408,8 @@ export const ownOutlook = async (person: Person, mail: Mail) => {
         receivedDateTime: new Date(at).toISOString(),
         from: { emailAddress: { address: mail.from } },
         toRecipients: [{ emailAddress: { address: mailbox } }],
+        ccRecipients:
+          mail.cc === undefined ? [] : [{ emailAddress: { address: mail.cc } }],
       },
     ],
   });
@@ -452,7 +481,9 @@ export const drafted = (body: string, more: Record<string, unknown> = {}) => ({
 export const homeModel = async ({
   triage,
   draft,
+  rewrite,
 }: {
+  rewrite?: (asked: string) => unknown;
   triage: (asked: string) => {
     cards: unknown[];
     resolvesCardIds?: string[];
@@ -461,6 +492,9 @@ export const homeModel = async ({
 }) => {
   const answerTo = (request: SentRequest): unknown => {
     const asked = askedText(request);
+    if (asked.includes("Rewrite the supplied email")) {
+      return rewrite?.(asked) ?? null;
+    }
     if (isDraft(request)) {
       return {
         drafts: Object.entries(draft(asked)).map(([cardId, each]) => ({

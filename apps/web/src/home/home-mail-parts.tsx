@@ -1,0 +1,455 @@
+import type { OriginalEmail } from "@grasp-os/shared/home-preferences";
+import { Button } from "@grasp-os/ui/components/button";
+import { Heading } from "@grasp-os/ui/components/heading";
+import { Link } from "@grasp-os/ui/components/link";
+import { Shimmer } from "@grasp-os/ui/components/shimmer";
+import { Text } from "@grasp-os/ui/components/text";
+import {
+  BellIcon,
+  ChevronDownIcon,
+  CircleMinusIcon,
+  Icon,
+  SendIcon,
+} from "@grasp-os/ui/lib/icons";
+import { focusRing, tapTarget, visuallyHidden } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
+import { Trans, useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { useEffect, useId, useState } from "react";
+import type { ReactNode } from "react";
+
+import { formatList } from "../format.ts";
+import { useCore } from "../use-core.ts";
+import { useMinute } from "../use-minute.ts";
+import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
+import { CompletionCheckmark } from "./completion-checkmark.tsx";
+import { give } from "./give-core.ts";
+import type { CardOutcome } from "./home-card.tsx";
+import type { MailItem } from "./home-mail-stack.ts";
+import { layout, prose } from "./home-mail-styles.ts";
+import { mailTime, markOf, receiptWords } from "./home-mail-words.ts";
+import type { MailMark } from "./home-mail-words.ts";
+import { HomeSourceBadge } from "./home-source-badge.tsx";
+
+// What Home's mail is read from: who wrote and what about, a hairline, why
+// it is here with the mail's own words a press away, and the line it leaves
+// once it was settled. Everything read is in one size and one weight; only
+// its ink says what comes first. The same parts draw one mail in a tray of
+// its own and each draft of a bundle (home-mail-card.tsx).
+
+const styles = stylex.create({
+  chevron: {
+    [iconVars.size]: size.iconSm,
+    display: "inline-flex",
+    flexShrink: 0,
+    color: colors.mutedForeground,
+    transitionProperty: "transform",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.easeInOut,
+  },
+  turned: { transform: "rotate(180deg)" },
+  who: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["3"],
+    boxSizing: "border-box",
+    minWidth: 0,
+    minHeight: "4rem",
+    paddingBlock: space["3"],
+  },
+  first: { display: "flex", alignItems: "center", gap: space["3"] },
+  // Set apart from who wrote by a hairline, and from the reply by the same
+  // room as over it.
+  about: {
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+    paddingBlock: space["3"],
+    borderBlockStartWidth: size.hairline,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+  },
+  why: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    columnGap: space["4"],
+    rowGap: space["1"],
+    minWidth: 0,
+  },
+  // Words that open what is under them: the sentence's own size and weight.
+  original: {
+    position: "relative",
+    display: "inline-flex",
+    flexShrink: 0,
+    alignItems: "center",
+    gap: space["1"],
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightNormal,
+    letterSpacing: font.trackingUi,
+    color: {
+      default: colors.mutedForeground,
+      ":hover": { default: null, [media.hover]: colors.foreground },
+    },
+    backgroundColor: "transparent",
+    cursor: "pointer",
+    transitionProperty: "color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  message: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["3"],
+    paddingBlockStart: space["4"],
+    paddingBlockEnd: space["1"],
+  },
+  body: { color: colors.bodyForeground },
+  // What else there is to know before answering, under why it is here.
+  more: {
+    display: { default: "flex", ":empty": "none" },
+    flexDirection: "column",
+    gap: space["1"],
+    paddingBlockStart: space["1"],
+  },
+  neutral: {
+    display: "inline-flex",
+    flexShrink: 0,
+    color: colors.mutedForeground,
+  },
+  receipt: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["3"],
+    boxSizing: "border-box",
+    minWidth: 0,
+    minHeight: size.controlLg,
+    paddingBlock: space["1"],
+  },
+  // As wide as the logo it takes the place of, so its words stay in line.
+  mark: {
+    display: "inline-flex",
+    flexShrink: 0,
+    justifyContent: "center",
+    width: size.avatarSm,
+  },
+  // Why core refused to undo it, under the line it is about.
+  problem: {
+    margin: 0,
+    paddingBlockEnd: space["2"],
+    fontFamily: font.sans,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.destructive,
+  },
+});
+
+/** What turns as a part opens under it. */
+export const Chevron = ({ turned }: { turned: boolean }) => (
+  <span {...stylex.props(styles.chevron, turned && styles.turned)}>
+    <Icon icon={ChevronDownIcon} />
+  </span>
+);
+
+/**
+ * Who wrote, what about and when, beside the logo of the app it came in:
+ * two lines, the name in ink and the subject under it.
+ */
+export const MailLines = ({
+  item,
+  end,
+}: {
+  item: MailItem;
+  /** What stands after the time, on the name's line. */
+  end?: ReactNode;
+}) => {
+  const { t } = useLingui();
+  const now = useMinute();
+  const { entry } = item.subject;
+  return (
+    <>
+      <HomeSourceBadge source={item.source} />
+      <span {...stylex.props(layout.grow)}>
+        <span {...stylex.props(styles.first)}>
+          <Text
+            as="span"
+            color="muted"
+            size="sm"
+            style={[layout.grow, layout.inline]}
+            truncate
+          >
+            <span {...stylex.props(layout.strong)}>
+              {entry.from ?? item.source?.name}
+            </span>
+            {item.urgent ? (
+              <span {...stylex.props(visuallyHidden)}>{` · ${t`Urgent`}`}</span>
+            ) : null}
+          </Text>
+          <Text as="span" color="muted" size="xs">
+            {mailTime(entry.latestAt, now)}
+          </Text>
+          {end}
+        </span>
+        <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
+          {entry.subject ?? item.title}
+        </Text>
+      </span>
+    </>
+  );
+};
+
+/** Who and what, at the head of a mail that is open. */
+export const WhoLine = ({ item }: { item: MailItem }) => (
+  <span {...stylex.props(styles.who, layout.edge)}>
+    <MailLines item={item} />
+  </span>
+);
+
+/**
+ * The mail's own words, read once they are asked for and again when the
+ * conversation goes on meanwhile: undefined until they are there, null when
+ * they can't be read.
+ */
+const useOriginal = (
+  { id, subject: { state } }: MailItem,
+  reading: boolean
+): OriginalEmail | null | undefined => {
+  const core = useCore();
+  const [read, setRead] = useState<{
+    state: string;
+    mail: OriginalEmail | null;
+  }>();
+  const wanted = reading && state !== null && read?.state !== state;
+  useEffect(() => {
+    let current = true;
+    const load = async () => {
+      if (!wanted) {
+        return;
+      }
+      const given = await give(
+        core,
+        async (session) =>
+          await session.home.originalEmail({ itemId: id, state })
+      );
+      if (current) {
+        setRead({ state, mail: given.went ? given.value : null });
+      }
+    };
+    void load();
+    return () => {
+      current = false;
+    };
+  }, [core, id, state, wanted]);
+  if (state === null) {
+    return null;
+  }
+  return read?.state === state ? read.mail : undefined;
+};
+
+/** The mail's own words, with the way to it in its mailbox under them. */
+const Original = ({ item, open }: { item: MailItem; open: boolean }) => {
+  const { t } = useLingui();
+  const mail = useOriginal(item, open);
+  const { snippet, mailUrl } = item.subject.entry;
+  // What couldn't be read whole still has its start here.
+  const text = mail?.text ?? snippet;
+  const google =
+    mailUrl !== null && new URL(mailUrl).hostname === "mail.google.com";
+  return (
+    <div {...stylex.props(styles.message)}>
+      {mail === undefined ? (
+        <Text color="muted" size="sm">
+          <Shimmer>{t`Opening the email…`}</Shimmer>
+        </Text>
+      ) : null}
+      {mail === undefined || text === null ? null : (
+        <p {...stylex.props(prose.text, styles.body)}>{text}</p>
+      )}
+      {mail === null ? (
+        <Text color="muted" size="xs">
+          {text === null
+            ? t`This email can't be opened here. Open it in your mailbox.`
+            : t`Only the start of this email can be shown here.`}
+        </Text>
+      ) : null}
+      {mail?.truncated === true ? (
+        <Text
+          color="muted"
+          size="xs"
+        >{t`This email goes on. Open it in your mailbox to read the rest.`}</Text>
+      ) : null}
+      {mailUrl === null ? null : (
+        <Text as="span" color="muted" size="xs">
+          <Link external href={mailUrl}>
+            {google ? t`Open in Gmail` : t`Open in Outlook`}
+          </Link>
+        </Text>
+      )}
+    </div>
+  );
+};
+
+/**
+ * Why a mail is here, in one line, and the mail's own words a press away.
+ * `children`: what else there is to know before answering.
+ */
+export const About = ({
+  item,
+  why,
+  children,
+}: {
+  item: MailItem;
+  why: string;
+  children?: ReactNode;
+}) => {
+  const [reading, setReading] = useState(false);
+  const id = useId();
+  const related = formatList(
+    item.subject.entry.related.flatMap(
+      ({ from, subject }) => subject ?? from ?? []
+    )
+  );
+  return (
+    <div {...stylex.props(styles.about, layout.edge)}>
+      <div {...stylex.props(styles.why)}>
+        <Text color="muted" size="sm">
+          {why}
+        </Text>
+        <button
+          aria-controls={reading ? id : undefined}
+          aria-expanded={reading}
+          onClick={() => {
+            setReading(!reading);
+          }}
+          type="button"
+          {...stylex.props(styles.original, focusRing)}
+        >
+          <span aria-hidden="true" {...stylex.props(tapTarget)} />
+          <Trans>Original email</Trans>
+          <Chevron turned={reading} />
+        </button>
+      </div>
+      <div {...stylex.props(styles.more)}>
+        {related === "" ? null : (
+          <Text color="muted" size="sm">
+            <Trans>Also covers {related}</Trans>
+          </Text>
+        )}
+        {children}
+      </div>
+      <CollapsibleSection open={reading}>
+        <div id={id}>
+          <Original item={item} open={reading} />
+        </div>
+      </CollapsibleSection>
+    </div>
+  );
+};
+
+const markIcons = {
+  later: BellIcon,
+  sending: SendIcon,
+  neutral: CircleMinusIcon,
+};
+
+/** What became of one mail, or of several as one: a tick, a bell or a neutral mark. */
+export const OutcomeMark = ({ mark }: { mark: MailMark }) =>
+  mark === "done" ? (
+    <CompletionCheckmark />
+  ) : (
+    <span {...stylex.props(styles.neutral)}>
+      <Icon icon={markIcons[mark]} />
+    </span>
+  );
+
+/** What a receipt says and offers of the mail it is left of. */
+export interface ReceiptProps {
+  item: MailItem;
+  outcome: CardOutcome;
+  busy: boolean;
+  /** Why core refused to undo it. */
+  problem: string | undefined;
+  /** Puts it back; none for what went out already. */
+  onUndo: (() => void) | undefined;
+  /** On to the next item that waits, where nothing else of Home's leads there. */
+  onNext?: (() => void) | undefined;
+}
+
+/** One line for what was settled: its mark, what became of it, what it was, and a way back or on. */
+export const Receipt = ({
+  item,
+  outcome,
+  busy,
+  problem,
+  onUndo,
+  onNext,
+  heading = false,
+}: ReceiptProps & {
+  /** The line is the card's own heading, to land focus on. */
+  heading?: boolean;
+}) => {
+  const { t } = useLingui();
+  const about = item.subject.entry.subject ?? item.title;
+  const line = (
+    <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
+      <span {...stylex.props(layout.strong)}>{receiptWords(outcome)}</span>
+      {` · ${about}`}
+    </Text>
+  );
+  return (
+    <>
+      <div {...stylex.props(styles.receipt, layout.edge, arrival.fade)}>
+        <span {...stylex.props(styles.mark)}>
+          <OutcomeMark mark={markOf([outcome])} />
+        </span>
+        {heading ? (
+          <Heading level={2} size="2xs" style={layout.grow} tabIndex={-1}>
+            {line}
+          </Heading>
+        ) : (
+          <span {...stylex.props(layout.grow)}>{line}</span>
+        )}
+        {onUndo === undefined ? null : (
+          <Button
+            aria-label={heading ? undefined : t`Undo: ${about}`}
+            disabled={busy}
+            onClick={onUndo}
+            size="sm"
+            variant="ghost"
+          >
+            {t({
+              message: "Undo",
+              context: "puts a card set aside back on Home",
+            })}
+          </Button>
+        )}
+        {onNext === undefined ? null : (
+          <Button onClick={onNext} size="sm" variant="outline">
+            {t({ message: "Next", context: "goes to the next item on Home" })}
+          </Button>
+        )}
+      </div>
+      {problem === undefined ? null : (
+        <p role="alert" {...stylex.props(styles.problem, layout.edge)}>
+          {problem}
+        </p>
+      )}
+    </>
+  );
+};

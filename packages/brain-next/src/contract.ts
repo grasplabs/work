@@ -513,6 +513,18 @@ export const recallRequestSchema = z
     only: z.enum(["memories", "passages"]).optional(),
     asOf: z.date().optional(),
     used: memoryUsesSchema.optional(),
+    // Only a two-store search needs evidence for links. The shared
+    // search supplies the ids, the personal search matches exact refs.
+    links: z
+      .union([
+        z.literal("shared"),
+        z.strictObject({
+          prefix: wellFormedString().min(1).max(identifierMaxLength),
+          ranked: z.array(entityIdSchema).max(2 * recallLimit),
+          others: z.array(entityIdSchema),
+        }),
+      ])
+      .optional(),
     meaning: z
       .strictObject({
         model: embedModelSchema,
@@ -693,6 +705,15 @@ export interface OrderedPassage extends FoundPassage {
  * may read, as for `recall`.
  */
 export interface Finding {
+  /** Names outside the shared rankings, with just their witness ids.
+   * Only a hit in the personal rankings needs the full record. */
+  otherSubjects?: { at: Date; witnesses: Map<EntityId, MemoryId> };
+  /** Readable subjects with evidence to recheck on replay. */
+  subjects: {
+    entity: EntityId;
+    linked: EntityId | null;
+    evidence: ErasedMemory;
+  }[];
   /**
    * The passages holding the question's telling words, best first, at
    * most `recallLimit`, with how many of its telling words each holds in
@@ -725,7 +746,8 @@ export interface Finding {
    * The memories found: by their statement's words, best first, at most
    * `recallLimit`; along the relations of the entities the question
    * names, nearest first, at most `recallLimit`; and the other current
-   * sides of each contested one found.
+   * sides of each contested one found, including possible counterparts
+   * of linked one-value facts. Only ranked hits can start a group.
    */
   memories: {
     words: FoundMemory[];
@@ -817,6 +839,24 @@ export const changeRequestSchema = z.strictObject({
 });
 export type ChangeRequest = z.infer<typeof changeRequestSchema>;
 
+/** Only the owner may bookmark a full, indexed change. The host resolves
+ * its expected file. Without one only an existing mark can be read or removed. */
+export const bookmarkRequestSchema = z.strictObject({
+  person: principalSchema,
+  source: sourceIdSchema,
+  change: changeKeySchema,
+  file: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/u)
+    .nullable(),
+  saved: z.boolean().optional(),
+});
+export type BookmarkRequest = z.infer<typeof bookmarkRequestSchema>;
+export interface SourceBookmark {
+  version: number;
+  saved: boolean;
+}
+
 /** Sources whose current versions to read whole, and who reads them. */
 export const currentRequestSchema = z.strictObject({
   sources: z.array(sourceIdSchema).max(currentReadMax),
@@ -846,6 +886,7 @@ export const listPrefixesMax = 16;
  */
 export const sourceListRequestSchema = z.strictObject({
   reader: readerSchema,
+  savedOnly: z.literal(true).optional(),
   /** Only messages and events with current personal sync facts. */
   withAbout: z.literal(true).optional(),
   prefixes: z
@@ -887,6 +928,20 @@ export interface SourceList {
   sources: ListedSource[];
   more: boolean;
 }
+
+/** One current source per group sharing the same whole text, newest first. */
+export interface RepeatedSource {
+  file: string;
+  source: string;
+  opening: string;
+  groups: number;
+}
+
+export const repeatedSourcesSchema = z.strictObject({
+  reader: personReaderSchema,
+  prefix: sourceIdSchema,
+});
+export type RepeatedSourcesRequest = z.infer<typeof repeatedSourcesSchema>;
 
 /**
  * Sources to list by what their current version is about (a person's own
@@ -1578,11 +1633,7 @@ export const newEventSchema = z.strictObject({
   key: changeKeySchema,
   team: principalSchema,
   step: wellFormedString().min(1).max(identifierMaxLength),
-  /**
-   * The system the step was in: its connector, as the host's catalog names
-   * it. A step that writes into another system than the one before it is
-   * data copied between them (`observedRoutines`).
-   */
+  /** The connector for this step, as the host's catalog names it. */
   system: wellFormedString().min(1).max(identifierMaxLength),
   /** Whether the step changed something in its system. */
   writes: z.boolean(),
@@ -1610,7 +1661,7 @@ export interface ObservedRoutineStep {
   system: string;
   /** What kind of step, as the event names it. */
   step: string;
-  /** Whether it changes something in its system. */
+  /** Whether the action may have side effects, including charges for a read. */
   writes: boolean;
   /**
    * How many hours after the step before it comes: the middle of each
@@ -1618,11 +1669,8 @@ export interface ObservedRoutineStep {
    * Events are kept to the hour, so this is whole hours and halves.
    */
   hoursAfter: number | null;
-  /**
-   * It writes into another system than the step before it was in: the
-   * same data copied from one system into the other, a friction.
-   */
-  copied: boolean;
+  /** A step flagged for possible side effects in a different system than the previous step. */
+  possibleCrossSystemEffect: boolean;
 }
 
 /** A step some take instead of the routine's next one: a variant. */
@@ -1635,8 +1683,8 @@ export interface ObservedVariant {
 
 /**
  * A routine seen in a team's activity (`Brain.observedRoutines`): its
- * steps in order and its variants, each made by at least `minTeamShown`
- * distinct people of the team. Never who, how many, an item or a time.
+ * transitions, including variants, each involve at least `minTeamShown`
+ * distinct teammates. Different transitions may involve different people.
  */
 export interface ObservedRoutine {
   /** The team's group, as the host named it on its events. */
@@ -1872,21 +1920,35 @@ export const proposalsRequestSchema = z.strictObject({
 });
 export type ProposalsRequest = z.infer<typeof proposalsRequestSchema>;
 
-/** An open proposal: its key, the `SKILL.md` drafted, and the versions it rests on. */
-export interface SkillProposal {
-  key: string;
-  text: string;
-  restsOn: SourceVersionRef[];
-  draftedAt: Date;
-}
+/** The exact draft shown to a person, including its source versions. */
+export const proposalBasisSchema = z
+  .array(z.strictObject({ source: sourceIdSchema, version: versionSchema }))
+  .max(currentReadMax);
 
-/**
- * A person settling one of their own proposals, accepted or dismissed
- * alike: nothing is drafted under its key again.
- */
+const skillProposalSchema = z.strictObject({
+  key: proposalKeySchema,
+  text: instructionsTextSchema,
+  restsOn: proposalBasisSchema,
+  draftedAt: z.date(),
+});
+export type SkillProposal = z.infer<typeof skillProposalSchema>;
+
+/** A stale decision must never settle a replacement under the same key. */
+export const staleProposal =
+  "The Brain refused it: the proposal is no longer open";
+
+/** Dismiss this draft, or save it as a new private skill in the same transaction. */
 export const proposalSettleSchema = z.strictObject({
   person: principalSchema,
-  key: proposalKeySchema,
+  draft: skillProposalSchema,
+  add: z
+    .strictObject({
+      source: sourceIdSchema.refine((source) =>
+        source.startsWith("skill:person:")
+      ),
+      change: changeKeySchema,
+    })
+    .optional(),
 });
 export type ProposalSettle = z.infer<typeof proposalSettleSchema>;
 
@@ -3055,6 +3117,8 @@ export type MemoryFoundBy = "words" | "entities" | "contested";
  * entity the question names (0 to 2).
  */
 export interface FoundMemory extends Memory {
+  /** For a linked one-value fact, its subject in the first store. */
+  linkedAbout?: EntityId;
   words: number;
   exact: number;
   step: number;
@@ -3128,8 +3192,24 @@ export const packMemoryTokens = ({
     `${memory} ${source === null ? (writer ?? "") : `${source.source} ${source.version}`}`
   );
 
+/** Named subjects only the other store ranked, at the original read moment. */
+export const counterpartsRequestSchema = z.strictObject({
+  reader: readerSchema,
+  at: z.date(),
+  subjects: z
+    .array(z.tuple([entityIdSchema, memoryIdSchema]))
+    .max(2 * recallLimit),
+});
+export type CounterpartsRequest = z.infer<typeof counterpartsRequestSchema>;
+export interface Counterparts {
+  subjects: Finding["subjects"];
+  rivals: FoundMemory[];
+}
+
 /** The Brain, as its host calls it. */
 export interface Brain {
+  /** Check or set a bookmark in the person's own store. */
+  bookmark: (request: BookmarkRequest) => Promise<SourceBookmark | null>;
   /**
    * Adds the change `source.change` to `source.source` as a version with
    * this text, readable as its access says, and makes it the source's
@@ -3219,6 +3299,8 @@ export interface Brain {
    * (across.ts `packAcross`): `recall` is that, over this store alone.
    */
   find: (request: RecallRequest) => Promise<Finding>;
+  /** Recheck a batch of name witnesses and read their current scalar facts. */
+  counterparts: (request: CounterpartsRequest) => Promise<Counterparts>;
   /**
    * A version of a source, current or history, whole as it was added, for
    * a reader among that version's readers and the source's current
@@ -3262,6 +3344,12 @@ export interface Brain {
    * its order, its counts and whether more follow, as if it didn't exist.
    */
   listSources: (request: SourceListRequest) => Promise<SourceList>;
+  /** One read of repeated personal requests, paged even within a large group. */
+  repeatedSources: (request: RepeatedSourcesRequest) => Promise<
+    Disposable & {
+      next: () => Promise<RepeatedSource[]>;
+    }
+  >;
   /**
    * The sources whose current version the reader may read and is about
    * what was asked (`AboutListRequest`): latest or earliest first by the
@@ -3543,11 +3631,12 @@ export interface Brain {
    */
   skillProposals: (request: ProposalsRequest) => Promise<SkillProposal[]>;
   /**
-   * Settles one of `person`'s open proposals, accepted or dismissed alike,
-   * keeping its key alone. Only their own store takes it, and only for
-   * them.
+   * Settles the exact open draft in its owner's store, returning the new
+   * version for acceptance or null for dismissal. Refuses a stale draft.
    */
-  settleSkillProposal: (request: ProposalSettle) => Promise<void>;
+  settleSkillProposal: (
+    request: ProposalSettle
+  ) => Promise<AddedVersion | null>;
   /**
    * Starts restoring the company export `id` of `deployment` from the
    * bucket into this shared store, which must hold no version: a part a
