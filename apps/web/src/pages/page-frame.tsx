@@ -1,4 +1,6 @@
 import { linkErrors } from "@grasp-os/shared/app-links";
+import { readOnlyRevision } from "@grasp-os/shared/chat";
+import type { PreviewAt } from "@grasp-os/shared/chat";
 import { decisionErrors } from "@grasp-os/shared/decisions";
 import { pageSandbox } from "@grasp-os/shared/pages";
 import type { PreviewStartReason } from "@grasp-os/shared/pages";
@@ -185,6 +187,7 @@ const start = (
         location,
         leaveGuard,
         ...(listeners.pages === undefined ? {} : { pages: listeners.pages }),
+        ...(listeners.shows === undefined ? {} : { shows: listeners.shows }),
         ...(listeners.trouble === undefined
           ? {}
           : { trouble: listeners.trouble }),
@@ -269,6 +272,8 @@ interface FrameProps extends FrameSource {
   onCalled?: (() => void) | undefined;
   /** With `preview`: told the pages of the build it shows (`PreviewListeners.pages`). */
   onPages?: ((pages: readonly string[]) => void) | undefined;
+  /** Told the build it shows, as it opens and with each it takes. */
+  onShows: (at: PreviewAt) => void;
   /** Told what fails of its calls now; null once nothing does. */
   onTrouble: (trouble: CallTrouble | null) => void;
   /** With `preview`: told the frame runs a newer build of the draft now. */
@@ -300,6 +305,7 @@ const Frame = ({
   why,
   onCalled,
   onPages,
+  onShows,
   onTrouble,
   onUpdated,
   title,
@@ -321,6 +327,10 @@ const Frame = ({
   useEffect(() => {
     pagesTo.current = onPages;
   }, [onPages]);
+  const showsTo = useRef(onShows);
+  useEffect(() => {
+    showsTo.current = onShows;
+  }, [onShows]);
   const troubleTo = useRef(onTrouble);
   useEffect(() => {
     troubleTo.current = onTrouble;
@@ -373,6 +383,9 @@ const Frame = ({
               },
               pages: (pages) => {
                 pagesTo.current?.(pages);
+              },
+              shows: (at) => {
+                showsTo.current(at);
               },
               trouble: (trouble) => {
                 troubleTo.current(trouble);
@@ -491,14 +504,16 @@ export interface FrameGuard {
  * out, never a word the App wrote.
  */
 export interface FrameFacts {
-  /** Where in the App it is, as its router went. */
-  path: string;
+  /**
+   * The draft's revision, or the live App's version, the frame shows: never
+   * a newer one on its way, and none where it isn't known, or is an earlier
+   * one standing in for what doesn't work.
+   */
+  at?: number | undefined;
   /** Why the page itself failed, if it did. */
   reason?: FailureReason | undefined;
   /** The platform's code the page or a call of it failed with. */
   code?: string | undefined;
-  /** The function whose call failed. */
-  call?: string | undefined;
 }
 
 /** Runs `go`, which drops the frame `guard` holds, as its guard lets it (`FrameGuard`); at once with no frame. */
@@ -663,15 +678,33 @@ const endedOf = (
 const lineOf = ({ cause, name }: CallTrouble): string =>
   `${cause}:${name ?? ""}`;
 
-/** What Grasp knows of the App in a frame in `state`, at `path` (`FrameFacts`). */
+/**
+ * The number of the build a frame `shows`: a preview's revision of the
+ * draft, the live App's version. None for a preview that shows a version or
+ * a checkpoint, neither of which is a revision of the draft.
+ */
+const numberOf = (
+  shows: PreviewAt | undefined,
+  preview: boolean
+): number | undefined => {
+  if (typeof shows === "object") {
+    return preview ? undefined : shows.appVersion;
+  }
+  return shows === readOnlyRevision ? undefined : shows;
+};
+
+/** What Grasp knows of the App in a frame in `state`, which `shows` a build (`FrameFacts`). */
 const factsOf = (
   state: PageState,
   trouble: CallTrouble | null,
-  path: string
-): FrameFacts =>
-  state.status === "failed"
-    ? { path, reason: state.reason, code: state.code }
-    : { path, code: trouble?.code, call: trouble?.name ?? undefined };
+  shows: PreviewAt | undefined,
+  preview: boolean
+): FrameFacts => {
+  const at = state.status === "fallback" ? undefined : numberOf(shows, preview);
+  return state.status === "failed"
+    ? { at, reason: state.reason, code: state.code }
+    : { at, code: trouble?.code };
+};
 
 /**
  * How the calls of a frame's page go (`FrameCalls`), in `state`: whether
@@ -730,6 +763,7 @@ const FramedPage = ({
   onEnded,
   onRunning,
   help,
+  builds: confirmed,
   onStatus,
   name,
   ref,
@@ -767,6 +801,8 @@ const FramedPage = ({
   onRunning?: () => void;
   /** What helps who builds the App, in its workspace. */
   help?: FrameHelp | undefined;
+  /** Whether core confirmed the person builds the App: whom alone `help` is for. */
+  builds?: boolean | undefined;
   /** Told what the page is doing besides showing itself, and of none once the frame goes. */
   onStatus?: (status?: FrameStatus) => void;
   /** What a page around it does that would drop the frame (`FrameGuard`). */
@@ -778,12 +814,13 @@ const FramedPage = ({
   // frame takes: said until the page does anything else.
   const [startedAgain, setStartedAgain] = useState(false);
   const preview = source.preview === true;
+  const builds = confirmed ?? help !== undefined;
   const { trouble, covering, lined, setCalls } = useFrameCalls(
     state,
     help?.onMissing
   );
   const status =
-    statusOf(state, trouble, preview || help !== undefined) ??
+    statusOf(state, trouble, builds) ??
     (startedAgain ? "started-again" : undefined);
   useEffect(() => {
     onStatus?.(status);
@@ -831,11 +868,11 @@ const FramedPage = ({
   const updateWhy = useRef<PreviewStartReason>("version");
   // A failed or signed-out page is emptied: nothing of it is left to lose.
   const holdsEdits = guarded && (runs(state) || state.status === "updated");
-  // Where the App's router is, as the bar shows it.
-  const [path, setPath] = useState(at ?? "/");
+  // The build its frame shows, none until it opened one.
+  const [shows, setShows] = useState<PreviewAt>();
   const { drop, dialog: leaveDialog } = useLeaveDialog(
     ref,
-    factsOf(state, trouble, path),
+    factsOf(state, trouble, shows, preview),
     holdsEdits,
     useBlocker({
       shouldBlockFn: ({ next }) =>
@@ -850,7 +887,6 @@ const FramedPage = ({
   const location = useRef<LocationHold>(locationHold(at ?? "/"));
   useEffect(() => {
     location.current.moved = (href, push) => {
-      setPath(href);
       onMoved?.(href, push);
     };
   }, [onMoved]);
@@ -860,7 +896,6 @@ const FramedPage = ({
   useEffect(() => {
     if (at !== undefined) {
       pageAt(location.current, at);
-      setPath(location.current.href);
     }
   }, [at]);
 
@@ -890,6 +925,7 @@ const FramedPage = ({
     startedAt.current = revisionNow.current;
     setState({ status: "loading" });
     setCalls(noCalls);
+    setShows(undefined);
     setAttempt((last) => ({ count: last.count + 1, why }));
     reloadTo.current?.();
   };
@@ -905,6 +941,7 @@ const FramedPage = ({
       // As `reload`, from here: nothing was offered to a failed start.
       setState({ status: "loading" });
       setCalls(noCalls);
+      setShows(undefined);
       setAttempt((last) => ({ count: last.count + 1, why: "failed" }));
       reloadTo.current?.();
     }
@@ -1000,6 +1037,7 @@ const FramedPage = ({
         {ended === undefined ? null : (
           <div {...stylex.props(styles.failure)}>
             <FrameFailure
+              builds={builds}
               fix={help?.fix}
               onRetry={() => {
                 reload("retried");
@@ -1019,6 +1057,7 @@ const FramedPage = ({
           why={attempt.why}
           {...(onCalled === undefined ? {} : { onCalled })}
           onPages={onPages}
+          onShows={setShows}
           onTrouble={(next) => {
             // Worked again: what fails after is said again.
             setCalls(({ closedFor, ...calls }) => ({
@@ -1153,6 +1192,7 @@ export const PreviewFrame = ({
   onRunning,
   onReload,
   help,
+  builds,
   onStatus,
   startWhy = "opened",
   onCalled,
@@ -1173,6 +1213,12 @@ export const PreviewFrame = ({
   onRunning?: () => void;
   /** What helps who builds the App, in its workspace. */
   help?: FrameHelp | undefined;
+  /**
+   * Outside the workspace, which only its builders have: whether core
+   * confirmed the person builds the App (`FramedPage`). That the page
+   * previews a draft says nothing of who opened it.
+   */
+  builds?: boolean;
   /** With `bare`: told what the page is doing besides showing itself (`FrameStatus`). */
   onStatus?: (status?: FrameStatus) => void;
   /** Why its frame starts (`PreviewStartReason`): what its start logs. */
@@ -1215,6 +1261,7 @@ export const PreviewFrame = ({
       {...(onEnded === undefined ? {} : { onEnded })}
       {...(onRunning === undefined ? {} : { onRunning })}
       {...(onReload === undefined ? {} : { onReload })}
+      builds={builds}
       help={help}
       {...(onStatus === undefined ? {} : { onStatus })}
     />

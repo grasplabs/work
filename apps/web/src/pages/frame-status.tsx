@@ -12,8 +12,9 @@ import type { OfferedFix } from "./fix-button.tsx";
 
 // What an App's frame is doing, said in a bar beside it. It says what is
 // true now: a spinner turns only while something is at work (the draft's
-// newest change being built, or the App's chat answering), and a problem
-// nobody works on stands still, with the way to have it fixed.
+// newest change being built, or the App's chat on a fix asked of it), and a
+// problem nobody is known to work on stands still, with the way to have it
+// fixed.
 
 /**
  * A narrow workspace bar, where the preview's controls give way too
@@ -72,14 +73,15 @@ export type FrameStatus =
   | "started-again";
 
 /**
- * The App's own chat, for who builds the App: whether its agent is at work
- * on the App now (`busy`), or waits for the person (`waiting`), and
- * Fix with Grasp, which asks it.
+ * The App's own chat, for who builds the App: whether its agent is on a
+ * fix asked of it now (`repairing`), never merely answering, or waits for
+ * the person (`waiting`), each only as core says it now, and Fix with
+ * Grasp, which asks it.
  */
 export interface FrameRepair extends OfferedFix {
   /** Whether the frame shows the live App, not the draft. */
   live: boolean;
-  busy: boolean;
+  repairing: boolean;
   waiting: boolean;
   onOpenChat: () => void;
 }
@@ -103,14 +105,14 @@ const useSaid = (
     // The page shown is the last that built: the newest comes in place.
     return { words: t`Your changes are coming…`, icon: null };
   }
-  if (repair?.busy === true && wrong) {
+  if (repair?.repairing === true && wrong) {
     return {
       words: t`Fixing a problem…`,
       icon: null,
       handleAct: repair.onOpenChat,
     };
   }
-  if (repair?.waiting === true && !repair.busy) {
+  if (repair?.waiting === true) {
     return {
       words: t`Waiting for you`,
       icon: InfoIcon,

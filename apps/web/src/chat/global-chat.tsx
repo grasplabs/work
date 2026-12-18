@@ -51,6 +51,7 @@ import {
   useOpenChat,
 } from "./chat-presence.ts";
 import type { ChatPresence } from "./chat-presence.ts";
+import { isRepairing } from "./chat-repairs.ts";
 import { stageOf } from "./chat-stage.ts";
 import { useStarting } from "./chat-starts.ts";
 import {
@@ -63,7 +64,7 @@ import {
   useHandedOver,
   useSubjectChat,
 } from "./chat-subject.ts";
-import { useFollowedChat } from "./chat-watch.ts";
+import { isLive, useFollowedChat } from "./chat-watch.ts";
 import { boxOff } from "./composer.tsx";
 import type { BoxPlan, FindingChat } from "./composer.tsx";
 import { giveNewDraft } from "./drafts.ts";
@@ -232,7 +233,15 @@ const useHomeChat = (slot: ChatSlot, page: ShownPage | undefined) => {
       setActiveChat(held, home);
     }
   }, [held, lost, unsure, about, userId, home]);
-  return { slot: home, chatId, view, finding, checking };
+  return {
+    slot: home,
+    chatId,
+    view,
+    /** Whether `view` is what core says of the chat now (`isLive`). */
+    live: chatId !== undefined && isLive(kept),
+    finding,
+    checking,
+  };
 };
 
 /**
@@ -261,7 +270,7 @@ const notFinding: ReturnType<typeof useSubjectChat> = {
 };
 
 /**
- * Asks in the own chat of what the page is about, once the dock turned to
+ * Asks for a repair in the own chat of what the page is about, once the dock turned to
  * it (`openAbout`), and core said which it is and the
  * question on its way there is taken, each in its turn. The same one
  * pressed again meanwhile is asked once; all are dropped when the person
@@ -305,7 +314,9 @@ const useAskAbout = ({
     setHeld(held.slice(1));
     setGoing({ text: next.text, done: false });
   }
-  const askNow = useEffectEvent(async (text: string) => await ask(text));
+  const askNow = useEffectEvent(
+    async (text: string) => await ask(text, [], [], "repair")
+  );
   const text = going?.done === false ? going.text : undefined;
   useEffect(() => {
     const askIt = async (it: string): Promise<void> => {
@@ -672,7 +683,7 @@ const useGlobalChatValue = () => {
     home,
     /** Opens a subject's own chat on its page, whichever chat shows, or none. */
     openAbout,
-    /** The same, and asks there (`useAskAbout`). */
+    /** The same, and asks there for a repair (`useAskAbout`). */
     askAbout: (subject: ChatSubject, text: string): void => {
       openAbout(subject);
       askThere(subject, text);
@@ -908,6 +919,9 @@ export const useChatPage = (
  * one the dock shows, and nothing of any other: its ID, whether the dock
  * shows it (`shown`), whether its agent works on it (`running`), checks it
  * too (`busy`), or waits for the person's approval or answer (`waiting`),
+ * with nothing else under way (`waits`),
+ * whether that is what core says of it now (`live`), and whether the turn
+ * under way then is one Fix with Grasp asked for (`repairing`),
  * how often its agent wrote drafts (`worked`), which reads the page again,
  * and what the person calls it, its chat's title, which the plan named,
  * while it shows.
@@ -924,15 +938,21 @@ export const useChatAbout = (
   const ours = subject !== undefined && home.slot === slotOf(subject);
   const shown = ours && shownSlot === home.slot;
   const running = ours && view.running;
+  const live = ours && home.live;
+  const busy = running || (ours && view.checking);
+  const waiting =
+    ours &&
+    (hasWaiting(view.waits) ||
+      pendingAsk(view.messages, view.running) !== undefined);
   return {
     chatId: ours ? home.chatId : undefined,
     shown,
     running,
-    busy: running || (ours && view.checking),
-    waiting:
-      ours &&
-      (hasWaiting(view.waits) ||
-        pendingAsk(view.messages, view.running) !== undefined),
+    busy,
+    waiting,
+    waits: waiting && !busy,
+    live,
+    repairing: live && isRepairing(view),
     worked: view.worked,
     title: shown ? summary?.title : undefined,
   };

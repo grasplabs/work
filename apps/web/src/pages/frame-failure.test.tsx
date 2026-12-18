@@ -24,7 +24,8 @@ const shown = (
   state: Extract<PageState, { status: "failed" | "signed-out" }>,
   preview: boolean,
   onFix?: () => void,
-  unavailable?: string
+  unavailable?: string,
+  builds = onFix !== undefined
 ) => {
   const retries = { count: 0 };
   const host = document.createElement("div");
@@ -34,6 +35,7 @@ const shown = (
     root?.render(
       <I18nProvider i18n={i18n}>
         <FrameFailure
+          builds={builds}
           fix={onFix === undefined ? undefined : { onFix, unavailable }}
           onRetry={() => {
             retries.count += 1;
@@ -125,6 +127,9 @@ describe("an App's frame whose page failed", () => {
   it("says of a preview what happened as it appears, tries it again, and opens and folds its details", async () => {
     const { host, retries } = shown(
       { status: "failed", reason: "timed-out", detail: "page.timed_out: slow" },
+      true,
+      undefined,
+      undefined,
       true
     );
     const said = host.querySelector('[role="alert"]')?.textContent;
@@ -167,6 +172,42 @@ describe("an App's frame whose page failed", () => {
       "Apps aren't set up yet"
     );
     expect(button(host, "Try again")).toBeUndefined();
+  });
+
+  it("says nothing technical in a preview to whom core hasn't confirmed as its builder, nor to anyone of a refusal of their access", () => {
+    const seen = (
+      [
+        ["broken", false],
+        ["timed-out", false],
+        ["broken", true],
+        ["forbidden", true],
+        ["unreadable", true],
+        ["not-found", true],
+        ["principal-changed", true],
+      ] as const
+    ).map(([reason, builds]) => {
+      const { host } = shown(
+        { status: "failed", reason, detail: "src/secret.ts:4" },
+        true,
+        undefined,
+        undefined,
+        builds
+      );
+      const details = button(host, "Technical details") !== undefined;
+      act(() => {
+        root?.unmount();
+      });
+      return [reason, builds, details];
+    });
+    expect(seen).toStrictEqual([
+      ["broken", false, false],
+      ["timed-out", false, false],
+      ["broken", true, true],
+      ["forbidden", true, false],
+      ["unreadable", true, false],
+      ["not-found", true, false],
+      ["principal-changed", true, false],
+    ]);
   });
 
   it("offers no fix where the draft did not cause it", () => {

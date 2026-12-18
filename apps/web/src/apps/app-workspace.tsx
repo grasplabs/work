@@ -94,7 +94,6 @@ import { fixQuestion } from "./fix-with-grasp.ts";
 import { dismissMadeTip, showsMadeTip } from "./made-tip.ts";
 import { PreviewCanvas } from "./preview-canvas.tsx";
 import {
-  pageFinder,
   PreviewControls,
   shownKey,
   usePreviewControls,
@@ -1396,44 +1395,22 @@ const WorkspaceResourcesBanner = ({
   );
 };
 
-/** The number of what the workspace shows: the version, or the draft's revision. */
-const numberOf = (
-  app: App,
-  theirs: boolean,
-  shown: ReadOnlyShown | undefined,
-  revision: number | undefined
-): number | undefined => {
-  if (theirs) {
-    return app.currentVersion ?? undefined;
-  }
-  return shown === undefined ? revision : undefined;
-};
-
 /**
  * The App's own chat, as the workspace repairs the App with it
  * (`FrameRepair`): what its agent does now, and Fix with Grasp, which asks
  * it, opened beside the App, saying what Grasp knows of what `frame` shows
- * (fix-with-grasp.ts), its page among `pages`; and why it can't be asked
- * now, if so.
+ * (fix-with-grasp.ts); and why it can't be asked now, if so.
  */
 const useRepair = ({
   app,
   theirs,
-  shown,
-  revision,
   frame,
-  pages,
-  busy,
-  waiting,
+  chat: { live, repairing, waits },
 }: {
   app: App;
   theirs: boolean;
-  shown: ReadOnlyShown | undefined;
-  revision: number | undefined;
   frame: RefObject<FrameGuard | null>;
-  pages: readonly string[];
-  busy: boolean;
-  waiting: boolean;
+  chat: Pick<ReturnType<typeof useChatAbout>, "live" | "repairing" | "waits">;
 }): FrameRepair => {
   const { i18n } = useLingui();
   const { askAbout, openAbout } = useGlobalChat();
@@ -1441,25 +1418,18 @@ const useRepair = ({
   const subject = { kind: "app" as const, id: app.id };
   return {
     live: theirs,
-    busy,
-    waiting: !busy && waiting,
+    repairing,
+    waiting: live && waits,
     unavailable,
     onOpenChat: () => {
       openAbout(subject);
     },
     onFix: () => {
-      const { path, ...facts } = frame.current?.facts() ?? {};
       askAbout(
         subject,
         fixQuestion(i18n, {
           env: theirs ? "live" : "draft",
-          at: numberOf(app, theirs, shown, revision),
-          ...facts,
-          // Until the frame names its build's pages, the App's `/`.
-          page:
-            path === undefined
-              ? undefined
-              : pageFinder(pages.length === 0 ? ["/"] : pages)(path),
+          ...frame.current?.facts(),
         })
       );
     },
@@ -1533,16 +1503,11 @@ const Building = ({
   const theirs = showsTeams(env, shown);
   // Its own chat beside what its builders change; what its team sees is
   // only looked at, beside the person's own.
-  const {
-    running,
-    busy,
-    waiting,
-    worked,
-    shown: chatShown,
-  } = useChatAbout({ kind: "app", id: app.id }, app.name, {
+  const chat = useChatAbout({ kind: "app", id: app.id }, app.name, {
     at: stanceOn(view, theirs),
     handedOver,
   });
+  const { running, busy, waiting, worked, shown: chatShown } = chat;
   // The plan over the preview while the person reviews it, beside the chat
   // that wrote it, closed as they leave the App.
   const planOpen = usePlanOpen(app.id) && chatShown;
@@ -1604,12 +1569,8 @@ const Building = ({
   const repair = useRepair({
     app,
     theirs,
-    shown,
-    revision: told?.revision,
     frame,
-    pages: controls.pages,
-    busy,
-    waiting,
+    chat,
   });
   // Whether the live App's frame says it misses access.
   const [missing, setMissing] = useState(false);
@@ -1742,7 +1703,7 @@ const Building = ({
               running={running}
               settingUp={settingUp}
               shown={shown}
-              waiting={repair.waiting}
+              waiting={chat.waits}
             />
           )
         }

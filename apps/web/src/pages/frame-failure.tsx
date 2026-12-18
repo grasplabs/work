@@ -123,6 +123,14 @@ const noFix: ReadonlySet<FailureReason> = new Set([
 /** Whether Grasp can fix an App whose frame failed with `reason`. */
 export const fixable = (reason: FailureReason): boolean => !noFix.has(reason);
 
+/** Core's refusals of the person, which say nothing more to whom it refused. */
+const accessRefusals: ReadonlySet<FailureReason> = new Set([
+  "forbidden",
+  "unreadable",
+  "not-found",
+  "principal-changed",
+]);
+
 /** The App's own failures, whose causes only who builds it hears. */
 const pageFailures: ReadonlySet<FailureReason> = new Set(["broken", "unknown"]);
 
@@ -158,19 +166,23 @@ const FailureDetails = ({ details }: { details: string }) => {
 
 /**
  * The frame's failed or signed-out `state` (`preview` when it shows a
- * draft). Who builds the App, in a preview or wherever it offers them a
- * fix (`fix`), hears why, with Fix with Grasp first where Grasp can help
- * (`fixable`), Try again unless that can't (`noRetry`), and the technical
- * details. Anyone else hears that it doesn't load, and may try again.
+ * draft). Who builds the App, as core confirmed it (`builds`), hears why,
+ * with Fix with Grasp first where Grasp can help (`fixable`) and the page
+ * offers it (`fix`), Try again unless that can't (`noRetry`), and the
+ * technical details, unless what failed is their access
+ * (`accessRefusals`). Anyone else hears that it doesn't load, and may try
+ * again: a preview's address alone makes nobody its builder.
  */
 export const FrameFailure = ({
   state,
   preview,
+  builds,
   onRetry,
   fix,
 }: {
   state: Extract<PageState, { status: "failed" | "signed-out" }>;
   preview: boolean;
+  builds: boolean;
   onRetry: () => void;
   fix?: OfferedFix | undefined;
 }) => {
@@ -193,7 +205,6 @@ export const FrameFailure = ({
     );
   }
   const { reason, detail } = state;
-  const builds = preview || fix !== undefined;
   const offered = fixable(reason) ? fix : undefined;
   const said = (): { title: string; sentence: string | undefined } => {
     if (!builds && pageFailures.has(reason)) {
@@ -238,7 +249,7 @@ export const FrameFailure = ({
       sentence={sentence}
       title={title}
     >
-      {builds ? (
+      {builds && !accessRefusals.has(reason) ? (
         <FailureDetails
           details={detail === undefined ? reason : `${reason}\n${detail}`}
         />

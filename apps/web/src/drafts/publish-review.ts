@@ -170,8 +170,8 @@ export const usePublishable = (
   );
   const review = read?.state === "ready" ? read.review : undefined;
   const current = review !== undefined && review.revision === draft?.revision;
-  const fix = (problems: readonly DraftProblem[]): void => {
-    chat.askAbout(subject, publishFixQuestion(i18n, problems));
+  const fix = (): void => {
+    chat.askAbout(subject, publishFixQuestion(i18n));
   };
   return {
     changing,

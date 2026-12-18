@@ -10,7 +10,6 @@ import {
   isExpectedCode,
   requestErrors,
 } from "@grasp-os/shared/errors";
-import { isDraftFault } from "@grasp-os/shared/functions";
 import { outOfForce } from "@grasp-os/shared/in-force";
 import { pageErrors, pageFramePing, pageLimits } from "@grasp-os/shared/pages";
 import type {
@@ -372,6 +371,8 @@ export interface PageOpening {
   location: FrameLocation;
   leaveGuard: (guarded: boolean) => void;
   pages?: (pages: readonly string[]) => void;
+  /** The build its frame shows: the version it opened. */
+  shows?: (at: PreviewAt) => void;
   /** What fails of its calls now (call-health.ts); null once nothing does. */
   trouble?: (trouble: CallTrouble | null) => void;
 }
@@ -518,9 +519,9 @@ const refusedInPreview = async (): Promise<never> => {
 
 /**
  * What a preview's frame is told beyond its calls while it takes its
- * draft's writes (`runPreview`): the frame reported a problem, or a call
- * failed through the draft's own fault; and the frame's receiver of the
- * draft's updates, once it hands it over.
+ * draft's writes (`runPreview`): the frame reported a problem; and the
+ * frame's receiver of the draft's updates, once it hands it over. A call
+ * that failed is no such problem: `CallHealth` says it, until it works.
  */
 export interface PreviewFollow {
   problem: () => void;
@@ -577,10 +578,7 @@ export const previewTarget = (
         refused(ending);
         return;
       }
-      calls?.called(call);
-      if (code !== null && isDraftFault(code)) {
-        follow?.problem();
-      }
+      calls?.called(call, follow?.runningAt() ?? shows);
       if (
         outcome === "failed" ||
         (outcome === "succeeded" && kind !== "query")
@@ -933,6 +931,7 @@ export const appPage = (
   connect: (link, bundle, refused, cleanups, { acted, take }) => {
     const build = buildOf(bundle);
     opening.pages?.(bundle.pages ?? []);
+    opening.shows?.({ appVersion: bundle.version });
     // Core decides each link over the tab's own connection, for the build
     // the page opened and the person it was opened for; the person
     // confirms in the page's own dialog (page-links.ts).
@@ -1086,6 +1085,8 @@ export interface PreviewListeners {
    * build of the draft it takes.
    */
   pages?: (pages: readonly string[]) => void;
+  /** The build the frame shows: the one it opened on, then each it took. */
+  shows?: (at: PreviewAt) => void;
   /** What fails of its calls now (call-health.ts); null once nothing does. */
   trouble?: (trouble: CallTrouble | null) => void;
   /** The frame runs a newer build of the draft now. */
@@ -1146,6 +1147,11 @@ export const previewPage = (
             ? bundle.pages
             : bundle.refresh.pages) ?? []
         );
+        listeners.shows?.(
+          bundle.refresh === undefined
+            ? bundle.revision
+            : shownAt(bundle.refresh)
+        );
         const calls = new CallHealth((trouble) => {
           listeners.trouble?.(trouble);
         });
@@ -1181,7 +1187,8 @@ export const previewPage = (
             },
             moved: (next) => {
               moves.to?.(next);
-              calls.renewed();
+              calls.renewed(next);
+              listeners.shows?.(next);
               listeners.moved?.();
             },
             pages: (pages) => {

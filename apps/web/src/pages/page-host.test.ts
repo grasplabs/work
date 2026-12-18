@@ -9,6 +9,7 @@ import { CoreConnection } from "../core-connection.ts";
 import { wait } from "../core.ts";
 import type { Session } from "../core.ts";
 import { coreStandIn } from "../test-core.ts";
+import type { FrameTarget } from "./page-bridge.ts";
 import { appPage, failureOf, previewPage, previewTarget } from "./page-host.ts";
 import type {
   DraftTellings,
@@ -778,18 +779,16 @@ describe("a preview's frame as its draft changes", () => {
     expect([update, target.reported?.("error")]).toStrictEqual([2, 1]);
   });
 
-  it("counts a call the draft's own code failed as a problem, and not a refusal that isn't its fault", () => {
-    const failed = previewOver();
-    failed.target.called?.(answered("contract.invalid_output"));
-    const refused = previewOver();
-    refused.target.called?.(answered("role.forbidden"));
-    expect([failed.problems(), refused.problems()]).toStrictEqual([1, 0]);
+  it("leaves a call the draft's own code failed to what its calls say, which is over once it works, never a problem that stays", () => {
+    const { target, problems } = previewOver();
+    target.called?.(answered("contract.invalid_return"));
+    expect(problems()).toBe(0);
   });
 
   it("tells the page of each call answered, which may have written the test data, never of what a query read or it reports", () => {
     const preview = previewOver();
     preview.target.called?.(answered(null));
-    preview.target.called?.(answered("contract.invalid_output"));
+    preview.target.called?.(answered("contract.invalid_return"));
     preview.target.called?.({ ...answered(null), kind: "query" });
     preview.target.reported?.("error");
     expect(preview.answered()).toBe(2);
@@ -860,14 +859,28 @@ const openedOn = async (
 ): Promise<PreviewBundle> => await link.retrying(open);
 
 /** A preview of the notes App following `tellings`, opened on `link`, the entries its frame was handed. */
-const previewFollowing = async (link: FrameLink, tellings: DraftTellings) => {
-  const { source } = previewPage(
+const previewFollowing = async (
+  link: FrameLink,
+  tellings: DraftTellings,
+  onHandled?: (entry: string, target: FrameTarget) => void
+) => {
+  /** What the page said of its state, its calls and the build it shows, in turn. */
+  const said: unknown[] = [];
+  const { source, stateOf } = previewPage(
     { app: bundle.app },
     atRoot,
-    () => {
-      // The frame's state isn't asked about here.
+    ({ status }) => {
+      said.push(status);
     },
-    tellings
+    tellings,
+    {
+      trouble: (trouble) => {
+        said.push(trouble?.code ?? "works");
+      },
+      shows: (at) => {
+        said.push(at);
+      },
+    }
   );
   const opened = await openedOn(link, source.open);
   const cleanups: (() => void)[] = [];
@@ -878,13 +891,17 @@ const previewFollowing = async (link: FrameLink, tellings: DraftTellings) => {
     cleanups,
     untouched
   );
+  stateOf({ status: "running" });
   const handed: string[] = [];
   target.followUpdates?.(async ({ entry }) => {
     handed.push(entry);
+    onHandled?.(entry, target);
     return await Promise.resolve("applied");
   });
   return {
     handed,
+    target,
+    said,
     close: () => {
       for (const cleanup of cleanups) {
         cleanup();
@@ -912,6 +929,42 @@ describe("a preview on the tab's connection", () => {
     expect({ asked: tab.asked, connections: tab.connections() }).toStrictEqual({
       asked: ["open on 1"],
       connections: 1,
+    });
+  });
+
+  it("says a call its draft failed only until that call works, a build's own as the frame tried it included, and names the build shown only once it is", async () => {
+    const tab = answeringOpens();
+    const tellings: DraftTellings = {
+      latest: 1,
+      built: undefined,
+      listener: undefined,
+    };
+    const fault = "contract.invalid_return";
+    const preview = await previewFollowing(
+      tab.link,
+      tellings,
+      // Revision 2's first render calls, and fails.
+      (_entry, target) => {
+        target.called?.(answered(fault));
+      }
+    );
+    preview.target.called?.(answered(fault));
+    preview.target.called?.(answered(null));
+    const retried = [...preview.said];
+    preview.said.length = 0;
+    tellings.listener?.({ revision: 2 });
+    const coming = [...preview.said];
+    tellings.listener?.(builtAt(2));
+    await vi.waitFor(() => {
+      expect(preview.said).toContain(2);
+    });
+    preview.target.called?.(answered(null));
+    preview.close();
+    tab.leave();
+    expect({ retried, coming, updated: preview.said }).toStrictEqual({
+      retried: [1, "running", fault, "works"],
+      coming: ["behind"],
+      updated: ["behind", fault, 2, "running", "works"],
     });
   });
 

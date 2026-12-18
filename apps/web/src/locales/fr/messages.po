@@ -10471,10 +10471,6 @@ msgstr "Cinq personnes ou plus ont demandé « {wording} » à Stephen et il ne 
 msgid "Fix it in the workflow"
 msgstr "Corriger dans le workflow"
 
-#: src/apps/fix-with-grasp.ts
-msgid "Fix these problems the check found, so it can be published:"
-msgstr "Corrigez ces problèmes trouvés par la vérification pour pouvoir le publier :"
-
 #: src/apps/app-workspace.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-with-team.tsx
@@ -10778,10 +10774,6 @@ msgstr "De votre entretien, version {version}"
 #: src/frame/panels/head.tsx
 msgid "Full screen"
 msgstr "Plein écran"
-
-#: src/apps/fix-with-grasp.ts
-msgid "Function: {call}"
-msgstr "Fonction : {call}"
 
 #: src/apps/draft-changes.tsx
 msgctxt "files of an App"
@@ -12614,6 +12606,10 @@ msgstr "Examiner traces, expériences et prompts d’applications d’IA"
 #: src/connections/descriptions.ts
 msgid "Inspect errors, stack traces, and releases"
 msgstr "Examiner les erreurs, traces de pile et versions"
+
+#: src/apps/fix-with-grasp.ts
+msgid "Inspect the App's build, code and diagnostics with your own check tools."
+msgstr "Examine le build, le code et les diagnostics de l’App avec tes propres outils de vérification."
 
 #: src/activity/audit-words.ts
 msgid "Installed Grasp's skills with a release"
@@ -17656,10 +17652,6 @@ msgstr "Page {page}"
 msgid "Page: {name}"
 msgstr "Page : {name}"
 
-#: src/apps/fix-with-grasp.ts
-msgid "Page: {page}"
-msgstr "Page : {page}"
-
 #: src/brain/space-page.tsx
 #: src/routes/_shell.brain.index.tsx
 msgid "Pages"
@@ -18917,10 +18909,6 @@ msgstr "A lu le rapport du Brain"
 #: src/settings/stephen-settings.tsx
 msgid "Read the company's"
 msgstr "Lire ce qui est à l'entreprise"
-
-#: src/apps/fix-with-grasp.ts
-msgid "Read the details with your check of the App."
-msgstr "Lis les détails avec ta vérification de l’App."
 
 #: src/apps/fix-with-grasp.ts
 msgid "Read the details with your check of the draft."
@@ -24238,6 +24226,10 @@ msgstr "Le chat n’a pas pu être exporté. Réessayez."
 #: src/chat/sidebar-chats.tsx
 msgid "The chat couldn't be renamed. Try again."
 msgstr "Impossible de renommer le chat. Réessayez."
+
+#: src/apps/fix-with-grasp.ts
+msgid "The check found problems in the draft. Fix them, so it can be published."
+msgstr "La vérification a trouvé des problèmes dans le brouillon. Corrige-les pour qu’il puisse être publié."
 
 #: ../research/client/enroll.tsx
 msgid "The check that you’re a person couldn’t load. Turn off anything that blocks it, or try another browser."

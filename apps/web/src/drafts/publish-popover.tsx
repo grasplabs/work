@@ -270,7 +270,7 @@ const ChangesNotes = ({
 }: {
   review: Review;
   onAgain: () => void;
-  onFix: (problems: readonly DraftProblem[]) => void;
+  onFix: () => void;
 }) => {
   const { t } = useLingui();
   const unfinished = checkUnfinished(review);
@@ -283,12 +283,7 @@ const ChangesNotes = ({
         </CheckAgain>
       ) : null}
       {review.passed || unfinished ? null : (
-        <Problems
-          onFix={() => {
-            onFix(review.problems);
-          }}
-          problems={review.problems}
-        />
+        <Problems onFix={onFix} problems={review.problems} />
       )}
     </>
   );
@@ -542,7 +537,7 @@ export const PublishPopover = ({
   canPublish: boolean;
   onLink: () => void;
   onShare: () => void;
-  onFix: (problems: readonly DraftProblem[]) => void;
+  onFix: () => void;
   onPublish: () => void;
 }) => {
   const { t } = useLingui();

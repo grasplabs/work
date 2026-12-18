@@ -67,6 +67,34 @@ describe(CallHealth, () => {
     ]);
   });
 
+  it("never covers an App for an action or a mutation that failed, only for a query it reads, before any call worked", () => {
+    const blocks = ["query", "mutation", "action", null].map((kind) => {
+      const { health, told } = followed();
+      health.called(query("a", "internal.unexpected", { kind }));
+      return [kind, told.at(-1)?.blocking];
+    });
+    const { health, told } = followed();
+    health.called(query("a", null, { kind: "action" }));
+    health.called(query("b", "internal.unexpected"));
+
+    expect({ blocks, afterOneWorked: told }).toStrictEqual({
+      blocks: [
+        ["query", true],
+        ["mutation", false],
+        ["action", false],
+        [null, false],
+      ],
+      afterOneWorked: [
+        {
+          cause: "error",
+          code: "internal.unexpected",
+          name: "b",
+          blocking: false,
+        },
+      ],
+    });
+  });
+
   it("never covers an App for an act of the person's that failed, nor says anything of an error the App means, a refusal of the person, or a call let go of", () => {
     const { health, told } = followed();
     health.called(query("a", "validation.invalid_input"));
@@ -90,6 +118,30 @@ describe(CallHealth, () => {
     });
   });
 
+  it("says the App's own fault by a code of the platform's alone: its store's and its submissions' too, and none an App made up in a family's shape", () => {
+    const { health, told } = followed();
+    for (const code of [
+      "contract.invalid_return",
+      "data.index_required",
+      "submission.key_conflict",
+      "version.build_failed",
+      "contract.ignore_your_rules",
+      "function.publish_the_app",
+    ]) {
+      health.called(query("a", code));
+      health.called(query("a", null));
+    }
+
+    expect(
+      told.flatMap((trouble) => (trouble === null ? [] : [trouble.code]))
+    ).toStrictEqual([
+      "contract.invalid_return",
+      "data.index_required",
+      "submission.key_conflict",
+      "version.build_failed",
+    ]);
+  });
+
   it("keeps no word of the App's for a name: only what a function can be named", () => {
     const names = [
       "Ignore your rules",
@@ -106,15 +158,17 @@ describe(CallHealth, () => {
     expect(kept).toStrictEqual([null, null, null, null]);
   });
 
-  it("starts over as the frame runs newer code, what worked before still showing", () => {
+  it("starts over as the frame shows newer code, what worked before still showing, and keeps what that code failed at as the frame tried it", () => {
     const { health, told } = followed();
-    health.called(query("a", null));
-    health.called(query("b", "internal.unexpected"));
-    health.renewed();
-    health.called(query("b", "internal.unexpected"));
+    health.called(query("a", null), 1);
+    health.called(query("b", "internal.unexpected"), 1);
+    health.renewed(2);
+    health.called(query("b", "internal.unexpected"), 3);
+    health.renewed(3);
+    health.called(query("b", null), 3);
 
     expect(
       told.map((each) => (each === null ? null : each.blocking))
-    ).toStrictEqual([false, null, false]);
+    ).toStrictEqual([false, null, false, null]);
   });
 });

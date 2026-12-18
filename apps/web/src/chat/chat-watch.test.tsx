@@ -12,10 +12,17 @@ import {
 import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
 import { starting, startTried } from "./chat-starts.ts";
-import { readOlder, readWhole, useFollowedChat } from "./chat-watch.ts";
+import { isLive, readOlder, readWhole, useFollowedChat } from "./chat-watch.ts";
 import type { ChatView } from "./follow-chat.ts";
 import { useMarkRead } from "./unread.ts";
 
@@ -47,12 +54,18 @@ const View = () => {
   return view.messages.at(-1)?.text ?? null;
 };
 
+/** Whether a view of the chat is live, in words. */
+const LiveView = () => {
+  const chat = useFollowedChat(shownChat);
+  return isLive(chat) ? "live" : "not live";
+};
+
 /** Which views show the chat now. */
 let views: string[] = [];
 const listeners = new Set<() => void>();
 
-const Page = () => {
-  const shown = useSyncExternalStore(
+const useViews = (): string[] =>
+  useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
       return () => {
@@ -61,8 +74,10 @@ const Page = () => {
     },
     () => views
   );
-  return shown.map((name) => <View key={name} />);
-};
+
+const Page = () => useViews().map((name) => <View key={name} />);
+
+const LivePage = () => useViews().map((name) => <LiveView key={name} />);
 
 /** Shows `next` views of the chat. */
 const showViews = async (next: string[]) => {
@@ -75,15 +90,15 @@ const showViews = async (next: string[]) => {
   });
 };
 
-/** The views against a core whose chats are `chats`. */
-const opened = async (chats: object) => {
+/** The views, as `component` draws them, against a core whose chats are `chats`. */
+const opened = async (chats: object, component = Page) => {
   const core = {
     withSession: async <T,>(
       run: (session: { chats: object }) => Promise<T>
     ): Promise<T> => await run({ chats }),
   };
   const router = createRouter({
-    routeTree: createRootRoute({ component: Page }),
+    routeTree: createRootRoute({ component }),
     history: createMemoryHistory(),
     context: { core },
   });
@@ -94,6 +109,15 @@ const opened = async (chats: object) => {
     root.render(<RouterProvider router={router} />);
     await router.load();
   });
+};
+
+/** What the page says once it did `does`. */
+const textAfter = async (does?: () => void): Promise<string> => {
+  await act(async () => {
+    does?.();
+    await Promise.resolve();
+  });
+  return document.body.textContent;
 };
 
 /** Message `id` of a chat: a question when odd, else its answer. */
@@ -247,6 +271,96 @@ describe("a chat shown twice from one watch", () => {
       shown: document.body.textContent.includes("Answer 2"),
       marks: markRead.mock.calls.length,
     }).toStrictEqual({ shown: true, marks: 1 });
+  });
+
+  it("is live only while a watch that follows it has answered: not from the view kept of an earlier visit, after its connection dropped, or once following failed", async () => {
+    shownChat = crypto.randomUUID();
+    // No pause before following again.
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    onTestFinished(() => {
+      random.mockRestore();
+    });
+    let refused = false;
+    /** Each watch of the chat, as core was handed it. */
+    const watches: (((next: ChatUpdate) => void) & Disposable)[] = [];
+    const chats = {
+      watch: async (
+        _chatId: string,
+        _after: number | null,
+        update: ((next: ChatUpdate) => void) & Disposable
+      ) => {
+        await Promise.resolve();
+        if (refused) {
+          throw agentErrors.create("agent.chat_not_found");
+        }
+        watches.push(update);
+        return {
+          release: async () => {
+            await Promise.resolve();
+          },
+          [Symbol.dispose]: () => {},
+        };
+      },
+    };
+    views = ["first"];
+    await opened(chats, LivePage);
+    /** Once core was asked to watch the chat `count` times. */
+    const watched = async (count: number) => {
+      await vi.waitFor(() => {
+        expect(watches).toHaveLength(count);
+      });
+    };
+    await watched(1);
+    const working = { ...pageUpdate([1], false), running: true };
+    const opening = await textAfter();
+    const followed = await textAfter(() => {
+      watches[0]?.(working);
+    });
+    const dropped = await textAfter(() => {
+      watches[0]?.[Symbol.dispose]();
+    });
+    await watched(2);
+    const again = await textAfter(() => {
+      watches[1]?.(working);
+    });
+    // Left: its watch stops, and its last view is kept.
+    await showViews([]);
+    await act(async () => {
+      await sleep(10);
+    });
+    await showViews(["back"]);
+    await watched(3);
+    const kept = await textAfter();
+    const back = await textAfter(() => {
+      watches[2]?.(working);
+    });
+    // Followed again after a drop, core refuses it for good.
+    refused = true;
+    await textAfter(() => {
+      watches[2]?.[Symbol.dispose]();
+    });
+    await act(async () => {
+      await sleep(10);
+    });
+    const failed = await textAfter();
+
+    expect({
+      opening,
+      followed,
+      dropped,
+      again,
+      kept,
+      back,
+      failed,
+    }).toStrictEqual({
+      opening: "not live",
+      followed: "live",
+      dropped: "not live",
+      again: "live",
+      kept: "not live",
+      back: "live",
+      failed: "not live",
+    });
   });
 
   it("follows a chat the tab is starting once its question is done, even one that failed here though core made the chat, never not found meanwhile", async () => {
