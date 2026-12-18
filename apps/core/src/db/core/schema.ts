@@ -2540,13 +2540,17 @@ export const dependencyRequests = sqliteTable(
       enum: ["pending", "approved", "denied", "retired", "revoked"],
     }).notNull(),
     requestedBy: text("requested_by").notNull(),
-    /** The chat's agent that proposed it (JSON); null for a person's own. */
+    /**
+     * Written as null and read by nothing: the chats that asked are
+     * `requested_in`'s. A migration of its own drops it once #3973's
+     * migration of this database has merged.
+     */
     requestedVia: text("requested_via", {
       mode: "json",
     }).$type<AgentProposer>(),
     /**
      * Every chat whose agent asked for it, the first included: each shows
-     * its card and is told the decision. Null for a person's own.
+     * its card and is told the decision. Null while no agent has asked.
      */
     requestedIn: text("requested_in", {
       mode: "json",

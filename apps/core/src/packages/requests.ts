@@ -283,7 +283,8 @@ export const propose = async (
       findings: findings.length,
       status: "pending",
       requestedBy: by.userId,
-      requestedVia: by.via ?? null,
+      // Not recorded: its chats are `requestedIn`'s.
+      requestedVia: null,
       requestedIn: by.via === undefined ? null : [by.via],
       requestedAt: new Date(),
       decidedBy: null,

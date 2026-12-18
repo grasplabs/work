@@ -189,6 +189,8 @@ const reportedCode = /^[a-z][a-z0-9_]{0,63}\.[a-z0-9_]{1,64}$/u;
  */
 const stackHeader = /^(?<name>[A-Za-z_$][\w$]*: ).*/u;
 
+const problemKind = z.enum(["error", "rejection", "console", "warning"]);
+
 /**
  * A problem in a page, as the frame reports it: an uncaught error, an
  * unhandled rejection or a `console.error` call of the App's own code; or
@@ -203,7 +205,7 @@ const stackHeader = /^(?<name>[A-Za-z_$][\w$]*: ).*/u;
  */
 export const pageProblemSchema = z
   .strictObject({
-    kind: z.enum(["error", "rejection", "console", "warning"]),
+    kind: problemKind,
     message: z
       .string()
       .transform((text) => text.slice(0, reportLimits.message)),
@@ -308,6 +310,23 @@ export type AppErrorEntry = ReportedEntry & {
   /** How many times it was reported. */
   count: number;
 };
+
+/**
+ * An `AppErrorEntry` as an App's log stores it: whole, of this shape and
+ * nothing more. What the log holds of any other shape is no entry of it.
+ * Its message and stack are as `pageProblemSchema` made them: a platform
+ * code's English may run past what a page's own text is held to.
+ */
+export const appErrorEntrySchema = z.strictObject({
+  kind: problemKind,
+  message: z.string(),
+  stack: z.string().optional(),
+  code: z.string().regex(reportedCode).optional(),
+  at: z.iso.datetime(),
+  version: z.int().min(1),
+  path: pageHrefSchema,
+  count: z.int().min(1),
+}) satisfies z.ZodType<AppErrorEntry>;
 
 /** An App's error log, as its builders read it. */
 export interface AppErrorLog {
