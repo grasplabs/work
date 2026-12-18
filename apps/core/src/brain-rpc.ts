@@ -19,6 +19,7 @@ import type {
   Workflow,
   Workspace,
 } from "@grasp-os/shared/brain";
+import { speakerOf } from "@grasp-os/shared/brain";
 import {
   companyOpinionIdPrefix,
   companyOpinionsSourceId,
@@ -30,7 +31,7 @@ import type {
 } from "@grasp-os/shared/brain-records";
 import type { CatalogSource } from "@grasp-os/shared/connect";
 import type { KickoffView } from "@grasp-os/shared/kickoff";
-import { minTeamShown, teamNameKey } from "@grasp-os/shared/onboarding";
+import { teamNameKey } from "@grasp-os/shared/onboarding";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
 import { isAdmin } from "@grasp-os/shared/roles";
@@ -962,21 +963,16 @@ const goalsFor = async (
 
 /**
  * `source` as the company may read who gave it: their role only where
- * five or more in its team hold that role now, else no one, so it never
- * points at one person. Every reader gets the same, so the floor holds
- * here, not only where the web labels it (witness.ts).
+ * five or more in its own team hold that role now, else no one, so it
+ * never points at one person (`speakerOf`). Every reader gets the same, so
+ * the floor holds here, not only where the web labels it (witness.ts).
  */
 const witnessed = (teams: readonly Team[], source: Source): Source => {
   const { who, ...rest } = source;
   if (who === undefined) {
     return source;
   }
-  const team = teams.find(({ id }) => id === source.teamIds?.[0]);
-  const counts = team?.counts
-    .toSorted((a, b) => a.date.localeCompare(b.date))
-    .at(-1);
-  const holders = counts?.roles?.find(({ name }) => name === who)?.people ?? 0;
-  return holders >= minTeamShown ? source : rest;
+  return speakerOf(teams, source)?.role === who ? source : rest;
 };
 
 /**

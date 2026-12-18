@@ -14,6 +14,7 @@ import type {
   WorkflowVersionRecord,
 } from "./brain-records.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { minTeamShown } from "./onboarding.ts";
 import type { WorkKnowledge } from "./work-knowledge.ts";
 
 /** The standard business processes a workflow belongs to. */
@@ -213,6 +214,34 @@ export interface Source {
    */
   removedAt?: string;
 }
+
+/**
+ * Who gave `source`, as the company may read it: the team it speaks for
+ * (its first), and their role only where five or more of that team hold
+ * it by the team's newest count, so it never points at one person. None
+ * where `teams` has no such team: a speaker is only ever placed in their
+ * own source's team, never in a team something they said names.
+ */
+export const speakerOf = (
+  teams: readonly Team[],
+  source: Pick<Source, "teamIds" | "who">
+): { team: Team; role: string | null } | undefined => {
+  const team = teams.find(({ id }) => id === source.teamIds?.[0]);
+  if (team === undefined) {
+    return undefined;
+  }
+  // The newest by date; of one day, the one added last (a stable sort).
+  const newest = team.counts
+    .toSorted((a, b) => a.date.localeCompare(b.date))
+    .at(-1);
+  const { who } = source;
+  const holders = newest?.roles?.find(({ name }) => name === who)?.people ?? 0;
+  return {
+    team,
+    role:
+      who !== undefined && who !== "" && holders >= minTeamShown ? who : null,
+  };
+};
 
 /** What a statement is about. */
 export type StatementKind =
