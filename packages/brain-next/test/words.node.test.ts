@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   foldForSearch,
   hasTellingWord,
+  holdsTerm,
   indexedOf,
   primaryLetters,
   termsOf,
@@ -21,6 +22,10 @@ const matches = (one: string, other: string): boolean => {
   const otherForms = formsOf(other);
   return [...formsOf(one)].some((form) => otherForms.has(form));
 };
+
+/** Whether `text` holds each telling word of `question`, as recall matches. */
+const holds = (question: string, text: string): boolean[] =>
+  termsOf(question).telling.map((term) => holdsTerm(wordsOf(text), term));
 
 describe("stems", () => {
   it("matches inflected forms in each of the five languages, accented or not", () => {
@@ -230,6 +235,18 @@ describe("a question's terms", () => {
       { telling: ['"thanks"'], stops: [] },
       { telling: ['"tag"'], stops: ['"what"', '"is"', '"the"'] },
     ]);
+  });
+
+  // The five stemmers stem every word, so a word can get a stem that is
+  // a stop word of one of the languages: Dutch "weer" (weather) the
+  // English "we", "vorige" the Dutch "voor", "often" the English "of". As
+  // a form of the word, it would find every text with that stop word.
+  it("finds a word by its forms, never by a stem that is a stop word", () => {
+    expect(holds("weer", "we planten in week 10")).toStrictEqual([false]);
+    expect(holds("vorige", "voor maart")).toStrictEqual([false]);
+    expect(holds("often", "one of them")).toStrictEqual([false]);
+    expect(holds("weer", "het weer")).toStrictEqual([true]);
+    expect(holds("orders", "every order")).toStrictEqual([true]);
   });
 
   it("keeps the word of an English contraction a word that matters", () => {

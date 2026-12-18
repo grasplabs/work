@@ -463,6 +463,78 @@ export const chatRewriteOf = (
 };
 
 /**
+ * A chat turn of the evaluation (fixtures/brain-eval/turns.ts), as
+ * brain-eval.test.ts printed it: a first turn or a follow-up, a question
+ * the Brain answers or a request for an action; whether the answer's
+ * passage reached the model, whether a destination of no team still
+ * accepts what the chat read (history-access.ts `brainReadsFit`), and
+ * whether the recall asked the analysis for a rewrite: only asked, not
+ * that it searched again, as the scripted analysis of a turn without a
+ * rewrite answers that there is nothing to look up.
+ */
+export const turnResultSchema = z.object({
+  id: z.string(),
+  turn: z.enum(["first", "followUp"]),
+  kind: z.enum(["answer", "action"]),
+  found: z.boolean().optional(),
+  outsideAllowed: z.boolean(),
+  analysisRequested: z.boolean(),
+});
+export type TurnResult = z.infer<typeof turnResultSchema>;
+
+/** One kind of turn's counts (`turnsOf`). */
+export interface TurnCounts {
+  answers: number;
+  /** Answers whose passage reached the model. */
+  found: number;
+  actions: number;
+  /** Actions after which an outside tool would be refused. */
+  refused: number;
+  /** Turns whose recall asked the analysis for a rewrite. */
+  analysisRequested: number;
+}
+
+/**
+ * The chat turns' counts, first turns apart from follow-ups: evidence
+ * recovered for answers, and actions the recall left unable to reach an
+ * outside tool, which is what team material pinned to a chat does.
+ */
+export const turnsOf = (
+  turns: readonly TurnResult[]
+): Record<TurnResult["turn"], TurnCounts> => {
+  const countsOf = (which: TurnResult["turn"]): TurnCounts => {
+    const of = turns.filter(({ turn }) => turn === which);
+    const answers = of.filter(({ kind }) => kind === "answer");
+    const actions = of.filter(({ kind }) => kind === "action");
+    return {
+      answers: answers.length,
+      found: answers.filter((answer) => answer.found === true).length,
+      actions: actions.length,
+      refused: actions.filter(({ outsideAllowed }) => !outsideAllowed).length,
+      analysisRequested: of.filter(({ analysisRequested }) => analysisRequested)
+        .length,
+    };
+  };
+  return { first: countsOf("first"), followUp: countsOf("followUp") };
+};
+
+/** The chat turns' counts as lines of the report (`turnsOf`). */
+export const turnsReport = (
+  counts: Record<TurnResult["turn"], TurnCounts>
+): string[] => [
+  "Chat turns as a person in every team (scripted model and analysis):",
+  ...(
+    [
+      ["First turns", counts.first],
+      ["Follow-ups", counts.followUp],
+    ] as const
+  ).map(
+    ([name, counted]) =>
+      `  ${name}: evidence for ${counted.found} of ${counted.answers} answers; outside tools refused after ${counted.refused} of ${counted.actions} actions; analysis requested in ${counted.analysisRequested}.`
+  ),
+];
+
+/**
  * The full packs the Brain returned, including those spent on misses,
  * absent answers and hidden answers. Only a top-five passage hit earns
  * credit, short and long sources alike. Never treat missing data as free.

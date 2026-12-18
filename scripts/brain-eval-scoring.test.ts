@@ -13,6 +13,9 @@ import {
   report,
   signTest,
   summarize,
+  turnResultSchema,
+  turnsOf,
+  turnsReport,
 } from "./brain-eval-scoring.ts";
 import type { QuestionResult } from "./brain-eval-scoring.ts";
 
@@ -553,6 +556,79 @@ const optionsOf = (args: readonly string[]) => ({
     args: evalArgs(args),
     options: { out: { type: "string" }, against: { type: "string" } },
   }).values,
+});
+
+describe("the evaluation's chat turns", () => {
+  it("counts first turns apart from follow-ups: evidence for answers, refused outside tools after actions, and rewrites", () => {
+    const turns = [
+      {
+        id: "a",
+        turn: "first",
+        kind: "answer",
+        found: true,
+        outsideAllowed: false,
+        analysisRequested: false,
+      },
+      {
+        id: "b",
+        turn: "first",
+        kind: "answer",
+        found: false,
+        outsideAllowed: true,
+        analysisRequested: false,
+      },
+      {
+        id: "c",
+        turn: "first",
+        kind: "action",
+        outsideAllowed: false,
+        analysisRequested: false,
+      },
+      {
+        id: "d",
+        turn: "first",
+        kind: "action",
+        outsideAllowed: true,
+        analysisRequested: false,
+      },
+      {
+        id: "e",
+        turn: "followUp",
+        kind: "answer",
+        found: true,
+        outsideAllowed: false,
+        analysisRequested: true,
+      },
+      {
+        id: "f",
+        turn: "followUp",
+        kind: "action",
+        outsideAllowed: false,
+        analysisRequested: true,
+      },
+    ].map((line) => turnResultSchema.parse(line));
+    const counts = turnsOf(turns);
+    expect(counts).toStrictEqual({
+      first: {
+        answers: 2,
+        found: 1,
+        actions: 2,
+        refused: 1,
+        analysisRequested: 0,
+      },
+      followUp: {
+        answers: 1,
+        found: 1,
+        actions: 1,
+        refused: 1,
+        analysisRequested: 2,
+      },
+    });
+    expect(turnsReport(counts).slice(1)).toStrictEqual([
+      "  First turns: evidence for 1 of 2 answers; outside tools refused after 1 of 2 actions; analysis requested in 0.",
+      "  Follow-ups: evidence for 1 of 1 answers; outside tools refused after 1 of 1 actions; analysis requested in 2.",
+    ]);
+  });
 });
 
 describe("the evaluation's arguments", () => {
