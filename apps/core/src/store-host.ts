@@ -5339,7 +5339,9 @@ export class StoreHost {
     // purge empties (`sdk_file_events`), whatever they record (its files,
     // its schema, an import, a reset, a cascade), files or none. One core
     // can't take is moved aside there with an `audit.gap`, so none holds
-    // the purge back.
+    // the purge back for good; one under an ID core's outbox holds with
+    // other bytes waits until core's drain settles the row under that ID
+    // (`handedOver`).
     await this.files.flushEvents();
     // Its files' bytes before their rows: a purge stopped between them
     // finds the bytes gone and the rows still there, never the reverse.

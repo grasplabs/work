@@ -63,8 +63,9 @@ export interface Outbox {
   take: (held: readonly string[]) => Promise<readonly OutboxedAuditEvent[]>;
   /**
    * Removes the rows whose events the log now has, and moves those it
-   * can't take to `audit_outbox_rejected`, all at once: each row as this
-   * drain took it, never another stored under its ID since.
+   * can't take to `audit_outbox_rejected`, each whole or not at all: each
+   * row as this drain took it, never another stored under its ID since.
+   * One cut short leaves what it didn't settle to the next drain.
    */
   settle: (
     appended: readonly OutboxedAuditEvent[],
@@ -128,13 +129,32 @@ const takenValues = ({ id, event, createdAt }: OutboxedAuditEvent) => [
   createdAt,
 ];
 
+/** The statement that removes `row` from `database`'s outbox, as taken. */
+const removal = (database: D1Database, row: OutboxedAuditEvent) =>
+  database
+    .prepare(`DELETE FROM audit_outbox WHERE ${takenRow}`)
+    .bind(...takenValues(row));
+
+/**
+ * Most bytes of event text one settle batch of D1's binds: a drain's
+ * usual batch, of events a few hundred bytes each, fits in one, and a row
+ * moved aside as too large (`refused`, up to D1's 2 MB a row) goes alone.
+ */
+const settleBatchMaxBytes = 512 * 1024;
+
 /**
  * A database's own outbox. Its rows go in the order they were stored:
  * SQLite's rowid, which an insert sets past every row in the table, also
  * for events stored in one batch, which share their `created_at`. Its
- * settle is one batch (one query of D1's a drain): a statement a row,
- * each binding three values, or five to move it aside, within D1's 100,
- * and carrying back each row's text, as large as the take read it.
+ * settle carries each row's text back, as the take read it (`takenRow`):
+ * a removal binds it once, a row moved aside twice, in two statements
+ * (its copy to `audit_outbox_rejected` and its removal), within D1's 100
+ * bound values a statement. Those go in batches of at most
+ * {@link settleBatchMaxBytes} of text, each row's statements in the same
+ * one, so a row is moved aside whole or not at all; a row past the limit
+ * goes alone. A drain's usual batch settles in one (one query of D1's).
+ * A settle cut short between batches leaves the rest to the next drain,
+ * which the log takes again as it would any event it has.
  */
 export const databaseOutbox = (
   name: Outbox["name"],
@@ -152,20 +172,45 @@ export const databaseOutbox = (
   },
   settle: async (appended, rejected) => {
     const now = Date.now();
-    await database.batch([
-      ...rejected.map(({ row, reason }) =>
-        database
-          .prepare(
-            `INSERT INTO audit_outbox_rejected (id, event, reason, created_at, rejected_at) SELECT id, event, ?, created_at, ? FROM audit_outbox WHERE ${takenRow}`
-          )
-          .bind(reason, now, ...takenValues(row))
-      ),
-      ...[...appended, ...rejected.map(({ row }) => row)].map((row) =>
-        database
-          .prepare(`DELETE FROM audit_outbox WHERE ${takenRow}`)
-          .bind(...takenValues(row))
-      ),
-    ]);
+    const groups = [
+      ...appended.map((row) => ({
+        row,
+        statements: [removal(database, row)],
+      })),
+      ...rejected.map(({ row, reason }) => ({
+        row,
+        statements: [
+          database
+            .prepare(
+              `INSERT INTO audit_outbox_rejected (id, event, reason, created_at, rejected_at) SELECT id, event, ?, created_at, ? FROM audit_outbox WHERE ${takenRow}`
+            )
+            .bind(reason, now, ...takenValues(row)),
+          removal(database, row),
+        ],
+      })),
+    ];
+    const batches: D1PreparedStatement[][] = [];
+    let batch: D1PreparedStatement[] = [];
+    let bytes = 0;
+    for (const { row, statements } of groups) {
+      const size =
+        new TextEncoder().encode(row.event).byteLength * statements.length;
+      if (batch.length > 0 && bytes + size > settleBatchMaxBytes) {
+        batches.push(batch);
+        batch = [];
+        bytes = 0;
+      }
+      batch.push(...statements);
+      bytes += size;
+    }
+    if (batch.length > 0) {
+      batches.push(batch);
+    }
+    for (const statements of batches) {
+      // One after another: what one settled stays if a later one fails.
+      // oxlint-disable-next-line no-await-in-loop
+      await database.batch(statements);
+    }
   },
 });
 
@@ -449,7 +494,8 @@ const drainBatch = async (
 
 /**
  * Drains an outbox a batch at a time, each from its head but for the rows
- * this drain holds (by their IDs, which are never reused), until it is
+ * this drain holds (by their IDs: a row stored again under a held row's
+ * ID, once that one left, waits for the next drain), until it is
  * empty or `maxBatches` went: what a batch held is passed over exactly,
  * also while another drain settles rows. Not by position: the outboxes'
  * rowids are reused once the newest rows are deleted, so an event stored

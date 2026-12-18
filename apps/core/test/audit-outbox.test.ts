@@ -7,7 +7,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { auditLog } from "../src/audit-log.ts";
-import { drainObjectOutbox, keepAuditEvent } from "../src/audit-outbox.ts";
+import {
+  databaseOutbox,
+  drainLogged,
+  drainObjectOutbox,
+  keepAuditEvent,
+} from "../src/audit-outbox.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { loggedEvents } from "./audit-events.ts";
 import { runMinuteTasks } from "./maintenance.ts";
@@ -204,7 +209,115 @@ const rejectedWith = async (
   return results.filter(({ id }) => ids.includes(id));
 };
 
+/** `real`, noting how many statements each of its batches holds. */
+const batchesOf = (real: D1Database): { db: D1Database; batches: number[] } => {
+  const batches: number[] = [];
+  return {
+    batches,
+    db: {
+      prepare: (query) => real.prepare(query),
+      batch: async <T>(statements: D1PreparedStatement[]) => {
+        batches.push(statements.length);
+        return await real.batch<T>(statements);
+      },
+      exec: async (query) => await real.exec(query),
+      // oxlint-disable-next-line typescript/no-deprecated -- D1Database still has it
+      dump: async () => await real.dump(),
+      withSession: (constraint) => real.withSession(constraint),
+    },
+  };
+};
+
 describe("draining core's outbox", () => {
+  it("settles a drain's usual batch in one batch of D1's", async () => {
+    await runMinuteTasks();
+    const events = await store(newEvent(), newEvent(), newEvent());
+    const unreadable = crypto.randomUUID();
+    await storeUnreadable([unreadable]);
+    const ids = [...events.map(({ id }) => id), unreadable];
+    const { db, batches } = batchesOf(env.DB);
+
+    await errorLogsDuring(
+      async () => await drainLogged(env, databaseOutbox("core", db), 1)
+    );
+
+    expect({
+      batches,
+      left: await waitingIn(env.DB, ids),
+      logged: await storedWith(ids),
+      rejected: await rejectedWith(ids),
+    }).toStrictEqual({
+      // Three removals, and a copy and a removal for the row moved aside.
+      batches: [5],
+      left: [],
+      logged: events,
+      rejected: [{ id: unreadable, event: "not an event", reason: "refused" }],
+    });
+  });
+
+  it("moves rows too large for one batch aside a batch each, each whole or not at all", async () => {
+    await runMinuteTasks();
+    const [event] = await store(newEvent());
+    const large = Array.from({ length: 3 }, () => ({
+      id: crypto.randomUUID(),
+      event: "x".repeat(300 * 1024),
+    }));
+    await storeRows(...large);
+    const [first, failing, last] = large.map(({ id }) => id);
+    const ids = [event?.id ?? "", ...large.map(({ id }) => id)];
+    // The second row's removal fails, after the first row's batch landed.
+    await env.DB.prepare(
+      `CREATE TRIGGER audit_outbox_stuck BEFORE DELETE ON audit_outbox WHEN OLD.id = '${failing}' BEGIN SELECT RAISE(ABORT, 'outbox down'); END`
+    ).run();
+    const cut = batchesOf(env.DB);
+    try {
+      await errorLogsDuring(
+        async () => await drainLogged(env, databaseOutbox("core", cut.db), 1)
+      );
+    } finally {
+      await env.DB.prepare("DROP TRIGGER audit_outbox_stuck").run();
+    }
+    const movedFirst = await rejectedWith(ids);
+    const cutShort = {
+      batches: cut.batches,
+      left: await waitingIn(env.DB, ids),
+      rejected: movedFirst.map(({ id }) => id),
+    };
+    const again = batchesOf(env.DB);
+    await errorLogsDuring(
+      async () => await drainLogged(env, databaseOutbox("core", again.db), 1)
+    );
+
+    const rejected = await rejectedWith(ids);
+    expect({
+      cutShort,
+      batches: again.batches,
+      left: await waitingIn(env.DB, ids),
+      logged: await storedWith(ids),
+      rejected: rejected.map(({ id, event: text, reason }) => ({
+        id,
+        size: text.length,
+        reason,
+      })),
+    }).toStrictEqual({
+      // The event's removal, then each large row alone: its copy and its
+      // removal, the failing one's copy undone with its removal.
+      cutShort: {
+        batches: [1, 2, 2],
+        left: [failing, last],
+        rejected: [first],
+      },
+      batches: [2, 2],
+      left: [],
+      logged: [event],
+      rejected: large.map(({ id }) => ({
+        id,
+        size: 300 * 1024,
+        reason: "refused",
+      })),
+    });
+  });
+
   it("appends events in the order they were stored, then removes them", async () => {
     const events = await store(newEvent(), newEvent(), newEvent());
     const ids = events.map(({ id }) => id);
@@ -534,6 +647,35 @@ describe("draining core's outbox", () => {
         { id: original.id, event: JSON.stringify(forged), reason: "conflict" },
       ],
     });
+  });
+
+  it("leaves a row stored again under a taken row's ID with the same event at another time, for the drain that reads it", async () => {
+    const original = newEvent();
+    const text = JSON.stringify(original);
+    const keep = async (createdAt: number) => {
+      await env.DB.prepare(
+        "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)"
+      )
+        .bind(original.id, text, createdAt)
+        .run();
+    };
+    await keep(1);
+    // The same bytes again, as a store's hand-over may bring once the
+    // first row left (file-host.ts), kept at another time.
+    const overtaken = beforeAppending(original.id, async () => {
+      await runMinuteTasks();
+      await keep(2);
+    });
+
+    await runMinuteTasks({ AUDIT_LOG: overtaken });
+    const left = await waitingIn(env.DB, [original.id]);
+    await runMinuteTasks();
+
+    expect({
+      left,
+      after: await waitingIn(env.DB, [original.id]),
+      logged: await storedWith([original.id]),
+    }).toStrictEqual({ left: [original.id], after: [], logged: [original] });
   });
 
   it.each([{ first: "copy" }, { first: "forgery" }])(
