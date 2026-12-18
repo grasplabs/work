@@ -9636,7 +9636,7 @@ export class Onboarding extends CoreObject {
           was === undefined ||
           gaveNothing(was) ||
           !gaveNothing(now) ||
-          heldFor(before.data.agreed, person) !== due.agreed[person]
+          heldFor(before.data.agreed, person) !== heldFor(due.agreed, person)
         ) {
           return [person, now];
         }
@@ -13845,7 +13845,7 @@ export class Onboarding extends CoreObject {
     return storedFlowOf(row?.flow ?? null);
   }
 
-  /** The flow for what the company and staff read of it: refused while it can't be read. */
+  /** The flow for what the company reads of it: refused while it can't be read (staff read `keptFlow`). */
   #flow(): { flow: OnboardingFlow; set: boolean } {
     const kept = this.#storedFlow();
     if (kept === null) {

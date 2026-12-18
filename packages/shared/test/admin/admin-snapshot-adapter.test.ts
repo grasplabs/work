@@ -11,6 +11,7 @@ import { adminViewOf } from "../../src/admin/admin-view.ts";
 import { recordOf } from "../../src/admin/onboarding-admin-record.ts";
 import { STARTING_ORG_RULES } from "../../src/admin/onboarding-admin.ts";
 import { orgOfSnapshot } from "../../src/admin/org-adapter.ts";
+import { setupSteps } from "../../src/onboarding-flow.ts";
 import {
   answer,
   bothTalked,
@@ -92,9 +93,6 @@ describe("an organization from core's admin snapshot", () => {
         "documents",
         "leads",
         "team",
-        "listening",
-        "review",
-        "open",
       ]),
     }).toStrictEqual({
       notSaid: undefined,
@@ -103,6 +101,10 @@ describe("an organization from core's admin snapshot", () => {
       apart: "ai",
       all: "done",
     });
+    expect(
+      staffSnapshotOf({ ...snapshot, place: { done: [...setupSteps] } }, client)
+        .client.step
+    ).toBe("done");
   });
 
   it("shows where everyone stands, who is talking now, and who has no link yet", () => {
