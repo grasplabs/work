@@ -12,7 +12,7 @@ import { fileGraceMs } from "../src/contract.ts";
 import { workItemTimeMs } from "../src/work.ts";
 import { tick } from "./export-reads.ts";
 import type { Store } from "./export-reads.ts";
-import { copyOf, restore } from "./store-copy.ts";
+import { copyOf, kill, restore } from "./store-copy.ts";
 
 const unique = (): string => crypto.randomUUID();
 const own = (person: string): Store =>
@@ -411,37 +411,56 @@ describe("a person's own export", () => {
     });
   });
 
-  it("expires an existing download when a store from before removals expired exports is first checked", async () => {
+  it("expires for good every download a store kept before it was first checked, whatever it holds, and none made after", async () => {
     const person = unique();
     const store = own(person);
-    const source = await add(person, "Private words");
+    await add(person, "Private words");
     const id = await start(person);
     await settled(person);
-    const backup = await copyOf(store);
-    await store.removeSources({ sources: [source] });
-    // The state before removals expired exports. The removal is present,
-    // but the export and its files are still complete and no drop is queued,
-    // and the copy holds no record of the store's check (open-check.ts).
-    const removed = await copyOf(store);
-    const marks = new Set(["current_versions", "removed_sources"]);
-    await restore(store, {
-      ...backup,
-      tables: [
-        ...backup.tables.filter(({ name }) => !marks.has(name)),
-        ...removed.tables.filter(({ name }) => marks.has(name)),
-      ],
-    });
-    const reopened = own(person);
-    await expect(
-      reopened.ownExportFile({ person, id, file: "part-0000.jsonl" })
-    ).resolves.toBeNull();
-    await expect(reopened.ownExport({ person })).resolves.toMatchObject({
+    // A copy holds no record of the store's check (open-check.ts), as a
+    // store an earlier release kept: its exports may hold what a removal
+    // made before removals expired exports left.
+    await restore(store, { ...(await copyOf(store)), kv: [] });
+    const file = await own(person).ownExportFile({
+      person,
       id,
-      state: "expired",
-      files: [],
+      file: "part-0000.jsonl",
     });
-    await tick(reopened);
-    await expect(exportKeysOf(person)).resolves.toStrictEqual([]);
+    const expired = await own(person).ownExport({ person });
+    await tick(own(person));
+    const keys = await exportKeysOf(person);
+    // Started again: what was expired stays so, and a new export made now
+    // is kept.
+    const next = await start(person);
+    await settled(person);
+    await kill(own(person));
+    const after = await own(person).ownExport({ person });
+    const revived = await own(person).ownExportFile({
+      person,
+      id,
+      file: "part-0000.jsonl",
+    });
+    const kept = await own(person).ownExportFile({
+      person,
+      id: next,
+      file: "part-0000.jsonl",
+    });
+
+    expect({
+      file,
+      expired,
+      keys,
+      after: after?.state,
+      revived,
+      kept: kept === null ? null : "served",
+    }).toMatchObject({
+      file: null,
+      expired: { id, state: "expired", files: [] },
+      keys: [],
+      after: "done",
+      revived: null,
+      kept: "served",
+    });
   });
 
   it("is started and read by its person alone, and an id it doesn't hold answers as nothing", async () => {

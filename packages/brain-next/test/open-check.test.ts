@@ -1,17 +1,17 @@
 // The check a store passes as it first opens (open-check.ts): a store
-// holding a version with no subject, which an erasure finds sources by, is
-// one a release from before migration 0006 kept, or whose start that filled
-// them in was cut off. Its erasures would pass those versions by and be
-// reported done, so it answers nothing but its overview and its person's
-// erasure whole, until its storage is replaced: nothing is filled in.
+// holding a version with no subject, which an erasure finds sources by,
+// however it came to (an older release, a start cut off, damage). Its
+// erasures would pass those versions by and be reported done, so it fails
+// every call but its overview, staff's erasure lookup (`unavailable`) and
+// its person's erasure whole, until its storage is replaced: nothing is
+// filled in, and no call made again mends it.
 import type { Access, PersonReader } from "@grasp-os/brain-next/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { fileGraceMs } from "../src/contract.ts";
-import { storeUnsupported } from "../src/open-check.ts";
+import { fileGraceMs, storeUnsupported } from "../src/contract.ts";
 import type { Store } from "./export-reads.ts";
 import { copyOf, kill, restore } from "./store-copy.ts";
 import type { Copy } from "./store-copy.ts";
@@ -53,6 +53,17 @@ const asBeforeSubjects = async (
   });
   await kill(store);
 };
+
+/** How many of `store`'s work items are marked running, as a cut-off start leaves them. */
+const running = async (store: Store, mark = false): Promise<number> =>
+  await runInDurableObject(store, (_instance, state) => {
+    if (mark) {
+      state.storage.sql.exec("UPDATE work_items SET running = 1");
+    }
+    return state.storage.sql
+      .exec("SELECT 1 FROM work_items WHERE running = 1")
+      .toArray().length;
+  });
 
 /** The sources of `store` with no subject, and whether it recorded a check. */
 const leftUnfilled = async (
@@ -99,7 +110,7 @@ describe("a store's check as it first opens", () => {
     empty = await copyOf(shared());
   });
 
-  it("refuses every call of a company store holding a version no subject reaches, erasures included, after each start, until its storage is replaced", async () => {
+  it("fails every call of a company store holding a version no subject reaches, erasures included, answers staff's lookup unavailable, alike when made again and after each start, until its storage is replaced", async () => {
     await restore(shared(), empty);
     const access: Access = { kind: "audience", group: "company" };
     const reader: PersonReader = { person: "reader", groups: ["company"] };
@@ -113,6 +124,8 @@ describe("a store's check as it first opens", () => {
         access,
       });
     }
+    // Work an earlier instance had under way, cut off: left as it was.
+    const marked = await running(shared(), true);
     await asBeforeSubjects(shared(), [old]);
 
     const calls = async () => {
@@ -123,13 +136,24 @@ describe("a store's check as it first opens", () => {
         shared().eraseSource({ source: old, reason: "deleted" })
       );
       const status = await outcome(shared().erasureStatus({ source: old }));
+      // Staff's actions answer as while the ledger can't be read: applied
+      // nothing.
+      const staff = await Promise.all([
+        shared().reembed(),
+        shared().requeueWork(1),
+        shared().rebuildWords(),
+      ]);
       const { ledgerReplay } = await shared().workOverview();
-      return { read, erase, status, replay: ledgerReplay };
+      return { read, erase, status, staff, replay: ledgerReplay };
     };
     const first = await calls();
+    // Made again at once, and after a start: answered alike, read from
+    // nothing new.
+    const retried = await calls();
     await kill(shared());
     const again = await calls();
     const left = await leftUnfilled(shared());
+    const stillRunning = await running(shared());
     // Its storage deleted and a current export restored, here none: it
     // answers again.
     await restore(shared(), empty);
@@ -137,18 +161,31 @@ describe("a store's check as it first opens", () => {
       shared().readVersion({ source: current, version: 1, reader })
     );
 
-    const refused = { refused: storeUnsupported(false) };
+    const refused = { refused: storeUnsupported };
     const refusedAll = {
       read: refused,
       erase: refused,
-      status: refused,
+      // Staff's lookup answers as while the ledger can't be read: never
+      // from a record erasures may have passed by, and never a failure.
+      status: { answered: { state: "unavailable" } },
+      staff: ["unavailable", "unavailable", "unavailable"],
       replay: "unreadable",
     };
-    expect({ first, again, left, replaced }).toStrictEqual({
+    expect(marked).toBeGreaterThan(0);
+    expect({
+      first,
+      retried,
+      again,
+      left,
+      stillRunning,
+      replaced,
+    }).toStrictEqual({
       first: refusedAll,
+      retried: refusedAll,
       again: refusedAll,
       // Nothing filled in, nothing recorded as checked.
       left: { unfilled: [old], checked: false },
+      stillRunning: marked,
       replaced: { answered: null },
     });
   });
@@ -181,7 +218,7 @@ describe("a store's check as it first opens", () => {
       own(person).readVersion({ source, version: 1, reader })
     );
 
-    const refused = { refused: storeUnsupported(true) };
+    const refused = { refused: storeUnsupported };
     expect({ read, erase, erasedWhole, afterwards }).toStrictEqual({
       read: refused,
       erase: refused,
@@ -202,9 +239,9 @@ describe("a store's check as it first opens", () => {
       access,
     });
     const opened = await leftUnfilled(shared());
-    // A copy of its storage holds no record of the check (store-copy.ts
-    // copies none of the runtime's own tables): it is checked again.
-    await restore(shared(), await copyOf(shared()));
+    // A copy of its storage from before the check holds no record of it:
+    // it is checked again.
+    await restore(shared(), { ...(await copyOf(shared())), kv: [] });
     const version = await shared().readVersion({ source, version: 1, reader });
     const restored = await leftUnfilled(shared());
 

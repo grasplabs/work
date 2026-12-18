@@ -1,23 +1,32 @@
-import { refusalPrefix } from "./contract.ts";
-import { expireRemovedExports } from "./exports.ts";
+import { expireLiveExports } from "./exports.ts";
 
 // The check a store passes once, the first time this release opens it,
-// after its migrations: what earlier releases may have left that no
-// current writer makes, refused or retired, never read again after.
+// after its migrations: what no current writer makes, refused or
+// retired, never read again after.
 //
-// - A version of a source with no subject (`source_subjects`): one kept
-//   by a release from before migration 0006, which kept no subject, and
-//   not opened since by one that filled them in. An erasure, or its
-//   replay after a restore, finds a source by its subject alone, so it
-//   would pass it over and report the erasure done. Such a store is
-//   refused, every call but the overview and its person's erasure whole,
-//   and checked again on each start: nothing is filled in (a hard cut).
-//   Today both writers of a version (an add, a restore) keep its subject
-//   in the version's own transaction.
-// - In a person's own store, an export that holds a source removed
-//   before removals expired exports (#3909): expired here, once. Since
-//   then the removal and a part's holdings each expire one in the same
-//   transaction as they are written (exports.ts `expireRemovedExports`).
+// - A version of a source with no subject (`source_subjects`): kept by a
+//   release that kept no subject (before migration 0006), or left by a
+//   start cut off before an earlier release filled them in, or by damaged
+//   storage; the check reads the rows, not how they came to be. An
+//   erasure, or its replay after a restore, finds a source by its subject
+//   alone, so it would pass it over and report the erasure done. Such a
+//   store fails every call but the overview, staff's erasure lookup
+//   (`unavailable`) and its person's erasure whole, with
+//   `storeUnsupported` (contract.ts), and is checked again on each start:
+//   nothing is filled in (a hard cut), and nothing it holds is deleted, so
+//   Grasp can repair its storage. Today both writers of a version (an add,
+//   a restore) keep its subject in the version's own transaction.
+// - In a person's own store, every live export: one an earlier release
+//   wrote may hold a source removed before removals expired exports
+//   (#3909), which a download would serve. Each is discarded, expired for
+//   good (its person makes a new one), rather than its holdings read to
+//   tell which: so an export kept is one this release wrote, under the
+//   rule that the removal and a part's holdings each expire one in the
+//   same transaction as they are written (exports.ts
+//   `expireRemovedExports`). It costs one update of the live exports, the
+//   first time the store opens, and a person's export that was live then.
+//   A store failing the check is left as it is, its exports with it: it
+//   answers none of them.
 //
 // Its success is recorded in the store's own storage (`storage.kv`), in
 // the transaction of the check, so a start cut off before it commits
@@ -32,17 +41,6 @@ const checkedKey = "brain.checked";
  * another, so each store is checked again once.
  */
 const checkVersion = 1;
-
-/**
- * What every call but the overview answers from a store that failed the
- * check, `personal` for a person's own store: what to do next.
- */
-export const storeUnsupported = (personal: boolean): string =>
-  `${refusalPrefix} this Brain store holds sources a release from before November 12, 2026 kept, which erasures can't reach, so it answers nothing: ${
-    personal
-      ? "erase this person's own store whole, then add their content again"
-      : "delete its storage, then restore a company export a current release made"
-  }`;
 
 /**
  * Whether the store passed the check, run once (above) while it takes
@@ -68,7 +66,7 @@ export const passesOpenCheck = (
       return false;
     }
     if (personal) {
-      expireRemovedExports(storage);
+      expireLiveExports(storage);
     }
     storage.kv.put(checkedKey, checkVersion);
     return true;
