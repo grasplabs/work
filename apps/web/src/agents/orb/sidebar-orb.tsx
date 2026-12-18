@@ -49,7 +49,11 @@ const styles = stylex.create({
   },
 });
 
+/** What a chat's Orb shows: its agent answers, its answer needs the person's OK, or it has one they haven't read. */
+type SidebarOrbState = "working" | "waiting" | "unread";
+
 const jade = rgbOf(orbColours[stephensPalette]);
+const amber = rgbOf(orbColours.amber);
 const idle = orbMotion(durations.open / 1000).step(0, true).frame;
 // Twice the CSS size even at 1× so the narrow eye bevels survive downsampling.
 const side = 40;
@@ -101,16 +105,87 @@ const sketch = (t: number, closed: number) => {
       hand.y = inset - distance * (1.02 - along + across);
     }
   }
-  return { body, r: mix(14.5 + 3 * rest, 6, shrink) };
+  return { body, r: mix(14.5 + 3 * rest, 6, shrink), rings: [] };
 };
+
+// Two taps on the glass, then it waits with its hand up and a blink.
+const taps = [0.58, 1.06] as const;
+const tapLoop = 4.2;
+// Reduced motion holds the first tap, its ring just out.
+const heldTap = 0.82;
+
+// Up from its own corner, it looks at the reader and taps the glass between
+// them: the hand comes nearer at each tap, so it grows, and a ring leaves it.
+const tapGlass = (t: number, closed: number) => {
+  const beat = t % tapLoop;
+  let press = 0;
+  for (const at of taps) {
+    press += ease(at - 0.2, at, beat) - ease(at, at + 0.26, beat);
+  }
+  const blink = ease(2.5, 2.59, beat) - ease(2.59, 2.75, beat);
+  const shrink = ease(0, handoff, closed);
+  const open = 1 - shrink;
+  const frame = {
+    ...idle,
+    reduced: false,
+    agents: 1,
+    split: 0.75 * (1 - ease(0.03, 0.43, closed)),
+    phase: t,
+    listen: 0.7 * open,
+    blink: blink * open,
+    roll: -0.1 * open,
+    yaw: Math.PI * shrink + 0.1 * open,
+    pitch: (0.06 * press - 0.1) * open,
+  };
+  const rig = pose(t, frame);
+  rig.lift = (0.04 * press - 0.24) * open;
+  const body = orbParts(rig, frame, t, amber);
+  body.sx = mix(body.sx, 1, shrink);
+  body.sy = mix(body.sy, 1, shrink);
+  const r = mix(13, 6, shrink);
+  const [head, hand] = body.parts;
+  if (head) {
+    head.x = -0.28 * open;
+  }
+  if (!hand) {
+    return { body, r, rings: [] };
+  }
+  hand.face = 0;
+  // The kit would shade a sub-agent toward lime: the hand is its own.
+  hand.color = amber;
+  hand.x = (0.66 + 0.1 * press) * open;
+  hand.y = (0.55 + 0.11 * press) * open;
+  const rings = taps.flatMap((at) => {
+    const age = (beat - at) / 0.7;
+    return age > 0 && age < 1
+      ? [
+          {
+            x: hand.x,
+            y: hand.y,
+            r: hand.r + 0.32 * (1 - (1 - age) ** 2),
+            alpha: 0.8 * (1 - age) * open,
+          },
+        ]
+      : [];
+  });
+  hand.r *= 1 + 0.16 * press;
+  hand.rad = hand.r * hand.r;
+  hand.inv = 1 / hand.r;
+  return { body, r, rings };
+};
+
+type Act = Exclude<SidebarOrbState, "unread">;
+
+const scenes = { working: sketch, waiting: tapGlass };
 
 const paint = (
   ctx: CanvasRenderingContext2D,
   stamp: OrbStamp,
+  act: Act,
   t: number,
   closed: number
 ) => {
-  const { body, r } = sketch(t, closed);
+  const { body, r, rings } = scenes[act](t, closed);
   ctx.clearRect(0, 0, side, side);
   ctx.save();
   // Crop out the ground shadow, leaving room for the blended seam.
@@ -134,6 +209,27 @@ const paint = (
     ctx.fillRect(0, 0, side, side);
   }
   ctx.restore();
+  if (rings.length === 0) {
+    return;
+  }
+  // Behind the Orb, so a ring never crosses its face.
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.strokeStyle = orbColours.amber;
+  ctx.lineWidth = 2;
+  for (const ring of rings) {
+    ctx.globalAlpha = ring.alpha;
+    ctx.beginPath();
+    ctx.arc(
+      side / 2 + ring.x * r * body.sx,
+      side / 2 - ring.y * r * body.sy,
+      ring.r * r,
+      0,
+      2 * Math.PI
+    );
+    ctx.stroke();
+  }
+  ctx.restore();
 };
 
 // A settled dot needs neither a stamp nor observers. Keep its place in the
@@ -141,6 +237,8 @@ const paint = (
 const playback = (canvas: HTMLCanvasElement) => {
   let stamp: OrbStamp | undefined;
   let time = 0;
+  // What it last did, which it still does as it closes to the dot.
+  let act: Act = "working";
   let closed: number | undefined;
   // Keep the last observation across a reversal so its first frame
   // needn't wait for a new observer to report the very same position.
@@ -152,13 +250,18 @@ const playback = (canvas: HTMLCanvasElement) => {
     stamp?.dispose();
     stamp = undefined;
   };
-  const show = (working: boolean, reduced: boolean) => {
+  const show = (state: SidebarOrbState, reduced: boolean) => {
     stopWatching();
     stopWatching = nothing;
-    const target = working ? 0 : durations.open;
-    const instant = reduced || (!working && document.hidden);
+    const active = state !== "unread";
+    if (active && state !== act) {
+      act = state;
+      time = 0;
+    }
+    const target = active ? 0 : durations.open;
+    const instant = reduced || (!active && document.hidden);
     let position = instant ? target : (closed ?? target);
-    if (!working && position === durations.open && !stamp) {
+    if (!active && position === durations.open && !stamp) {
       closed = durations.open;
       return;
     }
@@ -169,14 +272,15 @@ const playback = (canvas: HTMLCanvasElement) => {
     const draw = () => {
       closed = position;
       if (position === durations.open) {
-        if (!working) {
+        if (!active) {
           ctx.clearRect(0, 0, side, side);
           stop();
         }
         return;
       }
       stamp ??= createOrbStamp();
-      paint(ctx, stamp, reduced ? 0 : time, position / durations.open);
+      const still = act === "waiting" ? heldTap : 0;
+      paint(ctx, stamp, act, reduced ? still : time, position / durations.open);
     };
     if (instant) {
       draw();
@@ -189,12 +293,12 @@ const playback = (canvas: HTMLCanvasElement) => {
       const dt = Math.max(0, now - (last ?? now));
       last = now;
       // Only the time beyond the turn belongs to the next stroke.
-      if (working) {
+      if (active) {
         time += Math.max(0, dt - position) / 1000;
       }
-      position = clamp(position + (working ? -dt : dt), 0, durations.open);
+      position = clamp(position + (active ? -dt : dt), 0, durations.open);
       draw();
-      if (position < durations.open || working) {
+      if (position < durations.open || active) {
         id = requestAnimationFrame(tick);
       }
     };
@@ -231,9 +335,8 @@ const playback = (canvas: HTMLCanvasElement) => {
   return { show, stop };
 };
 
-// The row says Working or Unread. Only its picture changes here.
-export const SidebarOrb = ({ state }: { state: "working" | "unread" }) => {
-  const working = state === "working";
+// The row says Working, Waiting for you or Unread. Only its picture changes here.
+export const SidebarOrb = ({ state }: { state: SidebarOrbState }) => {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof playback> | null>(null);
   const reduced = useReducedMotion();
@@ -246,8 +349,8 @@ export const SidebarOrb = ({ state }: { state: "working" | "unread" }) => {
     return mounted.stop;
   }, []);
   useLayoutEffect(() => {
-    scene.current?.show(working, reduced);
-  }, [working, reduced]);
+    scene.current?.show(state, reduced);
+  }, [state, reduced]);
   return (
     <span aria-hidden="true" {...stylex.props(styles.box)}>
       <span {...stylex.props(styles.dot)} />
@@ -257,16 +360,23 @@ export const SidebarOrb = ({ state }: { state: "working" | "unread" }) => {
         height={side}
         {...stylex.props(styles.canvas)}
       />
-      {working && (
+      {state !== "unread" && (
         <svg
           aria-hidden="true"
           width="18"
           height="18"
           {...stylex.props(styles.contrast)}
         >
-          <circle cx="9" cy="9" r="9" fill="CanvasText" />
+          {state === "working" ? (
+            <circle cx="9" cy="9" r="9" fill="CanvasText" />
+          ) : (
+            <>
+              <circle cx="7.5" cy="10.5" r="7.5" fill="CanvasText" />
+              <circle cx="15.5" cy="2.5" r="2.5" fill="CanvasText" />
+            </>
+          )}
           <path
-            d="M6 6.5v5M12 6.5v5"
+            d={state === "working" ? "M6 6.5v5M12 6.5v5" : "M5 8v5M10 8v5"}
             stroke="Canvas"
             strokeLinecap="round"
             strokeWidth="2"

@@ -9,17 +9,20 @@ import { toast } from "@grasp-os/ui/components/toast";
 import {
   ArchiveIcon,
   ArrowRightIcon,
-  HourglassIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
+import { size } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { SidebarOrb } from "../agents/orb/sidebar-orb.tsx";
 import { useOpenedAt } from "../current-page.ts";
@@ -39,6 +42,48 @@ import { usePinnedChatIds } from "./pinned-chats.ts";
 // moves up as core takes the question, its Working mark comes and goes
 // with its answer and its unread dot once that ends, here, in the
 // background or on another device, with nothing read again.
+
+const styles = stylex.create({
+  // Over the status's empty drawing, so it takes the room the Orb at work does.
+  waiting: {
+    display: "inline-flex",
+    marginInlineStart: `calc(-1 * ${size.iconSm})`,
+  },
+});
+
+// A row's status draws a still icon; the Orb moves, so it stands in its place.
+const drawnByTheOrb: IconData = [];
+
+/**
+ * The Orb of a chat that waits, in the place of its row's status mark: the
+ * row then names it, says it in its tooltip and gives it way to its actions
+ * as it does any status.
+ */
+const WaitingMark = () => {
+  const [place, setPlace] = useState<Element | null>(null);
+  return (
+    <>
+      <span
+        hidden
+        ref={(here) => {
+          setPlace(
+            here
+              ?.closest("li")
+              ?.querySelector("[data-slot=sidebar-row-status]") ?? null
+          );
+        }}
+      />
+      {place === null
+        ? null
+        : createPortal(
+            <span {...stylex.props(styles.waiting)}>
+              <SidebarOrb state="waiting" />
+            </span>,
+            place
+          )}
+    </>
+  );
+};
 
 /** How many recent chats the sidebar lists before showing "Show all". */
 const recentCount = 5;
@@ -171,13 +216,16 @@ export const useRecentChats = (
       // Its agent is still answering: the Working mark at the row's end.
       working: chat.running,
       renderActivity: (state) => <SidebarOrb state={state} />,
-      // Its answer waits on their OK of a change: an hourglass where
-      // the Working mark stands, named in the row's tooltip. Working comes
+      // Its answer waits on their OK of a change: the Orb taps the glass
+      // where the Working mark stands, named in the row's tooltip. Working comes
       // first, as in every list of chats (chat-window.tsx `RowEnd`); a chat
       // that waits is never unread (`ChatSummary.waiting`), and the row's
       // status takes the place of either mark besides.
       ...(chat.waiting && !chat.running
-        ? { status: { icon: HourglassIcon, label: t`Waiting for you` } }
+        ? {
+            status: { icon: drawnByTheOrb, label: t`Waiting for you` },
+            endAction: <WaitingMark />,
+          }
         : {}),
       // Answered while the person wasn't looking (chat/unread.ts): a dot,
       // never on the chat open in front of them, on its page or beside

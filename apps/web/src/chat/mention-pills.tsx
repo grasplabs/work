@@ -64,7 +64,11 @@ const styles = stylex.create({
     verticalAlign: "middle",
     height: `calc(${size.chip} - ${size.hairline})`,
     gap: space["1"],
-    paddingInlineStart: space["2"],
+    // Round at both ends in every browser, whatever their corners' shape.
+    borderRadius: radius.full,
+    cornerShape: "round",
+    // With the room an icon keeps round its own lines, as wide as the end's.
+    paddingInlineStart: `calc(${space["2"]} - ${space["1"]} / 2)`,
     paddingInlineEnd: space["2"],
     boxShadow: `inset 0 0 0 ${size.hairline} ${colors.border}`,
     backgroundColor: colors.card,
@@ -73,13 +77,8 @@ const styles = stylex.create({
     lineHeight: font.textXsLine,
     fontWeight: font.weightMedium,
   },
-  squircle: { borderRadius: radius.sm, cornerShape: radius.shape },
-  // Round at both ends in every browser, whatever their corners' shape.
-  pill: {
-    borderRadius: radius.full,
-    cornerShape: "round",
-    paddingInlineStart: space["1"],
-  },
+  // A face is as round as the end it stands in, so it sits closer to it.
+  face: { paddingInlineStart: space["1"] },
   app: {
     backgroundColor: colors.infoSubtle,
     boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.info} 24%, transparent)`,
@@ -257,7 +256,7 @@ const InlineMention = ({ mention }: { mention: ShownMention }) => {
       {...stylex.props(
         styles.inline,
         styles.chip,
-        kind === "person" || kind === "agent" ? styles.pill : styles.squircle,
+        (kind === "person" || kind === "agent") && styles.face,
         kind === "app" && styles.app,
         kind === "workflow" && styles.workflow
       )}

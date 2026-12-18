@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { AppWindowIcon, Icon, WorkflowIcon } from "@grasp-os/ui/lib/icons";
+import { radius } from "@grasp-os/ui/lib/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
 import { act } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,6 +17,10 @@ import { MentionRow, MentionText, partsOf } from "./mention-pills.tsx";
 import { mentionsOf, textOf, valueFor } from "./mentions.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const shapes = stylex.create({
+  round: { borderRadius: radius.full, cornerShape: "round" },
+});
 
 const ann = { kind: "person", id: "one", label: "Ann" } as const;
 
@@ -175,6 +181,25 @@ describe("mention pills", () => {
           ?.innerHTML
       ).toBe(render(<Icon icon={icon} />).firstElementChild?.innerHTML);
     }
+  });
+
+  it("rounds the ends of every kind of mention alike", () => {
+    const kinds = ["app", "workflow", "connector", "agent", "person"] as const;
+    const host = render(
+      <MentionText
+        mentions={kinds.map((kind) => ({ kind, id: kind, label: kind }))}
+        text={kinds.map((kind) => `@${kind}`).join(" ")}
+      />
+    );
+    // StyleX gives a declaration the same class wherever it is written.
+    const round = stylex.props(shapes.round).className?.split(" ") ?? [];
+    const chips = [...host.querySelectorAll('[data-slot="mention"]')];
+    expect(round).not.toHaveLength(0);
+    expect(
+      chips
+        .filter((chip) => round.every((each) => chip.classList.contains(each)))
+        .map((chip) => chip.getAttribute("title"))
+    ).toStrictEqual(kinds.map((kind) => `@${kind}`));
   });
 
   it("draws the recorded face of each agent even when names match", () => {
