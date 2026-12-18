@@ -169,7 +169,7 @@ const encoder = new TextEncoder();
 /**
  * The entities of an add as rows: the store's own entity for one named
  * `own` (own-entity.ts, made by the first), each known `id` (both checked
- * on the add as asked, `checkAsAsked`), else
+ * on the add as asked, `checkAsAsked`), a new one for one `apart`, else
  * the first holding one of its identifiers, or another entity of the add
  * with one of them, else, given no identifier, the one entity of its kind
  * holding one of its names by memories of exactly the add's readers
@@ -221,6 +221,9 @@ const entityRowsOf = (
       row = ownEntityRow(sql);
     } else if (entity.id !== undefined) {
       row = entityRowOf(sql, entity.id)?.row;
+    } else if (entity.apart === true) {
+      // New, by the add's own word (`NewEntity.apart`).
+      evidence = false;
     } else if (inAdd === undefined) {
       row =
         linkedBy(sql, entity.kind, entity.identifiers, readers) ??
@@ -338,7 +341,7 @@ const holdVersion = (
  * in the add as asked: every version a memory rests on, and the one it
  * marks extracted (`holdVersion`); every entity named as a person's own
  * (in their own store alone: never one a name or an identifier finds, and
- * never in the shared store) or by id (one of its kind the add may name,
+ * never in the shared store) or `apart` (their own store's alone) or by id (one of its kind the add may name,
  * refused in the words of an unknown one, as whether it exists is no
  * answer of the store's; the store's own entity, by its id, takes no name
  * or identifier either: no evidence may ever find it, own-entity.ts). Run
@@ -373,6 +376,11 @@ const checkAsAsked = (
     if (entity.own === true && shared) {
       throw refused(
         `entity ${index} names a person's own, which only their own store holds`
+      );
+    }
+    if (entity.apart === true && shared) {
+      throw refused(
+        `entity ${index} is apart, which only a person's own store makes`
       );
     }
     if (entity.own !== true && entity.id !== undefined) {

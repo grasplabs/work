@@ -3686,15 +3686,17 @@ describe("names that grow when folded", () => {
 describe("which memories a reader may still read", () => {
   // GRA-1864 threat 5: what a host checks before it sends again a memory
   // it once recalled.
-  it("answers, in the order asked and each once, the memories the reader may read, alike for one unknown, hidden or retired", async () => {
+  it("answers, in the order asked and each once, the memories the reader may read, alike for one unknown, hidden or retired, and about an entity one retired that its add linked there on evidence alone", async () => {
     const group = unique("group");
     const writer = unique("writer");
     const version = await addSource("Acme is active", audience(group));
+    const ref = { type: "ref", value: `acme:${crypto.randomUUID()}` } as const;
     const {
+      entities: { c: entity = "" },
       memories: [mine = "", sourced = ""],
     } = await remember(
       audience(group),
-      [customer()],
+      [customer({ identifiers: [ref] })],
       [
         fact({ kind: "writer", writer }, { statement: "Mine" }),
         fact(
@@ -3729,11 +3731,32 @@ describe("which memories a reader may still read", () => {
       memories: asked,
       reader,
     });
+    // Linked to it by its identifier: a recount still moves it, retired.
+    const {
+      memories: [linked = ""],
+    } = await remember(
+      audience(group),
+      [customer({ identifiers: [ref] })],
+      [fact({ kind: "writer", writer }, { statement: "Linked" })]
+    );
+    await shared().retireMemory({
+      memory: linked,
+      reader,
+      writer,
+      change: "retire linked",
+    });
+    const about = await readableIds(shared(), {
+      memories: [mine, linked, sourced],
+      reader,
+      about: entity,
+    });
 
-    expect({ before, left, retired }).toStrictEqual({
+    expect({ before, left, retired, about }).toStrictEqual({
       before: [sourced, mine],
       left: [],
       retired: [sourced],
+      // Its own word, retired, stays put whomever the entity is now.
+      about: [linked, sourced],
     });
   });
 

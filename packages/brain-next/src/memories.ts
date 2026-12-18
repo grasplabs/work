@@ -1010,7 +1010,12 @@ ORDER BY fact_first, about, attribute, side`,
  * or, with `?5`, those about that entity now, retired or not (a retired
  * memory stays history the reader may read: where it is, not whether it
  * is current), a seek by id each; with the entities each is about and
- * relates to now. Whether a newer memory ended one, or its time is over,
+ * relates to now. A retired one only where its add linked it on
+ * evidence, which a recount of links still moves (links.ts): one by its
+ * add's own word stays where it is for good while it holds no link, so
+ * it says nothing of whom the entity is now. Retiring the memory that
+ * made Anna's card with Jan's address leaves the card his, the memory
+ * on it. Whether a newer memory ended one, or its time is over,
  * is not asked: a memory once recalled stays as readable as a passage of
  * an older version does.
  */
@@ -1022,15 +1027,17 @@ CROSS JOIN memories AS m ON m.id = asked.value
 JOIN entities AS about ON about.row = m.entity
 LEFT JOIN entities AS object ON object.row = m.object
 WHERE m.learned_at <= ?4
-  AND (?5 IS NOT NULL OR m.retired_at IS NULL OR m.retired_at > ?4)
+  AND (m.retired_at IS NULL OR m.retired_at > ?4
+    OR (?5 IS NOT NULL AND m.entity_by_evidence = 1))
   AND (?5 IS NULL OR about.id = ?5)
   AND ${visibleSql("m")}`;
 
 /**
  * Of `memories`, those the reader may read now and their writer has not
  * retired (contract.ts `readableMemories`), or, with `about`, those about
- * that entity now, retired or not, in the order asked, each once, with
- * the entities each is on now.
+ * that entity now, retired or not where their add linked them on
+ * evidence, in the order asked, each once, with the entities each is on
+ * now.
  */
 export const readableMemories = (
   sql: SqlStorage,

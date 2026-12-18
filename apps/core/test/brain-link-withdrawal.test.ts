@@ -38,6 +38,16 @@ import { signedInApi } from "./sign-in.ts";
 // two were one, named the card it was on: by the memory it corrects, it
 // is named by that card no more, nor by hers (its card's other memories
 // may be his), yet stays theirs alone, and their Undo works.
+//
+// Ways a private card fails, first: one that stands for Jan no more takes
+// a later note on him, so it is never found on Jan, or is named his again
+// with what it held; a note on Jan reaches a card a correction of Anna's
+// made; the memory that made Anna's card with Jan's address, retired,
+// leaves her correction of it named Jan, or recalled when asked of him,
+// whichever document came first; a retry or an Undo by its card's id
+// lands on another card; another reader sees any of it. And a name its
+// writer took back (retired, its source removed) joins Anna and Beth
+// once the document that joined both to Jan is erased.
 
 const idp = mockIdp();
 
@@ -618,4 +628,283 @@ describe("a link withdrawn once its evidence is erased", () => {
       withheld: 2,
     });
   });
+});
+
+describe("a later note on Jan", () => {
+  it.each(["kept", "erased", "removed", "split"] as const)(
+    "is on a card that stands for him, found on him, once what a correction on his card corrected is %s, the card it made left theirs as it was",
+    async (mode) => {
+      const note = "Prefers afternoon calls";
+      const {
+        member,
+        outsider,
+        sales,
+        jan,
+        anna,
+        known,
+        procurement,
+        correct,
+        recalled,
+        split,
+      } = await joinedByMistake(note);
+      const doc = await sourceOf(sales, `${jan} prefers calls`);
+      const fact = await remember(
+        sales,
+        { id: known.entity },
+        {
+          statement: `${jan} prefers calls`,
+          basis: { kind: "source", ...doc.cited, quote: jan },
+        }
+      );
+      const right =
+        mode === "split" ? `${anna} leads purchasing` : "Prefers email";
+      const corrected = await correct(
+        known.entity,
+        mode === "split" ? procurement.memory : fact.memory,
+        right
+      );
+      if (mode === "erased") {
+        await eraseSource(env, {
+          source: { producer: "upload", id: doc.id },
+          readers: { kind: "team", teamId: sales },
+          reason: "deleted",
+        });
+      }
+      if (mode === "removed") {
+        await shared().removeSources({ sources: [doc.cited.source] });
+      }
+      if (mode === "split") {
+        await split();
+      }
+      await brainWorkedNow();
+      const adding = {
+        about: { store: "shared" as const, id: known.entity },
+        statement: note,
+        change: crypto.randomUUID(),
+      };
+      const saved = await member.api.brainMemories.remember(adding);
+      const again = await member.api.brainMemories.remember(adding);
+      const card = { store: "own" as const, id: saved?.entity ?? "" };
+      const made = { store: "own" as const, id: corrected.entity };
+      // Forgotten, and saved again by the page's Undo, by its card's id.
+      const forgot = await member.api.brainMemories.forget(saved?.memory ?? "");
+      const undone = await member.api.brainMemories.remember({
+        about: card,
+        statement: note,
+        change: crypto.randomUUID(),
+      });
+      const kept = mode === "kept";
+      expect({
+        apart: card.id !== made.id,
+        retried: again?.memory === saved?.memory,
+        undo: { forgot, kept: undone?.entity === card.id },
+        card: await listedAs(member.api, card),
+        made: await listedAs(member.api, made),
+        byJan: await recalled(jan),
+        byAnna: mode === "split" ? await recalled(anna) : [],
+        outsider: {
+          card: await listedAs(outsider.api, card),
+          made: await listedAs(outsider.api, made),
+        },
+      }).toStrictEqual({
+        apart: !kept,
+        retried: true,
+        undo: { forgot: "done", kept: true },
+        card: {
+          name: jan,
+          unreadable: false,
+          standsFor: known.entity,
+          preview: kept ? [note, right] : [note],
+        },
+        made: kept
+          ? {
+              name: jan,
+              unreadable: false,
+              standsFor: known.entity,
+              preview: [note, right],
+            }
+          : { name: null, unreadable: true, preview: [right] },
+        byJan: [note],
+        byAnna: [],
+        outsider: { card: null, made: null },
+      });
+    }
+  );
+});
+
+describe("a correction of the memory that made Anna's card", () => {
+  it.each(["kept", "Jan first", "Anna first"] as const)(
+    "is never named or recalled as Jan's once that memory, which gave her Jan's address, is retired: %s",
+    async (mode) => {
+      const member = await signedInApi(idp, "user");
+      const sales = await teamOf(member.userId);
+      const tag = crypto.randomUUID().slice(0, 8);
+      const anna = `Anna Bos ${tag}`;
+      const jan = `Jan Smit ${tag}`;
+      const identifiers = [
+        { type: "email" as const, value: `jan-${tag}@example.test` },
+      ];
+      const founder = await remember(
+        sales,
+        { names: [anna], identifiers },
+        {
+          statement: `${anna} works in Sales`,
+          basis: { kind: "writer", writer: "app:crm" },
+        }
+      );
+      for (const who of mode === "Anna first" ? [anna, jan] : [jan, anna]) {
+        const line = `${who} handles tasks`;
+        // oxlint-disable-next-line no-await-in-loop -- in the order named
+        const doc = await sourceOf(sales, line);
+        // oxlint-disable-next-line no-await-in-loop -- in the order named
+        const added = await remember(
+          sales,
+          { names: [who], identifiers: who === jan ? identifiers : [] },
+          {
+            statement: line,
+            basis: { kind: "source", ...doc.cited, quote: who },
+          }
+        );
+        expect(added.entity).toBe(founder.entity);
+      }
+      const right = "Works in Marketing";
+      const saved = await member.api.brainMemories.correct({
+        wrong: { store: "shared", ...founder },
+        right,
+        change: crypto.randomUUID(),
+      });
+      const card = { store: "own" as const, id: saved?.entity ?? "" };
+      const before = await listedAs(member.api, card);
+      if (mode !== "kept") {
+        await shared().retireMemory({
+          memory: founder.memory,
+          reader: { person: member.userId, groups: [`team:${sales}`] },
+          writer: "app:crm",
+          change: crypto.randomUUID(),
+        });
+      }
+      await brainWorkedNow();
+      const { pack } = await recallOwnedAs(env, member.userId, {
+        question: jan,
+        personal: true,
+        only: "memories",
+        budget: { tokens: 1800 },
+      });
+      const kept = mode === "kept";
+      expect({
+        before: before?.name,
+        after: await listedAs(member.api, card),
+        byJan: pack.memories.some(
+          ({ store, statement }) => store === "own" && statement === right
+        ),
+      }).toStrictEqual({
+        before: anna,
+        // Unnamed once retired: the card it is on may be his now.
+        after: kept
+          ? {
+              name: anna,
+              unreadable: false,
+              standsFor: founder.entity,
+              preview: [right],
+            }
+          : { name: null, unreadable: true, preview: [right] },
+        // Kept, her address is still the card's, which his document is on.
+        byJan: kept,
+      });
+    }
+  );
+});
+
+describe("a name its writer took back", () => {
+  it.each([
+    ["kept", "Anna first"],
+    ["kept", "Beth first"],
+    ["retired", "Anna first"],
+    ["retired", "Beth first"],
+    ["removed", "Anna first"],
+    ["removed", "Beth first"],
+  ] as const)(
+    "joins Anna and Beth only while it stands, once what joined both to Jan is erased: %s, %s",
+    async (mode, order) => {
+      const member = await signedInApi(idp, "user");
+      const sales = await teamOf(member.userId);
+      const tag = crypto.randomUUID().slice(0, 8);
+      const anna = `Anna Bos ${tag}`;
+      const beth = `Beth Vos ${tag}`;
+      const jan = `Jan Smit ${tag}`;
+      const identifiers = [
+        { type: "email" as const, value: `jan-${tag}@example.test` },
+      ];
+      const writer = { kind: "writer" as const, writer: "app:crm" };
+      const base = await remember(
+        sales,
+        { names: [jan], identifiers },
+        { statement: `${jan} handles reports`, basis: writer }
+      );
+      const bridge = await sourceOf(sales, `${anna} and ${beth}`);
+      await remember(
+        sales,
+        { names: [anna, beth], identifiers },
+        {
+          statement: "Bridging two names",
+          basis: { kind: "source", ...bridge.cited, quote: anna },
+        }
+      );
+      const aka = await sourceOf(sales, `${anna} aka ${beth}`);
+      const alias = await remember(
+        sales,
+        { names: [anna, beth] },
+        {
+          statement: "Also known as Beth",
+          basis:
+            mode === "removed"
+              ? { kind: "source", ...aka.cited, quote: anna }
+              : writer,
+        }
+      );
+      expect(alias.entity).toBe(base.entity);
+      for (const who of order === "Anna first" ? [anna, beth] : [beth, anna]) {
+        // oxlint-disable-next-line no-await-in-loop -- in the order named
+        const one = await remember(
+          sales,
+          { names: [who] },
+          { statement: `${who} handles tasks`, basis: writer }
+        );
+        expect(one.entity).toBe(base.entity);
+      }
+      if (mode === "retired") {
+        await shared().retireMemory({
+          memory: alias.memory,
+          reader: { person: member.userId, groups: [`team:${sales}`] },
+          writer: "app:crm",
+          change: crypto.randomUUID(),
+        });
+      }
+      if (mode === "removed") {
+        await shared().removeSources({ sources: [aka.cited.source] });
+      }
+      await eraseSource(env, {
+        source: { producer: "upload", id: bridge.id },
+        readers: { kind: "team", teamId: sales },
+        reason: "deleted",
+      });
+      await brainWorkedNow();
+      const ids = async (name: string) => {
+        const found = await searched(member.api, name);
+        return found
+          .filter(({ store }) => store === "shared")
+          .map(({ id }) => id);
+      };
+      const [byAnna, byBeth] = [await ids(anna), await ids(beth)];
+      expect({
+        joined: byAnna.some((id) => byBeth.includes(id)),
+        found: [byAnna.length, byBeth.length],
+        onJan: [...byAnna, ...byBeth].includes(base.entity),
+      }).toStrictEqual({
+        joined: mode === "kept",
+        found: [1, 1],
+        onJan: false,
+      });
+    }
+  );
 });

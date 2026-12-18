@@ -443,46 +443,117 @@ const heldBy = (
 };
 
 /**
+ * Joins each of `parted` (rows) to the set of least first row of those
+ * `targets` gives it, all read before any is joined: so joining one,
+ * which may lower its set's first row, never changes which another
+ * joins, whatever order they come in. One given none joins none.
+ */
+const attached = (
+  sets: ReturnType<typeof setsOf>,
+  targets: ReadonlyMap<number, readonly number[]>
+): void => {
+  const chosen = [...targets].flatMap(([row, rows]) =>
+    rows.length === 0
+      ? []
+      : [[row, Math.min(...rows.map((one) => sets.of(one)))] as const]
+  );
+  for (const [row, set] of chosen) {
+    sets.join(set, row);
+  }
+};
+
+/**
+ * Joins each of `parting` not in a set an identifier holds to the one
+ * set holding the names it was linked on (`holderOf`, read before any is
+ * joined), none when two hold them.
+ */
+const joinedToHolders = (
+  parting: ReadonlyMap<number, Unit>,
+  sets: ReturnType<typeof setsOf>,
+  holderOf: ReadonlyMap<string, number>,
+  naming: ReadonlyMap<string, readonly number[]>
+): void => {
+  const held = new Map<number, Set<number>>();
+  for (const [key, only] of holderOf) {
+    for (const row of naming.get(key) ?? []) {
+      if (
+        !sets.isMarked(row) &&
+        (parting.get(row)?.needs.includes(key) ?? false)
+      ) {
+        const holders = held.get(row) ?? new Set<number>();
+        holders.add(only);
+        held.set(row, holders);
+      }
+    }
+  }
+  for (const [row, holders] of held) {
+    const [only] = holders;
+    if (holders.size === 1 && only !== undefined) {
+      sets.join(only, row);
+    }
+  }
+};
+
+/**
+ * Of each name no set holds (`unheld`), joins those of `parting` that
+ * give it and are in no held set, and attaches each of them that gives
+ * nothing to one set alone (`attached`).
+ */
+const joinedUnheld = (
+  parting: ReadonlyMap<number, Unit>,
+  sets: ReturnType<typeof setsOf>,
+  unheld: readonly string[],
+  naming: ReadonlyMap<string, readonly number[]>
+): void => {
+  const unattached = new Map<number, number[]>();
+  for (const key of unheld) {
+    const alone = (naming.get(key) ?? []).filter((row) => !sets.isMarked(row));
+    const gives = (row: number) => parting.get(row)?.mention.gives === 1;
+    const one = alone.find(gives);
+    for (const row of one === undefined ? [] : alone) {
+      if (gives(row)) {
+        sets.join(one ?? row, row);
+      } else {
+        pushTo(unattached, row, one ?? row);
+      }
+    }
+  }
+  attached(sets, unattached);
+};
+
+/**
  * Joins those of `parting` linked on a name (`byName`, keyed) as
  * `partsOf` says, once identifiers joined `sets`: answers the names two
- * sets an identifier holds give, which join no one.
+ * sets an identifier holds give, which join no one. Which sets hold a
+ * name is read before any is joined to one, and a memory joins one set
+ * on its names, none when two hold them: so the order names come in
+ * never decides. Of a name no set holds, those that give it join one
+ * another, and one that gives nothing (retired, its source removed or
+ * narrowed away) attaches to one set alone (`attached`): a name its
+ * writer took back joins no two.
  */
 const joinedByName = (
   parting: ReadonlyMap<number, Unit>,
   sets: ReturnType<typeof setsOf>,
   byName: ReadonlySet<string>,
-  {
-    naming,
-    giving,
-  }: { naming: Map<string, number[]>; giving: Map<string, number[]> }
+  named: { naming: Map<string, number[]>; giving: Map<string, number[]> }
 ): Set<string> => {
   const ambiguous = new Set<string>();
+  const holderOf = new Map<string, number>();
   const unheld: string[] = [];
   for (const key of byName) {
-    const holders = heldBy(giving.get(key) ?? [], sets);
+    const holders = heldBy(named.giving.get(key) ?? [], sets);
     const [only] = holders;
     if (holders.size > 1) {
       ambiguous.add(key);
     } else if (only === undefined) {
       unheld.push(key);
     } else {
-      for (const row of naming.get(key) ?? []) {
-        if (
-          !sets.isMarked(row) &&
-          (parting.get(row)?.needs.includes(key) ?? false)
-        ) {
-          sets.join(only, row);
-        }
-      }
+      holderOf.set(key, only);
     }
   }
-  for (const key of unheld) {
-    const alone = (naming.get(key) ?? []).filter((row) => !sets.isMarked(row));
-    const one = alone.find((row) => parting.get(row)?.mention.gives === 1);
-    for (const row of one === undefined ? [] : alone) {
-      sets.join(one ?? row, row);
-    }
-  }
+  joinedToHolders(parting, sets, holderOf, named.naming);
+  joinedUnheld(parting, sets, unheld, named.naming);
   return ambiguous;
 };
 
@@ -496,10 +567,11 @@ const joinedByName = (
  * holds that gives it, where one alone does; where two do, with none (as
  * ambiguous as two entities holding the name, linking.ts `linkedByName`),
  * not even with others named so alone; where none does, with the others
- * no such set holds that name it. A name of one word joins no one, as at
- * an add. Each unit and each name read once, and two holders are enough:
- * never every set against every name. Answers too the names found
- * ambiguous.
+ * no such set holds that give it, and one that gives nothing with one of
+ * those sets alone (`joinedByName`). A name of one word joins no one, as
+ * at an add. Each unit and each name read once, and two holders are
+ * enough: never every set against every name, and no order decides.
+ * Answers too the names found ambiguous.
  */
 const partsOf = (parting: ReadonlyMap<number, Unit>) => {
   const sets = setsOf();
@@ -540,15 +612,17 @@ const partsOf = (parting: ReadonlyMap<number, Unit>) => {
       }
     }
   }
-  for (const [row, keys] of identifying) {
-    if (parting.get(row)?.mention.gives !== 1) {
-      const given = keys.flatMap((key) => giving.get(key)?.slice(0, 1) ?? []);
-      const roots = given.map((one) => sets.of(one));
-      if (roots.length > 0) {
-        sets.join(Math.min(...roots), row);
-      }
-    }
-  }
+  attached(
+    sets,
+    new Map(
+      [...identifying]
+        .filter(([row]) => parting.get(row)?.mention.gives !== 1)
+        .map(([row, keys]) => [
+          row,
+          keys.flatMap((key) => giving.get(key)?.slice(0, 1) ?? []),
+        ])
+    )
+  );
   return {
     of: sets.of,
     ambiguous: joinedByName(parting, sets, byName, { naming, giving }),

@@ -1,5 +1,4 @@
 import {
-  changeReused,
   entityIdSchema,
   entityKinds,
   erasedSource,
@@ -82,6 +81,9 @@ export const memoryChoices = {
  */
 const memoryAboutSchema = codeMemoryAboutSchema.extend({
   own: z.literal(true).optional(),
+  // A card of theirs apart from every other (brain-next `NewEntity.apart`):
+  // memory-changes.ts `ownAboutShared`.
+  apart: z.literal(true).optional(),
 });
 
 const rememberedSchema = z.strictObject({
@@ -293,10 +295,11 @@ export const entityNamesOf = async (
 
 /**
  * The exact identifier a person's own entity carries for the shared
- * entity it stands for (`correctAs`): one form, minted here alone, so
- * every correction of that shared entity links to the same entity of
- * theirs. Kept only in their own store, and never shown as one of the
- * entity's identifiers (`ownEntityAs` leaves it out).
+ * entity it stands for (`correctAs`): one form, minted here alone, by
+ * which their notes and corrections of that shared entity find the card
+ * of theirs that stands for it (memory-changes.ts `ownAboutShared`).
+ * Kept only in their own store, and never shown as one of the entity's
+ * identifiers (`ownEntityAs` leaves it out).
  */
 export const sharedEntityRefPrefix = "grasp:shared-entity:";
 
@@ -350,73 +353,9 @@ export const sharedMemoryOfRef = ({
     : { entity, memory };
 };
 
-/**
- * What a person's own add about the shared entity `shared` (its id and
- * kind) is about in their own store, as each try of one change may ask
- * it: the entity of theirs that stands for it (`sharedEntityRefOf`), by
- * its id, found by that identifier whatever of it they forgot (brain-next
- * contract.ts `EntitiesRequest.forgotten`), so each note and correction of
- * it is on that entity by their own word: a memory they forget joins
- * nothing (brain-next entities.ts `holdsSql`), yet nothing of the entity
- * parts when they do. Then, or else, by that identifier alone, as the
- * first try of a change that made the entity asked it: a retry of it is
- * asked so again (`rememberFirstOf`). With `more` (a correction's
- * `sharedMemoryRefOf`) too.
- */
-export const ownAboutShared = async (
-  own: Brain,
-  reader: Reader,
-  shared: { id: EntityId; kind: EntityKind },
-  more: readonly Identifier[] = []
-): Promise<Remembered["about"][]> => {
-  const ref = sharedEntityRefOf(shared.id);
-  let found: EntityId | undefined;
-  try {
-    const { entities } = await own.findEntities({
-      reader,
-      kind: shared.kind,
-      identifier: ref,
-      forgotten: true,
-      limit: 1,
-    });
-    found = entities[0]?.id;
-  } catch (error) {
-    throw erasedAs(error);
-  }
-  const identifiers = [ref, ...more];
-  const made = { kind: shared.kind, identifiers };
-  return found === undefined ? [made] : [{ ...made, id: found }, made];
-};
-
-/**
- * Saves `remembered` (`rememberAs`) about the first of `abouts`, or, when
- * the store holds its change with other content, the next: what an
- * earlier try of the change asked (`ownAboutShared`), which the store
- * answers with what it saved. Its refusal of the last, as `rememberAs`
- * throws it.
- */
-export const rememberFirstOf = async (
-  env: BrainEnv & ReaderEnv,
-  personId: string,
-  remembered: Omit<Remembered, "about">,
-  abouts: readonly Remembered["about"][]
-): Promise<RememberedMemory> => {
-  const [about, ...rest] = abouts;
-  if (about === undefined) {
-    throw new Error("Nothing to save the memory about");
-  }
-  try {
-    return await rememberAs(env, personId, { ...remembered, about });
-  } catch (error) {
-    if (
-      rest.length === 0 ||
-      !(error instanceof Error && error.message === changeReused)
-    ) {
-      throw error;
-    }
-  }
-  return await rememberFirstOf(env, personId, remembered, rest);
-};
+/** Whether `identifier` is one core gives a person's own card for what it stands for (`sharedEntityRefOf`, `sharedMemoryRefOf`). */
+export const isCoreRef = (identifier: Identifier): boolean =>
+  isSharedEntityRef(identifier) || sharedMemoryOfRef(identifier) !== undefined;
 
 /**
  * An entity of a person's own store, as they may read it: its kind, the
@@ -456,10 +395,7 @@ export const ownEntityAs = async (
     names,
     // What stands for a shared entity or memory is core's own link, not
     // one of it.
-    identifiers: identifiers.filter(
-      (each) =>
-        !isSharedEntityRef(each) && sharedMemoryOfRef(each) === undefined
-    ),
+    identifiers: identifiers.filter((each) => !isCoreRef(each)),
   };
 };
 

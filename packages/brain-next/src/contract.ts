@@ -2206,7 +2206,13 @@ export const nameSchema = memoryText(valueMaxLength).refine(
  * that mentions it, so each is visible only to those who can read such a
  * memory. Or the store's own entity (`own`, a `person` with no id, name
  * or identifier: "The store's own entity" below), made by the first add
- * that names it; the shared store refuses it.
+ * that names it; the shared store refuses it. Or, `apart`, a new entity
+ * whatever its names and identifiers would link it to, given them all:
+ * in a person's own store alone, where core's card standing for a shared
+ * entity is found by an identifier no other holds (core memories.ts
+ * `ownAboutShared`), and one card of theirs that holds it may stand for
+ * it no more; the shared store refuses it, as there an identifier's
+ * holder is the one entity an add links to.
  */
 export const newEntitySchema = z
   .strictObject({
@@ -2216,6 +2222,7 @@ export const newEntitySchema = z
     names: z.array(nameSchema).max(namesPerEntityMax).default([]),
     identifiers: z.array(identifierSchema).max(namesPerEntityMax).default([]),
     own: z.literal(true).optional(),
+    apart: z.literal(true).optional(),
   })
   .refine(
     ({ own, id, kind, names, identifiers }) =>
@@ -2228,6 +2235,11 @@ export const newEntitySchema = z
       message: "The own entity is a person named by nothing else",
       path: ["own"],
     }
+  )
+  .refine(
+    ({ apart, own, id }) =>
+      apart === undefined || (own === undefined && id === undefined),
+    { message: "An entity apart is a new one", path: ["apart"] }
   );
 export type NewEntity = z.input<typeof newEntitySchema>;
 
@@ -3783,8 +3795,11 @@ export interface Brain {
    * version the reader may no longer read, or was retired. One ended by a
    * newer memory of its lineage, or whose time is over, stays: as a
    * source's older version stays readable once a newer one is added.
-   * With `about`, one about another entity now is left out too. Each with
-   * the entities it is about and relates to now (`ReadableMemory`).
+   * With `about`, one about another entity now is left out too, and one
+   * retired is answered where it is about that entity and its add linked
+   * it on evidence, which a recount of links still moves: one by its own
+   * word stays put whomever the entity is now. Each with the entities it
+   * is about and relates to now (`ReadableMemory`).
    */
   readableMemories: (
     request: ReadableMemoriesRequest

@@ -167,7 +167,11 @@ export interface StoredEntity {
  * `reader` may see it: every shared memory a correction of it corrected
  * (memories.ts `sharedMemoryRefOf`), forgotten since or not, corrected
  * while it was about that entity, one they may read, about it now,
- * whether its writer retired it since or not (that moves it nowhere).
+ * whether its writer retired it since or not, unless it was the
+ * entity's by its add's own word: retired, that one stays where it is
+ * whomever the entity is now (brain-next `readableMemories`), so the
+ * memory that made Anna's card with Jan's address, retired, names her
+ * correction of it by Jan's never.
  * Once a recount of links parted one from it (brain-next links.ts), or
  * they may no longer read one, its own memories may be of two entities,
  * which nothing of them tells apart: it is named by neither, nor linked
