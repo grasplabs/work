@@ -53,7 +53,7 @@ import {
 } from "./brain-gaps.ts";
 import {
   addBrainRecords,
-  cameInOrder,
+  historiesByTeam,
   readBrainRecords,
   stepsOf,
 } from "./brain-records.ts";
@@ -798,7 +798,7 @@ const kickoffJoins = (
 
 /**
  * The onboarding's teams (the roster's, and the kickoff's) and the
- * records' own, each with its values as they came in (`cameInOrder`): the
+ * records' own, each with its values as they came in (`historiesByTeam`): the
  * records' when each was added, whichever id of a joined team it names
  * (`withSuccessors` read them as its successor), the roster's when it was
  * saved (`cameIn.roster`, or confirmed, as a member reads it) and the
@@ -830,19 +830,14 @@ const teamsOf = (
         value,
       }))
     );
-  // The records' first. A record and the roster or the kickoff never
-  // come in by one request, so they share an instant only when two clocks
-  // tie, which says nothing of which came last: the onboarding's counts
-  // then. The kickoff's count names no role, nor does the roster's as a
-  // member reads it.
-  const counts = [
-    ...records.teamCounts,
-    ...ofOnboarding((team) => team.counts),
-  ];
-  const stakeholders = [
-    ...records.stakeholders,
-    ...ofOnboarding((team) => team.stakeholders),
-  ];
+  const counts = historiesByTeam(
+    records.teamCounts,
+    ofOnboarding((team) => team.counts)
+  );
+  const stakeholders = historiesByTeam(
+    records.stakeholders,
+    ofOnboarding((team) => team.stakeholders)
+  );
   const joined = new Set(joins.values());
   // A team record never takes an onboarding team's id (`team-<id>`, an
   // `onb-` one): `brain.addRecords` refuses both.
@@ -853,8 +848,8 @@ const teamsOf = (
   ].map((team) => ({
     ...team,
     ...(joined.has(team.id) ? { sourceId: kickoffSourceId } : {}),
-    counts: cameInOrder(counts, team.id),
-    stakeholders: cameInOrder(stakeholders, team.id),
+    counts: counts.get(team.id) ?? [],
+    stakeholders: stakeholders.get(team.id) ?? [],
   }));
 };
 

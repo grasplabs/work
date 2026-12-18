@@ -32,6 +32,25 @@ const named = (
 };
 
 describe("who gave a source, as the company may read it", () => {
+  it("withholds a role when its count contradicts the team size or another count", () => {
+    const office = team("office", [["2026-10-14", 5]]);
+    const [count] = office.counts;
+    if (!count) {
+      throw new Error("Missing team count");
+    }
+    count.people = 4;
+    expect(named([office], ["office"], "Clerk")).toStrictEqual([
+      "office",
+      null,
+    ]);
+    count.people = 12;
+    count.roles?.push({ name: "Clerk", people: 2 });
+    expect(named([office], ["office"], "Clerk")).toStrictEqual([
+      "office",
+      null,
+    ]);
+  });
+
   it("places them in the source's first team, named by a role only where five or more of it hold it by its newest count, and nowhere their team is lost or absent", () => {
     const four = team("four", [["2026-10-14", 4]]);
     const five = team("five", [["2026-10-14", 5]]);

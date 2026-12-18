@@ -250,12 +250,14 @@ export const speakerOf = (
     .toSorted((a, b) => a.date.localeCompare(b.date))
     .at(-1);
   const who = source?.who;
-  const holders = newest?.roles?.find(({ name }) => name === who)?.people ?? 0;
-  return {
-    team,
-    role:
-      who !== undefined && who !== "" && holders >= minTeamShown ? who : null,
-  };
+  const counts = newest?.roles?.filter(({ name }) => name === who) ?? [];
+  const holders = counts[0]?.people ?? 0;
+  // A contradictory headcount cannot establish who may be named.
+  const safe =
+    holders >= minTeamShown &&
+    holders <= (newest?.people ?? holders) &&
+    counts.every(({ people }) => people === holders);
+  return { team, role: safe && who !== undefined && who !== "" ? who : null };
 };
 
 /** What a statement is about. */

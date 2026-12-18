@@ -535,7 +535,7 @@ const parsedBody = (body: string): unknown => {
 /**
  * A dated value of a team, by the team it is for, with when it came in
  * (ISO 8601): a record's `addedAt`, the roster's save, the kickoff's
- * transcript. Read only to order a team's values (`cameInOrder`), never
+ * transcript. Read only to order a team's values (`historiesByTeam`), never
  * served.
  */
 export interface ForTeam<T> {
@@ -693,24 +693,34 @@ const byDate = <T extends { date: string }>(values: T[]): T[] =>
   values.toSorted((a, b) => a.date.localeCompare(b.date));
 
 /**
- * The values of `values` for team `teamId` as the brain reads a team's
- * (the last one counts): oldest date first, and of one day the one that
- * came in last after the others, whichever of the records, the roster or
- * the kickoff it came in by. Of one instant, which only one batch of
- * records shares, in the order given: the order they were added.
+ * D1 position settles the order of records from the same day. Worker
+ * clocks can run ahead of one another, so use them only to place the
+ * roster and kickoff among the records, never to reorder two records.
+ * Once a record starts after an onboarding update, it and every record
+ * committed after it follow that update, even if a later commit started
+ * earlier. On a tie the onboarding value comes last. The stable date
+ * sort keeps this order within each day.
  */
-export const cameInOrder = <T extends { date: string }>(
-  values: readonly ForTeam<T>[],
-  teamId: string
-): T[] =>
-  values
-    .filter((each) => each.teamId === teamId)
-    .toSorted(
-      (a, b) =>
-        a.value.date.localeCompare(b.value.date) ||
-        Date.parse(a.at) - Date.parse(b.at)
-    )
-    .map(({ value }) => value);
+export const historiesByTeam = <T extends { date: string }>(
+  records: readonly ForTeam<T>[],
+  onboarding: readonly ForTeam<T>[]
+): Map<string, T[]> => {
+  const groups = Map.groupBy(records, (item) => item.teamId);
+  for (const item of onboarding) {
+    const group = groups.get(item.teamId) ?? [];
+    const later = group.findIndex(
+      (other) => other.value.date === item.value.date && other.at > item.at
+    );
+    group.splice(later === -1 ? group.length : later, 0, item);
+    groups.set(item.teamId, group);
+  }
+  return new Map(
+    [...groups].map(([id, group]) => [
+      id,
+      byDate(group.map(({ value }) => value)),
+    ])
+  );
+};
 
 /** The steps of a drawing, as a workflow's baseline. */
 export const stepsOf = ({ steps }: WorkflowDrawing): Step[] =>

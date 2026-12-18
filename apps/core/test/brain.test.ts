@@ -1491,6 +1491,13 @@ Anna (CEO): ${legal}, ${tax} and ${audit} each keep their own clerks.`
       lead(kickoffOf(tax), "Tax partner"),
       clerks(own(audit), 4),
     ]);
+    // Two writes can reach D1 in the opposite order to their start times.
+    // Give the first committed counts and leads a later worker clock.
+    await env.DB.prepare(
+      "UPDATE brain_records SET added_at = added_at + 60000 WHERE type IN ('teamCount', 'stakeholder') AND body LIKE ?"
+    )
+      .bind(`%${tag}%`)
+      .run();
     await admin.api.brain.addRecords([
       clerks(kickoffOf(legal), 4),
       lead(kickoffOf(legal), "General counsel"),
