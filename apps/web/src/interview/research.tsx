@@ -1,10 +1,5 @@
 import type { PersonaBrief } from "@grasp-os/shared/interview-lab";
 import type { InterviewParticipation } from "@grasp-os/shared/interview-links";
-import {
-  interviewLabHost,
-  legacyInterviewHost,
-  stages,
-} from "@grasp-os/shared/names";
 import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
@@ -170,20 +165,6 @@ const styles = stylex.create({
 });
 
 const privacyPath = "/privacy";
-
-/**
- * Where the research privacy page lives for this host. Legacy private-link
- * hosts (`interviews.*`) serve issued links only, so they point to their
- * stage's research site (`research.*`).
- */
-const privacyHref = (origin: string): string => {
-  const stage = stages.find(
-    (each) => origin === `https://${legacyInterviewHost(each)}`
-  );
-  return stage === undefined
-    ? privacyPath
-    : `https://${interviewLabHost(stage)}${privacyPath}`;
-};
 
 /** The optional, unticked choice to be recorded: separate from taking part. */
 const RecordChoice = ({
@@ -485,7 +466,6 @@ export const ResearchConsent = ({
 }) => {
   const { t } = useLingui();
   const date = formatDate(expiresAt);
-  const privacy = privacyHref(window.location.origin);
   const [record, setRecord] = useState(false);
   // Only a guided role is reviewed for how it was played (labNoticeFor).
   const persona = useResearch()?.persona;
@@ -504,7 +484,7 @@ export const ResearchConsent = ({
           recordingRequired={recordingRequired}
         />
         <ControlParagraph
-          privacy={privacy}
+          privacy={privacyPath}
           recordingRequired={recordingRequired}
         />
       </div>

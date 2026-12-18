@@ -25,7 +25,7 @@ import { ErrorText } from "../../web/src/error-text.tsx";
 import { formatDate, formatList, formatNumber } from "../../web/src/format.ts";
 import { useInterviewWords } from "../../web/src/interview/words.ts";
 import { useLoaded } from "./loaded.ts";
-import { anotherInterview } from "./routes.ts";
+import { interviewPath } from "./routes.ts";
 import { siteName } from "./site.tsx";
 import { variantWords } from "./words.ts";
 import type { WorkFact, WorkPart } from "./work-map.ts";
@@ -478,9 +478,7 @@ export const Report = ({
         </Text>
         {fictional ? (
           <Button variant="outline" asChild>
-            <a
-              href={anotherInterview(location.origin)}
-            >{t`Try another role`}</a>
+            <a href={interviewPath}>{t`Try another role`}</a>
           </Button>
         ) : null}
       </div>

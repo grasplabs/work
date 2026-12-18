@@ -112,15 +112,13 @@ export class InterviewStore {
   }
 
   /** Writes all of `record`, a new one last in the order issued. */
-  write(record: StudyInterview, seq?: number) {
+  write(record: StudyInterview) {
     const columns = columnsOf(record);
     this.#db
       .insert(interviews)
       .values({
         id: record.id,
-        seq:
-          seq ??
-          sql`(SELECT coalesce(max(${interviews.seq}), 0) + 1 FROM ${interviews})`,
+        seq: sql`(SELECT coalesce(max(${interviews.seq}), 0) + 1 FROM ${interviews})`,
         ...columns,
       })
       .onConflictDoUpdate({ target: interviews.id, set: columns })
