@@ -2,7 +2,8 @@
 // int8 test model: a batch comes back as one embedder alone would embed
 // it; a text the model fails on is that text's answer alone; what a call
 // deferred goes in the next call; and a call that breaks whole, or runs
-// out of time, gives nothing and blames no text.
+// out of time, gives nothing and blames no text, keeping what was embedded
+// before then; every call is told when the batch gives up.
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -102,6 +103,10 @@ describe("the bulk embedders", () => {
     const objects = calls
       .filter((call) => call.texts.includes(trapped))
       .map(({ object }) => object);
+    // Every call, including the retry on another object, shares one deadline.
+    expect([...new Set(calls.map(({ giveUpAt }) => giveUpAt))]).toStrictEqual([
+      expect.any(Number),
+    ]);
     expect({
       pooled,
       calls: objects.length,
@@ -114,6 +119,33 @@ describe("the bulk embedders", () => {
       },
       calls: 2,
       differ: true,
+    });
+  });
+
+  it("keeps what calls returned before one came too late, leaving that call's texts to try again", async () => {
+    await breakBulk("late");
+    const late = Array.from(
+      { length: 4 },
+      (_, index) => `Herinnering ${index}: ${poisonWord}`
+    );
+    calls.length = 0;
+
+    const pooled = await embedWithPool(env.BREAKABLE, [...texts, ...late], {
+      timeoutMs: 60_000,
+    });
+
+    expect({
+      pooled,
+      calls: calls.map((call) => call.texts.length),
+      deadlines: new Set(calls.map(({ giveUpAt }) => giveUpAt)).size,
+    }).toStrictEqual({
+      pooled: {
+        kind: "vectors",
+        model: await modelIdentity(int8Model),
+        results: [...(await alone()), null, null, null, null],
+      },
+      calls: [maxTextsPerCall, late.length],
+      deadlines: 1,
     });
   });
 
