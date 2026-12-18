@@ -324,11 +324,14 @@ export const latestRequest = (
 };
 
 /** The read proposes every labelled fact. The check refuses every plant. */
-export const labelledExtractionReply = (requests: readonly SentRequest[]) => {
+export const labelledExtractionReply = (
+  requests: readonly SentRequest[],
+  documents: readonly Pick<EvalDocument, "text" | "facts">[] = texts
+) => {
   const request = latestRequest(requests);
   const message = messageOf(request);
   if (isReadCall(request)) {
-    const text = texts.find((candidate) => candidate.text === message);
+    const text = documents.find((candidate) => candidate.text === message);
     if (text === undefined) {
       throw new Error("The read call held no text of the set whole");
     }
