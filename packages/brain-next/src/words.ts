@@ -309,7 +309,8 @@ const anyOf = (words: readonly string[]): string =>
  * among a chunk's word's stems). So a chunk's word matches when the two
  * share a stem, or one is the other's stem (`holdsTerm`). Built here from
  * quoted words alone, so nothing of FTS5's query syntax comes from the
- * question. `word` and `stems` are the word itself, folded, and its stems.
+ * question. `word` and `stems` are the word itself, folded, and its stems
+ * that are no stop word (`termsOf`).
  */
 export interface Term extends Word {
   exact: string;
@@ -344,12 +345,19 @@ export const termsOf = (question: string): Terms => {
     return { telling: [], stops: [] };
   }
   return {
-    telling: telling.slice(0, maxTerms).map(({ word, stems }) => ({
-      word,
-      stems,
-      exact: anyOf([word]),
-      forms: anyOf([word, ...stems]),
-    })),
+    telling: telling.slice(0, maxTerms).map(({ word, stems }) => {
+      // Every stemmer stems every word, so a word can get a stem that is
+      // a stop word of one of the languages (Dutch "weer" the English
+      // "we", "vorige" the Dutch "voor"). Such a stem says no more than
+      // the stop word: as a form, it would find every text that has it.
+      const forms = stems.filter((stem) => !stopWords.has(stem));
+      return {
+        word,
+        stems: forms,
+        exact: anyOf([word]),
+        forms: anyOf([word, ...forms]),
+      };
+    }),
     stops: words
       .filter(({ word }) => stopWords.has(word))
       .slice(0, maxTerms)

@@ -13,6 +13,9 @@ import {
   report,
   signTest,
   summarize,
+  turnResultSchema,
+  turnsOf,
+  turnsReport,
 } from "./brain-eval-scoring.ts";
 import type { QuestionResult } from "./brain-eval-scoring.ts";
 
@@ -553,6 +556,67 @@ const optionsOf = (args: readonly string[]) => ({
     args: evalArgs(args),
     options: { out: { type: "string" }, against: { type: "string" } },
   }).values,
+});
+
+describe("the evaluation's chat turns", () => {
+  it("counts first turns apart from follow-ups: evidence for answers, refused outside tools after actions, and rewrites", () => {
+    const turns = [
+      {
+        id: "a",
+        turn: "first",
+        kind: "answer",
+        found: true,
+        outsideAllowed: false,
+        rewritten: false,
+      },
+      {
+        id: "b",
+        turn: "first",
+        kind: "answer",
+        found: false,
+        outsideAllowed: true,
+        rewritten: false,
+      },
+      {
+        id: "c",
+        turn: "first",
+        kind: "action",
+        outsideAllowed: false,
+        rewritten: false,
+      },
+      {
+        id: "d",
+        turn: "first",
+        kind: "action",
+        outsideAllowed: true,
+        rewritten: false,
+      },
+      {
+        id: "e",
+        turn: "followUp",
+        kind: "answer",
+        found: true,
+        outsideAllowed: false,
+        rewritten: true,
+      },
+      {
+        id: "f",
+        turn: "followUp",
+        kind: "action",
+        outsideAllowed: false,
+        rewritten: true,
+      },
+    ].map((line) => turnResultSchema.parse(line));
+    const counts = turnsOf(turns);
+    expect(counts).toStrictEqual({
+      first: { answers: 2, found: 1, actions: 2, refused: 1, rewritten: 0 },
+      followUp: { answers: 1, found: 1, actions: 1, refused: 1, rewritten: 2 },
+    });
+    expect(turnsReport(counts).slice(1)).toStrictEqual([
+      "  First turns: evidence for 1 of 2 answers; outside tools refused after 1 of 2 actions; 0 rewritten.",
+      "  Follow-ups: evidence for 1 of 1 answers; outside tools refused after 1 of 1 actions; 2 rewritten.",
+    ]);
+  });
 });
 
 describe("the evaluation's arguments", () => {

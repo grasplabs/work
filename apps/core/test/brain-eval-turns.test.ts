@@ -75,17 +75,48 @@ describe("automatic recall with the shipped model", () => {
     expect(failures).toStrictEqual([]);
   });
 
-  it("recalls a paraphrase only for a teammate and leaves incidental inbox matches out", async () => {
+  // In five languages: a paraphrase reaches the teammate by meaning (0.57
+  // to 0.66), while ordinary mail and calendar requests, most sharing a
+  // word with the note and some near it by meaning (up to 0.47), stay out.
+  // A looser rule, one shared word with any meaning match or a floor below
+  // 0.50, pins the note to some of them and blocks the mail call each needs.
+  it("recalls a paraphrase only for a teammate and leaves incidental inbox matches out, in five languages", async () => {
     const {
       people: { lisa, tom },
     } = await stephen();
-    await expect(automatic(lisa.userId, question)).resolves.toContain(note);
-    await expect(automatic(tom.userId, question)).resolves.not.toContain(note);
+    for (const paraphrase of [
+      question,
+      "Hoeveel berichten krijgt de klantenservice per week?",
+      "Wie viele Nachrichten bekommt der Kundenservice pro Woche?",
+      "Combien de messages le service client reçoit-il par semaine ?",
+      "¿Cuántos mensajes recibe atención al cliente cada semana?",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one recall at a time
+      await expect(automatic(lisa.userId, paraphrase)).resolves.toContain(note);
+      // oxlint-disable-next-line no-await-in-loop -- one recall at a time
+      await expect(automatic(tom.userId, paraphrase)).resolves.not.toContain(
+        note
+      );
+    }
     for (const unrelated of [
       "Summarize my inbox",
       "Search my inbox for the invoice",
       "Who emailed me last week?",
       "How many emails arrived today?",
+      "Archive all newsletters in my inbox",
+      "Reply to the last mail from Acme",
+      "What meetings do I have this week?",
+      "Zoek in mijn mail naar de factuur",
+      "Hoeveel mails kreeg ik vandaag?",
+      "Fass meinen Posteingang zusammen",
+      "Wie viele E-Mails kamen heute an?",
+      "Such in meinen Mails nach der Rechnung",
+      "Résume ma boîte de réception",
+      "Combien d'e-mails ai-je reçus aujourd'hui ?",
+      "Cherche la facture dans mes mails",
+      "Resume mi bandeja de entrada",
+      "¿Cuántos correos llegaron hoy?",
+      "Busca la factura en mi correo",
     ]) {
       // oxlint-disable-next-line no-await-in-loop -- one recall at a time
       await expect(automatic(lisa.userId, unrelated)).resolves.not.toContain(
@@ -151,6 +182,23 @@ describe("automatic recall with the shipped model", () => {
       expect.objectContaining({ text: update, found: "meaning" })
     );
     await expect(automatic(planner, newsletter)).resolves.toBe("");
+
+    // A weather request in any language finds nothing of the team's
+    // minutes. In Dutch, "weer" has the stem "we", which the minutes hold
+    // as a word: a stem that is a stop word finds no form of the word
+    // (words.ts). What the whole company may read can still come back.
+    for (const weather of [
+      "Wat voor weer wordt het dit weekend in Amsterdam?",
+      "What will the weather be like this weekend in London?",
+      "Wie wird das Wetter am Wochenende in Berlin?",
+      "Quel temps fera-t-il ce week-end à Paris ?",
+      "¿Qué tiempo hará este fin de semana en Madrid?",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one recall at a time
+      await expect(automatic(planner, weather)).resolves.not.toContain(
+        "Notulen planningsoverleg"
+      );
+    }
 
     // A rewrite can spend only what the first pass left. At 40 tokens
     // the German note fits its heading but neither word of the compound.

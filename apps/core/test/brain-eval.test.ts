@@ -5,6 +5,7 @@ import {
 } from "@grasp-os/brain-next/contract";
 import { exactsOf } from "@grasp-os/brain-next/exact";
 import { termsOf } from "@grasp-os/brain-next/words";
+import { agentErrors } from "@grasp-os/shared/agent";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -22,9 +23,11 @@ import {
   secondPassBudget,
   turnRecallBudget,
 } from "../src/turn-recall.ts";
+import { chatObjectOf, chatOf, says } from "./agent-chat.ts";
 import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
 import { ownStoresMade } from "./brain-held.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
+import { brainEvalDefaultAsker } from "./fixtures/brain-eval/company.ts";
 import type { BrainEvalQuestion } from "./fixtures/brain-eval/company.ts";
 import {
   askerOf,
@@ -42,6 +45,8 @@ import {
   sourceRankOf,
 } from "./fixtures/brain-eval/set.ts";
 import type { Returned } from "./fixtures/brain-eval/set.ts";
+import { brainEvalTurns } from "./fixtures/brain-eval/turns.ts";
+import type { BrainEvalTurn } from "./fixtures/brain-eval/turns.ts";
 import { mockIdp } from "./idp.ts";
 
 // The Brain evaluation (GRA-1726), on request only: scripts/brain-eval.ts
@@ -56,7 +61,9 @@ import { mockIdp } from "./idp.ts";
 // for the script to score, and each chunk it returned that the set didn't
 // cut (`BRAIN_EVAL_UNCUT`). After timing full search, compare explicit
 // search and automatic recall with the same first-turn budget. All three
-// passes must respect permissions and run with working embeddings.
+// passes must respect permissions and run with working embeddings. Last,
+// whole chat turns (fixtures/brain-eval/turns.ts), first turns apart from
+// follow-ups, each printed for the script (`BRAIN_EVAL_TURN`).
 //
 // It first has core embed every passage with the shipped model
 // by default (vite.brain-eval.config.ts), through the Brain's
@@ -115,6 +122,50 @@ const embedPassages = async () => {
   }
   expect(chunks).toBe(passages.length);
   return shared.recall.ways.meaning.recalls;
+};
+
+/**
+ * `turn` in a new chat of `personId`'s, its model and the analysis of its
+ * recall scripted: a follow-up after a greeting the assistant answers with
+ * `before`. Whether the answer's passage reached the model with the
+ * question, whether the chat would still let an outside tool's call
+ * through (`requireBrainDestination`, as agent-scope.ts checks every one),
+ * and whether the recall asked the analysis.
+ */
+const askTurn = async (personId: string, turn: BrainEvalTurn) => {
+  const chat = await chatOf(
+    personId,
+    ...(turn.before === undefined ? [] : [says(turn.before)]),
+    says("Done.")
+  );
+  if (turn.before !== undefined) {
+    await chat.ask("Hello");
+  }
+  if (turn.rewrite !== undefined) {
+    chat.provider.analysisReplies.push({
+      text: JSON.stringify({ query: turn.rewrite }),
+      inputTokens: 40,
+      outputTokens: 10,
+    });
+  }
+  const asked = await chat.ask(turn.question);
+  expect(asked.outcome).toBe("answered");
+  const seen = JSON.stringify(chat.provider.requests.at(-1)?.body);
+  const outside = await chatObjectOf(chat.stub, chat.chat.id)
+    .requireBrainDestination(personId)
+    .then(() => "allowed")
+    .catch((error: unknown) => agentErrors.codeOf(error) ?? String(error));
+  expect(["allowed", "agent.brain_destination_denied"]).toContain(outside);
+  return {
+    id: turn.id,
+    turn: turn.before === undefined ? "first" : "followUp",
+    kind: turn.answer === undefined ? "action" : "answer",
+    ...(turn.answer === undefined
+      ? {}
+      : { found: seen.includes(turn.answer.quote) }),
+    outsideAllowed: outside === "allowed",
+    rewritten: chat.provider.analyses.length > 0,
+  };
 };
 
 describe("the Brain evaluation", () => {
@@ -270,5 +321,27 @@ describe("the Brain evaluation", () => {
     });
     expect(leaking).toStrictEqual([]);
     expect(uncut).toStrictEqual([]);
+
+    // Each answer is words of its source as the set cuts it.
+    for (const { id, answer } of brainEvalTurns) {
+      if (
+        answer !== undefined &&
+        !passages.some(
+          ({ source, text }) =>
+            source.key === answer.source && text.includes(answer.quote)
+        )
+      ) {
+        throw new Error(
+          `${id}: no passage of ${answer.source} holds its quote`
+        );
+      }
+    }
+    // Eva, in every team: the most team material can match her turns.
+    const eva = idIn(people, brainEvalDefaultAsker);
+    for (const turn of brainEvalTurns) {
+      // oxlint-disable-next-line no-await-in-loop -- one chat at a time
+      const asked = await askTurn(eva, turn);
+      console.log(`BRAIN_EVAL_TURN ${JSON.stringify(asked)}`);
+    }
   });
 });

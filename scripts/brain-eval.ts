@@ -2,8 +2,10 @@
  * The Brain evaluation (GRA-1726): how well recall finds the passage that
  * answers a question, per language, across languages, in the set written
  * in Dutch and in long documents, against plain text search over the same
- * passages, with a margin of error. Also how long each recall takes
- * and what evidence remains when limited to chat's first recall budget.
+ * passages, with a margin of error. Also how long each recall takes,
+ * what evidence remains when limited to chat's first recall budget, and,
+ * in whole chat turns, what first turns and follow-ups hand the model and
+ * whether an action can still reach an outside tool afterwards.
  * Outside the checks on each change: it is in no project the root runs,
  * so neither `vp test` nor CI runs it.
  *
@@ -45,6 +47,9 @@ import {
   resultBudget,
   runInfoSchema,
   summarize,
+  turnResultSchema,
+  turnsOf,
+  turnsReport,
 } from "./brain-eval-scoring.ts";
 
 const root = path.join(import.meta.dirname, "..");
@@ -131,6 +136,9 @@ const [tools] = linesAfter(output, "BRAIN_EVAL_TOOLS").map((line) =>
     .object({ cases: z.array(z.string()), failed: z.array(z.string()) })
     .parse(line)
 );
+const turns = linesAfter(output, "BRAIN_EVAL_TURN").map((line) =>
+  turnResultSchema.parse(line)
+);
 const uncut = linesAfter(output, "BRAIN_EVAL_UNCUT").map((line) =>
   uncutSchema.parse(line)
 );
@@ -178,7 +186,7 @@ const passed = ok && summary.leaks.length === 0 && uncut.length === 0;
 if (passed) {
   writeFileSync(
     file,
-    `${JSON.stringify({ ...run, summary, tools }, null, 2)}\n`
+    `${JSON.stringify({ ...run, summary, tools, turns }, null, 2)}\n`
   );
 }
 
@@ -192,6 +200,7 @@ const head = [
     : [
         `Scripted first-turn tool checks with embedded team notes: ${tools.failed.length} of ${tools.cases.length} failed.`,
       ]),
+  ...(turns.length === 0 ? [] : turnsReport(turnsOf(turns))),
   before === undefined
     ? "No earlier run to compare with."
     : `Compared with ${againstPath} (set ${before.identity.run.set}, ${before.identity.sha.slice(0, 8)}).`,
