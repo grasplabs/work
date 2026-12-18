@@ -615,10 +615,14 @@ const coreAnsweredGate = async (
   }
 ): Promise<FunctionRoles> => {
   requireAdmitted(admitted, by, release);
-  // The caller's own check last, after the roles are read (`rolesNow`).
-  const roles =
-    rolesAdmitted(admitted, release, stillAllowed) ??
-    (await rolesNow(env, by, release, stillAllowed));
+  let roles = rolesAdmitted(admitted, release, stillAllowed);
+  if (roles === undefined) {
+    // Check before reading standing/roles so a concurrent revocation or removal
+    // is caught by `rolesNow`, and again inside `rolesNow` after roles are read
+    // so a pause arriving during role resolution still stops the call.
+    await stillAllowed?.();
+    roles = await rolesNow(env, by, release, stillAllowed);
+  }
   if (Date.now() >= deadline) {
     throw functionErrors.create("function.deadline_exceeded");
   }

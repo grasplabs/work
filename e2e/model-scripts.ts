@@ -62,7 +62,7 @@ const readIn = (said: string, pattern: RegExp): string => {
 };
 
 /** The App a question is about, as the note beside it names it (core's agent.ts). */
-const ownApp = /workspace of the App .*? \((?<found>[^)\s]+)\): /u;
+const ownApp = /about the App .*? \((?<found>[^)\s]+)\): /u;
 
 /**
  * The agent says `text` and writes `files` into its draft of the App
@@ -109,10 +109,11 @@ const sharedTable = (
 const codeOf = withoutDefinition;
 
 /**
- * The workflow a chat's question was asked beside, as core's note on its
- * subject names it (core's agent.ts, the web's chat-subject.ts).
+ * The workflow a chat's question is about or asked beside, as core's note
+ * names it (core's agent.ts, the web's chat-subject.ts).
  */
-const besideWorkflow = /page of the workflow ".*?" \((?<found>[^)\s]+)\)/u;
+const besideWorkflow =
+  /(?:about|has) the workflow ".*?" \((?<found>[^)\s]+)\)/u;
 
 /** The App the agent plans for the contact list (`buildsApp`): its name. */
 export const appPlanned = "Sales contacts";
