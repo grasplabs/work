@@ -337,19 +337,15 @@ const say = async ({
   stored,
   requestId,
 }: Said): Promise<Response> => {
-  // Each audience has its own voices (platform-ai.ts).
+  // Each audience has its own speech settings (platform-ai.ts).
   const audience = asked.interview === undefined ? "onboarding" : "interview";
-  const speech = speechOf(audience);
   const model = speechModelOf(audience);
   // Stephen speaks as the agent does, in an interview and to the admin alike, its voice as its
   // dashboard sets it now (read from the agent); the voice fixed in code when it can't be read.
-  const agentVoice =
-    asked.speaker === "stephen"
-      ? await models(env).agentVoice(
-          `${platformAi.agent.provider}/${platformAi.agent.id}`
-        )
-      : undefined;
-  const voice = agentVoice ?? speech.voices[asked.speaker];
+  const agentVoice = await models(env).agentVoice(
+    `${platformAi.agent.provider}/${platformAi.agent.id}`
+  );
+  const voice = agentVoice ?? speechOf(audience).voice;
   // An interview's page reads its lines as a stream: a line is made
   // whole, then sent as that stream's one piece and its words.
   const streamed = asked.stream && audience === "interview";

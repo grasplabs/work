@@ -39,7 +39,7 @@ import { routed, signedInWithRole, unique, uniqueLetters } from "./sign-in.ts";
 // - A line said twice paid twice, or the voice running on past its budget.
 
 /** Stephen's voice in an interview: the agent's, by its ElevenLabs ID. */
-const { stephen } = platformAi.speech.voices;
+const stephen = platformAi.speech.voice;
 
 const dayMs = 24 * 60 * 60 * 1000;
 
@@ -372,6 +372,7 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
     ["a language the onboarding isn't held in", { language: "it" }],
     ["a speaker there isn't", { speaker: "adam" }],
     ["a retired voice", { speaker: "claire" }],
+    ["a retired sample voice", { speaker: "mark" }],
   ])("refuses a line with %s, sending nothing", async (_, change) => {
     const { link } = await opened();
     const text = newLine();
@@ -449,7 +450,7 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
     const text = newLine();
 
     const response = await speak(
-      { text, language: "en", speaker: "mark" },
+      { text, language: "en" },
       { cookie: session, "sec-fetch-site": "same-origin" }
     );
     const result = { status: response.status, body: await response.json() };
@@ -459,12 +460,12 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
       mime: "audio/mpeg",
       words: text.split(" ").map((word) => ({ text: word })),
     });
-    // An admin's onboarding is said with ElevenLabs, in its own voices.
+    // An admin's onboarding is said with ElevenLabs, in Stephen's voice.
     const carried = await carrying(text);
     expect(carried.map(({ host, path }) => ({ host, path }))).toStrictEqual([
       {
         host: "api.elevenlabs.io",
-        path: `/v1/text-to-speech/${platformAi.onboardingSpeech.voices.mark}/with-timestamps?enable_logging=false&output_format=mp3_44100_128`,
+        path: `/v1/text-to-speech/${platformAi.onboardingSpeech.voice}/with-timestamps?enable_logging=false&output_format=mp3_44100_128`,
       },
     ]);
     await expect(voiceCounted("reading")).resolves.toBeCloseTo(

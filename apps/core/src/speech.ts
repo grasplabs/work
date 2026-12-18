@@ -5,8 +5,8 @@ import type { SpeechCall } from "./models.ts";
 import { platformAi } from "./platform-ai.ts";
 
 // Speech synthesis as core implements it: Grasp's own speech feature,
-// ElevenLabs for an interview's lines and for the admin's onboarding, each
-// with its own voices (platform-ai.ts), through the model gateway
+// ElevenLabs for an interview's lines and for the admin's onboarding, both
+// in Stephen's voice (platform-ai.ts), through the model gateway
 // (models.ts), which judges every line by the deployment's rules, meters
 // and audits it, and reaches ElevenLabs, in the EU, through connect with
 // Grasp's own key. Without that key, every line is refused (`model.not_allowed`).
@@ -21,9 +21,9 @@ export type SpeechCaller = Omit<
 export type SpeechAudience = "interview" | "onboarding";
 
 /**
- * The speech model and voices a line to `audience` is said with: an
- * interview's in the voice of the agent that holds it live, so Stephen
- * sounds as one throughout.
+ * The speech model and voice a line to `audience` is said with: Stephen's,
+ * the voice of the agent that holds an interview live, so he sounds as one
+ * throughout.
  */
 export const speechOf = (audience: SpeechAudience = "interview") =>
   audience === "onboarding" ? platformAi.onboardingSpeech : platformAi.speech;

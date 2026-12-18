@@ -63,7 +63,7 @@ export const stillKept = async (
   (await keptLine(env, {
     text,
     spoken: text,
-    voice: speechOf(audience).voices.stephen,
+    voice: speechOf(audience).voice,
     model: speechModelOf(audience),
     language: "en",
   })) !== undefined;

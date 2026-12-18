@@ -525,7 +525,7 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
           {
             text,
             spoken: text,
-            voice: platformAi.speech.voices.stephen,
+            voice: platformAi.speech.voice,
             model: speechModelOf(),
             language: "en",
           },
@@ -563,7 +563,7 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
         {
           text,
           spoken: text,
-          voice: platformAi.speech.voices.stephen,
+          voice: platformAi.speech.voice,
           model: speechModelOf(),
           language: "en",
         },
@@ -697,7 +697,7 @@ describe("a line whose take-out fails", { timeout: 60_000 }, () => {
           {
             text,
             spoken: text,
-            voice: platformAi.speech.voices.stephen,
+            voice: platformAi.speech.voice,
             model: speechModelOf(),
             language: "en",
           },
