@@ -4885,10 +4885,7 @@ export const coreProbes = {
     await answer("a missing run among ordinary sources", async () => {
       const access = coreBrain.personalSourceAccess(env);
       return [
-        ...(await access.withheld(personId, [
-          `${access.prefix}missing`,
-          "upload:sample",
-        ])),
+        ...(await access.withheld(personId, ["run:missing", "upload:sample"])),
       ];
     }),
   ],

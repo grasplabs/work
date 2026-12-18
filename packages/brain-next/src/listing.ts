@@ -11,7 +11,7 @@ import type {
 } from "./contract.ts";
 import { syncFactKinds } from "./db/schema.ts";
 import { readAtOf } from "./read-at.ts";
-import { readableSql } from "./reader-sets.ts";
+import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 
 // Listings: which sources a reader may read, and which versions of one.
 // Each is one statement, the reader's sets of readers inside it, so
@@ -49,7 +49,7 @@ listed AS (
   WHERE source_versions.reader_set IN (SELECT reader_set FROM readable)
     AND source_versions.row NOT IN (SELECT version_row FROM erasing_versions)
     AND (?8 IS NULL OR current_versions.about_kind IN (?8, ?9))
-    AND (?10 IS NULL OR current_versions.source NOT IN (SELECT value FROM json_each(?10)))
+    AND (?10 IS NULL OR current_versions.source NOT IN (${withheldSourcesSql(10)}))
     AND EXISTS (
       SELECT 1 FROM json_each(?1) AS prefix
       WHERE substr(current_versions.source, 1, length(prefix.value)) = prefix.value

@@ -16,7 +16,14 @@ import {
   addSource,
   erasePerson,
   eraseSource,
+  listSourcesAs,
+  ownBrainExport,
+  ownBrainExportFile,
+  personalSourceAccess,
+  readableVersionsAs,
+  readSourceVersionAs,
   recallAs,
+  startOwnBrainExport,
 } from "../src/brain-next.ts";
 import { captureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
@@ -797,6 +804,8 @@ describe("what a chat's agent reads through a connection", setUpTime, () => {
 // after; the Brain holds the disconnect up; a failed erasure is never
 // tried again, or holds the drain up for good; a restore of an older copy
 // of the store brings one back; an export taken before still serves one;
+// a disconnected capture is still served before erasure or on a retry,
+// including one whose save raced the disconnect and old export parts;
 // someone else's disconnect erases what is not theirs; a reconnect sees
 // what was erased; the erasure is recorded more than once, or not at all.
 
@@ -999,17 +1008,7 @@ const ownExportOf = async (cookie: string) => {
   return own;
 };
 
-/** Starts `person`'s own export and lets their store write it: its id. */
-const ownExported = async (person: Person): Promise<string> => {
-  const started = await routed(brainOwnExportPath, {
-    method: "POST",
-    headers: {
-      cookie: person.session,
-      origin: clientOrigin,
-      "sec-fetch-site": "same-origin",
-    },
-  });
-  const { id } = z.object({ id: z.uuid() }).parse(await started.json());
+const finishOwnExport = async (person: Person) => {
   const store = inJurisdiction(env, env.BRAIN_STORE).getByName(
     `person:${person.userId}`
   );
@@ -1022,6 +1021,20 @@ const ownExported = async (person: Person): Promise<string> => {
     // oxlint-disable-next-line no-await-in-loop -- an alarm at a time
     await ownAlarmRun(store);
   }
+};
+
+/** Starts `person`'s own export and lets their store write it: its id. */
+const ownExported = async (person: Person): Promise<string> => {
+  const started = await routed(brainOwnExportPath, {
+    method: "POST",
+    headers: {
+      cookie: person.session,
+      origin: clientOrigin,
+      "sec-fetch-site": "same-origin",
+    },
+  });
+  const { id } = z.object({ id: z.uuid() }).parse(await started.json());
+  await finishOwnExport(person);
   return id;
 };
 
@@ -1149,7 +1162,42 @@ describe("a disconnected connection", setUpTime, () => {
     ).not.toContain(marker);
   });
 
-  it("answers the disconnect before its erasure runs, and a read landing meanwhile goes with the connection's captures", async () => {
+  it("retains captures during reauthentication and defers export decisions when Connect cannot answer", async () => {
+    const person = await signedInApi(idp, "user");
+    const { connectionId, mailbox } = await ownGmail(person);
+    const marker = markerOf();
+    const key = await capturedRead(
+      person.userId,
+      connectionId,
+      mailbox,
+      marker,
+      marker
+    );
+    await connectDb()
+      .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
+      .bind(connectionId)
+      .run();
+    const after = await recalledKeys(person.userId, marker);
+    const unavailable = personalSourceAccess({
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, method): unknown =>
+          method === "connectionOwners"
+            ? outOfReach
+            : Reflect.get(target, method),
+      }),
+    });
+    const keys = [key, "upload:note"];
+    expect(after.has(key)).toBeTruthy();
+    await expect(
+      unavailable.withheld(person.userId, keys)
+    ).resolves.toStrictEqual(new Set([key]));
+    await expect(
+      unavailable.withheld(person.userId, keys, "retry")
+    ).rejects.toThrow("Out of reach");
+  });
+
+  it("stops serving captures when disconnect answers, including a late read, before erasure runs", async () => {
     const person = await signedInApi(idp, "user");
     const marker = markerOf();
     const { connectionId, mailbox } = await ownGmail(person);
@@ -1160,6 +1208,44 @@ describe("a disconnected connection", setUpTime, () => {
       `quote-${marker}`,
       `Quote ${marker}`
     );
+    const pin = {
+      source: {
+        producer: "capture" as const,
+        id: first.slice("capture:".length),
+      },
+      version: 1,
+    };
+    const visible = async () => {
+      const { sources } = await listSourcesAs(env, person.userId);
+      const pins = await readableVersionsAs(env, person.userId, [pin]);
+      return {
+        listed: sources.some(({ source }) => source.id === pin.source.id),
+        version: (await readSourceVersionAs(env, person.userId, pin)) !== null,
+        pinned: pins.length === 1,
+      };
+    };
+    await expect(visible()).resolves.toStrictEqual({
+      listed: true,
+      version: true,
+      pinned: true,
+    });
+    const exportedFiles = async (id: string) => {
+      const status = await ownBrainExport(env, person.userId);
+      return await Promise.all(
+        (status?.files ?? []).map(async (file) => ({
+          file,
+          text: await ownBrainExportFile(env, person.userId, { id, file }),
+        }))
+      );
+    };
+    const id = await ownExported(person);
+    const files = await exportedFiles(id);
+    const part = files.find(
+      ({ text }) => text !== null && text.includes(marker)
+    );
+    if (part === undefined) {
+      throw new Error("Missing capture in the connected owner's export");
+    }
     const held = ownHeld(person.userId, "eraseSource");
     const { core } = await openRpc(person.session, { coreEnv: held.withEnv });
 
@@ -1177,17 +1263,44 @@ describe("a disconnected connection", setUpTime, () => {
       `Order ${marker}`
     );
     const meanwhile = await recalledKeys(person.userId, marker);
+    const during = await visible();
+    const download = await ownBrainExportFile(env, person.userId, {
+      id,
+      file: part.file,
+    });
+    const note = markerOf();
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: note,
+      readers: { kind: "owner", personId: person.userId },
+    });
+    const fresh = await startOwnBrainExport(env, person.userId);
+    await finishOwnExport(person);
+    const written = await exportedFiles(fresh.id);
     held.release();
     await erasedSoon(person.userId, [first, second]);
     const after = await recalledKeys(person.userId, marker);
 
     expect({
       disconnected,
+      during,
+      download,
+      exported: written.some(
+        ({ text }) => text !== null && text.includes(note)
+      ),
+      leaked: written.some(
+        ({ text }) => text === null || text.includes(marker)
+      ),
       meanwhile: [first, second].map((key) => meanwhile.has(key)),
       after: [first, second].map((key) => after.has(key)),
     }).toStrictEqual({
       disconnected: "ok",
-      meanwhile: [true, true],
+      during: { listed: false, version: false, pinned: false },
+      download: null,
+      exported: true,
+      leaked: false,
+      meanwhile: [false, false],
       after: [false, false],
     });
   });
@@ -1245,9 +1358,9 @@ describe("a disconnected connection", setUpTime, () => {
     }).toStrictEqual({
       disconnected: "ok",
       connected: false,
-      meanwhile: [true, true],
+      meanwhile: [false, false],
       logged: { stopped: 1, erased: 0 },
-      kept: [true, true],
+      kept: [false, false],
       after: [false, false],
       states: ["erased", "erased"],
       erased: [
@@ -1379,7 +1492,7 @@ describe("a disconnected connection", setUpTime, () => {
         ],
         inOrder: true,
         left: heldStop.map(({ id }) => id),
-        heldFound: true,
+        heldFound: false,
       },
       heldStops: 1,
       after: [

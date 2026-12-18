@@ -30,11 +30,14 @@ const add = async (source: string, text: string) =>
 const withdraw = async () => {
   await runInDurableObject(store(), (instance) => {
     Reflect.set(instance, "personalAccess", {
-      prefix: "run:",
+      prefixes: [{ prefix: "run:" }, { prefix: "capture:", grouped: true }],
       withheld: async (_person: string, sources: Iterable<string>) => {
         await Promise.resolve();
         return new Set(
-          [...sources].filter((source) => source.startsWith("run:hidden"))
+          [...sources].filter(
+            (source) =>
+              source.startsWith("run:hidden") || source === "capture:hidden/"
+          )
         );
       },
     });
@@ -121,16 +124,17 @@ describe("recall after a personal source loses access", () => {
   });
 
   it("fills a page with readable sources and reports only readable continuations", async () => {
-    await add("run:visible", "A visible answer");
+    await add("capture:hidden2/item", "A visible answer");
+    await add("capture:hidden/item", "Another lost answer");
     await add("run:hidden", "An answer the reader lost");
     await withdraw();
     const page = await store().listSources({
       reader,
-      prefixes: ["run:"],
+      prefixes: ["run:", "capture:"],
       limit: 1,
     });
     expect(page.sources.map(({ source }) => source)).toStrictEqual([
-      "run:visible",
+      "capture:hidden2/item",
     ]);
     expect(page.more).toBeFalsy();
   });
@@ -153,7 +157,7 @@ describe("recall after a personal source loses access", () => {
     });
 
     await add(
-      "run:hidden",
+      "capture:hidden/one",
       passages(`the zebras of ${match}`, exactCandidatesMax + 1)
     );
     await add("run:hidden-stops", passages("the rest of", recallLimit));
@@ -182,7 +186,7 @@ describe("recall after a personal source loses access", () => {
     // All withheld codes are closer by Hamming distance. Either the block
     // or the tail alone would take every place away from both visible codes.
     await put("run:packed", 1, [1, 0.5]);
-    await put("run:hidden", blockSize - 1 + rescoreCandidates, [1, 0]);
+    await put("capture:hidden/two", blockSize - 1 + rescoreCandidates, [1, 0]);
     await put("tail", 1, [1, 1]);
     const vector = [1, 0];
     const request = {
@@ -194,8 +198,8 @@ describe("recall after a personal source loses access", () => {
     const search = { reader, model: name, vector, limit: 2 };
     const unfiltered = await store().searchVectors(search);
     expect(unfiltered.chunks.map(({ source }) => source)).toStrictEqual([
-      "run:hidden",
-      "run:hidden",
+      "capture:hidden/two",
+      "capture:hidden/two",
     ]);
 
     await withdraw();
