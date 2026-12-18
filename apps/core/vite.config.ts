@@ -546,9 +546,6 @@ export default {
       ...pageTests,
       // With the sandbox supervisor bound: vite.on-prem.config.ts.
       "test/on-prem/**",
-      // How fast the Brain's store scans vector codes, on request only:
-      // vite.brain-vectors.config.ts.
-      "test/brain-next-vector-timings.test.ts",
       // The Brain evaluation, on request only: vite.brain-eval.config.ts.
       "test/brain-eval.test.ts",
       "test/brain-eval-turns.test.ts",

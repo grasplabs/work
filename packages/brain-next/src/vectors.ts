@@ -61,7 +61,7 @@ import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 //
 // Everything runs in TypeScript over typed arrays: measured in workerd,
 // it scans far beyond what one store holds within the spike's numbers
-// (test/brain-next-vector-timings.test.ts in core), so no WebAssembly.
+// (test/brain-next-scale.test.ts in core), so no WebAssembly.
 
 /** Codes in a packed block. */
 export const blockSize = 1024;
