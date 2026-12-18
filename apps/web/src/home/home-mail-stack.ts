@@ -36,11 +36,13 @@ import { useAddressChange } from "./use-address-change.ts";
 // shown stays so while Home reads again, and what the person wrote on a mail
 // stays with it while they look at another.
 //
-// Home also knows what was prepared for each mail. The first few are
-// prepared as it opens; after that the one shown and the one after it, in
-// one call, once the person moves on. Nobody asked for those, so core stops
-// preparing them once Home spent its share of the day (`paused`); the card
-// then offers to, and that press is always met.
+// Home also knows what was prepared for each mail, and prepares every one
+// that isn't yet, so each is ready to read by the time the person gets to
+// it: a few in one call, the one shown and the one after it first, then the
+// next few until none is left. Nobody asked for those, so core stops
+// preparing them once Home spent its share of the day (`paused`). Home then
+// asks for no more, but tries again for a mail the person opens; its card
+// offers to prepare it as well, and that press is always met.
 
 /** A mail that needs the person, as one of Home's items. */
 export interface MailItem extends HomeItem {
@@ -283,16 +285,12 @@ const useShown = (
   chosen: string | undefined
 ) => {
   const [at, setAt] = useState(chosen);
-  const [moved, setMoved] = useState(false);
   const order = cards.map(({ id }) => id);
   const [last, setLast] = useState<readonly string[]>(order);
   const current = order.includes(at ?? "")
     ? at
     : (following(last, open, at)?.id ?? order[0]);
   if (current !== at) {
-    if (last.includes(at ?? "")) {
-      setMoved(true);
-    }
     setAt(current);
   }
   if (order.join(" ") !== last.join(" ")) {
@@ -300,14 +298,9 @@ const useShown = (
   }
   return {
     current,
-    /** Whether the person went on from the first one shown. */
-    moved,
     order,
     show: (id: string) => {
       setAt(id);
-      if (id !== at) {
-        setMoved(true);
-      }
     },
   };
 };
@@ -332,7 +325,7 @@ const useReview = ({
   works: Readonly<Record<string, MailWork>>;
   chosen: string | undefined;
 }) => {
-  const { current, moved, order, show } = useShown(cards, open, chosen);
+  const { current, order, show } = useShown(cards, open, chosen);
   const [single, setSingle] = useState<string>();
   const [entered, setEntered] = useState(false);
   const [folds, setFolds] = useState<Folds>({ open: {} });
@@ -399,7 +392,6 @@ const useReview = ({
     members,
     waiting,
     grouped,
-    moved,
     landing,
     show,
     isOpen: (id: string) => folds.open[id] === true,
@@ -493,7 +485,6 @@ export const useMailStack = ({
   const asking = useRef(new Set<string>());
   const rechecks = useRef(new Set<number>());
   const mounted = useRef(false);
-  const preparedAheadFor = useRef<string | undefined>(undefined);
   const mails = cards.filter((item) => isMail(item));
   const openCards = cards.filter(({ id }) => !outcomes.has(id));
   const open = mails.filter(({ id }) => !outcomes.has(id));
@@ -513,7 +504,6 @@ export const useMailStack = ({
     members,
     waiting,
     grouped,
-    moved,
     landing,
     pick,
     show,
@@ -532,12 +522,17 @@ export const useMailStack = ({
     works,
     chosen,
   });
-  // The bundle is one stop, at its first draft that waits.
-  const stops = open.filter(
-    (item) => !members.includes(item) || item === waiting[0]
-  );
-  const stop = grouped ? waiting[0] : shown;
-  const index = stop === undefined ? -1 : stops.indexOf(stop);
+  // What the day's share was spent for may be prepared by now (a call costs
+  // less than was kept free for it, and the next day has its own share), so
+  // a mail gone to is tried again, once each time.
+  const shownKey = shown === undefined ? undefined : keyOf(shown);
+  const [openedKey, setOpenedKey] = useState(shownKey);
+  if (shownKey !== openedKey) {
+    setOpenedKey(shownKey);
+    if (shownKey !== undefined && asks[shownKey]?.state === "paused") {
+      setAsks({ ...asks, [shownKey]: { state: "again" } });
+    }
+  }
 
   /** Where preparing `item` stands; what was never asked for, or is asked again, is on its way. */
   const preparingOf = (item: MailItem): Preparing => {
@@ -568,16 +563,23 @@ export const useMailStack = ({
     for (const item of items) {
       asking.current.delete(keyOf(item));
     }
-    const say = (what: (item: MailItem) => Asked) => {
+    const say = (what: (item: MailItem) => Asked, resumes = false) => {
       setAsks((was) => ({
-        ...was,
+        // There is room again: those left for want of it take their turn.
+        ...(resumes
+          ? Object.fromEntries(
+              Object.entries(was).filter(([, each]) => each?.state !== "paused")
+            )
+          : was),
         ...Object.fromEntries(items.map((item) => [keyOf(item), what(item)])),
       }));
     };
     if ("reason" in answer) {
       const { reason } = answer;
-      // What nobody asked for fails quietly: the card offers to try.
-      say(() => (ahead ? { state: "left" } : { state: "failed", reason }));
+      // What nobody asked for fails quietly: one that failed beside others
+      // is tried on its own, and then the card offers to try.
+      const quiet: Asked = { state: items.length > 1 ? "again" : "left" };
+      say(() => (ahead ? quiet : { state: "failed", reason }));
       return;
     }
     const { cards: answered } = answer;
@@ -590,7 +592,10 @@ export const useMailStack = ({
         })
       ),
     }));
-    say(({ id }) => askedOf(answered[id], items.length === 1));
+    say(
+      ({ id }) => askedOf(answered[id], items.length === 1),
+      ahead && items.some(({ id }) => answered[id]?.status === "ready")
+    );
     // Another run prepares these: they are looked at again until it is done.
     const elsewhere = items.filter(
       ({ id }) => answered[id]?.status === "preparing"
@@ -618,39 +623,34 @@ export const useMailStack = ({
   }, [rechecks, mounted]);
 
   useEffect(() => {
-    // Beside what is no mail, or what a mail left, the next one is got ready.
-    const front = shown ?? coming;
-    if (!canPrepare || front === undefined) {
+    if (!canPrepare) {
       return;
     }
-    if (
-      front === shown &&
-      preparedOf(front) === null &&
-      asks[keyOf(front)]?.state === "again"
-    ) {
-      void ask([front], true);
+    const isAt = (item: MailItem, state: "again" | "fresh") =>
+      preparedOf(item) === null &&
+      !asking.current.has(keyOf(item)) &&
+      (asks[keyOf(item)]?.state ?? "fresh") === state;
+    // What is shown waits for no other.
+    if (shown !== undefined && isAt(shown, "again")) {
+      void ask([shown], true);
+      return;
     }
-    // When the next stop joins the bundle, don't chain into the rest of the inbox.
-    const key = keyOf(front);
+    const spent = open.some((item) => asks[keyOf(item)]?.state === "paused");
+    if (asking.current.size > 0 || spent) {
+      if (shown !== undefined && isAt(shown, "fresh")) {
+        void ask([shown], true);
+      }
+      return;
+    }
+    const first = [shown, coming].filter((item) => item !== undefined);
+    const turns = [...new Set([...first, ...open])];
+    const fresh = turns.filter((item) => isAt(item, "fresh"));
     const next =
-      front !== shown || preparedAheadFor.current === key
-        ? undefined
-        : stops[index + 1];
-    if (moved && front === shown) {
-      preparedAheadFor.current = key;
-    }
-    const ahead = (
-      moved
-        ? [front, ...(next === undefined ? [] : [next])]
-        : [front, ...open.filter((item) => item !== front)].slice(
-            0,
-            homeBriefLimits.maxPrepared
-          )
-    ).filter(
-      (item) => preparedOf(item) === null && asks[keyOf(item)] === undefined
-    );
-    if (ahead.length > 0) {
-      void ask(ahead, true);
+      fresh.length > 0
+        ? fresh.slice(0, homeBriefLimits.maxPrepared)
+        : turns.filter((item) => isAt(item, "again")).slice(0, 1);
+    if (next.length > 0) {
+      void ask(next, true);
     }
   });
 

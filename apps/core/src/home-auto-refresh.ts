@@ -72,9 +72,10 @@ const checkAutoBriefErasure = async (
 };
 
 /**
- * Prepares the first cards of the brief just kept, in one call, so Home
- * opens on replies ready to read. Never fails the refresh: a card not
- * prepared is prepared once the person opens it.
+ * Prepares the first cards of the brief just kept that aren't yet, in one
+ * call, so Home opens on replies ready to read, and a mail that just came
+ * gets its turn wherever it stands. Never fails the refresh: Home prepares
+ * the rest once the person opens it.
  */
 const prepareFirst = async (
   env: Env,
@@ -86,8 +87,8 @@ const prepareFirst = async (
       env,
       personalWorkspaceId(person.userId)
     ).homeBriefForFeed(person.userId);
-    const cards = entries.flatMap(({ id, entry }) =>
-      entry.kind === "reply"
+    const cards = entries.flatMap(({ id, entry, prepared }) =>
+      entry.kind === "reply" && prepared === null
         ? [{ itemId: id, at: Date.parse(entry.at ?? entry.latestAt) }]
         : []
     );

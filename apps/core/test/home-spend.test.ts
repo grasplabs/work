@@ -21,9 +21,10 @@ import { storeHomeSkills } from "./stored-skills.ts";
 
 // What a person's Home spends on a working day (home-spend.ts), each call
 // costing what one of that size does at list price (home-mail-harness.ts).
-// The ways it can fail: a day of mail takes Home past its cent; the bound
-// is kept by refreshing hardly at all; or a company on a dearer model gets
-// a Home that overspends, or one the person can't make themself.
+// The ways it can fail: a usual day of mail runs out of its share, so mails
+// wait with no reply ready; Home goes on by itself past its share; or a
+// company on a dearer model gets a Home that overspends, or one the person
+// can't make themself.
 
 const idp = mockIdp();
 
@@ -41,26 +42,29 @@ const mailAt = (later: number) => ({
   ago: -later * 30,
 });
 
+/** Every mail waits for a reply, and gets one. */
+const answersAll: Parameters<typeof homeModel>[0] = {
+  triage: (asked) => ({
+    cards: [...new Set(asked.match(/(?<="id":")t\d+(?=")/gu))].map((id) =>
+      triaged(id)
+    ),
+  }),
+  draft: (asked) =>
+    Object.fromEntries(
+      [...new Set(asked.match(/(?<="cardId":")c\d+(?=")/gu))].map((id) => [
+        id,
+        drafted("Hi,\n\nConfirmed.\n\nSam"),
+      ])
+    ),
+};
+
 describe("what Home spends in a day", slow, () => {
   beforeAll(async () => {
     await storeHomeSkills();
   });
 
-  it("stays within a cent over a day of mail every half hour, keeps refreshing and preparing through a good part of it, and then still prepares what the person asks for", async () => {
-    const model = await homeModel({
-      triage: (asked) => ({
-        cards: [...new Set(asked.match(/(?<="id":")t\d+(?=")/gu))].map((id) =>
-          triaged(id)
-        ),
-      }),
-      draft: (asked) =>
-        Object.fromEntries(
-          [...new Set(asked.match(/(?<="cardId":")c\d+(?=")/gu))].map((id) => [
-            id,
-            drafted("Hi,\n\nConfirmed.\n\nSam"),
-          ])
-        ),
-    });
+  it("has a reply ready for every mail of a day with one each half hour, and past its share makes only what the person asks for", async () => {
+    await homeModel(answersAll);
     const began = new Date("2027-03-10T07:00:00Z");
     const person = await signedInApi(idp, "user");
     const me = await person.api.whoami();
@@ -82,46 +86,94 @@ describe("what Home spends in a day", slow, () => {
       }
     );
     const refreshed: string[] = [];
-    const spent: number[] = [];
-    let now = began;
-    for (let later = 1; later <= 20; later += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- the day goes on
+    const arrives = async (later: number) => {
       await gmail.receive(mailAt(later));
-      now = new Date(began.getTime() + later * halfHour + 60_000);
-      // oxlint-disable-next-line no-await-in-loop -- as above
+      const now = new Date(began.getTime() + later * halfHour + 60_000);
       const { status } = await autoRefreshHomeBrief(env, person.userId, now);
       refreshed.push(status);
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      spent.push(await own.homeSpendOn(person.userId, day));
+      return now;
+    };
+    for (let later = 1; later <= 20; later += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- the day goes on
+      await arrives(later);
     }
-    const prepared = model.drafts().length;
     const cards = await cardsOf(person);
-    const bare = cards.find((card) => card.prepared === null);
-    const asked = await prepareCards(
-      env,
-      me,
-      { itemIds: [bare?.id ?? ""], ahead: false },
-      now
+    const spent = await own.homeSpendOn(person.userId, day);
+
+    // A heavier day comes to its end.
+    await own.reserveHomeSpend(
+      person.userId,
+      day,
+      homeSpendLimits.ahead - spent,
+      null
     );
+    const now = await arrives(21);
+    const later = await cardsOf(person);
+    const bare = later.find((card) => card.prepared === null);
+    const itemIds = [bare?.id ?? ""];
+    const ahead = await prepareCards(env, me, { itemIds, ahead: true }, now);
+    const asked = await prepareCards(env, me, { itemIds, ahead: false }, now);
+    const last = await own.homeSpendOn(person.userId, day);
+    await own.reserveHomeSpend(
+      person.userId,
+      day,
+      homeSpendLimits.background - last,
+      null
+    );
+    await arrives(22);
 
     expect({
       shadow: await own.homeSpendOn(person.userId, `${day}:shadow`),
-      within: Math.max(...spent) <= homeSpendLimits.background,
-      cycles: refreshed.filter((status) => status === "refreshed").length >= 7,
-      prepared: prepared >= 5,
-      ended: refreshed.at(-1),
+      refreshed,
+      cards: cards.length,
+      unprepared: cards.filter(({ prepared }) => prepared === null).length,
+      // With room for a day several times as busy.
+      roomy: spent * 4 < homeSpendLimits.ahead,
+      ahead: ahead.cards[bare?.id ?? ""]?.status,
       asked: asked.cards[bare?.id ?? ""]?.status,
+      within: last < homeSpendLimits.background,
     }).toStrictEqual({
       shadow: shadowSpendLimit,
-      within: true,
-      cycles: true,
-      prepared: true,
-      ended: "reschedule",
+      refreshed: [
+        ...Array.from({ length: 21 }, () => "refreshed"),
+        "reschedule",
+      ],
+      cards: 20,
+      unprepared: 0,
+      roomy: true,
+      ahead: "paused",
       asked: "ready",
+      within: true,
     });
   });
 
-  it("makes nothing by itself on a model too dear for a cent a day, and still makes what the person asks for", async () => {
+  it("goes on at each refresh with the mails that have no reply ready yet", async () => {
+    await homeModel(answersAll);
+    const began = new Date("2027-03-10T07:00:00Z");
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person, began);
+    await person.api.home.makeBrief();
+    for (let each = 0; each < 5; each += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one mail at a time
+      await gmail.receive({ ...mailAt(each), ago: each });
+    }
+    const ready = async (later: number) => {
+      await autoRefreshHomeBrief(
+        env,
+        person.userId,
+        new Date(began.getTime() + later * halfHour)
+      );
+      const cards = await cardsOf(person);
+      return cards.filter(({ prepared }) => prepared !== null).length;
+    };
+
+    const first = await ready(1);
+    const second = await ready(2);
+
+    expect([first, second]).toStrictEqual([3, 5]);
+  });
+
+  it("makes nothing by itself on a model too dear for its share of the day, and still makes what the person asks for", async () => {
     const model = await homeModel({
       triage: () => ({ cards: [triaged("t1")] }),
       draft: () => ({ c1: drafted("Hi,\n\nConfirmed.\n\nSam") }),
@@ -132,12 +184,13 @@ describe("what Home spends in a day", slow, () => {
     await env.DB.prepare(
       "INSERT INTO org_settings (kind, value, updated_at) VALUES ('ai_small_model', ?, ?) ON CONFLICT (kind) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
     )
-      .bind(
-        JSON.stringify({ model: "anthropic/claude-sonnet-4-5" }),
-        Date.now()
-      )
+      .bind(JSON.stringify({ model: "anthropic/claude-fable-5" }), Date.now())
       .run();
-    await gmail.receive({ ...mailAt(0), ago: 5 });
+    // The most an answer about all of these may cost is past the day's share.
+    for (let each = 0; each < 12; each += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one mail at a time
+      await gmail.receive({ ...mailAt(each), ago: 5 + each });
+    }
 
     const { status } = await autoRefreshHomeBrief(env, person.userId);
     const byItself = model.triages().length;

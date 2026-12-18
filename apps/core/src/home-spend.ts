@@ -18,16 +18,17 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 // drafts of home-drafts.ts), and what Home may spend on them on one of the
 // company's days: kept in their own Workspace object (`home_spend`) in
 // millionths of a US dollar, at the provider's list prices, as the gateway
-// says each call cost. Past the first bound no card is prepared before
-// someone opens it; past the second nothing runs in the background until
-// the company's next day. What a person asks for themself always runs,
-// and counts. The most a call can cost (`projectedSpendOf`: its prompt, and
-// the whole answer it may give) is reserved before it is made, in the same
-// transaction as the check of the bound, so neither one dear call nor
-// several at once pass it; what it did cost takes its place after. One that
-// fails keeps its reservation: the gateway doesn't say what it cost, and
-// letting go of it would let a call that keeps failing run past the bound
-// unseen.
+// says each call cost. A usual day stays well under both bounds, so every
+// mail that asks for a reply has one ready. Past the first no card is
+// prepared before someone asks for it; past the second nothing runs in the
+// background until the company's next day. What a person asks for themself
+// always runs, and counts. The most a call can cost (`projectedSpendOf`:
+// its prompt, and the whole answer it may give) is reserved before it is
+// made, in the same transaction as the check of the bound, so neither one
+// dear call nor several at once pass it; what it did cost takes its place
+// after. One that fails keeps its reservation: the gateway doesn't say
+// what it cost, and letting go of it would let a call that keeps failing
+// run past the bound unseen.
 //
 // A model too dear for that envelope (a client's own choice) never fits its
 // reservation: nothing runs by itself then, and Home still makes what the
@@ -35,10 +36,10 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 
 /** The bounds of a day, in millionths of a US dollar. */
 export const homeSpendLimits = {
-  /** 0.8 cents: nothing is prepared ahead any more. */
-  ahead: 8000,
-  /** 1 cent: nothing runs in the background any more. */
-  background: 10_000,
+  /** 20 cents, a full day's mail prepared: nothing is prepared ahead any more. */
+  ahead: 200_000,
+  /** 25 cents: nothing runs in the background any more. */
+  background: 250_000,
 } as const;
 
 /** Thrown in place of a call that would take Home past its share of the day. */

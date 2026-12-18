@@ -272,6 +272,7 @@ export const openHome = async ({
     Object.entries(unmade).map(([id, statuses]) => [id, [...statuses]])
   );
   let refreshes = 0;
+  let spent = paused;
   let unreadable = unreadableAt;
   // The saves held, each let through when the test says.
   let held = Promise.withResolvers<null>();
@@ -580,7 +581,7 @@ export const openHome = async ({
         return {
           cards: Object.fromEntries(
             input.itemIds.map((id): [string, PreparedCard] => {
-              if (input.ahead && paused) {
+              if (input.ahead && spent) {
                 return [id, { status: "paused" }];
               }
               const status = unmadeYet.get(id)?.shift();
@@ -787,6 +788,10 @@ export const openHome = async ({
       await act(async () => {
         await router.navigate({ href: "/elsewhere" });
       });
+    },
+    /** Home has its share of the day again. */
+    resume: () => {
+      spent = false;
     },
     /** Core fails `call` from now on. */
     fail: (call: Unavailable) => {
