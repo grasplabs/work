@@ -18,7 +18,7 @@ import type {
   WorkflowStatus,
   Workspace,
 } from "@grasp-os/shared/brain";
-import { heardOn } from "@grasp-os/shared/brain";
+import { heardOn, speakerTeamIdOf } from "@grasp-os/shared/brain";
 import {
   companyOpinionIdPrefix,
   companyOpinionsSourceId,
@@ -322,22 +322,22 @@ const isChannelFolder = (folder: SourceFolder): folder is ChannelFolder =>
 /**
  * Within Conversations every conversation sits in a folder, so none hides below an open one: the
  * board, a team's stakeholder and the other employees (they get different questions), and chats
- * with a Grasp agent.
+ * with a Grasp agent. A chat is never an interview, whoever it names as its interviewee.
  */
 const conversationFolder = (source: Source): string[] => {
+  if (source.kind === "chat") {
+    return ["Chats with Grasp"];
+  }
+  if (source.kind !== "interview") {
+    return [];
+  }
   if (source.interviewee === "stakeholder") {
     return ["Stakeholder interviews"];
   }
   if (source.interviewee === "employee") {
     return ["Employee interviews"];
   }
-  if (source.kind === "chat") {
-    return ["Chats with Grasp"];
-  }
-  if (source.kind === "interview") {
-    return ["With the board"];
-  }
-  return [];
+  return ["With the board"];
 };
 
 /** Where a source is filed: Pulse as its own folder, the rest by what kind of source it is. */
@@ -831,20 +831,18 @@ const inBrain = (source: Source): boolean =>
   (source.step ?? 2) <= 2 ||
   (source.kind !== "import" && source.kind !== "runLog");
 
-/** Whether a source speaks for a team. */
-const speaksFor = (source: Source, teamId: string): boolean =>
-  source.teamIds?.includes(teamId) === true;
+/** Whether an interview's speaker spoke for a team: its first team, unless theirs is gone. */
+const spokenFor = (source: Source, teamId: string): boolean =>
+  source.kind === "interview" && speakerTeamIdOf(source) === teamId;
 
 /**
- * The teams actually interviewed: a step 1 or 2 source speaks for them. A team that another team
- * mentions has been heard of, not interviewed.
+ * The teams actually interviewed: an interview of the board or a team's stakeholder spoke for
+ * them. Not an employee's, a chat or a document, and not a team the interview also names, which
+ * has been heard of, not interviewed.
  */
 export const interviewsFor = (ws: Workspace, team: Team): Source[] =>
   ws.sources.filter(
-    (source) =>
-      inBrain(source) &&
-      source.interviewee !== "employee" &&
-      speaksFor(source, team.id)
+    (source) => source.interviewee !== "employee" && spokenFor(source, team.id)
   );
 
 /** The brain has two steps; anything that came in later adds to the inventory of step 2. */
@@ -1152,9 +1150,14 @@ const companyDraft = (cx: Context): Draft => {
   const allInterviewed =
     invited.length > 0 && interviewed.length === invited.length;
   const employeeTeams = unique(
-    brainSources.flatMap((source) =>
-      source.interviewee === "employee" ? (source.teamIds ?? []) : []
-    )
+    brainSources.flatMap((source) => {
+      const teamId = speakerTeamIdOf(source);
+      return source.kind === "interview" &&
+        source.interviewee === "employee" &&
+        teamId !== undefined
+        ? [teamId]
+        : [];
+    })
   ).length;
   return {
     id: COMPANY,

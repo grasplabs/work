@@ -214,8 +214,8 @@ export interface Source {
   /** For an interview: a team's stakeholder, or any other employee. */
   interviewee?: "stakeholder" | "employee";
   /**
-   * The teams this source speaks for: what makes a team interviewed. The
-   * first is its speaker's own (`speakerOf`).
+   * The teams this source speaks for. The first is its speaker's own
+   * (`speakerOf`), the one team an interview makes interviewed.
    */
   teamIds?: string[];
   /**
@@ -259,6 +259,16 @@ export const heardOn = (
 ): string => record.date ?? source?.date ?? "";
 
 /**
+ * The id of the team `source`'s speaker spoke for: its first, none where
+ * their team is missing (`speakerTeamMissing`). Never another team it
+ * speaks for, which it mentions.
+ */
+export const speakerTeamIdOf = (
+  source: Pick<Source, "teamIds" | "speakerTeamMissing"> | undefined
+): string | undefined =>
+  source?.speakerTeamMissing === true ? undefined : source?.teamIds?.[0];
+
+/**
  * Who gave `source`, as the company may read it: the team it speaks for
  * (its first), and their role only where five or more of that team hold
  * it by the team's newest count, so it never points at one person. None
@@ -271,10 +281,8 @@ export const speakerOf = (
   teams: readonly Team[],
   source: Pick<Source, "teamIds" | "who" | "speakerTeamMissing"> | undefined
 ): { team: Team; role: string | null } | undefined => {
-  const team =
-    source?.speakerTeamMissing === true
-      ? undefined
-      : teams.find(({ id }) => id === source?.teamIds?.[0]);
+  const speaker = speakerTeamIdOf(source);
+  const team = teams.find(({ id }) => id === speaker);
   if (team === undefined) {
     return undefined;
   }

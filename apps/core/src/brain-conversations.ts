@@ -19,9 +19,13 @@ import { mondayOf } from "./onboarding/rules.ts";
 //   teams were heard that way, never by how many.
 // - A pool saying it holds a team's stakeholder, one person a team: who
 //   was interviewed and in which step are no part of a pool, its id or
-//   title. Every pool of interviews reads as the onboarding's own pool of
-//   a team's interviews (of employees, in step 2), whoever was in it, so
-//   none reads a team as interviewed by its stakeholder.
+//   title. Every pool of a team's interviews reads as the onboarding's own
+//   pool of them (of employees, in step 2), whoever was in it, so none
+//   reads a team as interviewed by its stakeholder. The board's
+//   interviews (step 1, naming no interviewee, as the kickoff) are no
+//   team's people: they pool apart and read as the board's, which is what
+//   makes their team interviewed. A chat is never an interview, whatever
+//   it names as its interviewee.
 // - A conversation's own id, title, day, who or how ("7 people", "Live,
 //   45 minutes") pointing at one person: a pool has an id of its own (a
 //   hash of what it pools by, never a conversation's id), a title and a
@@ -142,18 +146,34 @@ const teamsOf = (source: Source): string[] => {
 };
 
 /**
+ * Whether `source` is the board's interview: of step 1, naming no
+ * interviewee, as the kickoff is. Only step 1 says so: an interview of
+ * another step that names none is read as a team's, never guessed the
+ * board's.
+ */
+const isBoard = (source: Source): boolean =>
+  source.kind === "interview" &&
+  source.step === 1 &&
+  source.interviewee === undefined;
+
+/**
  * The id of the pool `source` reads as: what it pools by, hashed, so it
- * stays short however many teams. Only its kind and the teams it speaks
- * for, from which side: never who was interviewed (a team's stakeholder
- * is one person) or in which step. A record's id has no `.`
- * (`brainRecordIdSchema`), so it is never one of theirs.
+ * stays short however many teams. Only its kind (a chat, the board's
+ * interview or a team's) and the teams it speaks for, from which side:
+ * never who of a team was interviewed (its stakeholder is one person) or
+ * in which step. A record's id has no `.` (`brainRecordIdSchema`), so it
+ * is never one of theirs.
  */
 const poolIdOf = async (source: Source): Promise<string> => {
   if (source.removedAt !== undefined) {
     return `src.conversations-removed.${source.kind}`;
   }
   const hash = await sha256Hex(
-    JSON.stringify([source.kind, teamsOf(source), speakerMissing(source)])
+    JSON.stringify([
+      isBoard(source) ? "board" : source.kind,
+      teamsOf(source),
+      speakerMissing(source),
+    ])
   );
   return `src.conversations.${hash.slice(0, 32)}`;
 };
@@ -168,11 +188,11 @@ const poolTitle = (source: Source, teams: readonly Team[]): string => {
 };
 
 /**
- * The pool `source` starts, dated by `source` alone. A pool of
- * interviews reads as the onboarding's own pool of a team's interviews
- * (brain-rpc.ts `teamInterviews`): of employees, in step 2, whoever was
- * interviewed and in which step, so it never says it holds a team's one
- * stakeholder.
+ * The pool `source` starts, dated by `source` alone. A pool of a team's
+ * interviews reads as the onboarding's own (brain-rpc.ts
+ * `teamInterviews`): of employees, in step 2, whoever was interviewed
+ * and in which step, so it never says it holds a team's one stakeholder.
+ * A pool of the board's reads as the board's: step 1, no interviewee.
  */
 const poolOf = (id: string, source: Source, teams: readonly Team[]): Source =>
   source.removedAt === undefined
@@ -181,7 +201,8 @@ const poolOf = (id: string, source: Source, teams: readonly Team[]): Source =>
         kind: source.kind,
         title: poolTitle(source, teams),
         date: source.date,
-        ...(source.kind === "interview"
+        ...(isBoard(source) ? { step: 1 as const } : {}),
+        ...(source.kind === "interview" && !isBoard(source)
           ? { step: 2 as const, interviewee: "employee" as const }
           : {}),
         teamIds: teamsOf(source),

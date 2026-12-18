@@ -1313,4 +1313,110 @@ describe("the conversations an admin adds, as a member reads them", () => {
       toldByToAdmin: [zeta, alpha, zeta],
     });
   });
+
+  it("pool the board's interviews apart as the board's, every other interview as a team's, and a chat as a chat whoever it names", async () => {
+    const [admin, member] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "user"),
+    ]);
+    const tag = unique();
+    const { ids, records } = teamOf(tag);
+    const candidate = `cand-${tag}`;
+    const talk = (
+      id: string,
+      kind: "interview" | "chat",
+      date: string,
+      fields: { step?: 1 | 2; interviewee?: "stakeholder" | "employee" }
+    ): BrainRecordInput => ({
+      type: "source",
+      id,
+      kind,
+      title: `Talk ${id}`,
+      date,
+      who: "Controller",
+      ...fields,
+      teamIds: [ids.team],
+    });
+    const board = [`board-a-${tag}`, `board-b-${tag}`];
+    const team = [`emp-${tag}`, `lead-${tag}`, `unsaid-${tag}`];
+    const chat = `chat-${tag}`;
+    await admin.api.brain.addRecords([
+      ...records,
+      { type: "candidate", id: candidate, name: "Paying invoices" },
+      // The board, in step 1, in weeks 42 and 41.
+      talk(board[0] ?? "", "interview", day, { step: 1 }),
+      talk(board[1] ?? "", "interview", "2026-10-07", { step: 1 }),
+      // A team's: an employee, a stakeholder in step 1 and one that names
+      // no interviewee outside step 1, which is no sign of the board.
+      talk(team[0] ?? "", "interview", "2026-10-15", {
+        step: 2,
+        interviewee: "employee",
+      }),
+      talk(team[1] ?? "", "interview", "2026-10-20", {
+        step: 1,
+        interviewee: "stakeholder",
+      }),
+      talk(team[2] ?? "", "interview", "2026-10-21", { step: 2 }),
+      talk(chat, "chat", "2026-10-22", { interviewee: "employee" }),
+      ...[...board, ...team, chat].map((source, index) =>
+        said(`st-${index}-${tag}`, source, ids.team, candidate)
+      ),
+    ]);
+    const [asMember, asAdmin] = await Promise.all([
+      member.api.brain.read(),
+      admin.api.brain.read(),
+    ]);
+    const { sources, statements } = ofTeam(asMember, ids.team);
+    expect({
+      sources,
+      // Which of them each conversation's statement names.
+      pools: statements.map(({ sourceId }) =>
+        sources.findIndex(({ id }) => id === sourceId)
+      ),
+    }).toStrictEqual({
+      sources: [
+        // Dated by its own first week, not the team's interviews'.
+        {
+          id: poolId,
+          kind: "interview",
+          title: `Interviews with Payables ${tag}`,
+          date: "2026-10-05",
+          step: 1,
+          teamIds: [ids.team],
+        },
+        {
+          id: poolId,
+          kind: "interview",
+          title: `Interviews with Payables ${tag}`,
+          date: monday,
+          step: 2,
+          interviewee: "employee",
+          teamIds: [ids.team],
+        },
+        {
+          id: poolId,
+          kind: "chat",
+          title: `Chats with Payables ${tag}`,
+          date: "2026-10-19",
+          teamIds: [ids.team],
+        },
+      ],
+      pools: [0, 0, 1, 1, 1, 2],
+    });
+    // An admin reads each as added.
+    expect(
+      ofTeam(asAdmin, ids.team).sources.map(({ id, step, interviewee }) => ({
+        id,
+        step,
+        interviewee,
+      }))
+    ).toStrictEqual([
+      { id: board[0], step: 1, interviewee: undefined },
+      { id: board[1], step: 1, interviewee: undefined },
+      { id: team[0], step: 2, interviewee: "employee" },
+      { id: team[1], step: 1, interviewee: "stakeholder" },
+      { id: team[2], step: 2, interviewee: undefined },
+      { id: chat, step: undefined, interviewee: "employee" },
+    ]);
+  });
 });

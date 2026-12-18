@@ -1,3 +1,4 @@
+import type { Source } from "@grasp-os/shared/brain";
 import { describe, expect, it } from "vite-plus/test";
 
 import { kernOf, summaryFacts } from "./article-kern.ts";
@@ -8,6 +9,32 @@ import { placeOf } from "./transcript.ts";
 
 // The prototype's tests of a note's kern, on the brain's test company: the
 // same assertions, with its counts where the company differs.
+
+/** A statement about Finance, as `source` heard it. */
+const rowOf = (source: Source): StatementRow => ({
+  statement: {
+    id: `st-${source.id}`,
+    kind: "blocker",
+    text: "Invoices wait.",
+    sourceId: source.id,
+    teamIds: ["team-finance"],
+    toolIds: [],
+  },
+  place: { source, context: [], own: 0 },
+});
+
+/** A statement heard in `id`, an employee's interview for Finance but as `fields` say. */
+const heard = (id: string, fields: Partial<Source>): StatementRow =>
+  rowOf({
+    id,
+    kind: "interview",
+    title: `Interview: Clerk ${id}`,
+    date: "2026-10-14",
+    who: "Clerk",
+    interviewee: "employee",
+    teamIds: ["team-finance"],
+    ...fields,
+  });
 
 describe(kernOf, () => {
   const ws = testWorkspace();
@@ -72,6 +99,16 @@ describe(kernOf, () => {
             ?.teamIds?.includes("team-mortgage") === true
       )
     ).toBeTruthy();
+  });
+
+  it("names no one heard in a chat, or in an interview for another team or whose team is gone", () => {
+    const people = kernOf("team-finance", [
+      heard("own", {}),
+      heard("chat", { kind: "chat" }),
+      heard("other", { teamIds: ["team-legal", "team-finance"] }),
+      heard("gone", { speakerTeamMissing: true }),
+    ]).interviewed;
+    expect(people.map(({ sourceId }) => sourceId)).toStrictEqual(["own"]);
   });
 
   it("counts the rules a team works by as a kind of their own", () => {
