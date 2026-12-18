@@ -2540,14 +2540,17 @@ export const dependencyRequests = sqliteTable(
       enum: ["pending", "approved", "denied", "retired", "revoked"],
     }).notNull(),
     requestedBy: text("requested_by").notNull(),
-    /** The chat's agent that proposed it (JSON); null for a person's own. */
+    /**
+     * Written as null and read by nothing: the chats that asked are
+     * `requested_in`'s. A migration of its own drops it once #3973's
+     * migration of this database has merged.
+     */
     requestedVia: text("requested_via", {
       mode: "json",
     }).$type<AgentProposer>(),
     /**
      * Every chat whose agent asked for it, the first included: each shows
-     * its card and is told the decision. Null for a request asked before
-     * it was recorded, whose one chat is `requested_via`'s.
+     * its card and is told the decision. Null while no agent has asked.
      */
     requestedIn: text("requested_in", {
       mode: "json",
@@ -3394,8 +3397,7 @@ export const notifications = sqliteTable(
      * The package version a `package_revoked` row says was reported as
      * malware, and the advisory that reported it
      * (packages/rescan.ts); its `app_id` is the App whose packages were
-     * revoked. Rows written before GRA-1662 may name a workflow's
-     * (`workflow_id`) instead; they are no longer listed.
+     * revoked.
      */
     packageName: text("package_name"),
     packageVersion: text("package_version"),

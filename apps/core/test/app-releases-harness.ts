@@ -1,3 +1,4 @@
+import { releaseFormatVersion } from "@grasp-os/shared/app-releases";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson, canonicalText } from "@grasp-os/shared/json";
@@ -304,14 +305,31 @@ export const rewrite = async (
     .where(eq(appReleaseStores.appId, app));
 };
 
-/** Whether `path` is of sealed pages: their build, a chunk, a kit file, or an older format's. */
+/** Whether `path` is of sealed pages: their build, a chunk or a kit file. */
 const isPagesPath = (path: string): boolean =>
-  path === "pages.json" ||
-  path.startsWith("pages/") ||
-  path.startsWith("addressed-pages/") ||
   path.startsWith("page-builds/") ||
   path.startsWith("page-chunks/") ||
   path.startsWith("kit/");
+
+/**
+ * `rewrite`, with `app`'s version 1 still published under the rewritten
+ * manifest.
+ */
+const rewritePublished = async (
+  app: AppId,
+  release: Release,
+  change: Rewrite
+): Promise<void> => {
+  await rewrite(app, release, change);
+  const [stored] = await drizzle(env.DB)
+    .select({ hash: sdkReleaseManifests.manifestHash })
+    .from(sdkReleaseManifests)
+    .where(eq(sdkReleaseManifests.appId, app));
+  await drizzle(env.DB)
+    .update(appVersions)
+    .set({ publishedManifestHash: stored?.hash ?? null })
+    .where(and(eq(appVersions.appId, app), eq(appVersions.version, 1)));
+};
 
 /**
  * Puts `artifacts` (text by path) in place of the pages `app`'s version 1
@@ -348,7 +366,7 @@ const rewritePagesArtifacts = async (
       return { path, sha256, bytes: bytes.byteLength };
     })
   );
-  await rewrite(app, release, {
+  await rewritePublished(app, release, {
     manifest: (manifest) => {
       manifest.artifacts = [
         ...release.manifest.artifacts
@@ -358,14 +376,6 @@ const rewritePagesArtifacts = async (
       ].toSorted((a, b) => (a.path < b.path ? -1 : 1));
     },
   });
-  const [stored] = await drizzle(env.DB)
-    .select({ hash: sdkReleaseManifests.manifestHash })
-    .from(sdkReleaseManifests)
-    .where(eq(sdkReleaseManifests.appId, app));
-  await drizzle(env.DB)
-    .update(appVersions)
-    .set({ publishedManifestHash: stored?.hash ?? null })
-    .where(and(eq(appVersions.appId, app), eq(appVersions.version, 1)));
 };
 
 /** The text of artifact `sha256`, as R2 keeps it. */
@@ -459,48 +469,15 @@ export const rewritePages = async (
 };
 
 /**
- * The formats releases sealed their pages in before this one: before
- * their pages were named by their build (`unnamed`: one `pages.json` of
- * their code, the kit's code in it, and its build), before they called
- * their App's own address (`page-reached`: `pages/<artifact>.json`, their
- * runtime reaching the App through Grasp's page alone), and before each
- * module was an artifact of its own (`inline-modules`:
- * `addressed-pages/<artifact>.json`, every module's code in it).
+ * Seals `app`'s version 1 again as a release of the format before this
+ * one sealed it (`rewritePublished`): every hash checking out, only its
+ * format other than the one this release reads.
  */
-export const olderPageFormats = [
-  "unnamed",
-  "page-reached",
-  "inline-modules",
-] as const;
-
-/** The folder each format of `olderPageFormats` but `unnamed` sealed pages in. */
-const olderFolders = {
-  "page-reached": "pages",
-  "inline-modules": "addressed-pages",
-} as const;
-
-/**
- * Seals the pages of `app`'s version 1 again in `format`, one of the
- * formats of releases before (`olderPageFormats`), as they were sealed
- * then (`rewritePagesArtifacts`).
- */
-export const sealInOlderFormat = async (
-  app: AppId,
-  format: (typeof olderPageFormats)[number] = "unnamed"
-): Promise<void> => {
-  const { artifact, code } = await sealedPagesOf(app);
-  if (format === "unnamed") {
-    await rewritePagesArtifacts(app, {
-      "pages.json": canonicalText({ code, artifact }),
-    });
-    return;
-  }
-  const { kitCode, ...own } = code;
-  await rewritePagesArtifacts(app, {
-    [`${olderFolders[format]}/${artifact}.json`]: canonicalText(own),
-    ...Object.fromEntries(
-      Object.entries(kitCode).map(([file, text]) => [`kit/${file}.js`, text])
-    ),
+export const sealInEarlierFormat = async (app: AppId): Promise<void> => {
+  await rewritePublished(app, await loadRelease(env, app, 1), {
+    manifest: (manifest) => {
+      manifest.formatVersion = releaseFormatVersion - 1;
+    },
   });
 };
 

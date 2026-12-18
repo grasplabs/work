@@ -249,9 +249,6 @@ describe("a chat outside its Workspace object", () => {
       NonNullable<(typeof permissions.$inferSelect)["requestedVia"]>
     >().toExtend<Halves>();
     expectTypeOf<
-      NonNullable<(typeof dependencyRequests.$inferSelect)["requestedVia"]>
-    >().toExtend<Halves>();
-    expectTypeOf<
       NonNullable<
         (typeof dependencyRequests.$inferSelect)["requestedIn"]
       >[number]

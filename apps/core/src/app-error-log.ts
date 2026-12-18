@@ -1,4 +1,4 @@
-import { pageLimits } from "@grasp-os/shared/pages";
+import { appErrorEntrySchema, pageLimits } from "@grasp-os/shared/pages";
 import type {
   AppErrorEntry,
   AppErrorLog,
@@ -26,6 +26,28 @@ const entryPrefix = "error-log:";
 /** Entries sort by key in the order they were last reported. */
 const entryKey = (sequence: number): string =>
   `${entryPrefix}${String(sequence).padStart(12, "0")}`;
+
+/**
+ * What the log keeps under `prefix`, in key order: its entries, and the
+ * keys of what is stored there of any other shape (`appErrorEntrySchema`),
+ * which no release writes now. Those are never read, matched or counted
+ * against the log's size; the next write drops them.
+ */
+const entriesOf = (
+  stored: Map<string, unknown>
+): { entries: [string, AppErrorEntry][]; unreadable: string[] } => {
+  const entries: [string, AppErrorEntry][] = [];
+  const unreadable: string[] = [];
+  for (const [key, value] of stored) {
+    const entry = appErrorEntrySchema.safeParse(value);
+    if (entry.success) {
+      entries.push([key, entry.data]);
+    } else {
+      unreadable.push(key);
+    }
+  }
+  return { entries, unreadable };
+};
 
 /** A problem as reported, before the log counts it. */
 export type ReportedProblem = ReportedEntry;
@@ -92,17 +114,19 @@ export class ErrorLog {
   async add(reported: ReportedProblem): Promise<void> {
     await this.#inTurn(async () => {
       await this.#storage.transaction(async (txn) => {
-        const kept = await txn.list<AppErrorEntry>({ prefix: entryPrefix });
-        const sequence = ((await txn.get<number>(sequenceKey)) ?? 0) + 1;
-        const same = [...kept].find(([, entry]) =>
-          sameProblem(entry, reported)
+        const { entries, unreadable } = entriesOf(
+          await txn.list({ prefix: entryPrefix })
         );
-        const [oldest] = kept.keys();
-        let dropped: string | undefined;
+        const sequence = ((await txn.get<number>(sequenceKey)) ?? 0) + 1;
+        const same = entries.find(([, entry]) => sameProblem(entry, reported));
+        const dropped = [...unreadable];
         if (same !== undefined) {
-          [dropped] = same;
-        } else if (kept.size >= pageLimits.keptReports) {
-          dropped = oldest;
+          dropped.push(same[0]);
+        } else if (entries.length >= pageLimits.keptReports) {
+          const [oldest] = entries;
+          if (oldest !== undefined) {
+            dropped.push(oldest[0]);
+          }
         }
         await txn.put({
           [sequenceKey]: sequence,
@@ -111,7 +135,7 @@ export class ErrorLog {
             count: (same?.[1].count ?? 0) + 1,
           } satisfies AppErrorEntry,
         });
-        if (dropped !== undefined) {
+        if (dropped.length > 0) {
           await txn.delete(dropped);
         }
       });
@@ -148,19 +172,18 @@ export class ErrorLog {
    */
   async read(): Promise<AppErrorLog> {
     return await this.#inTurn(async () => {
-      const entries = await this.#storage.list<AppErrorEntry>({
-        prefix: entryPrefix,
-        reverse: true,
-        limit: pageLimits.keptReports,
-      });
+      // The log never holds more than its size: a write keeps no more
+      // entries than that and drops whatever else is stored beside them.
+      const { entries } = entriesOf(
+        await this.#storage.list({
+          prefix: entryPrefix,
+          reverse: true,
+          limit: pageLimits.keptReports,
+        })
+      );
       const stored = (await this.#storage.get<number>(suppressedKey)) ?? 0;
       return {
-        // Pages' problems alone: a line of a live App's server code, which
-        // its log kept between 6 and 31 October 2026 (#283 to #1560),
-        // isn't one, and nothing writes one now.
-        entries: [...entries.values()].filter(
-          (entry) => Reflect.get(entry, "source") !== "server"
-        ),
+        entries: entries.map(([, entry]) => entry),
         suppressed: stored + this.#pending,
       };
     });
