@@ -740,7 +740,7 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
     const fresh: SpokenKey = {
       text: "Hello, I'm Stephen.",
       spoken: "Hello, I'm Stephen.",
-      voice: platformAi.speech.voices.stephen,
+      voice: platformAi.speech.voice,
       model: speechModel,
       language: "en",
     };

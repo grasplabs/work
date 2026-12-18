@@ -1,4 +1,3 @@
-import type { Interviewer } from "@grasp-os/shared/onboarding";
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -18,14 +17,7 @@ import {
   guideSays,
   guideStarts,
 } from "./guide-said.ts";
-import {
-  keepNow,
-  isHeld,
-  progressNow,
-  update,
-  useInterviewer,
-  useProgress,
-} from "./kept.ts";
+import { keepNow, isHeld, progressNow, update, useProgress } from "./kept.ts";
 import { warmAgent } from "./live.ts";
 import {
   forgetWarmConversation,
@@ -352,10 +344,7 @@ export const useGuided = (): boolean =>
 // ---- Words -------------------------------------------------------------------------------
 
 /** How Stephen sounds in the guide: its lines are fetched ahead in it, so they must match. */
-export const guideVoicing = (speaker: Interviewer): Voicing => ({
-  speaker,
-  tone: "warm, relaxed",
-});
+export const guideVoicing: Voicing = { tone: "warm, relaxed" };
 
 /**
  * What Stephen says at the guide's first step, greeting them by name: also
@@ -486,7 +475,6 @@ interface Held {
   atNow: RefObject<number>;
   /** Tells which step it is on now. */
   onMoved: (at: number) => void;
-  speaker: Interviewer;
   setAt: (at: number) => void;
 }
 
@@ -502,7 +490,6 @@ const Walk = ({
   wordsNow,
   atNow,
   onMoved,
-  speaker,
   setAt,
 }: Held) => {
   useEffect(() => {
@@ -525,7 +512,6 @@ const Walk = ({
       },
       isStill()
     );
-    const voicing = guideVoicing(speaker);
     // Through to its end: all he said stands as said.
     let through = false;
     const walk = async (): Promise<void> => {
@@ -549,14 +535,14 @@ const Walk = ({
         const { spoken } = wordsNow.current[spot];
         const next = spots[place + 1];
         if (next !== undefined) {
-          prepareSentences(wordsNow.current[next].spoken, voicing);
+          prepareSentences(wordsNow.current[next].spoken, guideVoicing);
         }
         // Into the transcript as he says it.
         guideSays(place, spoken);
         // Said a sentence at a time, each its own clip, the first heard as soon as it is ready; or as
         // long as it may take at most: a voice that never ends never holds the walk.
         const said = Promise.race([
-          sayInPieces(spoken, voicing, { done: true }).over,
+          sayInPieces(spoken, guideVoicing, { done: true }).over,
           pause(longestMs(spoken), signal),
         ]);
         // The control he tells about lights up where it is: nothing travels to it.
@@ -598,7 +584,10 @@ const Walk = ({
       // Said to its end before the conversation opens, so the two voices never overlap, nor his
       // reaches the microphone; the conversation asked ahead on the press is opened meanwhile.
       await orGone(
-        Promise.race([say(bridge, voicing), pause(longestMs(bridge), signal)]),
+        Promise.race([
+          say(bridge, guideVoicing),
+          pause(longestMs(bridge), signal),
+        ]),
         signal
       );
       if (signal.aborted) {
@@ -625,17 +614,7 @@ const Walk = ({
       forgetWarmConversation();
       hangUp();
     };
-  }, [
-    spots,
-    canvas,
-    paint,
-    wordsNow,
-    atNow,
-    onMoved,
-    speaker,
-    setAt,
-    bridgeNow,
-  ]);
+  }, [spots, canvas, paint, wordsNow, atNow, onMoved, setAt, bridgeNow]);
   return null;
 };
 
@@ -725,7 +704,6 @@ export const Guide = ({
   const { t, i18n } = useLingui();
   const spots = inLab() ? voiceSpots : platformSpots;
   const words = useGuideWords(loopFirstName(), loopCompany());
-  const speaker = useInterviewer();
   const { mode } = useProgress();
   const bridge = t`Great, let’s get started.`;
   const bridgeNow = useRef(bridge);
@@ -735,9 +713,9 @@ export const Guide = ({
   // What the conversation needs is fetched while he shows round: his line as they press, and the
   // voice's own code, so it opens as soon as it can.
   useEffect(() => {
-    prepare(bridge, guideVoicing(speaker));
+    prepare(bridge, guideVoicing);
     warmAgent();
-  }, [bridge, speaker]);
+  }, [bridge]);
   const [at, setAt] = useState(() => reachedThisVisit);
   const canvas = useRef<HTMLCanvasElement>(null);
   const paint = useRef<HTMLSpanElement>(null);
@@ -771,7 +749,6 @@ export const Guide = ({
         key={i18n.locale}
         paint={paint}
         setAt={setAt}
-        speaker={speaker}
         wordsNow={wordsNow}
       />
       <span ref={paint} {...stylex.props(styles.paint)} />

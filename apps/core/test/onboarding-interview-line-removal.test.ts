@@ -229,7 +229,7 @@ const takenOutFrom = async (
     await sayOnLink(link, story),
     await sayForAdmin(session, elsewhere),
     await stillKept(story),
-    await stillKept(elsewhere, "onboarding"),
+    await stillKept(elsewhere),
   ]).toStrictEqual([200, 200, true, true]);
   return { link, person, fact, other, story, elsewhere, out, version: v2 };
 };
@@ -244,7 +244,7 @@ const leftOf = async (
     onboarding: await onboardingTablesWith(theirs),
     core: await d1ColumnsWith(env.DB, theirs),
     cached: await stillKept(taken.story),
-    other: await stillKept(taken.elsewhere, "onboarding"),
+    other: await stillKept(taken.elsewhere),
     facts: kept !== null && "progress" in kept ? kept.progress.facts : null,
   };
 };
@@ -387,7 +387,7 @@ describe("removing a line of an interview", { timeout: 60_000 }, () => {
       cached: await Promise.all(
         pieces.map(async (piece) => await stillKept(piece))
       ),
-      elsewhere: await stillKept(elsewhere, "onboarding"),
+      elsewhere: await stillKept(elsewhere),
       lines: kept !== null && "progress" in kept ? kept.progress.lines : null,
       audited: events.map(({ action }) => action),
       noted: noted.filter((what) => what === "interview.line_removed"),

@@ -1,6 +1,5 @@
 import type { voiceTags } from "@grasp-os/shared/interview-links";
 import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
-import type { Interviewer } from "@grasp-os/shared/onboarding";
 import { i18n } from "@lingui/core";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
@@ -12,7 +11,7 @@ import { scheduleOf, wordsOf } from "./spoken.tsx";
 
 // The interviewer's voice in the interview (prototype `data/voice.ts`):
 // lines said through core's `POST /api/speech` for the session's
-// interview, in Stephen's voice or Claire's, their words lighting up as
+// interview, in Stephen's voice, their words lighting up as
 // they are said. A line of the interview is said a sentence at a time,
 // each its own clip (`sayInPieces`): a short clip is ready much sooner
 // than a whole line, so he is heard sooner, and the rest is made while
@@ -32,9 +31,8 @@ const speechPath = "/api/speech";
 /** How a line is said: one of the tones the voice takes. */
 export type Tone = (typeof voiceTags)[number];
 
-/** How a line is said, apart from its words: in whose voice, and in what tone. */
+/** How a line is said, apart from its words, which are always in Stephen's voice: in what tone. */
 export interface Voicing {
-  speaker: Interviewer;
   tone: Tone | null;
 }
 
@@ -53,11 +51,10 @@ const fetchesAtOnce = 2;
 /** When each word of a line is reached, in ms from its start, and how far the line is said then. */
 type Schedule = { after: number; reached: number }[];
 
-/** The line being said: whose, its words so far, when each is reached as far as that is known, and whether it is heard. */
+/** The line being said: its words so far, when each is reached as far as that is known, and whether it is heard. */
 export interface SaidLine {
   id: number;
   text: string;
-  speaker: Interviewer;
   /** A piece not begun yet has no words in it: they wait. */
   schedule: Schedule;
   /** When it began, on the page's clock (`performance.now()`). */
@@ -350,7 +347,6 @@ const fetchClip = async (text: string, voicing: Voicing): Promise<Clip> => {
       body: JSON.stringify({
         text,
         language: languageNow(),
-        speaker: voicing.speaker,
         ...(voicing.tone === null ? {} : { tone: voicing.tone }),
         interview,
         stream: true,
@@ -415,9 +411,9 @@ const hurry = (key: string): void => {
 
 const clips = new Map<string, Promise<Clip>>();
 
-/** What a clip is kept by: its language, voice, tone and words. */
+/** What a clip is kept by: its language, tone and words. */
 const clipKeyOf = (text: string, voicing: Voicing): string =>
-  [languageNow(), voicing.speaker, voicing.tone ?? "", text].join("|");
+  [languageNow(), voicing.tone ?? "", text].join("|");
 
 /** A piece of the line being said is about to be heard: fetched now if it still waits its turn. */
 const hurryPiece = (said: Line, at: number): void => {
@@ -662,7 +658,6 @@ const readSilently = (id: number, said: Line, began: number): void => {
     setLine({
       id,
       text: said.text,
-      speaker: said.voicing.speaker,
       schedule: scheduleOf(said.text, 0),
       began,
       audible: false,
@@ -713,7 +708,6 @@ const playHeard = (
     setLine({
       id,
       text: said.text,
-      speaker: said.voicing.speaker,
       schedule: [...schedule],
       began,
       audible: true,
@@ -919,7 +913,7 @@ export const sayInPieces = (
 };
 
 /**
- * Says a line in `speaker`'s voice as one clip, its words lighting up as
+ * Says a line in Stephen's voice as one clip, its words lighting up as
  * it is said, and comes back once it is over or cut by another. Without
  * sound, it is read at the pace of speech.
  */

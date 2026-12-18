@@ -28,7 +28,7 @@ import { platformAi } from "../platform-ai.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
 import { keepLine, keptLine, storedKeyOf } from "../speech-cache.ts";
 import type { SpokenKey } from "../speech-cache.ts";
-import { platformSpeech, speechModelOf, speechOf } from "../speech.ts";
+import { platformSpeech, speechModel } from "../speech.ts";
 import { auditStaffRoute } from "../staff-audit.ts";
 import { fromOwnSite, interviewCaller } from "./interview-caller.ts";
 import {
@@ -45,11 +45,9 @@ import type { Took } from "./store.ts";
 // the words up as they are said. Ported from the prototype (grasplabs/
 // prototype, packages/grasp: worker/speech.ts).
 //
-// Said through speech synthesis behind its interface (speech.ts): the
-// voices fixed in src/platform-ai.ts, ElevenLabs's for an interview and
-// for an admin's onboarding, through the model
-// gateway: the deployment's rules judge every line, its
-// budgets are charged, and the audit log records it, never the line.
+// The model gateway says each line in Stephen's voice through ElevenLabs.
+// It applies the deployment's rules, charges its budgets and records the
+// call in the audit log without the line itself.
 //
 // What it must not do, and what stops it:
 //
@@ -132,16 +130,6 @@ const failed = (error: unknown, requestId: string): Response => {
   return refused(refusal.status, speechErrors.create(refusal.code), requestId);
 };
 
-/**
- * The page's request, with Stephen as who says a line asked for in
- * Claire's voice: the onboarding's pages still ask for hers until they
- * drop the choice.
- */
-const saidByStephen = (asked: z.output<typeof speechRequestSchema>) => ({
-  ...asked,
-  speaker: asked.speaker === "claire" ? "stephen" : asked.speaker,
-});
-
 /** The page's request, read no further than it may be; `undefined` when it isn't one. */
 const requestOf = async (request: Request) => {
   const length = Number(request.headers.get("content-length") ?? 0);
@@ -152,7 +140,7 @@ const requestOf = async (request: Request) => {
   const parsed = speechRequestSchema.safeParse(
     raw === undefined ? undefined : jsonOf(raw)
   );
-  return parsed.success ? saidByStephen(parsed.data) : undefined;
+  return parsed.success ? parsed.data : undefined;
 };
 
 type Asked = NonNullable<Awaited<ReturnType<typeof requestOf>>>;
@@ -347,22 +335,16 @@ const say = async ({
   stored,
   requestId,
 }: Said): Promise<Response> => {
-  // Each audience has its own voices (platform-ai.ts).
-  const audience = asked.interview === undefined ? "onboarding" : "interview";
-  const speech = speechOf(audience);
-  const model = speechModelOf(audience);
+  const model = speechModel;
   // Stephen speaks as the agent does, in an interview and to the admin alike, its voice as its
   // dashboard sets it now (read from the agent); the voice fixed in code when it can't be read.
-  const agentVoice =
-    asked.speaker === "stephen"
-      ? await models(env).agentVoice(
-          `${platformAi.agent.provider}/${platformAi.agent.id}`
-        )
-      : undefined;
-  const voice = agentVoice ?? speech.voices[asked.speaker];
+  const agentVoice = await models(env).agentVoice(
+    `${platformAi.agent.provider}/${platformAi.agent.id}`
+  );
+  const voice = agentVoice ?? platformAi.speech.voice;
   // An interview's page reads its lines as a stream: a line is made
   // whole, then sent as that stream's one piece and its words.
-  const streamed = asked.stream && audience === "interview";
+  const streamed = asked.stream && asked.interview !== undefined;
   const spoken = spokenOf(asked.text, asked.language);
   const key: SpokenKey = {
     text: asked.text,
