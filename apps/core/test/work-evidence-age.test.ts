@@ -28,6 +28,7 @@ import {
   eachAloneInTheStore,
   interviewOf,
 } from "./interview-link.ts";
+import { answeringProvider } from "./model-provider.ts";
 import type { Answer, ProviderReply } from "./model-provider.ts";
 import {
   agree,
@@ -283,6 +284,20 @@ const weighs = (work: string): Answer[] => [
   },
   says("Here is where the hours go."),
 ];
+
+/** The analysis's answer: `query`, or nothing to look up. */
+const analysed = (query: string | null): ProviderReply => ({
+  text: JSON.stringify({ query }),
+  inputTokens: 40,
+  outputTokens: 10,
+});
+
+/**
+ * A follow-up none of whose words the team's claim or drawing holds,
+ * which finds them by meaning alone: a thin first pass, which the
+ * analysis rewrites.
+ */
+const thinQuestion = "What happens with incoming support requests?";
 
 /** The Brain's results as these tests read them (brain-search.ts `forModel`). */
 const packSchema = z.object({
@@ -765,7 +780,7 @@ describe(
       });
     });
 
-    it("takes down a claim resting on someone who comes to lead its team beside its lead, after its intake or while it runs, as one who becomes its lead", async () => {
+    it("takes down a claim resting on someone who comes to lead its team beside its lead, and keeps it as it was while someone it holds comes to lead it or moves away during its intake, giving the team again after its wait", async () => {
       const store = onboardingStore(env);
       const ids: Ids = await eightTeam();
       await mapped(ids, { map: rotaOnly(ids) });
@@ -855,24 +870,149 @@ describe(
         async () => await store.intakeNext()
       );
       const meanwhile = await claimed();
-      await adaAgain(3);
-      await intake(ids, [lastCited]);
+      // Tried again once its wait is over, with nothing new told: of the
+      // five alone.
+      const { gave: retried } = await intake(
+        ids,
+        [lastCited],
+        undefined,
+        undefined,
+        Date.now() + 30 * 60_000
+      );
       const again = await claimed();
+      // Ada, whose facts it holds but whom it doesn't rest on, moves to
+      // another team while the next intake's claims are put together.
+      const words = async () => {
+        const claims = await store.standingClaims();
+        return claims
+          .filter(({ team }) => team === ids.team)
+          .map(({ text }) => text);
+      };
+      const billing = `${ids.team}-billing`;
+      const movedAway = async () => {
+        const { roster } = await store.view();
+        if (roster === null) {
+          throw new Error("There is no list");
+        }
+        await store.saveRoster(
+          {
+            teams: [
+              ...roster.teams,
+              {
+                id: billing,
+                name: "Billing",
+                lead: null,
+                does: "",
+                off: false,
+              },
+            ],
+            people: roster.people.map((person) =>
+              person.id === ids.ada ? { ...person, team: billing } : person
+            ),
+          },
+          { type: "system" }
+        );
+      };
+      await adaAgain(3);
+      const reworded = { ...lastCited, text: "Zendesk receives the tickets." };
+      const rewordedReply = claimsReply([reworded]);
+      let moved = false;
+      const { result: moving } = await answeringWith(
+        async (requests) => {
+          if (!moved) {
+            moved = true;
+            await movedAway();
+          }
+          return rewordedReply(requests);
+        },
+        async () => await store.intakeNext()
+      );
+      const whileMoving = { ...(await claimed()), words: await words() };
+      const { gave: givenAgain } = await intake(
+        ids,
+        [reworded],
+        undefined,
+        undefined,
+        Date.now() + 30 * 60_000
+      );
+      const afterMove = { ...(await claimed()), words: await words() };
+      // He no longer leads it, and the team is due again, for something
+      // new it holds. Its intake is on its last try, and he comes to lead
+      // it again while that runs: the team stays due, never settled with
+      // what it was due for unnoted, and is given at once.
+      await leadingBeside([]);
+      await runInDurableObject(store, (_instance, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO brain_teams (team, due_at) VALUES (?, ?) ON CONFLICT (team) DO UPDATE SET due_at = excluded.due_at",
+          ids.team,
+          new Date().toISOString()
+        );
+        state.storage.sql.exec(
+          "INSERT INTO draw_failures (item, tries, after) VALUES (?, 11, ?) ON CONFLICT (item) DO UPDATE SET tries = 11, after = excluded.after",
+          `brain:${ids.team}`,
+          new Date(0).toISOString()
+        );
+      });
+      let ledLast = false;
+      const { result: last } = await answeringWith(
+        async (requests) => {
+          if (!ledLast) {
+            ledLast = true;
+            await leadingBeside([ids.rik]);
+          }
+          return rewordedReply(requests);
+        },
+        async () => {
+          // Billing, due since she moved, first: it gives nothing.
+          for (let round = 0; round < 3; round += 1) {
+            // oxlint-disable-next-line no-await-in-loop -- one team at a time, as the alarm gives them
+            const item = await store.intakeNext();
+            if (item === null || item === `brain:${ids.team}`) {
+              return item;
+            }
+          }
+          return null;
+        }
+      );
+      const afterLast = await claimed();
+      const { gave: givenAfterLast } = await intake(ids, [reworded]);
       expect({
         sixth,
         coLead,
         withoutHim,
         during,
         meanwhile,
+        retried,
         again,
+        moving,
+        whileMoving,
+        givenAgain,
+        afterMove,
+        last,
+        afterLast,
+        givenAfterLast,
       }).toStrictEqual({
         sixth: { claims: 1, weeks: [isoWeekOf(rikAgreed)] },
         coLead: { claims: 0, weeks: [] },
         withoutHim: { claims: 1, weeks: [longAgo] },
         during: `brain:${ids.team}`,
-        // Never noted resting on him, nor at his week.
-        meanwhile: { claims: 0, weeks: [] },
+        // Never noted resting on him, nor at his week: the claim of the
+        // five stands as it was, at their week.
+        meanwhile: { claims: 1, weeks: [longAgo] },
+        retried: `brain:${ids.team}`,
         again: { claims: 1, weeks: [longAgo] },
+        // Nothing made from what she told in Ops is noted: its words stay.
+        moving: `brain:${ids.team}`,
+        whileMoving: { claims: 1, weeks: [longAgo], words: [lastCited.text] },
+        givenAgain: `brain:${ids.team}`,
+        afterMove: {
+          claims: 1,
+          weeks: [longAgo],
+          words: ["Zendesk receives the tickets."],
+        },
+        last: `brain:${ids.team}`,
+        afterLast: { claims: 1, weeks: [longAgo] },
+        givenAfterLast: `brain:${ids.team}`,
       });
     });
 
@@ -1635,6 +1775,117 @@ describe(
         missingFalling: [notFound, notFound],
       });
     });
+
+    // The first pass finds the drawing's passage by meaning, never its
+    // memories (its routine); a second pass, for words of the analysis's
+    // own, finds them too.
+    it.each([
+      { analysis: "nothing to look up", reply: analysed(null), routine: [] },
+      {
+        analysis: "the same words",
+        reply: analysed(thinQuestion),
+        routine: [],
+      },
+      {
+        analysis: "a search of its own",
+        reply: analysed("How are new tickets opened in Xenocobalt?"),
+        routine: [false],
+      },
+      { analysis: "a failure", reply: { status: 500 }, routine: [] },
+      { analysis: "no answer in time", reply: { hang: true }, routine: [] },
+    ] satisfies {
+      analysis: string;
+      reply: ProviderReply;
+      routine: boolean[];
+    }[])(
+      "hands over nothing of a drawing that falls while the analysis of a thin question runs, whatever it answers ($analysis)",
+      async ({ reply, routine }) => {
+        const store = onboardingStore(env);
+        const ids: Ids = await sevenTeam();
+        await mapped(ids);
+        await sevenTold(ids);
+        const tellers = [ids.max, ids.mia, ids.mo, ids.noor, ids.pim, ids.rik];
+        await answering(
+          [ticketsFrom(tellers, "Open the ticket in Xenocobalt.")],
+          async () => await store.drawNext()
+        );
+        await intake(ids, [zendeskClaim], backs);
+        await handOverNow();
+        // Embedded: found by meaning.
+        await brainWorkedNow();
+        const member = await signedInApi(idp, "user");
+        const chats = await personalChatsOf(member.userId);
+        const device = await openLink(ids.rik);
+        const brain = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
+        const restore = crypto.randomUUID();
+        const restored = async () => {
+          await runInDurableObject(brain, (_instance, state) => {
+            state.storage.sql.exec(
+              "DELETE FROM restores WHERE export = ?",
+              restore
+            );
+          });
+        };
+        let analyses = 0;
+        let refused = false;
+        // The first analysis answers as the second does, with nothing
+        // falling: what the thin question's recall holds while the
+        // drawing stands. During the second, after its first pass found
+        // the drawing, Rik withdraws while the Brain is being restored:
+        // the drawing falls in the onboarding, and the Brain still holds
+        // it, as his withdrawal failed there.
+        await answeringProvider(() => says("Noted."), {
+          answerAnalysis: async () => {
+            analyses += 1;
+            if (analyses === 2) {
+              await runInDurableObject(brain, (_instance, state) => {
+                state.storage.sql.exec(
+                  "INSERT INTO restores (export, checked, part, restored, state, started_at) VALUES (?, 0, 0, 0, 'running', ?)",
+                  restore,
+                  Date.now()
+                );
+              });
+              try {
+                await interviewOf(device)
+                  .withdraw()
+                  .catch(() => {
+                    refused = true;
+                  });
+              } finally {
+                await restored();
+              }
+            }
+            return reply;
+          },
+        });
+        const { chat, ask } = await chats.newChat();
+        let stands: number;
+        try {
+          await ask("How are new tickets handled in Zendesk?");
+          await ask(thinQuestion);
+          await ask(thinQuestion);
+          const drawings = await store.standingDrawings();
+          stands = drawings.filter(({ team }) => team === ids.team).length;
+        } finally {
+          await restored();
+        }
+        const recalls = await toolResults(chats.stub, chat.id, {
+          recalls: true,
+        });
+        const people = [...tellers, ids.lea, ids.sam];
+        const [, standing, falling] = recalls.map(({ text }) => {
+          const marked = markedIn(text, people);
+          return { drawing: marked.drawing, routine: marked.routine };
+        });
+        expect({ analyses, refused, stands, standing, falling }).toStrictEqual({
+          analyses: 2,
+          refused: true,
+          stands: 0,
+          standing: { drawing: [false], routine },
+          falling: { drawing: [], routine: [] },
+        });
+      }
+    );
 
     it("hands nothing over, and marks nothing, when what is old answers after the recall's time", async () => {
       const store = onboardingStore(env);

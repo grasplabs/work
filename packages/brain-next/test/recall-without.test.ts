@@ -4,7 +4,12 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { findingsWithout, packAcross } from "../src/across.ts";
-import { packItemTokens, recallBudgetMax } from "../src/contract.ts";
+import {
+  exactCandidatesMax,
+  packItemTokens,
+  recallBudgetMax,
+  recallLimit,
+} from "../src/contract.ts";
 
 // What the host withholds of what a store found (a team's claim or drawing
 // the onboarding no longer holds standing: core's brain-search.ts
@@ -12,8 +17,12 @@ import { packItemTokens, recallBudgetMax } from "../src/contract.ts";
 // (`findingsWithout`). The ways it can fail: a word or a phrase only it
 // holds still counting as found; it taking room in the budget, so what
 // stands is shortened or left out; or, left out by the budget itself, still
-// making the pack say it was cut short. Each is compared with the store
-// before the withheld sources were added: the pack must be the same.
+// making the pack say it was cut short; a word only it holds counting as
+// found though it ranks past every list a store gives, or a phrase only
+// it takes past the exact way's cap. Each is compared with the store
+// before the withheld sources were added: the pack must be the same. And
+// what stands of the sources the host checks still counts as found past
+// the lists, as it did before the host checked them.
 
 const reader = { person: "reader", groups: [] };
 const store = () => env.BRAIN_STORE.getByName(`person:${reader.person}`);
@@ -28,12 +37,15 @@ const add = async (source: string, text: string) =>
 /** The sources the host withholds here. */
 const gone = (source: string): boolean => source.startsWith("drawing:");
 
+/** The sources the host checks: those it may withhold. */
+const checked = ["drawing:"];
+
 /** The pack of what the store finds for `request`, without what is withheld. */
 const packedWithout = async (request: RecallRequest) =>
   packAcross(
     request.question,
     request.budget.tokens,
-    findingsWithout(request.question, [await store().find(request)], gone)
+    findingsWithout(request, [await store().find(request)], gone)
   );
 
 /** The pack of everything the store finds, withheld or not. */
@@ -53,6 +65,7 @@ describe("recall without what the host withholds", () => {
       question: 'How are tickets opened in "Xenocobalt"?',
       reader,
       budget: { tokens: recallBudgetMax },
+      checked,
     };
     const before = await store().recall(request);
     await add("drawing:gone", "Open the ticket in Xenocobalt.");
@@ -88,6 +101,7 @@ describe("recall without what the host withholds", () => {
       question,
       reader,
       budget: { tokens: packItemTokens(kept) },
+      checked,
     };
     const before = await store().recall(request);
     // Found after it, by fewer of the question's words, and too long to
@@ -118,6 +132,84 @@ describe("recall without what the host withholds", () => {
       first: ["drawing:first"],
       afterWithout: before,
       firstWithout: before,
+    });
+  });
+
+  it("says a word only a withheld passage past the words list holds not found, and one only a standing passage there holds found", async () => {
+    // Ten passages holding every word of the question but its last two,
+    // ranked first: the words list, whole.
+    for (let index = 0; index < recallLimit; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one source at a time
+      await add(
+        `upload:${index}`,
+        `Tickets arrive in Zendesk queues ${index}.`
+      );
+    }
+    const question =
+      "Do tickets arrive in Zendesk queues from Xenocobalt or Quokka?";
+    const request = {
+      question,
+      reader,
+      budget: { tokens: recallBudgetMax },
+      checked,
+    };
+    // A source the host doesn't check, past the list: its word is found.
+    await add("upload:past", "Quokka tickets.");
+    const before = await store().recall(request);
+    // The eleventh passage the words find, past the list, the only one
+    // holding its word.
+    await add("drawing:past", "Xenocobalt tickets.");
+    const found = await store().find(request);
+    const standing = await packedWith(request);
+    const unchecked = await packedWith({
+      question,
+      reader,
+      budget: request.budget,
+    });
+    expect({
+      before: before.notFound,
+      listed: found.words.map(({ source }) => source).includes("drawing:past"),
+      standing: standing.notFound,
+      unchecked: unchecked.notFound,
+      without: await packedWithout(request),
+    }).toStrictEqual({
+      before: ["xenocobalt"],
+      listed: false,
+      // Standing, it counts as found past the list, as when nothing is checked.
+      standing: [],
+      unchecked: [],
+      without: before,
+    });
+  });
+
+  it("says a phrase not found when only a withheld candidate past the exact way's cap made it capped", async () => {
+    // As many candidates as the exact way checks, each holding the
+    // phrase's words apart, never the phrase.
+    await add(
+      "upload:candidates",
+      Array.from({ length: exactCandidatesMax }, (_, index) =>
+        `tickets of the zendesk ${index} `.padEnd(650, "x")
+      ).join("\n\n")
+    );
+    const request = {
+      question: 'Are "Zendesk tickets" queued?',
+      reader,
+      budget: { tokens: recallBudgetMax },
+      checked,
+    };
+    const before = await store().recall(request);
+    // One more, longer: the first past the cap.
+    await add("drawing:past", "tickets of the zendesk ".padEnd(700, "x"));
+    const standing = await packedWith(request);
+    expect({
+      before: before.notFound,
+      standing: standing.notFound,
+      without: await packedWithout(request),
+    }).toStrictEqual({
+      before: ["Zendesk tickets", "queued"],
+      // Capped, so never said not found.
+      standing: ["queued"],
+      without: before,
     });
   });
 });

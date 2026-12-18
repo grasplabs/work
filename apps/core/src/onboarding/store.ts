@@ -1305,9 +1305,10 @@ const doersOf = (stored: string): string[] =>
 /**
  * The teams whose results a save may show again once their next intake
  * runs (GRA-1748), so they are given again: both teams of everyone who
- * moved, a move back too, and, once the admin confirms it, each team
- * switched from off to on. A team that waits for confirmation is given
- * again when it is confirmed (`#confirmed`).
+ * moved, a move back too, each team whose lead or co-leads changed, and,
+ * once the admin confirms it, each team switched from off to on. A team
+ * that waits for confirmation is given again when it is confirmed
+ * (`#confirmed`).
  */
 const teamsBack = (
   before: Roster | null,
@@ -1319,6 +1320,21 @@ const teamsBack = (
     const from = was.get(id);
     return from === undefined || from === team ? [] : [from, team];
   });
+  // Who leads a team says whose facts count for it: a claim resting on
+  // someone who comes to lead it falls, and one who no longer does tells
+  // its work again, so it is given again either way.
+  const ledBefore = new Map(
+    before?.teams.map((team) => [team.id, leadsOfTeam(team).toSorted()])
+  );
+  const leadsChanged = roster.teams.flatMap((team) => {
+    const led = ledBefore.get(team.id);
+    const leading = leadsOfTeam(team).toSorted();
+    return led === undefined ||
+      (led.length === leading.length &&
+        led.every((lead, at) => lead === leading[at]))
+      ? []
+      : [team.id];
+  });
   const offBefore = new Set(
     before?.teams.flatMap(({ id, off }) => (off ? [id] : []))
   );
@@ -1327,7 +1343,7 @@ const teamsBack = (
         offBefore.has(id) && !off ? [id] : []
       )
     : [];
-  return [...moved, ...switchedOn];
+  return [...moved, ...switchedOn, ...leadsChanged];
 };
 
 /**
@@ -9901,6 +9917,27 @@ export class Onboarding extends CoreObject {
   }
 
   /**
+   * Whether each of `told`, tellers of the team as an intake read them
+   * (`#tellers`), tells its work still, on the list as it is now: in it,
+   * having told it there (`#toldHere`), and not leading it. Read in the
+   * intake's own transaction, so what it notes rests only on people who
+   * count for the team as it commits. Nothing of their facts is read
+   * again: `#goneSince` says whether those changed.
+   */
+  #stillTell(teamId: string, told: readonly string[]): boolean {
+    const roster = this.#roster();
+    const team = roster?.teams.find(({ id }) => id === teamId);
+    if (team === undefined) {
+      return told.length === 0;
+    }
+    const toldHere = this.#toldHere(roster);
+    const leading = leadsOfTeam(team);
+    return told.every(
+      (person) => toldHere.get(person) === teamId && !leading.includes(person)
+    );
+  }
+
+  /**
    * A team's pieces of work, as anyone but Grasp's staff may meet them: an
    * interview asked about one, a drawing, the review, the team's results.
    * None while its map no longer stands on what its lead shares (GRA-1987,
@@ -9976,6 +10013,7 @@ export class Onboarding extends CoreObject {
         ]),
       ].filter(([, held]) => held !== null)
     );
+    const tellers = intake.tellers.map(({ person }) => person);
     // How its work runs, as its people told it, put together and checked
     // (GRA-1084, GRA-1987): never one person's fact as they said it, never
     // a judgment. A failing model throws, and the intake is
@@ -10063,7 +10101,14 @@ export class Onboarding extends CoreObject {
         // falls only by the recount, and the team stays due for another
         // intake. Past here, everyone it rests on holds the interview it
         // read, in this same transaction.
-        if (this.#goneSince(began).length > 0) {
+        // So does anyone whose facts it holds who no longer tells this
+        // team's work now (`#stillTell`): moved to another team, off the
+        // list, or come to lead it. A lead's role alone says who they
+        // are, and a team's people tell only its work.
+        if (
+          this.#goneSince(began).length > 0 ||
+          !this.#stillTell(teamId, tellers)
+        ) {
           this.#recountStanding([teamId]);
           return { given: false, fell: true };
         }

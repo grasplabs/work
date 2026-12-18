@@ -162,40 +162,54 @@ type Findings =
 
 /**
  * Which of the sources (`producer:id`) a recall's stores found its caller
- * withholds (brain-search.ts `toldStanding`): asked once a search, after
- * the stores answered and before anything is packed of what they found
- * (across.ts `findingsWithout`), so nothing withheld takes room, cuts the
- * pack short or counts as found.
+ * withholds (brain-search.ts `toldStanding`): of those under `prefixes`
+ * alone, which the stores are told it checks (the request's `checked`),
+ * so they say what they found of them beyond their lists apart. `of` is
+ * asked once a search, after the stores answered and before anything is
+ * packed of what they found (across.ts `findingsWithout`), so nothing
+ * withheld takes room, cuts the pack short or counts as found; and, for
+ * the recall before a question, once more of a pass's sources before it
+ * is handed over (`TurnPass`).
  */
-export type Withhold = (
-  sources: readonly string[]
-) => Promise<ReadonlySet<string>>;
+export interface Withhold {
+  prefixes: readonly string[];
+  of: (sources: readonly string[]) => Promise<ReadonlySet<string>>;
+}
 
-/** `found` without what `withhold` withholds of it: `found` itself when that is nothing. */
-const withheldFrom = async (
-  question: string,
+/**
+ * Every source `found` names under `prefixes`: its passages', its
+ * memories', and the ones the stores name beyond their lists, for a
+ * term (`checkedTerms`) or a capped part (`capped`).
+ */
+const checkedIn = (found: Findings, prefixes: readonly string[]): string[] =>
+  [
+    ...new Set(
+      found.flatMap((finding) => [
+        ...[
+          ...finding.words,
+          ...finding.stopWords,
+          ...finding.exact,
+          ...finding.meaning,
+          ...finding.checkedTerms,
+        ].map(({ source }) => source),
+        ...finding.capped.map(({ past }) => past),
+        ...Object.values(finding.memories).flatMap((list) =>
+          list.flatMap(({ source }) => (source === null ? [] : [source.source]))
+        ),
+      ])
+    ),
+  ].filter((source) => prefixes.some((prefix) => source.startsWith(prefix)));
+
+/** `found` without `withheld`: `found` itself when that is nothing. */
+const findingsLeft = (
+  request: RecallRequest,
   found: Findings,
-  withhold: Withhold
-): Promise<Findings> => {
-  const sources = new Set(
-    found.flatMap((finding) => [
-      ...[
-        ...finding.words,
-        ...finding.stopWords,
-        ...finding.exact,
-        ...finding.meaning,
-      ].map(({ source }) => source),
-      ...Object.values(finding.memories).flatMap((list) =>
-        list.flatMap(({ source }) => (source === null ? [] : [source.source]))
-      ),
-    ])
-  );
-  const withheld =
-    sources.size === 0 ? new Set() : await withhold([...sources]);
+  withheld: ReadonlySet<string>
+): Findings => {
   if (withheld.size === 0) {
     return found;
   }
-  const [shared, own] = findingsWithout(question, found, (source) =>
+  const [shared, own] = findingsWithout(request, found, (source) =>
     withheld.has(source)
   );
   if (shared === undefined) {
@@ -405,6 +419,7 @@ const sharedForTurn = async (
     used,
     ...(request.asOf === undefined ? {} : { asOf: request.asOf }),
     ...(request.only === undefined ? {} : { only: request.only }),
+    ...(request.checked === undefined ? {} : { checked: request.checked }),
   });
   // Keep only memories both readers found. The company alone may see an
   // older fact that a team correction superseded, or a different dispute.
@@ -541,9 +556,45 @@ const recalledOf = (
   };
 };
 
+/** What a recall packed, and what it was packed from (`packedAs`). */
+interface Packed {
+  pack: RecalledPack;
+  request: RecallRequest;
+  found: Findings;
+  checks: readonly string[];
+  withheld: ReadonlySet<string>;
+  findings: Findings;
+  packed: Pack;
+}
+
+/** `found` packed for `request` without `withheld`. */
+const packedFrom = (
+  personId: string,
+  {
+    request,
+    found,
+    checks,
+    withheld,
+  }: Pick<Packed, "request" | "found" | "checks" | "withheld">
+): Packed => {
+  const findings = findingsLeft(request, found, withheld);
+  const packed = packAcross(request.question, request.budget.tokens, findings);
+  return {
+    pack: recalledOf(packed, findings, personId),
+    request,
+    found,
+    checks,
+    withheld,
+    findings,
+    packed,
+  };
+};
+
 /**
  * `recallAs`'s pack, with what it was packed from: the request, what each
- * store found and the pack as the stores' contract gives it.
+ * store found, what of it was withheld (`withheld`, of the sources under
+ * `withhold`'s prefixes it found, `checks`), and the pack as the stores'
+ * contract gives it.
  */
 const packedAs = async (
   env: RecallEnv,
@@ -560,36 +611,29 @@ const packedAs = async (
     membership?: Membership | undefined;
     withhold?: Withhold | undefined;
   } = {}
-): Promise<{
-  pack: RecalledPack;
-  request: RecallRequest;
-  found: Findings;
-  findings: Findings;
-  packed: Pack;
-}> => {
+): Promise<Packed> => {
   // Ranked by their use only where the answer reaches them alone: a
   // recall as their teams or the company (a channel, a thread, a turn
   // they didn't start, code) is ordered as for anyone, and
   // their Workspace isn't asked.
-  const [{ request, company }, used] = await Promise.all([
+  const [{ request: asked, company }, used] = await Promise.all([
     recallRequestAs(env, personId, recall, mode, membership),
     reachOf(recall) === "person"
       ? (usage ?? usedOf(env, personId, recall.asOf ?? new Date()))
       : undefined,
   ]);
-  const found = await findingsOf(env, request, used, company);
-  const findings =
+  const request =
     withhold === undefined
-      ? found
-      : await withheldFrom(request.question, found, withhold);
-  const packed = packAcross(request.question, request.budget.tokens, findings);
-  return {
-    pack: recalledOf(packed, findings, personId),
-    request,
-    found,
-    findings,
-    packed,
-  };
+      ? asked
+      : { ...asked, checked: [...withhold.prefixes] };
+  const found = await findingsOf(env, request, used, company);
+  const checks =
+    withhold === undefined ? [] : checkedIn(found, withhold.prefixes);
+  const withheld =
+    withhold === undefined || checks.length === 0
+      ? new Set<string>()
+      : await withhold.of(checks);
+  return packedFrom(personId, { request, found, checks, withheld });
 };
 
 /** Older memories can supply both the shared name and the personal
@@ -627,13 +671,7 @@ const linkPins = (
  * mark nor drops a pin.
  */
 const withOwnership = (
-  {
-    pack,
-    request,
-    found,
-    findings,
-    packed,
-  }: Awaited<ReturnType<typeof packedAs>>,
+  { pack, request, found, findings, packed }: Packed,
   personId: string
 ) => {
   const fromOwn = differsByOwn(request, findings, packed);
@@ -659,6 +697,58 @@ const withOwnership = (
   };
 };
 
+/** A pack, whether the person's own store made it differ, and the pins it rests on. */
+type Owned = ReturnType<typeof withOwnership>;
+
+/**
+ * A pass of a turn's recall (`startTurnRecallAs`), as `withOwnership`
+ * gives it, with the sources under its `Withhold`'s prefixes it found
+ * and didn't withhold (`standing`), and `without`: the pass packed again
+ * from what it found, within `tokens`, without `fallen` too, as though
+ * the stores had found it so. Only in memory, with no read: so what fell
+ * after the pass read what stands, while the analysis or the second pass
+ * ran, is never handed over (turn-recall.ts `recalled`). What it
+ * withheld before stays withheld; and its mark and pins are joined with
+ * the pass's own, so packing it again never lowers the chat's mark nor
+ * drops a pin.
+ */
+export interface TurnPass extends Owned {
+  standing: readonly string[];
+  without: (fallen: ReadonlySet<string>, tokens: number) => Owned;
+}
+
+/** `packed` as a pass of a turn's recall (`TurnPass`). */
+const turnPassOf = (packed: Packed, personId: string): TurnPass => {
+  const owned = withOwnership(packed, personId);
+  return {
+    ...owned,
+    standing: packed.checks.filter((source) => !packed.withheld.has(source)),
+    without: (fallen, tokens) => {
+      const again = withOwnership(
+        packedFrom(personId, {
+          request: { ...packed.request, budget: { tokens } },
+          found: packed.found,
+          checks: packed.checks,
+          withheld: new Set([...packed.withheld, ...fallen]),
+        }),
+        personId
+      );
+      const handed = new Set(again.pack.memories.map(memoryKeyOf));
+      const pins = new Map(
+        [...again.resting, ...owned.resting].flatMap((pin) => {
+          const key = memoryKeyOf(pin);
+          return handed.has(key) ? [] : [[key, pin] as const];
+        })
+      );
+      return {
+        pack: again.pack,
+        fromOwn: owned.fromOwn || again.fromOwn,
+        resting: [...pins.values()],
+      };
+    },
+  };
+};
+
 /**
  * Start a turn's search and profile together, from the same membership.
  * A rewrite can reuse the person's ranking hints, never their access:
@@ -680,14 +770,18 @@ export const startTurnRecallAs = (
   const usage = personal ? usedOf(env, personId, new Date()) : undefined;
   const profile = async (member: Membership) =>
     await profileFor(env, personReaderFor(await member), budget);
-  const search = async (query: string, tokens: number, member?: Membership) => {
+  const search = async (
+    query: string,
+    tokens: number,
+    member?: Membership
+  ): Promise<TurnPass> => {
     const recall = {
       question: query,
       budget: { tokens },
       personal,
       company: !personal,
     };
-    return withOwnership(
+    return turnPassOf(
       await packedAs(env, personId, recall, {
         mode: "automatic",
         usage,

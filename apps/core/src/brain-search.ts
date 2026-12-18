@@ -75,6 +75,9 @@ const citedAs = ({ producer, id }: SourceRef): string => `${producer}:${id}`;
 /** The producers whose sources rest on what a team told (`heardOf`). */
 const toldProducers = ["claim", "drawing"] as const;
 
+/** Their sources' keys' prefixes, as the Brain is told it checks them. */
+const toldPrefixes = toldProducers.map((producer) => `${producer}:`);
+
 /** `key` (`producer:id`) as a team's claim or drawing, or none for any other source. */
 const toldOf = (
   key: string
@@ -90,8 +93,9 @@ const toldOf = (
  * or `searchBrain`) reads of the team's claims and drawings it finds, and
  * from it, at `now` (ms): which it withholds (`withhold`, `Withhold`:
  * those the onboarding no longer holds standing, in one read of its store
- * for them alone, and none for a search that found none; `standingOf` for
- * a profile, packed apart), and which of
+ * for them alone, and none for a search that found none; again for a
+ * pass of the recall before a question before it is handed over;
+ * `standingOf` for a profile, packed apart), and which of
  * them, as a pack hands them over, rest on old evidence (`old`, as cited:
  * `citedAs`), by the week that same read gave. Each was read already as
  * the person may read it; only whether it stands, and its week, come
@@ -100,13 +104,15 @@ const toldOf = (
  */
 export const toldStanding = (env: Env, now: number) => {
   const heard = new Map<string, string | null>();
-  const withhold: Withhold = async (sources) => {
+  const of = async (
+    sources: readonly string[]
+  ): Promise<ReadonlySet<string>> => {
     const told = sources.flatMap((key) => {
       const source = toldOf(key);
       return source === undefined ? [] : [source];
     });
     if (told.length === 0) {
-      return new Set();
+      return new Set<string>();
     }
     const standing = await onboardingStore(env).heardOf(told);
     for (const [cited, week] of standing) {
@@ -114,6 +120,7 @@ export const toldStanding = (env: Env, now: number) => {
     }
     return new Set(told.map(citedAs).filter((cited) => !standing.has(cited)));
   };
+  const withhold: Withhold = { prefixes: toldPrefixes, of };
   const old = (pack: RecalledPack): ReadonlySet<string> =>
     new Set(
       [
@@ -136,7 +143,7 @@ export const toldStanding = (env: Env, now: number) => {
   const standingOf = async (
     memories: readonly RecalledMemory[]
   ): Promise<RecalledMemory[]> => {
-    const withheld = await withhold(
+    const withheld = await of(
       memories.flatMap(({ source }) =>
         source === null ? [] : [citedAs(source.source)]
       )

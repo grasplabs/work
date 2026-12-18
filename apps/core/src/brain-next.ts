@@ -107,7 +107,7 @@ export {
   recalledTokens,
   startTurnRecallAs,
 } from "./brain-host/recall.ts";
-export type { Withhold } from "./brain-host/recall.ts";
+export type { TurnPass, Withhold } from "./brain-host/recall.ts";
 export {
   coversBrainReads,
   erasedForGoodAs,

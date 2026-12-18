@@ -22,7 +22,12 @@ import {
   recallQuestionMaxLength,
   recalledTokens,
 } from "./brain-next.ts";
-import type { RecalledMemory, RecalledPack } from "./brain-next.ts";
+import type {
+  RecalledMemory,
+  RecalledPack,
+  TurnPass,
+  Withhold,
+} from "./brain-next.ts";
 import {
   asQuestion,
   forModel,
@@ -55,7 +60,8 @@ import { isPhatic } from "./phatic.ts";
 // then, with the analysis and second search together finishing by
 // `followUpDeadlineMs`. The two packs are merged within the first
 // search's remaining budget (`mergeRecalled`). An analysis that fails, is
-// slow or says nothing leaves exactly the first pass. Its answer is
+// slow or says nothing leaves exactly the first pass, but for a team's
+// claim or drawing that fell while it ran (`standingNow`). Its answer is
 // only ever a query of the same person's recall, which checks what they
 // may read: a chat's history that steers it can waste a recall, never
 // widen one.
@@ -291,6 +297,18 @@ const leftOf = (started: number, ms: number): number =>
   Math.max(0, started + ms - Date.now());
 
 /**
+ * The time left of the recall begun at `started`, for a step that may
+ * start only while some is: none left fails the recall, as too slow.
+ */
+const timeLeftOf = (started: number): number => {
+  const left = leftOf(started, turnRecallDeadlineMs);
+  if (left === 0) {
+    throw new DOMException("The recall took too long", "TimeoutError");
+  }
+  return left;
+};
+
+/**
  * The profile the turn starts with (GRA-1745, brain-next.ts `startTurnRecallAs`):
  * for a recall as the person alone, what the Brain holds about them in
  * their own word, from their own store, newest first. Read alongside the
@@ -396,20 +414,83 @@ const rewriteFor = async (
   }
 };
 
+/** A pass's pack, whether the person's own store made it differ, and its pins. */
+type Owned = Pick<TurnPass, "pack" | "fromOwn" | "resting">;
+
+/** `first` and `second` as one (`mergeRecalled`), marked and pinned as either. */
+const merged = (first: Owned, second: Owned): Owned => ({
+  pack: mergeRecalled(first.pack, second.pack),
+  fromOwn: first.fromOwn || second.fromOwn,
+  resting: [...first.resting, ...second.resting],
+});
+
+/**
+ * `first`, merged with `second` where the analysis gave one, without what
+ * of the team's claims and drawings either found standing has fallen
+ * since it read them (`withhold`): read again, in one read, once the
+ * analysis has answered or been let go of, however it ended, and begun
+ * only within the recall's time (`timeLeftOf`), so a read that answers
+ * late fails the recall and hands nothing over. What fell is taken out
+ * of each pass as though its stores had never found it (`TurnPass`
+ * `without`: its room, its words and every side of a fact it contests
+ * go with it), the second within what the first then leaves of the
+ * budget, and none when it leaves none. A search that found none of them
+ * reads nothing.
+ */
+const standingNow = async (
+  withhold: Withhold,
+  started: number,
+  first: TurnPass,
+  second: TurnPass | undefined
+): Promise<Owned> => {
+  const standing = [
+    ...new Set([...first.standing, ...(second?.standing ?? [])]),
+  ];
+  const fallen =
+    standing.length === 0
+      ? new Set<string>()
+      : await withinTime(
+          async () => await withhold.of(standing),
+          timeLeftOf(started)
+        );
+  if (fallen.size === 0) {
+    return second === undefined ? first : merged(first, second);
+  }
+  const firstNow = first.without(fallen, turnRecallBudget.tokens);
+  if (second === undefined) {
+    return firstNow;
+  }
+  const room = turnRecallBudget.tokens - recalledTokens(firstNow.pack);
+  if (room < 1) {
+    // Marked and pinned as what the second found all the same.
+    return {
+      ...firstNow,
+      fromOwn: firstNow.fromOwn || second.fromOwn,
+      resting: [...firstNow.resting, ...second.resting],
+    };
+  }
+  return merged(firstNow, second.without(fallen, room));
+};
+
 /**
  * The first pass, and a second for the analysis's words, within the
  * budget the first left, when the first is thin with room left and the
  * analysis answers in time with words of its own; and whether the
  * person's own store made what either hands over differ
- * (`startTurnRecallAs`), which marks the chat.
+ * (`startTurnRecallAs`), which marks the chat. Once an analysis was
+ * asked for, what of the team's claims and drawings the passes found is
+ * read again before either is handed over (`standingNow`): the analysis
+ * and the second pass take up to most of the recall's time, in which a
+ * withdrawal can take them down.
  */
 const recalled = async (
   recalling: Recalling,
   search: ReturnType<typeof startTurnRecallAs>,
+  withhold: Withhold,
   question: string,
   started: number,
   mayRewrite: boolean
-): ReturnType<typeof startTurnRecallAs>["first"] => {
+): Promise<Owned> => {
   const first = await withinTime(
     async () => await search.first,
     leftOf(started, turnRecallDeadlineMs)
@@ -423,23 +504,18 @@ const recalled = async (
   }
   const query = await rewriteFor(recalling, question, started);
   const remaining = leftOf(started, followUpDeadlineMs);
-  if (query === null || sameWords(query, question) || remaining < 1) {
-    return first;
+  let second: TurnPass | undefined;
+  if (query !== null && !sameWords(query, question) && remaining >= 1) {
+    try {
+      second = await withinTime(
+        async () => await search.followUp(query, left),
+        remaining
+      );
+    } catch {
+      log.warn("chat.recall_second_pass_failed", {});
+    }
   }
-  try {
-    const second = await withinTime(
-      async () => await search.followUp(query, left),
-      remaining
-    );
-    return {
-      pack: mergeRecalled(first.pack, second.pack),
-      fromOwn: first.fromOwn || second.fromOwn,
-      resting: [...first.resting, ...second.resting],
-    };
-  } catch {
-    log.warn("chat.recall_second_pass_failed", {});
-    return first;
-  }
+  return await standingNow(withhold, started, first, second);
 };
 
 /**
@@ -543,7 +619,9 @@ export const recallForTurn = async (
   try {
     // What of the team's claims and drawings each pass finds still
     // stands, read before anything is packed of it, within the pass's own
-    // time: a read that answers late fails the pass (`recalled`).
+    // time: a read that answers late fails the pass (`recalled`). Read
+    // again before either is handed over once an analysis was asked for
+    // (`standingNow`), within the recall's time.
     const told = toldStanding(env, Date.now());
     const search = startTurnRecallAs(env, turn.scope.personId, {
       question: query,
@@ -555,6 +633,7 @@ export const recallForTurn = async (
     const searched = await recalled(
       recalling,
       search,
+      told.withhold,
       query,
       started,
       !accepted
@@ -567,17 +646,10 @@ export const recallForTurn = async (
     // read that answers late hands nothing over, and marks nothing. An
     // event the log takes after that stands beside the `failed` written
     // below.
-    const timeLeft = (): number => {
-      const left = leftOf(started, turnRecallDeadlineMs);
-      if (left === 0) {
-        throw new DOMException("The recall took too long", "TimeoutError");
-      }
-      return left;
-    };
     const profile = fitted(
       await withinTime(
         async () => await told.standingOf(profiling.take()),
-        timeLeft()
+        timeLeftOf(started)
       ),
       searched.pack
     );
@@ -597,7 +669,7 @@ export const recallForTurn = async (
           resting: searched.resting,
           profile: ofProfile,
         }),
-      timeLeft()
+      timeLeftOf(started)
     );
     await recordToolCall(env, scope, call);
     result = JSON.stringify(forModel(pack, told.old(pack)));

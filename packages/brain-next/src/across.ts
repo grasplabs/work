@@ -137,7 +137,12 @@ const byWords = (
       ...telling.map((passage) => foundAs(passage, "words")),
       ...stops.map((passage) => foundAs(passage, "stop words")),
     ],
-    terms: new Set(findings.flatMap(({ terms }) => terms)),
+    terms: new Set(
+      findings.flatMap(({ terms, checkedTerms }) => [
+        ...terms,
+        ...checkedTerms.map(({ term }) => term),
+      ])
+    ),
   };
 };
 
@@ -156,7 +161,9 @@ const byExact = (
   byWordsRank: ReadonlyMap<number, number>
 ): { lists: Entry[][]; parts: Set<number>; capped: Set<number> } => {
   const candidates = allOf(findings, ({ exact }) => exact);
-  const capped = new Set(findings.flatMap((finding) => finding.capped));
+  const capped = new Set(
+    findings.flatMap((finding) => finding.capped.map(({ part }) => part))
+  );
   // Each part's first `exactCandidatesMax` of all stores, as one store's
   // statement ranks them.
   const among = new Map<number, number[]>();
@@ -439,37 +446,44 @@ const passagesOf = ({
 }: Finding): FoundPassage[] => [...words, ...stopWords, ...exact, ...meaning];
 
 /**
- * `findings` (one per store, each `find` of `question`) without what any
- * of them found of the sources `gone` names (the host's: a team's claim or
- * drawing no longer standing), before anything is packed of them: so none
- * of it takes room in the budget, makes the pack cut short, or counts as
- * found in `notFound`. Each of its passages goes from every way, and each
- * of its memories with every side of a fact it contests (`contestedIn`, in
- * any store, as `memoriesOf` groups them): a contested fact goes whole or
- * not at all, so no side is handed over alone, or as if nothing contested
- * it. What each store says of what it found beyond its lists is kept only
- * where nothing gone could be behind it: a telling term only while no
- * passage gone holds it or one kept does, a capped part only while no
- * candidate gone was one of its. On the safe side: such a term or part
- * may then be said not found though a passage past the lists holds it. A
- * source gone that a store found only past its lists can't be told apart,
- * so the other words of what is found stay as the store counted them.
- * The names found (`subjects`, `otherSubjects`) stay: their pins are
- * checked again on every replay. `findings` itself where nothing is gone.
+ * `findings` (one per store, each `find` of `request`) without what any
+ * of them found of the sources `gone` names among those the request's
+ * `checked` prefixes name (the host's: a team's claim or drawing no
+ * longer standing), before anything is packed of them: so none of it
+ * takes room in the budget, makes the pack cut short, or counts as found
+ * in `notFound`. No other source is ever taken out. Each of its passages
+ * goes from every way, and each of its memories with every side of a
+ * fact it contests (`contestedIn`, in any store, as `memoriesOf` groups
+ * them): a contested fact goes whole or not at all, so no side is handed
+ * over alone, or as if nothing contested it. What each store says of
+ * what it found beyond its lists counts only where nothing gone is
+ * behind it: a telling term a checked source holds (`checkedTerms`) only
+ * while the one source it names isn't gone or a passage listed and kept
+ * holds it, and a capped part only while the candidate past its most
+ * isn't gone, nor any of its candidates. On the safe side: such a term
+ * or part may then be said not found though another passage past the
+ * lists holds it. A telling term a source no prefix names holds
+ * (`terms`) stays found. The names found (`subjects`, `otherSubjects`)
+ * stay: their pins are checked again on every replay. `findings` itself
+ * where nothing is gone.
  */
 export const findingsWithout = (
-  question: string,
+  { question, checked = [] }: { question: string; checked?: readonly string[] },
   findings: readonly Finding[],
   gone: (source: string) => boolean
 ): readonly Finding[] => {
-  const goes = ({ source }: { source: string }): boolean => gone(source);
+  const goes = (source: string): boolean =>
+    checked.some((prefix) => source.startsWith(prefix)) && gone(source);
+  const passageGoes = ({ source }: FoundPassage): boolean => goes(source);
   const memoryGoes = ({ source }: FoundMemory): boolean =>
-    source !== null && gone(source.source);
+    source !== null && goes(source.source);
   if (
     !findings.some(
       (finding) =>
-        passagesOf(finding).some(goes) ||
-        Object.values(finding.memories).some((list) => list.some(memoryGoes))
+        passagesOf(finding).some(passageGoes) ||
+        Object.values(finding.memories).some((list) => list.some(memoryGoes)) ||
+        finding.checkedTerms.some(({ source }) => goes(source)) ||
+        finding.capped.some(({ past }) => goes(past))
     )
   ) {
     return findings;
@@ -490,22 +504,12 @@ export const findingsWithout = (
     passages.some(({ text }) => holdsTerm(wordsOf(text, memo), term));
   return findings.map((finding, store) => {
     const kept = <T extends FoundPassage>(passages: readonly T[]): T[] =>
-      passages.filter((passage) => !goes(passage));
+      passages.filter((passage) => !passageGoes(passage));
     const memoryKept = (memory: FoundMemory): boolean =>
       !out.has(memoryKeyOf({ ...memory, store }));
-    const memories = {
-      words: finding.memories.words.filter(memoryKept),
-      entities: finding.memories.entities.filter(memoryKept),
-      rivals: finding.memories.rivals.filter(memoryKept),
-    };
-    const found = passagesOf(finding);
-    const dropped = found.filter(goes);
-    if (dropped.length === 0) {
-      return { ...finding, memories };
-    }
-    const remaining = kept(found);
+    const remaining = kept(passagesOf(finding));
     const goneParts = new Set(
-      finding.exact.filter(goes).flatMap(({ parts }) => parts)
+      finding.exact.filter(passageGoes).flatMap(({ parts }) => parts)
     );
     return {
       ...finding,
@@ -513,15 +517,18 @@ export const findingsWithout = (
       stopWords: kept(finding.stopWords),
       exact: kept(finding.exact),
       meaning: kept(finding.meaning),
-      terms: finding.terms.filter((index) => {
-        const term = telling[index];
-        return (
-          term !== undefined &&
-          (!holds(dropped, term) || holds(remaining, term))
-        );
+      checkedTerms: finding.checkedTerms.filter(({ term, source }) => {
+        const word = telling[term];
+        return word !== undefined && (!goes(source) || holds(remaining, word));
       }),
-      capped: finding.capped.filter((part) => !goneParts.has(part)),
-      memories,
+      capped: finding.capped.filter(
+        ({ part, past }) => !goes(past) && !goneParts.has(part)
+      ),
+      memories: {
+        words: finding.memories.words.filter(memoryKept),
+        entities: finding.memories.entities.filter(memoryKept),
+        rivals: finding.memories.rivals.filter(memoryKept),
+      },
     };
   });
 };

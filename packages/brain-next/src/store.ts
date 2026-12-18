@@ -444,6 +444,7 @@ const nothingFound: Finding = {
   words: [],
   stopWords: [],
   terms: [],
+  checkedTerms: [],
   exact: [],
   capped: [],
   meaning: [],
