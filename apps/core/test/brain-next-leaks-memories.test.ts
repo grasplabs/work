@@ -1,3 +1,4 @@
+import { recallBudgetMax } from "@grasp-os/brain-next/contract";
 import {
   brainExportsPath,
   brainRestorePath,
@@ -19,6 +20,7 @@ import {
   eraseSource,
   memoriesAs,
   readableMemoriesAs,
+  recallAs,
   workBrain,
 } from "../src/brain-next.ts";
 import type {
@@ -28,7 +30,7 @@ import type {
   SourceRef,
 } from "../src/brain-next.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { says } from "./agent-chat.ts";
+import { personalChatsOf, says } from "./agent-chat.ts";
 import {
   embeddedThrough,
   markerWord,
@@ -59,7 +61,10 @@ import {
   outWord,
   ownMemorySurfaces,
   outReadsOf,
+  ownWordsOf,
   remember,
+  tokensInWorld,
+  truncatedWithin,
   tablesHolding,
   transcriptOf,
   shownIn,
@@ -160,6 +165,19 @@ const version = async (
 ) => {
   await add(text, readers, world.source);
 };
+
+/**
+ * The bodies of `requests` to the model provider, each recall's run in
+ * them aside: the chat's own, never what was recalled.
+ */
+const sentIn = (requests: readonly { body: unknown }[]): unknown[] =>
+  requests.map(({ body }): unknown =>
+    JSON.parse(JSON.stringify(body), (_key, value: unknown) =>
+      typeof value === "string"
+        ? value.replaceAll(/<recall run="[^"]+">/gu, "<recall>")
+        : value
+    )
+  );
 
 /** A reader in a team, someone in that team and a hidden one, and how the Brain reads each. */
 const outReaders = async () => {
@@ -1175,6 +1193,156 @@ describe(
         out: sent.includes(world.markers.out ?? ""),
         keep: sent.includes(world.markers.keep ?? ""),
       }).toStrictEqual({ answered: true, out: false, keep: true });
+    });
+
+    it("gives a reader of a status a team they aren't in contests alike, before and after that side is out of use: on every surface, in a budget the other side would overrun, and to their chat's model, both passes", async () => {
+      const readers = await outReaders();
+      const names = ["status", "hidden status"];
+      const [world, twin] = [
+        newWorld("shared", newSource(), names),
+        newWorld("shared", newSource(), names),
+      ];
+      // The reader's side, in a writer's word, stays current; the hidden
+      // team's, in the world alone, rests on a quote the second version
+      // drops. Of two lineages, so neither replaces the other.
+      for (const each of [world, twin]) {
+        // oxlint-disable-next-line no-await-in-loop -- one world at a time
+        await version(
+          each,
+          textHolding(each.depot, "out", "keep"),
+          readers.teamReaders
+        );
+      }
+      for (const each of [world, twin]) {
+        // oxlint-disable-next-line no-await-in-loop -- one world at a time
+        await remember(each, `team:${readers.team}`, 1, {
+          status: { attribute: "status" },
+        });
+      }
+      await remember(world, `team:${readers.hiddenTeam}`, 1, {
+        "hidden status": { quote: "out", attribute: "status" },
+      });
+      const chats = await personalChatsOf(
+        readers.reader,
+        ...Array.from({ length: 8 }, () => says("Noted."))
+      );
+      /**
+       * What the reader's chat model gets in a new chat asking of `each`:
+       * its customer's word alone, then a follow-up whose own words find
+       * nothing, so the analysis's, that word again, are searched in a
+       * second pass. Every request of the chat and of its analysis.
+       */
+      const chatOf = async (each: OutWorld) => {
+        const { ask } = await chats.newChat();
+        const [requests, analyses] = [
+          chats.provider.requests.length,
+          chats.provider.analyses.length,
+        ];
+        await ask(each.depot);
+        chats.provider.analysisReplies.push({
+          text: JSON.stringify({ query: each.depot }),
+          inputTokens: 40,
+          outputTokens: 10,
+        });
+        await ask("And what is it at now?");
+        return {
+          "the chat's model": sentIn(chats.provider.requests.slice(requests)),
+          "the chat's analysis": sentIn(
+            chats.provider.analyses.slice(analyses)
+          ),
+        };
+      };
+      const marked = (name: string) => world.markers[name] ?? "";
+      const outcome = async (versions: number) => {
+        // As many tokens as the reader's whole recall of the twin takes in
+        // each world's names: what the reader may read of either fits it
+        // whole, and a hidden side would overrun it.
+        const twinRecall = await recallAs(env, readers.reader, {
+          personal: true,
+          question: ownWordsOf(twin),
+          budget: { tokens: recallBudgetMax },
+        });
+        const smallIn = (each: OutWorld) =>
+          tokensInWorld(twinRecall, twin, each);
+        const readsOf = async (each: OutWorld) => ({
+          ...(await outReadsOf(
+            readers.reader,
+            readers.readerReads,
+            each,
+            versions,
+            { small: smallIn(each) }
+          )),
+          ...(await chatOf(each)),
+        });
+        const ours = await readsOf(world);
+        const theirs = await readsOf(twin);
+        const both = await outReadsOf(
+          readers.both,
+          readers.bothReads,
+          world,
+          versions,
+          { small: smallIn(world) }
+        );
+        return {
+          unlikeTwin: await unlikeTwin(world, ours, twin, theirs),
+          status: currentIn(ours, marked("status")),
+          hidden: shownIn(ours, marked("hidden status")),
+          // Controls: the follow-up was searched again for the analysis's
+          // words, the reader's recall within the small budget cut
+          // nothing, and the other side contests the reader's for the one
+          // in both teams, in recall and on the contested facts' page,
+          // overrunning that budget, while it is current.
+          analysed: z.array(z.unknown()).parse(ours["the chat's analysis"])
+            .length,
+          truncated: truncatedWithin(ours),
+          both: {
+            contested: contestedInRecall(both),
+            page: currentIn({ contested: both.contested }, marked("status")),
+            truncated: truncatedWithin(both),
+          },
+        };
+      };
+      const before = await outcome(1);
+      await version(
+        world,
+        textHolding(world.depot, "keep"),
+        readers.teamReaders
+      );
+      await version(twin, textHolding(twin.depot, "keep"), readers.teamReaders);
+      const after = await outcome(2);
+
+      // Where the reader's own side shows: every surface of a current
+      // memory, within the small budget, and to their chat's model.
+      const statusSurfaces = [
+        "recall in their own chat within a small budget",
+        ...memorySurfaces,
+        "the chat's model",
+      ];
+
+      expect({ before, after }).toStrictEqual({
+        before: {
+          unlikeTwin: [],
+          status: statusSurfaces,
+          hidden: [],
+          analysed: 1,
+          truncated: false,
+          both: {
+            contested: [
+              { attribute: "status", memories: ["hidden status", "status"] },
+            ],
+            page: ["contested"],
+            truncated: true,
+          },
+        },
+        after: {
+          unlikeTwin: [],
+          status: statusSurfaces,
+          hidden: [],
+          analysed: 1,
+          truncated: false,
+          both: { contested: [], page: [], truncated: false },
+        },
+      });
     });
 
     it("judges a late memory on an earlier version as it is added, for every reader alike, and confirms it as a memory nobody holds", async () => {
