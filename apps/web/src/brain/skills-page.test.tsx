@@ -219,13 +219,16 @@ const shown = async ({
   let compares = 0;
   /** The held read of the page, answered once released. */
   const held = Promise.withResolvers<boolean>();
-  /** Puts `skill` in place of the person's own skill of its name. */
-  const written = (skill: ListedSkill) => {
+  /** Puts `skill` in place of the person's own skill of its name, with `text` when given. */
+  const written = (skill: ListedSkill, text?: string) => {
     owned.splice(
       owned.findIndex((each) => each.name === skill.name),
       1,
       skill
     );
+    if (text !== undefined) {
+      texts[skill.name] = text;
+    }
     return skill;
   };
   const skills = {
@@ -279,10 +282,14 @@ const shown = async ({
       calls.push(
         `test ${key} ${name}@${version} ${cases.map(({ prompt }) => prompt).join(",")} ${apply ? "apply" : "only"}`
       );
-      const applied = apply
-        ? written({ name, version: version + 1, description: "Plan it" })
-        : null;
-      if (apply) {
+      // A passing test whose skill changed since is written only over the version compared.
+      const changed =
+        owned.find((skill) => skill.name === name)?.version !== version;
+      const applied =
+        apply && !changed
+          ? written({ name, version: version + 1, description: "Plan it" })
+          : null;
+      if (applied !== null) {
         proposals = proposals.filter((each) => each.key !== key);
         if (applyLost) {
           throw new Error("The connection dropped.");
@@ -307,7 +314,7 @@ const shown = async ({
         },
         passes: true,
         applied,
-        unapplied: null,
+        unapplied: apply && changed ? "skills.changed" : null,
       };
     },
     restore: async (name: string, version: number, after: number) => {
@@ -411,7 +418,11 @@ const shown = async ({
       await beforeRead?.(name);
       return {
         name,
-        version: 1,
+        // As it is now, whatever the page lists.
+        version:
+          scope === "own"
+            ? (owned.find((skill) => skill.name === name)?.version ?? 1)
+            : 1,
         text:
           scope === "own"
             ? (texts[name] ?? "")
@@ -1210,9 +1221,57 @@ describe("the skills page", () => {
     await enter("Expected answer 2", "The team");
     await enter("Task 3", "In what format?");
     await enter("Expected answer 3", "PDF");
+    await inDialog("Test");
+    const passed = dialogText().includes("It passed. Nothing was saved.");
     const readsBefore = calls.filter((call) => call === "overview").length;
     await inDialog("Apply if it passes");
     const said = dialogText().includes("The connection dropped.");
+    // The test's result no longer stands: the apply may have saved.
+    const stale = dialogText().includes("Nothing was saved.");
+    await closeDialog();
+    await press(card("Plan a trip"));
+    await more();
+    expect({
+      passed,
+      said,
+      stale,
+      readAgain:
+        calls.filter((call) => call === "overview").length - readsBefore,
+      proposalShown: card("Weekly report") !== undefined,
+      restorable: menuItem("Restore version 1") !== undefined,
+    }).toStrictEqual({
+      passed: true,
+      said: true,
+      stale: false,
+      readAgain: 1,
+      proposalShown: false,
+      restorable: true,
+    });
+  });
+
+  it("reads the page again when a passing test couldn't be applied because the skill changed", async () => {
+    const { calls, elsewhere } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+    });
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    // Saved in another tab after it was compared.
+    elsewhere({ name: "plan-a-trip", version: 2, description: "Plan it" });
+    const readsBefore = calls.filter((call) => call === "overview").length;
+    await inDialog("Apply if it passes");
+    const said = dialogText().includes(
+      "It passed, but nothing was saved. This skill changed since you opened it."
+    );
+    await inDialog("Back");
     await closeDialog();
     await press(card("Plan a trip"));
     await more();
@@ -1220,13 +1279,52 @@ describe("the skills page", () => {
       said,
       readAgain:
         calls.filter((call) => call === "overview").length - readsBefore,
-      proposalShown: card("Weekly report") !== undefined,
       restorable: menuItem("Restore version 1") !== undefined,
+    }).toStrictEqual({ said: true, readAgain: 1, restorable: true });
+  });
+
+  it("shows and shares a skill only at the version the page lists, and reads the page again when it changed elsewhere", async () => {
+    // The page lists Plan a trip at version 1; another tab saved version
+    // 2 since. The page's read again answers only once released.
+    const { calls, elsewhere, release } = await shown({
+      admin: false,
+      heldOverview: 2,
+    });
+    elsewhere(
+      { name: "plan-a-trip", version: 2, description: "Plan it" },
+      "---\nname: plan-a-trip\ndescription: Plan it\n---\nBook the plane first.\n"
+    );
+    await press(card("Plan a trip"));
+    const meanwhile = dialogText();
+    await more();
+    const shareable = menuItem("Share with the company")?.getAttribute(
+      "aria-disabled"
+    );
+    await press(menuItem("Share with the company"));
+    // Closes the menu, which a disabled item leaves open.
+    await more();
+    await release();
+    const after = dialogText();
+    await more();
+    await press(menuItem("Share with the company"));
+    expect({
+      changed: meanwhile.includes(
+        "This skill changed since you opened it. Open it again and review the change."
+      ),
+      newerShownAsOlder: meanwhile.includes("Book the plane first."),
+      shareable,
+      shown: after.includes("Book the plane first."),
+      calls: changes(calls),
+      reads: calls.filter((call) => call === "read own plan-a-trip").length,
     }).toStrictEqual({
-      said: true,
-      readAgain: 1,
-      proposalShown: false,
-      restorable: true,
+      changed: true,
+      newerShownAsOlder: false,
+      shareable: "true",
+      shown: true,
+      // Only the version shown is shared: the one it was read at.
+      calls: ["share plan-a-trip@2"],
+      // Its text was read once: kept as version 2's.
+      reads: 1,
     });
   });
 

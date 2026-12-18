@@ -6,6 +6,7 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { AuditFilter } from "@grasp-os/shared/audit-log";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -22,6 +23,7 @@ import {
   listVersionsAs,
   ownBrainExport,
   ownBrainExportFile,
+  personalSourceAccess,
   startOwnBrainExport,
   readableVersionsAs,
   readSourceVersionAs,
@@ -54,6 +56,7 @@ import { sourcesAs } from "./brain-next-surfaces.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
+import { objectIn } from "./loaded-object.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { seal } from "./sealed-apps.ts";
 import { files, requestsApp } from "./sealed-workflow-starts-harness.ts";
@@ -390,6 +393,45 @@ const copiesOf = async (runId: string, count: number): Promise<string[]> => {
     await copy("workflow_resource_runs", ["id"]),
   ]);
   return ids;
+};
+
+/**
+ * Holds the next lookup of connections' owners `personId`'s own store
+ * makes once `gate.armed`, until `gate.released`: `gate.held` while it
+ * waits. Only that one: the store asks connect as before after it.
+ */
+const holdNextOwners = async (
+  personId: string,
+  gate: { armed: boolean; held: boolean; released: boolean }
+): Promise<void> => {
+  const connect = new Proxy(env.CONNECT, {
+    get: (target, name): unknown => {
+      if (name !== "connectionOwners") {
+        return Reflect.get(target, name);
+      }
+      return async (ids: string[]) => {
+        if (gate.armed) {
+          gate.armed = false;
+          gate.held = true;
+          while (!gate.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the competing change commits
+            await scheduler.wait(10);
+          }
+        }
+        return await target.connectionOwners(ids);
+      };
+    },
+  });
+  await runInDurableObject(
+    inJurisdiction(env, env.BRAIN_STORE).getByName(`person:${personId}`),
+    (instance) => {
+      Reflect.set(
+        objectIn(instance),
+        "personalAccess",
+        personalSourceAccess({ ...env, CONNECT: connect })
+      );
+    }
+  );
 };
 
 /** What `personId`'s own store has of run `runId`'s key. */
@@ -1762,5 +1804,52 @@ describe("a person's run results as their own store serves them", () => {
       // Never anyone else's to recall: a run's source is its person's own.
       owner: false,
     });
+  });
+
+  it("withhold a result whose workflow was unshared while its sources were still being checked", async () => {
+    const [owner, user] = await Promise.all([builder(), builder("user")]);
+    const secret = word();
+    const id = await sharedWorkflow(owner, secret, user);
+    const runId = await endedRun(user, id);
+    await handOverNow();
+    // A source everyone may read: whether the person may read the
+    // workflow's sources waits on connect alone.
+    const mail = await appConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    await storedGrant(
+      { type: "workflow", id },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    const read = async () =>
+      await answerOf(
+        async () =>
+          await readSourceVersionAs(env, user.userId, {
+            source: runSource(runId),
+            version: 1,
+          })
+      );
+    const before = await read();
+    const gate = { armed: true, held: false, released: false };
+    await holdNextOwners(user.userId, gate);
+    // Her role is read, then the walk of the workflow's sources waits on
+    // connect: the workflow is unshared from her then.
+    const reading = read();
+    await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+    await unshared(owner, id, user);
+    gate.released = true;
+    const missing = await answerOf(
+      async () =>
+        await readSourceVersionAs(env, user.userId, {
+          source: runSource(crypto.randomUUID()),
+          version: 1,
+        })
+    );
+    expect({
+      before: before.includes(secret),
+      during: await reading,
+    }).toStrictEqual({ before: true, during: missing });
   });
 });

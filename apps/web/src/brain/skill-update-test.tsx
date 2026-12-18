@@ -561,6 +561,9 @@ export const SkillUpdateTest = ({
 
   const run = (apply: boolean) => {
     if (ready) {
+      // A result shown stays only while nothing newer was asked: an
+      // apply whose answer is lost may have written over what it says.
+      setTested(undefined);
       ask(
         async (skills) =>
           await skills.testProposal(
@@ -574,6 +577,9 @@ export const SkillUpdateTest = ({
           setTested({ of: update, result: answered });
           if (answered.applied !== null) {
             onChanged(answered.applied);
+          } else if (answered.unapplied !== null) {
+            // The skill changed since the page read it.
+            onChanged();
           }
         },
         apply

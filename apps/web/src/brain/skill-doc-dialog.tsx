@@ -739,9 +739,14 @@ const Facts = ({
   );
 };
 
-/** The "…" of the person's own skill: Edit, and sharing it with the company or one of their teams. */
+/**
+ * The "…" of the person's own skill: Edit, and sharing it with the
+ * company or one of their teams, only once its text, the version shared,
+ * is `read`.
+ */
 const ownActions = ({
   skill,
+  read,
   waiting,
   teams,
   busy,
@@ -749,6 +754,7 @@ const ownActions = ({
   i18n,
 }: {
   skill: ListedSkill;
+  read: boolean;
   waiting: Map<string, Waiting>;
   teams: readonly SkillTeam[];
   busy: boolean;
@@ -783,7 +789,7 @@ const ownActions = ({
         replaceable: i18n._(msg`Share this version instead`),
         none: i18n._(msg`Share with the company`),
       }[company ?? "none"],
-      disabled: busy || company === "current",
+      disabled: busy || !read || company === "current",
       onSelect: () => {
         on.onShare(skill, "company");
       },
@@ -801,7 +807,7 @@ const ownActions = ({
         label: teamWaits
           ? i18n._(msg`Waiting for an admin to share it with ${team}`)
           : i18n._(msg`Share with ${team}`),
-        disabled: busy || teamWaits,
+        disabled: busy || !read || teamWaits,
         onSelect: () => {
           on.onShare(skill, { team: id });
         },
@@ -1115,6 +1121,7 @@ const Reader = ({
   if (entry.kind === "own") {
     more = ownActions({
       skill: entry.skill,
+      read: text?.state === "ready",
       waiting: waitingOf([...shares]),
       teams,
       busy,

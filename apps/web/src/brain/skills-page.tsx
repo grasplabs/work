@@ -31,13 +31,14 @@ import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
 import { useAskInChat } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { ErrorText } from "../error-text.tsx";
+import { codeText } from "../error-words.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -650,8 +651,17 @@ const Library = ({
   );
 };
 
-/** Opening a skill reads only its version. A failed read can be requested again. */
-const useInstructions = (entry: LibrarySkill | undefined) => {
+/**
+ * Opening a skill reads only its version. A failed read can be requested
+ * again. Core reads the skill as it is now: a text of another version
+ * than the page lists is kept as that version's, never shown or shared
+ * as the listed one's, which says it changed, and `onStale` reads the
+ * page again.
+ */
+const useInstructions = (
+  entry: LibrarySkill | undefined,
+  onStale: () => void
+) => {
   const core = useCore();
   /** Each own and company skill's `SKILL.md` read so far, by `textKey`. */
   const [texts, setTexts] = useState<Record<string, Read<string>>>({});
@@ -667,6 +677,7 @@ const useInstructions = (entry: LibrarySkill | undefined) => {
       ? textKey(scope, name, version)
       : undefined;
   const state = key === undefined ? undefined : texts[key]?.state;
+  const stale = useEffectEvent(onStale);
   useEffect(() => {
     let left = false;
     const read = async () => {
@@ -674,6 +685,7 @@ const useInstructions = (entry: LibrarySkill | undefined) => {
         key === undefined ||
         name === undefined ||
         scope === undefined ||
+        typeof version !== "number" ||
         state === "ready" ||
         state === "refused"
       ) {
@@ -684,21 +696,38 @@ const useInstructions = (entry: LibrarySkill | undefined) => {
         core,
         async (skills) => await skills.read(scope, name)
       );
-      if (!left) {
-        setTexts((current) => ({
-          ...current,
-          [key]:
-            answer.state === "ready"
-              ? { state: "ready", data: answer.data.text }
-              : answer,
-        }));
+      if (left) {
+        return;
+      }
+      if (answer.state !== "ready") {
+        setTexts((current) => ({ ...current, [key]: answer }));
+        return;
+      }
+      const answered = answer.data.version;
+      setTexts((current) => ({
+        ...current,
+        ...(answered === version
+          ? {}
+          : {
+              [key]: {
+                state: "refused",
+                message: codeText("skills.changed", ""),
+              },
+            }),
+        [textKey(scope, name, answered)]: {
+          state: "ready",
+          data: answer.data.text,
+        },
+      }));
+      if (answered !== version) {
+        stale();
       }
     };
     void read();
     return () => {
       left = true;
     };
-  }, [core, key, name, scope, state]);
+  }, [core, key, name, scope, state, version]);
   const retry = (skill: LibrarySkill) => {
     if (
       (skill.kind === "own" || skill.kind === "company") &&
@@ -800,7 +829,6 @@ export const SkillsPage = ({
     ...shelves.teams,
     ...shelves.mine,
   ].find((each) => each.key === reading);
-  const { texts, retry } = useInstructions(open ? entry : undefined);
 
   /**
    * Shows `page`, or, when it couldn't be read, keeps what the page showed
@@ -833,6 +861,10 @@ export const SkillsPage = ({
     }
     showPage(page);
   };
+
+  const { texts, retry } = useInstructions(open ? entry : undefined, () => {
+    void readPage();
+  });
 
   /**
    * Runs `call`, then reads the page again, refused or not: a refusal may
