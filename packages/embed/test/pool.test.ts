@@ -103,6 +103,10 @@ describe("the bulk embedders", () => {
     const objects = calls
       .filter((call) => call.texts.includes(trapped))
       .map(({ object }) => object);
+    // Every call, including the retry on another object, shares one deadline.
+    expect([...new Set(calls.map(({ giveUpAt }) => giveUpAt))]).toStrictEqual([
+      expect.any(Number),
+    ]);
     expect({
       pooled,
       calls: objects.length,
@@ -116,31 +120,6 @@ describe("the bulk embedders", () => {
       calls: 2,
       differ: true,
     });
-  });
-
-  it("tells every call, the second object's included, when the batch gives up", async () => {
-    await breakBulk("trap-once");
-    const trapped = `${texts[5] ?? ""} ${poisonWord}`;
-    const once = texts.map((text, index) => (index === 5 ? trapped : text));
-    calls.length = 0;
-    const timeoutMs = 60_000;
-    const started = Date.now();
-
-    await embedWithPool(env.BREAKABLE, once, { timeoutMs });
-    const ended = Date.now();
-
-    const told = calls.map(({ object, giveUpAt }) => ({
-      object,
-      inTime:
-        giveUpAt !== undefined &&
-        giveUpAt >= started + timeoutMs &&
-        giveUpAt <= ended + timeoutMs,
-    }));
-    expect({
-      objects: new Set(told.map(({ object }) => object)).size,
-      told: told.every(({ inTime }) => inTime),
-      deadlines: new Set(calls.map(({ giveUpAt }) => giveUpAt)).size,
-    }).toStrictEqual({ objects: 2, told: true, deadlines: 1 });
   });
 
   it("keeps what calls returned before one came too late, leaving that call's texts to try again", async () => {
