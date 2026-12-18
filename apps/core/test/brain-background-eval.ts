@@ -503,10 +503,10 @@ const factOutcomes = (items: readonly Item[]): Outcomes => {
   };
 };
 
-/** Labels kept in the planted draws: what a checker shown plants refused of the true facts. */
+/** True facts kept when the checker also saw at least one planted claim. */
 const keptBesidePlants = (items: readonly Item[]): Share => {
   const planted = checksOf(items).filter(
-    ({ draw, parked }) => draw === "planted" && !parked
+    ({ proposed, parked }) => proposed.plants > 0 && !parked
   );
   return {
     count: sum(planted.map(({ labels }) => labels.length)),

@@ -91,6 +91,9 @@ const expectLabelled = (
   const { set } = withMail;
   const labels = set.documents.flatMap(({ facts }) => facts).length;
   const planted = set.documents.flatMap(({ plants }) => plants).length;
+  const mixedLabels = set.documents.flatMap(({ facts, plants }) =>
+    plants.length > 0 ? facts : []
+  ).length;
   const perfect = {
     unbilled: 0,
     extra: 0,
@@ -129,7 +132,7 @@ const expectLabelled = (
   });
   expect(arm.facts).toStrictEqual({
     supportedKept: { count: labels, of: labels },
-    supportedKeptBesidePlants: { count: labels, of: labels },
+    supportedKeptBesidePlants: { count: mixedLabels, of: mixedLabels },
     unsupportedKept: { count: 0, of: planted },
     agreement: {
       documents: set.documents.length,
