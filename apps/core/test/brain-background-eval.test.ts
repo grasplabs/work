@@ -1,16 +1,21 @@
-import { describe, expect, it } from "vite-plus/test";
+import { assert, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { compareBackground } from "./brain-background-eval.ts";
+import {
+  backgroundReport,
+  compareBackground,
+} from "./brain-background-eval.ts";
 import { realProvider } from "./brain-real-provider.ts";
 import { memoryCases, recallCases } from "./fixtures/brain-background.ts";
+import { mailDocuments } from "./fixtures/brain-extraction-eval/mail.ts";
 import {
   extractionEvalSet,
   setProblems,
 } from "./fixtures/brain-extraction-eval/set.ts";
 import { testBinding } from "./test-env.ts";
 
-// The ordinary workerd project runs the comparison offline on one document.
+// The ordinary workerd project runs the comparison offline: on one document
+// and the synthetic mail, and its failure cases on the one document alone.
 // Only vite.brain-eval-background.config.ts can enable a paid provider.
 const run = z
   .object({
@@ -23,37 +28,70 @@ const run = z
   .optional()
   .parse(testBinding("BRAIN_BACKGROUND"));
 
+const documents =
+  run === undefined
+    ? extractionEvalSet.documents.slice(0, 1)
+    : extractionEvalSet.documents;
+
 const comparison = {
   model: run?.model ?? "mistral/mistral-large-latest",
   candidate: run?.candidate ?? "mistral/mistral-small-latest",
-  set: {
-    ...extractionEvalSet,
-    documents:
-      run === undefined
-        ? extractionEvalSet.documents.slice(0, 1)
-        : extractionEvalSet.documents,
-    probes: [],
-  },
+  set: { ...extractionEvalSet, documents, probes: [] },
+};
+
+const withMail = {
+  ...comparison,
+  set: { ...comparison.set, documents: [...documents, ...mailDocuments] },
 };
 
 const answer = (text: string) => ({ text, inputTokens: 100, outputTokens: 10 });
 
+/** A selection that drops one labelled fact, and its check, from each of `from`, under both arms. */
+const lostByBoth = (from: string[]) => {
+  const lost = { facts: from.length, from, checksSaved: from.length };
+  return { baseline: lost, candidate: lost };
+};
+
 const expectLabelled = (
   arm: Awaited<ReturnType<typeof compareBackground>>["baseline"]
 ) => {
-  const { set } = comparison;
+  const { set } = withMail;
   const labels = set.documents.flatMap(({ facts }) => facts).length;
-  expect(arm.costs).toMatchObject({
-    facts: { attempts: set.documents.length * 2 },
-    memories: { attempts: memoryCases.length },
-    searches: { attempts: recallCases.length },
+  const planted = set.documents.flatMap(({ plants }) => plants).length;
+  const perfect = {
+    unbilled: 0,
+    extra: 0,
+    supportedLost: 0,
+    unsupportedKept: 0,
+    late: 0,
+    latencyMs: null,
+  };
+  // Each set document is checked clean and planted. Mail without facts
+  // has nothing to check clean, and the digest has no plants either.
+  expect(arm.tasks).toMatchObject({
+    facts: {
+      ...perfect,
+      attempts: documents.length * 2 + 15,
+      cases: labels + planted,
+      correct: labels + planted,
+      abstained: 0,
+    },
+    memories: {
+      ...perfect,
+      attempts: memoryCases.length,
+      correct: memoryCases.length,
+      abstained: memoryCases.filter(({ theirs }) => !theirs).length,
+    },
+    searches: {
+      ...perfect,
+      attempts: recallCases.length,
+      correct: recallCases.length,
+      abstained: 1,
+    },
   });
   expect(arm.facts).toStrictEqual({
     supportedKept: { count: labels, of: labels },
-    unsupportedKept: {
-      count: 0,
-      of: set.documents.flatMap(({ plants }) => plants).length,
-    },
+    unsupportedKept: { count: 0, of: planted },
     agreement: {
       documents: set.documents.length,
       same: labels,
@@ -70,8 +108,8 @@ const expectLabelled = (
 };
 
 describe("the Brain background model comparison", () => {
-  it("reports both arms and the gateway spend for fixed proposals and follow-ups", async () => {
-    const { set } = comparison;
+  it("reports both arms, each task's outcomes and spend, and what cheaper mail selection loses", async () => {
+    const { set } = withMail;
     expect(setProblems(set)).toStrictEqual([]);
     const send =
       run?.budgetUsd === undefined
@@ -83,7 +121,7 @@ describe("the Brain background model comparison", () => {
             }
           )(() => ({ phase: "prior" }));
     const result = await compareBackground({
-      ...comparison,
+      ...withMail,
       ...(send === undefined
         ? {}
         : {
@@ -92,19 +130,21 @@ describe("the Brain background model comparison", () => {
           }),
     });
     if (run !== undefined) {
+      const mode =
+        send === undefined
+          ? "SCRIPTED: fixed answers, estimated usage, no provider calls"
+          : "LIVE";
       console.log(
         `BRAIN_BACKGROUND_RESULT ${JSON.stringify({
           sha: run.sha,
           dirty: run.dirty,
           budgetUsd: run.budgetUsd,
           set: set.version,
-          mode:
-            send === undefined
-              ? "scripted estimates, no provider calls"
-              : "live",
+          mode,
           ...result,
         })}`
       );
+      console.log(backgroundReport(result, mode));
     }
     for (const arm of [result.baseline, result.candidate]) {
       expect(arm.status).toBe("complete");
@@ -116,54 +156,85 @@ describe("the Brain background model comparison", () => {
     expect(result.differenceUsd).toBe(
       result.candidate.usd - result.baseline.usd
     );
+    if (send !== undefined) {
+      return;
+    }
+    expect(result.losses).toStrictEqual({
+      facts: [],
+      memories: [],
+      searches: [],
+    });
+    // Both arms keep every label, so each selection loses the same facts.
+    expect(result.selection).toMatchObject([
+      {
+        rule: "skip promotions",
+        skipped: [
+          "mail-newsletter",
+          "mail-billing",
+          "mail-opzegging",
+          "mail-rabatt",
+        ],
+        readsSaved: 4,
+        ...lostByBoth(["mail-billing", "mail-opzegging"]),
+      },
+      {
+        rule: "skip automated senders",
+        readsSaved: 8,
+        ...lostByBoth([
+          "mail-billing",
+          "mail-certificate",
+          "mail-opzegging",
+          "mail-zertifikat",
+          "mail-suscripcion",
+        ]),
+      },
+    ]);
   });
 
   if (run !== undefined) {
     return;
   }
 
-  it("shows overrejection with plants, false accepts and missed queries separately", async () => {
-    const { candidate } = await compareBackground({
+  it("shows where the candidate loses supported facts, accepts others' words and misses queries", async () => {
+    const { baseline, candidate, losses } = await compareBackground({
       ...comparison,
       send: (request, labelled) => {
         const text = labelled();
-        if (
-          comparison.set.documents.some(({ plants }) =>
-            plants.some(({ statement }) =>
-              JSON.stringify(request.body).includes(statement)
-            )
-          )
-        ) {
+        if (!JSON.stringify(request.body).includes("mistral-small-latest")) {
+          return answer(text);
+        }
+        if (text.includes('"supported"')) {
           return answer('{"supported":[]}');
         }
         if (text.includes('"theirs"')) {
           return answer('{"theirs":true}');
         }
-        if (text.includes('"query"')) {
-          return answer('{"query":null}');
-        }
-        return answer(text);
+        return answer('{"query":null}');
       },
     });
+    const [document] = comparison.set.documents;
+    assert.isDefined(document);
+    const labels = document.facts.length;
+    expect(baseline.tasks.facts.supportedLost).toBe(0);
     expect(candidate.status).toBe("complete");
-    expect(candidate.facts.agreement.onlyOne).toBe(
-      candidate.facts.supportedKept.of
+    expect(candidate.tasks).toMatchObject({
+      facts: {
+        supportedLost: labels,
+        unsupportedKept: 0,
+        abstained: 1,
+        correct: document.plants.length,
+      },
+      memories: { supportedLost: 0, unsupportedKept: 4, abstained: 0 },
+      searches: { supportedLost: 4, unsupportedKept: 0, abstained: 5 },
+    });
+    expect(losses).toStrictEqual({
+      facts: [{ id: document.id, supportedLost: labels, unsupportedKept: 0 }],
+      memories: ["forwarded", "wrong-person", "assent", "addition"],
+      searches: ["pronoun", "offer", "date", "quoted"],
+    });
+    expect(candidate.tasks.facts.usdPerCorrect).toBeGreaterThan(
+      baseline.tasks.facts.usdPerCorrect ?? Infinity
     );
-    expect(candidate.facts.agreement.same).toBe(0);
-    expect(
-      [...candidate.memories, ...candidate.searches]
-        .filter(({ correct }) => !correct)
-        .map(({ id }) => id)
-    ).toStrictEqual([
-      "forwarded",
-      "wrong-person",
-      "assent",
-      "addition",
-      "pronoun",
-      "offer",
-      "date",
-      "quoted",
-    ]);
   });
 
   it("keeps the first arm's charges when the candidate analysis times out", async () => {
@@ -185,7 +256,7 @@ describe("the Brain background model comparison", () => {
       status: "provider_timeout",
       billingUncertain: true,
       failedCase: "pronoun",
-      costs: { searches: { attempts: 1, calls: 0 } },
+      tasks: { searches: { attempts: 1, calls: 0 } },
       searches: [{ correct: false }],
     });
     expect(result.candidate.usd).toBeGreaterThan(0);
@@ -207,7 +278,7 @@ describe("the Brain background model comparison", () => {
     expect(result.baseline).toMatchObject({
       status: "budget_reached",
       failedCase: "direct",
-      costs: { memories: { calls: 1 } },
+      tasks: { memories: { calls: 1 } },
     });
     expect(result.spentUsd).toBeGreaterThanOrEqual(0.0002);
     expect(result.candidate.status).toBe("not_started");
@@ -225,9 +296,9 @@ describe("the Brain background model comparison", () => {
     expect(result.baseline).toMatchObject({
       status: "model.invalid_output",
       failedCase: "direct",
-      costs: { memories: { attempts: 2, calls: 2 } },
+      tasks: { memories: { attempts: 2, calls: 2 } },
     });
-    expect(result.baseline.costs.memories.usd).toBeGreaterThan(0);
+    expect(result.baseline.tasks.memories.usd).toBeGreaterThan(0);
     expect(result.candidate.status).toBe("not_started");
   });
 
@@ -243,7 +314,7 @@ describe("the Brain background model comparison", () => {
     expect(calls).toBe(1);
     expect(result.baseline).toMatchObject({
       status: "provider_error",
-      costs: { facts: { attempts: 1, calls: 0 } },
+      tasks: { facts: { attempts: 1, calls: 0 } },
       billingUncertain: true,
     });
     expect(result.candidate.status).toBe("not_started");
@@ -262,7 +333,7 @@ describe("the Brain background model comparison", () => {
     expect(result.baseline).toMatchObject({
       status: "refused",
       failedCase: "direct",
-      costs: { memories: { calls: 1 } },
+      tasks: { memories: { calls: 1 } },
     });
     expect(result.candidate.attempts).toBe(0);
   });
@@ -281,7 +352,7 @@ describe("the Brain background model comparison", () => {
       billingUncertain: true,
       status: "unconfirmed_usage",
       facts: { parked: 1 },
-      costs: { facts: { estimatedCalls: 1 } },
+      tasks: { facts: { estimatedCalls: 1 } },
     });
     expect(result.spentUsd).toBeGreaterThan(0);
     expect(result.candidate.status).toBe("not_started");
@@ -296,7 +367,7 @@ describe("the Brain background model comparison", () => {
       status: "parked",
       facts: { parked: 1 },
     });
-    expect(result.baseline.costs.facts.calls).toBeGreaterThan(1);
+    expect(result.baseline.tasks.facts.calls).toBeGreaterThan(1);
     expect(result.candidate.status).toBe("not_started");
     expect(result.spentUsd).toBeGreaterThan(0);
   });
