@@ -1,4 +1,5 @@
 import { Button } from "@grasp-os/ui/components/button";
+import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import {
   HoverCard,
   HoverCardContent,
@@ -28,6 +29,7 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
+import { BookOpen02Icon } from "@hugeicons/core-free-icons";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -160,6 +162,16 @@ const styles = stylex.create({
     WebkitBoxOrient: "vertical",
     WebkitLineClamp: 5,
     color: colors.bodyForeground,
+  },
+  // Its button, as quiet at rest as the actions beside it: full ink under a
+  // pointer, with the keyboard on it, and while its list is open.
+  quiet: {
+    display: "contents",
+    [ghostVars.ink]: {
+      default: colors.mutedForeground,
+      ":is(:focus-within, :has([data-open]))": colors.foreground,
+      ":hover": { default: null, [HOVER]: colors.foreground },
+    },
   },
   // As wide as three or four names, and on a phone the window, as any popover.
   pages: {
@@ -441,15 +453,17 @@ export const WebSources = ({
   return (
     <MessageAfter>
       <Popover>
-        <PopoverTrigger asChild>
-          <Button size="sm" variant="secondary">
-            <Icon icon={GlobeIcon} />
-            {t`${plural(count, {
-              one: "Source (#)",
-              other: "Sources (#)",
-            })}`}
-          </Button>
-        </PopoverTrigger>
+        <span {...stylex.props(styles.quiet)}>
+          <PopoverTrigger asChild>
+            <Button size="sm" variant="ghost">
+              <Icon icon={BookOpen02Icon} />
+              {t`${plural(count, {
+                one: "Source (#)",
+                other: "Sources (#)",
+              })}`}
+            </Button>
+          </PopoverTrigger>
+        </span>
         <PopoverContent
           align="start"
           aria-label={t`Sources`}
