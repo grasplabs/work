@@ -744,9 +744,9 @@ describe("the Brain's memories, as a person reads them", () => {
     });
 
     // One of her own whose last memory she forgot is hidden from every
-    // read, so its id finds nothing; named as the page showed it, it is
-    // saved again: on the same entity by a name of two words or more, on
-    // a new one of hers by a one-word name, which links nothing.
+    // read, yet Undo saves it again on it by its id, with the name the
+    // page showed it by when it says one, a one-word name too (which
+    // would link nothing): a forgotten memory names nothing.
     const ownOf = async (name: string) => {
       const paying = await rememberAs(env, anna.userId, {
         change: crypto.randomUUID(),
@@ -774,17 +774,17 @@ describe("the Brain's memories, as a person reads them", () => {
     const hooliNow = { store: "own" as const, id: hooliAgain?.entity ?? "" };
     const hooliListed = await listedAs(anna.api, hooliNow);
     expect({
-      byId,
+      byId: byId?.entity,
       acme: acmeAgain?.entity,
       acmeNow: await currentOf(acme),
-      hooliNew: hooliAgain?.entity !== hooli.id,
+      hooli: hooliAgain?.entity,
       hooliNow: await currentOf(hooliNow),
       hooliListed: hooliListed?.name,
     }).toStrictEqual({
-      byId: null,
+      byId: acme.id,
       acme: acme.id,
       acmeNow: ["Acme Holding pays by card"],
-      hooliNew: true,
+      hooli: hooli.id,
       hooliNow: ["Hooli pays by card"],
       hooliListed: "Hooli",
     });
@@ -820,9 +820,9 @@ describe("the Brain's memories, as a person reads them", () => {
     );
 
     // The only memory of hers on one that stands for a shared entity,
-    // forgotten: its own id finds nothing, and Undo saves it again about
-    // the shared entity it stands for (`standsFor`), by its exact
-    // identifier, on the same entity of hers, which keeps no name of it.
+    // forgotten: Undo saves it again by its own id, or about the shared
+    // entity it stands for (`standsFor`), on the same entity of hers
+    // either way, which keeps no name of it.
     const { cited } = await sourceOf(sales, "Umbrella is active");
     const added = await remember(
       sales,
@@ -838,16 +838,16 @@ describe("the Brain's memories, as a person reads them", () => {
     const own = { store: "own" as const, id: lone?.entity ?? "" };
     const standing = await listedAs(anna.api, own);
     await anna.api.brainMemories.forget(lone?.memory ?? "");
-    const again = {
-      statement: "Umbrella pays late",
-      change: crypto.randomUUID(),
-    };
+    const again = { statement: "Umbrella pays late" };
     const byId = await anna.api.brainMemories.remember({
       ...again,
+      change: crypto.randomUUID(),
       about: own,
     });
+    await anna.api.brainMemories.forget(byId?.memory ?? "");
     const restored = await anna.api.brainMemories.remember({
       ...again,
+      change: crypto.randomUUID(),
       about: { store: "shared", id: standing?.standsFor ?? "" },
     });
     const memories = await memoriesAbout(anna.api, own);
@@ -857,7 +857,7 @@ describe("the Brain's memories, as a person reads them", () => {
       replayed,
       reworded,
       standsFor: standing?.standsFor,
-      byId,
+      byId: byId?.entity,
       restored: restored?.entity,
       listed: await listedAs(anna.api, own),
       current: current.map(({ statement }) => statement),
@@ -866,7 +866,7 @@ describe("the Brain's memories, as a person reads them", () => {
       replayed: first,
       reworded: "brain.memory_reused",
       standsFor: umbrella.id,
-      byId: null,
+      byId: own.id,
       restored: own.id,
       listed: {
         entity: own,
@@ -1842,7 +1842,10 @@ describe("the Brain's memories, as a person reads them", () => {
       // The shared entity and the memory it corrected, by their ids alone.
       held: [
         { type: "ref", value: `grasp:shared-entity:${entity}` },
-        { type: "ref", value: `grasp:shared-memory:${wrong.memory}` },
+        {
+          type: "ref",
+          value: `grasp:shared-memory:${entity}:${wrong.memory}`,
+        },
       ],
     });
   });

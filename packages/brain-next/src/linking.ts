@@ -45,7 +45,7 @@ export const linkedByName = (
         ON entity_names.type = 'name' AND entity_names.folded = asked.value
       CROSS JOIN memories AS m ON m.row = entity_names.memory
       CROSS JOIN entities ON entities.row = entity_names.entity
-      WHERE entities.kind = ?1 AND ${evidenceSql("m", "entity_names.entity")}
+      WHERE entities.kind = ?1 AND ${evidenceSql("m")}
       LIMIT 2`,
       kind,
       JSON.stringify(exact),

@@ -1,4 +1,5 @@
 import {
+  changeReused,
   entityIdSchema,
   entityKinds,
   erasedSource,
@@ -313,27 +314,109 @@ export const isSharedEntityRef = ({ type, value }: Identifier): boolean =>
  * The exact identifier a correction gives the person's own entity for the
  * shared memory it corrects (`correctAs`), beside the shared entity's: the
  * memory's id, which never changes, while the entity it is about may (a
- * recount of links parts it onto another: brain-next links.ts). So the
- * own entity is named by the shared one only while every memory its
- * corrections corrected is still about it (memory-listing.ts
- * `standingFor`). Kept only in their own store, and never shown.
+ * recount of links parts it onto another: brain-next links.ts), with the
+ * shared entity it was about when corrected. So the own entity is named by
+ * the shared one only while every memory its corrections corrected is
+ * still about it (memory-listing.ts `standingFor`). Never an identity of
+ * its own: a memory gives it only with that shared entity's
+ * (`sharedEntityRefOf`), so it links to no entity that one doesn't, and a
+ * correction of the same memory once it is about another shared entity
+ * names another one. Kept only in their own store, and never shown.
  */
 export const sharedMemoryRefPrefix = "grasp:shared-memory:";
 
-/** The identifier a correction of shared memory `id` gives (above). */
-export const sharedMemoryRefOf = (id: MemoryId): Identifier => ({
+/** The identifier a correction of shared memory `memory`, about shared entity `entity`, gives (above). */
+export const sharedMemoryRefOf = (
+  entity: EntityId,
+  memory: MemoryId
+): Identifier => ({
   type: "ref",
-  value: `${sharedMemoryRefPrefix}${id}`,
+  value: `${sharedMemoryRefPrefix}${entity}:${memory}`,
 });
 
-/** The shared memory `identifier` names, if `sharedMemoryRefOf` made it. */
+/** The shared entity and memory `identifier` names, if `sharedMemoryRefOf` made it. */
 export const sharedMemoryOfRef = ({
   type,
   value,
-}: Identifier): MemoryId | undefined =>
-  type === "ref" && value.startsWith(sharedMemoryRefPrefix)
-    ? value.slice(sharedMemoryRefPrefix.length)
-    : undefined;
+}: Identifier): { entity: EntityId; memory: MemoryId } | undefined => {
+  if (type !== "ref" || !value.startsWith(sharedMemoryRefPrefix)) {
+    return undefined;
+  }
+  const [entity, memory, ...rest] = value
+    .slice(sharedMemoryRefPrefix.length)
+    .split(":");
+  return entity === undefined || memory === undefined || rest.length > 0
+    ? undefined
+    : { entity, memory };
+};
+
+/**
+ * What a person's own add about the shared entity `shared` (its id and
+ * kind) is about in their own store, as each try of one change may ask
+ * it: the entity of theirs that stands for it (`sharedEntityRefOf`), by
+ * its id, found by that identifier whatever of it they forgot (brain-next
+ * contract.ts `EntitiesRequest.forgotten`), so each note and correction of
+ * it is on that entity by their own word: a memory they forget joins
+ * nothing (brain-next entities.ts `holdsSql`), yet nothing of the entity
+ * parts when they do. Then, or else, by that identifier alone, as the
+ * first try of a change that made the entity asked it: a retry of it is
+ * asked so again (`rememberFirstOf`). With `more` (a correction's
+ * `sharedMemoryRefOf`) too.
+ */
+export const ownAboutShared = async (
+  own: Brain,
+  reader: Reader,
+  shared: { id: EntityId; kind: EntityKind },
+  more: readonly Identifier[] = []
+): Promise<Remembered["about"][]> => {
+  const ref = sharedEntityRefOf(shared.id);
+  let found: EntityId | undefined;
+  try {
+    const { entities } = await own.findEntities({
+      reader,
+      kind: shared.kind,
+      identifier: ref,
+      forgotten: true,
+      limit: 1,
+    });
+    found = entities[0]?.id;
+  } catch (error) {
+    throw erasedAs(error);
+  }
+  const identifiers = [ref, ...more];
+  const made = { kind: shared.kind, identifiers };
+  return found === undefined ? [made] : [{ ...made, id: found }, made];
+};
+
+/**
+ * Saves `remembered` (`rememberAs`) about the first of `abouts`, or, when
+ * the store holds its change with other content, the next: what an
+ * earlier try of the change asked (`ownAboutShared`), which the store
+ * answers with what it saved. Its refusal of the last, as `rememberAs`
+ * throws it.
+ */
+export const rememberFirstOf = async (
+  env: BrainEnv & ReaderEnv,
+  personId: string,
+  remembered: Omit<Remembered, "about">,
+  abouts: readonly Remembered["about"][]
+): Promise<RememberedMemory> => {
+  const [about, ...rest] = abouts;
+  if (about === undefined) {
+    throw new Error("Nothing to save the memory about");
+  }
+  try {
+    return await rememberAs(env, personId, { ...remembered, about });
+  } catch (error) {
+    if (
+      rest.length === 0 ||
+      !(error instanceof Error && error.message === changeReused)
+    ) {
+      throw error;
+    }
+  }
+  return await rememberFirstOf(env, personId, remembered, rest);
+};
 
 /**
  * An entity of a person's own store, as they may read it: its kind, the

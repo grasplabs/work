@@ -8,7 +8,7 @@ CREATE TABLE `link_seeds` (
 --> statement-breakpoint
 CREATE TABLE `moved_memories` (
 	`memory` integer PRIMARY KEY NOT NULL,
-	`restore` text,
+	`restore` text NOT NULL,
 	FOREIGN KEY (`memory`) REFERENCES `memories`(`row`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
@@ -108,8 +108,9 @@ END;
 -- What may have held a link and holds it no more, kept for the next
 -- recount of the entity's links (links.ts `relinkLost`): a name or
 -- identifier gone (a memory's delete, an identifier a person's erasure
--- closed), and every name of a memory retired, hidden by an erasure, or
--- resting on a source taken out of use or given other readers.
+-- closed), and every name of a memory retired, hidden by an erasure (a
+-- person's, a version's or its writer's), or resting on a source taken
+-- out of use or given other readers.
 CREATE TRIGGER `link_seeds_name_gone` AFTER DELETE ON `entity_names`
 BEGIN
 	INSERT INTO `link_seeds` (`entity`, `memory`, `readers`, `type`, `folded`)
@@ -136,6 +137,20 @@ BEGIN
 	JOIN `entity_names` AS `n` INDEXED BY `entity_names_memory_idx` ON `n`.`memory` = `m`.`row`
 	JOIN `entities` ON `entities`.`row` = `n`.`entity`
 	WHERE `m`.`row` = NEW.`memory`;
+END;
+--> statement-breakpoint
+-- A writer's erasure hides every memory of its lineage learned before
+-- it from the statement that records it (memories.ts `unerasedSql`),
+-- long before the last of them is deleted.
+CREATE TRIGGER `link_seeds_writer_erased` AFTER INSERT ON `erasures`
+WHEN NEW.`kind` = 'writer'
+BEGIN
+	INSERT INTO `link_seeds` (`entity`, `memory`, `readers`, `type`, `folded`)
+	SELECT `entities`.`id`, `n`.`memory`, `m`.`readers`, `n`.`type`, `n`.`folded`
+	FROM `memories` AS `m` INDEXED BY `memories_writer_idx`
+	JOIN `entity_names` AS `n` INDEXED BY `entity_names_memory_idx` ON `n`.`memory` = `m`.`row`
+	JOIN `entities` ON `entities`.`row` = `n`.`entity`
+	WHERE `m`.`writer_subject` = NEW.`subject` AND `m`.`learned_at` < NEW.`erased_at`;
 END;
 --> statement-breakpoint
 CREATE TRIGGER `link_seeds_version_erasing` AFTER INSERT ON `erasing_versions`

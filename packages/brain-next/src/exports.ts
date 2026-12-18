@@ -306,13 +306,10 @@ export const memoryLineSchema = z.strictObject({
   /**
    * Whether its add linked it to `about`, and to `object`, on evidence
    * earlier memories gave (`memories.entity_by_evidence`), so a restore
-   * keeps which links a recount may withdraw (links.ts); and whether a
-   * recount moved it (`moved_memories`), so a person's erasure after the
-   * restore closes it by its id too (people.ts).
+   * keeps which links a recount may withdraw (links.ts).
    */
   aboutByEvidence: z.boolean(),
   objectByEvidence: z.boolean(),
-  moved: z.boolean(),
   entities: z.array(mentionedSchema),
   attribute: z.string().nullable(),
   value: z.string().nullable(),
@@ -417,8 +414,7 @@ export type MemoriesLine =
 /**
  * The format of the exports this release writes, and the only one it
  * restores: format 4 holds which links of memories were made on evidence
- * and which a recount moved (`MemoryLine.aboutByEvidence`, `moved`), and
- * an export of an earlier format
+ * (`MemoryLine.aboutByEvidence`), and an export of an earlier format
  * would come back without what it lacks (memories before format 2,
  * removals before 3, those links before 4) while reading as whole, so a
  * restore refuses it (restore.ts) and the admin makes a new export.
@@ -767,7 +763,6 @@ const memoryPhaseSqlOf = (
   memories: `SELECT m.row AS row, m.id AS id, about.id AS about, object.id AS object,
   m.entity_by_evidence AS about_by_evidence,
   m.object_by_evidence AS object_by_evidence,
-  EXISTS (SELECT 1 FROM moved_memories WHERE memory = m.row) AS moved,
   m.attribute AS attribute, m.value AS value, m.type AS type,
   m.statement AS statement, m.quote AS quote, m.source AS source,
   m.version AS version, m.subject AS subject, m.writer AS writer,
@@ -923,7 +918,6 @@ const memoriesLineOf = (
       object: row.object,
       aboutByEvidence: row.about_by_evidence === 1,
       objectByEvidence: row.object_by_evidence === 1,
-      moved: row.moved === 1,
       entities: entities.map(([id, kind]) => ({
         id,
         kind,
@@ -1558,7 +1552,7 @@ const giveUpRestores = (storage: DurableObjectStorage): void => {
   }
   // Never started again, what its failure moved stays where it is.
   storage.sql.exec(
-    `UPDATE moved_memories SET restore = NULL
+    `DELETE FROM moved_memories
     WHERE restore IN (SELECT value FROM json_each(?))`,
     JSON.stringify(given.map(({ export: id }) => id))
   );

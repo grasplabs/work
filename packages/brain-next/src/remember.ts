@@ -380,7 +380,11 @@ const checkAsAsked = (
       if (
         known === undefined ||
         known.kind !== entity.kind ||
-        !mayName(sql, known.row, readers, asked.reader)
+        !mayName(sql, known.row, {
+          readers,
+          reader: asked.reader,
+          forgotten: !shared,
+        })
       ) {
         throw refused(`entity ${index} names no entity of its kind`);
       }

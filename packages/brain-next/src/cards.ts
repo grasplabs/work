@@ -31,7 +31,7 @@ WITH ${readableSql}
 SELECT entities.row AS row, entities.id AS id, entities.kind AS kind
 FROM json_each(?1) AS asked
 JOIN entities ON entities.row = asked.value
-WHERE ${mentionedSql("entities.row", "?4")}
+WHERE ${mentionedSql("entities.row", { learnedBy: "?4" })}
 ORDER BY asked.key`;
 
 /** The attributes of `kind`, in the order its list gives them. */

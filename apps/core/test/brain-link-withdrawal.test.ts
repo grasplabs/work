@@ -122,67 +122,133 @@ const listedAs = async (
       };
 };
 
+/**
+ * Jan is known by his address; a document the member's team may read
+ * wrongly gives Anna that address, so a fact of hers lands on his card,
+ * where the member may correct it (`correct`, privately); `recalled`
+ * packs what of `note` a search of theirs finds in their own store, which
+ * only its card's link to a shared one finds; `split` erases the document.
+ */
+const joinedByMistake = async (note = "Prefers calls") => {
+  const member = await signedInApi(idp, "user");
+  const outsider = await signedInApi(idp, "user");
+  const sales = await teamOf(member.userId);
+  const others = await teamOf(outsider.userId);
+  const tag = crypto.randomUUID().slice(0, 8);
+  const jan = `Jan de Vries ${tag}`;
+  const anna = `Anna Smit ${tag}`;
+  const email = `jan-${tag}@example.test`;
+  const janDoc = await sourceOf(sales, `${jan} is at ${email}`);
+  const mistaken = await sourceOf(sales, `${anna} is at ${email}`);
+  const known = await remember(
+    sales,
+    { names: [jan], identifiers: [{ type: "email", value: email }] },
+    {
+      statement: `${jan} is at ${email}`,
+      basis: { kind: "source", ...janDoc.cited, quote: jan },
+    }
+  );
+  await remember(
+    sales,
+    { names: [anna], identifiers: [{ type: "email", value: email }] },
+    {
+      statement: `${anna} is at ${email}`,
+      basis: { kind: "source", ...mistaken.cited, quote: anna },
+    }
+  );
+  const procurement = await remember(
+    sales,
+    { names: [anna] },
+    {
+      statement: `${anna} leads procurement`,
+      basis: { kind: "writer", writer: "app:crm" },
+    }
+  );
+  const pat = `Pat Jansen ${tag}`;
+  const elsewhere = await remember(
+    sales,
+    { names: [pat] },
+    {
+      statement: `${pat} leads sales`,
+      basis: { kind: "writer", writer: "app:crm" },
+    }
+  );
+  // As reported (GRA-1858): her fact is on Jan's card, where the member
+  // corrects it, privately, and notes more of the card; and corrects a
+  // fact of another card.
+  expect(procurement.entity).toBe(known.entity);
+  const correct = async (
+    entity: string,
+    memory: string,
+    right: string
+  ): Promise<{ memory: string; entity: string }> => {
+    const saved = await member.api.brainMemories.correct({
+      wrong: { store: "shared", entity, memory },
+      right,
+      change: crypto.randomUUID(),
+    });
+    return { memory: saved?.memory ?? "", entity: saved?.entity ?? "" };
+  };
+  /** What of `note` a search of the member's by `question` packs. */
+  const recalled = async (question: string): Promise<string[]> => {
+    const { pack } = await recallOwnedAs(env, member.userId, {
+      question,
+      personal: true,
+      only: "memories",
+      budget: { tokens: 1800 },
+    });
+    return pack.memories
+      .filter(({ store }) => store === "own")
+      .map(({ statement }) => statement)
+      .filter((statement) => statement === note);
+  };
+  /** Erases the mistaken document: her card's id once she has one again. */
+  const split = async (): Promise<string> => {
+    await eraseSource(env, {
+      source: { producer: "upload", id: mistaken.id },
+      readers: { kind: "team", teamId: sales },
+      reason: "deleted",
+    });
+    await brainWorkedNow();
+    const found = await searched(member.api, anna);
+    return found.find(({ store }) => store === "shared")?.id ?? "";
+  };
+  return {
+    member,
+    outsider,
+    sales,
+    others,
+    jan,
+    anna,
+    email,
+    known,
+    procurement,
+    pat,
+    elsewhere,
+    correct,
+    recalled,
+    split,
+  };
+};
+
 describe("a link withdrawn once its evidence is erased", () => {
   it("gives Anna her own card again in search, names a private correction of her fact by no card, and reads the past under the card each memory is on now, as each reader may", async () => {
-    const member = await signedInApi(idp, "user");
-    const outsider = await signedInApi(idp, "user");
-    const sales = await teamOf(member.userId);
-    const others = await teamOf(outsider.userId);
-    const tag = crypto.randomUUID().slice(0, 8);
-    const jan = `Jan de Vries ${tag}`;
-    const anna = `Anna Smit ${tag}`;
-    const email = `jan-${tag}@example.test`;
-    const janDoc = await sourceOf(sales, `${jan} is at ${email}`);
-    const mistaken = await sourceOf(sales, `${anna} is at ${email}`);
-    const known = await remember(
+    const {
+      member,
+      outsider,
       sales,
-      { names: [jan], identifiers: [{ type: "email", value: email }] },
-      {
-        statement: `${jan} is at ${email}`,
-        basis: { kind: "source", ...janDoc.cited, quote: jan },
-      }
-    );
-    await remember(
-      sales,
-      { names: [anna], identifiers: [{ type: "email", value: email }] },
-      {
-        statement: `${anna} is at ${email}`,
-        basis: { kind: "source", ...mistaken.cited, quote: anna },
-      }
-    );
-    const procurement = await remember(
-      sales,
-      { names: [anna] },
-      {
-        statement: `${anna} leads procurement`,
-        basis: { kind: "writer", writer: "app:crm" },
-      }
-    );
-    const pat = `Pat Jansen ${tag}`;
-    const elsewhere = await remember(
-      sales,
-      { names: [pat] },
-      {
-        statement: `${pat} leads sales`,
-        basis: { kind: "writer", writer: "app:crm" },
-      }
-    );
-    // As reported (GRA-1858): her fact is on Jan's card, where the member
-    // corrects it, privately, and notes more of the card; and corrects a
-    // fact of another card.
-    expect(procurement.entity).toBe(known.entity);
-    const correct = async (
-      entity: string,
-      memory: string,
-      right: string
-    ): Promise<{ memory: string; entity: string }> => {
-      const saved = await member.api.brainMemories.correct({
-        wrong: { store: "shared", entity, memory },
-        right,
-        change: crypto.randomUUID(),
-      });
-      return { memory: saved?.memory ?? "", entity: saved?.entity ?? "" };
-    };
+      others,
+      jan,
+      anna,
+      email,
+      known,
+      procurement,
+      pat,
+      elsewhere,
+      correct,
+      recalled,
+      split,
+    } = await joinedByMistake();
     const corrected = await correct(
       known.entity,
       procurement.memory,
@@ -199,19 +265,6 @@ describe("a link withdrawn once its evidence is erased", () => {
       `${pat} leads marketing`
     );
     const mine = { store: "own" as const, id: corrected.entity };
-    /** Whether a search of the member's by `question` packs their note, which only its card's link to Jan's finds. */
-    const recalled = async (question: string): Promise<string[]> => {
-      const { pack } = await recallOwnedAs(env, member.userId, {
-        question,
-        personal: true,
-        only: "memories",
-        budget: { tokens: 1800 },
-      });
-      return pack.memories
-        .filter(({ store }) => store === "own")
-        .map(({ statement }) => statement)
-        .filter((statement) => statement === "Prefers calls");
-    };
     const recalledBefore = await recalled(jan);
     const before = new Date();
     const named = {
@@ -219,14 +272,8 @@ describe("a link withdrawn once its evidence is erased", () => {
       other: await listedAs(member.api, { store: "own", id: other.entity }),
     };
 
-    await eraseSource(env, {
-      source: { producer: "upload", id: mistaken.id },
-      readers: { kind: "team", teamId: sales },
-      reason: "deleted",
-    });
-    await brainWorkedNow();
+    const own = await split();
     const found = await searched(member.api, anna);
-    const own = found.find(({ store }) => store === "shared")?.id ?? "";
     // Each as core reads them: their teams' groups, and the company's.
     const readers = {
       member: { person: member.userId, groups: [`team:${sales}`, "company"] },
@@ -255,6 +302,7 @@ describe("a link withdrawn once its evidence is erased", () => {
       statement: `${anna} leads purchasing`,
       change: crypto.randomUUID(),
     });
+    const undoneOn = await listedAs(member.api, mine);
 
     expect({
       named,
@@ -263,7 +311,12 @@ describe("a link withdrawn once its evidence is erased", () => {
       corrected: await listedAs(member.api, mine),
       other: await listedAs(member.api, { store: "own", id: other.entity }),
       outsiderSees: await listedAs(outsider.api, mine),
-      undo: { forgot, kept: undone?.entity === corrected.entity },
+      undo: {
+        forgot,
+        kept: undone?.entity === corrected.entity,
+        // Their note stays on the card whatever they forget of it.
+        left: undoneOn?.preview,
+      },
       searched: found.filter(({ store }) => store === "shared"),
       outsider: await searched(outsider.api, anna),
       past: {
@@ -306,7 +359,11 @@ describe("a link withdrawn once its evidence is erased", () => {
         preview: [`${pat} leads marketing`],
       },
       outsiderSees: null,
-      undo: { forgot: "done", kept: true },
+      undo: {
+        forgot: "done",
+        kept: true,
+        left: [`${anna} leads purchasing`, "Prefers calls"],
+      },
       // Her card alone, with her name; never Jan's.
       searched: [{ store: "shared", id: own, name: anna }],
       outsider: [],
@@ -318,5 +375,103 @@ describe("a link withdrawn once its evidence is erased", () => {
       },
     });
     expect(own).not.toBe(known.entity);
+  });
+
+  it("saves the only correction on a parted card again by the card's id, as the page asks it", async () => {
+    const { member, anna, known, procurement, correct, split } =
+      await joinedByMistake();
+    const corrected = await correct(
+      known.entity,
+      procurement.memory,
+      `${anna} leads purchasing`
+    );
+    const mine = { store: "own" as const, id: corrected.entity };
+    await split();
+    const forgot = await member.api.brainMemories.forget(corrected.memory);
+    // Unnamed, the page sends no name it showed nor a shared entity.
+    const undone = await member.api.brainMemories.remember({
+      about: mine,
+      statement: `${anna} leads purchasing`,
+      change: crypto.randomUUID(),
+    });
+    expect({
+      forgot,
+      kept: undone?.entity,
+      listed: await listedAs(member.api, mine),
+    }).toStrictEqual({
+      forgot: "done",
+      kept: corrected.entity,
+      listed: {
+        name: null,
+        unreadable: true,
+        preview: [`${anna} leads purchasing`],
+      },
+    });
+  });
+
+  it("gives a correction of her fact once parted a card of its own, which no note on Jan's reaches", async () => {
+    const { member, jan, anna, known, procurement, correct, recalled, split } =
+      await joinedByMistake();
+    const corrected = await correct(
+      known.entity,
+      procurement.memory,
+      `${anna} leads purchasing`
+    );
+    await member.api.brainMemories.remember({
+      about: { store: "shared", id: known.entity },
+      statement: "Prefers calls",
+      change: crypto.randomUUID(),
+    });
+    const own = await split();
+    const again = await correct(
+      own,
+      procurement.memory,
+      `${anna} runs purchasing`
+    );
+    expect({
+      apart: again.entity !== corrected.entity,
+      listed: await listedAs(member.api, {
+        store: "own",
+        id: again.entity,
+      }),
+      byAnna: await recalled(anna),
+      byJan: await recalled(jan),
+    }).toStrictEqual({
+      apart: true,
+      listed: {
+        name: anna,
+        unreadable: false,
+        standsFor: own,
+        preview: [`${anna} runs purchasing`],
+      },
+      byAnna: [],
+      // The card that holds it stands for no one now.
+      byJan: [],
+    });
+  });
+
+  it("keeps a private correction named by its card once the writer of the fact it corrected retires it", async () => {
+    const { member, sales, jan, anna, known, procurement, correct } =
+      await joinedByMistake();
+    const corrected = await correct(
+      known.entity,
+      procurement.memory,
+      `${anna} leads purchasing`
+    );
+    await shared().retireMemory({
+      memory: procurement.memory,
+      reader: { person: member.userId, groups: [`team:${sales}`] },
+      writer: "app:crm",
+      change: crypto.randomUUID(),
+    });
+    await brainWorkedNow();
+    await expect(
+      listedAs(member.api, { store: "own", id: corrected.entity })
+    ).resolves.toStrictEqual({
+      name: jan,
+      unreadable: false,
+      standsFor: known.entity,
+      preview: [`${anna} leads purchasing`],
+    });
   });
 });

@@ -165,14 +165,15 @@ export interface StoredEntity {
  * Whether the person's own entity whose identifiers are `identifiers`,
  * standing for the shared entity `shared`, is that entity's still, as
  * `reader` may see it: every shared memory a correction of it corrected
- * (memories.ts `sharedMemoryRefOf`), forgotten since or not, one they
- * may read, about it now. Once
- * a recount of links parted one from it (brain-next links.ts), or they
- * may no longer read one, its own memories may be of two entities, which
- * nothing of them tells apart: it is named by neither, nor linked to
- * either (`liveNamed`, recall.ts), its memories still theirs. One read of
- * the shared store per `readableCheckMax` corrected memories; none for one
- * no correction made.
+ * (memories.ts `sharedMemoryRefOf`), forgotten since or not, corrected
+ * while it was about that entity, one they may read, about it now,
+ * whether its writer retired it since or not (that moves it nowhere).
+ * Once a recount of links parted one from it (brain-next links.ts), or
+ * they may no longer read one, its own memories may be of two entities,
+ * which nothing of them tells apart: it is named by neither, nor linked
+ * to either (`liveNamed`, recall.ts), its memories still theirs. One read
+ * of the shared store per `readableCheckMax` corrected memories; none for
+ * one no correction made.
  */
 export const standingFor = async (
   env: BrainEnv,
@@ -180,9 +181,11 @@ export const standingFor = async (
   shared: EntityId,
   identifiers: readonly Identifier[]
 ): Promise<boolean> => {
-  const corrected = [
-    ...new Set(identifiers.flatMap((each) => sharedMemoryOfRef(each) ?? [])),
-  ];
+  const refs = identifiers.flatMap((each) => sharedMemoryOfRef(each) ?? []);
+  if (refs.some(({ entity }) => entity !== shared)) {
+    return false;
+  }
+  const corrected = [...new Set(refs.map(({ memory }) => memory))];
   if (corrected.length === 0) {
     return true;
   }

@@ -83,6 +83,7 @@ import {
   memoryClosureOf,
   namingOf,
   personSubjectOf,
+  staleIfClosed,
   strippedOf,
 } from "./people.ts";
 import type { Naming } from "./people.ts";
@@ -798,8 +799,8 @@ const lineageOf = (line: MemoryLine): string =>
 
 /**
  * What the memory `line`, written back at `row` onto the entities `rows`
- * (by their ids), keeps beside itself (`restoreMemory`): whether a recount
- * moved it, what it replaces, its words, and the names it gave its
+ * (by their ids), keeps beside itself (`restoreMemory`): what it
+ * replaces, its words, and the names it gave its
  * entities, without an identifier a person's erasure closed, as an add
  * keeps it; those it strips kept for the recount once the restore ends.
  */
@@ -810,9 +811,6 @@ const keepWritten = (
   rows: ReadonlyMap<string, number>,
   naming: Naming
 ): void => {
-  if (line.moved) {
-    sql.exec("INSERT INTO moved_memories (memory) VALUES (?)", row);
-  }
   // What it replaces, of what this store holds, as its add checked it,
   // with when an undo ended that: each restored before it, as lines come
   // in the store's order.
@@ -859,8 +857,8 @@ const keepWritten = (
 
 /**
  * Writes the memory `line` back as it was (above), with its words, the
- * names it gave the entities it mentions, whether its add linked them on
- * evidence, and whether a recount of links moved it, in one transaction,
+ * names it gave the entities it mentions, and whether its add linked them
+ * on evidence, in one transaction,
  * unless the store holds it already (a run of this restore before) or it
  * is passed over (`passesOverMemory`, or an entity of it the store holds
  * is of another kind). What it would have given its entities, passed
@@ -1244,6 +1242,17 @@ const checkPart = async (
       }
       closeCards(sql, id, entities, subjects);
     }
+    // What a person's erasure took by a card or by its id, whose line is
+    // passed over: its files hold it still.
+    staleIfClosed(
+      sql,
+      id,
+      memoryLines.flatMap((line) => [
+        memoryClosureOf(line.id),
+        entityClosureOf(line.about),
+        ...(line.object === null ? [] : [entityClosureOf(line.object)]),
+      ])
+    );
     // A part whose lines don't check, or whose holdings are missing or
     // unreadable (what it holds may not all be on record), is damaged.
     sql.exec(
@@ -1466,18 +1475,22 @@ export const startRestore = async (
       Date.now()
     );
     recordRestoredExport(sql, manifest);
-    // What the recount of links moved as it failed (`settle`) is written
-    // again where its lines put it, and recounted with them once the
-    // restore ends: a line that failed to come back may have kept it.
+    // What the recount of links moved as it failed (`settle`), and every
+    // memory written after the first of it, is written again where its
+    // lines put it, in their order, and recounted with them once the
+    // restore ends: a line that failed to come back may have kept it, and
+    // what is newer of a lineage is told by its row.
     deleteMemories(
       sql,
       sql
-        .exec<{ memory: number }>(
-          "SELECT memory FROM moved_memories WHERE restore = ?",
+        .exec<{ row: number }>(
+          `SELECT row FROM memories WHERE row >= (
+            SELECT min(memory) FROM moved_memories WHERE restore = ?
+          )`,
           id
         )
         .toArray()
-        .map(({ memory }) => memory)
+        .map(({ row }) => row)
     );
     // What the export learned by its stamp comes back: the store's stamp
     // is raised to it, never lowered (memories.ts `stampWrite`).

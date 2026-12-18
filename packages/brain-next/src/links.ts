@@ -75,14 +75,19 @@ const sideSql = (alias: string): string => `(CASE
 
 /**
  * `?1` the entity's row: whether a memory linked to it by its own word is
- * left (`sideSql` 0), or it is the store's own; else the row of its
- * earliest memory left, which keeps it. One seek of each side's index.
+ * left that holds a link (`sideSql` 0, `holdsSql`), or it is the store's
+ * own; else the row of its earliest memory left that holds one, or, none
+ * holding, its earliest left: what keeps it. So a memory of its own word
+ * that holds nothing (retired, its source removed or narrowed away)
+ * keeps no one on it, nor parts its others from it, as one erased
+ * wouldn't. One seek of each side's index, the earliest by row.
  */
 const anchorSql = `
 SELECT EXISTS (SELECT 1 FROM own_entity WHERE entity = ?1)
   OR EXISTS (
     SELECT 1 FROM memories AS m
-    WHERE m.entity = ?1 AND m.entity_by_evidence = 0 AND ${unhiddenSql("m")}
+    WHERE m.entity = ?1 AND m.entity_by_evidence = 0
+      AND ${holdsSql("m", "m.readers")}
       AND NOT EXISTS (
         SELECT 1 FROM memory_replacements AS named WHERE named.memory = m.row
       )
@@ -90,15 +95,23 @@ SELECT EXISTS (SELECT 1 FROM own_entity WHERE entity = ?1)
   OR EXISTS (
     SELECT 1 FROM memories AS m
     WHERE m.object = ?1 AND m.object_by_evidence = 0 AND m.entity <> ?1
-      AND ${unhiddenSql("m")}
+      AND ${holdsSql("m", "m.readers")}
   ) AS worded,
-  (SELECT min(first) FROM (
+  coalesce((SELECT min(first) FROM (
+    SELECT (SELECT m.row FROM memories AS m
+      WHERE m.entity = ?1 AND ${holdsSql("m", "m.readers")}
+      ORDER BY m.row LIMIT 1) AS first
+    UNION ALL
+    SELECT (SELECT m.row FROM memories AS m
+      WHERE m.object = ?1 AND ${holdsSql("m", "m.readers")}
+      ORDER BY m.row LIMIT 1)
+  )), (SELECT min(first) FROM (
     SELECT (SELECT m.row FROM memories AS m
       WHERE m.entity = ?1 AND ${unhiddenSql("m")} ORDER BY m.row LIMIT 1) AS first
     UNION ALL
     SELECT (SELECT m.row FROM memories AS m
       WHERE m.object = ?1 AND ${unhiddenSql("m")} ORDER BY m.row LIMIT 1)
-  )) AS earliest`;
+  ))) AS earliest`;
 
 /**
  * `?1` the entity's row, `?2` and `?3` a name's type and folded value,
@@ -111,7 +124,7 @@ const anchoredSql = `
 SELECT 1 FROM entity_names AS held INDEXED BY entity_names_folded_idx
 CROSS JOIN memories AS m ON m.row = held.memory
 WHERE held.type = ?2 AND held.folded = ?3 AND held.entity = ?1
-  AND (m.row = ?5 OR ${sideSql("m")} = 0) AND ${holdsSql("m", "?4", "?1")}
+  AND (m.row = ?5 OR ${sideSql("m")} = 0) AND ${holdsSql("m", "?4")}
 LIMIT 1`;
 
 /**
@@ -135,7 +148,7 @@ const holdingSql = `
 SELECT m.row AS row FROM entity_names AS held INDEXED BY entity_names_folded_idx
 CROSS JOIN memories AS m ON m.row = held.memory
 WHERE held.type = ?2 AND held.folded = ?3 AND held.entity = ?1
-  AND ${holdsSql("m", "?4", "?1")}`;
+  AND ${holdsSql("m", "?4")}`;
 
 /** A memory that mentions the entity being recounted, as the recount reads it. */
 interface Mention extends Record<string, SqlStorageValue> {
@@ -162,7 +175,7 @@ interface Mention extends Record<string, SqlStorageValue> {
 const mentionsSql = `
 SELECT m.row AS row, m.readers AS readers, m.entity = ?1 AS about,
   m.object IS ?1 AS related, ${sideSql("m")} AS side,
-  ${holdsSql("m", "m.readers", "?1")} AS gives,
+  ${holdsSql("m", "m.readers")} AS gives,
   m.entity AS subject, m.object AS object,
   (SELECT json_group_array(json_array(type, folded)) FROM entity_names
     WHERE memory = m.row AND entity = ?1) AS names,
@@ -274,7 +287,12 @@ interface Unit {
   needs: string[];
 }
 
-/** The unit `mention` read (`mentionsSql`). */
+/**
+ * The unit `mention` read (`mentionsSql`). Tied to what it replaces and
+ * what replaces it only as what it is about: its writer said those are
+ * about one entity, never that they relate to one (a newer "Sam reports
+ * to Anna" replaces "Sam reports to Jan").
+ */
 const unitOf = (mention: Mention): Unit => {
   const names = namesSchema.parse(JSON.parse(mention.names));
   const replaces = rowsSchema.parse(JSON.parse(mention.replaces));
@@ -282,7 +300,10 @@ const unitOf = (mention: Mention): Unit => {
     mention,
     names,
     replaces,
-    ties: [...replaces, ...rowsSchema.parse(JSON.parse(mention.replacedBy))],
+    ties:
+      mention.about === 1
+        ? [...replaces, ...rowsSchema.parse(JSON.parse(mention.replacedBy))]
+        : [],
     needs:
       mention.side === 1
         ? linkedOn(names).map((name) => keyOf(mention.readers, name))
@@ -429,7 +450,7 @@ const heldBy = (
 const joinedByName = (
   parting: ReadonlyMap<number, Unit>,
   sets: ReturnType<typeof setsOf>,
-  byName: readonly string[],
+  byName: ReadonlySet<string>,
   {
     naming,
     giving,
@@ -468,46 +489,64 @@ const joinedByName = (
 /**
  * The sets `parting` part in, as an add would have linked them, each
  * named by its first row: one with those it replaces or is replaced by;
- * then those naming an identifier together, when one of them gives it;
- * then one linked on a name with the one set an identifier holds that
- * gives it, where one alone does; where two do, with none (as ambiguous
- * as two entities holding the name, linking.ts `linkedByName`), not even
- * with others named so alone; where none does, with the others no such
- * set holds that name it. Each unit and each name read once, and two
- * holders are enough: never every set against every name. Answers too the
- * names found ambiguous.
+ * then those giving an identifier together (`gives`); then one that gives
+ * nothing (retired, its source removed or narrowed away) with the set of
+ * least row that one of its identifiers is given by, so it never joins
+ * two sets; then one linked on a name with the one set an identifier
+ * holds that gives it, where one alone does; where two do, with none (as
+ * ambiguous as two entities holding the name, linking.ts `linkedByName`),
+ * not even with others named so alone; where none does, with the others
+ * no such set holds that name it. A name of one word joins no one, as at
+ * an add. Each unit and each name read once, and two holders are enough:
+ * never every set against every name. Answers too the names found
+ * ambiguous.
  */
 const partsOf = (parting: ReadonlyMap<number, Unit>) => {
   const sets = setsOf();
   const naming = new Map<string, number[]>();
   const giving = new Map<string, number[]>();
+  const byName = new Set<string>();
+  const identifying = new Map<number, string[]>();
   for (const [row, { mention, names, ties }] of parting) {
     sets.of(row);
-    for (const tied of ties.filter((other) => parting.has(other))) {
-      sets.join(row, tied);
+    for (const tied of ties) {
+      if (parting.has(tied)) {
+        sets.join(row, tied);
+      }
     }
     for (const name of names) {
+      const [type, folded] = name;
+      if (type === "name" && !folded.includes(" ")) {
+        continue;
+      }
       const key = keyOf(mention.readers, name);
+      if (type === "name") {
+        byName.add(key);
+      } else {
+        pushTo(identifying, row, key);
+        sets.mark(row);
+      }
       pushTo(naming, key, row);
       if (mention.gives === 1) {
         pushTo(giving, key, row);
       }
     }
   }
-  const byName = [...naming.keys()].filter(
-    (key) => keySchema.parse(JSON.parse(key))[1] === "name"
-  );
-  for (const [key, rows] of naming) {
-    const [one] = giving.get(key) ?? [];
-    if (!byName.includes(key) && one !== undefined) {
+  for (const [key, rows] of giving) {
+    const [one] = rows;
+    if (one !== undefined && !byName.has(key)) {
       for (const row of rows) {
         sets.join(one, row);
       }
     }
   }
-  for (const [row, { names }] of parting) {
-    if (names.some(([type]) => type !== "name")) {
-      sets.mark(row);
+  for (const [row, keys] of identifying) {
+    if (parting.get(row)?.mention.gives !== 1) {
+      const given = keys.flatMap((key) => giving.get(key)?.slice(0, 1) ?? []);
+      const roots = given.map((one) => sets.of(one));
+      if (roots.length > 0) {
+        sets.join(Math.min(...roots), row);
+      }
     }
   }
   return {
@@ -630,14 +669,16 @@ CROSS JOIN memories AS m ON m.row = held.memory
 CROSS JOIN entities ON entities.row = held.entity
 WHERE held.entity <> ?1 AND entities.kind = ?4
   AND held.entity NOT IN (SELECT entity FROM own_entity)
-  AND ${holdsSql("m", "?3", "held.entity")}
+  AND ${holdsSql("m", "?3")}
 ORDER BY held.entity
 LIMIT 2`;
 
 /**
  * The entity a set of `units` that parts from the entity at `entity` (of
- * `kind`) joins, as an add of what it names would link it: by its
- * identifiers, the least entity holding one (entities.ts `linkedBy`);
+ * `kind`) joins, as an add of what it names would link it, by what those
+ * of it that hold a link gave (each once), or, none holding, what all
+ * gave: by its identifiers, the least entity holding one (entities.ts
+ * `linkedBy`);
  * given none, the one entity holding its names of two words or more,
  * none when two do or the recount found one ambiguous (`ambiguous`).
  * Only one made after the entity, as a memory never moves onto an older
@@ -654,7 +695,15 @@ const joinedOf = (
     return undefined;
   }
   const { readers } = first.mention;
-  const names = units.flatMap(({ names: given }) => given);
+  // What those that still give a link gave, each once; else what all gave.
+  const givers = units.filter(({ mention }) => mention.gives === 1);
+  const names = [
+    ...new Map(
+      (givers.length > 0 ? givers : units)
+        .flatMap(({ names: given }) => given)
+        .map((name) => [keyOf(readers, name), name] as const)
+    ).values(),
+  ];
   const identifiers = names.filter(([type]) => type !== "name");
   const asked = identifiers.length > 0 ? identifiers : linkedOn(names);
   if (
@@ -720,12 +769,14 @@ const move = (
     from.row,
     to.row
   );
-  sql.exec(
-    `INSERT INTO moved_memories (memory, restore) VALUES (?1, ?2)
-    ON CONFLICT (memory) DO UPDATE SET restore = excluded.restore`,
-    row,
-    restore
-  );
+  if (restore !== null) {
+    sql.exec(
+      `INSERT INTO moved_memories (memory, restore) VALUES (?1, ?2)
+      ON CONFLICT (memory) DO UPDATE SET restore = excluded.restore`,
+      row,
+      restore
+    );
+  }
 };
 
 /**

@@ -58,13 +58,23 @@ export const foldIdentifier = ({ type, value }: Identifier): string =>
 /**
  * An entity the reader may see: a memory they may read, its writer hasn't
  * retired (`retiredSql`), mentions it; with `learnedBy` (an expression,
- * milliseconds), one learned and not retired by then.
+ * milliseconds), one learned and not retired by then; with `forgotten`,
+ * retired or not (a person's own store, for them: contract.ts
+ * `EntityRequest`).
  */
-export const mentionedSql = (entity: string, learnedBy?: string): string => {
-  const kept =
-    learnedBy === undefined
-      ? "AND m.retired_at IS NULL"
-      : `AND m.learned_at <= ${learnedBy} AND NOT ${retiredSql("m", learnedBy)}`;
+export const mentionedSql = (
+  entity: string,
+  {
+    learnedBy,
+    forgotten = false,
+  }: { learnedBy?: string; forgotten?: boolean } = {}
+): string => {
+  let kept = "AND m.retired_at IS NULL";
+  if (forgotten) {
+    kept = "";
+  } else if (learnedBy !== undefined) {
+    kept = `AND m.learned_at <= ${learnedBy} AND NOT ${retiredSql("m", learnedBy)}`;
+  }
   return `(
   EXISTS (SELECT 1 FROM memories AS m
     WHERE m.entity = ${entity} ${kept} AND ${visibleSql("m")})
@@ -100,75 +110,61 @@ export const coveredSql = (alias: string): string => `(
 )`;
 
 /**
- * Whether the memory `alias` is on the entity `entity` (an expression, its
- * row) by its add's own word: about it by its id, as the store's own, or
- * as new, replacing nothing (a memory that replaces another is where that
- * one is); or relating to it so, about another. Every memory stored
- * before migration 0038 is (it kept no evidence flag).
+ * Whether every reader of the set whose key is `readers` (an expression)
+ * is one of the readers set `set` (an expression, its row) names.
  */
-export const ownWordSql = (alias: string, entity: string): string => `(
-  (${alias}.entity = ${entity} AND ${alias}.entity_by_evidence = 0
-    AND NOT EXISTS (
-      SELECT 1 FROM memory_replacements AS named WHERE named.memory = ${alias}.row
-    ))
-  OR (${alias}.object = ${entity} AND ${alias}.entity <> ${entity}
-    AND ${alias}.object_by_evidence = 0)
+const coversSql = (set: string, readers: string): string => `NOT EXISTS (
+  SELECT 1 FROM reader_sets AS stored
+  JOIN reader_set_members AS needed ON needed.reader_set = stored.id
+  WHERE stored.key = ${readers} AND NOT EXISTS (
+    SELECT 1 FROM reader_set_members AS held
+    WHERE held.reader_set = ${set}
+      AND held.kind = needed.kind AND held.principal = needed.principal
+  )
 )`;
 
 /**
- * Whether what the memory `alias` gave the entity `entity` (an expression,
- * its row) holds a link of a memory of the readers whose set's key is
- * `readers` (an expression): the one rule of evidence, which an add links
- * on (`evidenceSql`) and a recount of links keeps a link on (links.ts). Of
- * exactly those readers, as stored; hidden by no erasure, not even one
- * under way; resting on a source still in use (removal.ts), whose current
- * version every one of those readers may read: so narrowing who may read
- * a source takes away what it joined, and widening it never does. And not
- * retired, but on the entity by its own word (`ownWordSql`): a memory its
- * writer took back keeps no one on an entity it was linked to on
- * evidence, while one that made or named the entity is the entity's own,
- * whatever its writer forgot of it (a person's forgotten memory still
- * names the card their Undo saves it on again).
+ * Whether what the memory `alias` gave holds a link of a memory of the
+ * readers whose set's key is `readers` (an expression): the one rule of
+ * evidence, which an add links on (`evidenceSql`) and a recount of links
+ * keeps a link on (links.ts). Of exactly those readers, as stored; not
+ * retired, so a name or identifier its writer took back joins nothing,
+ * whoever made or named the entity (the memory itself stays where it is,
+ * as history); hidden by no erasure, not even one under way; resting on
+ * a source still in use (removal.ts), whose version it rests on and whose
+ * current version every one of those readers may read: so narrowing who
+ * may read a source takes away what it joined, widening it never does,
+ * and a version they never could read joins nothing, whoever may read
+ * the source now.
  */
-export const holdsSql = (
-  alias: string,
-  readers: string,
-  entity: string
-): string => `(
+export const holdsSql = (alias: string, readers: string): string => `(
   ${alias}.readers = ${readers}
-  AND (${alias}.retired_at IS NULL OR ${ownWordSql(alias, entity)})
+  AND ${alias}.retired_at IS NULL
   AND ${unerasedSql(alias)}
   AND (${alias}.source IS NULL OR (
-    NOT EXISTS (
+    EXISTS (
       SELECT 1 FROM source_versions AS based
-      JOIN erasing_versions ON erasing_versions.version_row = based.row
       WHERE based.source = ${alias}.source AND based.version = ${alias}.version
+        AND based.row NOT IN (SELECT version_row FROM erasing_versions)
+        AND ${coversSql("based.reader_set", `${alias}.readers`)}
     )
     AND EXISTS (
       SELECT 1 FROM current_versions
       JOIN source_versions AS current ON current.row = current_versions.version_row
-      WHERE current_versions.source = ${alias}.source AND NOT EXISTS (
-        SELECT 1 FROM reader_sets AS stored
-        JOIN reader_set_members AS needed ON needed.reader_set = stored.id
-        WHERE stored.key = ${alias}.readers AND NOT EXISTS (
-          SELECT 1 FROM reader_set_members AS held
-          WHERE held.reader_set = current.reader_set
-            AND held.kind = needed.kind AND held.principal = needed.principal
-        )
-      )
+      WHERE current_versions.source = ${alias}.source
+        AND ${coversSql("current.reader_set", `${alias}.readers`)}
     )
   ))
 )`;
 
 /**
- * Whether the memory `alias`, by what it gave the entity `entity` (an
- * expression), is evidence an add with the readers whose set's key is
- * `?3` links on: read by exactly them (`coveredSql`) and holding a link
- * (`holdsSql`), so an add links on what a recount of links keeps a link
- * on.
+ * Whether the memory `alias` is evidence an add with the readers whose
+ * set's key is `?3` links on: read by exactly them (`coveredSql`) and
+ * holding a link (`holdsSql`), so an add links on what a recount of links
+ * keeps a link on.
  */
-export const evidenceSql = (alias: string, entity: string): string =>
-  `(${coveredSql(alias)} AND ${holdsSql(alias, "?3", entity)})`;
+export const evidenceSql = (alias: string): string =>
+  `(${coveredSql(alias)} AND ${holdsSql(alias, "?3")})`;
 
 /**
  * The first entity of `kind` holding one of `identifiers` by a memory
@@ -197,7 +193,7 @@ export const linkedBy = (
         AND entity_names.folded = asked.value ->> 1
       CROSS JOIN memories AS m ON m.row = entity_names.memory
       CROSS JOIN entities ON entities.row = entity_names.entity
-      WHERE entities.kind = ?1 AND ${evidenceSql("m", "entity_names.entity")}`,
+      WHERE entities.kind = ?1 AND ${evidenceSql("m")}`,
       kind,
       JSON.stringify(identifiers.map((id) => [id.type, foldIdentifier(id)])),
       readers
@@ -207,20 +203,31 @@ export const linkedBy = (
 };
 
 /**
- * Whether an add may name the entity at `entity` by its id: `reader` may see it, or, with no reader, a memory
- * read by exactly the add's readers (their set's key, `readers`) mentions it.
+ * Whether an add may name the entity at `entity` by its id: `reader` may
+ * see it, in a person's own store (`forgotten`) also by a memory of
+ * theirs they forgot, so their Undo saves it again on the entity it was
+ * on, by its id, never by what it gave (entities.ts `holdsSql`); or, with
+ * no reader, a memory read by exactly the add's readers (their set's key,
+ * `readers`) mentions it.
  */
 export const mayName = (
   sql: SqlStorage,
   entity: number,
-  readers: string,
-  reader: Reader | undefined
+  {
+    readers,
+    reader,
+    forgotten,
+  }: {
+    readers: string;
+    reader: Reader | undefined;
+    forgotten: boolean;
+  }
 ): boolean => {
   if (reader !== undefined) {
     return (
       sql
         .exec(
-          `WITH ${readableSql} SELECT 1 WHERE ${mentionedSql("?1")}`,
+          `WITH ${readableSql} SELECT 1 WHERE ${mentionedSql("?1", { forgotten })}`,
           entity,
           reader.person,
           JSON.stringify(reader.groups)
@@ -265,6 +272,14 @@ export const keepNames = (
 };
 
 /**
+ * Whether the memory `m` counts for a find as of `?9`: not retired by
+ * then (`retiredSql`), or, with `forgotten` (a person's own store, for
+ * them: contract.ts `EntitiesRequest`), retired or not.
+ */
+const keptSql = (forgotten: boolean): string =>
+  forgotten ? "1" : `NOT ${retiredSql("m", "?9")}`;
+
+/**
  * When the first memory the reader may read, not retired (`retiredSql`),
  * that mentions the entity at `entity` was learned: null when there is
  * none, so they may not see it. What entities are ordered by, so where
@@ -272,14 +287,17 @@ export const keepNames = (
  * read: an entity linked long ago through a hidden memory stands where its
  * first memory they may read puts it.
  */
-const firstMentionSql = (entity: string): string => `(SELECT min(first) FROM (
+const firstMentionSql = (
+  entity: string,
+  forgotten: boolean
+): string => `(SELECT min(first) FROM (
   SELECT m.learned_at AS first FROM memories AS m
   WHERE m.entity = ${entity} AND m.learned_at <= ?9
-    AND NOT ${retiredSql("m", "?9")} AND ${visibleSql("m")}
+    AND ${keptSql(forgotten)} AND ${visibleSql("m")}
   UNION ALL
   SELECT m.learned_at FROM memories AS m
   WHERE m.object = ${entity} AND m.learned_at <= ?9
-    AND NOT ${retiredSql("m", "?9")} AND ${visibleSql("m")}
+    AND ${keptSql(forgotten)} AND ${visibleSql("m")}
 ))`;
 
 /**
@@ -298,13 +316,13 @@ interface Searched {
  * of `?11` (`memory_words`), each memory learned and not retired by `?9`.
  * Each set read once, never per entity.
  */
-const searchedSql = ({ words }: Searched): string => `AND (
+const searchedSql = ({ words }: Searched, forgotten: boolean): string => `AND (
       entities.row IN (
         SELECT entity_names.entity FROM entity_names
         CROSS JOIN memories AS m ON m.row = entity_names.memory
         WHERE entity_names.type = 'name'
           AND instr(entity_names.folded, ?10) > 0
-          AND m.learned_at <= ?9 AND NOT ${retiredSql("m", "?9")}
+          AND m.learned_at <= ?9 AND ${keptSql(forgotten)}
           AND ${visibleSql("m")}
       )${
         words
@@ -313,7 +331,7 @@ const searchedSql = ({ words }: Searched): string => `AND (
         SELECT m.entity FROM memory_words
         CROSS JOIN memories AS m ON m.row = memory_words.rowid
         WHERE memory_words MATCH ?11
-          AND m.learned_at <= ?9 AND NOT ${retiredSql("m", "?9")}
+          AND m.learned_at <= ?9 AND ${keptSql(forgotten)}
           AND ${visibleSql("m")}
       )`
           : ""
@@ -350,11 +368,14 @@ const searchWordsOf = (search: string): string | null => {
 // it reads the entities so named. A search reads every name once and the
 // memories whose words match, each set once. No cheap bound keeps the
 // order exact; measure before a client's scale.
-const findSqlOf = (search: Searched | undefined): string => `
+const findSqlOf = (
+  search: Searched | undefined,
+  forgotten: boolean
+): string => `
 WITH ${readableSql},
 found AS MATERIALIZED (
   SELECT entities.row AS row, entities.id AS id, entities.kind AS kind,
-    ${firstMentionSql("entities.row")} AS first
+    ${firstMentionSql("entities.row", forgotten)} AS first
   FROM (
     -- Driven from the index of names when one is asked (the first), each
     -- entity once, reached by its row: never every entity.
@@ -379,11 +400,11 @@ found AS MATERIALIZED (
           AND entity_names.type = asked.value ->> 0
           AND entity_names.folded = asked.value ->> 1
           AND m.learned_at <= ?9
-          AND NOT ${retiredSql("m", "?9")}
+          AND ${keptSql(forgotten)}
           AND ${visibleSql("m")}
       )
     )
-    ${search === undefined ? "" : searchedSql(search)}
+    ${search === undefined ? "" : searchedSql(search, forgotten)}
 )
 SELECT row, id, kind, first FROM found
 WHERE first IS NOT NULL
@@ -653,6 +674,8 @@ export interface EntitiesAsked {
   search?: string;
   after?: EntitiesCursor;
   limit: number;
+  /** Also by what only a forgotten (retired) memory gave: a person's own store's, for them (contract.ts). */
+  forgotten?: boolean;
 }
 
 /**
@@ -672,6 +695,7 @@ export const findEntities = (
     search,
     after,
     limit,
+    forgotten = false,
   }: EntitiesAsked
 ): EntityPage => {
   const asked: (readonly [string, string])[] = [
@@ -687,7 +711,10 @@ export const findEntities = (
       : [foldName(search), ...(words === null ? [] : [words])];
   const found = sql
     .exec<{ row: number; id: string; kind: string; first: number }>(
-      findSqlOf(search === undefined ? undefined : { words: words !== null }),
+      findSqlOf(
+        search === undefined ? undefined : { words: words !== null },
+        forgotten
+      ),
       kind ?? null,
       reader.person,
       JSON.stringify(reader.groups),
@@ -733,21 +760,25 @@ export const findEntities = (
   };
 };
 
-/** `?1` the entity's id: it, if the reader may see it. */
-const oneSql = `
+/** `?1` the entity's id: it, if the reader may see it, with `forgotten` also by a memory they forgot (`mentionedSql`). */
+const oneSqlOf = (forgotten: boolean): string => `
 WITH ${readableSql}
 SELECT entities.row AS row, entities.id AS id, entities.kind AS kind
 FROM entities
-WHERE entities.id = ?1 AND ${mentionedSql("entities.row")}`;
+WHERE entities.id = ?1 AND ${mentionedSql("entities.row", { forgotten })}`;
 
 /** An entity, if the reader may see it (contract.ts `readEntity`). */
 export const readEntity = (
   sql: SqlStorage,
-  { entity, reader }: { entity: EntityId; reader: Reader }
+  {
+    entity,
+    reader,
+    forgotten = false,
+  }: { entity: EntityId; reader: Reader; forgotten?: boolean }
 ): Entity | null => {
   const found = sql
     .exec<{ row: number; id: string; kind: string }>(
-      oneSql,
+      oneSqlOf(forgotten),
       entity,
       reader.person,
       JSON.stringify(reader.groups)

@@ -69,10 +69,11 @@ export const entityClosureOf = (id: string): string => `entity:${id}`;
 
 /**
  * What a person's erasure closes a memory by: its id, a UUID never used
- * again. A recount of links moved it off the card it was linked to
- * (links.ts, `moved_memories`), so an older copy of the store holds it on
- * another card, which the erasure doesn't close: by its id, it is taken
- * there too, and a host's record of it (contract.ts `erasedOf`).
+ * again, for every memory on a card of theirs alone. A recount of links
+ * may move it off the card it was linked to (links.ts), so a copy of the
+ * store from before or after that holds it on another card, which the
+ * erasure doesn't close, as may a host's record of it: by its id, it is
+ * taken there too (contract.ts `erasedOf`, restore.ts `checkPart`).
  */
 export const memoryClosureOf = (id: string): string => `memory:${id}`;
 
@@ -273,8 +274,8 @@ export interface PersonFound {
  * transaction (above): what it closes recorded; on each entity of theirs
  * alone (holding one of their identifiers, or closed by its id), every
  * memory about it or relating to it hidden and the entity closed, and
- * each of those a recount of links moved there closed by its id too
- * (`memoryClosureOf`); every memory closed by its id hidden; on any
+ * each of those closed by its id too (`memoryClosureOf`); every memory
+ * closed by its id hidden; on any
  * other entity, their identifiers' names deleted; the
  * memories in their word hidden; a confirmation made over a memory it
  * hides kept over the rest; their confirmations' confirmer replaced; and, when any of that changed something, every export started
@@ -352,12 +353,13 @@ export const applyPerson = (
   const given = JSON.stringify(identifiers);
   for (const { row, alone } of entities) {
     if (alone) {
-      // What a recount of links moved onto it, by its id as well.
+      // Every memory on it by its id as well: a copy of the store from
+      // before a recount of links moved one there or off it, or a host's
+      // record of it on another card, holds it elsewhere.
       sql.exec(
         `INSERT OR IGNORE INTO person_erasure_subjects (subject, erasure)
-        SELECT 'memory:' || m.id, ?2 FROM moved_memories
-        CROSS JOIN memories AS m ON m.row = moved_memories.memory
-        WHERE m.entity = ?1 OR m.object = ?1`,
+        SELECT 'memory:' || m.id, ?2 FROM memories AS m WHERE m.entity = ?1
+        UNION SELECT 'memory:' || m.id, ?2 FROM memories AS m WHERE m.object = ?1`,
         row,
         key
       );
@@ -428,6 +430,29 @@ export const applyPerson = (
   // What was linked on what it hid or took (links.ts).
   relinkLost(sql);
   return changed;
+};
+
+/**
+ * Makes the export `restoring` stale (exports.ts `staleSql`) when a
+ * person's erasure closed one of `closures` (`entityClosureOf`,
+ * `memoryClosureOf`: what its lines give, restore.ts `checkPart`), as any
+ * export taken before that erasure is: its lines are passed over, yet its
+ * files still hold them, so none is served. One seek of the closures each.
+ */
+export const staleIfClosed = (
+  sql: SqlStorage,
+  restoring: string,
+  closures: readonly string[]
+): void => {
+  sql.exec(
+    `INSERT OR IGNORE INTO export_sources (export, subject, version, written)
+    SELECT DISTINCT ?1, erasures.subject, 0, 1
+    FROM json_each(?2) AS asked
+    JOIN person_erasure_subjects AS closed ON closed.subject = asked.value
+    JOIN erasures ON erasures.key = closed.erasure`,
+    restoring,
+    JSON.stringify(closures)
+  );
 };
 
 /**

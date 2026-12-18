@@ -2642,9 +2642,10 @@ export interface VersionChange {
  * Memories to check a reader may still read, by id, and who reads them:
  * what a host checks before it sends again a memory it once recalled (a
  * chat's earlier recall); with `about`, only those about that entity now,
- * as a recount of links may move a memory to another (links.ts): what a
- * host checks before it names what a person's own word corrected by the
- * entity the corrected memory was on.
+ * as a recount of links may move a memory to another (links.ts), retired
+ * or not (a retired memory stays history they may read): what a host
+ * checks before it names what a person's own word corrected by the entity
+ * the corrected memory was on, which its writer retiring it never moves.
  */
 export const readableMemoriesRequestSchema = z.strictObject({
   memories: z.array(memoryIdSchema).max(readableCheckMax),
@@ -2823,7 +2824,13 @@ export type EntitiesCursor = z.infer<typeof entitiesCursorSchema>;
  * name is compared), or that a memory they may read is about whose
  * statement holds each of its words, as written or as the start of a
  * word (folded, as search folds words): never by what they may not read.
- * A page of at most `limit`, after `after`.
+ * A page of at most `limit`, after `after`. With `forgotten`, in a
+ * person's own store and for them alone, also by what only a memory of
+ * theirs they forgot (retired) gave or mentions: so a host finds the
+ * entity of theirs it named by an exact identifier of its own once every
+ * memory of it was forgotten, and adds to it by its id (core's cards that
+ * stand for a shared one), as a forgotten memory links nothing
+ * (entities.ts `holdsSql`).
  */
 export const entitiesRequestSchema = z.strictObject({
   reader: readerSchema,
@@ -2833,6 +2840,7 @@ export const entitiesRequestSchema = z.strictObject({
   search: memoryText(valueMaxLength).optional(),
   after: entitiesCursorSchema.optional(),
   limit: z.int().min(1).max(memoriesReadMax).default(memoriesReadMax),
+  forgotten: z.boolean().optional(),
 });
 export type EntitiesRequest = z.input<typeof entitiesRequestSchema>;
 
@@ -2878,10 +2886,16 @@ export interface EntityPage {
   restsOnMemories: ErasedMemory[];
 }
 
-/** An entity to read, for a reader. */
+/**
+ * An entity to read, for a reader. With `forgotten`, in a person's own
+ * store and for them alone, also one only memories of theirs they forgot
+ * (retired) mention: what their Undo saves a forgotten memory again on,
+ * by its id.
+ */
 export const entityRequestSchema = z.strictObject({
   entity: entityIdSchema,
   reader: readerSchema,
+  forgotten: z.boolean().optional(),
 });
 export type EntityRequest = z.infer<typeof entityRequestSchema>;
 
@@ -2984,8 +2998,9 @@ export type MemoryChangeOutcome = "done" | "nothing";
 // A link made on evidence holds while a memory that stays on the entity
 // gives that evidence and holds a link (entities.ts `holdsSql`, the one
 // rule an add links by too): of exactly its readers, hidden by no
-// erasure, from a source still in use that its readers may still read,
-// and not retired but by the entity's own word (links.ts). A link by the
+// erasure, from a source still in use whose version it rests on and whose
+// current one its readers may read, and not retired: a name or identifier
+// its writer took back joins no one, whoever made the entity. A link by the
 // entity's id, as the store's own, or to a new entity is the add's own
 // word and stays, as does every link stored before migration 0038. Jan
 // holds email x; a source says "Anna Smit" has email x, so her entity is

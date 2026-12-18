@@ -1417,18 +1417,17 @@ export const linkSeeds = sqliteTable("link_seeds", {
 
 /**
  * A memory a recount of links moved off the entity it was linked to
- * (links.ts): a person's erasure closes it by its id as well as by its
- * card, as an older copy of the store holds it on another card. With the
- * restore whose failure moved it (`restores.export`): a restart of that
- * restore deletes it, to write it again where its line puts it, so a
- * restore that failed and started again ends as one that never failed.
- * Gone with the memory.
+ * (links.ts) as a restore failed, with that restore (`restores.export`):
+ * a restart of it deletes it and every memory written after it, to write
+ * them again where and in the order their lines put them, so a restore
+ * that failed and started again ends as one that never failed. Given up,
+ * the restore's go. Gone with the memory.
  */
 export const movedMemories = sqliteTable("moved_memories", {
   memory: integer()
     .primaryKey()
     .references(() => memories.row, { onDelete: "cascade" }),
-  restore: text(),
+  restore: text().notNull(),
 });
 
 /**

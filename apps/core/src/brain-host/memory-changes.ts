@@ -21,8 +21,8 @@ import {
   attributeNames,
   erasedAs,
   keptMemory,
-  rememberAs,
-  sharedEntityRefOf,
+  ownAboutShared,
+  rememberFirstOf,
   sharedMemoryRefOf,
 } from "./memories.ts";
 import type { Remembered, RememberedMemory } from "./memories.ts";
@@ -77,12 +77,12 @@ export type Correction = z.input<typeof correctionSchema>;
  * (`right`): saved as their own word, readable by them alone, in their own
  * store (`rememberAs`), and confirmed there over what they may read that
  * says otherwise. About the same entity: in their own store by its id;
- * from the shared one, the entity of theirs that stands for it, found by
- * its exact identifier (`sharedEntityRefOf`) alone, made at the first
- * correction with no name of its own (`liveNamed` names it), the memory it
- * corrects named by its id too (`sharedMemoryRefOf`): while every memory
- * so corrected is still about that shared entity, the person's own one is
- * named by it (memory-listing.ts `standingFor`). Under the same
+ * from the shared one, the entity of theirs that stands for it, by its id
+ * (`ownAboutShared`), made at the first correction with no name of its
+ * own (`liveNamed` names it), the memory it corrects named by its id too,
+ * with the shared entity it is about (`sharedMemoryRefOf`): while every
+ * memory so corrected is still about that shared entity, the person's own
+ * one is named by it (memory-listing.ts `standingFor`). Under the same
  * attribute when it holds a value, so a newer correction of a one-value
  * attribute ends the one before. A wrong memory that is their own word is
  * one the correction replaces (`NewMemory.replaces`): ended, kept as
@@ -126,31 +126,31 @@ export const correctAs = async (
   // narrowing or an erasure of the source that gave it. The page names
   // it live (`liveNamed`), while the memory it corrects, by its id, is
   // still about that entity: a recount of links may part it from it.
-  const about =
+  const abouts =
     wrong.store === "own"
-      ? { id: entity.id, kind: entity.kind }
-      : {
-          kind: entity.kind,
-          identifiers: [
-            sharedEntityRefOf(entity.id),
-            sharedMemoryRefOf(read.id),
-          ],
-        };
+      ? [{ id: entity.id, kind: entity.kind }]
+      : await ownAboutShared(ownBrain(env, reader.person), reader, entity, [
+          sharedMemoryRefOf(entity.id, read.id),
+        ]);
   const attribute = read.attribute ?? undefined;
   // Their own word it replaces (`NewMemory.replaces`): ended, kept as
   // history, and current again once the correction's save is undone.
   const theirs = wrong.store === "own" && read.writer === reader.person;
   let saved: RememberedMemory;
   try {
-    saved = await rememberAs(env, personId, {
-      change: `correct:${change}`,
-      about,
-      ...(attribute === undefined ? {} : { attribute, value: right }),
-      type: read.type,
-      statement: right,
-      quote: right,
-      ...(theirs ? { replaces: [read.id] } : {}),
-    });
+    saved = await rememberFirstOf(
+      env,
+      personId,
+      {
+        change: `correct:${change}`,
+        ...(attribute === undefined ? {} : { attribute, value: right }),
+        type: read.type,
+        statement: right,
+        quote: right,
+        ...(theirs ? { replaces: [read.id] } : {}),
+      },
+      abouts
+    );
   } catch (error) {
     if (error instanceof Error && error.message === changeReused) {
       throw brainMemoryErrors.create("brain.correction_reused");
@@ -221,19 +221,23 @@ export type Adding = z.input<typeof addingSchema>;
  * under `attribute` with `value` when given (the Brain's rules refuse one
  * the entity's kind lacks): what a forgotten memory of theirs said, saved
  * again by the page's Undo. The person's own entity takes it whatever is
- * left of it (a forget of its last memory hides it from every read). The
- * same `change` again answers what it saved; with other content it is
- * refused (`brain.memory_reused`). Null when the entity isn't one they may
- * see, alike for one there isn't and one of theirs whose every memory they
- * forgot, unless the page says how it showed one of their own (`shown`,
- * its kind and name, for an Undo): then about that name, which links to
- * the entity a forgotten memory named as any add by its name does
- * (linking.ts `linkedByName`), or makes one of theirs by that name. One
- * of theirs that stands for a shared entity is saved again about that
- * shared one (`standsFor`), by its exact identifier, never a name.
- * The same Undo again answers what it saved, also once the first revived
- * the entity so that its id finds it now: the change, as it was asked by
- * name, is asked again so. Refused once they are no longer a member.
+ * left of it (a forget of its last memory hides it from every read), and
+ * one of theirs by its id also once they forgot every memory of it
+ * (brain-next contract.ts `EntityRequest.forgotten`): so Undo saves it
+ * again on the entity it was on, by its id, with the name the page showed
+ * it by (`shown`), never by what a forgotten memory gave, which links
+ * nothing and names nothing (brain-next entities.ts `holdsSql`).
+ * About a shared entity, the one of theirs that stands for it, by its id
+ * (`ownAboutShared`). The same `change` again answers what it saved; with
+ * other content it is refused (`brain.memory_reused`). Null when the
+ * entity isn't one they may see, alike for one there isn't, unless the
+ * page says how it showed one of their own (`shown`, its kind and name,
+ * for an Undo of one an erasure took since): then about that name, which
+ * links as any add by its name does (linking.ts `linkedByName`), or makes
+ * one of theirs by that name. One of theirs that stands for a shared
+ * entity is saved again about that shared one (`standsFor`), by its
+ * exact identifier, never a name. Refused once they are no longer a
+ * member.
  */
 export const addAs = async (
   env: BrainEnv & ReaderEnv,
@@ -245,6 +249,7 @@ export const addAs = async (
   const own = ownBrain(env, reader.person);
   let entity: Entity | null;
   let yours: EntityId | null;
+  let hidden: Entity | null = null;
   try {
     [entity, yours] = await Promise.all([
       storeNamed(env, reader, about.store).readEntity({
@@ -253,58 +258,57 @@ export const addAs = async (
       }),
       about.store === "own" ? own.ownEntity({ reader }) : null,
     ]);
+    // In their own store, also one whose every memory they forgot: an
+    // Undo saves it again there by its id.
+    if (entity === null && about.store === "own") {
+      hidden = await own.readEntity({
+        entity: about.id,
+        reader,
+        forgotten: true,
+      });
+    }
   } catch (error) {
     throw erasedAs(error);
   }
-  let aboutThem: Remembered["about"] | undefined;
+  // With the name the page showed it by, which a forgotten memory gave
+  // and names nothing now; a retry asks so too once the first revived it.
+  const named = (them: Entity) => ({
+    id: them.id,
+    kind: them.kind,
+    names: shown === undefined ? [] : [shown.name],
+  });
+  let abouts: Remembered["about"][] = [];
   if (yours !== null && yours === about.id) {
     // The person themselves, also once every memory about them was
     // forgotten, which no read sees: their own entity is never lost.
-    aboutThem = { kind: "person", own: true };
+    abouts = [{ kind: "person", own: true }];
+  } else if (hidden !== null) {
+    abouts = [named(hidden)];
+  } else if (entity !== null && about.store === "own") {
+    abouts = [
+      { id: entity.id, kind: entity.kind },
+      ...(shown === undefined ? [] : [named(entity)]),
+    ];
   } else if (entity !== null) {
-    aboutThem =
-      about.store === "own"
-        ? { id: entity.id, kind: entity.kind }
-        : { kind: entity.kind, identifiers: [sharedEntityRefOf(entity.id)] };
+    abouts = await ownAboutShared(own, reader, entity);
   } else if (about.store === "own" && shown !== undefined) {
-    // Theirs, hidden once they forgot its last memory: named again as
-    // they saw it, in their own store alone.
-    aboutThem = { kind: shown.kind, names: [shown.name] };
+    // Theirs, gone since (an erasure took what was left of it): named
+    // again as they saw it, in their own store alone.
+    abouts = [{ kind: shown.kind, names: [shown.name] }];
   }
-  if (aboutThem === undefined) {
+  if (abouts.length === 0) {
     return null;
   }
-  // As a first Undo asked it, when its id finds the entity now because
-  // that Undo revived it: only ever the same change again, which the store
-  // answers with what it saved, or refuses for other content.
-  const asFirstAsked: Remembered["about"] | undefined =
-    about.store === "own" && shown !== undefined && "id" in aboutThem
-      ? { kind: shown.kind, names: [shown.name] }
-      : undefined;
-  const saveAbout = async (
-    them: Remembered["about"]
-  ): Promise<RememberedMemory> =>
-    await rememberAs(env, personId, {
-      change: `add:${change}`,
-      about: them,
-      ...memory,
-      quote: memory.statement,
-    });
   try {
-    return await saveAbout(aboutThem);
+    return await rememberFirstOf(
+      env,
+      personId,
+      { change: `add:${change}`, ...memory, quote: memory.statement },
+      abouts
+    );
   } catch (error) {
-    if (!reused(error)) {
-      throw error;
-    }
+    throw reused(error)
+      ? brainMemoryErrors.create("brain.memory_reused")
+      : error;
   }
-  if (asFirstAsked !== undefined) {
-    try {
-      return await saveAbout(asFirstAsked);
-    } catch (error) {
-      if (!reused(error)) {
-        throw error;
-      }
-    }
-  }
-  throw brainMemoryErrors.create("brain.memory_reused");
 };

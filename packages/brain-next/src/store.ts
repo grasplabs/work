@@ -819,6 +819,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         now === "replaying" ? ledgerCatchingUp : ledgerUnreadable
       );
     }
+    this.#relink();
   }
 
   /**
@@ -1026,9 +1027,13 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     let outcome: { done: true; value: T } | { done: false; error: unknown };
     try {
       outcome = { done: true, value: await change() };
-      this.#relink();
     } catch (error) {
       outcome = { done: false, error };
+    }
+    try {
+      this.#relink();
+    } catch {
+      // Kept for the next call, which recounts before it reads (`#ready`).
     }
     // The call's own answer stands: a failure to arm never replaces it,
     // and never reaches the caller in its own words.
@@ -1043,19 +1048,27 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   }
 
   /**
-   * The links what the call took the evidence of held, recounted (links.ts
-   * `relinkLost`): a retirement, a source removed or given other readers
-   * keep what they took (migration 0038's triggers), recounted here, in a
-   * transaction of its own once the call's is through. An erasure
-   * recounts in its own (forget.ts, people.ts); while a restore runs,
-   * nothing, until it ends.
+   * The links what was taken the evidence of held, recounted (links.ts
+   * `relinkLost`): a retirement, a writer's erasure, a source removed or
+   * given other readers keep what they took (migration 0038's triggers),
+   * recounted in a transaction of its own once a call that may change the
+   * store is through, done or failed, and before any call reads or writes
+   * (`#ready`), so none is served a link whatever cut the recount off
+   * since. A delete of memories recounts in its own (forget.ts, people.ts);
+   * while a restore runs, nothing, until it ends. A seek of the seeds
+   * alone when there are none.
    */
   #relink(): void {
-    if (!this.#schema || this.#erased) {
+    const { sql } = this.ctx.storage;
+    if (
+      !this.#schema ||
+      this.#erased ||
+      sql.exec("SELECT 1 FROM link_seeds LIMIT 1").toArray().length === 0
+    ) {
       return;
     }
     this.ctx.storage.transactionSync(() => {
-      relinkLost(this.ctx.storage.sql);
+      relinkLost(sql);
     });
   }
 
@@ -2952,6 +2965,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async findEntities(request: EntitiesRequest): Promise<EntityPage> {
     const asked = checked(entitiesRequestSchema, request);
     this.#mayRead(asked.reader);
+    if (asked.forgotten === true) {
+      this.#ownOnly(asked.reader.person ?? "");
+    }
     if (!(await this.#readable())) {
       return {
         entities: [],
@@ -2972,6 +2988,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       ...(asked.search === undefined ? {} : { search: asked.search }),
       ...(asked.after === undefined ? {} : { after: asked.after }),
       limit: asked.limit,
+      forgotten: asked.forgotten === true,
     });
   }
 
@@ -2999,6 +3016,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async readEntity(request: EntityRequest): Promise<Entity | null> {
     const asked = checked(entityRequestSchema, request);
     this.#mayRead(asked.reader);
+    if (asked.forgotten === true) {
+      this.#ownOnly(asked.reader.person ?? "");
+    }
     return (await this.#readable())
       ? readEntity(this.ctx.storage.sql, asked)
       : null;
