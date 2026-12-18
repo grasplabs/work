@@ -1,6 +1,7 @@
 import type { BrainSources, BrainSourcesHeld } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { syncErrors } from "@grasp-os/shared/sync";
+import type { SyncPlaces } from "@grasp-os/shared/sync";
 import { and, eq, isNotNull, lte, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -23,14 +24,14 @@ import { pollTimeoutMs } from "./declared-events.ts";
 import type { DeclaredEvent } from "./declared-events.ts";
 import { connectionOwnerErased, erasureBegan } from "./erased-people.ts";
 import type { RequestBudget } from "./event-kinds.ts";
-import { listSyncPlaces } from "./sync.ts";
+import { listCurrentSyncPlaces } from "./sync.ts";
 
 // Where the Brain reads a sync of places a personal connection's account
 // lists itself (`places: "listed"`: a mailbox's folders): at each place
 // connect listed of it, for that sync, in its last whole listing, each a
 // source of its own (brain-places.ts `brainMayRead`). Connect keeps that
 // list (`brain_listed_places`) and reads it from the connector's own
-// listing (sync.ts `listSyncPlaces`), a read a sync, within the Brain's
+// listing (sync.ts `listCurrentSyncPlaces`), a read a sync, within the Brain's
 // call's budget and a connector's share of its time (events.ts
 // `syncBrainSources`), only of a sync and connection core names. For a
 // shared connection with an authoritative membership list, the same
@@ -98,19 +99,28 @@ interface Listing {
 const fenced = alias(brainListings, "brain_fence");
 const fencedConnection = alias(connections, "brain_fence_connection");
 
+/** A cursor can repeat, so identify the page by generation on reads and writes. */
+const sameGeneration = ({ connectionId, feed, generation }: Listing): SQL =>
+  sql`${fenced.connectionId} = ${connectionId}
+    AND ${fenced.feed} = ${feed}
+    AND ${fenced.generation} = ${generation}`;
+
+/** The connection lookup already checks the owner and connection status. */
+const currentListing = (listing: Listing): SQL =>
+  sql`${connections.scope} = ${listing.scope}
+    AND EXISTS (SELECT 1 FROM ${brainListings} AS ${fenced} WHERE ${sameGeneration(listing)})`;
+
 /**
  * That `listing` still stands as it was read, nothing having written it
  * since (its generation), on a connection of the same scope whose
  * owner's erasure hasn't begun, as SQL: the fence of every write of a
  * read of it.
  */
-const standsSql = ({ connectionId, feed, generation, scope }: Listing): SQL =>
+const standsSql = (listing: Listing): SQL =>
   sql`EXISTS (SELECT 1 FROM ${brainListings} AS ${fenced}
     JOIN ${connections} AS ${fencedConnection} ON ${fencedConnection.id} = ${fenced.connectionId}
-    WHERE ${fenced.connectionId} = ${connectionId}
-      AND ${fenced.feed} = ${feed}
-      AND ${fenced.generation} = ${generation}
-      AND ${fencedConnection.scope} = ${scope}
+    WHERE ${sameGeneration(listing)}
+      AND ${fencedConnection.scope} = ${listing.scope}
       AND ${fencedConnection.status} <> 'disconnected'
       AND NOT ${erasureBegan(sql`${fencedConnection.ownerUserId}`)})`;
 
@@ -359,25 +369,30 @@ export const listBrainPlaces = async (
     for (let spent = 0; spent < requestsPerListing; spent += 1) {
       budget.spend();
     }
-    let read: { places: string[]; cursor: string | null };
+    let read: SyncPlaces | undefined;
     try {
+      // Another sync may have advanced this listing while earlier accounts
+      // were read. Skip the Worker load but keep the reserved request budget.
       // oxlint-disable-next-line no-await-in-loop -- a listing at a time, within the call's time
-      read = await listSyncPlaces(
+      read = await listCurrentSyncPlaces(
         env,
         {
           connectionId: listing.connectionId,
           feed: listing.feed,
           cursor: listing.cursor,
         },
-        pollTimeoutMs
+        pollTimeoutMs,
+        currentListing(listing)
       );
     } catch (error) {
       // oxlint-disable-next-line no-await-in-loop -- as it failed
       await failRead(env, listing, error, Date.now());
       continue;
     }
-    // oxlint-disable-next-line no-await-in-loop -- as it was read
-    await keepRead(env, listing, read.places, read.cursor, Date.now());
+    if (read !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- as it was read
+      await keepRead(env, listing, read.places, read.cursor, Date.now());
+    }
   }
 };
 

@@ -23,13 +23,15 @@ import type {
   SyncPlaceChoices,
   SyncPlaces,
 } from "@grasp-os/shared/sync";
-import { and, asc, eq, gt, not, sql } from "drizzle-orm";
+import { and, asc, eq, gt, ne, not, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
 import { effectivePick } from "./brain-places.ts";
 import { appRecord, nativeConnector } from "./bundled-connectors.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
+import type { Connection } from "./connections.ts";
 import { placesServer } from "./connectors.ts";
 import {
   auditOutbox,
@@ -39,7 +41,7 @@ import {
   syncPicks,
 } from "./db/schema.ts";
 import { rateLimitWait } from "./declared-events.ts";
-import { erasureBegan, ownerErased } from "./erased-people.ts";
+import { connectionOwnerErased, erasureBegan } from "./erased-people.ts";
 import { callTimeoutMs, McpError } from "./mcp.ts";
 import { pausedWait } from "./tokens.ts";
 
@@ -53,7 +55,7 @@ import { pausedWait } from "./tokens.ts";
 // choices to admins alone. Their picks and the audit event change together.
 // The Brain checks where it may read in brain-places.ts at every step.
 
-const connectionOf = async (env: Env, connectionId: string) =>
+const connectionOf = async (env: Env, connectionId: string, current?: SQL) =>
   await drizzle(env.DB)
     .select()
     .from(connections)
@@ -61,15 +63,16 @@ const connectionOf = async (env: Env, connectionId: string) =>
       and(
         eq(connections.id, connectionId),
         eq(connections.serverKind, "native"),
-        not(ownerErased(connectionId))
+        ne(connections.status, "disconnected"),
+        not(connectionOwnerErased()),
+        current
       )
     )
     .get();
 
 /** The listing of a release sync on a connection of its own provider. */
-const syncOf = async (env: Env, connectionId: string, feed: string) => {
-  const connection = await connectionOf(env, connectionId);
-  if (connection === undefined || connection.status === "disconnected") {
+const syncOf = (connection: Connection | undefined, feed: string) => {
+  if (connection === undefined) {
     throw syncErrors.create("sync.not_found");
   }
   const connector = nativeConnector(connection.server);
@@ -85,7 +88,7 @@ const syncOf = async (env: Env, connectionId: string, feed: string) => {
   return { connection, connector, listing: sync.places };
 };
 
-type FoundSync = Awaited<ReturnType<typeof syncOf>>;
+type FoundSync = ReturnType<typeof syncOf>;
 
 /**
  * What a send to a connection's connector that failed fails with: a
@@ -189,18 +192,26 @@ const picksOf = async (
   return new Set(rows.map(({ place }) => place));
 };
 
-/** One listing page, restricted to admin picks on a shared connection. */
-export const listSyncPlaces = async (
+/**
+ * One listing page, restricted to admin picks on a shared connection.
+ * A superseded listing has no result. An empty page would end the listing.
+ */
+export const listCurrentSyncPlaces = async (
   env: Env,
   request: unknown,
-  timeoutMs = callTimeoutMs
-): Promise<SyncPlaces> => {
+  timeoutMs: number,
+  current?: SQL
+): Promise<SyncPlaces | undefined> => {
   const { connectionId, feed, cursor } = syncErrors.parse(
     "sync.invalid",
     syncPlacesRequestSchema,
     request
   );
-  const found = await syncOf(env, connectionId, feed);
+  const connection = await connectionOf(env, connectionId, current);
+  if (connection === undefined) {
+    return undefined;
+  }
+  const found = syncOf(connection, feed);
   const shared = found.connection.scope !== "personal";
   if (shared !== (found.listing.kind === "picked")) {
     return { places: [], cursor: null };
@@ -230,6 +241,18 @@ export const listSyncPlaces = async (
       .filter((place) => picks.has(place)),
     cursor: listed.cursor,
   };
+};
+
+/** A direct request for places always needs a connection to list. */
+export const listSyncPlaces = async (
+  env: Env,
+  request: unknown
+): Promise<SyncPlaces> => {
+  const places = await listCurrentSyncPlaces(env, request, callTimeoutMs);
+  if (places === undefined) {
+    throw syncErrors.create("sync.not_found");
+  }
+  return places;
 };
 
 /**
@@ -269,11 +292,7 @@ const pickedFeedOf = async (
   connectionId: string
 ): Promise<string | null> => {
   const connection = await connectionOf(env, connectionId);
-  if (
-    connection === undefined ||
-    connection.scope !== "shared" ||
-    connection.status === "disconnected"
-  ) {
+  if (connection?.scope !== "shared") {
     return null;
   }
   const manifest = nativeConnector(connection.server)?.manifest;
@@ -292,7 +311,7 @@ const pickedFeedOf = async (
  * shared connection, not disconnected, whose sync reads picked places.
  */
 const pickableOf = async (env: Env, connectionId: string, feed: string) => {
-  const found = await syncOf(env, connectionId, feed);
+  const found = syncOf(await connectionOf(env, connectionId), feed);
   if (found.connection.scope !== "shared") {
     throw syncErrors.create("sync.not_shared");
   }
