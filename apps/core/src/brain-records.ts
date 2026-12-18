@@ -544,11 +544,15 @@ export interface HeldRecords {
   tools: Tool[];
   candidates: Candidate[];
   statements: Statement[];
-  /** Its team records, each with the counts and stakeholders added for it. */
+  /**
+   * Its team records, before they take their counts and stakeholders:
+   * brain-rpc.ts gives every team its own (`teamsOf`), once a kickoff
+   * team that joins one reads as it.
+   */
   teams: Team[];
-  /** Counts added for teams that aren't records: the onboarding's. */
+  /** Counts added for any team, the records' and the onboarding's. */
   teamCounts: ForTeam<TeamCount>[];
-  /** Stakeholders added for teams that aren't records: the onboarding's. */
+  /** Stakeholders added for any team, the records' and the onboarding's. */
   stakeholders: ForTeam<Stakeholder>[];
   gaps: GapRecord[];
   /** Its workflows, each with its drawings, the newest its baseline. */
@@ -862,20 +866,6 @@ export const readBrainRecords = async (env: Env): Promise<HeldRecords> => {
       continue;
     }
     collect(held, record);
-  }
-  // A team's counts and stakeholders go with it when it is a record; the
-  // rest are for the onboarding's teams, which brain-rpc.ts gives them to.
-  const teams = new Map(held.teams.map((team) => [team.id, team]));
-  held.teamCounts = held.teamCounts.filter(({ teamId, value }) => {
-    teams.get(teamId)?.counts.push(value);
-    return !teams.has(teamId);
-  });
-  held.stakeholders = held.stakeholders.filter(({ teamId, value }) => {
-    teams.get(teamId)?.stakeholders.push(value);
-    return !teams.has(teamId);
-  });
-  for (const team of held.teams) {
-    datedInOrder(team);
   }
   withoutForgotten(held, forgotten);
   withDrawings(held);

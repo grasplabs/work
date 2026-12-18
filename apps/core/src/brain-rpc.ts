@@ -774,51 +774,42 @@ const connectionsOf = async (
 };
 
 /**
- * The roster's teams and the records' own (`own`), with each team the
- * kickoff named (`kickoff`) joined to the first of them of its name (any
- * case), found first in the kickoff, with the size the sponsor gave
- * beside the others. A kickoff team no other team is named as stays a
- * team of its own, after the roster's.
+ * Each team the kickoff named that joins a team of its name (any case),
+ * to that team's id: the first of the roster's, then the records' teams
+ * (`teamsByName`). The one join every part of a read takes, from the one
+ * kickoff, roster and records it read: what names the kickoff's team
+ * names the team it joined (`withSuccessors`), and the team takes its
+ * values (`teamsOf`). Never stored: a kickoff, roster or team record that
+ * changes it changes the next read, never a record.
  */
-const withKickoffTeams = (
-  roster: Team[],
-  kickoff: Team[],
-  own: Team[]
-): Team[] => {
-  const byName = new Map<string, Team>();
-  for (const team of [...roster, ...own]) {
-    const key = nameKey(team.name);
-    if (!byName.has(key)) {
-      byName.set(key, team);
-    }
-  }
-  const alone = kickoff.filter((team) => {
-    const into = byName.get(nameKey(team.name));
-    if (into === undefined) {
-      return true;
-    }
-    // Found first in the kickoff: its values go before the others of
-    // their day, so a newer source's count counts.
-    into.sourceId = kickoffSourceId;
-    into.counts = [...team.counts, ...into.counts];
-    into.stakeholders = [...team.stakeholders, ...into.stakeholders];
-    return false;
-  });
-  const teams = [...roster, ...alone, ...own];
-  for (const team of teams) {
-    datedInOrder(team);
-  }
-  return teams;
+const kickoffJoins = (
+  roster: readonly Team[],
+  kickoff: readonly Team[],
+  own: readonly Team[]
+): ReadonlyMap<string, string> => {
+  const others = teamsByName([...roster, ...own]);
+  return new Map(
+    kickoff.flatMap(({ id, name }) => {
+      const to = others.get(nameKey(name));
+      return to === undefined || to === id ? [] : [[id, to] as const];
+    })
+  );
 };
 
 /**
- * The onboarding's teams (the roster's, and the kickoff's), with what the
- * records added for each, then the records' own. A value for a team the
- * person can't see is left out.
+ * The onboarding's teams (the roster's, and the kickoff's) and the
+ * records' own, each with the values the records added for it, in the
+ * order they were added, whichever id of a joined team each names
+ * (`withSuccessors` read them as its successor). A kickoff team that
+ * joins another (`joins`) is that team, with the size the sponsor gave
+ * before the others of its day, so a newer source's count counts; one no
+ * other team is named as stays a team of its own, after the roster's. A
+ * value for a team the person can't see is left out.
  */
 const teamsOf = (
   roster: Team[],
   kickoff: Team[],
+  joins: ReadonlyMap<string, string>,
   records: HeldRecords
 ): Team[] => {
   // A team record never takes an onboarding team's id (`team-<id>`, an
@@ -826,41 +817,45 @@ const teamsOf = (
   const byId = new Map(
     [...roster, ...kickoff, ...records.teams].map((team) => [team.id, team])
   );
+  for (const team of kickoff) {
+    const into = byId.get(joins.get(team.id) ?? "");
+    if (into !== undefined) {
+      into.sourceId = kickoffSourceId;
+      into.counts = [...team.counts, ...into.counts];
+      into.stakeholders = [...team.stakeholders, ...into.stakeholders];
+    }
+  }
   for (const { teamId, value } of records.teamCounts) {
     byId.get(teamId)?.counts.push(value);
   }
   for (const { teamId, value } of records.stakeholders) {
     byId.get(teamId)?.stakeholders.push(value);
   }
-  return withKickoffTeams(roster, kickoff, records.teams);
+  const teams = [
+    ...roster,
+    ...kickoff.filter(({ id }) => !joins.has(id)),
+    ...records.teams,
+  ];
+  for (const team of teams) {
+    datedInOrder(team);
+  }
+  return teams;
 };
 
 /**
  * `records` with whatever names a kickoff team joined to a team of its
- * name (`withKickoffTeams`) naming that team: what admins added for it (a
- * statement's team, a tool's, a source's, a gap's or a workflow's) is
- * never left behind on a team nobody reads. A joined kickoff team's counts
- * and stakeholders stay its own: the join takes them, ordered as the
- * kickoff found them.
+ * name (`joins`) naming that team: what admins added for it (a
+ * statement's team, a tool's, a source's, a gap's or a workflow's, and a
+ * count or stakeholder) is never left behind on a team nobody reads.
  */
 const withSuccessors = (
-  roster: Team[],
-  kickoff: Team[],
+  joins: ReadonlyMap<string, string>,
   records: HeldRecords
 ): HeldRecords => {
-  // A kickoff team joins the first other team of its name, as
-  // `withKickoffTeams` joins them.
-  const others = teamsByName([...roster, ...records.teams]);
-  const joined = new Map(
-    kickoff.flatMap(({ id, name }) => {
-      const to = others.get(nameKey(name));
-      return to === undefined || to === id ? [] : [[id, to] as const];
-    })
-  );
-  if (joined.size === 0) {
+  if (joins.size === 0) {
     return records;
   }
-  const read = (id: string): string => joined.get(id) ?? id;
+  const read = (id: string): string => joins.get(id) ?? id;
   const all = (named: string[]): string[] => [...new Set(named.map(read))];
   return {
     ...records,
@@ -876,6 +871,14 @@ const withSuccessors = (
     statements: records.statements.map((statement) => ({
       ...statement,
       teamIds: all(statement.teamIds),
+    })),
+    teamCounts: records.teamCounts.map((count) => ({
+      ...count,
+      teamId: read(count.teamId),
+    })),
+    stakeholders: records.stakeholders.map((stakeholder) => ({
+      ...stakeholder,
+      teamId: read(stakeholder.teamId),
     })),
     gaps: records.gaps.map((gap) => ({ ...gap, about: all(gap.about) })),
     workflows: records.workflows.map((workflow) => ({
@@ -980,8 +983,10 @@ const witnessed = (teams: readonly Team[], source: Source): Source => {
  * replaced kickoff named, named by an admin's source, tool or statement. Such a
  * team is no one's to read, so it is left out, never shown by its bare
  * id, as its counts and stakeholders already are (`teamsOf`). A source
- * whose first team is gone names no team: the first is its speaker's
- * (`speakerOf`), and the next is never theirs, so who spoke is no team's.
+ * whose first team is gone keeps the others it speaks for, but says its
+ * speaker's team is missing (`speakerTeamMissing`): the first was its
+ * speaker's (`speakerOf`), and the next is never theirs, so who spoke is
+ * no team's.
  */
 const withoutGoneKickoffTeams = (
   records: HeldRecords,
@@ -999,7 +1004,10 @@ const withoutGoneKickoffTeams = (
         ? source
         : {
             ...source,
-            teamIds: gone(source.teamIds[0]) ? [] : kept(source.teamIds),
+            teamIds: kept(source.teamIds),
+            ...(gone(source.teamIds[0])
+              ? { speakerTeamMissing: true as const }
+              : {}),
           }
     ),
     tools: records.tools.map((tool) => ({
@@ -1129,7 +1137,8 @@ const readBrainCore = async (
   const roster =
     facts === null ? confirmedTeams(companyTeams) : onboardingTeams(facts);
   const kickoffTeams = await kickoffTeamsOf(kickoff);
-  const records = withSuccessors(roster, kickoffTeams, {
+  const joins = kickoffJoins(roster, kickoffTeams, held.teams);
+  const records = withSuccessors(joins, {
     ...held,
     statements: [
       ...held.statements,
@@ -1142,7 +1151,7 @@ const readBrainCore = async (
     facts,
     kickoff,
     records: withoutGoneKickoffTeams(records, kickoffTeams),
-    teams: teamsOf(roster, kickoffTeams, records),
+    teams: teamsOf(roster, kickoffTeams, joins, records),
     opinions: opinionsSource(opinions),
   };
 };

@@ -191,8 +191,18 @@ export interface Source {
   connection?: "directory" | "signIn" | "pulse";
   /** For an interview: a team's stakeholder, or any other employee. */
   interviewee?: "stakeholder" | "employee";
-  /** The teams this source speaks for: what makes a team interviewed. */
+  /**
+   * The teams this source speaks for: what makes a team interviewed. The
+   * first is its speaker's own (`speakerOf`).
+   */
   teamIds?: string[];
+  /**
+   * The team its speaker spoke for first is no team the brain reads any
+   * more (a replaced kickoff's): `teamIds` keeps the others it speaks
+   * for, none of them its speaker's, so who spoke is no team's. Only as
+   * read, never stored.
+   */
+  speakerTeamMissing?: true;
   /** An interview written up as an article, paragraph by paragraph. */
   article?: string[];
   /** How many turns its transcript has, when it has one. */
@@ -219,14 +229,19 @@ export interface Source {
  * Who gave `source`, as the company may read it: the team it speaks for
  * (its first), and their role only where five or more of that team hold
  * it by the team's newest count, so it never points at one person. None
- * where `teams` has no such team: a speaker is only ever placed in their
- * own source's team, never in a team something they said names.
+ * where `teams` has no such team, or their team is missing
+ * (`speakerTeamMissing`): a speaker is only ever placed in their own
+ * source's team, never in another it speaks for or something they said
+ * names.
  */
 export const speakerOf = (
   teams: readonly Team[],
-  source: Pick<Source, "teamIds" | "who"> | undefined
+  source: Pick<Source, "teamIds" | "who" | "speakerTeamMissing"> | undefined
 ): { team: Team; role: string | null } | undefined => {
-  const team = teams.find(({ id }) => id === source?.teamIds?.[0]);
+  const team =
+    source?.speakerTeamMissing === true
+      ? undefined
+      : teams.find(({ id }) => id === source?.teamIds?.[0]);
   if (team === undefined) {
     return undefined;
   }

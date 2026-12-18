@@ -20,14 +20,19 @@ const team = (id: string, counts: [date: string, clerks: number][]): Team => ({
 const named = (
   teams: readonly Team[],
   teamIds: string[] | undefined,
-  who?: string
+  who?: string,
+  speakerTeamMissing?: true
 ) => {
-  const speaker = speakerOf(teams, { teamIds, who });
+  const speaker = speakerOf(teams, {
+    teamIds,
+    who,
+    ...(speakerTeamMissing === undefined ? {} : { speakerTeamMissing }),
+  });
   return speaker && [speaker.team.id, speaker.role];
 };
 
 describe("who gave a source, as the company may read it", () => {
-  it("places them in the source's first team, named by a role only where five or more of it hold it by its newest count, and nowhere a team is lost or absent", () => {
+  it("places them in the source's first team, named by a role only where five or more of it hold it by its newest count, and nowhere their team is lost or absent", () => {
     const four = team("four", [["2026-10-14", 4]]);
     const five = team("five", [["2026-10-14", 5]]);
     // Its newest by date, whatever order the counts came in.
@@ -50,6 +55,8 @@ describe("who gave a source, as the company may read it", () => {
       named(teams, ["five"], ""),
       named(teams, ["five"]),
       named(teams, ["gone", "five"], "Clerk"),
+      // Their own team is lost, the next it speaks for kept: never theirs.
+      named(teams, ["five"], "Clerk", true),
       named(teams, [], "Clerk"),
       named(teams, undefined, "Clerk"),
     ]).toStrictEqual([
@@ -60,6 +67,7 @@ describe("who gave a source, as the company may read it", () => {
       ["five", null],
       ["five", null],
       ["five", null],
+      undefined,
       undefined,
       undefined,
       undefined,

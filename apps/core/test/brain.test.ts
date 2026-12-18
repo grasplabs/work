@@ -873,7 +873,10 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       team: read.teams.some(({ id }) => id === legal),
       sources: read.sources
         .filter(({ id }) => id === source)
-        .map(({ teamIds }) => teamIds),
+        .map(({ teamIds, speakerTeamMissing }) => [
+          teamIds,
+          speakerTeamMissing,
+        ]),
       tools: read.tools
         .filter(({ id }) => id === `tool-${tag}`)
         .map(({ teamIds }) => teamIds),
@@ -894,12 +897,12 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       member: legalIn(await member.api.brain.read()).anywhere,
     }).toStrictEqual({
       legal: "named",
-      // Finance, which the kickoff still names, stays on what was said.
-      // The source spoke as Legal first: who spoke is no team's now, never
-      // Finance's.
+      // Finance, which the kickoff still names, stays on each. The source
+      // spoke as Legal first: it still speaks for Finance, but who spoke
+      // is no team's now, never Finance's.
       admin: {
         team: false,
-        sources: [[]],
+        sources: [[[financeNow], true]],
         tools: [[]],
         statements: [[financeNow]],
         anywhere: false,
@@ -1262,7 +1265,11 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
       return {
         sources: read.sources
           .filter(({ id }) => mine.has(id))
-          .map(({ teamIds, who }) => [teamIds, who]),
+          .map(({ teamIds, who, speakerTeamMissing }) => [
+            teamIds,
+            who,
+            speakerTeamMissing,
+          ]),
         about: read.statements
           .filter(({ sourceId }) => mine.has(sourceId))
           .map(({ teamIds }) => teamIds),
@@ -1291,11 +1298,11 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
       ids: [true, true],
       before: {
         sources: [
-          [[payables, receivables], undefined],
-          [[receivables, payables], "Clerk"],
-          [[payables], undefined],
-          [[receivables], "Clerk"],
-          [[receivables], "Clerk"],
+          [[payables, receivables], undefined, undefined],
+          [[receivables, payables], "Clerk", undefined],
+          [[payables], undefined, undefined],
+          [[receivables], "Clerk", undefined],
+          [[receivables], "Clerk", undefined],
         ],
         about: [
           [payables, receivables],
@@ -1321,15 +1328,15 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
         gone: true,
       },
       // Who spoke in Payables is no one's team now, never Receivables,
-      // which they named second; what they said about Receivables stays
-      // theirs.
+      // which they named second and their source still speaks for; what
+      // they said about Receivables stays theirs.
       after: {
         sources: [
-          [[], undefined],
-          [[receivables], "Clerk"],
-          [[], undefined],
-          [[receivables], "Clerk"],
-          [[receivables], "Clerk"],
+          [[receivables], undefined, true],
+          [[receivables], "Clerk", undefined],
+          [[], undefined, true],
+          [[receivables], "Clerk", undefined],
+          [[receivables], "Clerk", undefined],
         ],
         about: [
           [receivables],
@@ -1399,6 +1406,126 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
       named: [{ same: true, name: "LEGAL" }],
       role: "Head of contracts",
     });
+  });
+
+  it("reads a kickoff team joined to a team record of its name by every value an admin added in the order they were added, whichever of the two each names", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const tag = unique();
+    // Names no other test's team records take: the records stay.
+    const legal = `Legal ${tag}`;
+    const tax = `Tax ${tag}`;
+    const audit = `Audit ${tag}`;
+    const names = [legal, tax, audit];
+    await bringInKickoff(
+      {},
+      {
+        ...kickoffReading,
+        teams: names.map((name) => ({ name, does: "Clerks", people: 0 })),
+      },
+      `${kickoffTranscript}
+Anna (CEO): ${legal}, ${tax} and ${audit} each keep their own clerks.`
+    );
+    const { teams: kickoff } = await member.api.brain.read();
+    const kickoffOf = (name: string): string =>
+      kickoff.find((team) => team.name === name)?.id ?? "";
+    const source = `src-${tag}`;
+    // A team record of each name, which the kickoff's team joins.
+    const own = (name: string): string => `t-${tag}-${names.indexOf(name)}`;
+    const yesterday = new Date(Date.parse(today()) - 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const clerks = (
+      teamId: string,
+      people: number,
+      date = today()
+    ): BrainRecordInput => ({
+      type: "teamCount",
+      id: `count-${unique()}`,
+      teamId,
+      sourceId: source,
+      date,
+      people: 12,
+      roles: [{ name: "Clerk", people }],
+    });
+    const lead = (teamId: string, role: string): BrainRecordInput => ({
+      type: "stakeholder",
+      id: `lead-${unique()}`,
+      teamId,
+      sourceId: source,
+      date: today(),
+      role,
+    });
+    await admin.api.brain.addRecords([
+      {
+        type: "source",
+        id: source,
+        kind: "interview",
+        title: "Clerk interviews",
+        date: today(),
+      },
+      ...names.flatMap((name): BrainRecordInput[] => [
+        { type: "team", id: own(name), name, sourceId: source },
+        {
+          type: "source",
+          id: `${own(name)}-clerk`,
+          kind: "interview",
+          title: `${name} clerk interview`,
+          date: today(),
+          who: "Clerk",
+          teamIds: [own(name)],
+        },
+      ]),
+    ]);
+    // One after the other, each by the id it names: the later of one day
+    // counts, whichever id named it.
+    await admin.api.brain.addRecords([
+      clerks(own(legal), 5),
+      lead(own(legal), "Head of contracts"),
+      clerks(kickoffOf(tax), 5),
+      lead(kickoffOf(tax), "Tax partner"),
+      clerks(own(audit), 4),
+    ]);
+    await admin.api.brain.addRecords([
+      clerks(kickoffOf(legal), 4),
+      lead(kickoffOf(legal), "General counsel"),
+      clerks(own(tax), 4),
+      lead(own(tax), "Tax lead"),
+      // Added later for an earlier day: never the newest.
+      clerks(kickoffOf(audit), 9, yesterday),
+    ]);
+
+    const read = await member.api.brain.read();
+    // The file's other tests share the database and read every team: the
+    // team records go again.
+    await env.DB.prepare("DELETE FROM brain_records WHERE body LIKE ?")
+      .bind(`%${tag}%`)
+      .run();
+    const of = (name: string) => {
+      const teams = read.teams.filter((team) => team.name === name);
+      return {
+        teams: teams.map(({ id }) => id === own(name)),
+        clerks: teams.flatMap(({ counts }) =>
+          counts.flatMap(
+            ({ roles }) => roles?.map(({ people }) => people) ?? []
+          )
+        ),
+        lead: teams[0]?.stakeholders.at(-1)?.role,
+        who: read.sources.find(({ id }) => id === `${own(name)}-clerk`)?.who,
+      };
+    };
+
+    expect(names.map(of)).toStrictEqual([
+      // Four clerks, added last: naming one would point at them.
+      {
+        teams: [true],
+        clerks: [5, 4],
+        lead: "General counsel",
+        who: undefined,
+      },
+      { teams: [true], clerks: [5, 4], lead: "Tax lead", who: undefined },
+      { teams: [true], clerks: [9, 4], lead: undefined, who: undefined },
+    ]);
   });
 
   it("shows no team of the kickoff once the admin deletes it, the roster's teams alone", async () => {
