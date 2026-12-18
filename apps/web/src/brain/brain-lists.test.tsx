@@ -444,6 +444,36 @@ describe("the Brain's lists", () => {
     });
   });
 
+  it("dates a question a member reads by when it was noticed, where its source is a pool begun weeks before", async () => {
+    // Core gives a member a question from a pool of conversations dated by
+    // its own conversation's week (apps/core/src/brain-conversations.ts).
+    const ws = asMember();
+    await listOn(
+      "/brain/sections/gaps",
+      {
+        ...ws,
+        gaps: [
+          ...ws.gaps,
+          {
+            id: "gap-pooled",
+            question: "Who signs a late refund?",
+            owner: "Head of IT",
+            sourceId: "src-service",
+            date: "2026-11-09",
+            about: ["tool-crm"],
+          },
+        ],
+      },
+      "user"
+    );
+    await untilShown("table");
+    expect(
+      listRead().filter((row) => row.startsWith("Who signs a late refund?"))
+    ).toStrictEqual([
+      "Who signs a late refund?About CRM | Still open | Nov 9, 2026",
+    ]);
+  });
+
   it("counts the sources it shows as rows, never a group's own page, whose heading leads to it", async () => {
     await listOn("/brain/sections/sources", testWorkspace());
     await untilShown("table");
@@ -465,18 +495,20 @@ describe("the Brain's lists", () => {
       rows: 39,
       heads: ["Source", "How it came", "Who", "Date", "Statements"],
       groups: [
-        "# With the board 2",
+        "# With the board 1",
         "# Stakeholder interviews 6",
-        "# Employee interviews 22",
+        "# Employee interviews 23",
         "# Chats with Grasp 1",
         "# Pulse 1",
         "# Documents 4",
         "# Connections 3",
       ],
+      // The board's check-in of step 5 names no interviewee: a team's
+      // interview outside step 1, never guessed the board's.
       first: [
-        "# With the board 2",
+        "# With the board 1",
         "Vision conversation with the board | Said | CEO, COO and CFO | Aug 25, 2026 | None yet",
-        "Monthly check-in with the board | Said | CEO and CFO | Sep 23, 2026 | None yet",
+        "# Stakeholder interviews 6",
       ],
       headings: [
         "Pulse /brain/sources-pulse",

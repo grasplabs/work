@@ -31,7 +31,10 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 // apps/core/test/work-knowledge.test.ts. A piece of work is the brain's
 // workflow, as the onboarding drew it, or a candidate the brain was given.
 // Everything is read from the brain as `brain.read` gives it to the same
-// person: nothing here reads more than they may.
+// person, but for the conversations an admin added, which a member's read
+// here counts each by its own id, dated by its own week's Monday
+// (brain-conversations.ts `countedConversations`): five tellers stay five,
+// and a sentence says the ISO week it came in, never a day.
 
 /** The part of the story each of a drawing's one-line answers tells. */
 const answerAbout = {

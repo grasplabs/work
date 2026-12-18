@@ -19,6 +19,12 @@ import type {
   Workspace,
 } from "@grasp-os/shared/brain";
 import {
+  heardOn,
+  inHistoryOrder,
+  isBoardInterview,
+  speakerTeamIdOf,
+} from "@grasp-os/shared/brain";
+import {
   companyOpinionIdPrefix,
   companyOpinionsSourceId,
   onboardingIdPrefix,
@@ -105,6 +111,8 @@ export interface NoteQuote {
 export interface NoteEvent {
   /** ISO date. */
   date: string;
+  /** The day it sorts on among the note's other events, where that isn't `date` (`changes`). */
+  sortedOn?: string;
   title: string;
   detail?: string;
   to?: string;
@@ -319,22 +327,23 @@ const isChannelFolder = (folder: SourceFolder): folder is ChannelFolder =>
 /**
  * Within Conversations every conversation sits in a folder, so none hides below an open one: the
  * board, a team's stakeholder and the other employees (they get different questions), and chats
- * with a Grasp agent.
+ * with a Grasp agent. A chat is never an interview, whoever it names as its interviewee. An
+ * interview that is neither the board's (`isBoardInterview`) nor names a stakeholder is a team's
+ * other people's, as a member's pool of it reads.
  */
 const conversationFolder = (source: Source): string[] => {
-  if (source.interviewee === "stakeholder") {
-    return ["Stakeholder interviews"];
-  }
-  if (source.interviewee === "employee") {
-    return ["Employee interviews"];
-  }
   if (source.kind === "chat") {
     return ["Chats with Grasp"];
   }
-  if (source.kind === "interview") {
-    return ["With the board"];
+  if (source.kind !== "interview") {
+    return [];
   }
-  return [];
+  if (source.interviewee === "stakeholder") {
+    return ["Stakeholder interviews"];
+  }
+  return isBoardInterview(source)
+    ? ["With the board"]
+    : ["Employee interviews"];
 };
 
 /** Where a source is filed: Pulse as its own folder, the rest by what kind of source it is. */
@@ -698,32 +707,48 @@ export interface SourceContents {
   rows: TeamRow[];
 }
 
-/** Every team as a directory listed it on that day. A refresh stores only what changed, so the rest carries over. */
-const directoryRows = (
-  ws: Workspace,
-  source: Source,
-  sourceId: string
-): TeamRow[] =>
-  ws.teams.flatMap((team): TeamRow[] => {
-    const known = team.counts.filter((count) => count.date <= source.date);
-    const count = known.at(-1);
+/**
+ * Every team as directory import `source` listed it: its own value, else the one the last directory
+ * import before it listed (a refresh stores only what changed, so the rest carries over), with the
+ * size that one listed where this changed it. Never another source's value: an interview's, a
+ * document's or a later import's, nor one dated after `source`, which a record may give citing an
+ * import before it.
+ */
+const directoryRows = (ws: Workspace, source: Source): TeamRow[] => {
+  const imports = new Map(
+    ws.sources
+      .filter((each) => each.connection === "directory")
+      .toSorted((a, b) => a.date.localeCompare(b.date))
+      .map((each, index) => [each.id, index])
+  );
+  const at = imports.get(source.id) ?? -1;
+  const rank = (count: TeamCount): number => imports.get(count.sourceId) ?? -1;
+  return ws.teams.flatMap((team): TeamRow[] => {
+    const then = inHistoryOrder(team.counts).filter(
+      (each) => each.date <= source.date
+    );
+    const own = then.findLast((each) => each.sourceId === source.id);
+    const previous = then
+      .filter((each) => rank(each) >= 0 && rank(each) < at)
+      .toSorted((a, b) => rank(a) - rank(b))
+      .at(-1);
+    const count = own ?? previous;
     if (!count) {
       return [];
     }
-    const own = team.counts.findIndex((each) => each.sourceId === sourceId);
-    const previous = own > 0 ? team.counts[own - 1] : undefined;
     return [
       {
         teamId: team.id,
         people: count.people,
         before:
-          previous && previous.people !== count.people
+          own && previous && previous.people !== own.people
             ? previous.people
             : undefined,
         roles: count.roles ?? [],
       },
     ];
   });
+};
 
 /**
  * What an import brought in, so its source holds the context the other notes are drawn from: the
@@ -738,7 +763,7 @@ export const sourceContents = (
   if (source?.connection !== "directory") {
     return undefined;
   }
-  return { rows: directoryRows(ws, source, sourceId) };
+  return { rows: directoryRows(ws, source) };
 };
 
 /** What an import added, in a few words: "6 teams, with their roles". */
@@ -816,24 +841,35 @@ const inBrain = (source: Source): boolean =>
   (source.step ?? 2) <= 2 ||
   (source.kind !== "import" && source.kind !== "runLog");
 
-/** Whether a source speaks for a team. */
-const speaksFor = (source: Source, teamId: string): boolean =>
-  source.teamIds?.includes(teamId) === true;
+/** Whether an interview's speaker spoke for a team: its first team, unless theirs is gone. */
+const spokenFor = (source: Source, teamId: string): boolean =>
+  source.kind === "interview" && speakerTeamIdOf(source) === teamId;
 
 /**
- * The teams actually interviewed: a step 1 or 2 source speaks for them. A team that another team
- * mentions has been heard of, not interviewed.
+ * The teams actually interviewed: an interview of the board or a team's stakeholder spoke for
+ * them. Not any other interview (an employee's, or one naming no interviewee outside the board's),
+ * a chat or a document, and not a team the interview also names, which has been heard of, not
+ * interviewed.
  */
 export const interviewsFor = (ws: Workspace, team: Team): Source[] =>
   ws.sources.filter(
     (source) =>
-      inBrain(source) &&
-      source.interviewee !== "employee" &&
-      speaksFor(source, team.id)
+      (isBoardInterview(source) || source.interviewee === "stakeholder") &&
+      spokenFor(source, team.id)
   );
 
+/**
+ * Whether `source` belongs to step 1, the Vision page: a conversation only where it is the board's
+ * (`isBoardInterview`), so a team's interview or a chat of step 1 reads with the teams', for an
+ * admin as for a member, who reads it in its team's pool; any other source by its step.
+ */
+const isStepOne = (source: Source): boolean =>
+  source.kind === "interview" || source.kind === "chat"
+    ? isBoardInterview(source)
+    : source.step === 1;
+
 /** The brain has two steps; anything that came in later adds to the inventory of step 2. */
-const brainStep = (source: Source): NoteStep => (source.step === 1 ? 1 : 2);
+const brainStep = (source: Source): NoteStep => (isStepOne(source) ? 1 : 2);
 
 /** The dated moments in a workflow's life, for the notes that lead to it. */
 const workflowEvents = (flow: Workflow): NoteEvent[] => {
@@ -993,12 +1029,13 @@ const interviewRef = (
   stakeholder: Stakeholder | undefined,
   interview: Source | undefined
 ): NoteRef => {
-  if (!stakeholder) {
-    return { label: t`No stakeholder named yet` };
-  }
   // Whether it was interviewed, never who talked or when: its lead's role alone would say who.
+  // An interview says so whether or not a stakeholder is named: the board's needs none.
   if (interview) {
     return { label: t({ message: "Yes", context: "a team was interviewed" }) };
+  }
+  if (!stakeholder) {
+    return { label: t`No stakeholder named yet` };
   }
   return {
     label: notInterviewed(
@@ -1038,8 +1075,17 @@ interface Context {
 const teamNameIn = (ws: Workspace, id: string): string =>
   ws.teams.find((team) => team.id === id)?.name ?? id;
 
-const dateIn = (cx: Context, sourceId: string): string =>
-  cx.sourceById.get(sourceId)?.date ?? "";
+/** When a statement, tool or gap came in (`heardOn`). */
+const whenHeard = (
+  cx: Context,
+  record: Pick<Statement, "sourceId" | "date">
+): string => heardOn(record, cx.sourceById.get(record.sourceId));
+
+/** Where a change sorts among a note's other events, where that isn't its day (`changes`). */
+const sortedOnOf = (
+  { date }: { date: string },
+  sortedOn: string
+): Pick<NoteEvent, "sortedOn"> => (sortedOn === date ? {} : { sortedOn });
 
 const titleIn = (cx: Context, sourceId: string): string =>
   cx.sourceById.get(sourceId)?.title ?? t`Unknown source`;
@@ -1053,31 +1099,64 @@ const refsIn = (cx: Context, ids: string[]): NoteRef[] =>
     to: id,
   }));
 
-/** One event per source, with what it said: the backbone of most timelines. */
+/** `statements` by the day each was heard on (`heardOn`), in the order they stand. */
+const byHeard = (cx: Context, statements: Statement[]) =>
+  Map.groupBy(statements, (statement) => whenHeard(cx, statement));
+
+/**
+ * One event per source and day it was heard on (`heardOn`: a source's own, or each week of a pool's),
+ * with what it said then: the backbone of most timelines.
+ */
 const perSource = (
   cx: Context,
   statements: Statement[],
   title: (source: Source) => string,
   ownId = ""
 ): NoteEvent[] =>
-  unique(statements.map((statement) => statement.sourceId)).flatMap(
-    (sourceId) => {
+  [...Map.groupBy(statements, (statement) => statement.sourceId)].flatMap(
+    ([sourceId, said]) => {
       const source = cx.sourceById.get(sourceId);
       if (!source) {
         return [];
       }
-      const said = statements.filter(
-        (statement) => statement.sourceId === sourceId
-      );
-      return [
-        event(source.date, title(source), {
+      return [...byHeard(cx, said)].map(([date, heard]) =>
+        event(date, title(source), {
           detail: whoAndHow(source),
           to: sourceId,
-          quotes: said.map((statement) => quote(statement, ownId)),
-        }),
-      ];
+          quotes: heard.map((statement) => quote(statement, ownId)),
+        })
+      );
     }
   );
+
+/**
+ * When `record` (a tool or a gap) came in: on the day it was heard (`heardOn`), in its source, quoting
+ * what `about` its source said that day; the rest of `about` on its own sources and days (`perSource`).
+ */
+const cameInWith = (
+  cx: Context,
+  record: Pick<Statement, "sourceId" | "date">,
+  title: (source: string) => string,
+  about: Statement[]
+): NoteEvent[] => {
+  const heard = whenHeard(cx, record);
+  const then = Map.groupBy(
+    about,
+    (statement) =>
+      statement.sourceId === record.sourceId &&
+      whenHeard(cx, statement) === heard
+  );
+  return [
+    event(heard, title(titleIn(cx, record.sourceId)), {
+      detail: cx.sourceById.get(record.sourceId)?.who,
+      to: record.sourceId,
+      quotes: (then.get(true) ?? []).map((statement) => quote(statement)),
+    }),
+    ...perSource(cx, then.get(false) ?? [], (source) =>
+      talkedAboutIn(source.title)
+    ),
+  ];
+};
 
 /** The company: the root of the vault. */
 const companyDraft = (cx: Context): Draft => {
@@ -1094,10 +1173,18 @@ const companyDraft = (cx: Context): Draft => {
   });
   const allInterviewed =
     invited.length > 0 && interviewed.length === invited.length;
+  const teamIds = new Set(ws.teams.map((team) => team.id));
   const employeeTeams = unique(
-    brainSources.flatMap((source) =>
-      source.interviewee === "employee" ? (source.teamIds ?? []) : []
-    )
+    brainSources.flatMap((source) => {
+      const teamId = speakerTeamIdOf(source);
+      return source.kind === "interview" &&
+        !isBoardInterview(source) &&
+        source.interviewee !== "stakeholder" &&
+        teamId !== undefined &&
+        teamIds.has(teamId)
+        ? [teamId]
+        : [];
+    })
   ).length;
   return {
     id: COMPANY,
@@ -1124,14 +1211,12 @@ const companyDraft = (cx: Context): Draft => {
     article: howTheBrainWorks(ws.company.name),
     // Milestones only, so the root stays short however many sources come in. Each source keeps its own note.
     timeline: [
-      ...brainSources
-        .filter((source) => source.step === 1 && source.kind === "interview")
-        .map((source) =>
-          event(source.date, source.title, {
-            detail: source.who,
-            to: source.id,
-          })
-        ),
+      ...brainSources.filter(isBoardInterview).map((source) =>
+        event(source.date, source.title, {
+          detail: source.who,
+          to: source.id,
+        })
+      ),
       ...(given(ws.vision.confirmedAt)
         ? [
             event(ws.vision.confirmedAt, t`Vision page confirmed`, {
@@ -1173,7 +1258,7 @@ const companyDraft = (cx: Context): Draft => {
 /** Step 1: the Vision page. Its points are filled once goals and teams are notes, so their titles are known. */
 const visionDraft = (cx: Context): Draft => {
   const { vision } = cx.ws;
-  const stepOne = cx.brainSources.filter((source) => source.step === 1);
+  const stepOne = cx.brainSources.filter(isStepOne);
   return {
     id: VISION,
     kind: "vision",
@@ -1274,14 +1359,16 @@ const goalDraft = (cx: Context, goal: Goal): Draft => {
       )
     ),
     timeline: [
-      ...history.map(({ value, previous }) =>
+      ...history.map(({ value, previous, sortedOn }) =>
         previous
           ? event(value.date, goalAdjusted(value.title), {
+              ...sortedOnOf(value, sortedOn),
               detail: was(previous.title),
               to: value.sourceId,
               own: true,
             })
           : event(value.date, setIn(titleIn(cx, value.sourceId)), {
+              ...sortedOnOf(value, sortedOn),
               detail: cx.sourceById.get(value.sourceId)?.who,
               to: value.sourceId,
               own: true,
@@ -1299,15 +1386,17 @@ const goalDraft = (cx: Context, goal: Goal): Draft => {
 
 /** A team's size and stakeholders as they changed, oldest first. */
 const teamHistory = (cx: Context, team: Team): NoteEvent[] => [
-  ...changes(team.counts).map(({ value, previous }) =>
+  ...changes(team.counts).map(({ value, previous, sortedOn }) =>
     previous
       ? event(value.date, sizeChanged(value.people), {
+          ...sortedOnOf(value, sortedOn),
           detail: [sizeWas(previous.people), titleIn(cx, value.sourceId)].join(
             " · "
           ),
           to: value.sourceId,
         })
       : event(value.date, foundIn(titleIn(cx, value.sourceId)), {
+          ...sortedOnOf(value, sortedOn),
           detail: sizeText(value),
           to: value.sourceId,
         })
@@ -1406,9 +1495,6 @@ const toolDraft = (cx: Context, tool: Tool): Draft => {
   );
   const workflows = workflowsUsing(ws, [tool.name]);
   const names = [tool.name];
-  const firstSaid = about.filter(
-    (statement) => statement.sourceId === tool.sourceId
-  );
   const processes = unique(
     about.map((statement) => statement.candidateId).filter(given)
   );
@@ -1460,18 +1546,7 @@ const toolDraft = (cx: Context, tool: Tool): Draft => {
       point(t`Grasp access`, accessText(ws, names)),
       point(t`AI`, aiText(ai))
     ),
-    timeline: [
-      event(dateIn(cx, tool.sourceId), namedIn(titleIn(cx, tool.sourceId)), {
-        detail: cx.sourceById.get(tool.sourceId)?.who,
-        to: tool.sourceId,
-        quotes: firstSaid.map((statement) => quote(statement)),
-      }),
-      ...perSource(
-        cx,
-        about.filter((statement) => statement.sourceId !== tool.sourceId),
-        (source) => talkedAboutIn(source.title)
-      ),
-    ],
+    timeline: cameInWith(cx, tool, namedIn, about),
     open: [t`Seen in use: not observed through sign-in or Pulse yet`],
     links: [...namedBy, tool.sourceId, ...processes],
     sourceIds: unique([
@@ -1551,17 +1626,16 @@ const gapDraft = (cx: Context, gap: Gap): Draft => {
     tags: ["gap", closed === undefined ? "open" : "closed"],
     summary:
       closed === undefined
-        ? openSince(formatDay(dateIn(cx, gap.sourceId)))
+        ? openSince(formatDay(whenHeard(cx, gap)))
         : answeredOn(formatDay(closed)),
     points: [],
     timeline: [
-      event(dateIn(cx, gap.sourceId), noticedIn(titleIn(cx, gap.sourceId)), {
-        detail: cx.sourceById.get(gap.sourceId)?.who,
-        to: gap.sourceId,
-        quotes: cx.ws.statements
-          .filter((statement) => gap.about.includes(statement.id))
-          .map((statement) => quote(statement)),
-      }),
+      ...cameInWith(
+        cx,
+        gap,
+        noticedIn,
+        cx.ws.statements.filter((statement) => gap.about.includes(statement.id))
+      ),
       ...(closed === undefined
         ? []
         : [event(closed, answeredLater(), { detail: gap.answeredBy })]),
@@ -1663,6 +1737,7 @@ const sourceDraft = (
   const said = cx.ws.statements.filter(
     (statement) => statement.sourceId === source.id
   );
+  const heard = byHeard(cx, said);
   return {
     id: source.id,
     kind: "source",
@@ -1682,11 +1757,14 @@ const sourceDraft = (
     points: sourcePoints(cx, source, said),
     // Only what this source itself brought in, so it stays short however many other sources arrive.
     timeline: [
-      event(source.date, t`Came in`, {
-        detail: whoAndHow(source),
-        quotes: said.map((statement) => quote(statement)),
-        own: true,
-      }),
+      // On its own day, and each later week of a pool with what came in then.
+      ...unique([source.date, ...heard.keys()]).map((date) =>
+        event(date, t`Came in`, {
+          detail: whoAndHow(source),
+          quotes: (heard.get(date) ?? []).map((statement) => quote(statement)),
+          own: true,
+        })
+      ),
       ...cx.boardAnswers
         .filter(({ value }) => value.sourceId === source.id)
         .map(({ question, value, previous }) =>
@@ -1698,7 +1776,7 @@ const sourceDraft = (
       ...cx.ws.gaps
         .filter((gap) => gap.sourceId === source.id)
         .map((gap) =>
-          event(source.date, gapNoticed(gap.question), {
+          event(whenHeard(cx, gap), gapNoticed(gap.question), {
             detail: canAnswer(gap.owner),
             to: gap.id,
           })
@@ -1881,6 +1959,9 @@ const isAbout = (
   }
 };
 
+/** Keep a week that crosses a month boundary in the same order when folded. */
+const timelineDay = (entry: NoteEvent): string => entry.sortedOn ?? entry.date;
+
 /** Links between notes that exist, each connection once, and timelines oldest first. */
 const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
   // A link to a statement is a link to the source it was said in.
@@ -1894,7 +1975,7 @@ const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
     );
     note.timeline = note.timeline
       .filter((entry) => given(entry.date))
-      .toSorted((a, b) => a.date.localeCompare(b.date));
+      .toSorted((a, b) => timelineDay(a).localeCompare(timelineDay(b)));
     for (const target of note.links) {
       const key = [note.id, target].toSorted().join("|");
       if (!edges.has(key)) {
@@ -1943,11 +2024,9 @@ const finished = (
   const names = unique(
     terms.map((term) => term.toLowerCase()).filter((term) => term.length > 2)
   ).map((term) => new RegExp(String.raw`\b${escape(term)}\b`, "iu"));
-  const sourceDate = (statement: Statement) =>
-    cx.sourceById.get(statement.sourceId)?.date ?? "";
   const statementIds = ws.statements
     .filter((statement) => isAbout(ws, note, statement))
-    .toSorted((a, b) => sourceDate(a).localeCompare(sourceDate(b)))
+    .toSorted((a, b) => whenHeard(cx, a).localeCompare(whenHeard(cx, b)))
     .map((statement) => statement.id);
   const mentions = ws.statements
     .filter(
@@ -2086,7 +2165,7 @@ export const splitTimeline = (
   const cut = events.length - recent;
   const earlier: TimelineMonth[] = [];
   for (const entry of events.slice(0, cut)) {
-    const month = entry.date.slice(0, 7);
+    const month = timelineDay(entry).slice(0, 7);
     const last = earlier.at(-1);
     if (last?.month === month) {
       last.events.push(entry);

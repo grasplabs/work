@@ -1,4 +1,9 @@
 import type { Source, Statement, StatementKind } from "@grasp-os/shared/brain";
+import {
+  heardOn,
+  isBoardInterview,
+  speakerTeamIdOf,
+} from "@grasp-os/shared/brain";
 
 import type { Place } from "./transcript.ts";
 
@@ -59,10 +64,7 @@ const trailingNumber = /\d+$/u;
 const intervieweeOf = (source: Source): Interviewee => {
   const stakeholder = source.interviewee === "stakeholder";
   const role = source.who ?? "";
-  const label =
-    stakeholder || source.interviewee === undefined
-      ? role
-      : (source.title.split(": ").at(-1) ?? role);
+  const label = stakeholder ? role : (source.title.split(": ").at(-1) ?? role);
   const number = trailingNumber.exec(label)?.[0] ?? "";
   return {
     sourceId: source.id,
@@ -77,7 +79,9 @@ const intervieweeOf = (source: Source): Interviewee => {
 
 /**
  * The team's own interviews the statements came from, one person each, the stakeholder first: not
- * another team's, whose people may name this team too.
+ * another team's, whose people may name this team too, nor the board's (`isBoardInterview`), nor a
+ * chat, whoever it names as its interviewee. One naming no interviewee outside the board's is one
+ * of the team's people, as a member's pool of it reads.
  */
 const interviewedIn = (teamId: string, rows: StatementRow[]): Interviewee[] => {
   const sources = [
@@ -86,8 +90,9 @@ const interviewedIn = (teamId: string, rows: StatementRow[]): Interviewee[] => {
     ).values(),
   ].filter(
     (source) =>
-      source.interviewee !== undefined &&
-      source.teamIds?.includes(teamId) === true
+      source.kind === "interview" &&
+      !isBoardInterview(source) &&
+      speakerTeamIdOf(source) === teamId
   );
   return sources
     .map(intervieweeOf)
@@ -109,7 +114,9 @@ const countOrder: StatementKind[] = [
 ];
 
 export const kernOf = (noteId: string, rows: StatementRow[]): Kern => {
-  const dates = rows.map((row) => row.place.source.date).toSorted();
+  const dates = rows
+    .map((row) => heardOn(row.statement, row.place.source))
+    .toSorted();
   return {
     interviewed: interviewedIn(noteId, rows),
     lastHeard: dates.at(-1),

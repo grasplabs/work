@@ -22,9 +22,11 @@ import {
   toolResults,
   toolStep,
 } from "./agent-chat.ts";
+import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
+import { callOf, liveNotes, noteTitles } from "./notes-app.ts";
 import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 
 // The company brain for a chat's code (the `brain` API): read as the chat's
@@ -34,6 +36,11 @@ import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 // never reaches the agent.
 
 const idp = mockIdp();
+
+/** A pool of conversations' id (brain-conversations.ts): a hash, never a conversation's. */
+const poolId: unknown = expect.stringMatching(
+  /^src\.conversations\.[0-9a-f]{32}$/u
+);
 
 /** Signing people in and granting permissions can be slow on CI. */
 const setUpTime = { timeout: 60_000 };
@@ -156,10 +163,78 @@ describe("a chat's brain", setUpTime, () => {
         id: "gap-open",
         question: "How many invoices come in a month?",
         owner: "Head of finance",
-        sourceId: "src-agent",
+        // Its source as the member reads it: the pool of its kind
+        // (brain-conversations.ts), never the conversation's own id.
+        sourceId: poolId,
         about: [],
       },
     ]);
+  });
+
+  it("names a gap's conversation to an admin's agent by its pool in their own chat too, as the App its code writes it to reads it, and by its own id on their brain page alone", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const source = `src-${unique()}`;
+    const gap = `gap-${unique()}`;
+    await admin.api.brain.addRecords([
+      {
+        type: "source",
+        id: source,
+        kind: "interview",
+        title: "Finance interview",
+        date: "2026-10-20",
+      },
+      {
+        type: "gap",
+        id: gap,
+        question: "Who signs off a write-off?",
+        owner: "Head of finance",
+        sourceId: source,
+        about: [],
+      },
+    ]);
+    // An App others may read, which the admin's own chat (a Grasp chat,
+    // `answersAlone`) may write to: the code hands it the gap's source.
+    const { app, release } = await liveNotes(admin);
+    const { stub, chat, ask, agent } = await chatOf(
+      admin.userId,
+      codeStep(
+        `const gaps = await tools.brainGaps();
+        const sourceId = gaps.find(({ id }) => id === ${JSON.stringify(gap)})?.sourceId;
+        const request = JSON.parse(${JSON.stringify(callOf(release, "notes.create", { title: "" }))});
+        request.args.title = sourceId;
+        await tools.appsCall({ app: ${JSON.stringify(app)}, request });
+        return sourceId;`
+      ),
+      says("Noted.")
+    );
+    await requestGranted(idp, admin, {
+      subject: agent,
+      object: { type: "app", appId: app },
+      actions: ["read", "write"],
+      binding: `NOTES_${unique().toUpperCase()}`,
+    });
+    await ask("Note where the write-off question came from.");
+
+    const [read] = await codeResults(stub, chat.id);
+    const sourceOf = (gaps: { id: string; sourceId: string }[]) =>
+      gaps.find(({ id }) => id === gap)?.sourceId;
+    const [asMember, asAdmin] = await Promise.all([
+      member.api.brain.read(),
+      admin.api.brain.read(),
+    ]);
+    const pool = sourceOf(asMember.gaps);
+    expect({
+      pool,
+      returned: returnedOf(read?.text),
+      notes: await noteTitles(admin.userId, app, release),
+      page: sourceOf(asAdmin.gaps),
+    }).toStrictEqual({
+      pool: poolId,
+      returned: pool,
+      notes: [pool],
+      page: source,
+    });
   });
 
   it("is offered with no grant, as the search tool and the `brain` API from the first request, and both find what the person's team may read", async () => {
