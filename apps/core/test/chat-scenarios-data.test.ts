@@ -194,7 +194,8 @@ describe("live connections beside historical evidence", slow, () => {
       ],
       { owner, name: "Granola" }
     );
-    const mail = "Granola was not connected when this old email was sent.";
+    // Two of the question's telling words: a match automatic recall keeps.
+    const mail = "You could not see Granola when this old email was sent.";
     await addSource(env, {
       source: { producer: "capture", id: `${gmail.id}/${crypto.randomUUID()}` },
       change: crypto.randomUUID(),

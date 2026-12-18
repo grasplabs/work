@@ -278,6 +278,12 @@ const factKeyOf = ({ about, attribute }: Pick<Memory, "about" | "attribute">) =>
 
 const closeByMeaning = (hit: { score: number }) => hit.score >= 0.5;
 
+/** Whether a hit shares two of `question`'s telling words, or its one. */
+const strongFor = (question: string) => {
+  const minimum = Math.min(2, termsOf(question).telling.length);
+  return (hit: { words: number }) => hit.words >= minimum;
+};
+
 /**
  * A weak automatic match can block every later connector call. For example,
  * "mail" alone brings a team's inbox notes into a request to check email.
@@ -294,8 +300,7 @@ const sharedForTurn = async (
   shared: Finding,
   used: Used["shared"]
 ): Promise<Finding> => {
-  const minimum = Math.min(2, termsOf(request.question).telling.length);
-  const strong = (hit: { words: number }) => hit.words >= minimum;
+  const strong = strongFor(request.question);
   const { words, stopWords, exact, meaning, memories } = shared;
   if (
     stopWords.length === 0 &&
@@ -400,6 +405,44 @@ const sharedForTurn = async (
 };
 
 /**
+ * The reader's own store judged as `sharedForTurn` judges a team's: all of
+ * it is theirs alone, so a weak match there can block a later connector
+ * call just as well, and makes a short follow-up look answered ("And next
+ * week?" holding one word of an unrelated mail of theirs), so its analysis
+ * never runs. Keep the whole finding when it has a strong hit: an entity
+ * the question names (a correction linked to a shared subject it names
+ * too), an exact match, two telling words (one if there is only one) or a
+ * close meaning. Otherwise it finds nothing for the turn: no passage, no
+ * memory and no subject, so no link of it is looked up or pinned. Judged
+ * in memory from what it found, with no other read. Explicit searches
+ * keep everything it found.
+ */
+const ownForTurn = (question: string, own: Finding): Finding => {
+  const strong = strongFor(question);
+  const parts = exactsOf(question);
+  const { words, exact, meaning, memories } = own;
+  if (
+    exact.some((hit) => foundIn(hit.text, parts, hit.parts).length > 0) ||
+    words.some(strong) ||
+    meaning.some(closeByMeaning) ||
+    memories.entities.some((hit) => hit.step === 0) ||
+    memories.words.some(strong)
+  ) {
+    return own;
+  }
+  return {
+    subjects: [],
+    words: [],
+    stopWords: [],
+    terms: [],
+    exact: [],
+    capped: [],
+    meaning: [],
+    memories: { words: [], entities: [], rivals: [] },
+  };
+};
+
+/**
  * What every store `request`'s reader may read from finds for it: the shared
  * store, and their own when the reader names them (`ownBrainOf`), the
  * shared store first, as ties go to the store given first. With `used`,
@@ -428,7 +471,7 @@ const findingsOf = async (
   // Only a subject the reader actually named, as visible in this search.
   // Never send a name to the personal store or resolve a link by spelling.
   const { otherSubjects } = shared;
-  const personal = await own.find({
+  const ownFound = await own.find({
     ...request,
     ...(used && { used: used.own }),
     links: {
@@ -437,6 +480,8 @@ const findingsOf = async (
       others: otherSubjects ? [...otherSubjects.witnesses.keys()] : [],
     },
   });
+  const personal =
+    company && used ? ownForTurn(request.question, ownFound) : ownFound;
   if (!otherSubjects) {
     return [shared, personal];
   }
