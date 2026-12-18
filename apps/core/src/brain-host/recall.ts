@@ -16,11 +16,7 @@ import type {
   RecallRequest,
 } from "@grasp-os/brain-next/contract";
 import { exactsOf, foundIn } from "@grasp-os/brain-next/exact";
-import {
-  hasTellingWord,
-  sequenceOf,
-  termsOf,
-} from "@grasp-os/brain-next/words";
+import { termsOf } from "@grasp-os/brain-next/words";
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { log } from "@grasp-os/shared/log";
@@ -287,42 +283,6 @@ const usedOf = async (
 const factKeyOf = ({ about, attribute }: Pick<Memory, "about" | "attribute">) =>
   JSON.stringify([about, attribute]);
 
-/**
- * A compound such as zaterdagrooster or Samstagszuschlag can name two
- * words the passage writes separately. Require both as distinct whole
- * content words in the very same meaning hit. Avoid short fragments
- * (e.g. "in" and "box" for "inbox") and allow a linking s.
- */
-const matchesCompound = (
-  text: string,
-  compounds: readonly string[]
-): boolean => {
-  if (compounds.length === 0) {
-    return false;
-  }
-  const words = new Set(sequenceOf(text));
-  for (const first of words) {
-    if (first.length < 4) {
-      continue;
-    }
-    for (const compound of compounds) {
-      if (!compound.startsWith(first) || !hasTellingWord(first)) {
-        continue;
-      }
-      const rest = compound.slice(first.length);
-      const matches = (last: string) =>
-        last.length >= 4 &&
-        first !== last &&
-        words.has(last) &&
-        hasTellingWord(last);
-      if (matches(rest) || (rest.startsWith("s") && matches(rest.slice(1)))) {
-        return true;
-      }
-    }
-  }
-  return false;
-};
-
 const closeByMeaning = (hit: { score: number }) => hit.score >= 0.5;
 
 /**
@@ -341,8 +301,7 @@ const sharedForTurn = async (
   shared: Finding,
   used: Used["shared"]
 ): Promise<Finding> => {
-  const { telling } = termsOf(request.question);
-  const minimum = Math.min(2, telling.length);
+  const minimum = Math.min(2, termsOf(request.question).telling.length);
   const strong = (hit: { words: number }) => hit.words >= minimum;
   const { words, stopWords, exact, meaning, memories } = shared;
   if (
@@ -414,16 +373,9 @@ const sharedForTurn = async (
   for (const list of Object.values(company.memories)) {
     checkSides(list);
   }
-  // Keep only the corroborated passage, never its other weak neighbours.
-  // Leave it a meaning hit so a short follow-up can still be rewritten.
-  const compounds = telling
-    .map(({ word }) => word)
-    .filter((word) => /^\p{L}{8,}$/u.test(word));
   return {
     ...company,
-    meaning: meaning.filter(
-      (hit) => !restricted(hit) || matchesCompound(hit.text, compounds)
-    ),
+    meaning: meaning.filter((hit) => !restricted(hit)),
     memories: {
       words: company.memories.words.filter(common),
       entities: company.memories.entities.filter(common),

@@ -1,7 +1,11 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { brainWorkOverview, recallOwnedAs } from "../src/brain-next.ts";
+import {
+  brainWorkOverview,
+  recallAs,
+  recallOwnedAs,
+} from "../src/brain-next.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
 import { chatOf, says } from "./agent-chat.ts";
 import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
@@ -15,14 +19,18 @@ import type { StephenCompany } from "./stephen-harness.ts";
 
 const idp = mockIdp();
 
-const automatic = async (personId: string, question: string) => {
+const automatic = async (
+  personId: string,
+  question: string,
+  tokens: number = turnRecallBudget.tokens
+) => {
   const { pack } = await recallOwnedAs(
     env,
     personId,
     {
       personal: true,
       question,
-      budget: turnRecallBudget,
+      budget: { tokens },
     },
     "automatic"
   );
@@ -109,32 +117,66 @@ describe("automatic recall with the shipped model", () => {
     ).toBeTruthy();
   });
 
-  it("recalls a split compound for a planner without bringing along other team notes", async () => {
-    const sources = brainEvalSet.sources.filter(
-      ({ key }) => key === "de-schichten" || key === "nl-planningsoverleg"
-    );
-    const people = await setUpEvalCompany(idp, sources);
+  it("keeps incidental word pairs and unsupported headings out of automatic recall", async () => {
+    const update =
+      "Scan the supplier letter and email it to purchasing. The new shift starts Monday. Post any news about deliveries in the team chat.";
+    const people = await setUpEvalCompany(idp, [
+      ...brainEvalSet.sources.filter(
+        ({ key }) => key === "de-schichten" || key === "nl-planningsoverleg"
+      ),
+      {
+        key: "planning-update",
+        language: "en",
+        readers: { team: "planning" },
+        text: update,
+      },
+    ]);
     const { embedding } = await brainWorkedNow();
     expect(embedding.embedded).toBe(embedding.chunks);
-    const questions = brainEvalSet.questions.filter(
-      ({ id }) => id === "nl-zaterdagrooster" || id === "de-samstagszuschlag"
+    const planner = idIn(people, "daan");
+    const search = async (
+      asked: string,
+      tokens: number = turnRecallBudget.tokens
+    ) =>
+      await recallAs(env, planner, {
+        personal: true,
+        question: asked,
+        budget: { tokens },
+      });
+
+    // A real semantic candidate, but the letter and the news are unrelated.
+    const newsletter = "Search inbox: newsletter";
+    const candidates = await search(newsletter);
+    expect(candidates.items).toContainEqual(
+      expect.objectContaining({ text: update, found: "meaning" })
     );
-    expect(questions).toHaveLength(2);
-    for (const { question: asked, expects } of questions) {
-      if (expects.kind !== "answer") {
-        throw new Error("Expected an answer");
+    await expect(automatic(planner, newsletter)).resolves.toBe("");
+
+    // A rewrite can spend only what the first pass left. At 40 tokens
+    // the German note fits its heading but neither word of the compound.
+    const remaining = 40;
+    const checkCompound = async (id: string) => {
+      const fixture = brainEvalSet.questions.find((entry) => entry.id === id);
+      if (fixture?.expects.kind !== "answer") {
+        throw new Error(`Expected an answer for ${id}`);
       }
-      // oxlint-disable-next-line no-await-in-loop -- one question at a time
-      const [planner, other] = await Promise.all([
-        automatic(idIn(people, "daan"), asked),
-        automatic(idIn(people, "anna"), asked),
-      ]);
-      expect(planner).toContain(expects.quote);
-      expect(other).not.toContain(expects.quote);
-      const others = sources.filter(({ key }) => key !== expects.source);
-      expect(others.filter(({ text }) => planner.includes(text))).toStrictEqual(
-        []
+      const { question: asked, expects } = fixture;
+      const full = await search(asked);
+      expect(full.items.map(({ text }) => text).join("\n")).toContain(
+        expects.quote
       );
-    }
+      await expect(automatic(planner, asked, remaining)).resolves.toBe("");
+      await expect(automatic(idIn(people, "anna"), asked)).resolves.toBe("");
+      return asked;
+    };
+    await checkCompound("nl-zaterdagrooster");
+    const german = await checkCompound("de-samstagszuschlag");
+    const limited = await search(german, remaining);
+    expect(limited.items).toContainEqual(
+      expect.objectContaining({
+        text: "Schichtplan Lager Duisburg",
+        whole: false,
+      })
+    );
   });
 });
