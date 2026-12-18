@@ -181,6 +181,8 @@ const shown = async (
   let measured: WorkflowOutcome | null = null;
   let finished: AssessableRun[] = [];
   let tokens = 0;
+  // What an assessment or its withdrawal waits on before core answers.
+  let answer: Promise<unknown> = Promise.resolve();
   /** Refuses a change made over a revision core no longer holds, as core does. */
   const holds = (runId: string, revision: string | null) => {
     const now = finished.find(({ id }) => id === runId)?.assessment;
@@ -207,7 +209,7 @@ const shown = async (
     },
     assessRun: async (assessment: RunAssessment) => {
       changes.push(assessment);
-      await Promise.resolve();
+      await answer;
       const { runId, revision, useful, minutes } = assessment;
       holds(runId, revision);
       tokens += 1;
@@ -220,7 +222,7 @@ const shown = async (
     },
     withdrawAssessment: async (withdrawal: AssessmentWithdrawal) => {
       changes.push(withdrawal);
-      await Promise.resolve();
+      await answer;
       holds(withdrawal.runId, withdrawal.revision);
       finished = finished.map((run) =>
         run.id === withdrawal.runId ? { ...run, assessment: null } : run
@@ -434,6 +436,17 @@ const shown = async (
         };
       }
     },
+    /** Holds core's answer to the next assessments until the returned release. */
+    holdAnswers: () => {
+      const held = Promise.withResolvers<boolean>();
+      answer = held.promise;
+      return () => {
+        answer = Promise.resolve();
+        act(() => {
+          held.resolve(true);
+        });
+      };
+    },
     /** What core reads of the linked workflow and its finished runs from now on. */
     measure: (outcome: WorkflowOutcome, runs: AssessableRun[] = []) => {
       measured = outcome;
@@ -499,6 +512,39 @@ const rowTitles = (): string[] =>
 /** The open side panel element, if any. */
 const sidePanel = (): HTMLElement | null =>
   document.querySelector('[data-slot="side-panel"]');
+
+/** Whether run `id`'s form is open in the side panel, and says why a change was refused. */
+const runShown = (id: string) => {
+  const part = sidePanel()?.querySelector(`a[href$="/runs/${id}"]`)
+    ?.parentElement?.parentElement;
+  return {
+    form:
+      (part?.querySelector('[aria-label="Was this run useful?"]') ?? null) !==
+      null,
+    refused:
+      part?.textContent.includes(
+        "The workflow, its runs or an assessment changed."
+      ) ?? false,
+  };
+};
+
+/** Which of the run list's Assess, Older and Newer can be pressed. */
+const pressable = (): boolean[] =>
+  ["Assess", "Older", "Newer"].map(
+    (words) => button(words)?.disabled === false
+  );
+
+/**
+ * What of the run list can be pressed while a change is answered; then
+ * presses the other run's Assess, as an admin might meanwhile.
+ */
+const whileAnswered = async (): Promise<boolean[]> => {
+  await settle();
+  const shownThen = pressable();
+  press("Assess");
+  await settle();
+  return shownThen;
+};
 
 /** Whether the page says one was just hidden for every admin. */
 const saysHidden = (): boolean =>
@@ -1049,6 +1095,60 @@ describe("Opportunities", () => {
         "runs after run-2",
         "runs after none",
       ],
+    });
+  });
+
+  it("keeps other runs' forms and the pages shut while a change is answered, so its outcome lands on the form it came from", async () => {
+    const { measure, holdAnswers } = await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+    ]);
+    measure(
+      linkedOutcome(),
+      threeRuns({ revision: "theirs-1", useful: true, minutes: null })
+    );
+    openRowNamed("Closing the month");
+    await settle();
+    press("Correct");
+    await settle();
+    let release = holdAnswers();
+    press("Save assessment");
+    const savingShown = await whileAnswered();
+    release();
+    await settle();
+    const saved = { run1: runShown("run-1"), run2: runShown("run-2") };
+
+    press("Correct");
+    await settle();
+    // Another admin corrects the same run meanwhile.
+    measure(
+      linkedOutcome(),
+      threeRuns({ revision: "theirs-2", useful: false, minutes: null })
+    );
+    release = holdAnswers();
+    press("Save assessment");
+    const refusedShown = await whileAnswered();
+    release();
+    await settle();
+    expect({
+      savingShown,
+      saved,
+      refusedShown,
+      refused: { run1: runShown("run-1"), run2: runShown("run-2") },
+      pressable: pressable(),
+    }).toStrictEqual({
+      savingShown: [false, false, false],
+      saved: {
+        run1: { form: false, refused: false },
+        run2: { form: false, refused: false },
+      },
+      refusedShown: [false, false, false],
+      refused: {
+        run1: { form: true, refused: true },
+        run2: { form: false, refused: false },
+      },
+      pressable: [true, true, false],
     });
   });
 
