@@ -45,11 +45,15 @@ import { mondayOf } from "./onboarding/rules.ts";
 //   drawing names no added conversation: only the onboarding draws,
 //   citing its own team's interviews.
 // - A removed conversation counted by its tombstone: every removed one of
-//   a kind is one tombstone, dated by the first removed.
+//   a kind is one tombstone, dated, and said removed, by the Monday of the
+//   week of the first, so not by the day either was.
 // - Who spoke for which team: a conversation's first team is the team it
 //   was with (the web's handovers and a chat's thinking read it so), so a
 //   pool keeps it first, the rest sorted and each once. Two conversations
-//   that spoke from different sides stay two pools.
+//   that spoke from different sides stay two pools. One whose speaker's
+//   team is gone (`speakerTeamMissing`, a replaced kickoff's) speaks for
+//   the rest, none of them its speaker's: it pools apart, saying so, and
+//   is counted so, so no team takes its speaker's place.
 //
 // What members may still count are the records themselves (statements,
 // tools, teams' sizes) and the company-wide weeks of interviews, five or
@@ -101,9 +105,14 @@ export const namedSources = (
 
 /**
  * `source`'s teams, once each: the team it was with first, the rest
- * sorted, so the same teams told from the same side are one pool.
+ * sorted, so the same teams told from the same side are one pool. Where
+ * its speaker's team is gone (`speakerTeamMissing`), all sorted: none is
+ * the side it was told from.
  */
-const teamsOf = ({ teamIds = [] }: Source): string[] => {
+const teamsOf = ({ teamIds = [], speakerTeamMissing }: Source): string[] => {
+  if (speakerTeamMissing === true) {
+    return [...new Set(teamIds)].toSorted();
+  }
   const [speaker, ...rest] = teamIds;
   return speaker === undefined
     ? []
@@ -128,6 +137,7 @@ const poolIdOf = async (source: Source): Promise<string> => {
       source.interviewee ?? null,
       source.step ?? null,
       teamsOf(source),
+      source.speakerTeamMissing === true,
     ])
   );
   return `src.conversations.${hash.slice(0, 32)}`;
@@ -165,6 +175,9 @@ const poolOf = (id: string, source: Source, teams: readonly Team[]): Source =>
           ? {}
           : { interviewee: source.interviewee }),
         teamIds: teamsOf(source),
+        ...(source.speakerTeamMissing === true
+          ? { speakerTeamMissing: true as const }
+          : {}),
       }
     : {
         id,
@@ -242,7 +255,18 @@ const poolsOf = async (
       const pool = byId.get(ids[index] ?? "");
       return pool === undefined
         ? []
-        : [[source.id, { ...pool, date: mondayOf(pool.date) }] as const];
+        : [
+            [
+              source.id,
+              {
+                ...pool,
+                date: mondayOf(pool.date),
+                ...(pool.removedAt === undefined
+                  ? {}
+                  : { removedAt: mondayOf(pool.removedAt) }),
+              },
+            ] as const,
+          ];
     })
   );
   return { ...read, pools, conversations };
@@ -253,14 +277,21 @@ const poolsOf = async (
  * the order it came in (a goal's first wording stays first): each value
  * a conversation gave dated by its week's Monday, so none says its day,
  * and so too every value of that week that sorts before the last of
- * them by date (on its day, those before it in the history), so a
- * reader sorting by date, stably, as the web's history.ts does, reads
- * the same order and the same newest as before. A value after it that
- * week, or in another week, keeps its day: a list made after an
- * interview still reads as made on its own day. One made before an
- * interview that same week reads as of Monday, before it: no later day
- * is the interview's to give. A history no conversation is in stays as
- * it is.
+ * them by date (on its day, those before it in the history), so the
+ * newest still counts. A value after it that week, or in another week,
+ * keeps its day: a list made after an interview still reads as made on
+ * its own day. One made before an interview that same week reads as of
+ * Monday, before it: no later day is the interview's to give. A history
+ * no conversation is in stays as it is.
+ *
+ * Values dated onto one Monday share a day, so a reader sorting by date,
+ * stably, as the web's history.ts and `speakerOf` do, orders them by
+ * where they stand in the history. They take the places they held in it,
+ * in the order their own days gave them (on a day, as they stood), so
+ * that reader reads the same order and the same newest as an admin: a
+ * history out of date order (a goal's later wording for a day before it
+ * was set, a count added after a newer one) never turns its older value
+ * newest. Every other value keeps its place.
  */
 const weekDated = <T extends Dated>(
   history: T[],
@@ -281,15 +312,32 @@ const weekDated = <T extends Dated>(
   if (lastTold.size === 0) {
     return history;
   }
-  return history.map((value, index) => {
-    const week = mondayOf(value.date);
+  /** Where each value dated onto a Monday stands, by that Monday. */
+  const onMonday = new Map<string, number[]>();
+  for (const [index, { date }] of history.entries()) {
+    const week = mondayOf(date);
     const last = lastTold.get(week);
-    return last !== undefined &&
-      (value.date < last.date ||
-        (value.date === last.date && index <= last.index))
-      ? { ...value, date: week }
-      : value;
-  });
+    if (
+      last !== undefined &&
+      (date < last.date || (date === last.date && index <= last.index))
+    ) {
+      onMonday.set(week, [...(onMonday.get(week) ?? []), index]);
+    }
+  }
+  const dated = [...history];
+  for (const [week, places] of onMonday) {
+    // A stable sort: of one day, as they stood.
+    const byDay = places.toSorted((a, b) =>
+      (history[a]?.date ?? "").localeCompare(history[b]?.date ?? "")
+    );
+    for (const [at, place] of places.entries()) {
+      const value = history[byDay[at] ?? place];
+      if (value !== undefined) {
+        dated[place] = { ...value, date: week };
+      }
+    }
+  }
+  return dated;
 };
 
 /**

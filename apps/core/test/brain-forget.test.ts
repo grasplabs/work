@@ -2,6 +2,7 @@ import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { mondayOf } from "../src/onboarding/rules.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
@@ -166,7 +167,8 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
         kind: "interview",
         title: "",
         date: "2026-10-19",
-        removedAt: new Date().toISOString().slice(0, 10),
+        // Taken out in its week, never on its day.
+        removedAt: mondayOf(new Date().toISOString().slice(0, 10)),
       },
       sourceToAdmin: {
         id: ids.source,

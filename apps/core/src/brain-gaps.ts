@@ -393,21 +393,32 @@ const close = async (
   return await readGap(env, gap);
 };
 
-/** Answers the open gap `gapId` in `person`'s words and name, and closes it. */
-export const answerGap = async (
-  env: Env,
-  person: Identity,
-  gapId: unknown,
-  answer: unknown
-): Promise<Gap> => {
+/**
+ * `answer` as an answer to a gap, or `brain.gap_invalid`: checked before
+ * anything is read of the gap, so every reader is refused alike.
+ */
+export const gapAnswerOf = (answer: unknown): string => {
   const parsed = brainGapAnswerSchema.safeParse(answer);
   if (!parsed.success) {
     throw brainGapErrors.create("brain.gap_invalid", {
       issues: issuesOf(parsed.error),
     });
   }
+  return parsed.data;
+};
+
+/**
+ * Answers the open gap `gapId` in `person`'s words and name (`answer`, as
+ * `gapAnswerOf` gave it), and closes it.
+ */
+export const answerGap = async (
+  env: Env,
+  person: Identity,
+  gapId: unknown,
+  answer: string
+): Promise<Gap> => {
   const gap = await gapOf(env, gapId);
-  return await close(env, person, gap, parsed.data);
+  return await close(env, person, gap, answer);
 };
 
 /** Closes the open gap `gapId` without an answer: for admins. */

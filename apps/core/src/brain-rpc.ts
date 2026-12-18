@@ -51,6 +51,7 @@ import {
 import { forget, forgetPreview } from "./brain-forget.ts";
 import {
   answerGap,
+  gapAnswerOf,
   askAboutGap,
   closeGap,
   gapsWith,
@@ -1483,11 +1484,13 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
       // naming its source and what it is about as they read them
       // (brain-conversations.ts, and nothing taken out of the brain).
       // Read before the answer is written, so nothing after it can fail
-      // it; an admin reads it as added, as `answerGap` gives it.
+      // it, and after the answer is checked, so every reader is refused
+      // alike; an admin reads it as added, as `answerGap` gives it.
+      const words = gapAnswerOf(answer);
       const read = isAdmin(person.role)
         ? undefined
         : await gapAsRead(this.#env, person, gapId);
-      const answered = await answerGap(this.#env, person, gapId, answer);
+      const answered = await answerGap(this.#env, person, gapId, words);
       return { ...answered, ...read };
     });
   }

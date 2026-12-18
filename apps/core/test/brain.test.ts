@@ -1299,6 +1299,19 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
     // The next kickoff names Receivables alone: Payables is gone.
     await bringInKickoff({}, receivablesAlone, transcript);
     const after = await readAll();
+    const members = await member.api.brain.read();
+    const thinking = await member.api.brain.thinking();
+    const pooled = (index: number) => {
+      const statement = thinking.statements.find(
+        ({ id }) => id === `${sources[index]}-st`
+      );
+      const pool = members.sources.find(({ id }) => id === statement?.sourceId);
+      return [pool?.teamIds, pool?.speakerTeamMissing, statement?.teamId];
+    };
+    expect([pooled(0), pooled(1)]).toStrictEqual([
+      [[receivables], true, ""],
+      [[receivables], undefined, receivables],
+    ]);
 
     const payablesBy = { team: "Payables", role: null };
     const receivablesBy = { team: "Receivables", role: "Clerk" };

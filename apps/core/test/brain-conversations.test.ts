@@ -145,6 +145,37 @@ const ofTeam = (ws: Workspace, team: string) => ({
 const removedOf = (ws: Workspace): Workspace["sources"] =>
   ws.sources.filter(({ id }) => id === "src.conversations-removed.interview");
 
+/** Goal `id` set as `title` in `source` on `date`. */
+const setIn = (
+  id: string,
+  title: string,
+  source: string,
+  date: string
+): BrainRecordInput => ({
+  type: "goal",
+  id,
+  title,
+  howWeNotice: "",
+  sourceId: source,
+  date,
+});
+
+/** Goal `id` worded again as `title` in `source` for `date`. */
+const wordedAgain = (
+  id: string,
+  title: string,
+  source: string,
+  date: string
+): BrainRecordInput => ({
+  type: "goalVersion",
+  id: `${id}-${title.toLowerCase().replaceAll(" ", "-")}`,
+  goalId: id,
+  title,
+  howWeNotice: "",
+  sourceId: source,
+  date,
+});
+
 describe("the conversations an admin adds, as a member reads them", () => {
   it("are one source per team and kind of interviewee, which everything that named one names, and each as added for an admin", async () => {
     const [admin, member] = await Promise.all([
@@ -676,6 +707,242 @@ describe("the conversations an admin adds, as a member reads them", () => {
         manualBy: "Clerk",
       },
     });
+  });
+
+  it("keep a goal's wordings for a member in the order their days gave them, however they came in", async () => {
+    const [admin, member] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "user"),
+    ]);
+    const tag = unique();
+    const { ids, records } = teamOf(tag);
+    const talk = `talk-${tag}`;
+    const manuals = [`manual-1-${tag}`, `manual-2-${tag}`];
+    const goals = {
+      toldFirst: `goal-told-first-${tag}`,
+      twiceBackdated: `goal-twice-${tag}`,
+      weekBefore: `goal-week-before-${tag}`,
+      dayBefore: `goal-day-before-${tag}`,
+    };
+    await admin.api.brain.addRecords([
+      ...records,
+      conversation(talk, ids.team, "2026-10-15"),
+      ...manuals.map((id): BrainRecordInput => ({
+        type: "source",
+        id,
+        kind: "document",
+        title: "Payables manual",
+        date: "2026-10-13",
+        teamIds: [ids.team],
+      })),
+      // Set in Thursday's interview, then worded as it was on Tuesday.
+      setIn(goals.toldFirst, "Current wording", talk, "2026-10-15"),
+      wordedAgain(
+        goals.toldFirst,
+        "Old wording",
+        manuals[0] ?? "",
+        "2026-10-13"
+      ),
+      // Set on Wednesday, worded as it was on Tuesday, then in Thursday's
+      // interview.
+      setIn(goals.twiceBackdated, "Middle wording", manuals[0] ?? "", day),
+      wordedAgain(
+        goals.twiceBackdated,
+        "Oldest wording",
+        manuals[1] ?? "",
+        "2026-10-13"
+      ),
+      wordedAgain(goals.twiceBackdated, "Newest wording", talk, "2026-10-15"),
+      // Told for the week before it was set, and for the day before.
+      setIn(goals.weekBefore, "Set wording", manuals[0] ?? "", day),
+      wordedAgain(goals.weekBefore, "Told wording", talk, "2026-10-07"),
+      setIn(goals.dayBefore, "Set wording", manuals[0] ?? "", day),
+      wordedAgain(goals.dayBefore, "Told wording", talk, "2026-10-13"),
+    ]);
+
+    const [asMember, asAdmin] = await Promise.all([
+      member.api.brain.read(),
+      admin.api.brain.read(),
+    ]);
+    const pool = poolIn(asMember, ids.team, "interview", "employee");
+    /** Each goal's wordings, and what the web reads of them (history.ts `changes`). */
+    const read = (ws: Workspace) =>
+      Object.values(goals).map((id) => {
+        const versions =
+          ws.goals.find((goal) => goal.id === id)?.versions ?? [];
+        const ordered = versions.toSorted((a, b) =>
+          a.date.localeCompare(b.date)
+        );
+        return {
+          versions: versions.map(({ title, sourceId, date }) => ({
+            title,
+            sourceId,
+            date,
+          })),
+          first: ordered[0]?.title,
+          before: ordered.at(-2)?.title,
+          now: ordered.at(-1)?.title,
+        };
+      });
+    const [memberReads, adminReads] = [read(asMember), read(asAdmin)];
+    const told = (reads: typeof memberReads) =>
+      reads.map(({ first, before, now }) => ({ first, before, now }));
+    expect({
+      // What the web reads of each: the same for a member as an admin.
+      read: told(memberReads),
+      sameForAdmin: told(adminReads),
+      versions: memberReads.map(({ versions }) => versions),
+    }).toStrictEqual({
+      read: [
+        { first: "Old wording", before: "Old wording", now: "Current wording" },
+        {
+          first: "Oldest wording",
+          before: "Middle wording",
+          now: "Newest wording",
+        },
+        { first: "Told wording", before: "Told wording", now: "Set wording" },
+        { first: "Told wording", before: "Told wording", now: "Set wording" },
+      ],
+      sameForAdmin: [
+        { first: "Old wording", before: "Old wording", now: "Current wording" },
+        {
+          first: "Oldest wording",
+          before: "Middle wording",
+          now: "Newest wording",
+        },
+        { first: "Told wording", before: "Told wording", now: "Set wording" },
+        { first: "Told wording", before: "Told wording", now: "Set wording" },
+      ],
+      versions: [
+        // Of one Monday: in the order of their days, in the places they
+        // held.
+        [
+          { title: "Old wording", sourceId: manuals[0], date: monday },
+          { title: "Current wording", sourceId: pool, date: monday },
+        ],
+        [
+          { title: "Oldest wording", sourceId: manuals[1], date: monday },
+          { title: "Middle wording", sourceId: manuals[0], date: monday },
+          { title: "Newest wording", sourceId: pool, date: monday },
+        ],
+        // Where it was set stays first, on its day.
+        [
+          { title: "Set wording", sourceId: manuals[0], date: day },
+          { title: "Told wording", sourceId: pool, date: "2026-10-05" },
+        ],
+        [
+          { title: "Set wording", sourceId: manuals[0], date: day },
+          { title: "Told wording", sourceId: pool, date: monday },
+        ],
+      ],
+    });
+  });
+
+  it("name who wrote a document for a member by the same count as for an admin, in a week a conversation counted the team too", async () => {
+    const [admin, member] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "user"),
+    ]);
+    /** Monday's document by a clerk, then Wednesday's interview, each with its count, added in `order`. */
+    const told = async (order: "interview first" | "document first") => {
+      const tag = unique();
+      const ids = {
+        list: `list-${tag}`,
+        team: `payables-${tag}`,
+        talk: `talk-${tag}`,
+        manual: `manual-${tag}`,
+        candidate: `cand-${tag}`,
+      };
+      const count = (
+        source: string,
+        date: string,
+        clerks: number
+      ): BrainRecordInput => ({
+        type: "teamCount",
+        id: `count-${clerks}-${tag}`,
+        teamId: ids.team,
+        sourceId: source,
+        date,
+        people: 12,
+        roles: [{ name: "Clerk", people: clerks }],
+      });
+      // Five tell the work, so who said it may be named (`brain.work`).
+      const talks = Array.from(
+        { length: 5 },
+        (_, index) => `${ids.talk}-${index}`
+      );
+      const interview: BrainRecordInput[] = [
+        ...talks.flatMap((talk, index) => [
+          conversation(talk, ids.team, day),
+          said(`st-${index}-${tag}`, talk, ids.team, ids.candidate),
+        ]),
+        // Six clerks by Wednesday's interview: the newest count.
+        count(talks[0] ?? "", day, 6),
+      ];
+      const document: BrainRecordInput[] = [
+        {
+          type: "source",
+          id: ids.manual,
+          kind: "document",
+          title: "Payables manual",
+          date: monday,
+          who: "Clerk",
+          teamIds: [ids.team],
+        },
+        count(ids.manual, monday, 4),
+        said(`st-${tag}`, ids.manual, ids.team, ids.candidate),
+      ];
+      await admin.api.brain.addRecords([
+        {
+          type: "source",
+          id: ids.list,
+          kind: "import",
+          title: "Teams",
+          date: monday,
+          teamIds: [],
+        },
+        {
+          type: "team",
+          id: ids.team,
+          name: `Payables ${tag}`,
+          sourceId: ids.list,
+        },
+        { type: "candidate", id: ids.candidate, name: "Paying invoices" },
+        ...(order === "interview first"
+          ? [...interview, ...document]
+          : [...document, ...interview]),
+      ]);
+      const [asMember, asAdmin, thinking, thinkingToAdmin, work] =
+        await Promise.all([
+          member.api.brain.read(),
+          admin.api.brain.read(),
+          member.api.brain.thinking(),
+          admin.api.brain.thinking(),
+          member.api.brain.work(ids.candidate),
+        ]);
+      const by = (ws: Workspace) =>
+        ws.sources.find(({ id }) => id === ids.manual)?.who;
+      const thought = (ground: typeof thinking) =>
+        ground.statements.find(({ id }) => id === `st-${tag}`)?.who;
+      return {
+        member: by(asMember),
+        admin: by(asAdmin),
+        thinking: thought(thinking),
+        thinkingToAdmin: thought(thinkingToAdmin),
+        work: work.sentences.find(({ id }) => id === `st-${tag}`)?.by?.role,
+      };
+    };
+    const clerk = {
+      member: "Clerk",
+      admin: "Clerk",
+      thinking: "Clerk",
+      thinkingToAdmin: "Clerk",
+      work: "Clerk",
+    };
+    expect({
+      interviewFirst: await told("interview first"),
+      documentFirst: await told("document first"),
+    }).toStrictEqual({ interviewFirst: clerk, documentFirst: clerk });
   });
 
   it("show a member no stakeholder older than one a conversation gave, and those named after it", async () => {

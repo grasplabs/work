@@ -327,12 +327,22 @@ export class BrainAgentApi extends RunApi {
     return await entitiesRead(this.env, this.scope, "entities.get", input);
   }
 
-  /** The questions nobody has answered or closed yet, oldest first. */
+  /**
+   * The questions nobody has answered or closed yet, oldest first. As its
+   * person reads them only in their own chat (`ownChat`); anywhere else,
+   * a channel others read too, as any member does, so an admin's agent
+   * there names each conversation by its pool, never its own id
+   * (brain-conversations.ts), as its recall reads the company alone.
+   */
   async gaps(): Promise<AgentGap[]> {
+    const { ownChat } = brainCallerOf(this.scope);
     return await asPerson(this.env, this.scope, {
       method: "brain.gaps",
       read: async (person) => {
-        const gaps = await brainGaps(this.env, person);
+        const gaps = await brainGaps(
+          this.env,
+          ownChat ? person : { ...person, role: "user" }
+        );
         return gaps.flatMap(
           ({ id, question, owner, sourceId, about, closedAt }) =>
             closedAt === undefined

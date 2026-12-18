@@ -893,6 +893,14 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
       empty: await outcome(member.api.brain.answerGap(ids.gap, "   ")),
       unknown: await outcome(member.api.brain.answerGap("gap-nowhere", "Yes.")),
       notAGap: await outcome(member.api.brain.answerGap(ids.candidate, "Yes.")),
+      // An empty answer to no gap: refused for its answer first, by a
+      // member as by an admin.
+      emptyToNone: await outcome(
+        member.api.brain.answerGap("gap-nowhere", "   ")
+      ),
+      emptyToNoneByAdmin: await outcome(
+        admin.api.brain.answerGap("gap-nowhere", "   ")
+      ),
     };
     const closed = await admin.api.brain.closeGap(ids.gap);
     const answerAfter = await outcome(
@@ -911,6 +919,8 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         empty: "brain.gap_invalid",
         unknown: "brain.gap_not_found",
         notAGap: "brain.gap_not_found",
+        emptyToNone: "brain.gap_invalid",
+        emptyToNoneByAdmin: "brain.gap_invalid",
       },
       closed: { answer: undefined, closedAt: true },
       answerAfter: "brain.gap_closed",

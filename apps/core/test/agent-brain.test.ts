@@ -1,10 +1,13 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { BrainAgentApi } from "../src/agent-brain.ts";
+import type { AgentScope } from "../src/agent-scope.ts";
 import { brainResults, withheldResult } from "../src/agent.ts";
 import { addSource, forgetAs, rememberAs } from "../src/brain-next.ts";
 import { turnRecallMethod } from "../src/brain-search.ts";
@@ -14,6 +17,7 @@ import {
   chatOf,
   codeResults,
   codeStep,
+  openTestRun,
   personalChatsOf,
   readResult,
   returnedOf,
@@ -167,6 +171,49 @@ describe("a chat's brain", setUpTime, () => {
         about: [],
       },
     ]);
+  });
+
+  it("names a gap's conversation to an admin's agent by its own id in their own chat alone, anywhere else by its pool", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const source = `src-${unique()}`;
+    const gap = `gap-${unique()}`;
+    await admin.api.brain.addRecords([
+      {
+        type: "source",
+        id: source,
+        kind: "interview",
+        title: "Finance interview",
+        date: "2026-10-20",
+      },
+      {
+        type: "gap",
+        id: gap,
+        question: "Who signs off a write-off?",
+        owner: "Head of finance",
+        sourceId: source,
+        about: [],
+      },
+    ]);
+    // A code run of the admin's chat, read as their own chat and as any
+    // other (`AgentScope.ownChat`), however the turn came to offer it.
+    const chat = await chatOf(admin.userId);
+    const chatId = chatIdSchema.parse(chat.chat.id);
+    const scope: AgentScope = {
+      workspaceId: chat.id,
+      agentId: chat.agent.agentId,
+      chatId,
+      personId: admin.userId,
+      runId: await openTestRun(chat.stub, chatId, admin.userId),
+    };
+    const sourceIn = async (read: AgentScope) => {
+      const gaps = await new BrainAgentApi(env, read).gaps();
+      return gaps.find(({ id }) => id === gap)?.sourceId;
+    };
+
+    expect({
+      own: await sourceIn({ ...scope, ownChat: true }),
+      elsewhere: await sourceIn(scope),
+    }).toStrictEqual({ own: source, elsewhere: poolId });
   });
 
   it("is offered with no grant, as the search tool and the `brain` API from the first request, and both find what the person's team may read", async () => {
