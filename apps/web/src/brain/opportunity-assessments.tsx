@@ -410,7 +410,10 @@ export const OutcomeChanges = ({
     reason: string;
   }>();
   const { busy, failure, run: act } = useCoreAction();
-  const locked = busy || !current || !outcomeCurrent;
+  const page = loaded?.state === "ready" ? loaded.data : undefined;
+  const onPage = (id: string | null) =>
+    page?.runs.some((run) => run.id === id) ?? false;
+  const locked = busy || !current || !outcomeCurrent || page === undefined;
   // Said above the page once the read after a failed change moved its run
   // off it: which run, and why, which may be that it went through unseen.
   const started =
@@ -423,13 +426,11 @@ export const OutcomeChanges = ({
     setCursors(to);
   };
   const track = async (version: number) => {
-    const tracked = await act(async (session) => {
+    await act(async (session) => {
       await session.opportunities.trackVersion({ ...proposal, version });
-      return true;
     });
-    if (tracked === true) {
-      changed();
-    }
+    // The change may have landed even if its answer was lost.
+    changed();
   };
   const change = async (
     run: AssessableRun,
@@ -456,7 +457,7 @@ export const OutcomeChanges = ({
       <Improve
         outcome={outcome}
         locked={locked}
-        editing={open !== null}
+        editing={onPage(open)}
         failure={failure}
         track={track}
       />
@@ -470,21 +471,20 @@ export const OutcomeChanges = ({
               lost.
             </Trans>
           </Text>
-          {loaded === undefined || loaded.state === "ready" ? null : (
+          {loaded === undefined ? null : (
             <PartNotLoaded page={loaded} onRetry={again} />
           )}
-          {loaded?.state === "ready" ? (
+          {page === undefined ? null : (
             <>
-              {failed === undefined ||
-              loaded.data.runs.some(({ id }) => id === failed.run.id) ? null : (
+              {failed === undefined || onPage(failed.run.id) ? null : (
                 <ErrorText>{failedElsewhere}</ErrorText>
               )}
-              {loaded.data.runs.length === 0 ? (
+              {page.runs.length === 0 ? (
                 <Text size="sm">
                   <Trans>No finished runs to assess yet.</Trans>
                 </Text>
               ) : null}
-              {loaded.data.runs.map((run) => {
+              {page.runs.map((run) => {
                 const version = labels.get(run.version) ?? "";
                 const date = formatDateTime(run.startedAt);
                 return (
@@ -547,7 +547,7 @@ export const OutcomeChanges = ({
                   </div>
                 );
               })}
-              {cursors.length === 1 && loaded.data.next === null ? null : (
+              {cursors.length === 1 && page.next === null ? null : (
                 <div {...stylex.props(styles.actions)}>
                   <Button
                     size="sm"
@@ -564,9 +564,9 @@ export const OutcomeChanges = ({
                     size="sm"
                     type="button"
                     variant="outline"
-                    disabled={locked || loaded.data.next === null}
+                    disabled={locked || page.next === null}
                     onClick={() => {
-                      const { next } = loaded.data;
+                      const { next } = page;
                       if (next !== null) {
                         turn((before) => [...before, next]);
                       }
@@ -577,7 +577,7 @@ export const OutcomeChanges = ({
                 </div>
               )}
             </>
-          ) : null}
+          )}
         </div>
       </SidePanelSection>
     </>

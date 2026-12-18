@@ -213,6 +213,13 @@ const shown = async (
   const outcomes = gate();
   let outcomeFails = false;
   let dropsAnswer = false;
+  const respond = () => {
+    if (dropsAnswer) {
+      // Core made the change; the connection dropped before its answer.
+      dropsAnswer = false;
+      throw new CoreDroppedError(new Error("Peer closed WebSocket: 1006"));
+    }
+  };
   /** Refuses a change made over a revision core no longer holds, as core does. */
   const holds = (runId: string, revision: string | null) => {
     const now = finished.find(({ id }) => id === runId)?.assessment;
@@ -252,11 +259,7 @@ const shown = async (
           ? { ...run, assessment: { revision: token, useful, minutes } }
           : run
       );
-      if (dropsAnswer) {
-        // Core made the change; the connection dropped before its answer.
-        dropsAnswer = false;
-        throw new CoreDroppedError(new Error("Peer closed WebSocket: 1006"));
-      }
+      respond();
     },
     withdrawAssessment: async (withdrawal: AssessmentWithdrawal) => {
       changes.push(withdrawal);
@@ -276,6 +279,7 @@ const shown = async (
           trackable: null,
         };
       }
+      respond();
     },
     linkWorkflow: async (link: OpportunityLink) => {
       linked.push(link);
@@ -476,7 +480,7 @@ const shown = async (
     },
     /** Holds core's answer to the next changes until the returned release. */
     holdAnswers: answers.hold,
-    /** Drops the connection under the next assessment, after core made it. */
+    /** Drops the connection under the next assessment or tracking request, after core made it. */
     dropAnswer: () => {
       dropsAnswer = true;
     },
@@ -1391,7 +1395,10 @@ describe("Opportunities", () => {
         drawingSource: "source-1",
       }),
     ]);
-    measure(linkedOutcome(), [
+    const tracking = linkedOutcome({
+      trackable: { version: 4, label: "26.12.4" },
+    });
+    measure(tracking, [
       finishedRun("run-1"),
       finishedRun("run-2", {
         revision: "theirs-1",
@@ -1405,7 +1412,7 @@ describe("Opportunities", () => {
     press("Correct");
     await settle();
     // Another admin corrects run 2 and a newer run finishes meanwhile.
-    measure(linkedOutcome(), [
+    measure(tracking, [
       finishedRun("run-0"),
       finishedRun("run-1"),
       finishedRun("run-2", {
@@ -1422,6 +1429,7 @@ describe("Opportunities", () => {
         .length;
     const refused = {
       says: refusedSays(),
+      canTrack: trackable(),
       run2: runShown("run-2"),
       shownRuns: [
         ...(sidePanel()?.querySelectorAll('a[href*="/runs/"]') ?? []),
@@ -1435,6 +1443,7 @@ describe("Opportunities", () => {
     }).toStrictEqual({
       refused: {
         says: 1,
+        canTrack: true,
         run2: { form: false, refused: false },
         shownRuns: [
           "/workflows/month/runs/run-0",
@@ -1558,6 +1567,25 @@ describe("Opportunities", () => {
       bothLanded: true,
       sent: ["assess", "assess"],
     });
+  });
+
+  it("shows the tracked version after core saves it but its answer is lost", async () => {
+    const { measure, dropAnswer, changes } = await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+    ]);
+    measure(linkedOutcome({ trackable: { version: 4, label: "26.12.4" } }), []);
+    openRowNamed("Closing the month");
+    await settle();
+    dropAnswer();
+    press("Track version 26.12.4");
+    await settle();
+    expect({
+      tracked: sidePanel()?.textContent.includes("Runs after improving"),
+      canTrack: trackable(),
+      sent: changes.length,
+    }).toStrictEqual({ tracked: true, canTrack: false, sent: 1 });
   });
 
   it("tracks a version only with no run's form open, keeping its draft, and keeps every run shut while tracking is answered", async () => {
