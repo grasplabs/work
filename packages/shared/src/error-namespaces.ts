@@ -57,6 +57,7 @@ export const familyNamespaces = [
   "mutation",
   "notification",
   "onboarding",
+  "opportunity",
   "org_settings",
   "organization",
   "package",
