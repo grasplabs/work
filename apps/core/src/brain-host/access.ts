@@ -14,6 +14,7 @@ import { errorName, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
 import { withheldRunsOf } from "../brain-run-access.ts";
+import { owedForgetsOf } from "../capture-generations.ts";
 import { connectionOwnersOf } from "../connection-owners.ts";
 import { refusedOr } from "../refused.ts";
 import { connectionOfSource } from "../source-connections.ts";
@@ -67,6 +68,30 @@ const readableCapturesOf = async (
   );
 };
 
+// A forget recorded before its erasure (capture-forgetting.ts): its key
+// alone is withheld until both of the Brain's stores erased it, as the
+// erasure may fail or be cut off and be finished later by the clock. Only
+// the erasures owed are read, by an index that holds them alone. One that
+// can't be read withholds every capture of the read, as a connection
+// whose owner can't be told does.
+const owedCapturesOf = async (
+  env: ReaderEnv,
+  person: string,
+  connections: string[],
+  failure: "deny" | "retry"
+): Promise<Set<string> | undefined> => {
+  try {
+    const keys = await owedForgetsOf(env, person, connections);
+    return new Set(keys.map((id) => sourceKeyOf({ producer: "capture", id })));
+  } catch (error) {
+    if (failure === "retry") {
+      throw error;
+    }
+    log.warn("brain.capture_forgets_failed", { errorName: errorName(error) });
+    return undefined;
+  }
+};
+
 /** The same live check for searches, individual reads, pins and exports. */
 export const personalSourceAccess = (env: ReaderEnv) => ({
   prefixes: [{ prefix: runPrefix }, { prefix: capturePrefix, grouped: true }],
@@ -95,16 +120,28 @@ export const personalSourceAccess = (env: ReaderEnv) => ({
         captures.set(connection, group);
       }
     }
-    const [lost, readable] = await Promise.all([
+    const connections = [...captures.keys()];
+    const [lost, readable, owed] = await Promise.all([
       withheldRunsOf(env, person, runs),
-      readableCapturesOf(env, person, [...captures.keys()], failure),
+      readableCapturesOf(env, person, connections, failure),
+      owedCapturesOf(env, person, connections, failure),
     ]);
     for (const run of lost) {
       withheld.add(runPrefix + run);
     }
     for (const [connection, sources] of captures) {
-      if (!readable.has(connection)) {
-        for (const source of sources) {
+      for (const source of sources) {
+        if (!readable.has(connection) || owed === undefined) {
+          withheld.add(source);
+        } else if (source.endsWith("/")) {
+          // A search's whole group of the connection: each key of it whose
+          // erasure is owed.
+          for (const key of owed) {
+            if (key.startsWith(source)) {
+              withheld.add(key);
+            }
+          }
+        } else if (owed.has(source)) {
           withheld.add(source);
         }
       }

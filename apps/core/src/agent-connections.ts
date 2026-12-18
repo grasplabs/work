@@ -69,7 +69,7 @@ import {
 } from "./chat-connections.ts";
 import type { AskedConnection } from "./chat-connections.ts";
 import { connectionAudienceOf } from "./connection-audiences.ts";
-import { captureRead } from "./connection-capture.ts";
+import { captureRead, captureRevisionOf } from "./connection-capture.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { channelConversation, conversation } from "./durable-objects.ts";
 import { endOfCompanyDay } from "./organization.ts";
@@ -1304,6 +1304,15 @@ export class ConnectionsApi extends RunApi {
         ...(shape === undefined ? {} : { app: shape.provider }),
       },
     };
+    // The consent revision of the connection, for the call's capture
+    // (connection-capture.ts `Read`): read beside its admission, before it
+    // is sent, so a read under way as its person chose to keep a forgotten
+    // item again is never kept. Never fails the call.
+    const seen = captureRevisionOf(
+      this.env,
+      grant.connection.connectionId,
+      request.action
+    );
     let sources: string[];
     try {
       // Admitted as it goes to connect, not only as the call began; a
@@ -1328,10 +1337,7 @@ export class ConnectionsApi extends RunApi {
             resource ?? null
           );
     let result: ConnectResult;
-    // When the call was sent, just before it: a read whose call was under
-    // way as its person chose to keep a forgotten item again is never kept
-    // (connection-capture.ts `Read`).
-    const sentAt = new Date();
+    const revision = await seen;
     try {
       result = await this.env.CONNECT.call(request);
     } catch (error) {
@@ -1389,7 +1395,7 @@ export class ConnectionsApi extends RunApi {
     waitUntil(
       captureRead(this.env, scope, connectionId, request.action, input, {
         result,
-        sentAt,
+        seen: revision,
         readAt,
       })
     );

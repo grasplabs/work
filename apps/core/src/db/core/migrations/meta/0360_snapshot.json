@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "aeada467-5bd6-400b-a5ba-383abc087abd",
+  "id": "718ede8d-c451-4559-b8a3-6e4941a49ded",
   "prevId": "147d9e87-54af-4e42-8594-9945ab62d471",
   "tables": {
     "access_revocations": {
@@ -4448,11 +4448,18 @@
           "notNull": true,
           "autoincrement": false
         },
-        "allowed_at": {
-          "name": "allowed_at",
+        "erasing": {
+          "name": "erasing",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
           "autoincrement": false
         }
       },
@@ -4461,6 +4468,23 @@
           "name": "capture_generations_person_idx",
           "columns": [
             "person_id"
+          ],
+          "isUnique": false
+        },
+        "capture_generations_erasing_idx": {
+          "name": "capture_generations_erasing_idx",
+          "columns": [
+            "person_id",
+            "connection_id"
+          ],
+          "isUnique": false,
+          "where": "erasing = 1"
+        },
+        "capture_generations_revision_idx": {
+          "name": "capture_generations_revision_idx",
+          "columns": [
+            "connection_id",
+            "revision"
           ],
           "isUnique": false
         }

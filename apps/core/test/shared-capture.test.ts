@@ -178,7 +178,7 @@ const capturedWith = async (
         provenance: [marker],
         keep: true,
       },
-      sentAt: readAt,
+      seen: 0,
       readAt,
     }
   );
@@ -301,7 +301,7 @@ describe("what agents read through a shared connection", setUpTime, () => {
       { userId: "sales@acme.test", id: message },
       {
         result: { output, provenance: [message], keep: true },
-        sentAt: new Date(),
+        seen: 0,
         readAt: new Date(),
       }
     );

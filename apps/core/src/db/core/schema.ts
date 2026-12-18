@@ -2759,12 +2759,15 @@ export const connectionBrainReads = sqliteTable(
  * now (each one up names a key never used, as every older one was
  * forgotten and erased for good), whether that generation was forgotten
  * too (`forgotten`: nothing of the item is kept until its person chooses
- * otherwise), and, once they chose to have it kept again, the database's
- * own time as that choice was written (`allowed_at`): only a read whose
- * call core sent after it is kept. Written before the Brain erases
- * anything, with its audit event, so a forget is recorded once and a
- * retry knows it. Hashes and IDs alone, never what was read. Kept through
- * the connection's disconnect, which closes every key of the connection
+ * otherwise), whether its erasure is still owed (`erasing`: from the
+ * record until both of the Brain's stores returned; nothing of the key is
+ * served meanwhile, and the clock finishes it), and the connection's
+ * consent revision its generation opened at (`revision`, 0 until a
+ * choice to keep it again): only a read whose call saw that revision
+ * before it was sent is kept. Written before the Brain erases anything,
+ * with its audit event, so a forget is recorded once and a retry knows
+ * it. Hashes and IDs alone, never what was read. Kept through the
+ * connection's disconnect, which closes every key of the connection
  * anyway, so a retried forget still answers as the first did; gone with
  * the person's erasure.
  */
@@ -2776,9 +2779,22 @@ export const captureGenerations = sqliteTable(
     connectionId: text("connection_id").notNull(),
     generation: integer().notNull(),
     forgotten: integer({ mode: "boolean" }).notNull(),
-    allowedAt: timestamp("allowed_at"),
+    erasing: integer({ mode: "boolean" }).notNull(),
+    revision: integer().notNull(),
   },
-  (table) => [index("capture_generations_person_idx").on(table.personId)]
+  (table) => [
+    index("capture_generations_person_idx").on(table.personId),
+    // Only the erasures owed: what a read of a person's captures withholds,
+    // and what the clock finishes, never every forget there was.
+    index("capture_generations_erasing_idx")
+      .on(table.personId, table.connectionId)
+      .where(sql`erasing = 1`),
+    // A connection's consent revision, its highest, in one step.
+    index("capture_generations_revision_idx").on(
+      table.connectionId,
+      table.revision
+    ),
+  ]
 );
 
 /**

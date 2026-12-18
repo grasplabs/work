@@ -12822,7 +12822,7 @@ const ownCapture = async (personId: string): Promise<SourceRef> => {
         provenance: [item],
         keep: true,
       },
-      sentAt: new Date(now),
+      seen: 0,
       readAt: new Date(now),
     }
   );

@@ -4,7 +4,10 @@ CREATE TABLE `capture_generations` (
 	`connection_id` text NOT NULL,
 	`generation` integer NOT NULL,
 	`forgotten` integer NOT NULL,
-	`allowed_at` integer
+	`erasing` integer NOT NULL,
+	`revision` integer NOT NULL
 );
 --> statement-breakpoint
-CREATE INDEX `capture_generations_person_idx` ON `capture_generations` (`person_id`);
+CREATE INDEX `capture_generations_person_idx` ON `capture_generations` (`person_id`);--> statement-breakpoint
+CREATE INDEX `capture_generations_erasing_idx` ON `capture_generations` (`person_id`,`connection_id`) WHERE erasing = 1;--> statement-breakpoint
+CREATE INDEX `capture_generations_revision_idx` ON `capture_generations` (`connection_id`,`revision`);

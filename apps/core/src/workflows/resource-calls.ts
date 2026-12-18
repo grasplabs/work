@@ -28,7 +28,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import { requireStepKey, runStubCall } from "../bindings.ts";
-import { captureRunRead } from "../connection-capture.ts";
+import { captureRevisionOf, captureRunRead } from "../connection-capture.ts";
 import { permissions } from "../db/core/schema.ts";
 import { models } from "../models.ts";
 import { resolveCatalogKeys } from "../workflow-catalog.ts";
@@ -646,10 +646,10 @@ const callConnector = async (
   // is asked, so it hands the Brain only how it ended (run-evidence.ts),
   // kept or not, read or write.
   await markOutsideData(env, run.runId);
-  // When the call was sent, before it: what a call under way as its person
-  // chose to keep a forgotten item again read is never kept
-  // (connection-capture.ts `Read`).
-  const sentAt = new Date();
+  // The consent revision of the connection, before the call is sent: what
+  // a call under way as its person chose to keep a forgotten item again
+  // read is never kept (connection-capture.ts `Read`). Never fails it.
+  const seen = await captureRevisionOf(env, connectionId, call.operation);
   const result = await runStubCall(
     env,
     // Refused at once, before any check, for a key other than the step's.
@@ -734,7 +734,7 @@ const callConnector = async (
     connectionId,
     call.operation,
     input,
-    { result, sentAt, readAt }
+    { result, seen, readAt }
   );
   if (content === undefined) {
     return { output: answer, detail: {} };

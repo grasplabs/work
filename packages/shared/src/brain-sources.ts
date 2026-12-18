@@ -392,11 +392,15 @@ export interface BrainSourcesApi {
    * that one source for good, every version of it, and keeps out every
    * later read of the same item by the same tool, through the same
    * connection, for them, until they choose otherwise (`allowCapture`).
-   * What another tool or another connection read of the item, and what
-   * Brain sync copied of it, are other sources and stay. Safe to repeat,
-   * also once the connection was disconnected. `brain.forget_missing`,
-   * alike, for anything else, a source their own Brain doesn't hold and
-   * they never forgot included.
+   * Answers once it is erased; one that fails after it was recorded
+   * serves nothing of the source meanwhile and is finished without being
+   * asked again. What another tool or another connection read of the
+   * item, and what Brain sync copied of it, are other sources and stay.
+   * Safe to repeat, also once the connection was disconnected.
+   * `brain.forget_missing`, alike, for anything else, a source their own
+   * Brain doesn't hold and they never forgot included, and a source they
+   * never forgot of a connection already disconnected (its disconnect
+   * erases it).
    */
   forgetCapture: (source: BrainSourceRef) => Promise<void>;
   /**
@@ -404,9 +408,10 @@ export interface BrainSourcesApi {
    * was kept under when they forgot it) by the same tool, through the
    * same connection, be kept again: only while that connection is still
    * their own and active (not disconnected, nor waiting to be signed in
-   * again), and only reads whose call is sent after the choice. Nothing
-   * forgotten comes back. Safe to repeat. `brain.forget_missing`, alike,
-   * for anything else.
+   * again), and only reads whose call starts after the choice is
+   * recorded. Nothing forgotten comes back. Safe to repeat; a key of a
+   * generation since let go and forgotten again opens nothing.
+   * `brain.forget_missing`, alike, for anything else.
    */
   allowCapture: (source: BrainSourceRef) => Promise<void>;
   /**

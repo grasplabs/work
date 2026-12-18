@@ -1,10 +1,7 @@
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
-import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 
 import { captureGroupOf } from "./brain-next-origins.ts";
 import { isKeyPart } from "./chat-source-keys.ts";
-import { captureGenerations } from "./db/core/schema.ts";
 
 // The key of a source captured from a connection (GRA-1730,
 // connection-capture.ts): its connection, then a hash that names one item
@@ -64,17 +61,6 @@ export const captureIdOf = async (
 ): Promise<string> =>
   `${captureGroupOf(connectionId).id}/${await sha256Hex(JSON.stringify([personId, action, itemId]))}`;
 
-/**
- * The key a capture first kept under `first` (`captureIdOf`) is kept
- * under in `generation` (capture-forgetting.ts): `first` itself in the
- * first, then `<first>/<generation>`. Each is a key of its own, never the
- * group of another (only the connection's is: `captureGroupOf`), so
- * erasing one leaves the next free, and disconnecting the connection
- * erases them all.
- */
-export const captureKeyOf = (first: string, generation: number): string =>
-  generation === 0 ? first : `${first}/${generation}`;
-
 /** A capture key's connection, its first key, and its generation. */
 export interface CaptureKeyParts {
   connectionId: string;
@@ -82,7 +68,7 @@ export interface CaptureKeyParts {
   generation: number;
 }
 
-/** Exactly `captureKeyOf`'s shape: a connection, a SHA-256, a generation past 0. */
+/** Exactly `captureKeyOf`'s (capture-generations.ts) shape: a connection, a SHA-256, a generation past 0. */
 const captureKeyShape =
   /^(?<connectionId>[^/]+)\/(?<hash>[0-9a-f]{64})(?:\/(?<generation>[1-9][0-9]{0,8}))?$/u;
 
@@ -106,43 +92,6 @@ export const captureKeyParts = (id: string): CaptureKeyParts | undefined => {
     first: `${connectionId}/${hash}`,
     generation: generation === undefined ? 0 : Number(generation),
   };
-};
-
-/**
- * The key a read of what `first` names (`captureIdOf`) is kept under now,
- * given when core sent the call that read it (`sentAt`, core's clock):
- * its generation's (capture-forgetting.ts), or undefined to keep it
- * nowhere. Nowhere while its person has it forgotten, and nowhere for a
- * read that isn't fresh: one whose call was sent at or before the moment
- * they chose to have it kept again (`allowed_at`, the database's own time
- * as that choice was written). So a read already under way as they chose,
- * whenever its answer came and however slowly the choice was written, is
- * never kept in the generation the choice opened, nor is one sent in the
- * same millisecond; only a call sent after it is.
- */
-export const captureIdAt = async (
-  env: Pick<Env, "DB">,
-  first: string,
-  sentAt: Date
-): Promise<string | undefined> => {
-  const [row] = await drizzle(env.DB)
-    .select({
-      generation: captureGenerations.generation,
-      forgotten: captureGenerations.forgotten,
-      allowedAt: captureGenerations.allowedAt,
-    })
-    .from(captureGenerations)
-    .where(eq(captureGenerations.sourceId, first));
-  if (row === undefined) {
-    return first;
-  }
-  if (
-    row.forgotten ||
-    (row.allowedAt !== null && sentAt.getTime() <= row.allowedAt.getTime())
-  ) {
-    return undefined;
-  }
-  return captureKeyOf(first, row.generation);
 };
 
 /**
