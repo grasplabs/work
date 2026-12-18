@@ -250,7 +250,11 @@ const idInDefinition = /\]:\s*<?w[1-9]\d*>?/u;
  * it is drawn and copied. Where the ID names no page of `ids`, the link is its
  * words alone, a bare citation mark in brackets so it is taken for no amount.
  */
-export const withAddresses = (body: string, ids: FoundPages["ids"]): string => {
+export const withAddresses = (
+  body: string,
+  ids: FoundPages["ids"],
+  { inlineReferences = false }: { inlineReferences?: boolean } = {}
+): string => {
   if (!mayNameById.test(body)) {
     return body;
   }
@@ -274,7 +278,7 @@ export const withAddresses = (body: string, ids: FoundPages["ids"]): string => {
     if (shortId.test(node.url)) {
       const address = addressOf(node.url);
       replace(node, (start, end) =>
-        address === undefined
+        address === undefined || inlineReferences
           ? ""
           : body
               .slice(start, end)
@@ -285,17 +289,24 @@ export const withAddresses = (body: string, ids: FoundPages["ids"]): string => {
   for (const { node, url } of links) {
     const id = url() ?? "";
     const address = addressOf(id);
-    // A reference to a page is put right by its definition.
-    if (shortId.test(id) && (address === undefined || node.type === "link")) {
+    // A reference to a page is put right by its definition, unless inlined for
+    // a multi-turn export where separate answers could reuse `[1]`.
+    if (
+      shortId.test(id) &&
+      (address === undefined || node.type === "link" || inlineReferences)
+    ) {
       replace(node, (start, end) => {
         const from = node.children.at(0)?.position?.start.offset ?? start + 1;
         const to = node.children.at(-1)?.position?.end.offset ?? start + 1;
         if (address !== undefined) {
-          const leads = body.slice(to, end);
-          return (
-            body.slice(start, to) +
-            leads.replace(idInLink, () => `](${address}`)
-          );
+          if (node.type === "link") {
+            const leads = body.slice(to, end);
+            return (
+              body.slice(start, to) +
+              leads.replace(idInLink, () => `](${address}`)
+            );
+          }
+          return `[${body.slice(from, to)}](${address})`;
         }
         const words = wordsOf(node).trim();
         return loneNumber.test(words) &&

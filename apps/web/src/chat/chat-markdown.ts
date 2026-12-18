@@ -76,7 +76,9 @@ const turnOf = (
       bubbleText(message.text, message.files).trim() || message.text.trim();
     return `${label}\n\n${plainText(words)}`;
   }
-  const body = withAddresses(message.text.trim(), ids);
+  const body = withAddresses(message.text.trim(), ids, {
+    inlineReferences: true,
+  }).trim();
   const parts = [body, endNote(message, i18n)].filter(
     (part): part is string => part !== undefined && part !== ""
   );
