@@ -6,6 +6,8 @@ import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { prose } from "./home-mail-styles.ts";
+import { staysIn } from "./home-rewrite-strip.tsx";
+import type { Rewriting } from "./use-home-rewrite.ts";
 
 // The words of a reply, always a field: a press anywhere in them starts
 // writing, with no mode to enter or leave. Each gap in [brackets] is lit in
@@ -29,6 +31,15 @@ const styles = stylex.create({
     color: colors.foreground,
   },
   copy: { color: "transparent", pointerEvents: "none" },
+  lit: {
+    color: "transparent",
+    borderRadius: radius.xs,
+    boxDecorationBreak: "clone",
+  },
+  picked: { backgroundColor: colors.inputSelection },
+  placed: {
+    backgroundColor: `color-mix(in oklab, ${colors.mint} 28%, transparent)`,
+  },
   gap: {
     color: "transparent",
     backgroundColor: colors.infoSubtle,
@@ -63,57 +74,88 @@ const selectGap = (box: HTMLTextAreaElement, { start, end }: Gap) => {
 };
 
 export const HomeReplyEditor = ({
-  text: body,
+  rewriting,
   disabled,
-  onChange,
   onSend,
   onTouch,
 }: {
-  text: string;
+  rewriting: Rewriting;
   disabled: boolean;
-  onChange: (words: string) => void;
   /** ⌘ or Ctrl and Enter. */
   onSend: () => void;
   /** The field took focus. */
   onTouch: () => void;
 }) => {
   const { t } = useLingui();
-  // Selection offsets in a textarea count CRLF as a single newline.
-  const text = body.replaceAll(/\r\n?/gu, "\n");
-  const parts: ReactNode[] = [];
-  const gaps: Gap[] = [];
-  let from = 0;
-  for (const { 0: words, index } of text.matchAll(
-    new RegExp(placeholderRegex.source, "gu")
-  )) {
-    const gap = { start: index, end: index + words.length };
-    gaps.push(gap);
-    parts.push(
-      text.slice(from, index),
-      <mark key={index} {...stylex.props(styles.gap)}>
-        {words}
-      </mark>
-    );
-    from = gap.end;
-  }
+  const { field, text, picked, placed } = rewriting;
+  const lit = picked ?? placed;
+  const gaps = [
+    ...text.matchAll(new RegExp(placeholderRegex.source, "gu")),
+  ].map(({ index, 0: words }) => ({ start: index, end: index + words.length }));
+  // Clip the gaps to each slice, even when a selection ends inside one.
+  const marked = (start: number, end: number) => {
+    const parts: ReactNode[] = [];
+    let from = start;
+    for (const gap of gaps) {
+      if (gap.end <= start || gap.start >= end) {
+        continue;
+      }
+      const left = Math.max(start, gap.start);
+      const right = Math.min(end, gap.end);
+      parts.push(
+        text.slice(from, left),
+        <mark key={left} {...stylex.props(styles.gap)}>
+          {text.slice(left, right)}
+        </mark>
+      );
+      from = right;
+    }
+    parts.push(text.slice(from, end));
+    return parts;
+  };
   const room = [styles.text, prose.text, prose.field];
   return (
     <div {...stylex.props(styles.words)}>
       <p aria-hidden="true" {...stylex.props(room, styles.copy)}>
-        {parts}
-        {text.slice(from)}
+        {lit === undefined ? (
+          marked(0, text.length)
+        ) : (
+          <>
+            {marked(0, lit.start)}
+            <span
+              {...stylex.props(
+                styles.lit,
+                picked === undefined ? styles.placed : styles.picked
+              )}
+            >
+              {marked(lit.start, lit.end)}
+            </span>
+            {marked(lit.end, text.length)}
+          </>
+        )}
         {"\u200B"}
       </p>
       <textarea
         aria-label={t`Your reply`}
-        disabled={disabled}
+        // A disabled textarea loses focus as soon as the card gets busy.
+        aria-disabled={disabled}
+        readOnly={disabled}
+        tabIndex={disabled ? -1 : undefined}
+        ref={field}
+        onBlur={(event) => {
+          if (staysIn(event)) {
+            rewriting.hold();
+          } else {
+            rewriting.close();
+          }
+        }}
         maxLength={homeBriefLimits.maxReplyLength}
         onChange={({ currentTarget }) => {
-          onChange(currentTarget.value);
+          rewriting.write(currentTarget.value);
         }}
         onClick={({ currentTarget: box }) => {
           const at = box.selectionStart;
-          if (at === box.selectionEnd) {
+          if (!disabled && at === box.selectionEnd) {
             const gap = gaps.find(({ start, end }) => start <= at && at < end);
             if (gap) {
               selectGap(box, gap);
@@ -124,7 +166,24 @@ export const HomeReplyEditor = ({
         onKeyDown={(event) => {
           // A key that writes an accent or a character of another script is
           // the keyboard's own, never a shortcut.
-          if (event.nativeEvent.isComposing) {
+          if (disabled || event.nativeEvent.isComposing) {
+            return;
+          }
+          if (event.key === "Escape" && picked !== undefined) {
+            event.stopPropagation();
+            rewriting.drop();
+            return;
+          }
+          if (
+            event.key.toLowerCase() === "z" &&
+            (event.metaKey || event.ctrlKey)
+          ) {
+            event.preventDefault();
+            if (event.shiftKey) {
+              rewriting.redo();
+            } else {
+              rewriting.undo();
+            }
             return;
           }
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {

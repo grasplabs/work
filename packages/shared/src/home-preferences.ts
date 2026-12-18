@@ -66,6 +66,10 @@ export const homePreferencesErrors = defineErrorFamily({
     "An attachment is no longer available. Remove it and attach it again.",
   "home.attachment_limit": `Attach up to ${attachmentLimits.files} files totalling ${attachmentLimits.totalBytes / 1024 / 1024} MiB or less.`,
   "home.invalid_attachment": "Check the file name and format, then try again.",
+  "home.invalid_rewrite":
+    "Check your reply and rewrite instructions, then try again.",
+  "home.rewrite_failed":
+    "Grasp couldn’t rewrite this text safely. Try a different instruction.",
   "home.invalid_reply": "Write your reply first, then send it.",
   "home.invalid_recipients":
     "Check who your reply goes to: at least one in To, each a full address, each once.",
@@ -215,6 +219,7 @@ export const homeBriefLimits = {
   maxPeople: 6,
   /** Longest reply, in characters. */
   maxReplyLength,
+  maxRewriteInstruction: 500,
   /** Most cards prepared at once. */
   maxPrepared: 3,
 } as const;
@@ -573,6 +578,49 @@ const replyDraft = {
   revision: z.string().min(1).max(128),
 };
 
+export const rewriteDraftSchema = z
+  .strictObject({
+    ...replyDraft,
+    body: z.string().min(1).max(maxReplyLength),
+    selection: z
+      .strictObject({ start: z.int().nonnegative(), end: z.int().positive() })
+      .nullable(),
+    instruction: z.discriminatedUnion("tone", [
+      z.strictObject({
+        tone: z.enum(["shorter", "warmer", "direct", "formal"]),
+      }),
+      z.strictObject({
+        tone: z.literal("other"),
+        text: z
+          .string()
+          .trim()
+          .min(1)
+          .max(homeBriefLimits.maxRewriteInstruction),
+      }),
+    ]),
+  })
+  .refine(({ body, selection }) => {
+    const { start, end } = selection ?? { start: 0, end: body.length };
+    return (
+      start < end &&
+      end <= body.length &&
+      body.slice(start, end).trim() !== "" &&
+      body.slice(start, end).isWellFormed()
+    );
+  });
+
+export const rewriteResultSchema = z.strictObject({
+  replacement: z
+    .string()
+    .max(maxReplyLength)
+    .refine(
+      (text) =>
+        text.isWellFormed() && !/(?![\n\t])[\p{Cc}\p{Bidi_Control}]/u.test(text)
+    )
+    .trim()
+    .min(1),
+});
+
 export const uploadAttachmentSchema = z.strictObject({
   ...replyDraft,
   name: z.string().min(1).max(runFileLimits.nameLength),
@@ -662,6 +710,9 @@ export interface HomeApi {
   filtered: () => Promise<FilteredMail[]>;
   openFiltered: (id: string) => Promise<string>;
   restoreFiltered: (id: string) => Promise<void>;
+  rewriteDraft: (
+    input: z.input<typeof rewriteDraftSchema>
+  ) => Promise<z.output<typeof rewriteResultSchema>>;
   uploadAttachment: (
     input: z.input<typeof uploadAttachmentSchema>
   ) => Promise<{ attachmentId: string; name: string }>;

@@ -28,6 +28,7 @@ import {
 } from "./home-calls.ts";
 import type { HomeReach, HomeSuite, LatestMessage } from "./home-calls.ts";
 import { preparedFor, takenTimesOf } from "./home-drafts.ts";
+import { timingOf } from "./home-mail-facts.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // What a person presses on a mail card of their Home: Send, and a
@@ -54,55 +55,14 @@ const seenCard = async (
   return { ...card, prepared: card.prepared };
 };
 
-/** The languages a reply's days and months are read in: those Grasp speaks. */
-const languages = ["en", "de", "nl", "es", "fr"];
-
-/** The words that name a day or a month, in lower case. */
-const dayWords = (): Set<string> =>
-  new Set(
-    languages.flatMap((language) => {
-      const named = (
-        options: Intl.DateTimeFormatOptions,
-        dates: readonly number[]
-      ) => {
-        const format = new Intl.DateTimeFormat(language, {
-          ...options,
-          timeZone: "UTC",
-        });
-        return dates.map((date) => format.format(date).toLowerCase());
-      };
-      const near = new Intl.RelativeTimeFormat(language, { numeric: "auto" });
-      return [
-        ...named(
-          { weekday: "long" },
-          [4, 5, 6, 7, 8, 9, 10].map((day) => Date.UTC(2026, 0, day))
-        ),
-        ...named(
-          { month: "long" },
-          Array.from({ length: 12 }, (_, month) => Date.UTC(2026, month, 1))
-        ),
-        ...[0, 1].map((days) => near.format(days, "day").toLowerCase()),
-      ];
-    })
-  );
-
-/** What `text` says of when, however it is laid out: its figures, days and months. */
-const timingOf = (text: string): string => {
-  const days = dayWords();
-  return (text.toLowerCase().match(/\p{L}+(?:['’]\p{L}+)?|\d+/gu) ?? [])
-    .filter((word) => /^\d/u.test(word) || days.has(word))
-    .toSorted()
-    .join(" ");
-};
-
 /** Whether `body` names the times one of the drafts of `prepared` does, which its slots stand for. */
 const keepsTimes = (
   { reply, options }: HomePrepared,
   body: string
 ): boolean => {
-  const said = timingOf(body);
+  const said = timingOf(body).join(" ");
   return [reply ?? "", ...options.map((option) => option.body)].some(
-    (draft) => draft !== "" && timingOf(draft) === said
+    (draft) => draft !== "" && timingOf(draft).join(" ") === said
   );
 };
 

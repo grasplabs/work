@@ -25,6 +25,7 @@ import { useWorks } from "./home-mail-kept.ts";
 import { firstNames, markOf, progressWords } from "./home-mail-words.ts";
 import { copies, everyoneOf, sameRecipients } from "./home-recipients.ts";
 import type { Copy, Line } from "./home-recipients.ts";
+import type { Writing } from "./home-rewrite-history.ts";
 
 // Home shows one mail at a time, or the drafts ready to send as one bundle,
 // and knows what was prepared for each. Sending a reply, marking a mail
@@ -67,7 +68,7 @@ export interface MailWork {
   touched: boolean;
   includeSignature?: boolean;
   /** Their own words for an answer, by its place. */
-  texts: Readonly<Record<number, string>>;
+  texts: Readonly<Record<number, Writing>>;
   /** Who they chose it goes to: all of them, so a newer draft adds nobody unasked. */
   people?: HomeRecipients;
   /** The Cc and Bcc lines they opened and put nobody on yet. */
@@ -119,7 +120,7 @@ export const pickedOf = (
   const answer = answers[choice];
   return {
     choice,
-    text: answer === undefined ? "" : (work.texts[choice] ?? answer.body),
+    text: answer === undefined ? "" : (work.texts[choice]?.text ?? answer.body),
     declines: answer?.declines ?? false,
   };
 };

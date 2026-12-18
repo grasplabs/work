@@ -4846,6 +4846,10 @@ msgstr "Zurück zu den Quellen"
 msgid "Back to the interview"
 msgstr "Zurück zum Interview"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Back to the options"
+msgstr "Zurück zu den Optionen"
+
 #: src/workflows/workflow-menu.tsx
 msgid "Back to workflow"
 msgstr "Zurück zum Workflow"
@@ -5997,6 +6001,10 @@ msgstr "Prüfe deine E-Mail-Adresse und die Felder oben und versuch es dann erne
 msgid "Check your inbox"
 msgstr "Sieh in dein Postfach"
 
+#: src/error-words.ts
+msgid "Check your reply and rewrite instructions, then try again."
+msgstr "Prüfe deine Antwort und die Anweisung zum Umformulieren und versuche es erneut."
+
 #: src/interview/sound-check.tsx
 msgid "Check your sound"
 msgstr "Prüfe deinen Ton"
@@ -6384,6 +6392,10 @@ msgstr "Aktivität schließen"
 #: src/brain/gap-actions.tsx
 msgid "Close it"
 msgstr "Schließen"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Close rewrite"
+msgstr "Umformulieren schließen"
 
 #: src/brain/gap-actions.tsx
 msgid "Close this question without an answer?"
@@ -7993,6 +8005,10 @@ msgstr "Pakete abgelehnt"
 #: ../research/client/results.tsx
 msgid "Dependencies"
 msgstr "Abhängigkeiten"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Describe how to rewrite this…"
+msgstr "Beschreibe, wie der Text klingen soll…"
 
 #: src/apps/app-start.tsx
 msgid "Describe the App"
@@ -10526,6 +10542,10 @@ msgstr "Vergessen, im Verlauf bewahrt"
 msgid "Forgotten: {statement}"
 msgstr "Vergessen wurde: {statement}"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Formal"
+msgstr "Formell"
+
 #: src/activity/audit-log.tsx
 msgid "Format"
 msgstr "Format"
@@ -11011,6 +11031,7 @@ msgstr "Grasp kann suchen und lesen, aber nie etwas senden, erstellen oder bearb
 
 #: src/core-dropped-error.ts
 #: src/core.ts
+#: src/home/use-home-rewrite.ts
 #: src/load-from-core.tsx
 #: src/routes/sign-in.tsx
 msgid "Grasp can't be reached right now. Try again in a moment."
@@ -11206,6 +11227,10 @@ msgstr "Grasp konnte diese Änderung gerade nicht festhalten, deshalb wurde nich
 #: src/connections/revocations-by-hand.tsx
 msgid "Grasp couldn't remove its own access at these apps. Until someone removes it there, it may still work."
 msgstr "Grasp konnte seinen eigenen Zugriff bei diesen Apps nicht entfernen. Bis jemand ihn dort entfernt, funktioniert er womöglich noch."
+
+#: src/error-words.ts
+msgid "Grasp couldn’t rewrite this text safely. Try a different instruction."
+msgstr "Grasp konnte den Text nicht sicher umformulieren. Versuche es mit einer anderen Anweisung."
 
 #. Under a step of an answer that didn't work because the place Grasp runs it failed or restarted: nothing the person did.
 #: src/chat/answer-steps.tsx
@@ -14613,6 +14638,10 @@ msgctxt "connectors of kinds with one"
 msgid "More connectors"
 msgstr "Weitere Konnektoren"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "More direct"
+msgstr "Direkter"
+
 #: src/frame/ui-words.tsx
 msgid "More for {label}"
 msgstr "Mehr für {label}"
@@ -17234,6 +17263,11 @@ msgstr "Oslo"
 #: src/settings/ai-spend.tsx
 msgid "Other"
 msgstr "Sonstiges"
+
+#: src/home/home-rewrite-strip.tsx
+msgctxt "a custom rewrite instruction"
+msgid "Other"
+msgstr "Andere"
 
 #: src/frame/ui-words.tsx
 msgctxt "an answer of one's own"
@@ -19908,6 +19942,18 @@ msgstr "{title} umformulieren"
 msgid "Reword the goal"
 msgstr "Ziel umformulieren"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Rewrite"
+msgstr "Umformulieren"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Rewrite selection"
+msgstr "Auswahl umformulieren"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Rewrite your reply"
+msgstr "Antwort umformulieren"
+
 #: src/activity/audit-words.ts
 msgid "Rewrote an App's records with its version's migration"
 msgstr "Die Datensätze einer App mit der Migration ihrer Version neu geschrieben"
@@ -21456,6 +21502,10 @@ msgstr "Kurzes Fehlerkennzeichen"
 #: src/connections/descriptions.ts
 msgid "Shorten links and see their clicks"
 msgstr "Links kürzen und Klicks auswerten"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Shorter"
+msgstr "Kürzer"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
@@ -26860,6 +26910,10 @@ msgstr "Rückgängig"
 msgid "Undo forgetting: {statement}"
 msgstr "Vergessen rückgängig machen: {statement}"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Undo rewrite"
+msgstr "Umformulierung rückgängig machen"
+
 #: src/chat/call-foot.tsx
 msgid "Undo your changes: {name}"
 msgstr "Änderungen rückgängig machen: {name}"
@@ -27696,6 +27750,10 @@ msgstr "Wartet, bis etwas passiert, höchstens so lange."
 msgid "Walk through “{title}”."
 msgstr "„{title}“ Schritt für Schritt erklären."
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Warmer"
+msgstr "Herzlicher"
+
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
 msgid "Warning"
@@ -27791,6 +27849,10 @@ msgstr "Erhebungswege"
 #: src/chat/chat-start.tsx
 msgid "Ways to begin"
 msgstr "Möglichkeiten für den Einstieg"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Ways to rewrite"
+msgstr "Formulierungsoptionen"
 
 #: src/interview/closed.tsx
 #: src/interview/research.tsx
@@ -29206,6 +29268,7 @@ msgid "Write your message"
 msgstr "Schreiben Sie Ihre Nachricht"
 
 #: src/home/home-mail-body.tsx
+#: src/home/home-rewrite-strip.tsx
 msgid "Write your message first."
 msgstr "Schreiben Sie zuerst Ihre Nachricht."
 

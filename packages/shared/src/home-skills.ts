@@ -44,6 +44,10 @@ export const unresolvedPlaceholdersOf = (text: string): string[] =>
     ([match]) => match
   );
 
+/** A selection of gaps alone is for filling in, not rewriting. */
+export const hasRewriteText = (text: string): boolean =>
+  text.replaceAll(new RegExp(placeholderRegex.source, "gu"), "").trim() !== "";
+
 /** Whether `text` leaves any gap to fill. */
 export const hasUnresolvedPlaceholders = (text: string): boolean =>
   placeholderRegex.test(text);

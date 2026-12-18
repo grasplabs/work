@@ -4846,6 +4846,10 @@ msgstr "Terug naar bronnen"
 msgid "Back to the interview"
 msgstr "Terug naar het interview"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Back to the options"
+msgstr "Terug naar de opties"
+
 #: src/workflows/workflow-menu.tsx
 msgid "Back to workflow"
 msgstr "Terug naar workflow"
@@ -5997,6 +6001,10 @@ msgstr "Controleer je e-mailadres en de velden hierboven en probeer het opnieuw.
 msgid "Check your inbox"
 msgstr "Kijk in je inbox"
 
+#: src/error-words.ts
+msgid "Check your reply and rewrite instructions, then try again."
+msgstr "Controleer je antwoord en je instructies en probeer het opnieuw."
+
 #: src/interview/sound-check.tsx
 msgid "Check your sound"
 msgstr "Controleer je geluid"
@@ -6384,6 +6392,10 @@ msgstr "Activiteit sluiten"
 #: src/brain/gap-actions.tsx
 msgid "Close it"
 msgstr "Sluiten"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Close rewrite"
+msgstr "Herschrijven sluiten"
 
 #: src/brain/gap-actions.tsx
 msgid "Close this question without an answer?"
@@ -7993,6 +8005,10 @@ msgstr "Pakketten geweigerd"
 #: ../research/client/results.tsx
 msgid "Dependencies"
 msgstr "Afhankelijkheden"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Describe how to rewrite this…"
+msgstr "Beschrijf hoe je de tekst wilt herschrijven…"
 
 #: src/apps/app-start.tsx
 msgid "Describe the App"
@@ -10526,6 +10542,10 @@ msgstr "Vergeten, bewaard als geschiedenis"
 msgid "Forgotten: {statement}"
 msgstr "Vergeten: {statement}"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Formal"
+msgstr "Formeel"
+
 #: src/activity/audit-log.tsx
 msgid "Format"
 msgstr "Formaat"
@@ -11011,6 +11031,7 @@ msgstr "Grasp kan zoeken en lezen, maar nooit iets versturen, aanmaken of bewerk
 
 #: src/core-dropped-error.ts
 #: src/core.ts
+#: src/home/use-home-rewrite.ts
 #: src/load-from-core.tsx
 #: src/routes/sign-in.tsx
 msgid "Grasp can't be reached right now. Try again in a moment."
@@ -11206,6 +11227,10 @@ msgstr "Grasp kon deze wijziging nu niet vastleggen, dus er is niets gewijzigd. 
 #: src/connections/revocations-by-hand.tsx
 msgid "Grasp couldn't remove its own access at these apps. Until someone removes it there, it may still work."
 msgstr "Grasp kon zijn eigen toegang bij deze apps niet verwijderen. Tot iemand die daar verwijdert, werkt die misschien nog."
+
+#: src/error-words.ts
+msgid "Grasp couldn’t rewrite this text safely. Try a different instruction."
+msgstr "Grasp kon deze tekst niet veilig herschrijven. Probeer een andere instructie."
 
 #. Under a step of an answer that didn't work because the place Grasp runs it failed or restarted: nothing the person did.
 #: src/chat/answer-steps.tsx
@@ -14613,6 +14638,10 @@ msgctxt "connectors of kinds with one"
 msgid "More connectors"
 msgstr "Meer connectoren"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "More direct"
+msgstr "Directer"
+
 #: src/frame/ui-words.tsx
 msgid "More for {label}"
 msgstr "Meer voor {label}"
@@ -17234,6 +17263,11 @@ msgstr "Oslo"
 #: src/settings/ai-spend.tsx
 msgid "Other"
 msgstr "Overig"
+
+#: src/home/home-rewrite-strip.tsx
+msgctxt "a custom rewrite instruction"
+msgid "Other"
+msgstr "Anders"
 
 #: src/frame/ui-words.tsx
 msgctxt "an answer of one's own"
@@ -19908,6 +19942,18 @@ msgstr "{title} herformuleren"
 msgid "Reword the goal"
 msgstr "Doel herformuleren"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Rewrite"
+msgstr "Herschrijven"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Rewrite selection"
+msgstr "Selectie herschrijven"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Rewrite your reply"
+msgstr "Je antwoord herschrijven"
+
 #: src/activity/audit-words.ts
 msgid "Rewrote an App's records with its version's migration"
 msgstr "De records van een app herschreven met de migratie van de versie"
@@ -21456,6 +21502,10 @@ msgstr "Kort foutlabel"
 #: src/connections/descriptions.ts
 msgid "Shorten links and see their clicks"
 msgstr "Links inkorten en kliks bekijken"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Shorter"
+msgstr "Korter"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
@@ -26860,6 +26910,10 @@ msgstr "Ongedaan maken"
 msgid "Undo forgetting: {statement}"
 msgstr "Vergeten ongedaan maken: {statement}"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Undo rewrite"
+msgstr "Herschrijven ongedaan maken"
+
 #: src/chat/call-foot.tsx
 msgid "Undo your changes: {name}"
 msgstr "Je wijzigingen ongedaan maken: {name}"
@@ -27696,6 +27750,10 @@ msgstr "Wacht tot er iets gebeurt, maximaal zo lang."
 msgid "Walk through “{title}”."
 msgstr "Leg ‘{title}’ stap voor stap uit."
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Warmer"
+msgstr "Hartelijker"
+
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
 msgid "Warning"
@@ -27791,6 +27849,10 @@ msgstr "Verzamelwijzen"
 #: src/chat/chat-start.tsx
 msgid "Ways to begin"
 msgstr "Manieren om te beginnen"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Ways to rewrite"
+msgstr "Opties voor herschrijven"
 
 #: src/interview/closed.tsx
 #: src/interview/research.tsx
@@ -29206,6 +29268,7 @@ msgid "Write your message"
 msgstr "Schrijf je bericht"
 
 #: src/home/home-mail-body.tsx
+#: src/home/home-rewrite-strip.tsx
 msgid "Write your message first."
 msgstr "Schrijf eerst je bericht."
 
