@@ -14,6 +14,22 @@
 @import "@grasp-os/ui/styles/themes.css";
 @import "@grasp-os/ui/styles/fonts.css";
 
+/* Damsko exposes layout alone on its log. Clip the interview at the top
+ * and keep the bottom fade when reading back through older replies. */
+#interview-transcript [data-slot="message-scroller-viewport"] {
+  overscroll-behavior-y: none;
+  mask-image: none !important;
+}
+
+#interview-transcript
+  [data-slot="message-scroller-viewport"][data-scrollable~="end"] {
+  mask-image: linear-gradient(
+    to top,
+    transparent,
+    black var(--damsko-space-6)
+  ) !important;
+}
+
 /* A gesture starting on chat controls can reach the window even when
  * the log has no more rows. Only the chat owns the page's scroll. */
 :root:has([data-slot="chat-page"], [data-slot="chat-panel"][data-open]),

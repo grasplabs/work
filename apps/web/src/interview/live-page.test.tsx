@@ -305,9 +305,8 @@ const toldTimeUp = (): number =>
     .filter((update) => update.includes("The time for this interview is up."))
     .length;
 
-/** His question as it stands under him, where a phone shows it. */
-const askedUnderHim = (): string | undefined =>
-  document.querySelector("main h2")?.textContent;
+const transcript = () =>
+  document.querySelector("aside[aria-label='Transcript']")?.textContent;
 
 /** Whether a phone has the transcript open, as its button says. */
 const transcriptOpen = (): string | null | undefined =>
@@ -568,29 +567,22 @@ describe("the interview page in its live conversation", () => {
       ({ textContent }) => textContent === "And who checks them?"
     );
     expect(told).toHaveLength(1);
-    expect(
-      document.querySelector("aside[aria-label='Transcript']")?.textContent
-    ).toContain("And who checks them?");
+    expect(transcript()).toContain("And who checks them?");
   });
 
-  it("shows whoever types his question under him on a phone, until they open the transcript there or answer", async () => {
+  it("keeps typed turns in the transcript as they show and hide it on a phone", async () => {
     await opened(underWay);
     await types("Then I send them on.");
     await says("And who checks them?");
-    const whenClosed = [askedUnderHim(), transcriptOpen()];
+    expect(transcriptOpen()).toBe("false");
     await press("Transcript");
-    const whenOpen = [askedUnderHim(), transcriptOpen()];
+    expect(transcriptOpen()).toBe("true");
+    expect(transcript()).toContain("And who checks them?");
     await press("Transcript");
     await types("Sam does.");
-    expect({
-      closed: whenClosed,
-      open: whenOpen,
-      answered: askedUnderHim(),
-    }).toStrictEqual({
-      closed: ["And who checks them?", "false"],
-      open: [undefined, "true"],
-      answered: undefined,
-    });
+    expect(transcriptOpen()).toBe("false");
+    await press("Transcript");
+    expect(transcript()).toContain("Sam does.");
   });
 
   describe("its clock", () => {

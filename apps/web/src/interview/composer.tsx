@@ -52,8 +52,8 @@ const styles = stylex.create({
     borderWidth: size.hairline,
     borderColor: colors.border,
     borderStyle: "solid",
-    borderRadius: radius.lg,
-    cornerShape: radius.shape,
+    borderRadius: { default: space["6"], [media.lg]: radius.lg },
+    cornerShape: { default: "round", [media.lg]: radius.shape },
     outline: {
       default: "none",
       ":has(textarea:focus-visible)": `${size.hairline} solid ${colors.ring}`,

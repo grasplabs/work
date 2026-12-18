@@ -429,8 +429,7 @@ const useNotes = (
   return { notes, list, fade, onListScroll };
 };
 
-/** The title, and under it the promise; or, while they say what to change, what is heard of it. */
-const SummaryWords = ({ heard }: { heard: ReactNode }) => {
+const SummaryWords = () => {
   const { t } = useLingui();
   const research = useResearch();
   // Not a research interview's promise: its own notice says what becomes of it.
@@ -443,7 +442,7 @@ const SummaryWords = ({ heard }: { heard: ReactNode }) => {
   return (
     <>
       <Title id="interview-summary">{t`Here’s what I wrote down`}</Title>
-      {heard ?? promise}
+      {promise}
     </>
   );
 };
@@ -452,15 +451,12 @@ const SummaryCards = ({
   summary,
   saying,
   fromOffset,
-  heard,
   clock,
   onPause,
 }: {
   summary: SummaryState;
   saying: boolean;
   fromOffset: number;
-  /** What they say to change, as it is heard; null while they don't. */
-  heard: ReactNode;
 } & WhileChanging) => {
   const { t } = useLingui();
   const { notes, list, fade, onListScroll } = useNotes(
@@ -486,7 +482,7 @@ const SummaryCards = ({
           </OrbPress>
         </div>
         <div {...stylex.props(styles.words)}>
-          <SummaryWords heard={heard} />
+          <SummaryWords />
         </div>
         <div {...stylex.props(styles.count)}>
           {clock ?? (
@@ -541,17 +537,13 @@ const isSaying = (
 ): boolean => loop.line === summary.line && loop.doing === "speaking";
 
 /** His summary, in the tray. */
-export const SpokenSummary = ({
-  heard,
-  ...changing
-}: { heard: ReactNode } & WhileChanging) => {
+export const SpokenSummary = (changing: WhileChanging) => {
   const loop = useLoop();
   const { summary } = loop;
   return summary === null ? null : (
     <SummaryCards
       {...changing}
       fromOffset={loop.from}
-      heard={heard}
       saying={isSaying(loop, summary)}
       summary={summary}
     />

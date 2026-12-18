@@ -16,7 +16,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { ground } from "./interview.stylex.ts";
+import { ground, layout } from "./interview.stylex.ts";
 import { Marked } from "./marked.tsx";
 import { useSmoothWords } from "./smooth-words.ts";
 import { lineRow } from "./transcript-looks.stylex.ts";
@@ -35,7 +35,7 @@ export interface Placed {
   place: number;
   /** It starts a turn: the one before was the other's, or there was none. */
   starts: boolean;
-  /** His line as far as he has said it, while he says it: not to be removed yet. */
+  /** A line still being spoken, unavailable for editing or removal. */
   saying?: boolean;
   /** One of his quick guide's lines: kept on this page only, not to be removed. */
   guide?: boolean;
@@ -108,7 +108,10 @@ const styles = stylex.create({
 
   chatHis: {
     display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr) auto",
+      [layout.compact]: "minmax(0, 1fr)",
+    },
     columnGap: space["3"],
     alignItems: "start",
   },
@@ -130,6 +133,7 @@ const styles = stylex.create({
   },
   // The bubble's tools, side by side, shown as the bin is: never squeezed by a long bubble, and
   // at its foot, where a long one ends, a little apart from it.
+  pending: { visibility: "hidden" },
   tools: {
     display: "inline-flex",
     alignItems: "center",
@@ -143,7 +147,7 @@ const styles = stylex.create({
     flexDirection: "column",
     alignItems: "flex-end",
     gap: space["1"],
-    paddingInlineStart: "15%",
+    paddingInlineStart: { default: "15%", [layout.compact]: 0 },
   },
   bubbleEditing: {
     width: "100%",
@@ -170,10 +174,10 @@ const styles = stylex.create({
   },
   chatTheirs: {
     display: "flex",
-    flexDirection: "row-reverse",
-    alignItems: "center",
+    flexDirection: { default: "row-reverse", [layout.compact]: "column" },
+    alignItems: { default: "center", [layout.compact]: "flex-end" },
     gap: space["2"],
-    paddingInlineStart: "15%",
+    paddingInlineStart: { default: "15%", [layout.compact]: 0 },
   },
   bubble: {
     minWidth: 0,
@@ -382,10 +386,12 @@ const LineEditor = ({
 
 /** A line of theirs, in a bubble at the end; under a resting pointer it can be put right or removed. */
 const TheirChatLine = ({
+  pending,
   line,
   onRemove,
   onEdit,
 }: {
+  pending: boolean;
   line: InterviewLine;
   onRemove: () => void;
   onEdit?: ((text: string) => void) | undefined;
@@ -423,7 +429,10 @@ const TheirChatLine = ({
           <Words extra={styles.bubble} line={line} />
         </BubbleContent>
       </Bubble>
-      <span {...stylex.props(styles.bin, styles.tools)}>
+      <span
+        inert={pending}
+        {...stylex.props(styles.bin, styles.tools, pending && styles.pending)}
+      >
         {onEdit === undefined ? null : (
           <Button
             aria-label={t`Edit your message: ${words}`}
@@ -493,6 +502,11 @@ export const ChatLine = ({
     );
   }
   return (
-    <TheirChatLine line={placed.line} onEdit={onEdit} onRemove={onRemove} />
+    <TheirChatLine
+      pending={placed.saying === true}
+      line={placed.line}
+      onEdit={onEdit}
+      onRemove={onRemove}
+    />
   );
 };

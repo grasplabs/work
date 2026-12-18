@@ -27,6 +27,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import type { StartAgent } from "./live.ts";
 import { piecesOf } from "./speech.ts";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
 
@@ -82,6 +83,8 @@ const pageModules = async () => {
     micProblem: mic.micProblem,
     InterviewPage: page.InterviewPage,
     useSaying: speech.useSaying,
+    setSound: speech.setSound,
+    stopSpeaking: speech.stopSpeaking,
     reachFakeInterview: testing.reachFakeInterview,
   };
 };
@@ -180,7 +183,28 @@ const order: string[] = [];
 /** The page's audio as the browser holds it: sound let through only once resumed. */
 const contexts: { state: string }[] = [];
 let resumes = 0;
+let playClips = false;
+const playing: EventTarget[] = [];
 class FakeAudioContext {
+  readonly currentTime = 0;
+
+  readonly decodeAudioData = vi
+    .fn<() => Promise<{ duration: number }>>()
+    .mockResolvedValue({ duration: 1 });
+
+  createBufferSource() {
+    const source = new EventTarget();
+    return Object.assign(source, {
+      connect: (to: object) => {
+        this.wired.push(to);
+      },
+      start: () => {
+        playing.push(source);
+      },
+      stop: vi.fn<() => void>(),
+    });
+  }
+
   state = "suspended";
   readonly destination = {};
   constructor() {
@@ -252,7 +276,9 @@ const core = () =>
         if (asked.text === bridge) {
           await bridgeComes?.promise;
         }
-        return new Response("{}", { status: 200 });
+        return new Response(
+          playClips ? '{"audio":"AA=="}\n{"words":[]}' : "{}"
+        );
       }
       throw new TypeError("Failed to fetch");
     }
@@ -395,6 +421,20 @@ const toReady = async (): Promise<void> => {
   );
 };
 
+const endClip = async () => {
+  const current = playing.shift();
+  if (!current) {
+    throw new Error("Missing speech clip");
+  }
+  await act(async () => {
+    current.dispatchEvent(new Event("ended"));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+
+const reply = () =>
+  document.querySelector('aside [data-line-from="person"] [data-align="end"]');
+
 describe("the voice as the interview starts", () => {
   beforeEach(async () => {
     vi.resetModules();
@@ -416,6 +456,8 @@ describe("the voice as the interview starts", () => {
     root = undefined;
     m.releaseInterview();
     m.leaveInterview();
+    playClips = false;
+    playing.length = 0;
     spoken.length = 0;
     voiceAsked.length = 0;
     opened.length = 0;
@@ -524,6 +566,145 @@ describe("the voice as the interview starts", () => {
       wholeType: false,
       openingSentences: true,
       typeSentences: true,
+    });
+  });
+
+  it("offers the orb only when the last sentence finishes playing", async () => {
+    // With no controls measured in this window only the final step plays.
+    playClips = true;
+    await atTheStart();
+    act(() => {
+      button("Let’s begin")?.click();
+    });
+    await after(1000);
+    expect(document.querySelector("h1[aria-live]")?.textContent).toBe(
+      "That’s it. No wrong answers."
+    );
+    await endClip();
+    await endClip();
+    // Even a slow final clip must not expose the button on a reading timer.
+    await after(30_000);
+    expect(button("I’m ready")).toBeUndefined();
+    await endClip();
+    expect(button("I’m ready")).toBeDefined();
+    expect(micAsks).toBe(0);
+  });
+
+  it("offers the orb when switching to typing during the final line", async () => {
+    playClips = true;
+    await atTheStart();
+    act(() => {
+      button("Let’s begin")?.click();
+    });
+    await after(1000);
+    expect(playing).toHaveLength(1);
+    act(() => {
+      button("Type instead")?.click();
+    });
+    await after(0);
+    expect(button("I’m ready")).toBeDefined();
+    expect(button("Transcript")?.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it.each(["type", "silent", "unavailable"])(
+    "offers the orb immediately without playback (%s)",
+    async (mode) => {
+      await atTheStart();
+      playClips = mode !== "unavailable";
+      // Leave one step before ready to choose how to answer.
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+        function measurePause(this: Element) {
+          return this.matches('[data-guide="pause"]')
+            ? new DOMRect(0, 0, 120, 120)
+            : new DOMRect();
+        }
+      );
+      act(() => {
+        button("Let’s begin")?.click();
+      });
+      await after(1000);
+      if (mode === "silent") {
+        m.setSound(false);
+      } else if (mode === "type") {
+        act(() => {
+          button("Type instead")?.click();
+        });
+      }
+      // Skip the pause explanation. Only the gap between steps elapses.
+      act(() => {
+        m.stopSpeaking();
+      });
+      playing.length = 0;
+      await after(500);
+      expect(document.querySelector("h1[aria-live]")?.textContent).toBe(
+        "That’s it. No wrong answers."
+      );
+      expect(button("I’m ready")).toBeDefined();
+      expect(playing).toHaveLength(0);
+    }
+  );
+
+  it("keeps a single live reply in the transcript as the agent corrects and saves it", async () => {
+    const { Conversation } = await import("@elevenlabs/client");
+    const sdk: { startSession: StartAgent } = Conversation;
+    const start = vi.spyOn(sdk, "startSession").mockResolvedValue({
+      sendContextualUpdate: vi.fn<() => void>(),
+      sendUserMessage: vi.fn<() => void>(),
+      sendUserActivity: vi.fn<() => void>(),
+      setMicMuted: vi.fn<() => void>(),
+      setVolume: vi.fn<() => void>(),
+      getOutputVolume: () => 0,
+      endSession: async () => {
+        await Promise.resolve();
+      },
+    });
+    await atTheStart(returning, { mic: "given" });
+    act(() => {
+      button("Let’s begin")?.click();
+    });
+    await vi.waitFor(async () => {
+      await after(100);
+      if (start.mock.calls.length === 0) {
+        throw new Error("Waiting for the agent");
+      }
+    });
+    const options = start.mock.calls[0]?.[0];
+    const hear = (text: string) => {
+      act(() => {
+        options?.onIncomingEvent?.({
+          type: "tentative_user_transcript",
+          tentative_user_transcription_event: { user_transcript: text },
+        });
+      });
+    };
+    hear("I check");
+    const bubble = reply();
+    expect(bubble?.textContent).toBe("I check");
+    hear("I check the invoice");
+    expect(bubble?.textContent).toBe("I check the invoice");
+    expect(
+      document.querySelector("[data-stephen-room]")?.parentElement?.textContent
+    ).not.toContain("I check");
+    act(() => {
+      const message = {
+        role: "user" as const,
+        source: "user" as const,
+        message: "I check the invoices.",
+        event_id: 1,
+      };
+      options?.onMessage?.(message);
+    });
+    await after(1000);
+    expect(reply()).toBe(bubble);
+    expect({
+      visible: bubble?.textContent,
+      saved: m.progressNow().lines.at(-1)?.text,
+      count: document.querySelectorAll('aside [data-line-from="person"]')
+        .length,
+    }).toStrictEqual({
+      visible: "I check the invoices.",
+      saved: "I check the invoices.",
+      count: 1,
     });
   });
 

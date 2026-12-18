@@ -71,15 +71,38 @@ describe(startLight, () => {
     );
     document.body.append(target);
 
-    const light = startLight(
-      canvas,
-      () => ({ mark: "rgb(0, 200, 150)", shade: "rgba(0, 0, 0, 0.4)" }),
-      false
-    );
+    target.style.borderTopLeftRadius = "12px";
+    target.style.borderTopRightRadius = "50%";
+    target.style.borderBottomRightRadius = "8px";
+    target.style.borderBottomLeftRadius = "4px";
+    const light = startLight(canvas, () => "rgba(0, 0, 0, 0.4)", false);
     light.aim(target);
     // Two seconds of frames: long enough for the dim and the cutout to settle.
     vi.advanceTimersByTime(2000);
+    expect(context.roundRect).toHaveBeenLastCalledWith(100, 100, 120, 32, [
+      { x: 12, y: 12 },
+      { x: 60, y: 16 },
+      { x: 8, y: 8 },
+      { x: 4, y: 4 },
+    ]);
+    // A pill at the same position changes the cutout without another aim.
+    target.style.borderTopLeftRadius = "9999px";
+    target.style.borderTopRightRadius = "9999px";
+    target.style.borderBottomRightRadius = "9999px";
+    target.style.borderBottomLeftRadius = "9999px";
+    vi.advanceTimersByTime(32);
     light.stop();
+    expect(context.roundRect).toHaveBeenLastCalledWith(
+      100,
+      100,
+      120,
+      32,
+      Array.from({ length: 4 }, () => ({ x: 9999, y: 9999 }))
+    );
+    // The scrim is the only rectangle painted, including during transitions.
+    expect(context.fillRect.mock.calls).toStrictEqual(
+      fills.map(() => [0, 0, 800, 600])
+    );
 
     const cutouts = fills.filter(
       ({ operation }) => operation === "destination-out"

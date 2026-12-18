@@ -44,7 +44,7 @@ import {
 
 // The live interview with the ElevenLabs agent (live.ts, `joinAgent`),
 // with the SDK's start faked: their words as our own ear hears them stand
-// over the box while they talk, the agent's words for their turn take
+// in the transcript while they talk, the agent's words for their turn take
 // their place, whatever our ear still hears of a turn taken up is dropped,
 // and what our ear heard that the agent never took up goes again. The
 // agent hanging up after his goodbye ends the interview; a drop does not.
@@ -310,7 +310,7 @@ const lineOf = (role: "agent" | "user", message: string) => ({
   event_id: 1,
 });
 
-/** What stands over the box for their turn `id`: the last segment told for it. */
+/** What stands in the transcript for their turn `id`: the last segment told for it. */
 const shown = (segments: LiveSegment[], id: string) =>
   segments.findLast((segment) => segment.id === id);
 
@@ -430,6 +430,8 @@ describe("the live interview with the ElevenLabs agent", () => {
     expect(shown(segments, "you-0")?.text).toBe("I handle the");
     guess("I handle the invoices");
     expect(shown(segments, "you-0")?.text).toBe("I handle the invoices");
+    options.onMessage?.(lineOf("user", "..."));
+    expect(shown(segments, "you-0")?.text).toBe("");
   });
 
   it("puts the agent's words for their turn in place of its guess, and starts the next turn afresh", async () => {

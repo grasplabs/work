@@ -27,6 +27,7 @@ import { useGuideSaid } from "./guide-said.ts";
 import { useInterviewer } from "./kept.ts";
 import { useLoop } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
+import { spokenLines } from "./progress.ts";
 import { ChatLine } from "./transcript-looks.tsx";
 import type { Placed } from "./transcript-looks.tsx";
 
@@ -104,6 +105,7 @@ const RemoveLine = ({
 const placedOf = (
   lines: InterviewLine[],
   saying: number | null,
+  replying: boolean,
   guided: number,
   typing: boolean
 ): Placed[] =>
@@ -111,7 +113,7 @@ const placedOf = (
     line,
     place,
     starts: place === 0 || lines[place - 1]?.from !== line.from,
-    saying: place === saying,
+    saying: place === saying || (replying && place === lines.length - 1),
     guide: place < guided,
     asks: typing && place === lines.length - 1 && line.from === "stephen",
   }));
@@ -195,6 +197,7 @@ const saidSoFar = (
 const Rows = ({
   lines,
   saying,
+  replying,
   guided,
   typing,
   onRemove,
@@ -202,6 +205,7 @@ const Rows = ({
 }: {
   lines: InterviewLine[];
   saying: number | null;
+  replying: boolean;
   /** How many lines at the top are his guide's: they can't be removed. */
   guided: number;
   typing: boolean;
@@ -209,12 +213,11 @@ const Rows = ({
   onEdit: (place: number, text: string) => void;
 }) => {
   const who = interviewerNames[useInterviewer()];
-  const placed = placedOf(lines, saying, guided, typing);
+  const placed = placedOf(lines, saying, replying, guided, typing);
   return placed.map((one) => (
     // The conversation only grows: a line's place is what it is, and core removes it by it.
     <MessageScrollerItem key={one.place} messageId={String(one.place)}>
       <div
-        // Whose it is, for what they just said to find its line here (heard.tsx).
         data-line-from={one.line.from}
         {...stylex.props(one.place > 0 && one.starts && styles.turn)}
       >
@@ -234,30 +237,27 @@ const Rows = ({
 };
 
 /** What the transcript shows: his guide first, then the conversation, as far as he has said it. */
-export const useShown = (lines: InterviewLine[]) => {
+const useShown = (lines: InterviewLine[]) => {
   const loop = useLoop();
   const guide = useGuideSaid();
   const said = saidSoFar(lines, loop);
+  // Preview the same merge that will be kept. The scroller and the bubble
+  // keep their identity when a tentative segment becomes a saved answer.
+  const visible =
+    loop.said === null
+      ? said.lines
+      : spokenLines(said.lines, { from: "person", text: loop.said });
   // His guide stands first, on this page only: the conversation's places start after it.
   const before = guide.lines.length;
   return {
     lines: [
       ...guide.lines.map((text): InterviewLine => ({ from: "stephen", text })),
-      ...said.lines,
+      ...visible,
     ],
     saying: sayingAt(said.saying, before, guide.saying),
+    replying: visible !== said.lines,
     guided: before,
   };
-};
-
-// The scroller exposes layout alone. Keep scroll gestures inside its log.
-const containScroll = (thread: HTMLDivElement | null) => {
-  const log = thread?.querySelector<HTMLElement>(
-    '[data-slot="message-scroller-viewport"]'
-  );
-  if (log) {
-    log.style.overscrollBehaviorY = "none";
-  }
 };
 
 export const Transcript = ({
@@ -285,7 +285,7 @@ export const Transcript = ({
     >
       {/* Nothing said yet: empty, as the first words are about to roll in (Ruben). */}
       {shown.lines.length === 0 ? null : (
-        <div ref={containScroll} {...stylex.props(styles.thread)}>
+        <div {...stylex.props(styles.thread)}>
           <MessageScrollerProvider autoScroll>
             <MessageScroller>
               <MessageScrollerViewport aria-label={t`Transcript`}>
@@ -299,6 +299,7 @@ export const Transcript = ({
                     onRemove={(place) => {
                       setRemoving(place - shown.guided);
                     }}
+                    replying={shown.replying}
                     saying={shown.saying}
                     typing={typing}
                   />

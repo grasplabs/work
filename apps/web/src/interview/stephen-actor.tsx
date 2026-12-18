@@ -1,3 +1,10 @@
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -80,6 +87,7 @@ export interface StephenTarget {
 
 export interface StephenActorProps {
   rating: number | undefined;
+  label?: string | undefined;
   onOpening: (active: boolean) => void;
   step: StephenStep;
   state: StephenState;
@@ -115,6 +123,45 @@ const styles = stylex.create({
     backgroundImage: `${contactShade}, ${groundShade}`,
   },
   orb: { width: "100%", height: "100%" },
+  body: {
+    transitionProperty: { default: "filter", [media.reducedMotion]: "none" },
+    transitionDuration: duration.ui,
+  },
+  blue: {
+    filter: { default: "hue-rotate(52deg)", [media.forcedColors]: "none" },
+  },
+  teal: {
+    filter: { default: "hue-rotate(27deg)", [media.forcedColors]: "none" },
+  },
+  // The actor is painted above the button. Keep its visible label in the
+  // same coordinate system as the sphere, including during hover and resize.
+  label: {
+    position: "absolute",
+    insetBlockStart: { default: "58%", [media.forcedColors]: "50%" },
+    insetInlineStart: "50%",
+    transform: "translate(-50%, -50%)",
+    boxSizing: "border-box",
+    width: "max-content",
+    maxWidth: { default: "57%", [media.forcedColors]: "44%" },
+    borderRadius: radius.full,
+    paddingInline: { default: "1em", [media.forcedColors]: 0 },
+    paddingBlock: "0.5em",
+    textAlign: "center",
+    textWrap: "balance",
+    fontFamily: font.sans,
+    fontWeight: font.weightMedium,
+    lineHeight: 1.2,
+    color: {
+      default: colors.primaryForegroundOnColor,
+      [media.forcedColors]: "ButtonText",
+    },
+    backgroundColor: {
+      default: colors.brandInk,
+      [media.forcedColors]: "transparent",
+    },
+  },
+  lettering: (size: number) => ({ fontSize: size * 0.068 }),
+
   film: {
     position: "absolute",
     insetBlockStart: 0,
@@ -158,6 +205,7 @@ interface Journey {
   id: string;
   pose: Pose;
   jump: Jump | null;
+  labelled: boolean;
   step: StephenStep;
 }
 
@@ -174,6 +222,17 @@ const perform = (time: number, frame: Frame, journey: Journey | null): Rig => {
   if (journey === null) {
     return orbPose(time, frame);
   }
+  // Look over the pill, keeping both eyes clear of even a two-line label.
+  if (journey.labelled) {
+    const rig = orbPose(time, {
+      ...frame,
+      lookX: 0,
+      lookY: 0,
+      yaw: 0.19,
+      pitch: -0.3,
+    });
+    return { ...rig, gesture: { ...rig.gesture, eye: 0.65 } };
+  }
   const { step, id, pose } = journey;
   const { excitement, lean } = pose;
   const { sleep, speak, beat, think, listen } = frame;
@@ -185,8 +244,9 @@ const perform = (time: number, frame: Frame, journey: Journey | null): Rig => {
     return { ...rig, gesture: { ...rig.gesture, smile: happy } };
   }
   // On his way he looks where the journey has him look, not at the pointer.
-  const lookX = mix(frame.lookX, pose.gazeX, pose.gaze);
-  const lookY = mix(frame.lookY, pose.gazeY, pose.gaze);
+  const sadness = Math.max(0, -happy);
+  const lookX = mix(frame.lookX, pose.gazeX, pose.gaze) * (1 - sadness);
+  const lookY = mix(frame.lookY, pose.gazeY, pose.gaze) * (1 - sadness);
   const waiting = step !== "talk" && step !== "thanks";
   const curious = waiting ? awake * (1 - excitement) : 0;
   // When the pointer is quiet, glance toward the language cards.
@@ -304,6 +364,7 @@ export const StephenActor = ({
   state,
   target,
   rating,
+  label,
   onOpening,
 }: StephenActorProps) => {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -445,7 +506,13 @@ export const StephenActor = ({
         void showGuide();
       }
       place(actor, shade, drawn, pose);
-      journey.current = { id: target.id, pose, jump: flight, step };
+      journey.current = {
+        id: target.id,
+        pose,
+        jump: flight,
+        step,
+        labelled: label !== undefined,
+      };
       if (flight !== null || reacting) {
         frame = requestAnimationFrame(draw);
       }
@@ -454,7 +521,7 @@ export const StephenActor = ({
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [target, drawn, reduced, step, onOpening, rating]);
+  }, [target, drawn, reduced, step, onOpening, rating, label]);
   return (
     <>
       <div
@@ -470,6 +537,9 @@ export const StephenActor = ({
         {...stylex.props(
           styles.part,
           styles.box(drawn),
+          styles.body,
+          rating === 1 && styles.blue,
+          rating === 2 && styles.teal,
           target === null && styles.unplaced
         )}
       >
@@ -478,7 +548,7 @@ export const StephenActor = ({
           levelOf={state === "speaking" ? hisLevelNow : undefined}
           live
           palette={stephensPalette}
-          redrawOn={rating ?? 3}
+          redrawOn={label === undefined ? (rating ?? 3) : 0}
           perform={(time, frame) => {
             const here = journey.current;
             const rig = perform(time, frame, here);
@@ -492,6 +562,11 @@ export const StephenActor = ({
           state={orbStates[state]}
           style={styles.orb}
         />
+        {label === undefined ? null : (
+          <span {...stylex.props(styles.label, styles.lettering(drawn))}>
+            {label}
+          </span>
+        )}
       </div>
       <canvas
         ref={canvas}

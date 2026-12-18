@@ -97,11 +97,18 @@ describe(Rating, () => {
   it("scrolls the reason box into view when opened, thanks non-empty feedback and moves focus to the confirmation", async () => {
     const scrollIntoView = vi.fn<Element["scrollIntoView"]>();
     Element.prototype.scrollIntoView = scrollIntoView;
-    renderRating({ value: 5 });
+    renderRating({});
 
     act(() => {
       button("5: Great").click();
     });
+    expect(document.activeElement?.textContent).toBe(
+      "Thanks for your feedback!"
+    );
+    expect(document.body.textContent).not.toContain("How was talking");
+    expect(
+      [...document.querySelectorAll("button")].map((item) => item.textContent)
+    ).toStrictEqual(["Send"]);
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
 
     const field = document.querySelector<HTMLTextAreaElement>("textarea");
@@ -124,14 +131,11 @@ describe(Rating, () => {
     const live = document.querySelector<HTMLElement>(
       "[aria-live='polite'][aria-atomic='true']"
     );
-    expect(live?.textContent).toContain("Thank you for telling me.");
-    expect(document.activeElement?.textContent).toContain(
-      "Thank you for telling me."
-    );
+    expect(document.activeElement).toBe(live);
   });
 
-  it("closes without thanking when sent empty and returns focus to the chosen rating", async () => {
-    renderRating({ value: 4 });
+  it("keeps the confirmation and focuses it after sending an empty comment", async () => {
+    renderRating({});
 
     act(() => {
       button("4: Good").click();
@@ -145,7 +149,9 @@ describe(Rating, () => {
     const live = document.querySelector<HTMLElement>(
       "[aria-live='polite'][aria-atomic='true']"
     );
-    expect(live?.textContent?.trim()).toBe("");
-    expect(document.activeElement).toBe(button("4: Good"));
+    expect(live?.textContent).toBe("Thanks for your feedback!");
+    expect(document.activeElement).toBe(live);
+    expect(document.querySelector("textarea")).toBeNull();
+    expect(document.querySelector("button")).toBeNull();
   });
 });

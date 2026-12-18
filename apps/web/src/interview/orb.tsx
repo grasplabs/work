@@ -1,11 +1,4 @@
-import {
-  colors,
-  duration,
-  font,
-  media,
-  radius,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, duration, media } from "@grasp-os/ui/lib/tokens.stylex";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
@@ -42,30 +35,10 @@ const styles = stylex.create({
       ":active": "scale(0.98)",
     },
   },
-  // What pressing him does, at his feet, in the system's own button colours.
-  words: {
-    position: "absolute",
-    insetBlockStart: "90%",
-    paddingBlock: space["2"],
-    paddingInline: space["5"],
-    borderRadius: radius.full,
-    backgroundColor: colors.primary,
-    color: colors.primaryForeground,
-    fontSize: font.textSm,
-    fontWeight: 500,
-    whiteSpace: "nowrap",
-    pointerEvents: "none",
-    transitionProperty: {
-      default: "opacity, transform",
-      [media.reducedMotion]: "opacity",
-    },
-    transitionDuration: duration.mark,
-  },
-  wordsGone: { opacity: 0, transform: "scale(0.7)" },
   // The press itself, over the whole orb: unseen but for the keyboard's ring.
   button: {
     position: "absolute",
-    inset: 0,
+    inset: "12%",
     padding: 0,
     borderWidth: 0,
     borderRadius: "50%",
@@ -75,22 +48,6 @@ const styles = stylex.create({
     outlineOffset: "6px",
   },
 });
-
-/** The press on him in words, at his feet, where it is what to do next; `gone` once pressed. */
-export const OrbWords = ({
-  gone = false,
-  children,
-}: {
-  gone?: boolean;
-  children: ReactNode;
-}) => (
-  <span
-    aria-hidden="true"
-    {...stylex.props(styles.words, gone && styles.wordsGone)}
-  >
-    {children}
-  </span>
-);
 
 /**
  * His orb, pressable when `onPress` is given (the owner's ask, 2026-11-28: press him to pause,
@@ -136,16 +93,19 @@ export const StephenOrb = ({
   step,
   asleep = false,
   doing: own,
+  label,
 }: {
   step: StephenStep;
   asleep?: boolean;
   doing?: StephenState;
+  label?: string | undefined;
 }) => {
   const loop = useLoop();
   return (
     <div {...stylex.props(styles.orb)}>
       <StephenSpot
         id={step}
+        label={label}
         state={asleep ? "paused" : (own ?? loop.doing)}
         step={step}
         style={styles.hero}

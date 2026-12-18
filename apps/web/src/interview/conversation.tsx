@@ -10,12 +10,11 @@ import { Actions, UnderTray, useShell } from "./band.tsx";
 import { Composer, SaveTrouble } from "./composer.tsx";
 import { Countdown } from "./countdown.tsx";
 import { Guide } from "./guide.tsx";
-import { Heard } from "./heard.tsx";
 import { keepNow, update, useProgress } from "./kept.ts";
 import { changeSummary, goOn, sendTyped, typingNow, useLoop } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
 import { micProblem, muteMic, useMicMuted } from "./mic.ts";
-import { OrbPress, OrbWords, StephenOrb } from "./orb.tsx";
+import { OrbPress, StephenOrb } from "./orb.tsx";
 import { withLineText, withoutLine } from "./progress.ts";
 import { useResearch } from "./research.tsx";
 import { SpokenSummary, SummaryAnswer } from "./summary.tsx";
@@ -89,27 +88,16 @@ const Asking = ({
       >
         <StephenOrb
           asleep={paused}
+          label={paused ? t`Continue` : undefined}
           step="talk"
           {...(opening ? { doing: "idle" as const } : {})}
         />
-        {/* Asleep, he is the one way on: it says so. */}
-        {paused ? <OrbWords>{t`Continue`}</OrbWords> : null}
       </OrbPress>
       <div aria-live="polite" {...stylex.props(visuallyHidden)}>
         {paused ? t`Paused` : atRest}
       </div>
     </>
   );
-};
-
-/** What they say as it is heard, until it is a line of the transcript. */
-const HeardNow = () => {
-  const { said } = useLoop();
-  // How many lines of theirs the transcript holds: one more, and what stands here goes there.
-  const sent = useProgress().lines.filter(
-    ({ from }) => from === "person"
-  ).length;
-  return <Heard sent={sent} text={said?.waiting === true ? said.text : ""} />;
 };
 
 /** The conversation can't go on: why, in the bar at the top, as every error here, never as his line, with a way to try again where that can help. */
@@ -282,7 +270,6 @@ export const Conversation = ({
           box={answerBox}
           // The minutes count from his first question, not while he shows them round.
           clock={guiding ? null : clock}
-          heard={paused ? null : <HeardNow />}
           lines={lines}
           lit={guiding && typing}
           onEdit={(at, text) => {
@@ -295,19 +282,16 @@ export const Conversation = ({
             update((now) => withoutLine(now, at));
             keepNow();
           }}
-          paused={paused}
           typing={typing}
         >
           {guiding ? (
-            <Guide onPause={onPause} typing={typing} />
+            <Guide onPause={onPause} />
           ) : (
             <Asking onPause={onPause} onResume={onResume} paused={paused} />
           )}
         </TalkRoom>
       ) : (
         <SpokenSummary
-          // What they say to change is seen being heard here too: the stage isn't there.
-          heard={changing ? <HeardNow /> : null}
           // And the conversation goes on: its minutes, and the press on him that pauses it.
           {...(changing ? { clock, onPause } : {})}
         />

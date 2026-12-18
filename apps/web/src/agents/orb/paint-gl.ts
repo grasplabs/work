@@ -80,6 +80,7 @@ void main(){
     float exposure=sat((eye.z-.48)*5.)*b.w*(1.-seam);
     float side=sign(eye.x);
     vec2 u=eye.xy-vec2(side*skin.z,.047+face.y);
+    u.y+=side*u.x*face.w;
     float a=lens[id].x,h=lens[id].y*(1.-side*face.z);
     float r=min(a,h);
     vec2 ext=vec2(a,h)-r;
@@ -209,7 +210,7 @@ export const orbGpu = (layer: HTMLCanvasElement): GpuPaint | undefined => {
       shadow ? preset.shadow * 0.0037 : 0,
       preset.finish
     );
-    gl.uniform4f(u.face, fx.bend, fx.shift, fx.asym, 0);
+    gl.uniform4f(u.face, fx.bend, fx.shift, fx.asym, fx.droop);
     gl.uniform3f(u.ink, ink[0] / 255, ink[1] / 255, ink[2] / 255);
     for (const [i, b] of shown.entries()) {
       const j = i * 4;

@@ -505,6 +505,8 @@ interface Piece {
  * that no more will.
  */
 interface Line {
+  /** Finish immediately instead of pacing a silent reading when audio is unavailable. */
+  skipSilent: boolean;
   text: string;
   voicing: Voicing;
   pieces: Piece[];
@@ -744,6 +746,10 @@ const playHeard = (
       }
     })();
     if (own.audio === null) {
+      if (said.skipSilent) {
+        finish(id);
+        return;
+      }
       // This piece could not be had: its words light up at the pace of speech, and the next follows.
       void (async () => {
         await wait(own.length + 150);
@@ -764,7 +770,7 @@ const playHeard = (
         // Its sound broke off before the end: the words it didn't say
         // still light up at the pace of speech before the next begins.
         const left = own.length - (performance.now() - startedAt);
-        if (!(await own.whole) && left > 0) {
+        if (!said.skipSilent && !(await own.whole) && left > 0) {
           await wait(left);
         }
         if (id === lineId) {
@@ -837,6 +843,10 @@ const play = async (id: number, said: Line): Promise<void> => {
   }
   const made = audio();
   if (!heard || made === null || analyser === null) {
+    if (said.skipSilent) {
+      finish(id);
+      return;
+    }
     readSilently(id, said, performance.now());
     return;
   }
@@ -877,9 +887,13 @@ export interface Saying {
 export const sayInPieces = (
   first: string,
   voicing: Voicing,
-  { done = false }: { done?: boolean } = {}
+  {
+    done = false,
+    skipSilent = false,
+  }: { done?: boolean; skipSilent?: boolean } = {}
 ): Saying => {
   const said: Line = {
+    skipSilent,
     text: first,
     voicing,
     pieces: piecesOf(first),
@@ -925,6 +939,7 @@ export const sayInPieces = (
  */
 export const say = async (text: string, voicing: Voicing): Promise<void> => {
   await start({
+    skipSilent: false,
     text,
     voicing,
     pieces: text.trim() === "" ? [] : [{ text, from: 0 }],

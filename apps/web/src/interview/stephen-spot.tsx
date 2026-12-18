@@ -10,6 +10,7 @@ import type { StephenState, StephenStep } from "./stephen-actor.tsx";
 /** A place on the page, as the stage hears of it. */
 export interface Spot {
   rating: number | undefined;
+  label?: string | undefined;
   id: string;
   step: StephenStep;
   state: StephenState;
@@ -38,6 +39,7 @@ export const StephenSpot = ({
   step,
   state = "idle",
   rating,
+  label,
   here = true,
   fallback = false,
   style,
@@ -47,6 +49,7 @@ export const StephenSpot = ({
   step: StephenStep;
   state?: StephenState;
   rating?: number | undefined;
+  label?: string | undefined;
   /** Whether this is the place he is at, where a step has more than one. */
   here?: boolean;
   /** Only while no other place is on the page. */
@@ -61,7 +64,7 @@ export const StephenSpot = ({
     if (mark === null || element === null || !here) {
       return undefined;
     }
-    const spot: Spot = { id, step, state, rating, fallback, element };
+    const spot: Spot = { id, step, state, rating, fallback, element, label };
     // A place in a part of the page that isn't shown (the transcript took the stage's room on a
     // narrow window) is none: he goes to the next one, and comes back with it.
     let shown = false;
@@ -80,7 +83,7 @@ export const StephenSpot = ({
         mark({ spot, on: false });
       }
     };
-  }, [mark, here, id, step, state, rating, fallback]);
+  }, [mark, here, id, step, state, rating, fallback, label]);
   return (
     <span aria-hidden="true" ref={box} {...stylex.props(styles.spot, style)} />
   );

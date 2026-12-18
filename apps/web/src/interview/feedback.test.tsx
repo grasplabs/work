@@ -590,7 +590,8 @@ describe("their words with the rating, at the end of the interview", () => {
       () =>
         document
           .querySelector("main [aria-live='polite'][aria-atomic='true']")
-          ?.textContent?.includes("Thank you for telling me.") === true,
+          ?.textContent?.includes("Thanks for your feedback!") === true &&
+        sendButton() === undefined,
       "his thanks in the card"
     );
 

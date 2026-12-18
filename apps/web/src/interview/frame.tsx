@@ -193,7 +193,6 @@ const styles = stylex.create({
     gap: space["2"],
     minHeight: 0,
   },
-  // Over the blocks, so what they say stands over the block above it (heard.tsx).
   band: {
     position: "relative",
     zIndex: 1,

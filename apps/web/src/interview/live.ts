@@ -437,7 +437,7 @@ export const joinAgent = async (
    * agent they are talking, so it waits for them (loop.ts `overhearLive`).
    */
   let tentative = "";
-  /** Their turn's words so far, over the box, as the agent hears them. */
+  /** Their live transcript as the agent hears it. */
   const showOverheard = (): void => {
     on.segment({
       id: `you-${theirs}`,
@@ -499,6 +499,16 @@ export const joinAgent = async (
     }
     ending ??= "stopped";
     endNotThem?.();
+  };
+  const quietTurn = (): void => {
+    if (tentative !== "") {
+      takeUpOverheard();
+      showOverheard();
+    }
+    quietTurns += 1;
+    if (quietTurns >= quietTurnsMost) {
+      stopQuiet();
+    }
   };
   const endAs = (how: "notThem" | "stopped"): void => {
     if (how === "stopped") {
@@ -688,11 +698,7 @@ export const joinAgent = async (
         }
         if (role === "user") {
           if (isQuiet(message)) {
-            // Nothing said: no line of theirs, and after a few, it stops for now.
-            quietTurns += 1;
-            if (quietTurns >= quietTurnsMost) {
-              stopQuiet();
-            }
+            quietTurn();
             return;
           }
           heardThem();

@@ -1,12 +1,7 @@
 import type { Interviewer } from "@grasp-os/shared/onboarding";
-import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  duration,
-  media,
-  radius,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { colors, duration, media } from "@grasp-os/ui/lib/tokens.stylex";
+import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { use, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -28,6 +23,7 @@ import {
   progressNow,
   update,
   useInterviewer,
+  useProgress,
 } from "./kept.ts";
 import { warmAgent } from "./live.ts";
 import {
@@ -37,7 +33,7 @@ import {
   warmConversation,
 } from "./loop.ts";
 import { hangUp, reachMic } from "./mic.ts";
-import { OrbWords, StephenOrb } from "./orb.tsx";
+import { StephenOrb } from "./orb.tsx";
 import { primeRecording } from "./research-audio.ts";
 import {
   prepare,
@@ -86,8 +82,7 @@ const targetOf: Record<Spot, string> = {
 /**
  * The press on his orb, "I'm ready", that ends the guide: the conversation
  * starts on it, never by itself (Ruben: the orb is the button; press it and
- * off we go). Made afresh as each walk starts; pressed while he still says
- * his last line, it cuts that short.
+ * off we go). Made afresh as each walk starts.
  */
 let ready = Promise.withResolvers<boolean>();
 const pressReady = (): void => {
@@ -105,11 +100,6 @@ const pressReady = (): void => {
   stopSpeaking();
   ready.resolve(true);
 };
-
-/** From this wide the transcript stands beside the stage (matches talk-room.tsx). */
-const beside = "@media (min-width: 64rem)";
-/** Too low for the two under each other: side by side already where there is any width. */
-const low = "@container interview (max-height: 47.5rem)";
 
 const styles = stylex.create({
   // The spotlight over the whole window: seen, never pressed, never read out.
@@ -142,7 +132,8 @@ const styles = stylex.create({
   // The press itself: the whole orb, round, unseen but for the keyboard's ring.
   orbPress: {
     position: "absolute",
-    inset: 0,
+    // The sphere fills 69% of its box. Leave room for his breath and focus ring.
+    inset: "12%",
     padding: 0,
     borderWidth: 0,
     borderRadius: "50%",
@@ -151,8 +142,6 @@ const styles = stylex.create({
     outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
     outlineOffset: "6px",
   },
-  // Offered, the press takes in the words at his feet.
-  orbPressWorded: { insetBlockEnd: "-2rem", borderRadius: radius["2xl"] },
   // His breath while he waits to be pressed, on a box of its own, so the pointer's touch still shows.
   orbBreath: {
     display: "grid",
@@ -184,124 +173,7 @@ const styles = stylex.create({
     animationIterationCount: 1,
     animationTimingFunction: duration.ease,
   },
-  // A second ring, a beat after the first and further out: the "boom" of it.
-  orbRingLater: {
-    animationDelay: "50ms",
-    animationDuration: duration.ui,
-    animationFillMode: "backwards",
-  },
-  // The ring that leaves him as it is pressed, in his mint pixels, and fades as it goes out.
-  orbRing: {
-    position: "absolute",
-    inset: 0,
-    borderRadius: "50%",
-    borderWidth: "3px",
-    borderStyle: "dotted",
-    borderColor: colors.mint,
-    pointerEvents: "none",
-    opacity: 0,
-    animationName: {
-      default: stylex.keyframes({
-        "0%": { opacity: 1, transform: "scale(0.96)" },
-        "100%": { opacity: 0, transform: "scale(1.45)" },
-      }),
-      [media.reducedMotion]: "none",
-    },
-    animationDuration: duration.ui,
-    animationIterationCount: 1,
-    animationTimingFunction: duration.ease,
-  },
-  // Where the light's colours are read from, as they stand in light or dark: the outline in the
-  // system's mint, and the rest of the window dimmed with its shade behind a dialog.
-  paint: {
-    display: "none",
-    color: colors.mint,
-    backgroundColor: colors.dialogScrim,
-  },
-  hint: {
-    position: "absolute",
-    // Leave room for the microphone tooltip if the pointer lands on it.
-    insetBlockEnd: { default: space["10"], [low]: space["2"] },
-    pointerEvents: "none",
-    insetInline: space["3"],
-    zIndex: 4,
-    width: "fit-content",
-    marginInline: "auto",
-    paddingInline: space["4"],
-    paddingBlock: space["2"],
-    backgroundColor: colors.background,
-    color: colors.foreground,
-    borderRadius: radius.xl,
-    textAlign: "center",
-    textWrap: "balance",
-    fontSize: "14px",
-    fontWeight: 500,
-    lineHeight: "20px",
-  },
-  // While typing on a stacked phone, TalkRoom's Asked already prints the guide
-  // line right under Stephen. Keep the h1 for screen readers without printing
-  // a second pill over it.
-  hintHiddenStacked: {
-    width: {
-      default: 1,
-      [beside]: "fit-content",
-      [low]: { default: 1, [media.sm]: "fit-content" },
-    },
-    height: {
-      default: 1,
-      [beside]: "auto",
-      [low]: { default: 1, [media.sm]: "auto" },
-    },
-    paddingInline: {
-      default: 0,
-      [beside]: space["4"],
-      [low]: { default: 0, [media.sm]: space["4"] },
-    },
-    paddingBlock: {
-      default: 0,
-      [beside]: space["2"],
-      [low]: { default: 0, [media.sm]: space["2"] },
-    },
-    overflow: {
-      default: "hidden",
-      [beside]: "visible",
-      [low]: { default: "hidden", [media.sm]: "visible" },
-    },
-    clipPath: {
-      default: "inset(50%)",
-      [beside]: "none",
-      [low]: { default: "inset(50%)", [media.sm]: "none" },
-    },
-    whiteSpace: {
-      default: "nowrap",
-      [beside]: "normal",
-      [low]: { default: "nowrap", [media.sm]: "normal" },
-    },
-  },
-  // Progress dots fit below the hint only on a full-height desktop stage.
-  steps: {
-    position: "absolute",
-    insetBlockEnd: space["3"],
-    insetInline: 0,
-    display: {
-      default: "none",
-      "@media (min-width: 64rem)": "flex",
-      "@container interview (max-height: 47.5rem)": "none",
-    },
-    justifyContent: "center",
-    gap: "6px",
-  },
-  step: {
-    width: "6px",
-    height: "6px",
-    backgroundColor: colors.border,
-    transitionProperty: {
-      default: "background-color",
-      [media.reducedMotion]: "none",
-    },
-    transitionDuration: duration.open,
-  },
-  stepOn: { backgroundColor: colors.mint },
+  paint: { display: "none", backgroundColor: colors.dialogScrim },
 });
 
 // ---- Once ----------------------------------------------------------------------------------
@@ -443,7 +315,7 @@ const targetOn = (spot: Spot): Element | null => {
   for (const element of document.querySelectorAll(targetOf[spot])) {
     const rect = element.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
-      return element;
+      return element.querySelector(":scope > button") ?? element;
     }
   }
   return null;
@@ -504,7 +376,7 @@ interface Held {
   /** Tells which step it is on now. */
   onMoved: (at: number) => void;
   speaker: Interviewer;
-  setAt: (at: number) => void;
+  setReadyToOffer: (ready: boolean) => void;
 }
 
 /**
@@ -519,7 +391,7 @@ const Walk = ({
   atNow,
   onMoved,
   speaker,
-  setAt,
+  setReadyToOffer,
 }: Held) => {
   useEffect(() => {
     const drawn = canvas.current;
@@ -532,13 +404,10 @@ const Walk = ({
     const { signal } = stopper;
     const light = startLight(
       drawn,
-      () => {
-        if (paint.current === null) {
-          return { mark: "", shade: "" };
-        }
-        const { color, backgroundColor } = getComputedStyle(paint.current);
-        return { mark: color, shade: backgroundColor };
-      },
+      () =>
+        paint.current === null
+          ? ""
+          : getComputedStyle(paint.current).backgroundColor,
       isStill()
     );
     const voicing = guideVoicing(speaker);
@@ -548,6 +417,7 @@ const Walk = ({
       // What he said of other words goes; what he said of these stays, back from a pause.
       guideStarts(spots.map((spot) => wordsNow.current[spot].spoken));
       ready = Promise.withResolvers<boolean>();
+      setReadyToOffer(false);
       for (let place = atNow.current; place < spots.length; place += 1) {
         const spot = spots[place] ?? "ready";
         let target = targetOn(spot);
@@ -555,7 +425,7 @@ const Walk = ({
           continue;
         }
         onMoved(place);
-        setAt(place);
+
         if (spot === "answer" || spot === "ready") {
           // His welcome lights nothing: the spotlight starts at typing instead, the first
           // control he names (the owner's test, 2026-12-05). His orb is what to press at the
@@ -569,41 +439,39 @@ const Walk = ({
         }
         // Into the transcript as he says it.
         guideSays(place, spoken);
-        // Said a sentence at a time, each its own clip, the first heard as soon as it is ready; or as
-        // long as it may take at most: a voice that never ends never holds the walk.
-        const said = Promise.race([
-          sayInPieces(spoken, voicing, { done: true }).over,
-          pause(longestMs(spoken), signal),
-        ]);
-        // The control he tells about lights up where it is: nothing travels to it.
         light.aim(target);
-        // Without sound it is read, not heard: longer than it takes to say, so the words and the
-        // control lit can both be taken in (steps went by too fast to read, 2026-11-29).
-        const reading = soundIsOn()
-          ? 0
-          : readingSeconds(spoken) * readMoreShare * 1000;
+        // Only actual playback holds the final button. The other steps leave
+        // time to read, including when a clip couldn't be played.
+        const last = spot === "ready";
+        const silent = !soundIsOn() || progressNow().mode === "type";
+        const said =
+          last && silent
+            ? Promise.resolve()
+            : sayInPieces(spoken, voicing, { done: true, skipSilent: last })
+                .over;
         const ended = async (): Promise<void> => {
+          if (last) {
+            await said;
+            return;
+          }
+          const reading = soundIsOn()
+            ? 0
+            : readingSeconds(spoken) * readMoreShare * 1000;
           await Promise.all([
-            said,
-            pause(restMs, signal),
-            pause(reading, signal),
+            Promise.race([said, pause(longestMs(spoken), signal)]),
+            pause(Math.max(restMs, reading), signal),
           ]);
           await pause(apartMs, signal);
         };
         // oxlint-disable-next-line no-await-in-loop -- one step after the other, as he says them
-        await orGone(
-          spot === "ready" ? Promise.race([ended(), ready.promise]) : ended(),
-          signal
-        );
+        await orGone(ended(), signal);
         if (signal.aborted) {
           return;
         }
         guideDone(place);
       }
-      // His orb waits to be pressed. Pressed, it answers ("boom": a swell, a ring of his mint)
-      // and he says his one line, "Great, let's get started", in the transcript too; only then
-      // does the conversation take over, so it never jumps straight into the first question
-      // (Ruben: it should feel enthusiastic, then genuine).
+      // Only a press starts the conversation, after the last clip ends.
+      setReadyToOffer(true);
       await orGone(ready.promise, signal);
       if (signal.aborted) {
         return;
@@ -641,14 +509,23 @@ const Walk = ({
       forgetWarmConversation();
       hangUp();
     };
-  }, [canvas, paint, wordsNow, atNow, onMoved, speaker, setAt, bridgeNow]);
+  }, [
+    canvas,
+    paint,
+    wordsNow,
+    atNow,
+    onMoved,
+    speaker,
+    setReadyToOffer,
+    bridgeNow,
+  ]);
   return null;
 };
 
 /**
  * His orb, one all along, so it never starts over as it becomes the button: at the last step
  * (`offered`) it breathes, says "I'm ready" on its middle and takes a press anywhere on it;
- * pressed, it swells and back, a ring of his mint leaves it, and its words go.
+ * pressed, it swells and back, and its words go.
  */
 export const ReadyOrb = ({
   offered,
@@ -665,19 +542,25 @@ export const ReadyOrb = ({
   onPause?: (() => void) | undefined;
 }) => {
   const { t } = useLingui();
+  const reduced = useReducedMotion();
+  const label = t`I’m ready`;
   return (
     <div
       // The guide's light finds him here as it tells that pressing him pauses.
       data-guide="pause"
       {...stylex.props(
         styles.orbHolder,
-        (offered || onPause !== undefined) && styles.orbOffered,
+        !reduced &&
+          !pressed &&
+          (offered || onPause !== undefined) &&
+          styles.orbOffered,
         pressed && styles.orbGo
       )}
     >
       <span {...stylex.props(offered && !pressed && styles.orbBreath)}>
         <StephenOrb
           doing={!speaking && !pressed ? "idle" : "speaking"}
+          label={offered && !pressed ? label : undefined}
           step="guide"
         />
       </span>
@@ -690,45 +573,23 @@ export const ReadyOrb = ({
         />
       ) : null}
       {offered ? (
-        <>
-          <OrbWords gone={pressed}>{t`I’m ready`}</OrbWords>
-          {pressed ? (
-            <>
-              <span aria-hidden="true" {...stylex.props(styles.orbRing)} />
-              <span
-                aria-hidden="true"
-                {...stylex.props(styles.orbRing, styles.orbRingLater)}
-              />
-            </>
-          ) : null}
-          <button
-            aria-label={t`I’m ready`}
-            data-guide="ready"
-            disabled={pressed}
-            onClick={onPress}
-            type="button"
-            {...stylex.props(styles.orbPress, styles.orbPressWorded)}
-          />
-        </>
+        <button
+          aria-label={label}
+          data-guide="ready"
+          disabled={pressed}
+          onClick={onPress}
+          type="button"
+          {...stylex.props(styles.orbPress)}
+        />
       ) : null}
     </div>
   );
 };
 
 /**
- * The guide, on the stage in the questions' place, with his orb and the
- * outline over the window. It plays by itself and, once through, starts
- * the conversation.
+ * The guide waits for a press after Stephen finishes the introduction.
  */
-export const Guide = ({
-  onPause,
-  typing = false,
-}: {
-  /** They press his orb before the last step: it pauses, as it does in the conversation. */
-  onPause?: (() => void) | undefined;
-  /** Typing mode: on stacked phone viewports TalkRoom's Asked already shows the line. */
-  typing?: boolean;
-}) => {
+export const Guide = ({ onPause }: { onPause?: (() => void) | undefined }) => {
   const { t, i18n } = useLingui();
   const opening = use(RoomOpening);
   const words = useGuideWords(loopFirstName(), loopCompany());
@@ -758,7 +619,14 @@ export const Guide = ({
   // His orb pressed as "I'm ready": it answers, then the conversation takes over.
   const [pressed, setPressed] = useState(false);
   const spot = spots[at] ?? "ready";
-  const offered = spot === "ready";
+  const [readyToOffer, setReadyToOffer] = useState(false);
+  const { mode } = useProgress();
+  useEffect(() => {
+    // Switching to typing during the last clip skips its remaining audio.
+    if (mode === "type" && spot === "ready" && !readyToOffer) {
+      stopSpeaking();
+    }
+  }, [mode, spot, readyToOffer]);
   const step = at + 1;
   const total = spots.length;
   return (
@@ -770,12 +638,13 @@ export const Guide = ({
           bridgeNow={bridgeNow}
           canvas={canvas}
           onMoved={(place) => {
+            setAt(place);
             atNow.current = place;
             reachedThisVisit = place;
           }}
           key={i18n.locale}
           paint={paint}
-          setAt={setAt}
+          setReadyToOffer={setReadyToOffer}
           speaker={speaker}
           wordsNow={wordsNow}
         />
@@ -785,7 +654,7 @@ export const Guide = ({
       {/* His orb in the middle, as in the conversation after it: what he says is in the transcript.
           At the last step it is the button itself: press him, and off he goes. */}
       <ReadyOrb
-        offered={offered}
+        offered={!opening && readyToOffer}
         onPause={onPause}
         onPress={() => {
           setPressed(true);
@@ -799,23 +668,7 @@ export const Guide = ({
           <span {...stylex.props(visuallyHidden)}>
             {t`Step ${step} of ${total}`}
           </span>
-          <div aria-hidden="true" {...stylex.props(styles.steps)}>
-            {spots.map((each, place) => (
-              <span
-                key={each}
-                {...stylex.props(styles.step, place === at && styles.stepOn)}
-              />
-            ))}
-          </div>
-          <h1
-            aria-live="polite"
-            key={spot}
-            {...stylex.props(
-              offered
-                ? visuallyHidden
-                : [styles.hint, fadeIn, typing && styles.hintHiddenStacked]
-            )}
-          >
+          <h1 aria-live="polite" key={spot} {...stylex.props(visuallyHidden)}>
             {words[spot].shown}
           </h1>
         </>

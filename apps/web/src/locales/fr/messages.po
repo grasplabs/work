@@ -9662,10 +9662,6 @@ msgstr "Tous les jours ouvrés"
 msgid "Every weekday at {time}"
 msgstr "Tous les jours ouvrés à {time}"
 
-#: src/interview/rating.tsx
-msgid "Every word helps {who} get better at this."
-msgstr "Chaque mot aide {who} à progresser."
-
 #: src/brain/interview-rows.ts
 #: src/brain/memory-share.tsx
 #: src/brain/sources-page.tsx
@@ -23609,10 +23605,6 @@ msgctxt "what a workflow input takes"
 msgid "Text, optional"
 msgstr "Texte, facultatif"
 
-#: src/interview/rating.tsx
-msgid "Thank you for telling me."
-msgstr "Merci de me l’avoir dit."
-
 #: src/interview/page.tsx
 msgid "Thank you for your time."
 msgstr "Merci pour votre temps."
@@ -23628,6 +23620,10 @@ msgstr "Merci pour ce document. Je le lirai avant de parler à qui que ce soit."
 #: src/onboarding/documents-step.tsx
 msgid "Thanks for the documents. I’ll review them before talking to anyone."
 msgstr "Merci pour ces documents. Je les lirai avant de parler à qui que ce soit."
+
+#: src/interview/rating.tsx
+msgid "Thanks for your feedback!"
+msgstr "Merci pour votre retour !"
 
 #: src/onboarding/team-step.tsx
 msgid "Thanks in advance for thinking along!"

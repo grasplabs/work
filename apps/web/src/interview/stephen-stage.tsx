@@ -123,6 +123,7 @@ const Stage = ({ children }: { children: ReactNode }) => {
           <StephenActor
             onOpening={setOpening}
             rating={at?.rating}
+            label={at?.label}
             state={at?.state ?? "idle"}
             step={at?.step ?? "opening"}
             target={target}

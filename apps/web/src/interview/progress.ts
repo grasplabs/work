@@ -165,13 +165,12 @@ export const withLine = (
 /** How long a line has to be for a repeat of it straight after itself to stand once: never a short "Yes." */
 const repeatMin = 12;
 
-export const withSpoken = (
-  progress: InterviewProgress,
+export const spokenLines = (
+  lines: InterviewLine[],
   line: InterviewLine,
-  /** A line of its own, whoever spoke last: his first in a new conversation, never glued to his goodbye in the one before. */
   apart = false
-): InterviewProgress => {
-  const last = progress.lines.at(-1);
+): InterviewLine[] => {
+  const last = lines.at(-1);
   const said = line.text.trim();
   // The same line again right after itself ("Welcome back. Ready to continue?" after each pause,
   // a goodbye said twice): it stands once (Ruben: not five times over).
@@ -182,7 +181,7 @@ export const withSpoken = (
     said.length >= repeatMin &&
     last.text.trim().endsWith(said)
   ) {
-    return progress;
+    return lines;
   }
   const joined = `${last?.text ?? ""} ${line.text}`.trim();
   if (
@@ -194,14 +193,19 @@ export const withSpoken = (
     last.typed === true ||
     last.file !== undefined
   ) {
-    return withLine(progress, line);
+    return lines.length >= interviewLimits.lines ? lines : [...lines, line];
   }
-  return {
-    ...progress,
-    lines: progress.lines.map((each, at) =>
-      at === progress.lines.length - 1 ? { ...each, text: joined } : each
-    ),
-  };
+  return [...lines.slice(0, -1), { ...last, text: joined }];
+};
+
+export const withSpoken = (
+  progress: InterviewProgress,
+  line: InterviewLine,
+  /** His first line after returning stands apart from his earlier goodbye. */
+  apart = false
+): InterviewProgress => {
+  const lines = spokenLines(progress.lines, line, apart);
+  return lines === progress.lines ? progress : { ...progress, lines };
 };
 
 /**

@@ -6,7 +6,7 @@ import { markedPieces } from "./progress.ts";
 
 // What Stephen marked in what someone said: underlined in the colour of
 // what is agreed, each mark saying what it is when pointed at. In their
-// words over the box and in the transcript.
+// words in the transcript.
 
 const styles = stylex.create({
   mark: {

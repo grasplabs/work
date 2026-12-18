@@ -5,7 +5,7 @@ import {
 import type { CheckInPart } from "@grasp-os/shared/interview-check-in";
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
-import type { FactTag, VoiceTag } from "@grasp-os/shared/interview-turn";
+import type { VoiceTag } from "@grasp-os/shared/interview-turn";
 import type { VoiceLine } from "@grasp-os/shared/interview-voice";
 import { useSyncExternalStore } from "react";
 
@@ -73,8 +73,8 @@ import type { LoopWords } from "./words.ts";
 // The interview as it runs. It is one live conversation with Grasp's
 // ElevenLabs agent (live.ts): ElevenLabs hears them and Stephen answers
 // and speaks there, so he answers at once and they can talk over him.
-// Their words show over the box as they are heard, and go into the
-// transcript as each stretch is settled. Whoever can't or won't talk
+// Their words show in the transcript as they are heard, and are kept
+// as each stretch is settled. Whoever can't or won't talk
 // types to the same agent, in a conversation without sound: his answers
 // come as text, and stand on the stage to be read. The agent writes down
 // what was said as it talks, through the page's `note` tool (live.ts):
@@ -114,8 +114,8 @@ export interface LoopState {
   saying: number;
   /** How much of the line was said before, and stands lit at once. */
   from: number;
-  /** What they said since his last line, for the bubble over the box. */
-  said: Said | null;
+  /** Their pending reply in the transcript, until it is kept. */
+  said: string | null;
   /** They are talking right now. */
   talking: boolean;
   /** The sign beside him: what he is doing, or the little he feels. */
@@ -163,13 +163,6 @@ export interface LoopEvent {
 
 /** The name of the event on `window` that tells each `LoopEvent`. */
 export const loopEventName = "grasp:interview-loop";
-
-/** What they said, with what Stephen marked in it, and whether it is still on its way. */
-export interface Said {
-  text: string;
-  marks: { quote: string; tag: FactTag }[];
-  waiting: boolean;
-}
 
 /** How long the pen shows beside him once he wrote something down. */
 const penMs = 1400;
@@ -576,15 +569,15 @@ let leaving: Promise<void> = Promise.resolve();
 let unsent: string[] = [];
 /** Our own ear beside the session, for their words as they talk (`overhearLive`). */
 let liveEar: Ear | null = null;
-/** Their stretches still being heard, by ID: the words over the box. */
+/** Their stretches still being heard, by ID: the live words in the transcript. */
 const liveHeard = new Map<string, string>();
 /** What they typed before the conversation began (in the guide): said to him after his first line. */
 let early: string[] = [];
 
-/** What they typed in the guide stands over the box until it goes to him (it vanished, 2026-11-28). */
+/** What they typed in the guide stands in the transcript until it goes to him (it vanished, 2026-11-28). */
 const showEarly = (): void => {
   if (early.length > 0) {
-    set({ said: { text: early.join(" "), marks: [], waiting: true } });
+    set({ said: early.join("\n") });
   }
 };
 
@@ -625,13 +618,13 @@ const unannouncedSummaryChars = 300;
 let liveMuting: (() => void) | null = null;
 /** Keeps the level of their voice for the hill in the box, while in a session. */
 let liveLevel: (() => void) | null = null;
-/** Their sentences just said: they rest over the box a moment before they go to the transcript. */
+/** Their sentences just said: kept together once the turn settles. */
 let liveResting: string[] = [];
 let liveRest: number | undefined;
 /** Bumped as a session is joined or left: what comes of an older one counts for nothing. */
 let liveCount = 0;
 
-/** How long a sentence of theirs rests over the box once said, in ms. */
+/** How long a sentence of theirs waits before it is kept, in ms. */
 const restMs = 900;
 /**
  * How fast his words come on the stage while he speaks in a session, in
@@ -835,16 +828,16 @@ const notedLive = (noted: unknown, said: readonly VoiceLine[]): string => {
   }
   return toldBack(added, turn.changes.length, leftOut);
 };
-/** Their words over the box: every stretch of theirs still being heard. */
+/** Their pending words: every stretch of theirs still being heard. */
 const liveWords = (): string => [...liveHeard.values()].join(" ").trim();
 
-/** What stands over the box: their sentences resting there, then what is still being heard. */
+/** Their live reply: their sentences resting there, then what is still being heard. */
 const showHeard = (): void => {
   const heard = [...liveResting, liveWords()]
     .filter((part) => part !== "")
     .join(" ");
   set({
-    said: heard === "" ? null : { text: heard, marks: [], waiting: true },
+    said: heard === "" ? null : heard,
     talking: liveWords() !== "",
   });
 };
@@ -916,7 +909,7 @@ const checkInAfterTurn = (): void => {
   tellCheckIn();
 };
 
-/** Their resting sentences go to the transcript, and the words over the box with them. */
+/** Keep each settled sentence before Stephen answers. */
 const keepResting = (): void => {
   window.clearTimeout(liveRest);
   liveRest = undefined;
@@ -1162,6 +1155,7 @@ const left = async (): Promise<void> => {
   liveLevel?.();
   liveLevel = null;
   liveHeard.clear();
+  showHeard();
   // His line cut off: kept as far as it came, so he says it again when they come back.
   const cut = hisStretch === null ? "" : hisWords;
   if (session !== null && cut !== "") {

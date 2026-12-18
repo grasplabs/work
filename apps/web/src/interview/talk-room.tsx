@@ -2,19 +2,14 @@ import type { InterviewLine } from "@grasp-os/shared/interview-links";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, MessageSquareIcon, XIcon } from "@grasp-os/ui/lib/icons";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  font,
-  media,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode, Ref } from "react";
 
-import { Transcript, useShown } from "./transcript.tsx";
+import { layout } from "./interview.stylex.ts";
+import { Transcript, transcriptId } from "./transcript.tsx";
 import { surface } from "./tray-styles.ts";
 
 // Where the conversation stands (conversation.tsx): in the tray the stage,
@@ -25,16 +20,15 @@ import { surface } from "./tray-styles.ts";
 // At the foot of the stage, the box they answer in. Only the
 // places: whose turn it is, and what is said, is the conversation's.
 
-/** From this wide the transcript stands beside the stage. */
-const beside = "@media (min-width: 64rem)";
-/** Too low for the two under each other: side by side already where there is any width. */
-const low = "@container interview (max-height: 47.5rem)";
+// With the keyboard up, share the row above the composer so the transcript
+// still has room to scroll and Stephen stays large enough to press.
+const low = "@container interview (width >= 40rem) and (height <= 47.5rem)";
 
 const one = "minmax(0, 1fr)";
 // Keep space for the mic and type button even on a phone turned sideways.
 const two = "minmax(0, 1fr) minmax(0, min(23rem, 48%))";
 /** Stephen, as large as the stage has room for when it has the tray's whole height. */
-const large = "min(15rem, 26cqh)";
+const large = "min(15rem, max(11rem, 26cqh), 48cqh)";
 
 const styles = stylex.create({
   room: {
@@ -42,44 +36,48 @@ const styles = stylex.create({
     display: "grid",
     gridTemplateColumns: {
       default: one,
-      [beside]: two,
-      [low]: { default: one, [media.sm]: two },
+      [media.lg]: two,
     },
     gridTemplateRows: one,
     gap: space["2"],
     flexGrow: 1,
     minHeight: 0,
     // How large Stephen is (orb.tsx).
-    "--him": large,
+    "--him": { default: "min(80vw, 42cqh, 18rem)", [media.sm]: large },
   },
-  // On a phone with the transcript open: a low stage, and the lines under it.
   roomOpen: {
+    gridTemplateColumns: {
+      default: one,
+      [media.lg]: two,
+      [low]: two,
+      [layout.compact]: "min(42%, 11rem) minmax(0, 1fr)",
+    },
     gridTemplateRows: {
-      default: "9rem minmax(0, 1fr) auto",
-      [beside]: one,
-      [low]: {
-        default: "min(8rem, 34cqh) minmax(0, 1fr) auto",
-        [media.sm]: one,
-      },
+      default: "11rem minmax(0, 1fr) auto",
+      [media.lg]: one,
+      [low]: one,
+      [layout.compact]: "minmax(0, 1fr) auto",
     },
     "--him": {
-      default: "7rem",
-      [beside]: large,
-      [low]: { default: "5.5rem", [media.sm]: large },
+      default: "11rem",
+      [media.lg]: large,
+      [low]: large,
+      [layout.compact]: "min(42vw, 11rem, 54cqh)",
     },
   },
-  // Stephen in its middle, and what he hears them say at its foot (heard.tsx).
+  // Stephen in the middle of the stage.
   stage: { display: "flex", flexDirection: "column", minHeight: 0 },
   // With the transcript underneath him, let the same editor take the last grid row.
   stacked: {
     display: {
       default: "contents",
-      [beside]: "flex",
-      [low]: { default: "contents", [media.sm]: "flex" },
+      [media.lg]: "flex",
+      [low]: "flex",
     },
   },
   dock: {
-    gridRow: 3,
+    gridRow: { default: 3, [layout.compact]: 2 },
+    gridColumn: "1 / -1",
     flexShrink: 0,
     paddingInline: space["4"],
     paddingBlockEnd: { default: 0, [media.sm]: space["4"] },
@@ -89,6 +87,7 @@ const styles = stylex.create({
     paddingBlockStart: {
       default: 0,
       [media.sm]: "min(4rem, max(0px, 100cqh - 43rem))",
+      [layout.compact]: space["6"],
     },
     position: "relative",
     display: "flex",
@@ -117,8 +116,7 @@ const styles = stylex.create({
   stackedOnly: {
     display: {
       default: "flex",
-      [beside]: "none",
-      [low]: { default: "flex", [media.sm]: "none" },
+      [media.lg]: "none",
     },
   },
   clock: {
@@ -129,59 +127,16 @@ const styles = stylex.create({
     paddingInlineEnd: space["2"],
   },
   him: { flexShrink: 0 },
-  // Over the transcript the stage is hardly higher than he is: a little over its middle, clear of
-  // what he hears, or of the way on at his feet while paused.
-  himOpen: {
-    marginBlockStart: {
-      default: "-2.5rem",
-      [beside]: 0,
-      [low]: { default: "-2.5rem", [media.sm]: 0 },
-    },
-  },
-  heard: {
-    position: "absolute",
-    insetInline: 0,
-    insetBlockEnd: space["3"],
-    pointerEvents: "none",
-  },
-  heardOpen: {
-    insetBlockEnd: { default: space["1"], [beside]: space["3"] },
-  },
-  // What he asks, under him, as the transcript has it for whoever types.
-  asked: {
-    minHeight: 0,
-    margin: 0,
-    marginBlockEnd: space["4"],
-    paddingInline: space["5"],
-    overflowY: "auto",
-    color: colors.foreground,
-    fontSize: font.textBase,
-    fontWeight: 500,
-    lineHeight: font.textBaseLine,
-    textAlign: "center",
-    textWrap: "balance",
-  },
-  // Paused, the way on stands at his feet; the question keeps its place, so he stays in his.
-  askedPaused: { visibility: "hidden" },
-  // Clear of the button and the minutes over him, while his question takes the rest.
-  stageAsking: {
-    paddingBlockStart: {
-      default: space["12"],
-      [beside]: 0,
-      [low]: { default: space["12"], [media.sm]: 0 },
-    },
-  },
   transcript: {
     overflow: "hidden",
     borderBlockStartWidth: size.hairline,
     flexDirection: "column",
     minHeight: 0,
     paddingBlock: space["3"],
-    paddingInline: space["4"],
+    paddingInline: { default: space["4"], [layout.compact]: 0 },
     display: {
       default: "none",
-      [beside]: "flex",
-      [low]: { default: "none", [media.sm]: "flex" },
+      [media.lg]: "flex",
     },
   },
   transcriptOpen: { display: "flex" },
@@ -192,34 +147,6 @@ const styles = stylex.create({
   boxHeld: (height: number) => ({ minHeight: height }),
 });
 
-/**
- * What he last asked, under him, until they answer it: for whoever types on a
- * phone, where nobody hears him and the transcript is closed.
- */
-const Asked = ({
-  lines,
-  lit,
-  paused,
-}: {
-  lines: InterviewLine[];
-  lit: boolean;
-  paused: boolean;
-}) => {
-  const last = useShown(lines).lines.at(-1);
-  return last?.from === "stephen" ? (
-    <h2
-      {...stylex.props(
-        styles.asked,
-        styles.stackedOnly,
-        lit && styles.lit,
-        paused && styles.askedPaused
-      )}
-    >
-      {last.text}
-    </h2>
-  ) : null;
-};
-
 /** The blocks: the stage, and the transcript beside it, or under it once opened on a phone. */
 export const TalkRoom = ({
   box,
@@ -228,9 +155,7 @@ export const TalkRoom = ({
   onRemove,
   typing,
   lit,
-  paused = false,
   clock,
-  heard = null,
   children,
 }: {
   box: ReactNode;
@@ -241,19 +166,13 @@ export const TalkRoom = ({
   typing: boolean;
   /** Nothing dims what he says: the guide is read there. */
   lit: boolean;
-  /** He sleeps until they press him. */
-  paused?: boolean;
   /** The minutes left; null while they don't count. */
   clock: ReactNode;
-  /** What they say, as it is heard (heard.tsx). */
-  heard?: ReactNode;
   /** Stephen. */
   children: ReactNode;
 }) => {
   const { t } = useLingui();
-  // Only a phone has it closed, and the button that opens it.
   const [open, setOpen] = useState(false);
-  const asking = typing && !open;
   return (
     <div
       data-talk-room=""
@@ -262,10 +181,7 @@ export const TalkRoom = ({
       <div
         {...stylex.props(surface.block, styles.stage, open && styles.stacked)}
       >
-        <div
-          data-stephen-room=""
-          {...stylex.props(styles.center, asking && styles.stageAsking)}
-        >
+        <div data-stephen-room="" {...stylex.props(styles.center)}>
           <div {...stylex.props(styles.top)}>
             {/* Its own box, so the guide's light can find it (guide.tsx). */}
             <span
@@ -273,6 +189,7 @@ export const TalkRoom = ({
               {...stylex.props(styles.button, styles.stackedOnly)}
             >
               <Button
+                aria-controls={transcriptId}
                 aria-expanded={open}
                 aria-label={t`Transcript`}
                 onClick={() => {
@@ -288,13 +205,7 @@ export const TalkRoom = ({
             </span>
             <div {...stylex.props(styles.clock)}>{clock}</div>
           </div>
-          <div {...stylex.props(styles.him, open && styles.himOpen)}>
-            {children}
-          </div>
-          {asking ? <Asked lines={lines} lit={lit} paused={paused} /> : null}
-          <div {...stylex.props(styles.heard, open && styles.heardOpen)}>
-            {heard}
-          </div>
+          <div {...stylex.props(styles.him)}>{children}</div>
         </div>
         <div {...stylex.props(styles.dock)}>{box}</div>
       </div>

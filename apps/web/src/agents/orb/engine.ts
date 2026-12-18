@@ -322,21 +322,24 @@ export interface Expression {
   aperture: number;
   asym: number;
   bend: number;
+  droop: number;
   shift: number;
 }
 
 const expressionOf = (o: Frame, g: Gesture): Expression => {
   const { lid } = o;
-  // A frown narrows the eyes just like a smile, but reverses the curve.
-  const close = clamp(lid + Math.abs(g.smile));
+  // A sad gaze stays open, with the outside of each eye lower than the inside.
+  const sadness = max(0, -g.smile);
+  const close = clamp(lid + max(0, g.smile));
   const open = min(1 - close * 0.846, 1 - 0.875 * o.blink);
   return {
     open,
     close,
-    aperture: g.eye,
+    aperture: g.eye * (1 - 0.32 * sadness),
     asym: g.asym * (1 - close),
-    bend: 0.046 * g.smile + sleepingLid.bend * lid,
-    shift: sleepingLid.shift * lid + 0.022 * g.smile,
+    droop: 0.95 * sadness,
+    bend: 0.046 * max(0, g.smile) + sleepingLid.bend * lid,
+    shift: sleepingLid.shift * lid + 0.022 * g.smile - 0.34 * sadness,
   };
 };
 

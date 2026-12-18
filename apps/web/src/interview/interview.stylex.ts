@@ -9,3 +9,8 @@ export const ground = stylex.defineConsts({
   block:
     "light-dark(var(--damsko-card), color-mix(in oklab, var(--damsko-card) 94%, var(--damsko-foreground)))",
 });
+
+/** A phone with only enough height for one row above the composer. */
+export const layout = stylex.defineConsts({
+  compact: "@container interview (width < 40rem) and (height < 26rem)",
+});
