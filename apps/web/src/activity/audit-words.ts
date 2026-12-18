@@ -652,6 +652,22 @@ export const actionWordList: readonly ActionWords[] = [
     action: "opportunity.workflow_linked",
     text: msg`Linked a workflow to an opportunity`,
   },
+  {
+    action: "opportunity.run_assessed",
+    text: msg`Assessed a run of an opportunity's workflow`,
+  },
+  {
+    action: "opportunity.assessment_corrected",
+    text: msg`Corrected an assessment of an opportunity's workflow run`,
+  },
+  {
+    action: "opportunity.assessment_withdrawn",
+    text: msg`Withdrew an assessment of an opportunity's workflow run`,
+  },
+  {
+    action: "opportunity.version_tracked",
+    text: msg`Tracked an improved version of an opportunity's workflow`,
+  },
   { action: "opportunity.dismissed", text: msg`Dismissed an opportunity` },
   {
     action: "opportunity.restored",

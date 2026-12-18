@@ -2,8 +2,14 @@
 import { brainErrors } from "@grasp-os/shared/brain";
 import type { ChatQuestion } from "@grasp-os/shared/chat";
 import type {
+  AssessableRun,
+  AssessableRunsPage,
+  AssessmentWithdrawal,
   Opportunity,
   OpportunityLink,
+  RunAssessment,
+  VersionOutcome,
+  VersionTracking,
   WorkflowOutcome,
   WorkflowProposal,
 } from "@grasp-os/shared/opportunities";
@@ -95,6 +101,64 @@ const proposed = (
   ...extra,
 });
 
+/** A tracked version's figures, none run yet unless `extra` says so. */
+const versionFigures = (
+  version: number,
+  label: string,
+  extra: Partial<VersionOutcome> = {}
+): VersionOutcome => ({
+  version,
+  label,
+  since: "2026-12-01T10:00:00Z",
+  runs: 0,
+  completed: 0,
+  failed: 0,
+  reviewed: 0,
+  assessed: 0,
+  useful: 0,
+  timed: 0,
+  savedMinutes: null,
+  ...extra,
+});
+
+/** The month end workflow as linked to routine 1 at version 26.12.3. */
+const linkedOutcome = (
+  extra: Partial<WorkflowOutcome> = {}
+): WorkflowOutcome => ({
+  workflowId: "month",
+  linkedAt: "2026-12-01T10:00:00Z",
+  name: "monthly",
+  title: "Month end",
+  baseline: {
+    casesPerWeek: 12,
+    hoursPerWeek: 7.5,
+    casesRange: { low: 8, high: 16, between: "weeks" },
+  },
+  linked: versionFigures(3, "26.12.3"),
+  improved: null,
+  trackable: null,
+  ...extra,
+});
+
+/** A completed run of version 3, assessed as `assessment` says. */
+const finishedRun = (
+  id: string,
+  assessment: AssessableRun["assessment"] = null
+): AssessableRun => ({
+  id,
+  version: 3,
+  status: "completed",
+  startedAt: "2026-12-02T10:00:00Z",
+  assessment,
+});
+
+/** Three completed runs, the first assessed as `assessment` says. */
+const threeRuns = (assessment: AssessableRun["assessment"]) => [
+  finishedRun("run-1", assessment),
+  finishedRun("run-2"),
+  finishedRun("run-3"),
+];
+
 /**
  * Shows the page, under the Brain and `PageWithPanel`, on a faked core
  * listing `listed` and recording calls, sent chats and Brain reads.
@@ -112,31 +176,70 @@ const shown = async (
 ) => {
   const calls: string[] = [];
   const linked: OpportunityLink[] = [];
+  const changes: (RunAssessment | AssessmentWithdrawal | VersionTracking)[] =
+    [];
   let measured: WorkflowOutcome | null = null;
+  let finished: AssessableRun[] = [];
+  let tokens = 0;
+  /** Refuses a change made over a revision core no longer holds, as core does. */
+  const holds = (runId: string, revision: string | null) => {
+    const now = finished.find(({ id }) => id === runId)?.assessment;
+    if ((now?.revision ?? null) !== revision) {
+      throw brainErrors.create("brain.outcome_changed");
+    }
+  };
   const opportunities = {
     workflowOutcome: async ({ routine }: WorkflowProposal) => {
       calls.push(`outcome ${routine}`);
       await Promise.resolve();
       return measured;
     },
+    assessableRuns: async ({ after }: AssessableRunsPage) => {
+      calls.push(`runs after ${after ?? "none"}`);
+      await Promise.resolve();
+      // Two a page, after the run `after` names.
+      const from = finished.findIndex(({ id }) => id === after) + 1;
+      const runs = finished.slice(from, from + 2);
+      return {
+        runs,
+        next: from + 2 < finished.length ? (runs.at(-1)?.id ?? null) : null,
+      };
+    },
+    assessRun: async (assessment: RunAssessment) => {
+      changes.push(assessment);
+      await Promise.resolve();
+      const { runId, revision, useful, minutes } = assessment;
+      holds(runId, revision);
+      tokens += 1;
+      const token = `rev-${String(tokens)}`;
+      finished = finished.map((run) =>
+        run.id === runId
+          ? { ...run, assessment: { revision: token, useful, minutes } }
+          : run
+      );
+    },
+    withdrawAssessment: async (withdrawal: AssessmentWithdrawal) => {
+      changes.push(withdrawal);
+      await Promise.resolve();
+      holds(withdrawal.runId, withdrawal.revision);
+      finished = finished.map((run) =>
+        run.id === withdrawal.runId ? { ...run, assessment: null } : run
+      );
+    },
+    trackVersion: async (tracking: VersionTracking) => {
+      changes.push(tracking);
+      await Promise.resolve();
+      if (measured !== null) {
+        measured = {
+          ...measured,
+          improved: versionFigures(4, "26.12.4"),
+          trackable: null,
+        };
+      }
+    },
     linkWorkflow: async (link: OpportunityLink) => {
       linked.push(link);
-      measured = {
-        linkedAt: "2026-12-01T10:00:00Z",
-        name: "monthly",
-        title: "Month end",
-        version: 3,
-        label: "26.12.3",
-        baseline: {
-          casesPerWeek: 12,
-          hoursPerWeek: 7.5,
-          casesRange: { low: 8, high: 16, between: "weeks" },
-        },
-        runs: 0,
-        completed: 0,
-        failed: 0,
-        reviewed: 0,
-      };
+      measured = linkedOutcome();
       await Promise.resolve();
       if (link.workflowId === "other") {
         // Another admin already linked the workflow with the same title.
@@ -316,16 +419,25 @@ const shown = async (
   return {
     calls,
     linked,
+    changes,
     recordRuns: () => {
       if (measured !== null) {
         measured = {
           ...measured,
-          runs: 8,
-          completed: 6,
-          failed: 1,
-          reviewed: 2,
+          linked: {
+            ...measured.linked,
+            runs: 8,
+            completed: 6,
+            failed: 1,
+            reviewed: 2,
+          },
         };
       }
+    },
+    /** What core reads of the linked workflow and its finished runs from now on. */
+    measure: (outcome: WorkflowOutcome, runs: AssessableRun[] = []) => {
+      measured = outcome;
+      finished = runs;
     },
     sent,
     router,
@@ -479,6 +591,29 @@ const observed = proposed(
     },
   }
 );
+
+/** The figures of the stat group named `label`, in order. */
+const figuresOf = (label: string): string[] =>
+  [
+    ...document.querySelectorAll(
+      `[aria-label="${label}"] [data-slot="stat"] span`
+    ),
+  ].map(wordsOf);
+
+/** Types `value` into `input`, as a person does. */
+const typeInto = (input: HTMLInputElement | undefined, value: string) => {
+  if (input === undefined) {
+    throw new Error("Missing minutes field");
+  }
+  act(() => {
+    Reflect.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+};
 
 const chooseWorkflow = async (index: number) => {
   openRowNamed("Closing the month");
@@ -680,6 +815,241 @@ describe("Opportunities", () => {
       "2",
       "25.0%",
     ]);
+  });
+
+  it("shows what admins reported per tracked version, the minutes only over timed runs, saved, lost and none apart", async () => {
+    const { measure } = await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+    ]);
+    measure(
+      linkedOutcome({
+        linked: versionFigures(3, "26.12.3", {
+          runs: 6,
+          completed: 4,
+          failed: 1,
+          assessed: 3,
+          useful: 2,
+          timed: 2,
+          savedMinutes: -15,
+        }),
+        improved: versionFigures(4, "26.12.4", {
+          runs: 2,
+          completed: 1,
+          failed: 1,
+          assessed: 2,
+          useful: 2,
+          timed: 1,
+          savedMinutes: 0,
+        }),
+      })
+    );
+    openRowNamed("Closing the month");
+    await settle();
+    const text = sidePanel()?.textContent ?? "";
+    expect({
+      linked: figuresOf("Assessments"),
+      improved: figuresOf("Assessments after improving"),
+      improvedRuns: figuresOf("Runs after improving").slice(0, 1),
+      audience: text.includes(
+        "Only your organization’s admins see and change these assessments"
+      ),
+      estimated: /hours? saved/iu.test(text),
+    }).toStrictEqual({
+      linked: [
+        "2 of 3 assessed",
+        "3 of 5 finished",
+        "15 minutes lost",
+        "across 2 timed runs",
+      ],
+      improved: [
+        "2 of 2 assessed",
+        "2 of 2 finished",
+        "No difference",
+        "across 1 timed run",
+      ],
+      improvedRuns: ["2"],
+      audience: true,
+      estimated: false,
+    });
+  });
+
+  it("assesses a failed run with both minutes, corrects and withdraws it at the revision read, and hands off to the run, the builder and the improved version", async () => {
+    const { measure, changes } = await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+    ]);
+    measure(linkedOutcome({ trackable: { version: 4, label: "26.12.4" } }), [
+      {
+        id: "run-1",
+        version: 3,
+        status: "failed",
+        startedAt: "2026-12-02T10:00:00Z",
+        assessment: null,
+      },
+    ]);
+    openRowNamed("Closing the month");
+    await settle();
+    const links = () =>
+      [...(sidePanel()?.querySelectorAll("a") ?? [])].map((each) => [
+        wordsOf(each),
+        each.getAttribute("href"),
+      ]);
+    expect(links()).toStrictEqual([
+      ["Open the workflow", "/workflows/month"],
+      ["Open run", "/workflows/month/runs/run-1"],
+    ]);
+    press("Assess");
+    await settle();
+    const select = sidePanel()?.querySelector<HTMLElement>(
+      '[aria-label="Was this run useful?"]'
+    );
+    act(() => {
+      select?.click();
+    });
+    await settle();
+    const useful = [
+      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((option) => wordsOf(option) === "Useful");
+    act(() => {
+      useful?.click();
+    });
+    await settle();
+    const [manual, actual] = [
+      ...(sidePanel()?.querySelectorAll<HTMLInputElement>(
+        '[data-slot="field"] input:not([type="hidden"])'
+      ) ?? []),
+    ];
+    typeInto(manual, "30");
+    await settle();
+    const halfTimed = {
+      says: sidePanel()?.textContent.includes(
+        "Give both minutes, or leave both empty."
+      ),
+      disabled: button("Save assessment")?.disabled,
+    };
+    typeInto(actual, "0");
+    await settle();
+    press("Save assessment");
+    await settle();
+    const saved = sidePanel()?.textContent.includes(
+      "Useful · 30 min by hand, 0 min with the workflow"
+    );
+    press("Correct");
+    await settle();
+    press("Withdraw assessment");
+    await settle();
+    press("Track version 26.12.4");
+    await settle();
+    expect({
+      halfTimed,
+      saved,
+      changes,
+      tracked: sidePanel()?.textContent.includes("Runs after improving"),
+    }).toStrictEqual({
+      halfTimed: { says: true, disabled: true },
+      saved: true,
+      changes: [
+        {
+          routine: "work-1",
+          drawingSource: "source-1",
+          runId: "run-1",
+          revision: null,
+          useful: true,
+          minutes: { manual: 30, actual: 0 },
+        },
+        {
+          routine: "work-1",
+          drawingSource: "source-1",
+          runId: "run-1",
+          revision: "rev-1",
+        },
+        { routine: "work-1", drawingSource: "source-1", version: 4 },
+      ],
+      tracked: true,
+    });
+  });
+
+  it("opens a draft afresh when another admin changed the run, never sending it with their revision, and reads one page per Older and Newer", async () => {
+    const { measure, changes, calls } = await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+    ]);
+    measure(
+      linkedOutcome(),
+      threeRuns({ revision: "theirs-1", useful: true, minutes: null })
+    );
+    openRowNamed("Closing the month");
+    await settle();
+    press("Correct");
+    await settle();
+    const minutes = () => [
+      ...(sidePanel()?.querySelectorAll<HTMLInputElement>(
+        '[data-slot="field"] input:not([type="hidden"])'
+      ) ?? []),
+    ];
+    const [manual, actual] = minutes();
+    typeInto(manual, "10");
+    typeInto(actual, "5");
+    await settle();
+    // Another admin corrects the same run meanwhile.
+    measure(
+      linkedOutcome(),
+      threeRuns({
+        revision: "theirs-2",
+        useful: false,
+        minutes: { manual: 20, actual: 25 },
+      })
+    );
+    press("Save assessment");
+    await settle();
+    const refused = {
+      says: sidePanel()?.textContent.includes(
+        "The workflow, its runs or an assessment changed."
+      ),
+      reopened: minutes().map(({ value }) => value),
+    };
+    press("Save assessment");
+    await settle();
+    press("Older");
+    await settle();
+    const shownRuns = () =>
+      [
+        ...(sidePanel()?.querySelectorAll<HTMLAnchorElement>(
+          'a[href*="/runs/"]'
+        ) ?? []),
+      ].map((each) => each.getAttribute("href"));
+    const older = shownRuns();
+    press("Newer");
+    await settle();
+    const newer = shownRuns();
+    expect({
+      refused,
+      sent: changes.map((each) =>
+        "minutes" in each ? [each.revision, each.minutes] : each
+      ),
+      older,
+      newer,
+      reads: calls.filter((each) => each.startsWith("runs after")),
+    }).toStrictEqual({
+      refused: { says: true, reopened: ["20", "25"] },
+      sent: [
+        ["theirs-1", { manual: 10, actual: 5 }],
+        ["theirs-2", { manual: 20, actual: 25 }],
+      ],
+      older: ["/workflows/month/runs/run-3"],
+      newer: ["/workflows/month/runs/run-1", "/workflows/month/runs/run-2"],
+      reads: [
+        "runs after none",
+        "runs after none",
+        "runs after none",
+        "runs after run-2",
+        "runs after none",
+      ],
+    });
   });
 
   it("filters by pill tabs and search, and clears search back to the list", async () => {

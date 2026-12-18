@@ -467,7 +467,8 @@ const typeRules: readonly {
   { action: "directory", type: "config" },
   // A builder's or admin's instruction files, saved.
   { action: "instructions", type: "config" },
-  // An opportunity on the map dismissed, or brought back.
+  // An opportunity on the map dismissed, or brought back; a workflow linked
+  // to it, a later version tracked, and its runs assessed.
   { action: "opportunity", type: "decision" },
   // A decision a run put to people: opened, asked, answered, timed out.
   { action: "workflow.decision", type: "decision" },

@@ -305,6 +305,10 @@ msgstr "{asker} a demandé à partager son skill {name} avec l'entreprise. Une f
 msgid "{asker} asked to share their skill {name} with the team {team}. Approved, its members' agents use it. Read it on the skills page before you decide."
 msgstr "{asker} a demandé à partager son skill {name} avec l'équipe {team}. Une fois approuvé, les agents de ses membres l'utilisent. Lisez-le sur la page des skills avant de décider."
 
+#: src/brain/opportunity-figures.tsx
+msgid "{assessed} of {finished} finished"
+msgstr "{assessed} sur {finished} terminées"
+
 #: src/frame/ui-words.tsx
 msgid "{at} of {whole}"
 msgstr "{at} sur {whole}"
@@ -1167,6 +1171,14 @@ msgstr "{memories, plural, one {Cette version a ajouté # souvenir.} other {Cett
 msgid "{memories, plural, one {This version replaced # memory from an earlier version.} other {This version replaced # memories from earlier versions.}}"
 msgstr "{memories, plural, one {Cette version a remplacé # souvenir d’une version précédente.} other {Cette version a remplacé # souvenirs de versions précédentes.}}"
 
+#: src/brain/opportunity-figures.tsx
+msgid "{minutes, plural, one {# minute lost} other {# minutes lost}}"
+msgstr "{minutes, plural, one {# minute perdue} other {# minutes perdues}}"
+
+#: src/brain/opportunity-figures.tsx
+msgid "{minutes, plural, one {# minute saved} other {# minutes saved}}"
+msgstr "{minutes, plural, one {# minute gagnée} other {# minutes gagnées}}"
+
 #: src/frame/ui-words.tsx
 msgid "{minutes, plural, one {# minute} other {# minutes}}"
 msgstr "{minutes, plural, one {# minute} other {# minutes}}"
@@ -1903,6 +1915,10 @@ msgstr "{teams, plural, one {Entretiens avec des employés de # équipe} other {
 msgid "{teams, plural, one {Named by # team. Not seen in use yet, so its use is reported, not observed.} other {Named by # teams. Not seen in use yet, so its use is reported, not observed.}}"
 msgstr "{teams, plural, one {Cité par # équipe. Pas encore vu en usage : son utilisation est déclarée, non mesurée.} other {Cité par # équipes. Pas encore vu en usage : son utilisation est déclarée, non mesurée.}}"
 
+#: src/brain/opportunity-figures.tsx
+msgid "{timed, plural, one {across # timed run} other {across # timed runs}}"
+msgstr "{timed, plural, one {sur # exécution chronométrée} other {sur # exécutions chronométrées}}"
+
 #: src/brain/skill-doc-dialog.tsx
 msgid "{title} and every version of it are deleted for good, with a share of it that waits. You can't use its name again."
 msgstr "{title} et toutes ses versions sont supprimés définitivement, avec tout partage en attente. Vous ne pourrez plus réutiliser son nom."
@@ -2004,6 +2020,10 @@ msgstr "{unseen, plural, one {# exécution de plus aujourd’hui, d’un workflo
 #: src/frame/ui-words.tsx
 msgid "{used} / {max}"
 msgstr "{used} / {max}"
+
+#: src/brain/opportunity-figures.tsx
+msgid "{useful} of {assessed} assessed"
+msgstr "{useful} sur {assessed} évaluées"
 
 #: src/settings/invitations.tsx
 msgid "{value} is already added."
@@ -4708,6 +4728,30 @@ msgstr "Demande de connexion {binding}"
 msgid "Asks in chat each time"
 msgstr "Demande à chaque fois dans le chat"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Assess"
+msgstr "Évaluer"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Assess runs"
+msgstr "Évaluer les exécutions"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Assessed"
+msgstr "Évaluées"
+
+#: src/activity/audit-words.ts
+msgid "Assessed a run of an opportunity's workflow"
+msgstr "A évalué une exécution du workflow d’une opportunité"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Assessments"
+msgstr "Évaluations"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Assessments after improving"
+msgstr "Évaluations après l’amélioration"
+
 #: src/brain/space-page.tsx
 msgid "Assign teams"
 msgstr "Attribuer des équipes"
@@ -6602,6 +6646,10 @@ msgctxt "a tool's state"
 msgid "Completed"
 msgstr "Terminé"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Completed · Version {version} · Started {date}"
+msgstr "Terminée · Version {version} · Lancée le {date}"
+
 #: src/activity/type-labels.ts
 msgid "Configuration"
 msgstr "Configuration"
@@ -7253,6 +7301,7 @@ msgid "Copying didn't work"
 msgstr "La copie n’a pas fonctionné"
 
 #: src/brain/memory-document.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Correct"
 msgstr "Corriger"
 
@@ -7267,6 +7316,10 @@ msgstr "Corriger l’adresse de {name}"
 #: src/brain/memory-document.tsx
 msgid "Correct: {statement}"
 msgstr "Corriger : {statement}"
+
+#: src/activity/audit-words.ts
+msgid "Corrected an assessment of an opportunity's workflow run"
+msgstr "A corrigé une évaluation d’une exécution du workflow d’une opportunité"
 
 #: src/activity/audit-event.tsx
 #: src/settings/ai-spend.tsx
@@ -9985,6 +10038,10 @@ msgctxt "status of a workflow run"
 msgid "Failed"
 msgstr "En échec"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Failed · Version {version} · Started {date}"
+msgstr "Échouée · Version {version} · Lancée le {date}"
+
 #: src/agents/agent-status.tsx
 msgid "Failing"
 msgstr "En échec"
@@ -10768,6 +10825,10 @@ msgstr "Donner aux agents leurs propres boîtes mail pour envoyer et recevoir de
 #: src/agents/agent-apps-card.tsx
 msgid "Give back"
 msgstr "Rendre"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Give both minutes, or leave both empty."
+msgstr "Indiquez les deux durées en minutes, ou laissez-les vides toutes les deux."
 
 #: src/workflows/step-inspector.tsx
 msgid "Give each field a name."
@@ -11770,6 +11831,14 @@ msgstr "Passation"
 msgid "Handovers"
 msgstr "Passations"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Hands-on minutes people spent on this run, including corrections, review and doing the work by hand when the run fell short."
+msgstr "Minutes de travail que des personnes ont consacrées à cette exécution, corrections, vérification et travail fait à la main quand l’exécution n’a pas suffi compris."
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Hands-on minutes the same work takes people without the workflow."
+msgstr "Minutes de travail qu’il faut à des personnes pour le même travail sans le workflow."
+
 #: src/chat/call-head.tsx
 msgid "Has a warning"
 msgstr "Avec avertissement"
@@ -12378,6 +12447,10 @@ msgstr "Important"
 #: src/activity/audit-words.ts
 msgid "Imported rows into a table of an App"
 msgstr "A importé des lignes dans une table d’une application"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Improve the workflow"
+msgstr "Améliorer le workflow"
 
 #: src/format.ts
 msgctxt "how soon a meeting starts"
@@ -13461,6 +13534,10 @@ msgstr "Appris le {learned}"
 #: src/pages/leave-confirm-dialog.tsx
 msgid "Leave"
 msgstr "Quitter"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Leave both minutes empty if you didn’t time this run."
+msgstr "Laissez les deux durées vides si vous n’avez pas chronométré cette exécution."
 
 #: src/onboarding/calm-frame.tsx
 msgid "Leave for now"
@@ -14561,6 +14638,14 @@ msgstr "Lumière de travail menthe"
 msgid "Minutes"
 msgstr "Minutes"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Minutes by hand"
+msgstr "Minutes à la main"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Minutes with the workflow"
+msgstr "Minutes avec le workflow"
+
 #: src/settings/backdrop-settings.tsx
 msgctxt "a chat background"
 msgid "Mist"
@@ -15128,6 +15213,7 @@ msgid "New version"
 msgstr "Nouvelle version"
 
 #: src/activity/audit-log.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Newer"
 msgstr "Plus récents"
 
@@ -15361,6 +15447,10 @@ msgstr "Aucun contexte n'a été trouvé pour cette réunion."
 msgid "No date"
 msgstr "Pas de date"
 
+#: src/brain/opportunity-figures.tsx
+msgid "No difference"
+msgstr "Aucune différence"
+
 #: src/onboarding/documents-step.tsx
 msgid "No documents for now, that’s fine. You can always upload them later."
 msgstr "Aucun document pour l’instant, aucun problème. Vous pourrez toujours les ajouter plus tard."
@@ -15416,6 +15506,10 @@ msgstr "Aucun fichier"
 #: src/frame/ui-words.tsx
 msgid "No files changed."
 msgstr "Aucun fichier modifié."
+
+#: src/brain/opportunity-assessments.tsx
+msgid "No finished runs to assess yet."
+msgstr "Aucune exécution terminée à évaluer pour l’instant."
 
 #: src/brain/sources-page.tsx
 msgid "No first line"
@@ -15693,6 +15787,10 @@ msgstr "Pas encore de données de test"
 msgid "No time zone by that name"
 msgstr "Aucun fuseau horaire de ce nom"
 
+#: src/brain/opportunity-figures.tsx
+msgid "No timed runs yet"
+msgstr "Aucune exécution chronométrée pour l’instant"
+
 #: src/connections/app/words.ts
 msgid "No tool matches"
 msgstr "Aucun outil ne correspond"
@@ -15934,6 +16032,10 @@ msgstr "Pas encore de réponse"
 #: src/brain/page-properties.tsx
 msgid "Not asked"
 msgstr "Non demandé"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Not assessed"
+msgstr "Non évaluée"
 
 #: src/connections/app/words.ts
 msgid "Not available yet"
@@ -16193,6 +16295,18 @@ msgstr "Non coché"
 #: src/settings/ai-providers.tsx
 msgid "Not used yet"
 msgstr "Pas encore utilisé"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Not useful"
+msgstr "Pas utile"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Not useful · {manual} min by hand, {actual} min with the workflow"
+msgstr "Pas utile · {manual} min à la main, {actual} min avec le workflow"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Not useful · not timed"
+msgstr "Pas utile · non chronométrée"
 
 #: src/frame/ui-words.tsx
 msgid "not valid"
@@ -16578,6 +16692,7 @@ msgid "Okay"
 msgstr "Correct"
 
 #: src/activity/audit-log.tsx
+#: src/brain/opportunity-assessments.tsx
 msgid "Older"
 msgstr "Plus anciens"
 
@@ -16723,6 +16838,10 @@ msgstr "Une fois que l’équipe de Grasp a planifié le jour avec vous"
 #: src/apps/app-settings.tsx
 msgid "Once it has a version, it can be copied."
 msgstr "Dès qu'elle a une version, elle peut être copiée."
+
+#: src/brain/opportunity-figures.tsx
+msgid "Once you publish an improved version, you can track its runs here apart from version {linked}."
+msgstr "Une fois une version améliorée publiée, vous pourrez suivre ses exécutions ici séparément de la version {linked}."
 
 #: src/home/home-item-text.ts
 msgid "One document library"
@@ -16949,6 +17068,10 @@ msgstr "Vous seul la voyez. Dites à Grasp dans le chat ce qu’il faut changer,
 msgid "Only you see this"
 msgstr "Vous seul voyez ceci"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Only your organization’s admins see and change these assessments; Grasp staff don’t. Minutes are what admins report, not what Grasp measures. Only runs with both minutes count toward time saved or lost."
+msgstr "Seuls les administrateurs de votre organisation voient et modifient ces évaluations ; l’équipe de Grasp non. Les minutes sont indiquées par les administrateurs, pas mesurées par Grasp. Seules les exécutions avec les deux durées comptent dans le temps gagné ou perdu."
+
 #: src/connections/scope-cards.tsx
 msgid "Only your own chats can use it. Your data stays private to you."
 msgstr "Seuls vos propres chats peuvent l'utiliser. Vos données restent privées."
@@ -17114,6 +17237,10 @@ msgstr "Ouvrez « Publier » pour voir ce qui bloque la publication."
 msgid "Open questions"
 msgstr "Questions ouvertes"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Open run"
+msgstr "Ouvrir l’exécution"
+
 #: src/brain/brain.ts
 msgid "Open since {date}. Until it is answered, this stays unknown, never zero."
 msgstr "Ouverte depuis le {date}. Tant qu’elle reste sans réponse, cette valeur reste inconnue, jamais nulle."
@@ -17137,6 +17264,14 @@ msgstr "Ouvrir l’onboarding"
 #: src/workflows/start-run.tsx
 msgid "Open the run"
 msgstr "Ouvrir l'exécution"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Open the workflow"
+msgstr "Ouvrir le workflow"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Open the workflow to look at its runs, change its steps and publish a new version."
+msgstr "Ouvrez le workflow pour consulter ses exécutions, modifier ses étapes et publier une nouvelle version."
 
 #: src/interview/lab.tsx
 msgid "Open this private link on the device and in the browser you’ll use for the interview. ElevenLabs processes your voice in real time in the United States. Grasp stores any recordings in the EU with Cloudflare."
@@ -17768,8 +17903,8 @@ msgid "People to tick"
 msgstr "Personnes à cocher"
 
 #: src/brain/opportunity-figures.tsx
-msgid "Percentages include all runs started since linking. A review counts once per run when someone approves or rejects a step."
-msgstr "Les pourcentages portent sur toutes les exécutions lancées depuis l’association. Une vérification compte une seule fois par exécution si quelqu’un approuve ou refuse une étape."
+msgid "Percentages include all runs started since tracking began. A review counts once per run when someone approves or rejects a step."
+msgstr "Les pourcentages incluent toutes les exécutions lancées depuis le début du suivi. Une vérification compte une fois par exécution lorsque quelqu’un approuve ou refuse une étape."
 
 #: src/activity/type-labels.ts
 msgid "Permission"
@@ -19542,6 +19677,10 @@ msgstr "Répondre"
 msgid "Reply concisely in Dutch using informal “je”. Put action items at the top."
 msgstr "Réponds de façon concise en français et tutoie-moi. Mets les actions à faire en haut."
 
+#: src/brain/opportunity-figures.tsx
+msgid "Reported time"
+msgstr "Temps indiqué"
+
 #: src/workflows/workflow-triggers.tsx
 msgctxt "ask an admin to let a trigger start"
 msgid "Request"
@@ -20277,6 +20416,10 @@ msgctxt "activity of a workflow: what ran"
 msgid "Runs"
 msgstr "Exécutions"
 
+#: src/brain/opportunity-figures.tsx
+msgid "Runs after improving"
+msgstr "Exécutions après l’amélioration"
+
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/workflows/workflow-menu.tsx
 msgctxt "a workflow's builder view"
@@ -20438,6 +20581,10 @@ msgstr "Enregistrer quand même"
 #: src/apps/blueprints.tsx
 msgid "Save as blueprint"
 msgstr "Enregistrer comme blueprint"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Save assessment"
+msgstr "Enregistrer l’évaluation"
 
 #: src/brain/organize-spaces-dialog.tsx
 #: src/settings/team-members-dialog.tsx
@@ -24652,6 +24799,10 @@ msgstr "L’exécution du workflow qui l’a demandé est terminée : cette déc
 msgid "The workflow stopped with an error of its own."
 msgstr "Le workflow s’est arrêté sur une erreur qui lui est propre."
 
+#: src/error-words.ts
+msgid "The workflow, its runs or an assessment changed. Look at them again, then try again."
+msgstr "Le workflow, ses exécutions ou une évaluation ont changé. Vérifiez-les à nouveau, puis réessayez."
+
 #: src/workflows/workflow-flow.tsx
 msgid "the workflow's result"
 msgstr "le résultat du workflow"
@@ -26707,6 +26858,14 @@ msgstr "Suivre les tickets d'assistance de Slack et Teams"
 msgid "Track time, tasks, and timesheets"
 msgstr "Suivre temps, tâches et feuilles de temps"
 
+#: src/brain/opportunity-figures.tsx
+msgid "Track version {later}"
+msgstr "Suivre la version {later}"
+
+#: src/activity/audit-words.ts
+msgid "Tracked an improved version of an opportunity's workflow"
+msgstr "A suivi une version améliorée du workflow d’une opportunité"
+
 #. Shown while Grasp looks for something the person asked for.
 #: src/chat/working-words.tsx
 msgid "Tracking down the details"
@@ -27398,6 +27557,19 @@ msgstr "Utilisé dès que vous passez à vos propres clés."
 msgid "Used something only its person can read, so what it writes for others waits for them"
 msgstr "A utilisé quelque chose que seule sa personne peut lire : ce qu’il écrit pour d’autres attend donc cette personne"
 
+#: src/brain/opportunity-assessments.tsx
+#: src/brain/opportunity-figures.tsx
+msgid "Useful"
+msgstr "Utile"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Useful · {manual} min by hand, {actual} min with the workflow"
+msgstr "Utile · {manual} min à la main, {actual} min avec le workflow"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Useful · not timed"
+msgstr "Utile · non chronométrée"
+
 #: src/labels.ts
 msgid "User"
 msgstr "Utilisateur"
@@ -27501,6 +27673,10 @@ msgstr "Vérifié jusqu'à {entries}"
 #: src/workflows/resource-runs.tsx
 msgid "Version"
 msgstr "Version"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Version {later} is published. Track it to count its runs apart from version {linked}. You can do this once, and the figures so far stay as they are."
+msgstr "La version {later} est publiée. Suivez-la pour compter ses exécutions séparément de la version {linked}. Vous ne pouvez le faire qu’une fois, et les chiffres obtenus jusqu’ici restent tels quels."
 
 #: src/workflows/files-and-apps.tsx
 msgid "Version {named} declares no binding to approve."
@@ -27962,6 +28138,10 @@ msgstr "A reçu un code pour se connecter en tant qu’invité"
 #: src/brain/brain.ts
 msgid "Was the {role}"
 msgstr "Auparavant : {role}"
+
+#: src/brain/opportunity-assessments.tsx
+msgid "Was this run useful?"
+msgstr "Cette exécution a-t-elle été utile ?"
 
 #: src/brain/brain.ts
 msgid "Was unknown"
@@ -29087,6 +29267,10 @@ msgstr "Avec la direction"
 msgid "With the chosen {many}"
 msgstr "Avec les {many} choisis"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Withdraw assessment"
+msgstr "Retirer l’évaluation"
+
 #: src/interview/closed.tsx
 msgid "Withdraw instead"
 msgstr "Me retirer plutôt"
@@ -29110,6 +29294,10 @@ msgstr "A retiré le démarrage en attente d’une exécution"
 #: src/activity/audit-words.ts
 msgid "Withdrew a version of the company's own connector"
 msgstr "A retiré une version du connecteur propre à l’entreprise"
+
+#: src/activity/audit-words.ts
+msgid "Withdrew an assessment of an opportunity's workflow run"
+msgstr "A retiré une évaluation d’une exécution du workflow d’une opportunité"
 
 #: src/activity/audit-words.ts
 msgid "Withdrew an invitation"
