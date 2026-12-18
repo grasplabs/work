@@ -652,11 +652,18 @@ const toMessages = (call: Call, model: Model<Api>): Message[] => {
   );
 };
 
-const structuredInstructions = (schema: z.ZodType): string =>
+/** What a call with a `schema` sends as its system prompt: its own, and the schema its answer must match. */
+export const structuredSystem = (
+  system: string | undefined,
+  schema: z.ZodType
+): string =>
   [
-    "Answer with only a JSON value that matches this JSON Schema, and no other text:",
-    JSON.stringify(z.toJSONSchema(schema, { unrepresentable: "any" })),
-  ].join("\n");
+    ...(system === undefined ? [] : [system]),
+    [
+      "Answer with only a JSON value that matches this JSON Schema, and no other text:",
+      JSON.stringify(z.toJSONSchema(schema, { unrepresentable: "any" })),
+    ].join("\n"),
+  ].join("\n\n");
 
 const answerText = (answer: AssistantMessage): string =>
   answer.content
@@ -2590,9 +2597,7 @@ const callModel = async <Output>(
         system:
           schema === undefined
             ? call.system
-            : [call.system, structuredInstructions(schema)]
-                .filter((part) => part !== undefined)
-                .join("\n\n"),
+            : structuredSystem(call.system, schema),
         messages: toMessages(call, model),
       },
       schema,

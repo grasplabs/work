@@ -2019,7 +2019,11 @@ describe("a mail card on Home", slow, () => {
     const prompt = { system: "# Home draft", prompt: "Two at once." };
     const modelId = (await activeSmallModel(env)) ?? "";
     const maxTokens = 1800;
-    const projected = projectedSpendOf(modelId, prompt, maxTokens);
+    const anything = z.unknown();
+    const never = z.object({ never: z.string() });
+    const projectedWith = (schema: z.ZodType) =>
+      projectedSpendOf(modelId, prompt, { schema, maxTokens });
+    const projected = projectedWith(anything);
     const call = async (day: string, schema: z.ZodType) => {
       try {
         await homeModelCall(
@@ -2050,12 +2054,12 @@ describe("a mail card on Home", slow, () => {
     );
 
     const sideBySide = await Promise.all([
-      call(full, z.unknown()),
-      call(full, z.unknown()),
+      call(full, anything),
+      call(full, anything),
     ]);
     const calls = model.drafts().length;
     const spent = await own.homeSpendOn(person.userId, full);
-    const failed = await call(failing, z.object({ never: z.string() }));
+    const failed = await call(failing, never);
 
     expect({
       priced: projected > 0,
@@ -2065,7 +2069,8 @@ describe("a mail card on Home", slow, () => {
       settled: spent > homeSpendLimits.background - projected,
       failed,
       keptForFailed:
-        (await own.homeSpendOn(person.userId, failing)) === projected,
+        (await own.homeSpendOn(person.userId, failing)) ===
+        projectedWith(never),
     }).toStrictEqual({
       priced: true,
       sideBySide: ["made", "spent"],

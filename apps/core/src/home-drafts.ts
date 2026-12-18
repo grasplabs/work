@@ -106,6 +106,9 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 //   calendars left free as it was made (`isOffered`).
 // - Two runs at once: a claim on each card (workspace.ts
 //   `claimHomeCards`). One that dies leaves a claim that lapses.
+// - A card that can't be prepared, time after time: each run by itself that
+//   fails says when (`failed_at`), and the next takes the others first
+//   (home-auto-refresh.ts).
 // - A mailbox that can't be read for a moment: the card isn't prepared, and
 //   is tried again. Nothing is kept that says less than it should.
 
@@ -1077,8 +1080,14 @@ export const prepareCards = async (
         throw homePreferencesErrors.create("home.prepare_failed");
       }
     } finally {
-      // Keeps what was made, and lets go of the rest of the claim either way.
-      await own.keepHomeCards(userId, claim, made);
+      // Keeps what was made, and lets go of the rest of the claim either way:
+      // a day's share that is spent is no failure of theirs.
+      await own.keepHomeCards(
+        userId,
+        claim,
+        made,
+        ahead && !spent ? now : undefined
+      );
     }
     if (!ahead && Object.keys(made).length === 0) {
       throw homePreferencesErrors.create(

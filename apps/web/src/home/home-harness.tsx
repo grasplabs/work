@@ -76,7 +76,12 @@ const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
 let root: Root | undefined;
 
 /** A read core can be made to fail: of connections, or of what waits. */
-type Unavailable = "list" | "catalog" | "appRequests" | "waiting";
+type Unavailable =
+  | "list"
+  | "catalog"
+  | "appRequests"
+  | "waiting"
+  | "prepareCards";
 
 /** Takes Home down after a test. */
 export const closeHome = () => {
@@ -131,6 +136,7 @@ export const openHome = async ({
   writtenOnRefresh,
   drafts = {},
   paused = false,
+  down,
   unmade = {},
   sendRefusals = [],
   originals,
@@ -162,6 +168,8 @@ export const openHome = async ({
   drafts?: Record<string, HomePrepared>;
   /** Home spent its share of the day: nothing more is prepared ahead. */
   paused?: boolean;
+  /** The calls core fails from the start. */
+  down?: readonly Unavailable[];
   /** What core says of a mail it has no draft for yet, the first times it is asked. */
   unmade?: Record<string, ("preparing" | "retryable")[]>;
   /** Why core refuses each send, the first ones; the ones after go out. */
@@ -236,7 +244,7 @@ export const openHome = async ({
   let current = who;
   let listing = accounts;
   // The reads of connections core fails from now on.
-  const unavailable = new Set<Unavailable>();
+  const unavailable = new Set<Unavailable>(down);
   const refuseIf = (call: Unavailable) => {
     if (unavailable.has(call)) {
       throw new Error("Core unavailable");
@@ -578,6 +586,7 @@ export const openHome = async ({
       prepareCards: async (input: (typeof prepares)[number]) => {
         prepares.push(input);
         await beforePrepare;
+        refuseIf("prepareCards");
         return {
           cards: Object.fromEntries(
             input.itemIds.map((id): [string, PreparedCard] => {

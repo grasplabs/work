@@ -269,6 +269,9 @@ const instruction = async (words: string) => {
   });
 };
 
+/** Whether the mail shown waits for the person to have its reply prepared. */
+const offersToPrepare = () => buttonIn(staged(), "Prepare reply") !== undefined;
+
 describe("Home's mail", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -2364,6 +2367,68 @@ describe("Home's mail", () => {
         { itemIds: [ids[3], ids[0], ids[1]], ahead: true },
       ],
     });
+  });
+
+  it("asks for no more by itself once preparing fails, and goes on with the rest after the first reply that comes", async () => {
+    const mails = Array.from({ length: 12 }, (_, index) =>
+      briefReply(String(index + 1), `Mail ${String(index + 1)}`, {
+        priority: index + 1,
+      })
+    );
+    const ids = mails.map(({ id }) => id);
+    const { asked, mend } = await openHome({
+      items: mails,
+      brief: canMake,
+      down: ["prepareCards"],
+      drafts: Object.fromEntries(
+        ids.map((id) => [id, preparedReply({ revision: id })])
+      ),
+    });
+    const opened = {
+      offered: offersToPrepare(),
+      prepares: [...asked.prepares],
+    };
+    // One of those that failed together is left to the person; one never
+    // asked for is tried once as they open it.
+    await pickRow(ids[1] ?? "");
+    const failedBefore = {
+      offered: offersToPrepare(),
+      prepares: asked.prepares.slice(1),
+    };
+    await pickRow(ids[5] ?? "");
+    await pickRow(ids[1] ?? "");
+    await pickRow(ids[5] ?? "");
+    const neverAsked = {
+      offered: offersToPrepare(),
+      prepares: asked.prepares.slice(1),
+    };
+    mend("prepareCards");
+    await press(buttonIn(staged(), "Prepare reply"));
+    await vi.waitFor(() => {
+      expect(draftRows()).toHaveLength(9);
+    });
+
+    const after = asked.prepares.slice(2);
+    expect({ opened, failedBefore, neverAsked }).toStrictEqual({
+      opened: {
+        offered: true,
+        prepares: [{ itemIds: ids.slice(0, 3), ahead: true }],
+      },
+      failedBefore: { offered: true, prepares: [] },
+      neverAsked: {
+        offered: true,
+        prepares: [{ itemIds: [ids[5]], ahead: true }],
+      },
+    });
+    expect(after[0]).toStrictEqual({ itemIds: [ids[5]], ahead: false });
+    // The rest come a few at a time, each once, without those that failed.
+    expect(
+      after
+        .slice(1)
+        .flatMap(({ itemIds }) => itemIds)
+        .toSorted()
+    ).toStrictEqual([...ids.slice(3, 5), ...ids.slice(6)].toSorted());
+    expect(after).toHaveLength(4);
   });
 
   it("does a follow-up only once pressed, showing exactly what it sends", async () => {

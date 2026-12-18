@@ -1,12 +1,23 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
+import { homeCardClaimMs } from "../src/home-brief-cache.ts";
 import { companyDayOf, daysAround } from "../src/home-brief.ts";
 import { decisionSpend } from "../src/home-decision.ts";
 import { prepareCards } from "../src/home-drafts.ts";
-import { homeSpendLimits, shadowSpendLimit } from "../src/home-spend.ts";
+import {
+  activeSmallModel,
+  homeModelCall,
+  homeSpendLimits,
+  HomeSpentError,
+  projectedSpendOf,
+  shadowSpendLimit,
+} from "../src/home-spend.ts";
+import type { HomeCaller } from "../src/home-spend.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   cardsOf,
@@ -80,10 +91,7 @@ describe("what Home spends in a day", slow, () => {
       person.userId,
       `${day}:shadow`,
       shadowSpendLimit,
-      {
-        under: shadowSpendLimit,
-        within: shadowSpendLimit,
-      }
+      shadowSpendLimit
     );
     const refreshed: string[] = [];
     const arrives = async (later: number) => {
@@ -173,6 +181,100 @@ describe("what Home spends in a day", slow, () => {
     expect([first, second]).toStrictEqual([3, 5]);
   });
 
+  it("goes on past the mails no reply can be written for, and tries those again one at a time once they waited", async () => {
+    // The mails of the first three customers get no answer that fits.
+    let failing = true;
+    const model = await homeModel({
+      ...answersAll,
+      draft: (asked) =>
+        failing && /Order [0-2]\b/u.test(asked)
+          ? { c1: { cardType: "no such type" } }
+          : answersAll.draft(asked),
+    });
+    const began = new Date("2027-03-10T07:00:00Z");
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person, began);
+    await person.api.home.makeBrief();
+    for (let each = 0; each < 6; each += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one mail at a time
+      await gmail.receive({ ...mailAt(each), ago: each });
+    }
+    const refreshed = async (later: number) => {
+      await autoRefreshHomeBrief(
+        env,
+        person.userId,
+        new Date(began.getTime() + later * halfHour)
+      );
+      const cards = await cardsOf(person);
+      return {
+        calls: model.drafts().length,
+        ready: cards
+          .flatMap(({ entry, prepared }) =>
+            entry.kind === "reply" && prepared !== null
+              ? [entry.subject ?? ""]
+              : []
+          )
+          .toSorted((one, other) => one.localeCompare(other)),
+      };
+    };
+
+    const first = await refreshed(1);
+    const second = await refreshed(2);
+    const early = await refreshed(3);
+    failing = false;
+    const waited = await refreshed(6);
+    const rest = await refreshed(7);
+
+    expect({ first, second, early, waited, rest }).toStrictEqual({
+      first: { calls: 1, ready: [] },
+      second: { calls: 2, ready: ["Order 3", "Order 4", "Order 5"] },
+      early: { calls: 2, ready: ["Order 3", "Order 4", "Order 5"] },
+      waited: {
+        calls: 3,
+        ready: ["Order 0", "Order 3", "Order 4", "Order 5"],
+      },
+      rest: {
+        calls: 4,
+        ready: ["Order 0", "Order 1", "Order 3", "Order 4", "Order 5"],
+      },
+    });
+  });
+
+  it("goes on past the mails a run died on", async () => {
+    await homeModel(answersAll);
+    const person = await signedInApi(idp, "user");
+    const gmail = await ownGmail(person);
+    await person.api.home.makeBrief();
+    for (let each = 0; each < 5; each += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one mail at a time
+      await gmail.receive({ ...mailAt(each), ago: each });
+    }
+    await person.api.home.makeBrief();
+    const own = workspace(env, personalWorkspaceId(person.userId));
+    const before = await cardsOf(person);
+    const first = before.slice(0, 3).map(({ id }) => id);
+    const held = await own.homeCards(person.userId, first);
+    await own.claimHomeCards(
+      person.userId,
+      crypto.randomUUID(),
+      held.map(({ entry: { key }, state }) => ({ key, state }))
+    );
+    // It never let go of them, and its claim lapsed.
+    await runInDurableObject(own, (_, { storage }) => {
+      storage.sql.exec(
+        "UPDATE home_cards SET claimed_at = claimed_at - ?",
+        homeCardClaimMs
+      );
+    });
+
+    await autoRefreshHomeBrief(env, person.userId);
+    const cards = await cardsOf(person);
+
+    expect(
+      cards.filter(({ prepared }) => prepared !== null).map(({ id }) => id)
+    ).toStrictEqual(before.slice(3).map(({ id }) => id));
+  });
+
   it("makes nothing by itself on a model too dear for its share of the day, and still makes what the person asks for", async () => {
     const model = await homeModel({
       triage: () => ({ cards: [triaged("t1")] }),
@@ -219,11 +321,105 @@ describe("what Home spends in a day", slow, () => {
   });
 });
 
-describe("ordinary and optional spend", () => {
+/** Someone whose Home is at work: a run of their brief holds its row, as one does while it spends. */
+const atWork = async () => {
+  const person = await signedInApi(idp, "user");
+  const own = workspace(env, personalWorkspaceId(person.userId));
+  await own.claimHomeBrief(person.userId, crypto.randomUUID());
+  return {
+    person,
+    me: await person.api.whoami(),
+    own,
+    day: "2027-03-10",
+  };
+};
+
+describe("ordinary and optional spend", slow, () => {
   it("meters zero-priced output but refuses unpriced input and missing counts", () => {
     expect(decisionSpend(100, 50, { input: 0.1, output: 0 })).toBe(10);
     expect(decisionSpend(100, 0, { output: 0 })).toBeNull();
     expect(decisionSpend(0, 0)).toBeNull();
+  });
+
+  it("holds each caller to its own share, the whole of a call counted before it is made", async () => {
+    const { person, day, own } = await atWork();
+    const spent = 199_000;
+    await own.reserveHomeSpend(person.userId, day, spent, null);
+    const reserve = async (caller: keyof typeof homeSpendLimits) =>
+      await own.reserveHomeSpend(
+        person.userId,
+        day,
+        40_000,
+        homeSpendLimits[caller]
+      );
+
+    const ahead = await reserve("ahead");
+    const afterAhead = await own.homeSpendOn(person.userId, day);
+    const background = await reserve("background");
+
+    expect({ ahead, afterAhead, background }).toStrictEqual({
+      ahead: false,
+      afterAhead: spent,
+      background: { decision: 0 },
+    });
+  });
+
+  it("makes no call ahead whose request, the schema sent with it included, may pass its share", async () => {
+    const model = await homeModel({
+      ...answersAll,
+      draft: () => ({ c1: drafted("Hi") }),
+    });
+    const { person, me, day, own } = await atWork();
+    const prompt = { system: "# Home draft", prompt: "One more." };
+    // As long as a draft's answer is described to the model.
+    const schema = z.object({
+      drafts: z.array(z.unknown()).describe("What it says. ".repeat(500)),
+    });
+    const maxTokens = 100;
+    const modelId = (await activeSmallModel(env)) ?? "";
+    const most = projectedSpendOf(modelId, prompt, { schema, maxTokens });
+    const bare = projectedSpendOf(modelId, prompt, {
+      schema: z.unknown(),
+      maxTokens,
+    });
+    const call = async (caller: HomeCaller) => {
+      try {
+        await homeModelCall(
+          env,
+          me,
+          { day, caller },
+          {
+            prompt,
+            purpose: "home.draft",
+            schema,
+            provenance: [],
+            maxTokens,
+            timeoutMs: 10_000,
+          }
+        );
+        return "made";
+      } catch (error) {
+        return error instanceof HomeSpentError ? "spent" : "failed";
+      }
+    };
+    // Room for the prompt alone, and all but the last of the schema.
+    await own.reserveHomeSpend(
+      person.userId,
+      day,
+      homeSpendLimits.ahead - most + 1,
+      null
+    );
+
+    const ahead = await call("ahead");
+    const sent = model.drafts().length;
+    const background = await call("background");
+
+    expect({ counted: most > bare, ahead, sent, background }).toStrictEqual({
+      counted: true,
+      ahead: "spent",
+      sent: 0,
+      background: "made",
+    });
   });
 
   it("reserves the full fallback once before optional work competes for the last cent", async () => {
@@ -232,7 +428,7 @@ describe("ordinary and optional spend", () => {
     const day = "2027-03-10";
     const claim = crypto.randomUUID();
     await own.claimHomeBrief(userId, claim);
-    const limit = { under: 10_000, within: 10_000 };
+    const limit = 10_000;
     const reserve = async () =>
       await own.reserveHomeSpend(userId, day, 4500, limit, 1000);
     const held = await Promise.all([reserve(), reserve()]);

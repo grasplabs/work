@@ -11,7 +11,7 @@ import type { InboxDecision } from "./home-decision.ts";
 import { pilotRoute } from "./home-filter.ts";
 import type { HomePrompt } from "./home-skills.ts";
 import { parseModelRef } from "./model-catalog.ts";
-import { models } from "./models.ts";
+import { models, structuredSystem } from "./models.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // Every model call a person's Home makes (the triage of home-brief.ts, the
@@ -23,9 +23,10 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 // prepared before someone asks for it; past the second nothing runs in the
 // background until the company's next day. What a person asks for themself
 // always runs, and counts. The most a call can cost (`projectedSpendOf`:
-// its prompt, and the whole answer it may give) is reserved before it is
-// made, in the same transaction as the check of the bound, so neither one
-// dear call nor several at once pass it; what it did cost takes its place
+// all it sends, and the whole answer it may give) is reserved before it is
+// made, in the same transaction as the check of the bound, and a call whose
+// reservation would pass its own caller's bound isn't made: neither one
+// dear call nor several at once pass it. What it did cost takes its place
 // after. One that fails keeps its reservation: the gateway doesn't say
 // what it cost, and letting go of it would let a call that keeps failing
 // run past the bound unseen.
@@ -50,25 +51,32 @@ export class HomeSpentError extends Error {
   }
 }
 
-/** Bytes of a prompt to a token, at the fewest usual: an estimate on the high side. */
-const bytesPerToken = 3;
+/**
+ * Bytes of a request to a token, on the low side so what is reserved is on
+ * the high one: mail in European languages takes three or four, JSON,
+ * addresses and Chinese down to two.
+ */
+const bytesPerToken = 2;
 
 /**
  * The most a call of `model` with `prompt` can cost, in millionths of a US
- * dollar, when it answers `maxTokens` at most and is asked `attempts`
- * times: 0 for a model with no list price (a client's own endpoint).
+ * dollar, when its answer must match `schema`, which the gateway sends with
+ * it, takes `maxTokens` at most and is asked for `attempts` times: 0 for a
+ * model with no list price (a client's own endpoint).
  */
 export const projectedSpendOf = (
   model: string,
   { system, prompt }: HomePrompt,
-  maxTokens: number,
+  { schema, maxTokens }: { schema: z.ZodType; maxTokens: number },
   attempts: 1 | 2 = 1
 ): number => {
   const prices = parseModelRef(model)?.catalog.cost;
   if (prices === undefined) {
     return 0;
   }
-  const bytes = new TextEncoder().encode(system + prompt).length;
+  const bytes = new TextEncoder().encode(
+    structuredSystem(system, schema) + prompt
+  ).length;
   // Prices are US dollars a million tokens, so tokens times price is
   // millionths of a dollar. Asked again, it reads its first answer too.
   return Math.ceil(
@@ -141,12 +149,7 @@ export const homeModelCall = async <Output>(
   // An answer that doesn't fit is asked for once more only when the person
   // waits for it: in the background, the next run tries again.
   const asked = caller === "asked";
-  const projected = projectedSpendOf(
-    modelId,
-    call.prompt,
-    call.maxTokens,
-    asked ? 2 : 1
-  );
+  const projected = projectedSpendOf(modelId, call.prompt, call, asked ? 2 : 1);
   const decision =
     caller === "background" && projected > 0 && call.decision && pilotRoute(env)
       ? call.decision
@@ -156,9 +159,7 @@ export const homeModelCall = async <Output>(
     person.userId,
     day,
     projected,
-    asked
-      ? null
-      : { under: homeSpendLimits[caller], within: homeSpendLimits.background },
+    asked ? null : homeSpendLimits[caller],
     Number.isSafeInteger(optional) ? optional : 0
   );
   if (reserved === false) {
@@ -184,7 +185,7 @@ export const homeModelCall = async <Output>(
         const reduced = decision.without(verified);
         if (
           "empty" in reduced ||
-          projectedSpendOf(modelId, reduced, call.maxTokens) <= projected
+          projectedSpendOf(modelId, reduced, call) <= projected
         ) {
           decision.accepted?.(verified);
           if ("empty" in reduced) {
@@ -251,10 +252,12 @@ export const shadowModelCall = async (
   if (!Number.isSafeInteger(reserve) || reserve <= 0) {
     return "unavailable";
   }
-  const held = await own.reserveHomeSpend(person.userId, lane, reserve, {
-    under: shadowSpendLimit,
-    within: shadowSpendLimit,
-  });
+  const held = await own.reserveHomeSpend(
+    person.userId,
+    lane,
+    reserve,
+    shadowSpendLimit
+  );
   if (held === false) {
     return "budget";
   }

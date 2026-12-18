@@ -42,7 +42,11 @@ import { useAddressChange } from "./use-address-change.ts";
 // next few until none is left. Nobody asked for those, so core stops
 // preparing them once Home spent its share of the day (`paused`). Home then
 // asks for no more, but tries again for a mail the person opens; its card
-// offers to prepare it as well, and that press is always met.
+// offers to prepare it as well, and that press is always met. It asks for no
+// more either once an ask itself fails (`halted`): the service, not a mail,
+// is in trouble, and trying the rest would only add to it. Those asked for
+// are left to the person, one never asked for is tried as they open it, and
+// the first reply that comes sets the rest going again.
 
 /** A mail that needs the person, as one of Home's items. */
 export interface MailItem extends HomeItem {
@@ -482,6 +486,7 @@ export const useMailStack = ({
   const [asks, setAsks] = useState<Readonly<Record<string, Asked | undefined>>>(
     {}
   );
+  const [halted, setHalted] = useState(false);
   const asking = useRef(new Set<string>());
   const rechecks = useRef(new Set<number>());
   const mounted = useRef(false);
@@ -576,13 +581,18 @@ export const useMailStack = ({
     };
     if ("reason" in answer) {
       const { reason } = answer;
-      // What nobody asked for fails quietly: one that failed beside others
-      // is tried on its own, and then the card offers to try.
-      const quiet: Asked = { state: items.length > 1 ? "again" : "left" };
-      say(() => (ahead ? quiet : { state: "failed", reason }));
+      // What nobody asked for fails quietly: the card offers to try.
+      say(() => (ahead ? { state: "left" } : { state: "failed", reason }));
+      if (ahead) {
+        setHalted(true);
+      }
       return;
     }
     const { cards: answered } = answer;
+    const anyReady = items.some(({ id }) => answered[id]?.status === "ready");
+    if (anyReady) {
+      setHalted(false);
+    }
     setMade((was) => ({
       ...was,
       ...Object.fromEntries(
@@ -594,7 +604,7 @@ export const useMailStack = ({
     }));
     say(
       ({ id }) => askedOf(answered[id], items.length === 1),
-      ahead && items.some(({ id }) => answered[id]?.status === "ready")
+      ahead && anyReady
     );
     // Another run prepares these: they are looked at again until it is done.
     const elsewhere = items.filter(
@@ -636,7 +646,7 @@ export const useMailStack = ({
       return;
     }
     const spent = open.some((item) => asks[keyOf(item)]?.state === "paused");
-    if (asking.current.size > 0 || spent) {
+    if (asking.current.size > 0 || spent || halted) {
       if (shown !== undefined && isAt(shown, "fresh")) {
         void ask([shown], true);
       }
