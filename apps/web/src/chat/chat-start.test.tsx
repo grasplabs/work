@@ -479,6 +479,8 @@ const shown = async ({
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: [],
       });
     });

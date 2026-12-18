@@ -1333,7 +1333,7 @@ export class AgentConversation {
 
   /**
    * Records with the run alone what an API call of it read (an App's
-   * answer or files, the Knowledge catalog), before the call hands it
+   * answer or files, what it read of the Brain), before the call hands it
    * over: never the chat's provenance. The same refusal once the run
    * isn't open.
    */

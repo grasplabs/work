@@ -1647,7 +1647,7 @@ describe("withholding around pi's compaction and queue", () => {
     }).toStrictEqual({ first: "busy", again: true, secret: false });
   });
 
-  it("keeps a result withheld once access comes back and goes again, and withholds it again from what an earlier release's rebase copied back meanwhile", async () => {
+  it("keeps a result withheld once access comes back and goes again", async () => {
     const chat = await openChat();
     await chat.ask("Read", [
       chat.reply(
@@ -1661,50 +1661,15 @@ describe("withholding around pi's compaction and queue", () => {
     await chat.withheld();
     chat.revoked.delete("run-1");
     await chat.ask("Back?", [chat.reply(says("ok"))]);
+    const back = JSON.stringify(chat.requests.at(-1));
     chat.revoked.add("run-1");
     const again = await chat.mustWithholdMore();
     await chat.ask("Gone?", [chat.reply(says("ok"))]);
-    const gone = JSON.stringify(chat.requests.at(-1));
-    // An earlier release, as a roll back runs it, rebases while the
-    // result may be read: a reset, then the history copied as it was.
-    chat.revoked.delete("run-1");
-    const { root } = chat.pi();
-    const page = await root.entries(
-      { order: "ascending" },
-      100,
-      undefined,
-      context
-    );
-    await root.reset(undefined, context);
-    for (const entry of page.items) {
-      if (entry.kind.startsWith("pi.") && entry.kind !== "pi.system") {
-        // oxlint-disable-next-line no-await-in-loop -- in order
-        await root.submit(
-          {
-            type: "write",
-            entry: {
-              kind: "grasp.history",
-              model: [...(entry.model ?? [])],
-              data: { kind: entry.kind },
-            },
-          },
-          context
-        );
-      }
-    }
-    chat.revoked.add("run-1");
-    // As the chat's object does before a turn: only when it must.
-    const copied = await chat.mustWithholdMore();
-    if (copied) {
-      await chat.withheld();
-    }
-    await chat.ask("And now?", [chat.reply(says("ok"))]);
     expect({
+      back: back.includes(secretWord),
       again,
-      gone: gone.includes(secretWord),
-      copied,
-      now: JSON.stringify(chat.requests.at(-1)).includes(secretWord),
-    }).toStrictEqual({ again: false, gone: false, copied: true, now: false });
+      gone: JSON.stringify(chat.requests.at(-1)).includes(secretWord),
+    }).toStrictEqual({ back: false, again: false, gone: false });
   });
 });
 

@@ -25582,10 +25582,6 @@ msgstr "Ce brouillon s’appuie sur les résultats disponibles. Si vous l’ajou
 msgid "This draft was made by an older version of Grasp, so it now starts from an empty workflow. Ask Grasp in the chat to build it again."
 msgstr "Ce brouillon a été créé par une ancienne version de Grasp : il repart donc d’un workflow vide. Demandez à Grasp dans le chat de le reconstruire."
 
-#: src/workflows/workflow-flow.tsx
-msgid "This draft was made by an older version of Grasp, so it now starts from the live version. Ask Grasp in the chat to make your changes again."
-msgstr "Ce brouillon a été créé par une ancienne version de Grasp : il repart donc de la version en ligne. Demandez à Grasp dans le chat de refaire vos modifications."
-
 #: src/error-words.ts
 msgid "This earlier version is no longer available."
 msgstr "Cette version antérieure n’est plus disponible."

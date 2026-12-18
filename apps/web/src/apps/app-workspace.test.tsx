@@ -887,6 +887,8 @@ const onlyBinding = (binding: ChatBinding): ChatUpdate => ({
   running: false,
   stopped: null,
   cutOff: false,
+  checking: false,
+  waiting: null,
   worked: [],
   binding,
 });
@@ -936,6 +938,8 @@ const plannedUpdate = (
   running: false,
   stopped: null,
   cutOff: false,
+  checking: false,
+  waiting: null,
   worked: [],
   binding,
 });
@@ -1102,6 +1106,8 @@ const askingInApp = async (chat: string) => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: [],
         binding: boundTo(kept),
       });
@@ -1665,6 +1671,8 @@ describe(AppWorkspace, () => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -2136,6 +2144,8 @@ describe(AppWorkspace, () => {
           running: false,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           ...(worked === undefined ? {} : { worked }),
         });
         await Promise.resolve();
@@ -2187,6 +2197,8 @@ describe(AppWorkspace, () => {
         running: true,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -2652,6 +2664,8 @@ describe(AppWorkspace, () => {
       partial: null,
       stopped: null,
       cutOff: false,
+      checking: false,
+      waiting: null,
     };
     await opened(
       fake.apps,
@@ -2902,6 +2916,8 @@ describe(AppWorkspace, () => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -2959,6 +2975,8 @@ describe(AppWorkspace, () => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: [],
       });
       await Promise.resolve();
@@ -3723,6 +3741,8 @@ describe(AppWorkspace, () => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -4525,6 +4545,8 @@ describe(AppWorkspace, () => {
         running: true,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -4766,6 +4788,8 @@ describe(AppWorkspace, () => {
           running: true,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
         });
         return await Promise.resolve(watching());
@@ -4828,6 +4852,8 @@ describe(AppWorkspace, () => {
         partial: null,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
       };
       await opened(
         fakeApps({ currentVersion: null }).apps,
@@ -4919,6 +4945,8 @@ describe(AppWorkspace, () => {
       partial: null,
       stopped: null,
       cutOff: false,
+      checking: false,
+      waiting: null,
     };
     await opened(
       fakeApps({ currentVersion: null }).apps,
@@ -5064,6 +5092,8 @@ describe(AppWorkspace, () => {
       partial: null,
       stopped: null,
       cutOff: false,
+      checking: false,
+      waiting: null,
       worked: [],
     };
     const waitingPackages: ChatWaits = {
@@ -5227,6 +5257,8 @@ describe(AppWorkspace, () => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -5269,6 +5301,8 @@ describe(AppWorkspace, () => {
       partial: null,
       stopped: null,
       cutOff: false,
+      checking: false,
+      waiting: null,
       worked: wrote(1),
     };
     await opened(
@@ -5384,6 +5418,8 @@ describe(AppWorkspace, () => {
           running: false,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
           waits: {
             at: 1,

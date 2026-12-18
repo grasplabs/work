@@ -33,7 +33,6 @@ import type {
   ConversationId,
   Cursor,
   DocumentReader,
-  EntryId,
   EntryRecord,
   Extension,
   Harness,
@@ -192,16 +191,15 @@ export const chatAgentName = (chatId: string): string => `grasp.chat.${chatId}`;
 /**
  * The runs whose results a conversation's context withholds (`withhold`),
  * in the same commit as the edits that keep them out: for good, as those
- * edits are, even once the chat may read them again. And the newest entry
- * `mustWithhold` checked for a reset this code never writes.
+ * edits are, even once the chat may read them again.
  */
-const WithheldDoc = defineDoc<{ runs: string[]; checked: EntryId | null }>({
+const WithheldDoc = defineDoc<{ runs: string[] }>({
   kind: "grasp.withheld",
   version: 1,
   scope: "conversation",
   history: "latest",
   fork: "current",
-  initial: () => ({ runs: [], checked: null }),
+  initial: () => ({ runs: [] }),
   checkpointWhen: () => true,
 });
 
@@ -473,41 +471,8 @@ const mayRead = async (
 };
 
 /**
- * Whether a `pi.reset` came after entry `checked` (none: from the start),
- * and the newest entry. This code writes none: one is an earlier release's
- * rebase (a deploy's overlap, or a roll back), whose copies of the history
- * after it hold, as they were, the results only this release withheld.
- */
-const resetSince = async (
-  conversation: Conversation,
-  checked: EntryId | null,
-  context: Context
-): Promise<{ reset: boolean; newest?: EntryId }> => {
-  let newest: EntryId | undefined;
-  let cursor: Cursor | undefined;
-  do {
-    // oxlint-disable-next-line no-await-in-loop -- newest first, page after page
-    const page = await conversation.entries(
-      checked === null ? {} : { minEntryId: checked },
-      100,
-      cursor,
-      context
-    );
-    for (const entry of page.items) {
-      newest ??= entry.id;
-      if (entry.id !== checked && ResetEntry.is(entry)) {
-        return { reset: true, newest };
-      }
-    }
-    cursor = page.next;
-  } while (cursor !== undefined);
-  return newest === undefined ? { reset: false } : { reset: false, newest };
-};
-
-/**
  * Whether `conversation`'s context must withhold more before its next
- * request (`withhold`): a run in `withheld` it doesn't withhold yet, or
- * any once an earlier release reset the context since (`resetSince`).
+ * request (`withhold`): a run in `withheld` it doesn't withhold yet.
  */
 export const mustWithhold = async (
   conversation: Conversation,
@@ -517,19 +482,11 @@ export const mustWithhold = async (
   if (withheld.size === 0) {
     return false;
   }
-  const checked = await conversation.commit(async (tx) => {
+  const runs = await conversation.commit(async (tx) => {
     const doc = await tx.doc(WithheldDoc, conversation.id);
-    return doc.checked;
+    return [...doc.runs];
   }, context);
-  const since = await resetSince(conversation, checked, context);
-  return await conversation.commit(async (tx) => {
-    const doc = await tx.doc(WithheldDoc, conversation.id);
-    if (since.reset) {
-      doc.runs = [];
-    }
-    doc.checked = since.newest ?? doc.checked;
-    return !leftOut(withheld, doc.runs);
-  }, context);
+  return !leftOut(withheld, runs);
 };
 
 /** The runs whose results `message` holds: a code step's, or a part of one's (`runPart`). */
@@ -701,7 +658,7 @@ interface CutRuns {
  * still count after it (`CutRuns`): from the summary's first kept entry
  * back past the turn's question until an answer of the model's, read from
  * pi's history, which compaction never changes, and no further than a
- * reset (`resetSince`). None at no summary.
+ * reset, where pi's context starts. None at no summary.
  */
 const cutRuns = async (
   conversation: Conversation,

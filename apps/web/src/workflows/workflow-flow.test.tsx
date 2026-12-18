@@ -712,42 +712,20 @@ describe("a workflow's Flow", () => {
     }).toStrictEqual({ drawn: ["Greet"], said: true });
   });
 
-  it("says a draft an older Grasp made starts from the live version or an empty one, though it passes", async () => {
+  it("says a draft whose live version is outdated starts from an empty workflow", async () => {
     await shown(
       <WorkflowFlow
         catalog={new Map()}
-        draft={{ ...draftOf(0, ["greet"]), outdated: "live" }}
+        draft={{ ...draftOf(0, []), outdated: "starter" }}
         trigger={null}
       />
     );
-    const live = {
-      drawn: drawn(),
-      said: document.body.textContent.includes(
-        "This draft was made by an older version of Grasp, so it now starts from the live version."
-      ),
-      failing: document.body.textContent.includes("The draft doesn't pass yet"),
-    };
-    await act$(() => {
-      root?.render(
-        <I18nProvider i18n={i18n}>
-          <WorkflowFlow
-            catalog={new Map()}
-            draft={{ ...draftOf(0, []), outdated: "starter" }}
-            trigger={null}
-          />
-        </I18nProvider>
-      );
-    });
 
-    expect({
-      live,
-      starter: document.body.textContent.includes(
+    expect(
+      document.body.textContent.includes(
         "This draft was made by an older version of Grasp, so it now starts from an empty workflow."
-      ),
-    }).toStrictEqual({
-      live: { drawn: ["Greet"], said: true, failing: false },
-      starter: true,
-    });
+      )
+    ).toBeTruthy();
   });
 
   it("says nothing of an older Grasp for a draft without the field", async () => {

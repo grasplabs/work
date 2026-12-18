@@ -25582,10 +25582,6 @@ msgstr "Dit concept is gebaseerd op de beschikbare resultaten. Als je het toevoe
 msgid "This draft was made by an older version of Grasp, so it now starts from an empty workflow. Ask Grasp in the chat to build it again."
 msgstr "Dit concept is gemaakt door een oudere versie van Grasp, dus het begint nu bij een lege workflow. Vraag Grasp in de chat om het opnieuw te bouwen."
 
-#: src/workflows/workflow-flow.tsx
-msgid "This draft was made by an older version of Grasp, so it now starts from the live version. Ask Grasp in the chat to make your changes again."
-msgstr "Dit concept is gemaakt door een oudere versie van Grasp, dus het begint nu bij de live versie. Vraag Grasp in de chat om je wijzigingen opnieuw te maken."
-
 #: src/error-words.ts
 msgid "This earlier version is no longer available."
 msgstr "Deze eerdere versie is niet meer beschikbaar."
