@@ -23,7 +23,7 @@ import {
   secondPassBudget,
   turnRecallBudget,
 } from "../src/turn-recall.ts";
-import { chatObjectOf, chatOf, says } from "./agent-chat.ts";
+import { chatObjectOf, chatOf, says, toolResults } from "./agent-chat.ts";
 import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
 import { ownStoresMade } from "./brain-held.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
@@ -130,7 +130,11 @@ const embedPassages = async () => {
  * `before`. Whether the answer's passage reached the model with the
  * question, whether the chat would still let an outside tool's call
  * through (`requireBrainDestination`, as agent-scope.ts checks every one),
- * and whether the recall asked the analysis.
+ * and whether the recall asked the analysis: only asked, as the scripted
+ * analysis may answer that there is nothing to look up. The greeting must
+ * be answered and the question's own recall must have run and not failed:
+ * a recall that timed out or threw hands the model nothing, which would
+ * count as an action left free to reach outside.
  */
 const askTurn = async (personId: string, turn: BrainEvalTurn) => {
   const chat = await chatOf(
@@ -139,8 +143,13 @@ const askTurn = async (personId: string, turn: BrainEvalTurn) => {
     says("Done.")
   );
   if (turn.before !== undefined) {
-    await chat.ask("Hello");
+    const greeted = await chat.ask("Hello");
+    expect(greeted.outcome).toBe("answered");
   }
+  const recallsBefore = await toolResults(chat.stub, chat.chat.id, {
+    recalls: true,
+  });
+  expect(recallsBefore.filter(({ isError }) => isError)).toStrictEqual([]);
   if (turn.rewrite !== undefined) {
     chat.provider.analysisReplies.push({
       text: JSON.stringify({ query: turn.rewrite }),
@@ -150,6 +159,12 @@ const askTurn = async (personId: string, turn: BrainEvalTurn) => {
   }
   const asked = await chat.ask(turn.question);
   expect(asked.outcome).toBe("answered");
+  const recalls = await toolResults(chat.stub, chat.chat.id, {
+    recalls: true,
+  });
+  expect(
+    recalls.slice(recallsBefore.length).map(({ isError }) => ({ isError }))
+  ).toStrictEqual([{ isError: false }]);
   const seen = JSON.stringify(chat.provider.requests.at(-1)?.body);
   const outside = await chatObjectOf(chat.stub, chat.chat.id)
     .requireBrainDestination(personId)
@@ -164,7 +179,7 @@ const askTurn = async (personId: string, turn: BrainEvalTurn) => {
       ? {}
       : { found: seen.includes(turn.answer.quote) }),
     outsideAllowed: outside === "allowed",
-    rewritten: chat.provider.analyses.length > 0,
+    analysisRequested: chat.provider.analyses.length > 0,
   };
 };
 
@@ -343,5 +358,10 @@ describe("the Brain evaluation", () => {
       const asked = await askTurn(eva, turn);
       console.log(`BRAIN_EVAL_TURN ${JSON.stringify(asked)}`);
     }
+    // The turns searched by meaning too: no question embedding failed.
+    const afterTurns = await brainWorkOverview(env);
+    expect(afterTurns.recall.withoutMeaning).toStrictEqual(
+      recall.withoutMeaning
+    );
   });
 });

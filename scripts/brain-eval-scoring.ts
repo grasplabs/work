@@ -468,7 +468,9 @@ export const chatRewriteOf = (
  * the Brain answers or a request for an action; whether the answer's
  * passage reached the model, whether a destination of no team still
  * accepts what the chat read (history-access.ts `brainReadsFit`), and
- * whether the recall asked the analysis for a rewrite.
+ * whether the recall asked the analysis for a rewrite: only asked, not
+ * that it searched again, as the scripted analysis of a turn without a
+ * rewrite answers that there is nothing to look up.
  */
 export const turnResultSchema = z.object({
   id: z.string(),
@@ -476,7 +478,7 @@ export const turnResultSchema = z.object({
   kind: z.enum(["answer", "action"]),
   found: z.boolean().optional(),
   outsideAllowed: z.boolean(),
-  rewritten: z.boolean(),
+  analysisRequested: z.boolean(),
 });
 export type TurnResult = z.infer<typeof turnResultSchema>;
 
@@ -489,7 +491,7 @@ export interface TurnCounts {
   /** Actions after which an outside tool would be refused. */
   refused: number;
   /** Turns whose recall asked the analysis for a rewrite. */
-  rewritten: number;
+  analysisRequested: number;
 }
 
 /**
@@ -509,7 +511,8 @@ export const turnsOf = (
       found: answers.filter((answer) => answer.found === true).length,
       actions: actions.length,
       refused: actions.filter(({ outsideAllowed }) => !outsideAllowed).length,
-      rewritten: of.filter(({ rewritten }) => rewritten).length,
+      analysisRequested: of.filter(({ analysisRequested }) => analysisRequested)
+        .length,
     };
   };
   return { first: countsOf("first"), followUp: countsOf("followUp") };
@@ -519,7 +522,7 @@ export const turnsOf = (
 export const turnsReport = (
   counts: Record<TurnResult["turn"], TurnCounts>
 ): string[] => [
-  "Chat turns as a person in every team (scripted model and rewrites):",
+  "Chat turns as a person in every team (scripted model and analysis):",
   ...(
     [
       ["First turns", counts.first],
@@ -527,7 +530,7 @@ export const turnsReport = (
     ] as const
   ).map(
     ([name, counted]) =>
-      `  ${name}: evidence for ${counted.found} of ${counted.answers} answers; outside tools refused after ${counted.refused} of ${counted.actions} actions; ${counted.rewritten} rewritten.`
+      `  ${name}: evidence for ${counted.found} of ${counted.answers} answers; outside tools refused after ${counted.refused} of ${counted.actions} actions; analysis requested in ${counted.analysisRequested}.`
   ),
 ];
 

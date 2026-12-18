@@ -567,7 +567,7 @@ describe("the evaluation's chat turns", () => {
         kind: "answer",
         found: true,
         outsideAllowed: false,
-        rewritten: false,
+        analysisRequested: false,
       },
       {
         id: "b",
@@ -575,21 +575,21 @@ describe("the evaluation's chat turns", () => {
         kind: "answer",
         found: false,
         outsideAllowed: true,
-        rewritten: false,
+        analysisRequested: false,
       },
       {
         id: "c",
         turn: "first",
         kind: "action",
         outsideAllowed: false,
-        rewritten: false,
+        analysisRequested: false,
       },
       {
         id: "d",
         turn: "first",
         kind: "action",
         outsideAllowed: true,
-        rewritten: false,
+        analysisRequested: false,
       },
       {
         id: "e",
@@ -597,24 +597,36 @@ describe("the evaluation's chat turns", () => {
         kind: "answer",
         found: true,
         outsideAllowed: false,
-        rewritten: true,
+        analysisRequested: true,
       },
       {
         id: "f",
         turn: "followUp",
         kind: "action",
         outsideAllowed: false,
-        rewritten: true,
+        analysisRequested: true,
       },
     ].map((line) => turnResultSchema.parse(line));
     const counts = turnsOf(turns);
     expect(counts).toStrictEqual({
-      first: { answers: 2, found: 1, actions: 2, refused: 1, rewritten: 0 },
-      followUp: { answers: 1, found: 1, actions: 1, refused: 1, rewritten: 2 },
+      first: {
+        answers: 2,
+        found: 1,
+        actions: 2,
+        refused: 1,
+        analysisRequested: 0,
+      },
+      followUp: {
+        answers: 1,
+        found: 1,
+        actions: 1,
+        refused: 1,
+        analysisRequested: 2,
+      },
     });
     expect(turnsReport(counts).slice(1)).toStrictEqual([
-      "  First turns: evidence for 1 of 2 answers; outside tools refused after 1 of 2 actions; 0 rewritten.",
-      "  Follow-ups: evidence for 1 of 1 answers; outside tools refused after 1 of 1 actions; 2 rewritten.",
+      "  First turns: evidence for 1 of 2 answers; outside tools refused after 1 of 2 actions; analysis requested in 0.",
+      "  Follow-ups: evidence for 1 of 1 answers; outside tools refused after 1 of 1 actions; analysis requested in 2.",
     ]);
   });
 });
