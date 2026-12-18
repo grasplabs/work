@@ -65,6 +65,7 @@ import { files, requestsApp } from "./sealed-workflow-starts-harness.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
+import { connectDb } from "./test-env.ts";
 import { person } from "./workflow-calls.ts";
 import { idleStep } from "./workflow-publishing.ts";
 import {
@@ -444,6 +445,17 @@ const holdNextOwners = async (
       );
     }
   );
+};
+
+/** Sets connection `connectionId`'s status, as connect keeps it. */
+const setStatus = async (
+  connectionId: string,
+  status: "active" | "needs_reauth"
+): Promise<void> => {
+  await connectDb()
+    .prepare("UPDATE connections SET status = ? WHERE id = ?")
+    .bind(status, connectionId)
+    .run();
 };
 
 /** What `personId`'s own store has of run `runId`'s key. */
@@ -2037,6 +2049,123 @@ describe("a person's run results as their own store serves them", () => {
     expect({ opening, joining, all: all.includes(secret) }).toStrictEqual({
       opening: missing,
       joining: missing,
+      all: true,
+    });
+  });
+
+  it("withhold a result when a source she can't read is granted while connect is asked, and only then another reconnected", async () => {
+    const [owner, user, admin] = await Promise.all([
+      builder(),
+      builder("user"),
+      person("admin"),
+    ]);
+    const secret = word();
+    const id = await sharedWorkflow(owner, secret, user);
+    const runId = await endedRun(user, id);
+    await handOverNow();
+    const read = async () =>
+      await answerOf(
+        async () =>
+          await readSourceVersionAs(env, user.userId, {
+            source: runSource(runId),
+            version: 1,
+          })
+      );
+    /** Her read, its walk of the sources held at connect while `meanwhile` runs. */
+    const readWhile = async (meanwhile: () => Promise<void>) => {
+      const gate = { armed: true, held: false, released: false };
+      await holdNextOwners(user.userId, gate);
+      const reading = read();
+      await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+      await meanwhile();
+      gate.released = true;
+      return await reading;
+    };
+    // A source everyone may read, waiting to be signed into again: until
+    // then nobody reads it. It keeps its ID and its audience.
+    const first = await appConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    await storedGrant(
+      { type: "workflow", id },
+      { type: "connection", id: first.id },
+      ["mail.search"],
+      "FIRST"
+    );
+    await setStatus(first.id, "needs_reauth");
+    const waiting = await read();
+    // A second, that nobody may read, is granted the workflow, and only
+    // then is the first reconnected: she could read the workflow's
+    // sources neither before nor after.
+    const second = await appConnection([], mailWithSearch);
+    const direct = await readWhile(async () => {
+      await storedGrant(
+        { type: "workflow", id },
+        { type: "connection", id: second.id },
+        ["mail.search"],
+        "SECOND"
+      );
+      await setStatus(first.id, "active");
+    });
+    await setConnectionAudience(
+      env,
+      admin,
+      second.id,
+      { kind: "everyone" },
+      { kind: "nobody" },
+      { kind: "everyone" }
+    );
+    await setStatus(first.id, "needs_reauth");
+    // An App that holds a third, that nobody may read: the workflow is
+    // granted a call of it, and only then is the first reconnected.
+    const app = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Desk', '', ?, ?)"
+    )
+      .bind(app, owner.userId, Date.now())
+      .run();
+    const third = await appConnection([], mailWithSearch);
+    await storedGrant(
+      { type: "app", id: app },
+      { type: "connection", id: third.id },
+      ["mail.search"],
+      "THIRD"
+    );
+    const throughApp = await readWhile(async () => {
+      await storedGrant(
+        { type: "workflow", id },
+        { type: "app", id: app },
+        ["call"],
+        "DESK"
+      );
+      await setStatus(first.id, "active");
+    });
+    // All three readable: her result is served.
+    await setConnectionAudience(
+      env,
+      admin,
+      third.id,
+      { kind: "everyone" },
+      { kind: "nobody" },
+      { kind: "everyone" }
+    );
+    const all = await read();
+    const missing = await answerOf(
+      async () =>
+        await readSourceVersionAs(env, user.userId, {
+          source: runSource(crypto.randomUUID()),
+          version: 1,
+        })
+    );
+    expect({
+      waiting,
+      direct,
+      throughApp,
+      all: all.includes(secret),
+    }).toStrictEqual({
+      waiting: missing,
+      direct: missing,
+      throughApp: missing,
       all: true,
     });
   });
