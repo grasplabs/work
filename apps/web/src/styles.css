@@ -14,6 +14,13 @@
 @import "@grasp-os/ui/styles/themes.css";
 @import "@grasp-os/ui/styles/fonts.css";
 
+/* A gesture starting on chat controls can reach the window even when
+ * the log has no more rows. Only the chat owns the page's scroll. */
+:root:has([data-slot="chat-page"], [data-slot="chat-panel"][data-open]),
+[data-slot="app-shell-page"]:has([data-slot="chat-page"]) {
+  overscroll-behavior-y: none;
+}
+
 /*
  * The Brain's warm light, in which its drawings show what is alive: the
  * dot brain (brain/dot-ink.ts), the thinking view, an agent's figure and

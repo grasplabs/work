@@ -697,6 +697,108 @@ test("a person reads a long chat that started the day before yesterday back to i
   await readsBackFrom(pageOf, -90);
 });
 
+test("a reader scrolls from either margin and the question rail while the chat controls stay in place", async ({
+  pageOf,
+}) => {
+  const { user } = peopleIn("chat");
+  const page = await pageOf(user);
+  await page.setViewportSize({ width: 1440, height: 840 });
+  const { core, api } = apiOf(user);
+  let id: string;
+  try {
+    id = await chatFrom(
+      api,
+      "Recover the missing attachments and check the rest of the conversation",
+      Array.from({ length: 10 }, (_, index) => ({
+        question: `Question ${index + 1}`,
+        answer: "The attachments are in the next message.",
+      })),
+      Date.now() - 3_600_000
+    );
+  } finally {
+    core[Symbol.dispose]();
+  }
+  await page.goto(`/chats/${id}`);
+  const log = page.getByRole("log", { name: "Messages" });
+  const rail = page.locator('[data-slot="question-rail"] button');
+  const shell = page
+    .locator('[data-slot="app-shell-page"]')
+    .filter({ has: log });
+  await expect(log.getByText("Question 10")).toBeInViewport();
+  await expect(rail).toBeVisible();
+  await expect(log).toHaveCSS("overscroll-behavior-y", "none");
+  await expect(page.locator("html")).toHaveCSS("overscroll-behavior-y", "none");
+  await expect(log).toHaveCSS("mask-image", /4px.*8px.*12px.*16px/u);
+  const controls = async () => ({
+    header: await page.locator('[data-slot="chat-page"] header').boundingBox(),
+    rail: await rail.boundingBox(),
+    composer: await page.locator('[data-slot="chat-footer"]').boundingBox(),
+    sidebar: await page
+      .getByRole("complementary", { name: "Sidebar" })
+      .boundingBox(),
+  });
+  const start = await controls();
+  const view = await shell.boundingBox();
+  if (!view) {
+    throw new Error("Missing chat page");
+  }
+  expect(await shell.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(
+    0
+  );
+  expect(
+    (await log.evaluate((el) => el.getBoundingClientRect().top)) - view.y
+  ).toBe(24);
+  const top = async () => await log.evaluate((el) => el.scrollTop);
+  const bottom = async () =>
+    await log.evaluate(
+      (el) => el.scrollHeight - el.clientHeight - el.scrollTop
+    );
+  await page.mouse.move(view.x + 8, view.y + 200);
+  await page.mouse.wheel(0, -10_000);
+  await expect.poll(top).toBe(0);
+  expect(await controls()).toStrictEqual(start);
+  await page.mouse.move(view.x + view.width - 8, view.y + 200);
+  await page.mouse.wheel(0, 10_000);
+  await expect.poll(bottom).toBeLessThan(1);
+  expect(await controls()).toStrictEqual(start);
+  await rail.hover();
+  await page.mouse.wheel(0, -200);
+  await expect.poll(bottom).toBeGreaterThan(0);
+  expect(await controls()).toStrictEqual(start);
+
+  // The chosen question lands below the fade. Its own row adds 16px
+  // above the bubble.
+  await rail.press("Home");
+  await rail.press("ArrowDown");
+  await rail.press("Enter");
+  const second = log.getByText("Question 2", { exact: true });
+  await expect
+    .poll(
+      async () =>
+        await second.evaluate((el) => {
+          const row = el.closest("[data-message-id]");
+          const viewport = el.closest('[role="log"]');
+          return row && viewport
+            ? row.getBoundingClientRect().top -
+                viewport.getBoundingClientRect().top
+            : undefined;
+        })
+    )
+    .toBe(16);
+
+  // Where a long title spans the column, the log begins below the bar.
+  await page.setViewportSize({ width: 390, height: 840 });
+  await expect(rail).toBeHidden();
+  const header = page.locator('[data-slot="chat-page"] header');
+  await expect
+    .poll(
+      async () =>
+        (await log.evaluate((el) => el.getBoundingClientRect().top)) -
+        (await header.evaluate((el) => el.getBoundingClientRect().bottom))
+    )
+    .toBeGreaterThanOrEqual(0);
+});
+
 test("a person opens a chat begun on an earlier day whose new answer fits the window, lands at its end, and follows the next answer as it comes", async ({
   pageOf,
 }) => {

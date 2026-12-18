@@ -41,6 +41,7 @@ import { chatLink } from "./chat-link.ts";
 import { useChatMenu, useRenameChat } from "./chat-more.tsx";
 import { allows, useOpenChat } from "./chat-presence.ts";
 import { useGlobalChat } from "./global-chat.tsx";
+import { readingStyles } from "./reading.stylex.ts";
 
 // Grasp's chat open (global-chat.tsx), in the frame's panels
 // (frame/panels): docked beside the page or floating over it as a window,
@@ -59,6 +60,7 @@ import { useGlobalChat } from "./global-chat.tsx";
 const panelStyles = stylex.create({
   // The chat in the panels: its head, its thread, its box.
   content: {
+    overflow: "clip",
     display: "flex",
     flexDirection: "column",
     height: "100%",
@@ -78,10 +80,14 @@ const panelStyles = stylex.create({
     height: "100%",
     minHeight: 0,
   },
-  // Full screen, the column starts where a chat's page starts it, under
-  // its bar's room: the head's buttons stand in that room, with no bar.
+  // Full screen, leave the corner buttons their row only while they
+  // would otherwise overlap the reading column.
+  expanded: { containerType: "inline-size", containerName: "chat-panel" },
   barless: {
-    paddingBlockStart: `calc(${size.appShellBar} + ${space["2"]})`,
+    paddingBlockStart: {
+      default: size.appShellBar,
+      "@container chat-panel (width >= 64rem)": space["6"],
+    },
   },
 });
 
@@ -296,17 +302,13 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
           column, as on its own page, the thread over the box. */}
       <section
         aria-label={summary?.title ?? words.title}
-        {...stylex.props(
-          panelStyles.body,
-          expanded && chatColumn.column,
-          expanded && panelStyles.barless
-        )}
+        {...stylex.props(panelStyles.body, expanded && panelStyles.barless)}
       >
         <PanelBody fill inset={!expanded}>
           <div {...stylex.props(panelStyles.whole)}>
             <ChatConversation
               chat={chat}
-              compact
+              compact={!expanded}
               focusBox={() => {
                 boxOf(body.current)?.focus();
               }}
@@ -317,14 +319,18 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
             />
           </div>
         </PanelBody>
-        <BrainGaps />
-        {/* The panel stays while it is closed: nothing listens from it then. */}
-        <ChatFooter
-          chat={chat}
-          docked={beside && !expanded}
-          inColumn={expanded}
-          listening={open}
-        />
+        <div
+          {...stylex.props(chatColumn.foot, expanded && readingStyles.column)}
+        >
+          <BrainGaps />
+          {/* The panel stays while it is closed: nothing listens from it then. */}
+          <ChatFooter
+            chat={chat}
+            docked={beside && !expanded}
+            inColumn={expanded}
+            listening={open}
+          />
+        </div>
       </section>
     </div>
   );
@@ -338,7 +344,12 @@ export const ChatPanel = () => {
   return (
     // A landmark of its own, as the chat beside a page always was: the
     // way to it for a screen reader, whatever its head says.
-    <section aria-label={t`Chat`} {...stylex.props(panelStyles.content)}>
+    <section
+      data-slot="chat-panel"
+      data-open={stage.card || undefined}
+      aria-label={t`Chat`}
+      {...stylex.props(panelStyles.content, expanded && panelStyles.expanded)}
+    >
       <PanelHeadOfChat expanded={expanded} />
       <Body expanded={expanded} open={stage.card} />
     </section>

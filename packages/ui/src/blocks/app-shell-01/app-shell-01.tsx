@@ -142,7 +142,12 @@ const styles = stylex.create({
     zIndex: 0,
     display: "flex",
     flexDirection: "column",
-    overflow: "clip",
+    // A page that clips its own contents needs no second clip. In WebKit
+    // that outer clip loses wheel input along the card's end edge.
+    overflow: {
+      default: "clip",
+      ":has([data-app-shell-self-clip])": "visible",
+    },
     backgroundColor: colors.sidebarCard,
     borderRadius: {
       default: "inherit",

@@ -20,6 +20,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useMatch, useNavigate } from "@tanstack/react-router";
@@ -48,7 +49,7 @@ import { pendingCard } from "./make-card.tsx";
 import { unavailableText } from "./models-unavailable.tsx";
 import { shownPending, usePending } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
-import { reading } from "./reading.stylex.ts";
+import { reading, readingStyles } from "./reading.stylex.ts";
 import { ChatSources } from "./sources.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
 import { useSubjectBar } from "./subject-bar.tsx";
@@ -146,13 +147,16 @@ const styles = stylex.create({
   box: { maxWidth: "none" },
 });
 
-/**
- * One reading column in the middle, down what holds the chat: its thread
- * over its box, as a chat's own page (chat-page.tsx) and the chat full
- * screen (chat-panel.tsx) both lay it out, so the two are the same width
- * and the box's edges are the thread's words' (`ChatFooter`'s `inColumn`).
- */
+// The log fills the canvas. Only its content and the foot below it
+// share a reading width. The agent editor keeps its own narrow column.
 export const chatColumn = stylex.create({
+  canvas: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+  },
+  foot: { flexShrink: 0 },
   column: {
     display: "flex",
     flexDirection: "column",
@@ -192,14 +196,16 @@ export const preloadThread = async (): Promise<void> => {
 };
 
 /** The chat loading, in the thread's place: the shape of a question and its answer. */
-const Loading = () => {
+const Loading = ({ compact }: { compact: boolean }) => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(styles.grow)}>
       <MessageScrollerProvider loading>
         <MessageScroller>
           <MessageScrollerViewport aria-label={t`Messages`}>
-            <MessageScrollerContent>
+            <MessageScrollerContent
+              style={(!compact && readingStyles.column) satisfies LayoutStyle}
+            >
               <MessageScrollerItem>
                 <div {...stylex.props(styles.stack)}>
                   <MessageSkeleton align="end" />
@@ -451,7 +457,7 @@ export const ChatConversation = ({
   // A subject's chat, while core finds it, or why it gave none.
   if (finding.searching || finding.failure !== undefined) {
     return finding.failure === undefined ? (
-      <Loading />
+      <Loading compact={compact} />
     ) : (
       <div {...stylex.props(styles.centre)}>
         <FailureLine>{notLoadedText(finding.failure, i18n)}</FailureLine>
@@ -485,7 +491,7 @@ export const ChatConversation = ({
   const stopped = view.cutOff ? null : said;
   const ChatThread = loadedThread ?? LazyThread;
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<Loading compact={compact} />}>
       <ChatThread
         chatId={chatId}
         compact={compact}

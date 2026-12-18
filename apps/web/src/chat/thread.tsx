@@ -112,6 +112,7 @@ import { QuoteSelection } from "./quote-selection.tsx";
 import { quoteOf } from "./quote.ts";
 import { QuotedOver } from "./quoted.tsx";
 import { KeepReadingPlace, openingPosition } from "./reading-place.ts";
+import { readingStyles } from "./reading.stylex.ts";
 import { recoveredSteps } from "./recovered.ts";
 import { SavedMemoryLine } from "./saved-memory.tsx";
 import { SecretRequestCard } from "./secret-request-card.tsx";
@@ -149,17 +150,12 @@ type Unanswered = Extract<ChatMessage, { role: "unanswered" }>;
 const styles = stylex.create({
   // The thread takes the room the chat gives it; the scroller is as tall as its box.
   room: {
+    containerType: "size",
     position: "relative",
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     minHeight: 0,
-  },
-  // Full screen (the panel's column in the middle), each row's words as
-  // far in from its sides as #2503's: 32px, the row's own 16 and these.
-  column: {
-    width: "auto",
-    marginInline: space["4"],
   },
   // What stands with an answer: its steps, notes and words, the Markdown's own gap apart.
   stack: {
@@ -2179,18 +2175,16 @@ const EarlierMessages = ({
 const OlderRow = ({
   older,
   rows,
-  style,
 }: {
   older: ThreadOlder | undefined;
   rows: readonly { id: string }[];
-  style?: LayoutStyle | undefined;
 }) =>
   older === undefined ? null : (
     // Beside what is read (`aside`): an earlier page comes in under it, and
     // the log holds the first message in place, never this row, which stays
     // put. Laid out always, so its page is read as it comes within a screen
     // of the view (`olderAhead`).
-    <MessageScrollerItem aside style={style}>
+    <MessageScrollerItem aside>
       <EarlierMessages first={rows[0]?.id} older={older} />
     </MessageScrollerItem>
   );
@@ -2199,16 +2193,12 @@ const OlderRow = ({
 const GreetingRow = ({
   greeting,
   older,
-  style,
 }: {
   greeting: ReactNode;
   older: ThreadOlder | undefined;
-  style?: LayoutStyle | undefined;
 }) =>
   greeting === undefined || older !== undefined ? null : (
-    <MessageScrollerItem aside style={style}>
-      {greeting}
-    </MessageScrollerItem>
+    <MessageScrollerItem aside>{greeting}</MessageScrollerItem>
   );
 
 const scrollerKeyFor = (
@@ -2474,9 +2464,6 @@ export const ChatThread = ({
   // The dock can reopen with an unread turn in an already mounted thread.
   const position = openingPosition(openedUnread);
   const scrollerKey = scrollerKeyFor(position, unreadOpen);
-  const column: { style?: LayoutStyle } = compact
-    ? {}
-    : { style: styles.column };
   return (
     <div {...stylex.props(styles.room)}>
       <AnswerLinks>
@@ -2495,19 +2482,17 @@ export const ChatThread = ({
           )}
           <MessageScroller>
             <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
-              <MessageScrollerContent aria-busy={running}>
+              <MessageScrollerContent
+                aria-busy={running}
+                style={(!compact && readingStyles.column) satisfies LayoutStyle}
+              >
+                <QuestionRail key="questions" questions={questionsOf(rows)} />
                 <OlderRow
                   key="older"
                   older={loaded ? older : undefined}
                   rows={items}
-                  {...column}
                 />
-                <GreetingRow
-                  greeting={greeting}
-                  key="greeting"
-                  older={older}
-                  {...column}
-                />
+                <GreetingRow greeting={greeting} key="greeting" older={older} />
                 {loaded
                   ? items.map((row, index) => (
                       <MessageScrollerItem
@@ -2518,7 +2503,6 @@ export const ChatThread = ({
                           row.kind === "pending" ||
                           (row.kind === "answer" && row.again === true)
                         }
-                        {...column}
                       >
                         {/* One element for both, so core's copy takes the
                           place of the question on its way and nothing of it
@@ -2556,7 +2540,7 @@ export const ChatThread = ({
                       </MessageScrollerItem>
                     ))
                   : loadingPairs.map((key) => (
-                      <MessageScrollerItem key={key} {...column}>
+                      <MessageScrollerItem key={key}>
                         <div {...stylex.props(styles.pair)}>
                           <MessageSkeleton align="end" />
                           <MessageSkeleton />
@@ -2567,7 +2551,6 @@ export const ChatThread = ({
             </MessageScrollerViewport>
             <MessageScrollerButton />
           </MessageScroller>
-          <QuestionRail questions={questionsOf(rows)} />
         </MessageScrollerProvider>
       </AnswerLinks>
       <QuoteSelection logId={logId} onQuote={onQuote} />
