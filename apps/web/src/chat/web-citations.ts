@@ -22,6 +22,56 @@ export const siteOf = ({ host }: WebPage): string =>
 /** What a page is called: its title, else its site. */
 export const titleOf = (page: WebPage): string => page.title || siteOf(page);
 
+const blockNodes = new Set<string>([
+  "root",
+  "blockquote",
+  "list",
+  "listItem",
+  "table",
+  "tableRow",
+]);
+
+const skippedExcerptNodes = new Set<string>([
+  "thematicBreak",
+  "definition",
+  "footnoteDefinition",
+]);
+
+const plainTextOf = (node: Node): string => {
+  if (skippedExcerptNodes.has(node.type)) {
+    return "";
+  }
+  if (node.type === "break") {
+    return " ";
+  }
+  if ("children" in node) {
+    if (blockNodes.has(node.type)) {
+      return node.children
+        .map(plainTextOf)
+        .filter((part) => part.trim() !== "")
+        .join(" ");
+    }
+    return node.children.map(plainTextOf).join("");
+  }
+  if ("alt" in node) {
+    return node.alt ?? "";
+  }
+  return "value" in node ? node.value : "";
+};
+
+/**
+ * A cited page's passage as plain prose: Markdown markers (headings, emphasis,
+ * lists, link URLs) are stripped through Damsko's conformant parser while raw
+ * HTML stays literal text.
+ */
+export const excerptOf = (page: Pick<WebPage, "excerpt">): string => {
+  const raw = page.excerpt?.trim() ?? "";
+  if (raw === "") {
+    return "";
+  }
+  return plainTextOf(parseMarkdown(raw)).replaceAll(/\s+/gu, " ").trim();
+};
+
 /** A page the answer links to, by its number: the order it first does. */
 export interface Citation {
   number: number;
