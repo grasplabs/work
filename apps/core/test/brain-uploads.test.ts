@@ -61,8 +61,10 @@ import { conversationTurn } from "./teams-door.ts";
 // shared, removes it, its history kept and read by no one (GRA-1877), so a
 // failed erasure leaves it to delete again
 // and an add after the erasure is refused; the audit log names IDs, never
-// the file's name or words. Checks read what the person reads (a version,
-// a search), which hold whichever store keeps what only they may read.
+// the file's name or words; no model reads an upload's words, only the
+// local extractor and the Brain's own index. Checks read what the person
+// reads (a version, a search), which hold whichever store keeps what only
+// they may read.
 
 const idp = mockIdp();
 
@@ -1000,6 +1002,80 @@ describe("uploading a file straight into the Brain", () => {
         },
         deleted: { readers: "team" },
         leaked: [],
+      });
+    }
+  );
+
+  it(
+    "indexes direct uploads and replacements locally while extracting facts from eligible run output",
+    slow,
+    async () => {
+      const [uploader, mate] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const teamId = await teamOf(uploader, mate);
+      const first = "originalcobalt";
+      const amended = "revisedtopaz";
+      const own = "privatequartz";
+      const company = "publiczircon";
+      const drawn = "runemerald";
+      const provider = await fakeProvider({
+        text: JSON.stringify({ entities: [], memories: [] }),
+        inputTokens: 1,
+        outputTokens: 1,
+      });
+      const { source } = await uploader.api.brainSources.upload(
+        fileOf(`Contract ${first}`),
+        teamReaders(teamId),
+        crypto.randomUUID()
+      );
+      // A replacement retires the first version's pending work.
+      await brainWorkedNow();
+      await expect(found(mate, first)).resolves.toStrictEqual([source.id]);
+      await uploader.api.brainSources.uploadVersion(
+        source.id,
+        fileOf(`Contract as amended ${amended}`),
+        crypto.randomUUID()
+      );
+      const mine = await uploader.api.brainSources.upload(
+        fileOf(`Notes ${own}`),
+        me,
+        crypto.randomUUID()
+      );
+      const shared = await uploader.api.brainSources.upload(
+        fileOf(`Handbook ${company}`),
+        everyone,
+        crypto.randomUUID()
+      );
+      // A run's output for the same team, which the Brain draws from: the
+      // same work reaches the model.
+      await addSource(env, {
+        source: { producer: "run", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: `Run output ${drawn}`,
+        readers: { kind: "team", teamId },
+        said: { by: { kind: "system" }, at: new Date(), priority: "asked" },
+      });
+      await brainWorkedNow();
+      const sent = provider.requests.map(
+        ({ body }) => JSON.stringify(body) ?? ""
+      );
+
+      expect({
+        drawn: sent.some((body) => body.includes(drawn)),
+        uploaded: [first, amended, own, company].filter((each) =>
+          sent.some((body) => body.includes(each))
+        ),
+        companyFinds: await found(mate, company),
+        mateFinds: await found(mate, amended),
+        uploaderFinds: await found(uploader, own),
+      }).toStrictEqual({
+        drawn: true,
+        uploaded: [],
+        companyFinds: [shared.source.id],
+        mateFinds: [source.id],
+        uploaderFinds: [mine.source.id],
       });
     }
   );
