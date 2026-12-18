@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { identifierSchema } from "./ids.ts";
+
 // What could be automated or improved in how the company works (GRA-1750):
 // each of a team's routines (GRA-1749) as an opportunity, ranked by the
 // hours a week it takes, with the evidence it rests on and the form Grasp
@@ -26,13 +28,13 @@ export interface SeenStep {
   step: string;
   /** How many hours after the step before it comes, as a team's people take it; none on the first. */
   hoursAfter: number | null;
-  /** It writes into another system than the step before it: the same data copied, a friction. */
-  copied: boolean;
+  /** A step flagged for possible side effects in a different system than the previous step. */
+  possibleCrossSystemEffect: boolean;
 }
 
 /**
- * A routine as seen in a team's activity: its steps and variants, each
- * taken by at least five people of the team. Never who, nor how many.
+ * At least five teammates made each transition, variants included.
+ * They can differ between transitions. Never who, nor how many.
  */
 export interface SeenRoutine {
   steps: SeenStep[];
@@ -92,6 +94,8 @@ export interface Opportunity {
    * back-off; one given up is asked again once an admin lists.
    */
   form: OpportunityForm | null;
+  /** A workflow proposal the organization's admins can track, even when paired with activity. */
+  drawingSource?: string;
   /** An existing App that already covers it: then it points there, and proposes nothing new. */
   covers: { app: string; name: string } | null;
   /** Systems a step needs that aren't connected yet: each a setup step, never a lower rank. */
@@ -109,10 +113,49 @@ export const opportunityDismissalSchema = z.strictObject({
 });
 export type OpportunityDismissal = z.infer<typeof opportunityDismissalSchema>;
 
+export const workflowProposalSchema = z.strictObject({
+  routine: opportunityDismissalSchema.shape.routine,
+  drawingSource: opportunityDismissalSchema.shape.evidence,
+});
+export type WorkflowProposal = z.infer<typeof workflowProposalSchema>;
+
+export const opportunityLinkSchema = workflowProposalSchema.extend({
+  evidence: opportunityDismissalSchema.shape.evidence,
+  workflowId: identifierSchema,
+  version: z.int().positive(),
+});
+export type OpportunityLink = z.infer<typeof opportunityLinkSchema>;
+
+export type OpportunityBaseline = Pick<
+  Opportunity,
+  "casesPerWeek" | "casesRange" | "hoursPerWeek"
+>;
+
+/** The interview estimate at adoption and visible runs of that exact version since. */
+export interface WorkflowOutcome {
+  name: string;
+  title: string | null;
+  version: number;
+  label: string | null;
+  linkedAt: string;
+  baseline: OpportunityBaseline;
+  runs: number;
+  completed: number;
+  failed: number;
+  /** Runs where a person approved or rejected at least one decision. */
+  reviewed: number;
+}
+
 /** Opportunities over `/rpc` (`session.opportunities`): for admins alone. */
 export interface OpportunitiesApi {
   /** Every opportunity the admin may read, the largest first, the dismissed ones marked. */
   list: () => Promise<Opportunity[]>;
+  /** Pins the version live now to a standing interview proposal, once. */
+  linkWorkflow: (link: OpportunityLink) => Promise<void>;
+  /** A single proposal's outcomes, or null until linked. Never for staff. */
+  workflowOutcome: (
+    proposal: WorkflowProposal
+  ) => Promise<WorkflowOutcome | null>;
   /** Hides an opportunity for every admin until its evidence changes. */
   dismiss: (dismissal: OpportunityDismissal) => Promise<void>;
   /** Shows a dismissed opportunity again, for every admin. */

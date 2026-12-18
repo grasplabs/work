@@ -62,8 +62,10 @@ import {
   sourceRemovalSchema,
   sourceIdSchema,
   sourceListRequestSchema,
+  repeatedSourcesSchema,
   aboutListRequestSchema,
   stillDeleting,
+  staleProposal,
   storeErased as erasedWhole,
   storeKindOf,
   vectorModelNameOf,
@@ -76,6 +78,7 @@ import {
 } from "./contract.ts";
 import type {
   NewEvents,
+  RepeatedSourcesRequest,
   ObservedRoutine,
   RetireWrittenRequest,
   VersionChange,
@@ -251,12 +254,14 @@ import {
 import { find, recall } from "./recall.ts";
 import { addMemories } from "./remember.ts";
 import { isRemoved, removeSources } from "./removal.ts";
+import { RepeatedSources } from "./repeated-sources.ts";
 import { checkRestore, restoreStatus, startRestore } from "./restore.ts";
 import { isRestoring } from "./restoring.ts";
 import { observedRoutines } from "./routines-observed.ts";
 import {
   enqueueProposal,
   listProposals,
+  requireOpenProposal,
   settleProposal,
 } from "./skill-proposals.ts";
 import {
@@ -845,7 +850,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       !this.#schema ||
       source === undefined ||
       !this.personalAccess ||
-      !source.startsWith(this.personalAccess.prefix)
+      !this.personalAccess.prefixes.some(({ prefix }) =>
+        source.startsWith(prefix)
+      )
     ) {
       return this.#schema;
     }
@@ -1041,7 +1048,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   // A field like alarmHost, supplied by core alone. Never take a caller's
   // word for which of the owner's captures they may still use.
   protected readonly personalAccess?: {
-    prefix: string;
+    /** Grouped sources share one upstream decision per <prefix><id>/ range. */
+    prefixes: readonly { prefix: string; grouped?: boolean }[];
     withheld: NonNullable<WorkContext["withheldSources"]>;
   };
 
@@ -1054,14 +1062,14 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   }
 
   /** Exclude inaccessible sources before ranking, limits and term counts.
-   * Check only the indexed range for the host's revocable producer. Any
-   * new keys that arrived during the check must wait for the next read. */
+   * Check only indexed ranges for the host's revocable producers. Any
+   * new keys or groups that arrived during the check must wait for the next read. */
   async #search<T>(
     read: (withheld?: ReadonlySet<string>) => T,
     only?: RecallRequest["only"]
   ): Promise<T> {
     const access = this.personalAccess;
-    // The host captures runs as passages only. They never supply memories.
+    // Run and connection captures supply passages only, never memories.
     if (
       this.#kind.kind !== "person" ||
       access === undefined ||
@@ -1069,21 +1077,30 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     ) {
       return read();
     }
-    const current = () =>
-      this.ctx.storage.sql.exec<{ source: string }>(
-        "SELECT source FROM current_versions WHERE source GLOB ?",
-        `${access.prefix}*`
-      );
-    const keys = new Set(
-      current()
-        .toArray()
-        .map(({ source }) => source)
-    );
+    const { sql } = this.ctx.storage;
+    const { prefixes } = access;
+    const current = function* current() {
+      for (const { prefix, grouped } of prefixes) {
+        // Keep individual captures out of both the RPC and the SQL binding.
+        // A malformed key without a slash is checked in full and refused.
+        for (const { source } of sql.exec<{ source: string }>(
+          grouped === true
+            ? `SELECT DISTINCT CASE WHEN instr(source, '/') = 0 THEN source
+                 ELSE substr(source, 1, instr(source, '/')) END AS source
+               FROM current_versions WHERE source GLOB ?`
+            : "SELECT source FROM current_versions WHERE source GLOB ?",
+          `${prefix}*`
+        )) {
+          yield source;
+        }
+      }
+    };
+    const keys = new Set(current());
     if (keys.size === 0) {
       return read();
     }
     const withheld = await access.withheld(this.#kind.person, keys);
-    for (const { source } of current()) {
+    for (const source of current()) {
       if (!keys.has(source)) {
         withheld.add(source);
       }
@@ -1393,13 +1410,35 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         personal: this.#kind.kind === "person",
         withheld,
       });
-    const prefix = this.personalAccess?.prefix;
-    return prefix !== undefined &&
-      asked.prefixes.some(
-        (key) => key.startsWith(prefix) || prefix.startsWith(key)
-      )
-      ? await this.#search(list)
-      : list();
+    return await this.#readPrefixes(asked.prefixes, list);
+  }
+
+  /** Only listings that overlap a revocable source range need a live check. */
+  async #readPrefixes<T>(
+    requested: readonly string[],
+    read: (withheld?: ReadonlySet<string>) => T
+  ): Promise<T> {
+    const prefixes = this.personalAccess?.prefixes ?? [];
+    return prefixes.some(({ prefix }) =>
+      requested.some((key) => key.startsWith(prefix) || prefix.startsWith(key))
+    )
+      ? await this.#search(read)
+      : read();
+  }
+
+  /** Only a person's own store can supply repeated requests. */
+  async repeatedSources(
+    request: RepeatedSourcesRequest
+  ): Promise<RepeatedSources> {
+    const asked = checked(repeatedSourcesSchema, request);
+    this.#ownOnly(asked.reader.person);
+    if (!(await this.#readable())) {
+      return new RepeatedSources();
+    }
+    return await this.#readPrefixes(
+      [asked.prefix],
+      (withheld) => new RepeatedSources(this.ctx.storage.sql, asked, withheld)
+    );
   }
 
   /**
@@ -2471,8 +2510,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * store.
    */
   async proposeSkill(request: ProposalRequest): Promise<void> {
-    const { person, ...asked } = checked(proposalRequestSchema, request);
-    this.#ownOnly(person);
+    const asked = checked(proposalRequestSchema, request);
+    this.#ownOnly(asked.person);
     await this.#changing(async () => {
       await this.#readyToWrite();
       enqueueProposal(this.ctx.storage, asked);
@@ -2497,14 +2536,44 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * Settles one of this person's proposals as they chose: its key alone is
    * kept, so nothing is drafted under it again. Only for that person.
    */
-  async settleSkillProposal(request: ProposalSettle): Promise<void> {
-    const { person, ...asked } = checked(proposalSettleSchema, request);
+  async settleSkillProposal(
+    request: ProposalSettle
+  ): Promise<AddedVersion | null> {
+    const { person, draft, add } = checked(proposalSettleSchema, request);
     this.#ownOnly(person);
     if (!(await this.#readable())) {
-      return;
+      throw new Error(staleProposal);
     }
-    this.ctx.storage.transactionSync(() => {
-      settleProposal(this.ctx.storage.sql, asked);
+    const settle = () => {
+      settleProposal(this.ctx.storage.sql, person, draft);
+    };
+    if (add === undefined) {
+      this.ctx.storage.transactionSync(settle);
+      return null;
+    }
+    return await this.#changing(async () => {
+      await this.#readyToWrite();
+      requireOpenProposal(this.ctx.storage.sql, person, draft);
+      const checkAccess = async () => {
+        const withheld = await this.#withheld(
+          draft.restsOn.map(({ source }) => source)
+        );
+        if (withheld.size > 0) {
+          throw new Error(staleProposal);
+        }
+      };
+      return await this.#unlessErasedMeanwhile(
+        async () =>
+          await addVersion(
+            this.#sources,
+            {
+              ...add,
+              text: draft.text,
+              access: { kind: "owner", person },
+            },
+            { indexed: false, proposal: { checkAccess, settle } }
+          )
+      );
     });
   }
 

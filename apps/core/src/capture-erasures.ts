@@ -1,8 +1,6 @@
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
-import { connectionOwnersMax } from "@grasp-os/shared/connect";
-import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorName, log } from "@grasp-os/shared/log";
 
@@ -12,6 +10,7 @@ import type { Held } from "./audit-outbox.ts";
 import { eraseCaptures } from "./brain-next-origins.ts";
 import { closeSyncOfDisconnect } from "./brain-sync.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
+import { connectionOwnersOf } from "./connection-owners.ts";
 import { eraseSharedReadsOfDisconnect } from "./shared-reads.ts";
 
 // A disconnected connection's captures (GRA-1827; the threat model and
@@ -42,24 +41,6 @@ export interface CapturesErased {
   /** How many sources the erasure covered. */
   sources: number;
 }
-
-/**
- * Who owns each of the connections `ids`, from connect, a page at a time;
- * one connect doesn't know is left out.
- */
-const ownersOf = async (
-  env: Pick<Env, "CONNECT">,
-  ids: readonly string[]
-): Promise<ConnectionOwner[]> => {
-  const pages: string[][] = [];
-  for (let start = 0; start < ids.length; start += connectionOwnersMax) {
-    pages.push(ids.slice(start, start + connectionOwnersMax));
-  }
-  const owners = await Promise.all(
-    pages.map(async (page) => await env.CONNECT.connectionOwners(page))
-  );
-  return owners.flat();
-};
 
 /** The connection a disconnect that stopped it names, if `event` is one. */
 export const stoppedConnectionOf = (event: AuditEvent): string | undefined =>
@@ -94,7 +75,7 @@ const eraseEach = async (
   if (stopped.length === 0) {
     return { erased: [], failed: { ids: [], errors: [] } };
   }
-  const listed = await ownersOf(env, [
+  const listed = await connectionOwnersOf(env, [
     ...new Set(stopped.map(({ connectionId }) => connectionId)),
   ]);
   const owners = new Map(listed.map((owner) => [owner.id, owner]));

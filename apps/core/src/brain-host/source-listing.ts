@@ -1,9 +1,17 @@
 import { sourcesAcross } from "@grasp-os/brain-next/across";
 import { firstLineOf } from "@grasp-os/shared/brain-sources";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
+import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { SyncAbout } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
+import { memberRole } from "../auth/identity.ts";
+import {
+  chatsOf,
+  chatTurnOf,
+  oversizedChatQuestion,
+} from "../chat-source-keys.ts";
 import {
   connectionIdSchema,
   connectionPrefix,
@@ -20,7 +28,7 @@ import {
 import type { SourceRef, SourceVersion } from "./source-keys.ts";
 import { brain, ownBrain, ownBrainOf, ownOr } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
-import { checked } from "./validation.ts";
+import { checked, idSchema } from "./validation.ts";
 
 /**
  * Version `version` of `source`, current or history, whole, for the
@@ -405,4 +413,55 @@ export const listVersionsAs = async (
     versions: versions.map(({ version, addedAt }) => ({ version, addedAt })),
     before: more && last !== undefined ? last.version : null,
   };
+};
+
+/**
+ * Count each private chat once, regardless of retries or duplicate turns.
+ * The opening is display text only. The Workspace checks the chats again
+ * before use. Only the owner can read these sources, so membership alone
+ * suffices and we need no groups or connected accounts.
+ * @yields {object} One request at a time, most distinct chats first.
+ */
+export const repeatedChatRequestsAs = async function* repeatedChatRequestsAs(
+  env: BrainEnv & Pick<ReaderEnv, "DB" | "SIGN_IN">,
+  personId: string
+) {
+  const person = checked(idSchema, personId);
+  if ((await memberRole(env, person)) === undefined) {
+    throw permissionErrors.create("permission.person_inactive");
+  }
+  using copies = await ownBrain(env, person).repeatedSources({
+    reader: { person, groups: [] },
+    prefix: sourceKeyOf({ producer: "chat", id: chatsOf(person) }),
+  });
+  // Only hold the current request, even when it crosses a page boundary.
+  let current: string | undefined;
+  const chats = new Set<string>();
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- consume one ordered cursor
+    const page = await copies.next();
+    if (page.length === 0) {
+      return;
+    }
+    for (const { source, opening, file, groups } of page) {
+      if (current !== file) {
+        current = file;
+        chats.clear();
+      }
+      const turn = chatTurnOf(sourceRefOf(source).id);
+      if (turn?.personId !== person || opening === oversizedChatQuestion) {
+        continue;
+      }
+      chats.add(turn.chatId);
+      if (chats.size === groups) {
+        const chatIds = [...chats];
+        // Newest first for opening a chat, stable across retries for dismissal.
+        // oxlint-disable-next-line no-await-in-loop -- hash only candidates the caller reaches
+        const key = await sha256Hex(
+          JSON.stringify([person, file, chatIds.toSorted()])
+        );
+        yield { key, opening, chatIds };
+      }
+    }
+  }
 };

@@ -36,6 +36,7 @@ const skillVersion = {
   version: z.int().positive(),
 };
 const kind = z.enum(entityKinds);
+export const brainRelationSideSchema = z.enum(["about", "object"]);
 const entity = z.strictObject({
   id: entityIdSchema,
   kind,
@@ -143,7 +144,7 @@ const outputs = {
       relations: z.array(
         z.strictObject({
           attribute: z.string().nullable(),
-          side: z.enum(["about", "object"]),
+          side: brainRelationSideSchema,
           other: entity,
           memory,
         })

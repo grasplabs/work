@@ -525,4 +525,6 @@ export const brainErrors = defineErrorFamily({
   "brain.work_not_found": "This work is no longer in the Brain.",
   "brain.spaces_changed":
     "The spaces changed since you opened them. Reload them, then make your change again.",
+  "brain.opportunity_changed":
+    "The opportunity or workflow changed. Reload the page before linking.",
 });

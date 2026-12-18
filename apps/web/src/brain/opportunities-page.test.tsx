@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
+import { brainErrors } from "@grasp-os/shared/brain";
 import type { ChatQuestion } from "@grasp-os/shared/chat";
-import type { Opportunity } from "@grasp-os/shared/opportunities";
+import type {
+  Opportunity,
+  OpportunityLink,
+  WorkflowOutcome,
+  WorkflowProposal,
+} from "@grasp-os/shared/opportunities";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
@@ -105,7 +111,38 @@ const shown = async (
   models: Promise<string[]> = Promise.resolve(["openai/gpt-5"])
 ) => {
   const calls: string[] = [];
+  const linked: OpportunityLink[] = [];
+  let measured: WorkflowOutcome | null = null;
   const opportunities = {
+    workflowOutcome: async ({ routine }: WorkflowProposal) => {
+      calls.push(`outcome ${routine}`);
+      await Promise.resolve();
+      return measured;
+    },
+    linkWorkflow: async (link: OpportunityLink) => {
+      linked.push(link);
+      measured = {
+        linkedAt: "2026-12-01T10:00:00Z",
+        name: "monthly",
+        title: "Month end",
+        version: 3,
+        label: "26.12.3",
+        baseline: {
+          casesPerWeek: 12,
+          hoursPerWeek: 7.5,
+          casesRange: { low: 8, high: 16, between: "weeks" },
+        },
+        runs: 0,
+        completed: 0,
+        failed: 0,
+        reviewed: 0,
+      };
+      await Promise.resolve();
+      if (link.workflowId === "other") {
+        // Another admin already linked the workflow with the same title.
+        throw brainErrors.create("brain.opportunity_changed");
+      }
+    },
     list: async () => {
       await Promise.resolve();
       calls.push("list");
@@ -125,6 +162,34 @@ const shown = async (
   const sent: { id: string; question: ChatQuestion }[] = [];
   const session = {
     opportunities,
+    workflowResources: {
+      list: async () => {
+        await Promise.resolve();
+        return [
+          {
+            id: "draft",
+            name: "unfinished",
+            title: null,
+            currentVersion: null,
+            liveLabel: null,
+          },
+          {
+            id: "month",
+            name: "monthly",
+            title: "Month end",
+            currentVersion: 3,
+            liveLabel: "26.12.3",
+          },
+          {
+            id: "other",
+            name: "other-monthly",
+            title: "Month end",
+            currentVersion: 3,
+            liveLabel: "26.12.3",
+          },
+        ];
+      },
+    },
     chats: {
       offered: async () => ({ models: await models, efforts: {} }),
       send: async (id: string, question: ChatQuestion) => {
@@ -250,6 +315,18 @@ const shown = async (
   };
   return {
     calls,
+    linked,
+    recordRuns: () => {
+      if (measured !== null) {
+        measured = {
+          ...measured,
+          runs: 8,
+          completed: 6,
+          failed: 1,
+          reviewed: 2,
+        };
+      }
+    },
     sent,
     router,
     loaded,
@@ -360,13 +437,69 @@ const both = (id: number, toldOnly: string[] | null): Opportunity => ({
         system: "zendesk",
         step: "tickets.read",
         hoursAfter: null,
-        copied: false,
+        possibleCrossSystemEffect: false,
       },
     ],
     variants: [],
   },
   differs: { seenOnly: [], toldOnly },
 });
+
+const observed = proposed(
+  2,
+  "exact invoices.read → … → sheets rows.add",
+  null,
+  null,
+  {
+    steps: [],
+    casesPerWeek: null,
+    basis: "observed",
+    seen: {
+      steps: [
+        {
+          system: "exact",
+          step: "invoices.read",
+          hoursAfter: null,
+          possibleCrossSystemEffect: false,
+        },
+        {
+          system: "exact",
+          step: "invoices.list",
+          hoursAfter: 0,
+          possibleCrossSystemEffect: false,
+        },
+        {
+          system: "sheets",
+          step: "rows.add",
+          hoursAfter: 1,
+          possibleCrossSystemEffect: true,
+        },
+      ],
+      variants: [],
+    },
+  }
+);
+
+const chooseWorkflow = async (index: number) => {
+  openRowNamed("Closing the month");
+  await settle();
+  const select = sidePanel()?.querySelector<HTMLElement>('[role="combobox"]');
+  act(() => {
+    select?.click();
+  });
+  await settle();
+  const options = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ];
+  expect(options.map((option) => option.textContent)).toStrictEqual([
+    "Month end · monthly · 26.12.3",
+    "Month end · other-monthly · 26.12.3",
+  ]);
+  act(() => {
+    options[index]?.click();
+  });
+  await settle();
+};
 
 describe("Opportunities", () => {
   beforeEach(() => {
@@ -470,6 +603,83 @@ describe("Opportunities", () => {
       hasApproval: true,
       hasConnectorsLink: true,
     });
+  });
+
+  it("keeps a rejected link visible until reopening shows the workflow another person chose", async () => {
+    await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+      proposed(2, "another routine", "app", 4),
+    ]);
+    await chooseWorkflow(1);
+    press("Link workflow");
+    await settle();
+    expect(sidePanel()?.textContent).toContain(
+      "The opportunity or workflow changed"
+    );
+    openRowNamed("Another routine");
+    await settle();
+    openRowNamed("Closing the month");
+    await settle();
+    expect(sidePanel()?.textContent).toContain(
+      "Month end · monthly · Version 26.12.3"
+    );
+  });
+
+  it("links only the selected publication and separates the frozen estimate from percentages of started runs", async () => {
+    const { linked, recordRuns } = await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+      proposed(2, "another routine", "app", 4),
+    ]);
+    await chooseWorkflow(0);
+    expect(linked).toStrictEqual([]);
+    press("Link workflow");
+    await settle();
+    expect(linked).toStrictEqual([
+      {
+        routine: "work-1",
+        evidence: "drawing-1",
+        drawingSource: "source-1",
+        workflowId: "month",
+        version: 3,
+      },
+    ]);
+    const initial = sidePanel()?.textContent ?? "";
+    expect({
+      estimate: initial.includes("Interview estimate when linked"),
+      hours: initial.includes("7.5"),
+      range: initial.includes("8–16, quiet to busy week"),
+      rate: initial.includes("%"),
+      version: initial.includes("26.12.3"),
+    }).toStrictEqual({
+      estimate: true,
+      hours: true,
+      range: true,
+      rate: false,
+      version: true,
+    });
+    recordRuns();
+    openRowNamed("Another routine");
+    await settle();
+    openRowNamed("Closing the month");
+    await settle();
+    const figures = [
+      ...document.querySelectorAll(
+        '[aria-label="Workflow runs"] [data-slot="stat"] span'
+      ),
+    ];
+    expect(figures.map(wordsOf)).toStrictEqual([
+      "8",
+      "6",
+      "75.0%",
+      "1",
+      "12.5%",
+      "2",
+      "25.0%",
+    ]);
   });
 
   it("filters by pill tabs and search, and clears search back to the list", async () => {
@@ -750,33 +960,57 @@ describe("Opportunities", () => {
     expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
   });
 
+  it("explores team activity from the panel in an ordinary chat with only the observed evidence", async () => {
+    const { sent, router } = await shown([observed]);
+    const title = "Exact invoices.read → … → sheets rows.add";
+    expect(controlNamed(`Explore in chat: “${title}”`)?.textContent).toBe(
+      "Explore in chat"
+    );
+    openRowNamed(title);
+    await settle();
+    const evidence =
+      "Team activity shows each pair of consecutive actions for at least five people. Different pairs may involve different people.";
+    const panel = sidePanel();
+    expect(panel?.textContent).toContain(evidence);
+    expect(panel?.textContent).toContain(
+      "Action in another system may have side effects"
+    );
+    const explore = [...(panel?.querySelectorAll("button") ?? [])].find(
+      (each) => wordsOf(each) === "Explore in chat"
+    );
+    act(() => {
+      explore?.click();
+    });
+    await settle();
+    expect(
+      sent.map(({ question }) => ({
+        make: question.start?.make,
+        text: question.text,
+      }))
+    ).toStrictEqual([
+      {
+        make: undefined,
+        text: [
+          `Help me explore “${title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything.`,
+          evidence,
+          "1. exact: invoices.read",
+          "2. exact: invoices.list",
+          "3. sheets: rows.add (action in another system may have side effects)",
+        ].join("\n"),
+      },
+    ]);
+    expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
+  });
+
   it("keeps unstartable opportunities focusable and says why on hover and focus", async () => {
     const { sent } = await shown([
       proposed(1, "filing receipts", "connection", 6, { setup: ["HubSpot"] }),
-      proposed(2, "exact invoices.read → sheets rows.add", null, null, {
-        steps: [],
-        casesPerWeek: null,
-        basis: "observed",
-        seen: {
-          steps: [
-            {
-              system: "exact",
-              step: "invoices.read",
-              hoursAfter: null,
-              copied: false,
-            },
-            { system: "sheets", step: "rows.add", hoursAfter: 1, copied: true },
-          ],
-          variants: [],
-        },
-      }),
+      proposed(2, "reviewing invoices", null, 2),
     ]);
 
     const connectionBtn = controlNamed("Start: “Filing receipts”");
-    const observedBtn = controlNamed(
-      "Start: “Exact invoices.read → sheets rows.add”"
-    );
-    if (connectionBtn === undefined || observedBtn === undefined) {
+    const pendingBtn = controlNamed("Start: “Reviewing invoices”");
+    if (connectionBtn === undefined || pendingBtn === undefined) {
       throw new Error("Missing disabled Start buttons");
     }
 
@@ -809,22 +1043,22 @@ describe("Opportunities", () => {
       await Promise.resolve();
     });
 
-    // Hover shows the tooltip explaining why an observed-only unproposed row cannot be started.
+    // Hover shows the tooltip explaining why a description awaiting a proposal cannot be started.
     await act(async () => {
-      observedBtn.dispatchEvent(
+      pendingBtn.dispatchEvent(
         new PointerEvent("pointerenter", { pointerType: "mouse" })
       );
       vi.advanceTimersByTime(durations.tooltipDelay + 50);
       await Promise.resolve();
     });
-    const observedReason = "Grasp hasn't proposed how to build this yet.";
+    const pendingReason = "Grasp hasn't proposed how to build this yet.";
     expect({
       tooltip: openTooltip()?.textContent,
-      description: descriptionOf(observedBtn),
+      description: descriptionOf(pendingBtn),
       sent: sent.length,
     }).toStrictEqual({
-      tooltip: observedReason,
-      description: observedReason,
+      tooltip: pendingReason,
+      description: pendingReason,
       sent: 0,
     });
     vi.useRealTimers();
@@ -876,7 +1110,7 @@ describe("Opportunities", () => {
   it("disables Start visually while keeping it focusable with a tooltip when no AI provider is connected", async () => {
     const models = Promise.withResolvers<string[]>();
     const { sent } = await shown(
-      [proposed(1, "closing the month", "workflow", 9)],
+      [proposed(1, "closing the month", "workflow", 9), observed],
       undefined,
       "/brain/opportunities",
       models.promise
@@ -892,14 +1126,19 @@ describe("Opportunities", () => {
     });
     await settle();
     const reason = "No AI provider connected.";
+    const explore = controlNamed(
+      "Explore in chat: “Exact invoices.read → … → sheets rows.add”"
+    );
 
     expect({
+      exploreDisabled: explore?.getAttribute("aria-disabled"),
       ariaDisabled: startChat.getAttribute("aria-disabled"),
       dataDisabled: startChat.dataset.disabled !== undefined,
       ariaDescription: startChat.getAttribute("aria-description"),
       nativeDisabled: startChat.disabled,
       tabIndex: startChat.tabIndex,
     }).toStrictEqual({
+      exploreDisabled: "true",
       ariaDisabled: "true",
       dataDisabled: true,
       ariaDescription: null,
@@ -908,6 +1147,7 @@ describe("Opportunities", () => {
     });
 
     await act(async () => {
+      explore?.click();
       startChat.click();
       for (const key of ["Enter", " "]) {
         startChat.dispatchEvent(

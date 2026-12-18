@@ -648,6 +648,10 @@ export const actionWordList: readonly ActionWords[] = [
     action: "onboarding.hr_read",
     text: msg`Read the HR system for the onboarding`,
   },
+  {
+    action: "opportunity.workflow_linked",
+    text: msg`Linked a workflow to an opportunity`,
+  },
   { action: "opportunity.dismissed", text: msg`Dismissed an opportunity` },
   {
     action: "opportunity.restored",

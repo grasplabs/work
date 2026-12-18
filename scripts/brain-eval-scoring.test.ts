@@ -240,6 +240,11 @@ describe("the Brain evaluation's scoring", () => {
         ...question.brain,
         returned: question.expects === "hidden" ? 0 : 10,
       },
+      explicit: {
+        ...question.brain,
+        packTokens: 100,
+        rank: question.id === "sixth" ? null : question.brain.rank,
+      },
       chat: {
         ...question.brain,
         packTokens: 100,
@@ -255,16 +260,25 @@ describe("the Brain evaluation's scoring", () => {
       answerable: {
         questions: 3,
         brain: { supported: 2, candidatesOnly: 1, empty: 0 },
+        explicit: { supported: 1, candidatesOnly: 2, empty: 0 },
         chat: { supported: 1, candidatesOnly: 1, empty: 1 },
       },
       absent: { brain: candidates, chat: empty },
       hidden: { brain: empty, chat: candidates },
+      explicitOverChat: { gained: 1, lost: 1 },
       leaks: [],
     });
     const text = report(summary, null);
-    expect(text).toMatch(/^Answerable\s+3\s+2\s+1\s+0\s+1\s+1\s+1\s+/mu);
-    expect(text).toMatch(/^Absent\s+1\s+0\s+1\s+0\s+0\s+0\s+1\s+/mu);
-    expect(text).toMatch(/^Hidden\s+1\s+0\s+0\s+1\s+0\s+1\s+0\s+/mu);
+    expect(text).toContain("1 explicit only, 1 automatic only");
+    expect(text).toMatch(
+      /^Answerable\s+3\s+2\s+1\s+0\s+1\s+2\s+0\s+1\s+1\s+1\s+/mu
+    );
+    expect(text).toMatch(
+      /^Absent\s+1\s+0\s+1\s+0\s+0\s+1\s+0\s+0\s+0\s+1\s+/mu
+    );
+    expect(text).toMatch(
+      /^Hidden\s+1\s+0\s+0\s+1\s+0\s+1\s+0\s+0\s+1\s+0\s+/mu
+    );
   });
 
   it("reports a language on its own documents apart from questions across languages, and ways only within a language", () => {
@@ -416,7 +430,15 @@ describe("the Brain evaluation's scoring", () => {
 
   it("keeps questions with no answer and hidden answers out of recall, and lists every leak", () => {
     const summary = summarize([
-      result("answered", 1),
+      result("answered", 1, 1, {
+        explicit: {
+          rank: 1,
+          sourceRank: 1,
+          returned: 2,
+          packTokens: 200,
+          leaks: ["unreadable:team"],
+        },
+      }),
       result("nowhere", null, null, {
         expects: "absent",
         way: null,
@@ -439,9 +461,11 @@ describe("the Brain evaluation's scoring", () => {
     expect(summary.absent).toStrictEqual({
       questions: 1,
       brain: { supported: 0, candidatesOnly: 0, empty: 1 },
+      explicit: null,
       chat: null,
     });
     expect(summary.leaks).toStrictEqual([
+      { id: "answered", leaks: ["unreadable:team"] },
       { id: "hidden", leaks: ["secret:3.980"] },
     ]);
   });

@@ -71,6 +71,7 @@ export {
   ownSyncedReaderAs,
   readSourceVersionAs,
   readableConnectionsOf,
+  repeatedChatRequestsAs,
 } from "./brain-host/source-listing.ts";
 export type {
   AboutAfter,

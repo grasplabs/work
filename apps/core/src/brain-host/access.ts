@@ -10,10 +10,13 @@ import type {
   Reader,
   Speaker,
 } from "@grasp-os/brain-next/contract";
+import { errorName, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
 import { withheldRunsOf } from "../brain-run-access.ts";
+import { connectionOwnersOf } from "../connection-owners.ts";
 import { refusedOr } from "../refused.ts";
+import { connectionOfSource } from "../source-connections.ts";
 import { readerOf } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import { memoryKeyOf, memoryStoreSchema } from "./recall-contract.ts";
@@ -30,36 +33,83 @@ import { brain, ownBrain, ownBrainOf } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
 import { checked } from "./validation.ts";
 
-/** What the key of every run's source starts with (`runSource`). */
-const runKeyPrefix = sourceKeyOf({ producer: "run", id: "" });
+const runPrefix = sourceKeyOf({ producer: "run", id: "" });
+const capturePrefix = sourceKeyOf({ producer: "capture", id: "" });
 
-/**
- * Of `keys`, sources the own store of `personId` would serve them, the
- * keys of the runs whose result they may not read now
- * (brain-run-access.ts): each served as if it was never handed over,
- * from the read that finds the loss, before the clock takes it out of use
- * (brain-run-sources.ts). Asked only when there is a run among them.
- */
-const withheldOwnRuns = async (
+// A disconnect answers before the erasure of the owner's captures. Even
+// a late capture must be invisible while that erasure waits or retries.
+// A lost sign-in alone leaves the connection with its owner.
+const readableCapturesOf = async (
   env: ReaderEnv,
-  personId: string,
-  keys: Iterable<string>
+  person: string,
+  connections: string[],
+  failure: "deny" | "retry"
 ): Promise<Set<string>> => {
-  const runIds = [...new Set(keys)].flatMap((key) =>
-    key.startsWith(runKeyPrefix) ? [key.slice(runKeyPrefix.length)] : []
+  const owners = await connectionOwnersOf(env, connections).catch(
+    (error: unknown) => {
+      // Do not commit an incomplete export on a temporary failure. For
+      // interactive reads, keep unrelated sources available.
+      if (failure === "retry") {
+        throw error;
+      }
+      log.warn("brain.capture_owners_failed", { errorName: errorName(error) });
+      return [];
+    }
   );
-  if (runIds.length === 0) {
-    return new Set();
-  }
-  const withheld = await withheldRunsOf(env, personId, runIds);
-  return new Set([...withheld].map((id) => `${runKeyPrefix}${id}`));
+  return new Set(
+    owners
+      .filter(
+        ({ ownerUserId, status }) =>
+          ownerUserId === person && status !== "disconnected"
+      )
+      .map(({ id }) => id)
+  );
 };
 
-/** The own store applies the same live check before ranking and exporting. */
+/** The same live check for searches, individual reads, pins and exports. */
 export const personalSourceAccess = (env: ReaderEnv) => ({
-  prefix: runKeyPrefix,
-  withheld: async (person: string, keys: Iterable<string>) =>
-    await withheldOwnRuns(env, person, keys),
+  prefixes: [{ prefix: runPrefix }, { prefix: capturePrefix, grouped: true }],
+  async withheld(
+    person: string,
+    keys: Iterable<string>,
+    failure: "deny" | "retry" = "deny"
+  ): Promise<Set<string>> {
+    const runs: string[] = [];
+    const captures = new Map<string, string[]>();
+    const withheld = new Set<string>();
+    for (const key of keys) {
+      if (key.startsWith(runPrefix)) {
+        runs.push(key.slice(runPrefix.length));
+      } else if (key.startsWith(capturePrefix)) {
+        const connection = connectionOfSource({
+          producer: "capture",
+          id: key.slice(capturePrefix.length),
+        });
+        if (connection === null || connection === undefined) {
+          withheld.add(key);
+          continue;
+        }
+        const group = captures.get(connection) ?? [];
+        group.push(key);
+        captures.set(connection, group);
+      }
+    }
+    const [lost, readable] = await Promise.all([
+      withheldRunsOf(env, person, runs),
+      readableCapturesOf(env, person, [...captures.keys()], failure),
+    ]);
+    for (const run of lost) {
+      withheld.add(runPrefix + run);
+    }
+    for (const [connection, sources] of captures) {
+      if (!readable.has(connection)) {
+        for (const source of sources) {
+          withheld.add(source);
+        }
+      }
+    }
+    return withheld;
+  },
 });
 
 /** A version as a key of the Brain names it, as one string. */

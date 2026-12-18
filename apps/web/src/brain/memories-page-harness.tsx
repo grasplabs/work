@@ -3,6 +3,7 @@ import type {
   BrainMemoryShown,
   BrainShelfEntity,
 } from "@grasp-os/shared/brain-memories";
+import type { ChatListUpdate } from "@grasp-os/shared/chat";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
@@ -14,6 +15,7 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useLocation,
   useNavigate,
   useSearch,
 } from "@tanstack/react-router";
@@ -35,6 +37,10 @@ import {
 // (`_shell.brain.memories.tsx`: an entity in the address opens its
 // document), with what a person does to it. Not shipped: only tests
 // import it.
+
+const ChatLocation = () => <div>{useLocation().href}</div>;
+
+let pushList: ((update: ChatListUpdate) => void) | undefined;
 
 let root: Root | undefined;
 // The page's router, for going back through its addresses.
@@ -116,6 +122,18 @@ export const settle = async (): Promise<void> => {
   });
 };
 
+export const pushChats = async (removed?: string[]): Promise<void> => {
+  act(() => {
+    const list = { chats: [], archived: 0, searchComplete: true };
+    pushList?.(
+      removed === undefined
+        ? { ...list, kind: "first" }
+        : { ...list, kind: "changed", removed }
+    );
+  });
+  await settle();
+};
+
 /**
  * Shows the page at `at` on a faked core answering with `api`, for a
  * person in `teams`: by default an empty shelf, nothing disputed, nothing
@@ -143,13 +161,32 @@ export const showPage = async (
     contested: async () => await Promise.resolve({ facts: [], next: null }),
     shared: async () => await Promise.resolve({ memories: [], next: null }),
     shareAudiences: async () => await Promise.resolve({ company: true, teams }),
+    repeatedRequest: async () => await Promise.resolve(null),
     ownEntity: async () => await Promise.resolve("e-me"),
     ...api,
   };
+  const chats = {
+    watchList: async (update: (list: ChatListUpdate) => void) => {
+      pushList = update;
+      return await Promise.resolve({
+        release: async () => {
+          await Promise.resolve();
+        },
+        [Symbol.dispose]: () => {
+          if (pushList === update) {
+            pushList = undefined;
+          }
+        },
+      });
+    },
+  };
   const core = {
     withSession: async <T,>(
-      action: (session: { brainMemories: typeof brainMemories }) => Promise<T>
-    ): Promise<T> => await action({ brainMemories }),
+      action: (session: {
+        brainMemories: typeof brainMemories;
+        chats: typeof chats;
+      }) => Promise<T>
+    ): Promise<T> => await action({ brainMemories, chats }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const Shown = () => {
@@ -176,8 +213,13 @@ export const showPage = async (
     validateSearch: memoriesSearchOf,
     component: Shown,
   });
+  const chat = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/chats/$chatId",
+    component: ChatLocation,
+  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([page]),
+    routeTree: rootRoute.addChildren([page, chat]),
     history: createMemoryHistory({ initialEntries: [at] }),
     context: { core },
   });
@@ -222,6 +264,7 @@ export const closePage = (): void => {
     root?.unmount();
   });
   root = undefined;
+  pushList = undefined;
   shown = undefined;
   document.body.replaceChildren();
   vi.restoreAllMocks();

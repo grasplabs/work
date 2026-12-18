@@ -1,80 +1,66 @@
 import { homeBriefLimits } from "@grasp-os/shared/home-preferences";
 import { placeholderRegex } from "@grasp-os/shared/home-skills";
-import { focusRingText } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  font,
-  media,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
+import { prose } from "./home-mail-styles.ts";
+import { staysIn } from "./home-rewrite-strip.tsx";
+import type { Rewriting } from "./use-home-rewrite.ts";
+
+// The words of a reply, always a field: a press anywhere in them starts
+// writing, with no mode to enter or leave. Each gap in [brackets] is lit in
+// the copy behind it, and a press or Tab picks it whole, to type over.
+
 const styles = stylex.create({
-  letter: {
-    position: "relative",
-    marginBlock: space["5"],
-    minWidth: 0,
-  },
+  // The field and a hidden copy of its words share one cell, so the field
+  // is always as tall as what is written in it, and the copy can light up
+  // a part of it.
+  words: { display: "grid", minWidth: 0 },
   text: {
-    display: "block",
+    gridArea: "1 / 1",
     boxSizing: "border-box",
     width: "100%",
-    margin: 0,
-    padding: 0,
+    minWidth: 0,
+    minHeight: "7rem",
+    paddingBlockStart: space["4"],
+    paddingBlockEnd: space["3"],
+    paddingInline: space["4"],
     borderWidth: 0,
-    whiteSpace: "pre-wrap",
-    overflowWrap: "anywhere",
-    hyphens: "none",
-    fontFamily: font.sans,
-    fontSize: {
-      default: font.textSm,
-      [media.maxSmOrCoarse]: size.inputTextTouch,
-    },
-    fontWeight: font.weightNormal,
-    lineHeight: font.textBaseLine,
-    letterSpacing: "normal",
     color: colors.foreground,
   },
-  mirror: {
+  copy: { color: "transparent", pointerEvents: "none" },
+  lit: {
     color: "transparent",
-    pointerEvents: "none",
-    userSelect: "none",
+    borderRadius: radius.xs,
+    boxDecorationBreak: "clone",
   },
-  editor: {
-    position: "absolute",
-    inset: 0,
-    height: "100%",
+  picked: { backgroundColor: colors.inputSelection },
+  placed: {
+    backgroundColor: `color-mix(in oklab, ${colors.mint} 28%, transparent)`,
+  },
+  gap: {
+    color: "transparent",
+    backgroundColor: colors.infoSubtle,
+    borderRadius: radius.xs,
+    boxDecorationBreak: "clone",
+  },
+  field: {
     resize: "none",
     overflow: "hidden",
     backgroundColor: "transparent",
-    outlineOffset: space["2"],
+    caretColor: colors.pine,
+    "::placeholder": { color: colors.mutedForeground, opacity: 1 },
+    outlineOffset: `calc(-1 * ${size.ringWidth})`,
+    outlineWidth: size.ringWidth,
     outlineColor: colors.ring,
-    outlineWidth: size.hairline,
-    outlineStyle: { default: "none", ":focus": "solid" },
+    outlineStyle: {
+      default: "none",
+      ":focus-visible:not([data-focus-pointer])": "solid",
+    },
     borderRadius: radius.sm,
-  },
-  gap: {
-    backgroundColor: colors.infoSubtle,
-    color: "inherit",
-    borderRadius: radius.xs,
-  },
-  pick: {
-    display: "inline",
-    borderWidth: 0,
-    margin: 0,
-    padding: 0,
-    backgroundColor: "transparent",
-    color: colors.info,
-    fontFamily: "inherit",
-    fontSize: "inherit",
-    fontWeight: font.weightMedium,
-    lineHeight: "inherit",
-    cursor: "pointer",
+    cornerShape: radius.shape,
   },
 });
 
@@ -84,119 +70,149 @@ interface Gap {
 }
 
 const selectGap = (box: HTMLTextAreaElement, { start, end }: Gap) => {
-  box.focus();
   box.setSelectionRange(start, end);
 };
 
-// The marks size the editor as it grows. The native textarea above them owns
-// all visible text, selection, undo, paste and composition while editing.
 export const HomeReplyEditor = ({
-  text: body,
-  editing,
+  rewriting,
   disabled,
-  onEdit,
-  onChange,
+  onSend,
+  onTouch,
 }: {
-  text: string;
-  editing: boolean;
+  rewriting: Rewriting;
   disabled: boolean;
-  onEdit: () => void;
-  onChange: (words: string) => void;
+  /** ⌘ or Ctrl and Enter. */
+  onSend: () => void;
+  /** The field took focus. */
+  onTouch: () => void;
 }) => {
   const { t } = useLingui();
-  // Selection offsets in a textarea count CRLF as a single newline.
-  const text = body.replaceAll(/\r\n?/gu, "\n");
-  const editor = useRef<HTMLTextAreaElement>(null);
-  const picked = useRef<Gap | null>(null);
-  useLayoutEffect(() => {
-    if (editing && editor.current && picked.current) {
-      selectGap(editor.current, picked.current);
-      picked.current = null;
+  const { field, text, picked, placed } = rewriting;
+  const lit = picked ?? placed;
+  const gaps = [
+    ...text.matchAll(new RegExp(placeholderRegex.source, "gu")),
+  ].map(({ index, 0: words }) => ({ start: index, end: index + words.length }));
+  // Clip the gaps to each slice, even when a selection ends inside one.
+  const marked = (start: number, end: number) => {
+    const parts: ReactNode[] = [];
+    let from = start;
+    for (const gap of gaps) {
+      if (gap.end <= start || gap.start >= end) {
+        continue;
+      }
+      const left = Math.max(start, gap.start);
+      const right = Math.min(end, gap.end);
+      parts.push(
+        text.slice(from, left),
+        <mark key={left} {...stylex.props(styles.gap)}>
+          {text.slice(left, right)}
+        </mark>
+      );
+      from = right;
     }
-  }, [editing]);
-  const parts: ReactNode[] = [];
-  const gaps: Gap[] = [];
-  let from = 0;
-  for (const { 0: words, index } of text.matchAll(
-    new RegExp(placeholderRegex.source, "gu")
-  )) {
-    const gap = { start: index, end: index + words.length };
-    gaps.push(gap);
-    parts.push(
-      text.slice(from, index),
-      <mark key={index} {...stylex.props(styles.gap)}>
-        {editing ? (
-          words
-        ) : (
-          <button
-            type="button"
-            disabled={disabled}
-            {...stylex.props(styles.pick, focusRingText)}
-            onClick={() => {
-              picked.current = gap;
-              onEdit();
-            }}
-          >
-            {words}
-          </button>
-        )}
-      </mark>
-    );
-    from = gap.end;
-  }
+    parts.push(text.slice(from, end));
+    return parts;
+  };
+  const room = [styles.text, prose.text, prose.field];
   return (
-    <div {...stylex.props(styles.letter)}>
-      <p
-        aria-hidden={editing}
-        {...stylex.props(styles.text, editing && styles.mirror)}
-      >
-        {parts}
-        {text.slice(from)}
-        {editing ? "\u200B" : null}
+    <div {...stylex.props(styles.words)}>
+      <p aria-hidden="true" {...stylex.props(room, styles.copy)}>
+        {lit === undefined ? (
+          marked(0, text.length)
+        ) : (
+          <>
+            {marked(0, lit.start)}
+            <span
+              {...stylex.props(
+                styles.lit,
+                picked === undefined ? styles.placed : styles.picked
+              )}
+            >
+              {marked(lit.start, lit.end)}
+            </span>
+            {marked(lit.end, text.length)}
+          </>
+        )}
+        {"\u200B"}
       </p>
-      {editing ? (
-        <textarea
-          {...stylex.props(styles.text, styles.editor)}
-          ref={editor}
-          aria-label={t`Your reply`}
-          disabled={disabled}
-          maxLength={homeBriefLimits.maxReplyLength}
-          value={text}
-          onChange={({ currentTarget }) => {
-            onChange(currentTarget.value);
-          }}
-          onClick={({ currentTarget: box }) => {
-            const at = box.selectionStart;
-            if (at === box.selectionEnd) {
-              const gap = gaps.find(
-                ({ start, end }) => start <= at && at < end
-              );
-              if (gap) {
-                selectGap(box, gap);
-              }
-            }
-          }}
-          onKeyDown={(event) => {
-            if (
-              event.key !== "Tab" ||
-              event.nativeEvent.isComposing ||
-              event.altKey ||
-              event.ctrlKey ||
-              event.metaKey
-            ) {
-              return;
-            }
-            const box = event.currentTarget;
-            const gap = event.shiftKey
-              ? gaps.findLast(({ end }) => end <= box.selectionStart)
-              : gaps.find(({ start }) => start >= box.selectionEnd);
+      <textarea
+        aria-label={t`Your reply`}
+        // A disabled textarea loses focus as soon as the card gets busy.
+        aria-disabled={disabled}
+        readOnly={disabled}
+        tabIndex={disabled ? -1 : undefined}
+        ref={field}
+        onBlur={(event) => {
+          if (staysIn(event)) {
+            rewriting.hold();
+          } else {
+            rewriting.close();
+          }
+        }}
+        maxLength={homeBriefLimits.maxReplyLength}
+        onChange={({ currentTarget }) => {
+          rewriting.write(currentTarget.value);
+        }}
+        onClick={({ currentTarget: box }) => {
+          const at = box.selectionStart;
+          if (!disabled && at === box.selectionEnd) {
+            const gap = gaps.find(({ start, end }) => start <= at && at < end);
             if (gap) {
-              event.preventDefault();
               selectGap(box, gap);
             }
-          }}
-        />
-      ) : null}
+          }
+        }}
+        onFocus={onTouch}
+        onKeyDown={(event) => {
+          // A key that writes an accent or a character of another script is
+          // the keyboard's own, never a shortcut.
+          if (disabled || event.nativeEvent.isComposing) {
+            return;
+          }
+          if (event.key === "Escape" && picked !== undefined) {
+            event.stopPropagation();
+            rewriting.drop();
+            return;
+          }
+          if (
+            event.key.toLowerCase() === "z" &&
+            (event.metaKey || event.ctrlKey)
+          ) {
+            event.preventDefault();
+            if (event.shiftKey) {
+              rewriting.redo();
+            } else {
+              rewriting.undo();
+            }
+            return;
+          }
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            onSend();
+            return;
+          }
+          if (
+            event.key !== "Tab" ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey
+          ) {
+            return;
+          }
+          const box = event.currentTarget;
+          const gap = event.shiftKey
+            ? gaps.findLast(({ end }) => end <= box.selectionStart)
+            : gaps.find(({ start }) => start >= box.selectionEnd);
+          if (gap) {
+            event.preventDefault();
+            selectGap(box, gap);
+          }
+        }}
+        placeholder={t`Write your message`}
+        rows={1}
+        value={text}
+        {...stylex.props(room, styles.field)}
+      />
     </div>
   );
 };

@@ -57,6 +57,8 @@ const estimate: Send = (request, labelled) => {
 };
 
 const totals = () => ({
+  // Requests handed to the provider, even when no usage comes back.
+  attempts: 0,
   calls: 0,
   estimatedCalls: 0,
   input: 0,
@@ -72,7 +74,6 @@ interface Arm {
   /** First incomplete case. A budget stop can happen before its first request. */
   failedCase: string | null;
   billingUncertain: boolean;
-  attempts: number;
   draws: DrawResult[];
   memories: {
     id: string;
@@ -97,7 +98,6 @@ const arm = (model: string): Arm => ({
   status: "not_started",
   failedCase: null,
   billingUncertain: false,
-  attempts: 0,
   draws: [],
   memories: [],
   searches: [],
@@ -187,6 +187,7 @@ const meter = (
     return result.status === "running";
   };
   const respond = async (
+    task: keyof Arm["costs"],
     request: SentRequest,
     labelled: () => string
   ): Promise<ProviderReply> => {
@@ -206,7 +207,7 @@ const meter = (
       return blocked;
     }
     sending = true;
-    result.attempts += 1;
+    result.costs[task].attempts += 1;
     try {
       const reply = await send(request, labelled);
       if (request.signal.aborted || result.status !== "running") {
@@ -256,6 +257,7 @@ const verifyFacts = async (
       return isReadCall(request)
         ? labelledExtractionReply(requests)
         : await charges.respond(
+            "facts",
             request,
             () => labelledExtractionReply(requests).text
           );
@@ -283,13 +285,14 @@ const verifyChat = async (result: Arm, charges: Meter, live: boolean) => {
     chatId: chat.id,
   };
   let reply = "";
-  const respond = async (request: SentRequest) =>
-    await charges.respond(request, () => reply);
+  const labelled = () => reply;
   await answeringProvider(
-    async (requests) => await respond(latestRequest(requests)),
+    async (requests) =>
+      await charges.respond("memories", latestRequest(requests), labelled),
     {
       models: [result.model],
-      answerAnalysis: respond,
+      answerAnalysis: async (request) =>
+        await charges.respond("searches", request, labelled),
     }
   );
 
@@ -388,6 +391,10 @@ const report = async ({ draws, ...result }: Arm, set: ExtractionEvalSet) => {
   });
   return {
     ...result,
+    attempts: Object.values(result.costs).reduce(
+      (sum, task) => sum + task.attempts,
+      0
+    ),
     facts: {
       supportedKept: labelled.recall,
       unsupportedKept: planted,

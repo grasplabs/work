@@ -888,6 +888,20 @@ export interface SourceList {
   more: boolean;
 }
 
+/** One current source per group sharing the same whole text, newest first. */
+export interface RepeatedSource {
+  file: string;
+  source: string;
+  opening: string;
+  groups: number;
+}
+
+export const repeatedSourcesSchema = z.strictObject({
+  reader: personReaderSchema,
+  prefix: sourceIdSchema,
+});
+export type RepeatedSourcesRequest = z.infer<typeof repeatedSourcesSchema>;
+
 /**
  * Sources to list by what their current version is about (a person's own
  * mail or calendar sync's facts, `NewSource.about`), and who reads them:
@@ -1578,11 +1592,7 @@ export const newEventSchema = z.strictObject({
   key: changeKeySchema,
   team: principalSchema,
   step: wellFormedString().min(1).max(identifierMaxLength),
-  /**
-   * The system the step was in: its connector, as the host's catalog names
-   * it. A step that writes into another system than the one before it is
-   * data copied between them (`observedRoutines`).
-   */
+  /** The connector for this step, as the host's catalog names it. */
   system: wellFormedString().min(1).max(identifierMaxLength),
   /** Whether the step changed something in its system. */
   writes: z.boolean(),
@@ -1610,7 +1620,7 @@ export interface ObservedRoutineStep {
   system: string;
   /** What kind of step, as the event names it. */
   step: string;
-  /** Whether it changes something in its system. */
+  /** Whether the action may have side effects, including charges for a read. */
   writes: boolean;
   /**
    * How many hours after the step before it comes: the middle of each
@@ -1618,11 +1628,8 @@ export interface ObservedRoutineStep {
    * Events are kept to the hour, so this is whole hours and halves.
    */
   hoursAfter: number | null;
-  /**
-   * It writes into another system than the step before it was in: the
-   * same data copied from one system into the other, a friction.
-   */
-  copied: boolean;
+  /** A step flagged for possible side effects in a different system than the previous step. */
+  possibleCrossSystemEffect: boolean;
 }
 
 /** A step some take instead of the routine's next one: a variant. */
@@ -1635,8 +1642,8 @@ export interface ObservedVariant {
 
 /**
  * A routine seen in a team's activity (`Brain.observedRoutines`): its
- * steps in order and its variants, each made by at least `minTeamShown`
- * distinct people of the team. Never who, how many, an item or a time.
+ * transitions, including variants, each involve at least `minTeamShown`
+ * distinct teammates. Different transitions may involve different people.
  */
 export interface ObservedRoutine {
   /** The team's group, as the host named it on its events. */
@@ -1872,21 +1879,35 @@ export const proposalsRequestSchema = z.strictObject({
 });
 export type ProposalsRequest = z.infer<typeof proposalsRequestSchema>;
 
-/** An open proposal: its key, the `SKILL.md` drafted, and the versions it rests on. */
-export interface SkillProposal {
-  key: string;
-  text: string;
-  restsOn: SourceVersionRef[];
-  draftedAt: Date;
-}
+/** The exact draft shown to a person, including its source versions. */
+export const proposalBasisSchema = z
+  .array(z.strictObject({ source: sourceIdSchema, version: versionSchema }))
+  .max(currentReadMax);
 
-/**
- * A person settling one of their own proposals, accepted or dismissed
- * alike: nothing is drafted under its key again.
- */
+const skillProposalSchema = z.strictObject({
+  key: proposalKeySchema,
+  text: instructionsTextSchema,
+  restsOn: proposalBasisSchema,
+  draftedAt: z.date(),
+});
+export type SkillProposal = z.infer<typeof skillProposalSchema>;
+
+/** A stale decision must never settle a replacement under the same key. */
+export const staleProposal =
+  "The Brain refused it: the proposal is no longer open";
+
+/** Dismiss this draft, or save it as a new private skill in the same transaction. */
 export const proposalSettleSchema = z.strictObject({
   person: principalSchema,
-  key: proposalKeySchema,
+  draft: skillProposalSchema,
+  add: z
+    .strictObject({
+      source: sourceIdSchema.refine((source) =>
+        source.startsWith("skill:person:")
+      ),
+      change: changeKeySchema,
+    })
+    .optional(),
 });
 export type ProposalSettle = z.infer<typeof proposalSettleSchema>;
 
@@ -3262,6 +3283,12 @@ export interface Brain {
    * its order, its counts and whether more follow, as if it didn't exist.
    */
   listSources: (request: SourceListRequest) => Promise<SourceList>;
+  /** One read of repeated personal requests, paged even within a large group. */
+  repeatedSources: (request: RepeatedSourcesRequest) => Promise<
+    Disposable & {
+      next: () => Promise<RepeatedSource[]>;
+    }
+  >;
   /**
    * The sources whose current version the reader may read and is about
    * what was asked (`AboutListRequest`): latest or earliest first by the
@@ -3543,11 +3570,12 @@ export interface Brain {
    */
   skillProposals: (request: ProposalsRequest) => Promise<SkillProposal[]>;
   /**
-   * Settles one of `person`'s open proposals, accepted or dismissed alike,
-   * keeping its key alone. Only their own store takes it, and only for
-   * them.
+   * Settles the exact open draft in its owner's store, returning the new
+   * version for acceptance or null for dismissal. Refuses a stale draft.
    */
-  settleSkillProposal: (request: ProposalSettle) => Promise<void>;
+  settleSkillProposal: (
+    request: ProposalSettle
+  ) => Promise<AddedVersion | null>;
   /**
    * Starts restoring the company export `id` of `deployment` from the
    * bucket into this shared store, which must hold no version: a part a

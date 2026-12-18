@@ -46,12 +46,7 @@ export const listStyles = stylex.create({
   // line and its light under the pointer reaches out evenly. Only the
   // outer list: the rows folded under Show all sit in it already.
   listOutset: { marginInline: `calc(-1 * ${space["4"]})` },
-  rowContent: {
-    flexBasis: 0,
-    flexGrow: 1,
-    minWidth: 0,
-  },
-  // A row's title: strictly one line at every viewport, muted at rest, full strength under the pointer or chosen.
+  // A row's title: one line, muted at rest, full strength under the pointer or chosen.
   // When struck, a crisp line draws across its middle over Damsko's `mark`
   // duration (instant under reduced motion), fitted to the title text.
   rowTitle: {
@@ -78,23 +73,6 @@ export const listStyles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   rowChosen: { color: colors.foreground },
-  // The row's chevron, as Damsko's Item draws it (its glyph's end on the
-  // row's inset), shown only while the row is under the pointer or holds
-  // focus.
-  rowChevron: {
-    display: "flex",
-    flexShrink: 0,
-    marginInlineEnd: `calc(${size.iconSm} * -9 / 24)`,
-    color: colors.mutedForeground,
-    opacity: {
-      default: 0,
-      [stylex.when.ancestor(":hover")]: 1,
-      [stylex.when.ancestor(":focus-within")]: 1,
-    },
-    transitionProperty: "opacity",
-    transitionDuration: motionVars.hover,
-    transitionTimingFunction: duration.ease,
-  },
   struck: {
     color: colors.mutedForeground,
     opacity: 0.72,

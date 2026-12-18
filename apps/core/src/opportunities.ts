@@ -479,12 +479,14 @@ const seenRoutineOf = (
   { routine, systems }: Seen,
   catalog: readonly CatalogEntry[]
 ): SeenRoutine => ({
-  steps: routine.steps.map(({ step, hoursAfter, copied }, at) => ({
-    system: systems[at]?.name ?? "",
-    step,
-    hoursAfter,
-    copied,
-  })),
+  steps: routine.steps.map(
+    ({ step, hoursAfter, possibleCrossSystemEffect }, at) => ({
+      system: systems[at]?.name ?? "",
+      step,
+      hoursAfter,
+      possibleCrossSystemEffect,
+    })
+  ),
   variants: routine.variants.map(({ after, system, step }) => ({
     after,
     system: systemOf(catalog, system).name,
@@ -565,19 +567,21 @@ const pairsOf = (
 
 /**
  * What a seen routine is made of, as evidence: a hash of its steps with
- * whether each writes and copies data, and its variants; never its
+ * whether each writes and changes systems, and its variants; never its
  * timings, which move with every week. New activity that changes any of
  * these is new evidence: an opportunity hidden at the old shows again.
  */
 const seenShapeOf = async ({ routine }: Seen): Promise<string> =>
   await sha256Hex(
     JSON.stringify({
-      steps: routine.steps.map(({ system, step, writes, copied }) => [
-        system,
-        step,
-        writes,
-        copied,
-      ]),
+      steps: routine.steps.map(
+        ({ system, step, writes, possibleCrossSystemEffect }) => [
+          system,
+          step,
+          writes,
+          possibleCrossSystemEffect,
+        ]
+      ),
       variants: routine.variants,
     })
   );
@@ -613,7 +617,7 @@ const seenOnlyOf = async (
   return {
     routine: `seen-${routine.team}-${pathHash.slice(0, 16)}`,
     evidence: `seen-${shape}`,
-    name: ends.join(" → "),
+    name: ends.join(path.length > 2 ? " → … → " : " → "),
     team: routine.team,
     steps: [],
     casesPerWeek: null,
@@ -722,6 +726,9 @@ export const proposerOf = (env: Env): Proposer => ({
   },
 });
 
+const trackable = (by: Identity, proposal: Proposal | null): boolean =>
+  !by.staff && proposal?.form === "workflow";
+
 /**
  * Every opportunity the admin `admin` may read, the largest first (by
  * hours a week; those with none last), the dismissed ones marked. Each
@@ -800,13 +807,15 @@ export const listOpportunities = async (
     const key = listKeys.get(listTeam);
     return key === seenOne.teamKey && named.get(key) === 1;
   };
-  const described = drawings.map((drawing) => ({
-    drawing,
-    text: drawingText(drawing),
-    told:
-      kept.proposals.get(keyOf(drawing.workflow, drawing.source))?.systems ??
-      null,
-  }));
+  const described = drawings
+    .filter((drawing) => !isShell(drawing))
+    .map((drawing) => ({
+      drawing,
+      text: drawingText(drawing),
+      told:
+        kept.proposals.get(keyOf(drawing.workflow, drawing.source))?.systems ??
+        null,
+    }));
   const pairs = pairsOf(described, seen, sameTeam);
   const paired = new Set(pairs.values());
   const opportunities: Opportunity[] = [];
@@ -821,7 +830,8 @@ export const listOpportunities = async (
       ),
     });
   }
-  for (const drawing of drawings.filter((each) => !isShell(each))) {
+  for (const description of described) {
+    const { drawing } = description;
     const key = keyOf(drawing.workflow, drawing.source);
     // Only what is kept: the proposal is asked apart (`proposerOf`), never
     // here. A change naming no App, or pointing at an App removed since,
@@ -834,23 +844,23 @@ export const listOpportunities = async (
         ? null
         : held;
     const pair = pairs.get(drawing);
+    const opportunity = {
+      ...opportunityOf(drawing, proposal, appNames, connected, doers, own),
+      ...namedTeam(drawing.team),
+      ...(trackable(admin, proposal) ? { drawingSource: drawing.source } : {}),
+    };
     if (pair === undefined) {
       opportunities.push({
-        ...opportunityOf(drawing, proposal, appNames, connected, doers, own),
-        ...namedTeam(drawing.team),
+        ...opportunity,
         dismissed: kept.dismissed.has(key),
       });
       continue;
     }
-    const { seenOnly, toldOnly } = comparisonOf(
-      { drawing, text: drawingText(drawing), told: held?.systems ?? null },
-      pair
-    );
+    const { seenOnly, toldOnly } = comparisonOf(description, pair);
     // oxlint-disable-next-line no-await-in-loop -- one hash at a time
     const evidence = await pairedEvidenceOf(drawing, pair);
     opportunities.push({
-      ...opportunityOf(drawing, proposal, appNames, connected, doers, own),
-      ...namedTeam(drawing.team),
+      ...opportunity,
       evidence,
       basis: "both",
       seen: seenRoutineOf(pair, catalog),

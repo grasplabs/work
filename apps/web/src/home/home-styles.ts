@@ -5,20 +5,11 @@ import * as stylex from "@stylexjs/stylex";
 // (home-page.tsx, home-pending.tsx), so Home never moves its first words;
 // Tune Home's button at its corner, beside the chat's.
 
-// The list's column: room for the longest title the catalogs give a row,
-// with realistic names, on one line in every language: French's "Vos
-// déclencheurs ne reçoivent plus de nouvelles modifications de Microsoft
-// 365" at 550px in the row's type (Geist, text-base), and the row's own
-// 66px around it (its tile 32 and gap 12, a gap 12 and the chevron's 10;
-// the row's insets reach past the column, listOutset), so 616px: 38.5rem.
-const listWidth = "38.5rem";
-
 // The cards stand beside the list only when both have their room, else
-// below it: the list's 38.5rem, the gap's 2.5rem (space-10), a card's 24rem
-// (its foot on one line in every language: Spanish's Rechazar and
-// Concederlo, and three round buttons, 382px), and the page's gutters,
-// 2 × 2rem (space-8): 69rem. Literal, as a container query takes no var().
-const beside = "@container (width >= 69rem)";
+// below it. The list is at a width its rows fill, so the card gets the
+// rest: room for a sender and a recipient on one line. Literal, as a
+// container query takes no var().
+const beside = "@container (width >= 56rem)";
 
 export const homeStyles = stylex.create({
   // Fill the card below its banners.
@@ -63,8 +54,7 @@ export const homeStyles = stylex.create({
     width: "100%",
     paddingBlockStart: space["5"],
   },
-  // One column, then two once the page has room for both (`beside`): the
-  // list at its own width, the cards at their reading width at most, both
+  // One column, then two once the page has room for both (`beside`),
   // centred so a wide screen gives its extra room to both sides evenly,
   // never to the middle.
   page: {
@@ -72,21 +62,18 @@ export const homeStyles = stylex.create({
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      [beside]: `${listWidth} minmax(0, 1fr)`,
+      [beside]: "minmax(0, 25rem) minmax(0, 1fr)",
     },
-    maxWidth: {
-      default: size.containerDefault,
-      [beside]: `calc(${listWidth} + ${space["10"]} + ${size.containerDefault})`,
-    },
+    alignItems: "start",
+    maxWidth: { default: size.containerDefault, [beside]: "71rem" },
     marginInline: "auto",
     paddingInline: {
-      default: space["2"],
+      default: 0,
       "@container (width >= 42rem)": space["6"],
       [beside]: space["8"],
     },
-    columnGap: space["10"],
-    rowGap: space["12"],
-    alignItems: "start",
+    columnGap: space["12"],
+    rowGap: space["8"],
   },
   // The greeting and the list, and the card of more apps under them: they
   // stay in view beside the cards. Focus comes here, unmarked, once a button

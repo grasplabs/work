@@ -18,6 +18,8 @@ import {
   closePage,
   field,
   goBack,
+  held,
+  pushChats,
   link,
   lineOf,
   memoryOf,
@@ -325,9 +327,137 @@ const openCheck = () =>
 const download = () =>
   document.querySelectorAll('button[aria-label="Download Acme"]').length;
 
+const beginOpeningChat = async () => {
+  const { api } = faked();
+  const chat = held<string>();
+  await showPage({
+    ...api,
+    repeatedRequest: async () =>
+      await Promise.resolve({
+        key: "evidence",
+        opening: "Summarize weekly orders",
+        chats: 2,
+      }),
+    exploreRequest: async () => await chat.promise,
+  });
+  await press(buttons("Open chat")[0]);
+  return chat;
+};
+
 describe(MemoriesPage, () => {
   afterEach(() => {
     closePage();
+  });
+
+  it("opens only the private chat core selects", async () => {
+    await showPage({
+      repeatedRequest: async () =>
+        await Promise.resolve({
+          key: "evidence",
+          opening: "Summarize weekly orders",
+          chats: 2,
+        }),
+      exploreRequest: async (key: string) =>
+        await Promise.resolve(key === "evidence" ? "private-chat" : null),
+    });
+    await press(buttons("Open chat")[0]);
+    expect(document.body.textContent).toContain("/chats/private-chat");
+  });
+
+  it("drops the request and ignores outstanding reads when chats disappear elsewhere or the list reconnects", async () => {
+    const request = {
+      key: "evidence",
+      opening: "Summarize weekly orders",
+      chats: 2,
+    };
+    const chat = held<string>();
+    const stale = held<typeof request>();
+    const current = held<typeof request>();
+    const reads = [Promise.resolve(request), stale.promise, current.promise];
+    await showPage({
+      repeatedRequest: async () => await reads.shift(),
+      exploreRequest: async () => await chat.promise,
+    });
+    expect(pageText()).toContain(request.opening);
+    await press(buttons("Open chat")[0]);
+    await pushChats(["first", "second"]);
+    expect(pageText()).not.toContain(request.opening);
+    await pushChats();
+    act(() => {
+      chat.release("deleted-chat");
+      stale.release(request);
+    });
+    await settle();
+    expect(pageText()).not.toContain(request.opening);
+    act(() => {
+      current.release({
+        ...request,
+        key: "next",
+        opening: "Compare this month’s orders",
+      });
+    });
+    await settle();
+    expect(pageText()).toContain("Compare this month’s orders");
+  });
+
+  it.each(["Customers", "Only you"])(
+    "stays on %s when a previous request to open a chat returns",
+    async (shelf) => {
+      const chat = await beginOpeningChat();
+      await press(buttons(shelf)[0]);
+      const selectedCards = cards();
+      expect(selectedCards).toHaveLength(2);
+      act(() => {
+        chat.release("private-chat");
+      });
+      await settle();
+      expect(cards()).toStrictEqual(selectedCards);
+    }
+  );
+
+  it("keeps an unfinished correction when a previous request to open a chat returns", async () => {
+    const chat = await beginOpeningChat();
+    await press(link("Acme"));
+    await openLine("Acme is Churned");
+    await press(actionIn("Acme is Churned", "Correct"));
+    await typeInto(box(), "Paused for now");
+    act(() => {
+      chat.release("private-chat");
+    });
+    await settle();
+    expect(box()?.value).toBe("Paused for now");
+  });
+
+  it("shows a private request as plain text and checks its key before exploring or dismissing", async () => {
+    const calls: string[] = [];
+    let shown = true;
+    const opening = "Summarize <strong>weekly orders</strong>";
+    await showPage({
+      repeatedRequest: async () =>
+        await Promise.resolve(
+          shown ? { key: "evidence", opening, chats: 3 } : null
+        ),
+      exploreRequest: async (key: string) => {
+        calls.push(`explore ${key}`);
+        return await Promise.resolve(null);
+      },
+      dismissRequest: async (key: string) => {
+        calls.push(`dismiss ${key}`);
+        shown = false;
+        await Promise.resolve();
+      },
+    });
+    expect(document.body.textContent).toContain(
+      "You made this request in 3 private chats"
+    );
+    expect(document.body.textContent).toContain(opening);
+    await press(buttons("Open chat")[0]);
+    expect(document.body.textContent).toContain(
+      "This suggestion is no longer available."
+    );
+    await press(buttons("Dismiss")[0]);
+    expect(calls).toStrictEqual(["explore evidence", "dismiss evidence"]);
+    expect(document.body.textContent).not.toContain(opening);
   });
 
   it("shows a card for each thing the person may read, themselves first, with its kind, count and what it holds, a page at a time", async () => {

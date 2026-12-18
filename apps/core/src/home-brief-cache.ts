@@ -77,7 +77,7 @@ export const restoredPrefix = `${homeThreadPrefix}restored:`;
 export const homeCardClaimMs = 3 * 60 * 1000;
 
 /** Version of the prompt and shape of what is prepared: bump to prepare every card again. */
-const preparedVersion = 2;
+const preparedVersion = 3;
 
 /**
  * Which state of a card something was prepared for: the messages it

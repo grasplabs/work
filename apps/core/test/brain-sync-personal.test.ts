@@ -18,6 +18,10 @@ import { z } from "zod";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { ownSyncedReaderAs, recallAs } from "../src/brain-next.ts";
 import { chooseAudience } from "./brain-audiences.ts";
+import {
+  isReadCall,
+  labelledExtractionReply,
+} from "./brain-extraction-eval.ts";
 import { ownStoreOf, sharedStore } from "./brain-next-leaks-harness.ts";
 import { appliedOf } from "./brain-sync-libraries-world.ts";
 import type { PageOf } from "./brain-sync-outbox.ts";
@@ -34,7 +38,15 @@ import {
   setUpTime,
 } from "./brain-sync-world.ts";
 import type { Person } from "./brain-sync-world.ts";
+import { ownAlarmRun, ownStoreSettled } from "./brain-worked.ts";
+import {
+  certificateAlert,
+  correctedAlert,
+  mailbox,
+} from "./fixtures/brain-extraction-eval/mail.ts";
+import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
 import { mockIdpWith } from "./idp.ts";
+import { answeringProvider } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
@@ -1192,6 +1204,146 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it(
+    "measures queued extractions, provider requests and recall across mixed mail, relabels and a retried edit",
+    setUpTime,
+    async () => {
+      const at = await ownMail();
+      const { userId } = at.owner;
+      const store = ownStoreOf(userId);
+      const reader = await ownSyncedReaderAs(env, userId);
+      type Message = (typeof mailbox)[number];
+      // The sync indexes the subject above the body.
+      const documentOf = ({ id, text, facts }: Message) => ({
+        text: `${id}\n\n${text}`,
+        facts,
+      });
+      const documents = [...mailbox, correctedAlert].map(documentOf);
+      let refuseNext = false;
+      const provider = await answeringProvider((requests) => {
+        if (refuseNext) {
+          refuseNext = false;
+          return { status: 400 };
+        }
+        return labelledExtractionReply(requests, documents);
+      });
+      const volume = async () => {
+        const { waiting, parkedCount } = await store.workOverview();
+        const reads = provider.requests.filter(isReadCall).length;
+        return {
+          queued: waiting.find(({ kind }) => kind === "extract")?.count ?? 0,
+          parked: parkedCount,
+          reads,
+          checks: provider.requests.length - reads,
+        };
+      };
+      const sync = async (
+        sequence: number,
+        messages: readonly Message[],
+        inInbox: boolean
+      ) => {
+        const records = messages.map(({ id, text, automated, category }) => {
+          at.box.texts[id] = text;
+          at.box.facts.set(id, {
+            ...mailFacts(false),
+            thread: id,
+            title: id,
+            bodyLength: text.length,
+            automated,
+            category,
+            inInbox,
+          });
+          return {
+            ...mailRecord(id, at.address),
+            version: brainContentVersion(`${id}:${sequence}`),
+          };
+        });
+        at.box.offer(mailPage(at, { sequence }, records));
+        await run(at.box);
+      };
+      const checkRecall = async (message: Message, inInbox: boolean) => {
+        const { id, question, automated, category } = message;
+        const key = await firstKeyOf(at.connectionId, id, mailFeed);
+        const { items, memories } = await recallAs(env, userId, {
+          personal: true,
+          question,
+          budget,
+        });
+        const passage = items.find(({ source }) => source.id === key);
+        assert.isDefined(passage);
+        const { source, version } = passage;
+        const read = await reader.version({ source, version });
+        expect(read?.about).toMatchObject({ inInbox, automated, category });
+        const { text, facts } = documentOf(message);
+        expect(passage.text).toBe(text);
+        expect(
+          memories.filter((memory) => memory.source?.source.id === key)
+        ).toMatchObject(
+          proposalOf(facts).memories.map(({ quote, statement }) => ({
+            quote,
+            statement,
+          }))
+        );
+      };
+
+      await sync(1, mailbox, true);
+      const queued = await volume();
+      await ownStoreSettled(userId);
+      const extracted = await volume();
+      await Promise.all(
+        mailbox.map(async (message) => {
+          await checkRecall(message, true);
+        })
+      );
+
+      await sync(2, [certificateAlert], false);
+      await ownStoreSettled(userId);
+      const archived = await volume();
+      await checkRecall(certificateAlert, false);
+
+      // The edit fails once. Moving it back to the inbox while it waits
+      // must leave one retry, and the edited passage is already searchable.
+      refuseNext = true;
+      await sync(3, [correctedAlert], false);
+      await ownAlarmRun(store);
+      const failed = await volume();
+      await sync(4, [correctedAlert], true);
+      const restored = await volume();
+      await expect(finds(userId, correctedAlert.text)).resolves.toBeTruthy();
+      // Make only a previously attempted job due, leaving a fresh
+      // replacement detectable even if the queue length stayed the same.
+      const retries = await runInDurableObject(
+        store,
+        (_store, state) =>
+          state.storage.sql
+            .exec(
+              "UPDATE work_items SET not_before = 0 WHERE kind = 'extract' AND attempts = 1 AND parked_at IS NULL RETURNING id"
+            )
+            .toArray().length
+      );
+      expect(retries).toBe(1);
+      await ownStoreSettled(userId);
+      const initial = { queued: 0, parked: 0, reads: 5, checks: 3 };
+      const pending = { queued: 1, parked: 0, reads: 6, checks: 3 };
+      expect({
+        queued,
+        extracted,
+        archived,
+        failed,
+        restored,
+        retried: await volume(),
+      }).toStrictEqual({
+        queued: { queued: 5, parked: 0, reads: 0, checks: 0 },
+        extracted: initial,
+        archived: initial,
+        failed: pending,
+        restored: pending,
+        retried: { queued: 0, parked: 0, reads: 7, checks: 4 },
+      });
+      await checkRecall(correctedAlert, true);
+    }
+  );
 
   it(
     "keeps one text version as a message leaves and returns to the inbox",

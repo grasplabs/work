@@ -1,4 +1,8 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
+import {
+  oversizedRunResult,
+  runStatusText,
+} from "@grasp-os/shared/brain-sources";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
@@ -19,12 +23,7 @@ import {
   stillOpen,
 } from "./brain-hand-overs.ts";
 import type { HandOverProducer, TakenHandOver } from "./brain-hand-overs.ts";
-import {
-  chatSource,
-  chatsOf,
-  chatTurnOf,
-  runSource,
-} from "./brain-next-origins.ts";
+import { chatSource, runSource } from "./brain-next-origins.ts";
 import { queueHandOvers } from "./brain-next.ts";
 import type {
   Handed,
@@ -34,6 +33,11 @@ import type {
 } from "./brain-next.ts";
 import { holdsRunSql } from "./brain-run-access.ts";
 import { runSourceInUse } from "./brain-run-sources.ts";
+import {
+  chatsOf,
+  chatTurnOf,
+  oversizedChatQuestion,
+} from "./chat-source-keys.ts";
 import {
   brainHandOvers,
   workflowResourceRuns,
@@ -267,7 +271,7 @@ const runsOfIds = async (
       // row keeps: the same text whether the engine still answers or not.
       const restricted = readAny.has(row.id);
       const ending = [
-        `Workflow run ${row.status}.`,
+        runStatusText(row.status),
         ...(restricted || error?.code === undefined || error.code === null
           ? []
           : [`Failed: ${error.code}`]),
@@ -289,9 +293,7 @@ const runsOfIds = async (
           ),
           // Never a cut part of a result, which would read as half a
           // document.
-          whenTooLarge: [...ending, "Its result was too large to keep."].join(
-            "\n\n"
-          ),
+          whenTooLarge: [...ending, oversizedRunResult].join("\n\n"),
           readers: { kind: "owner", personId: row.principalId },
         })
       );
@@ -392,7 +394,7 @@ const chatTurns: OwnTurns = {
       answerId
     ),
   group: chatSource,
-  whenTooLarge: "A question asked in a chat, too large to keep.",
+  whenTooLarge: oversizedChatQuestion,
 };
 
 /** A person's direct message in a chat app, as its own object holds it now. */
