@@ -164,8 +164,14 @@ const shown = async ({
   from,
   proposed = [],
   more = [],
+  partial = false,
+  heldOverview,
 }: {
   admin: boolean;
+  /** Whether a test's usage leaves out a failed request's. */
+  partial?: boolean;
+  /** The read of the page, counting from 1, that answers only once released. */
+  heldOverview?: number;
   /** The person's own skills besides the two every test has. */
   more?: ListedSkill[];
   /** The opportunity the composer starts with, as an admin drafts it. */
@@ -204,6 +210,17 @@ const shown = async ({
   let requests = [waiting];
   let proposals = [...proposed];
   let overviews = 0;
+  /** The held read of the page, answered once released. */
+  const held = Promise.withResolvers<boolean>();
+  /** Puts `skill` in place of the person's own skill of its name. */
+  const written = (skill: ListedSkill) => {
+    owned.splice(
+      owned.findIndex((each) => each.name === skill.name),
+      1,
+      skill
+    );
+    return skill;
+  };
   const skills = {
     proposals: async (): Promise<SkillProposal[]> => {
       await Promise.resolve();
@@ -251,6 +268,9 @@ const shown = async ({
       calls.push(
         `test ${key} ${name}@${version} ${cases.map(({ prompt }) => prompt).join(",")} ${apply ? "apply" : "only"}`
       );
+      const applied = apply
+        ? written({ name, version: version + 1, description: "Plan it" })
+        : null;
       if (apply) {
         proposals = proposals.filter((each) => each.key !== key);
       }
@@ -269,18 +289,17 @@ const shown = async ({
           inputTokens: 1200,
           outputTokens: 60,
           cost: 0.02,
+          partial,
         },
         passes: true,
-        applied: apply
-          ? { name, version: version + 1, description: "Plan it" }
-          : null,
+        applied,
         unapplied: null,
       };
     },
     restore: async (name: string, version: number, after: number) => {
       await Promise.resolve();
       calls.push(`restore ${name} ${version} over ${after}`);
-      return { name, version: after + 1, description: "Plan it" };
+      return written({ name, version: after + 1, description: "Plan it" });
     },
     overview: async (): Promise<SkillsOverview> => {
       await Promise.resolve();
@@ -289,8 +308,12 @@ const shown = async ({
       if (overviewRefusals.includes(overviews)) {
         throw new Error("Out of reach.");
       }
+      const ownNow = [...owned];
+      if (overviews === heldOverview) {
+        await held.promise;
+      }
       return {
-        own: [...owned],
+        own: ownNow,
         company: company.map((name) => ({
           name,
           description: "File",
@@ -443,7 +466,20 @@ const shown = async ({
     await router.load();
   });
   await settle();
-  return { calls, saved, tried, catalogReads: () => catalogReads };
+  return {
+    calls,
+    saved,
+    tried,
+    catalogReads: () => catalogReads,
+    /** Lets the held read of the page answer, with what it read when asked. */
+    release: async () => {
+      await act(async () => {
+        held.resolve(true);
+        await Promise.resolve();
+      });
+      await settle();
+    },
+  };
 };
 
 /** The calls that change something, in order: no reads. */
@@ -558,6 +594,27 @@ const enter = async (label: string, value: string): Promise<void> => {
       value
     );
     target.dispatchEvent(new Event("input", { bubbles: true }));
+    await Promise.resolve();
+  });
+  await settle();
+};
+
+/** Whether the test's Test and Apply if it passes may be pressed. */
+const enabled = (): boolean[] =>
+  ["Test", "Apply if it passes"].map(
+    (label) =>
+      buttons(label, dialog() ?? document)[0]?.hasAttribute("disabled") ===
+      false
+  );
+
+/** Chooses the person's own skill `name` to test a proposal as an update of. */
+const choose = async (name: string): Promise<void> => {
+  const select = dialog()?.querySelector("select");
+  await act(async () => {
+    if (select) {
+      select.value = name;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
     await Promise.resolve();
   });
   await settle();
@@ -940,29 +997,17 @@ describe("the skills page", () => {
   });
 
   it("tests a proposal as an update of a skill the person chooses, on their own tasks, then applies it and restores the version before", async () => {
-    const { calls } = await shown({
+    // The page's read after the apply answers only after the restore's.
+    const { calls, release } = await shown({
       admin: false,
       proposed: [proposalOf("key-1", "weekly-report")],
+      heldOverview: 2,
     });
     await press(card("Weekly report"));
     await more();
     await press(menuItem("Test as an update of a skill of yours"));
-    const select = dialog()?.querySelector("select");
-    await act(async () => {
-      if (select) {
-        select.value = "plan-a-trip";
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-      await Promise.resolve();
-    });
-    await settle();
+    await choose("plan-a-trip");
     const compared = dialogText();
-    const enabled = () =>
-      ["Test", "Apply if it passes"].map(
-        (label) =>
-          buttons(label, dialog() ?? document)[0]?.hasAttribute("disabled") ===
-          false
-      );
     await enter("Task 1", "Which week?");
     await enter("Expected answer 1", "Week 45");
     await enter("Task 2", "Who gets it?");
@@ -978,6 +1023,14 @@ describe("the skills page", () => {
     await inDialog("Apply if it passes");
     const applied = dialogText();
     await inDialog("Restore version 1");
+    const restored = dialogText().includes(
+      "Restored: version 3 has the instructions of the version before the change."
+    );
+    await release();
+    await inDialog("Done");
+    await press(card("Plan a trip"));
+    await more();
+    const offered = menuItem("Restore version 2") !== undefined;
     expect({
       before: compared.includes("Now, version 1Book the train first."),
       after: compared.includes("With the changeAsk which week."),
@@ -999,9 +1052,9 @@ describe("the skills page", () => {
         ),
       ],
       applied: applied.includes("It passed and was saved as version 2."),
-      restored: dialogText().includes(
-        "Restored: version 3 has the instructions of the version before the change."
-      ),
+      restored,
+      // The page shows version 3, not the older read's version 2.
+      offered,
       calls: changes(calls).filter((call) => !call.startsWith("compare")),
     }).toStrictEqual({
       before: true,
@@ -1013,11 +1066,56 @@ describe("the skills page", () => {
       tested: [true, true, true, true, true],
       applied: true,
       restored: true,
+      offered: true,
       calls: [
         "test key-1 plan-a-trip@1 Which week?,Who gets it?,In what format? only",
         "test key-1 plan-a-trip@1 Which week?,Who gets it?,In what format? apply",
         "restore plan-a-trip 1 over 2",
       ],
+    });
+  });
+
+  it("says a test's usage is partial when a request failed", async () => {
+    await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+      partial: true,
+    });
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    await inDialog("Test");
+    expect(dialogText()).toContain(
+      "6 calls to anthropic/claude-sonnet-4-5: at least 1,200 input and 60 output tokens, $0.02 at list prices. Calls that failed may have used more, which isn't counted here."
+    );
+  });
+
+  it("offers a proposal named as one of the person's own skills to test as an update or to dismiss, never to add", async () => {
+    const { calls } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-3", "plan-a-trip")],
+    });
+    // The proposal's card comes first, before the skill of its name.
+    await press(card("Plan a trip"));
+    const foot = [
+      ...(dialog()?.querySelectorAll('[data-slot="dialog-footer"] button') ??
+        []),
+    ].map((each) => each.textContent);
+    await inDialog("Test as an update");
+    const testing = dialogText().includes("Skill to update");
+    await inDialog("Back");
+    await inDialog("Dismiss");
+    expect({ foot, testing, calls: changes(calls) }).toStrictEqual({
+      foot: ["Dismiss", "Test as an update"],
+      testing: true,
+      calls: ["dismiss key-3"],
     });
   });
 

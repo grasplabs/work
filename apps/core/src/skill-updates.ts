@@ -32,6 +32,16 @@ import { proposalForDecision } from "./skill-proposals.ts";
 // it needs) and replaces only its instructions with the proposal's. What
 // could go wrong, and what stops it:
 //
+// - Testing after access went: before each provider request, in every
+//   batch, the person's membership, the draft, its basis and their access
+//   to its workflow, and the exact version and text of their skill, are
+//   decided again (the gateway's `reauthorize`): refused, the request is
+//   never sent, the rest are cut off and the test answers only the
+//   refusal. Checked once more before any answer is returned, applied or
+//   not, so no answer outlives the access it was asked under.
+// - Testing what doesn't change: an update that leaves the instructions
+//   as they are (spaces aside) or empty is refused before any call, so
+//   two identical prompts can't pass by the model's chance.
 // - Testing on what drafted it: the draft's results are redacted outputs,
 //   not tasks. The person writes their own tasks and the exact answers
 //   that count, after the draft; the drafting model never sees them.
@@ -45,7 +55,8 @@ import { proposalForDecision } from "./skill-proposals.ts";
 //   Both sides of a task get the same instructions around the skill.
 // - A lucky or flattering score: an answer counts only when it is the
 //   expected one exactly (spaces at its ends and runs of spaces aside).
-//   A test passes only with every answer in, at least one task matched
+//   An empty answer, or one cut off, is no answer (failed), its usage
+//   kept. A test passes only with every answer in, at least one task matched
 //   only with the update, none matched only without it, on enough
 //   distinct tasks.
 // - Unbounded cost: a few tasks of bounded length, a bounded answer, a
@@ -108,7 +119,9 @@ const testSchema = z.strictObject({
  * The proposal `key` as an update of `by`'s own skill `name` at its
  * current version: what is shown (`SkillUpdate`), both whole texts, and
  * the exact draft. Rechecks everything a decision does
- * (`proposalForDecision`); `skills.not_found` for a skill they don't have.
+ * (`proposalForDecision`); `skills.not_found` for a skill they don't have,
+ * `skills.unchanged` for an update that leaves its instructions as they
+ * are (spaces aside) or empty.
  */
 const updateOf = async (
   env: Env,
@@ -127,6 +140,9 @@ const updateOf = async (
   }
   const before = skillBodyOf(current.text);
   const after = skillBodyOf(draft.text);
+  if (normalized(after) === "" || normalized(after) === normalized(before)) {
+    throw skillErrors.create("skills.unchanged");
+  }
   const text = ownSkillTextOf(
     `${current.text.slice(0, current.text.length - before.length)}${after}`
   );
@@ -151,37 +167,38 @@ export const compareProposal = async (
   return update;
 };
 
-/** What one call answered, and what it used; null usage when it was never sent. */
+/**
+ * What one call answered: the provider requests it sent (`beforeSend`),
+ * and what they used, null when a request was sent and failed, whose use
+ * the gateway records but doesn't answer.
+ */
 interface Asked {
   answer: SkillTestAnswer;
-  sent: boolean;
-  usage: { inputTokens: number; outputTokens: number; cost: number };
+  sent: number;
+  usage: { inputTokens: number; outputTokens: number; cost: number } | null;
 }
 
 const noUsage = { inputTokens: 0, outputTokens: 0, cost: 0 };
 
-/** One task answered with `skill`, on `model` alone, as `by`'s own work. */
+/** A test's calls: its model, deadline, and the check before each request. */
+interface Asking {
+  model: string;
+  signal: AbortSignal;
+  /** Decides the person's access again; throws to stop the request unsent. */
+  reauthorize: () => Promise<void>;
+}
+
+/** One task answered with `skill`, on the test's model alone, as `by`'s own work. */
 const askOnce = async (
   env: Env,
   by: Identity,
-  {
-    model,
-    skill,
-    task,
-    signal,
-  }: {
-    model: string;
-    skill: string;
-    task: SkillTestCase;
-    signal: AbortSignal;
-  }
+  { model, signal, reauthorize }: Asking,
+  skill: string,
+  task: SkillTestCase
 ): Promise<Asked> => {
+  let sent = 0;
   if (signal.aborted) {
-    return {
-      answer: { score: "failed", answer: null },
-      sent: false,
-      usage: noUsage,
-    };
+    return { answer: { score: "failed", answer: null }, sent, usage: null };
   }
   try {
     const answered = await models(env).call({
@@ -195,16 +212,24 @@ const askOnce = async (
       providerRetries: false,
       timeoutMs: callTimeoutMs,
       signal,
+      reauthorize,
+      beforeSend: () => {
+        sent += 1;
+      },
     });
     const usage = {
       inputTokens: answered.usage.inputTokens,
       outputTokens: answered.usage.outputTokens,
       cost: answered.cost,
     };
-    if (answered.truncated) {
+    // An answer cut off, or one of nothing but spaces, is no answer.
+    if (answered.truncated || normalized(answered.text) === "") {
       return {
-        answer: { score: "failed", answer: answered.text },
-        sent: true,
+        answer: {
+          score: "failed",
+          answer: normalized(answered.text) === "" ? null : answered.text,
+        },
+        sent,
         usage,
       };
     }
@@ -212,7 +237,7 @@ const askOnce = async (
       normalized(answered.text) === normalized(task.expected)
         ? "matched"
         : "missed";
-    return { answer: { score, answer: answered.text }, sent: true, usage };
+    return { answer: { score, answer: answered.text }, sent, usage };
   } catch (error) {
     if (!signal.aborted && modelErrors.codeOf(error) === undefined) {
       throw error;
@@ -222,21 +247,46 @@ const askOnce = async (
     });
     return {
       answer: { score: "failed", answer: null },
-      sent: true,
-      usage: noUsage,
+      sent,
+      usage: sent === 0 ? noUsage : null,
     };
   }
 };
 
-/** Each task answered without and with the update, a few at a time, within one deadline. */
+/**
+ * Each task answered without and with the update, a few at a time, within
+ * one deadline, each request sent only while `reauthorize` holds. Its
+ * refusal stops every call and is what the test answers: no answer.
+ */
 const answersOf = async (
   env: Env,
   by: Identity,
-  model: string,
+  { model, reauthorize }: Omit<Asking, "signal">,
   skills: { before: string; after: string },
   cases: readonly SkillTestCase[]
 ): Promise<{ before: Asked; after: Asked }[]> => {
-  const limit = deadline(testTimeoutMs);
+  // The gateway reports a refusal of its hook as the model's: kept as it was.
+  const refused: { by?: Error } = {};
+  const stop = new AbortController();
+  const limit = deadline(testTimeoutMs, stop.signal);
+  const asking: Asking = {
+    model,
+    signal: limit.signal,
+    reauthorize: async () => {
+      try {
+        await reauthorize();
+      } catch (error) {
+        refused.by ??=
+          error instanceof Error
+            ? error
+            : new Error("The test was refused", { cause: error });
+        stop.abort();
+        throw error;
+      }
+    },
+  };
+  const ask = async (skill: string, task: SkillTestCase) =>
+    await askOnce(env, by, asking, skill, task);
   try {
     const answered: { before: Asked; after: Asked }[] = [];
     for (let at = 0; at < cases.length; at += casesAtOnce) {
@@ -244,24 +294,17 @@ const answersOf = async (
         // oxlint-disable-next-line no-await-in-loop -- a few at a time, by design
         ...(await Promise.all(
           cases.slice(at, at + casesAtOnce).map(async (task) => {
-            const [before, after] = await Promise.all(
-              [skills.before, skills.after].map(
-                async (skill) =>
-                  await askOnce(env, by, {
-                    model,
-                    skill,
-                    task,
-                    signal: limit.signal,
-                  })
-              )
-            );
-            if (before === undefined || after === undefined) {
-              throw new Error("Expected both answers");
-            }
+            const [before, after] = await Promise.all([
+              ask(skills.before, task),
+              ask(skills.after, task),
+            ]);
             return { before, after };
           })
         ))
       );
+    }
+    if (refused.by !== undefined) {
+      throw refused.by;
     }
     return answered;
   } finally {
@@ -269,19 +312,13 @@ const answersOf = async (
   }
 };
 
-/** A skill code the person is told when a passing test can't be written now. */
-const writeRefusals: ReadonlySet<string> = new Set([
-  "skills.changed",
-  "skills.not_found",
-  "skills.name_erased",
-]);
-
 /**
  * Tests the proposal `key` as an update of `by`'s own skill `name` at
  * `version` on their `cases`, and with `apply` writes it as the skill's
  * next version, settling the proposal, only when the test passes. A
- * passing test that can't be written any more (the skill changed, the
- * proposal or its basis went) answers its results, unapplied, with why.
+ * passing test that can't be written any more because the skill changed
+ * answers its results, unapplied, with why; one whose access, draft or
+ * skill went answers only that refusal, no answer.
  */
 export const testProposal = async (
   env: Env,
@@ -299,11 +336,24 @@ export const testProposal = async (
   if (compared.update.version !== version) {
     throw skillErrors.create("skills.changed");
   }
+  /** The update now, while it is exactly the one compared: `skills.changed` otherwise. */
+  const exactly = async () => {
+    const now = await updateOf(env, by, key, name);
+    if (now.update.version !== version || now.text !== compared.text) {
+      throw skillErrors.create("skills.changed");
+    }
+    return now;
+  };
   const model = defaultModelOf(await modelSettings(env));
   const answers = await answersOf(
     env,
     by,
-    model,
+    {
+      model,
+      reauthorize: async () => {
+        await exactly();
+      },
+    },
     { before: compared.current, after: compared.text },
     cases
   );
@@ -318,6 +368,7 @@ export const testProposal = async (
       before.answer.score === "matched" && after.answer.score === "missed"
   ).length;
   const passes = complete && improved > 0 && regressed === 0;
+  const used = all.map(({ usage }) => usage ?? noUsage);
   const result: SkillTestResult = {
     model,
     cases: cases.map((task, at) => ({
@@ -326,25 +377,28 @@ export const testProposal = async (
       after: answers[at]?.after.answer ?? { score: "failed", answer: null },
     })),
     usage: {
-      calls: all.filter(({ sent }) => sent).length,
-      inputTokens: all.reduce((sum, { usage }) => sum + usage.inputTokens, 0),
-      outputTokens: all.reduce((sum, { usage }) => sum + usage.outputTokens, 0),
-      cost: all.reduce((sum, { usage }) => sum + usage.cost, 0),
+      calls: all.reduce((sum, { sent }) => sum + sent, 0),
+      inputTokens: used.reduce((sum, { inputTokens }) => sum + inputTokens, 0),
+      outputTokens: used.reduce(
+        (sum, { outputTokens }) => sum + outputTokens,
+        0
+      ),
+      cost: used.reduce((sum, { cost }) => sum + cost, 0),
+      partial: all.some(({ usage }) => usage === null),
     },
     passes,
     applied: null,
     unapplied: null,
   };
   if (!apply || !passes) {
+    // Answers only while the person may still see what they were asked of.
+    await updateOf(env, by, key, name);
     return result;
   }
   try {
     // Everything checked again as it writes: the write itself lands only
     // over the version compared, and settles this exact draft with it.
-    const now = await updateOf(env, by, key, name);
-    if (now.update.version !== version || now.text !== compared.text) {
-      throw skillErrors.create("skills.changed");
-    }
+    const now = await exactly();
     const written = await addOwnSkill(env, by.userId, {
       change: `update-${now.draft.key}`,
       draft: now.draft,
@@ -357,11 +411,13 @@ export const testProposal = async (
     };
     return { ...result, applied };
   } catch (error) {
-    const code = skillErrors.codeOf(error);
-    if (code === undefined || !writeRefusals.has(code)) {
+    if (skillErrors.codeOf(error) !== "skills.changed") {
       throw error;
     }
-    log.info("skills.test_unapplied", { code });
-    return { ...result, unapplied: code };
+    // Their skill changed meanwhile: answers only while they may still
+    // see the draft and the skill.
+    await updateOf(env, by, key, name);
+    log.info("skills.test_unapplied", { code: "skills.changed" });
+    return { ...result, unapplied: "skills.changed" };
   }
 };

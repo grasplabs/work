@@ -30608,7 +30608,6 @@ msgstr "Uitzoomen"
 msgid "Zurich"
 msgstr "Zürich"
 
-
 #: src/brain/skill-update-test.tsx
 msgid "{calls, plural, one {# call to {model}: {input} input and {output} output tokens, {dollars} at list prices.} other {# calls to {model}: {input} input and {output} output tokens, {dollars} at list prices.}}"
 msgstr "{calls, plural, one {# aanroep naar {model}: {input} invoer- en {output} uitvoertokens, {dollars} tegen catalogusprijzen.} other {# aanroepen naar {model}: {input} invoer- en {output} uitvoertokens, {dollars} tegen catalogusprijzen.}}"
@@ -30761,3 +30760,12 @@ msgstr "Met de wijziging: <0/>"
 #: src/brain/skill-update-test.tsx
 msgid "Write new tasks the draft hasn't seen, each with the exact answer that counts as right. Write at least three different ones."
 msgstr "Schrijf nieuwe taken die het concept niet heeft gezien, elk met het precieze antwoord dat als goed telt. Schrijf er minstens drie verschillende."
+
+
+#: src/brain/skill-update-test.tsx
+msgid "{calls, plural, one {# call to {model}: at least {input} input and {output} output tokens, {dollars} at list prices. A call that failed may have used more, which isn't counted here.} other {# calls to {model}: at least {input} input and {output} output tokens, {dollars} at list prices. Calls that failed may have used more, which isn't counted here.}}"
+msgstr "{calls, plural, one {# aanroep naar {model}: minstens {input} invoer- en {output} uitvoertokens, {dollars} tegen catalogusprijzen. Een aanroep die mislukte, kan meer hebben gebruikt; dat is hier niet meegeteld.} other {# aanroepen naar {model}: minstens {input} invoer- en {output} uitvoertokens, {dollars} tegen catalogusprijzen. Aanroepen die mislukten, kunnen meer hebben gebruikt; dat is hier niet meegeteld.}}"
+
+#: src/error-words.ts
+msgid "This change leaves the skill's instructions as they are, or empty, so there's nothing to test."
+msgstr "Deze wijziging laat de instructies van de skill zoals ze zijn, of leeg, dus er is niets te testen."

@@ -478,6 +478,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "skills.not_in_team": msg`You can share a skill only with a team you're in.`,
   "skills.name_taken": msg`You already have a skill with this name. Choose another name.`,
   "skills.changed": msg`This skill changed since you opened it. Open it again and review the change.`,
+  "skills.unchanged": msg`This change leaves the skill's instructions as they are, or empty, so there's nothing to test.`,
   "waiting.invalid_item": msg`That isn't an item of what waits.`,
   "waiting.invalid_snooze": msg`Snooze time must be between one minute and thirty days from now.`,
   "waiting.not_dismissible": msg`This item requires a decision and cannot be dismissed.`,

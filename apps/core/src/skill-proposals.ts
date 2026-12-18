@@ -15,7 +15,6 @@ import {
   ownSkillProposalsAs,
   ownSkillTextOf,
   proposeOwnSkill,
-  readCurrentSkillAs,
   settleOwnSkillProposal,
 } from "./brain-next.ts";
 import type { OwnSkillProposal, SourceRef } from "./brain-next.ts";
@@ -384,26 +383,18 @@ const proposalsOf = async (
 };
 
 /**
- * The skills proposed to `by` from their own runs: those they may add now,
- * each with what it rests on. One whose name they already use for a skill
- * of their own isn't shown: adding it would replace theirs, so the add
- * refuses it too (`acceptProposal`).
+ * The skills proposed to `by` from their own runs, each with what it
+ * rests on. One whose name they already use for a skill of their own is
+ * shown too, to test as an update of a skill of theirs or to dismiss:
+ * adding it would replace theirs, so the add refuses it
+ * (`acceptProposal`).
  */
 export const skillProposalsFor = async (
   env: Env,
   by: Identity
 ): Promise<SkillProposal[]> => {
   const proposals = await proposalsOf(env, by);
-  const shown = await Promise.all(
-    proposals.map(async ({ proposal }) => {
-      const current = await readCurrentSkillAs(env, by.userId, {
-        scope: "person",
-        name: proposal.name,
-      });
-      return current === null ? [proposal] : [];
-    })
-  );
-  return shown.flat();
+  return proposals.map(({ proposal }) => proposal);
 };
 
 /** The key of the draft the person saw. */

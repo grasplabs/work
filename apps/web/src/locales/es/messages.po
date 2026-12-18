@@ -30608,7 +30608,6 @@ msgstr "Alejar"
 msgid "Zurich"
 msgstr "Zúrich"
 
-
 #: src/brain/skill-update-test.tsx
 msgid "{calls, plural, one {# call to {model}: {input} input and {output} output tokens, {dollars} at list prices.} other {# calls to {model}: {input} input and {output} output tokens, {dollars} at list prices.}}"
 msgstr "{calls, plural, one {# llamada a {model}: {input} tokens de entrada y {output} de salida, {dollars} a precios de lista.} other {# llamadas a {model}: {input} tokens de entrada y {output} de salida, {dollars} a precios de lista.}}"
@@ -30761,3 +30760,12 @@ msgstr "Con el cambio: <0/>"
 #: src/brain/skill-update-test.tsx
 msgid "Write new tasks the draft hasn't seen, each with the exact answer that counts as right. Write at least three different ones."
 msgstr "Escribe tareas nuevas que el borrador no ha visto, cada una con la respuesta exacta que cuenta como correcta. Escribe al menos tres distintas."
+
+
+#: src/brain/skill-update-test.tsx
+msgid "{calls, plural, one {# call to {model}: at least {input} input and {output} output tokens, {dollars} at list prices. A call that failed may have used more, which isn't counted here.} other {# calls to {model}: at least {input} input and {output} output tokens, {dollars} at list prices. Calls that failed may have used more, which isn't counted here.}}"
+msgstr "{calls, plural, one {# llamada a {model}: al menos {input} tokens de entrada y {output} de salida, {dollars} a precios de lista. Una llamada que falló puede haber usado más, que no se cuenta aquí.} other {# llamadas a {model}: al menos {input} tokens de entrada y {output} de salida, {dollars} a precios de lista. Las llamadas que fallaron pueden haber usado más, que no se cuenta aquí.}}"
+
+#: src/error-words.ts
+msgid "This change leaves the skill's instructions as they are, or empty, so there's nothing to test."
+msgstr "Este cambio deja las instrucciones de la skill como están, o vacías, así que no hay nada que probar."

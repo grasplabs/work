@@ -202,6 +202,7 @@ const shelvesOf = (
     kind: "proposal",
     key: `proposal:${proposal.key}`,
     proposal,
+    taken: (data?.own ?? []).some(({ name }) => name === proposal.name),
   })),
   approvals: (data?.requests ?? []).map((request) => ({
     kind: "request",
@@ -745,6 +746,8 @@ export const SkillsPage = ({
   const [open, setOpen] = useState(false);
   /** The own skill read into the composer last: only its reply fills it. */
   const lastRead = useRef<symbol | null>(null);
+  /** The page's read asked for last: only its reply is shown (`readPage`). */
+  const lastPage = useRef<symbol | null>(null);
 
   /** Opens the dialog on `shown`, with nothing said yet of a failure. */
   const show = (
@@ -810,12 +813,21 @@ export const SkillsPage = ({
     setUnread(page.state === "refused" ? page.message : undefined);
   };
 
-  /** Reads the page and the proposals again. */
+  /**
+   * Reads the page and the proposals again. Only the read asked for last
+   * is shown: one that answers after a newer one (an apply's, then a
+   * restore's) is older than what the page shows.
+   */
   const readPage = async () => {
+    const asked = Symbol("page");
+    lastPage.current = asked;
     const [page, proposed] = await Promise.all([
       readSkills(core, async (skills) => await skills.overview()),
       readSkills(core, async (skills) => await skills.proposals()),
     ]);
+    if (lastPage.current !== asked) {
+      return;
+    }
     if (proposed.state === "ready") {
       setProposals(proposed.data);
     }
@@ -850,9 +862,7 @@ export const SkillsPage = ({
   const readAgain = () => {
     setBusy(true);
     void (async () => {
-      showPage(
-        await readSkills(core, async (skills) => await skills.overview())
-      );
+      await readPage();
       setBusy(false);
     })();
   };

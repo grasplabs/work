@@ -116,7 +116,13 @@ export type LibrarySkill =
   | { kind: "own"; key: string; skill: ListedSkill }
   | { kind: "company"; key: string; skill: CompanySkill }
   | { kind: "team"; key: string; skill: TeamEntry }
-  | { kind: "proposal"; key: string; proposal: SkillProposal }
+  | {
+      kind: "proposal";
+      key: string;
+      proposal: SkillProposal;
+      /** Its name is one of their own skills': it can't be added, only tested as an update or dismissed. */
+      taken: boolean;
+    }
   | { kind: "request"; key: string; request: SkillShareRequest };
 
 /** What a call to core came to. */
@@ -905,7 +911,10 @@ const FootStart = ({
   );
 };
 
-/** At the foot's end, the one action the skill is for: Try in chat, Add skill or Approve. */
+/**
+ * At the foot's end, the one action the skill is for: Try in chat, Add
+ * skill (Test as an update for a proposal whose name is taken) or Approve.
+ */
 const FootEnd = ({
   entry,
   busy,
@@ -917,17 +926,22 @@ const FootEnd = ({
 }) => {
   const { t } = useLingui();
   if (entry.kind === "proposal") {
+    const { proposal, taken } = entry;
     return (
       <Button
         disabled={busy}
         onClick={() => {
-          on.onAccept(entry.proposal);
+          if (taken) {
+            on.onTestUpdate(proposal);
+          } else {
+            on.onAccept(proposal);
+          }
         }}
         size="sm"
         type="button"
         variant="default"
       >
-        {t`Add skill`}
+        {taken ? t`Test as an update` : t`Add skill`}
       </Button>
     );
   }

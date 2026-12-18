@@ -439,7 +439,7 @@ describe("skill proposals", setUpTime, () => {
     });
   });
 
-  it("never shows or adds a proposal named as a skill of the person's own, which keeps its text", async () => {
+  it("shows a proposal named as a skill of the person's own to test or dismiss, but never adds it over theirs", async () => {
     const name = `weekly-report-${unique()}`;
     const { drafted } = await draftingProvider(name);
     const [builder, ada] = await Promise.all([
@@ -457,9 +457,17 @@ describe("skill proposals", setUpTime, () => {
     );
     const { own } = await ada.api.skills.overview();
     const { text } = await ada.api.skills.read("own", name);
+    const proposed = await proposedFrom(ada.api, workflow.id);
+    const compared = await ada.api.skills.compareProposal(
+      proposal?.key ?? "",
+      name
+    );
+    await ada.api.skills.dismissProposal(proposal?.key ?? "");
     expect({
       draftsAsked: drafted().length,
-      proposed: await proposedFrom(ada.api, workflow.id),
+      proposed: proposed.map(({ key }) => key),
+      compared: [compared.before, compared.after],
+      dismissed: await proposedFrom(ada.api, workflow.id),
       adds,
       own: own
         .filter((skill) => skill.name === name)
@@ -467,7 +475,9 @@ describe("skill proposals", setUpTime, () => {
       text,
     }).toStrictEqual({
       draftsAsked: 1,
-      proposed: [],
+      proposed: [proposal?.key],
+      compared: ["Mine.\n", "Ask which week, then send it.\n"],
+      dismissed: [],
       adds: "skills.name_taken",
       own: [1],
       text: mine,

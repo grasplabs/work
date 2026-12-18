@@ -188,7 +188,7 @@ const Verdict = ({ result }: { result: SkillTestResult }) => {
 const Answers = ({ result }: { result: SkillTestResult }) => {
   const { t } = useLingui();
   const { model } = result;
-  const { calls, inputTokens, outputTokens, cost } = result.usage;
+  const { calls, inputTokens, outputTokens, cost, partial } = result.usage;
   const input = formatNumber(inputTokens);
   const output = formatNumber(outputTokens);
   const dollars = formatDollars(cost);
@@ -217,10 +217,15 @@ const Answers = ({ result }: { result: SkillTestResult }) => {
         </div>
       ))}
       <Text size="sm" color="muted">
-        {t`${plural(calls, {
-          one: `# call to ${model}: ${input} input and ${output} output tokens, ${dollars} at list prices.`,
-          other: `# calls to ${model}: ${input} input and ${output} output tokens, ${dollars} at list prices.`,
-        })}`}
+        {partial
+          ? t`${plural(calls, {
+              one: `# call to ${model}: at least ${input} input and ${output} output tokens, ${dollars} at list prices. A call that failed may have used more, which isn't counted here.`,
+              other: `# calls to ${model}: at least ${input} input and ${output} output tokens, ${dollars} at list prices. Calls that failed may have used more, which isn't counted here.`,
+            })}`
+          : t`${plural(calls, {
+              one: `# call to ${model}: ${input} input and ${output} output tokens, ${dollars} at list prices.`,
+              other: `# calls to ${model}: ${input} input and ${output} output tokens, ${dollars} at list prices.`,
+            })}`}
       </Text>
       <Text size="sm" color="muted">
         <Trans>

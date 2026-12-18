@@ -27,6 +27,8 @@ export const skillErrors = defineErrorFamily({
     "You already have a skill with this name. Choose another name.",
   "skills.changed":
     "This skill changed since you opened it. Open it again and review the change.",
+  "skills.unchanged":
+    "This change leaves the skill's instructions as they are, or empty, so there's nothing to test.",
 });
 
 /**
@@ -275,7 +277,8 @@ export const skillTestLimits = {
 /**
  * How one answer scored: it matched the expected answer exactly (spaces
  * at its ends and runs of spaces aside), missed it, or no answer came
- * (the model failed, was refused, timed out or was cut off).
+ * (the model failed, was refused, timed out, was cut off or answered
+ * nothing but spaces).
  */
 export type SkillTestScore = "matched" | "missed" | "failed";
 
@@ -294,12 +297,17 @@ export interface SkillTestResult {
     before: SkillTestAnswer;
     after: SkillTestAnswer;
   })[];
-  /** Calls made, and what they used and cost in all, in US dollars at list prices. */
+  /**
+   * Requests sent to the provider, and what they used and cost in all, in
+   * US dollars at list prices. `partial` when a request was sent and
+   * failed: what it used isn't counted here, though it may have cost.
+   */
   usage: {
     calls: number;
     inputTokens: number;
     outputTokens: number;
     cost: number;
+    partial: boolean;
   };
   /**
    * Whether it passes: every answer came, at least one task matched only
@@ -310,7 +318,7 @@ export interface SkillTestResult {
   applied: ListedSkill | null;
   /**
    * Why a test asked to apply that passed wrote nothing, as a skill error's
-   * code: the skill changed, or the proposal went, since it started.
+   * code: the skill changed since it started (`skills.changed`).
    */
   unapplied: string | null;
 }

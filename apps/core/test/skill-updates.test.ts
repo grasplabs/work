@@ -24,9 +24,12 @@ import { outcome, unique } from "./sign-in.ts";
 // session, core's model gateway and a scripted provider. What could go
 // wrong: an update inferred, or written over another skill or version
 // than the one compared; the person's tasks reaching the draft; a test
-// that falls back, retries or calls tools; an update applied without
-// passing, or after access, the draft or the skill changed; a rollback
-// that loses a change made since.
+// that falls back, retries or calls tools; an empty answer, or an update
+// that changes nothing, passing by chance; usage that leaves out what a
+// failed request may have cost; an answer returned, or a request sent,
+// after access, the draft or the skill went; an update applied without
+// passing, or after the skill changed; a rollback that loses a change made
+// since.
 
 mockIdpWith(proposalsIdp);
 
@@ -199,6 +202,7 @@ describe("skill updates from proposals", setUpTime, () => {
           inputTokens: 240,
           outputTokens: 30,
           cost: true,
+          partial: false,
         },
         passes: true,
         applied: null,
@@ -229,7 +233,7 @@ describe("skill updates from proposals", setUpTime, () => {
     });
   });
 
-  it("writes nothing on a regression, a tie or a missing answer, and makes one request per call to the pinned model", async () => {
+  it("writes nothing on a regression, a tie, an empty or a missing answer, and makes one request per call to the pinned model", async () => {
     let answers: Answers = improves;
     /** The test call answered as rate limited, by its count. */
     let refused = 0;
@@ -256,6 +260,9 @@ describe("skill updates from proposals", setUpTime, () => {
       "Task C": ["PDF", "Word"],
     };
     const tied = await tried();
+    // A normal stop with nothing but spaces is no answer, its usage kept.
+    answers = { ...improves, "Task B": ["The team", " \n "] };
+    const empty = await tried();
     answers = improves;
     const before = tested().length;
     refused = before + 1;
@@ -289,7 +296,19 @@ describe("skill updates from proposals", setUpTime, () => {
     expect({
       regressed: [regressed.passes, regressed.applied, scores(regressed)],
       tied: [tied.passes, tied.applied, scores(tied)],
-      failed: [failed.passes, failed.applied, failed.usage.calls],
+      empty: [
+        empty.passes,
+        empty.applied,
+        scores(empty),
+        empty.cases[1]?.after.answer,
+        empty.usage,
+      ],
+      failed: [
+        failed.passes,
+        failed.applied,
+        failed.usage.calls,
+        failed.usage.partial,
+      ],
       // The refused call was neither sent again nor sent to the fallback.
       failedCalls: failedCalls.length,
       fallbackAsked: failedCalls.some((request) =>
@@ -318,11 +337,28 @@ describe("skill updates from proposals", setUpTime, () => {
           ["matched", "missed"],
         ],
       ],
-      failed: [false, null, 6],
+      empty: [
+        false,
+        null,
+        [
+          ["missed", "matched"],
+          ["matched", "failed"],
+          ["matched", "matched"],
+        ],
+        null,
+        {
+          calls: 6,
+          inputTokens: 240,
+          outputTokens: 30,
+          cost: empty.usage.cost,
+          partial: false,
+        },
+      ],
+      failed: [false, null, 6, true],
       failedCalls: 6,
       fallbackAsked: false,
       invalid: ["skills.invalid", "skills.invalid"],
-      callsAfterInvalid: 18,
+      callsAfterInvalid: 24,
       skill: { version: 1, text: ownSkill(skill, "Old steps.\n") },
       listed: true,
     });
@@ -362,12 +398,8 @@ describe("skill updates from proposals", setUpTime, () => {
         id: ada.userId,
       });
     };
-    const revoked = await ada.api.skills.testProposal(
-      proposal.key,
-      skill,
-      3,
-      tasks,
-      true
+    const revoked = await outcome(
+      ada.api.skills.testProposal(proposal.key, skill, 3, tasks, true)
     );
     const callsBeforeLost = tested().length;
     const lost = await outcome(
@@ -377,7 +409,7 @@ describe("skill updates from proposals", setUpTime, () => {
       stale,
       callsAfterStale,
       raced: [raced.passes, raced.applied, raced.unapplied],
-      revoked: [revoked.passes, revoked.applied, revoked.unapplied],
+      revoked,
       lost,
       callsAfterLost: tested().length - callsBeforeLost,
       skill: await skillNow(ada.api, skill),
@@ -385,10 +417,93 @@ describe("skill updates from proposals", setUpTime, () => {
       stale: "skills.changed",
       callsAfterStale: 0,
       raced: [true, null, "skills.changed"],
-      revoked: [true, null, "skills.not_found"],
+      // Every answer came, then access went: none is returned.
+      revoked: "skills.not_found",
       lost: "skills.not_found",
       callsAfterLost: 0,
       skill: { version: 3, text: ownSkill(skill, "Saved meanwhile.\n") },
+    });
+  });
+
+  it("refuses an update that leaves the instructions as they are before any call", async () => {
+    const { ada, skill, proposal, tested } = await setUp(
+      async (body) => await Promise.resolve(answering(() => improves)(body))
+    );
+    // The proposal's instructions, but for spaces.
+    await ada.api.skills.save(
+      ownSkill(skill, "Ask  which week,\nthen send it.\n")
+    );
+    expect({
+      compared: await outcome(
+        ada.api.skills.compareProposal(proposal.key, skill)
+      ),
+      tested: await outcome(
+        ada.api.skills.testProposal(proposal.key, skill, 2, tasks, false)
+      ),
+      calls: tested().length,
+    }).toStrictEqual({
+      compared: "skills.unchanged",
+      tested: "skills.unchanged",
+      calls: 0,
+    });
+  });
+
+  it("sends nothing more and answers nothing once access or the skill goes during a test's first tasks", async () => {
+    let during: (() => Promise<unknown>) | undefined;
+    /** The count of the call that runs `during`: a test's first. */
+    let first = 1;
+    const { ada, builder, skill, workflow, proposal, tested } = await setUp(
+      async (body, count) => {
+        if (count === first && during !== undefined) {
+          await during();
+        }
+        return answering(() => improves)(body);
+      }
+    );
+    /** The requests of the test that `run` makes, whether one asked a later task. */
+    const asked = async (run: () => Promise<unknown>) => {
+      const before = tested().length;
+      first = before + 1;
+      const answered = await outcome(run());
+      const sent = tested().slice(before);
+      return {
+        answered,
+        laterTaskSent: sent.some((request) =>
+          JSON.stringify(request.body).includes("Task C")
+        ),
+      };
+    };
+    // Another skill of hers, erased while the first tasks are answered,
+    // asked to apply.
+    const other = `other-steps-${unique()}`;
+    await ada.api.skills.save(ownSkill(other, "Other steps.\n"));
+    during = async () => {
+      await ada.api.skills.remove(other);
+    };
+    const erased = await asked(
+      async () =>
+        await ada.api.skills.testProposal(proposal.key, other, 1, tasks, true)
+    );
+    // Access to the workflow lost while the first tasks are answered, a
+    // test only.
+    during = async () => {
+      await unshareWorkflowResource(env, builder.by, workflow.id, {
+        type: "person",
+        id: ada.userId,
+      });
+    };
+    const revoked = await asked(
+      async () =>
+        await ada.api.skills.testProposal(proposal.key, skill, 1, tasks, false)
+    );
+    expect({
+      erased,
+      revoked,
+      skill: await skillNow(ada.api, skill),
+    }).toStrictEqual({
+      erased: { answered: "skills.not_found", laterTaskSent: false },
+      revoked: { answered: "skills.not_found", laterTaskSent: false },
+      skill: { version: 1, text: ownSkill(skill, "Old steps.\n") },
     });
   });
 
