@@ -5,10 +5,16 @@ import { runInDurableObject } from "cloudflare:test";
 /** A row of a table. */
 type Row = Record<string, SqlStorageValue>;
 
-/** Every table's schema and rows, and every index's and trigger's schema. */
+/**
+ * Every table's schema and rows, every index's and trigger's schema, and
+ * the runtime's key-value entries (`storage.kv`, where the store records
+ * its check as it opens, open-check.ts), as a point-in-time restore brings
+ * them back: none in a copy of a store from before its check.
+ */
 export interface Copy {
   tables: { name: string; created: string; rows: Row[] }[];
   others: string[];
+  kv?: [string, unknown][];
 }
 
 /** Tables another table of the store makes itself (the word indexes' pages). */
@@ -53,7 +59,7 @@ export const copyOf = async (store: DurableObjectStub): Promise<Copy> =>
       )
       .toArray()
       .flatMap(({ sql: created }) => (created === null ? [] : [created]));
-    return { tables, others };
+    return { tables, others, kv: [...state.storage.kv.list()] };
   });
 
 /** `copy` put back in place of all `store` holds, and the store killed. */
@@ -82,6 +88,9 @@ export const restore = async (
       }
       for (const created of copy.others) {
         sql.exec(created);
+      }
+      for (const [key, value] of copy.kv ?? []) {
+        state.storage.kv.put(key, value);
       }
     });
   });
