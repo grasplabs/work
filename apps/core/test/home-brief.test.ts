@@ -3148,10 +3148,11 @@ describe("a person's Home brief", slow, () => {
     });
   });
 
-  it("goes with their erasure, and one made while it runs leaves nothing in their object", async () => {
+  it("goes with their erasure, and one made while it runs, by hand or in the background, leaves nothing in their object nor due", async () => {
     const admin = await signedInApi(idp, "admin");
     const kept = await signedInApi(idp, "user");
     const erasedDuring = await signedInApi(idp, "user");
+    const inBackground = await signedInApi(idp, "user");
     for (const person of [kept, erasedDuring]) {
       // oxlint-disable-next-line no-await-in-loop -- one person at a time
       const { id } = await connectorConnection([], person.userId);
@@ -3160,34 +3161,65 @@ describe("a person's Home brief", slow, () => {
       // oxlint-disable-next-line no-await-in-loop -- as above
       await choosing(person, [id]);
     }
-    let eraseNext = false;
-    await briefing(async () => {
-      if (eraseNext) {
-        eraseNext = false;
-        await admin.api.members.remove(erasedDuring.userId);
+    // Their Home marked due by a synced mail, for the clock to refresh.
+    const backgroundAddress = "background@acme.test";
+    const backgroundMail = await gmailConnection(
+      inBackground.userId,
+      backgroundAddress
+    );
+    await choosing(inBackground, [backgroundMail]);
+    await syncOneMail(
+      backgroundMail,
+      inBackground.userId,
+      backgroundAddress,
+      crypto.randomUUID(),
+      1,
+      "background-1",
+      "Background mail",
+      "thr-background-1"
+    );
+    let erasing: Person | undefined;
+    const asked = await briefing(async () => {
+      if (erasing !== undefined) {
+        const person = erasing;
+        erasing = undefined;
+        await admin.api.members.remove(person.userId);
         await admin.api.members.erase(
-          erasedDuring.userId,
-          String(erasedDuring.person.name)
+          person.userId,
+          String(person.person.name)
         );
       }
       return plainAnswer;
     });
     await kept.api.home.makeBrief();
     const { core } = await openRpc(erasedDuring.session);
-    eraseNext = true;
+    erasing = erasedDuring;
 
     const during = await outcome(core.authenticate().home.makeBrief());
+    erasing = inBackground;
+    await drainDueHomeBriefs(env, new Date());
     await admin.api.members.remove(kept.userId);
     await admin.api.members.erase(kept.userId, String(kept.person.name));
 
     expect({
       during,
       erasedDuring: await leftIn(erasedDuring),
+      erasedInBackground: await leftIn(inBackground),
+      backgroundDue: await env.DB.prepare(
+        "SELECT count(*) AS count FROM home_brief_due WHERE user_id = ?"
+      )
+        .bind(inBackground.userId)
+        .first<number>("count"),
       kept: await leftIn(kept),
+      briefsAsked: asked().length,
     }).toStrictEqual({
       during: "auth.unauthenticated",
       erasedDuring: [],
+      erasedInBackground: [],
+      backgroundDue: 0,
       kept: [],
+      // The background brief was asked, and the erasure made while it ran.
+      briefsAsked: 3,
     });
   });
 
@@ -4645,7 +4677,15 @@ describe("a person's Home brief", slow, () => {
     // `me` has saved Home preferences; `optOut` has neither a brief nor saved preferences.
     await choosing(me, [gmail]);
 
-    const asked = await briefing((requests) => {
+    let drainDuringBrief = false;
+    let drainedAt: Date | undefined;
+    const asked = await briefing(async (requests) => {
+      if (drainDuringBrief) {
+        drainDuringBrief = false;
+        // The clock's tick, while Look again's brief is being made.
+        drainedAt = new Date();
+        await drainDueHomeBriefs(env, drainedAt);
+      }
       const { threads } = dataOf(requests.at(-1));
       return answering({
         threads: threads.map(({ subject }, index) => ({
@@ -4828,6 +4868,34 @@ describe("a person's Home brief", slow, () => {
     const manualDuringCooldown = await me.api.home.makeBrief();
     const callsAfterManual = asked().length;
 
+    // A third mail marks Home due; the clock drains it while Look again
+    // makes its brief: it finds that run's claim, asks for no brief of its
+    // own and keeps the mark it read, due again a minute later.
+    await runSync(
+      makeSyncEnv(
+        gmail,
+        me.userId,
+        3,
+        sourceId,
+        "msg-auto-3",
+        "Third auto mail",
+        "thr-auto-3"
+      )
+    );
+    const markedBeforeRace = await env.DB.prepare(
+      "SELECT marked_at AS markedAt FROM home_brief_due WHERE user_id = ?"
+    )
+      .bind(me.userId)
+      .first<number>("markedAt");
+    drainDuringBrief = true;
+    const manualRacingDrain = await me.api.home.makeBrief();
+    const callsAfterRace = asked().length;
+    const rowAfterRace = await env.DB.prepare(
+      "SELECT due_at AS dueAt, marked_at AS markedAt FROM home_brief_due WHERE user_id = ?"
+    )
+      .bind(me.userId)
+      .first<{ dueAt: number; markedAt: number }>();
+
     // L1: For a prefs-only user (no brief yet) whose model fails during auto-refresh,
     // `releaseHomeBrief` preserves `auto_refreshed_at` so a retry within 5 min reschedules.
     const failingUser = await signedInApi(idp, "user");
@@ -4887,6 +4955,11 @@ describe("a person's Home brief", slow, () => {
         ({ text }) => text
       ),
       callsAfterManual,
+      manualRacingDrainTitles: manualRacingDrain.brief?.entries.map(
+        ({ text }) => text
+      ),
+      callsAfterRace,
+      rowAfterRace,
       firstFailOutcome,
       retryWithinCooldownStatus: retryWithinCooldown.status,
     }).toStrictEqual({
@@ -4908,6 +4981,17 @@ describe("a person's Home brief", slow, () => {
         "Reply on First auto mail",
       ],
       callsAfterManual: 2,
+      manualRacingDrainTitles: [
+        "Reply on Third auto mail",
+        "Reply on Second auto mail",
+        "Reply on First auto mail",
+      ],
+      // Look again's brief alone.
+      callsAfterRace: 3,
+      rowAfterRace: {
+        dueAt: (drainedAt?.getTime() ?? 0) + 60_000,
+        markedAt: markedBeforeRace,
+      },
       firstFailOutcome: { status: "failed" },
       retryWithinCooldownStatus: "reschedule",
     });

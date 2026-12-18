@@ -1206,8 +1206,22 @@ const isPrivateFactContent = (item: PresentItem): boolean =>
     item.content.contentType === "text/html" &&
     item.content.headers !== undefined);
 
-// Only a primary message or event of a personal mail or calendar sync. The kind
-// comes from the declared feed, independently of what the item says.
+/**
+ * Whether `item` is a primary message or event of a personal mail or
+ * calendar sync, kept in its owner's own store: the only items with
+ * facts. The kind comes from the declared feed, independently of what the
+ * item says.
+ */
+const isOwnPrimary = (
+  applying: Applying,
+  item: PresentItem,
+  plan: Plan
+): boolean =>
+  plan.store === "own" &&
+  applying.routes === "owner" &&
+  item.partOf === null &&
+  item.kind === applying.kind;
+
 const privateFacts = (
   applying: Applying,
   item: PresentItem,
@@ -1215,11 +1229,8 @@ const privateFacts = (
   { text, contentLength }: SourceText
 ): SyncAbout | undefined => {
   if (
-    plan.store !== "own" ||
-    applying.routes !== "owner" ||
-    item.partOf !== null ||
+    !isOwnPrimary(applying, item, plan) ||
     !isPrivateFactContent(item) ||
-    item.kind !== applying.kind ||
     item.about === undefined ||
     item.kind !== ("pending" in item.about ? "event" : "mail")
   ) {
@@ -1374,10 +1385,14 @@ const add = async (
   if (version === claimed.version) {
     // Private facts change without another version of the text, and with
     // no count for the page's commit to mark Home by: marked here, with
-    // the row that records them.
+    // the row that records them. Facts read no more (a message whose
+    // provider left out its time) clear those stored before: as much a
+    // change.
     const [held] = await db.batch([
       recorded,
-      ...(about === undefined ? [] : marksHomeDue(applying, Date.now())),
+      ...(isOwnPrimary(applying, item, plan)
+        ? marksHomeDue(applying, Date.now())
+        : []),
     ]);
     heldAfter(held);
     return;

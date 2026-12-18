@@ -1588,6 +1588,71 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   );
 
   it(
+    "marks Home due when a message's facts go at the same text, once on its replay, and not for its attachment's same text",
+    setUpTime,
+    async () => {
+      const at = await ownMail();
+      const { id } = at.message;
+      const { userId } = at.owner;
+      at.box.facts.set(id, mailFacts(false));
+      at.box.offer(
+        mailPage(
+          at,
+          { sequence: 1, stream: "listing", complete: true },
+          at.records
+        )
+      );
+      await run(at.box);
+      // Home refreshed since.
+      await env.DB.prepare("DELETE FROM home_brief_due WHERE user_id = ?")
+        .bind(userId)
+        .run();
+      // The same text at another of the provider's versions, read without
+      // its facts (Outlook may leave out a message's receivedDateTime).
+      at.box.facts.delete(id);
+      at.box.offer(
+        mailPage(at, { sequence: 2 }, [
+          { ...mailRecord(id, at.address), version: `${id}:2` },
+        ])
+      );
+      later(pollMs);
+      await syncOn(stoppedAtCommit(at.box.given, at.connectionId, "before"));
+      const now = clockAt();
+      const stopped = await homeDueOf(userId);
+      // Its replay, then the attachment's same text at another version,
+      // both at the same clock time.
+      await syncOn(at.box.given);
+      const replayed = await homeDueOf(userId);
+      at.box.offer(
+        mailPage(at, { sequence: 3 }, [
+          {
+            ...mailRecord(at.attachment.id, at.address, id),
+            version: `${id}:3`,
+          },
+        ])
+      );
+      await syncOn(at.box.given);
+
+      expect({
+        stopped,
+        replayed,
+        attachment: await homeDueOf(userId),
+        facts: await factsFor(
+          at,
+          await firstKeyOf(at.connectionId, id, mailFeed)
+        ),
+        offered: at.box.acks.done.length,
+      }).toStrictEqual({
+        stopped: { dueAt: now, markedAt: now },
+        replayed: { dueAt: now, markedAt: now },
+        attachment: { dueAt: now, markedAt: now },
+        facts: { owner: [null], colleague: [], shared: [] },
+        offered: 3,
+      });
+    }
+  );
+
+  it(
     "keeps searchable Gmail headers separate from a converted HTML body with its own header-like lines",
     setUpTime,
     async () => {
