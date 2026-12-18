@@ -998,6 +998,18 @@ const dockedOf = (over: boolean, cover: Cover, floatMoving: boolean) =>
 const openLook = (docked: boolean, measured: boolean) =>
   docked ? [styles.docked, !measured && styles.dockedGuess] : [];
 
+/** Drops outer `overflow: clip` at rest for docked or full-screen chat so WebKit doesn't drop edge wheel events. */
+const openChatLook = (
+  docked: boolean,
+  cover: Cover,
+  crowded: boolean,
+  floating: boolean,
+  phase: Phase
+) =>
+  phase === "open" && (docked || (cover === "covered" && !crowded && !floating))
+    ? styles.openChat
+    : null;
+
 /** The docked panels' close gesture: tracks drag 1:1, then glides smoothly out. */
 const dockedCloseLook = (
   docked: boolean,
@@ -1049,7 +1061,7 @@ const PanelsCard = ({
             styles.panelsNarrow,
             ...placeLook({ measured, covered, crowded, moving, cover, shown }),
             ...openLook(docked, measured),
-            docked && phase === "open" && styles.openChat,
+            openChatLook(docked, cover, crowded, float.on, phase),
             dockedCloseLook(docked, phase, closePull, endDirection),
             styles.panelsUnderRow,
             aside && styles.panelsAside,

@@ -106,6 +106,12 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
+  loading: {
+    paddingBlockStart: {
+      default: 0,
+      [wide]: size.appShellBar,
+    },
+  },
 });
 
 /** Chat `chatId`'s page; `title` as core named it when the page loaded. */
@@ -227,7 +233,9 @@ export const ChatPage = ({
             </div>
           </>
         ) : (
-          <LoadingLines />
+          <div {...stylex.props(styles.loading, readingStyles.column)}>
+            <LoadingLines />
+          </div>
         )}
       </section>
     </div>

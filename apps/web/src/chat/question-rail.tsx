@@ -227,9 +227,11 @@ const Rail = ({ questions }: { questions: readonly RailQuestion[] }) => {
     }[event.key];
     if (to !== undefined) {
       event.preventDefault();
+      event.stopPropagation();
       setPointed(Math.min(Math.max(to, 0), last));
     } else if (event.key === "Escape" && at !== undefined) {
       event.preventDefault();
+      event.stopPropagation();
       setPointed(undefined);
     }
   };
