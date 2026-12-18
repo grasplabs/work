@@ -115,6 +115,7 @@ import type {
   SetupStepId,
 } from "@grasp-os/shared/onboarding-flow";
 import {
+  byIdSchema,
   drawnWorkSchema,
   orgRulesSchema,
   stephenSetupSchema,
@@ -845,8 +846,7 @@ const gaveNothing = ({ gave }: Pick<Told, "gave">): boolean =>
 const keptNumbersSchema = z.object({
   drawn: z.object({
     per: z.enum(["week", "month"]),
-    told: z.record(
-      z.string(),
+    told: byIdSchema(
       z.object({
         volumeOf: z.enum(["me", "team", "unknown"]).optional(),
         volume: z.tuple([z.number(), z.number()]).nullable(),
@@ -864,7 +864,7 @@ const keptNumbersSchema = z.object({
       })
     ),
   }),
-  agreed: z.record(z.string(), z.string()),
+  agreed: byIdSchema(z.string()),
 });
 
 /** A drawing's own counts as checked (`drawnWorks.counts`). */
@@ -1065,22 +1065,15 @@ interface WorkToDraw {
   tries: number;
 }
 
-const agreedSchema = z.record(z.string(), z.string());
-
-/** Whether `value` is whose agreements a piece of work was drawn from. */
-const isAgreed = (value: unknown): value is Record<string, string> =>
-  agreedSchema.safeParse(value).success;
+const agreedSchema = byIdSchema(z.string());
 
 /**
- * Whose agreements a piece of work was drawn from, as the store keeps it:
- * the object as parsed, never Zod's copy, which drops an own `__proto__`
- * (a valid roster id). Read who is in it with `Object.hasOwn`, never
- * `in`, which also finds every object's `constructor` and its kin.
+ * Whose agreements a piece of work was drawn from, as the store keeps it.
+ * Read who is in it with `Object.hasOwn` (`heldFor`), never `in`, which
+ * also finds every object's `constructor` and its kin.
  */
-const agreedOf = (stored: string): Record<string, string> => {
-  const parsed: unknown = JSON.parse(stored);
-  return isAgreed(parsed) ? parsed : {};
-};
+const agreedOf = (stored: string): Record<string, string> =>
+  agreedSchema.safeParse(JSON.parse(stored)).data ?? {};
 
 /**
  * Someone's admission as SQL, as `#interviewsOf` reads it: their
@@ -6490,6 +6483,19 @@ export class Onboarding extends CoreObject {
    */
   opensAsFinished(): boolean {
     return opensAsFinished(this.#flow().flow, this.place().done);
+  }
+
+  /**
+   * How much onboarding the company goes through, and whether staff set
+   * it, as staff and the gate read it: never refused, and null while the
+   * one kept can't be read, so staff can see that and set it again
+   * (`setFlow`). Nothing stands in for it.
+   */
+  keptFlow(): { flow: OnboardingFlow | null; changed: boolean } {
+    const kept = this.#storedFlow();
+    return kept === null
+      ? { flow: null, changed: true }
+      : { flow: kept.flow, changed: kept.set };
   }
 
   /**
@@ -13445,10 +13451,15 @@ export class Onboarding extends CoreObject {
     );
     for (const row of this.#db.select().from(drawnWorks).all()) {
       const drawn = drawingOf(row.drawn);
+      // A drawing that no longer reads as one may still hold them: matched
+      // by their id as JSON writes it, which may also take one they aren't
+      // in, that reads as not drawn already.
+      const held =
+        drawn === null
+          ? row.drawn?.includes(JSON.stringify(person)) === true
+          : drawn.from.includes(person);
       const rests =
-        drawn?.from.includes(person) === true ||
-        // A drawing that no longer reads as one may still hold them.
-        row.drawn?.includes(JSON.stringify(person)) === true ||
+        held ||
         Object.hasOwn(agreedOf(row.agreed), person) ||
         led.has(teamOf.get(row.work) ?? "");
       if (rests) {

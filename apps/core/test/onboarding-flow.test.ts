@@ -22,7 +22,8 @@ import {
   postCommand,
 } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
-import { team } from "./onboarding-team.ts";
+import { interviewOf } from "./interview-link.ts";
+import { openLink, team } from "./onboarding-team.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
 // How much onboarding a company goes through (`onboarding.flow`, a
@@ -125,9 +126,9 @@ describe("a company's onboarding flow", { timeout: 60_000 }, () => {
     expect({
       before,
       set,
-      order: set?.flow.steps.map(({ id }) => id),
+      order: set?.flow?.steps.map(({ id }) => id),
       none,
-      switchedOff: switchedOff?.flow.on,
+      switchedOff: switchedOff?.flow?.on,
       after: await flowNow(),
       events: flowChanges([...events, ...back]),
     }).toStrictEqual({
@@ -289,7 +290,7 @@ describe("a company's onboarding flow", { timeout: 60_000 }, () => {
     });
   });
 
-  it("opens nothing on a flow kept that can't be read, says so, and takes the one staff set again, while erasure and the alarm run", async () => {
+  it("opens nothing on a flow kept that can't be read, says so to staff, and takes the one staff set again, while erasure and the alarm run", async () => {
     const store = onboardingStore(env);
     const commands = adminCommands();
     const ids = await team(["lea", "max"], (id) => `${id}@acme.test`);
@@ -306,23 +307,27 @@ describe("a company's onboarding flow", { timeout: 60_000 }, () => {
     const kept = {
       open: await store.isOpen(),
       flow: await outcome(store.flow()),
-      ran: await outcome(runDurableObjectAlarm(store)),
+      // The alarm the plan set ran, and threw nothing.
+      ran: await runDurableObjectAlarm(store),
       erased: await store.eraseEntries(
         "account",
         await emailHashOf(env, `${ids.max}@acme.test`)
       ),
     };
+    // What staff read of it, in the snapshot, as their Flow tab does.
+    const read = await flowNow();
     // Set again: kept as staff set it, the team never told.
     const set = await outcome(commands.setFlow({ ...defaultFlow, on: false }));
     const after = await flowNow();
-    expect({ released, kept, set, after }).toStrictEqual({
+    expect({ released, kept, read, set, after }).toStrictEqual({
       released: [],
       kept: {
         open: false,
         flow: "onboarding.flow_unreadable",
-        ran: "ok",
+        ran: true,
         erased: 1,
       },
+      read: { flow: null, changed: true },
       set: "ok",
       after: { flow: { ...defaultFlow, on: false }, changed: true },
     });
@@ -379,7 +384,7 @@ describe("a company's onboarding flow", { timeout: 60_000 }, () => {
       noInterviews,
       noOnboarding,
       otherSteps,
-      interviewsKept: kept?.flow.steps.find(({ id }) => id === "interviews"),
+      interviewsKept: kept?.flow?.steps.find(({ id }) => id === "interviews"),
     }).toStrictEqual({
       waiting: { agreed: false, out: false },
       sent: { agreed: true, out: true },
@@ -387,6 +392,61 @@ describe("a company's onboarding flow", { timeout: 60_000 }, () => {
       noOnboarding: "onboarding.interviews_kept",
       otherSteps: "ok",
       interviewsKept: { id: "interviews", on: true },
+    });
+  });
+
+  it("keeps the interviews of a told team whose flow kept can't be read: staff can't take them out but can set one that keeps them, and people can still delete theirs", async () => {
+    const store = onboardingStore(env);
+    const commands = adminCommands();
+    // The team was told in the test before, so its agreements stay as
+    // they were: a flow that asks only for the one in, and Lea's link out.
+    const keeps: OnboardingFlow = {
+      ...defaultFlow,
+      grasp: {
+        kickoff: true,
+        agreements: { processing: true, assessment: false, council: false },
+      },
+    };
+    await commands.setFlow(keeps);
+    const ids = await team(["lea", "max"]);
+    await store.releaseDue();
+    const lea = interviewOf(await openLink(ids.lea));
+    // A flow kept as staff saved it before how it opens was part of it.
+    const { on, steps, grasp } = defaultFlow;
+    await runInDurableObject(store, (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE onboarding SET flow = ?",
+        JSON.stringify({ on, steps, grasp })
+      );
+    });
+    const read = await flowNow();
+    const noOnboarding = await outcome(
+      commands.setFlow({ ...defaultFlow, on: false })
+    );
+    const noInterviews = await outcome(
+      commands.setFlow({ ...defaultFlow, steps: stepsOf(["interviews"]) })
+    );
+    const closed = await outcome(lea.open());
+    const deleted = await outcome(lea.delete());
+    const set = await outcome(commands.setFlow(keeps));
+    expect({
+      read,
+      noOnboarding,
+      noInterviews,
+      closed,
+      deleted,
+      set,
+      after: await flowNow(),
+      open: await store.isOpen(),
+    }).toStrictEqual({
+      read: { flow: null, changed: true },
+      noOnboarding: "onboarding.interviews_kept",
+      noInterviews: "onboarding.interviews_kept",
+      closed: "interview.not_yet",
+      deleted: "ok",
+      set: "ok",
+      after: { flow: keeps, changed: true },
+      open: true,
     });
   });
 });

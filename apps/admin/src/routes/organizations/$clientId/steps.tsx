@@ -36,6 +36,10 @@ interface StepsSearch {
 const Steps = () => {
   const { admin, view } = useOrganization();
   const { snapshot } = admin;
+  // None from a Grasp that says no flow, which goes through all of it; null
+  // where the one kept can't be read, which may have the interviews: the
+  // Flow tab says so, and its steps show all of it until staff set it.
+  const kept = snapshot.flow?.flow ?? undefined;
   const { stage, tab = "steps" } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   return (
@@ -57,10 +61,7 @@ const Steps = () => {
             facts={{
               gate: snapshot.gate,
               admins: snapshot.company.admins,
-              // A Grasp that says no flow goes through all of it.
-              interviews:
-                snapshot.flow === undefined ||
-                flowInterviews(snapshot.flow.flow),
+              interviews: kept === undefined || flowInterviews(kept),
               roster: snapshot.roster !== null,
               plan: snapshot.plan !== null,
               agreed: snapshot.agreed,
@@ -70,7 +71,7 @@ const Steps = () => {
           />
           <OrgSteps
             clientId={admin.client.id}
-            flow={admin.snapshot.flow?.flow}
+            flow={kept}
             gate={admin.snapshot.gate}
             paused={admin.snapshot.paused}
             stage={stage ?? view.stage}

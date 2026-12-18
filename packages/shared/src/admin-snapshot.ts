@@ -456,9 +456,12 @@ export const adminSnapshotSchema = z.object({
   /**
    * How much onboarding the company goes through, and whether staff set
    * it. Absent from a core that keeps no flow yet: it goes through all of
-   * it.
+   * it. A null flow is one kept that can't be read: its interviews stay
+   * closed until staff set it again.
    */
-  flow: z.object({ flow: snapshotFlowSchema, changed: z.boolean() }).optional(),
+  flow: z
+    .object({ flow: snapshotFlowSchema.nullable(), changed: z.boolean() })
+    .optional(),
   /**
    * Where the company's admin is in their own onboarding: the screens
    * they finished, by name. Absent from a core that keeps none yet.
