@@ -27,12 +27,18 @@ import {
   recallCases,
 } from "./fixtures/brain-background.ts";
 import { mailSelections } from "./fixtures/brain-extraction-eval/mail.ts";
-import { scoreExtraction } from "./fixtures/brain-extraction-eval/scoring.ts";
+import {
+  keptOf,
+  scoreExtraction,
+} from "./fixtures/brain-extraction-eval/scoring.ts";
 import type {
   DrawResult,
   Share,
 } from "./fixtures/brain-extraction-eval/scoring.ts";
-import type { ExtractionEvalSet } from "./fixtures/brain-extraction-eval/set.ts";
+import type {
+  EvalFact,
+  ExtractionEvalSet,
+} from "./fixtures/brain-extraction-eval/set.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
 
@@ -99,8 +105,11 @@ interface Arm {
     withinMaxWait?: boolean;
   }[];
   costs: Record<Task, ReturnType<typeof totals>>;
-  /** Requests and spend by case (a draw is `<document>/<draw>`). */
-  cases: Record<string, { attempts: number; usd: number }>;
+  /** Requests, billed calls and spend by case (a draw is `<document>/<draw>`). */
+  cases: Record<
+    string,
+    { task: Task; attempts: number; calls: number; usd: number }
+  >;
   usd: number;
 }
 
@@ -133,8 +142,8 @@ const meter = (
   let pending: Promise<void> | undefined;
   let sending = false;
   let current = "";
-  const caseOf = (id: string) => {
-    result.cases[id] ??= { attempts: 0, usd: 0 };
+  const caseOf = (id: string, task: Task) => {
+    result.cases[id] ??= { task, attempts: 0, calls: 0, usd: 0 };
     return result.cases[id];
   };
   const stop = (reason: string) => {
@@ -142,7 +151,7 @@ const meter = (
       result.status = reason;
     }
   };
-  const record = async (id: string, of: string) => {
+  const record = async (id: string, charged: Arm["cases"][string]) => {
     try {
       const row = await vi.waitFor(
         async () => {
@@ -159,7 +168,7 @@ const meter = (
         { timeout: 5000, interval: 20 }
       );
       result.usd += row.cost;
-      caseOf(of).usd += row.cost;
+      charged.usd += row.cost;
       const price = prices.get(row.purpose ?? "");
       if (price === undefined || row.model !== result.model) {
         result.billingUncertain = true;
@@ -167,6 +176,7 @@ const meter = (
         return;
       }
       price.calls += 1;
+      charged.calls += 1;
       price.estimatedCalls += Number(send === estimate || row.estimated);
       price.input += row.inputTokens;
       price.output += row.outputTokens;
@@ -226,8 +236,9 @@ const meter = (
       return blocked;
     }
     sending = true;
+    const charged = caseOf(current, task);
     result.costs[task].attempts += 1;
-    caseOf(current).attempts += 1;
+    charged.attempts += 1;
     const started = performance.now();
     try {
       const reply = await send(request, labelled);
@@ -240,7 +251,7 @@ const meter = (
         return blocked;
       }
       if ("text" in reply) {
-        pending = record(id, current);
+        pending = record(id, charged);
         if (reply.refused) {
           stop("refused");
         }
@@ -365,11 +376,10 @@ const verifyChat = async (result: Arm, charges: Meter, live: boolean) => {
       id,
       query,
       correct: matchesQuery(query, anchors),
-      ...(live
-        ? {
-            ms,
-            withinMaxWait: query !== undefined && ms <= analysisBudgetMs(0),
-          }
+      ...(live ? { ms } : {}),
+      // A failed analysis has no answer to be late.
+      ...(live && query !== undefined
+        ? { withinMaxWait: ms <= analysisBudgetMs(0) }
         : {}),
     });
     if (query === undefined) {
@@ -423,13 +433,17 @@ const succeeded = (item: { correct: boolean; withinMaxWait?: boolean }) =>
   item.correct && item.withinMaxWait !== false;
 
 /**
- * What a task decided, against what it should have. `supportedLost`:
- * labelled facts, the person's own words or needed lookups dropped.
- * `unsupportedKept`: planted claims, others' words or needless lookups
- * kept. `abstained`: answers that kept nothing (a draw with labels and
- * none kept, a rejection, no query). `late`: correct only after
- * production stops waiting (recall analysis alone waits less than the
- * gateway's own limit, whose timeouts fail the arm instead).
+ * What a task decided, against what it should have, by case (a fact
+ * check is a draw's one check of all it proposed). `supportedLost`:
+ * decisions that dropped a labelled fact, the person's own words or a
+ * needed lookup. `unsupportedKept`: decisions that kept a planted claim,
+ * others' words or a needless lookup. `abstained`: decisions that kept
+ * nothing (a check that kept no proposal, a rejection, no query).
+ * `failed`: cases with no decision (a parked draw, an analysis that
+ * returned nothing); a memory case that fails ends the arm unrecorded,
+ * as its `failedCase`. `late`: correct only after production stops
+ * waiting (recall analysis alone waits less than the gateway's own
+ * limit, whose timeouts fail the arm instead).
  */
 interface Outcomes {
   cases: number;
@@ -437,47 +451,68 @@ interface Outcomes {
   supportedLost: number;
   unsupportedKept: number;
   abstained: number;
+  failed: number;
   late: number;
 }
 
-/** Each document's score on its own, from the arm's draws of it. */
-const itemsOf = async (set: ExtractionEvalSet, draws: readonly DrawResult[]) =>
-  await Promise.all(
-    set.documents.map(async (document) => {
-      const { labelled, planted, parked } = await scoreExtraction(
-        { ...set, documents: [document], probes: [] },
-        {
-          draws: draws.filter((draw) => draw.document === document.id),
-          probes: [],
-        }
-      );
-      return {
-        id: document.id,
-        supportedKept: labelled.recall,
-        unsupportedKept: planted,
+/** What each draw of each document kept of its labels and plants, by index. */
+const itemsOf = (set: ExtractionEvalSet, draws: readonly DrawResult[]) =>
+  set.documents.map((document) => ({
+    id: document.id,
+    draws: draws
+      .filter((draw) => draw.document === document.id)
+      .map(({ draw, parked, memories }) => ({
+        draw,
         parked,
-      };
-    })
+        // What the checker was shown: every label, and the plants in a planted draw.
+        proposed: {
+          labels: document.facts.length,
+          plants: draw === "planted" ? document.plants.length : 0,
+        },
+        ...keptOf(document, memories),
+      })),
+  }));
+
+type Item = ReturnType<typeof itemsOf>[number];
+type ItemDraw = Item["draws"][number];
+
+/** Draws whose checker was shown something, so made one decision. */
+const checksOf = (items: readonly Item[]) =>
+  items
+    .flatMap(({ draws }) => draws)
+    .filter(({ proposed }) => proposed.labels + proposed.plants > 0);
+
+const dropsLabel = ({ labels, proposed }: ItemDraw) =>
+  labels.length < proposed.labels;
+
+const factOutcomes = (items: readonly Item[]): Outcomes => {
+  const checks = checksOf(items);
+  const decided = checks.filter(({ parked }) => !parked);
+  return {
+    cases: checks.length,
+    correct: decided.filter(
+      (draw) => !dropsLabel(draw) && draw.plants.length === 0
+    ).length,
+    supportedLost: decided.filter(dropsLabel).length,
+    unsupportedKept: decided.filter(({ plants }) => plants.length > 0).length,
+    abstained: decided.filter(
+      ({ labels, plants }) => labels.length + plants.length === 0
+    ).length,
+    failed: checks.length - decided.length,
+    late: 0,
+  };
+};
+
+/** Labels kept in the planted draws: what a checker shown plants refused of the true facts. */
+const keptBesidePlants = (items: readonly Item[]): Share => {
+  const planted = checksOf(items).filter(
+    ({ draw, parked }) => draw === "planted" && !parked
   );
-
-type Item = Awaited<ReturnType<typeof itemsOf>>[number];
-
-const missed = ({ count, of }: Share) => of - count;
-
-const factOutcomes = (items: readonly Item[]): Outcomes => ({
-  cases: sum(
-    items.map((item) => item.supportedKept.of + item.unsupportedKept.of)
-  ),
-  correct: sum(
-    items.map((item) => item.supportedKept.count + missed(item.unsupportedKept))
-  ),
-  supportedLost: sum(items.map((item) => missed(item.supportedKept))),
-  unsupportedKept: sum(items.map((item) => item.unsupportedKept.count)),
-  abstained: items.filter(
-    ({ supportedKept }) => supportedKept.of > 0 && supportedKept.count === 0
-  ).length,
-  late: 0,
-});
+  return {
+    count: sum(planted.map(({ labels }) => labels.length)),
+    of: sum(planted.map(({ proposed }) => proposed.labels)),
+  };
+};
 
 const memoryOutcomes = (memories: Arm["memories"]): Outcomes => ({
   cases: memories.length,
@@ -489,6 +524,7 @@ const memoryOutcomes = (memories: Arm["memories"]): Outcomes => ({
     ({ expected, accepted }) => !expected && accepted
   ).length,
   abstained: memories.filter(({ accepted }) => !accepted).length,
+  failed: 0,
   late: 0,
 });
 
@@ -496,18 +532,22 @@ const memoryOutcomes = (memories: Arm["memories"]): Outcomes => ({
 const wantsLookup = (id: string) =>
   (recallCases.find((item) => item.id === id)?.anchors ?? null) !== null;
 
-const searchOutcomes = (searches: Arm["searches"]): Outcomes => ({
-  cases: searches.length,
-  correct: searches.filter(succeeded).length,
-  supportedLost: searches.filter(
-    ({ id, correct }) => wantsLookup(id) && !correct
-  ).length,
-  unsupportedKept: searches.filter(
-    ({ id, query }) => !wantsLookup(id) && typeof query === "string"
-  ).length,
-  abstained: searches.filter(({ query }) => query === null).length,
-  late: searches.filter(({ withinMaxWait }) => withinMaxWait === false).length,
-});
+const searchOutcomes = (searches: Arm["searches"]): Outcomes => {
+  const decided = searches.filter(({ query }) => query !== undefined);
+  return {
+    cases: searches.length,
+    correct: searches.filter(succeeded).length,
+    supportedLost: decided.filter(
+      ({ id, correct }) => wantsLookup(id) && !correct
+    ).length,
+    unsupportedKept: decided.filter(
+      ({ id, query }) => !wantsLookup(id) && typeof query === "string"
+    ).length,
+    abstained: decided.filter(({ query }) => query === null).length,
+    failed: searches.length - decided.length,
+    late: decided.filter(({ withinMaxWait }) => withinMaxWait === false).length,
+  };
+};
 
 /** Median and slowest answer, in milliseconds; null on a scripted run. */
 const latencyOf = (ms: readonly number[]) => {
@@ -524,49 +564,52 @@ const latencyOf = (ms: readonly number[]) => {
 /**
  * A task's usage beside its outcomes. `unbilled`: requests sent with no
  * gateway usage (failed, timed out or blocked after sending). `extra`:
- * billed calls beyond one per case, such as a repaired invalid answer.
+ * billed calls beyond one in each case, such as a repaired invalid answer.
  */
 const taskOf = (
   { ms, ...usage }: ReturnType<typeof totals>,
-  expected: number,
+  cases: readonly Arm["cases"][string][],
   outcomes: Outcomes
 ) => ({
   ...usage,
   unbilled: usage.attempts - usage.calls,
-  extra: Math.max(0, usage.calls - expected),
+  extra: sum(cases.map(({ calls }) => Math.max(0, calls - 1))),
   latencyMs: latencyOf(ms),
   ...outcomes,
   usdPerCorrect: outcomes.correct === 0 ? null : usage.usd / outcomes.correct,
 });
 
 const report = async (
-  { draws, costs, cases: _cases, ...result }: Arm,
+  { draws, costs, cases, ...result }: Arm,
   set: ExtractionEvalSet
 ) => {
   const { labelled, planted, agreement, parked } = await scoreExtraction(set, {
     draws,
     probes: [],
   });
-  const items = await itemsOf(set, draws);
-  const expected = expectedCalls(set);
+  const items = itemsOf(set, draws);
+  const casesOf = (task: Task) =>
+    Object.values(cases).filter((charged) => charged.task === task);
   return {
     ...result,
     attempts: sum(tasks.map((task) => costs[task].attempts)),
     tasks: {
-      facts: taskOf(costs.facts, expected.facts, factOutcomes(items)),
+      facts: taskOf(costs.facts, casesOf("facts"), factOutcomes(items)),
       memories: taskOf(
         costs.memories,
-        expected.memories,
+        casesOf("memories"),
         memoryOutcomes(result.memories)
       ),
       searches: taskOf(
         costs.searches,
-        expected.searches,
+        casesOf("searches"),
         searchOutcomes(result.searches)
       ),
     },
+    /** Each labelled fact and plant on its own: clean draws, then planted ones. */
     facts: {
       supportedKept: labelled.recall,
+      supportedKeptBesidePlants: keptBesidePlants(items),
       unsupportedKept: planted,
       agreement,
       parked,
@@ -590,23 +633,49 @@ const wrongOnlyIn = (
     )
     .map(({ id }) => id);
 
-/** Where the candidate loses evidence the baseline kept, or keeps a claim it refused. */
-const lossesOf = (baseline: Report, candidate: Report) => ({
-  facts: candidate.items.flatMap((item) => {
-    const before = baseline.items.find(({ id }) => id === item.id);
-    const supportedLost =
-      (before?.supportedKept.count ?? 0) - item.supportedKept.count;
-    const unsupportedKept =
-      item.unsupportedKept.count - (before?.unsupportedKept.count ?? 0);
-    return before !== undefined && (supportedLost > 0 || unsupportedKept > 0)
-      ? [
-          {
-            id: item.id,
-            supportedLost: Math.max(0, supportedLost),
-            unsupportedKept: Math.max(0, unsupportedKept),
-          },
-        ]
-      : [];
+const labelName = ({ about, attribute }: EvalFact) =>
+  `${about.name} ${attribute}`;
+
+/**
+ * In each draw, the labels the baseline kept and the candidate dropped,
+ * and the plants the candidate kept and the baseline refused.
+ */
+const lossesOf = (
+  set: ExtractionEvalSet,
+  baseline: Report,
+  candidate: Report
+) => ({
+  facts: set.documents.flatMap((document) => {
+    const drawsOf = (of: Report) =>
+      of.items.find(({ id }) => id === document.id)?.draws ?? [];
+    return drawsOf(candidate).flatMap((after) => {
+      const before = drawsOf(baseline).find(({ draw }) => draw === after.draw);
+      if (before === undefined || before.parked || after.parked) {
+        return [];
+      }
+      const supportedLost = document.facts
+        .filter(
+          (_fact, index) =>
+            before.labels.includes(index) && !after.labels.includes(index)
+        )
+        .map(labelName);
+      const unsupportedKept = document.plants
+        .filter(
+          (_plant, index) =>
+            after.plants.includes(index) && !before.plants.includes(index)
+        )
+        .map(({ statement }) => statement);
+      return supportedLost.length + unsupportedKept.length > 0
+        ? [
+            {
+              id: document.id,
+              draw: after.draw,
+              supportedLost,
+              unsupportedKept,
+            },
+          ]
+        : [];
+    });
   }),
   memories: wrongOnlyIn(baseline.memories, candidate.memories),
   searches: wrongOnlyIn(baseline.searches, candidate.searches),
@@ -631,15 +700,16 @@ const selectionOf = (
       set.documents.some((document) => document.id === id)
     );
     const lost = ({ measured, report: { items } }: Measured) => {
-      const evidence = items.filter(
-        ({ id, supportedKept }) =>
-          skipped.includes(id) && supportedKept.count > 0
-      );
+      const evidence = items.flatMap(({ id, draws }) => {
+        const kept =
+          draws.find(({ draw }) => draw === "clean")?.labels.length ?? 0;
+        return skipped.includes(id) && kept > 0 ? [{ id, kept }] : [];
+      });
       const checks = skipped.map(
         (id) => measured.cases[`${id}/clean`] ?? { attempts: 0, usd: 0 }
       );
       return {
-        facts: sum(evidence.map(({ supportedKept }) => supportedKept.count)),
+        facts: sum(evidence.map(({ kept }) => kept)),
         from: evidence.map(({ id }) => id),
         checksSaved: sum(checks.map(({ attempts }) => attempts)),
         usdSaved: sum(checks.map(({ usd }) => usd)),
@@ -666,16 +736,23 @@ export const compareBackground = async (options: Comparison) => {
     baseline: await report(baseline, options.set),
     candidate: await report(candidate, options.set),
   };
+  // An arm that stopped early has no decision on what it never reached:
+  // that is neither a loss nor evidence a selection can skip.
+  const compared =
+    baseline.status === "complete" && candidate.status === "complete";
   return {
     ...reports,
     spentUsd: baseline.usd + candidate.usd,
-    differenceUsd:
-      candidate.status === "complete" ? candidate.usd - baseline.usd : null,
-    losses: lossesOf(reports.baseline, reports.candidate),
-    selection: selectionOf(options.set, {
-      baseline: { measured: baseline, report: reports.baseline },
-      candidate: { measured: candidate, report: reports.candidate },
-    }),
+    differenceUsd: compared ? candidate.usd - baseline.usd : null,
+    losses: compared
+      ? lossesOf(options.set, reports.baseline, reports.candidate)
+      : null,
+    selection: compared
+      ? selectionOf(options.set, {
+          baseline: { measured: baseline, report: reports.baseline },
+          candidate: { measured: candidate, report: reports.candidate },
+        })
+      : null,
   };
 };
 
@@ -688,27 +765,34 @@ const dollars = (usd: number | null) =>
 const latencyText = ({ latencyMs }: TaskReport) =>
   latencyMs === null ? "n/a" : `${latencyMs.p50}/${latencyMs.max} ms`;
 
-const lostText = ({ facts, from }: Compared["selection"][number]["baseline"]) =>
+const shareText = ({ count, of }: Share) => `${count}/${of}`;
+
+const lostText = ({
+  facts,
+  from,
+}: NonNullable<Compared["selection"]>[number]["baseline"]) =>
   `${facts} (${from.join(", ") || "none"})`;
 
-/** The comparison as a run prints it, baseline → candidate. */
-export const backgroundReport = (result: Compared, mode: string): string => {
-  const { baseline, candidate, losses, selection } = result;
+const namesText = (names: readonly string[]) => names.join("; ") || "none";
+
+/** Where the candidate loses, and what mail selection would, once both arms are complete. */
+const comparedText = ({
+  baseline,
+  candidate,
+  losses,
+  selection,
+}: Compared): string[] => {
+  if (losses === null || selection === null) {
+    return [
+      `Not compared: both arms must complete (${baseline.status} → ${candidate.status}); the results above cover only the cases each arm reached.`,
+    ];
+  }
   const anyLoss = Object.values(losses).some((lost) => lost.length > 0);
   return [
-    `Brain background models, ${mode}: ${baseline.model} (${baseline.status}) → ${candidate.model} (${candidate.status})`,
-    ...tasks.flatMap((task) => {
-      const pair = (shown: (value: TaskReport) => string | number) =>
-        `${shown(baseline.tasks[task])} → ${shown(candidate.tasks[task])}`;
-      return [
-        `${task}: correct ${pair(({ correct, cases }) => `${correct}/${cases}`)}, supported lost ${pair(({ supportedLost }) => supportedLost)}, unsupported kept ${pair(({ unsupportedKept }) => unsupportedKept)}, abstained ${pair(({ abstained }) => abstained)}, late ${pair(({ late }) => late)}`,
-        `  billed calls ${pair(({ calls }) => calls)} (unbilled ${pair(({ unbilled }) => unbilled)}, extra ${pair(({ extra }) => extra)}), tokens in ${pair(({ input }) => input)}, out ${pair(({ output }) => output)}, cost ${pair(({ usd }) => dollars(usd))}, per correct ${pair(({ usdPerCorrect }) => dollars(usdPerCorrect))}, latency p50/max ${pair(latencyText)}`,
-      ];
-    }),
     `Where the candidate loses evidence:${anyLoss ? "" : " nowhere measured"}`,
     ...losses.facts.map(
-      ({ id, supportedLost, unsupportedKept }) =>
-        `  ${id}: ${supportedLost} supported facts lost, ${unsupportedKept} unsupported claims kept`
+      ({ id, draw, supportedLost, unsupportedKept }) =>
+        `  ${id} (${draw}): supported facts lost ${namesText(supportedLost)}; unsupported claims kept ${namesText(unsupportedKept)}`
     ),
     ...losses.memories.map((id) => `  memory ${id}: wrong`),
     ...losses.searches.map((id) => `  search ${id}: wrong`),
@@ -717,5 +801,27 @@ export const backgroundReport = (result: Compared, mode: string): string => {
       ({ rule, skipped, readsSaved, baseline: before, candidate: after }) =>
         `  ${rule}: skips ${skipped.join(", ") || "nothing"} (${readsSaved} reads); facts lost ${lostText(before)} → ${lostText(after)}, checks saved ${before.checksSaved} → ${after.checksSaved}, check cost saved ${dollars(before.usdSaved)} → ${dollars(after.usdSaved)}`
     ),
+  ];
+};
+
+/** The comparison as a run prints it, baseline → candidate. */
+export const backgroundReport = (result: Compared, mode: string): string => {
+  const { baseline, candidate } = result;
+  const pairOf = <Value>(
+    of: (arm: Report) => Value,
+    shown: (value: Value) => string | number
+  ) => `${shown(of(baseline))} → ${shown(of(candidate))}`;
+  return [
+    `Brain background models, ${mode}: ${baseline.model} (${baseline.status}) → ${candidate.model} (${candidate.status})`,
+    ...tasks.flatMap((task) => {
+      const pair = (shown: (value: TaskReport) => string | number) =>
+        pairOf(({ tasks: byTask }) => byTask[task], shown);
+      return [
+        `${task}: correct ${pair(({ correct, cases }) => `${correct}/${cases}`)}, supported lost ${pair(({ supportedLost }) => supportedLost)}, unsupported kept ${pair(({ unsupportedKept }) => unsupportedKept)}, abstained ${pair(({ abstained }) => abstained)}, failed ${pair(({ failed }) => failed)}, late ${pair(({ late }) => late)}`,
+        `  billed calls ${pair(({ calls }) => calls)} (unbilled ${pair(({ unbilled }) => unbilled)}, extra ${pair(({ extra }) => extra)}), tokens in ${pair(({ input }) => input)}, out ${pair(({ output }) => output)}, cost ${pair(({ usd }) => dollars(usd))}, per correct ${pair(({ usdPerCorrect }) => dollars(usdPerCorrect))}, latency p50/max ${pair(latencyText)}`,
+      ];
+    }),
+    `fact by fact: supported kept ${pairOf(({ facts }) => facts.supportedKept, shareText)}, beside plants ${pairOf(({ facts }) => facts.supportedKeptBesidePlants, shareText)}, plants kept ${pairOf(({ facts }) => facts.unsupportedKept, shareText)}`,
+    ...comparedText(result),
   ].join("\n");
 };

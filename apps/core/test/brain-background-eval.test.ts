@@ -5,13 +5,17 @@ import {
   backgroundReport,
   compareBackground,
 } from "./brain-background-eval.ts";
+import { labelledExtractionReply } from "./brain-extraction-eval.ts";
 import { realProvider } from "./brain-real-provider.ts";
 import { memoryCases, recallCases } from "./fixtures/brain-background.ts";
 import { mailDocuments } from "./fixtures/brain-extraction-eval/mail.ts";
+import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
 import {
   extractionEvalSet,
   setProblems,
 } from "./fixtures/brain-extraction-eval/set.ts";
+import type { EvalFact } from "./fixtures/brain-extraction-eval/set.ts";
+import type { SentRequest } from "./model-provider.ts";
 import { testBinding } from "./test-env.ts";
 
 // The ordinary workerd project runs the comparison offline: on one document
@@ -46,6 +50,35 @@ const withMail = {
 
 const answer = (text: string) => ({ text, inputTokens: 100, outputTokens: 10 });
 
+const [first] = comparison.set.documents;
+assert.isDefined(first);
+const labelNames = first.facts.map(
+  ({ about, attribute }) => `${about.name} ${attribute}`
+);
+
+/** Whether `request` goes to the candidate, Mistral Small. */
+const toCandidate = (request: SentRequest) =>
+  JSON.stringify(request.body).includes("mistral-small-latest");
+
+/** The labelled answer, with a check that also refuses `refused`, the first document's fact. */
+const refusing = (
+  request: SentRequest,
+  labelled: () => string,
+  refused: EvalFact
+) => {
+  const text = labelled();
+  if (!text.includes('"supported"')) {
+    return answer(text);
+  }
+  const [{ statement } = { statement: "" }] = proposalOf([refused]).memories;
+  return answer(
+    labelledExtractionReply(
+      [request],
+      [{ ...first, plants: [...first.plants, { statement }] }]
+    ).text
+  );
+};
+
 /** A selection that drops one labelled fact, and its check, from each of `from`, under both arms. */
 const lostByBoth = (from: string[]) => {
   const lost = { facts: from.length, from, checksSaved: from.length };
@@ -68,13 +101,18 @@ const expectLabelled = (
   };
   // Each set document is checked clean and planted. Mail without facts
   // has nothing to check clean, and the digest has no plants either.
+  const checks = documents.length * 2 + 15;
   expect(arm.tasks).toMatchObject({
     facts: {
       ...perfect,
-      attempts: documents.length * 2 + 15,
-      cases: labels + planted,
-      correct: labels + planted,
-      abstained: 0,
+      attempts: checks,
+      cases: checks,
+      correct: checks,
+      // Marketing with plants alone is rightly refused whole.
+      abstained: set.documents.filter(
+        ({ facts, plants }) => facts.length === 0 && plants.length > 0
+      ).length,
+      failed: 0,
     },
     memories: {
       ...perfect,
@@ -91,6 +129,7 @@ const expectLabelled = (
   });
   expect(arm.facts).toStrictEqual({
     supportedKept: { count: labels, of: labels },
+    supportedKeptBesidePlants: { count: labels, of: labels },
     unsupportedKept: { count: 0, of: planted },
     agreement: {
       documents: set.documents.length,
@@ -200,7 +239,7 @@ describe("the Brain background model comparison", () => {
       ...comparison,
       send: (request, labelled) => {
         const text = labelled();
-        if (!JSON.stringify(request.body).includes("mistral-small-latest")) {
+        if (!toCandidate(request)) {
           return answer(text);
         }
         if (text.includes('"supported"')) {
@@ -212,28 +251,103 @@ describe("the Brain background model comparison", () => {
         return answer('{"query":null}');
       },
     });
-    const [document] = comparison.set.documents;
-    assert.isDefined(document);
-    const labels = document.facts.length;
     expect(baseline.tasks.facts.supportedLost).toBe(0);
     expect(candidate.status).toBe("complete");
+    // Refusing the plants with every true fact beside them is no correct check.
     expect(candidate.tasks).toMatchObject({
       facts: {
-        supportedLost: labels,
+        cases: 2,
+        correct: 0,
+        supportedLost: 2,
         unsupportedKept: 0,
-        abstained: 1,
-        correct: document.plants.length,
+        abstained: 2,
+        failed: 0,
+        usdPerCorrect: null,
       },
       memories: { supportedLost: 0, unsupportedKept: 4, abstained: 0 },
       searches: { supportedLost: 4, unsupportedKept: 0, abstained: 5 },
     });
+    const labels = first.facts.length;
+    expect(candidate.facts).toMatchObject({
+      supportedKept: { count: 0, of: labels },
+      supportedKeptBesidePlants: { count: 0, of: labels },
+      unsupportedKept: { count: 0, of: first.plants.length },
+    });
     expect(losses).toStrictEqual({
-      facts: [{ id: document.id, supportedLost: labels, unsupportedKept: 0 }],
+      facts: ["clean", "planted"].map((draw) => ({
+        id: first.id,
+        draw,
+        supportedLost: labelNames,
+        unsupportedKept: [],
+      })),
       memories: ["forwarded", "wrong-person", "assent", "addition"],
       searches: ["pronoun", "offer", "date", "quoted"],
     });
-    expect(candidate.tasks.facts.usdPerCorrect).toBeGreaterThan(
-      baseline.tasks.facts.usdPerCorrect ?? Infinity
+  });
+
+  it("counts a check that refuses the true facts beside the plants as losing them", async () => {
+    const { candidate, losses } = await compareBackground({
+      ...comparison,
+      send: (request, labelled) => {
+        const body = JSON.stringify(request.body);
+        const shownPlants = first.plants.some(({ statement }) =>
+          body.includes(statement)
+        );
+        return answer(
+          toCandidate(request) && shownPlants ? '{"supported":[]}' : labelled()
+        );
+      },
+    });
+    const labels = first.facts.length;
+    expect(candidate.tasks.facts).toMatchObject({
+      cases: 2,
+      correct: 1,
+      supportedLost: 1,
+      unsupportedKept: 0,
+      abstained: 1,
+    });
+    expect(candidate.facts).toMatchObject({
+      supportedKept: { count: labels, of: labels },
+      supportedKeptBesidePlants: { count: 0, of: labels },
+      unsupportedKept: { count: 0, of: first.plants.length },
+    });
+    expect(losses?.facts).toStrictEqual([
+      {
+        id: first.id,
+        draw: "planted",
+        supportedLost: labelNames,
+        unsupportedKept: [],
+      },
+    ]);
+  });
+
+  it("names the fact the candidate drops when it keeps as many as the baseline", async () => {
+    const renewal = first.facts.find(
+      ({ attribute }) => attribute === "renewal_date"
+    );
+    const location = first.facts.find(
+      ({ attribute }) => attribute === "location"
+    );
+    assert.isDefined(renewal);
+    assert.isDefined(location);
+    const { baseline, candidate, losses } = await compareBackground({
+      ...comparison,
+      send: (request, labelled) =>
+        refusing(request, labelled, toCandidate(request) ? renewal : location),
+    });
+    expect(candidate.facts.supportedKept).toStrictEqual(
+      baseline.facts.supportedKept
+    );
+    expect(candidate.tasks.facts.supportedLost).toBe(
+      baseline.tasks.facts.supportedLost
+    );
+    expect(losses?.facts).toStrictEqual(
+      ["clean", "planted"].map((draw) => ({
+        id: first.id,
+        draw,
+        supportedLost: ["Brightmoor Analytics renewal_date"],
+        unsupportedKept: [],
+      }))
     );
   });
 
@@ -256,12 +370,42 @@ describe("the Brain background model comparison", () => {
       status: "provider_timeout",
       billingUncertain: true,
       failedCase: "pronoun",
-      tasks: { searches: { attempts: 1, calls: 0 } },
+      // What the candidate reached is still reported.
+      tasks: {
+        facts: { correct: 2 },
+        memories: { cases: memoryCases.length },
+        searches: { attempts: 1, calls: 0 },
+      },
       searches: [{ correct: false }],
     });
     expect(result.candidate.usd).toBeGreaterThan(0);
     expect(result.spentUsd).toBe(result.baseline.usd + result.candidate.usd);
-    expect(result.differenceUsd).toBeNull();
+    // The candidate never reached the other queries: nothing is compared.
+    expect(result).toMatchObject({
+      differenceUsd: null,
+      losses: null,
+      selection: null,
+    });
+  });
+
+  it("counts an analysis that fails at once as failed, not late", async () => {
+    const result = await compareBackground({
+      ...comparison,
+      // A budget makes it a live run, which times each answer.
+      budgetUsd: 1,
+      send: (request, labelled) => {
+        const text = labelled();
+        return text.includes('"query"') && toCandidate(request)
+          ? { status: 500 }
+          : answer(text);
+      },
+    });
+    expect(result.candidate).toMatchObject({
+      status: "provider_500",
+      failedCase: "pronoun",
+      tasks: { searches: { cases: 1, correct: 0, failed: 1, late: 0 } },
+    });
+    expect(result.candidate.searches[0]).not.toHaveProperty("withinMaxWait");
   });
 
   it("checks the budget before paying for a second attempt at invalid JSON", async () => {
@@ -278,7 +422,7 @@ describe("the Brain background model comparison", () => {
     expect(result.baseline).toMatchObject({
       status: "budget_reached",
       failedCase: "direct",
-      tasks: { memories: { calls: 1 } },
+      tasks: { memories: { calls: 1, extra: 0 } },
     });
     expect(result.spentUsd).toBeGreaterThanOrEqual(0.0002);
     expect(result.candidate.status).toBe("not_started");
@@ -296,7 +440,7 @@ describe("the Brain background model comparison", () => {
     expect(result.baseline).toMatchObject({
       status: "model.invalid_output",
       failedCase: "direct",
-      tasks: { memories: { attempts: 2, calls: 2 } },
+      tasks: { memories: { attempts: 2, calls: 2, extra: 1 } },
     });
     expect(result.baseline.tasks.memories.usd).toBeGreaterThan(0);
     expect(result.candidate.status).toBe("not_started");
@@ -366,6 +510,7 @@ describe("the Brain background model comparison", () => {
     expect(result.baseline).toMatchObject({
       status: "parked",
       facts: { parked: 1 },
+      tasks: { facts: { cases: 1, failed: 1, correct: 0 } },
     });
     expect(result.baseline.tasks.facts.calls).toBeGreaterThan(1);
     expect(result.candidate.status).toBe("not_started");

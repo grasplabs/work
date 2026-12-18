@@ -319,8 +319,9 @@ export const latestRequest = (
 /** The read proposes every labelled fact. The check refuses every plant. */
 export const labelledExtractionReply = (
   requests: readonly SentRequest[],
-  documents: readonly (Pick<EvalDocument, "text" | "facts"> &
-    Partial<Pick<EvalDocument, "plants">>)[] = texts
+  documents: readonly (Pick<EvalDocument, "text" | "facts"> & {
+    plants?: readonly Pick<EvalPlant, "statement">[];
+  })[] = texts
 ) => {
   const request = latestRequest(requests);
   const message = messageOf(request);
