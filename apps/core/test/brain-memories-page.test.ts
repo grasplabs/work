@@ -2,6 +2,7 @@ import {
   brainOf,
   memoriesPerAddMax,
   personalBrainOf,
+  recallLimit,
   valueMaxLength,
 } from "@grasp-os/brain-next/contract";
 import type {
@@ -1383,6 +1384,86 @@ describe("the Brain's memories, as a person reads them", () => {
         pack: { memories: [], contested: [], truncated: true },
       });
       expect(recalledTokens(tight.pack)).toBeLessThanOrEqual(tokens);
+    }
+  );
+
+  it.each(["search", "automatic"] as const)(
+    "keeps both sides of a corrected status behind newer relations and facts in %s",
+    async (mode) => {
+      const anna = await signedInApi(idp, "user");
+      const sales = await teamOf(anna.userId);
+      const { cited } = await sourceOf(sales, "Renewing");
+      const added = await remember(
+        sales,
+        { kind: "customer", names: ["Acme"] },
+        [statusFrom(cited, "Renewing")]
+      );
+      const entity = added.entities.c ?? "";
+      const memory = added.memories[0] ?? "";
+      const saved = await anna.api.brainMemories.correct({
+        wrong: { store: "shared", entity, memory },
+        right: "Churned",
+        change: crypto.randomUUID(),
+      });
+      const customer = {
+        kind: "customer" as const,
+        id: entity,
+        names: ["Acme"],
+      };
+      const contacts = Array.from({ length: recallLimit }, (_, index) => ({
+        key: `p${index}`,
+        kind: "person" as const,
+        names: [`Contact ${index}`],
+      }));
+      const fact = {
+        about: "c",
+        type: "fact",
+        speaker: { kind: "system" },
+        basis: { kind: "writer", writer: "crm" },
+      } as const;
+      await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "audience", group: `team:${sales}` },
+        entities: [{ key: "c", ...customer }, ...contacts],
+        memories: contacts.map(({ key }) => ({
+          ...fact,
+          attribute: "contact",
+          object: key,
+          statement: `Contact ${key}`,
+        })),
+      });
+      const checkStatus = async () => {
+        const { pack, fromOwn } = await recallOwnedAs(
+          env,
+          anna.userId,
+          {
+            question: "Acme’s status",
+            personal: true,
+            budget: { tokens: 4000 },
+          },
+          mode
+        );
+        expect(fromOwn).toBeTruthy();
+        expect(pack.contested).toStrictEqual([
+          {
+            about: entity,
+            attribute: "status",
+            memories: [saved?.memory, memory],
+          },
+        ]);
+      };
+      await checkStatus();
+      await remember(
+        sales,
+        customer,
+        contacts.map(({ key }) => ({
+          ...fact,
+          attribute: "requirement",
+          value: key,
+          statement: `Requires ${key}`,
+        }))
+      );
+      await checkStatus();
     }
   );
 

@@ -265,7 +265,7 @@ const memoriesOf = (
   // same fact and to any sides neither way ranked. Group before either
   // list is cut so a shared hit can never crowd out its correction.
   const links = new Map<string, string>();
-  for (const memory of entities) {
+  for (const memory of all) {
     if (memory.linkedAbout !== undefined) {
       links.set(factKey(memory), memory.linkedAbout);
     }

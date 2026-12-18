@@ -801,6 +801,34 @@ CROSS JOIN memories AS m ON m.id = asked.value
 CROSS JOIN entities AS about ON about.row = m.entity
 LEFT JOIN entities AS object ON object.row = m.object`;
 
+/** Erasure records of readable memories, in the same snapshot as the read. */
+export const restingMemoriesOf = (
+  sql: SqlStorage,
+  ids: readonly MemoryId[]
+): ErasedMemory[] =>
+  ids.length === 0
+    ? []
+    : sql
+        .exec<{
+          memory: string;
+          source: string | null;
+          writer: string | null;
+          learned_at: number;
+          speaker: string;
+          about: string;
+          object: string | null;
+        }>(restingRecordsSql, JSON.stringify([...new Set(ids)]))
+        .toArray()
+        .map((row) => ({
+          memory: row.memory,
+          source: row.source,
+          writer: row.writer,
+          learnedAt: row.learned_at,
+          speaker: speakerSchema.parse(JSON.parse(row.speaker)),
+          about: row.about,
+          object: row.object,
+        }));
+
 /**
  * What an answer rests on (contract.ts `Card.restsOn`, `restsOnWords`,
  * `restsOnMemories`): of `held`, each version of a source once, each
@@ -815,32 +843,10 @@ export const restingOn = (
   restsOnWords: MemoryId[];
   restsOnMemories: ErasedMemory[];
 } => ({
-  restsOnMemories:
-    held.length === 0
-      ? []
-      : sql
-          .exec<{
-            memory: string;
-            source: string | null;
-            writer: string | null;
-            learned_at: number;
-            speaker: string;
-            about: string;
-            object: string | null;
-          }>(
-            restingRecordsSql,
-            JSON.stringify([...new Set(held.map(({ memory }) => memory))])
-          )
-          .toArray()
-          .map((row) => ({
-            memory: row.memory,
-            source: row.source,
-            writer: row.writer,
-            learnedAt: row.learned_at,
-            speaker: speakerSchema.parse(JSON.parse(row.speaker)),
-            about: row.about,
-            object: row.object,
-          })),
+  restsOnMemories: restingMemoriesOf(
+    sql,
+    held.map(({ memory }) => memory)
+  ),
   restsOn: [
     ...new Map(
       held.flatMap(({ source, version }) =>

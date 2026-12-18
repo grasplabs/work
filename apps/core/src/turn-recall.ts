@@ -408,7 +408,7 @@ const recalled = async (
   question: string,
   started: number,
   mayRewrite: boolean
-): Promise<{ pack: RecalledPack; fromOwn: boolean }> => {
+): ReturnType<typeof startTurnRecallAs>["first"] => {
   const first = await withinTime(
     async () => await search.first,
     leftOf(started, turnRecallDeadlineMs)
@@ -433,6 +433,7 @@ const recalled = async (
     return {
       pack: mergeRecalled(first.pack, second.pack),
       fromOwn: first.fromOwn || second.fromOwn,
+      resting: [...first.resting, ...second.resting],
     };
   } catch {
     log.warn("chat.recall_second_pass_failed", {});
@@ -570,6 +571,7 @@ export const recallForTurn = async (
         await handOver(env, scope, reads, {
           pack,
           fromOwn,
+          resting: searched.resting,
           profile: ofProfile,
         }),
       leftOf(started, turnRecallDeadlineMs)

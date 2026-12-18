@@ -20,6 +20,7 @@ import { organizationId } from "../src/auth/auth.ts";
 import { captureGroupOf } from "../src/brain-next-origins.ts";
 import {
   addSource,
+  correctAs,
   eraseSource,
   forgetAs,
   mergeRecalled,
@@ -2793,6 +2794,21 @@ const mergeBudget = { tokens: 3000 };
 // its words said not found; a contested fact is shown one-sided; the
 // audit log counts what wasn't handed over.
 describe("the recall before a question hands over memories", setUpTime, () => {
+  it("distinguishes contractions from a named customer's possessive", async () => {
+    const chat = await recallingChat(says("Sent."), says("Found it."));
+    const { group } = await teamOf(chat.personId);
+    const team = word();
+    const customer = word();
+    await rememberedAbout(group, "IT", [{ statement: team }]);
+    await rememberedAbout(group, "Acme", [{ statement: customer }]);
+    await chat.ask("It’s Friday, send the weekly recap.");
+    expect(JSON.stringify(chat.provider.requests[0]?.body)).not.toContain(team);
+    await chat.ask("What's Acme’s status?");
+    const answer = JSON.stringify(chat.provider.requests.at(-1)?.body);
+    expect(answer).toContain(customer);
+    expect(answer).not.toContain(team);
+  });
+
   it("leaves incidental team memories for explicit search while keeping company and personal answers", async () => {
     const question = "Which Amsterdam weather forecast?";
     const chat = await recallingChat(
@@ -3097,6 +3113,78 @@ const recalledMemoryOf = async (
 // history; the check decides from what it reads now rather than the
 // store and memory pinned.
 describe("memories a recall handed over, read again", setUpTime, () => {
+  it("withholds a private correction after the source that named its subject is narrowed", async () => {
+    const person = await signedInWithRole(idp, "user");
+    const { readers, group } = await teamOf(person.userId);
+    const alias = word();
+    const old = word();
+    const source = await added(old, readers);
+    const { entities } = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group },
+      entities: [{ key: "c", kind: "customer", names: [alias] }],
+      memories: [
+        {
+          about: "c",
+          type: "fact",
+          statement: old,
+          speaker: { kind: "system" },
+          basis: {
+            kind: "source",
+            source: `${source.producer}:${source.id}`,
+            version: 1,
+            quote: old,
+          },
+        },
+      ],
+    });
+    // The old quote is gone. Its readable history still names the customer.
+    await addSource(env, {
+      source,
+      change: crypto.randomUUID(),
+      text: word(),
+      readers,
+    });
+    const entity = entities.c ?? "";
+    const status = word();
+    const { memories } = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group },
+      entities: [{ key: "c", id: entity, kind: "customer", names: [word()] }],
+      memories: [
+        {
+          about: "c",
+          type: "fact",
+          statement: status,
+          attribute: "status",
+          value: status,
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: "crm" },
+        },
+      ],
+    });
+    const right = word();
+    await correctAs(env, person.userId, {
+      wrong: { store: "shared", entity, memory: memories[0] ?? "" },
+      right,
+      change: crypto.randomUUID(),
+    });
+    const chat = await recalledMemoryOf(person.userId, alias, [right, status]);
+    expect(
+      chat.handed.memories.map(({ statement }) => statement)
+    ).toStrictEqual([right, status]);
+    await addSource(env, {
+      source,
+      change: crypto.randomUUID(),
+      text: word(),
+      readers: { kind: "none" },
+    });
+    await expect(chat.next()).resolves.toStrictEqual({
+      sent: [false, false],
+      withheld: true,
+    });
+  });
+
   it("withholds a memory of the person's own once it is retired or its source erased, keeps one a correction replaced, and audits how many, never which or what it said", async () => {
     const person = await signedInWithRole(idp, "user");
     /** A memory of theirs about a depot of its own, recalled by a chat. */

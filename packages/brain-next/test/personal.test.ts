@@ -353,6 +353,7 @@ const nothingFound = {
   exact: [],
   capped: [],
   meaning: [],
+  subjects: [],
   memories: { words: [], entities: [], rivals: [] },
 };
 

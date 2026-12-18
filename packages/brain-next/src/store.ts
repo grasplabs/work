@@ -440,6 +440,7 @@ const nothingFound: Finding = {
   exact: [],
   capped: [],
   meaning: [],
+  subjects: [],
   memories: { words: [], entities: [], rivals: [] },
 };
 

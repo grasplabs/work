@@ -703,6 +703,16 @@ export interface OrderedPassage extends FoundPassage {
  */
 export interface Finding {
   /**
+   * At most `recallLimit` directly named, readable subjects for a personal
+   * search, independent of the ranked hits. Keep the memory that supplied
+   * the match so a chat can recheck it even if it wasn't packed.
+   */
+  subjects: {
+    entity: EntityId;
+    linked: EntityId | null;
+    evidence: ErasedMemory;
+  }[];
+  /**
    * The passages holding the question's telling words, best first, at
    * most `recallLimit`, with how many of its telling words each holds in
    * any form, how many of its stop words, and how many telling words as
@@ -734,7 +744,8 @@ export interface Finding {
    * The memories found: by their statement's words, best first, at most
    * `recallLimit`; along the relations of the entities the question
    * names, nearest first, at most `recallLimit`; and the other current
-   * sides of each contested one found.
+   * sides of each contested one found, including possible counterparts
+   * of linked one-value facts. Only ranked hits can start a group.
    */
   memories: {
     words: FoundMemory[];

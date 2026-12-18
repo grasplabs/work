@@ -24,7 +24,13 @@ import { log } from "@grasp-os/shared/log";
 import { workspace } from "../durable-objects.ts";
 import { questionVectorMs, questionVectorOf } from "../embedder.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
-import { readableIn, readableMemoriesIn, versionKeyOf } from "./access.ts";
+import {
+  readableIn,
+  readableMemoriesIn,
+  sharedMemoryPin,
+  versionKeyOf,
+} from "./access.ts";
+import type { PinnedMemory } from "./access.ts";
 import { profileFor, sharedEntityRefOf } from "./memories.ts";
 import { memberGroupsOf, personReaderFor, readerFor } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
@@ -362,11 +368,19 @@ const sharedForTurn = async (
   }
   return {
     ...company,
+    // A name is a direct match even if none of its facts ranked. Keep
+    // the person's evidence and sides for a linked correction.
+    subjects: shared.subjects,
     meaning: meaning.filter((hit) => !restricted(hit)),
     memories: {
       words: company.memories.words.filter(common),
       entities: company.memories.entities.filter(common),
-      rivals: company.memories.rivals.filter(common),
+      rivals: [
+        ...company.memories.rivals.filter(common),
+        ...memories.rivals.filter((hit) =>
+          shared.subjects.some(({ entity }) => entity === hit.about)
+        ),
+      ],
     },
   };
 };
@@ -397,12 +411,7 @@ const findingsOf = async (
       : found;
   // Only a subject the reader actually named, as visible in this search.
   // Never send a name to the personal store or resolve a link by spelling.
-  const subjects = new Set(
-    shared.memories.entities
-      .filter(({ step, object }) => step === 0 && object === null)
-      .map(({ about }) => about)
-  );
-  const links = [...subjects].map((entity) => ({
+  const links = shared.subjects.map(({ entity }) => ({
     entity,
     identifier: sharedEntityRefOf(entity),
   }));
@@ -478,6 +487,34 @@ const packedAs = async (
   };
 };
 
+/** A linked correction can depend on a name supplied by an older
+ * memory, even when the answer only cites the current fact. */
+const linkPins = (
+  [shared, own]: Findings,
+  pack: RecalledPack
+): PinnedMemory[] => {
+  if (!own) {
+    return [];
+  }
+  const handed = new Set(pack.memories.map(({ memory }) => memory));
+  const personal = new Set(
+    pack.memories
+      .filter(({ store }) => store === "own")
+      .map(({ about }) => about)
+  );
+  const linkedSubjects = new Set(
+    own.subjects
+      .filter(({ entity }) => personal.has(entity))
+      .map(({ linked }) => linked)
+  );
+  return shared.subjects
+    .filter(
+      ({ entity, evidence }) =>
+        linkedSubjects.has(entity) && !handed.has(evidence.memory)
+    )
+    .map(({ evidence }) => sharedMemoryPin(evidence));
+};
+
 const withOwnership = ({
   pack,
   request,
@@ -486,6 +523,7 @@ const withOwnership = ({
 }: Awaited<ReturnType<typeof packedAs>>) => ({
   pack,
   fromOwn: differsByOwn(request, findings, packed),
+  resting: linkPins(findings, pack),
 });
 
 /**
@@ -545,8 +583,11 @@ export const recallOwnedAs = async (
   personId: string,
   recall: Recall,
   mode: "automatic" | "search" = "search"
-): Promise<{ pack: RecalledPack; fromOwn: boolean }> =>
-  withOwnership(await packedAs(env, personId, recall, { mode }));
+): Promise<{
+  pack: RecalledPack;
+  fromOwn: boolean;
+  resting: PinnedMemory[];
+}> => withOwnership(await packedAs(env, personId, recall, { mode }));
 
 /**
  * A pack of what the member `personId` may read for `question`, as core
