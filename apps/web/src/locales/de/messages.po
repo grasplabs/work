@@ -18,6 +18,11 @@ msgctxt "a step of a run"
 msgid ", it failed here"
 msgstr ", hier ist er fehlgeschlagen"
 
+#: src/home/home-mail-body.tsx
+#: src/home/home-mail-envelope.tsx
+msgid "“{address}” isn't a full address yet."
+msgstr "„{address}“ ist noch keine vollständige Adresse."
+
 #: src/brain/memory-document.tsx
 #: src/inbox/conflict-detail.tsx
 msgid "“{quote}”"
@@ -186,6 +191,14 @@ msgstr "{added, plural, =0 {Keine Zeilen hinzugefügt} one {# Zeile hinzugefügt
 #: src/frame/ui-words.tsx
 msgid "{added} added"
 msgstr "{added} hinzugefügt"
+
+#: src/home/home-mail-envelope.tsx
+msgid "{address} is already in {other}."
+msgstr "{address} steht bereits in {other}."
+
+#: src/home/home-mail-body.tsx
+msgid "{address} is on two lines. Remove it from one."
+msgstr "{address} steht in zwei Zeilen. Entfernen Sie die Adresse aus einer davon."
 
 #: src/activity/audit-entry.ts
 msgid "{agent} for {person}"
@@ -453,6 +466,10 @@ msgstr "{count, plural, one {# Zustellung in den letzten sieben Tagen abgelehnt:
 msgid "{count, plural, one {# delivery told to try again in the last seven days: a workflow it starts or a run waiting for it couldn't take it then.} other {# deliveries told to try again in the last seven days: a workflow they start or a run waiting for them couldn't take them then.}}"
 msgstr "{count, plural, one {# Zustellung in den letzten sieben Tagen zum erneuten Versuch aufgefordert: Ein Workflow, den sie startet, oder eine Ausführung, die auf sie wartet, konnte sie gerade nicht annehmen.} other {# Zustellungen in den letzten sieben Tagen zum erneuten Versuch aufgefordert: Ein Workflow, den sie starten, oder eine Ausführung, die auf sie wartet, konnte sie gerade nicht annehmen.}}"
 
+#: src/home/home-mail-words.ts
+msgid "{count, plural, one {# dismissed} other {# dismissed}}"
+msgstr "{count, plural, one {# verworfen} other {# verworfen}}"
+
 #: src/workflows/listed-count.tsx
 msgid "{count, plural, one {# entry} other {# entries}}"
 msgstr "{count, plural, one {# Eintrag} other {# Einträge}}"
@@ -485,6 +502,14 @@ msgstr "{count, plural, one {# Eintrag} other {# Einträge}}"
 msgid "{count, plural, one {# later} other {# later}}"
 msgstr "{count, plural, one {# für später} other {# für später}}"
 
+#: src/home/home-mail-words.ts
+msgid "{count, plural, one {# left out} other {# left out}}"
+msgstr "{count, plural, one {# ausgeblendet} other {# ausgeblendet}}"
+
+#: src/home/home-mail-words.ts
+msgid "{count, plural, one {# marked done} other {# marked done}}"
+msgstr "{count, plural, one {# erledigt} other {# erledigt}}"
+
 #: src/brain/memory-words.tsx
 msgid "{count, plural, one {# memory} other {# memories}}"
 msgstr "{count, plural, one {# Erinnerung} other {# Erinnerungen}}"
@@ -508,6 +533,10 @@ msgstr "{count, plural, one {# neue Nachricht} other {# neue Nachrichten}}"
 #: src/brain/brain-home.tsx
 msgid "{count, plural, one {# note} other {# notes}}"
 msgstr "{count, plural, one {# Notiz} other {# Notizen}}"
+
+#: src/home/home-mail-envelope.tsx
+msgid "{count, plural, one {# of these isn't a full address yet.} other {# of these aren't full addresses yet.}}"
+msgstr "{count, plural, one {# davon ist noch keine vollständige Adresse.} other {# davon sind noch keine vollständigen Adressen.}}"
 
 #: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {# other file} other {# other files}}"
@@ -578,6 +607,18 @@ msgstr "{count, plural, one {# Regel} other {# Regeln}}"
 #: src/workflows/workflow-section.tsx
 msgid "{count, plural, one {# run} other {# runs}}"
 msgstr "{count, plural, one {# Ausführung} other {# Ausführungen}}"
+
+#: src/home/home-mail-words.ts
+msgid "{count, plural, one {# sending} other {# sending}}"
+msgstr "{count, plural, one {# wird gesendet} other {# werden gesendet}}"
+
+#: src/home/home-mail-words.ts
+msgid "{count, plural, one {# sent} other {# sent}}"
+msgstr "{count, plural, one {# gesendet} other {# gesendet}}"
+
+#: src/home/home-mail-words.ts
+msgid "{count, plural, one {# snoozed} other {# snoozed}}"
+msgstr "{count, plural, one {# zurückgestellt} other {# zurückgestellt}}"
 
 #: src/workflows/step-inspector.tsx
 msgid "{count, plural, one {# step} other {# steps}}"
@@ -655,10 +696,6 @@ msgstr "{count, plural, one {# Ereignis einer Verbindung verworfen, die getrennt
 msgid "{count, plural, one {Fine-tune # action} other {Fine-tune # actions}}"
 msgstr "{count, plural, one {# Aktion einzeln einstellen} other {# Aktionen einzeln einstellen}}"
 
-#: src/brain/skill-doc-dialog.tsx
-msgid "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
-msgstr "{count, plural, one {Aus Ihrer letzten Ausführung von {workflow}, Version {version}, die am {ended} erfolgreich war.} other {Aus Ihren letzten # Ausführungen von {workflow}, Version {version}, die alle erfolgreich waren, die letzte am {ended}.}}"
-
 #: src/activity/audit-words.ts
 msgid "{count, plural, one {Gave up handing # event to waiting runs a day after it came} other {Gave up handing # events to waiting runs a day after they came}}"
 msgstr "{count, plural, one {Übergabe von # Ereignis an wartende Läufe einen Tag nach seinem Eintreffen aufgegeben} other {Übergabe von # Ereignissen an wartende Läufe einen Tag nach ihrem Eintreffen aufgegeben}}"
@@ -691,10 +728,6 @@ msgstr "{count, plural, one {Liest {first}, {second} und # weitere} other {Liest
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, one {Reading # piece of work} other {Reading # pieces of work}}"
 msgstr "{count, plural, one {Lese # Tätigkeit} other {Lese # Tätigkeiten}}"
-
-#: src/home/home-mail-stack.ts
-msgid "{count, plural, one {Review # draft} other {Review # drafts}}"
-msgstr "{count, plural, one {# Entwurf prüfen} other {# Entwürfe prüfen}}"
 
 #: src/workflows/step-inspector.tsx
 msgid "{count, plural, one {Saving leaves {readers} broken until it's changed.} other {Saving leaves {readers} broken until they're changed.}}"
@@ -744,6 +777,10 @@ msgstr "{count, plural, one {# Datei wird geschrieben} other {# Dateien werden g
 msgid "{count, plural, one {Wrote # file} other {Wrote # files}}"
 msgstr "{count, plural, one {# Datei geschrieben} other {# Dateien geschrieben}}"
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "{count, plural, one {You completed a run of {workflow}, version {version}, on {ended}.} other {You completed # runs of {workflow}, version {version}. The last of these finished on {ended}.}}"
+msgstr "{count, plural, one {Sie haben am {ended} eine Ausführung von {workflow}, Version {version}, abgeschlossen.} other {Sie haben # Ausführungen von {workflow}, Version {version}, abgeschlossen. Die letzte davon endete am {ended}.}}"
+
 #: src/brain/thinking/use-thinking.ts
 msgid "{count, plural, other {# not counted yet}}"
 msgstr "{count, plural, other {# noch nicht gezählt}}"
@@ -751,6 +788,10 @@ msgstr "{count, plural, other {# noch nicht gezählt}}"
 #: src/frame/ui-words.tsx
 msgid "{count} of {total} chosen"
 msgstr "{count} von {total} ausgewählt"
+
+#: src/home/home-mail-words.ts
+msgid "{count} of {total} sent"
+msgstr "{count} von {total} gesendet"
 
 #: src/settings/team-members-dialog.tsx
 msgid "{current} couldn't be saved. Try again."
@@ -1063,6 +1104,10 @@ msgstr "{leadsTalked} von {leads}"
 msgid "{leadsWaiting, plural, =0 {Every lead has talked} one {# still to talk} other {# still to talk}}"
 msgstr "{leadsWaiting, plural, =0 {Jede Teamleitung hat gesprochen} one {# muss noch sprechen} other {# müssen noch sprechen}}"
 
+#: src/home/home-list.tsx
+msgid "{left, plural, one {# left} other {# left}}"
+msgstr "{left, plural, one {Noch #} other {Noch #}}"
+
 #: src/workflows/workflow-settings.tsx
 msgid "{liveLabel} is live"
 msgstr "{liveLabel} ist live"
@@ -1126,10 +1171,6 @@ msgstr "{memories, plural, one {Diese Version hat # Erinnerung hinzugefügt.} ot
 #: src/brain/learned-section.tsx
 msgid "{memories, plural, one {This version replaced # memory from an earlier version.} other {This version replaced # memories from earlier versions.}}"
 msgstr "{memories, plural, one {Diese Version hat # Erinnerung aus einer früheren Version ersetzt.} other {Diese Version hat # Erinnerungen aus früheren Versionen ersetzt.}}"
-
-#: src/home/home-mail-details.tsx
-msgid "{messageCount, plural, one {# message} other {# messages}}"
-msgstr "{messageCount, plural, one {# Nachricht} other {# Nachrichten}}"
 
 #: src/frame/ui-words.tsx
 msgid "{minutes, plural, one {# minute} other {# minutes}}"
@@ -1440,8 +1481,8 @@ msgid "{number}. {system}: {step}"
 msgstr "{number}. {system}: {step}"
 
 #: src/brain/opportunity-drafts.ts
-msgid "{number}. {system}: {step} (copied from another system)"
-msgstr "{number}. {system}: {step} (aus einem anderen System übertragen)"
+msgid "{number}. {system}: {step} (action in another system may have side effects)"
+msgstr "{number}. {system}: {step} (Aktion in einem anderen System kann Nebenwirkungen haben)"
 
 #: src/workflows/workflow-settings.tsx
 msgid "{on, plural, one {# trigger on} other {# triggers on}}"
@@ -1466,6 +1507,10 @@ msgstr "{open, plural, one {Eine Sache wartet auf Sie.} other {# Sachen warten a
 #: src/agents/tabs.tsx
 msgid "{organizationCount, plural, one {Organization, # agent} other {Organization, # agents}}"
 msgstr "{organizationCount, plural, one {Organisation, # Agent} other {Organisation, # Agenten}}"
+
+#: src/home/home-mail-words.ts
+msgid "{others, plural, one {{name} and # more} other {{name} and # more}}"
+msgstr "{others, plural, one {{name} und # weitere Person} other {{name} und # weitere}}"
 
 #: src/onboarding/plan-story.tsx
 msgid "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
@@ -1867,10 +1912,6 @@ msgstr "{title} auf {connection}"
 msgid "{title}: Show the sections"
 msgstr "{title}: Abschnitte zeigen"
 
-#: src/home/home-draft-bundle.tsx
-msgid "{to} +{others}"
-msgstr "{to} +{others}"
-
 #: src/brain/interviews.tsx
 msgid "{toSend, plural, one {# link to send} other {# links to send}}"
 msgstr "{toSend, plural, one {# Link zu senden} other {# Links zu senden}}"
@@ -1887,13 +1928,45 @@ msgstr "{total, plural, one {{runs} Lauf in den letzten {days} Tagen · {failed}
 msgid "{total, plural, one {{runs} run in the last {days} days} other {{runs} runs in the last {days} days}}"
 msgstr "{total, plural, one {{runs} Lauf in den letzten {days} Tagen} other {{runs} Läufe in den letzten {days} Tagen}}"
 
+#: src/home/home-mail-words.ts
+msgid "{total, plural, one {# draft dismissed} other {# drafts dismissed}}"
+msgstr "{total, plural, one {# Entwurf verworfen} other {# Entwürfe verworfen}}"
+
+#: src/home/home-mail-words.ts
+msgid "{total, plural, one {# draft left out} other {# drafts left out}}"
+msgstr "{total, plural, one {# Entwurf ausgeblendet} other {# Entwürfe ausgeblendet}}"
+
+#: src/home/home-mail-words.ts
+msgid "{total, plural, one {# draft marked done} other {All # drafts marked done}}"
+msgstr "{total, plural, one {# Entwurf erledigt} other {Alle # Entwürfe erledigt}}"
+
+#: src/home/home-mail-words.ts
+msgid "{total, plural, one {# draft ready} other {# drafts ready}}"
+msgstr "{total, plural, one {# Entwurf bereit} other {# Entwürfe bereit}}"
+
+#: src/home/home-mail-words.ts
+msgid "{total, plural, one {# draft sent} other {All # drafts sent}}"
+msgstr "{total, plural, one {# Entwurf gesendet} other {Alle # Entwürfe gesendet}}"
+
+#: src/home/home-mail-words.ts
+msgid "{total, plural, one {# draft snoozed} other {# drafts snoozed}}"
+msgstr "{total, plural, one {# Entwurf zurückgestellt} other {# Entwürfe zurückgestellt}}"
+
 #: src/brain/interviews.tsx
 msgid "{total, plural, one {# interview finished so far.} other {# interviews finished so far.}}"
 msgstr "{total, plural, one {Bisher # Interview abgeschlossen.} other {Bisher # Interviews abgeschlossen.}}"
 
+#: src/home/home-mail-stack.ts
+msgid "{total, plural, one {Created # draft for you} other {Created # drafts for you}}"
+msgstr "{total, plural, one {# Entwurf für Sie erstellt} other {# Entwürfe für Sie erstellt}}"
+
 #: src/frame/ui-words.tsx
 msgid "{total, plural, one {Ran # test} other {Ran # tests}}"
 msgstr "{total, plural, one {# Test ausgeführt} other {# Tests ausgeführt}}"
+
+#: src/home/home-mail-words.ts
+msgid "{total, plural, one {Sending # draft} other {Sending # drafts}}"
+msgstr "{total, plural, one {# Entwurf wird gesendet} other {# Entwürfe werden gesendet}}"
 
 #: ../research/client/results.tsx
 msgid "{total, plural, one {The interviewer found {found} of # fact.} other {The interviewer found {found} of # facts.}}"
@@ -1960,6 +2033,10 @@ msgstr "{waiting, plural, one {# Person ist neu auf Ihrer Liste. Der Link geht r
 #: src/brain/interviews.tsx
 msgid "{waiting, plural, one {# person waits for you to confirm the organization before their link can go out.} other {# people wait for you to confirm the organization before their links can go out.}}"
 msgstr "{waiting, plural, one {# Person wartet darauf, dass Sie die Organisation bestätigen, bevor der Link hinausgehen kann.} other {# Personen warten darauf, dass Sie die Organisation bestätigen, bevor ihre Links hinausgehen können.}}"
+
+#: src/home/home-mail-words.ts
+msgid "{waiting, plural, one {# remaining} other {# remaining}}"
+msgstr "{waiting, plural, one {# offen} other {# offen}}"
 
 #: src/frame/app-sidebar.tsx
 msgid "{waiting, plural, one {# thing waiting} other {# things waiting}}"
@@ -2319,6 +2396,14 @@ msgstr "Ein Datensatz einer anderen Tabelle"
 msgid "A reminder goes only on the days the interviews run."
 msgstr "Eine Erinnerung geht nur an den Tagen hinaus, an denen die Interviews laufen."
 
+#: src/home/home-mail-envelope.tsx
+msgid "A reply only reaches people already in this conversation."
+msgstr "Eine Antwort erreicht nur Personen, die bereits an dieser Unterhaltung teilnehmen."
+
+#: src/error-words.ts
+msgid "A reply with files also goes to whoever wrote to you. Add them to To, or remove the files."
+msgstr "Eine Antwort mit Dateien geht auch an die Person, die Ihnen geschrieben hat. Nehmen Sie sie in „An“ auf oder entfernen Sie die Dateien."
+
 #: src/activity/audit-log.tsx
 msgid "A row per event: when, what, who for whom, what it was about, and its place and hash in the chain."
 msgstr "Eine Zeile pro Ereignis: wann, was, wer für wen, worum es ging, und seine Stelle und sein Hash in der Kette."
@@ -2602,6 +2687,10 @@ msgstr "Auf den Bericht des Brain reagiert"
 #: src/workflows/step-inspector.tsx
 msgid "Action"
 msgstr "Aktion"
+
+#: src/brain/opportunities-page.tsx
+msgid "Action in another system may have side effects"
+msgstr "Aktion in einem anderen System kann Nebenwirkungen haben"
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
@@ -2895,6 +2984,7 @@ msgstr "Füge der App realistische Testdaten hinzu, ein paar Datensätze für je
 
 #: src/chat/call-head.tsx
 #: src/chat/draft-people.tsx
+#: src/home/home-mail-envelope.tsx
 msgid "Add recipient"
 msgstr "Empfänger hinzufügen"
 
@@ -2905,6 +2995,10 @@ msgstr "Suche hinzufügen"
 #: src/brain/skill-doc-dialog.tsx
 msgid "Add skill"
 msgstr "Skill hinzufügen"
+
+#: src/home/home-mail-body.tsx
+msgid "Add someone to send it to first."
+msgstr "Fügen Sie zuerst jemanden hinzu, an den die Antwort geht."
 
 #: src/brain/memory-document.tsx
 msgid "Add something to remember"
@@ -2951,6 +3045,10 @@ msgstr "Fügen Sie den Server nur hinzu, wenn Sie sie dieser Adresse anvertrauen
 msgid "Add the trigger"
 msgstr "Auslöser hinzufügen"
 
+#: src/home/home-mail-envelope.tsx
+msgid "Add to {name}"
+msgstr "Zu {name} hinzufügen"
+
 #: src/chat/ask-offer.tsx
 msgid "Add to draft: {name}"
 msgstr "Zum Entwurf hinzufügen: {name}"
@@ -2975,6 +3073,10 @@ msgstr "Wer antwortet hinzufügen"
 #: src/onboarding/leads-step.tsx
 msgid "Add who should be interviewed, by email or with a staff list. Mark each team’s lead: leads are interviewed first."
 msgstr "Fügen Sie hinzu, wer interviewt werden soll, per E-Mail oder mit einer Mitarbeiterliste. Markieren Sie die Leitung jedes Teams: Leitungen werden zuerst interviewt."
+
+#: src/home/home-mail-compose.tsx
+msgid "Add your signature"
+msgstr "Ihre Signatur hinzufügen"
 
 #: src/error-words.ts
 msgid "Add your teams and people first."
@@ -3123,7 +3225,7 @@ msgstr "Fügt die Tabelle {table} hinzu."
 msgid "Adds to the people I have."
 msgstr "Kommt zu den Personen hinzu, die ich schon habe."
 
-#: src/home/home-mail-body.tsx
+#: src/home/home-mail-actions.tsx
 msgid "Adjust in chat"
 msgstr "Im Chat anpassen"
 
@@ -3424,7 +3526,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Also called"
 msgstr "Auch genannt"
 
-#: src/home/home-mail-body.tsx
+#: src/home/home-mail-parts.tsx
 msgid "Also covers {related}"
 msgstr "Gilt auch für {related}"
 
@@ -3781,7 +3883,7 @@ msgstr "Antworte so, wie {name} es tun würde, in deinen eigenen Worten. Das Int
 msgid "Answer as {name} would, in your own words. You can read this again during the interview."
 msgstr "Antworte so, wie {name} es tun würde, in deinen eigenen Worten. Du kannst das während des Interviews noch einmal lesen."
 
-#: src/home/home-card-tools.tsx
+#: src/home/home-mail-body.tsx
 msgid "Answer in chat"
 msgstr "Im Chat antworten"
 
@@ -4713,13 +4815,17 @@ msgstr "Zurück"
 msgid "Back 10 seconds"
 msgstr "10 Sekunden zurück"
 
-#: src/home/home-card-head.tsx
-#: src/home/home-list-foot.tsx
-msgid "Back at {back}"
-msgstr "Zurück am {back}"
+#: src/home/home-mail-words.ts
+msgid "Back at {time}"
+msgstr "Zurück um {time}"
+
+#: src/home/home-mail-words.ts
+msgid "Back on {date}"
+msgstr "Zurück am {date}"
 
 #: src/home/home-card.tsx
 #: src/home/home-departed.ts
+#: src/home/home-page.tsx
 msgid "Back on Home: {title}"
 msgstr "Wieder auf Home: {title}"
 
@@ -4749,6 +4855,10 @@ msgstr "Zurück zu den Quellen"
 msgid "Back to the interview"
 msgstr "Zurück zum Interview"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Back to the options"
+msgstr "Zurück zu den Optionen"
+
 #: src/workflows/workflow-menu.tsx
 msgid "Back to workflow"
 msgstr "Zurück zum Workflow"
@@ -4775,8 +4885,8 @@ msgid "Bars"
 msgstr "Balken"
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
+#: src/home/home-mail-envelope.tsx
 msgctxt "an email's field"
 msgid "Bcc"
 msgstr "Bcc"
@@ -5359,8 +5469,8 @@ msgid "Caution"
 msgstr "Vorsicht"
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
+#: src/home/home-mail-envelope.tsx
 msgctxt "an email's field"
 msgid "Cc"
 msgstr "Cc"
@@ -5888,6 +5998,10 @@ msgstr "Anweisungen prüfen."
 msgid "Check uptime, incidents, and response times"
 msgstr "Verfügbarkeit, Störungen und Antwortzeiten prüfen"
 
+#: src/error-words.ts
+msgid "Check who your reply goes to: at least one in To, each a full address, each once."
+msgstr "Prüfen Sie, an wen Ihre Antwort geht: mindestens eine Adresse in „An“, jede vollständig und nur einmal."
+
 #: ../research/client/enroll.tsx
 msgid "Check your email address and the fields above, then try again."
 msgstr "Prüfe deine E-Mail-Adresse und die Felder oben und versuch es dann erneut."
@@ -5895,6 +6009,10 @@ msgstr "Prüfe deine E-Mail-Adresse und die Felder oben und versuch es dann erne
 #: ../research/client/enroll.tsx
 msgid "Check your inbox"
 msgstr "Sieh in dein Postfach"
+
+#: src/error-words.ts
+msgid "Check your reply and rewrite instructions, then try again."
+msgstr "Prüfe deine Antwort und die Anweisung zum Umformulieren und versuche es erneut."
 
 #: src/interview/sound-check.tsx
 msgid "Check your sound"
@@ -6284,6 +6402,10 @@ msgstr "Aktivität schließen"
 msgid "Close it"
 msgstr "Schließen"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Close rewrite"
+msgstr "Umformulieren schließen"
+
 #: src/brain/gap-actions.tsx
 msgid "Close this question without an answer?"
 msgstr "Diese Frage ohne Antwort schließen?"
@@ -6338,6 +6460,7 @@ msgid "Code of {file}"
 msgstr "Code von {file}"
 
 #: src/apps/app-code.tsx
+#: src/home/home-draft-bundle.tsx
 msgid "Collapse all"
 msgstr "Alle einklappen"
 
@@ -6995,9 +7118,9 @@ msgstr "Aus einem verbundenen System kopiert"
 msgid "Copied from a connected system, version {version}"
 msgstr "Aus einem verbundenen System kopiert, Version {version}"
 
-#: src/brain/opportunities-page.tsx
-msgid "Copied from another system"
-msgstr "Aus einem anderen System übertragen"
+#: src/home/home-mail-body.tsx
+msgid "Copied without your signature. It couldn't be read."
+msgstr "Ohne Ihre Signatur kopiert. Sie konnte nicht gelesen werden."
 
 #: src/onboarding/team-step.tsx
 msgid "Copied. Send it from your own email."
@@ -7589,7 +7712,7 @@ msgstr "Entscheidung nicht gefunden"
 #: src/agents/agent-share.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/secret-request-card.tsx
-#: src/home/home-mail-body.tsx
+#: src/home/home-mail-compose.tsx
 #: src/home/home-yes-no.tsx
 msgid "Decline"
 msgstr "Ablehnen"
@@ -7892,6 +8015,10 @@ msgstr "Pakete abgelehnt"
 msgid "Dependencies"
 msgstr "Abhängigkeiten"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Describe how to rewrite this…"
+msgstr "Beschreibe, wie der Text klingen soll…"
+
 #: src/apps/app-start.tsx
 msgid "Describe the App"
 msgstr "Beschreiben Sie die App"
@@ -7913,10 +8040,6 @@ msgstr "Beschreibe deine App im Chat."
 #: src/brain/opportunities-page.tsx
 msgid "Described and seen"
 msgstr "Beschrieben und beobachtet"
-
-#: src/brain/opportunities-page.tsx
-msgid "Described in the team's interviews, and seen in its activity."
-msgstr "In den Interviews des Teams beschrieben und in seiner Aktivität gesehen."
 
 #: src/brain/opportunities-page.tsx
 msgid "Described in the team's interviews."
@@ -8236,11 +8359,15 @@ msgid "Disconnecting… Your microphone may still be on. Wait before speaking."
 msgstr "Verbindung wird getrennt… Dein Mikrofon ist möglicherweise noch an. Warte bitte mit dem Sprechen."
 
 #: src/agents/agents-off.tsx
-#: src/home/home-card-tools.tsx
 #: src/home/home-connect-more.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Dismiss"
 msgstr "Schließen"
+
+#: src/home/home-mail-actions.tsx
+msgctxt "a mail that needs nothing"
+msgid "Dismiss"
+msgstr "Verwerfen"
 
 #: src/brain/skill-doc-dialog.tsx
 msgctxt "a skill proposed to you"
@@ -8253,6 +8380,15 @@ msgctxt "close a notice"
 msgid "Dismiss"
 msgstr "Schließen"
 
+#: src/home/home-mail-actions.tsx
+msgid "Dismiss: it needs nothing from you"
+msgstr "Verwerfen: Sie müssen nichts tun"
+
+#: src/home/home-list.tsx
+#: src/home/home-mail-words.ts
+msgid "Dismissed"
+msgstr "Verworfen"
+
 #: src/activity/audit-words.ts
 msgid "Dismissed a knowledge signal"
 msgstr "Ein Wissenssignal verworfen"
@@ -8260,6 +8396,10 @@ msgstr "Ein Wissenssignal verworfen"
 #: src/activity/audit-words.ts
 msgid "Dismissed an opportunity"
 msgstr "Eine Chance verworfen"
+
+#: src/home/home-card.tsx
+msgid "Dismissed: {title}"
+msgstr "Verworfen: {title}"
 
 #: ../research/client/words.ts
 msgid "Distracted"
@@ -8345,7 +8485,7 @@ msgstr "Nicht wiederholen"
 msgid "Don't show me"
 msgstr "Nicht anzeigen"
 
-#: src/home/home-mail-body.tsx
+#: src/home/home-mail-actions.tsx
 msgid "Don't show similar"
 msgstr "Ähnliche nicht zeigen"
 
@@ -8616,6 +8756,10 @@ msgstr "Entwerfen: „{title}“"
 msgid "Drafting for {topic}"
 msgstr "Schreibt einen Entwurf für {topic}"
 
+#: src/home/home-draft-bundle.tsx
+msgid "Drafts"
+msgstr "Entwürfe"
+
 #: src/agents/new-agent-steps.tsx
 msgid "Drafts and events, once confirmed"
 msgstr "Entwürfe und Termine, nach Bestätigung"
@@ -8796,7 +8940,6 @@ msgstr "Frühere Nachrichten wurden nicht geladen. Erneut versuchen"
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
-#: src/home/home-mail-body.tsx
 msgid "Edit"
 msgstr "Bearbeiten"
 
@@ -8809,6 +8952,10 @@ msgstr "Ändern"
 msgctxt "edit a value in place"
 msgid "Edit"
 msgstr "Bearbeiten"
+
+#: src/home/home-mail-envelope.tsx
+msgid "Edit {address}"
+msgstr "{address} bearbeiten"
 
 #: src/frame/ui-words.tsx
 msgid "Edit {cell}"
@@ -9651,6 +9798,7 @@ msgid "Existing App"
 msgstr "Bestehende App"
 
 #: src/apps/app-code.tsx
+#: src/home/home-draft-bundle.tsx
 msgid "Expand all"
 msgstr "Alle ausklappen"
 
@@ -9690,6 +9838,14 @@ msgstr "Läuft morgen um {time} ab"
 #: src/connections/descriptions.ts
 msgid "Explore customer feedback from every channel"
 msgstr "Kundenfeedback aus allen Kanälen auswerten"
+
+#: src/brain/opportunities-page.tsx
+msgid "Explore in chat"
+msgstr "Im Chat erkunden"
+
+#: src/brain/opportunities-page.tsx
+msgid "Explore in chat: “{title}”"
+msgstr "Im Chat erkunden: „{title}“"
 
 #: src/connections/descriptions.ts
 msgid "Explore product usage and draft user surveys"
@@ -10395,6 +10551,10 @@ msgstr "Vergessen, im Verlauf bewahrt"
 msgid "Forgotten: {statement}"
 msgstr "Vergessen wurde: {statement}"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Formal"
+msgstr "Formell"
+
 #: src/activity/audit-log.tsx
 msgid "Format"
 msgstr "Format"
@@ -10430,7 +10590,7 @@ msgid "Frequency"
 msgstr "Häufigkeit"
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-mail-envelope.tsx
 msgctxt "an email's field"
 msgid "From"
 msgstr "Von"
@@ -10880,6 +11040,7 @@ msgstr "Grasp kann suchen und lesen, aber nie etwas senden, erstellen oder bearb
 
 #: src/core-dropped-error.ts
 #: src/core.ts
+#: src/home/use-home-rewrite.ts
 #: src/load-from-core.tsx
 #: src/routes/sign-in.tsx
 msgid "Grasp can't be reached right now. Try again in a moment."
@@ -11075,6 +11236,10 @@ msgstr "Grasp konnte diese Änderung gerade nicht festhalten, deshalb wurde nich
 #: src/connections/revocations-by-hand.tsx
 msgid "Grasp couldn't remove its own access at these apps. Until someone removes it there, it may still work."
 msgstr "Grasp konnte seinen eigenen Zugriff bei diesen Apps nicht entfernen. Bis jemand ihn dort entfernt, funktioniert er womöglich noch."
+
+#: src/error-words.ts
+msgid "Grasp couldn’t rewrite this text safely. Try a different instruction."
+msgstr "Grasp konnte den Text nicht sicher umformulieren. Versuche es mit einer anderen Anweisung."
 
 #. Under a step of an answer that didn't work because the place Grasp runs it failed or restarted: nothing the person did.
 #: src/chat/answer-steps.tsx
@@ -11643,6 +11808,10 @@ msgstr "Hilf mir, {who} zu „{about}“ zu antworten."
 msgid "Help me draft an email. Ask me who it is for and what it should say."
 msgstr "Helfen Sie mir, eine E-Mail zu schreiben. Fragen Sie mich, an wen sie geht und was darin stehen soll."
 
+#: src/brain/opportunity-drafts.ts
+msgid "Help me explore “{title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything."
+msgstr "Hilf mir, „{title}“ zu erkunden. Frag mich, ob diese Aktionen zusammenhängen, bevor du Verbesserungen vorschlägst. Erstelle oder ändere nichts."
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Helsinki"
@@ -12202,6 +12371,7 @@ msgid "In {teams} documents"
 msgstr "In Dokumenten von {teams}"
 
 #: src/home/home-card-tools.tsx
+#: src/home/home-mail-actions.tsx
 msgid "In an hour"
 msgstr "In einer Stunde"
 
@@ -13298,6 +13468,10 @@ msgstr "Diese Seite verlassen?"
 msgid "Left out"
 msgstr "Ausgeblendet"
 
+#: src/home/home-mail-words.ts
+msgid "Left out similar"
+msgstr "Ähnliche ausgeblendet"
+
 #: src/home/home-card-head.tsx
 msgid "Left out similar · {time}"
 msgstr "Ähnliche ausgeblendet · {time}"
@@ -13950,10 +14124,6 @@ msgctxt "a group of an app's tools"
 msgid "Mail"
 msgstr "E-Mail"
 
-#: src/home/home-mail-bar.tsx
-msgid "Mail · {place} of {total}"
-msgstr "Mail · {place} von {total}"
-
 #: src/settings/stephen-settings.tsx
 msgid "Mail and messages to other people, after they press a card with every recipient."
 msgstr "Mails und Nachrichten an andere, nachdem die Person eine Karte mit allen Empfängern bestätigt."
@@ -14163,8 +14333,13 @@ msgid "Mark as sent"
 msgstr "Als gesendet markieren"
 
 #: src/home/home-card-tools.tsx
+#: src/home/home-mail-actions.tsx
 msgid "Mark done"
 msgstr "Als erledigt markieren"
+
+#: src/home/home-mail-actions.tsx
+msgid "Mark done: you took care of it"
+msgstr "Als erledigt markieren: Sie haben sich darum gekümmert"
 
 #: src/brain/interview-links.tsx
 msgid "Mark selected as sent"
@@ -14172,6 +14347,10 @@ msgstr "Auswahl als gesendet markieren"
 
 #: src/home/home-page.tsx
 msgid "Marked as done"
+msgstr "Als erledigt markiert"
+
+#: src/home/home-mail-words.ts
+msgid "Marked done"
 msgstr "Als erledigt markiert"
 
 #: src/home/home-card-head.tsx
@@ -14454,6 +14633,7 @@ msgstr "Mehr über Ihre Unterhaltungen in Chat-Apps"
 
 #: src/frame/panels/head.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-mail-actions.tsx
 #: src/workflows/step-inspector.tsx
 msgid "More actions"
 msgstr "Weitere Aktionen"
@@ -14466,6 +14646,10 @@ msgstr "Weitere Apps haben eigene Modelle."
 msgctxt "connectors of kinds with one"
 msgid "More connectors"
 msgstr "Weitere Konnektoren"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "More direct"
+msgstr "Direkter"
 
 #: src/frame/ui-words.tsx
 msgid "More for {label}"
@@ -14847,6 +15031,14 @@ msgstr "Neuer Chat"
 msgid "New field"
 msgstr "Neues Feld"
 
+#: src/home/home-mail-body.tsx
+msgid "New in this conversation: {people}. Add them if they should get your reply."
+msgstr "Neu in dieser Unterhaltung: {people}. Fügen Sie diese Personen hinzu, wenn sie Ihre Antwort erhalten sollen."
+
+#: src/home/home-mail-body.tsx
+msgid "New in this conversation: {people}. They get your reply too."
+msgstr "Neu in dieser Unterhaltung: {people}. Ihre Antwort geht auch dorthin."
+
 #: src/settings/ai-providers.tsx
 msgid "New key"
 msgstr "Neuer Schlüssel"
@@ -14905,6 +15097,12 @@ msgstr "Neueres Ereignis"
 msgid "Next"
 msgstr "Weiter"
 
+#: src/home/home-draft-bundle.tsx
+#: src/home/home-mail-parts.tsx
+msgctxt "goes to the next item on Home"
+msgid "Next"
+msgstr "Weiter"
+
 #: src/frame/ui-words.tsx
 msgctxt "the next question"
 msgid "Next"
@@ -14919,10 +15117,6 @@ msgstr "Weiter"
 msgctxt "the next step"
 msgid "Next"
 msgstr "Weiter"
-
-#: src/home/home-mail-bar.tsx
-msgid "Next mail"
-msgstr "Nächste Mail"
 
 #: src/frame/ui-words.tsx
 msgid "Next month"
@@ -14962,6 +15156,7 @@ msgid "Next step"
 msgstr "Nächster Schritt"
 
 #: src/home/home-card-tools.tsx
+#: src/home/home-mail-actions.tsx
 msgid "Next week"
 msgstr "Nächste Woche"
 
@@ -15369,6 +15564,10 @@ msgstr "Noch keine Ausführungen."
 #: src/connections/find-server.tsx
 msgid "No server found at {domain}"
 msgstr "Kein Server unter {domain} gefunden"
+
+#: src/home/home-mail-compose.tsx
+msgid "No signature"
+msgstr "Keine Signatur"
 
 #: src/brain/skills-page.tsx
 msgid "No skill is called or described as “{searched}”."
@@ -15883,6 +16082,10 @@ msgstr "Noch nicht gespeichert. Neuer Versuch folgt."
 #: src/settings/invitations.tsx
 msgid "Not sent"
 msgstr "Nicht gesendet"
+
+#: src/home/home-page.tsx
+msgid "Not sent: {title}"
+msgstr "Nicht gesendet: {title}"
 
 #: src/apps/resource-bindings.tsx
 msgid "Not served"
@@ -16648,6 +16851,10 @@ msgstr "Das kann nur die Person, die diese Datei hochgeladen hat. Ein Admin kann
 msgid "Only the published version of a workflow can be started."
 msgstr "Nur die veröffentlichte Version eines Workflows kann gestartet werden."
 
+#: src/home/home-mail-parts.tsx
+msgid "Only the start of this email can be shown here."
+msgstr "Hier kann nur der Anfang dieser E-Mail angezeigt werden."
+
 #: src/settings/stephen-audience.tsx
 msgid "Only whoever made it"
 msgstr "Nur wer ihn angelegt hat"
@@ -16805,7 +17012,7 @@ msgstr "In {name} öffnen"
 msgid "Open in a new tab"
 msgstr "In neuem Tab öffnen"
 
-#: src/home/home-mail-details.tsx
+#: src/home/home-mail-parts.tsx
 msgid "Open in Gmail"
 msgstr "In Gmail öffnen"
 
@@ -16813,13 +17020,18 @@ msgstr "In Gmail öffnen"
 msgid "Open in Memories"
 msgstr "In Erinnerungen öffnen"
 
-#: src/home/home-mail-details.tsx
+#: src/home/home-mail-parts.tsx
 msgid "Open in Outlook"
 msgstr "In Outlook öffnen"
 
 #: src/interview/lab.tsx
 msgid "Open interview"
 msgstr "Interview öffnen"
+
+#: src/home/home-page.tsx
+#: src/home/home-send-grace.ts
+msgid "Open it"
+msgstr "Öffnen"
 
 #: ../research/client/interview.tsx
 msgid "Open it on a phone or computer with a microphone, in a quiet place. Read what happens with your interview and its recording, then agree to start."
@@ -16928,6 +17140,10 @@ msgstr "Grasp für das ganze Unternehmen geöffnet"
 #: src/frame/sign-in/sign-in.tsx
 msgid "Opening {provider}"
 msgstr "{provider} wird geöffnet"
+
+#: src/home/home-mail-parts.tsx
+msgid "Opening the email…"
+msgstr "E-Mail wird geöffnet…"
 
 #: src/brain/note-reveal.tsx
 msgid "Opening the note"
@@ -17041,6 +17257,10 @@ msgctxt "who organized a calendar meeting"
 msgid "Organizer"
 msgstr "Organisator"
 
+#: src/home/home-mail-parts.tsx
+msgid "Original email"
+msgstr "Ursprüngliche E-Mail"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Oslo"
@@ -17052,6 +17272,11 @@ msgstr "Oslo"
 #: src/settings/ai-spend.tsx
 msgid "Other"
 msgstr "Sonstiges"
+
+#: src/home/home-rewrite-strip.tsx
+msgctxt "a custom rewrite instruction"
+msgid "Other"
+msgstr "Andere"
 
 #: src/frame/ui-words.tsx
 msgctxt "an answer of one's own"
@@ -17889,7 +18114,6 @@ msgid "Prevent future training with your audio. Your interview and recording sta
 msgstr "Verhindere, dass deine Tonaufnahmen künftig fürs Training verwendet werden. Dein Interview und die Aufnahme bleiben unverändert."
 
 #: src/apps/preview-controls.tsx
-#: src/home/home-mail-body.tsx
 msgid "Preview"
 msgstr "Vorschau"
 
@@ -17927,10 +18151,6 @@ msgstr "Zurück"
 #: src/activity/audit-event.tsx
 msgid "Previous hash"
 msgstr "Vorheriger Hash"
-
-#: src/home/home-mail-bar.tsx
-msgid "Previous mail"
-msgstr "Vorherige Mail"
 
 #: src/frame/ui-words.tsx
 msgid "Previous month"
@@ -18925,6 +19145,10 @@ msgctxt "take a badge away"
 msgid "Remove"
 msgstr "Entfernen"
 
+#: src/home/home-mail-envelope.tsx
+msgid "Remove {address}"
+msgstr "{address} entfernen"
+
 #: src/settings/guests.tsx
 msgid "Remove {email}?"
 msgstr "{email} entfernen?"
@@ -18946,11 +19170,16 @@ msgstr "{model} aus den Favoriten entfernen"
 #: src/chat/chat-files.tsx
 #: src/drafts/sharing.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-mail-envelope.tsx
 #: src/home/home-mail-files.tsx
 #: src/onboarding/document-shelf.tsx
 #: src/workflows/output-fields.tsx
 msgid "Remove {name}"
 msgstr "{name} entfernen"
+
+#: src/home/home-mail-envelope.tsx
+msgid "Remove {name} and all recipients"
+msgstr "{name} und alle Empfänger darin entfernen"
 
 #: src/settings/ai-providers.tsx
 msgid "Remove {name} from the fallbacks"
@@ -19241,7 +19470,7 @@ msgstr "Eine Paketanfrage ersetzt"
 msgid "Replaced an AI provider's key"
 msgstr "Den Schlüssel eines KI-Anbieters ersetzt"
 
-#: src/home/home-mail-body.tsx
+#: src/home/home-mail-compose.tsx
 msgid "Reply"
 msgstr "Antworten"
 
@@ -19726,6 +19955,18 @@ msgstr "{title} umformulieren"
 #: src/brain/goals-editor.tsx
 msgid "Reword the goal"
 msgstr "Ziel umformulieren"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Rewrite"
+msgstr "Umformulieren"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Rewrite selection"
+msgstr "Auswahl umformulieren"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Rewrite your reply"
+msgstr "Antwort umformulieren"
 
 #: src/activity/audit-words.ts
 msgid "Rewrote an App's records with its version's migration"
@@ -20900,6 +21141,10 @@ msgstr "SMS senden, Anrufe tätigen und Telefonnummern verwalten"
 msgid "Send their links now"
 msgstr "Ihre Links jetzt senden"
 
+#: src/home/home-mail-compose.tsx
+msgid "Send without it"
+msgstr "Ohne Signatur senden"
+
 #: src/onboarding/team-step.tsx
 msgid "Send your team this message first. Grasp’s staff pick the interview day with you."
 msgstr "Schicken Sie Ihrem Team vorher diese Nachricht. Das Grasp-Team wählt mit Ihnen den Interviewtag."
@@ -20913,9 +21158,17 @@ msgstr "Wird gesendet"
 msgid "Sending a message…"
 msgstr "Nachricht wird gesendet…"
 
+#: src/home/home-mail-words.ts
+msgid "Sending to {to}"
+msgstr "Wird gesendet an {to}"
+
 #: ../research/client/enroll.tsx
 msgid "Sending your link…"
 msgstr "Dein Link wird gesendet…"
+
+#: src/home/home-page.tsx
+msgid "Sending your reply: {title}"
+msgstr "Ihre Antwort wird gesendet: {title}"
 
 #: src/workflows/resource-params.tsx
 msgid "Sensitive"
@@ -20927,6 +21180,7 @@ msgstr "Sensible Datensätze"
 
 #: src/brain/interview-links.tsx
 #: src/home/home-item-details.ts
+#: src/home/home-mail-words.ts
 msgid "Sent"
 msgstr "Gesendet"
 
@@ -20934,10 +21188,6 @@ msgstr "Gesendet"
 msgctxt "how a held call stands"
 msgid "Sent"
 msgstr "Gesendet"
-
-#: src/home/home-card-head.tsx
-msgid "Sent · {time}"
-msgstr "Gesendet · {time}"
 
 #: src/inbox/outcome-details.tsx
 msgid "Sent <0>{sent}</0>"
@@ -20976,7 +21226,11 @@ msgstr "Von der App mitgesendet"
 msgid "Sent by you"
 msgstr "Von Ihnen gesendet"
 
-#: src/home/home-mail-body.tsx
+#: src/home/home-mail-words.ts
+msgid "Sent to {to}"
+msgstr "Gesendet an {to}"
+
+#: src/home/home-page.tsx
 msgid "Sent your reply: {title}"
 msgstr "Ihre Antwort wurde gesendet: {title}"
 
@@ -21262,6 +21516,10 @@ msgstr "Kurzes Fehlerkennzeichen"
 #: src/connections/descriptions.ts
 msgid "Shorten links and see their clicks"
 msgstr "Links kürzen und Klicks auswerten"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Shorter"
+msgstr "Kürzer"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
@@ -21570,13 +21828,9 @@ msgstr "Die Anmeldung wurde abgebrochen oder abgelehnt. Melden Sie sich erneut a
 msgid "Sign-ups are paused right now. Try again later."
 msgstr "Anmeldungen sind gerade pausiert. Versuch es später erneut."
 
-#: src/home/home-mail-body.tsx
-msgid "Signature added"
-msgstr "Signatur hinzugefügt"
-
-#: src/home/home-mail-body.tsx
-msgid "Signature removed"
-msgstr "Signatur entfernt"
+#: src/home/home-mail-compose.tsx
+msgid "Signature included"
+msgstr "Mit Signatur"
 
 #: src/activity/audit-words.ts
 msgid "Signed a connection in again with its login"
@@ -21734,9 +21988,17 @@ msgstr "Modell für kleine Aufgaben"
 msgid "Small-task model unavailable"
 msgstr "Modell für kleine Aufgaben nicht verfügbar"
 
+#: src/home/home-mail-actions.tsx
+msgid "Snooze"
+msgstr "Zurückstellen"
+
 #: src/error-words.ts
 msgid "Snooze time must be between one minute and thirty days from now."
 msgstr "Die Zeit zum Zurückstellen muss zwischen einer Minute und dreißig Tagen ab jetzt liegen."
+
+#: src/home/home-mail-actions.tsx
+msgid "Snooze: back here later"
+msgstr "Zurückstellen: später wieder hier"
 
 #: src/interview/guide.tsx
 msgid "So, that’s pretty much it in a nutshell. There really are no wrong answers—we’re just having a quick chat about what your day-to-day looks like, to see where things could be smarter or easier. Press me whenever you’re ready."
@@ -22548,7 +22810,6 @@ msgid "Stored encrypted. Only the last four characters remain visible."
 msgstr "Verschlüsselt gespeichert. Nur die letzten vier Zeichen bleiben sichtbar."
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
 msgctxt "an email's field"
 msgid "Subject"
@@ -22923,6 +23184,10 @@ msgstr "Team {teamName}"
 #: src/connections/app/words.ts
 msgid "Team access"
 msgstr "Teamzugriff"
+
+#: src/brain/opportunity-drafts.ts
+msgid "Team activity shows each pair of consecutive actions for at least five people. Different pairs may involve different people."
+msgstr "Jedes Paar aufeinanderfolgender Aktionen wurde bei mindestens fünf Teammitgliedern erfasst. Das können von Paar zu Paar unterschiedliche Personen sein."
 
 #: src/settings/directory-placement.tsx
 msgid "Team doesn’t match the directory"
@@ -24204,6 +24469,10 @@ msgstr "das Team in {field}"
 msgid "The team in {field}"
 msgstr "Das Team in {field}"
 
+#: src/brain/opportunities-page.tsx
+msgid "The team’s interviews and activity have at least one system in common."
+msgstr "Mindestens ein System kommt sowohl in den Interviews als auch in den Aktivitäten des Teams vor."
+
 #: src/apps/reset-test-data.tsx
 msgid "The test data wasn't reset. Try again."
 msgstr "Die Testdaten wurden nicht zurückgesetzt. Versuchen Sie es noch einmal."
@@ -24588,6 +24857,7 @@ msgid "This address can't be used. Use a public address that starts with https:/
 msgstr "Diese Adresse kann nicht verwendet werden. Verwenden Sie eine öffentliche Adresse, die mit https:// beginnt."
 
 #: src/home/home-card-tools.tsx
+#: src/home/home-mail-actions.tsx
 msgid "This afternoon"
 msgstr "Heute Nachmittag"
 
@@ -25052,6 +25322,10 @@ msgstr "Das besteht die Prüfung noch nicht"
 msgid "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it."
 msgstr "Das funktioniert in einer Vorschau nicht: Sie kann keine Verbindungen, anderen Apps, Workflows oder das Brain nutzen. Veröffentlichen Sie die App, um es auszuprobieren."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "This draft uses the available results. Adding it saves these instructions as a private skill, even if you lose access to the runs or they are deleted."
+msgstr "Dieser Entwurf basiert auf den verfügbaren Ergebnissen. Wenn Sie ihn hinzufügen, bleiben diese Anweisungen als privater Skill gespeichert, auch wenn Sie den Zugriff auf die Ausführungen verlieren oder diese gelöscht werden."
+
 #: src/workflows/workflow-flow.tsx
 msgid "This draft was made by an older version of Grasp, so it now starts from an empty workflow. Ask Grasp in the chat to build it again."
 msgstr "Dieser Entwurf wurde mit einer älteren Version von Grasp erstellt und beginnt deshalb jetzt mit einem leeren Workflow. Bitten Sie Grasp im Chat, ihn neu zu erstellen."
@@ -25067,6 +25341,14 @@ msgstr "Diese frühere Version ist nicht mehr verfügbar."
 #: src/sign-in-errors.ts
 msgid "This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin."
 msgstr "Diese E-Mail-Adresse gehört bereits zu einem Konto, das sich auf andere Weise anmeldet. Melden Sie sich auf diese Weise an oder fragen Sie einen Admin."
+
+#: src/home/home-mail-parts.tsx
+msgid "This email can't be opened here. Open it in your mailbox."
+msgstr "Diese E-Mail kann hier nicht geöffnet werden. Öffnen Sie sie in Ihrem Postfach."
+
+#: src/home/home-mail-parts.tsx
+msgid "This email goes on. Open it in your mailbox to read the rest."
+msgstr "Diese E-Mail geht noch weiter. Öffnen Sie sie in Ihrem Postfach, um den Rest zu lesen."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "This event happens in one place, such as a shared drive or a pipeline. Enter its ID."
@@ -26026,8 +26308,8 @@ msgid "To"
 msgstr "Bis"
 
 #: src/chat/call-body.tsx
-#: src/home/home-draft-bundle.tsx
 #: src/home/home-held-write-body.tsx
+#: src/home/home-mail-envelope.tsx
 msgctxt "an email's field"
 msgid "To"
 msgstr "An"
@@ -26130,6 +26412,7 @@ msgid "Tomorrow {time}"
 msgstr "Morgen {time}"
 
 #: src/home/home-card-tools.tsx
+#: src/home/home-mail-actions.tsx
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
 msgstr "Morgen früh"
@@ -26621,6 +26904,7 @@ msgid "Undo"
 msgstr "Rückgängig"
 
 #: src/home/home-card-head.tsx
+#: src/home/home-mail-parts.tsx
 #: src/home/home-page.tsx
 msgctxt "puts a card set aside back on Home"
 msgid "Undo"
@@ -26650,9 +26934,17 @@ msgstr "Rückgängig"
 msgid "Undo forgetting: {statement}"
 msgstr "Vergessen rückgängig machen: {statement}"
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Undo rewrite"
+msgstr "Umformulierung rückgängig machen"
+
 #: src/chat/call-foot.tsx
 msgid "Undo your changes: {name}"
 msgstr "Änderungen rückgängig machen: {name}"
+
+#: src/home/home-mail-parts.tsx
+msgid "Undo: {about}"
+msgstr "Rückgängig: {about}"
 
 #: src/frame/ui-words.tsx
 msgid "Undone"
@@ -26861,8 +27153,8 @@ msgstr "Wird hochgeladen…"
 msgid "Uploads shared with a team or everyone, which only an admin can erase."
 msgstr "Mit einem Team oder allen geteilte Uploads, die nur ein Admin löschen kann."
 
-#: src/home/home-card-head.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-list.tsx
+#: src/home/home-mail-parts.tsx
 msgid "Urgent"
 msgstr "Dringend"
 
@@ -27482,6 +27774,10 @@ msgstr "Wartet, bis etwas passiert, höchstens so lange."
 msgid "Walk through “{title}”."
 msgstr "„{title}“ Schritt für Schritt erklären."
 
+#: src/home/home-rewrite-strip.tsx
+msgid "Warmer"
+msgstr "Herzlicher"
+
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
 msgid "Warning"
@@ -27577,6 +27873,10 @@ msgstr "Erhebungswege"
 #: src/chat/chat-start.tsx
 msgid "Ways to begin"
 msgstr "Möglichkeiten für den Einstieg"
+
+#: src/home/home-rewrite-strip.tsx
+msgid "Ways to rewrite"
+msgstr "Formulierungsoptionen"
 
 #: src/interview/closed.tsx
 #: src/interview/research.tsx
@@ -27773,10 +28073,6 @@ msgstr "Was alle im Unternehmen im Brain lesen dürfen, nur lesen"
 #: src/interview/role.tsx
 msgid "What experience taught you"
 msgstr "Was dich die Erfahrung gelehrt hat"
-
-#: src/brain/opportunity-drafts.ts
-msgid "What five or more of the team were seen doing:"
-msgstr "Was bei fünf oder mehr Personen des Teams zu sehen war:"
 
 #: src/brain/work-knowledge.tsx
 #: src/interview/role.tsx
@@ -28991,8 +29287,16 @@ msgstr "Schreib kurze Release Notes aus der Arbeit dieser Woche"
 msgid "Write the weekly report"
 msgstr "Den Wochenbericht schreiben"
 
-#: src/error-words.ts
+#: src/home/home-reply-editor.tsx
+msgid "Write your message"
+msgstr "Schreiben Sie Ihre Nachricht"
+
 #: src/home/home-mail-body.tsx
+#: src/home/home-rewrite-strip.tsx
+msgid "Write your message first."
+msgstr "Schreiben Sie zuerst Ihre Nachricht."
+
+#: src/error-words.ts
 msgid "Write your reply first, then send it."
 msgstr "Schreiben Sie zuerst Ihre Antwort und senden Sie sie dann."
 
@@ -29092,6 +29396,10 @@ msgstr "Ja, das stimmt"
 #: src/activity/audit-event.tsx
 msgid "Yes: it is unchanged and links to the event before it."
 msgstr "Ja: Es ist unverändert und mit dem vorherigen Ereignis verknüpft."
+
+#: src/home/home-mail-words.ts
+msgid "Yesterday"
+msgstr "Gestern"
 
 #: src/chat/web-sources.tsx
 msgctxt "when a web page was published"
@@ -29480,7 +29788,7 @@ msgid "Your AI runs on your own keys"
 msgstr "Ihre KI läuft mit Ihren eigenen Schlüsseln"
 
 #: src/chat/brain-questions.tsx
-#: src/home/home-mail-body.tsx
+#: src/home/home-mail-compose.tsx
 msgid "Your answer"
 msgstr "Ihre Antwort"
 
@@ -29698,7 +30006,7 @@ msgstr "Ihre Unterhaltungen in Chat-Apps"
 msgid "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
 msgstr "Ihr Verzeichnis hat Grasp diese Konten nicht auflisten lassen, deshalb wurde niemand wegen eines dort gelöschten Kontos gesperrt. Verbinden Sie das Verzeichnis erneut mit einem Admin-Konto."
 
-#: src/home/home-mail-body.tsx
+#: src/home/home-mail-actions.tsx
 msgid "Your Don't show me list is full. Remove one in Home preferences."
 msgstr "Deine Liste „Nicht anzeigen“ ist voll. Entferne eines in den Home-Einstellungen."
 
@@ -29842,6 +30150,14 @@ msgstr "Vielleicht Ihre Angebotsvorlage?"
 #: src/home/home-reply-editor.tsx
 msgid "Your reply"
 msgstr "Ihre Antwort"
+
+#: src/error-words.ts
+msgid "Your reply can only go to people in this conversation. Remove anyone else, or write to them from your mailbox."
+msgstr "Ihre Antwort kann nur an Personen in dieser Unterhaltung gehen. Entfernen Sie alle anderen oder schreiben Sie ihnen aus Ihrem Postfach."
+
+#: src/home/home-page.tsx
+msgid "Your reply may have been sent: {title}. Check your sent mail before you answer again."
+msgstr "Ihre Antwort wurde vielleicht gesendet: {title}. Sehen Sie in Ihren gesendeten Mails nach, bevor Sie noch einmal antworten."
 
 #: src/error-words.ts
 msgid "Your reply may have been sent. Check your sent mail, and answer from your mailbox if it isn't there."

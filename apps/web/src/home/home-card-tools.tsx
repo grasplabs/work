@@ -25,20 +25,17 @@ import { snoozeChoices } from "./snooze-choices.ts";
 // to add after their words (`useAskInChat`); Remind me later, which puts
 // it off until a time the person picks, for them alone, and it comes back on its own then; and
 // Mark done, only on what settles nothing (a notice), never on what
-// waits for a decision.
+// waits for a decision. A mail has its own (home-mail-actions.tsx).
 
 /** The card's tools: ask in chat, remind me later, and mark done. */
 export const CardTools = ({
   item,
   busy,
-  question,
   onSnooze,
   onDone,
 }: {
   item: HomeItem;
   busy: boolean;
-  /** What its chat button starts with, and its name; without, what the card is about. */
-  question?: { label: string; text: string; primary: boolean } | undefined;
   onSnooze: (until: Date) => void;
   /** Sets it aside as done; none on what waits for a decision. */
   onDone: (() => void) | undefined;
@@ -49,10 +46,7 @@ export const CardTools = ({
   const { title, subject } = item;
   let dismissLabel = t`Mark done`;
   if (subject.kind === "brief") {
-    dismissLabel =
-      subject.entry.kind === "meeting"
-        ? t`Hide meeting`
-        : (subject.entry.dismissLabel ?? t`Dismiss`);
+    dismissLabel = t`Hide meeting`;
   }
   const words = {
     inAnHour: t`In an hour`,
@@ -62,24 +56,13 @@ export const CardTools = ({
   };
   return (
     <>
-      {ask !== undefined && question?.primary === true ? (
+      {ask === undefined ? null : (
         <Button
-          disabled={busy}
-          onClick={() => {
-            ask(question.text, title);
-          }}
-        >
-          {t`Answer in chat`}
-        </Button>
-      ) : null}
-      {ask === undefined || question?.primary === true ? null : (
-        <Button
-          aria-label={question?.label ?? t`Ask in chat`}
+          aria-label={t`Ask in chat`}
           onClick={() => {
             // The title quoted whole: it may end in its own question mark.
             ask(
-              question?.text ??
-                t`What is this about, and what should I do next? “${title}”`,
+              t`What is this about, and what should I do next? “${title}”`,
               title
             );
           }}
