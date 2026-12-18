@@ -1,4 +1,10 @@
-import type { Source, Statement, Workspace } from "@grasp-os/shared/brain";
+import type {
+  Source,
+  Statement,
+  Team,
+  Workspace,
+} from "@grasp-os/shared/brain";
+import { speakerOf } from "@grasp-os/shared/brain";
 
 /**
  * The links the brain draws between teams, as the prototype has them
@@ -30,10 +36,16 @@ const painKinds: ReadonlySet<Statement["kind"]> = new Set([
   "timeSink",
 ]);
 
-/** The team a conversation was with, when it is one. */
-const speaker = (source: Source | undefined): string | undefined =>
+/**
+ * The team a conversation was with, when it is one (`speakerOf`): none where its speaker's team is
+ * gone, never another team it speaks for.
+ */
+const speaker = (
+  teams: readonly Team[],
+  source: Source | undefined
+): string | undefined =>
   source?.kind === "interview" || source?.kind === "chat"
-    ? source.teamIds?.[0]
+    ? speakerOf(teams, source)?.team.id
     : undefined;
 
 /** Every link the brain draws, from what was said. */
@@ -46,7 +58,7 @@ export const brainLinks = (ws: Workspace): BrainLink[] => {
       .toSorted((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
   // The team a statement was told from: the team of the conversation it was said in.
   const toldBy = (statement: Statement) =>
-    speaker(sources.get(statement.sourceId));
+    speaker(ws.teams, sources.get(statement.sourceId));
   const links: BrainLink[] = [];
 
   const handovers = new Map<

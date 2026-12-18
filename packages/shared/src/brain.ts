@@ -31,7 +31,27 @@ export interface Dated {
   sourceId: string;
   /** ISO date it came in. */
   date: string;
+  /**
+   * For a member, in a week where a conversation an admin added gave a
+   * value of this history: that week's Monday, which every value of the
+   * week is ordered by, in the order they came in (`inHistoryOrder`), as
+   * that conversation's own `date` says only its week.
+   */
+  week?: string;
 }
+
+/** What a value is ordered by in its history: its week where it has one, else its day. */
+export const historyKey = (value: Pick<Dated, "date" | "week">): string =>
+  value.week ?? value.date;
+
+/**
+ * `history` oldest first, by `historyKey`; of one key, as it stands (a
+ * stable sort): what is newest, and what came before it.
+ */
+export const inHistoryOrder = <T extends Pick<Dated, "date" | "week">>(
+  history: readonly T[]
+): T[] =>
+  history.toSorted((a, b) => historyKey(a).localeCompare(historyKey(b)));
 
 export interface Company {
   name: string;
@@ -143,6 +163,8 @@ export interface Tool {
   name: string;
   teamIds: string[];
   sourceId: string;
+  /** Where its source reads only weeks: the day it was named (`heardOn`). */
+  date?: string;
   /** As the team said it. Empty is unknown. */
   ai?: AiKind;
 }
@@ -226,6 +248,17 @@ export interface Source {
 }
 
 /**
+ * The ISO day a statement, tool or gap came in: its own `date` where it
+ * has one (a member's pool of conversations reads it as the Monday of the
+ * week its own conversation came in, not the pool's first), else its
+ * source's.
+ */
+export const heardOn = (
+  record: { date?: string },
+  source: Pick<Source, "date"> | undefined
+): string => record.date ?? source?.date ?? "";
+
+/**
  * Who gave `source`, as the company may read it: the team it speaks for
  * (its first), and their role only where five or more of that team hold
  * it by the team's newest count, so it never points at one person. None
@@ -245,10 +278,8 @@ export const speakerOf = (
   if (team === undefined) {
     return undefined;
   }
-  // The newest by date; of one day, the one added last (a stable sort).
-  const newest = team.counts
-    .toSorted((a, b) => a.date.localeCompare(b.date))
-    .at(-1);
+  // The newest; of one day (or week), the one added last.
+  const newest = inHistoryOrder(team.counts).at(-1);
   const who = source?.who;
   const counts = newest?.roles?.filter(({ name }) => name === who) ?? [];
   const holders = counts[0]?.people ?? 0;
@@ -276,6 +307,8 @@ export interface Statement {
   kind: StatementKind;
   text: string;
   sourceId: string;
+  /** Where its source reads only weeks: the day it was said (`heardOn`). */
+  date?: string;
   teamIds: string[];
   toolIds: string[];
   /** The candidate process it is about, if any. */
@@ -306,6 +339,8 @@ export interface Gap {
   owner: string;
   /** Where it was noticed. */
   sourceId: string;
+  /** Where its source reads only weeks: the day it was noticed (`heardOn`). */
+  date?: string;
   /** Brain note ids, statement ids or workflow ids this gap is about. */
   about: string[];
   /** ISO date the owner was last asked. Empty while nobody was asked. */

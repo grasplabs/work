@@ -15,13 +15,20 @@ import { mondayOf } from "./onboarding/rules.ts";
 //   conversation is a source of its own, so a note's timeline (one event
 //   per source), the Sources page and its counts would say how many
 //   people talked. Members read one source per pool instead: the same
-//   kind, interviewee (a team's stakeholder, any other employee, or
-//   neither), onboarding step and teams, so a pool says whether its teams
-//   were heard that way, never by how many.
+//   kind (an interview or a chat) and teams, so a pool says whether its
+//   teams were heard that way, never by how many.
+// - A pool saying it holds a team's stakeholder, one person a team: who
+//   was interviewed and in which step are no part of a pool, its id or
+//   title. Every pool of interviews reads as the onboarding's own pool of
+//   a team's interviews (of employees, in step 2), whoever was in it, so
+//   none reads a team as interviewed by its stakeholder.
 // - A conversation's own id, title, day, who or how ("7 people", "Live,
 //   45 minutes") pointing at one person: a pool has an id of its own (a
 //   hash of what it pools by, never a conversation's id), a title and a
 //   day (the Monday of its first conversation's week), and no who or how.
+//   What a conversation gave (a statement, a tool, a gap) says the
+//   Monday of its own conversation's week (`heardOn`), never a day, so
+//   it is dated when it came in, not when its pool began.
 // - A conversation nothing published names (no statement, tool, gap,
 //   drawing, goal wording or team) showing anyway: as a pool of its own,
 //   or by moving a pool's week, or as a removed one when it is taken out.
@@ -40,10 +47,10 @@ import { mondayOf } from "./onboarding/rules.ts";
 // - A value a conversation gave saying the day it came in: a team's
 //   count or a goal's wording beside its pool would say which one of the
 //   pool's days. A member reads it dated by its own week's Monday, and
-//   the values of its history that came before it that week too, so the
-//   newest still counts (`weekDated`); the rest keep their days. A
-//   drawing names no added conversation: only the onboarding draws,
-//   citing its own team's interviews.
+//   every value of that week ordered by that Monday, in the order their
+//   days gave them, so the newest still counts (`weekDated`); every other
+//   value keeps its own day. A drawing names no added conversation: only
+//   the onboarding draws, citing its own team's interviews.
 // - A removed conversation counted by its tombstone: every removed one of
 //   a kind is one tombstone, dated, and said removed, by the Monday of the
 //   week of the first, so not by the day either was.
@@ -53,7 +60,9 @@ import { mondayOf } from "./onboarding/rules.ts";
 //   that spoke from different sides stay two pools. One whose speaker's
 //   team is gone (`speakerTeamMissing`, a replaced kickoff's) speaks for
 //   the rest, none of them its speaker's: it pools apart, saying so, and
-//   is counted so, so no team takes its speaker's place.
+//   is counted so, so no team takes its speaker's place. With no team
+//   left it speaks for none, like any other, so two such pools never say
+//   a team was replaced.
 //
 // What members may still count are the records themselves (statements,
 // tools, teams' sizes) and the company-wide weeks of interviews, five or
@@ -104,13 +113,23 @@ export const namedSources = (
   ]);
 
 /**
+ * Whether `source` speaks for teams none of which is its speaker's
+ * (`speakerTeamMissing`, a replaced kickoff's). With no team left, it
+ * speaks for none: unknown, like any source with none, so it says
+ * nothing of a team that was replaced.
+ */
+const speakerMissing = ({ teamIds = [], speakerTeamMissing }: Source) =>
+  speakerTeamMissing === true && teamIds.length > 0;
+
+/**
  * `source`'s teams, once each: the team it was with first, the rest
  * sorted, so the same teams told from the same side are one pool. Where
- * its speaker's team is gone (`speakerTeamMissing`), all sorted: none is
- * the side it was told from.
+ * its speaker's team is gone (`speakerMissing`), all sorted: none is the
+ * side it was told from.
  */
-const teamsOf = ({ teamIds = [], speakerTeamMissing }: Source): string[] => {
-  if (speakerTeamMissing === true) {
+const teamsOf = (source: Source): string[] => {
+  const { teamIds = [] } = source;
+  if (speakerMissing(source)) {
     return [...new Set(teamIds)].toSorted();
   }
   const [speaker, ...rest] = teamIds;
@@ -124,7 +143,9 @@ const teamsOf = ({ teamIds = [], speakerTeamMissing }: Source): string[] => {
 
 /**
  * The id of the pool `source` reads as: what it pools by, hashed, so it
- * stays short however many teams. A record's id has no `.`
+ * stays short however many teams. Only its kind and the teams it speaks
+ * for, from which side: never who was interviewed (a team's stakeholder
+ * is one person) or in which step. A record's id has no `.`
  * (`brainRecordIdSchema`), so it is never one of theirs.
  */
 const poolIdOf = async (source: Source): Promise<string> => {
@@ -132,37 +153,27 @@ const poolIdOf = async (source: Source): Promise<string> => {
     return `src.conversations-removed.${source.kind}`;
   }
   const hash = await sha256Hex(
-    JSON.stringify([
-      source.kind,
-      source.interviewee ?? null,
-      source.step ?? null,
-      teamsOf(source),
-      source.speakerTeamMissing === true,
-    ])
+    JSON.stringify([source.kind, teamsOf(source), speakerMissing(source)])
   );
   return `src.conversations.${hash.slice(0, 32)}`;
 };
 
-/** What a pool holds, in a few words. */
-const poolHolds = ({ kind, interviewee }: Source): string => {
-  if (kind === "chat") {
-    return "Chats";
-  }
-  return interviewee === "stakeholder"
-    ? "Stakeholder interviews"
-    : "Interviews";
-};
-
 /** What a pool is called: what it holds, and the teams it speaks for. */
 const poolTitle = (source: Source, teams: readonly Team[]): string => {
-  const what = poolHolds(source);
+  const what = source.kind === "chat" ? "Chats" : "Interviews";
   const names = teamsOf(source).flatMap(
     (id) => teams.find((team) => team.id === id)?.name ?? []
   );
   return names.length === 0 ? what : `${what} with ${names.join(", ")}`;
 };
 
-/** The pool `source` starts, dated by `source` alone. */
+/**
+ * The pool `source` starts, dated by `source` alone. A pool of
+ * interviews reads as the onboarding's own pool of a team's interviews
+ * (brain-rpc.ts `teamInterviews`): of employees, in step 2, whoever was
+ * interviewed and in which step, so it never says it holds a team's one
+ * stakeholder.
+ */
 const poolOf = (id: string, source: Source, teams: readonly Team[]): Source =>
   source.removedAt === undefined
     ? {
@@ -170,12 +181,11 @@ const poolOf = (id: string, source: Source, teams: readonly Team[]): Source =>
         kind: source.kind,
         title: poolTitle(source, teams),
         date: source.date,
-        ...(source.step === undefined ? {} : { step: source.step }),
-        ...(source.interviewee === undefined
-          ? {}
-          : { interviewee: source.interviewee }),
+        ...(source.kind === "interview"
+          ? { step: 2 as const, interviewee: "employee" as const }
+          : {}),
         teamIds: teamsOf(source),
-        ...(source.speakerTeamMissing === true
+        ...(speakerMissing(source)
           ? { speakerTeamMissing: true as const }
           : {}),
       }
@@ -207,6 +217,8 @@ interface Pooled {
   teams: Team[];
   /** Each named conversation's pool, by the conversation's id, dated by its week. */
   pools: Map<string, Source>;
+  /** The Monday of each named conversation's own week, by its id. */
+  weeks: Map<string, string>;
   /** The added conversations, named or not. */
   conversations: Set<string>;
 }
@@ -269,71 +281,76 @@ const poolsOf = async (
           ];
     })
   );
-  return { ...read, pools, conversations };
+  const weeks = new Map(
+    members.map(({ id, date }) => [id, mondayOf(date)] as const)
+  );
+  return { ...read, pools, weeks, conversations };
 };
 
 /**
- * `history` as a member reads it where a conversation gave a value, in
- * the order it came in (a goal's first wording stays first): each value
- * a conversation gave dated by its week's Monday, so none says its day,
- * and so too every value of that week that sorts before the last of
- * them by date (on its day, those before it in the history), so the
- * newest still counts. A value after it that week, or in another week,
- * keeps its day: a list made after an interview still reads as made on
- * its own day. One made before an interview that same week reads as of
- * Monday, before it: no later day is the interview's to give. A history
- * no conversation is in stays as it is.
+ * What every member's read of `records` leaves out: the counts and
+ * stakeholders as added, before they joined their teams (brain-rpc.ts
+ * `teamsOf`), which name each conversation by its id and day. Nothing
+ * reads them after.
+ */
+const unjoined = {
+  teamCounts: [],
+  stakeholders: [],
+  drawings: [],
+  goalChanges: [],
+} satisfies Partial<HeldRecords>;
+
+/**
+ * `history` as a member reads it: each value a conversation gave dated by
+ * its week's Monday, so none says its day; every other value keeps its
+ * own. A week a conversation gave a value in is ordered by its Monday
+ * alone (`week`, `historyKey`): its values stand in the places they held
+ * in the history, in the order their days gave them (of one day, as they
+ * stood), so a reader ordering by `historyKey` (`inHistoryOrder`, as the
+ * web's history.ts and `speakerOf` do) reads the same order, the same
+ * newest and the same role floor as an admin reading by day, without
+ * learning which day of the week a conversation came in. A list made on
+ * a Tuesday stays before an interview's count that Friday, and after one
+ * that Monday. Other weeks, and a history no conversation is in, stay as
+ * they are.
  *
- * Values dated onto one Monday share a day, so a reader sorting by date,
- * stably, as the web's history.ts and `speakerOf` do, orders them by
- * where they stand in the history. They take the places they held in it,
- * in the order their own days gave them (on a day, as they stood), so
- * that reader reads the same order and the same newest as an admin: a
- * history out of date order (a goal's later wording for a day before it
- * was set, a count added after a newer one) never turns its older value
- * newest. Every other value keeps its place.
+ * What a member still learns is the order: that a conversation's value
+ * came before or after another value of its week, whose own day they
+ * read. Nothing hides what follows from that.
  */
 const weekDated = <T extends Dated>(
   history: T[],
   conversations: ReadonlySet<string>
 ): T[] => {
-  /** The last value a conversation gave in each week, by date. */
-  const lastTold = new Map<string, { date: string; index: number }>();
-  for (const [index, { sourceId, date }] of history.entries()) {
-    const week = mondayOf(date);
-    const last = lastTold.get(week);
-    if (
-      conversations.has(sourceId) &&
-      (last === undefined || last.date <= date)
-    ) {
-      lastTold.set(week, { date, index });
-    }
-  }
-  if (lastTold.size === 0) {
+  const told = new Set(
+    history.flatMap(({ sourceId, date }) =>
+      conversations.has(sourceId) ? [mondayOf(date)] : []
+    )
+  );
+  if (told.size === 0) {
     return history;
   }
-  /** Where each value dated onto a Monday stands, by that Monday. */
-  const onMonday = new Map<string, number[]>();
-  for (const [index, { date }] of history.entries()) {
-    const week = mondayOf(date);
-    const last = lastTold.get(week);
-    if (
-      last !== undefined &&
-      (date < last.date || (date === last.date && index <= last.index))
-    ) {
-      onMonday.set(week, [...(onMonday.get(week) ?? []), index]);
-    }
-  }
+  /** Where the values of each week a conversation gave one in stand. */
+  const places = Map.groupBy(
+    [...history.keys()].filter((index) =>
+      told.has(mondayOf(history[index]?.date ?? ""))
+    ),
+    (index) => mondayOf(history[index]?.date ?? "")
+  );
   const dated = [...history];
-  for (const [week, places] of onMonday) {
+  for (const [week, at] of places) {
     // A stable sort: of one day, as they stood.
-    const byDay = places.toSorted((a, b) =>
+    const byDay = at.toSorted((a, b) =>
       (history[a]?.date ?? "").localeCompare(history[b]?.date ?? "")
     );
-    for (const [at, place] of places.entries()) {
-      const value = history[byDay[at] ?? place];
+    for (const [index, place] of at.entries()) {
+      const value = history[byDay[index] ?? place];
       if (value !== undefined) {
-        dated[place] = { ...value, date: week };
+        dated[place] = {
+          ...value,
+          ...(conversations.has(value.sourceId) ? { date: week } : {}),
+          week,
+        };
       }
     }
   }
@@ -353,8 +370,22 @@ export const pooledConversations = async (
   if (pooled === undefined) {
     return { records, teams };
   }
-  const { pools, conversations } = pooled;
+  const { pools, weeks, conversations } = pooled;
   const to = (id: string): string => pools.get(id)?.id ?? id;
+  /**
+   * `record` naming its conversation's pool, and the week it came in
+   * (`heardOn`): the pool's day is its first conversation's.
+   */
+  const inPool = <T extends { sourceId: string; date?: string }>(
+    record: T
+  ): T => {
+    const week = weeks.get(record.sourceId);
+    return {
+      ...record,
+      sourceId: to(record.sourceId),
+      ...(week === undefined ? {} : { date: week }),
+    };
+  };
   /** `history` naming pools, dated by week where a conversation is in it. */
   const pooledHistory = <T extends Dated>(history: T[]): T[] =>
     weekDated(history, conversations).map((value) => ({
@@ -381,17 +412,12 @@ export const pooledConversations = async (
   return {
     records: {
       ...pooled.records,
+      ...unjoined,
       sources,
-      tools: records.tools.map((tool) => ({
-        ...tool,
-        sourceId: to(tool.sourceId),
-      })),
-      statements: records.statements.map((statement) => ({
-        ...statement,
-        sourceId: to(statement.sourceId),
-      })),
+      tools: records.tools.map(inPool),
+      statements: records.statements.map(inPool),
       teams: pooled.records.teams.map(teamOf),
-      gaps: records.gaps.map((gap) => ({ ...gap, sourceId: to(gap.sourceId) })),
+      gaps: records.gaps.map(inPool),
       workflows: records.workflows.map((workflow) =>
         workflow.drawings === undefined
           ? workflow
@@ -430,6 +456,7 @@ export const countedConversations = async (
   return {
     records: {
       ...pooled.records,
+      ...unjoined,
       sources: pooled.records.sources.flatMap((source) => {
         if (!conversations.has(source.id)) {
           return [source];

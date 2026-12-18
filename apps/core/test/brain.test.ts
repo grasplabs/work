@@ -710,6 +710,8 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
           name: record.name,
           teamIds: ["ops"],
           sourceId: poolId,
+          // The week its own interview came in.
+          date: mondayOf(today()),
           ai: "none",
         },
       ],
@@ -1299,19 +1301,54 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
     // The next kickoff names Receivables alone: Payables is gone.
     await bringInKickoff({}, receivablesAlone, transcript);
     const after = await readAll();
+    // One that never spoke for a team, said after: what it said reads in
+    // the same pool as what the one whose only team is gone said, so a
+    // member can't tell a team was replaced.
+    const teamless = `src-${unique()}`;
+    await admin.api.brain.addRecords([
+      {
+        type: "source",
+        id: teamless,
+        kind: "interview",
+        title: "Clerk interview",
+        date: today(),
+        who: "Clerk",
+        teamIds: [],
+      },
+      {
+        type: "statement",
+        id: `${teamless}-st`,
+        kind: "blocker",
+        text: "Said in no team's interview.",
+        sourceId: teamless,
+        teamIds: [receivables],
+        toolIds: [],
+        candidateId: candidate,
+      },
+    ]);
     const members = await member.api.brain.read();
     const thinking = await member.api.brain.thinking();
-    const pooled = (index: number) => {
+    const pooled = (source: string | undefined) => {
       const statement = thinking.statements.find(
-        ({ id }) => id === `${sources[index]}-st`
+        ({ id }) => id === `${source}-st`
       );
       const pool = members.sources.find(({ id }) => id === statement?.sourceId);
       return [pool?.teamIds, pool?.speakerTeamMissing, statement?.teamId];
     };
-    expect([pooled(0), pooled(1)]).toStrictEqual([
-      [[receivables], true, ""],
-      [[receivables], undefined, receivables],
-    ]);
+    const poolOf = (source: string | undefined) =>
+      members.statements.find(({ id }) => id === `${source}-st`)?.sourceId;
+    expect({
+      pools: [sources[0], sources[1], sources[2], teamless].map(pooled),
+      teamlessAlike: poolOf(sources[2]) === poolOf(teamless),
+    }).toStrictEqual({
+      pools: [
+        [[receivables], true, ""],
+        [[receivables], undefined, receivables],
+        [[], undefined, ""],
+        [[], undefined, ""],
+      ],
+      teamlessAlike: true,
+    });
 
     const payablesBy = { team: "Payables", role: null };
     const receivablesBy = { team: "Receivables", role: "Clerk" };

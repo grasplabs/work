@@ -1,4 +1,5 @@
 import type { Source, Statement, StatementKind } from "@grasp-os/shared/brain";
+import { heardOn } from "@grasp-os/shared/brain";
 
 import type { Place } from "./transcript.ts";
 
@@ -109,7 +110,9 @@ const countOrder: StatementKind[] = [
 ];
 
 export const kernOf = (noteId: string, rows: StatementRow[]): Kern => {
-  const dates = rows.map((row) => row.place.source.date).toSorted();
+  const dates = rows
+    .map((row) => heardOn(row.statement, row.place.source))
+    .toSorted();
   return {
     interviewed: interviewedIn(noteId, rows),
     lastHeard: dates.at(-1),

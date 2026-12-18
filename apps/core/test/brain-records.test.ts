@@ -36,7 +36,7 @@ const poolId: unknown = expect.stringMatching(
  */
 const pooled = ({ kind, interviewee, teamIds }: Source): boolean =>
   kind === "interview" &&
-  interviewee === "stakeholder" &&
+  interviewee === "employee" &&
   teamIds?.includes("finance") === true;
 
 /**
@@ -197,15 +197,16 @@ describe("the brain's records", { timeout: 120_000 }, () => {
         date: new Date().toISOString().slice(0, 10),
         step: 2,
       },
-      // Its pool: the week of the first, never who, how or how many.
+      // Its pool: the week of the first, never who, how or how many,
+      // nor that it holds the team's one stakeholder.
       source: {
         id: poolId,
         kind: "interview",
         // A member reads no Finance team before the admin confirms it.
-        title: "Stakeholder interviews",
+        title: "Interviews",
         date: "2026-10-19",
         step: 2,
-        interviewee: "stakeholder",
+        interviewee: "employee",
         teamIds: ["finance"],
       },
       sourceToMember: false,
@@ -228,6 +229,8 @@ describe("the brain's records", { timeout: 120_000 }, () => {
         name: "Exact Online",
         teamIds: ["finance"],
         sourceId: finance,
+        // The week its own interview came in.
+        date: "2026-10-19",
         ai: "none",
       },
       candidate: { id: ids.candidate, name: "Invoice entry" },
@@ -238,6 +241,7 @@ describe("the brain's records", { timeout: 120_000 }, () => {
           kind: "blocker",
           text: "Invoices are typed over by hand.",
           sourceId: finance,
+          date: "2026-10-19",
           teamIds: ["finance"],
           toolIds: [ids.tool],
           candidateId: ids.candidate,
@@ -248,6 +252,7 @@ describe("the brain's records", { timeout: 120_000 }, () => {
           kind: "blocker",
           text: "Typing invoices over still takes a day a week.",
           sourceId: finance,
+          date: "2026-10-19",
           teamIds: ["finance"],
           toolIds: [ids.tool],
           candidateId: ids.candidate,

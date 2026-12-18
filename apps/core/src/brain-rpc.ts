@@ -1196,20 +1196,24 @@ export const brainGaps = async (
 
 /**
  * What gap `gapId` names, as `person` reads it (`brain.read`): its
- * source's pool, for a member, and none of what was taken out of the
- * brain. Refuses a gap they don't read.
+ * source's pool and the week it was noticed in, for a member, and none of
+ * what was taken out of the brain. Refuses a gap they don't read.
  */
 const gapAsRead = async (
   env: Env,
   person: Pick<Identity, "role">,
   gapId: unknown
-): Promise<Pick<Gap, "sourceId" | "about">> => {
+): Promise<Pick<Gap, "sourceId" | "date" | "about">> => {
   const { records } = await readBrainCore(env, person);
   const gap = records.gaps.find(({ id }) => id === gapId);
   if (gap === undefined) {
     throw brainGapErrors.create("brain.gap_not_found");
   }
-  return { sourceId: gap.sourceId, about: gap.about };
+  return {
+    sourceId: gap.sourceId,
+    ...(gap.date === undefined ? {} : { date: gap.date }),
+    about: gap.about,
+  };
 };
 
 /**

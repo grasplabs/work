@@ -18,6 +18,7 @@ import { delegateActorOf } from "@grasp-os/shared/audit";
 import { entityKinds, identifierSchema } from "@grasp-os/shared/brain-code";
 import { brainQuestionMaxLength } from "@grasp-os/shared/brain-sources";
 import type { Json } from "@grasp-os/shared/json";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { z } from "zod";
 
 import { defineCapability } from "./agent-capabilities.ts";
@@ -341,7 +342,9 @@ export class BrainAgentApi extends RunApi {
       read: async (person) => {
         const gaps = await brainGaps(
           this.env,
-          ownChat ? person : { ...person, role: "user" }
+          ownChat || !isAdmin(person.role)
+            ? person
+            : { ...person, role: "user" }
         );
         return gaps.flatMap(
           ({ id, question, owner, sourceId, about, closedAt }) =>

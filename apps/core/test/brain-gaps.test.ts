@@ -545,6 +545,8 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         question: "How many invoices come in a month?",
         owner: "Head of finance",
         sourceId: pooled,
+        // Noticed in the week of its own conversation.
+        date: "2026-10-19",
         about: [ids.candidate],
         askedAt: today,
         closedAt: today,
@@ -577,6 +579,8 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         question: "How many invoices come in a month?",
         owner: "Head of finance",
         sourceId: pooled,
+        // Noticed in the week of its own conversation.
+        date: "2026-10-19",
         about: [ids.candidate],
         askedAt: today,
         closedAt: today,
@@ -970,12 +974,22 @@ describe("the brain's gap answers", { timeout: 120_000 }, () => {
         .map(({ action, target }) => ({ action, target })),
     }).toStrictEqual({
       byMember: "role.forbidden",
-      redacted: { ...gap, sourceId: ids.source },
+      // An admin reads it as added, by its own source.
+      redacted: {
+        id: ids.gap,
+        question: "How many invoices come in a month?",
+        owner: "Head of finance",
+        sourceId: ids.source,
+        about: [ids.candidate],
+        closedAt: new Date().toISOString().slice(0, 10),
+      },
       gap: {
         id: ids.gap,
         question: "How many invoices come in a month?",
         owner: "Head of finance",
         sourceId: pooled,
+        // Noticed in the week of its own conversation.
+        date: "2026-10-19",
         about: [ids.candidate],
         closedAt: new Date().toISOString().slice(0, 10),
       },

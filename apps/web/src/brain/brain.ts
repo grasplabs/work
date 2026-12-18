@@ -18,6 +18,7 @@ import type {
   WorkflowStatus,
   Workspace,
 } from "@grasp-os/shared/brain";
+import { heardOn, historyKey } from "@grasp-os/shared/brain";
 import {
   companyOpinionIdPrefix,
   companyOpinionsSourceId,
@@ -105,6 +106,8 @@ export interface NoteQuote {
 export interface NoteEvent {
   /** ISO date. */
   date: string;
+  /** The Monday it is ordered by, where its week alone orders it (`Dated.week`). */
+  week?: string;
   title: string;
   detail?: string;
   to?: string;
@@ -698,32 +701,42 @@ export interface SourceContents {
   rows: TeamRow[];
 }
 
-/** Every team as a directory listed it on that day. A refresh stores only what changed, so the rest carries over. */
-const directoryRows = (
-  ws: Workspace,
-  source: Source,
-  sourceId: string
-): TeamRow[] =>
-  ws.teams.flatMap((team): TeamRow[] => {
-    const known = team.counts.filter((count) => count.date <= source.date);
-    const count = known.at(-1);
+/**
+ * Every team as directory import `source` listed it: its own value, else the one the last directory
+ * import before it listed (a refresh stores only what changed, so the rest carries over), with the
+ * size that one listed where this changed it. Never another source's value: an interview's, a
+ * document's or a later import's.
+ */
+const directoryRows = (ws: Workspace, source: Source): TeamRow[] => {
+  const imports = ws.sources
+    .filter((each) => each.connection === "directory")
+    .toSorted((a, b) => a.date.localeCompare(b.date))
+    .map((each) => each.id);
+  const at = imports.indexOf(source.id);
+  const rank = (count: TeamCount): number => imports.indexOf(count.sourceId);
+  return ws.teams.flatMap((team): TeamRow[] => {
+    const own = team.counts.findLast((each) => each.sourceId === source.id);
+    const previous = team.counts
+      .filter((each) => rank(each) >= 0 && rank(each) < at)
+      .toSorted((a, b) => rank(a) - rank(b))
+      .at(-1);
+    const count = own ?? previous;
     if (!count) {
       return [];
     }
-    const own = team.counts.findIndex((each) => each.sourceId === sourceId);
-    const previous = own > 0 ? team.counts[own - 1] : undefined;
     return [
       {
         teamId: team.id,
         people: count.people,
         before:
-          previous && previous.people !== count.people
+          own && previous && previous.people !== own.people
             ? previous.people
             : undefined,
         roles: count.roles ?? [],
       },
     ];
   });
+};
 
 /**
  * What an import brought in, so its source holds the context the other notes are drawn from: the
@@ -738,7 +751,7 @@ export const sourceContents = (
   if (source?.connection !== "directory") {
     return undefined;
   }
-  return { rows: directoryRows(ws, source, sourceId) };
+  return { rows: directoryRows(ws, source) };
 };
 
 /** What an import added, in a few words: "6 teams, with their roles". */
@@ -1038,8 +1051,15 @@ interface Context {
 const teamNameIn = (ws: Workspace, id: string): string =>
   ws.teams.find((team) => team.id === id)?.name ?? id;
 
-const dateIn = (cx: Context, sourceId: string): string =>
-  cx.sourceById.get(sourceId)?.date ?? "";
+/** When a statement, tool or gap came in (`heardOn`). */
+const whenHeard = (
+  cx: Context,
+  record: Pick<Statement, "sourceId" | "date">
+): string => heardOn(record, cx.sourceById.get(record.sourceId));
+
+/** An event's place in its history (`Dated.week`), where its week alone orders it. */
+const weekOf = ({ week }: { week?: string }): Pick<NoteEvent, "week"> =>
+  week === undefined ? {} : { week };
 
 const titleIn = (cx: Context, sourceId: string): string =>
   cx.sourceById.get(sourceId)?.title ?? t`Unknown source`;
@@ -1053,7 +1073,10 @@ const refsIn = (cx: Context, ids: string[]): NoteRef[] =>
     to: id,
   }));
 
-/** One event per source, with what it said: the backbone of most timelines. */
+/**
+ * One event per source and day it was heard on (`heardOn`: a source's own, or each week of a pool's),
+ * with what it said then: the backbone of most timelines.
+ */
 const perSource = (
   cx: Context,
   statements: Statement[],
@@ -1069,13 +1092,16 @@ const perSource = (
       const said = statements.filter(
         (statement) => statement.sourceId === sourceId
       );
-      return [
-        event(source.date, title(source), {
-          detail: whoAndHow(source),
-          to: sourceId,
-          quotes: said.map((statement) => quote(statement, ownId)),
-        }),
-      ];
+      return unique(said.map((statement) => whenHeard(cx, statement))).map(
+        (date) =>
+          event(date, title(source), {
+            detail: whoAndHow(source),
+            to: sourceId,
+            quotes: said
+              .filter((statement) => whenHeard(cx, statement) === date)
+              .map((statement) => quote(statement, ownId)),
+          })
+      );
     }
   );
 
@@ -1277,11 +1303,13 @@ const goalDraft = (cx: Context, goal: Goal): Draft => {
       ...history.map(({ value, previous }) =>
         previous
           ? event(value.date, goalAdjusted(value.title), {
+              ...weekOf(value),
               detail: was(previous.title),
               to: value.sourceId,
               own: true,
             })
           : event(value.date, setIn(titleIn(cx, value.sourceId)), {
+              ...weekOf(value),
               detail: cx.sourceById.get(value.sourceId)?.who,
               to: value.sourceId,
               own: true,
@@ -1302,12 +1330,14 @@ const teamHistory = (cx: Context, team: Team): NoteEvent[] => [
   ...changes(team.counts).map(({ value, previous }) =>
     previous
       ? event(value.date, sizeChanged(value.people), {
+          ...weekOf(value),
           detail: [sizeWas(previous.people), titleIn(cx, value.sourceId)].join(
             " · "
           ),
           to: value.sourceId,
         })
       : event(value.date, foundIn(titleIn(cx, value.sourceId)), {
+          ...weekOf(value),
           detail: sizeText(value),
           to: value.sourceId,
         })
@@ -1461,7 +1491,7 @@ const toolDraft = (cx: Context, tool: Tool): Draft => {
       point(t`AI`, aiText(ai))
     ),
     timeline: [
-      event(dateIn(cx, tool.sourceId), namedIn(titleIn(cx, tool.sourceId)), {
+      event(whenHeard(cx, tool), namedIn(titleIn(cx, tool.sourceId)), {
         detail: cx.sourceById.get(tool.sourceId)?.who,
         to: tool.sourceId,
         quotes: firstSaid.map((statement) => quote(statement)),
@@ -1551,11 +1581,11 @@ const gapDraft = (cx: Context, gap: Gap): Draft => {
     tags: ["gap", closed === undefined ? "open" : "closed"],
     summary:
       closed === undefined
-        ? openSince(formatDay(dateIn(cx, gap.sourceId)))
+        ? openSince(formatDay(whenHeard(cx, gap)))
         : answeredOn(formatDay(closed)),
     points: [],
     timeline: [
-      event(dateIn(cx, gap.sourceId), noticedIn(titleIn(cx, gap.sourceId)), {
+      event(whenHeard(cx, gap), noticedIn(titleIn(cx, gap.sourceId)), {
         detail: cx.sourceById.get(gap.sourceId)?.who,
         to: gap.sourceId,
         quotes: cx.ws.statements
@@ -1698,7 +1728,7 @@ const sourceDraft = (
       ...cx.ws.gaps
         .filter((gap) => gap.sourceId === source.id)
         .map((gap) =>
-          event(source.date, gapNoticed(gap.question), {
+          event(whenHeard(cx, gap), gapNoticed(gap.question), {
             detail: canAnswer(gap.owner),
             to: gap.id,
           })
@@ -1894,7 +1924,7 @@ const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
     );
     note.timeline = note.timeline
       .filter((entry) => given(entry.date))
-      .toSorted((a, b) => a.date.localeCompare(b.date));
+      .toSorted((a, b) => historyKey(a).localeCompare(historyKey(b)));
     for (const target of note.links) {
       const key = [note.id, target].toSorted().join("|");
       if (!edges.has(key)) {
@@ -1943,11 +1973,9 @@ const finished = (
   const names = unique(
     terms.map((term) => term.toLowerCase()).filter((term) => term.length > 2)
   ).map((term) => new RegExp(String.raw`\b${escape(term)}\b`, "iu"));
-  const sourceDate = (statement: Statement) =>
-    cx.sourceById.get(statement.sourceId)?.date ?? "";
   const statementIds = ws.statements
     .filter((statement) => isAbout(ws, note, statement))
-    .toSorted((a, b) => sourceDate(a).localeCompare(sourceDate(b)))
+    .toSorted((a, b) => whenHeard(cx, a).localeCompare(whenHeard(cx, b)))
     .map((statement) => statement.id);
   const mentions = ws.statements
     .filter(

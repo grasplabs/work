@@ -1,6 +1,7 @@
 import type { Workspace } from "@grasp-os/shared/brain";
 import { describe, expect, it } from "vite-plus/test";
 
+import { kernOf } from "./article-kern.ts";
 import {
   buildBrain,
   folderTree,
@@ -877,6 +878,338 @@ describe("a brain of the onboarding alone, as core reads it for an admin", () =>
       interviewed: "Yes",
       legal: true,
       dangling: [],
+    });
+  });
+});
+
+// Core gives a member the conversations an admin added pooled
+// (apps/core/src/brain-conversations.ts): one pool of a team's
+// interviews, dated by its first week; what one gave dated by the Monday
+// of its own week; and every value of a history in such a week ordered
+// by that Monday (`week`), in the order their days gave them. An admin
+// reads each conversation as added. The interviews: Friday of week 42,
+// and Wednesday of week 46.
+const monday = "2026-10-12";
+
+/** A directory import on `date`. */
+const directory = (id: string, date: string) => ({
+  id,
+  kind: "import" as const,
+  connection: "directory" as const,
+  title: `Directory of ${date}`,
+  date,
+});
+
+/** `people` clerks, as a directory lists them. */
+const clerks = (people: number) => [{ name: "Clerk", people }];
+
+const pool = "src.conversations.accounts";
+const ids = {
+  member: { friday: pool, later: pool },
+  admin: { friday: "src-talk-friday", later: "src-talk-later" },
+};
+/** The test company with Accounts and Zoning, three directory imports, a manual and the interviews, as `view` reads them. */
+const read = (view: "member" | "admin"): Workspace => {
+  const ws = testWorkspace();
+  const talk = ids[view];
+  const member = view === "member";
+  return {
+    ...ws,
+    sources: [
+      ...ws.sources,
+      directory("src-dir-1", "2026-10-13"),
+      directory("src-dir-2", "2026-10-20"),
+      directory("src-dir-3", "2026-10-27"),
+      {
+        id: "src-manual",
+        kind: "document",
+        title: "Manual",
+        date: "2026-10-13",
+      },
+      ...(member
+        ? [
+            {
+              id: pool,
+              kind: "interview" as const,
+              title: "Interviews with Accounts",
+              date: monday,
+              step: 2 as const,
+              interviewee: "employee" as const,
+              teamIds: ["team-accounts"],
+            },
+          ]
+        : [
+            ["src-talk-friday", "2026-10-16"],
+            ["src-talk-later", "2026-11-11"],
+          ].map(([id = "", date = ""]) => ({
+            id,
+            kind: "interview" as const,
+            title: `Interview ${id}`,
+            date,
+            who: "Clerk",
+            step: 2 as const,
+            interviewee: "employee" as const,
+            teamIds: ["team-accounts"],
+          }))),
+    ],
+    teams: [
+      ...ws.teams,
+      {
+        id: "team-accounts",
+        name: "Accounts",
+        sourceId: "src-dir-1",
+        counts: [
+          {
+            sourceId: "src-dir-1",
+            date: "2026-10-13",
+            ...(member ? { week: monday } : {}),
+            people: 12,
+            roles: clerks(6),
+          },
+          // Friday's interview: as of Monday for a member, after
+          // Tuesday's import all the same.
+          {
+            sourceId: talk.friday,
+            date: member ? monday : "2026-10-16",
+            ...(member ? { week: monday } : {}),
+            people: 15,
+            roles: clerks(9),
+          },
+          // The second import didn't list Accounts: it hadn't changed.
+          {
+            sourceId: "src-dir-3",
+            date: "2026-10-27",
+            people: 20,
+            roles: clerks(10),
+          },
+        ],
+        stakeholders: [],
+      },
+      {
+        id: "team-zoning",
+        name: "Zoning",
+        sourceId: "src-dir-1",
+        counts: [
+          { sourceId: "src-dir-1", date: "2026-10-13", people: 8 },
+          { sourceId: "src-manual", date: "2026-10-14", people: 9 },
+          { sourceId: "src-dir-2", date: "2026-10-20", people: 10 },
+        ],
+        stakeholders: [],
+      },
+    ],
+    goals: [
+      ...ws.goals,
+      {
+        id: "goal-pay",
+        versions: [
+          {
+            sourceId: "src-manual",
+            date: "2026-10-13",
+            ...(member ? { week: monday } : {}),
+            title: "Pay in a month",
+            howWeNotice: "",
+          },
+          {
+            sourceId: talk.friday,
+            date: member ? monday : "2026-10-16",
+            ...(member ? { week: monday } : {}),
+            title: "Pay in a week",
+            howWeNotice: "",
+          },
+        ],
+        workflows: [],
+      },
+    ],
+    candidates: [...ws.candidates, { id: "cand-pay", name: "Paying invoices" }],
+    statements: [
+      ...ws.statements,
+      {
+        id: "st-friday",
+        kind: "blocker",
+        text: "Invoices wait for a stamp.",
+        sourceId: talk.friday,
+        ...(member ? { date: monday } : {}),
+        teamIds: ["team-accounts"],
+        toolIds: [],
+        candidateId: "cand-pay",
+      },
+      {
+        id: "st-later",
+        kind: "blocker",
+        text: "Invoices wait for a signature.",
+        sourceId: talk.later,
+        ...(member ? { date: "2026-11-09" } : {}),
+        teamIds: ["team-accounts"],
+        toolIds: [],
+        candidateId: "cand-pay",
+      },
+    ],
+    gaps: [
+      ...ws.gaps,
+      {
+        id: "gap-late",
+        question: "Who approves a late invoice?",
+        owner: "Controller",
+        sourceId: talk.later,
+        ...(member ? { date: "2026-11-09" } : {}),
+        about: ["team-accounts"],
+      },
+    ],
+  };
+};
+
+/** What each directory import listed of Accounts and Zoning (`sourceContents`). */
+const directoryRowsOf = (ws: Workspace) =>
+  ["src-dir-1", "src-dir-2", "src-dir-3"].map((id) =>
+    sourceContents(ws, id)
+      ?.rows.filter(({ teamId }) =>
+        ["team-accounts", "team-zoning"].includes(teamId)
+      )
+      .map(({ teamId, people, before, roles }) => ({
+        teamId,
+        people,
+        before,
+        clerks: roles[0]?.people,
+      }))
+  );
+
+/** How Accounts' sizes and the goal read, oldest first. */
+const historiesOf = (ws: Workspace) => {
+  const team = noteIn(ws, "team-accounts");
+  const goal = noteIn(ws, "goal-pay");
+  return {
+    sizes: team.timeline
+      .filter(
+        ({ title }) =>
+          title.startsWith("Found in") || title.startsWith("Size changed")
+      )
+      .map(({ title }) => title),
+    goal: goal.title,
+    setIn: words(goal, "Set in"),
+    wordings: goal.timeline.map(({ title }) => title),
+  };
+};
+
+/** When what the interviews said and asked reads as heard, as `view` reads them. */
+const heardOf = (ws: Workspace, view: "member" | "admin") => {
+  const work = noteIn(ws, "cand-pay");
+  const gap = noteIn(ws, "gap-late");
+  const sources = new Set(Object.values(ids[view]));
+  const statements = ws.statements.filter(({ id }) =>
+    ["st-friday", "st-later"].includes(id)
+  );
+  return {
+    said: work.timeline
+      .filter(
+        ({ to, quotes }) =>
+          to !== undefined && sources.has(to) && quotes.length > 0
+      )
+      .map(({ date, quotes }) => ({
+        date,
+        quotes: quotes.map(({ statementId }) => statementId),
+      })),
+    openSince: gap.summary,
+    noticed: gap.timeline[0]?.date,
+    lastHeard: kernOf(
+      "team-accounts",
+      statements.flatMap((statement) =>
+        ws.sources
+          .filter(({ id }) => id === statement.sourceId)
+          .map((source) => ({
+            statement,
+            place: { source, context: [], own: 0 },
+          }))
+      )
+    ).lastHeard,
+  };
+};
+
+describe("a brain with conversations an admin added, as a member and an admin read it", () => {
+  it("lists each directory import's own teams, the rest as the import before listed them, whatever came in between", () => {
+    const listed = [
+      [
+        {
+          teamId: "team-accounts",
+          people: 12,
+          before: undefined,
+          clerks: 6,
+        },
+        {
+          teamId: "team-zoning",
+          people: 8,
+          before: undefined,
+          clerks: undefined,
+        },
+      ],
+      // Accounts unchanged, as the first listed it, not the interview;
+      // Zoning changed from what the first listed, not the manual.
+      [
+        {
+          teamId: "team-accounts",
+          people: 12,
+          before: undefined,
+          clerks: 6,
+        },
+        { teamId: "team-zoning", people: 10, before: 8, clerks: undefined },
+      ],
+      [
+        { teamId: "team-accounts", people: 20, before: 12, clerks: 10 },
+        {
+          teamId: "team-zoning",
+          people: 10,
+          before: undefined,
+          clerks: undefined,
+        },
+      ],
+    ];
+    expect({
+      member: directoryRowsOf(read("member")),
+      admin: directoryRowsOf(read("admin")),
+    }).toStrictEqual({ member: listed, admin: listed });
+  });
+
+  it("keeps a team's sizes and a goal's wordings in the order they came in, each other source on its own day", () => {
+    const same = {
+      sizes: [
+        "Found in Directory of 2026-10-13",
+        "Size changed to 15",
+        "Size changed to 20",
+      ],
+      goal: "Pay in a week",
+      setIn: "Manual, Oct 13, 2026",
+      wordings: ["Set in Manual", "Adjusted: Pay in a week"],
+    };
+    expect({
+      member: historiesOf(read("member")),
+      admin: historiesOf(read("admin")),
+    }).toStrictEqual({ member: same, admin: same });
+  });
+
+  it("dates what a conversation of a pool said and asked by its own week, not the pool's first", () => {
+    expect({
+      member: heardOf(read("member"), "member"),
+      admin: heardOf(read("admin"), "admin"),
+    }).toStrictEqual({
+      member: {
+        said: [
+          { date: monday, quotes: ["st-friday"] },
+          { date: "2026-11-09", quotes: ["st-later"] },
+        ],
+        openSince:
+          "Open since Nov 9, 2026. Until it is answered, this stays unknown, never zero.",
+        noticed: "2026-11-09",
+        lastHeard: "2026-11-09",
+      },
+      admin: {
+        said: [
+          { date: "2026-10-16", quotes: ["st-friday"] },
+          { date: "2026-11-11", quotes: ["st-later"] },
+        ],
+        openSince:
+          "Open since Nov 11, 2026. Until it is answered, this stays unknown, never zero.",
+        noticed: "2026-11-11",
+        lastHeard: "2026-11-11",
+      },
     });
   });
 });

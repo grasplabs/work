@@ -1,8 +1,7 @@
 import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { mondayOf } from "../src/onboarding/rules.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
@@ -94,6 +93,10 @@ const said = (tag: string) => {
   return { ids, words, records };
 };
 
+/** The ISO day `by` days from `from`. */
+const days = (from: Date, by: number): string =>
+  new Date(from.getTime() + by * 86_400_000).toISOString().slice(0, 10);
+
 /** Every stored body of the brain's records, as one text. */
 const storedText = async (): Promise<string> => {
   const { results } = await env.DB.prepare(
@@ -112,9 +115,21 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
 
     const preview = await admin.api.brain.forgetPreview({ source: ids.source });
     let forgotten: unknown;
-    const events = await auditedDuring(async () => {
-      forgotten = await admin.api.brain.forget({ source: ids.source });
-    });
+    // Taken out on a Wednesday, so its day and its week's Monday differ.
+    const wednesday = new Date();
+    wednesday.setUTCDate(
+      wednesday.getUTCDate() - ((wednesday.getUTCDay() + 4) % 7)
+    );
+    wednesday.setUTCHours(12, 0, 0, 0);
+    vi.useFakeTimers({ toFake: ["Date"], now: wednesday });
+    let events: Awaited<ReturnType<typeof auditedDuring>>;
+    try {
+      events = await auditedDuring(async () => {
+        forgotten = await admin.api.brain.forget({ source: ids.source });
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     const after = await member.api.brain.read();
     const afterToAdmin = await admin.api.brain.read();
     const stored = await storedText();
@@ -168,14 +183,14 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
         title: "",
         date: "2026-10-19",
         // Taken out in its week, never on its day.
-        removedAt: mondayOf(new Date().toISOString().slice(0, 10)),
+        removedAt: days(wednesday, -2),
       },
       sourceToAdmin: {
         id: ids.source,
         kind: "interview",
         title: "",
         date: "2026-10-20",
-        removedAt: new Date().toISOString().slice(0, 10),
+        removedAt: days(wednesday, 0),
       },
       followUp: undefined,
       gapAbout: [ids.elsewhere],

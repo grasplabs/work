@@ -444,6 +444,36 @@ describe("the Brain's lists", () => {
     });
   });
 
+  it("dates a question a member reads by when it was noticed, where its source is a pool begun weeks before", async () => {
+    // Core gives a member a question from a pool of conversations dated by
+    // its own conversation's week (apps/core/src/brain-conversations.ts).
+    const ws = asMember();
+    await listOn(
+      "/brain/sections/gaps",
+      {
+        ...ws,
+        gaps: [
+          ...ws.gaps,
+          {
+            id: "gap-pooled",
+            question: "Who signs a late refund?",
+            owner: "Head of IT",
+            sourceId: "src-service",
+            date: "2026-11-09",
+            about: ["tool-crm"],
+          },
+        ],
+      },
+      "user"
+    );
+    await untilShown("table");
+    expect(
+      listRead().filter((row) => row.startsWith("Who signs a late refund?"))
+    ).toStrictEqual([
+      "Who signs a late refund?About CRM | Still open | Nov 9, 2026",
+    ]);
+  });
+
   it("counts the sources it shows as rows, never a group's own page, whose heading leads to it", async () => {
     await listOn("/brain/sections/sources", testWorkspace());
     await untilShown("table");
