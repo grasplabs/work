@@ -280,7 +280,8 @@ interface Pass {
 /** Validates an event and gives its canonical JSON, within the size cap. */
 const prepare = (input: AuditEvent): Incoming => {
   // The object is the chain's last line of defence: it doesn't trust its
-  // caller to have validated, and keeps only the fields the schema knows.
+  // caller to have validated, and refuses an event in a format it doesn't
+  // know rather than chain it with a part dropped.
   const parsed = auditEventSchema.parse(input);
   const event = canonicalJson(parsed);
   if (isAuditEventTooLarge(event)) {
@@ -301,8 +302,7 @@ const prepare = (input: AuditEvent): Incoming => {
 
 /**
  * The IDs an actor is found by: the person's, staff member's or agent's,
- * the App's (for its pages, server code and workflow runs alike) and the
- * workflow run's.
+ * and the App's (for its pages and server code alike).
  */
 export const actorIdsOf = (actor: AuditActor): string[] => {
   switch (actor.type) {
@@ -315,9 +315,6 @@ export const actorIdsOf = (actor: AuditActor): string[] => {
     }
     case "app": {
       return [actor.appId];
-    }
-    case "workflow": {
-      return [actor.appId, actor.runId];
     }
     case "system": {
       return [];

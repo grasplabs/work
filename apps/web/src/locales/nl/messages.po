@@ -269,10 +269,6 @@ msgstr "{app}, eigen account van {whose}"
 msgid "{app}, shared: {whose}"
 msgstr "{app}, gedeeld: {whose}"
 
-#: src/activity/audit-entry.ts
-msgid "{app}: run of {workflowId}"
-msgstr "{app}: run van {workflowId}"
-
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "{app}'s tools"
 msgstr "De tools van {app}"
@@ -3521,10 +3517,6 @@ msgstr "Supporttoegang toestaan"
 msgid "Allow team members to connect their own {app} account."
 msgstr "Laat teamleden hun eigen {app}-account koppelen."
 
-#: src/activity/audit-words.ts
-msgid "Allowed more tools of a connected app"
-msgstr "Meer tools van een gekoppelde app toegestaan"
-
 #: src/connections/connection-tools.tsx
 msgid "Allowed tools"
 msgstr "Toegestane tools"
@@ -4153,10 +4145,6 @@ msgid "Approved"
 msgstr "Goedgekeurd"
 
 #: src/activity/audit-words.ts
-msgid "Approved a page's code"
-msgstr "De code van een pagina goedgekeurd"
-
-#: src/activity/audit-words.ts
 msgid "Approved a plan to change an app"
 msgstr "Een plan om een app aan te passen goedgekeurd"
 
@@ -4640,10 +4628,6 @@ msgstr "Gevraagd om een app die nog niet wordt aangeboden"
 msgid "asked for by the agent, in their chat"
 msgstr "gevraagd door de agent, in hun chat"
 
-#: src/activity/audit-words.ts
-msgid "Asked Grasp which Apps an agent needs"
-msgstr "Grasp gevraagd welke apps een agent nodig heeft"
-
 #: src/home/home-held-write-body.tsx
 msgid "Asked in a chat on {where} at {time}."
 msgstr "Gevraagd in een chat op {where} om {time}."
@@ -5017,10 +5001,6 @@ msgstr "Koppelingen van versie {named}"
 msgid "Block tools"
 msgstr "Tools blokkeren"
 
-#: src/activity/audit-words.ts
-msgid "Blocked a connector's tool"
-msgstr "Een tool van een connector geblokkeerd"
-
 #: src/connections/app/words.ts
 msgid "Blocked across every connection in your company."
 msgstr "Geblokkeerd voor elke koppeling in je bedrijf."
@@ -5354,14 +5334,6 @@ msgstr "Agenda"
 msgid "Called a model"
 msgstr "Een model aangeroepen"
 
-#: src/activity/audit-words.ts
-msgid "Called an App outside Grasp"
-msgstr "Een app van buiten Grasp aangeroepen"
-
-#: src/activity/audit-words.ts
-msgid "Called another App"
-msgstr "Een andere app aangeroepen"
-
 #: src/activity/pending.tsx
 msgid "Calls {path} of {app}. Each run can read or change whatever that function reads or changes in the App, as the person it runs for"
 msgstr "Roept {path} van {app} aan. Elke run kan lezen of wijzigen wat die functie in de app leest of wijzigt, als de persoon voor wie hij loopt"
@@ -5635,10 +5607,6 @@ msgid "Changed a chat"
 msgstr "Een chat gewijzigd"
 
 #: src/activity/audit-words.ts
-msgid "Changed a collection"
-msgstr "Een collectie gewijzigd"
-
-#: src/activity/audit-words.ts
 msgid "Changed a connection"
 msgstr "Een verbinding gewijzigd"
 
@@ -5689,10 +5657,6 @@ msgstr "Een webhookbron gewijzigd"
 #: src/activity/audit-words.ts
 msgid "Changed a workflow"
 msgstr "Een workflow gewijzigd"
-
-#: src/activity/audit-words.ts
-msgid "Changed a workflow's parameter"
-msgstr "Een parameter van een workflow gewijzigd"
 
 #: src/activity/audit-words.ts
 msgid "Changed a workflow's parameters"
@@ -5749,10 +5713,6 @@ msgstr "Gewijzigd in een ander venster. Open opnieuw."
 #: src/apps/app-workflows.tsx
 msgid "Changed in the draft: publish the App for it to start the new workflow."
 msgstr "Gewijzigd in het concept: publiceer de app om de nieuwe workflow te laten starten."
-
-#: src/activity/audit-words.ts
-msgid "Changed knowledge"
-msgstr "Kennis gewijzigd"
 
 #: src/activity/audit-words.ts
 msgid "Changed one of the Brain's questions"
@@ -5849,10 +5809,6 @@ msgstr "Gewijzigd of leden hun eigen agents mogen maken"
 #: src/activity/audit-words.ts
 msgid "Changed which connectors are offered"
 msgstr "Gewijzigd welke connectoren worden aangeboden"
-
-#: src/activity/audit-words.ts
-msgid "Changed which tools a connected app allows"
-msgstr "Gewijzigd welke tools een gekoppelde app toestaat"
 
 #: src/activity/audit-words.ts
 msgid "Changed who may ask for a workflow"
@@ -6323,10 +6279,6 @@ msgstr "Kies …"
 #: src/chat/working-words.tsx
 msgid "Choosing the right wording"
 msgstr "Kiest de juiste woorden"
-
-#: src/activity/audit-words.ts
-msgid "Chose a skill for a task"
-msgstr "Een skill voor een taak gekozen"
 
 #: src/activity/audit-words.ts
 msgid "Chose between Grasp's AI and the organization's own key"
@@ -7543,10 +7495,6 @@ msgid "Created"
 msgstr "Aangemaakt"
 
 #: src/activity/audit-words.ts
-msgid "Created a collection"
-msgstr "Een collectie aangemaakt"
-
-#: src/activity/audit-words.ts
 msgid "Created a data store"
 msgstr "Een gegevensopslag gemaakt"
 
@@ -7762,10 +7710,6 @@ msgstr "Over een tegengehouden actie beslist"
 #: src/activity/audit-words.ts
 msgid "Decided on sharing a skill"
 msgstr "Over het delen van een skill beslist"
-
-#: src/activity/audit-words.ts
-msgid "Decided whether two records are the same thing"
-msgstr "Beslist of twee records hetzelfde zijn"
 
 #: src/workflows/run-panel.tsx
 msgid "Decides"
@@ -8466,10 +8410,6 @@ msgstr "Negeren: je hoeft niets te doen"
 #: src/home/home-mail-words.ts
 msgid "Dismissed"
 msgstr "Genegeerd"
-
-#: src/activity/audit-words.ts
-msgid "Dismissed a knowledge signal"
-msgstr "Een kennissignaal genegeerd"
 
 #: src/activity/audit-words.ts
 msgid "Dismissed an opportunity"
@@ -10769,10 +10709,6 @@ msgid "Functions"
 msgstr "Functies"
 
 #: src/activity/audit-words.ts
-msgid "Gave consent for a connection"
-msgstr "Toestemming gegeven voor een verbinding"
-
-#: src/activity/audit-words.ts
 msgid "Gave up revoking a disconnected account's access at its provider"
 msgstr "Het intrekken van de toegang van een ontkoppeld account bij de provider opgegeven"
 
@@ -12738,10 +12674,6 @@ msgctxt "business process"
 msgid "Issue-to-Resolution"
 msgstr "Issue-to-Resolution"
 
-#: src/activity/audit-words.ts
-msgid "Issued a token to an App"
-msgstr "Een token aan een app uitgegeven"
-
 #: src/workflows/output-fields.tsx
 msgid "It answers in no fields yet. Add the first."
 msgstr "Het antwoordt nog in geen enkel veld. Voeg het eerste toe."
@@ -13611,10 +13543,6 @@ msgid "Let a connection's events no run waited for expire"
 msgstr "Heeft gebeurtenissen van een verbinding laten verlopen waarop geen run wachtte"
 
 #: src/activity/audit-words.ts
-msgid "Let a connector's blocked tool through again"
-msgstr "Een geblokkeerde tool van een connector weer doorgelaten"
-
-#: src/activity/audit-words.ts
 msgid "Let a held release of an App go out"
 msgstr "Een tegengehouden release van een app laten uitgaan"
 
@@ -14475,10 +14403,6 @@ msgstr "Afgevinkt"
 msgid "Marked done: {title}"
 msgstr "Afgevinkt: {title}"
 
-#: src/activity/audit-words.ts
-msgid "Marked which tools of a connected app only read"
-msgstr "Aangegeven welke tools van een gekoppelde app alleen lezen"
-
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Marketing"
@@ -15039,10 +14963,6 @@ msgstr "Noemt {title} onder {under}"
 #: src/chat/chat-title.tsx
 msgid "Naming the chat"
 msgstr "Chat krijgt een naam"
-
-#: src/activity/audit-words.ts
-msgid "Narrowed a kind of tool for one app"
-msgstr "Een soort tool voor één app beperkt"
 
 #: src/interview/guide.tsx
 msgid "Need a break? Click on me."
@@ -18188,10 +18108,6 @@ msgid "PNG, JPEG or WebP, up to {most}."
 msgstr "PNG, JPEG of WebP, tot {most}."
 
 #: src/activity/audit-words.ts
-msgid "Pointed Stephen at a company app"
-msgstr "Stephen op een app van het bedrijf gericht"
-
-#: src/activity/audit-words.ts
 msgid "Pointed Stephen at a shared mailbox"
 msgstr "Stephen op een gedeelde mailbox gericht"
 
@@ -18494,10 +18410,6 @@ msgid "Published a file"
 msgstr "Een bestand gepubliceerd"
 
 #: src/activity/audit-words.ts
-msgid "Published a template"
-msgstr "Een sjabloon gepubliceerd"
-
-#: src/activity/audit-words.ts
 msgid "Published a version"
 msgstr "Een versie gepubliceerd"
 
@@ -18512,10 +18424,6 @@ msgstr "Het contract van een workflow gepubliceerd"
 #: src/brain/opportunity-figures.tsx
 msgid "Published workflow"
 msgstr "Gepubliceerde workflow"
-
-#: src/activity/audit-words.ts
-msgid "Publishing a version of an App failed"
-msgstr "Het publiceren van een versie van een app is mislukt"
 
 #: src/error-words.ts
 msgid "Publishing took too long and didn't finish. Publish again in a moment."
@@ -18715,14 +18623,6 @@ msgctxt "what Grasp may do"
 msgid "Read & ask"
 msgstr "Lezen & vragen"
 
-#: src/activity/audit-words.ts
-msgid "Read a knowledge document"
-msgstr "Een kennisdocument gelezen"
-
-#: src/activity/audit-words.ts
-msgid "Read a published template"
-msgstr "Een gepubliceerd sjabloon gelezen"
-
 #: src/chat/thread.tsx
 msgid "Read a skill"
 msgstr "Een skill gelezen"
@@ -18730,10 +18630,6 @@ msgstr "Een skill gelezen"
 #: src/activity/audit-words.ts
 msgid "Read a snapshot of the workspace"
 msgstr "Een momentopname van de werkruimte gelezen"
-
-#: src/activity/audit-words.ts
-msgid "Read an email attachment"
-msgstr "Een e-mailbijlage gelezen"
 
 #: src/connections/descriptions.ts
 msgid "Read and post team messages, notes, and tasks"
@@ -18801,10 +18697,6 @@ msgstr "Gelezen uit een gedeelde verbinding op {readOn}"
 msgid "Read from a shared connection, version {version}"
 msgstr "Gelezen uit een gedeelde verbinding, versie {version}"
 
-#: src/activity/audit-words.ts
-msgid "Read how knowledge is used"
-msgstr "Gelezen hoe kennis wordt gebruikt"
-
 #: src/connections/descriptions.ts
 msgid "Read ledgers, bank transactions, and tax returns"
 msgstr "Grootboek, banktransacties en belastingaangiften inzien"
@@ -18830,10 +18722,6 @@ msgstr "Woorden van anderen lezen"
 #: src/activity/audit-words.ts
 msgid "Read records of a sensitive table"
 msgstr "Records van een gevoelige tabel gelezen"
-
-#: src/activity/audit-words.ts
-msgid "Read restricted sources, and is held to them"
-msgstr "Beperkte bronnen gelezen en is daar nu aan gebonden"
 
 #: src/activity/audit-words.ts
 msgid "Read skills from the Brain"
@@ -18890,10 +18778,6 @@ msgstr "Webpagina's en zoekresultaten lezen, met verzoeken van je abonnement"
 #: src/activity/audit-words.ts
 msgid "Read what changed at a connection"
 msgstr "Gelezen wat er bij een verbinding is veranderd"
-
-#: src/activity/audit-words.ts
-msgid "Read what could be improved"
-msgstr "Gelezen wat er beter kan"
 
 #: src/error-words.ts
 msgid "Read what this interview is for and agree to take part first."
@@ -20316,10 +20200,6 @@ msgstr "E-mailcampagnes, chatbots en de salespipeline beheren"
 msgid "Run history"
 msgstr "Geschiedenis"
 
-#: src/activity/audit-event.tsx
-msgid "Run ID"
-msgstr "Run-ID"
-
 #: src/workflows/start-run.tsx
 msgid "Run isn't available: {unread}"
 msgstr "Uitvoeren is niet beschikbaar: {unread}"
@@ -21093,10 +20973,6 @@ msgstr "De kennisbank van het team doorzoeken, aanvullen en ordenen"
 #: src/chat/thread.tsx
 msgid "Searched connected apps"
 msgstr "In gekoppelde apps gezocht"
-
-#: src/activity/audit-words.ts
-msgid "Searched knowledge"
-msgstr "In kennis gezocht"
 
 #: src/brain/sources-page.tsx
 msgid "Searched live, nothing kept."
@@ -22705,10 +22581,6 @@ msgstr "Gestart door"
 msgid "Started by hand"
 msgstr "Met de hand gestart"
 
-#: src/activity/audit-event.tsx
-msgid "Started by run"
-msgstr "Gestart door run"
-
 #: src/activity/audit-words.ts
 msgid "Started deleting the records a deletion reached"
 msgstr "Begonnen met het verwijderen van de records die een verwijdering raakte"
@@ -23003,10 +22875,6 @@ msgstr "Gestopt"
 msgctxt "status of a workflow run"
 msgid "Stopped"
 msgstr "Gestopt"
-
-#: src/activity/audit-words.ts
-msgid "Stopped a schedule that kept failing"
-msgstr "Een planning gestopt die bleef mislukken"
 
 #: src/activity/audit-words.ts
 msgid "Stopped a test run of a workflow"
@@ -26763,20 +26631,12 @@ msgid "Took back an App's reach of a resource"
 msgstr "De toegang van een app tot een bron ingetrokken"
 
 #: src/activity/audit-words.ts
-msgid "Took back the approval of a page's code"
-msgstr "De goedkeuring van de code van een pagina ingetrokken"
-
-#: src/activity/audit-words.ts
 msgid "Took on an agent offered to the company"
 msgstr "Een aan het bedrijf aangeboden agent overgenomen"
 
 #: src/activity/audit-words.ts
 msgid "Took someone off a team"
 msgstr "Iemand uit een team gehaald"
-
-#: src/activity/audit-words.ts
-msgid "Took tools away from a connected app"
-msgstr "Tools van een gekoppelde app weggehaald"
 
 #: src/brain/brain.ts
 msgid "Tool"
@@ -27347,10 +27207,6 @@ msgid "Updated {date}"
 msgstr "Bijgewerkt op {date}"
 
 #: src/activity/audit-words.ts
-msgid "Updated an App's blueprint"
-msgstr "De blueprint van een app bijgewerkt"
-
-#: src/activity/audit-words.ts
 msgid "Updated Grasp"
 msgstr "Grasp bijgewerkt"
 
@@ -27407,10 +27263,6 @@ msgstr "Heeft een bestand naar het Brain geüpload"
 #: src/brain/sources-page.tsx
 msgid "Uploaded by {uploaderName}, {uploaded}"
 msgstr "Geüpload door {uploaderName}, {uploaded}"
-
-#: src/activity/audit-words.ts
-msgid "Uploaded to knowledge"
-msgstr "Naar kennis geüpload"
 
 #: src/frame/ui-words.tsx
 msgid "Uploading {name}"
@@ -28103,10 +27955,6 @@ msgid "Was {people}"
 msgstr "Eerder {people}"
 
 #: src/activity/audit-words.ts
-msgid "Was called by another App"
-msgstr "Is door een andere app aangeroepen"
-
-#: src/activity/audit-words.ts
 msgid "Was refused a permission"
 msgstr "Kreeg een machtiging geweigerd"
 
@@ -28302,10 +28150,6 @@ msgstr "Welkom terug. {question}"
 #: src/interview/words.ts
 msgid "Welcome back. Ready to continue?"
 msgstr "Welkom terug. Zullen we verdergaan?"
-
-#: src/activity/audit-words.ts
-msgid "Went back to an earlier version"
-msgstr "Teruggegaan naar een eerdere versie"
 
 #: src/workflows/today-lanes.tsx
 msgid "went to people"
@@ -29383,15 +29227,6 @@ msgstr "Gewerkt aan <0><1>{name}</1></0>"
 msgid "Worked out from the run"
 msgstr "Bepaald tijdens de run"
 
-#: src/activity/audit-words.ts
-msgid "Worked out how knowledge is used"
-msgstr "Bepaald hoe kennis wordt gebruikt"
-
-#: src/activity/audit-words.ts
-msgid "Worked out what could be improved"
-msgstr "Bepaald wat er beter kan"
-
-#: src/activity/audit-event.tsx
 #: src/apps/app-workflows.tsx
 #: src/chat/chat-scope.ts
 #: src/connections/app/words.ts
@@ -29406,7 +29241,6 @@ msgid "Workflow"
 msgstr "Workflow"
 
 #: src/activity/pending.tsx
-#: src/apps/app-data.tsx
 msgid "Workflow {workflow}"
 msgstr "Workflow {workflow}"
 
@@ -29429,10 +29263,6 @@ msgstr "Workflowmenu"
 msgid "Workflow not found"
 msgstr "Workflow niet gevonden"
 
-#: src/activity/audit-event.tsx
-msgid "Workflow run"
-msgstr "Workflowrun"
-
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
 msgid "Workflow run"
@@ -29451,10 +29281,6 @@ msgstr "Workflowruns"
 msgctxt "a page's title"
 msgid "Workflow runs"
 msgstr "Workflowruns"
-
-#: src/activity/audit-log.tsx
-msgid "Workflow runs of an App, in older events"
-msgstr "Workflowruns van een App, in oudere gebeurtenissen"
 
 #: src/brain/goals-editor.tsx
 #: src/chat/mentions.tsx

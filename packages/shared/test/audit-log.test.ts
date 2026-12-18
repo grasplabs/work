@@ -6,14 +6,6 @@ const typeOf = (action: string, detail = {}) =>
   auditEventTypeOf({ action, detail });
 
 describe("audit event types", () => {
-  it("still files the removed portable host's past events: a token issued as granted access, its calls as actions", () => {
-    expect(
-      ["app.token.issued", "app.portable.called"].map((action) =>
-        typeOf(action)
-      )
-    ).toStrictEqual(["permission", "action"]);
-  });
-
   it("files the log's own events by what they do", () => {
     expect(
       ["audit.searched", "audit.exported", "audit.verified"].map((action) =>
@@ -88,36 +80,25 @@ describe("audit event types", () => {
     ]);
   });
 
-  it("files an admin's past word on an App's pages as a decision, code refused its data as an action, and the rest of an App as configuration", () => {
+  it("files code refused an App's data as an action, and the rest of an App as configuration", () => {
     expect(
       [
-        "app.artifact.approved",
-        "app.artifact.revoked",
         "app.artifact.refused",
         "app.output.classified",
         "app.version.current",
       ].map((action) => typeOf(action))
-    ).toStrictEqual(["decision", "decision", "action", "config", "config"]);
+    ).toStrictEqual(["action", "config", "config"]);
   });
 
-  it("files an App's or workflow's draft saved, restored or discarded, and a version published or rolled back to, as configuration", () => {
+  it("files an App's or workflow's draft saved, restored or discarded, and a version published, as configuration", () => {
     expect(
       [
         "draft.saved",
         "draft.restored",
         "draft.discarded",
         "version.published",
-        "version.rolled_back",
       ].map((action) => typeOf(action))
-    ).toStrictEqual(["config", "config", "config", "config", "config"]);
-  });
-
-  it("files past template reads as reads, and template publications as configuration", () => {
-    expect(
-      ["resource.template.read", "resource.template.published"].map((action) =>
-        typeOf(action)
-      )
-    ).toStrictEqual(["read", "config"]);
+    ).toStrictEqual(["config", "config", "config", "config"]);
   });
 
   it("files the onboarding's changes, its gate among them, as configuration", () => {
@@ -138,18 +119,6 @@ describe("audit event types", () => {
     expect(typeOf("connection.call.provenance")).toBe("read");
   });
 
-  it("files reading Knowledge as a read, and changing it as an action", () => {
-    expect(
-      [
-        "knowledge.read",
-        "knowledge.search",
-        "knowledge.search.empty",
-        "knowledge.document.saved",
-        "knowledge.collection.created",
-      ].map((action) => typeOf(action))
-    ).toStrictEqual(["read", "read", "read", "action", "config"]);
-  });
-
   it("files the chat agent's own calls as reads, refused ones too", () => {
     expect([
       typeOf("agent.call", { method: "apps.list", outcome: "ok" }),
@@ -158,18 +127,6 @@ describe("audit event types", () => {
         outcome: "refused",
       }),
     ]).toStrictEqual(["read", "read"]);
-  });
-
-  it("files a call between Apps by its export's access, and one refused before that as an action", () => {
-    expect([
-      typeOf("app.call", { access: "read", outcome: "called" }),
-      typeOf("app.call", { access: "write", outcome: "called" }),
-      typeOf("app.call", { outcome: "refused" }),
-      typeOf("app.called", { access: "read" }),
-      typeOf("app.called", { access: "write" }),
-      // The rest of the family is still configuration.
-      typeOf("app.created"),
-    ]).toStrictEqual(["read", "action", "action", "read", "action", "config"]);
   });
 
   it("files code selecting and reading the Brain's skills as reads, and a release's install of skills as a platform update", () => {
@@ -188,14 +145,6 @@ describe("audit event types", () => {
         typeOf(action)
       )
     ).toStrictEqual(["read", "read"]);
-  });
-
-  it("files computing improvement signals as an action, and reading them as a read", () => {
-    expect(
-      ["improvement.signals.computed", "improvement.signals.read"].map(
-        (action) => typeOf(action)
-      )
-    ).toStrictEqual(["action", "read"]);
   });
 
   it("files a workflow's decisions as decisions, and its runs and steps as actions", () => {
@@ -229,16 +178,12 @@ describe("audit event types", () => {
         "dependency.built",
         "dependency.retired",
         "dependency.withdrawn",
-        // As older releases wrote them.
-        "dependency.admission_refused",
-        "dependency.pin_dropped",
-        "dependency.lock_targets_changed",
         "dependency.approved",
         "dependency.denied",
         "dependency.revoked",
       ].map((action) => typeOf(action))
     ).toStrictEqual([
-      ...Array.from({ length: 11 }, () => "action"),
+      ...Array.from({ length: 8 }, () => "action"),
       "decision",
       "decision",
       "decision",
@@ -262,9 +207,8 @@ describe("audit event types", () => {
         "connection.offer_changed",
         "connection.needs_reauth",
         "connection.reconnected",
-        "workflow.param.updated",
       ].map((action) => typeOf(action))
-    ).toStrictEqual(["config", "config", "config", "config"]);
+    ).toStrictEqual(["config", "config", "config"]);
   });
 
   it("files a model call as one, and a refused one too", () => {
@@ -272,8 +216,7 @@ describe("audit event types", () => {
     expect(typeOf("model.refused")).toBe("model_call");
   });
 
-  it("files a past restricted context and a staff sign-in under permissions", () => {
-    expect(typeOf("context.restricted")).toBe("permission");
+  it("files a staff sign-in and a permission granted under permissions", () => {
     expect(typeOf("staff.session.started")).toBe("permission");
     expect(typeOf("permission.granted")).toBe("permission");
   });
@@ -362,11 +305,10 @@ describe("audit event types", () => {
     ]);
   });
 
-  it("files an admin blocking a connector's tool, and its versions, as configuration", () => {
+  it("files an admin blocking a connector's tools, and its versions, as configuration", () => {
     expect(
       [
-        "connector.tool.blocked",
-        "connector.tool.unblocked",
+        "connector.tool_blocks.changed",
         "connector.version.approved",
         "connection.http_removed",
         "connection.toolkits_removed",
@@ -374,7 +316,6 @@ describe("audit event types", () => {
         "connection.revoked",
       ].map((action) => typeOf(action))
     ).toStrictEqual([
-      "config",
       "config",
       "config",
       "platform_update",
@@ -401,7 +342,6 @@ describe("audit event types", () => {
         "workflow.start.declined",
         "workflow.event.sent",
         "workflow.email.dropped",
-        "workflow.email.read",
         "workflow.file.downloaded",
       ].map((action) => typeOf(action))
     ).toStrictEqual([
@@ -419,7 +359,6 @@ describe("audit event types", () => {
       "decision",
       "action",
       "action",
-      "read",
       "read",
     ]);
   });

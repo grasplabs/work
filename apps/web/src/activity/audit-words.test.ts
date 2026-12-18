@@ -17,16 +17,6 @@ const reads = (action: string, detail: Record<string, string | number>) =>
   detailWords({ action, detail }) ?? said(action);
 
 describe("an audit entry's words", () => {
-  it("distinguish computing improvement signals from reading them", () => {
-    expect([
-      reads("improvement.signals.computed", {}),
-      reads("improvement.signals.read", {}),
-    ]).toStrictEqual([
-      "Worked out what could be improved",
-      "Read what could be improved",
-    ]);
-  });
-
   it("distinguish preparing a decision from asking people to review it", () => {
     expect(said("workflow.decision.prepared")).toBe(
       "Prepared a decision for review"
@@ -113,11 +103,8 @@ describe("an audit entry's words", () => {
     });
   });
 
-  it("say in words what the trail showed as raw codes or its family's words: connector tools, a consent's read tools, a held action, a workflow's settings, a data store", () => {
+  it("say in words what the trail showed as raw codes or its family's words: a held action, a workflow's settings, a data store", () => {
     expect({
-      blocked: said("connector.tool.blocked"),
-      unblocked: said("connector.tool.unblocked"),
-      readTools: said("connection.consent.read_tools"),
       confirmRefused: said("connection.action.confirm_refused"),
       created: said("workflow.created"),
       held: said("workflow.start.held"),
@@ -125,9 +112,6 @@ describe("an audit entry's words", () => {
       draft: said("draft.saved"),
       appCreated: said("app.created"),
     }).toStrictEqual({
-      blocked: "Blocked a connector's tool",
-      unblocked: "Let a connector's blocked tool through again",
-      readTools: "Marked which tools of a connected app only read",
       confirmRefused: "Was refused confirming a held action",
       created: "Created a workflow",
       held: "Held a run's start for someone to confirm",

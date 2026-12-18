@@ -348,7 +348,7 @@ const sessionShape = {
   effort: z.enum(modelEfforts).optional(),
   /** Why the call is made, for the audit log. */
   purpose: z.string().max(modelPurposeMaxLength).regex(purposePattern),
-  /** Who or what asked: a person, an agent, an App or a workflow run. */
+  /** Who or what asked: a person, an agent, an App or the platform. */
   trigger: auditActorSchema,
   /**
    * IDs of the resources that fed the prompt. The audit log records as
@@ -1916,14 +1916,12 @@ const connectRouting = async (
  * Whether `call` may fall back to the organization's other models: only a
  * call that names no model of its own approval, the organization's own
  * chats, agents and core's features, which use whichever of its chosen
- * models answers. A call through an App's model binding, or an App's or a
- * workflow's own, goes to the model it was approved for, and to no other:
- * its prompt never reaches a provider its approval didn't name.
+ * models answers. A call through an App's model binding, or an App's own,
+ * goes to the model it was approved for, and to no other: its prompt
+ * never reaches a provider its approval didn't name.
  */
 const mayFallBack = ({ binding, trigger }: Asked): boolean =>
-  binding === undefined &&
-  trigger.type !== "app" &&
-  trigger.type !== "workflow";
+  binding === undefined && trigger.type !== "app";
 
 /** The organization's providers and Grasp's, from connect; failed when unread. */
 const routesOrFailed = async (env: Env): Promise<AiProviderRoutes> => {

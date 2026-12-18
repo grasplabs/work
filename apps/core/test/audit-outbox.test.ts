@@ -1,4 +1,4 @@
-import { auditEventSchema, auditOutboxTakeMax } from "@grasp-os/shared/audit";
+import { auditOutboxTakeMax } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -247,30 +247,64 @@ describe("draining core's outbox", () => {
     await expect(waitingIn(env.DB, [event.id])).resolves.toStrictEqual([]);
   });
 
-  it("removes a kept event that names the Grasp staff member whose work it was, without a gap, as the log has it", async () => {
-    // As an earlier release kept a staff-started run's event: in the log,
-    // its outbox row not yet removed.
-    const event = auditEventSchema.parse({
-      ...newEvent("workflow.run.started"),
-      actor: {
-        type: "workflow",
-        appId: crypto.randomUUID(),
-        workflowId: "report",
-        runId: crypto.randomUUID(),
-        staff: "staff-1",
+  it("refuses stored events in a format it no longer takes, keeps each as it was stored, and appends none of them", async () => {
+    // As earlier releases stored them: a staff marking on an actor, an
+    // App's page named as a screen, and an App's own workflow run.
+    const retired = [
+      {
+        ...newEvent(),
+        actor: { type: "agent", agentId: "a", onBehalfOf: "u", staff: "s" },
       },
-    });
-    await auditLog(env).append([event]);
-    await store(event);
+      {
+        ...newEvent(),
+        actor: { type: "app", appId: crypto.randomUUID(), part: "screen" },
+      },
+      {
+        ...newEvent("workflow.run.started"),
+        actor: {
+          type: "workflow",
+          appId: crypto.randomUUID(),
+          workflowId: "report",
+          runId: crypto.randomUUID(),
+          accountRunId: crypto.randomUUID(),
+        },
+      },
+    ];
+    const ids = retired.map(({ id }) => id);
+    const texts = retired.map((event) => JSON.stringify(event));
+    const now = Date.now();
+    await env.DB.batch(
+      retired.map(({ id }, index) =>
+        env.DB.prepare(
+          "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)"
+        ).bind(id, texts[index], now + index)
+      )
+    );
 
-    await runMinuteTasks();
+    await errorLogsDuring(runMinuteTasks);
 
+    const gaps = await gapsNaming(ids);
     expect({
-      logged: await storedWith([event.id]),
-      left: await waitingIn(env.DB, [event.id]),
-      rejected: await rejectedWith([event.id]),
-      gaps: await gapsNaming([event.id]),
-    }).toStrictEqual({ logged: [event], left: [], rejected: [], gaps: [] });
+      logged: await storedWith(ids),
+      left: await waitingIn(env.DB, ids),
+      rejected: await rejectedWith(ids),
+      gaps: gaps.map(({ detail, provenance }) => ({ detail, provenance })),
+    }).toStrictEqual({
+      logged: [],
+      left: [],
+      rejected: ids.map((id, index) => ({
+        id,
+        event: texts[index],
+        reason: "refused",
+      })),
+      gaps: [
+        {
+          detail: { outbox: "core", reason: "refused", count: 3 },
+          provenance: ids,
+        },
+      ],
+    });
+    await expect(auditLog(env).verify()).resolves.toMatchObject({ ok: true });
   });
 
   it("moves stored events the log can't take out of the outbox, however many, and appends the ones after them in the same run", async () => {

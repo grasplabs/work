@@ -5,8 +5,6 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import {
   appIdSchema,
   chatIdSchema,
-  runIdSchema,
-  workflowIdSchema,
   workspaceIdSchema,
 } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
@@ -709,13 +707,9 @@ describe("an App's data, from its page", { timeout: 120_000 }, () => {
       });
       return id;
     };
-    // A workflow run of the App's, for them; and a note of someone else's.
-    const byRun = await insertAs(builder.userId, {
-      type: "workflow",
-      appId: appIdSchema.parse(notes.app),
-      workflowId: workflowIdSchema.parse(crypto.randomUUID()),
-      runId: runIdSchema.parse(crypto.randomUUID()),
-    });
+    // A workflow's run for them, which acts as Grasp itself
+    // (`delegateActorOf`); and a note of someone else's.
+    const byRun = await insertAs(builder.userId, { type: "system" });
     const others = await insertAs("someone-else", {
       type: "person",
       userId: "someone-else",
@@ -738,7 +732,7 @@ describe("an App's data, from its page", { timeout: 120_000 }, () => {
         named: fields.length > 0,
       }))
     ).toStrictEqual(
-      ["agent", "person", "workflow"].map((actor) => ({
+      ["agent", "person", "system"].map((actor) => ({
         actor,
         before: null,
         after: null,

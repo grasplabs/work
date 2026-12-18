@@ -143,19 +143,7 @@ const appActivity = async () => {
       target: onConnection,
     })
   );
-  const [ran] = await logged(
-    event({
-      actor: {
-        type: "workflow",
-        appId: app,
-        workflowId: "follow-up",
-        runId: `run-${unique()}`,
-      },
-      target: onConnection,
-      detail: { sideEffect: true },
-    })
-  );
-  return { app, connection, wrote, read, ran };
+  return { app, connection, wrote, read };
 };
 
 const weekAgo = () =>
@@ -164,7 +152,7 @@ const weekAgo = () =>
 describe("audit log search", () => {
   it("finds every action an App took on a connection last week", async () => {
     const { api } = await signedInApi(idp, "admin");
-    const { app, connection, wrote, read, ran } = await appActivity();
+    const { app, connection, wrote, read } = await appActivity();
     const filter = {
       from: weekAgo(),
       actorId: app,
@@ -173,12 +161,12 @@ describe("audit log search", () => {
     };
 
     const records = await searchAll(api, filter);
-    // Newest first, its workflow runs included.
-    expect(idsOf(records)).toStrictEqual([ran?.id, read?.id, wrote?.id]);
+    // Newest first.
+    expect(idsOf(records)).toStrictEqual([read?.id, wrote?.id]);
     expect(records.every(({ verified }) => verified)).toBeTruthy();
     // Only what changed something at the provider.
     const actions = await searchAll(api, { ...filter, type: "action" });
-    expect(idsOf(actions)).toStrictEqual([ran?.id, wrote?.id]);
+    expect(idsOf(actions)).toStrictEqual([wrote?.id]);
   });
 
   it("narrows by time: from included, to not", async () => {
@@ -440,7 +428,7 @@ describe("audit log export", () => {
 
   it("exports what the search found, and verifies against the live chain", async () => {
     const { api } = await signedInApi(idp, "admin");
-    const { app, connection, wrote, read, ran } = await appActivity();
+    const { app, connection, wrote, read } = await appActivity();
     const filter = { actorId: app, targetId: connection, from: weekAgo() };
 
     const document = exportSchema.parse(
@@ -449,11 +437,10 @@ describe("audit log export", () => {
     expect(document.records.map(exportedId)).toStrictEqual([
       wrote?.id,
       read?.id,
-      ran?.id,
     ]);
     expect(document.recordCheck).toStrictEqual({
       ok: true,
-      records: 3,
+      records: 2,
       unverified: [],
     });
     // Each record's hash is what its own fields hash to, its event taken
@@ -489,7 +476,7 @@ describe("audit log export", () => {
     ]);
   });
 
-  it("finds an App's events stored when its pages were screens, by actor, action and target, as its page's", async () => {
+  it("shows an entry stored in a format it no longer takes as it was stored, unread and unverified, its chain still whole", async () => {
     const { api } = await signedInApi(idp, "admin");
     const targetId = `screen-${unique()}`;
     const appId = crypto.randomUUID();
@@ -502,32 +489,31 @@ describe("audit log export", () => {
       actor: { type: "app", appId, part: "screen" },
     };
     const stored = canonicalJson(older);
+    const from = new Date().toISOString();
     await appendStored(auditLog(env), stored, older.id);
-    const found = async (filter: AuditFilter) => {
-      const records = await searchAll(api, { targetId, ...filter });
-      return records.map((record) => ({
-        id: record.event?.id,
-        actor: record.event?.actor,
-      }));
-    };
-    const asPage = [
-      { id: older.id, actor: { type: "app", appId, part: "page" } },
-    ];
+    const isOlder = ({ eventJson }: { eventJson: string }) =>
+      eventJson === stored;
 
+    // Never read as the page it now is: nothing but time matches it.
     await expect(
       Promise.all([
-        found({ actorType: "app" }),
-        found({ action: "app.directory" }),
-        found({}),
+        searchAll(api, { targetId }),
+        searchAll(api, { actorType: "app", actorId: appId }),
+        searchAll(api, { from, action: "app.directory" }),
       ])
-    ).resolves.toStrictEqual([asPage, asPage, asPage]);
-    // Exported as it was stored, its place in the chain verified.
-    const document = exportSchema.parse(
-      JSON.parse(await exported(api, { targetId }, "json"))
-    );
-    expect(document.records).toMatchObject([
-      { eventJson: stored, verified: true },
+    ).resolves.toStrictEqual([[], [], []]);
+    const found = await searchAll(api, { from });
+    expect(found.filter(isOlder)).toMatchObject([
+      { eventJson: stored, event: null, type: null, verified: false },
     ]);
+    // Exported byte for byte, unverified, and the chain through it verifies.
+    const document = exportSchema.parse(
+      JSON.parse(await exported(api, { from }, "json"))
+    );
+    expect(document.records.filter(isOlder)).toMatchObject([
+      { eventJson: stored, verified: false },
+    ]);
+    await expect(verifyAll(api)).resolves.toMatchObject({ ok: true });
   });
 
   it("reports the last full verification with the export", async () => {
