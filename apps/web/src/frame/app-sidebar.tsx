@@ -19,6 +19,7 @@ import { useLingui } from "@lingui/react/macro";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
+import { useTeammatesSection } from "../agents-look/teammates-section.tsx";
 import { orbIcon } from "../agents/orb/orb-icon.ts";
 import { useBrainSection } from "../brain/brain-section.tsx";
 import { leaveExpandedChat } from "../chat/chat-layout.ts";
@@ -247,10 +248,15 @@ export const AppSidebar = ({
   // Each area says whether one of its pages is open; at most one is.
   const settingsSection = useSettingsSection(identity, outside);
   const brainSection = useBrainSection(identity, outside);
+  const teammatesSection = useTeammatesSection(outside);
   const integrationsSection = useIntegrationsSection(outside);
   const workflowSection = useWorkflowSection();
   const section =
-    settingsSection ?? brainSection ?? workflowSection ?? integrationsSection;
+    settingsSection ??
+    brainSection ??
+    teammatesSection ??
+    workflowSection ??
+    integrationsSection;
   // On a phone the sidebar is a sheet over the page, and a full-screen chat
   // covers the page too: going anywhere from it closes both so the destination
   // page is in view.

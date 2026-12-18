@@ -21,6 +21,10 @@ import type { Hue, Look, Shape } from "./teammates.ts";
 // row of its shapes, each shape in the colour it has now. Two groups of
 // radios: one tab stop each, and arrows to move.
 
+/** Only under a pointer that hovers, and where motion is welcome. */
+const grows =
+  "@media (hover: hover) and (prefers-reduced-motion: no-preference)";
+
 const styles = stylex.create({
   root: {
     display: "flex",
@@ -59,8 +63,8 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
     transform: {
       default: null,
-      ":hover": { default: null, [media.hover]: "scale(1.08)" },
-      ":active": "scale(0.92)",
+      ":hover": { default: null, [grows]: "scale(1.08)" },
+      ":active": { default: "scale(0.92)", [media.reducedMotion]: null },
     },
   },
   colour: { borderRadius: radius.circle },
@@ -69,20 +73,14 @@ const styles = stylex.create({
     borderRadius: radius.lg,
     cornerShape: radius.shape,
   },
-  // The page's ink round the chosen one, so it reads on any colour.
-  colourOn: {
+  // The page's ink round the chosen one, so it reads on any colour and any ground.
+  on: {
     borderColor: {
       default: colors.foreground,
       [media.forcedColors]: "Highlight",
     },
   },
-  shapeOn: {
-    backgroundColor: colors.accentActive,
-    borderColor: {
-      default: "transparent",
-      [media.forcedColors]: "Highlight",
-    },
-  },
+
   // The radio itself, unseen over what it stands for: it keeps the role, the keys and the press.
   native: {
     position: "absolute",
@@ -148,7 +146,7 @@ const Pick = ({
     {...stylex.props(
       styles.pick,
       shape ? styles.shape : styles.colour,
-      on && (shape ? styles.shapeOn : styles.colourOn),
+      on && styles.on,
       focusWithin
     )}
   >

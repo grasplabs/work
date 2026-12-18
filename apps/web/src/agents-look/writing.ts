@@ -122,6 +122,16 @@ export const editsOf = (before: string, after: string): Edit[] => {
 export const ruleLine = ({ text, phrase }: Rule): string =>
   phrase === undefined || phrase === "" ? text : `${text}: “${phrase}”`;
 
+/** A change to words nobody named a line for: what to write now, and in place of what. */
+const unnamed = (was: string, phrase: string): Omit<Rule, "id" | "since"> => {
+  if (was === "") {
+    return { text: "Say before the last line", phrase };
+  }
+  return phrase === ""
+    ? { text: `Leave out “${was}”` }
+    : { text: `In place of “${was}”, write`, phrase };
+};
+
 /** What a playbook would say from now on, had the person's edits been its own words. */
 export const lessonsOf = (
   reply: Reply,
@@ -137,8 +147,7 @@ export const lessonsOf = (
         before: undefined,
         after: {
           id: `added-${since}-${index}`,
-          text: "Say before the last line",
-          phrase,
+          ...unnamed(was, phrase),
           since,
         },
       };
@@ -210,7 +219,7 @@ export const write = (
   { fills, cites }: Pick<Reply, "cites" | "fills">
 ): Reply => {
   const added: Template[] = playbook.rules
-    .filter(({ id }) => id.startsWith("added-"))
+    .filter(({ id, phrase }) => id.startsWith("added-") && phrase !== undefined)
     .map(({ id, phrase = "" }) => ({
       key: id,
       about: "what you added",

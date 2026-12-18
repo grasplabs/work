@@ -11,6 +11,7 @@ const levels = [
   /^\/connectors(?:\/|$)/u,
   /^\/apps\/[^/]+/u,
   /^\/agents\/(?!new$)[^/]+/u,
+  /^\/agents-look(?:\/|$)/u,
 ];
 
 /** Whether the page at `pathname` is in an area with a level of its own. */

@@ -19,18 +19,36 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
+import { useState } from "react";
 
 import { look } from "./look-styles.ts";
-import { lineOf, moodSays } from "./parts.tsx";
-import { TeammateAvatar } from "./teammate-avatar.tsx";
+import { PageBar } from "./page-bar.tsx";
+import { page as pageStyles } from "./page-styles.ts";
+import { TeammateMark, lineOf, moodSays } from "./parts.tsx";
+import { SearchField } from "./search-field.tsx";
 import { teams } from "./teammates.ts";
-import type { Mood, Person, Teammate, TeammatesPage } from "./teammates.ts";
+import type {
+  Mood,
+  Person,
+  Teammate,
+  TeammatesPage,
+  TeammatesPort,
+} from "./teammates.ts";
 
 // The company at a glance: its people by team, and beside each the
 // teammates that work for them, as characters one press from their thread.
 
 const styles = stylex.create({
-  root: { gap: space["6"] },
+  root: {
+    boxSizing: "border-box",
+    width: "100%",
+    maxWidth: "62rem",
+    marginInline: "auto",
+    gap: space["6"],
+    paddingInline: { default: space["6"], [media.maxSm]: space["4"] },
+    paddingBlockStart: space["4"],
+    paddingBlockEnd: space["12"],
+  },
   team: { gap: space["1"] },
   row: {
     display: "flex",
@@ -82,11 +100,36 @@ const styles = stylex.create({
 });
 
 const dots = stylex.create({
-  watching: { backgroundColor: colors.success },
-  happy: { backgroundColor: colors.success },
-  working: { backgroundColor: colors.info },
-  needs_yes: { backgroundColor: colors.warning },
-  paused: { backgroundColor: colors.mutedForeground },
+  watching: {
+    backgroundColor: {
+      default: colors.success,
+      [media.forcedColors]: "Highlight",
+    },
+  },
+  happy: {
+    backgroundColor: {
+      default: colors.success,
+      [media.forcedColors]: "Highlight",
+    },
+  },
+  working: {
+    backgroundColor: {
+      default: colors.info,
+      [media.forcedColors]: "Highlight",
+    },
+  },
+  needs_yes: {
+    backgroundColor: {
+      default: colors.warning,
+      [media.forcedColors]: "Highlight",
+    },
+  },
+  paused: {
+    backgroundColor: {
+      default: colors.mutedForeground,
+      [media.forcedColors]: "GrayText",
+    },
+  },
 }) satisfies Record<Mood, unknown>;
 
 const Chip = ({
@@ -96,7 +139,7 @@ const Chip = ({
   teammate: Teammate;
   onOpen: () => void;
 }) => {
-  const { name, look: drawn, mood } = teammate;
+  const { name, mood } = teammate;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -106,7 +149,7 @@ const Chip = ({
           type="button"
           {...stylex.props(look.press, look.gives, styles.chip, focusRing)}
         >
-          <TeammateAvatar look={drawn} mood={mood} size="sm" />
+          <TeammateMark size="sm" teammate={teammate} />
           <span {...stylex.props(look.line, look.small)}>{name}</span>
           <span {...stylex.props(styles.dot, dots[mood])} />
         </button>
@@ -131,7 +174,8 @@ const PersonRow = ({
   /** The teammate suggested for them, by name. */
   fit: string | undefined;
   onOpen: (teammate: string) => void;
-  onAdd: () => void;
+  /** None where the person can't make one for them. */
+  onAdd: (() => void) | undefined;
 }) => (
   <li key={id} {...stylex.props(styles.row)}>
     <div {...stylex.props(look.row, styles.who)}>
@@ -153,56 +197,94 @@ const PersonRow = ({
           teammate={teammate}
         />
       ))}
-      {theirs.length === 0 ? (
-        <>
-          <Button
-            aria-label={`Add teammate for ${name}`}
-            onClick={onAdd}
-            size="sm"
-            variant="ghost"
-          >
-            <Icon icon={PlusIcon} />
-            Add teammate
-          </Button>
-          {fit === undefined ? null : (
-            <span {...stylex.props(look.tiny, look.muted)}>
-              {`${fit} would fit`}
-            </span>
-          )}
-        </>
-      ) : (
+      {onAdd === undefined ? null : (
         <Button
           aria-label={`Add teammate for ${name}`}
           onClick={onAdd}
-          size="icon-sm"
+          size={theirs.length === 0 ? "sm" : "icon-sm"}
           variant="ghost"
         >
           <Icon icon={PlusIcon} />
+          {theirs.length === 0 ? "Add teammate" : null}
         </Button>
       )}
+      {theirs.length === 0 && fit !== undefined ? (
+        <span {...stylex.props(look.tiny, look.muted)}>
+          {`${fit} would fit`}
+        </span>
+      ) : null}
     </div>
   </li>
 );
 
-export const Company = ({
-  page: { people, teammates, listings },
-  words,
+/** The people of one team; those without one stand under "People". */
+const Team = ({
+  name,
+  members,
+  page: { you, teammates, listings, can },
   onOpen,
-  onAddFor,
+  onNewFor,
+}: {
+  name: string;
+  members: readonly Person[];
+  page: TeammatesPage;
+  onOpen: (teammate: string) => void;
+  onNewFor: (person: string) => void;
+}) =>
+  members.length === 0 ? null : (
+    <section aria-label={name} {...stylex.props(look.stack, styles.team)}>
+      <Heading level={2} size="xs">
+        {name}
+      </Heading>
+      <ul
+        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+        role="list"
+        {...stylex.props(look.list)}
+      >
+        {members.map((person) => (
+          <PersonRow
+            fit={listings.find(({ fits }) => fits === person.id)?.name}
+            key={person.id}
+            onAdd={
+              can.assignOthers || person.id === you
+                ? () => {
+                    onNewFor(person.id);
+                  }
+                : undefined
+            }
+            onOpen={onOpen}
+            person={person}
+            theirs={teammates.filter(({ owner }) => owner === person.id)}
+          />
+        ))}
+      </ul>
+    </section>
+  );
+
+export const Company = ({
+  page,
+  port,
+  onOpen,
+  onNewFor,
+  onBack,
 }: {
   page: TeammatesPage;
-  /** What is looked for, in lower case; empty for everyone. */
-  words: string;
+  port: TeammatesPort;
   onOpen: (teammate: string) => void;
-  onAddFor: (person: string) => void;
+  /** Makes a teammate for a person. */
+  onNewFor: (person: string) => void;
+  onBack: () => void;
 }) => {
+  const [sought, setSought] = useState("");
+  const words = sought.trim().toLowerCase();
+  const { people, teammates, listings } = page;
   const of = (person: string) =>
     teammates.filter(({ owner }) => owner === person);
   const found = people.filter((person) =>
     [
       person.name,
       person.role,
-      person.team,
+      person.team ?? "",
       ...of(person.id).map(({ name }) => name),
     ]
       .join(" ")
@@ -213,52 +295,52 @@ export const Company = ({
   const gaps = listings.filter(
     ({ fits }) => fits !== undefined && of(fits).length === 0
   ).length;
+  const ways = { page, onOpen, onNewFor };
   return (
-    <div {...stylex.props(look.stack, styles.root)}>
-      <Text as="p" color="muted" size="sm">
-        {[
-          count(people.length, "person", "people"),
-          count(
-            teammates.filter(({ mood }) => mood !== "paused").length,
-            "active teammate",
-            "active teammates"
-          ),
-          count(gaps, "suggested gap", "suggested gaps"),
-        ].join(" · ")}
-      </Text>
-      {found.length === 0 ? (
-        <Text color="muted" size="sm">
-          {`Nobody found for “${words}”.`}
-        </Text>
-      ) : null}
-      {teams.map((team) => {
-        const members = found.filter((person) => person.team === team);
-        return members.length === 0 ? null : (
-          <section
-            aria-label={team}
-            key={team}
-            {...stylex.props(look.stack, styles.team)}
-          >
-            <Heading level={3} size="xs">
-              {team}
-            </Heading>
-            <ul {...stylex.props(look.list)}>
-              {members.map((person) => (
-                <PersonRow
-                  fit={listings.find(({ fits }) => fits === person.id)?.name}
-                  key={person.id}
-                  onAdd={() => {
-                    onAddFor(person.id);
-                  }}
-                  onOpen={onOpen}
-                  person={person}
-                  theirs={of(person.id)}
-                />
-              ))}
-            </ul>
-          </section>
-        );
-      })}
-    </div>
+    <>
+      <PageBar
+        onBack={onBack}
+        preview={port.mode === "preview"}
+        title="Company"
+      />
+      <div {...stylex.props(pageStyles.scroll)}>
+        <div {...stylex.props(look.stack, styles.root)}>
+          <SearchField
+            label="Search people and teammates"
+            onSeek={setSought}
+            sought={sought}
+          />
+          <Text as="p" color="muted" size="sm">
+            {[
+              count(people.length, "person", "people"),
+              count(
+                teammates.filter(({ mood }) => mood !== "paused").length,
+                "active teammate",
+                "active teammates"
+              ),
+              count(gaps, "suggested gap", "suggested gaps"),
+            ].join(" · ")}
+          </Text>
+          {found.length === 0 ? (
+            <Text color="muted" size="sm">
+              Nobody matches your search. Try other words.
+            </Text>
+          ) : null}
+          {teams.map((team) => (
+            <Team
+              key={team}
+              members={found.filter((person) => person.team === team)}
+              name={team}
+              {...ways}
+            />
+          ))}
+          <Team
+            members={found.filter(({ team }) => team === undefined)}
+            name="People"
+            {...ways}
+          />
+        </div>
+      </div>
+    </>
   );
 };

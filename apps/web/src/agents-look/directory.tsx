@@ -1,16 +1,11 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@grasp-os/ui/components/input-group";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
-import { CheckIcon, Icon, PlusIcon, SearchIcon } from "@grasp-os/ui/lib/icons";
+import { CheckIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -26,17 +21,26 @@ import { useState } from "react";
 
 import { hueStyles } from "./character-hues.ts";
 import { hueVars } from "./character.stylex.ts";
-import { Company } from "./company-view.tsx";
 import { firstNameOf } from "./drafting.ts";
 import { look } from "./look-styles.ts";
-import { pane } from "./pane-styles.ts";
+import { PageBar } from "./page-bar.tsx";
+import { page as pageStyles } from "./page-styles.ts";
+import { Failed } from "./parts.tsx";
+import { SearchField } from "./search-field.tsx";
 import { TeammateAvatar } from "./teammate-avatar.tsx";
 import { teams } from "./teammates.ts";
-import type { Listing, Person, Team, TeammatesPage } from "./teammates.ts";
+import type {
+  Listing,
+  Person,
+  Team,
+  TeammatesPage,
+  TeammatesPort,
+} from "./teammates.ts";
+import { unwaited, useAct } from "./use-act.ts";
 
 // The directory: the teammates colleagues share and what is suggested for
 // this company, by department, each one press away from working for whoever
-// looks; and the company's people with who works for them.
+// looks.
 
 const styles = stylex.create({
   // The page's column, with the room its parts stand apart by.
@@ -47,11 +51,18 @@ const styles = stylex.create({
     marginInline: "auto",
     gap: space["6"],
     paddingInline: { default: space["6"], [media.maxSm]: space["4"] },
+    paddingBlockStart: space["4"],
     paddingBlockEnd: space["12"],
   },
   head: { gap: space["4"] },
+  // The page's name goes before the button's on a narrow page.
+  label: {
+    display: {
+      default: "inline",
+      "@container agents (width < 44rem)": "none",
+    },
+  },
   filters: { alignSelf: "flex-start", maxWidth: "100%" },
-  title: { minHeight: "3.5rem", paddingBlockStart: space["2"] },
   featured: {
     display: "grid",
     gridTemplateColumns: {
@@ -109,12 +120,11 @@ const styles = stylex.create({
   by: { flexShrink: 0 },
 });
 
-type Filter = "All" | "People" | "Suggested" | Team;
+type Filter = "All" | "Suggested" | Team;
 
 /** The pills, in the order people look for them. */
 const filters: readonly Filter[] = [
   "All",
-  "People",
   "Suggested",
   ...teams.filter((team) => team !== "Leadership"),
 ];
@@ -122,7 +132,9 @@ const filters: readonly Filter[] = [
 /** What a listing does for the person: opens its thread, or becomes theirs. */
 interface Ways {
   onOpen: (teammate: string) => void;
-  onAdd: (listing: string) => void;
+  onAdd: (listing: string) => Promise<void>;
+  /** One is being added. */
+  busy: boolean;
 }
 
 const bySays = (people: readonly Person[], id: string): string =>
@@ -133,18 +145,24 @@ const Featured = ({
   people,
   onOpen,
   onAdd,
+  busy,
 }: {
   listings: readonly Listing[];
   people: readonly Person[];
 } & Ways) =>
   listings.length === 0 ? null : (
-    <ul {...stylex.props(look.list, styles.featured)}>
+    <ul
+      // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+      role="list"
+      {...stylex.props(look.list, styles.featured)}
+    >
       {listings.map(({ id, name, look: drawn, by, teammate }) => (
         <li key={id}>
           <button
+            disabled={busy}
             onClick={() => {
               if (teammate === undefined) {
-                onAdd(id);
+                unwaited(onAdd(id));
               } else {
                 onOpen(teammate);
               }
@@ -183,6 +201,7 @@ const Item = ({
   people,
   onOpen,
   onAdd,
+  busy,
 }: {
   listing: Listing;
   you: string;
@@ -206,8 +225,10 @@ const Item = ({
     {added === undefined ? (
       <Button
         aria-label={`Add ${name}`}
-        onClick={() => {
-          onAdd(id);
+        disabled={busy}
+        focusableWhenDisabled
+        onClick={async () => {
+          await onAdd(id);
         }}
         size="sm"
         variant="outline"
@@ -243,10 +264,14 @@ const Section = ({
 } & Ways) =>
   listings.length === 0 ? null : (
     <section aria-label={name} {...stylex.props(look.stack, styles.section)}>
-      <Heading level={3} size="xs">
+      <Heading level={2} size="xs">
         {name}
       </Heading>
-      <ul {...stylex.props(look.list, styles.pairs)}>
+      <ul
+        // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+        role="list"
+        {...stylex.props(look.list, styles.pairs)}
+      >
         {listings.map((listing) => (
           <Item key={listing.id} listing={listing} {...rest} />
         ))}
@@ -256,7 +281,7 @@ const Section = ({
 
 /** The listings as they stand under `filter`: the row at the top, what is suggested, then each department. */
 const Listings = ({
-  page: { you, people, listings },
+  page: { you, people, listings, company },
   filter,
   words,
   ...ways
@@ -267,7 +292,7 @@ const Listings = ({
 } & Ways) => {
   const found = listings.filter(
     ({ name, line, team, suggested }) =>
-      `${name} ${line} ${team}`.toLowerCase().includes(words) &&
+      `${name} ${line} ${team ?? ""}`.toLowerCase().includes(words) &&
       (filter === "All" || filter === "Suggested" ? true : team === filter) &&
       (filter !== "Suggested" || suggested)
   );
@@ -277,7 +302,9 @@ const Listings = ({
   if (found.length === 0) {
     return (
       <Text color="muted" size="sm">
-        {`Nothing for “${words}”. Make your own with the plus in the list.`}
+        {words === ""
+          ? "Nothing here yet. Make your own instead."
+          : "Nothing matches your search. Try other words, or make your own."}
       </Text>
     );
   }
@@ -292,7 +319,7 @@ const Listings = ({
       ) : null}
       <Section
         listings={rows.filter(({ suggested }) => suggested)}
-        name="Suggested for Acme"
+        name={`Suggested for ${company}`}
         people={people}
         you={you}
         {...ways}
@@ -315,83 +342,80 @@ const Listings = ({
 
 export const Directory = ({
   page,
-  people: showsPeople,
-  onPeople,
-  onNewFor,
+  port,
   onOpen,
-  onAdd,
+  onNew,
+  onBack,
 }: {
   page: TeammatesPage;
-  /** It stands on the company's people, rather than on what can be added. */
-  people: boolean;
-  onPeople: (people: boolean) => void;
-  /** Makes a teammate for a person. */
-  onNewFor: (person: string) => void;
-} & Ways) => {
-  const [team, setTeam] = useState<Exclude<Filter, "People">>("All");
+  port: TeammatesPort;
+  onOpen: (teammate: string) => void;
+  onNew: () => void;
+  onBack: () => void;
+}) => {
+  const [filter, setFilter] = useState<Filter>("All");
   const [sought, setSought] = useState("");
-  const words = sought.trim().toLowerCase();
-  const filter = showsPeople ? "People" : team;
+  const { act, busy, failed } = useAct();
   return (
-    <div {...stylex.props(pane.scroll)}>
-      <div {...stylex.props(look.stack, styles.column)}>
-        <header {...stylex.props(look.stack, styles.head)}>
-          <div {...stylex.props(look.row, styles.title)}>
-            <Heading level={2} size="lg">
-              {showsPeople ? "Company" : "Directory"}
-            </Heading>
-          </div>
-          <ToggleGroup
-            aria-label="Show"
-            onValueChange={([next]) => {
-              const to = filters.find((each) => each === next);
-              if (to === "People") {
-                onPeople(true);
-              } else if (to !== undefined) {
-                setTeam(to);
-                onPeople(false);
-              }
-            }}
+    <>
+      <PageBar
+        actions={
+          <Button
+            aria-label="New teammate"
+            onClick={onNew}
             size="sm"
-            style={styles.filters}
-            value={[filter]}
+            variant="outline"
           >
-            {filters.map((each) => (
-              <ToggleGroupItem key={each} value={each}>
-                {each}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <InputGroup>
-            <InputGroupAddon>
-              <Icon icon={SearchIcon} />
-            </InputGroupAddon>
-            <InputGroupInput
-              aria-label="Search teammates, people, or suggestions"
-              onValueChange={setSought}
-              placeholder="Search teammates, people, or suggestions"
-              type="search"
-              value={sought}
+            <Icon icon={PlusIcon} />
+            <span {...stylex.props(styles.label)}>New teammate</span>
+          </Button>
+        }
+        onBack={onBack}
+        preview={port.mode === "preview"}
+        title="Directory"
+      />
+      <div {...stylex.props(pageStyles.scroll)}>
+        <div {...stylex.props(look.stack, styles.column)}>
+          <div {...stylex.props(look.stack, styles.head)}>
+            <SearchField
+              label="Search teammates"
+              onSeek={setSought}
+              sought={sought}
             />
-          </InputGroup>
-        </header>
-        {showsPeople ? (
-          <Company
-            onAddFor={onNewFor}
-            onOpen={onOpen}
-            page={page}
-            words={words}
-          />
-        ) : (
+            <ToggleGroup
+              aria-label="Show"
+              onValueChange={([next]) => {
+                const to = filters.find((each) => each === next);
+                if (to !== undefined) {
+                  setFilter(to);
+                }
+              }}
+              size="sm"
+              style={styles.filters}
+              value={[filter]}
+            >
+              {filters.map((each) => (
+                <ToggleGroupItem key={each} value={each}>
+                  {each}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <Failed why={failed} />
+          </div>
           <Listings
+            busy={busy}
             filter={filter}
-            onAdd={onAdd}
+            onAdd={async (listing) => {
+              await act(async () => {
+                onOpen(await port.addListing(listing));
+              });
+            }}
             onOpen={onOpen}
             page={page}
-            words={words}
+            words={sought.trim().toLowerCase()}
           />
-        )}
+        </div>
       </div>
-    </div>
+    </>
   );
 };

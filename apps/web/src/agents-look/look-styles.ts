@@ -10,8 +10,6 @@ import {
 import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 
-import { hueVars } from "./character.stylex.ts";
-
 // What the parts of `/agents-look` share. The grounds and edges of what is
 // decided in are Home's own (home/home-mail-styles.ts).
 
@@ -70,29 +68,22 @@ export const look = stylex.create({
       default: "transparent",
       ":hover": { default: null, [media.hover]: colors.accent },
     },
-    transitionProperty: "background-color, box-shadow, transform",
+    transitionProperty: "background-color, transform",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
   /** It gives a little under a press. */
   gives: {
-    transform: { default: null, ":active": "scale(0.98)" },
+    transform: {
+      default: null,
+      ":active": { default: "scale(0.98)", [media.reducedMotion]: null },
+    },
   },
   small: { fontSize: font.textSm, lineHeight: font.textSmLine },
   tiny: { fontSize: font.textXs, lineHeight: font.textXsLine },
   muted: { color: colors.mutedForeground },
   medium: { fontWeight: font.weightMedium },
-  /** A dot in a teammate's colour. */
-  dot: {
-    flexShrink: 0,
-    width: space["2"],
-    height: space["2"],
-    borderRadius: radius.circle,
-    backgroundColor: {
-      default: hueVars.body,
-      [media.forcedColors]: "Highlight",
-    },
-  },
+
   /** Words in a reply that rest on something Grasp can point at. */
   mark: {
     color: "inherit",

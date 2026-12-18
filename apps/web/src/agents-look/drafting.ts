@@ -1,4 +1,5 @@
 import type { Customer, IdeaSeed, Ready } from "./company-mail.ts";
+import { company } from "./company.ts";
 import { asksForTime, facts, slots, times } from "./knowledge.ts";
 import { sentenceLimit } from "./playbooks.ts";
 import type { Cite, Mail, Playbook, Reply } from "./teammates.ts";
@@ -39,6 +40,8 @@ export interface Writer {
   /** Its owner's first name. */
   owner: string;
   playbook: Playbook;
+  /** The most sentences, whatever its playbook allows. */
+  brief?: number | undefined;
 }
 
 /** What stays when a playbook allows only so many sentences: the answer first, then the talk. */
@@ -47,9 +50,8 @@ const worth = (key: string): number =>
 
 const shortened = (
   paragraphs: readonly (readonly Template[])[],
-  playbook: Playbook
+  limit: number | undefined
 ): (readonly Template[])[] => {
-  const limit = sentenceLimit(playbook);
   if (limit === undefined) {
     return [...paragraphs];
   }
@@ -67,7 +69,7 @@ const shortened = (
 const letter = (
   to: string,
   body: readonly (readonly Template[])[],
-  { name, owner, playbook }: Writer,
+  { name, owner, playbook, brief }: Writer,
   cites: readonly Cite[]
 ): Reply =>
   write(
@@ -79,12 +81,12 @@ const letter = (
           words: to === "" ? "Hi there," : "Hi {first name},",
         },
       ],
-      ...shortened(body, playbook),
+      ...shortened(body, brief ?? sentenceLimit(playbook)),
       [
         {
           key: "signature",
           about: "the signature",
-          words: `${name}, for ${owner} at Acme`,
+          words: `${name}, for ${owner} at ${company}`,
         },
       ],
     ],

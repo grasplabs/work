@@ -1,3 +1,4 @@
+import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
   CollapsibleContent,
@@ -9,384 +10,608 @@ import {
   FieldDescription,
   FieldLabel,
 } from "@grasp-os/ui/components/field";
-import { Heading } from "@grasp-os/ui/components/heading";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@grasp-os/ui/components/item";
+import { Progress } from "@grasp-os/ui/components/progress";
+import {
+  RadioGroup,
+  RadioGroupItem,
+} from "@grasp-os/ui/components/radio-group";
+import { Shimmer } from "@grasp-os/ui/components/shimmer";
+import {
+  SidePanel,
+  SidePanelContent,
+  SidePanelSection,
+} from "@grasp-os/ui/components/side-panel";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { Text } from "@grasp-os/ui/components/text";
+import { Textarea } from "@grasp-os/ui/components/textarea";
 import {
   BrainIcon,
+  CableIcon,
   CalendarIcon,
-  ClockIcon,
   Icon,
   MailIcon,
   PauseIcon,
+  PlayIcon,
 } from "@grasp-os/ui/lib/icons";
-import { focusRingInset } from "@grasp-os/ui/lib/styles";
-import { colors, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
-import type { ReactNode } from "react";
 
+import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
 import { mailTime } from "../home/home-mail-words.ts";
 import { useMinute } from "../use-minute.ts";
-import { firstNameOf } from "./drafting.ts";
+import { activityOf } from "./activity.ts";
 import { look } from "./look-styles.ts";
-import { pane } from "./pane-styles.ts";
-import { Changes, Note } from "./parts.tsx";
-import { ScreenCard } from "./screen-card.tsx";
+import { Changes, Failed, moodSays, trustSays } from "./parts.tsx";
+import { playbookText } from "./playbooks.ts";
+import { disclosurePolicies } from "./teammates.ts";
 import type {
+  Desk,
+  DisclosurePolicy,
   Grant,
   Playbook,
   Routine,
   Teammate,
   TeammatesPage,
-  TeammateWorkflow,
+  TeammatesPort,
   Trust,
 } from "./teammates.ts";
-import type { Act } from "./use-teammates.ts";
+import { unwaited, useAct } from "./use-act.ts";
 import { ruleLine } from "./writing.ts";
 
-// A teammate's details beside its thread: what it has before it now, what
-// it does at set times, and behind a line each how it works, how far it may
-// go, what it reads and the workflows it is in.
+// What is behind a teammate, in the page's own panel: what it did, the
+// workflows it runs, its playbook, and what it may read and do by itself.
+// Everything here is core's to decide; the panel shows it and asks.
 
 const styles = stylex.create({
-  top: { display: "flex", alignItems: "center", minHeight: "3.5rem" },
-  body: { gap: space["5"], paddingInline: space["4"] },
-  end: { paddingBlockEnd: space["6"] },
-  section: { gap: space["1"] },
-  // The rows' own room hangs out past the column's edge, so their words stand on it.
-  rows: { marginInline: `calc(-1 * ${space["2"]})` },
-  routine: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["3"],
-    width: "100%",
+  box: { gap: space["3"], padding: space["4"] },
+  group: { marginBlock: space["2"] },
+  done: {
+    display: "grid",
+    gridTemplateColumns: "4.5rem minmax(0, 1fr)",
+    columnGap: space["3"],
     paddingBlock: space["2"],
-    paddingInline: space["2"],
-    borderRadius: radius.base,
-    cornerShape: radius.shape,
   },
-  locked: { cursor: "default" },
-  words: { gap: "0.125rem" },
-  trigger: {
-    display: "flex",
-    flexGrow: 1,
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    gap: space["3"],
-    minWidth: 0,
-    marginInlineEnd: space["2"],
-  },
-  about: { fontWeight: "normal" },
-  panel: {
-    gap: space["3"],
-    paddingBlockStart: space["1"],
-    paddingBlockEnd: space["3"],
-    color: colors.foreground,
-  },
+  when: { fontVariantNumeric: "tabular-nums" },
+  words: { gap: "0.125rem", overflowWrap: "anywhere" },
   rules: { gap: space["2"] },
-  change: { gap: space["2"] },
-  pills: { display: "flex", flexWrap: "wrap", gap: space["2"] },
-  flows: { gap: space["4"] },
-  flow: { gap: space["1"] },
-  steps: { columnGap: space["1"], flexWrap: "wrap" },
+  actions: { flexWrap: "wrap" },
+  versions: { gap: space["4"], paddingBlockStart: space["3"] },
+  version: { gap: space["2"] },
+
+  ends: { justifyContent: "space-between" },
 });
 
-const RoutineRow = ({
-  routine: { name, when, on },
-  own,
-  onToggle,
+const Activity = ({
+  teammate,
+  desk,
+  teammates,
 }: {
-  routine: Routine;
-  own: boolean;
-  onToggle: () => void;
-}) => (
-  <li>
-    <button
-      aria-checked={on}
-      aria-disabled={own ? undefined : true}
-      aria-label={name}
-      onClick={own ? onToggle : undefined}
-      role="switch"
-      type="button"
-      {...stylex.props(
-        look.press,
-        own ? look.lights : styles.locked,
-        styles.routine,
-        focusRingInset
-      )}
-    >
-      <span {...stylex.props(look.quietIcon)}>
-        <Icon icon={on ? ClockIcon : PauseIcon} />
-      </span>
-      <span {...stylex.props(look.stack, look.grow, styles.words)}>
-        <span {...stylex.props(look.small, !on && look.muted)}>{name}</span>
-        <span {...stylex.props(look.tiny, look.muted)}>
-          {on ? when : "Paused"}
-        </span>
-      </span>
-    </button>
-  </li>
-);
-
-/** One line that opens on what it is about. */
-const Row = ({
-  name,
-  about,
-  open,
-  onOpen,
-  children,
-}: {
-  name: string;
-  /** How it stands, in a word or two. */
-  about: string;
-  open?: boolean;
-  onOpen?: (open: boolean) => void;
-  children: ReactNode;
-}) => (
-  <Collapsible
-    {...(open === undefined ? {} : { open })}
-    {...(onOpen === undefined ? {} : { onOpenChange: onOpen })}
-  >
-    <CollapsibleTrigger>
-      <span {...stylex.props(styles.trigger)}>
-        <span>{name}</span>
-        <span {...stylex.props(look.tiny, look.muted, styles.about)}>
-          {about}
-        </span>
-      </span>
-    </CollapsibleTrigger>
-    <CollapsibleContent asChild>
-      <div>
-        <div {...stylex.props(look.stack, look.small, styles.panel)}>
-          {children}
-        </div>
-      </div>
-    </CollapsibleContent>
-  </Collapsible>
-);
-
-const PlaybookRow = ({
-  playbook: { version, rules, history },
-}: {
-  playbook: Playbook;
+  teammate: Teammate;
+  desk: Desk;
+  teammates: readonly Teammate[];
 }) => {
-  // Taught something while it stands here, it opens on what changed.
   const now = useMinute();
-  const [seen, setSeen] = useState(version);
-  const [open, setOpen] = useState(false);
-  if (version !== seen) {
-    setSeen(version);
-    setOpen(true);
-  }
-  const [last] = history;
+  const done = activityOf(
+    desk,
+    (id) => teammates.find((each) => each.id === id)?.name ?? "a teammate"
+  );
+  const working = teammate.mood === "working";
   return (
-    <Row
-      about={`Version ${version}`}
-      name="Playbook"
-      onOpen={setOpen}
-      open={open}
-    >
-      {last === undefined || last.changes.length === 0 ? null : (
-        <div {...stylex.props(look.stack, styles.change)}>
-          <Text as="span" color="muted" size="xs">
-            {`Changed by ${last.by}, ${mailTime(last.at, now)}`}
+    <SidePanelSection title="Live activity">
+      <div {...stylex.props(look.stack, styles.box)}>
+        <output {...stylex.props(look.small, look.medium)}>
+          <Shimmer active={working}>
+            {teammate.mood === "needs_yes" ? moodSays.needs_yes : teammate.line}
+          </Shimmer>
+        </output>
+        {done.length === 0 ? (
+          <Text as="p" color="muted" size="sm">
+            What it does shows here, step by step.
           </Text>
-          <Changes changes={last.changes} />
-        </div>
-      )}
-      <ol {...stylex.props(look.list, styles.rules)}>
-        {rules.map((rule) => (
-          <li key={rule.id}>{ruleLine(rule)}</li>
-        ))}
-      </ol>
-    </Row>
+        ) : (
+          <ol
+            aria-label="What it did"
+            // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+            role="list"
+            {...stylex.props(look.list)}
+          >
+            {done.map(({ id, at, what, about }) => (
+              <li key={id} {...stylex.props(look.small, styles.done)}>
+                <time
+                  dateTime={at}
+                  {...stylex.props(look.tiny, look.muted, styles.when)}
+                >
+                  {mailTime(at, now)}
+                </time>
+                <span {...stylex.props(look.stack, styles.words)}>
+                  <span>{what}</span>
+                  <span {...stylex.props(look.tiny, look.muted)}>{about}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </SidePanelSection>
   );
 };
 
-const trustSays = ({ sends, external }: Trust): string => {
-  if (!sends) {
-    return "Asks first";
-  }
-  return external ? "Sends to anyone" : "Sends to colleagues";
+const Routines = ({
+  routines,
+  onTurn,
+}: {
+  routines: readonly Routine[];
+  /** None where the person can't turn one on or off. */
+  onTurn: ((routine: string, on: boolean) => Promise<void>) | undefined;
+}) => (
+  <SidePanelSection title="Routines">
+    {routines.length === 0 ? (
+      <div {...stylex.props(styles.box)}>
+        <Text as="p" color="muted" size="sm">
+          It runs nothing by itself yet.
+        </Text>
+      </div>
+    ) : (
+      <ItemGroup style={styles.group}>
+        {routines.map(({ id, name, when, on }) => (
+          <Item key={id} size="xs">
+            <ItemContent>
+              <ItemTitle>{name}</ItemTitle>
+              <ItemDescription>{when}</ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              {onTurn === undefined ? (
+                <Text as="span" color="muted" size="xs">
+                  {on ? "On" : "Off"}
+                </Text>
+              ) : (
+                <Switch
+                  aria-label={name}
+                  checked={on}
+                  errorText="Couldn’t change it. Try again."
+                  onSave={async (next) => {
+                    await onTurn(id, next);
+                  }}
+                />
+              )}
+            </ItemActions>
+          </Item>
+        ))}
+      </ItemGroup>
+    )}
+  </SidePanelSection>
+);
+
+/** The playbook as one text to write in, saved from the version it was read at. */
+const Editing = ({
+  playbook,
+  onSave,
+  onDone,
+}: {
+  /** As it was when the person began: one that changed meanwhile refuses the save. */
+  playbook: Playbook;
+  onSave: (to: { version: number; text: string }) => Promise<void>;
+  onDone: () => void;
+}) => {
+  const { act, busy, failed } = useAct();
+  const first = playbookText(playbook);
+  const [text, setText] = useState(first);
+  const same = text.trim() === first.trim();
+  return (
+    <>
+      <Textarea
+        aria-label="Playbook"
+        autoFocus
+        onValueChange={setText}
+        readOnly={busy}
+        rows={8}
+        value={text}
+      />
+      <div {...stylex.props(look.row, styles.actions)}>
+        <Button
+          disabled={same || text.trim() === "" || busy}
+          focusableWhenDisabled
+          onClick={async () => {
+            await act(async () => {
+              await onSave({ version: playbook.version, text });
+            });
+            onDone();
+          }}
+          size="sm"
+        >
+          Save
+        </Button>
+        <Button disabled={busy} onClick={onDone} size="sm" variant="ghost">
+          Cancel
+        </Button>
+      </div>
+      <Failed why={failed} />
+    </>
+  );
 };
 
-const TrustRow = ({
-  trust,
-  own,
-  onTrust,
+const Versions = ({ history }: Pick<Playbook, "history">) => {
+  const now = useMinute();
+  return history.length < 2 ? null : (
+    <Collapsible fitContent variant="plain">
+      <CollapsibleTrigger weight="normal">Earlier changes</CollapsibleTrigger>
+      <CollapsibleContent>
+        <ol
+          // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+          role="list"
+          {...stylex.props(look.list, styles.versions)}
+        >
+          {history.map(({ number, at, by, changes }) => (
+            <li key={number} {...stylex.props(look.stack, styles.version)}>
+              <span {...stylex.props(look.tiny, look.muted)}>
+                {`Version ${number}, ${by}, ${mailTime(at, now)}`}
+              </span>
+              {changes.length === 0 ? null : <Changes changes={changes} />}
+            </li>
+          ))}
+        </ol>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+};
+
+const PlaybookOf = ({
+  playbook,
+  onSave,
 }: {
-  trust: Trust;
-  own: boolean;
-  onTrust: (trust: Trust) => void;
-}) => (
-  <Row about={trustSays(trust)} name="Trust">
-    <Field disabled={!own} orientation="horizontal">
-      <FieldContent>
-        <FieldLabel>Send without asking</FieldLabel>
-        <FieldDescription>
-          {trust.sends ? "It sends by itself." : "It drafts. You say yes."}
-        </FieldDescription>
-      </FieldContent>
-      <Switch
-        checked={trust.sends}
-        onCheckedChange={(sends) => {
-          onTrust({ ...trust, sends });
-        }}
-      />
-    </Field>
-    <Field disabled={!own || !trust.sends} orientation="horizontal">
-      <FieldContent>
-        <FieldLabel>To people outside too</FieldLabel>
-        <FieldDescription>
-          {trust.sends && trust.external
-            ? "Customers and partners as well."
-            : "Outside the company, it asks you."}
-        </FieldDescription>
-      </FieldContent>
-      <Switch
-        checked={trust.sends && trust.external}
-        onCheckedChange={(external) => {
-          onTrust({ ...trust, external });
-        }}
-      />
-    </Field>
-  </Row>
-);
+  playbook: Playbook;
+  /** None for someone who only reads it. */
+  onSave:
+    | ((to: { version: number; text: string }) => Promise<void>)
+    | undefined;
+}) => {
+  const [editing, setEditing] = useState<Playbook>();
+  return (
+    <SidePanelSection
+      action={
+        onSave === undefined || editing !== undefined ? undefined : (
+          <Button
+            aria-label="Edit the playbook"
+            onClick={() => {
+              setEditing(playbook);
+            }}
+            size="xs"
+            variant="ghost"
+          >
+            Edit
+          </Button>
+        )
+      }
+      title="Playbook"
+    >
+      <div {...stylex.props(look.stack, styles.box)}>
+        <span {...stylex.props(look.tiny, look.muted)}>
+          {`${playbook.name}, version ${playbook.version}`}
+        </span>
+        {onSave !== undefined && editing !== undefined ? (
+          <Editing
+            onDone={() => {
+              setEditing(undefined);
+            }}
+            onSave={onSave}
+            playbook={editing}
+          />
+        ) : (
+          <>
+            <ul
+              aria-label="Rules"
+              // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+              role="list"
+              {...stylex.props(look.list, look.small, styles.rules)}
+            >
+              {playbook.rules.map((rule) => (
+                <li key={rule.id}>{ruleLine(rule)}</li>
+              ))}
+            </ul>
+            <Versions history={playbook.history} />
+          </>
+        )}
+      </div>
+    </SidePanelSection>
+  );
+};
 
 const grantIcons = {
   brain: BrainIcon,
   calendar: CalendarIcon,
   mail: MailIcon,
+  connector: CableIcon,
 } as const;
 
-const AccessRow = ({ grants }: { grants: readonly Grant[] }) => (
-  <Row about={String(grants.length)} name="Access">
-    <ul
-      // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
-      role="list"
-      {...stylex.props(look.list, styles.pills)}
-    >
-      {grants.map(({ id, kind, name, reach }) => (
-        <li key={id}>
-          <Note
-            about={reach}
-            ground={kind === "mail" ? "channel" : kind}
-            icon={grantIcons[kind]}
-            says={name}
-          />
-        </li>
-      ))}
-    </ul>
-  </Row>
+const Grants = ({ grants }: { grants: readonly Grant[] }) => (
+  <SidePanelSection title="Access">
+    {grants.length === 0 ? (
+      <div {...stylex.props(styles.box)}>
+        <Text as="p" color="muted" size="sm">
+          It was given nothing but the company’s Brain.
+        </Text>
+      </div>
+    ) : (
+      <ItemGroup style={styles.group}>
+        {grants.map(({ id, kind, name, reach }) => (
+          <Item key={id} size="xs">
+            <ItemMedia variant="icon">
+              <Icon icon={grantIcons[kind]} />
+            </ItemMedia>
+            <ItemContent>
+              <ItemTitle>{name}</ItemTitle>
+              <ItemDescription>{reach}</ItemDescription>
+            </ItemContent>
+          </Item>
+        ))}
+      </ItemGroup>
+    )}
+  </SidePanelSection>
 );
 
-const Flows = ({
-  title,
-  flows,
+const policySays: Readonly<
+  Record<DisclosurePolicy, { title: string; about: string }>
+> = {
+  confirm_each: {
+    title: "Confirm each",
+    about: "You say yes to every email that leaves the company.",
+  },
+  known_thread_allowed: {
+    title: "Known threads",
+    about: "It may answer people it already writes with.",
+  },
+  never_external: {
+    title: "Never external",
+    about: "It never sends outside the company by itself.",
+  },
+};
+
+/** How near it is to sending by itself, and the step there or back. */
+const Ladder = ({
+  trust: { mode, cleanApprovals, requiredApprovals, eligible, blocked },
+  manages,
+  onPromote,
+  onDemote,
 }: {
-  title: string;
-  flows: readonly TeammateWorkflow[];
-}) =>
-  flows.length === 0 ? null : (
-    <div {...stylex.props(look.stack, styles.change)}>
-      <Text as="span" color="muted" size="xs">
-        {title}
-      </Text>
-      {flows.map(({ id, name, line, steps }) => (
-        <div key={id} {...stylex.props(look.stack, styles.flow)}>
-          <span {...stylex.props(look.medium)}>{name}</span>
-          <span {...stylex.props(look.row, look.tiny, styles.steps)}>
-            {steps.map(({ text, own }, index) => (
-              <span key={text} {...stylex.props(!own && look.muted)}>
-                {index === 0 ? text : `→ ${text}`}
-              </span>
-            ))}
+  trust: Trust;
+  manages: boolean;
+  onPromote: () => Promise<void>;
+  onDemote: () => Promise<void>;
+}) => {
+  const { act, busy, failed } = useAct();
+  const asks = mode === "asks_first";
+  const earned = Math.min(cleanApprovals, requiredApprovals);
+  return (
+    <>
+      <span {...stylex.props(look.small, look.medium)}>{trustSays[mode]}</span>
+      {asks ? (
+        <>
+          <Progress
+            aria-label="Towards sending by itself"
+            getAriaValueText={() =>
+              `${earned} of ${requiredApprovals} approved`
+            }
+            max={requiredApprovals}
+            size="sm"
+            value={earned}
+          />
+          <span {...stylex.props(look.row, look.tiny, look.muted, styles.ends)}>
+            <span>{blocked ?? "It has earned sending by itself."}</span>
+            <span>{`${earned} of ${requiredApprovals}`}</span>
           </span>
-          <span {...stylex.props(look.tiny, look.muted)}>{line}</span>
-        </div>
-      ))}
-    </div>
+        </>
+      ) : (
+        <Text as="p" color="muted" size="sm">
+          It sends what it is sure of, and you can undo it right after.
+        </Text>
+      )}
+      {manages && (eligible || !asks) ? (
+        <span>
+          <Button
+            disabled={busy}
+            focusableWhenDisabled
+            onClick={async () => {
+              await act(asks ? onPromote : onDemote);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            {asks ? "Let it send by itself" : "Make it ask first again"}
+          </Button>
+        </span>
+      ) : null}
+      <Failed why={failed} />
+    </>
   );
+};
+
+const Policy = ({
+  policy,
+  waiting,
+  onPolicy,
+}: {
+  policy: DisclosurePolicy;
+  /** Drafts this makes void. */
+  waiting: number;
+  /** None for someone who can't change it. */
+  onPolicy: ((policy: DisclosurePolicy) => Promise<void>) | undefined;
+}) => {
+  const { act, busy, failed } = useAct();
+  return (
+    <>
+      <RadioGroup
+        aria-label="Email to people outside"
+        disabled={onPolicy === undefined || busy}
+        onValueChange={(next) => {
+          const to = disclosurePolicies.find((each) => each === next);
+          if (to !== undefined && onPolicy !== undefined) {
+            unwaited(
+              act(async () => {
+                await onPolicy(to);
+              })
+            );
+          }
+        }}
+        value={policy}
+      >
+        {disclosurePolicies.map((each) => (
+          <Field key={each} orientation="horizontal">
+            <RadioGroupItem value={each} />
+            <FieldContent>
+              <FieldLabel>{policySays[each].title}</FieldLabel>
+              <FieldDescription>{policySays[each].about}</FieldDescription>
+            </FieldContent>
+          </Field>
+        ))}
+      </RadioGroup>
+      {waiting > 0 && onPolicy !== undefined ? (
+        <Text as="p" color="muted" size="xs">
+          {`Changing this makes ${waiting === 1 ? "the draft that waits" : `the ${waiting} drafts that wait`} void.`}
+        </Text>
+      ) : null}
+      <Failed why={failed} />
+    </>
+  );
+};
+
+/** Stops it, or wakes it up; stopping says first what goes with it. */
+const Running = ({
+  teammate: { id, mood },
+  port,
+}: {
+  teammate: Teammate;
+  port: TeammatesPort;
+}) => {
+  const { act, busy, failed } = useAct();
+  const paused = mood === "paused";
+  return (
+    <>
+      <Text as="p" color="muted" size="sm">
+        {paused
+          ? "It is paused. Nothing runs, and it asks first once it wakes up."
+          : "Pausing stops it at once. It asks first again, and drafts that wait become void."}
+      </Text>
+      <span>
+        <Button
+          disabled={busy}
+          focusableWhenDisabled
+          onClick={async () => {
+            await act(async () => {
+              await (paused ? port.resume(id) : port.pause(id));
+            });
+          }}
+          size="sm"
+          variant="outline"
+        >
+          <Icon icon={paused ? PlayIcon : PauseIcon} />
+          {paused ? "Wake it up" : "Pause"}
+        </Button>
+      </span>
+      <Failed why={failed} />
+    </>
+  );
+};
 
 export const Inspector = ({
-  page: { you, people },
   teammate,
-  act,
+  desk,
+  page: { teammates, can },
+  port,
 }: {
-  page: TeammatesPage;
   teammate: Teammate;
-  act: Act;
+  desk: Desk;
+  page: TeammatesPage;
+  port: TeammatesPort;
 }) => {
-  const { id, name, owner, generation, playbook, routines, trust } = teammate;
-  const { grants, runs, stepOf } = teammate;
-  const own = owner === you;
-  const person = people.find((each) => each.id === owner);
+  const { id, name, access, waiting } = teammate;
+  const { trust, playbook, routines, grants } = desk;
+  const manages = access.canManage;
+  const label = `Details of ${name}`;
   return (
-    <aside
-      aria-label={`${name}’s details`}
-      {...stylex.props(pane.scroll, pane.details)}
-    >
-      <div {...stylex.props(look.stack, styles.body, styles.end)}>
-        <section {...stylex.props(look.stack)}>
-          <div {...stylex.props(styles.top)}>
-            <Heading level={3} size="2xs">
-              {`${name}’s screen`}
-            </Heading>
-          </div>
-          <ScreenCard teammate={teammate} />
-        </section>
-        {routines.length === 0 ? null : (
-          <section {...stylex.props(look.stack, styles.section)}>
-            <Heading level={3} size="2xs">
-              Routines
-            </Heading>
-            <ul {...stylex.props(look.list, styles.rows)}>
-              {routines.map((routine) => (
-                <RoutineRow
-                  key={routine.id}
-                  onToggle={() => {
-                    void act(async (port) => {
-                      await port.setRoutine({
-                        teammate: id,
-                        generation,
-                        routine: routine.id,
-                        on: !routine.on,
-                      });
-                    });
-                  }}
-                  own={own}
-                  routine={routine}
-                />
-              ))}
-            </ul>
-          </section>
-        )}
-        <div {...stylex.props(look.stack)}>
-          <PlaybookRow playbook={playbook} />
-          <TrustRow
-            onTrust={(next) => {
-              void act(async (port) => {
-                await port.setTrust({ teammate: id, generation, trust: next });
-              });
-            }}
-            own={own}
-            trust={trust}
+    <PagePanel label={label}>
+      <SidePanel aria-label={label}>
+        <PagePanelHeader title="Details" />
+        <SidePanelContent>
+          <Activity desk={desk} teammate={teammate} teammates={teammates} />
+          <Routines
+            onTurn={
+              manages && can.routines
+                ? async (routine, on) => {
+                    await port.setRoutine({ teammateId: id, routine, on });
+                  }
+                : undefined
+            }
+            routines={routines}
           />
-          <AccessRow grants={grants} />
-          {runs.length + stepOf.length === 0 ? null : (
-            <Row about={String(runs.length + stepOf.length)} name="Workflows">
-              <Flows flows={runs} title="It runs" />
-              <Flows flows={stepOf} title="It is a step in" />
-            </Row>
+          {playbook === undefined ? null : (
+            <PlaybookOf
+              key={id}
+              onSave={
+                manages
+                  ? async (to) => {
+                      await port.updatePlaybook({ teammateId: id, to });
+                    }
+                  : undefined
+              }
+              playbook={playbook}
+            />
           )}
-        </div>
-        {own || person === undefined ? null : (
-          <Text color="muted" size="xs">
-            {`It works for ${person.name}. Only ${firstNameOf(person.name)} can change this.`}
-          </Text>
-        )}
-      </div>
-    </aside>
+          <Grants grants={grants} />
+          {trust === undefined ? null : (
+            <>
+              <SidePanelSection title="Trust">
+                <div {...stylex.props(look.stack, styles.box)}>
+                  <Ladder
+                    manages={manages}
+                    onDemote={async () => {
+                      await port.demoteTrust(id);
+                    }}
+                    onPromote={async () => {
+                      await port.promoteTrust(id);
+                    }}
+                    trust={trust}
+                  />
+                </div>
+              </SidePanelSection>
+              <SidePanelSection title="Email to people outside">
+                <div {...stylex.props(look.stack, styles.box)}>
+                  <Policy
+                    onPolicy={
+                      manages
+                        ? async (policy) => {
+                            await port.setDisclosurePolicy({
+                              teammateId: id,
+                              policy,
+                            });
+                          }
+                        : undefined
+                    }
+                    policy={trust.policy}
+                    waiting={waiting}
+                  />
+                </div>
+              </SidePanelSection>
+            </>
+          )}
+          {manages && trust !== undefined ? (
+            <SidePanelSection title="Running">
+              <div {...stylex.props(look.stack, styles.box)}>
+                <Running port={port} teammate={teammate} />
+              </div>
+            </SidePanelSection>
+          ) : null}
+        </SidePanelContent>
+      </SidePanel>
+    </PagePanel>
   );
 };

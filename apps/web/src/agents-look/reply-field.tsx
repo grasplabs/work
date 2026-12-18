@@ -46,11 +46,14 @@ const styles = stylex.create({
 export const ReplyField = ({
   text,
   cites,
+  readOnly,
   onWrite,
   onSend,
 }: {
   text: string;
   cites: readonly Cite[];
+  /** Read, not written in: someone else decides on it, or it is on its way. */
+  readOnly: boolean;
   onWrite: (text: string) => void;
   /** ⌘ or Ctrl and Enter. */
   onSend: () => void;
@@ -78,6 +81,7 @@ export const ReplyField = ({
           }
         }}
         placeholder="Write the reply"
+        readOnly={readOnly}
         rows={1}
         value={text}
         {...stylex.props(room, styles.field)}

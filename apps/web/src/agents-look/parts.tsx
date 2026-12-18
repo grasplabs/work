@@ -12,7 +12,6 @@ import {
   CalendarIcon,
   HashIcon,
   Icon,
-  StarIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
@@ -28,13 +27,18 @@ import {
 import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 
+import { AgentOrb } from "../agents/orb/agent-orb.tsx";
+import { stephensPalette } from "../agents/orb/palette.ts";
 import { look } from "./look-styles.ts";
+import { TeammateAvatar } from "./teammate-avatar.tsx";
 import type {
   Cite,
   CiteKind,
   Mood,
+  Person,
   RuleChange,
   Teammate,
+  TrustMode,
 } from "./teammates.ts";
 import { ruleLine, runsOf } from "./writing.ts";
 
@@ -66,12 +70,11 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   cites: { gap: space["2"], flexDirection: "row", flexWrap: "wrap" },
-  star: {
-    [iconVars.size]: "0.875rem",
-    display: "inline-flex",
-    flexShrink: 0,
+  number: {
+    fontVariantNumeric: "tabular-nums",
     color: colors.mutedForeground,
   },
+  failed: { margin: 0, color: colors.destructive },
   diffLine: {
     display: "grid",
     gridTemplateColumns: `${space["4"]} minmax(0, 1fr)`,
@@ -110,6 +113,22 @@ export const moodSays: Readonly<Record<Mood, string>> = {
   happy: "All set",
 };
 
+const orbStates = {
+  watching: "idle",
+  working: "think",
+  needs_yes: "listen",
+  paused: "sleep",
+  happy: "complete",
+} as const;
+
+// The Orb at the sizes the teammates' characters have.
+const marks = stylex.create({
+  xs: { width: "1.25rem", height: "1.25rem" },
+  sm: { width: "1.75rem", height: "1.75rem" },
+  md: { width: "2.5rem", height: "2.5rem" },
+  lg: { width: "3.5rem", height: "3.5rem" },
+});
+
 const moodVariant = {
   watching: "success",
   working: "info",
@@ -125,20 +144,65 @@ export const MoodPill = ({ mood }: { mood: Mood }) => (
   </Badge>
 );
 
-/** What a teammate says of itself now, in one line of the list. */
+/** How far a teammate may go by itself, in the words of its trust. */
+export const trustSays: Readonly<Record<TrustMode, string>> = {
+  asks_first: "Asks first",
+  does_it_then_tells_you: "Does it, then tells you",
+};
+
+/** How far it may go by itself, or that it is paused, as a pill. */
+export const TrustPill = ({
+  teammate: { mood, trustMode },
+}: {
+  teammate: Pick<Teammate, "mood" | "trustMode">;
+}) =>
+  mood === "paused" ? (
+    <Badge dot variant="default">
+      Paused
+    </Badge>
+  ) : (
+    <Badge dot variant={trustMode === "asks_first" ? "info" : "success"}>
+      {trustSays[trustMode]}
+    </Badge>
+  );
+
+/** Why something asked for was refused, under what asked for it. */
+export const Failed = ({ why }: { why: string | undefined }) =>
+  why === undefined ? null : (
+    <p role="alert" {...stylex.props(look.small, styles.failed)}>
+      {why}
+    </p>
+  );
+
+/** A teammate's face: its own character, and for the Chief of Staff Grasp's Orb. */
+export const TeammateMark = ({
+  teammate: { chief, look: drawn, mood },
+  size: scale = "md",
+  owner,
+}: {
+  teammate: Pick<Teammate, "chief" | "look" | "mood">;
+  size?: "lg" | "md" | "sm" | "xs";
+  owner?: Person | undefined;
+}) =>
+  chief ? (
+    <AgentOrb
+      live={scale !== "xs"}
+      palette={stephensPalette}
+      size="sm"
+      state={orbStates[mood]}
+      style={marks[scale]}
+    />
+  ) : (
+    <TeammateAvatar look={drawn} mood={mood} owner={owner} size={scale} />
+  );
+
+/** What a teammate says of itself now, in one line. */
 export const lineOf = ({ mood, waiting, line }: Teammate): string => {
   if (mood === "paused" || waiting === 0) {
     return line;
   }
   return `Waiting for your yes on ${waiting === 1 ? "1 reply" : `${waiting} replies`}`;
 };
-
-/** The person's go-to teammate. */
-export const Primary = () => (
-  <span {...stylex.props(styles.star)}>
-    <Icon icon={StarIcon} label="Your go-to teammate" />
-  </span>
-);
 
 const citeIcons = {
   brain: BrainIcon,
@@ -148,11 +212,14 @@ const citeIcons = {
 
 /** A pill that says where something stands, and more about it on a press. */
 export const Note = ({
+  number,
   icon,
   says,
   about,
   ground,
 }: {
+  /** Which of the things a message rests on it is. */
+  number?: number;
   icon: IconData;
   says: string;
   about: string;
@@ -170,6 +237,9 @@ export const Note = ({
           focusRing
         )}
       >
+        {number === undefined ? null : (
+          <span {...stylex.props(styles.number)}>{number}</span>
+        )}
         <span {...stylex.props(look.quietIcon)}>
           <Icon icon={icon} />
         </span>
@@ -187,13 +257,19 @@ export const Note = ({
 
 /** What a message rests on, each a press away from where Grasp learned it. */
 export const Cites = ({ cites }: { cites: readonly Cite[] }) => (
-  <ul aria-label="What it rests on" {...stylex.props(look.list, styles.cites)}>
-    {cites.map(({ id, kind, says, where, from }) => (
+  <ul
+    aria-label="What it rests on"
+    // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+    role="list"
+    {...stylex.props(look.list, styles.cites)}
+  >
+    {cites.map(({ id, kind, says, where, from }, index) => (
       <li key={id}>
         <Note
           about={`${where}. From ${from}.`}
           ground={kind}
           icon={citeIcons[kind]}
+          number={index + 1}
           says={says}
         />
       </li>

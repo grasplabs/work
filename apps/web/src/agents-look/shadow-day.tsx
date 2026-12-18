@@ -11,9 +11,10 @@ import type { ReactNode } from "react";
 import { arrival } from "../home/collapsible-section.tsx";
 import { prose, surface } from "../home/home-mail-styles.ts";
 import { look } from "./look-styles.ts";
-import { CitedWords, Cites } from "./parts.tsx";
+import { CitedWords, Cites, Failed } from "./parts.tsx";
 import { TeammateAvatar } from "./teammate-avatar.tsx";
 import type { NewTeammate, Shadow } from "./teammates.ts";
+import { unwaited, useAct } from "./use-act.ts";
 
 // A new teammate's first look at the work, while it still sleeps: a recent
 // email as it was answered, beside how it would have answered it. It stirs
@@ -140,6 +141,10 @@ export const ShadowDay = ({
   onBack: () => void;
 }) => {
   const [near, setNear] = useState(false);
+  const { act, busy, failed } = useAct();
+  const wake = async () => {
+    await act(onWake);
+  };
   const stir = {
     onPointerEnter: () => {
       setNear(true);
@@ -158,8 +163,9 @@ export const ShadowDay = ({
     <div {...stylex.props(look.stack, styles.root, arrival.rise)}>
       <button
         aria-label={`Wake ${name} up`}
+        disabled={busy}
         onClick={() => {
-          void onWake();
+          unwaited(wake());
         }}
         type="button"
         {...stir}
@@ -177,7 +183,7 @@ export const ShadowDay = ({
         </Heading>
         <Text as="p" color="muted" size="sm">
           {shadow === null
-            ? `No recent email is like this yet, so there is nothing to compare. ${name} asks before anything goes out.`
+            ? `${name} asks you before anything goes out. Once it is awake, try it with a customer email.`
             : `${shadow.gain}. Nothing was sent.`}
         </Text>
       </div>
@@ -185,14 +191,17 @@ export const ShadowDay = ({
         <Compared name={name} shadow={shadow} whose={whose} />
       )}
       <div {...stylex.props(look.row, styles.actions)}>
-        <Button onClick={onBack} variant="ghost">
+        <Button disabled={busy} onClick={onBack} variant="ghost">
           <Icon icon={ArrowLeftIcon} />
           Change it
         </Button>
         <span {...stir}>
-          <Button onClick={onWake}>Wake it up</Button>
+          <Button disabled={busy} focusableWhenDisabled onClick={wake}>
+            Wake it up
+          </Button>
         </span>
       </div>
+      <Failed why={failed} />
     </div>
   );
 };

@@ -4,6 +4,11 @@ import type { Listing, Person } from "./teammates.ts";
 // share or suggest. Every name is invented. The teammates at work are in
 // company-teammates.ts, and what comes by mail in company-mail.ts.
 
+export const company = "Acme";
+
+/** What stands after its teammates' handles. */
+export const mailDomain = "acme.example";
+
 /** Who is looking. */
 export const you = "ruben";
 

@@ -1,12 +1,19 @@
-import { you } from "./company.ts";
+import { company, mailDomain, you } from "./company.ts";
 import { playbookOf, ruleOf } from "./playbooks.ts";
 import type {
   Cite,
+  DisclosurePolicy,
   Entry,
   Grant,
+  Look,
+  Mail,
+  Proposal,
+  Routine,
   Rule,
   SharedFile,
-  Teammate,
+  Step,
+  Playbook,
+  TrustMode,
 } from "./teammates.ts";
 
 // The teammates the made-up company of `/agents-look` has at work, each with
@@ -20,11 +27,34 @@ export const ago = (now: Date, minutes: number): string =>
 const hour = 60;
 const day = 24 * hour;
 
+/** A teammate as it is as the page opens; what waits and how it looks follow from the rest. */
+export interface Seed {
+  id: string;
+  name: string;
+  chief?: boolean;
+  look: Look;
+  role: string;
+  owner: string;
+  handle: string;
+  line: string;
+  starts?: "working" | "paused";
+  mode: TrustMode;
+  policy: DisclosurePolicy;
+  /** Drafts approved unchanged before those its thread still shows. */
+  approved: number;
+  playbook: Playbook;
+  routines: readonly Routine[];
+  grants: readonly Grant[];
+  thread: readonly Entry[];
+  /** Who else may read its desk, without deciding anything there. */
+  readers?: readonly string[];
+}
+
 const brain: Grant = {
   id: "brain",
   kind: "brain",
   name: "Company Brain",
-  reach: "Reads what everyone at Acme may read",
+  reach: `Reads what everyone at ${company} may read`,
 };
 
 const calendarOf = (name: string): Grant => ({
@@ -41,11 +71,18 @@ const mailbox = (name: string): Grant => ({
   reach: "Reads and answers mail sent to this address",
 });
 
-/** What a new teammate is given to read, by its owner's first name. */
-export const firstGrants = (owner: string): readonly Grant[] => [
-  brain,
-  calendarOf(owner),
-];
+const connector = (name: string, reach: string): Grant => ({
+  id: `connector-${name}`,
+  kind: "connector",
+  name,
+  reach,
+});
+
+/** What a new teammate is given, by its owner's first name. */
+export const firstGrants = (
+  owner: string,
+  address: string
+): readonly Grant[] => [brain, calendarOf(owner), mailbox(address)];
 
 const cite = (
   id: string,
@@ -55,16 +92,11 @@ const cite = (
   from: string
 ): Cite => ({ id, kind, says, where, from, words: "" });
 
-/** A teammate as it is as the page opens; what waits and how it looks follow from the rest. */
-export type Seed = Omit<Teammate, "address" | "mood" | "waiting"> & {
-  starts?: "working" | "paused";
-};
-
-const asks = { sends: false, external: false };
-const tellsColleagues = { sends: true, external: false };
-const sendsAll = { sends: true, external: true };
-
 const guess = ruleOf("guess", "Never guess. If the Brain doesn’t know, ask.");
+
+/** A proposal as a seed gives it: the rest is the same for all of them. */
+type Written = Pick<Proposal, "status" | "subject" | "to"> &
+  Partial<Proposal> & { text: string };
 
 /** What each thread and playbook is written with, at `now`. */
 const pens = (now: Date) => {
@@ -91,6 +123,47 @@ const pens = (now: Date) => {
       from: "you",
       text,
     }),
+    came: (minutes: number, mail: Mail): Entry => ({
+      ...base(minutes),
+      kind: "mail",
+      mail,
+      rehearsal: false,
+    }),
+    checked: (
+      minutes: number,
+      steps: readonly Pick<Step, "kind" | "says">[]
+    ): Entry => {
+      const { id, at } = base(minutes);
+      return {
+        id,
+        at,
+        kind: "checks",
+        done: true,
+        steps: steps.map((step, index) => ({
+          ...step,
+          at,
+          id: `${id}-${index}`,
+        })),
+      };
+    },
+    wrote: (minutes: number, { text, ...proposal }: Written): Entry => {
+      const { id, at } = base(minutes);
+      return {
+        id,
+        at,
+        kind: "proposal",
+        proposal: {
+          id: `${id}-draft`,
+          hash: `${id}-hash`,
+          revision: 1,
+          generation: 1,
+          reply: { text, sentences: [], cites: [], fills: {} },
+          canUndo: false,
+          rehearsal: false,
+          ...proposal,
+        },
+      };
+    },
     passed: (
       minutes: number,
       way: "to" | "from",
@@ -104,20 +177,22 @@ const pens = (now: Date) => {
 
 type Pens = ReturnType<typeof pens>;
 
-const chief = ({ says, asked, passed, book }: Pens): Seed => ({
-  id: "chief-of-staff",
-  name: "Chief of Staff",
-  look: { shape: "orb", hue: "violet" },
-  owns: "Your day, from first brief to last",
+const stephen = ({ says, asked, passed, checked, book }: Pens): Seed => ({
+  id: "stephen",
+  name: "Stephen",
+  chief: true,
+  look: { shape: "orb", hue: "leaf" },
+  role: "Chief of Staff",
   owner: you,
-  primary: true,
-  cadence: "active",
+  handle: "stephen",
   line: "Your kickoff moved to 3:00 PM",
-  trust: tellsColleagues,
-  generation: 4,
+  mode: "does_it_then_tells_you",
+  policy: "confirm_each",
+  approved: 3,
   playbook: book("How I run your day", "Ruben", [
     ruleOf("open", "Start with what only you can decide."),
     ruleOf("length", "Keep every brief under six lines."),
+    ruleOf("pass", "Pass work to the teammate that owns it."),
     guess,
   ]),
   routines: [
@@ -128,88 +203,23 @@ const chief = ({ says, asked, passed, book }: Pens): Seed => ({
       on: true,
     },
     {
-      id: "cleanup",
-      name: "Calendar cleanup",
-      when: "Weekdays at 6:00 PM",
+      id: "home",
+      name: "Home priorities",
+      when: "When new mail or a meeting comes in",
       on: true,
     },
     {
-      id: "week",
-      name: "Weekly team update",
-      when: "Fridays at 4:00 PM",
-      on: false,
+      id: "welcome",
+      name: "New colleague’s first week",
+      when: "When someone joins",
+      on: true,
     },
   ],
   grants: [brain, calendarOf("Ruben"), mailbox("Ruben’s inbox")],
-  runs: [
-    {
-      id: "brief",
-      name: "Morning briefing",
-      line: "Done before you start",
-      steps: [
-        { text: "8:00 AM", own: false },
-        { text: "Reads your day", own: true },
-        { text: "Writes to you", own: true },
-      ],
-    },
-  ],
-  stepOf: [
-    {
-      id: "customer",
-      name: "New customer kickoff",
-      line: "Step 2 is Chief of Staff",
-      steps: [
-        { text: "A quote is signed", own: false },
-        { text: "Plans the kickoff", own: true },
-        { text: "Invites go out", own: false },
-      ],
-    },
-  ],
-  screen: {
-    kind: "calendar",
-    now: "Moved the Brightwater kickoff to 3:00 PM",
-    days: [
-      {
-        name: "Mon",
-        blocks: [
-          { id: "m1", name: "Team", at: 1, long: 2 },
-          { id: "m2", name: "Hiring", at: 8, long: 3 },
-        ],
-      },
-      {
-        name: "Tue",
-        blocks: [
-          { id: "t1", name: "Sales", at: 3, long: 3 },
-          { id: "t2", name: "Prep", at: 9, long: 2, own: true },
-        ],
-      },
-      {
-        name: "Wed",
-        blocks: [
-          { id: "w1", name: "Board", at: 0, long: 3 },
-          { id: "w2", name: "Kickoff", at: 10, long: 3, own: true, live: true },
-        ],
-      },
-      {
-        name: "Thu",
-        blocks: [
-          { id: "h1", name: "Focus", at: 1, long: 4, own: true },
-          { id: "h2", name: "Finance", at: 8, long: 2 },
-        ],
-      },
-      {
-        name: "Fri",
-        blocks: [
-          { id: "f1", name: "Demo", at: 2, long: 2 },
-          { id: "f2", name: "Update", at: 11, long: 2, own: true },
-        ],
-      },
-    ],
-  },
   thread: [
     says(
       7 * hour,
-      "Morning, Ruben. Three things today: the Brightwater kickoff at 2:00 PM, the board numbers to read, and one reply only you can approve."
+      "Morning, Ruben. Three things today:\n\n1. The **Brightwater kickoff** at 2:00 PM\n2. The board numbers to read\n3. One reply only you can approve"
     ),
     passed(
       7 * hour - 1,
@@ -218,6 +228,10 @@ const chief = ({ says, asked, passed, book }: Pens): Seed => ({
       "Femke’s question before she signs"
     ),
     asked(6 * hour + 40, "Great. Can you get me ready for the kickoff?"),
+    checked(6 * hour + 37, [
+      { kind: "brain", says: "Brightwater call notes" },
+      { kind: "calendar", says: "Who joins at 2:00 PM" },
+    ]),
     says(
       6 * hour + 35,
       "From last week’s call notes: they care most about response times, and want to be live before March. Both are on top of the agenda.",
@@ -256,17 +270,17 @@ const chief = ({ says, asked, passed, book }: Pens): Seed => ({
   ],
 });
 
-const inbox = ({ says, asked, passed, book }: Pens): Seed => ({
+const inbox = ({ says, asked, passed, came, wrote, book }: Pens): Seed => ({
   id: "inbox-triage",
   name: "Inbox Triage",
   look: { shape: "squircle", hue: "cobalt" },
-  owns: "Every customer email",
+  role: "Every customer email",
   owner: you,
-  primary: false,
-  cadence: "active",
+  handle: "inbox",
   line: "Inbox at zero",
-  trust: asks,
-  generation: 2,
+  mode: "asks_first",
+  policy: "confirm_each",
+  approved: 2,
   playbook: book("How we answer customers", "Ruben", [
     ruleOf(
       "open",
@@ -297,65 +311,12 @@ const inbox = ({ says, asked, passed, book }: Pens): Seed => ({
       on: false,
     },
   ],
-  grants: [brain, calendarOf("Ruben"), mailbox("Shared inbox")],
-  runs: [
-    {
-      id: "morning",
-      name: "Morning inbox sort",
-      line: "Stops once the inbox is empty",
-      steps: [
-        { text: "8:00 AM", own: false },
-        { text: "Sorts and drafts", own: true },
-        { text: "You say yes", own: false },
-      ],
-    },
+  grants: [
+    brain,
+    calendarOf("Ruben"),
+    mailbox("Shared inbox"),
+    connector("HubSpot", "Reads who a customer is. Changes nothing."),
   ],
-  stepOf: [
-    {
-      id: "contact",
-      name: "Website contact form",
-      line: "Step 1 is Inbox Triage",
-      steps: [
-        { text: "Reads the form", own: true },
-        { text: "Goes to the right team", own: false },
-      ],
-    },
-  ],
-  screen: {
-    kind: "list",
-    name: "Inbox",
-    now: "Holding the reply to Femke for your yes",
-    rows: [
-      {
-        id: "1",
-        name: "Femke Aalbers",
-        about: "Question before we sign",
-        end: "Your yes",
-        state: "live",
-      },
-      {
-        id: "2",
-        name: "Hugo Maas",
-        about: "Invoice 2026-114",
-        end: "Passed on",
-        state: "done",
-      },
-      {
-        id: "3",
-        name: "Joris van der Meer",
-        about: "Adding 12 seats",
-        end: "Answered",
-        state: "done",
-      },
-      {
-        id: "4",
-        name: "The Weekly Pallet",
-        about: "This week in logistics",
-        end: "Archived",
-        state: "done",
-      },
-    ],
-  },
   thread: [
     says(
       21 * hour,
@@ -372,24 +333,34 @@ const inbox = ({ says, asked, passed, book }: Pens): Seed => ({
       20 * hour + 48,
       "An invoice question, to Ilse’s Invoice Collector. And a complaint about a late delivery, to Maya."
     ),
-    says(
-      33,
-      "Femke at Brightwater has one question before she signs, and asks for a call. My answer is ready."
-    ),
+    came(3 * hour, {
+      from: "Joris van der Meer",
+      address: "joris@vandermeer.example",
+      subject: "Adding 12 seats",
+      text: "Hi, can we add 12 seats this week? And how are they billed?",
+    }),
+    wrote(3 * hour - 2, {
+      status: "unknown_outcome",
+      by: "you",
+      to: { name: "Joris van der Meer", address: "joris@vandermeer.example" },
+      subject: "Adding 12 seats",
+      text: "Hi Joris,\n\nYou can add seats any day, and you only pay for them from that day on.\n\nInbox Triage, for Ruben at Acme",
+    }),
+    passed(34, "from", "stephen", "Femke’s question before she signs"),
   ],
 });
 
-const outreach = ({ says, asked, book }: Pens): Seed => ({
+const outreach = ({ says, asked, wrote, book }: Pens): Seed => ({
   id: "partner-outreach",
   name: "Partner Outreach",
   look: { shape: "triangle", hue: "tangerine" },
-  owns: "First emails to new partners",
+  role: "First emails to new partners",
   owner: you,
-  primary: false,
-  cadence: "active",
+  handle: "partners",
   line: "Four partners worth an email",
-  trust: asks,
-  generation: 1,
+  mode: "asks_first",
+  policy: "confirm_each",
+  approved: 0,
   playbook: book("How we write to partners", "Ruben", [
     ruleOf(
       "open",
@@ -410,54 +381,6 @@ const outreach = ({ says, asked, book }: Pens): Seed => ({
     { id: "nudge", name: "Second email", when: "After 5 quiet days", on: true },
   ],
   grants: [brain, calendarOf("Ruben"), mailbox("Partner mailbox")],
-  runs: [
-    {
-      id: "first",
-      name: "First email, then a nudge",
-      line: "Stops as soon as they answer",
-      steps: [
-        { text: "Finds a partner", own: true },
-        { text: "You say yes", own: false },
-        { text: "Nudges after 5 days", own: true },
-      ],
-    },
-  ],
-  stepOf: [],
-  screen: {
-    kind: "list",
-    name: "Partners",
-    now: "Holding the first email for your yes",
-    rows: [
-      {
-        id: "1",
-        name: "Ada Lindqvist",
-        about: "Lindqvist AB, Stockholm",
-        end: "Your yes",
-        state: "live",
-      },
-      {
-        id: "2",
-        name: "Nordic Desk",
-        about: "Oslo",
-        end: "Next",
-        state: "next",
-      },
-      {
-        id: "3",
-        name: "Havn Systems",
-        about: "Aarhus",
-        end: "Next",
-        state: "next",
-      },
-      {
-        id: "4",
-        name: "Kuusi Oy",
-        about: "Helsinki",
-        end: "Next",
-        state: "next",
-      },
-    ],
-  },
   thread: [
     says(
       3 * hour,
@@ -475,10 +398,14 @@ const outreach = ({ says, asked, book }: Pens): Seed => ({
       }
     ),
     asked(2 * hour + 40, "Go ahead. Keep it short and human."),
-    says(
-      96,
-      "Here is the first. The other three wait until you have seen this one."
-    ),
+    wrote(2 * hour, {
+      status: "failed",
+      by: "you",
+      failure: "Their mail server refused it. Nothing arrived.",
+      to: { name: "Nils Havn", address: "nils@havnsystems.example" },
+      subject: "Selling Acme in Denmark",
+      text: "Hi Nils,\n\nWe haven’t met yet, so I will keep this short. Your customers look a lot like ours.\n\nIs that worth a short call?\n\nPartner Outreach, for Ruben at Acme",
+    }),
   ],
 });
 
@@ -486,14 +413,14 @@ const meetings = ({ says, asked, passed, book }: Pens): Seed => ({
   id: "meeting-prep",
   name: "Meeting Prep",
   look: { shape: "cloud", hue: "amber" },
-  owns: "A brief before every meeting",
+  role: "A brief before every meeting",
   owner: you,
-  primary: false,
-  cadence: "daily",
+  handle: "meetings",
   line: "Reading up for Thursday’s finance call",
   starts: "working",
-  trust: asks,
-  generation: 1,
+  mode: "asks_first",
+  policy: "never_external",
+  approved: 3,
   playbook: book("How we prepare a meeting", "Ruben", [
     ruleOf("who", "Say who joins, and what they asked last time."),
     ruleOf("length", "Keep it to one page."),
@@ -514,29 +441,6 @@ const meetings = ({ says, asked, passed, book }: Pens): Seed => ({
     },
   ],
   grants: [brain, calendarOf("Ruben")],
-  runs: [
-    {
-      id: "brief",
-      name: "Brief before a meeting",
-      line: "Starts a day ahead",
-      steps: [
-        { text: "Meeting tomorrow", own: false },
-        { text: "Reads up", own: true },
-        { text: "Writes the brief", own: true },
-      ],
-    },
-  ],
-  stepOf: [],
-  screen: {
-    kind: "flow",
-    now: "Reading last quarter’s numbers",
-    steps: [
-      { id: "1", name: "Finance call", state: "done" },
-      { id: "2", name: "Reads past notes", state: "done" },
-      { id: "3", name: "Reads the numbers", state: "live" },
-      { id: "4", name: "Writes your brief", state: "next" },
-    ],
-  },
   thread: [
     says(
       22 * hour,
@@ -547,24 +451,24 @@ const meetings = ({ says, asked, passed, book }: Pens): Seed => ({
     passed(
       5 * hour,
       "from",
-      "chief-of-staff",
+      "stephen",
       "Get ready for Thursday’s finance call"
     ),
     says(5 * hour - 2, "On it. You have the brief at five o’clock."),
   ],
 });
 
-const weekly = ({ says, asked, book }: Pens): Seed => ({
+const weekly = ({ says, asked, wrote, book }: Pens): Seed => ({
   id: "weekly-update",
   name: "Weekly Update",
   look: { shape: "pill", hue: "mint" },
-  owns: "One honest update every Friday",
+  role: "One honest update every Friday",
   owner: you,
-  primary: false,
-  cadence: "weekly",
+  handle: "weekly",
   line: "Collecting this week’s wins",
-  trust: tellsColleagues,
-  generation: 1,
+  mode: "does_it_then_tells_you",
+  policy: "confirm_each",
+  approved: 3,
   playbook: book("How we write the update", "Ruben", [
     ruleOf("open", "Start with the number that moved most."),
     ruleOf("length", "Keep it readable in two minutes."),
@@ -578,51 +482,35 @@ const weekly = ({ says, asked, book }: Pens): Seed => ({
       on: true,
     },
   ],
-  grants: [brain],
-  runs: [],
-  stepOf: [
-    {
-      id: "month",
-      name: "Month in review",
-      line: "Step 1 is Weekly Update",
-      steps: [
-        { text: "Gathers four updates", own: true },
-        { text: "Eva checks it", own: false },
-      ],
-    },
+  grants: [
+    brain,
+    connector("Slack", "Reads public channels. Posts in #weekly."),
   ],
-  screen: {
-    kind: "flow",
-    now: "Collecting wins until Friday",
-    steps: [
-      { id: "1", name: "Collects wins", state: "live" },
-      { id: "2", name: "Writes the update", state: "next" },
-      { id: "3", name: "Sends it to everyone", state: "next" },
-    ],
-  },
   thread: [
-    says(
-      5 * day,
-      "Friday’s update went to 14 people, and 12 have read it. The Brightwater news was the favourite.",
-      { file: { name: "Weekly update.pdf", about: "2 pages · 210 KB" } }
-    ),
+    wrote(5 * day, {
+      status: "sent",
+      by: "itself",
+      to: { name: "Everyone at Acme", address: `everyone@${mailDomain}` },
+      subject: "This week at Acme",
+      text: "Hi all,\n\nBrightwater is nearly in: the quote is with their board. Support answered within 3 hours on average, down from 5.\n\nWeekly Update, for Ruben at Acme",
+    }),
     asked(5 * day - 20, "Nice. Put the new hires on top next week."),
     says(5 * day - 21, "Noted. Yara’s team starts with two."),
   ],
 });
 
-const nights = ({ says, asked, book }: Pens): Seed => ({
+const nights = ({ says, asked, came, wrote, book }: Pens): Seed => ({
   id: "night-shift",
   name: "Night Shift",
   look: { shape: "oval", hue: "slate" },
-  owns: "Urgent mail after six",
+  role: "Urgent mail after six",
   owner: you,
-  primary: false,
-  cadence: "daily",
-  line: "Off until you wake it",
+  handle: "night",
+  line: "Watching for urgent mail",
   starts: "paused",
-  trust: asks,
-  generation: 2,
+  mode: "asks_first",
+  policy: "confirm_each",
+  approved: 0,
   playbook: book("What counts as urgent", "Ruben", [
     ruleOf("urgent", "Urgent means a customer can’t work."),
     guess,
@@ -636,47 +524,41 @@ const nights = ({ says, asked, book }: Pens): Seed => ({
     },
   ],
   grants: [brain, mailbox("Shared inbox")],
-  runs: [],
-  stepOf: [],
-  screen: {
-    kind: "list",
-    name: "Last night",
-    now: "Nothing while it sleeps",
-    rows: [
-      {
-        id: "1",
-        name: "Server alert",
-        about: "Solved by itself",
-        end: "02:14",
-        state: "done",
-      },
-      {
-        id: "2",
-        name: "Van der Meer",
-        about: "Could wait till morning",
-        end: "23:40",
-        state: "done",
-      },
-    ],
-  },
   thread: [
-    says(2 * day, "A quiet night. Two emails came in, and neither needed you."),
+    came(2 * day + 2, {
+      from: "Lars Boe",
+      address: "lars@boreal.example",
+      subject: "Our orders are stuck",
+      text: "Hello, it is 23:10 and our orders are stuck. How fast do you respond at night?",
+    }),
+    wrote(2 * day, {
+      status: "invalidated",
+      to: { name: "Lars Boe", address: "lars@boreal.example" },
+      subject: "Our orders are stuck",
+      mail: {
+        from: "Lars Boe",
+        address: "lars@boreal.example",
+        subject: "Our orders are stuck",
+        text: "Hello, it is 23:10 and our orders are stuck. How fast do you respond at night?",
+      },
+      text: "Hi Lars,\n\nThanks for your message. On the Enterprise plan you get a first answer within 4 hours, day and night.\n\nNight Shift, for Ruben at Acme",
+    }),
     asked(2 * day - 30, "Take a few days off. We are closed."),
     says(2 * day - 31, "Good night. Wake me when you need me."),
   ],
 });
 
-const quotes = ({ says, book }: Pens): Seed => ({
+const quotes = ({ book }: Pens): Seed => ({
   id: "quotes",
   name: "Quotes & Follow-up",
   look: { shape: "drop", hue: "coral" },
-  owns: "Quotes that went quiet",
+  role: "Quotes that went quiet",
   owner: "sophie",
-  primary: true,
-  cadence: "active",
+  handle: "quotes",
   line: "Watching 6 open quotes",
-  trust: sendsAll,
-  generation: 6,
+  mode: "does_it_then_tells_you",
+  policy: "known_thread_allowed",
+  approved: 3,
   playbook: book("How we follow up a quote", "Sophie", [
     ruleOf("open", "Open with", "I wanted to see how our quote landed."),
     ruleOf("price", "Take prices from the price book, never from an email."),
@@ -684,58 +566,22 @@ const quotes = ({ says, book }: Pens): Seed => ({
   ]),
   routines: [
     { id: "quiet", name: "Quiet quotes", when: "After 4 days", on: true },
-    { id: "recap", name: "Quote recap", when: "Fridays at 4:00 PM", on: true },
   ],
   grants: [brain, calendarOf("Sophie"), mailbox("Sales mailbox")],
-  runs: [],
-  stepOf: [],
-  screen: {
-    kind: "list",
-    name: "Open quotes",
-    now: "Watching 6 open quotes",
-    rows: [
-      {
-        id: "1",
-        name: "Noordkade Customs",
-        about: "4 days quiet",
-        end: "Today",
-        state: "live",
-      },
-      {
-        id: "2",
-        name: "Kestrel",
-        about: "2 days quiet",
-        end: "Thursday",
-        state: "next",
-      },
-      {
-        id: "3",
-        name: "Halden Optics",
-        about: "They answered",
-        end: "Stopped",
-        state: "done",
-      },
-    ],
-  },
-  thread: [
-    says(
-      2 * day,
-      "Hi Ruben, I work for Sophie. Ask me how any quote stands, and I will tell you."
-    ),
-  ],
+  thread: [],
 });
 
-const radar = ({ says, book }: Pens): Seed => ({
+const radar = ({ book }: Pens): Seed => ({
   id: "account-radar",
   name: "Account Radar",
   look: { shape: "hex", hue: "leaf" },
-  owns: "Customers who go quiet",
+  role: "Customers who go quiet",
   owner: "daan",
-  primary: true,
-  cadence: "daily",
+  handle: "radar",
   line: "Watching 38 accounts",
-  trust: asks,
-  generation: 2,
+  mode: "asks_first",
+  policy: "confirm_each",
+  approved: 1,
   playbook: book("What a quiet account looks like", "Daan", [
     ruleOf("quiet", "Two weeks without a login is quiet."),
     guess,
@@ -749,48 +595,22 @@ const radar = ({ says, book }: Pens): Seed => ({
     },
   ],
   grants: [brain, calendarOf("Daan")],
-  runs: [],
-  stepOf: [],
-  screen: {
-    kind: "list",
-    name: "Accounts",
-    now: "Checking who went quiet",
-    rows: [
-      {
-        id: "1",
-        name: "Calder",
-        about: "9 days quiet",
-        end: "Looking",
-        state: "live",
-      },
-      {
-        id: "2",
-        name: "Marlow",
-        about: "Busier than ever",
-        end: "Fine",
-        state: "done",
-      },
-    ],
-  },
-  thread: [
-    says(
-      2 * day,
-      "Hi Ruben, I work for Daan. I keep an eye on 38 accounts, and say so when one goes quiet."
-    ),
-  ],
+  thread: [],
 });
 
-const collector = ({ says, passed, book }: Pens): Seed => ({
+const collector = ({ says, passed, wrote, book }: Pens): Seed => ({
   id: "invoice-collector",
   name: "Invoice Collector",
   look: { shape: "pill", hue: "espresso" },
-  owns: "Unpaid invoices",
+  role: "Unpaid invoices",
   owner: "ilse",
-  primary: true,
-  cadence: "daily",
+  // Ilse lets you read along, as you pass it work.
+  readers: [you],
+  handle: "invoices",
   line: "Watching 4 unpaid invoices",
-  trust: asks,
-  generation: 3,
+  mode: "asks_first",
+  policy: "confirm_each",
+  approved: 1,
   playbook: book("How we chase an invoice", "Ilse", [
     ruleOf("kind", "Stay friendly. Most late payers forgot."),
     ruleOf("extra", "Give 14 extra days at most, and only once."),
@@ -804,35 +624,7 @@ const collector = ({ says, passed, book }: Pens): Seed => ({
     },
   ],
   grants: [brain, mailbox("Finance mailbox")],
-  runs: [],
-  stepOf: [],
-  screen: {
-    kind: "list",
-    name: "Invoices",
-    now: "Giving Osprey 14 more days",
-    rows: [
-      {
-        id: "1",
-        name: "Osprey",
-        about: "2026-114",
-        end: "€4,200",
-        state: "live",
-      },
-      {
-        id: "2",
-        name: "Tern",
-        about: "2026-109",
-        end: "€1,150",
-        state: "next",
-      },
-      { id: "3", name: "Juno", about: "2026-101", end: "Paid", state: "done" },
-    ],
-  },
   thread: [
-    says(
-      2 * day,
-      "Hi Ruben, I work for Ilse. Pass me any question about an invoice, and I pick it up."
-    ),
     passed(
       20 * hour + 49,
       "from",
@@ -841,23 +633,29 @@ const collector = ({ says, passed, book }: Pens): Seed => ({
     ),
     says(
       20 * hour + 40,
-      "Got it. Osprey has 14 more days, as our policy allows."
+      "Osprey can have 14 more days, as our policy allows. The reply waits for Ilse."
     ),
+    wrote(20 * hour + 39, {
+      status: "pending",
+      to: { name: "Hugo Maas", address: "hugo@osprey.example" },
+      subject: "Invoice 2026-114",
+      text: "Hi Hugo,\n\nWe can give you 14 extra days, so no reminder goes out before then.\n\nInvoice Collector, for Ilse at Acme",
+    }),
   ],
 });
 
-const tickets = ({ says, book }: Pens): Seed => ({
+const tickets = ({ book }: Pens): Seed => ({
   id: "ticket-sorter",
   name: "Ticket Sorter",
   look: { shape: "orb", hue: "rose" },
-  owns: "New support tickets",
+  role: "New support tickets",
   owner: "maya",
-  primary: true,
-  cadence: "active",
+  handle: "tickets",
   line: "Sorting 3 new tickets",
   starts: "working",
-  trust: tellsColleagues,
-  generation: 2,
+  mode: "does_it_then_tells_you",
+  policy: "never_external",
+  approved: 3,
   playbook: book("How we sort a ticket", "Maya", [
     ruleOf("urgent", "A customer who can’t work goes first."),
     guess,
@@ -866,42 +664,14 @@ const tickets = ({ says, book }: Pens): Seed => ({
     { id: "sort", name: "Ticket sort", when: "Every 10 minutes", on: true },
   ],
   grants: [brain, mailbox("Support mailbox")],
-  runs: [],
-  stepOf: [],
-  screen: {
-    kind: "list",
-    name: "Tickets",
-    now: "Sorting 3 new tickets",
-    rows: [
-      {
-        id: "1",
-        name: "Can’t sign in",
-        about: "Juno",
-        end: "First",
-        state: "live",
-      },
-      {
-        id: "2",
-        name: "Export is slow",
-        about: "Tern",
-        end: "Next",
-        state: "next",
-      },
-    ],
-  },
-  thread: [
-    says(
-      2 * day,
-      "Hi Ruben, I work for Maya. I read every new ticket, and put the most urgent on top."
-    ),
-  ],
+  thread: [],
 });
 
-/** Everyone's teammates, the person's own first. */
+/** Everyone's teammates: the Chief of Staff, then the person's own. */
 export const teammatesAt = (now: Date): Seed[] => {
   const write = pens(now);
   return [
-    chief,
+    stephen,
     inbox,
     outreach,
     meetings,

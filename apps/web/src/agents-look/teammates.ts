@@ -1,11 +1,11 @@
 // What `/agents-look` needs to know of teammates and may ask of them: the
-// one boundary between the page and whoever answers it. The preview answers
-// from memory (preview-port.ts); core's teammate RPCs take its place with
-// the same shape. The page watches: whatever changes, asked here or not,
-// arrives as the page as it is now. Everything that changes a teammate
-// names the generation it was decided on, and everything that settles a
-// draft its digest, so an answer to something that changed meanwhile is
-// refused, never applied.
+// one boundary between the page and whoever answers it. Its calls are
+// core's own (`session.teammates`), by core's names, so the adapter to core
+// (live-port.ts) and the preview (preview-port.ts) answer the same page.
+// What core has no call for yet is apart at the end, and the page offers it
+// only where `Can` says so. Whatever settles a draft names the generation,
+// the revision and the hash it was decided on, so an answer to something
+// that changed meanwhile is refused, never applied.
 
 /** The eight silhouettes a teammate can have. */
 export const shapes = [
@@ -58,7 +58,8 @@ export interface Person {
   id: string;
   name: string;
   role: string;
-  team: Team;
+  /** Undefined where the company keeps none. */
+  team?: Team | undefined;
 }
 
 /** Where something a teammate says was found. */
@@ -88,6 +89,7 @@ export interface Sentence {
 
 export interface Reply {
   text: string;
+  /** None where nobody says which line each was written by. */
   sentences: readonly Sentence[];
   cites: readonly Cite[];
   /** What stands for a name or a time in this reply, so a sentence taught from it fits the next customer. */
@@ -102,16 +104,53 @@ export interface Mail {
   text: string;
 }
 
-/** Something a teammate wrote, which waits for a yes. */
-export interface Draft {
+/** How far a teammate may go by itself: core's `TeammateTrustMode`. */
+export type TrustMode = "asks_first" | "does_it_then_tells_you";
+
+/** What it may send outside the company by itself: core's `ExternalDisclosurePolicy`. */
+export const disclosurePolicies = [
+  "confirm_each",
+  "known_thread_allowed",
+  "never_external",
+] as const;
+export type DisclosurePolicy = (typeof disclosurePolicies)[number];
+
+/** Where a draft stands: core's states, a dismissed one as `aside`. */
+export type ProposalStatus =
+  | "pending"
+  | "approved"
+  | "sending"
+  | "sent"
+  | "aside"
+  | "failed"
+  | "invalidated"
+  /** It may have arrived or not: a person says which, and it is never sent again blindly. */
+  | "unknown_outcome";
+
+/** Something a teammate wrote, with where it stands. */
+export interface Proposal {
   id: string;
-  /** The revision a yes is given to. */
-  digest: string;
+  revision: number;
+  /** The teammate's generation it was written in. */
+  generation: number;
+  /** The exact text and evidence a yes is given to. */
+  hash: string;
+  status: ProposalStatus;
   to: { name: string; address: string };
   subject: string;
   /** What it answers; none for one it starts. */
-  mail?: Mail;
+  mail?: Mail | undefined;
   reply: Reply;
+  /** What went out, where a person changed it. */
+  approvedText?: string | undefined;
+  /** Who said yes: the person, or its own trust. */
+  by?: "you" | "itself" | undefined;
+  /** Why it asks although it may send by itself. */
+  heldBecause?: string | undefined;
+  /** Why it didn't go out. */
+  failure?: string | undefined;
+  /** The last decision can still be taken back. */
+  canUndo: boolean;
   /** Written for a test: it never goes out. */
   rehearsal: boolean;
 }
@@ -139,22 +178,21 @@ export interface PlaybookVersion {
   changes: readonly RuleChange[];
 }
 
-/** The skill a teammate works by, kept in the Brain. */
+/** How a teammate works, a line at a time. */
 export interface Playbook {
   name: string;
   version: number;
   rules: readonly Rule[];
-  /** The newest first. */
+  /** The newest first; none where only the current one is kept. */
   history: readonly PlaybookVersion[];
 }
 
-/** One thing a teammate looked at while it worked. */
+/** One thing a teammate checked while it worked. */
 export interface Step {
   id: string;
+  at: string;
   kind: "mail" | "brain" | "calendar" | "playbook";
   says: string;
-  /** It found nothing there. */
-  empty?: boolean;
 }
 
 /** A file a teammate made or was given. */
@@ -163,12 +201,6 @@ export interface SharedFile {
   /** "12 pages · 1.2 MB". */
   about: string;
 }
-
-/** How a draft was settled. */
-export type Outcome =
-  /** By the person's yes, or by itself where its trust allows that. */
-  | { kind: "sent"; text: string; clean: boolean; by: "you" | "itself" }
-  | { kind: "aside" };
 
 /** One entry of a person's thread with a teammate. */
 export type Entry = { id: string; at: string } & (
@@ -179,60 +211,18 @@ export type Entry = { id: string; at: string } & (
       cites?: readonly Cite[];
       file?: SharedFile;
     }
-  /** A customer's email, given to it as a test. */
-  | { kind: "mail"; mail: Mail }
-  /** What it looked at, one after another. */
-  | { kind: "steps"; steps: readonly Step[]; done: boolean }
-  | { kind: "approval"; draft: Draft; outcome?: Outcome }
+  /** An email that came in, or was given to it as a test. */
+  | { kind: "mail"; mail: Mail; rehearsal: boolean }
+  /** What it checked, one after another. */
+  | { kind: "checks"; steps: readonly Step[]; done: boolean }
+  | { kind: "proposal"; proposal: Proposal }
   /** Its playbook, changed by the person. */
   | { kind: "lesson"; version: number; changes: readonly RuleChange[] }
   /** Work passed between two teammates. */
   | { kind: "handoff"; way: "to" | "from"; teammate: string; what: string }
 );
 
-/** Where one thing on a teammate's screen stands. */
-export type Progress = "done" | "live" | "next";
-
-/** What a teammate has before it now, drawn small in the inspector. */
-export type Screen = {
-  /** What it does there, in one line: "Moving the kickoff to 3:00 PM". */
-  now: string;
-} & (
-  | {
-      kind: "calendar";
-      days: readonly {
-        name: string;
-        /** From and length in half hours, the day starting at 9:00. */
-        blocks: readonly {
-          id: string;
-          name: string;
-          at: number;
-          long: number;
-          /** Its own doing, rather than what was there already. */
-          own?: boolean;
-          live?: boolean;
-        }[];
-      }[];
-    }
-  | {
-      kind: "list";
-      /** "Inbox", "Invoices". */
-      name: string;
-      rows: readonly {
-        id: string;
-        name: string;
-        about: string;
-        end?: string;
-        state: Progress;
-      }[];
-    }
-  | {
-      kind: "flow";
-      steps: readonly { id: string; name: string; state: Progress }[];
-    }
-);
-
-/** Something it does at set times. */
+/** A workflow it runs at set times or after something happens. */
 export interface Routine {
   id: string;
   name: string;
@@ -241,63 +231,75 @@ export interface Routine {
   on: boolean;
 }
 
-/** Something a teammate was given to read. */
+/** Something a teammate was given to read or to write with. */
 export interface Grant {
   id: string;
-  kind: "brain" | "calendar" | "mail";
+  kind: "brain" | "calendar" | "mail" | "connector";
   name: string;
   /** What it may do with it, and what not. */
   reach: string;
 }
 
-/** A workflow this teammate runs, or is a step of. */
-export interface TeammateWorkflow {
-  id: string;
-  name: string;
-  /** What makes it start, and what makes it stop. */
-  line: string;
-  steps: readonly { text: string; own: boolean }[];
-}
-
-/** How far a teammate may go without a yes. */
+/** How far it may go by itself, and how near it is to going further. */
 export interface Trust {
-  /** It sends; off, it drafts and waits for a yes. */
-  sends: boolean;
-  /** It sends to people outside the company too; off, only to colleagues. */
-  external: boolean;
+  mode: TrustMode;
+  policy: DisclosurePolicy;
+  /** Drafts approved unchanged since it last had to ask again. */
+  cleanApprovals: number;
+  requiredApprovals: number;
+  /** It has earned sending by itself, and a person may let it. */
+  eligible: boolean;
+  /** What stands between it and that, in words. */
+  blocked?: string | undefined;
 }
 
-/** How often it comes by: all the time, once a day, once a week. */
-export type Cadence = "active" | "daily" | "weekly";
+/** What the person looking may do with a teammate. */
+export interface Access {
+  /** Its thread, its drafts, its playbook and what it was given. */
+  canInspectThread: boolean;
+  /** Say yes or no to what it wrote, and tell it what to do. */
+  canAct: boolean;
+  /** Its trust, its routines and whether it runs. */
+  canManage: boolean;
+}
+
+/** What only the people it lets in see of a teammate. */
+export interface Desk {
+  /** Goes up whenever what it may do changes. */
+  generation: number;
+  /** None for one that always works as the platform's own assistant does. */
+  trust?: Trust | undefined;
+  playbook?: Playbook | undefined;
+  routines: readonly Routine[];
+  grants: readonly Grant[];
+  /** The oldest first. */
+  thread: readonly Entry[];
+}
 
 export interface Teammate {
   id: string;
   name: string;
+  /** The company's Chief of Staff, who has the Orb for a face. */
+  chief: boolean;
   look: Look;
   /** What it owns, in a few words: "Every customer email". */
-  owns: string;
+  role: string;
   /** Who it works for and who answers for it: a person's ID. */
   owner: string;
+  /** Its name in an email address. */
+  handle: string;
   address: string;
-  /** The person's go-to teammate: one of theirs at most. */
-  primary: boolean;
-  cadence: Cadence;
   mood: Mood;
   /** What it says of itself now, in one line. */
   line: string;
-  /** Drafts that wait for a yes. */
+  /** Drafts that wait for a yes; 0 where the person may not see them. */
   waiting: number;
-  trust: Trust;
-  /** Goes up whenever what it may do changes. */
-  generation: number;
-  playbook: Playbook;
-  routines: readonly Routine[];
-  grants: readonly Grant[];
-  runs: readonly TeammateWorkflow[];
-  stepOf: readonly TeammateWorkflow[];
-  screen: Screen;
-  /** The oldest first. */
-  thread: readonly Entry[];
+  trustMode: TrustMode;
+  access: Access;
+  /** None for a person it doesn't let in, or until it is read. */
+  desk?: Desk | undefined;
+  /** Why its desk couldn't be read. */
+  deskFailed?: string | undefined;
 }
 
 /** A teammate in the directory: one a colleague has, or one somebody suggests. */
@@ -309,7 +311,7 @@ export interface Listing {
   line: string;
   /** Who shares it: a person's ID. */
   by: string;
-  team: Team;
+  team?: Team | undefined;
   /** In the row at the top. */
   featured: boolean;
   /** Among what is suggested for this company. */
@@ -347,66 +349,192 @@ export interface Shadow {
 export interface NewTeammate {
   name: string;
   look: Look;
-  owns: string;
+  role: string;
+  handle: string;
+  /** How it should work, in the person's words; empty for how a teammate starts. */
+  instructions: string;
   /** Who it will work for: a person's ID. */
   owner: string;
 }
 
+/** A draft that waits for the person, wherever it was written. */
+export interface Waiting {
+  teammate: string;
+  proposal: string;
+  to: string;
+  subject: string;
+  status: "pending" | "failed" | "unknown_outcome";
+}
+
+/** What whoever answers the page can do beyond core's own calls. */
+export interface Can {
+  /** Keep the look a person chose; without it, a teammate's look follows from its handle. */
+  look: boolean;
+  /** Answer what a person writes; without it, words are kept as a line of the playbook. */
+  say: boolean;
+  redraft: boolean;
+  /** Have an email come in as if a customer wrote it. */
+  simulate: boolean;
+  /** Turn a routine on and off. */
+  routines: boolean;
+  /** Show a new teammate beside a real answer before it starts. */
+  shadow: boolean;
+  /** Make a teammate for a colleague. */
+  assignOthers: boolean;
+}
+
 export interface TeammatesPage {
+  company: string;
+  /** What stands after a new teammate's handle; undefined until one is known. */
+  mailDomain: string | undefined;
   /** Who is looking: a person's ID. */
   you: string;
   people: readonly Person[];
-  /** Everyone's at this company. */
+  /** Everyone's at this company, the Chief of Staff first. */
   teammates: readonly Teammate[];
+  /** What waits for the person, the oldest first. */
+  waiting: readonly Waiting[];
   listings: readonly Listing[];
   ideas: readonly Idea[];
   /** Customer emails to test with. */
   samples: readonly Mail[];
+  /** Something worth asking, in words a person would send. */
+  starters: readonly string[];
+  can: Can;
 }
 
-interface Decided {
-  teammate: string;
+/** Where reading the page stands. What was read stays while it is read again. */
+export type TeammatesState =
+  | { status: "loading" }
+  | { status: "failed"; why: string }
+  | { status: "ready"; page: TeammatesPage };
+
+/** Why something wasn't done, in words for the person who asked for it. */
+export class RefusalError extends Error {
+  override readonly name = "RefusalError";
+}
+
+/** The look that goes with a handle, where nobody keeps a chosen one: always the same for the same handle. */
+export const lookFrom = (handle: string): Look => {
+  let sum = 0;
+  for (const letter of handle) {
+    sum = (sum * 31 + (letter.codePointAt(0) ?? 0)) % 9973;
+  }
+  return {
+    shape: shapes[sum % shapes.length] ?? "orb",
+    hue: hues[Math.floor(sum / shapes.length) % hues.length] ?? "mint",
+  };
+};
+
+/** What a handle may be: core's rule. */
+export const handlePattern = /^[a-z](?:[a-z0-9-]{0,22}[a-z0-9])?$/u;
+
+/** A handle from a name, with a number after it where another teammate has it; empty where the name gives none. */
+export const handleFrom = (name: string, taken: readonly string[]): string => {
+  const plain = name
+    .normalize("NFKD")
+    .replaceAll(/\p{M}/gu, "")
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/gu, "-")
+    .replace(/^[^a-z]+/u, "")
+    .slice(0, 20)
+    .replace(/-+$/u, "");
+  let handle = plain;
+  for (let next = 2; handle !== "" && taken.includes(handle); next += 1) {
+    handle = `${plain}-${next}`;
+  }
+  return handle;
+};
+
+/** A draft, as it was decided on. */
+export interface Decision {
+  teammateId: string;
+  proposalId: string;
   generation: number;
 }
 
-interface Verdict {
-  teammate: string;
-  draft: string;
-  digest: string;
+/** Lines of a playbook a person changes, from the version they read. */
+export interface Lesson {
+  version: number;
+  changes: readonly RuleChange[];
 }
 
-/** What the page asks of teammates. Each refuses with an error when what it names has changed. */
 export interface TeammatesPort {
-  /** Gives the page as it is, now and after every change, until the returned function ends it. */
-  watch: (onPage: (page: TeammatesPage) => void) => () => void;
-  /** Writes to a teammate, which answers in the thread; settles once it has. */
-  say: (message: { teammate: string; text: string }) => Promise<void>;
-  /** Has it answer a customer's email in the thread. Nothing goes out. */
-  test: (test: { teammate: string; mail: Mail }) => Promise<void>;
-  /**
-   * Sends a draft as `text`. With `lesson`, the person's changes become the
-   * playbook's in the same act, from the `version` they were read at.
-   */
-  approve: (
-    verdict: Verdict & {
+  mode: "preview" | "live";
+  /** The page as it is now: the same object until something changes. */
+  state: () => TeammatesState;
+  /** Calls `changed` after every change until the returned function ends it. */
+  subscribe: (changed: () => void) => () => void;
+
+  /** Reads everyone's teammates again. */
+  list: () => Promise<void>;
+  /** Reads one teammate's desk again. */
+  get: (teammateId: string) => Promise<void>;
+  /** Makes a teammate, which asks first; gives its ID. */
+  create: (made: NewTeammate) => Promise<string>;
+  /** Stops it at once: it asks first again, and what waits is void. */
+  pause: (teammateId: string) => Promise<void>;
+  resume: (teammateId: string) => Promise<void>;
+  promoteTrust: (teammateId: string) => Promise<void>;
+  demoteTrust: (teammateId: string) => Promise<void>;
+  setDisclosurePolicy: (change: {
+    teammateId: string;
+    policy: DisclosurePolicy;
+  }) => Promise<void>;
+  updatePlaybook: (change: {
+    teammateId: string;
+    /** The draft that taught it. */
+    proposalId?: string | undefined;
+    /** Some lines changed, or the whole written anew from the version read. */
+    to: Lesson | { version: number; text: string };
+  }) => Promise<void>;
+
+  /** Sends a draft as `text`; its lesson is kept in the same act, or neither is. */
+  approveProposal: (
+    verdict: Decision & {
+      revision: number;
+      hash: string;
       text: string;
-      lesson?: { version: number; changes: readonly RuleChange[] };
+      lesson?: Lesson | undefined;
     }
   ) => Promise<void>;
-  /** Takes a draft off what waits; `reopen` puts it back. */
-  setAside: (verdict: Verdict) => Promise<void>;
-  reopen: (verdict: Verdict) => Promise<void>;
-  setPaused: (change: Decided & { paused: boolean }) => Promise<void>;
-  setTrust: (change: Decided & { trust: Trust }) => Promise<void>;
-  setRoutine: (
-    change: Decided & { routine: string; on: boolean }
+  dismissProposal: (decision: Decision) => Promise<void>;
+  /** Takes back a dismissal, or a yes before it goes out. */
+  undoProposal: (decision: Decision) => Promise<void>;
+  /** Has one that surely didn't go out wait for a yes again, as a new revision. */
+  retryProposal: (decision: Decision) => Promise<void>;
+  /** Says whether one nobody could follow arrived. */
+  reconcileUnknownOutcome: (
+    decision: Decision & { outcome: "happened" | "not_happened" }
   ) => Promise<void>;
-  /** Makes it the person's go-to teammate, in place of the one that was. */
-  setPrimary: (teammate: string) => Promise<void>;
+  /** Has it answer an email as a test. Nothing goes out. */
+  rehearseShadow: (test: { teammateId: string; mail: Mail }) => Promise<void>;
+  /** Has an email come in as if it were sent to it. */
+  simulateInbound: (inbound: {
+    teammateId: string;
+    mail: Mail;
+  }) => Promise<void>;
+  /** Writes again in a few days, unless they answer before. */
+  startFollowUp: (after: {
+    teammateId: string;
+    proposalId: string;
+  }) => Promise<void>;
+  /** What waits for the person, as Home asks it. */
+  listPendingForHome: () => Promise<readonly Waiting[]>;
+
+  // Core has no call for these yet: offered only where `Can` says so.
+
+  /** Writes to a teammate; settles once it has the words, not the answer. */
+  say: (message: { teammateId: string; text: string }) => Promise<void>;
+  /** Writes a draft anew, by the playbook as it is now: one that waits, or one that is void. */
+  redraftProposal: (decision: Decision) => Promise<void>;
+  setRoutine: (change: {
+    teammateId: string;
+    routine: string;
+    on: boolean;
+  }) => Promise<void>;
   /** Has a teammate that doesn't exist yet answer a recent email; null when none fits what it owns. */
   shadow: (made: NewTeammate) => Promise<Shadow | null>;
-  /** Makes it a teammate, which asks first; gives its ID. */
-  hire: (made: NewTeammate) => Promise<string>;
   /** Makes the person one of their own from the directory; gives its ID. */
-  add: (listing: string) => Promise<string>;
+  addListing: (listing: string) => Promise<string>;
 }

@@ -5,6 +5,12 @@ import {
   AttachmentMedia,
   AttachmentTitle,
 } from "@grasp-os/ui/components/attachment";
+import { Bubble, BubbleContent } from "@grasp-os/ui/components/bubble";
+import {
+  Message,
+  MessageContent,
+  MessageResponse,
+} from "@grasp-os/ui/components/message";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import {
   BrainIcon,
@@ -13,105 +19,53 @@ import {
   Icon,
   MailIcon,
 } from "@grasp-os/ui/lib/icons";
-import { fadeIn, focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  duration,
-  font,
-  media,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { fadeIn, focusRing } from "@grasp-os/ui/lib/styles";
+import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
+import { AnswerLinks } from "../chat/answer-words.tsx";
 import { prose, surface } from "../home/home-mail-styles.ts";
+import { stepSays } from "./activity.ts";
 import { ApprovalCard } from "./approval-card.tsx";
 import { look } from "./look-styles.ts";
-import { Changes, Cites } from "./parts.tsx";
-import { TeammateAvatar } from "./teammate-avatar.tsx";
-import type { Entry, Mail, Step, Teammate } from "./teammates.ts";
-import type { Act } from "./use-teammates.ts";
+import { Changes, Cites, TeammateMark } from "./parts.tsx";
+import type {
+  Can,
+  Desk,
+  Entry,
+  Step,
+  Teammate,
+  TeammatesPort,
+} from "./teammates.ts";
 
-// One entry of a thread: what either said as a bubble, and between them
-// what the teammate looked at, wrote, learned and passed on.
-
-// Three dots that breathe one after another while it writes. An
-// indicator, not an answer of the interface: still under reduced motion.
-const breathe = stylex.keyframes({
-  "0%, 60%, 100%": { opacity: 0.35 },
-  "30%": { opacity: 1 },
-});
+// One entry of a teammate's thread, in Grasp's own chat: the person's words
+// in their bubble, the teammate's as an answer with what it rests on, and
+// between them the mail that came, what it checked, wrote, learned and
+// passed on.
 
 const styles = stylex.create({
-  bubble: {
-    boxSizing: "border-box",
-    width: "fit-content",
-    maxWidth: "min(34rem, 86%)",
-    paddingBlock: space["2"],
-    paddingInline: space["4"],
-    borderWidth: size.hairline,
-    borderStyle: "solid",
-    borderColor: "transparent",
-    borderRadius: radius["2xl"],
-  },
-  // Each has a small corner where it is said from.
-  theirs: {
-    alignSelf: "flex-start",
-    color: colors.foreground,
-    // A clear step over the page, by day and by night.
-    backgroundColor: `light-dark(color-mix(in oklab, ${colors.foreground} 6%, ${colors.background}), color-mix(in oklab, ${colors.foreground} 11%, ${colors.background}))`,
-    borderEndStartRadius: radius.base,
-  },
-  yours: {
-    alignSelf: "flex-end",
-    color: colors.background,
-    backgroundColor: colors.foreground,
-    borderEndEndRadius: radius.base,
-  },
-  said: { gap: space["2"] },
+  said: { gap: space["3"] },
   file: { alignSelf: "flex-start", maxWidth: "100%" },
-  letter: {
-    alignSelf: "flex-end",
-    boxSizing: "border-box",
-    maxWidth: "min(34rem, 92%)",
-    gap: space["2"],
-    padding: space["4"],
-  },
-  steps: { gap: space["2"], paddingInline: space["1"] },
+  mail: { gap: space["2"], padding: space["4"] },
+  mailHead: { justifyContent: "space-between", flexWrap: "wrap" },
+  steps: { gap: space["2"] },
+  what: { flexShrink: 0 },
+  found: { overflowWrap: "anywhere" },
   handoff: {
     display: "inline-flex",
-    alignSelf: "center",
+    alignSelf: "flex-start",
     alignItems: "center",
     gap: space["2"],
     maxWidth: "100%",
     paddingBlock: space["1"],
     paddingInlineStart: space["1"],
     paddingInlineEnd: space["3"],
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
     borderRadius: radius.full,
   },
   lesson: { gap: space["2"] },
-  typing: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["1"],
-    height: font.textBaseLine,
-  },
-  typingDot: {
-    width: "0.375rem",
-    height: "0.375rem",
-    borderRadius: radius.circle,
-    backgroundColor: {
-      default: colors.mutedForeground,
-      [media.forcedColors]: "CanvasText",
-    },
-    animationName: { default: breathe, [media.reducedMotion]: "none" },
-    animationDuration: "1.2s",
-    animationTimingFunction: duration.easeInOut,
-    animationIterationCount: "infinite",
-  },
-  second: { animationDelay: "160ms" },
-  third: { animationDelay: "320ms" },
 });
 
 const stepIcons = {
@@ -121,120 +75,151 @@ const stepIcons = {
   playbook: ClipboardListIcon,
 } as const;
 
-const Steps = ({ steps, done }: { steps: readonly Step[]; done: boolean }) => (
-  <ol aria-label="What it looked at" {...stylex.props(look.list, styles.steps)}>
+const Checks = ({ steps, done }: { steps: readonly Step[]; done: boolean }) => (
+  <ol
+    aria-label="What it checked"
+    // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
+    role="list"
+    {...stylex.props(look.list, styles.steps)}
+  >
     {steps.map(({ id, kind, says }, index) => (
       <li key={id} {...stylex.props(look.row, look.small, look.muted, fadeIn)}>
         <span {...stylex.props(look.quietIcon)}>
           <Icon icon={stepIcons[kind]} />
         </span>
-        <Shimmer active={!done && index === steps.length - 1}>{says}</Shimmer>
+        <span {...stylex.props(look.medium, styles.what)}>
+          <Shimmer active={!done && index === steps.length - 1}>
+            {stepSays[kind]}
+          </Shimmer>
+        </span>
+        <span {...stylex.props(styles.found)}>{says}</span>
       </li>
     ))}
   </ol>
 );
 
-const Letter = ({ mail: { from, subject, text } }: { mail: Mail }) => (
-  <div
-    {...stylex.props(look.stack, surface.block, surface.raised, styles.letter)}
-  >
-    <span {...stylex.props(look.tiny, look.muted)}>
-      {from === "" ? "Test email" : `Test email from ${from}`}
-    </span>
-    <span {...stylex.props(look.small, look.medium)}>{subject}</span>
-    <p {...stylex.props(prose.text)}>{text}</p>
-  </div>
-);
+const Came = ({
+  entry: { mail, rehearsal },
+}: {
+  entry: Extract<Entry, { kind: "mail" }>;
+}) => {
+  const { from, address, subject, text } = mail;
+  const who = from === "" ? "A customer" : from;
+  return (
+    <section
+      aria-label={`Email from ${who}`}
+      {...stylex.props(look.stack, surface.block, surface.raised, styles.mail)}
+    >
+      <span {...stylex.props(look.row, look.tiny, look.muted, styles.mailHead)}>
+        <span>
+          {address === "" || address === from ? who : `${who}, ${address}`}
+        </span>
+        <span>{rehearsal ? "Test email" : "Email"}</span>
+      </span>
+      <span {...stylex.props(look.small, look.medium)}>{subject}</span>
+      <p {...stylex.props(prose.text)}>{text}</p>
+    </section>
+  );
+};
 
 const Said = ({
   entry: { from, text, cites, file },
+  name,
 }: {
   entry: Extract<Entry, { kind: "said" }>;
-}) => (
-  <div {...stylex.props(look.stack, styles.said)}>
-    <p
-      {...stylex.props(
-        prose.text,
-        styles.bubble,
-        from === "you" ? styles.yours : styles.theirs
-      )}
-    >
-      {text}
-    </p>
-    {file === undefined ? null : (
-      <Attachment style={styles.file}>
-        <AttachmentMedia type="application/pdf" />
-        <AttachmentContent>
-          <AttachmentTitle>{file.name}</AttachmentTitle>
-          <AttachmentDescription>{file.about}</AttachmentDescription>
-        </AttachmentContent>
-      </Attachment>
-    )}
-    {cites === undefined || cites.length === 0 ? null : <Cites cites={cites} />}
-  </div>
-);
+  name: string;
+}) =>
+  from === "you" ? (
+    <Message align="end">
+      <MessageContent>
+        <Bubble align="end" variant="tinted">
+          <BubbleContent>{text}</BubbleContent>
+        </Bubble>
+      </MessageContent>
+    </Message>
+  ) : (
+    <Message aria-label={name}>
+      <MessageContent>
+        <div {...stylex.props(look.stack, styles.said)}>
+          <AnswerLinks>
+            <MessageResponse>{text}</MessageResponse>
+          </AnswerLinks>
+          {file === undefined ? null : (
+            <Attachment style={styles.file}>
+              <AttachmentMedia type="application/pdf" />
+              <AttachmentContent>
+                <AttachmentTitle>{file.name}</AttachmentTitle>
+                <AttachmentDescription>{file.about}</AttachmentDescription>
+              </AttachmentContent>
+            </Attachment>
+          )}
+          {cites === undefined || cites.length === 0 ? null : (
+            <Cites cites={cites} />
+          )}
+        </div>
+      </MessageContent>
+    </Message>
+  );
 
-/** It is writing. */
-export const Typing = ({ name }: { name: string }) => (
-  <div {...stylex.props(styles.bubble, styles.theirs, fadeIn)}>
-    <span {...stylex.props(visuallyHidden)}>{`${name} is writing`}</span>
-    <span aria-hidden="true" {...stylex.props(styles.typing)}>
-      <span {...stylex.props(styles.typingDot)} />
-      <span {...stylex.props(styles.typingDot, styles.second)} />
-      <span {...stylex.props(styles.typingDot, styles.third)} />
+const Learned = ({
+  entry: { version, changes },
+}: {
+  entry: Extract<Entry, { kind: "lesson" }>;
+}) => (
+  <div {...stylex.props(look.stack, styles.lesson)}>
+    <span {...stylex.props(look.row, look.small, look.muted)}>
+      <span {...stylex.props(look.quietIcon)}>
+        <Icon icon={ClipboardListIcon} />
+      </span>
+      {`Playbook updated, version ${version}`}
     </span>
+    {changes.length === 0 ? null : <Changes changes={changes} />}
   </div>
 );
 
 export const ThreadEntry = ({
   entry,
   teammate,
+  desk,
   teammates,
-  own,
-  act,
+  can,
+  port,
   onOpen,
 }: {
   entry: Entry;
   teammate: Teammate;
+  desk: Desk;
   teammates: readonly Teammate[];
-  own: boolean;
-  act: Act;
+  can: Can;
+  port: TeammatesPort;
   /** To another teammate's thread. */
   onOpen: (teammate: string) => void;
 }) => {
   switch (entry.kind) {
     case "said": {
-      return <Said entry={entry} />;
+      return <Said entry={entry} name={teammate.name} />;
     }
     case "mail": {
-      return <Letter mail={entry.mail} />;
+      return <Came entry={entry} />;
     }
-    case "steps": {
-      return <Steps done={entry.done} steps={entry.steps} />;
+    case "checks": {
+      return <Checks done={entry.done} steps={entry.steps} />;
     }
-    case "approval": {
+    case "proposal": {
+      const { proposal } = entry;
       return (
         <ApprovalCard
-          act={act}
-          draft={entry.draft}
-          outcome={entry.outcome}
-          own={own}
+          can={can}
+          desk={desk}
+          key={`${proposal.id}-${proposal.revision}`}
+          port={port}
+          proposal={proposal}
           teammate={teammate}
         />
       );
     }
     case "lesson": {
-      return (
-        <div {...stylex.props(look.stack, styles.lesson)}>
-          <span {...stylex.props(look.row, look.small, look.muted)}>
-            <span {...stylex.props(look.quietIcon)}>
-              <Icon icon={ClipboardListIcon} />
-            </span>
-            {`Playbook updated · version ${entry.version}`}
-          </span>
-          <Changes changes={entry.changes} />
-        </div>
-      );
+      return <Learned entry={entry} />;
     }
     case "handoff": {
       const other = teammates.find(({ id }) => id === entry.teammate);
@@ -253,9 +238,9 @@ export const ThreadEntry = ({
             focusRing
           )}
         >
-          <TeammateAvatar look={other.look} mood={other.mood} size="xs" />
+          <TeammateMark size="xs" teammate={other} />
           <span>
-            {`${entry.way === "to" ? "Handed to" : "From"} ${other.name} · ${entry.what}`}
+            {`${entry.way === "to" ? "Handed to" : "From"} ${other.name}: ${entry.what}`}
           </span>
         </button>
       );

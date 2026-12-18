@@ -35,6 +35,9 @@ export const ready: readonly Ready[] = [
   },
 ];
 
+/** Something worth asking one of the person's own, beside a test. */
+export const starters: readonly string[] = ["Send Brightwater a follow-up"];
+
 /** A job to start from, with the recent email that shows it at work. */
 export interface IdeaSeed extends Idea {
   /** The words of a plain sentence that mean this job. */
