@@ -4,12 +4,14 @@
  * alerts say (apps/deployer/src/alerts/message.ts) and the admin's screens
  * show beside the code, as staff search the audit log and the code by it.
  */
+import { targetRefusalCodes } from "./stop-codes.ts";
 import type {
   DeployErrorCode,
   InventoryErrorCode,
   ManifestRefusal,
   ProvisionOperationErrorCode,
   RunStopCode,
+  TargetRefusal,
 } from "./stop-codes.ts";
 
 /** Why an operation stopped, by the inventory's code. */
@@ -264,8 +266,30 @@ export const operationErrorWords = (
     : "The deploy stopped with a code the admin has no words for yet: the admin Worker's logs in Cloudflare from then say more.";
 };
 
+/**
+ * Why the release it should run, its pin or its channel's, can't start
+ * setting it up, and the next step: it starts by itself once staff choose
+ * another or it's fixed.
+ */
+export const targetRefusalWords: Readonly<Record<TargetRefusal, string>> = {
+  release_not_imported:
+    "Not started: the release it should run isn't imported. Promote another release to its channel, or pin one, from Platform.",
+  release_blob_mismatch:
+    "Not started: a file of the release it should run is missing in R2, or isn't what its manifest says. Build and import the release again, or promote another release to its channel.",
+  release_format_retired:
+    "Not started: the release it should run was built in a format this deployer no longer reads. Promote a current release to its channel, or pin one, from Platform.",
+  release_older_than_config:
+    "Not started: the release it should run reads an older config than this deployer writes. Promote a current release to its channel, or pin one, from Platform.",
+  admin_older_than_release:
+    "Not started: the release it should run needs a newer admin. It starts once the admin is updated.",
+};
+
 /** Why setting it up hasn't started, and the next step, in a sentence. */
 export const notStartedWords = (why: string | null): string => {
+  const target = targetRefusalCodes.find((code) => code === why);
+  if (target !== undefined) {
+    return targetRefusalWords[target];
+  }
   if (why === "on_prem") {
     return "On-premises: Grasp's cloud sets nothing up for it. On-prem setup arrives with GRA-1291.";
   }

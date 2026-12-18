@@ -6,6 +6,8 @@
  * deploy runs exactly the bytes CI built even if the bucket changed since
  * the import.
  */
+import { manifestRefusalCodes } from "@grasp-os/shared/deployer/stop-codes";
+import type { ManifestRefusal } from "@grasp-os/shared/deployer/stop-codes";
 import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
@@ -112,6 +114,16 @@ export const storedManifest = async (
   }
   return manifest;
 };
+
+/**
+ * Whether `error` is a release's manifest refused (`storedManifest`):
+ * changed since its import, or of a retired format.
+ */
+export const isManifestRefusal = (
+  error: unknown
+): error is DeployError & { code: ManifestRefusal } =>
+  error instanceof DeployError &&
+  manifestRefusalCodes.some((code) => code === error.code);
 
 /** Whether `error` is a manifest refused for its retired format (`storedManifest`). */
 export const isRetiredFormat = (error: unknown): boolean =>

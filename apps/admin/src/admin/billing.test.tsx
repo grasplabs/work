@@ -201,6 +201,49 @@ describe("an organization's billing, as Stripe's answer reads", () => {
     );
   });
 
+  it("lists an overdue invoice of an organization whose core has no summary this admin reads, or didn't answer, beside its update, reading no snapshot", async () => {
+    const older = gridRow({ id: "older", name: "Older" });
+    const down = gridRow({ id: "down", name: "Down" });
+    const unread = gridRow({ id: "unread", name: "Unread" });
+    const overdue = {
+      state: "read",
+      account: { overdue: late.overdue },
+    } as const;
+    const { container, calls } = await openAdmin("/inbox", {
+      fetchClientGrid: [older, down, unread],
+      fetchClientSummaries: [
+        { client: older, state: "older", billing: overdue },
+        { client: down, state: "unreachable", billing: overdue },
+        {
+          client: unread,
+          state: "older",
+          billing: { state: "unread", error: "no_answer" },
+        },
+      ],
+    });
+    const links = Array.from(
+      container.querySelectorAll("main tbody a"),
+      (link) => link.getAttribute("href")
+    );
+    const main = container.querySelector("main")?.textContent ?? "";
+
+    expect({
+      links: links.toSorted((a, b) => (a ?? "").localeCompare(b ?? "")),
+      missing: main.includes("overdue invoices may be missing"),
+      snapshots: calls.filter(({ fn }) => fn.startsWith("fetchClientAdmin"))
+        .length,
+    }).toStrictEqual({
+      links: [
+        "/organizations/down/details?tab=contract",
+        "/organizations/older/details?tab=contract",
+        "/organizations/older/setup",
+        "/organizations/unread/setup",
+      ],
+      missing: true,
+      snapshots: 0,
+    });
+  });
+
   it("never says nothing needs Grasp while Stripe can't be read, in the Inbox or on Home", async () => {
     const acme = gridRow();
     const { container, main } = await openAdmin("/", {

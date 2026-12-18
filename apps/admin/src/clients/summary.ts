@@ -64,10 +64,14 @@ export type ClientSummary =
        * Its core has no summary (it answers 404), or answers one this
        * admin doesn't read: a release older than this admin reads, which
        * needs a current one deployed. A newer core's additions read
-       * (`adminSummarySchema`), so this is never a newer core's.
+       * (`adminSummarySchema`), so this is never a newer core's. Or its
+       * core didn't answer.
        */
-      state: "older" | "not_deployed" | "unreachable";
-    };
+      state: "older" | "unreachable";
+      /** What Stripe says is overdue, or why that isn't read: read apart from its core. */
+      billing: ListBilling;
+    }
+  | { client: GridRow; state: "not_deployed" };
 
 /** The cache summaries are kept in, and for how long. */
 const cacheName = "admin-summary";
@@ -303,17 +307,13 @@ export const clientSummaries = async (
     if (client.status !== "active") {
       return { client, state: "not_deployed" };
     }
+    const billing = listed(client.id);
     if (answer === null) {
-      return { client, state: "unreachable" };
+      return { client, state: "unreachable", billing };
     }
     if (answer === "older") {
-      return { client, state: "older" };
+      return { client, state: "older", billing };
     }
-    return {
-      client,
-      state: "answered",
-      summary: answer,
-      billing: listed(client.id),
-    };
+    return { client, state: "answered", summary: answer, billing };
   });
 };

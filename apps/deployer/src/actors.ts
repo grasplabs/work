@@ -9,7 +9,6 @@ import type { ActAnswers, ActCommand } from "@grasp-os/shared/deployer";
 import type { PlaceResult } from "@grasp-os/shared/deployer/hosting";
 import type { SettingsChange } from "@grasp-os/shared/deployer/organizations";
 import type { RolloutChange } from "@grasp-os/shared/deployer/rollout";
-import { manifestRefusalCodes } from "@grasp-os/shared/deployer/stop-codes";
 import type { ManifestRefusal } from "@grasp-os/shared/deployer/stop-codes";
 import { log } from "@grasp-os/shared/log";
 
@@ -24,7 +23,8 @@ import {
   SettingsError,
 } from "./clients/settings.ts";
 import { adminDatabase } from "./db/act.ts";
-import { DeployError, errorCode } from "./deploy/errors.ts";
+import { errorCode } from "./deploy/errors.ts";
+import { isManifestRefusal } from "./deploy/release.ts";
 import { rotateClientSecrets } from "./deploy/rotation.ts";
 import { DiscardError, discardClient } from "./hosting/discard.ts";
 import { InventoryError } from "./hosting/inventory.ts";
@@ -61,9 +61,7 @@ import { runRolloutPass } from "./rollout/scheduler.ts";
  * format); undefined for any other.
  */
 const manifestRefusalOf = (error: unknown): ManifestRefusal | undefined =>
-  error instanceof DeployError
-    ? manifestRefusalCodes.find((code) => code === error.code)
-    : undefined;
+  isManifestRefusal(error) ? error.code : undefined;
 
 /** Starts an attempt with `start`, a refusal answered as its code. */
 const attempt = async (start: () => Promise<string>): Promise<PlaceResult> => {

@@ -35,7 +35,7 @@ import { releaseToEdge } from "./edge.ts";
 import { db } from "./hosting.ts";
 import { livePlacedClient, placedRelease, scriptsOf } from "./placed.ts";
 import type { PlacedClient } from "./placed.ts";
-import { onPi } from "./releases.ts";
+import { onPi, retireRelease } from "./releases.ts";
 import {
   deliverAlarm,
   ended,
@@ -888,6 +888,44 @@ describe("an organization's rollout", () => {
         releases: on(from),
         uploads: { connect: 2, core: 2 },
         restoredTo: [{ cause: "probe_binding_unanswered" }],
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("leaves an organization as its failed deploy left it, telling staff at once, when the release before was retired as it deployed", async () => {
+    const { client, from, to } = await clientAndRelease(connectChanged);
+    const { connect } = await scriptsOf(client.clientId);
+    // The release's core finds a bucket that doesn't answer: it goes back.
+    client.core.coreProbe = { down: ["AUDIT_ARCHIVE"] };
+    // A deployer updated past the release before as the release goes out:
+    // from its connect upload on, that release reads as retired.
+    cloudflare.beforeAnswering(uploading(connect), async () => {
+      await retireRelease(from);
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      await ended(rollouts, runId);
+
+      expect({
+        ...(await deployOf(client.clientId)),
+        releases: await releasesOf(client.clientId),
+        uploads: await uploadsOf(client),
+        restoredTo: await auditedOf(client.clientId, "release.rollback"),
+        audited: await auditedOf(client.clientId, "deploy.fail", ["error"]),
+        alert: await alertOf(client.clientId),
+      }).toStrictEqual({
+        deploy: { releaseId: to, status: "failed", error: "restore_refused" },
+        runner: null,
+        // Nothing confirms the release before reads what this one stored.
+        releases: on(to),
+        uploads: { connect: 1, core: 1 },
+        restoredTo: [],
+        audited: [{ error: "restore_refused" }],
+        alert: { failing: true, kind: "restore_refused" },
       });
     } finally {
       errors.mockRestore();

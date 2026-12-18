@@ -93,7 +93,11 @@ import type {
   OperationPhase,
   OperationState,
 } from "@grasp-os/shared/deployer/hosting";
-import type { ProvisionOperationErrorCode } from "@grasp-os/shared/deployer/stop-codes";
+import { targetRefusalCodes } from "@grasp-os/shared/deployer/stop-codes";
+import type {
+  ProvisionOperationErrorCode,
+  TargetRefusal,
+} from "@grasp-os/shared/deployer/stop-codes";
 import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { errorName, log } from "@grasp-os/shared/log";
 import {
@@ -147,11 +151,7 @@ import { DeployError, errorCode, startupRefusal } from "../deploy/errors.ts";
 import { databaseMigrations, migrateDatabases } from "../deploy/migrations.ts";
 import { modelsBucketOf, syncModelFiles } from "../deploy/model-files.ts";
 import type { ModelFilesSynced } from "../deploy/model-files.ts";
-import {
-  deployableManifest,
-  importedManifest,
-  isRetiredFormat,
-} from "../deploy/release.ts";
+import { importedManifest, isRetiredFormat } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import {
   assetsReady,
@@ -659,9 +659,11 @@ const requireConfigShape = (
  * (`release_format_retired`, `storedManifest`), held to the hash its
  * import recorded (`release_blob_mismatch`), and its core reading the
  * config it would be sent (`requireConfigShape`). What every start
- * checks before it records anything, and every phase again.
+ * checks before it records anything, and every phase again; what placing
+ * a client checks before it claims or places anything
+ * (src/hosting/placement.ts).
  */
-const targetManifest = async (
+export const targetManifest = async (
   db: AdminDatabase,
   store: ManifestStore,
   releaseId: string
@@ -675,6 +677,73 @@ const targetManifest = async (
   }
   requireConfigShape(manifest, releaseId);
   return manifest;
+};
+
+/**
+ * Why release `releaseId` can't be what an operation goes to
+ * (`targetManifest`, `TargetRefusal`), or null when it can: what keeps a
+ * client's setup from starting until staff choose another release or
+ * it's fixed (src/provision/queries.ts `notStartedOf`). Null too, logged,
+ * when it can't be read now (R2 didn't answer): what the pages show goes
+ * on, and the start that meets it, which reads it again before it claims
+ * anything, fails.
+ */
+export const targetRefusalOf = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  releaseId: string
+): Promise<TargetRefusal | null> => {
+  try {
+    await targetManifest(db, store, releaseId);
+    return null;
+  } catch (error) {
+    const code =
+      error instanceof DeployError || error instanceof ProvisionOperationError
+        ? targetRefusalCodes.find((refusal) => refusal === error.code)
+        : undefined;
+    if (code === undefined) {
+      log.warn("release.manifest_unread", {
+        releaseId,
+        error: errorCode(error),
+      });
+      return null;
+    }
+    return code;
+  }
+};
+
+/**
+ * Whether client `clientId` was seen running release `manifest.releaseId`
+ * whole: every Worker of it observed live on it (`client_workers`, written
+ * once an upload is observed), none of the client's on another, and its
+ * databases at most at it (`databasesAt`, set before any migration is
+ * sent). A Worker with no row, or a row of another release, is a deploy
+ * that stopped part way, or never reached it.
+ */
+const runsWhole = async (
+  db: AdminDatabase,
+  clientId: string,
+  manifest: ReleaseManifest,
+  operation: { progress: string | null }
+): Promise<boolean> => {
+  const rows = await db
+    .select({
+      worker: clientWorkers.worker,
+      releaseId: clientWorkers.releaseId,
+    })
+    .from(clientWorkers)
+    .where(eq(clientWorkers.clientId, clientId));
+  const on = new Map<string, string | null>(
+    rows.map(({ worker, releaseId }) => [worker, releaseId])
+  );
+  const databasesAt = databasesAtOf(operation);
+  return (
+    rows.every(({ releaseId }) => releaseId === manifest.releaseId) &&
+    Object.keys(manifest.workers).every(
+      (app) => on.get(app) === manifest.releaseId
+    ) &&
+    (databasesAt === undefined || databasesAt === manifest.releaseId)
+  );
 };
 
 /**
@@ -796,9 +865,12 @@ export const assertReleaseCanGo = async (
 };
 
 /**
- * Whether `operation` is a first setup that failed having sent nothing
- * any client's Worker, database or address could have taken: at its first
- * change, failed, with no call to one of its Workers ever marked
+ * Whether `operation` is a first setup that stopped having sent nothing
+ * any client's Worker, database or address could have taken, as runner
+ * `held` finds it holding the client: at its first change, failed, or
+ * left running by another runner, which lost the client (its attempt
+ * ended, or never started: every write of it is conditional on its
+ * claim), with no call to one of its Workers ever marked
  * (`sending`, written before every upload and every removal of a secret
  * is sent: `sendHolding`) and no progress ever recorded (`progress`,
  * which the migrate step writes before it sends a migration:
@@ -807,9 +879,10 @@ export const assertReleaseCanGo = async (
  * published only after its core's upload, so nothing of it was live.
  * What its release says can then hold no move back.
  */
-const untouchedFirstSetup = (operation: Operation): boolean =>
+const untouchedFirstSetup = (operation: Operation, held: HeldClient): boolean =>
   operation.change === 1 &&
-  operation.status === "failed" &&
+  (operation.status === "failed" ||
+    (operation.status === "running" && operation.runId !== held.runId)) &&
   operation.progress === null &&
   operation.sending === null;
 
@@ -841,7 +914,7 @@ const isRetired = async (
  * provisioned and its operation isn't done, so nothing of it is live, and
  * only to a release that has every Durable Object migration its scripts
  * ran (`assertCanGo`, the rule a rollback goes by), so a channel set back
- * mid-setup is followed. A first setup that failed untouched
+ * mid-setup is followed. A first setup that stopped untouched
  * (`untouchedFirstSetup`) on a release of a retired format
  * (`release_format_retired`) is checked against its target alone
  * (`targetManifest`): nothing of that release reached the client, so it
@@ -874,7 +947,7 @@ const switchProvisionRelease = async (
   // Checked against its target alone only when nothing of it was sent and
   // what it's on can't be read for its age: otherwise as every move.
   const untouched =
-    untouchedFirstSetup(operation) &&
+    untouchedFirstSetup(operation, held) &&
     (await isRetired(db, store, operation.releaseId));
   await (untouched
     ? targetManifest(db, store, releaseId)
@@ -903,7 +976,8 @@ const switchProvisionRelease = async (
           untouched
             ? and(
                 eq(clientProvisions.change, 1),
-                eq(clientProvisions.status, "failed"),
+                eq(clientProvisions.status, operation.status),
+                sql`${clientProvisions.runId} IS ${operation.runId}`,
                 isNull(clientProvisions.progress),
                 isNull(clientProvisions.sending)
               )
@@ -2303,6 +2377,36 @@ const uploadCountedAsRun = async (
 };
 
 /**
+ * What the release before `loaded.operation`'s names of model files, for
+ * the sync to keep (`syncModelFiles`): none before a first release. One
+ * of a retired format (`release_format_retired`) keeps nothing once the
+ * client was seen running the operation's release whole (`runsWhole`):
+ * nothing runs it, and nothing rolls back to it. Until then it may still
+ * be live (a release under way, split, or checked by a deployer that
+ * still read it), so nothing there is removed (`unread`). A changed one
+ * is still refused.
+ */
+const previousModels = async (
+  context: ProvisionContext,
+  { operation, manifest, held }: Loaded
+): Promise<ReleaseManifest | null | "unread"> => {
+  const before = operation.previousReleaseId;
+  if (before === null) {
+    return null;
+  }
+  try {
+    return await importedManifest(context.db, context.store, before);
+  } catch (error) {
+    if (!isRetiredFormat(error)) {
+      throw error;
+    }
+    return (await runsWhole(context.db, held.clientId, manifest, operation))
+      ? null
+      : "unread";
+  }
+};
+
+/**
  * Step 3's other half: the model files the release names, in the client's
  * models bucket before core goes live (src/deploy/model-files.ts), and
  * every other model file there removed unless the release running before
@@ -2313,7 +2417,7 @@ const syncClientModelFiles = async (
   loaded: Loaded,
   inventory: readonly ClientResource[]
 ): Promise<ModelFilesSynced> => {
-  const { manifest, operation, held } = loaded;
+  const { manifest, held } = loaded;
   const bucketName = modelsBucketOf(manifest);
   if (bucketName === undefined) {
     return { copied: 0, removed: 0 };
@@ -2330,15 +2434,7 @@ const syncClientModelFiles = async (
       `${held.clientId} has no ${bucketName} in its inventory`
     );
   }
-  // One of a retired format keeps nothing: nothing rolls back to it.
-  const previous =
-    operation.previousReleaseId === null
-      ? null
-      : await deployableManifest(
-          context.db,
-          context.store,
-          operation.previousReleaseId
-        );
+  const previous = await previousModels(context, loaded);
   return await syncModelFiles(
     context,
     {
@@ -3757,18 +3853,26 @@ const inventoryOf = async (
  * ran before to its own (`assertCanGo`), by what its scripts were
  * observed at now: what its start checked, checked again by every run of
  * it, as a run resumed later goes on from what's observed then. A first
- * release goes from nothing; a run of the release it runs again goes on
- * from the one it was released from, and checks that move again.
+ * release goes from nothing. Once the client was seen running its own
+ * release whole (`runsWhole`: a run again of what runs, or a release
+ * resumed past its uploads), that move was made, and it goes on from its
+ * own release, checked as strictly: the release before, which a rollback
+ * still goes back to, holds nothing back any more. Otherwise (nothing or
+ * part of it uploaded) it goes on from the release before, and checks
+ * that move again.
  */
 const assertMovable = async (
   db: AdminDatabase,
   store: ManifestStore,
-  operation: Operation
+  { operation, manifest, held }: Loaded
 ): Promise<void> => {
-  const from = operation.previousReleaseId;
-  if (from === null || from === operation.releaseId) {
+  const before = operation.previousReleaseId;
+  if (before === null || before === operation.releaseId) {
     return;
   }
+  const from = (await runsWhole(db, held.clientId, manifest, operation))
+    ? operation.releaseId
+    : before;
   await assertCanGo(
     db,
     store,
@@ -3803,7 +3907,7 @@ const phaseWork: Readonly<
 > = {
   preflight: async (context, loaded, at) => {
     const { api, db } = context;
-    await assertMovable(db, context.store, loaded.operation);
+    await assertMovable(db, context.store, loaded);
     await validate(context, loaded);
     at.step = "resources";
     const inventory = await ensureClientResources(

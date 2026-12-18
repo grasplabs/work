@@ -13,6 +13,7 @@ import {
   answeredAdmin,
   answeredSummary,
   gridRow,
+  notLinked,
   openAdmin,
   settle,
   summaryOf,
@@ -285,7 +286,9 @@ describe("the admin's frame", () => {
     });
     const { container } = await openAdmin("/platform/releases", {
       fetchClientGrid: [ready],
-      fetchClientSummaries: [{ client: ready, state: "older" }],
+      fetchClientSummaries: [
+        { client: ready, state: "older", billing: notLinked },
+      ],
       fetchReleases: {
         releases: [],
         older: null,
@@ -335,7 +338,7 @@ describe("the admin's frame", () => {
       fetchClientGrid: [acme, ended, older],
       fetchClientSummaries: [
         shared,
-        { client: older, state: "older" },
+        { client: older, state: "older", billing: notLinked },
         notShared.state === "answered"
           ? {
               ...notShared,
@@ -546,9 +549,9 @@ describe("Home", () => {
           { stage: "interviews", day: 4, days: 14, known: 30, told: true },
           { activity: used({ people: ["1–4", "1–4", 0] }) }
         ),
-        { client: down, state: "unreachable" },
+        { client: down, state: "unreachable", billing: notLinked },
         { client: waiting, state: "not_deployed" },
-        { client: older, state: "older" },
+        { client: older, state: "older", billing: notLinked },
       ],
       fetchPlatformSpend: null,
     });
@@ -931,7 +934,9 @@ describe("Home", () => {
     const down = row("unreachable");
     const unavailable = await openAdmin("/", {
       fetchClientGrid: [down],
-      fetchClientSummaries: [{ client: down, state: "unreachable" }],
+      fetchClientSummaries: [
+        { client: down, state: "unreachable", billing: notLinked },
+      ],
       fetchPlatformSpend: null,
     });
     expect(figureOf(unavailable.container, "Open items")).toContain(
@@ -1036,7 +1041,7 @@ describe("Home's priorities and directory", () => {
     const { container } = await openAdmin("/", {
       fetchClientGrid: [down, stuck, failed, behind],
       fetchClientSummaries: [
-        { client: down, state: "unreachable" },
+        { client: down, state: "unreachable", billing: notLinked },
         { client: stuck, state: "not_deployed" },
         summaryWith(failed, open),
         summaryWith(behind, open),
@@ -1151,7 +1156,7 @@ describe("Home's priorities and directory", () => {
           days: 14,
           told: true,
         }),
-        { client: down, state: "unreachable" },
+        { client: down, state: "unreachable", billing: notLinked },
       ],
       fetchPlatformSpend: null,
     });

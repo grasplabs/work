@@ -96,6 +96,21 @@ export const manifestRefusalCodes = [
 
 export type ManifestRefusal = (typeof manifestRefusalCodes)[number];
 
+/**
+ * Why the release a client should run can't be what an operation goes
+ * to (apps/deployer/src/hosting/operation.ts `targetManifest`): not
+ * imported, its manifest refused (`ManifestRefusal`), or its core reading
+ * an older or a newer shape of the config than the deployer writes.
+ */
+export const targetRefusalCodes = [
+  "release_not_imported",
+  ...manifestRefusalCodes,
+  "release_older_than_config",
+  "admin_older_than_release",
+] as const;
+
+export type TargetRefusal = (typeof targetRefusalCodes)[number];
+
 export const inventoryErrorCodes = [
   /** No destination by that id. */
   "destination_unknown",

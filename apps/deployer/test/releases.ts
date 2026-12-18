@@ -25,6 +25,7 @@ import {
   parsePublishedReleaseId,
 } from "@grasp-os/shared/release-id";
 import { env } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
 
 import { adminDatabase } from "../src/db/act.ts";
 import { releases } from "../src/db/schema.ts";
@@ -372,6 +373,37 @@ export const recordImported = async (
       builtAt,
       importedAt: builtAt,
     });
+};
+
+/**
+ * Rewrites release `releaseId`'s stored manifest as an import from before
+ * its manifest named its config shape kept it, its record's hash its own:
+ * what it was imported as, in a format this deployer no longer reads
+ * (`release_format_retired`), as a deployer updated past it reads it.
+ */
+export const retireRelease = async (releaseId: string): Promise<void> => {
+  const stored = await env.RELEASES.get(manifestKey(releaseId));
+  const { coreConfigShape: _shape, ...manifest } = releaseManifestSchema.parse(
+    JSON.parse((await stored?.text()) ?? "{}")
+  );
+  const text = JSON.stringify(manifest);
+  await env.RELEASES.put(manifestKey(releaseId), text);
+  await adminDatabase(env.DB)
+    .update(releases)
+    .set({ manifestSha256: await sha256OfBytes(encoder.encode(text)) })
+    .where(eq(releases.id, releaseId));
+};
+
+/** Changes release `releaseId`'s stored manifest since its import: its hash no longer holds. */
+export const tamperRelease = async (releaseId: string): Promise<void> => {
+  const stored = await env.RELEASES.get(manifestKey(releaseId));
+  const manifest = releaseManifestSchema.parse(
+    JSON.parse((await stored?.text()) ?? "{}")
+  );
+  await env.RELEASES.put(
+    manifestKey(releaseId),
+    JSON.stringify({ ...manifest, notes: "feat(core): rewritten" })
+  );
 };
 
 /** Builds a release from `spec` and publishes it, blobs first. */

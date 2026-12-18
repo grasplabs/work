@@ -271,8 +271,9 @@ export interface ModelFilesSynced {
  * Puts every model file `manifest` names in the client's models `bucket`,
  * copying only what it doesn't hold at its size, and removes every other
  * model file there that `previous` (the release running before, if any)
- * doesn't name either. `beforeSend` runs before each call: the runner's
- * check that it still holds the client.
+ * doesn't name either: none when what ran before can't be read
+ * (`unread`), as it may still name any of them. `beforeSend` runs before
+ * each call: the runner's check that it still holds the client.
  */
 export const syncModelFiles = async (
   context: { api: CloudflareApi; store: ReleaseStore },
@@ -280,17 +281,24 @@ export const syncModelFiles = async (
   {
     manifest,
     previous,
-  }: { manifest: ReleaseManifest; previous: ReleaseManifest | null },
+  }: {
+    manifest: ReleaseManifest;
+    previous: ReleaseManifest | null | "unread";
+  },
   beforeSend: () => Promise<void>
 ): Promise<ModelFilesSynced> => {
   const { api } = context;
   const there = await listed(api, bucket, beforeSend);
+  const named = previous === "unread" ? [] : (previous?.modelFiles ?? []);
   const keep = new Set(
-    [...manifest.modelFiles, ...(previous?.modelFiles ?? [])].map(
-      ({ sha256 }) => deployedModelKey(sha256)
+    [...manifest.modelFiles, ...named].map(({ sha256 }) =>
+      deployedModelKey(sha256)
     )
   );
-  const old = [...there.keys()].filter((key) => !keep.has(key));
+  const old =
+    previous === "unread"
+      ? []
+      : [...there.keys()].filter((key) => !keep.has(key));
   for (const key of old) {
     // oxlint-disable-next-line no-await-in-loop -- a few files, one at a time
     await remove(api, bucket, key, beforeSend);
