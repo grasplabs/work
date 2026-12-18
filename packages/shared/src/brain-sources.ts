@@ -396,11 +396,14 @@ export interface BrainSourcesApi {
    * serves nothing of the source meanwhile and is finished without being
    * asked again. What another tool or another connection read of the
    * item, and what Brain sync copied of it, are other sources and stay.
-   * Safe to repeat, also once the connection was disconnected.
+   * Safe to repeat, also once the connection was disconnected. The key a
+   * choice to keep the item again opened (`allowCapture`) may be forgotten
+   * at once, before anything was read under it: that takes the choice
+   * back, and nothing more of the item is kept until they choose again.
    * `brain.forget_missing`, alike, for anything else, a source their own
-   * Brain doesn't hold and they never forgot included, and a source they
-   * never forgot of a connection already disconnected (its disconnect
-   * erases it).
+   * Brain doesn't hold and they never forgot (nor a choice opened)
+   * included, and a source they never forgot of a connection already
+   * disconnected (its disconnect erases it). No page calls this yet.
    */
   forgetCapture: (source: BrainSourceRef) => Promise<void>;
   /**
@@ -411,7 +414,8 @@ export interface BrainSourcesApi {
    * again), and only reads whose call starts after the choice is
    * recorded. Nothing forgotten comes back. Safe to repeat; a key of a
    * generation since let go and forgotten again opens nothing.
-   * `brain.forget_missing`, alike, for anything else.
+   * `brain.forget_missing`, alike, for anything else. No page calls this
+   * yet.
    */
   allowCapture: (source: BrainSourceRef) => Promise<void>;
   /**

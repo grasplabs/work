@@ -39,11 +39,23 @@ export const choiceKeyOf = (first: string, generation: number): string =>
  * opened whose record core's database lost, recorded forgotten by the
  * choice after it): erased in both of the Brain's stores before that
  * generation's own key is, so a restore of core's database alone to before
- * the retirement still tells it from a forget, whose erasure writes none.
- * Never a source's key, as `choiceKeyOf`.
+ * the retirement still tells it from a forget, which writes none. Never a
+ * source's key, as `choiceKeyOf`.
  */
 export const retiredKeyOf = (first: string, generation: number): string =>
   `${captureKeyOf(first, generation)}/retired`;
+
+/**
+ * The key that records its person's forget of the item `first` names in
+ * `generation` (capture-forgetting.ts `forgetCapture`): erased in both of
+ * the Brain's stores after that generation's own key, by every forget, so a
+ * restore of core's database alone still tells a generation its person
+ * forgot after a choice retired it (`retiredKeyOf`) from one only retired:
+ * the choice that retired it never goes on past their forget. Never a
+ * source's key, as `choiceKeyOf`.
+ */
+export const forgottenKeyOf = (first: string, generation: number): string =>
+  `${captureKeyOf(first, generation)}/forgotten`;
 
 /**
  * A connection's consent as a call through it saw it just before it was
