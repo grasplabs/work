@@ -96,7 +96,8 @@ export const engram1: ShippedModel = {
   meaningFloor: 0.35,
 };
 
-const hex = (bytes: ArrayBuffer): string =>
+/** `bytes` as lowercase hex, as a SHA-256 is written. */
+export const hex = (bytes: ArrayBuffer): string =>
   Array.from(new Uint8Array(bytes), (b) =>
     b.toString(16).padStart(2, "0")
   ).join("");

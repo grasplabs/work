@@ -17,15 +17,19 @@
  * wrong size or the wrong hash fails the load: nothing is recorded, no
  * vector comes back, and the next call tries again.
  *
- * A stored copy that fails its load is damaged storage: a part missing,
- * extra, out of order or of the wrong length, a file the module refuses,
- * or a table that doesn't fit the files. The object forgets its copy and
- * refuses, and the next call copies the model from the bucket again,
- * checked by hash as any copy is. A read of storage that fails, or a
- * module that runs out of memory or traps, says nothing of the bytes
- * stored: the next call loads the same copy again. A byte changed in place
- * that the module still reads is not seen on load: the files are hashed as
- * they are copied, not each time they are read.
+ * A stored tokenizer or encoder that the module refuses, or that doesn't
+ * fit the token table, is hashed again from its parts. A copy that isn't
+ * the file the model names (a part missing, extra, out of order or of the
+ * wrong length, or bytes changed) is damaged storage: the object forgets
+ * its copy and refuses, and the next call copies the model from the bucket
+ * again, checked by hash as any copy is. A copy that is the file the model
+ * names stays, and every call refuses as the first did without reading the
+ * bucket: the module can't run that model, and copying it again would
+ * change nothing. A read of storage that fails, or a module that runs out
+ * of memory or traps, says nothing of the bytes stored: the next call
+ * loads the same copy again. A byte changed in place that the module still
+ * accepts is not seen: the files are hashed as they are copied, and again
+ * only when a load is refused.
  *
  * Each text reads only its own tokens' rows, and every row it reads must
  * be there at the recorded width. A table that fails either check (a row
@@ -50,6 +54,7 @@ import type { FileBytes, Kernel, RowFormat } from "./engine.ts";
 import { HashingReader } from "./hashing-reader.ts";
 import {
   ModelFilesError,
+  hex,
   modelFileKey,
   modelIdentity,
   readTokensHeader,
@@ -226,11 +231,15 @@ export class Embedder extends DurableObject<EmbedderEnv> {
    *
    * `giveUpAt` (ms since the epoch, by the caller's clock) is when the
    * caller stops waiting: from then on each text left is `deferred`
-   * without being tokenised or run, checked as each text starts, before
-   * the object loads its model and again once it is loaded. So a call
-   * that arrives after its caller gave up starts no load, and one that
-   * waited behind others, or for a load, costs the object nothing more.
-   * A load already started goes on for whoever else waits for it.
+   * without being tokenised or run. The object looks at it before it loads
+   * its model and as each text starts, but workerd's clock moves only when
+   * the object waits on I/O, not while it runs code, reads its own storage
+   * or awaits what is already settled. So a call that arrives after its
+   * caller gave up (one queued behind another call included) starts no
+   * load, and one that waited for a load from the bucket defers what is
+   * left; a call that starts in time on a loaded model runs to its tokens'
+   * bound (`maxTokensPerCall`) whatever the clock. A load already started
+   * goes on for whoever else waits for it.
    */
   async embedMany(
     texts: readonly string[],
@@ -374,11 +383,17 @@ export class Embedder extends DurableObject<EmbedderEnv> {
         );
       }
     } catch (error) {
-      // Files the module refuses, or that don't fit the table, are a
-      // damaged copy: copied again next time. A failed read, or a module
-      // out of memory, is no verdict on the bytes: the copy stays.
+      // Files the module refuses, or that don't fit the table: hashed
+      // again, a copy that isn't what the model names is damaged storage,
+      // copied again next time. One that is stays: the module can't run
+      // this model, and copying it again would only be refused again.
       if (error instanceof ModelFilesError) {
-        this.forget();
+        for (const file of wholeFiles) {
+          // oxlint-disable-next-line no-await-in-loop -- one file at a time, to keep memory low
+          if (!(await this.intact(file))) {
+            throw this.damaged(`${file} file`);
+          }
+        }
       }
       throw error;
     }
@@ -638,8 +653,9 @@ export class Embedder extends DurableObject<EmbedderEnv> {
 
   /**
    * The parts of `file`, in order: each must be the next and `partBytes`
-   * long, the last what is left of `size`. A part missing, extra or of
-   * another length is damaged storage.
+   * long, the last what is left of `size`, and none missing at the end.
+   * A part missing, extra or of another length is damaged storage
+   * (`load` forgets the copy).
    * @yields {Uint8Array} Each part's bytes, read from storage as the module asks for it.
    */
   private *partsOf(file: WholeFile, size: number): Generator<Uint8Array> {
@@ -647,6 +663,10 @@ export class Embedder extends DurableObject<EmbedderEnv> {
       part: number;
       bytes: ArrayBuffer;
     }>("SELECT part, bytes FROM model_part WHERE file = ? ORDER BY part", file);
+    const broken = (): ModelFilesError =>
+      new ModelFilesError(
+        `${this.model.name}'s ${file} file in storage isn't in parts of ${this.partBytes} bytes.`
+      );
     let next = 0;
     for (const { part, bytes } of stored) {
       const left = size - next * this.partBytes;
@@ -655,11 +675,42 @@ export class Embedder extends DurableObject<EmbedderEnv> {
         left <= 0 ||
         bytes.byteLength !== Math.min(this.partBytes, left)
       ) {
-        throw this.damaged(`${file} file`);
+        throw broken();
       }
       yield new Uint8Array(bytes);
       next += 1;
     }
+    if (next * this.partBytes < size) {
+      throw broken();
+    }
+  }
+
+  /**
+   * Whether the stored `file` is, part by part and by its SHA-256, the
+   * file the model names: read again only once a load was refused, to
+   * tell damaged storage from a model the module can't run.
+   */
+  private async intact(file: WholeFile): Promise<boolean> {
+    const { sha256, size } = this.model[file];
+    const digest = new crypto.DigestStream("SHA-256");
+    const hash = digest.getWriter();
+    let inParts = true;
+    try {
+      for (const part of this.partsOf(file, size)) {
+        // oxlint-disable-next-line no-await-in-loop -- hashed in order
+        await hash.write(part);
+      }
+    } catch (error) {
+      if (!(error instanceof ModelFilesError)) {
+        throw error;
+      }
+      inParts = false;
+    } finally {
+      // Closed, not aborted, whatever happened: an aborted stream's digest
+      // rejects with no one waiting for it.
+      await hash.close();
+    }
+    return inParts && hex(await digest.digest) === sha256;
   }
 
   /**

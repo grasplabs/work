@@ -143,21 +143,30 @@ describe("the bulk embedders", () => {
     }).toStrictEqual({ objects: 2, told: true, deadlines: 1 });
   });
 
-  it("keeps what it embedded before the batch's time ran out, and leaves the rest to try again", async () => {
+  it("keeps what calls returned before one came too late, leaving that call's texts to try again", async () => {
     await breakBulk("late");
     const late = Array.from(
       { length: 4 },
       (_, index) => `Herinnering ${index}: ${poisonWord}`
     );
+    calls.length = 0;
 
     const pooled = await embedWithPool(env.BREAKABLE, [...texts, ...late], {
-      timeoutMs: 2000,
+      timeoutMs: 60_000,
     });
 
-    expect(pooled).toStrictEqual({
-      kind: "vectors",
-      model: await modelIdentity(int8Model),
-      results: [...(await alone()), null, null, null, null],
+    expect({
+      pooled,
+      calls: calls.map((call) => call.texts.length),
+      deadlines: new Set(calls.map(({ giveUpAt }) => giveUpAt)).size,
+    }).toStrictEqual({
+      pooled: {
+        kind: "vectors",
+        model: await modelIdentity(int8Model),
+        results: [...(await alone()), null, null, null, null],
+      },
+      calls: [maxTextsPerCall, late.length],
+      deadlines: 1,
     });
   });
 

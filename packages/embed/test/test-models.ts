@@ -67,9 +67,9 @@ export const isTestModel = (model: EmbedModel): boolean =>
  * of a call's tokens after its first
  * `budgetTexts` texts, deferring the rest (`budget`), or holds every call
  * until the test mends it (`held`: a gate, so nothing hangs on a clock),
- * or holds a call with a text holding `poisonWord` until its caller has
- * given up, then answers it as any embedder does (`late`: as a call
- * queued behind a long load),
+ * or answers a call with a text holding `poisonWord` as any embedder
+ * does once its caller has given up (`late`: as a call that waited behind
+ * a long load, told the deadline has passed instead of waiting for it),
  * or embeds every text as a vector the Brain can't use: all not a number
  * (`nan`) or all zero (`zeros`), as a module gone wrong might. A call of
  * several texts breaks whole, as an object ending or hanging does.
@@ -157,11 +157,6 @@ export class BreakableEmbedder extends Embedder {
     if (breakage === "slow") {
       await scheduler.wait(slowMs);
     }
-    if (breakage === "late" && poisoned) {
-      await scheduler.wait(
-        giveUpAt === undefined ? slowMs : Math.max(0, giveUpAt - Date.now()) + 1
-      );
-    }
     const traps = (text: string): boolean =>
       text.includes(poisonWord) &&
       (breakage === "trap" ||
@@ -196,7 +191,10 @@ export class BreakableEmbedder extends Embedder {
         ...texts.slice(budgetTexts).map(() => ({ kind: "deferred" as const })),
       ];
     }
-    const embedded = await super.embedMany(texts, giveUpAt);
+    const embedded = await super.embedMany(
+      texts,
+      breakage === "late" && poisoned ? Date.now() : giveUpAt
+    );
     if (breakage === "nan" || breakage === "zeros") {
       const value = breakage === "nan" ? Number.NaN : 0;
       return embedded.map((result) =>
