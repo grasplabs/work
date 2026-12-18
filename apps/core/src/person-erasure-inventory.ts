@@ -219,6 +219,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // dismissed, by routine and evidence (opportunities.ts): ids, a form,
   // step numbers and systems, never who. Who dismissed is in the audit log.
   "core.opportunity_proposals": noPerson,
+  // The aggregate estimate and linked workflow version name no person.
+  // Deleting the interview proposal also deletes this link by cascade.
+  "core.opportunity_workflows": noPerson,
   "core.opportunity_dismissals": noPerson,
   "core.connection_brain_erasures": { company: "erasures an admin asked for" },
   // Sync (brain-sync.ts): a source names its connection's person and their
