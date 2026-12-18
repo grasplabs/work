@@ -13,6 +13,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { stopIfEnded } from "./test-attempts.ts";
 
 /**
  * A store of the Brain, as core reaches it: the shared one (`brain`)
@@ -23,16 +24,20 @@ const store = (storeName = "brain") =>
 
 /**
  * Kills the store, as a crash or a restart would: its next call starts it
- * afresh. The kill's own error is the test's: observed here and dropped.
+ * afresh. The kill ends the call it was made in: that error, and only
+ * that one, is dropped. Never once the test that asked has ended.
  */
 export const killStore = async (storeName?: string): Promise<void> => {
-  try {
-    await runInDurableObject(store(storeName), (_instance, state) => {
-      state.abort("Killed by the test");
-    });
-  } catch {
-    // The kill ends the call it was made in.
-  }
+  stopIfEnded();
+  await runInDurableObject(store(storeName), (_instance, state) => {
+    state.abort("Killed by the test");
+  }).catch((error: unknown) => {
+    if (!(
+      error instanceof Error && /Killed by the test/u.test(error.message)
+    )) {
+      throw error;
+    }
+  });
 };
 
 /** A row of a table, as the store keeps it. */
