@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { memberMayAct } from "./auth/membership-sql.ts";
+import { captureGroupOf } from "./brain-next-origins.ts";
 import {
   brainErasureForStaff,
   eraseSource,
@@ -100,14 +101,19 @@ import { erasureBegan } from "./source-readers.ts";
 // generation past the row's records it there. A forget or a choice named
 // from a generation the row no longer records forgotten (none, or one it
 // says is kept) is recorded forgotten again, with no second event, when
-// the shared ledger holds the erasure of exactly that key (`ledgerErased`),
-// which only its forget writes there: so the person can still keep the
-// item again, and never by a key nothing erased, or a group's closing. A
-// choice to keep it again never opens a generation the Brain closed since:
-// each one its store says is erased is recorded forgotten again and its
-// erasure finished in both stores before the next is tried, so the choice
-// opens the first key their store never closed, and its event names that
-// one.
+// that very key was erased by its own key (`erasedByKey`): in their own
+// store with its connection's group still open, or in the shared ledger,
+// which only its forget writes there. Its erasure is then finished in
+// both stores, so one whose shared write failed before the restore is
+// still written there: the person can still keep the item again, and
+// never by a key nothing erased, or a group's closing. A choice to keep
+// it again never opens a generation the Brain closed since: when their
+// store says the next one is erased, the choice opens nothing and is
+// refused (`brain.forget_missing`). Where that next key was erased by its
+// own key (`erasedByKey`, as for a forget lost above), it is recorded
+// forgotten again and its erasure finished in both stores first, so the
+// person chooses again from the generation they forgot last; where only
+// its group's closing erased it (a disconnect), nothing is recorded.
 
 /** What a person names: a source of the Sources page. */
 const sourceSchema = z.object({
@@ -193,10 +199,12 @@ const recordsForgotten = (
 
 /**
  * The statement that moves the row of `capture`'s item from `read` (none
- * yet, or as it was read) to `to`, only if it is still as read, the
- * person may still act, their erasure hasn't begun and no disconnect of
- * the connection was drained (the header). `outboxedIfChanged` after it
- * records it only if it moved.
+ * yet, or as it was read, settled: `settledRowOf`) to `to`, only if it is
+ * still as read and owes no erasure, the person may still act, their
+ * erasure hasn't begun and no disconnect of the connection was drained
+ * (the header). Never a row owing an erasure, whatever was read: what it
+ * owes is finished first, never written over. `outboxedIfChanged` after
+ * it records it only if it moved.
  */
 const moved = (
   db: DrizzleD1Database,
@@ -227,18 +235,21 @@ const moved = (
       sql`NOT EXISTS (SELECT 1 FROM ${captureGenerations} WHERE ${captureGenerations.sourceId} = ${first}) AND ${mayStill}`
     );
   }
-  return db
-    .update(captureGenerations)
-    .set(to)
-    .where(
-      and(
-        eq(captureGenerations.sourceId, first),
-        eq(captureGenerations.generation, read.generation),
-        eq(captureGenerations.forgotten, read.forgotten),
-        eq(captureGenerations.erasing, read.erasing),
-        mayStill
+  return (
+    db
+      .update(captureGenerations)
+      // A generation newly owed is one the clock never tried.
+      .set({ ...to, triedAt: null })
+      .where(
+        and(
+          eq(captureGenerations.sourceId, first),
+          eq(captureGenerations.generation, read.generation),
+          eq(captureGenerations.forgotten, read.forgotten),
+          sql`${captureGenerations.erasing} = 0`,
+          mayStill
+        )
       )
-    );
+  );
 };
 
 /**
@@ -285,21 +296,27 @@ const finished = async (env: Env, row: Row): Promise<void> => {
 };
 
 /**
- * Core's row of the item `first` names, with any erasure it owes finished
- * first: what every change to it starts from, so none moves it on while an
- * erasure is owed.
+ * Core's row of the item `first` names, owing no erasure: each one it owes
+ * finished first, read again after each, as a call beside this one may
+ * have recorded the next generation forgotten meanwhile. What every
+ * change to it starts from (`moved`), so none moves it on while an
+ * erasure is owed. Ends: a row only comes to owe one by moving past the
+ * generation and state it was in. Throws, owing it still, when a store
+ * failed.
  */
 const settledRowOf = async (
   env: Env,
   db: DrizzleD1Database,
   first: string
 ): Promise<Row | undefined> => {
-  const row = await rowOf(db, first);
-  if (row?.erasing !== true) {
-    return row;
+  let row = await rowOf(db, first);
+  while (row?.erasing === true) {
+    // oxlint-disable-next-line no-await-in-loop -- each owed one in turn
+    await finished(env, row);
+    // oxlint-disable-next-line no-await-in-loop -- read again after each
+    row = await rowOf(db, first);
   }
-  await finished(env, row);
-  return await rowOf(db, first);
+  return row;
 };
 
 /** What `personId`'s own store has of the capture `key`. */
@@ -323,13 +340,41 @@ const ledgerErased = async (env: Env, key: string): Promise<boolean> => {
 };
 
 /**
+ * Whether the capture `key` of `capture`'s item was erased by its own
+ * key: in their own store, where its connection's group is still open
+ * (a disconnect closes that, and with it every key under it, whether it
+ * ever held one or not), or else in the shared store's ledger
+ * (`ledgerErased`). Only a forget erases a capture by its key (or an add
+ * the shared ledger refused, once it already had that key's erasure), so
+ * either way it was forgotten. Their own store first: a forget whose
+ * shared write failed has only it.
+ */
+const erasedByKey = async (
+  env: Env,
+  { personId, connectionId }: OwnCapture,
+  key: string
+): Promise<boolean> => {
+  if (
+    (await stateOf(env, personId, key)) === "erased" &&
+    (await ownCaptureKeyState(env, {
+      personId,
+      source: captureGroupOf(connectionId),
+    })) !== "erased"
+  ) {
+    return true;
+  }
+  return await ledgerErased(env, key);
+};
+
+/**
  * Core's row of `capture`'s item, recorded forgotten in its generation
  * again where core's database lost it (`read`: a restore of it alone to
- * before the forget, or to an older row), only if the shared ledger holds
- * that very key's erasure (`ledgerErased`), and settled. No event: the
- * forget was audited as it was made. Throws `brain.forget_missing` for a
- * key the ledger never erased, and once they may no longer act or the
- * connection was disconnected.
+ * before the forget, or to an older row), only if that very key was
+ * erased by its own key (`erasedByKey`), and settled: its erasure
+ * finished in both stores, so a forget whose shared write failed before
+ * the restore is written there too. No event: the forget was audited as
+ * it was made. Throws `brain.forget_missing` for any other key, and once
+ * they may no longer act or the connection was disconnected.
  */
 const recordedAgain = async (
   env: Env,
@@ -338,7 +383,7 @@ const recordedAgain = async (
   read: Row | undefined
 ): Promise<Row> => {
   const { first, generation } = capture;
-  if (!(await ledgerErased(env, captureKeyOf(first, generation)))) {
+  if (!(await erasedByKey(env, capture, captureKeyOf(first, generation)))) {
     throw missing();
   }
   await moved(db, capture, read, {
@@ -416,17 +461,24 @@ export const forgetCapture = async (
   }
 };
 
-/** Most owed erasures one run of the clock finishes, three calls each. */
+/**
+ * Most owed erasures one run of the clock finishes, four calls each (its
+ * mark, their own store, the shared store, its record), two of them to
+ * the Brain: 200 Brain calls at most, within the share the shared
+ * erasures take (shared-reads.ts `brainCallsPerTick`).
+ */
 const owedForgetsPerTick = 100;
 
 /**
  * Finishes the erasures recorded forgets still owe (`finished`), a run's
  * share at a time, so one that failed or was cut off ends without anyone
  * asking again: those never tried by the clock first, then the one tried
- * longest ago, each noted as tried at `at` first, so a few that keep
- * failing, or hang past the clock's time, never keep the rest waiting.
- * One that fails again is logged and left for a later run. The clock
- * calls it.
+ * longest ago, each noted as tried at `at` just before its own try, while
+ * it still owes that generation's (one finished or moved on since is
+ * left), so a few that keep failing, or hang past the clock's time, go to
+ * the back and never keep the rest waiting, nor those after them in a run
+ * they hang. One that fails again is logged and left for a later run.
+ * The clock calls it.
  */
 export const completeOwedForgets = async (
   env: Env,
@@ -439,20 +491,24 @@ export const completeOwedForgets = async (
     .where(sql`${captureGenerations.erasing} = 1`)
     .orderBy(asc(captureGenerations.triedAt), asc(captureGenerations.sourceId))
     .limit(owedForgetsPerTick);
-  if (owed.length === 0) {
-    return;
-  }
-  await db
-    .update(captureGenerations)
-    .set({ triedAt: at })
-    // One bound value, whatever the share: D1 binds at most 100.
-    .where(
-      sql`${captureGenerations.sourceId} IN (SELECT value FROM json_each(${JSON.stringify(owed.map(({ sourceId }) => sourceId))}))`
-    );
   for (const row of owed) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
-      await finished(env, row);
+      const marked = await db
+        .update(captureGenerations)
+        .set({ triedAt: at })
+        .where(
+          and(
+            eq(captureGenerations.sourceId, row.sourceId),
+            eq(captureGenerations.generation, row.generation),
+            sql`${captureGenerations.erasing} = 1`
+          )
+        )
+        .returning({ sourceId: captureGenerations.sourceId });
+      if (marked.length > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
+        await finished(env, row);
+      }
     } catch (error) {
       log.warn("brain.capture_forget_owed", {
         connectionId: row.connectionId,
@@ -524,18 +580,14 @@ export const allowCapture = async (
   const state = await stateOf(env, personId, captureKeyOf(first, next));
   if (state !== "free") {
     // Core's row is behind the Brain (a restore of its database alone):
-    // the next generation was let go and kept since. One the Brain closed
-    // was forgotten too: recorded so again, owing its erasure, which is
-    // finished in both stores (its forget was audited as it was made).
-    // Either way this choice, named from a generation since passed, opens
-    // nothing: they choose again from the one they forgot last.
+    // the next generation was let go and kept since. One erased by its own
+    // key was forgotten too: recorded so again, as a forget lost is
+    // (`recordedAgain`, which refuses one only its group's closing erased,
+    // writing nothing). Either way this choice, named from a generation
+    // since passed, opens nothing: they choose again from the one they
+    // forgot last.
     if (state === "erased") {
-      await moved(db, capture, read, {
-        generation: next,
-        forgotten: true,
-        erasing: true,
-      });
-      await settledRowOf(env, db, first);
+      await recordedAgain(env, db, { ...capture, generation: next }, read);
     }
     throw missing();
   }

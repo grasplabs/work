@@ -56,11 +56,15 @@ export const consentOf = async (
  * `connectionId` is kept under now, given the consent of its connection
  * seen before its call was sent (`seen`, `consentOf`; undefined when it
  * couldn't be read): its generation's (capture-forgetting.ts), or
- * undefined to keep it nowhere. Nowhere while its person has it
- * forgotten, and nowhere, for any item of the connection, forgotten ever
- * or not, for a read whose call crossed a change of the connection's
- * consent (a choice made, or one core's database lost in a restore) or
- * saw none: what is kept is optional, so a read that may predate the
+ * undefined to keep it nowhere. Nowhere for a read whose consent wasn't
+ * read, and nowhere while its person has it forgotten. An item with no
+ * row (never forgotten, as core's database says) goes to its first key
+ * whatever choice on another item crossed its call: no choice opens that
+ * key, and one a forget closed (a row core's database lost in a restore)
+ * stays closed in the Brain, which refuses the read. Any item with a row
+ * is kept nowhere for a read whose call crossed a change of the
+ * connection's consent (a choice made, or one core's database lost in a
+ * restore): what is kept is optional, so a read that may predate the
  * choice it would be kept under, however its hosts' clocks run, is kept
  * nowhere. Its row and the connection's consent in one batch.
  */
@@ -80,13 +84,16 @@ export const captureIdAt = async (
       .where(eq(captureGenerations.sourceId, first)),
     latestChoiceOf(db, connectionId),
   ]);
-  if (seen === undefined || seen !== (latest?.consent ?? "")) {
+  if (seen === undefined) {
     return undefined;
   }
   if (row === undefined) {
     return first;
   }
-  return row.forgotten ? undefined : captureKeyOf(first, row.generation);
+  if (seen !== (latest?.consent ?? "") || row.forgotten) {
+    return undefined;
+  }
+  return captureKeyOf(first, row.generation);
 };
 
 /**

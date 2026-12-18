@@ -482,9 +482,10 @@ const sourceRefsSchema = z.array(z.union([sourceRefSchema, skillSourceSchema]));
  * keeps showing those. Skills are checked only in their own store. Other
  * sources and the shared memories are asked of the
  * shared store, whose ledger an erasure from a person's own store closes
- * too, in one call; then, in one more, their own store: the sources it
- * didn't call erased (a key under an erased group of theirs: a deleted
- * chat's turns) and the memories of their own. Refused once they are no
+ * too, in one call, beside core's record of the captures they forgot
+ * whose erasure is still owed; then, in one more, their own store: the
+ * sources it didn't call erased (a key under an erased group of theirs: a
+ * deleted chat's turns) and the memories of their own. Refused once they are no
  * longer a member, as their own store is named for them alone. Throws
  * what a store throws (one restoring an export refuses): the caller then
  * shows none of what it would replace. For the server only, as
@@ -530,12 +531,33 @@ export const erasedForGoodAs = async (
           ]
         : []
     );
-  const shared = await erasedIn(
-    brain(env),
-    keys.filter((key) => !key.startsWith(ownSkillPrefix)),
-    askedIn("shared")
-  );
-  const closed = new Set(shared.sources);
+  // A capture whose forget is recorded and its erasure still owed
+  // (capture-forgetting.ts) is erased for good once that erasure is
+  // finished, which nothing undoes: told so from the record on, as every
+  // read of their store withholds it (`personalSourceAccess`). A record
+  // that can't be read throws, as a store does.
+  const captureConnections = [
+    ...new Set(
+      refs.flatMap((ref) => {
+        const connection = connectionOfSource(ref);
+        return ref.producer === "capture" && typeof connection === "string"
+          ? [connection]
+          : [];
+      })
+    ),
+  ];
+  const [shared, owed] = await Promise.all([
+    erasedIn(
+      brain(env),
+      keys.filter((key) => !key.startsWith(ownSkillPrefix)),
+      askedIn("shared")
+    ),
+    owedForgetsOf(env, personId, captureConnections),
+  ]);
+  const closed = new Set([
+    ...shared.sources,
+    ...owed.map((id) => sourceKeyOf({ producer: "capture", id })),
+  ]);
   const inOwn = await erasedIn(
     own,
     keys.filter((key) => mayBeOwn(key) && !closed.has(key)),
