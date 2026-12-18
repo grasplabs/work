@@ -69,25 +69,18 @@ export const subjectOf = (slot: ChatSlot): ChatSubject | undefined => {
 };
 
 /**
- * Whether the chat this tab kept in `slot` from before the page loaded
- * isn't about its subject, as core says now (`view`): an older release may
- * have put it there. One with nothing asked in it yet may still become so.
+ * Whether a chat is about `slot`'s subject, as core says now (`view`): one
+ * about nothing isn't, with nothing asked in it yet either. None before
+ * core said: what the tab last saw of it is no answer.
  */
-export const strays = (
+export const isAbout = (
   slot: ChatSlot,
-  { loaded, stale, binding, messages }: ChatView
-): boolean => {
-  if (
-    subjectOf(slot) === undefined ||
-    !loaded ||
-    stale === true ||
-    binding === undefined
-  ) {
-    return false;
+  { stale, binding }: ChatView
+): boolean | undefined => {
+  if (stale === true || binding === undefined) {
+    return undefined;
   }
-  return binding.about === null
-    ? messages.length > 0
-    : slotOf(binding.about) !== slot;
+  return binding.about !== null && slotOf(binding.about) === slot;
 };
 
 /**
@@ -95,14 +88,14 @@ export const strays = (
  * (`chatId`), and keeps it there: whether it is looking, why not when core
  * couldn't say, and a way to ask again. Nothing for the person's own
  * slot, one left to start afresh, or a subject core has no chat about yet:
- * its next question starts one. Nor yet while a chat the address handed
- * over is checked (`handing`), which may be the one. What was typed for
- * the subject meanwhile goes to the chat found.
+ * its next question starts one. Nor yet while a chat that may be the one
+ * is checked (`checking`): handed over by the address, or kept by the tab.
+ * What was typed for the subject meanwhile goes to the chat found.
  */
 export const useSubjectChat = (
   slot: ChatSlot,
   chatId: string | undefined,
-  handing: boolean
+  checking: boolean
 ): {
   searching: boolean;
   failure: Loaded<unknown> | undefined;
@@ -111,23 +104,20 @@ export const useSubjectChat = (
   const core = useCore();
   const { identity } = useRouteContext({ from: "/_shell" });
   const { userId } = identity;
-  const [failure, setFailure] = useState<{
+  // What core answered without a chat: that it has none yet, or why it
+  // couldn't say (`failure`). It stands only until core is asked again:
+  // back on a page left since, its subject may have a chat by now.
+  const [answer, setAnswer] = useState<{
     slot: ChatSlot;
-    read: Loaded<unknown>;
+    failure?: Loaded<unknown>;
   }>();
   // Asked again (Try again) after core gave no chat.
   const [attempt, setAttempt] = useState(0);
-  // The slot whose subject core has no chat for yet.
-  const [none, setNone] = useState<ChatSlot>();
-  // It had one since: should that one go, core is asked again.
-  if (none === slot && chatId !== undefined) {
-    setNone(undefined);
-  }
   // Left to start afresh: the next question starts its chat.
   const afresh = useAfresh(slot);
   useEffect(() => {
     const subject = subjectOf(slot);
-    if (subject === undefined || chatId !== undefined || afresh || handing) {
+    if (subject === undefined || chatId !== undefined || afresh || checking) {
       return () => {
         // Nothing asked.
       };
@@ -142,13 +132,13 @@ export const useSubjectChat = (
         return;
       }
       if (found.state !== "ready") {
-        setFailure({ slot, read: found });
+        setAnswer({ slot, failure: found });
         return;
       }
       // The one they were in last.
       const [last] = found.data;
       if (last === undefined) {
-        setNone(slot);
+        setAnswer({ slot });
       } else {
         giveNewDraft(userId, slot, last.id);
         setActiveChat(last.id, slot);
@@ -157,24 +147,17 @@ export const useSubjectChat = (
     void find();
     return () => {
       live = false;
+      setAnswer(undefined);
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `attempt` says when to ask again
-  }, [core, userId, slot, chatId, afresh, handing, attempt]);
-  const subject = subjectOf(slot);
-  const shownFailure =
-    failure !== undefined && failure.slot === slot && chatId === undefined
-      ? failure.read
-      : undefined;
+  }, [core, userId, slot, chatId, afresh, checking, attempt]);
+  const lacking =
+    subjectOf(slot) !== undefined && chatId === undefined && !afresh;
+  const answered = lacking && !checking && answer?.slot === slot;
   return {
-    searching:
-      subject !== undefined &&
-      chatId === undefined &&
-      !afresh &&
-      none !== slot &&
-      shownFailure === undefined,
-    failure: shownFailure,
+    searching: lacking && !answered,
+    failure: answered ? answer.failure : undefined,
     retry: () => {
-      setFailure(undefined);
       setAttempt(attempt + 1);
     },
   };

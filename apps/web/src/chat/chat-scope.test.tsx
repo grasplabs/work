@@ -62,9 +62,10 @@ import { typeInPrompt } from "./test-typing.ts";
 // that says what the person has open after they said not to; an App's page
 // that takes their own chat away as they only look, or never gives it
 // back; a file picked for one chat sent in another; a link that makes
-// a chat about nothing an App's, or one the tab kept from before; an App
-// given a second chat while its own is being found; and a question pressed
-// or failed in one chat that is lost, or goes to another.
+// a chat about nothing an App's, or one the tab kept from before, asked in
+// before core said what it is about; an App given a second chat while its
+// own is being found, as it is again on every visit; and a question pressed
+// or failed in one chat that is lost, goes to another, or goes twice.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -126,12 +127,8 @@ const appNamed = (id: string, name: string): App => ({
   createdAt: "2026-10-01T09:00:00.000Z",
 });
 
-/** Core's word on chat `id`, with `question` new in it: what it is about. */
-const updateOf = (
-  id: string,
-  at: number,
-  question: ChatQuestion
-): ChatUpdate => ({
+/** Core's word on a chat with `question` new in it. */
+const updateOf = (at: number, question: ChatQuestion): ChatUpdate => ({
   messages: [
     {
       id: at,
@@ -146,6 +143,11 @@ const updateOf = (
   stopped: null,
   cutOff: false,
   worked: [],
+});
+
+/** Core's first word on chat `id`: what it is about too. */
+const firstOf = (id: string): ChatUpdate => ({
+  ...updateOf(1, { text: "Hello", model: "openai/gpt-5" }),
   binding: {
     about: id === builder ? invoices : null,
     mode: "default",
@@ -230,6 +232,8 @@ interface Answers {
   forSubject?: (subject: ChatSubject) => Promise<ChatSummary[]>;
   /** Taking each question, before it does. */
   taking?: () => Promise<void>;
+  /** A follow's first word on a chat. */
+  following?: (chatId: string) => Promise<ChatUpdate>;
 }
 
 /** The app at `address`, the questions core was sent, and where each file went. */
@@ -238,6 +242,7 @@ const opened = async (
   {
     forSubject = async () => await Promise.resolve([summaryOf(builder)]),
     taking,
+    following,
   }: Answers = {}
 ) => {
   const sent: { chatId: string; question: ChatQuestion }[] = [];
@@ -270,7 +275,7 @@ const opened = async (
     send: async (chatId: string, question: ChatQuestion) => {
       sent.push({ chatId, question });
       await taking?.();
-      follows.get(chatId)?.(updateOf(chatId, sent.length + 1, question));
+      follows.get(chatId)?.(updateOf(sent.length + 1, question));
     },
     summary: async (id: string) => await Promise.resolve(summaryOf(id)),
     watch: async (
@@ -279,7 +284,9 @@ const opened = async (
       onUpdate: (update: ChatUpdate) => void
     ) => {
       follows.set(chatId, onUpdate);
-      onUpdate(updateOf(chatId, 1, { text: "Hello", model: "openai/gpt-5" }));
+      onUpdate(
+        following === undefined ? firstOf(chatId) : await following(chatId)
+      );
       return await Promise.withResolvers<never>().promise;
     },
   };
@@ -420,6 +427,41 @@ const asked = async (text: string): Promise<void> => {
   });
   await settled();
 };
+
+/** The boxes on a pageless App's page: in the page itself, and the dock's. */
+const boxes = (): Record<"page" | "dock", Element | undefined> => {
+  const [page, dock] = document.querySelectorAll('[role="textbox"]');
+  return { page, dock };
+};
+
+/** Sends what box `which` holds. */
+const sendIn = async (which: "page" | "dock"): Promise<void> => {
+  await act(async () => {
+    boxes()[which]?.closest("form")?.requestSubmit();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Presses Fix on the page, which asks `text` in the App's chat. */
+const fixes = async (about: ChatSubject, text: string): Promise<void> => {
+  await act(async () => {
+    seen.chat?.askAbout(about, text);
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Core's first word on a chat about `about`, with nothing asked in it yet. */
+const emptyAbout = (about: ChatSubject | null): ChatUpdate => ({
+  messages: [],
+  partial: null,
+  running: false,
+  stopped: null,
+  cutOff: false,
+  worked: [],
+  binding: { about, mode: "default", plan: null },
+});
 
 /** Pastes file `name` in the box, where the cursor is. */
 const pasted = async (name: string): Promise<void> => {
@@ -697,6 +739,70 @@ describe("what Grasp's chat is about", () => {
     });
   });
 
+  it("shows and asks nothing in a chat the tab kept as an App's while core hasn't said what it is about, then carries on in it once core says it is the App's", async () => {
+    const stored: ChatSubject = { kind: "app", id: "stored-unsure" };
+    sessionStorage.setItem(`grasp.chat.slot.${slotOf(stored)}`, "chat-kept");
+    const said = Promise.withResolvers<ChatUpdate>();
+    const looked: string[] = [];
+    const { sent } = await opened(`/apps/${stored.id}`, {
+      forSubject: async ({ id }) => {
+        looked.push(id);
+        return await Promise.resolve([]);
+      },
+      following: async () => await said.promise,
+    });
+    await fixes(stored, "Fix the preview");
+    const unsure = {
+      chat: seen.chat?.chatId,
+      searching: seen.chat?.finding.searching,
+      labels: labels(),
+      sent: sent.length,
+    };
+    said.resolve(emptyAbout(stored));
+    await settled();
+
+    expect({
+      unsure,
+      chat: seen.chat?.chatId,
+      labels: labels(),
+      looked,
+      sent: sent.map(({ chatId, question }) => [chatId, question.text]),
+    }).toStrictEqual({
+      unsure: { chat: undefined, searching: true, labels: [], sent: 0 },
+      chat: "chat-kept",
+      labels: [{ says: "Invoices", goes: null, removable: false }],
+      looked: [],
+      sent: [["chat-kept", "Fix the preview"]],
+    });
+  });
+
+  it("lets go of an empty chat about nothing the tab kept as an App's, and asks what was typed meanwhile in the App's own", async () => {
+    const stored: ChatSubject = { kind: "app", id: "stored-empty" };
+    const said = Promise.withResolvers<ChatUpdate>();
+    sessionStorage.setItem(`grasp.chat.slot.${slotOf(stored)}`, "chat-empty");
+    const { sent } = await opened(`/apps/${stored.id}`, {
+      following: async (chatId) =>
+        chatId === "chat-empty" ? await said.promise : emptyAbout(stored),
+    });
+    await asked("Add a due date");
+    const held = sent.length;
+    said.resolve(emptyAbout(null));
+    await settled();
+    await settled();
+
+    expect({
+      held,
+      app: activeChat(slotOf(stored)),
+      kept: sessionStorage.getItem(`grasp.chat.slot.${slotOf(stored)}`),
+      sent: sent.map(({ chatId, question }) => [chatId, question.text]),
+    }).toStrictEqual({
+      held: 0,
+      app: builder,
+      kept: builder,
+      sent: [[builder, "Add a due date"]],
+    });
+  });
+
   it("names the agent its chat set up as a label nothing takes away, which leads to its page from anywhere but there", async () => {
     setActiveChat(setup, "chat");
     const { go } = await opened("/agents/ledger");
@@ -760,6 +866,100 @@ describe("what Grasp's chat is about", () => {
     });
   });
 
+  it.each([
+    {
+      from: "the page's own box",
+      ask: async () => {
+        await asked("Track our invoices");
+      },
+    },
+    {
+      from: "Fix",
+      ask: async () => {
+        await fixes({ kind: "app", id: pageless }, "Track our invoices");
+      },
+    },
+  ])(
+    "looks for an App's chat again on every visit, and holds what $from asks until core says, where it had none before",
+    async ({ ask }) => {
+      const again = Promise.withResolvers<ChatSummary[]>();
+      let visits = 0;
+      const { sent, go } = await opened(`/apps/${pageless}`, {
+        forSubject: async () => {
+          visits += 1;
+          return visits === 1 ? [] : await again.promise;
+        },
+      });
+      const first = seen.chat?.finding.searching;
+      await go("/agents/ledger");
+      // Meanwhile its chat is made elsewhere.
+      await go(`/apps/${pageless}`);
+      const back = seen.chat?.finding.searching;
+      await ask();
+      const held = sent.length;
+      again.resolve([summaryOf(builder)]);
+      await settled();
+      await settled();
+
+      expect({
+        first,
+        back,
+        held,
+        visits,
+        sent: sent.map(({ chatId, question }) => [chatId, question.text]),
+      }).toStrictEqual({
+        first: false,
+        back: true,
+        held: 0,
+        visits: 2,
+        sent: [[builder, "Track our invoices"]],
+      });
+    }
+  );
+
+  it.each([
+    { first: "page", next: "dock" },
+    { first: "dock", next: "page" },
+  ] as const)(
+    "sends a question that failed from the $first's box again from the $next's as the same one, in the same chat",
+    async ({ first, next }) => {
+      let refuses = true;
+      const { sent } = await opened(`/apps/${pageless}`, {
+        forSubject: async () => await Promise.resolve([]),
+        taking: async () => {
+          await Promise.resolve();
+          if (refuses) {
+            refuses = false;
+            throw agentErrors.create("agent.busy");
+          }
+        },
+      });
+      await act(async () => {
+        const box = boxes()[first];
+        if (box !== undefined) {
+          typeInPrompt(box, "Track our invoices");
+        }
+        await Promise.resolve();
+      });
+      await sendIn(first);
+      const back = boxes()[next]?.textContent;
+      await sendIn(next);
+      const [failed, again] = sent;
+
+      expect({
+        back,
+        asked: sent.map(({ question }) => question.text),
+        sameChat: again?.chatId === failed?.chatId,
+        sameKey: again?.question.key === failed?.question.key,
+      }).toStrictEqual({
+        back: "Track our invoices",
+        asked: ["Track our invoices", "Track our invoices"],
+        sameChat: true,
+        sameKey: true,
+      });
+    }
+  );
+
   it("starts an App's chat with its held question where core has none, and says why where core can't say, keeping the question to send again", async () => {
     let refuses = true;
     const { sent } = await opened(`/apps/${pageless}`, {
@@ -804,16 +1004,9 @@ describe("what Grasp's chat is about", () => {
       },
     });
     await asked("Add a due date");
-    const fix = async (text: string): Promise<void> => {
-      await act(async () => {
-        seen.chat?.askAbout(invoices, text);
-        await Promise.resolve();
-      });
-      await settled();
-    };
-    await fix("Fix the preview");
-    await fix("Fix the preview");
-    await fix("Fix the check");
+    await fixes(invoices, "Fix the preview");
+    await fixes(invoices, "Fix the preview");
+    await fixes(invoices, "Fix the check");
     const meanwhile = sent.map(({ question }) => question.text);
     onItsWay.resolve(true);
     await settled();
@@ -849,5 +1042,23 @@ describe("what Grasp's chat is about", () => {
       slot: seen.chat?.slot,
       box: document.querySelector('[role="textbox"]')?.textContent,
     }).toStrictEqual({ nothing: false, slot: "chat", box: "A letter to" });
+  });
+
+  it("leads back to a new chat of their own that holds only a file", async () => {
+    setActiveChat(undefined, "chat");
+    const { go } = await opened("/apps/invoices?env=live");
+    await act(async () => {
+      seen.chat?.composer.onAttach([new File(["a,b"], "for-me.csv")]);
+      await Promise.resolve();
+    });
+    await go("/apps/invoices");
+    const inApp = seen.chat?.composer.files.length;
+    await press("Back to your chat");
+
+    expect({
+      inApp,
+      slot: seen.chat?.slot,
+      files: seen.chat?.composer.files.map(({ name }) => name),
+    }).toStrictEqual({ inApp: 0, slot: "chat", files: ["for-me.csv"] });
   });
 });

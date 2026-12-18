@@ -39,13 +39,16 @@ import {
   draftFilesAt,
   draftKeyOf,
   emptyDraft,
+  forgetUnsent,
   isEmptyAt,
   keepDraftFiles,
+  keepUnsent,
   moveNewDraft,
+  unsentAt,
   useDraft,
   useDraftFiles,
 } from "./drafts.ts";
-import type { Draft } from "./drafts.ts";
+import type { Draft, Unsent } from "./drafts.ts";
 import type { ChatView } from "./follow-chat.ts";
 import type { BoxMention } from "./mentions.tsx";
 import { chatMentionsOf } from "./mentions.tsx";
@@ -234,18 +237,6 @@ const restoreInBox = (source: Source): boolean =>
 
 const noOptions: AskOptions = {};
 
-/** A question that failed to send, and the key it went with. */
-export interface Unsent {
-  make?: ChatMake;
-  key: string;
-  /** Its words. */
-  question: string;
-  /** All it was asked with ({@link askedWith}), in the chat it is asked again in. */
-  asked: string;
-  /** The chat it went to, which it may have started: asked again, there. */
-  chatId: string;
-}
-
 // A workflow starter can be retried from the box. Send the same purpose
 // with its question so the retry keeps both the chat and the request key.
 const purposeFor = (
@@ -311,6 +302,17 @@ export const questionKeyFor = (
   unsent: Pick<Unsent, "key" | "asked"> | undefined,
   asked: string
 ): string => (unsent?.asked === asked ? unsent.key : crypto.randomUUID());
+
+/**
+ * Forgets what failed to send from the draft at `draftKey` once the
+ * question with `key` went: that one, or whichever its box held. One asked
+ * beside the box leaves the question that failed there to be asked again.
+ */
+const unsentWent = (draftKey: string, key: string, fromBox: boolean): void => {
+  if (fromBox || unsentAt(draftKey)?.key === key) {
+    forgetUnsent(draftKey);
+  }
+};
 
 /**
  * The chat a question with `key` goes to, and the start it goes with: the
@@ -437,12 +439,6 @@ export const useAsk = (
     // Come back to later, the chat made here is a chat as any other.
     setMade(undefined);
   }
-  // A question that failed to send: asked again, it goes with the same
-  // key, so a chat made for it, or the question itself, is never made
-  // twice (`questionKeyFor`). Kept by the draft it went back to, and asked
-  // again from that one alone: the same words in another draft (another
-  // App's, or a new chat's) are another question, for another chat.
-  const unsent = useRef(new Map<string, Unsent>());
   // The starter prompt this box restored after a failed send, so retrying
   // that starter removes only what we restored and never text typed by hand.
   const restoredStarter = useRef<string | null>(null);
@@ -481,7 +477,7 @@ export const useAsk = (
       if (pendingAt(chatId) !== here) {
         return;
       }
-      unsent.current.set(draftKey, {
+      keepUnsent(draftKey, {
         key: here.key,
         question: here.text,
         asked: here.asked,
@@ -593,7 +589,7 @@ export const useAsk = (
     setReturnedWhy(undefined);
     const fromBox = source === "box";
     const starter = typeof source === "object" ? source : undefined;
-    const before = unsent.current.get(draftKey);
+    const before = unsentAt(draftKey);
     const purpose = purposeFor(source, question, before, make);
     const named = chatMentionsOf(mentioned);
     /** All it is asked with, in chat `at`; none: a new one. */
@@ -744,7 +740,7 @@ export const useAsk = (
       // A starter is pressed again where it was; anything else is asked
       // again in the chat it went to, which opens with it.
       const again = starter ? chatId : askedIn;
-      unsent.current.set(draftKeyOf(identity.userId, again, slot), {
+      keepUnsent(draftKeyOf(identity.userId, again, slot), {
         key,
         question,
         asked: askedAt(again),
@@ -781,7 +777,7 @@ export const useAsk = (
       }
       return false;
     }
-    unsent.current.delete(draftKey);
+    unsentWent(draftKey, key, fromBox);
     if (starter?.restore === true) {
       const restored = restoredStarter.current;
       restoredStarter.current = null;
@@ -962,8 +958,8 @@ export const useAsk = (
         changeDraft((now) => ({ ...now, text: typed }));
         // Changed since it failed to send: whatever is sent next is a new
         // question, even in the same words.
-        if (unsent.current.get(draftKey)?.question !== typed) {
-          unsent.current.delete(draftKey);
+        if (unsentAt(draftKey)?.question !== typed) {
+          forgetUnsent(draftKey);
         }
       },
       stopNote,

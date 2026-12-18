@@ -114,8 +114,9 @@ const read = (slot: ChatSlot): string | undefined => {
 const active = new Map<ChatSlot, string | undefined>();
 
 /**
- * The slots whose chat is the one storage held as this page loaded, which
- * an older release may have put there: nobody here said what it is about.
+ * The slots whose chat is the one storage held as this page loaded: nobody
+ * here said what it is about, so a subject's is no chat to show or ask in
+ * until core has (global-chat.tsx `useHomeChat`).
  */
 const restored = new Set<ChatSlot>();
 

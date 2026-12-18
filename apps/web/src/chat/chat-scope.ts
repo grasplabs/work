@@ -83,13 +83,19 @@ const nameOnPage = (
 
 /**
  * What `chat` is about, where that is an App or a workflow: core's word, a
- * chat about nothing included; before it has any, what its slot is for.
+ * chat about nothing included; before it has any, what its slot is for, but
+ * not while the one the tab kept there is checked.
  */
 const aboutOf = ({
   slot,
+  home,
   view: { binding },
-}: GlobalChat): ChatSubject | undefined =>
-  binding === undefined ? subjectOf(slot) : (binding.about ?? undefined);
+}: GlobalChat): ChatSubject | undefined => {
+  if (binding !== undefined) {
+    return binding.about ?? undefined;
+  }
+  return slot === home.slot && home.checking ? undefined : subjectOf(slot);
+};
 
 /** The agent `chat` sets up, with its page called `madeName` there; none for any other chat. */
 const useBoundAgent = (

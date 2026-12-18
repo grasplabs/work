@@ -1,3 +1,4 @@
+import type { ChatMake } from "@grasp-os/shared/chat";
 import { useSyncExternalStore } from "react";
 
 import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
@@ -145,6 +146,41 @@ export const keepDraftFiles = (
   told();
 };
 
+/** A question that failed to send, and the key it went with. */
+export interface Unsent {
+  make?: ChatMake;
+  key: string;
+  /** Its words. */
+  question: string;
+  /** All it was asked with (use-ask.ts `askedWith`), in the chat it is asked again in. */
+  asked: string;
+  /** The chat it went to, which it may have started: asked again, there. */
+  chatId: string;
+}
+
+/**
+ * The question that failed to send from each draft, by its key: asked
+ * again, it goes with the same key, so a chat made for it, or the question
+ * itself, is never made twice (use-ask.ts `questionKeyFor`). Kept by the
+ * draft it went back to, for whichever box shows that draft, and asked
+ * again from that one alone: the same words in another draft (another
+ * App's, or a new chat's) are another question, for another chat.
+ */
+const unsent = new Map<string, Unsent>();
+
+/** The question that failed to send from the draft at `key`, if one did. */
+export const unsentAt = (key: string): Unsent | undefined => unsent.get(key);
+
+/** Keeps `question` as the one that failed to send from the draft at `key`. */
+export const keepUnsent = (key: string, question: Unsent): void => {
+  unsent.set(key, question);
+};
+
+/** Forgets the one of the draft at `key`: it went, or its words changed. */
+export const forgetUnsent = (key: string): void => {
+  unsent.delete(key);
+};
+
 /** Another tab changed a draft: every box here reads it again. */
 const changedElsewhere = (event: StorageEvent): void => {
   if (event.key === null || event.key.startsWith(prefix)) {
@@ -258,10 +294,10 @@ export const giveNewDraft = (
   }
 };
 
-/** Forgets the draft of chat `chatId`, its words and its files: it was deleted. */
+/** Forgets the draft of chat `chatId`, its words, its files and what failed to send: it was deleted. */
 export const forgetChatDraft = (chatId: string): void => {
   const isIts = (key: string): boolean => key.endsWith(`.${chatId}`);
-  for (const kept of [read, draftFiles]) {
+  for (const kept of [read, draftFiles, unsent]) {
     for (const key of kept.keys()) {
       if (isIts(key)) {
         kept.delete(key);
@@ -277,14 +313,14 @@ export const forgetChatDraft = (chatId: string): void => {
 };
 
 /**
- * Forgets the drafts, and their files, kept in this browser `whose` names: a person's whose
- * session ended, everyone's but the person who signed in, or everyone's.
+ * Forgets the drafts, with their files and what failed to send, kept in this browser `whose`
+ * names: a person's whose session ended, everyone's but the person who signed in, or everyone's.
  */
 export const forgetDrafts = (whose?: Whose): void => {
   const forgets = goes(whose, (key, userId) =>
     key.startsWith(`${prefix}${userId}.`)
   );
-  for (const kept of [read, draftFiles]) {
+  for (const kept of [read, draftFiles, unsent]) {
     for (const key of kept.keys()) {
       if (forgets(key)) {
         kept.delete(key);

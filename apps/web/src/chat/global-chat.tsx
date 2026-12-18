@@ -53,10 +53,10 @@ import type { ChatPresence } from "./chat-presence.ts";
 import { stageOf } from "./chat-stage.ts";
 import { useStarting } from "./chat-starts.ts";
 import {
+  isAbout,
   newAgentSlot,
   newAppSlot,
   slotOf,
-  strays,
   subjectOf,
   subjectWords,
   useHandedOver,
@@ -190,26 +190,43 @@ const viewingOf = (
 /**
  * The chat of what the page is about, for who builds it, whichever one the
  * dock shows: in its slot, found from core while the tab has none, and
- * followed, so its page knows what its agent does. One the tab kept that
- * isn't about it, as core says (`strays`), is let go of, and its own found
- * instead. On any other page, the one the dock shows (`slot`).
+ * followed, so its page knows what its agent does. One the tab kept from
+ * before the page loaded is none to show or ask in until core says it is
+ * about it (`checking`); one that isn't, with nothing asked in it yet
+ * either, is let go of, and its own found instead. On any other page, the
+ * one the dock shows (`slot`).
  */
 const useHomeChat = (slot: ChatSlot, page: ShownPage | undefined) => {
   const home = page === undefined || page.at === "reading" ? slot : page.slot;
   const held = useActiveChat(home);
-  const { view, gone } = useFollowedChat(held);
-  const stray = useRestored(home) && strays(home, view);
-  const chatId = stray ? undefined : held;
-  const finding = useSubjectChat(home, chatId, page?.handing === true);
-  // Core has no such chat (deleted, or not the person's), or it is about
-  // something else: the next question starts one, and a subject's is found
-  // again.
+  const kept = useFollowedChat(held);
+  const unsure =
+    useRestored(home) && held !== undefined && subjectOf(home) !== undefined;
+  const about = isAbout(home, kept.view);
+  const trusted = !unsure || about === true;
+  const chatId = trusted ? held : undefined;
+  // Core has no such chat (deleted, or not the person's), or one kept isn't
+  // about this, or core won't say: the next question starts one, and a
+  // subject's is found again.
+  const lost =
+    kept.gone === true ||
+    (!trusted && (about === false || kept.failure !== undefined));
+  const checking = !trusted && !lost;
+  const view = chatId === undefined ? emptyView : kept.view;
+  const finding = useSubjectChat(
+    home,
+    chatId,
+    checking || page?.handing === true
+  );
   useEffect(() => {
-    if (held !== undefined && (gone === true || stray)) {
+    if (held !== undefined && lost) {
       setActiveChat(undefined, home);
+    } else if (unsure && trusted) {
+      // As core said: no longer in question.
+      setActiveChat(held, home);
     }
-  }, [held, gone, stray, home]);
-  return { slot: home, chatId, view: stray ? emptyView : view, finding };
+  }, [held, lost, unsure, trusted, home]);
+  return { slot: home, chatId, view, finding, checking };
 };
 
 /**
