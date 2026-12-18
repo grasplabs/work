@@ -68,6 +68,14 @@ const cite = async (...pages: WebPage[]) => {
 /** The number of a cited page, with a mouse a link, else a button. */
 const pill = (number: number) =>
   document.querySelector<HTMLElement>(`[aria-label^="Source ${number}:"]`);
+/** What a screen reader hears of `element`: its words, but no site's mark. */
+const heard = (element: Element) => {
+  let words = element.textContent;
+  for (const mark of element.querySelectorAll('[aria-hidden="true"]')) {
+    words = words.replace(mark.textContent, "");
+  }
+  return words;
+};
 const card = () => document.querySelector('[data-slot="citation-card"]');
 const popover = () => document.querySelector('[data-slot="popover-content"]');
 
@@ -305,18 +313,7 @@ describe("the web pages an answer stands on", () => {
       await tabTo(document.querySelector('[data-slot="source-link"]'));
 
       expect({
-        names: chips.map((chip) =>
-          [...chip.childNodes]
-            .filter(
-              (part) =>
-                !(
-                  part instanceof Element &&
-                  part.getAttribute("aria-hidden") === "true"
-                )
-            )
-            .map((part) => part.textContent)
-            .join("")
-        ),
+        names: chips.map(heard),
         tooltips: document.querySelectorAll('[role="tooltip"]').length,
       }).toStrictEqual({
         names: [
