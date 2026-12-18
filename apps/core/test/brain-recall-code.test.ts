@@ -42,6 +42,7 @@ import {
   recallAs,
   recallPassagesAs,
   recalledTokens,
+  rememberAs,
   workBrain,
 } from "../src/brain-next.ts";
 import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
@@ -78,6 +79,8 @@ import {
   codeStep,
   says,
   returnedOf,
+  toolResults,
+  toolStep,
 } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";
 import { allEvents } from "./audit-events.ts";
@@ -110,8 +113,8 @@ import { publishDefinition } from "./workflow-publishing.ts";
 //    text reaches nobody outside that team (but its owner and admins,
 //    who manage it whatever it read). A rename breaks nothing; only an
 //    App's grant names teams.
-// 4. The surfaces drift apart: an App and a workflow answer the same
-//    request the same pack.
+// 4. The surfaces drift apart: the same passage must keep its citation
+//    across callers. A private memory belongs in the person's search alone.
 // 5. Untrusted input reaches the Brain, or a refusal or the audit log
 //    carries the question: each is refused in the same fixed words, and
 //    the audit event says who, for whom and how many, never what.
@@ -335,7 +338,7 @@ const company = async () => {
     kind: "owner",
     personId: uma.userId,
   });
-  await added(`Ada's team: ${word} is planned in March.`, {
+  const teamNote = await added(`Ada's team: ${word} is planned in March.`, {
     kind: "team",
     teamId: adas,
   });
@@ -356,6 +359,7 @@ const company = async () => {
     ada,
     uma,
     teams: { payroll, adas, umas },
+    sources: { everyone, teamNote },
     everyone: versionKey(everyone.id, 1),
   };
 };
@@ -638,8 +642,16 @@ const recallEvents = async (
   );
 
 describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
-  it("answers an App and a workflow the same pack, of what everyone in the company may read, and a chat's code what its person's teams may", async () => {
-    const { word, admin, ada } = await company();
+  it("keeps citations across callers, adds team passages for chat code and private memories only for personal search", async () => {
+    const { word, admin, ada, sources } = await company();
+    const statement = `Ada booked ${word} for July.`;
+    const { memory } = await rememberAs(env, ada.userId, {
+      change: crypto.randomUUID(),
+      about: { kind: "project", names: [word] },
+      type: "fact",
+      statement,
+      quote: statement,
+    });
     // A team's claim from the interviews: every member reads it, as Ada
     // does in her own chat, but code is never handed one, which it could
     // keep past the claim's fall (GRA-1946).
@@ -666,15 +678,17 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
     );
     // The workflow.
     const { workflow } = await recallingWorkflow(ada, admin);
-    // The chat: its code, the turn's own recall before the question
-    // being no code run of it.
+    // The same question through code and the model's own search.
     const { stub, chat, ask } = await chatOf(
       ada.userId,
       recallCode(request),
+      toolStep("searchBrain", { question: word }),
       says("Done.")
     );
     await ask("What about leave?");
     const [fromCode] = await codeResults(stub, chat.id);
+    const results = await toolResults(stub, chat.id);
+    const search = results.find(({ tool }) => tool === "searchBrain");
 
     const fromApp = await askedOf(app, ada, {
       question: request.question,
@@ -692,19 +706,41 @@ describe("recall, as an App, a workflow and a chat reach it", setUpTime, () => {
     });
     const forEveryoneNote = `For everyone: ${word} is in the handbook.`;
     const teamNote = `Ada's team: ${word} is planned in March.`;
+    const appPack = brainCatalog.recall.output.parse(fromApp);
+    const chatPack = brainCatalog.recall.output.parse(
+      returnedOf(fromCode?.text)
+    );
+    expect(appPack.items).toMatchObject([
+      {
+        source: sources.everyone,
+        version: 1,
+        position: 0,
+        text: forEveryoneNote,
+      },
+    ]);
+    // Chat code gets the very same passage and Ada's team note, never her own.
+    expect(
+      chatPack.items.toSorted((a, b) => a.text.localeCompare(b.text))
+    ).toMatchObject([
+      { source: sources.teamNote, version: 1, position: 0, text: teamNote },
+      ...appPack.items,
+    ]);
+    expect(returnedOf(search?.text)).toMatchObject({
+      evidence: own.items.map(({ source, version, position, text }) => ({
+        source: `${source.producer}:${source.id}`,
+        version,
+        place: position,
+        text,
+      })),
+      memories: [{ memory, statement, said: "you" }],
+    });
     expect({
-      app: textsOf(fromApp),
       sameInRun: fromRun,
-      chat: textsOf(returnedOf(fromCode?.text)).toSorted(),
       own: own.items.map(({ text }) => text).toSorted(),
     }).toStrictEqual({
       // The note for everyone alone: never her team's, though she is in
       // it, nor her own note (GRA-1762), nor anyone else's.
-      app: [forEveryoneNote],
       sameInRun: fromApp,
-      // Her chat's code: her team's note and the note for everyone, never
-      // her own.
-      chat: [teamNote, forEveryoneNote].toSorted(),
       // Her own search, as her chat's turn recalls before her question:
       // hers too, the team's claim from the interviews, and never a
       // team's she isn't in.
