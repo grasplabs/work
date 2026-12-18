@@ -532,9 +532,15 @@ const parsedBody = (body: string): unknown => {
   }
 };
 
-/** A dated value of a team, by the team it is for. */
-interface ForTeam<T> {
+/**
+ * A dated value of a team, by the team it is for, with when it came in
+ * (ISO 8601): a record's `addedAt`, the roster's save, the kickoff's
+ * transcript. Read only to order a team's values (`cameInOrder`), never
+ * served.
+ */
+export interface ForTeam<T> {
   teamId: string;
+  at: string;
   value: T;
 }
 
@@ -583,8 +589,11 @@ export type GapRecord = Omit<
   "askedAt" | "closedAt" | "answer" | "answeredBy"
 >;
 
-/** Puts `record` where the brain reads it, as the brain's own type. */
-const collect = (held: HeldRecords, record: BrainRecord): void => {
+/**
+ * Puts `record`, added `at`, where the brain reads it, as the brain's own
+ * type.
+ */
+const collect = (held: HeldRecords, record: BrainRecord, at: string): void => {
   switch (record.type) {
     case "source": {
       const { type: _source, ...source } = record;
@@ -615,6 +624,7 @@ const collect = (held: HeldRecords, record: BrainRecord): void => {
       const { teamId, sourceId, date, people, roles } = record;
       held.teamCounts.push({
         teamId,
+        at,
         value: {
           sourceId,
           date,
@@ -626,7 +636,11 @@ const collect = (held: HeldRecords, record: BrainRecord): void => {
     }
     case "stakeholder": {
       const { teamId, sourceId, date, role } = record;
-      held.stakeholders.push({ teamId, value: { sourceId, date, role } });
+      held.stakeholders.push({
+        teamId,
+        at,
+        value: { sourceId, date, role },
+      });
       break;
     }
     case "gap": {
@@ -679,13 +693,24 @@ const byDate = <T extends { date: string }>(values: T[]): T[] =>
   values.toSorted((a, b) => a.date.localeCompare(b.date));
 
 /**
- * Puts `team`'s counts and stakeholders in date order, which is how the
- * brain reads them (the last one counts), whatever order they came in.
+ * The values of `values` for team `teamId` as the brain reads a team's
+ * (the last one counts): oldest date first, and of one day the one that
+ * came in last after the others, whichever of the records, the roster or
+ * the kickoff it came in by. Of one instant, which only one batch of
+ * records shares, in the order given: the order they were added.
  */
-export const datedInOrder = (team: Team): void => {
-  team.counts = byDate(team.counts);
-  team.stakeholders = byDate(team.stakeholders);
-};
+export const cameInOrder = <T extends { date: string }>(
+  values: readonly ForTeam<T>[],
+  teamId: string
+): T[] =>
+  values
+    .filter((each) => each.teamId === teamId)
+    .toSorted(
+      (a, b) =>
+        a.value.date.localeCompare(b.value.date) ||
+        Date.parse(a.at) - Date.parse(b.at)
+    )
+    .map(({ value }) => value);
 
 /** The steps of a drawing, as a workflow's baseline. */
 export const stepsOf = ({ steps }: WorkflowDrawing): Step[] =>
@@ -843,11 +868,12 @@ export const readBrainRecords = async (env: Env): Promise<HeldRecords> => {
       id: brainRecords.id,
       body: brainRecords.body,
       forgottenAt: brainRecords.forgottenAt,
+      addedAt: brainRecords.addedAt,
     })
     .from(brainRecords)
     .orderBy(asc(brainRecords.position));
   const forgotten = new Set<string>();
-  for (const { id, body, forgottenAt } of rows) {
+  for (const { id, body, forgottenAt, addedAt } of rows) {
     if (forgottenAt !== null) {
       forgotten.add(id);
       const removed = removedSourceOf(body, forgottenAt);
@@ -865,7 +891,7 @@ export const readBrainRecords = async (env: Env): Promise<HeldRecords> => {
       log.error("brain.record_unreadable", errorFields(error));
       continue;
     }
-    collect(held, record);
+    collect(held, record, addedAt.toISOString());
   }
   withoutForgotten(held, forgotten);
   withDrawings(held);

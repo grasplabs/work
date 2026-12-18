@@ -1256,12 +1256,17 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
       clerks(receivables, 5),
     ]);
     const mine = new Set(sources);
+    // Each source and statement by its own id as an admin reads them; who
+    // said what to a member as the piece of work tells it.
     const readAll = async () => {
-      const [read, thinking, work] = await Promise.all([
-        member.api.brain.read(),
-        member.api.brain.thinking(),
-        member.api.brain.work(candidate),
-      ]);
+      const [read, thinking, work, memberRead, memberThinking] =
+        await Promise.all([
+          admin.api.brain.read(),
+          admin.api.brain.thinking(),
+          member.api.brain.work(candidate),
+          member.api.brain.read(),
+          member.api.brain.thinking(),
+        ]);
       return {
         sources: read.sources
           .filter(({ id }) => mine.has(id))
@@ -1277,8 +1282,8 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
           .filter(({ sourceId }) => mine.has(sourceId))
           .map(({ teamId, who }) => [teamId, who]),
         by: work.sentences.map(({ by }) => by),
-        gone: [read, thinking, work].some((answer) =>
-          JSON.stringify(answer).includes(payables)
+        gone: [read, thinking, work, memberRead, memberThinking].some(
+          (answer) => JSON.stringify(answer).includes(payables)
         ),
       };
     };
@@ -1410,7 +1415,6 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
 
   it("reads a kickoff team joined to a team record of its name by every value an admin added in the order they were added, whichever of the two each names", async () => {
     const admin = await signedInApi(idp, "admin");
-    const member = await signedInApi(idp, "user");
     const tag = unique();
     // Names no other test's team records take: the records stay.
     const legal = `Legal ${tag}`;
@@ -1426,7 +1430,8 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
       `${kickoffTranscript}
 Anna (CEO): ${legal}, ${tax} and ${audit} each keep their own clerks.`
     );
-    const { teams: kickoff } = await member.api.brain.read();
+    // The records as they stand, each by its own id: as an admin reads them.
+    const { teams: kickoff } = await admin.api.brain.read();
     const kickoffOf = (name: string): string =>
       kickoff.find((team) => team.name === name)?.id ?? "";
     const source = `src-${tag}`;
@@ -1495,7 +1500,7 @@ Anna (CEO): ${legal}, ${tax} and ${audit} each keep their own clerks.`
       clerks(kickoffOf(audit), 9, yesterday),
     ]);
 
-    const read = await member.api.brain.read();
+    const read = await admin.api.brain.read();
     // The file's other tests share the database and read every team: the
     // team records go again.
     await env.DB.prepare("DELETE FROM brain_records WHERE body LIKE ?")
@@ -1525,6 +1530,149 @@ Anna (CEO): ${legal}, ${tax} and ${audit} each keep their own clerks.`
       },
       { teams: [true], clerks: [5, 4], lead: "Tax lead", who: undefined },
       { teams: [true], clerks: [9, 4], lead: undefined, who: undefined },
+    ]);
+  });
+
+  it("reads a team's count from the roster and an admin's records by when each came in, of one day too, so a count the roster replaced never names a role", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const tag = unique();
+    // Names no other test's teams take. The kickoff names Legal alone.
+    const legal = `Legal ${tag}`;
+    const tax = `Tax ${tag}`;
+    await bringInKickoff(
+      {},
+      {
+        ...kickoffReading,
+        teams: [{ name: legal, does: "Contracts", people: 0 }],
+      },
+      `${kickoffTranscript}
+Anna (CEO): ${legal} keeps its own clerks.`
+    );
+    const teamOf = async (name: string): Promise<string> => {
+      const { teams } = await admin.api.brain.read();
+      return teams.find((team) => team.name === name)?.id ?? "";
+    };
+    const kickoffLegal = await teamOf(legal);
+    const candidate = `cand-${tag}`;
+    const list = `src-${tag}`;
+    const clerks = (teamId: string, people: number): BrainRecordInput => ({
+      type: "teamCount",
+      id: `count-${unique()}`,
+      teamId,
+      sourceId: list,
+      date: today(),
+      people: 12,
+      roles: [{ name: "Clerk", people }],
+    });
+    /** Five clerks of `teamId` telling `candidate`: it is heard. */
+    const told = (teamId: string, name: string): BrainRecordInput[] =>
+      Array.from({ length: 5 }, (_, index): BrainRecordInput[] => [
+        {
+          type: "source",
+          id: `src-${tag}-${name}-${index}`,
+          kind: "interview",
+          title: `${name} clerk interview ${index}`,
+          date: today(),
+          who: "Clerk",
+          teamIds: [teamId],
+        },
+        {
+          type: "statement",
+          id: `st-${tag}-${name}-${index}`,
+          kind: "blocker",
+          text: `${name} clerk ${index} waits for a signature.`,
+          sourceId: `src-${tag}-${name}-${index}`,
+          teamIds: [teamId],
+          toolIds: [],
+          candidateId: candidate,
+        },
+      ]).flat();
+    // Five clerks in the kickoff's Legal, as an admin counted them.
+    await admin.api.brain.addRecords([
+      {
+        type: "source",
+        id: list,
+        kind: "import",
+        title: "Clerk counts",
+        date: today(),
+        teamIds: [],
+      },
+      { type: "candidate", id: candidate, name: `Signing ${tag}` },
+      clerks(kickoffLegal, 5),
+      ...told(kickoffLegal, "legal"),
+    ]);
+    // Later that day the admin confirms the roster: four clerks in Legal,
+    // which the kickoff's Legal joins, and four in Tax.
+    const fourClerks = (team: "legal" | "tax") =>
+      Array.from({ length: 4 }, (_, index) => ({
+        id: `${team}-${tag}-${index}`,
+        name: `Clerk ${index}`,
+        team: `${team}-${tag}`,
+        title: "Clerk",
+      }));
+    await admin.api.onboarding.confirmRoster(
+      await teamsMade({
+        teams: [
+          { id: `legal-${tag}`, name: legal, lead: null },
+          { id: `tax-${tag}`, name: tax, lead: null },
+        ],
+        people: [...fourClerks("legal"), ...fourClerks("tax")],
+      })
+    );
+    // Later still, an admin counts five clerks in Tax.
+    const rosterTax = await teamOf(tax);
+    await admin.api.brain.addRecords([
+      clerks(rosterTax, 5),
+      ...told(rosterTax, "tax"),
+    ]);
+
+    const [read, work] = await Promise.all([
+      admin.api.brain.read(),
+      member.api.brain.work(candidate),
+    ]);
+    // The file's other tests share the database and read every team.
+    await env.DB.prepare("DELETE FROM brain_records WHERE body LIKE ?")
+      .bind(`%${tag}%`)
+      .run();
+    const of = (name: string, key: string) => {
+      const teams = read.teams.filter((team) => team.name === name);
+      return {
+        teams: teams.map(({ id }) => id.startsWith("onb-kt-")),
+        clerks: teams.flatMap(({ counts }) =>
+          counts.flatMap(
+            ({ roles }) => roles?.map(({ people }) => people) ?? []
+          )
+        ),
+        who: read.sources
+          .filter(({ id }) => id.startsWith(`src-${tag}-${key}-`))
+          .map((source) => source.who ?? null),
+        by: [
+          ...new Set(
+            work.sentences
+              .filter(({ by }) => by?.team === name)
+              .map(({ by }) => JSON.stringify(by))
+          ),
+        ],
+      };
+    };
+
+    expect([of(legal, "legal"), of(tax, "tax")]).toStrictEqual([
+      // The roster's four came in after the admin's five: naming a clerk
+      // would point at one of four.
+      {
+        teams: [false],
+        clerks: [5, 4],
+        who: Array.from({ length: 5 }, () => null),
+        by: [JSON.stringify({ team: legal, role: null })],
+      },
+      // The admin's five came in after the roster's four.
+      {
+        teams: [false],
+        clerks: [4, 5],
+        who: Array.from({ length: 5 }, () => "Clerk"),
+        by: [JSON.stringify({ team: tax, role: "Clerk" })],
+      },
     ]);
   });
 

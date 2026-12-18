@@ -53,11 +53,11 @@ import {
 } from "./brain-gaps.ts";
 import {
   addBrainRecords,
-  datedInOrder,
+  cameInOrder,
   readBrainRecords,
   stepsOf,
 } from "./brain-records.ts";
-import type { HeldRecords, OnboardingHeld } from "./brain-records.ts";
+import type { ForTeam, HeldRecords, OnboardingHeld } from "./brain-records.ts";
 import { takesBrainSync } from "./brain-sync.ts";
 import { saveTeamGroups, teamGroupsOf } from "./brain-team-groups.ts";
 import { askMorePeople, workKnowledge } from "./brain-work.ts";
@@ -798,48 +798,64 @@ const kickoffJoins = (
 
 /**
  * The onboarding's teams (the roster's, and the kickoff's) and the
- * records' own, each with the values the records added for it, in the
- * order they were added, whichever id of a joined team each names
- * (`withSuccessors` read them as its successor). A kickoff team that
- * joins another (`joins`) is that team, with the size the sponsor gave
- * before the others of its day, so a newer source's count counts; one no
- * other team is named as stays a team of its own, after the roster's. A
- * value for a team the person can't see is left out.
+ * records' own, each with its values as they came in (`cameInOrder`): the
+ * records' when each was added, whichever id of a joined team it names
+ * (`withSuccessors` read them as its successor), the roster's when it was
+ * saved (`cameIn.roster`, or confirmed, as a member reads it) and the
+ * kickoff's when its transcript came in (`cameIn.kickoff`). So a count
+ * the roster replaced later that day never counts, nor one the roster
+ * gave before an admin's newer one. A kickoff team that joins another
+ * (`joins`) is that team; one no other team is named as stays a team of
+ * its own, after the roster's. A value for a team the person can't see is
+ * left out.
  */
 const teamsOf = (
-  roster: Team[],
-  kickoff: Team[],
+  roster: readonly Team[],
+  kickoff: readonly Team[],
   joins: ReadonlyMap<string, string>,
-  records: HeldRecords
+  records: HeldRecords,
+  cameIn: { roster: string; kickoff: string }
 ): Team[] => {
+  const onboarding = [
+    ...roster.map((team) => ({ team, at: cameIn.roster })),
+    ...kickoff.map((team) => ({ team, at: cameIn.kickoff })),
+  ];
+  const ofOnboarding = <T>(
+    valuesOf: (team: Team) => readonly T[]
+  ): ForTeam<T>[] =>
+    onboarding.flatMap(({ team, at }) =>
+      valuesOf(team).map((value) => ({
+        teamId: joins.get(team.id) ?? team.id,
+        at,
+        value,
+      }))
+    );
+  // The records' first. A record and the roster or the kickoff never
+  // come in by one request, so they share an instant only when two clocks
+  // tie, which says nothing of which came last: the onboarding's counts
+  // then. The kickoff's count names no role, nor does the roster's as a
+  // member reads it.
+  const counts = [
+    ...records.teamCounts,
+    ...ofOnboarding((team) => team.counts),
+  ];
+  const stakeholders = [
+    ...records.stakeholders,
+    ...ofOnboarding((team) => team.stakeholders),
+  ];
+  const joined = new Set(joins.values());
   // A team record never takes an onboarding team's id (`team-<id>`, an
   // `onb-` one): `brain.addRecords` refuses both.
-  const byId = new Map(
-    [...roster, ...kickoff, ...records.teams].map((team) => [team.id, team])
-  );
-  for (const team of kickoff) {
-    const into = byId.get(joins.get(team.id) ?? "");
-    if (into !== undefined) {
-      into.sourceId = kickoffSourceId;
-      into.counts = [...team.counts, ...into.counts];
-      into.stakeholders = [...team.stakeholders, ...into.stakeholders];
-    }
-  }
-  for (const { teamId, value } of records.teamCounts) {
-    byId.get(teamId)?.counts.push(value);
-  }
-  for (const { teamId, value } of records.stakeholders) {
-    byId.get(teamId)?.stakeholders.push(value);
-  }
-  const teams = [
+  return [
     ...roster,
     ...kickoff.filter(({ id }) => !joins.has(id)),
     ...records.teams,
-  ];
-  for (const team of teams) {
-    datedInOrder(team);
-  }
-  return teams;
+  ].map((team) => ({
+    ...team,
+    ...(joined.has(team.id) ? { sourceId: kickoffSourceId } : {}),
+    counts: cameInOrder(counts, team.id),
+    stakeholders: cameInOrder(stakeholders, team.id),
+  }));
 };
 
 /**
@@ -1151,7 +1167,10 @@ const readBrainCore = async (
     facts,
     kickoff,
     records: withoutGoneKickoffTeams(records, kickoffTeams),
-    teams: teamsOf(roster, kickoffTeams, joins, records),
+    teams: teamsOf(roster, kickoffTeams, joins, records, {
+      roster: (facts === null ? companyTeams?.at : facts.rosterSavedAt) ?? "",
+      kickoff: kickoff?.at ?? "",
+    }),
     opinions: opinionsSource(opinions),
   };
 };
