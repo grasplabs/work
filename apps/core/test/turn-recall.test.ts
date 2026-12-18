@@ -1,4 +1,8 @@
-import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
+import {
+  brainOf,
+  personalBrainOf,
+  recallLimit,
+} from "@grasp-os/brain-next/contract";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
@@ -3222,6 +3226,93 @@ describe("memories a recall handed over, read again", setUpTime, () => {
       sent: [false, false],
       withheld: true,
     });
+  });
+
+  it("keeps a private correction of a namesake outside the shared ranking contested after a weak team hit falls back to the company search", async () => {
+    const person = await signedInWithRole(idp, "user");
+    const { readers, group } = await teamOf(person.userId);
+    const alias = word();
+    const old = word();
+    const source = await added(old, readers);
+    const namesakes = Array.from({ length: recallLimit + 1 }, (_, index) => ({
+      key: `c${index}`,
+      kind: "customer" as const,
+      names: [alias],
+    }));
+    const { entities } = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group },
+      entities: namesakes,
+      memories: namesakes.map(({ key }) => ({
+        about: key,
+        type: "fact",
+        statement: old,
+        speaker: { kind: "system" },
+        basis: {
+          kind: "source",
+          source: `${source.producer}:${source.id}`,
+          version: 1,
+          quote: old,
+        },
+      })),
+    });
+    // The old quote is gone. Its readable history still names each one.
+    await addSource(env, {
+      source,
+      change: crypto.randomUUID(),
+      text: word(),
+      readers,
+    });
+    const [corrected = "", ...others] = Object.values(entities);
+    const status = word();
+    const wrong = await companyStatus(word(), status, {
+      entity: corrected,
+      person: person.userId,
+      group,
+    });
+    const right = word();
+    await correctAs(env, person.userId, {
+      wrong,
+      right,
+      change: crypto.randomUUID(),
+    });
+    // Newer company facts on every other namesake fill the shared ranking.
+    await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      reader: { person: person.userId, groups: ["company", group] },
+      entities: others.map((id, index) => ({
+        key: `o${index}`,
+        kind: "customer",
+        id,
+        names: [word()],
+      })),
+      memories: others.map((_, index) => ({
+        about: `o${index}`,
+        type: "fact",
+        statement: word(),
+        speaker: { kind: "system" },
+        basis: { kind: "writer", writer: "crm" },
+      })),
+    });
+    // A weak team hit triggers a company search, where the alias is unknown.
+    const topic = word();
+    await remembered(group, `Notes on ${topic}`);
+    const { handed } = await recalledMemoryOf(
+      person.userId,
+      `${alias} ${topic}`,
+      []
+    );
+    expect(handed.memories.map(({ statement }) => statement)).toStrictEqual([
+      right,
+      status,
+    ]);
+    expect(handed.contested).toStrictEqual([
+      {
+        attribute: "status",
+        memories: handed.memories.map(({ memory }) => memory),
+      },
+    ]);
   });
 
   it("withholds a corrected status after undoing the save that linked it to the shared customer", async () => {

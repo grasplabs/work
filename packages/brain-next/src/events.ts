@@ -1,5 +1,6 @@
 import { eventsKeptMs } from "./contract.ts";
 import type { NewEvent } from "./contract.ts";
+import { jsonSlices, sqliteStringMaxBytes } from "./sql-lists.ts";
 
 // Events: what happened, as small records, used only to find routines.
 // Each names a team, a kind of step, the item it was on (by a hash) and
@@ -38,13 +39,6 @@ import type { NewEvent } from "./contract.ts";
 //   it is kept is kept as of then, so none outlives the window.
 
 /**
- * The most bytes a string bound to one of Durable Object SQLite's
- * statements may hold: 2 MB, its limit on a string, BLOB or row
- * (developers.cloudflare.com/durable-objects/platform/limits/).
- */
-const sqliteStringMaxBytes = 2_000_000;
-
-/**
  * Most tags one statement binds as a JSON list: each is 64 hex digits, and
  * 67 bytes in the list with its quotes and comma, so this many stay well
  * inside `sqliteStringMaxBytes`. A longer list is written a slice at a
@@ -53,13 +47,8 @@ const sqliteStringMaxBytes = 2_000_000;
 export const tagsPerStatement = Math.floor(sqliteStringMaxBytes / 128);
 
 /** `tags` in slices of `tagsPerStatement`, each as one JSON list. */
-export const tagSlices = (tags: readonly string[]): string[] => {
-  const slices: string[] = [];
-  for (let start = 0; start < tags.length; start += tagsPerStatement) {
-    slices.push(JSON.stringify(tags.slice(start, start + tagsPerStatement)));
-  }
-  return slices;
-};
+export const tagSlices = (tags: readonly string[]): string[] =>
+  jsonSlices(tags, tagsPerStatement);
 
 /** An hour, in milliseconds: what an event's time is kept to. */
 const hourMs = 60 * 60 * 1000;

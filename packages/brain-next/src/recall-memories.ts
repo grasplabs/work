@@ -23,9 +23,10 @@ import {
   visibleSql,
 } from "./memories.ts";
 import type { CandidateRow, MemoryRow, UsedAt } from "./memories.ts";
-import { byFreshness } from "./order.ts";
+import { byBytes, byFreshness } from "./order.ts";
 import { readableSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
+import { jsonSlices, sqliteStringMaxBytes } from "./sql-lists.ts";
 
 // Memories in recall (GRA-1742): what recall.ts `find` adds to the
 // passages. Two ways, a few statements each, all synchronous, so a recall
@@ -146,11 +147,11 @@ const namedBy = (question: string): Named => {
 
 /**
  * `?1` the question's forms (JSON, `Named.forms`), `?4` the moment, `?5`
- * its identifiers (JSON, each `[type, folded]`), `?6` shared ids and
- * `?7` their reference prefix. Find the entities a readable memory,
- * learned and not retired by then (memories.ts
+ * its identifiers (JSON, each `[type, folded]`): the entities a memory the
+ * reader may read, learned and not retired by then (memories.ts
  * `retiredSql`: a forgotten memory names nothing, as for a find), gives a
- * name the question holds as whole words, or one of its identifiers.
+ * name the question holds as whole words, or one of its identifiers, each
+ * with the least such memory as its witness.
  *
  * A name the question holds is a run of one form's words, so each run is
  * sought in the index of names (`entity_names_folded_idx`) by equality:
@@ -189,30 +190,53 @@ runs (form, next, run) AS (
 ),
 sought AS MATERIALIZED (SELECT DISTINCT run FROM runs),
 held AS MATERIALIZED (
-  SELECT entity_names.entity AS entity, entity_names.memory AS memory, NULL AS linked
+  SELECT entity_names.entity AS entity, entity_names.memory AS memory
   FROM sought CROSS JOIN entity_names
     ON entity_names.type = 'name' AND entity_names.folded = sought.run
   UNION ALL
-  SELECT entity_names.entity, entity_names.memory, NULL
+  SELECT entity_names.entity, entity_names.memory
   FROM json_each(?5) AS identifier
   CROSS JOIN entity_names
     ON entity_names.type = identifier.value ->> 0
     AND entity_names.folded = identifier.value ->> 1
-  UNION ALL
-  SELECT entity_names.entity, entity_names.memory, shared.value
-  FROM json_each(?6) AS shared
-  CROSS JOIN entity_names
-    ON entity_names.type = 'ref' AND entity_names.folded = ?7 || shared.value
 )
-SELECT held.entity AS entity, subject.id AS id, min(held.linked) AS linked,
-  coalesce(min(m.id) FILTER (WHERE held.linked IS NOT NULL), min(m.id)) AS memory
+SELECT held.entity AS entity, subject.id AS id, NULL AS linked,
+  min(m.id) AS memory
 FROM held
 CROSS JOIN entities AS subject ON subject.row = held.entity
 CROSS JOIN memories AS m ON m.row = held.memory
 WHERE m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
   AND ${visibleSql("m")}
-GROUP BY held.entity
-ORDER BY min(held.linked) IS NULL, subject.id`;
+GROUP BY held.entity`;
+
+/**
+ * `?1` shared entity ids (JSON, at most `linkedPerStatement`), `?4` the
+ * moment, `?5` their reference prefix: the entities a memory the reader
+ * may read, learned and not retired by then, gives the reference of one
+ * of those ids, each with the least such id and memory. One seek of
+ * `entity_names` an id.
+ */
+const linkedSql = `
+WITH ${readableSql}
+SELECT entity_names.entity AS entity, subject.id AS id,
+  min(shared.value) AS linked, min(m.id) AS memory
+FROM json_each(?1) AS shared
+CROSS JOIN entity_names
+  ON entity_names.type = 'ref' AND entity_names.folded = ?5 || shared.value
+CROSS JOIN entities AS subject ON subject.row = entity_names.entity
+CROSS JOIN memories AS m ON m.row = entity_names.memory
+WHERE m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
+  AND ${visibleSql("m")}
+GROUP BY entity_names.entity`;
+
+/**
+ * Most shared ids `linkedSql` binds at once: each is a UUID, 39 bytes in
+ * the list with its quotes and comma, so a slice stays well inside
+ * `sqliteStringMaxBytes`. The shared store sends every subject it found
+ * named, however many: they are read a slice at a time, in the same
+ * synchronous read, so a long list is never refused and never cut.
+ */
+const linkedPerStatement = Math.floor(sqliteStringMaxBytes / 64);
 
 /**
  * Whether the relation `m` is one the reader may read, current as of
@@ -389,7 +413,14 @@ interface NamedSubject extends Record<string, SqlStorageValue> {
   memory: string;
 }
 
-/** Resolve names before ranking. A relation can supply either end's name. */
+/** The lesser of two ids, as SQLite's `min` orders text. */
+const least = (a: string, b: string): string => (byBytes(a, b) <= 0 ? a : b);
+
+/**
+ * Resolve names before ranking, one row an entity: named by the question
+ * or linked to a shared subject. A linked one keeps its least link and,
+ * as witness, the least memory that links it. Linked first, then by id.
+ */
 const namedSubjects = (
   sql: SqlStorage,
   question: string,
@@ -398,18 +429,46 @@ const namedSubjects = (
   links: Exclude<RecallRequest["links"], "shared">
 ): NamedSubject[] => {
   const asked = namedBy(question);
-  return sql
-    .exec<NamedSubject>(
-      namedSql,
-      JSON.stringify(asked.forms),
+  const subjects = new Map<number, NamedSubject>();
+  for (const subject of sql.exec<NamedSubject>(
+    namedSql,
+    JSON.stringify(asked.forms),
+    reader.person,
+    JSON.stringify(reader.groups),
+    at,
+    JSON.stringify(asked.identifiers)
+  )) {
+    subjects.set(subject.entity, subject);
+  }
+  const shared = links ? [...new Set([...links.ranked, ...links.others])] : [];
+  for (const slice of jsonSlices(shared, linkedPerStatement)) {
+    for (const subject of sql.exec<NamedSubject & { linked: string }>(
+      linkedSql,
+      slice,
       reader.person,
       JSON.stringify(reader.groups),
       at,
-      JSON.stringify(asked.identifiers),
-      links ? JSON.stringify([...links.ranked, ...links.others]) : "[]",
       links?.prefix ?? ""
-    )
-    .toArray();
+    )) {
+      // A link's witness replaces a name's: the subject is linked.
+      const held = subjects.get(subject.entity);
+      subjects.set(
+        subject.entity,
+        held === undefined || held.linked === null
+          ? subject
+          : {
+              ...held,
+              linked: least(held.linked, subject.linked),
+              memory: least(held.memory, subject.memory),
+            }
+      );
+    }
+  }
+  return [...subjects.values()].toSorted(
+    (a, b) =>
+      Number(a.linked === null) - Number(b.linked === null) ||
+      byBytes(a.id, b.id)
+  );
 };
 
 /** A personal search also needs the evidence for its bounded set of links. */
