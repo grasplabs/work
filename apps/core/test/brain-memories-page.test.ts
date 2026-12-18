@@ -23,7 +23,13 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/auth.ts";
 import { correctFor } from "../src/brain-memories.ts";
-import { addSource, correctAs, rememberAs } from "../src/brain-next.ts";
+import {
+  addSource,
+  correctAs,
+  recallOwnedAs,
+  recalledTokens,
+  rememberAs,
+} from "../src/brain-next.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
@@ -1273,6 +1279,152 @@ describe("the Brain's memories, as a person reads them", () => {
     );
   });
 
+  // A private correction must neither change a teammate's pack nor reveal
+  // a former name after the source that supplied it becomes unreadable.
+  it.each(["search", "automatic"] as const)(
+    "recalls a private correction with its shared subject in %s, for its writer alone",
+    async (mode) => {
+      const [anna, ben] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const sales = await teamOf(anna.userId, ben.userId);
+      const { cited } = await sourceOf(sales, "Renewing");
+      const added = await remember(
+        sales,
+        { kind: "customer", names: ["Acme", "Café del Sol"] },
+        [statusFrom(cited, "Renewing")]
+      );
+      const wrong = {
+        store: "shared" as const,
+        entity: added.entities.c ?? "",
+        memory: added.memories[0] ?? "",
+      };
+      const recall = async (
+        person: string,
+        question: string,
+        tokens = 1800,
+        personal = true
+      ) =>
+        await recallOwnedAs(
+          env,
+          person,
+          { question, personal, budget: { tokens } },
+          mode
+        );
+      const before = await recall(ben.userId, "Acme");
+      const saved = await anna.api.brainMemories.correct({
+        wrong,
+        right: "Churned",
+        change: crypto.randomUUID(),
+      });
+      if (saved === null) {
+        throw new Error("Saved no correction");
+      }
+      const result = await recall(anna.userId, "Acme");
+      expect(result).toMatchObject({
+        fromOwn: true,
+        pack: {
+          memories: [
+            {
+              store: "own",
+              memory: saved.memory,
+              about: saved.entity,
+              statement: "Churned",
+              confirmed: true,
+              said: "you",
+              contested: true,
+            },
+            {
+              store: "shared",
+              memory: wrong.memory,
+              about: wrong.entity,
+              contested: true,
+            },
+          ],
+          contested: [
+            {
+              about: wrong.entity,
+              attribute: "status",
+              memories: [saved.memory, wrong.memory],
+            },
+          ],
+        },
+      });
+      const questions = [
+        "What is Acme’s status?",
+        "Acme's status",
+        "¿Cómo está Cafe del Sol?",
+        "Acme Churned",
+      ];
+      const answers = await Promise.all(
+        questions.map(async (question) => await recall(anna.userId, question))
+      );
+      for (const answer of answers) {
+        expect(answer.pack.contested).toStrictEqual(result.pack.contested);
+      }
+      await expect(recall(ben.userId, "Acme")).resolves.toStrictEqual(before);
+      await expect(
+        recall(anna.userId, "Acme", 1800, false)
+      ).resolves.toStrictEqual(before);
+      // Enough for the shared statement alone. Leaving out the whole
+      // disagreement still changed the answer for this person.
+      const tokens = recalledTokens({
+        ...before.pack,
+        memories: before.pack.memories.map((memory) => ({
+          ...memory,
+          quote: null,
+          context: null,
+        })),
+      });
+      const tight = await recall(anna.userId, "Acme", tokens);
+      expect(tight).toMatchObject({
+        fromOwn: true,
+        pack: { memories: [], contested: [], truncated: true },
+      });
+      expect(recalledTokens(tight.pack)).toBeLessThanOrEqual(tokens);
+    }
+  );
+
+  it("keeps matching values and independent requirements out of disputes", async () => {
+    const anna = await signedInApi(idp, "user");
+    const sales = await teamOf(anna.userId);
+    const { cited } = await sourceOf(sales, "Renewing. Needs ISO.");
+    const added = await remember(
+      sales,
+      { kind: "customer", names: ["Initech"] },
+      [
+        statusFrom(cited, "Renewing"),
+        {
+          ...statusFrom(cited, "ISO"),
+          attribute: "requirement",
+          statement: "Needs ISO",
+        },
+      ]
+    );
+    const entity = added.entities.c ?? "";
+    const correct = async (memory: string, right: string) =>
+      await anna.api.brainMemories.correct({
+        wrong: { store: "shared", entity, memory },
+        right,
+        change: crypto.randomUUID(),
+      });
+    await correct(added.memories[0] ?? "", "renewing");
+    await correct(added.memories[1] ?? "", "SOC 2");
+    const { pack } = await recallOwnedAs(env, anna.userId, {
+      question: "Initech",
+      personal: true,
+      only: "memories",
+      budget: { tokens: 1800 },
+    });
+    expect(pack.contested).toStrictEqual([]);
+    expect(
+      unordered(pack.memories.map(({ statement }) => statement))
+    ).toStrictEqual(
+      unordered(["The customer is Renewing", "renewing", "Needs ISO", "SOC 2"])
+    );
+  });
+
   it("keeps every correction of one shared entity on one entity of the person's own, the last one current", async () => {
     const anna = await signedInApi(idp, "user");
     const sales = await teamOf(anna.userId);
@@ -1445,6 +1597,16 @@ describe("the Brain's memories, as a person reads them", () => {
         standsFor: read?.standsFor,
       };
     };
+    const recalled = async (question: string) => {
+      const { pack } = await recallOwnedAs(env, anna.userId, {
+        question,
+        personal: true,
+        only: "memories",
+        budget: { tokens: 1800 },
+      });
+      return pack.memories.map(({ statement }) => statement);
+    };
+    await expect(recalled("Old Name")).resolves.toContain("Rotterdam");
     const before = await nameOf();
     // The source that gave the earliest name is narrowed away from her.
     const narrow = async (id: string, text: string) =>
@@ -1456,6 +1618,8 @@ describe("the Brain's memories, as a person reads them", () => {
       });
     await narrow(old.id, "Old, for others");
     const narrowed = await nameOf();
+    await expect(recalled("Old Name")).resolves.toStrictEqual([]);
+    await expect(recalled("New Name")).resolves.toContain("Rotterdam");
     const retried = await anna.api.brainMemories.correct({
       wrong,
       right: "Rotterdam",
@@ -1464,6 +1628,8 @@ describe("the Brain's memories, as a person reads them", () => {
     // And the last one: she may no longer read the shared entity at all.
     await narrow(fresh.id, "New, for others");
     const gone = await nameOf();
+    const byName = await recalled("New Name");
+    const byValue = await recalled("Rotterdam");
     const held = await personalBrainOf(
       inJurisdiction(env, env.BRAIN_STORE),
       anna.userId
@@ -1473,12 +1639,16 @@ describe("the Brain's memories, as a person reads them", () => {
       narrowed,
       retried,
       gone,
+      byName,
+      byValue,
       held: held.names,
     }).toStrictEqual({
       before: { name: "Old Name", unreadable: false, standsFor: entity },
       narrowed: { name: "New Name", unreadable: false, standsFor: entity },
       retried: saved,
       gone: { name: null, unreadable: true, standsFor: undefined },
+      byName: [],
+      byValue: ["Rotterdam"],
       held: [{ type: "ref", value: `grasp:shared-entity:${entity}` }],
     });
   });

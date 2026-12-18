@@ -515,7 +515,7 @@ const byMeaning = (
  */
 export const find = (
   sql: SqlStorage,
-  { question, reader, asOf, meaning, used, only }: RecallRequest,
+  { question, reader, asOf, meaning, used, only, links }: RecallRequest,
   way: WayRunner,
   withheld?: ReadonlySet<string>
 ): Finding => {
@@ -574,6 +574,7 @@ export const find = (
           reader,
           at: memoriesAt,
           used: usedAt,
+          links,
           words: memoryWords,
           withPassages,
         },

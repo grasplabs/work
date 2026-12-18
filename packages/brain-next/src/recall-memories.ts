@@ -1,5 +1,10 @@
 import { recallLimit } from "./contract.ts";
-import type { Finding, FoundMemory, Reader } from "./contract.ts";
+import type {
+  Finding,
+  FoundMemory,
+  Reader,
+  RecallRequest,
+} from "./contract.ts";
 import { foldIdentifier, foldName } from "./entities.ts";
 import {
   endedAtSql,
@@ -70,11 +75,15 @@ const edges = /^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu;
 /** Runs of white space. */
 const spaces = /\s+/u;
 
+/** A possessive ending on a name, as in "Acme’s status". */
+const possessive = /['’]s$/iu;
+
 /** What the question may name an entity by (`namedBy`). */
 interface Named {
   /**
    * The question's words as names are folded, in order: as written, and,
    * when it differs, without the punctuation at either end of each word.
+   * A final possessive also counts as punctuation for name matching.
    * A name the question holds is a run of one form's words.
    */
   forms: string[][];
@@ -107,7 +116,11 @@ const namedBy = (question: string): Named => {
     }
   }
   const forms = new Map<string, string[]>();
-  for (const form of [words, bareWords]) {
+  const variants = [words, bareWords];
+  if (bareWords.some((word) => possessive.test(word))) {
+    variants.push(bareWords.map((word) => word.replace(possessive, "")));
+  }
+  for (const form of variants) {
     const folded = foldName(form.join(" "));
     forms.set(
       folded,
@@ -122,8 +135,8 @@ const namedBy = (question: string): Named => {
 
 /**
  * `?1` the question's forms (JSON, `Named.forms`), `?4` the moment, `?5`
- * its identifiers (JSON, each `[type, folded]`): the entities a memory the
- * reader may read, learned and not retired by then (memories.ts
+ * its identifiers (JSON, each `[type, folded, linked entity?]`): the
+ * entities a memory the reader may read, learned and not retired by then (memories.ts
  * `retiredSql`: a forgotten memory names nothing, as for a find), gives a
  * name the question holds as whole words, or one of its identifiers.
  *
@@ -164,21 +177,22 @@ runs (form, next, run) AS (
 ),
 sought AS MATERIALIZED (SELECT DISTINCT run FROM runs),
 held AS MATERIALIZED (
-  SELECT entity_names.entity AS entity, entity_names.memory AS memory
+  SELECT entity_names.entity AS entity, entity_names.memory AS memory, NULL AS linked
   FROM sought CROSS JOIN entity_names
     ON entity_names.type = 'name' AND entity_names.folded = sought.run
   UNION ALL
-  SELECT entity_names.entity, entity_names.memory
+  SELECT entity_names.entity, entity_names.memory, identifier.value ->> 2
   FROM json_each(?5) AS identifier
   CROSS JOIN entity_names
     ON entity_names.type = identifier.value ->> 0
     AND entity_names.folded = identifier.value ->> 1
 )
-SELECT DISTINCT held.entity AS entity
+SELECT held.entity AS entity, min(held.linked) AS linked
 FROM held
 CROSS JOIN memories AS m ON m.row = held.memory
 WHERE m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
-  AND ${visibleSql("m")}`;
+  AND ${visibleSql("m")}
+GROUP BY held.entity`;
 
 /**
  * Whether the relation `m` is one the reader may read, current as of
@@ -356,17 +370,25 @@ const byEntities = (
   question: string,
   reader: Reader,
   at: number,
-  used: UsedAt
+  used: UsedAt,
+  links: RecallRequest["links"]
 ): Reached[] => {
   const asked = namedBy(question);
   const named = sql
-    .exec<{ entity: number }>(
+    .exec<{ entity: number; linked: string | null }>(
       namedSql,
       JSON.stringify(asked.forms),
       reader.person,
       JSON.stringify(reader.groups),
       at,
-      JSON.stringify(asked.identifiers)
+      JSON.stringify([
+        ...asked.identifiers,
+        ...(links ?? []).map(({ identifier, entity }) => [
+          identifier.type,
+          foldIdentifier(identifier),
+          entity,
+        ]),
+      ])
     )
     .toArray();
   if (named.length === 0) {
@@ -379,6 +401,7 @@ const byEntities = (
   // chosen read whole by a second (memories.ts `chosenMemories`), in the
   // same synchronous step: no await between them, so both read one
   // snapshot, and the second judges them again all the same.
+  const subjects = new Map(named.map(({ entity, linked }) => [entity, linked]));
   const found: Reached[] = [];
   const reached = new Set<number>();
   const before: number[] = [];
@@ -410,9 +433,13 @@ const byEntities = (
       .slice(0, recallLimit - found.length)
       .map(({ row }) => row);
     found.push(
-      ...chosenMemories(sql, chosen, reader, at).map((row) =>
-        foundOf(row, used, { step })
-      )
+      ...chosenMemories(sql, chosen, reader, at).map((row) => {
+        const memory = foundOf(row, used, { step });
+        const subject = subjects.get(row.entity_row);
+        return typeof subject === "string" && row.one_value === 1
+          ? { ...memory, linkedAbout: subject }
+          : memory;
+      })
     );
     if (found.length >= recallLimit || whole.length === 0) {
       return found;
@@ -572,6 +599,7 @@ export const findMemories = (
     at,
     used,
     words,
+    links,
     withPassages,
   }: {
     question: string;
@@ -579,6 +607,7 @@ export const findMemories = (
     at: number;
     used: UsedAt;
     words: Reached[];
+    links: RecallRequest["links"];
     withPassages: boolean;
   },
   way: WayRunner
@@ -586,7 +615,9 @@ export const findMemories = (
   const entities =
     question.trim() === ""
       ? []
-      : way("entities", () => byEntities(sql, question, reader, at, used));
+      : way("entities", () =>
+          byEntities(sql, question, reader, at, used, links)
+        );
   const rivals = rivalsOf(sql, [...words, ...entities], reader, at, used);
   if (!withPassages) {
     return { words, entities, rivals };

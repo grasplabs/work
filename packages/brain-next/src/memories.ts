@@ -357,6 +357,7 @@ const confirmationSql = `(
 export interface MemoryRow extends Record<string, SqlStorageValue> {
   row: number;
   entity_row: number;
+  one_value: number;
   id: string;
   about: string;
   attribute: string | null;
@@ -448,7 +449,7 @@ judged AS MATERIALIZED (
 )`;
   const select = `
 SELECT m.row AS row, about.row AS entity_row, m.id AS id, about.id AS about,
-  m.attribute AS attribute, object.id AS object, m.value AS value,
+  m.attribute AS attribute, m.one_value AS one_value, object.id AS object, m.value AS value,
   m.value_key AS value_key, m.lineage AS lineage, m.type AS type,
   m.statement AS statement, m.quote AS quote, m.source AS source,
   m.version AS version, m.writer AS writer, m.speaker AS speaker,

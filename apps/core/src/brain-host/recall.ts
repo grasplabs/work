@@ -25,7 +25,7 @@ import { workspace } from "../durable-objects.ts";
 import { questionVectorMs, questionVectorOf } from "../embedder.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { readableIn, readableMemoriesIn, versionKeyOf } from "./access.ts";
-import { profileFor } from "./memories.ts";
+import { profileFor, sharedEntityRefOf } from "./memories.ts";
 import { memberGroupsOf, personReaderFor, readerFor } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import { memoryKeyOf, questionSchema, saidOf } from "./recall-contract.ts";
@@ -152,27 +152,6 @@ const recallRequestAs = async (
 type Findings =
   | readonly [shared: Finding]
   | readonly [shared: Finding, own: Finding];
-
-/**
- * What every store `request`'s reader may read from finds for it: the shared
- * store, and their own when the reader names them (`ownBrainOf`), the
- * shared store first, as ties go to the store given first. With `used`,
- * each store is given the reader's use of its own memories (`usedOf`).
- */
-const findingsOf = async (
-  env: BrainEnv,
-  request: RecallRequest,
-  used?: Used
-): Promise<Findings> => {
-  const own = ownBrainOf(env, request.reader);
-  const asked = (store: MemoryStore): RecallRequest =>
-    used === undefined ? request : { ...request, used: used[store] };
-  const [shared, ownFinding] = await Promise.all([
-    brain(env).find(asked("shared")),
-    own?.find(asked("own")),
-  ]);
-  return ownFinding === undefined ? [shared] : [shared, ownFinding];
-};
 
 /** `items` of a pack, each citing its source as its producer named it. */
 const recalledItems = (items: Pack["items"]): RecalledItem[] =>
@@ -393,6 +372,49 @@ const sharedForTurn = async (
 };
 
 /**
+ * What every store `request`'s reader may read from finds for it: the shared
+ * store, and their own when the reader names them (`ownBrainOf`), the
+ * shared store first, as ties go to the store given first. With `used`,
+ * each store is given the reader's use of its own memories (`usedOf`).
+ */
+const findingsOf = async (
+  env: BrainEnv,
+  request: RecallRequest,
+  used?: Used,
+  company?: Reader
+): Promise<Findings> => {
+  const store = brain(env);
+  const found = await store.find(
+    used ? { ...request, used: used.shared } : request
+  );
+  const own = ownBrainOf(env, request.reader);
+  if (!own) {
+    return [found];
+  }
+  const shared =
+    company && used
+      ? await sharedForTurn(store, request, company, found, used.shared)
+      : found;
+  // Only a subject the reader actually named, as visible in this search.
+  // Never send a name to the personal store or resolve a link by spelling.
+  const subjects = new Set(
+    shared.memories.entities
+      .filter(({ step, object }) => step === 0 && object === null)
+      .map(({ about }) => about)
+  );
+  const links = [...subjects].map((entity) => ({
+    entity,
+    identifier: sharedEntityRefOf(entity),
+  }));
+  const personal = await own.find({
+    ...request,
+    ...(used && { used: used.own }),
+    ...(links.length === 0 ? {} : { links }),
+  });
+  return [shared, personal];
+};
+
+/**
  * `recallAs`'s pack, with what it was packed from: the request, what each
  * store found and the pack as the stores' contract gives it.
  */
@@ -425,20 +447,7 @@ const packedAs = async (
       ? (usage ?? usedOf(env, personId, recall.asOf ?? new Date()))
       : undefined,
   ]);
-  const found = await findingsOf(env, request, used);
-  const findings: Findings =
-    company && used && found[1]
-      ? [
-          await sharedForTurn(
-            brain(env),
-            request,
-            company,
-            found[0],
-            used.shared
-          ),
-          found[1],
-        ]
-      : found;
+  const findings = await findingsOf(env, request, used, company);
   const packed = packAcross(request.question, request.budget.tokens, findings);
   const { items, memories, contested, notFound, truncated } = packed;
   const stores = storesOf(findings);

@@ -513,6 +513,15 @@ export const recallRequestSchema = z
     only: z.enum(["memories", "passages"]).optional(),
     asOf: z.date().optional(),
     used: memoryUsesSchema.optional(),
+    // Direct subjects another store found for this reader. Match the
+    // local entity by its exact identifier, under the same visibility
+    // and time checks as an identifier in the question.
+    links: z
+      .array(
+        z.strictObject({ entity: entityIdSchema, identifier: identifierSchema })
+      )
+      .max(recallLimit)
+      .optional(),
     meaning: z
       .strictObject({
         model: embedModelSchema,
@@ -3076,6 +3085,8 @@ export type MemoryFoundBy = "words" | "entities" | "contested";
  * entity the question names (0 to 2).
  */
 export interface FoundMemory extends Memory {
+  /** For a linked one-value fact, its subject in the first store. */
+  linkedAbout?: EntityId;
   words: number;
   exact: number;
   step: number;
