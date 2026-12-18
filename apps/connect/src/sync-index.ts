@@ -1025,8 +1025,9 @@ const stagedEnd = (
   if (kept > 0) {
     return { emptyListing: kept };
   }
-  // An empty new drive index can still have pre-cutover files at
-  // Core. Its first empty listing cannot vouch for their readers.
+  // A new index (erased, read again from nothing) can't see what core
+  // kept from before: its first empty listing of a sync that must
+  // confirm an empty place cannot vouch for those readers.
   return page.confirmEmpty ? {} : verified;
 };
 
@@ -1239,8 +1240,9 @@ export class SyncIndex extends DurableObject<Env> {
           ORDER BY s.id`
         )
         .map(({ id }) => id);
-      // Core can still hold items from before this index started. Forward
-      // every explicit listing refusal and drive deletion, even on a new index.
+      // Core can hold items this index never saw (kept from before it was
+      // erased). Forward every explicit listing refusal and drive deletion,
+      // even on a new index.
       const deleted = tx
         .all<{ id: string }>(
           sql`

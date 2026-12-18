@@ -783,7 +783,11 @@ describe("a connector's declared sync in Brain health, and who is told when it s
           actor: { type: "system" },
           action: "connection.events.read",
           target: { type: "connection", id: personal },
-          detail: { type: "microsoft-365/mail", count: 1 },
+          detail: {
+            type: "microsoft-365/mail",
+            consumer: "workflows",
+            count: 1,
+          },
         },
         "connect"
       );

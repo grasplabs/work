@@ -2939,10 +2939,8 @@ const completeSyncErasures = async (
 //   no records), one given up and started again (its
 //   count starts again with it), or a relist that left out a record it
 //   couldn't name: each leaves the listing open for the next complete
-//   one, whatever pages of changes named meanwhile. The cut-over is that
-//   case: a place the native sync kept, with no source recorded. The
-//   sweep takes only what is stamped with an older listing than its
-//   row's.
+//   one, whatever pages of changes named meanwhile. The sweep takes only
+//   what is stamped with an older listing than its row's.
 // - An item kept past its removal otherwise: a page's deletions are
 //   erased with the page that names them, each item's parts with it
 //   (`unnamedParts`). A message moved
@@ -3600,8 +3598,7 @@ type PageOutcome = "applied" | "waits" | "refused";
 /**
  * Connect sends the last page even if no record changed. Track its
  * schedule independently of permission to sweep. Only a whole listing
- * refreshes the deadline. Older pages already queued at cutover
- * keep the deadline set by the migration.
+ * refreshes the deadline.
  */
 const listingAfter = async (
   { source, db, budget }: Applying,
@@ -3652,8 +3649,8 @@ const listingAfter = async (
  * took (`taken`). A page of the sequence applied last or older is one
  * applied already, of the same source, or of a source connect replaced
  * since, refused. The first page of a source core hasn't applied a page
- * of opens a listing of the place: connect's index of it is new (the
- * cut-over, a place read again from nothing), so its first listing names
+ * of opens a listing of the place: connect's index of it is new (a
+ * place read again from nothing), so its first listing names
  * all the place holds, and the end of a listing connect tells complete
  * takes out what it did not name. An unconfirmed empty listing or
  * a relist cut short leaves the

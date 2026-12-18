@@ -15,12 +15,7 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
  * the sequence of the page of changes that wrote it last (`changed_in`,
  * 0 for none), which a relist never writes over, and the record it is
  * part of (`part_of`: a message's attachment, its message), which takes
- * it with it when it goes. Null for a record that is part of none, and
- * for one written before `part_of` was kept: such a part goes with
- * nothing until a listing or relist sees it again and fills it in, and
- * core, which knows what it is part of, removes it with its record
- * meanwhile; the next listing or relist that doesn't see it hands out
- * its deletion, and one under way leaves it out (`keepNewer`).
+ * it with it when it goes; null for a record that is part of none.
  */
 export const records = sqliteTable(
   "records",
