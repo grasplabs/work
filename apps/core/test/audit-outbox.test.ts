@@ -256,7 +256,7 @@ describe("draining core's outbox", () => {
     });
   });
 
-  it("settles one batch of D1's a drain's batch, moving rows too large for one aside a batch each, each whole or not at all", async () => {
+  it("settles a drain's batch in one batch of D1's, moving rows too large to share one aside a batch each, each whole or not at all", async () => {
     await runMinuteTasks();
     const [event] = await store(newEvent());
     const large = Array.from({ length: 3 }, () => ({
@@ -279,7 +279,7 @@ describe("draining core's outbox", () => {
         batches: counted.batches,
         errors: logs.map((fields) =>
           fields.event === "audit.outbox.rejected"
-            ? { event: fields.event, count: fields.count }
+            ? { event: fields.event, count: fields.count, ids: fields.ids }
             : { event: fields.event }
         ),
         left: await waitingIn(env.DB, ids),
@@ -328,7 +328,7 @@ describe("draining core's outbox", () => {
       },
       next: {
         batches: [2],
-        errors: [{ event: "audit.outbox.rejected", count: 1 }],
+        errors: [{ event: "audit.outbox.rejected", count: 1, ids: first }],
         left: [failing, last],
         rejected: [first],
       },
@@ -341,8 +341,8 @@ describe("draining core's outbox", () => {
       rest: {
         batches: [2, 2],
         errors: [
-          { event: "audit.outbox.rejected", count: 1 },
-          { event: "audit.outbox.rejected", count: 1 },
+          { event: "audit.outbox.rejected", count: 1, ids: failing },
+          { event: "audit.outbox.rejected", count: 1, ids: last },
         ],
         left: [],
         rejected: largeIds,
@@ -355,6 +355,43 @@ describe("draining core's outbox", () => {
       })),
       // One a row, however many drains took it.
       gaps: largeIds.map((id) => [id]),
+    });
+  });
+
+  it("settles a large row moved aside before the events stored after it, however many keep coming", async () => {
+    await runMinuteTasks();
+    const large = { id: crypto.randomUUID(), event: "x".repeat(300 * 1024) };
+    await storeRows(large);
+    const [fresh] = await store(newEvent());
+    const ids = [large.id, fresh?.id ?? ""];
+    /** One drain of one batch, as a write starts it, and what it left. */
+    const drainOnce = async () => {
+      await errorLogsDuring(
+        async () => await drainLogged(env, databaseOutbox("core", env.DB), 1)
+      );
+      const rejected = await rejectedWith(ids);
+      return {
+        left: await waitingIn(env.DB, ids),
+        rejected: rejected.map(({ id }) => id),
+      };
+    };
+
+    // The large row and the event after it don't fit in one batch of
+    // D1's: the older goes first, and the event waits for the next.
+    const first = await drainOnce();
+    // Another write stores an event, and drains one batch again.
+    const [later] = await store(newEvent());
+    ids.push(later?.id ?? "");
+    const second = await drainOnce();
+
+    expect({
+      first,
+      second,
+      logged: await storedWith(ids),
+    }).toStrictEqual({
+      first: { left: [fresh?.id], rejected: [large.id] },
+      second: { left: [], rejected: [large.id] },
+      logged: [fresh, later],
     });
   });
 

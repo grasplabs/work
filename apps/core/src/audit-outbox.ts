@@ -65,14 +65,13 @@ export interface Outbox {
    * Removes the rows whose events the log now has, and moves those it
    * can't take to `audit_outbox_rejected`, each whole or not at all: each
    * row as this drain took it, never another stored under its ID since.
-   * It may settle only the first of them (one batch of its store's), and
-   * answers which of the rows moved aside it settled and whether any of
-   * them are left, for the drain's next batch to take again.
+   * The rows come in the order the drain took them, and it may settle only
+   * the first of them (one batch of its store's), so a row is never kept
+   * behind rows taken after it. It answers which of the rows moved aside
+   * it settled and whether any of them are left, for the drain's next
+   * batch to take again.
    */
-  settle: (
-    appended: readonly OutboxedAuditEvent[],
-    rejected: readonly Rejected[]
-  ) => Promise<Settled>;
+  settle: (rows: readonly Settling[]) => Promise<Settled>;
   /**
    * What else is done with the events the log now has, before they leave
    * the outbox: a drain cut short after it hands them over hands them
@@ -119,6 +118,20 @@ export interface Rejected {
   reason: OutboxRejected["reason"];
 }
 
+/**
+ * A row a drain settles, as it took it: one the log has, or one it moves
+ * aside.
+ */
+export type Settling =
+  | { kind: "appended"; row: OutboxedAuditEvent }
+  | ({ kind: "rejected" } & Rejected);
+
+/** The rows of `rows` to move aside, without how they settle. */
+const rejectedOf = (rows: readonly Settling[]): Rejected[] =>
+  rows.flatMap((one) =>
+    one.kind === "rejected" ? [{ row: one.row, reason: one.reason }] : []
+  );
+
 /** Nothing held. */
 const noneHeld: Held = { ids: [], errors: [] };
 
@@ -163,8 +176,10 @@ const utf8 = new TextEncoder();
  * a removal binds it once, a row moved aside twice, in two statements
  * (its copy to `audit_outbox_rejected` and its removal), within D1's 100
  * bound values a statement. A settle runs one batch of D1's (one query),
- * of the rows that fit in {@link settleBatchMaxBytes} of text, the first
- * row always, each row's statements in it together, so a row is moved
+ * of the rows that fit in {@link settleBatchMaxBytes} of text in the order
+ * they were taken, the first row always, so a large row moved aside is
+ * never kept behind events stored after it; each row's statements go in
+ * it together, so a row is moved
  * aside whole or not at all. A drain's usual batch fits in it; the rows
  * past it stay for the drain's next batch, or the next drain, which the
  * log takes again as it would any event it has.
@@ -183,42 +198,38 @@ export const databaseOutbox = (
       .all<OutboxedAuditEvent>();
     return results;
   },
-  settle: async (appended, rejected) => {
+  settle: async (rows) => {
+    if (rows.length === 0) {
+      return { rejected: [], more: false };
+    }
     const now = Date.now();
-    const groups = [
-      ...appended.map((row) => ({
-        row,
-        statements: [removal(database, row)],
-      })),
-      ...rejected.map(({ row, reason }) => ({
-        row,
-        statements: [
-          database
-            .prepare(
-              `INSERT INTO audit_outbox_rejected (id, event, reason, created_at, rejected_at) SELECT id, event, ?, created_at, ? FROM audit_outbox WHERE ${takenRow}`
-            )
-            .bind(reason, now, ...takenValues(row)),
-          removal(database, row),
-        ],
-      })),
-    ];
     const statements: D1PreparedStatement[] = [];
     let bytes = 0;
     let settled = 0;
-    for (const group of groups) {
-      const size =
-        utf8.encode(group.row.event).byteLength * group.statements.length;
+    for (const one of rows) {
+      const group =
+        one.kind === "appended"
+          ? [removal(database, one.row)]
+          : [
+              database
+                .prepare(
+                  `INSERT INTO audit_outbox_rejected (id, event, reason, created_at, rejected_at) SELECT id, event, ?, created_at, ? FROM audit_outbox WHERE ${takenRow}`
+                )
+                .bind(one.reason, now, ...takenValues(one.row)),
+              removal(database, one.row),
+            ];
+      const size = utf8.encode(one.row.event).byteLength * group.length;
       if (settled > 0 && bytes + size > settleBatchMaxBytes) {
         break;
       }
-      statements.push(...group.statements);
+      statements.push(...group);
       bytes += size;
       settled += 1;
     }
     await database.batch(statements);
     return {
-      rejected: rejected.slice(0, Math.max(0, settled - appended.length)),
-      more: settled < groups.length,
+      rejected: rejectedOf(rows.slice(0, settled)),
+      more: settled < rows.length,
     };
   },
 });
@@ -267,14 +278,14 @@ const objectOutbox = (
         )
         .toArray()
     ),
-  settle: async (appended, rejected) => {
-    for (const row of [...appended, ...rejected.map((one) => one.row)]) {
+  settle: async (rows) => {
+    for (const { row } of rows) {
       storage.exec(
         `DELETE FROM audit_outbox WHERE ${takenRow}`,
         ...takenValues(row)
       );
     }
-    return await Promise.resolve({ rejected, more: false });
+    return await Promise.resolve({ rejected: rejectedOf(rows), more: false });
   },
 });
 
@@ -294,9 +305,10 @@ export const connectOutbox = (
   ...(besides === undefined ? {} : { appended: besides }),
   required,
   take: async (held) => await env.CONNECT.takeAuditEvents(held),
-  settle: async (appended, rejected) => {
+  settle: async (rows) => {
+    const rejected = rejectedOf(rows);
     await env.CONNECT.ackAuditEvents(
-      appended.map(({ id }) => id),
+      rows.flatMap((one) => (one.kind === "appended" ? [one.row.id] : [])),
       rejected.map(({ row, reason }) => ({ id: row.id, reason }))
     );
     return { rejected, more: false };
@@ -485,10 +497,21 @@ const drainBatch = async (
     );
     await auditLog(env).append(gaps);
   }
-  // Held rows alone settle nothing.
+  // In the order they were taken, so a batch that leaves rows for later
+  // leaves the newest: an old row moved aside is never kept behind events
+  // stored after it. Held rows, and those left for later, settle nothing.
+  const keptRows = new Set(rowOf.values());
+  const rejectedRows = new Map(rejected.map((one) => [one.row, one]));
+  const settling = rows.flatMap((row): Settling[] => {
+    const one = rejectedRows.get(row);
+    if (one !== undefined) {
+      return [{ kind: "rejected", ...one }];
+    }
+    return keptRows.has(row) ? [{ kind: "appended", row }] : [];
+  });
   const settled =
-    rowOf.size + rejected.length > 0
-      ? await outbox.settle([...rowOf.values()], rejected)
+    settling.length > 0
+      ? await outbox.settle(settling)
       : { rejected: [], more: false };
   // Those it moved aside; the next batch takes the rest again.
   for (const reason of auditRejectReasons) {
