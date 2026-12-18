@@ -67,6 +67,9 @@ export const isTestModel = (model: EmbedModel): boolean =>
  * of a call's tokens after its first
  * `budgetTexts` texts, deferring the rest (`budget`), or holds every call
  * until the test mends it (`held`: a gate, so nothing hangs on a clock),
+ * or holds a call with a text holding `poisonWord` until its caller has
+ * given up, then answers it as any embedder does (`late`: as a call
+ * queued behind a long load),
  * or embeds every text as a vector the Brain can't use: all not a number
  * (`nan`) or all zero (`zeros`), as a module gone wrong might. A call of
  * several texts breaks whole, as an object ending or hanging does.
@@ -75,6 +78,7 @@ export type Breakage =
   | "crash"
   | "slow"
   | "held"
+  | "late"
   | "nan"
   | "zeros"
   | "poison"
@@ -85,8 +89,12 @@ export type Breakage =
 /** The word a `poison` embedder ends on. */
 export const poisonWord = "poisonpassage";
 
-/** Each call of a `BreakableEmbedder` in the isolate: which object took it, and its texts. */
-export const calls: { object: string; texts: string[] }[] = [];
+/** Each call of a `BreakableEmbedder` in the isolate: which object took it, its texts, and when its caller gives up. */
+export const calls: {
+  object: string;
+  texts: string[];
+  giveUpAt: number | undefined;
+}[] = [];
 
 /** The texts a `trap-once` embedder failed on already, in any object of the isolate. */
 const trappedOnce = new Set<string>();
@@ -128,7 +136,7 @@ export class BreakableEmbedder extends Embedder {
     texts: readonly string[],
     giveUpAt?: number
   ): ReturnType<Embedder["embedMany"]> {
-    calls.push({ object: this.ctx.id.toString(), texts: [...texts] });
+    calls.push({ object: this.ctx.id.toString(), texts: [...texts], giveUpAt });
     let breakage = await this.ctx.storage.get<Breakage>("breakage");
     const heldUntil = Date.now() + heldMostMs;
     while (breakage === "held") {
@@ -148,6 +156,11 @@ export class BreakableEmbedder extends Embedder {
     }
     if (breakage === "slow") {
       await scheduler.wait(slowMs);
+    }
+    if (breakage === "late" && poisoned) {
+      await scheduler.wait(
+        giveUpAt === undefined ? slowMs : Math.max(0, giveUpAt - Date.now()) + 1
+      );
     }
     const traps = (text: string): boolean =>
       text.includes(poisonWord) &&

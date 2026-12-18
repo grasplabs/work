@@ -19,6 +19,10 @@
  *   ended, ran out of memory, couldn't load its model, or took the time
  *   left), or the time was up. That blames no text: the caller tries
  *   again later, as it tries any failed work.
+ * Every call, a second object's included, carries the batch's deadline,
+ * so an object that reaches it once the batch has given up starts no load
+ * and embeds nothing more for it (`embedMany`'s `giveUpAt`): what was
+ * embedded by then is kept, and the rest is null.
  * A batch where nothing came back at all is `unavailable`. Nothing of a
  * text or of an embedder's error is kept or logged.
  *
@@ -81,7 +85,10 @@ export const embedWithPool = async (
         // oxlint-disable-next-line no-await-in-loop -- the next call takes what this one deferred
         answered = await withinTime(
           async () =>
-            await embedder.embedMany(call.map((index) => texts[index] ?? "")),
+            await embedder.embedMany(
+              call.map((index) => texts[index] ?? ""),
+              deadline
+            ),
           deadline - Date.now()
         );
       } catch {

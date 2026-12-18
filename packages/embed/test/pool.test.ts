@@ -2,7 +2,8 @@
 // int8 test model: a batch comes back as one embedder alone would embed
 // it; a text the model fails on is that text's answer alone; what a call
 // deferred goes in the next call; and a call that breaks whole, or runs
-// out of time, gives nothing and blames no text.
+// out of time, gives nothing and blames no text, keeping what was embedded
+// before then; every call is told when the batch gives up.
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -114,6 +115,49 @@ describe("the bulk embedders", () => {
       },
       calls: 2,
       differ: true,
+    });
+  });
+
+  it("tells every call, the second object's included, when the batch gives up", async () => {
+    await breakBulk("trap-once");
+    const trapped = `${texts[5] ?? ""} ${poisonWord}`;
+    const once = texts.map((text, index) => (index === 5 ? trapped : text));
+    calls.length = 0;
+    const timeoutMs = 60_000;
+    const started = Date.now();
+
+    await embedWithPool(env.BREAKABLE, once, { timeoutMs });
+    const ended = Date.now();
+
+    const told = calls.map(({ object, giveUpAt }) => ({
+      object,
+      inTime:
+        giveUpAt !== undefined &&
+        giveUpAt >= started + timeoutMs &&
+        giveUpAt <= ended + timeoutMs,
+    }));
+    expect({
+      objects: new Set(told.map(({ object }) => object)).size,
+      told: told.every(({ inTime }) => inTime),
+      deadlines: new Set(calls.map(({ giveUpAt }) => giveUpAt)).size,
+    }).toStrictEqual({ objects: 2, told: true, deadlines: 1 });
+  });
+
+  it("keeps what it embedded before the batch's time ran out, and leaves the rest to try again", async () => {
+    await breakBulk("late");
+    const late = Array.from(
+      { length: 4 },
+      (_, index) => `Herinnering ${index}: ${poisonWord}`
+    );
+
+    const pooled = await embedWithPool(env.BREAKABLE, [...texts, ...late], {
+      timeoutMs: 2000,
+    });
+
+    expect(pooled).toStrictEqual({
+      kind: "vectors",
+      model: await modelIdentity(int8Model),
+      results: [...(await alone()), null, null, null, null],
     });
   });
 

@@ -32,6 +32,7 @@ export default defineProject({
           CUSTOM: { className: "CustomEmbedder", useSQLite: true },
           TRAPPING: { className: "TrappingEmbedder", useSQLite: true },
           BREAKABLE: { className: "BreakableEmbedder", useSQLite: true },
+          SMALL_PARTS: { className: "SmallPartsEmbedder", useSQLite: true },
         },
       },
     }),

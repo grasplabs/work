@@ -6,15 +6,26 @@
  * into its own storage, checking each against its SHA-256: the tokenizer
  * and encoder in parts, the token table a row per token, exactly as many
  * rows as its header names, and records the model's files and the table's
- * rows and width (`loaded_model`). Then, and after every eviction, it reads the tokenizer
- * and encoder into a fresh instance of the module, checks the token table
- * against that record through its primary key alone (its last ID, and the
+ * rows and width (`loaded_model`). Then, and after every eviction, it
+ * streams the tokenizer and encoder into a fresh instance of the module,
+ * one stored part at a time, so a load never holds a whole file; checks
+ * the token table against that record through its primary key alone (its last ID, and the
  * width of its first and last rows: well under a millisecond, where
  * reading all 256,000 rows of the real model took 68 to 85 ms on
  * Cloudflare), and embeds one short text, so the module's hot functions
  * are compiled before the first real text. A file that is missing, the
  * wrong size or the wrong hash fails the load: nothing is recorded, no
  * vector comes back, and the next call tries again.
+ *
+ * A stored copy that fails its load is damaged storage: a part missing,
+ * extra, out of order or of the wrong length, a file the module refuses,
+ * or a table that doesn't fit the files. The object forgets its copy and
+ * refuses, and the next call copies the model from the bucket again,
+ * checked by hash as any copy is. A read of storage that fails, or a
+ * module that runs out of memory or traps, says nothing of the bytes
+ * stored: the next call loads the same copy again. A byte changed in place
+ * that the module still reads is not seen on load: the files are hashed as
+ * they are copied, not each time they are read.
  *
  * Each text reads only its own tokens' rows, and every row it reads must
  * be there at the recorded width. A table that fails either check (a row
@@ -108,8 +119,6 @@ export const maxTokensPerCall = 8192;
 /** The short text embedded once after each load. */
 const warmUpText =
   "Warm-up: a short sentence so every kernel runs once before the first text.";
-/** How the tokenizer and encoder are stored: parts of 1 MiB (a SQLite value holds 2 MB at most). */
-const partBytes = 2 ** 20;
 /** How many token rows are written in one transaction: about 1.5 MiB of the real model's. */
 const rowsPerBatch = 4096;
 
@@ -159,6 +168,11 @@ export class Embedder extends DurableObject<EmbedderEnv> {
   protected readonly model: EmbedModel = shippedModel;
   /** Which integer kernels run: the fastest for this CPU, unless a test picks one. */
   protected readonly kernel: Kernel = "auto";
+  /**
+   * How the tokenizer and encoder are stored: parts of 1 MiB (a SQLite
+   * value holds 2 MB at most), unless a test stores smaller ones.
+   */
+  protected readonly partBytes: number = 2 ** 20;
   private loading: Promise<Loaded> | undefined;
 
   constructor(ctx: DurableObjectState, env: EmbedderEnv) {
@@ -212,9 +226,11 @@ export class Embedder extends DurableObject<EmbedderEnv> {
    *
    * `giveUpAt` (ms since the epoch, by the caller's clock) is when the
    * caller stops waiting: from then on each text left is `deferred`
-   * without being tokenised or run, checked as each text starts, after
-   * the model is loaded. So a call that waited behind others, or for a
-   * load, while its caller gave up costs the object nothing more.
+   * without being tokenised or run, checked as each text starts, before
+   * the object loads its model and again once it is loaded. So a call
+   * that arrives after its caller gave up starts no load, and one that
+   * waited behind others, or for a load, costs the object nothing more.
+   * A load already started goes on for whoever else waits for it.
    */
   async embedMany(
     texts: readonly string[],
@@ -266,8 +282,13 @@ export class Embedder extends DurableObject<EmbedderEnv> {
     budget: number,
     giveUpAt: number | undefined
   ): Promise<[EmbedResult, number]> {
+    const givenUp = (): boolean =>
+      giveUpAt !== undefined && Date.now() >= giveUpAt;
+    if (givenUp()) {
+      return [deferred, 0];
+    }
     const loaded = await this.loaded();
-    if (giveUpAt !== undefined && Date.now() >= giveUpAt) {
+    if (givenUp()) {
       return [deferred, 0];
     }
     if (!isText(text)) {
@@ -336,16 +357,30 @@ export class Embedder extends DurableObject<EmbedderEnv> {
   private async load(): Promise<Loaded> {
     const table = this.recorded() ?? (await this.copyFiles());
     this.checkTable(table);
-    const engine = new Engine(
-      wasm,
-      { tokenizer: this.stored("tokenizer"), encoder: this.stored("encoder") },
-      this.kernel
-    );
-    const width = rowBytes(table.format, engine.dim);
-    if (table.rows !== engine.tableRows || table.rowBytes !== width) {
-      throw new ModelFilesError(
-        `${this.model.name}'s token table doesn't fit its tokenizer and encoder: ${engine.tableRows} rows of ${width} bytes wanted.`
+    let engine: Engine;
+    try {
+      engine = new Engine(
+        wasm,
+        {
+          tokenizer: this.stored("tokenizer"),
+          encoder: this.stored("encoder"),
+        },
+        this.kernel
       );
+      const width = rowBytes(table.format, engine.dim);
+      if (table.rows !== engine.tableRows || table.rowBytes !== width) {
+        throw new ModelFilesError(
+          `${this.model.name}'s token table doesn't fit its tokenizer and encoder: ${engine.tableRows} rows of ${width} bytes wanted.`
+        );
+      }
+    } catch (error) {
+      // Files the module refuses, or that don't fit the table, are a
+      // damaged copy: copied again next time. A failed read, or a module
+      // out of memory, is no verdict on the bytes: the copy stays.
+      if (error instanceof ModelFilesError) {
+        this.forget();
+      }
+      throw error;
     }
     const loaded = {
       engine,
@@ -422,15 +457,17 @@ export class Embedder extends DurableObject<EmbedderEnv> {
     }
   }
 
-  /**
-   * Forgets the copy of the model, so the next call copies it again, and
-   * returns the error that says so.
-   */
-  private damaged(): ModelFilesError {
+  /** Forgets the copy of the model, so the next call copies it again. */
+  private forget(): void {
     this.ctx.storage.sql.exec("DELETE FROM loaded_model");
     this.loading = undefined;
+  }
+
+  /** Forgets the copy of the model, and returns the error that says `what` of it is damaged. */
+  private damaged(what = "token table"): ModelFilesError {
+    this.forget();
     return new ModelFilesError(
-      `${this.model.name}'s token table in storage is damaged: the next call copies it from the model files bucket again.`
+      `${this.model.name}'s ${what} in storage is damaged: the next call copies it from the model files bucket again.`
     );
   }
 
@@ -524,7 +561,7 @@ export class Embedder extends DurableObject<EmbedderEnv> {
     await this.copyFile(which, async (reader) => {
       for (let part = 0; ; part += 1) {
         // oxlint-disable-next-line no-await-in-loop -- a stream is read in order
-        const bytes = await reader.read(partBytes);
+        const bytes = await reader.read(this.partBytes);
         if (bytes === null) {
           break;
         }
@@ -589,18 +626,40 @@ export class Embedder extends DurableObject<EmbedderEnv> {
     return { format: header.format, rows, rowBytes: size };
   };
 
-  /** A stored file's parts, for the module to read. */
+  /**
+   * A stored file at the size the model names, its parts read from storage
+   * one at a time as the module takes them in. The engine refuses a file
+   * whose parts end short of its size.
+   */
   private stored(file: WholeFile): FileBytes {
-    const parts = this.ctx.storage.sql
-      .exec<{
-        bytes: ArrayBuffer;
-      }>("SELECT bytes FROM model_part WHERE file = ? ORDER BY part", file)
-      .toArray()
-      .map(({ bytes }) => new Uint8Array(bytes));
-    return {
-      size: parts.reduce((sum, part) => sum + part.byteLength, 0),
-      parts,
-    };
+    const { size } = this.model[file];
+    return { size, parts: this.partsOf(file, size) };
+  }
+
+  /**
+   * The parts of `file`, in order: each must be the next and `partBytes`
+   * long, the last what is left of `size`. A part missing, extra or of
+   * another length is damaged storage.
+   * @yields {Uint8Array} Each part's bytes, read from storage as the module asks for it.
+   */
+  private *partsOf(file: WholeFile, size: number): Generator<Uint8Array> {
+    const stored = this.ctx.storage.sql.exec<{
+      part: number;
+      bytes: ArrayBuffer;
+    }>("SELECT part, bytes FROM model_part WHERE file = ? ORDER BY part", file);
+    let next = 0;
+    for (const { part, bytes } of stored) {
+      const left = size - next * this.partBytes;
+      if (
+        part !== next ||
+        left <= 0 ||
+        bytes.byteLength !== Math.min(this.partBytes, left)
+      ) {
+        throw this.damaged(`${file} file`);
+      }
+      yield new Uint8Array(bytes);
+      next += 1;
+    }
   }
 
   /**
