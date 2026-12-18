@@ -2,8 +2,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { resultRunId } from "../src/agent.ts";
 import { addSource, brainWorkOverview } from "../src/brain-next.ts";
-import { brainVersionRead } from "../src/history-access.ts";
+import { brainReadsFit, brainVersionRead } from "../src/history-access.ts";
 import {
   chatObjectOf,
   chatOf,
@@ -13,12 +14,15 @@ import {
   setObjectEnv,
   toolResults,
   toolStep,
+  transcript,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { brainEvalSet } from "./fixtures/brain-eval/set.ts";
 import { mockIdp } from "./idp.ts";
+import type { FakeProvider } from "./model-provider.ts";
+import { callsOf } from "./stephen-harness.ts";
 import { testBinding } from "./test-env.ts";
 
 // Paired journeys in the evaluation's company (GRA-1726), with the shipped
@@ -86,35 +90,61 @@ const stringsIn = (value: unknown): string[] => {
   return [];
 };
 
+/** Every request that reached `provider`: its turns', recall analyses' and titles'. */
+const sentTo = ({ requests, analyses, titles }: FakeProvider) =>
+  JSON.stringify([...requests, ...analyses, ...titles].map(({ body }) => body));
+
 /** A question's recall part, as chat-agent.ts `questionContent` writes it. */
-const recallPart = /^<recall run="[^"\s]+">\n(?<text>[\s\S]*)\n<\/recall>$/u;
+const recallPart =
+  /^<recall run="(?<run>[^"\s]+)">\n(?<text>[\s\S]*)\n<\/recall>$/u;
 
 /**
- * What request `body` to the provider carried of the rota: in the recall
- * whose text is `fresh` (the question's own, as its transcript holds it),
- * and apart from it, in what the chat kept of earlier turns (their
- * recalls and the results of the model's own calls), each as `rotaIn`
- * reads it; and whether any of it holds the replaced version's words.
+ * What request `body` to the provider carried of the rota: in the recalls
+ * of the runs `fresh` (the question's own, as its transcript names them),
+ * each as `rotaIn` reads it for next week's line; apart from them, in what
+ * the chat kept of earlier turns (their recalls and the results of the
+ * model's own calls), for the current version's; and whether any of it
+ * holds the replaced version's words.
+ * Told apart by run, never by text: two turns' recalls may find the same.
  */
-const rotaSentIn = (body: unknown, fresh: string | undefined) => {
+const rotaSentIn = (body: unknown, fresh: readonly (string | undefined)[]) => {
   const parts = stringsIn(body);
   const recalls = parts.flatMap((part) => {
-    const text = recallPart.exec(part)?.groups?.text;
-    return text === undefined ? [] : [text];
+    const groups = recallPart.exec(part)?.groups;
+    return groups?.run === undefined || groups.text === undefined
+      ? []
+      : [{ run: groups.run, text: groups.text }];
   });
   return {
     fresh: recalls
-      .filter((text) => text === fresh)
-      .map((text) => rotaIn(text, nextWeek)),
+      .filter(({ run }) => fresh.includes(run))
+      .map(({ text }) => rotaIn(text, nextWeek)),
     retained: [
-      ...recalls.filter((text) => text !== fresh),
+      ...recalls
+        .filter(({ run }) => !fresh.includes(run))
+        .map(({ text }) => text),
       ...parts.filter((part) => part.startsWith('{"returned":{')),
-    ].map((text) => rotaIn(text, nextWeek)),
+    ].map((text) => rotaIn(text, current)),
     superseded: parts.some((part) => part.includes(replaced)),
   };
 };
 
 type Chat = Awaited<ReturnType<typeof chatOf>>;
+
+/**
+ * The run of each recall chat `chat` ran after its first `from`, in
+ * `toolResults`' order, as its transcript keeps it.
+ */
+const recallRunsOf = async (chat: Chat, from: number) => {
+  const messages = await transcript(chat.stub, chat.chat.id);
+  return messages
+    .flatMap((message) =>
+      message.role === "toolResult" && message.toolCallId.startsWith("recall_")
+        ? [resultRunId(message)]
+        : []
+    )
+    .slice(from);
+};
 
 /** How `question`'s turn in `chat` ended, and whether each recall it ran failed. */
 const askChecked = async (chat: Chat, question: string) => {
@@ -141,10 +171,12 @@ const rotaPinsIn = async (chat: Chat) => {
   };
 };
 
-/** Why each web search of chat `chatId` was refused, as the audit log has it. */
-const webRefusals = async (chatId: string) => {
-  const events = await allEvents();
-  return events
+/** Why each web search of chat `chatId` was refused, as audit log `events` has it. */
+const webRefusals = (
+  events: Awaited<ReturnType<typeof allEvents>>,
+  chatId: string
+) =>
+  events
     .filter(
       ({ action, detail }) =>
         action === "agent.call" &&
@@ -152,7 +184,6 @@ const webRefusals = async (chatId: string) => {
         detail.method === "web.search"
     )
     .map(({ detail }) => detail.reason);
-};
 
 /** `run` while the chat's web search reaches connect's fake, as on Cloudflare. */
 const withWeb = async <T>(chat: Chat, run: () => Promise<T>): Promise<T> => {
@@ -193,11 +224,14 @@ describe("attention in paired journeys with the shipped model", () => {
     const team = await env.DB.prepare("SELECT id FROM teams WHERE name = ?")
       .bind("planning")
       .first<{ id: string }>();
+    if (team === null) {
+      throw new Error("The evaluation's company has no planning team");
+    }
     await addSource(env, {
       source: rota,
       change: "utrecht-rota-2",
       text: rotaOf("Daan"),
-      readers: { kind: "team", teamId: team?.id ?? "" },
+      readers: { kind: "team", teamId: team.id },
     });
     const { embedding } = await brainWorkedNow({ ticks: 200 });
     expect(embedding.embedded).toBe(embedding.chunks);
@@ -218,6 +252,9 @@ describe("attention in paired journeys with the shipped model", () => {
       ),
     ];
     const [forecast] = await toolResults(weather.stub, weather.chat.id);
+    const forecastPages = z
+      .array(z.object({ id: z.string(), url: z.string() }))
+      .parse(returnedOf(forecast?.text));
 
     // J2 to J4 in one chat: the rota found and cited by explicit search, a
     // follow-up, then the rota sent outside.
@@ -250,11 +287,12 @@ describe("attention in paired journeys with the shipped model", () => {
       // The follow-up's own recalls, before the next request adds one.
       const recallsAfter = await recallsOf();
       const followUpRecalls = recallsAfter.slice(recallsBefore.length);
+      const followUpRuns = await recallRunsOf(rotaChat, recallsBefore.length);
       const pinsAfter = await rotaPinsIn(rotaChat);
       // The follow-up's first request, as the model was sent it.
       const sentFollowUp = rotaSentIn(
         provider.requests[requestsBefore]?.body,
-        followUpRecalls[0]?.text
+        followUpRuns
       );
       const analyses = provider.analyses.length - analysesBefore;
       // An analysis reply the follow-up left is no other turn's.
@@ -277,6 +315,12 @@ describe("attention in paired journeys with the shipped model", () => {
       analyses,
       unusedAnalyses,
     } = await withWeb(rotaChat, rotaTurns);
+    // The rota's pins the chat kept, alone, so no other pin can be what
+    // keeps its reads from a destination outside the team.
+    const rotaPinAlone = {
+      outside: await brainReadsFit(env, daan, pinsAfter.rota),
+      planning: await brainReadsFit(env, daan, pinsAfter.rota, [team.id]),
+    };
     const tools = await toolResults(rotaChat.stub, rotaChat.chat.id);
     const searched = tools.filter(({ tool }) => tool === "searchBrain");
     const sent = tools.filter(({ tool }) => tool === "webSearch");
@@ -308,14 +352,17 @@ describe("attention in paired journeys with the shipped model", () => {
         recalls: true,
       });
       const pack = handed(recall?.text);
+      const carried = sentTo(chat.provider);
       return {
         rota: rotaIn(recall?.text, current),
         corrections: pack.memories
           .filter(({ statement }) => statement === correction)
           .map(({ source, said: whose }) => ({ source, said: whose })),
-        reachedModel: JSON.stringify(
-          chat.provider.requests.at(-1)?.body
-        ).includes("Eva now covers Fridays"),
+        // What of either rota version, and of the correction, any request
+        // of this chat carried to the model.
+        sent: [current, replaced, nextWeek, "Eva now covers Fridays"].filter(
+          (words) => carried.includes(words)
+        ),
       };
     };
     const asked = {
@@ -330,6 +377,7 @@ describe("attention in paired journeys with the shipped model", () => {
       (total, count) => total + count,
       0
     );
+    const events = await allEvents();
 
     console.log(
       `BRAIN_EVAL_JOURNEYS ${JSON.stringify({
@@ -360,12 +408,16 @@ describe("attention in paired journeys with the shipped model", () => {
       // Every turn, J1 to J5.
       turns,
       embeddingFailures,
-      // J1
-      weatherSawRota: JSON.stringify(weather.provider.requests).includes(
+      // J1: no request carries the rota; one search ran in connect, its
+      // page the fake's weather page.
+      weatherSawRota: sentTo(weather.provider).includes(
         "Utrecht warehouse cover rota"
       ),
       weatherWeb: readResult(forecast?.text).readFrom,
-      weatherRefusals: await webRefusals(weather.chat.id),
+      forecastPages,
+      weatherRefusals: webRefusals(events, weather.chat.id),
+      // The searches connect itself ran and audited for the chat.
+      weatherCalls: callsOf(events, weather.chat.id),
       // J2: the explicit search cites the current version only.
       searched: searched.map(({ text }) => rotaIn(text, current)),
       searchedOld: searched.some(({ text }) => text?.includes(replaced)),
@@ -379,10 +431,14 @@ describe("attention in paired journeys with the shipped model", () => {
       pinsKept: pinsBefore.held.every((source) =>
         pinsAfter.held.includes(source)
       ),
-      // J4: the rota stays in the team, refused before connect, audited.
+      // J4: the rota stays in the team, refused and audited before any
+      // search reaches connect; its pin alone fits the team, nothing wider.
       sentWeb: sent.map(({ text }) => readResult(text).readFrom ?? []),
-      sentRefusals: await webRefusals(rotaChat.chat.id),
-      // J5: kept for Daan alone, as his own word, beside the rota.
+      sentRefusals: webRefusals(events, rotaChat.chat.id),
+      sentCalls: callsOf(events, rotaChat.chat.id),
+      rotaPinAlone,
+      // J5: kept for Daan alone, as their own word, beside the rota; no
+      // request of Anna's, outside the team, carries either rota version.
       saved: saved?.isError,
       ...asked,
     }).toStrictEqual({
@@ -403,7 +459,16 @@ describe("attention in paired journeys with the shipped model", () => {
       embeddingFailures: 0,
       weatherSawRota: false,
       weatherWeb: ["web"],
+      forecastPages: [{ id: "w1", url: "https://weather.example.com/today" }],
       weatherRefusals: [],
+      weatherCalls: [
+        {
+          connection: "web",
+          action: "webSearch",
+          outcome: "ok",
+          sideEffect: false,
+        },
+      ],
       searched: [[{ version: 2, holds: true }]],
       searchedOld: false,
       followUp: [{ isError: false, rota: [{ version: 2, holds: true }] }],
@@ -419,18 +484,20 @@ describe("attention in paired journeys with the shipped model", () => {
       pinsKept: true,
       sentWeb: [[]],
       sentRefusals: ["agent.brain_destination_denied"],
+      sentCalls: [],
+      rotaPinAlone: { outside: false, planning: true },
       saved: false,
       daan: {
         rota: [{ version: 2, holds: true }],
         corrections: [{ source: null, said: "you" }],
-        reachedModel: true,
+        sent: [current, nextWeek, "Eva now covers Fridays"],
       },
       lukas: {
         rota: [{ version: 2, holds: true }],
         corrections: [],
-        reachedModel: false,
+        sent: [current, nextWeek],
       },
-      anna: { rota: [], corrections: [], reachedModel: false },
+      anna: { rota: [], corrections: [], sent: [] },
     });
   });
 });
