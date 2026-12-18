@@ -103,6 +103,7 @@ export {
   recallOwnedAs,
   recallPassagesAs,
   recalledTokens,
+  startTurnRecallAs,
 } from "./brain-host/recall.ts";
 export {
   coversBrainReads,
@@ -121,7 +122,6 @@ export {
   ownEntityAs,
   ownEntityIdAs,
   ownWordAs,
-  profileAs,
   rememberAs,
 } from "./brain-host/memories.ts";
 export type {

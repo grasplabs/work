@@ -2767,6 +2767,7 @@ const handedSchema = z.object({
       source: z.string().nullable(),
       version: z.number().nullable(),
       said: z.string().nullable(),
+      confirmed: z.boolean(),
       contested: z.boolean(),
     })
   ),
@@ -2933,6 +2934,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
         source: null,
         version: null,
         said: "you",
+        confirmed: false,
         contested: undefined,
       },
       depotNotFound: false,
@@ -4052,6 +4054,133 @@ describe("memories a person never uses fade for them", setUpTime, () => {
       beaBefore: { first: true, both: true },
       beaAfter: { first: true, both: true },
       adaAsked: { first: true, both: true },
+    });
+  });
+
+  it("ranks a confirmation and a private correction above a later handover only on equal matches", async () => {
+    const person = await signedInApi(idp, "user");
+    const [topic, route] = [word(), word()];
+    const open = `The ${topic} depot is open`;
+    const closed = `The ${topic} depot is closed`;
+    const [confirmed = ""] = await rememberedAbout(
+      "company",
+      `Depot ${word()}`,
+      [
+        { statement: open, status: "open", source: await forEveryone(open) },
+        {
+          statement: closed,
+          status: "closed",
+          source: await forEveryone(closed),
+        },
+      ]
+    );
+    await expect(
+      person.api.brainMemories.confirm({ store: "shared", memory: confirmed })
+    ).resolves.toBe("done");
+
+    const { entity, memory } = await rememberAs(env, person.userId, {
+      change: crypto.randomUUID(),
+      about: { kind: "customer", names: [`Depot ${word()}`] },
+      type: "fact",
+      statement: "Deliver on Mondays",
+      quote: "Deliver on Mondays",
+    });
+    const correction = await person.api.brainMemories.correct({
+      wrong: { store: "own", entity, memory },
+      right: `Deliver ${topic} on Fridays`,
+      change: crypto.randomUUID(),
+    });
+    const [recent = ""] = await rememberedAbout("company", `Depot ${word()}`, [
+      { statement: `The ${topic} pallets go via ${route}` },
+    ]);
+    const chat = await chatOf(person.userId, says("Noted."), says("Noted."));
+    await chat.ask(route);
+    await chat.ask(route);
+    expect(handedIn(chat.provider.requests[1]?.body).memories).toMatchObject([
+      { memory: recent, confirmed: false },
+    ]);
+    const ranked = async (question: string) => {
+      const pack = await recallAs(env, person.userId, {
+        question,
+        personal: true,
+        budget: turnRecallBudget,
+      });
+      return pack.memories
+        .filter((item) =>
+          [confirmed, correction?.memory, recent].includes(item.memory)
+        )
+        .map((item) => [item.memory, item.confirmed]);
+    };
+    const equal = await ranked(topic);
+    expect(equal.slice(0, 2)).toStrictEqual(
+      expect.arrayContaining([
+        [confirmed, true],
+        [correction?.memory, true],
+      ])
+    );
+    expect(equal[2]).toStrictEqual([recent, false]);
+    const specific = await ranked(`${topic} ${route}`);
+    expect(specific[0]).toStrictEqual([recent, false]);
+  });
+
+  it("uses one handover history for a rewrite but checks team membership again before the second search", async () => {
+    const chat = await recallingChat();
+    const { teamId, group } = await teamOf(chat.personId);
+    const [topic, route] = [word(), word()];
+    const [older = ""] = await rememberedAbout("company", `Depot ${word()}`, [
+      { statement: `The ${topic} pallets go via ${route}` },
+    ]);
+    const [newer = ""] = await rememberedAbout("company", `Depot ${word()}`, [
+      { statement: `The ${topic} pallets leave on Friday` },
+    ]);
+    const [restricted = ""] = await rememberedAbout(group, `Depot ${word()}`, [
+      { statement: `The ${topic} pallets are on hold` },
+    ]);
+    const provider = await answeringProvider(() => says("Noted."), {
+      answerAnalysis: async () => {
+        // Another chat uses the newer memory while the model rewrites
+        // the question. The person also leaves the team.
+        await chat.stub.noteMemoryUses([{ store: "shared", memory: newer }]);
+        await drizzle(env.DB)
+          .delete(teamMembers)
+          .where(eq(teamMembers.teamId, teamId));
+        return analysed(topic);
+      },
+    });
+    await chat.ask(route);
+    let lookups = 0;
+    await withEnv(
+      chat,
+      {
+        WORKSPACES: answering(
+          env.WORKSPACES,
+          "memoriesUsed",
+          async (own, until) => {
+            lookups += 1;
+            return await own(until);
+          }
+        ),
+      },
+      async () => {
+        await chat.ask("And that one?");
+        expect(lookups).toBe(1);
+        await chat.ask(topic);
+      }
+    );
+    const handed = (turn: number) =>
+      handedIn(provider.requests[turn]?.body)
+        .memories.map(({ memory }) => memory)
+        .filter((id) => [older, newer, restricted].includes(id));
+    expect({
+      analyses: provider.analyses.length,
+      lookups,
+      rewritten: handed(1),
+      next: handed(2),
+    }).toStrictEqual({
+      analyses: 1,
+      lookups: 2,
+      rewritten: [older, newer],
+      next: [newer, older],
     });
   });
 

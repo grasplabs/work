@@ -25,7 +25,8 @@ import { workspace } from "../durable-objects.ts";
 import { questionVectorMs, questionVectorOf } from "../embedder.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { readableIn, readableMemoriesIn, versionKeyOf } from "./access.ts";
-import { memberGroupsOf, readerFor } from "./readers.ts";
+import { profileFor } from "./memories.ts";
+import { memberGroupsOf, personReaderFor, readerFor } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import { memoryKeyOf, questionSchema, saidOf } from "./recall-contract.ts";
 import type {
@@ -40,6 +41,11 @@ import { sourceKeyOf, sourceRefOf, versionRefOf } from "./source-keys.ts";
 import { brain, ownBrainOf } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
 import { checked } from "./validation.ts";
+
+type RecallEnv = BrainEnv &
+  ReaderEnv &
+  Pick<Env, "EMBEDDER" | "MODEL_FILES" | "WORKSPACES">;
+type Membership = ReturnType<typeof memberGroupsOf>;
 
 /** Whether `vector` is one the Brain takes: finite numbers, not all zero. */
 const isUsableVector = (vector: readonly number[]): boolean =>
@@ -110,7 +116,8 @@ const recallRequestAs = async (
   env: BrainEnv & ReaderEnv & Pick<Env, "EMBEDDER" | "MODEL_FILES">,
   personId: string,
   recall: Recall,
-  sources: "search" | "automatic" | "sdk"
+  sources: "search" | "automatic" | "sdk",
+  membership?: Membership
 ): Promise<{ request: RecallRequest; company?: Reader }> => {
   const { question: asked, budget, asOf, teams } = recall;
   // Code can never ask for memories or have them affect its budget.
@@ -118,7 +125,8 @@ const recallRequestAs = async (
   const question = checked(questionSchema, asked);
   const reach = reachOf(recall);
   const [member, meaning] = await Promise.all([
-    memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
+    membership ??
+      memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
     // Only current passages can be found by meaning.
     asOf === undefined && only !== "memories" ? meaningOf(env, question) : {},
   ]);
@@ -248,11 +256,11 @@ const differsByOwn = (
 type Used = Record<MemoryStore, NonNullable<RecallRequest["used"]>>;
 
 /**
- * When `personId` last used each memory they used, at or before `until`:
- * when a recall as them last handed it over in their own chat, as their
- * Workspace keeps it with the run (workspace.ts `memoriesUsed`), per
- * store, for each store's recall to rank by (the contract's `used`), so a
- * memory they never use fades among equals and is never dropped. Their
+ * The last time a search handed each memory to `personId`'s own chat,
+ * at or before `until`, as their Workspace keeps it with the run
+ * (workspace.ts `memoriesUsed`). A handover says nothing about whether
+ * it helped. Each store uses it for freshness only after relevance and
+ * explicit confirmation (including corrections) have tied. Their
  * own use alone, and only in the requests: no store keeps it. Read
  * alongside the question's embedding, within the same bound
  * (`questionVectorMs`), so it adds no wait to a recall that has one. A
@@ -389,12 +397,18 @@ const sharedForTurn = async (
  * store found and the pack as the stores' contract gives it.
  */
 const packedAs = async (
-  env: BrainEnv &
-    ReaderEnv &
-    Pick<Env, "EMBEDDER" | "MODEL_FILES" | "WORKSPACES">,
+  env: RecallEnv,
   personId: string,
   recall: Recall,
-  mode: "automatic" | "search" = "search"
+  {
+    mode = "search",
+    usage,
+    membership,
+  }: {
+    mode?: "automatic" | "search";
+    usage?: Promise<Used> | undefined;
+    membership?: Membership | undefined;
+  } = {}
 ): Promise<{
   pack: RecalledPack;
   request: RecallRequest;
@@ -406,9 +420,9 @@ const packedAs = async (
   // they didn't start, code) is ordered as for anyone, and
   // their Workspace isn't asked.
   const [{ request, company }, used] = await Promise.all([
-    recallRequestAs(env, personId, recall, mode),
+    recallRequestAs(env, personId, recall, mode, membership),
     reachOf(recall) === "person"
-      ? usedOf(env, personId, recall.asOf ?? new Date())
+      ? (usage ?? usedOf(env, personId, recall.asOf ?? new Date()))
       : undefined,
   ]);
   const found = await findingsOf(env, request, used);
@@ -455,6 +469,59 @@ const packedAs = async (
   };
 };
 
+const withOwnership = ({
+  pack,
+  request,
+  findings,
+  packed,
+}: Awaited<ReturnType<typeof packedAs>>) => ({
+  pack,
+  fromOwn: differsByOwn(request, findings, packed),
+});
+
+/**
+ * Start a turn's search and profile together, from the same membership.
+ * A rewrite can reuse the person's ranking hints, never their access:
+ * it resolves membership again after the model answers.
+ */
+export const startTurnRecallAs = (
+  env: RecallEnv,
+  personId: string,
+  {
+    question,
+    budget,
+    personal,
+  }: Pick<Recall, "question" | "budget" | "personal">
+) => {
+  const membership = personal
+    ? memberGroupsOf(env, personId, "person")
+    : undefined;
+  const usage = personal ? usedOf(env, personId, new Date()) : undefined;
+  const profile = async (member: Membership) =>
+    await profileFor(env, personReaderFor(await member), budget);
+  const search = async (query: string, tokens: number, member?: Membership) => {
+    const recall = {
+      question: query,
+      budget: { tokens },
+      personal,
+      company: !personal,
+    };
+    return withOwnership(
+      await packedAs(env, personId, recall, {
+        mode: "automatic",
+        usage,
+        membership: member,
+      })
+    );
+  };
+  return {
+    profile: membership && profile(membership),
+    first: search(question, budget.tokens, membership),
+    followUp: async (query: string, tokens: number) =>
+      await search(query, tokens),
+  };
+};
+
 /**
  * `recallAs`'s pack, and beside it whether the person's own store, where
  * everything only they may read is kept, made it differ from what the
@@ -465,21 +532,12 @@ const packedAs = async (
  * nor handed to the model, code or a page.
  */
 export const recallOwnedAs = async (
-  env: BrainEnv &
-    ReaderEnv &
-    Pick<Env, "EMBEDDER" | "MODEL_FILES" | "WORKSPACES">,
+  env: RecallEnv,
   personId: string,
   recall: Recall,
   mode: "automatic" | "search" = "search"
-): Promise<{ pack: RecalledPack; fromOwn: boolean }> => {
-  const { pack, request, findings, packed } = await packedAs(
-    env,
-    personId,
-    recall,
-    mode
-  );
-  return { pack, fromOwn: differsByOwn(request, findings, packed) };
-};
+): Promise<{ pack: RecalledPack; fromOwn: boolean }> =>
+  withOwnership(await packedAs(env, personId, recall, { mode }));
 
 /**
  * A pack of what the member `personId` may read for `question`, as core
@@ -501,9 +559,7 @@ export const recallOwnedAs = async (
  * (`recallPassagesAs`).
  */
 export const recallAs = async (
-  env: BrainEnv &
-    ReaderEnv &
-    Pick<Env, "EMBEDDER" | "MODEL_FILES" | "WORKSPACES">,
+  env: RecallEnv,
   personId: string,
   recall: Recall
 ): Promise<RecalledPack> => {
