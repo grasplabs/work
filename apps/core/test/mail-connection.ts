@@ -143,6 +143,48 @@ export const nativeMailConnection = async (): Promise<{ id: string }> => {
 };
 
 /**
+ * Turns the agent's reads of the company's things through a native suite
+ * (a shared drive's files) on for everyone, or off, as an admin does.
+ * Storage outlasts a test: it ends with `companyReadsUnset`.
+ */
+export const companyReads = async (
+  who: "everyone" | "nobody"
+): Promise<void> => {
+  await env.DB.prepare(
+    "INSERT OR REPLACE INTO tool_class_settings (tool_class, who, teams, changed_by, changed_at) VALUES ('read-company', ?, '[]', 'test-admin', ?)"
+  )
+    .bind(who, Date.now())
+    .run();
+};
+
+/** Leaves those reads as a company that never set them has them. */
+export const companyReadsUnset = async (): Promise<void> => {
+  await env.DB.prepare(
+    "DELETE FROM tool_class_settings WHERE tool_class = 'read-company'"
+  ).run();
+};
+
+/**
+ * `owner`'s own Google Workspace connection in connect's registry, as
+ * connect's native connector serves it, each tool as what it is
+ * (`suiteToolsChosen`).
+ */
+export const googleConnection = async (
+  owner: string
+): Promise<{ id: string }> => {
+  const id = `connection-${crypto.randomUUID()}`;
+  const now = Date.now();
+  await connectDb()
+    .prepare(
+      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, 'google', 'personal', ?, 'active', 'native', 'google-workspace', ?, ?)"
+    )
+    .bind(id, owner, now, now)
+    .run();
+  await suiteToolsChosen(id, "google");
+  return { id };
+};
+
+/**
  * Leaves no shared connection anyone may read without a grant but those
  * the test then shares: before a first save Home reads every connection a
  * person may use, so a test that counts them starts from its own.
