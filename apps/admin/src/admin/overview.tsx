@@ -144,17 +144,10 @@ const useOf = (entry: ClientSummary | undefined): Use => {
   }
   switch (entry.state) {
     case "answered": {
-      // Without it, the company turned Grasp staff access off, or, a core
-      // of a release before the switch, says nothing of it.
-      if (entry.summary.activity !== null) {
-        return { activity: entry.summary.activity };
-      }
-      return {
-        missing:
-          entry.summary.staffAccess === "off"
-            ? "Staff access off"
-            : "Not reported",
-      };
+      // Without it, the company turned Grasp staff access off.
+      return entry.summary.activity === null
+        ? { missing: "Staff access off" }
+        : { activity: entry.summary.activity };
     }
     case "older": {
       return { missing: "Update required" };
@@ -354,8 +347,7 @@ const GraspAiStat = ({
         value="Unavailable"
       />
     ) : (
-      // Absent on its own key, and from a release before it was reported:
-      // which isn't said.
+      // Absent while it runs its AI on its own key.
       <Stat
         change="Own key or budget data unavailable"
         label="AI budget used (USD)"
@@ -430,33 +422,19 @@ const peopleStat = (
   };
 };
 
-/** What troubles its connections, in a few words: stopped, waiting for a sign-in, not checked now. */
-const connectorTrouble = ({
-  stopped,
-  again,
-  unread,
-}: {
-  stopped: number;
-  again: number;
-  unread: number;
-}): string => {
-  const parts = [
-    stopped > 0 ? `${stopped} stopped` : null,
-    again > 0 ? `${again} ${plural(again, "needs", "need")} sign-in` : null,
-    unread > 0 ? `${unread} not checked` : null,
-  ].filter((part) => part !== null);
-  return parts.length === 0 ? "All working" : capitalized(parts.join(", "));
-};
+/** What troubles its connections, in a few words: waiting for a sign-in. */
+const connectorTrouble = ({ again }: { again: number }): string =>
+  again > 0
+    ? capitalized(`${again} ${plural(again, "needs", "need")} sign-in`)
+    : "All working";
 
-/** Its company connections that work, of all of them, how many stopped, and how many wait for a sign-in. */
+/** Its company connections that work, of all of them, and how many wait for a sign-in. */
 const connectorCounts = (
   organization: AnsweredOrganization
 ): {
   works: number;
   all: number;
-  stopped: number;
   again: number;
-  unread: number;
 } | null => {
   const { integrations } = organization.admin.snapshot;
   if (integrations === null) {
@@ -468,11 +446,7 @@ const connectorCounts = (
   return {
     works: count("works"),
     all: connected.length,
-    stopped: count("stopped"),
     again: count("again"),
-    // `stopped` and `unread` come only from a core of a release before
-    // Composio was removed, until it is updated.
-    unread: count("unread"),
   };
 };
 
@@ -497,9 +471,7 @@ const LiveFigures = ({
           : `${connectors.works} of ${connectors.all}`
       }
       variant={
-        connectors !== null && connectors.stopped + connectors.again > 0
-          ? "warning"
-          : "default"
+        connectors !== null && connectors.again > 0 ? "warning" : "default"
       }
     />
   );

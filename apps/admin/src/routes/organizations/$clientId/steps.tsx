@@ -57,10 +57,7 @@ const Steps = () => {
             facts={{
               gate: snapshot.gate,
               admins: snapshot.company.admins,
-              // A Grasp that says no flow goes through all of it.
-              interviews:
-                snapshot.flow === undefined ||
-                flowInterviews(snapshot.flow.flow),
+              interviews: flowInterviews(snapshot.flow.flow),
               roster: snapshot.roster !== null,
               plan: snapshot.plan !== null,
               agreed: snapshot.agreed,
@@ -70,7 +67,7 @@ const Steps = () => {
           />
           <OrgSteps
             clientId={admin.client.id}
-            flow={admin.snapshot.flow?.flow}
+            flow={admin.snapshot.flow.flow}
             gate={admin.snapshot.gate}
             paused={admin.snapshot.paused}
             stage={stage ?? view.stage}

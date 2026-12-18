@@ -24,7 +24,7 @@ const acme = gridRow({ id: "acme", name: "Acme" });
 const sonnet = {
   model: "anthropic/claude-sonnet-5-5",
   name: "Claude Sonnet 5.5",
-  provider: "anthropic",
+  provider: "anthropic" as const,
   inputUsd: 2,
   outputUsd: 10,
   keyed: true,
@@ -40,7 +40,7 @@ const opus = {
 const gpt = {
   model: "openai/gpt-5.5",
   name: "GPT-5.5",
-  provider: "openai",
+  provider: "openai" as const,
   inputUsd: 5,
   outputUsd: 30,
   keyed: false,
@@ -67,7 +67,7 @@ const fieldOf = (data: unknown, key: string): unknown =>
     : undefined;
 
 /** Acme's AI use page, its Grasp saying `graspAi` (what it says at each read), and the commands it gave. */
-const openAiUse = async (graspAi?: AdminGraspAi | (() => AdminGraspAi)) => {
+const openAiUse = async (graspAi: AdminGraspAi | (() => AdminGraspAi)) => {
   const given: unknown[] = [];
   await openAdmin("/organizations/acme/ai-use", {
     fetchClientGrid: [acme],
@@ -413,16 +413,5 @@ describe("an organization's Grasp's AI", () => {
       nothingRuns: true,
       askedToChoose: false,
     });
-  });
-
-  it("says a Grasp of an earlier release can't take a choice yet, and what it runs on", async () => {
-    await openAiUse();
-    await until(() => says("Not configurable on this release"));
-
-    expect(
-      says(
-        "This organization’s current release runs Grasp’s AI on the default model with a $100 monthly limit"
-      )
-    ).toBeTruthy();
   });
 });

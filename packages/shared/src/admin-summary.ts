@@ -12,11 +12,6 @@ import { onboardingStages } from "./onboarding-summary.ts";
 // client's admin call secret for this purpose alone. Unlike the admin snapshot (`admin-snapshot.ts`)
 // it names nobody, so no staff member is named in the request and no read
 // is in the company's audit log.
-//
-// Objects in the answer are read with `z.object`, which drops what it
-// doesn't know, and a need of a kind this admin doesn't know is dropped
-// unread: the admin asks cores on several releases, and a newer core's
-// addition mustn't make an older admin's read fail.
 
 /** Where the admin asks core for the summary. Behind the router-secret check. */
 export const adminSummaryPath = "/platform/summary";
@@ -113,19 +108,7 @@ export const adminSummarySchema = z.object({
    * What needs Grasp there, by kind: how many of each, never what each is
    * about (a team, a lead, a piece of work). Kinds with none are left out.
    */
-  needs: z.preprocess(
-    (needs) =>
-      Array.isArray(needs)
-        ? needs.filter(
-            (need: unknown) =>
-              typeof need === "object" &&
-              need !== null &&
-              "kind" in need &&
-              coreNeedKind.safeParse(need.kind).success
-          )
-        : needs,
-    z.array(z.object({ kind: coreNeedKind, count: z.int().min(1) }))
-  ),
+  needs: z.array(z.object({ kind: coreNeedKind, count: z.int().min(1) })),
   /**
    * The company's shared connections by how they stand: working, or
    * waiting for someone to sign in again. Null when connect didn't answer.
@@ -135,15 +118,9 @@ export const adminSummarySchema = z.object({
    * Whether the company lets Grasp's staff in (core's staff-access.ts).
    * Off, its admins turned Grasp staff access off: Grasp's admin then gets
    * only what running the service needs (onboarding, needs, connectors),
-   * and its snapshot, kickoff, commands and deck are refused. A core of a
-   * release before the switch sends none: not reported, as the admin and
-   * each core are a release apart during every rollout, and for a pinned
-   * organization for as long as it stays pinned. Release skew alone: it is
-   * required again, and "Not reported" goes from the admin's home and
-   * overview, once no organization can run a release older than the
-   * staff-access switch.
+   * and its snapshot, kickoff, commands and deck are refused.
    */
-  staffAccess: z.enum(["on", "off"]).optional(),
+  staffAccess: z.enum(["on", "off"]),
   /** How many apps the company asked Grasp to add; null while `staffAccess` is off. */
   asked: count.nullable(),
   /** How the company uses Grasp; null while `staffAccess` is off, as `asked`. */

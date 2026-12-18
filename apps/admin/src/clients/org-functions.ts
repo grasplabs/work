@@ -19,16 +19,12 @@ const clientSchema = z.object({ clientId: z.string().min(1) });
 
 /**
  * Every client's summary (`clientSummaries`): counts and dates only, for
- * the sidebar and the Inbox. No core audits it, as it names nobody; but a
- * core from before the summary is read in full instead, as staff, which its
- * audit log records, as before the summary: a POST, for the reasons
- * `fetchClientAdmins` is.
+ * the sidebar and the Inbox. No core audits it, as it names nobody.
  */
 export const fetchClientSummaries = createServerFn({ method: "POST" }).handler(
   async ({ context }) =>
     await clientSummaries(
       env,
-      context.staff,
       await pipelineRead(env, context.accessToken, { kind: "grid" }),
       await adminCaller(env, await directoryOf(env))
     )

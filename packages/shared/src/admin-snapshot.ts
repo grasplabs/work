@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { METER_PURPOSES } from "./admin/org-record.ts";
+import { aiProviderIdSchema, aiSourceSchema } from "./ai-providers.ts";
 import { identifierMaxLength } from "./identifier.ts";
 import {
   interviewFeedbackLimit,
@@ -8,7 +9,7 @@ import {
   personStates,
 } from "./interview-links.ts";
 import { reviewTotalsSchema } from "./interview-review.ts";
-import { defaultFlow, onboardingFlowSchema } from "./onboarding-flow.ts";
+import { onboardingFlowSchema } from "./onboarding-flow.ts";
 import { staffWorksSchema } from "./onboarding-staff.ts";
 import {
   agreementsSchema,
@@ -41,10 +42,9 @@ import { roleSchema } from "./roles.ts";
 // and people's own connections, and chats' requests, only as counts by app.
 //
 // Objects in the answer are read with `z.object`, which drops what it
-// doesn't know: the admin asks cores on several releases, and a newer
-// core's added field mustn't make an older admin's read fail. Core
-// answers with what this schema keeps of what it built, so nothing it
-// doesn't name ever leaves core either.
+// doesn't name: core answers with what this schema keeps of what it
+// built, so nothing it doesn't name ever leaves core. Every field it
+// names is the current release's: an answer without one is refused.
 
 /** Where the admin asks core for the snapshot. Behind the router-secret check. */
 export const adminSnapshotPath = "/platform/admin";
@@ -123,35 +123,19 @@ export const adminInterviewSchema = z.object({
   /**
    * Of the facts kept in, those the person chose to share with their team
    * as how they work (GRA-1987); the rest are only counted anonymously.
-   * Missing from a core older than this field.
    */
-  shared: count.optional(),
+  shared: count,
   /** From 1 to 5, when they gave one: it is theirs to give or not. */
   rating: z.int().min(1).max(5).nullable(),
   /**
    * What they wrote with their rating, about talking to Stephen: words for Grasp, to measure and
-   * improve the interview by, never what they said about their work. Missing from a core older
-   * than this field (expand, then contract).
+   * improve the interview by, never what they said about their work.
    */
-  feedback: z.string().max(interviewFeedbackLimit).nullable().optional(),
+  feedback: z.string().max(interviewFeedbackLimit).nullable(),
   typed: z.boolean(),
   interviewer: interviewerSchema.nullable(),
 });
 export type AdminInterview = z.output<typeof adminInterviewSchema>;
-
-/**
- * A company's flow as a core answers it. A core older than `opens` sends
- * a flow without it, and its Grasp opens as it did then: once its admin
- * finishes (expand, then contract). The flow kept and the command that
- * sets it still require it.
- */
-const snapshotFlowSchema = z.preprocess(
-  (flow) =>
-    typeof flow === "object" && flow !== null && !("opens" in flow)
-      ? { ...flow, opens: defaultFlow.opens }
-      : flow,
-  onboardingFlowSchema
-);
 
 /** What the calls to one model took on one day, for one purpose. */
 const meteredSchema = z.object({
@@ -167,19 +151,9 @@ const meteredSchema = z.object({
 /** One day's AI use, by purpose then model: the prototype's `MeterDay`. */
 export const adminUsageDaySchema = z.object({
   day: z.iso.date(),
-  // A purpose this admin doesn't know, from a newer core, is dropped
-  // unread, whatever its numbers look like, rather than refusing the whole
-  // answer.
-  use: z.preprocess(
-    (use) =>
-      typeof use === "object" && use !== null
-        ? Object.fromEntries(
-            Object.entries(use).filter(([purpose]) =>
-              METER_PURPOSES.some((known) => known === purpose)
-            )
-          )
-        : use,
-    z.partialRecord(z.enum(METER_PURPOSES), z.record(z.string(), meteredSchema))
+  use: z.partialRecord(
+    z.enum(METER_PURPOSES),
+    z.record(z.string(), meteredSchema)
   ),
 });
 
@@ -203,30 +177,15 @@ const setupReadSchema = z.object({
 
 /**
  * Who carries out a connection's actions: a native connector, or a
- * connector made from a URL or built in. `http` is what a core of a
- * release before HTTP connections were removed (#3182) still reports for
- * one, and `composio` what a core of a release before Composio was removed
- * still reports for a connection made through it, until it is updated.
- * Each goes, with the admin's label for it (apps/admin/src/admin/
- * connectors.tsx `throughWords`), in the pull request that follows the
- * first release every client's core runs without it.
+ * connector made from a URL or built in (connect.ts `catalogSourceSchema`).
  */
-const sourceSchema = z.enum(["native", "composio", "http", "connector"]);
+const sourceSchema = z.enum(["native", "connector"]);
 
 /**
  * How a connection stands: it `works`, or it needs someone at the company
- * to sign in `again`. `stopped` (Composio said its account stopped) and
- * `unread` (Composio couldn't be asked) are what a core of a release
- * before Composio was removed still reports, until it is updated: they go
- * with `composio` above, and the admin's words for them
- * (apps/admin/src/admin/connections.tsx `connectionWords`).
+ * to sign in `again`.
  */
-export const adminConnectionStates = [
-  "works",
-  "again",
-  "stopped",
-  "unread",
-] as const;
+export const adminConnectionStates = ["works", "again"] as const;
 
 /**
  * One shared connection the company made: a service account, or an app an
@@ -316,11 +275,8 @@ export const adminAppAskedSchema = z.object({
 });
 export type AdminAppAsked = z.output<typeof adminAppAskedSchema>;
 
-/**
- * What core doesn't hold yet: null from this core, and whatever a newer
- * one sends is read as null too, for this schema can't say what it is.
- */
-const notYetHeld = z.unknown().transform((): null => null);
+/** What core doesn't hold yet: null. */
+const notYetHeld = z.null();
 
 /** Everything Grasp's admin reads of one client. */
 /**
@@ -364,8 +320,8 @@ export const adminGraspAiModelSchema = z.object({
   model: z.string(),
   /** Its name for people, as the catalog has it. */
   name: z.string(),
-  /** Its provider, by id: a string, so a provider a newer core offers still reads. */
-  provider: z.string(),
+  /** Its provider, by id. */
+  provider: aiProviderIdSchema,
   /** List prices, in US dollars per million tokens read and written. */
   inputUsd: z.number().min(0),
   outputUsd: z.number().min(0),
@@ -376,14 +332,10 @@ export const adminGraspAiModelSchema = z.object({
 });
 export type AdminGraspAiModel = z.output<typeof adminGraspAiModelSchema>;
 
-/**
- * Grasp's AI for the company, as staff set it and as it runs now. Read
- * with `z.object`, its strings unrestricted, so a core on a newer release
- * still reads here.
- */
+/** Grasp's AI for the company, as staff set it and as it runs now. */
 export const adminGraspAiSchema = z.object({
   /** Whose key the company's AI runs on, as its admins chose: `grasp` while it runs on Grasp's AI. */
-  source: z.string(),
+  source: aiSourceSchema,
   /** The model staff chose; null while nobody did. */
   chosen: z.string().nullable(),
   /**
@@ -453,17 +405,13 @@ export const adminSnapshotSchema = z.object({
     changed: z.boolean(),
     suggested: setupReadSchema,
   }),
-  /**
-   * How much onboarding the company goes through, and whether staff set
-   * it. Absent from a core that keeps no flow yet: it goes through all of
-   * it.
-   */
-  flow: z.object({ flow: snapshotFlowSchema, changed: z.boolean() }).optional(),
+  /** How much onboarding the company goes through, and whether staff set it. */
+  flow: z.object({ flow: onboardingFlowSchema, changed: z.boolean() }),
   /**
    * Where the company's admin is in their own onboarding: the screens
-   * they finished, by name. Absent from a core that keeps none yet.
+   * they finished, by name.
    */
-  place: z.object({ done: z.array(z.string().max(64)).max(32) }).optional(),
+  place: z.object({ done: z.array(z.string().max(64)).max(32) }),
   kickoff: z
     .object({
       at: isoTime,
@@ -498,34 +446,31 @@ export const adminSnapshotSchema = z.object({
   ),
   /**
    * What the company connected, and what its workflows still need: null
-   * from a core that doesn't send it yet, and when connect didn't answer.
+   * when connect didn't answer.
    */
   integrations: adminIntegrationsSchema.nullable(),
   /**
    * The apps the company asked Grasp to add, oldest first: what Grasp's
-   * admin lists as apps asked for. None from a core that doesn't
-   * send them yet.
+   * admin lists as apps asked for.
    */
-  asked: z.array(adminAppAskedSchema).default([]),
+  asked: z.array(adminAppAskedSchema),
   /** The AI the onboarding used, day by day, oldest first. */
   usage: z.array(adminUsageDaySchema),
   /**
-   * How Stephen fared in the chat apps over the last day: absent or null
-   * from a core that doesn't count it yet, or couldn't read its counts.
+   * How Stephen fared in the chat apps over the last day: null when core
+   * couldn't read its counts.
    */
-  stephen: adminStephenSignalsSchema.nullable().optional(),
+  stephen: adminStephenSignalsSchema.nullable(),
   /**
    * What the company's interview reviews come to (GRA-2604): totals only,
    * never one interview's; null while too few are reviewed to show any
-   * (`minTeamShown`), and absent from a core that doesn't review yet.
+   * (`minTeamShown`).
    */
-  reviews: reviewTotalsSchema.nullable().optional(),
+  reviews: reviewTotalsSchema.nullable(),
   /**
    * Grasp's AI for the company, which staff set here: null when its core
-   * couldn't read which keys Grasp has there now; absent from a core that
-   * doesn't let staff set it yet, which runs on the default rule and the
-   * default limit and takes no command for it.
+   * couldn't read which keys Grasp has there now.
    */
-  graspAi: adminGraspAiSchema.nullable().optional(),
+  graspAi: adminGraspAiSchema.nullable(),
 });
 export type AdminSnapshot = z.output<typeof adminSnapshotSchema>;

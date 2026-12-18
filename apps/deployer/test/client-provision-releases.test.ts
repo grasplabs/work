@@ -59,44 +59,25 @@ import { useStoreSecrets } from "./secrets-store.ts";
 
 mockCloudflareApi(token, cloudflare);
 
-/** Core with no Knowledge database: a release that no longer names it. */
-const withoutKnowledge = (core: WorkerEntry): WorkerEntry => ({
+/** Core with no database of its own: a release that no longer names it. */
+const withoutDatabase = (core: WorkerEntry): WorkerEntry => ({
   ...core,
-  bindings: core.bindings.filter(({ name }) => name !== "KNOWLEDGE"),
-  d1Databases: core.d1Databases.filter(
-    ({ binding }) => binding !== "KNOWLEDGE"
-  ),
+  bindings: core.bindings.filter(({ name }) => name !== "DB"),
+  d1Databases: [],
 });
 
-/** Core binding its Knowledge database, `grasp-os-knowledge`. */
-const withKnowledge = (core: WorkerEntry): WorkerEntry => {
-  const without = withoutKnowledge(core);
-  return {
-    ...without,
-    bindings: [
-      ...without.bindings,
-      { type: "d1", name: "KNOWLEDGE", id: "$D1_KNOWLEDGE_ID" },
-    ],
-    d1Databases: [
-      ...without.d1Databases,
-      {
-        binding: "KNOWLEDGE",
-        databaseName: "grasp-os-knowledge",
-        migrations: without.d1Databases[0]?.migrations ?? [],
-      },
-    ],
-  };
-};
+/** Core binding its database, `grasp-os-core`, as the test release does. */
+const withDatabase = (core: WorkerEntry): WorkerEntry => core;
 
-/** Deletes client `clientId`'s Knowledge database from its account, as a person would by hand. */
-const deleteKnowledge = async (
+/** Deletes client `clientId`'s core database from its account, as a person would by hand. */
+const deleteDatabase = async (
   account: { d1: { uuid: string }[] },
   clientId: string
 ) => {
-  const row = await resourceOf(clientId, "d1:grasp-os-knowledge");
+  const row = await resourceOf(clientId, "d1:grasp-os-core");
   const at = account.d1.findIndex(({ uuid }) => uuid === row.providerId);
   if (at === -1) {
-    throw new Error(`${clientId} has no Knowledge database to delete`);
+    throw new Error(`${clientId} has no core database to delete`);
   }
   account.d1.splice(at, 1);
   return row;
@@ -316,8 +297,8 @@ describe("provisioning a placed client", () => {
 
   it("provisions nothing of a client on a release whose core reads an older config than the admin sends, stopping at its first phase", async () => {
     const older = await importRelease({
-      notes: "feat(core): before shapes",
-      coreConfigShape: "unnamed",
+      notes: "feat(core): an older shape",
+      coreConfigShape: coreConfigShape - 1,
     });
     const { account, clientId, held } = await setUp(older);
 
@@ -342,10 +323,10 @@ describe("provisioning a placed client", () => {
       releaseId: second.releaseId,
     });
     // The admin moved to another shape between this change's phases: its
-    // release no longer reads what it writes (as one from before shapes).
+    // release no longer reads what it writes (as one at an older shape).
     const older = await importRelease({
-      notes: "feat(core): before shapes",
-      coreConfigShape: "unnamed",
+      notes: "feat(core): an older shape",
+      coreConfigShape: coreConfigShape - 1,
     });
     await db
       .update(clientProvisions)
@@ -402,10 +383,10 @@ describe("provisioning a placed client", () => {
   });
 
   it("never rolls a live client back, nor moves it, to a release whose core reads an older config than the admin sends", async () => {
-    // A release from before shapes were named: older than the deployer's.
+    // A release at an older shape than the deployer's.
     const older = await importRelease({
-      notes: "feat(core): before shapes",
-      coreConfigShape: "unnamed",
+      notes: "feat(core): an older shape",
+      coreConfigShape: coreConfigShape - 1,
     });
     const current = await importRelease({ notes: "feat(core): shapes" });
     const { account, clientId } = await liveClient(current);
@@ -1013,22 +994,22 @@ describe("provisioning a placed client", () => {
 
   it("releases on after a database the releases no longer name is deleted from the account, keeping its inventory row", async () => {
     const first = await importRelease(
-      { notes: "feat(core): with knowledge" },
-      withKnowledge
+      { notes: "feat(core): with its database" },
+      withDatabase
     );
     const { account, clientId } = await liveClient(first);
     const second = await importRelease(
-      { notes: "feat(core): without knowledge" },
-      withoutKnowledge
+      { notes: "feat(core): without its database" },
+      withoutDatabase
     );
     await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));
-    const knowledge = await deleteKnowledge(account, clientId);
+    const database = await deleteDatabase(account, clientId);
     const third = await importRelease(
       { notes: "feat(core): later still" },
-      withoutKnowledge
+      withoutDatabase
     );
 
     await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
@@ -1039,42 +1020,42 @@ describe("provisioning a placed client", () => {
     expect({
       operation: await operationOf(clientId),
       runs: await runs(clientId),
-      row: await resourceOf(clientId, "d1:grasp-os-knowledge"),
+      row: await resourceOf(clientId, "d1:grasp-os-core"),
     }).toMatchObject({
       operation: { releaseId: third.releaseId, status: "done", error: null },
       runs: { core: third.releaseId, connect: third.releaseId },
       // Kept as it was: the admin drops no role a release stops naming.
-      row: { lifecycle: "allocated", providerId: knowledge.providerId },
+      row: { lifecycle: "allocated", providerId: database.providerId },
     });
   });
 
   it("refuses a release that names a database missing from the account, or recreated there under its name, before anything uploads", async () => {
     const first = await importRelease(
-      { notes: "feat(core): with knowledge" },
-      withKnowledge
+      { notes: "feat(core): with its database" },
+      withDatabase
     );
     const { account, clientId } = await liveClient(first);
-    const knowledge = await deleteKnowledge(account, clientId);
+    const database = await deleteDatabase(account, clientId);
     const second = await importRelease(
-      { notes: "feat(core): still with knowledge" },
-      withKnowledge
+      { notes: "feat(core): still with its database" },
+      withDatabase
     );
     const uploads = account.scriptUploads.length;
 
     await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
-    const missing = await stoppedRun(clientId, knowledge.physicalName);
+    const missing = await stoppedRun(clientId, database.physicalName);
     // Someone makes another database under its name.
     account.d1.push({
       uuid: crypto.randomUUID(),
-      name: knowledge.physicalName,
-      jurisdiction: knowledge.jurisdiction,
+      name: database.physicalName,
+      jurisdiction: database.jurisdiction,
     });
     await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
-    const recreated = await stoppedRun(clientId, knowledge.physicalName);
+    const recreated = await stoppedRun(clientId, database.physicalName);
 
     expect({
       missing,
@@ -1106,35 +1087,35 @@ describe("provisioning a placed client", () => {
 
   it("refuses a rollback to a release that names a deleted database at its migrations, saying which, and never makes a new one for a later release naming it again", async () => {
     const first = await importRelease(
-      { notes: "feat(core): with knowledge" },
-      withKnowledge
+      { notes: "feat(core): with its database" },
+      withDatabase
     );
     const { account, clientId } = await liveClient(first);
     const second = await importRelease(
-      { notes: "feat(core): without knowledge" },
-      withoutKnowledge
+      { notes: "feat(core): without its database" },
+      withoutDatabase
     );
     await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: second.releaseId,
     });
     await runClientProvision(context, await attempt(clientId));
-    const knowledge = await deleteKnowledge(account, clientId);
+    const database = await deleteDatabase(account, clientId);
     const uploads = account.scriptUploads.length;
 
     await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       rollback: true,
     });
-    const back = await stoppedRun(clientId, knowledge.physicalName);
+    const back = await stoppedRun(clientId, database.physicalName);
     const backRuns = await runs(clientId);
     // A later release names it again: refused the same way, not recreated.
     const again = await importRelease(
-      { notes: "feat(core): knowledge again" },
-      withKnowledge
+      { notes: "feat(core): its database again" },
+      withDatabase
     );
     await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: again.releaseId,
     });
-    const named = await stoppedRun(clientId, knowledge.physicalName);
+    const named = await stoppedRun(clientId, database.physicalName);
 
     // Stopped at its migrations, the step after resources.
     const refused = {
@@ -1151,7 +1132,7 @@ describe("provisioning a placed client", () => {
       named,
       uploaded: account.scriptUploads.length - uploads,
       databases: account.d1.filter(
-        ({ name }) => name === knowledge.physicalName
+        ({ name }) => name === database.physicalName
       ),
       runs: await runs(clientId),
       route: await mappedRoute(env.ROUTER_HOSTS, `${clientId}.${domain}`),
@@ -1169,34 +1150,34 @@ describe("provisioning a placed client", () => {
 
   it("makes a new deployment its own database on a release that names one another deployment deleted", async () => {
     const first = await importRelease(
-      { notes: "feat(core): with knowledge" },
-      withKnowledge
+      { notes: "feat(core): with its database" },
+      withDatabase
     );
     const { account, clientId: earlier } = await liveClient(first);
     const second = await importRelease(
-      { notes: "feat(core): without knowledge" },
-      withoutKnowledge
+      { notes: "feat(core): without its database" },
+      withoutDatabase
     );
     await startClientRelease(db, env.RELEASES, staff, await attempt(earlier), {
       releaseId: second.releaseId,
     });
     await runClientProvision(context, await attempt(earlier));
-    await deleteKnowledge(account, earlier);
+    await deleteDatabase(account, earlier);
 
     // Placed on the release its channel still holds, which names it.
     const { clientId } = await liveClient(first);
-    const knowledge = await resourceOf(clientId, "d1:grasp-os-knowledge");
+    const database = await resourceOf(clientId, "d1:grasp-os-core");
 
     expect({
       operation: await operationOf(clientId),
       runs: await runs(clientId),
       databases: account.d1
-        .filter(({ name }) => name === knowledge.physicalName)
+        .filter(({ name }) => name === database.physicalName)
         .map(({ uuid }) => uuid),
     }).toMatchObject({
       operation: { releaseId: first.releaseId, status: "done", error: null },
       runs: { core: first.releaseId, connect: first.releaseId },
-      databases: [knowledge.providerId],
+      databases: [database.providerId],
     });
   });
 });

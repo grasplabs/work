@@ -4,12 +4,7 @@ import type { Need } from "@grasp-os/shared/admin/onboarding-admin";
 import type { ClientSummary } from "../clients/summary.ts";
 import { needWhere } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
-import {
-  billingNeeds,
-  organizationOf,
-  rolloutNeedLine,
-  rolloutNeeds,
-} from "./views.ts";
+import { billingNeeds, rolloutNeedLine, rolloutNeeds } from "./views.ts";
 import type { Organization } from "./views.ts";
 import { needKindLines, needLine, olderLine, plural } from "./words.ts";
 
@@ -77,12 +72,11 @@ export const needsOf = ({ admin, view }: Organization): OrgNeed[] => [
  * What needs Grasp at one organization as its summary says it, the most
  * pressing first: what its own platform needs, then what its summary and
  * its billing say, a line for each kind with how many of it, naming
- * nothing (`needKindLines`); for a core from before the summary, in full
- * from its snapshot. The sidebar's counts and its Inbox list it.
+ * nothing (`needKindLines`); for a core without the summary, its update
+ * alone. The sidebar's counts and its Inbox list it.
  */
 export const summaryNeedsOf = (entry: ClientSummary): OrgNeed[] => {
-  // A core from before the summary: its update first, settled from its
-  // Setup, then its needs in full, as before, until it updates.
+  // A core without the summary: its update, settled from its Setup.
   if (entry.state === "older") {
     return [
       {
@@ -92,7 +86,6 @@ export const summaryNeedsOf = (entry: ClientSummary): OrgNeed[] => {
         section: setupSection,
         search: undefined,
       },
-      ...needsOf(organizationOf(entry.admin)),
     ];
   }
   const rollout = rolloutOf(entry.client);
@@ -126,12 +119,8 @@ export const billingUnreadLine =
  * Whether Stripe couldn't be read for `entry` now: what needs Grasp there
  * may then lack an overdue invoice, so nothing may claim none waits.
  */
-export const billingUnread = (entry: ClientSummary): boolean => {
-  if (entry.state === "answered") {
-    return entry.billing.state === "unread";
-  }
-  return entry.state === "older" && entry.admin.billing.state === "unread";
-};
+export const billingUnread = (entry: ClientSummary): boolean =>
+  entry.state === "answered" && entry.billing.state === "unread";
 
 /** Coverage for the same open items on Home, in the sidebar and in the Inbox. */
 export const needsCoverage = (summaries: readonly ClientSummary[]) => {

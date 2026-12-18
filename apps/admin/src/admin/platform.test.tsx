@@ -274,7 +274,6 @@ const novemberSpend: PlatformSpend = {
   ],
   organizations: 3,
   unread: [{ clientId: "cork", name: "Cork" }],
-  unreported: [],
 };
 
 /** Platform with `novemberSpend`, opened at `now`. */
@@ -562,7 +561,6 @@ describe("Grasp's own AI on Platform when its features cost nothing", () => {
         ],
         organizations: 1,
         unread: [],
-        unreported: [],
       } satisfies PlatformSpend,
     });
     await until(() => figureOf(container, "Near AI limit") !== "");

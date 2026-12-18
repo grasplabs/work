@@ -51,11 +51,10 @@ export const aiProviderStatusSchema = z.strictObject({
    * What its calls show now, by the HTTP class seen (`ProviderTrouble`),
    * and since when: the first failure of that kind after the last call
    * that worked. Null while the last call worked, or once the key was
-   * replaced. Missing from a core on an earlier release, which the admin
-   * reads as null: the admin and the cores roll out on their own.
+   * replaced.
    */
-  failingClass: z.enum(providerTroubles).nullable().default(null),
-  failingSince: at.default(null),
+  failingClass: z.enum(providerTroubles).nullable(),
+  failingSince: at,
 });
 export type AiProviderStatus = z.infer<typeof aiProviderStatusSchema>;
 
@@ -88,36 +87,16 @@ export const aiStatusReportSchema = z.strictObject({
    * default model's provider first, whether or not a call reached it yet;
    * then every provider Grasp's own key was used with (`platform`).
    */
-  providers: z
-    .array(z.unknown())
-    .max(16)
-    // The admin and the cores roll out on their own: a core on another
-    // release may name a provider this admin doesn't know (one Grasp no
-    // longer uses, or doesn't use yet). That provider's row is left out,
-    // never the whole report with it.
-    .transform((rows) =>
-      rows.flatMap((row) => {
-        const status = aiProviderStatusSchema.safeParse(row);
-        return status.success ? [status.data] : [];
-      })
-    ),
-  /**
-   * What Grasp's own features cost on its keys, this month and last.
-   * Optional: a core on an earlier release reports its providers only,
-   * and the admin and the cores roll out on their own, so its AI status
-   * still reads, its spend shown as not reported by its release.
-   */
-  platformSpend: z
-    .strictObject({
-      thisMonth: platformMonthSpendSchema,
-      lastMonth: platformMonthSpendSchema,
-    })
-    .optional(),
+  providers: z.array(aiProviderStatusSchema).max(16),
+  /** What Grasp's own features cost on its keys, this month and last. */
+  platformSpend: z.strictObject({
+    thisMonth: platformMonthSpendSchema,
+    lastMonth: platformMonthSpendSchema,
+  }),
   /**
    * The organization's use of Grasp's AI this month against its limit,
-   * in millionths of a US dollar, while it runs its AI on Grasp's key.
-   * Optional: absent from a core on an earlier release, and from an
-   * organization on its own key.
+   * in millionths of a US dollar, while it runs its AI on Grasp's key;
+   * absent for an organization on its own key.
    */
   graspAi: z
     .strictObject({

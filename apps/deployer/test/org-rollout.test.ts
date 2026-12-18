@@ -1535,8 +1535,8 @@ describe("an organization's rollout", () => {
   });
 
   it("keeps a release whose restore is refused, as the release before reads an older config than the admin writes, and tells staff at once", async () => {
-    const older = await placedRelease("feat(core): before shapes", {
-      coreConfigShape: "unnamed",
+    const older = await placedRelease("feat(core): an older shape", {
+      coreConfigShape: coreConfigShape - 1,
     });
     const { client, to } = await clientAndRelease();
     await runsOlder(client.clientId, older);
@@ -1568,8 +1568,8 @@ describe("an organization's rollout", () => {
   });
 
   it("deploys an organization on a release whose core reads an older config nothing of it again, telling staff it needs a current release", async () => {
-    const older = await placedRelease("feat(core): before shapes", {
-      coreConfigShape: "unnamed",
+    const older = await placedRelease("feat(core): an older shape", {
+      coreConfigShape: coreConfigShape - 1,
     });
     const client = await live(await placedRelease("feat(core): current"));
     await runsOlder(client.clientId, older);

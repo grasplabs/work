@@ -5,7 +5,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   daysAgo,
-  emptyAdminSnapshot,
   readySnapshot,
   toldSnapshot,
 } from "../../../deployer/test/snapshots.ts";
@@ -226,20 +225,11 @@ describe("the admin's frame", () => {
     });
   });
 
-  it("reads what needs Grasp at a core from before the summary in full, and asks first for its update", async () => {
+  it("asks for the update of a core without the summary, and for nothing else of it", async () => {
     const ready = row("ready");
     const { container } = await openAdmin("/platform/releases", {
       fetchClientGrid: [ready],
-      fetchClientSummaries: [
-        {
-          client: ready,
-          state: "older",
-          admin: answeredAdmin({
-            client: ready,
-            snapshot: readySnapshot("Ready"),
-          }),
-        },
-      ],
+      fetchClientSummaries: [{ client: ready, state: "older" }],
       fetchReleases: {
         releases: [],
         older: null,
@@ -249,7 +239,7 @@ describe("the admin's frame", () => {
     });
     const counted =
       sidebarEntry(container, ready.name)?.textContent?.includes(
-        "things need Grasp"
+        "thing needs Grasp"
       ) ?? false;
     const inbox = [
       ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
@@ -264,24 +254,18 @@ describe("the admin's frame", () => {
       ),
     ].map((link) => [link.textContent ?? "", link.getAttribute("href")]);
 
-    expect({
-      counted,
-      first: lines[0],
-      // Said in full, as its snapshot has it.
-      go: lines.some(([line]) =>
-        (line ?? "").includes("85% known, meeting the 80% opening threshold")
-      ),
-    }).toStrictEqual({
+    expect({ counted, lines }).toStrictEqual({
       counted: true,
-      first: [
-        expect.stringContaining("Update required"),
-        "/organizations/ready/setup",
+      lines: [
+        [
+          expect.stringContaining("Update required"),
+          "/organizations/ready/setup",
+        ],
       ],
-      go: true,
     });
   });
 
-  it("leaves out of the Apps asked for count a company that doesn't share it, and counts one on an older core from its snapshot", async () => {
+  it("leaves out of the Apps asked for count a company that doesn't share it, and one whose core has no summary", async () => {
     const acme = row("acme");
     const ended = row("ended");
     const older = row("older");
@@ -291,17 +275,7 @@ describe("the admin's frame", () => {
       fetchClientGrid: [acme, ended, older],
       fetchClientSummaries: [
         shared,
-        {
-          client: older,
-          state: "older",
-          admin: answeredAdmin({
-            client: older,
-            snapshot: {
-              ...emptyAdminSnapshot("Older"),
-              asked: [asked("Exact", 3)],
-            },
-          }),
-        },
+        { client: older, state: "older" },
         notShared.state === "answered"
           ? {
               ...notShared,
@@ -319,7 +293,7 @@ describe("the admin's frame", () => {
     const sidebar =
       container.querySelector('[data-slot="sidebar"]')?.textContent ?? "";
 
-    expect(sidebar).toContain("3 apps asked for");
+    expect(sidebar).toContain("2 apps asked for");
   });
 
   it("says nothing is asked for yet where the table of apps goes, with nothing to act on", async () => {
@@ -468,15 +442,13 @@ const month = (period: string, micros: number) => ({
 /** What Grasp's AI cost on its keys: each organization's, none in all unless given. */
 const spendOf = (
   byOrganization: PlatformSpend["byOrganization"],
-  months: { thisMonth?: number; lastMonth?: number } = {},
-  unreported: PlatformSpend["unreported"] = []
+  months: { thisMonth?: number; lastMonth?: number } = {}
 ): PlatformSpend => ({
   thisMonth: month("2026-11", months.thisMonth ?? 0),
   lastMonth: month("2026-10", months.lastMonth ?? 0),
   byOrganization,
   organizations: byOrganization.length,
   unread: [],
-  unreported,
 });
 
 /** The text of Home's figure labelled `label`. */
@@ -516,11 +488,7 @@ describe("Home", () => {
         ),
         { client: down, state: "unreachable" },
         { client: waiting, state: "not_deployed" },
-        {
-          client: older,
-          state: "older",
-          admin: answeredAdmin({ client: older }),
-        },
+        { client: older, state: "older" },
       ],
       fetchPlatformSpend: null,
     });
@@ -670,33 +638,6 @@ describe("Home", () => {
     });
   });
 
-  it("shows an organization whose core is a release behind as it answers, its use not reported rather than staff access off", async () => {
-    const behind = row("behind", { name: "Behind Co" });
-    const { staffAccess: _notSent, ...before } = (() => {
-      const answered = summaryWith(
-        behind,
-        { stage: "open", open: true, openedAt: daysAgo(3) },
-        { activity: null, asked: null }
-      );
-      if (answered.state !== "answered") {
-        throw new Error("Expected an answered summary");
-      }
-      return answered.summary;
-    })();
-    const base = answeredSummary({ client: behind });
-    const { container } = await openAdmin("/", {
-      fetchClientGrid: [behind],
-      fetchClientSummaries: [{ ...base, summary: before }],
-      fetchPlatformSpend: null,
-    });
-    const text = rowText(container, "behind");
-
-    expect({
-      notReported: text.includes("Not reported"),
-      off: text.includes("Staff access off"),
-    }).toStrictEqual({ notReported: true, off: false });
-  });
-
   it("says how each organization's platform runs, and when core hasn't counted last week's people yet", async () => {
     const open = { stage: "open", open: true, openedAt: daysAgo(5) } as const;
     const failed = row("failed", {
@@ -819,28 +760,30 @@ describe("Home", () => {
       fetchClientSummaries: [near, own, old].map((client) =>
         summaryWith(client, { stage: "open", open: true, openedAt: daysAgo(9) })
       ),
-      fetchPlatformSpend: spendOf(
-        [
-          {
-            clientId: "near",
-            name: "Near Co",
-            // Its own AI, and $30 of transcription.
-            thisMonth: 221_000_000,
-            lastMonth: 42_000_000,
-            graspAi: { spent: 191_000_000, limit: 200_000_000 },
-          },
-          {
-            clientId: "own",
-            name: "Own Co",
-            thisMonth: 0,
-            lastMonth: 0,
-            graspAi: null,
-          },
-        ],
-        { thisMonth: 221_000_000, lastMonth: 100_000_000 },
-        // Its release doesn't report what AI cost.
-        [{ clientId: "old", name: "Old Co" }]
-      ),
+      fetchPlatformSpend: {
+        ...spendOf(
+          [
+            {
+              clientId: "near",
+              name: "Near Co",
+              // Its own AI, and $30 of transcription.
+              thisMonth: 221_000_000,
+              lastMonth: 42_000_000,
+              graspAi: { spent: 191_000_000, limit: 200_000_000 },
+            },
+            {
+              clientId: "own",
+              name: "Own Co",
+              thisMonth: 0,
+              lastMonth: 0,
+              graspAi: null,
+            },
+          ],
+          { thisMonth: 221_000_000, lastMonth: 100_000_000 }
+        ),
+        // Its core didn't answer what AI cost.
+        unread: [{ clientId: "old", name: "Old Co" }],
+      },
     });
 
     expect({
@@ -849,7 +792,7 @@ describe("Home", () => {
         (text) => rowText(container, "near").includes(text)
       ),
       own: rowText(container, "own").includes("Limit unavailable"),
-      old: rowText(container, "old").includes("Not reported by its release"),
+      old: rowText(container, "old").includes("Unavailable"),
     }).toStrictEqual({
       figure:
         "AI spend (USD, month to date)$221$100 last month · 1 near limit · 1 not counted",

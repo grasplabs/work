@@ -22,6 +22,8 @@ import {
   clientWorkers,
   releases,
 } from "../src/db/schema.ts";
+import { DeployError } from "../src/deploy/errors.ts";
+import { importedManifest } from "../src/deploy/release.ts";
 import { retryClient } from "../src/rollout/channels.ts";
 import { rolloutLimits } from "../src/rollout/plan.ts";
 import { channelsProgress } from "../src/rollout/progress.ts";
@@ -493,6 +495,61 @@ describe("a client's deploy", () => {
         fine: await releasesOf(fine.clientId),
         broken: await releasesOf(broken.clientId),
       }).toStrictEqual({ fine: on(ready), broken: on(before) });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("refuses a release whose stored manifest is of an older format, saying so, and goes on with every other deploy", async () => {
+    const before = await placedRelease("feat(core): before");
+    await releaseToEdge(env, [before]);
+    const older = await live(before);
+    const fine = await live(before);
+    const formerly = await placedRelease("feat(core): an older format");
+    const ready = await placedRelease("feat(core): ready");
+    // As an import before the manifest named its config shape kept it.
+    const stored = await env.RELEASES.get(manifestKey(formerly));
+    const { coreConfigShape: _shape, ...manifest } =
+      releaseManifestSchema.parse(JSON.parse((await stored?.text()) ?? "{}"));
+    const text = JSON.stringify(manifest);
+    await env.RELEASES.put(manifestKey(formerly), text);
+    await db
+      .update(releases)
+      .set({
+        manifestSha256: await sha256OfBytes(new TextEncoder().encode(text)),
+      })
+      .where(eq(releases.id, formerly));
+    await db
+      .update(clients)
+      .set({ pinnedReleaseId: formerly })
+      .where(eq(clients.id, older.clientId));
+    await db
+      .update(clients)
+      .set({ pinnedReleaseId: ready })
+      .where(eq(clients.id, fine.clientId));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using runs = followRuns();
+    try {
+      await runs.tick();
+      await runs.settle();
+
+      expect({
+        fine: await releasesOf(fine.clientId),
+        older: await releasesOf(older.clientId),
+        read: await importedManifest(db, env.RELEASES, formerly).catch(
+          (error: unknown) =>
+            error instanceof DeployError
+              ? { code: error.code, message: error.message }
+              : error
+        ),
+      }).toStrictEqual({
+        fine: on(ready),
+        older: on(before),
+        read: {
+          code: "release_blob_mismatch",
+          message: `${manifestKey(formerly)} (manifest) is of a format this deployer no longer reads: an older release's, refused`,
+        },
+      });
     } finally {
       errors.mockRestore();
     }

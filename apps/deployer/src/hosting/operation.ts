@@ -3198,7 +3198,7 @@ const probe = async (
             workerOf(loaded.manifest, "connect")
           ),
           // Only before its address is first published: once its gate was
-          // read, core keeps it, and a release from before it changes nothing.
+          // read, core keeps it, whatever a later deploy asks.
           startsClosed:
             loaded.client.unpublished && loaded.client.closedFrom !== null,
         });
@@ -3240,7 +3240,7 @@ const probe = async (
   const connect = await freshConnectVersion(
     context,
     asking,
-    answer.connectVersion ?? null,
+    answer.connectVersion,
     before.superseded.connect
   );
   await recordLiveVersions(context, loaded, {
