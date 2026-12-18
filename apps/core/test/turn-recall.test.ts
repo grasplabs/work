@@ -3084,16 +3084,27 @@ describe("the recall before a question hands over memories", setUpTime, () => {
 /**
  * A chat of `personId`'s whose first turn asked `question`, what its
  * recall handed the model, and `next`: whether the turn after still sends
- * each of `statements`, and whether a result was withheld.
+ * each of `statements`, and whether a result was withheld. With
+ * `rewritten`, only the analysis of a vague follow-up asks `question`.
  */
 const recalledMemoryOf = async (
   personId: string,
   question: string,
-  statements: readonly string[]
+  statements: readonly string[],
+  rewritten = false
 ) => {
-  const chat = await chatOf(personId, says("Noted."), says("Ok."));
-  await chat.ask(question);
-  const handed = handedIn(chat.provider.requests[0]?.body);
+  const chat = await chatOf(
+    personId,
+    ...(rewritten ? [says("Hello.")] : []),
+    says("Noted."),
+    says("Ok.")
+  );
+  if (rewritten) {
+    await chat.ask("Hi!");
+    chat.provider.analysisReplies.push(analysed(question));
+  }
+  await chat.ask(rewritten ? "And that one?" : question);
+  const handed = handedIn(chat.provider.requests.at(-1)?.body);
   const next = async () => {
     const before = chat.provider.requests.length;
     await chat.ask("Thanks!");
@@ -3156,77 +3167,83 @@ const companyStatus = async (
 // history; the check decides from what it reads now rather than the
 // store and memory pinned.
 describe("memories a recall handed over, read again", setUpTime, () => {
-  it("withholds a private correction after the source that named its subject is narrowed", async () => {
-    const person = await signedInWithRole(idp, "user");
-    const { readers, group } = await teamOf(person.userId);
-    const alias = word();
-    const old = word();
-    const source = await added(old, readers);
-    const { entities } = await shared().addMemories({
-      change: crypto.randomUUID(),
-      access: { kind: "audience", group },
-      entities: [{ key: "c", kind: "customer", names: [alias] }],
-      memories: [
-        {
-          about: "c",
-          type: "fact",
-          statement: old,
-          speaker: { kind: "system" },
-          basis: {
-            kind: "source",
-            source: `${source.producer}:${source.id}`,
-            version: 1,
-            quote: old,
+  it.each([false, true])(
+    "withholds a private correction after the source that named its subject is narrowed (rewritten: %s)",
+    async (rewritten) => {
+      const person = await signedInWithRole(idp, "user");
+      const { readers, group } = await teamOf(person.userId);
+      const alias = word();
+      const old = word();
+      const source = await added(old, readers);
+      const { entities } = await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "audience", group },
+        entities: [{ key: "c", kind: "customer", names: [alias] }],
+        memories: [
+          {
+            about: "c",
+            type: "fact",
+            statement: old,
+            speaker: { kind: "system" },
+            basis: {
+              kind: "source",
+              source: `${source.producer}:${source.id}`,
+              version: 1,
+              quote: old,
+            },
           },
+        ],
+      });
+      // The old quote is gone. Its readable history still names the customer.
+      await addSource(env, {
+        source,
+        change: crypto.randomUUID(),
+        text: word(),
+        readers,
+      });
+      const status = word();
+      const wrong = await companyStatus(word(), status, {
+        entity: entities.c ?? "",
+        person: person.userId,
+        group,
+      });
+      const right = word();
+      await correctAs(env, person.userId, {
+        wrong,
+        right,
+        change: crypto.randomUUID(),
+      });
+      // A weak team hit triggers a company search, where the alias is unknown.
+      const topic = word();
+      await remembered(group, `Notes on ${topic}`);
+      const chat = await recalledMemoryOf(
+        person.userId,
+        `${alias} ${topic}`,
+        [right, status],
+        rewritten
+      );
+      expect(chat.provider.analyses).toHaveLength(rewritten ? 1 : 0);
+      expect(chat.handed.contested).toStrictEqual([
+        {
+          attribute: "status",
+          memories: chat.handed.memories.map(({ memory }) => memory),
         },
-      ],
-    });
-    // The old quote is gone. Its readable history still names the customer.
-    await addSource(env, {
-      source,
-      change: crypto.randomUUID(),
-      text: word(),
-      readers,
-    });
-    const status = word();
-    const wrong = await companyStatus(word(), status, {
-      entity: entities.c ?? "",
-      person: person.userId,
-      group,
-    });
-    const right = word();
-    await correctAs(env, person.userId, {
-      wrong,
-      right,
-      change: crypto.randomUUID(),
-    });
-    // A weak team hit triggers a company search, where the alias is unknown.
-    const topic = word();
-    await remembered(group, `Notes on ${topic}`);
-    const chat = await recalledMemoryOf(person.userId, `${alias} ${topic}`, [
-      right,
-      status,
-    ]);
-    expect(chat.handed.contested).toStrictEqual([
-      {
-        attribute: "status",
-        memories: chat.handed.memories.map(({ memory }) => memory),
-      },
-    ]);
-    expect(
-      chat.handed.memories.map(({ statement }) => statement)
-    ).toStrictEqual([right, status]);
-    await addSource(env, {
-      source,
-      change: crypto.randomUUID(),
-      text: word(),
-      readers: { kind: "none" },
-    });
-    await expect(chat.next()).resolves.toStrictEqual({
-      sent: [false, false],
-      withheld: true,
-    });
-  });
+      ]);
+      expect(
+        chat.handed.memories.map(({ statement }) => statement)
+      ).toStrictEqual([right, status]);
+      await addSource(env, {
+        source,
+        change: crypto.randomUUID(),
+        text: word(),
+        readers: { kind: "none" },
+      });
+      await expect(chat.next()).resolves.toStrictEqual({
+        sent: [false, false],
+        withheld: true,
+      });
+    }
+  );
 
   it("keeps a private correction of a namesake outside the shared ranking contested after a weak team hit falls back to the company search", async () => {
     const person = await signedInWithRole(idp, "user");
