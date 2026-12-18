@@ -11,7 +11,6 @@ import {
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
-  EmptyMedia,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import {
@@ -35,6 +34,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
+import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
 import { useAskInChat } from "../chat/global-chat.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { ErrorText } from "../error-text.tsx";
@@ -551,7 +551,7 @@ const Library = ({
     return (
       <Empty size="lg">
         <EmptyHeader>
-          <EmptyMedia illustration="nothing" />
+          <EmptyOrb mood="nothing" />
           <EmptyTitle>{t`No skills yet`}</EmptyTitle>
           <EmptyDescription>
             <Trans>
@@ -586,7 +586,7 @@ const Library = ({
     empty = (
       <Empty>
         <EmptyHeader>
-          <EmptyMedia illustration="search" />
+          <EmptyOrb mood="search" />
           <EmptyDescription>
             <Trans>No skill is called or described as “{searched}”.</Trans>
           </EmptyDescription>
@@ -597,7 +597,7 @@ const Library = ({
     empty = (
       <Empty>
         <EmptyHeader>
-          <EmptyMedia illustration="nothing" />
+          <EmptyOrb mood="nothing" />
           <EmptyDescription>{none[shown]}</EmptyDescription>
         </EmptyHeader>
       </Empty>
