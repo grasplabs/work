@@ -1,3 +1,4 @@
+import { teammateRecipientOf } from "@grasp-os/shared/inbound-mail";
 import { z } from "zod";
 
 // Grasp's one mail sender: what an organization's mail may be, and the one
@@ -143,5 +144,100 @@ export const mailOf = (handed: unknown, from: MailFrom): Mail => {
     ...(replyTo === undefined ? {} : { replyTo }),
     headers,
     signInCode,
+  };
+};
+
+/** Single angle-bracketed Message-ID for `In-Reply-To`. */
+const messageIdHeaderPattern = /^<[!-;=?A-~]{1,240}@[!-;=?A-~]{1,240}>$/u;
+
+/** Space-separated Message-IDs for `References`. */
+const referencesHeaderPattern =
+  /^<[!-;=?A-~]{1,240}@[!-;=?A-~]{1,240}>(?: <[!-;=?A-~]{1,240}@[!-;=?A-~]{1,240}>){0,19}$/u;
+
+/** A managed Teammate mail handed by core (`<handle>.<org>-<4digits>@graspmail.com`). */
+const teammateHandedSchema = z.object({
+  from: z.object({
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .regex(/^[^\p{Cc}\u2028\u2029]*$/u),
+    email: addressSchema,
+  }),
+  to: addressSchema,
+  cc: z.never().optional(),
+  bcc: z.never().optional(),
+  subject: z
+    .string()
+    .max(998)
+    .regex(/^[^\p{Cc}\u2028\u2029]*$/u),
+  text: z.string(),
+  html: z.string(),
+  replyTo: addressSchema.optional(),
+  headers: z
+    .strictObject({
+      "In-Reply-To": z
+        .string()
+        .max(512)
+        .regex(messageIdHeaderPattern)
+        .optional(),
+      References: z
+        .string()
+        .max(2048)
+        .regex(referencesHeaderPattern)
+        .optional(),
+      "Content-Language": z
+        .string()
+        .max(35)
+        .regex(/^[a-z]{2,3}(?:-[\da-z]{1,8})*$/iu)
+        .optional(),
+    })
+    .optional(),
+});
+
+/**
+ * Validates an outbound email from a managed Teammate address belonging to
+ * `organization` (`<handle>.<organization>-<4digits>@graspmail.com`).
+ * Refuses any address belonging to another organization (`E_SENDER_NOT_VERIFIED`).
+ */
+export const teammateMailOf = (handed: unknown, organization: string): Mail => {
+  const parsed = teammateHandedSchema.safeParse(handed);
+  if (!parsed.success) {
+    throw mailError("E_VALIDATION_ERROR", "Not a mail the sender takes");
+  }
+  const message = parsed.data;
+  const sender = teammateRecipientOf(message.from.email);
+  if (sender === undefined || sender.organization !== organization) {
+    throw mailError("E_SENDER_NOT_VERIFIED", "Not the sender's address");
+  }
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(message.headers ?? {})) {
+    if (value !== undefined) {
+      headers[name] = value;
+    }
+  }
+  const { to, replyTo, subject, text, html } = message;
+  if (
+    bytesOf([
+      to,
+      replyTo ?? "",
+      subject,
+      text,
+      html,
+      ...Object.entries(headers).flat(),
+    ]) > mailMaxBytes
+  ) {
+    throw mailError("E_CONTENT_TOO_LARGE", "Larger than a mail may be");
+  }
+  return {
+    from: { name: message.from.name, address: sender.address },
+    to,
+    subject,
+    text,
+    html,
+    replyTo: replyTo ?? sender.address,
+    headers,
+    signInCode: false,
   };
 };

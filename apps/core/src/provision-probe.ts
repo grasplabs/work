@@ -295,6 +295,7 @@ const noOps = (
   CHANNEL_CONVERSATIONS: objects(env, env.CHANNEL_CONVERSATIONS),
   BRAIN_STORE: objects(env, env.BRAIN_STORE),
   EMBEDDER: objects(env, env.EMBEDDER),
+  AGENT_OFFICES: objects(env, env.AGENT_OFFICES),
 });
 
 /**

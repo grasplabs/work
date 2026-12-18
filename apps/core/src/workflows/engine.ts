@@ -2,6 +2,8 @@ import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { WorkflowResourceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
+import type { TeammateId } from "@grasp-os/shared/teammates";
 import { Workflow } from "@grasp-os/workerflow/binding";
 import type { WorkflowOptions } from "@grasp-os/workerflow/binding";
 import { encode } from "@grasp-os/workerflow/codec";
@@ -83,8 +85,20 @@ export interface PinnedCandidateRun {
 }
 
 /**
+ * What a durable autonomous Teammate run is pinned to (`teammates/workflow-runs.ts`):
+ * the teammate principal, the durable responsibility kind, and its authorization
+ * generation at launch.
+ */
+export interface TeammateRunPin {
+  principal: TeammateId;
+  kind: "follow_up";
+  generation: number;
+}
+
+/**
  * What a run executes: an independent workflow's sealed version, a test
- * run of its draft at one revision, or a run an App's test started.
+ * run of its draft at one revision, a run an App's test started, or a
+ * Teammate durable responsibility run.
  */
 export type RunPin =
   | ({ type: "resource" } & PinnedResourceRun)
@@ -94,7 +108,8 @@ export type RunPin =
    * (fixture-runs.ts): the same sealed version, run on the same engine,
    * with nothing of the organization's around it.
    */
-  | ({ type: "fixture" } & PinnedResourceRun);
+  | ({ type: "fixture" } & PinnedResourceRun)
+  | ({ type: "teammate" } & TeammateRunPin);
 
 /** The one definition every run is a run of. */
 export const runDefinition = "grasp";
@@ -137,6 +152,19 @@ const pinSchema = z.union([
       version,
       manifest,
     })),
+  z
+    .tuple([
+      z.literal("teammate"),
+      teammateIdSchema,
+      z.literal("follow_up"),
+      z.int().positive(),
+    ])
+    .transform(([, principal, kind, generation]): RunPin => ({
+      type: "teammate",
+      principal,
+      kind,
+      generation,
+    })),
 ]);
 
 /** A pin as the engine keeps it: the run's opaque definition version. */
@@ -159,6 +187,14 @@ const versionOf = (pin: RunPin): string => {
         pin.workflow,
         pin.version,
         pin.manifest,
+      ]);
+    }
+    case "teammate": {
+      return JSON.stringify([
+        "teammate",
+        pin.principal,
+        pin.kind,
+        pin.generation,
       ]);
     }
     default: {
@@ -215,6 +251,15 @@ export interface RunEngine {
     input: Json;
     /** How far its test moved its clock on before it started, in ms. */
     clockMs: number;
+  }) => Promise<void>;
+  /**
+   * Creates a durable Teammate responsibility run (`type: "teammate"`)
+   * pinned to the Teammate principal and its authorization generation.
+   */
+  createTeammate: (run: {
+    id: string;
+    pinned: TeammateRunPin;
+    input: Json;
   }) => Promise<void>;
   /**
    * Moves test run `id`'s clock `ms` on (an App's test's `t.clock`): what
@@ -422,6 +467,9 @@ export const runEngine = (env: Env): RunEngine => ({
       await runObjectOf(env, id).advanceFixtureClock(clockMs);
     }
     await admit(env, id, { type: "fixture", ...pinned }, input);
+  },
+  createTeammate: async ({ id, pinned, input }) => {
+    await admit(env, id, { type: "teammate", ...pinned }, input);
   },
   advanceFixtureClock: async (id, ms) => {
     await runObjectOf(env, id).advanceFixtureClock(ms);

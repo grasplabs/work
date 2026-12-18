@@ -37,6 +37,7 @@ import type { Role } from "./roles.ts";
 import type { SessionsApi } from "./sign-in.ts";
 import type { SkillsApi } from "./skills.ts";
 import type { StephenRequestsApi } from "./stephen-requests.ts";
+import type { TeammatesApi } from "./teammates/index.ts";
 import type { WaitingApi } from "./waiting.ts";
 import type { WorkflowResourcesApi } from "./workflow-resources.ts";
 import type { WorkflowsApi } from "./workflows.ts";
@@ -199,6 +200,8 @@ export interface SessionApi {
   readonly waiting: WaitingApi;
   /** The person's own Home: what they chose it shows and reads. */
   readonly home: HomeApi;
+  /** Autonomous Teammates, their AgentOffice mailboxes, playbooks, and approvals. */
+  readonly teammates: TeammatesApi;
   /**
    * Decisions workflow runs wait for, answered by the people they are
    * from, whatever their role.

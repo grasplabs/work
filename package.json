@@ -11,6 +11,7 @@
     "seed:admin": "node scripts/seed-admin.ts",
     "seed:brain": "node scripts/seed-brain.ts",
     "seed:onboarding": "node scripts/seed-onboarding.ts",
+    "seed:teammates": "node scripts/seed-teammates.ts",
     "e2e": "playwright test",
     "e2e:admin": "playwright test -c playwright.admin.config.ts",
     "e2e:build": "node e2e/build.ts",

@@ -265,6 +265,11 @@ const actorText = (
         i18n._(msg`someone in the organization`);
       return i18n._(msg`Agent for ${person}`);
     }
+    case "teammate": {
+      const person =
+        people.get(actor.sponsor) ?? i18n._(msg`someone in the organization`);
+      return i18n._(msg`Agent for ${person}`);
+    }
     case "workflow": {
       const workflow = actor.workflowId;
       return i18n._(msg`Workflow ${workflow}`);

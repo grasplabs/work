@@ -86,6 +86,7 @@ export const sessionAreaNames = [
   "aiProviders",
   "pendingActions",
   "unknownOutcomes",
+  "teammates",
   "waiting",
   "home",
 ] as const;
@@ -275,6 +276,10 @@ export const sessionAreas = (
       const { UnknownOutcomesRpc } = await import("./unknown-outcomes.ts");
       return new UnknownOutcomesRpc(env, check);
     }),
+    teammates: once(ended, async () => {
+      const { TeammatesRpc } = await import("./teammates/rpc.ts");
+      return new TeammatesRpc(env, check);
+    }),
     // Read from and acting through the areas above, with their checks.
     waiting: once(ended, async (): Promise<WaitingRpc> => {
       const [
@@ -290,6 +295,7 @@ export const sessionAreas = (
         heldStarts,
         bindings,
         skills,
+        teammates,
       ] = await Promise.all([
         import("./waiting-rpc.ts"),
         import("./pending-actions.ts"),
@@ -303,6 +309,7 @@ export const sessionAreas = (
         areas.heldStarts(),
         areas.bindingApprovals(),
         areas.skills(),
+        areas.teammates(),
       ]);
       return new WaitingRpc(env, check, {
         held: async (person) => await heldInGrasp(env, person),
@@ -316,6 +323,7 @@ export const sessionAreas = (
         heldStarts,
         bindings,
         skills,
+        teammates,
       });
     }),
     // The person's own Home: what they chose it shows and reads.
@@ -410,6 +418,7 @@ export class SessionRpc
   declare readonly aiProviders: RpcPromise<SessionArea<"aiProviders">>;
   declare readonly pendingActions: RpcPromise<SessionArea<"pendingActions">>;
   declare readonly unknownOutcomes: RpcPromise<SessionArea<"unknownOutcomes">>;
+  declare readonly teammates: RpcPromise<SessionArea<"teammates">>;
   declare readonly waiting: RpcPromise<SessionArea<"waiting">>;
   declare readonly home: RpcPromise<SessionArea<"home">>;
 

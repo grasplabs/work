@@ -22,7 +22,7 @@ import type { CodeSubject, WorkContext } from "@grasp-os/shared/permissions";
 
 /** Where a call that waits for its person came from, as connect recorded it. */
 export interface DecidedOrigin {
-  mode: "interactive" | "workflow";
+  mode: "interactive" | "workflow" | "autonomous";
   appVersion: number | null;
   /** Null for a read that needs no grant. */
   permissionId: string | null;

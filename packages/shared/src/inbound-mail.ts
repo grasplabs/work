@@ -103,3 +103,67 @@ export const taggedAddress = (inbox: string, tag: string): string => {
   const at = inbox.lastIndexOf("@");
   return `${inbox.slice(0, at)}+${tag}@${inbox.slice(at + 1)}`;
 };
+
+/**
+ * Single apex domain for every managed Teammate address across every client:
+ * `<handle>.<org>-<4digits>@graspmail.com` (1 zone, infinite clients, zero
+ * Cloudflare 30-subdomain Email Routing wall).
+ */
+export const teammateMailDomain = "graspmail.com";
+
+/** Parsed components of a managed Teammate email address. */
+export interface TeammateRecipient {
+  /** Normalized full address (`<handle>.<org>-<4digits>@graspmail.com`). */
+  readonly address: string;
+  readonly handle: string;
+  readonly organization: string;
+  readonly digits: string;
+}
+
+const teammateAddressPattern =
+  /^(?<handle>[a-z](?:[a-z0-9-]{0,22}[a-z0-9])?)\.(?<org>[a-z0-9](?:[a-z0-9-]{0,31}[a-z0-9])?)-(?<digits>\d{4})@graspmail\.com$/u;
+
+/**
+ * Parses a managed Teammate address `<handle>.<org>-<4digits>@graspmail.com`.
+ * Subaddresses (`+tag`) are rejected. Local part is bounded to RFC 5321's 64 chars.
+ */
+export const teammateRecipientOf = (
+  to: string
+): TeammateRecipient | undefined => {
+  const recipient = inboundRecipientOf(to);
+  if (recipient === undefined || recipient.tag !== null) {
+    return undefined;
+  }
+  const at = recipient.inbox.indexOf("@");
+  if (at <= 0 || at > maxLocalPartLength) {
+    return undefined;
+  }
+  const match = teammateAddressPattern.exec(recipient.inbox);
+  if (
+    match?.groups?.handle === undefined ||
+    match.groups.org === undefined ||
+    match.groups.digits === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    address: recipient.inbox,
+    handle: match.groups.handle,
+    organization: match.groups.org,
+    digits: match.groups.digits,
+  };
+};
+
+/** Formats a canonical managed Teammate address `<handle>.<org>-<4digits>@graspmail.com`. */
+export const formatTeammateAddress = (
+  handle: string,
+  organization: string,
+  digits: string
+): string => {
+  const candidate = `${handle.toLowerCase()}.${organization.toLowerCase()}-${digits}@${teammateMailDomain}`;
+  const parsed = teammateRecipientOf(candidate);
+  if (parsed === undefined) {
+    throw new RangeError(`Invalid teammate address components: ${candidate}`);
+  }
+  return parsed.address;
+};

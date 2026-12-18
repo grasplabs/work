@@ -37,6 +37,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 
+import { checkAutonomous } from "./autonomous.ts";
 import { changeOf } from "./changes.ts";
 import type { CallChange } from "./changes.ts";
 import { usableConnection } from "./connections.ts";
@@ -1185,6 +1186,13 @@ const carryOutCall = async (
   const visits = visitsOf(claims, connection, tool, input, call.typedAddresses);
   const sideEffect = hasSideEffect(tool, asksFirst(claims, tool, visits));
   progress.sideEffect = sideEffect;
+  await checkAutonomous(
+    env,
+    claims,
+    inputHash,
+    sideEffect,
+    connection.serverKind === "native"
+  );
   requireAllowedEffect(claims, tool, held);
   checkResourceScope(resource, tool, input);
   requirePointedMailbox(claims, mailbox);

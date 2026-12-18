@@ -160,6 +160,26 @@ describe("the mail sorter", () => {
     ).resolves.toBeFalsy();
   });
 
+  it("hands single-domain Teammate managed mail (<handle>.<org>-<4digits>@graspmail.com) to that client's core", async () => {
+    await mapHost("acme.joingrasp.app", {
+      clientId: "acme",
+      script: "grasp-core-acme",
+      generation: 2,
+    });
+    cores.answerWith(() => new Response(null, { status: 202 }));
+
+    const disposition = await deliver("nova.acme-4821@graspmail.com");
+
+    expect(disposition).toStrictEqual({});
+    expect(
+      cores.received.some(
+        (sent) =>
+          sent.url === `https://acme.joingrasp.app${mailIngressPath}` &&
+          sent.headers.get(mailToHeader) === "nova.acme-4821@graspmail.com"
+      )
+    ).toBeTruthy();
+  });
+
   it("hands mail for an inbox with a +tag to its client's core, signed for the whole recipient, tag and all", async () => {
     await mapHost("tagged.joingrasp.app", {
       clientId: "tagged",

@@ -1,9 +1,12 @@
 import {
   devInterviewPath,
   devResetPath,
+  devTeammatesSeedPath,
+  devTeammatesSimulatePath,
   devVoiceBudgetPath,
 } from "@grasp-os/shared/dev-reset";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
+import { simulateInboundSchema } from "@grasp-os/shared/teammates";
 
 import { identify } from "../auth/identity.ts";
 import { errorResponse } from "../errors.ts";
@@ -115,6 +118,105 @@ const devVoiceBudgetResponse = async (
   return done ? new Response(null, { status: 204 }) : notFound(requestId);
 };
 
+/**
+ * `POST /api/dev/teammates/seed`, on a local stack only: creates or reuses
+ * demo Teammate Nova for the signed-in user, simulates a prospect email so a
+ * Brain-backed draft appears on Home's Waiting feed, and starts a 4-day
+ * durable follow-up run on a second thread.
+ */
+const devTeammatesSeedResponse = async (
+  request: Request,
+  env: Env,
+  requestId: string
+): Promise<Response> => {
+  if (!isLocalPost(request, env)) {
+    return notFound(requestId);
+  }
+  const person = await identify(env, request.headers);
+  if (person === undefined) {
+    return errorResponse(
+      401,
+      authErrors.create("auth.unauthenticated"),
+      requestId
+    );
+  }
+  const {
+    createTeammate,
+    listTeammates,
+    simulateTeammateInbound,
+    startTeammateFollowUp,
+  } = await import("../teammates/service.ts");
+  const listed = await listTeammates(env, person);
+  const existing = listed.find(
+    (item) => item.handle === "nova" && item.status !== "erased"
+  );
+  const teammate =
+    existing ??
+    (await createTeammate(env, person, {
+      name: "Nova",
+      handle: "nova",
+      role: "Handles customer quotes, scheduling, and polite follow-ups.",
+      externalDisclosurePolicy: "confirm_each",
+      playbookInstructions: [
+        "Be warm, concise, and factual.",
+        "Always cite confirmed company pricing and SLA terms.",
+        "When asked for a call, offer two concrete open slots.",
+        "Never commit to custom discounts without sponsor approval.",
+      ].join("\n"),
+    }));
+  const simulated = await simulateTeammateInbound(env, person, {
+    teammateId: teammate.id,
+    kind: "reply",
+  });
+  const followUpRun = await startTeammateFollowUp(env, person, {
+    teammateId: teammate.id,
+    threadId: "<quote-followup-dev@graspmail.com>",
+    contact: "pieter@vanderberg.test",
+    subject: "Re: Q4 enterprise onboarding proposal",
+    waitMs: 4 * 24 * 60 * 60 * 1000,
+    contextNote:
+      "Check in politely on the Q4 enterprise onboarding quote sent 4 days ago.",
+  });
+  return Response.json({
+    teammate,
+    proposal: simulated.proposal,
+    followUpRun,
+  });
+};
+
+/**
+ * `POST /api/dev/teammates/simulate`, on a local stack only: simulates an
+ * inbound email to an existing Teammate through the real `receiveEmail` path.
+ */
+const devTeammatesSimulateResponse = async (
+  request: Request,
+  env: Env,
+  requestId: string
+): Promise<Response> => {
+  if (!isLocalPost(request, env)) {
+    return notFound(requestId);
+  }
+  const person = await identify(env, request.headers);
+  if (person === undefined) {
+    return errorResponse(
+      401,
+      authErrors.create("auth.unauthenticated"),
+      requestId
+    );
+  }
+  const parsed = simulateInboundSchema.safeParse(await request.json());
+  if (!parsed.success) {
+    return errorResponse(
+      400,
+      requestErrors.create("request.unsupported_value"),
+      requestId
+    );
+  }
+  const { simulateTeammateInbound } = await import("../teammates/service.ts");
+  const result = await simulateTeammateInbound(env, person, parsed.data);
+  return Response.json(result);
+};
+
 /** A local stack's routes, by path (core's entry, in its dev build alone). */
 export const devRoutes: ReadonlyMap<
   string,
@@ -123,4 +225,6 @@ export const devRoutes: ReadonlyMap<
   [devResetPath, devResetResponse],
   [devInterviewPath, devInterviewResponse],
   [devVoiceBudgetPath, devVoiceBudgetResponse],
+  [devTeammatesSeedPath, devTeammatesSeedResponse],
+  [devTeammatesSimulatePath, devTeammatesSimulateResponse],
 ]);

@@ -122,6 +122,33 @@ describe("the gateway's mail", () => {
     vi.restoreAllMocks();
   });
 
+  it("allows single-domain managed Teammate mail for the matching org and refuses cross-org spoofing", async () => {
+    const { given, binding } = emailSending();
+    const entrypoint = mailFor({ organization: "acme" }, binding);
+    await entrypoint.send(
+      handed({
+        from: { name: "Nova", email: "nova.acme-4821@graspmail.com" },
+        replyTo: "nova.acme-4821@graspmail.com",
+        headers: {
+          "In-Reply-To": "<thread-1@hofstra.test>",
+          References: "<thread-1@hofstra.test>",
+        },
+      })
+    );
+    expect(given).toHaveLength(1);
+
+    // Cross-organization spoofing is refused!
+    const spoofed = await outcome(async () => {
+      await entrypoint.send(
+        handed({
+          from: { name: "Nova", email: "nova.globex-9999@graspmail.com" },
+          replyTo: "nova.globex-9999@graspmail.com",
+        })
+      );
+    });
+    expect(spoofed).toBe("E_VALIDATION_ERROR");
+  });
+
   it("sends an organization's mail from the stage's one sender, to its one recipient, with its reply-to and headers", async () => {
     const sending = emailSending();
     const answer = await mailFor(

@@ -11,6 +11,7 @@ import { toHex } from "@grasp-os/shared/encoding";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
+import { isTeammatePrincipalId } from "@grasp-os/shared/teammates";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -129,7 +130,14 @@ export const recordEvents = async (
   env: BrainEnv & ReaderEnv & Pick<Env, "BETTER_AUTH_SECRET">,
   steps: readonly ObservedStep[]
 ): Promise<void> => {
-  const observed = checked(z.array(observedStepSchema), steps);
+  // Autonomous Teammate principals (`tm_*`) are strictly excluded from human
+  // routine/opportunity mining.
+  const observed = checked(z.array(observedStepSchema), steps).filter(
+    (step) => !isTeammatePrincipalId(step.personId)
+  );
+  if (observed.length === 0) {
+    return;
+  }
   const db = drizzle(env.DB);
   const teamsOf = new Map<string, string[]>();
   for (const personId of new Set(observed.map((step) => step.personId))) {

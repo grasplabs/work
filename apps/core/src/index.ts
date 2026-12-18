@@ -82,6 +82,10 @@ export class Workspace extends lazyObject(
   async () => await import("./workspace.ts"),
   "Workspace"
 ) {}
+export class AgentOffice extends lazyObject(
+  async () => await import("./teammates/office.ts"),
+  "AgentOffice"
+) {}
 export { ConnectionBinding } from "./connection-binding.ts";
 
 export default {

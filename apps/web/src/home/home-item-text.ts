@@ -380,6 +380,13 @@ export const itemText = (
         target: { kind: "decision", decision: decision.id },
       };
     }
+    case "teammateProposal": {
+      return {
+        title: subject.proposal.subject,
+        context: subject.proposal.principalName,
+        target: undefined,
+      };
+    }
     default: {
       return subject satisfies never;
     }

@@ -767,6 +767,10 @@ export const hold = async (
           )
         )
       : and(sameCaller, eq(pendingActions.idempotencyKey, idempotencyKey));
+  if (authority.mode === "autonomous") {
+    throw connectErrors.create("connect.invalid");
+  }
+  const { mode } = authority;
   // Only while the connection is still active: a disconnect that dropped
   // its held actions a moment ago must not find a new one behind it.
   const [inserted] = await db
@@ -778,7 +782,7 @@ export const hold = async (
           subjectType: value(subjectType, "subject_type"),
           subjectId: value(subjectId, "subject_id"),
           onBehalfOf: value(authority.onBehalfOf, "on_behalf_of"),
-          mode: value(authority.mode, "mode"),
+          mode: value(mode, "mode"),
           appVersion: value(authority.appVersion ?? null, "app_version"),
           connectionId: value(connection.id, "connection_id"),
           accountId: value(connection.accountId, "account_id"),

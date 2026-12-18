@@ -1,5 +1,6 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { isTeammatePrincipalId } from "@grasp-os/shared/teammates";
 
 import { recordEvents } from "./brain-next.ts";
 import type { ObservedStep } from "./brain-next.ts";
@@ -29,10 +30,15 @@ const stepOf = (event: AuditEvent): ObservedStep[] => {
   if (
     event.source !== "connect" ||
     event.action !== "connection.call" ||
+    event.actor.type === "teammate" ||
+    (event.actor.type === "agent" &&
+      isTeammatePrincipalId(event.actor.agentId)) ||
+    detail.mode === "autonomous" ||
     detail.outcome !== "ok" ||
     detail.replayed === true ||
     detail.subjectType === "workflow" ||
     typeof detail.onBehalfOf !== "string" ||
+    isTeammatePrincipalId(detail.onBehalfOf) ||
     typeof detail.action !== "string" ||
     typeof detail.provider !== "string"
   ) {

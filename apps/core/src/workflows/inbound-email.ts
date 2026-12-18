@@ -1063,6 +1063,14 @@ export const receiveEmail = async (
   message: InboundMessage,
   env: Env
 ): Promise<void> => {
+  // Single-domain Teammate managed email (`<handle>.<org>-<4digits>@graspmail.com`)
+  // is routed first so autonomous Teammates receive replies without touching
+  // workflow trigger addresses.
+  const { receiveTeammateEmail } = await import("../teammates/inbound-mail.ts");
+  const teammate = await receiveTeammateEmail(message, env);
+  if (teammate.handled) {
+    return;
+  }
   // Who receives it first: mail nobody receives is never read.
   const recipient = inboundRecipientOf(message.to);
   const inbox = mailInbox(env);

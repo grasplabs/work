@@ -201,7 +201,8 @@ const useKindWord = () => {
       case "staff": {
         return t`Grasp staff`;
       }
-      case "agent": {
+      case "agent":
+      case "teammate": {
         return t`Agent`;
       }
       case "app": {

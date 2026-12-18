@@ -98,6 +98,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   erased_people: {
     kept: "whose erasure began, by ID: what keeps connect from making anything of theirs again",
   },
+  autonomous_fences: {
+    kept: "monotonic generation fence for autonomous Teammate principals, by tm_* ID only",
+  },
   audit_outbox: { kept: "audit events on their way to the log (D2)" },
   audit_outbox_rejected: { kept: "audit events the log refused (D2)" },
   // A sync source's index (sync-index.ts): see `syncIndexErased`.
@@ -128,6 +131,7 @@ export const reviewedPersonColumns: Readonly<
   Record<string, readonly string[]>
 > = {
   call_changes: ["on_behalf_of"],
+  autonomous_fences: ["principal"],
   chat_secrets: ["user_id"],
   connection_tool_choices: ["chosen_by"],
   connectors: ["created_by"],

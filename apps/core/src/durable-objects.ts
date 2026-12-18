@@ -327,6 +327,16 @@ export const workspace = (
   return inJurisdiction(env, env.WORKSPACES).getByName(id);
 };
 
+/**
+ * An autonomous Teammate's office Durable Object (teammates/office.ts),
+ * named by the Teammate's principal ID (`tm_*`). Within its own work
+ * (`withOwnObject`), returns the object itself in process.
+ */
+export const agentOffice = (
+  env: Pick<Env, "AGENT_OFFICES" | "DURABLE_OBJECT_JURISDICTION">,
+  principal: string
+) => objectNamed(env, env.AGENT_OFFICES, principal);
+
 /** How many times a call to an object is made, should a restart break it. */
 const callAttempts = 3;
 

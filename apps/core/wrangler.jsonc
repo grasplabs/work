@@ -200,6 +200,8 @@
       // Our own embedding model, run from MODEL_FILES (@grasp-os/embed):
       // questions have an object of their own (src/embedder.ts).
       { "name": "EMBEDDER", "class_name": "Embedder" },
+      // One office Durable Object per autonomous Teammate (src/teammates/office.ts).
+      { "name": "AGENT_OFFICES", "class_name": "AgentOffice" },
     ],
   },
   "migrations": [
@@ -223,6 +225,7 @@
     { "tag": "v16", "new_sqlite_classes": ["ChannelConversation"] },
     { "tag": "v17", "new_sqlite_classes": ["ConnectorDraft"] },
     { "tag": "v18", "new_sqlite_classes": ["WorkflowClock"] },
+    { "tag": "v19", "new_sqlite_classes": ["AgentOffice"] },
   ],
   // Runs App sandboxes and the App compiler.
   "worker_loaders": [{ "binding": "LOADER" }],

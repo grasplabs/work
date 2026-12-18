@@ -153,4 +153,11 @@ export const brainModules = {
   // alarmHostOf, given to the store inside its own object; it adds no
   // method, so the store's probes are its own.
   "apps/core/src/brain-store.ts": "store",
+  // Autonomous Teammate ExecutionEnvelope: strictly company-wide Brain recall
+  // (`personal: false, company: true`) and company-reach version verification;
+  // never reads any person's ownBrain or private teams.
+  "apps/core/src/teammates/draft.ts": "core",
+  // Autonomous Teammate real Skill playbook: reads and writes company-scoped
+  // skills only through core's public brain-next surface.
+  "apps/core/src/teammates/playbook.ts": "core",
 } as const satisfies Readonly<Record<string, string>>;

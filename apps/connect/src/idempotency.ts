@@ -284,7 +284,7 @@ export interface Kept {
 
 /** Where a call came from, as connect keeps it (`Kept.origin`). */
 const storedOriginSchema = z.strictObject({
-  mode: z.enum(["interactive", "workflow"]),
+  mode: z.enum(["interactive", "workflow", "autonomous"]),
   appVersion: z.int().positive().nullable(),
   /** Null for a read that needs no grant, kept once its person confirmed it. */
   permissionId: z.string().min(1).nullable(),

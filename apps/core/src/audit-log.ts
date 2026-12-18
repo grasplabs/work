@@ -313,6 +313,9 @@ export const actorIdsOf = (actor: AuditActor): string[] => {
     case "agent": {
       return [actor.agentId];
     }
+    case "teammate": {
+      return [actor.principal, actor.sponsor];
+    }
     case "app": {
       return [actor.appId];
     }

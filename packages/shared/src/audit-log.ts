@@ -649,6 +649,7 @@ const timeSchema = z.iso
 const actorTypes = [
   "person",
   "agent",
+  "teammate",
   "app",
   "workflow",
   "staff",

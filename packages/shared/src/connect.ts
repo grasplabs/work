@@ -2778,7 +2778,7 @@ export type RefuseResolution = z.input<typeof refuseResolutionSchema>;
  * core checks again before it signs a resolution of it.
  */
 export interface UnknownOutcomeOrigin {
-  mode: "interactive" | "workflow";
+  mode: "interactive" | "workflow" | "autonomous";
   appVersion: number | null;
   /** As `PendingAction.permissionId`. */
   permissionId: string | null;

@@ -82,6 +82,7 @@ import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import type { SkillsRpc } from "./skills-rpc.ts";
+import type { TeammatesRpc } from "./teammates/rpc.ts";
 import { classesOn } from "./tool-classes.ts";
 import { ownedBy } from "./ungranted-reads.ts";
 import type { UnknownOutcomesRpc } from "./unknown-outcomes.ts";
@@ -123,6 +124,15 @@ export interface WaitingSources {
   bindings: Pick<BindingApprovalsRpc, "pending">;
   /** Shares of skills that wait for an admin (`skills.waiting`). */
   skills: Pick<SkillsRpc, "waiting">;
+  /** Autonomous Teammate drafts and unknown-outcome deliveries waiting on their sponsor. */
+  teammates: Pick<
+    TeammatesRpc,
+    | "pendingForSponsor"
+    | "approveProposal"
+    | "dismissProposal"
+    | "undoProposal"
+    | "reconcileUnknownOutcome"
+  >;
 }
 
 /** Who reads the feed: whom each item is for follows from it. */
@@ -695,6 +705,25 @@ const parts: Parts = {
       })),
     };
   },
+  // Autonomous Teammate drafts and unknown-outcome deliveries waiting on
+  // their accountable sponsor in Home's unified Waiting feed.
+  teammates: async ({ teammates }, { forMe }) => {
+    const proposals = await teammates.pendingForSponsor();
+    return {
+      items: proposals.map((proposal) => ({
+        kind: "teammateProposal",
+        id: `teammateProposal:${proposal.principal}:${proposal.id}`,
+        at: proposal.createdAt,
+        urgent: true,
+        waitsOn: forMe,
+        verdicts:
+          proposal.status === "unknown_outcome"
+            ? ["reconcile"]
+            : ["approve", "dismiss"],
+        proposal,
+      })),
+    };
+  },
   // The person's own Home brief (meetings today/tomorrow, mail needing a
   // reply), kept only in their own Workspace object. Personal connections
   // only. Company facts are added separately to open meetings at read time.
@@ -952,7 +981,8 @@ const connectionOf = (item: WaitingItem): string | undefined => {
     case "appMessage":
     case "bindingApproval":
     case "decision":
-    case "skillShare": {
+    case "skillShare":
+    case "teammateProposal": {
       return undefined;
     }
     default: {
@@ -1152,6 +1182,7 @@ const kinds: Record<WaitingKind, true> = {
   decision: true,
   skillShare: true,
   brief: true,
+  teammateProposal: true,
 };
 
 /** Adds `value` to the set keyed by `key` in `map`. */
@@ -1739,6 +1770,43 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
         await (verdict.verdict === "grant"
           ? sources.permissions.grant(verdict.id, verdict.reviewed)
           : sources.permissions.decline(verdict.id));
+        return { kind: verdict.kind };
+      }
+      case "teammateProposal": {
+        if (verdict.verdict === "approve") {
+          await sources.teammates.approveProposal({
+            teammateId: verdict.principal,
+            proposalId: verdict.proposalId,
+            generation: verdict.generation,
+            revision: verdict.revision,
+            proposalHash: verdict.proposalHash,
+            ...(verdict.editedBody === undefined
+              ? {}
+              : { editedBody: verdict.editedBody }),
+            ...(verdict.updatePlaybook === undefined
+              ? {}
+              : { updatePlaybook: verdict.updatePlaybook }),
+          });
+        } else if (verdict.verdict === "dismiss") {
+          await sources.teammates.dismissProposal({
+            teammateId: verdict.principal,
+            proposalId: verdict.proposalId,
+            generation: verdict.generation,
+          });
+        } else if (verdict.verdict === "undo") {
+          await sources.teammates.undoProposal({
+            teammateId: verdict.principal,
+            proposalId: verdict.proposalId,
+            generation: verdict.generation,
+          });
+        } else {
+          await sources.teammates.reconcileUnknownOutcome({
+            teammateId: verdict.principal,
+            proposalId: verdict.proposalId,
+            generation: verdict.generation,
+            outcome: verdict.outcome,
+          });
+        }
         return { kind: verdict.kind };
       }
       default: {

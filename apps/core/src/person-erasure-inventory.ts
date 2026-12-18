@@ -35,6 +35,7 @@ export const erasureAreas = [
   "runs",
   "interview",
   "brain_sources",
+  "teammates",
 ] as const;
 
 /** An area of a person's erasure (person-erasure.ts): one of `erasureAreas` but removal. */
@@ -487,6 +488,36 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   "core.connector_trigger_holds": {
     none: "a trigger's held events, by their keys",
+  },
+  // Autonomous Teammates (teammates/service.ts, office.ts): principals are
+  // company resources whose sponsor is paused on erasure; pending proposals
+  // waiting on an erased sponsor are cleared and every AgentOffice erases
+  // records naming the erased person with permanent tombstones.
+  "core.teammate_principals": {
+    company:
+      "autonomous Teammate directory; paused and fenced when its sponsor is erased",
+  },
+  "core.teammate_pending_proposals": { erased: "teammates" },
+  "core.teammate_follow_up_runs": {
+    company:
+      "durable follow-up runs of autonomous Teammates, keyed by tm_* principal",
+  },
+  "core.teammate_erasures": {
+    kept: "permanent GDPR erasure tombstones for erased Teammates",
+  },
+  "agentOffice.office_meta": {
+    kept: "AgentOffice generation fence and permanent erasure tombstone",
+  },
+  "agentOffice.office_erased_people": {
+    kept: "permanent tombstone ledger of erased people inside AgentOffice",
+  },
+  "agentOffice.office_threads": { erased: "teammates" },
+  "agentOffice.office_messages": { erased: "teammates" },
+  "agentOffice.office_proposals": { erased: "teammates" },
+  "agentOffice.office_dispatch_jobs": { erased: "teammates" },
+  "agentOffice.office_local_captures": { erased: "teammates" },
+  "agentOffice.audit_outbox": {
+    kept: "audit events on their way to the log (D2)",
   },
   // Their workspace: the object is theirs alone, emptied whole. So is each
   // chat's `ChatSession` object (chat-session.ts): the chat's transcript as
@@ -1014,4 +1045,18 @@ export const reviewedPersonColumns: Readonly<
   "chat.binding": ["subject_id", "subject_kind"],
   "chat.made": ["subject_id", "subject_kind"],
   "chat.work": ["subject_id", "subject_kind"],
+  "core.teammate_pending_proposals": ["principal"],
+  "core.teammate_follow_up_runs": ["principal", "subject"],
+  "core.teammate_erasures": ["erased_by", "principal"],
+  "agentOffice.office_meta": ["principal"],
+  "agentOffice.office_erased_people": ["email_hash", "person_id"],
+  "agentOffice.office_threads": ["subject"],
+  "agentOffice.office_messages": ["recipient", "sender", "subject"],
+  "agentOffice.office_proposals": [
+    "decided_by",
+    "principal",
+    "recipient",
+    "subject",
+  ],
+  "agentOffice.office_local_captures": ["subject"],
 };

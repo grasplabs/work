@@ -721,7 +721,7 @@ const utc = (dateTime: string): number =>
   Date.parse(/Z|[+-]\d{2}:\d{2}$/u.test(dateTime) ? dateTime : `${dateTime}Z`);
 
 /** The taken times of one page of a calendar. */
-const busyOn = (
+export const busyOn = (
   provider: HomeSuite["provider"],
   output: unknown,
   timeZone: string

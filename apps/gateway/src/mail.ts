@@ -1,6 +1,7 @@
 import { cloudflareTransport } from "@grasp-os/mail/cloudflare";
-import { mailError, mailOf } from "@grasp-os/mail/sender";
+import { mailError, mailOf, teammateMailOf } from "@grasp-os/mail/sender";
 import { clientIdPattern } from "@grasp-os/shared/client-secrets";
+import { teammateRecipientOf } from "@grasp-os/shared/inbound-mail";
 import { log } from "@grasp-os/shared/log";
 import { platformMailSender, stageNamed } from "@grasp-os/shared/names";
 import { releasedAnswer } from "@grasp-os/shared/rpc-answers";
@@ -81,7 +82,20 @@ export class Mail extends WorkerEntrypoint<MailEnv> {
       throw mailError(internalError, "The gateway has no stage");
     }
     try {
-      const mail = mailOf(message, platformMailSender(stage));
+      const fromField: unknown =
+        typeof message === "object" && message !== null
+          ? Reflect.get(message, "from")
+          : undefined;
+      const senderEmail: unknown =
+        typeof fromField === "object" && fromField !== null
+          ? Reflect.get(fromField, "email")
+          : undefined;
+      const isTeammateSender =
+        typeof senderEmail === "string" &&
+        teammateRecipientOf(senderEmail) !== undefined;
+      const mail = isTeammateSender
+        ? teammateMailOf(message, organization)
+        : mailOf(message, platformMailSender(stage));
       const { success } = await this.env.MAIL_LIMIT.limit({
         key: organization,
       });

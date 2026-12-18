@@ -63,7 +63,8 @@ export interface SpendInput {
           | "agent_builder"
           | "opportunities"
           | "dictation"
-          | "home_briefing";
+          | "home_briefing"
+          | "teammate_draft";
       }
     | { platform: "app_picture"; app: string };
   /** The App's model binding the call is made through. */
@@ -116,6 +117,16 @@ export interface SpendKeys {
   bindingAlias: string | null;
 }
 
+const agentIdOf = (trigger: SpendInput["trigger"]): string | null => {
+  if (trigger.type === "agent") {
+    return trigger.agentId;
+  }
+  if (trigger.type === "teammate") {
+    return trigger.principal;
+  }
+  return null;
+};
+
 /**
  * What a call's usage counts by, from its trigger, work and lineage, which
  * core's host sets, never App code: a workflow's run by its `lineage`.
@@ -125,7 +136,7 @@ export const spendKeysOf = (input: SpendInput): SpendKeys => {
   return {
     personId: spendPersonOf(input) ?? null,
     triggerType: trigger.type,
-    agentId: trigger.type === "agent" ? trigger.agentId : null,
+    agentId: agentIdOf(trigger),
     workflowAppId: null,
     workflowId: lineage?.workflowId ?? null,
     runId: lineage?.rootRunId ?? null,

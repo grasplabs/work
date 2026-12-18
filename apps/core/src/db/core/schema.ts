@@ -5751,3 +5751,127 @@ export const opportunityRunAssessments = sqliteTable(
     ),
   ]
 );
+
+/**
+ * Autonomous Teammate principals (`tm_*`): cross-entity directory, sponsor,
+ * managed email address (`<handle>.<org>-<4digits>@graspmail.com`), monotonic
+ * generation fence, enforceable trust mode (`asks_first` | `does_it_then_tells_you`),
+ * external disclosure policy, real Skill playbook pointer, and explicitly
+ * granted calendar connections.
+ */
+export const teammatePrincipals = sqliteTable(
+  "teammate_principals",
+  {
+    id: text().primaryKey(),
+    name: text().notNull(),
+    handle: text().notNull(),
+    role: text().notNull(),
+    address: text().notNull(),
+    sponsor: text().notNull(),
+    status: text({ enum: ["active", "paused", "erased"] })
+      .notNull()
+      .default("active"),
+    generation: integer().notNull().default(1),
+    trustMode: text("trust_mode", {
+      enum: ["asks_first", "does_it_then_tells_you"],
+    })
+      .notNull()
+      .default("asks_first"),
+    cleanApprovals: integer("clean_approvals").notNull().default(0),
+    recentRejections: integer("recent_rejections").notNull().default(0),
+    externalDisclosurePolicy: text("external_disclosure_policy", {
+      enum: ["confirm_each", "known_thread_allowed", "never_external"],
+    })
+      .notNull()
+      .default("confirm_each"),
+    playbookSkillName: text("playbook_skill_name").notNull(),
+    playbookVersion: integer("playbook_version").notNull().default(1),
+    calendarConnectionIds: text("calendar_connection_ids")
+      .notNull()
+      .default("[]"),
+    createdAt: timestamp("created_at").notNull(),
+    updatedAt: timestamp("updated_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("teammate_principals_address_idx").on(table.address),
+    index("teammate_principals_sponsor_idx").on(table.sponsor, table.status),
+  ]
+);
+
+/**
+ * Indexed pending-only projection for Home's unified Waiting feed.
+ * AgentOffice is the sole authority for proposals; this index holds only
+ * currently waiting (`pending` or `unknown_outcome`) items per sponsor.
+ */
+export const teammatePendingProposals = sqliteTable(
+  "teammate_pending_proposals",
+  {
+    id: text().primaryKey(),
+    principal: text()
+      .notNull()
+      .references(() => teammatePrincipals.id, { onDelete: "cascade" }),
+    sponsor: text().notNull(),
+    generation: integer().notNull(),
+    revision: integer().notNull(),
+    status: text({ enum: ["pending", "unknown_outcome"] }).notNull(),
+    payload: text().notNull(),
+    createdAt: timestamp("created_at").notNull(),
+  },
+  (table) => [
+    index("teammate_pending_sponsor_idx").on(
+      table.sponsor,
+      table.status,
+      table.createdAt
+    ),
+    index("teammate_pending_principal_idx").on(
+      table.principal,
+      table.generation
+    ),
+  ]
+);
+
+/**
+ * Cross-entity index of durable Teammate follow-up runs on `WORKFLOW_RUNS`
+ * (`type: "teammate"`), used by inbound mail to cancel waiting follow-ups
+ * immediately when a prospect replies.
+ */
+export const teammateFollowUpRuns = sqliteTable(
+  "teammate_follow_up_runs",
+  {
+    id: text().primaryKey(),
+    principal: text()
+      .notNull()
+      .references(() => teammatePrincipals.id, { onDelete: "cascade" }),
+    threadId: text("thread_id").notNull(),
+    contact: text().notNull(),
+    subject: text().notNull(),
+    contextNote: text("context_note"),
+    generation: integer().notNull(),
+    status: text().notNull(),
+    sequence: integer().notNull().default(0),
+    outcome: text(),
+    proposalId: text("proposal_id"),
+    waitUntil: timestamp("wait_until").notNull(),
+    createdAt: timestamp("created_at").notNull(),
+    updatedAt: timestamp("updated_at").notNull(),
+  },
+  (table) => [
+    index("teammate_follow_up_thread_idx").on(
+      table.principal,
+      table.threadId,
+      table.status
+    ),
+  ]
+);
+
+/**
+ * Permanent GDPR erasure tombstone ledger for erased Teammates so pending jobs,
+ * alarms, or late inbound mail can never recreate erased Office data.
+ */
+export const teammateErasures = sqliteTable("teammate_erasures", {
+  principal: text().primaryKey(),
+  address: text().notNull(),
+  erasedBy: text("erased_by").notNull(),
+  reason: text().notNull(),
+  erasedAt: timestamp("erased_at").notNull(),
+});

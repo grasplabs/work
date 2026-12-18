@@ -116,6 +116,15 @@ export const auditActorSchema = z.discriminatedUnion("type", [
      */
     via: z.literal("console").optional(),
   }),
+  z.object({
+    type: z.literal("teammate"),
+    principal: identifierSchema,
+    sponsor: identifierSchema,
+    requesterType: identifierSchema,
+    requesterId: identifierSchema.optional(),
+    audienceType: identifierSchema,
+    generation: z.int().nonnegative(),
+  }),
   z.object({ type: z.literal("system"), staff: legacyStaff }),
 ]);
 export type AuditActor = z.infer<typeof auditActorSchema>;
@@ -144,9 +153,28 @@ export const actorOf = (
  * the chat's `channel` when it is a chat platform's.
  */
 export const delegateActorOf = (
-  { subject, onBehalfOf }: Authority,
+  { subject, onBehalfOf, mode, autonomous }: Authority,
   channel?: ChatChannel
 ): AuditActor => {
+  if (mode === "autonomous" && autonomous !== undefined) {
+    let requesterId: string | undefined;
+    if (autonomous.requester.type === "person") {
+      requesterId = autonomous.requester.userId;
+    } else if (autonomous.requester.type === "workflow") {
+      requesterId = autonomous.requester.runId;
+    } else if (autonomous.requester.type === "schedule") {
+      requesterId = autonomous.requester.scheduleId;
+    }
+    return {
+      type: "teammate",
+      principal: autonomous.principal.id,
+      sponsor: autonomous.principal.sponsor,
+      requesterType: autonomous.requester.type,
+      ...(requesterId === undefined ? {} : { requesterId }),
+      audienceType: autonomous.audience.type,
+      generation: autonomous.generation,
+    };
+  }
   switch (subject.type) {
     case "agent": {
       return {

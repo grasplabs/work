@@ -73,9 +73,9 @@ const resolutionCapability = async (
   if (choice === "not_happened" && found.input === null) {
     throw connectErrors.create("connect.outcome_not_kept");
   }
-  // Where it came from isn't known: its permission can't be checked, so
-  // it can't be resolved.
-  if (origin === null) {
+  // Where it came from isn't known, or it belongs to an autonomous Teammate
+  // (whose unknown outcomes reconcile through AgentOffice directly).
+  if (origin === null || origin.mode === "autonomous") {
     throw permissionErrors.create("permission.denied", { action: key.action });
   }
   const run = runOfOutcome(found);
@@ -87,6 +87,7 @@ const resolutionCapability = async (
     identity,
     {
       ...origin,
+      mode: origin.mode,
       subject: key.subject,
       connectionId: key.connectionId,
       resource,

@@ -15,7 +15,8 @@ import type {
 } from "@grasp-os/shared/members";
 import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
@@ -72,6 +73,8 @@ import {
   skillShares,
   teamMembers,
   teamPins,
+  teammatePendingProposals,
+  teammatePrincipals,
   users,
   workflowDecisionConfirmations,
   apps as appRegistry,
@@ -88,6 +91,7 @@ import { inList } from "./db/d1.ts";
 import { insertWhere, value } from "./db/insert-where.ts";
 import { forgetDirectoryPeople } from "./directory-ties.ts";
 import {
+  agentOffice,
   appPreview,
   channelConversation,
   workspace,
@@ -425,6 +429,74 @@ const brainShared: ErasureStep = {
       email: person?.email ?? null,
     });
     await completed(db, userId, "brain_shared");
+  },
+};
+
+/**
+ * Autonomous Teammates and their AgentOffices: pauses & bumps generation on
+ * any Teammate sponsored by the erased person (invalidating pending approvals),
+ * removes their pending sponsor proposals, and erases/tombstones the person
+ * inside every non-erased AgentOffice DO before `identity` clears `users.email`.
+ */
+const teammates: ErasureStep = {
+  area: "teammates",
+  erase: async (env, userId) => {
+    const db = drizzle(env.DB);
+    const [person] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, userId));
+    const email =
+      person?.email !== undefined && !person.email.startsWith("erased-")
+        ? person.email
+        : null;
+    const activeTeammates = await db
+      .select({
+        id: teammatePrincipals.id,
+        sponsor: teammatePrincipals.sponsor,
+        generation: teammatePrincipals.generation,
+      })
+      .from(teammatePrincipals)
+      .where(ne(teammatePrincipals.status, "erased"));
+
+    const now = new Date();
+    for (const tm of activeTeammates) {
+      const principalId = teammateIdSchema.parse(tm.id);
+      if (tm.sponsor === userId) {
+        const nextGeneration = tm.generation + 1;
+        // oxlint-disable-next-line no-await-in-loop -- one Teammate office at a time
+        await db
+          .update(teammatePrincipals)
+          .set({
+            status: "paused",
+            trustMode: "asks_first",
+            generation: nextGeneration,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(teammatePrincipals.id, tm.id),
+              eq(teammatePrincipals.generation, tm.generation)
+            )
+          );
+        // oxlint-disable-next-line no-await-in-loop -- one Teammate office at a time
+        await agentOffice(env, tm.id).advanceGeneration(
+          principalId,
+          nextGeneration,
+          "sponsor_erased",
+          userId
+        );
+      }
+      // oxlint-disable-next-line no-await-in-loop -- one Teammate office at a time
+      await agentOffice(env, tm.id).eraseForPerson(userId, email);
+    }
+
+    await db.batch([
+      db
+        .delete(teammatePendingProposals)
+        .where(eq(teammatePendingProposals.sponsor, userId)),
+      completed(db, userId, "teammates"),
+    ]);
   },
 };
 
@@ -955,6 +1027,7 @@ const brainSources: ErasureStep = {
  */
 const steps: readonly ErasureStep[] = [
   brainShared,
+  teammates,
   identity,
   channels,
   connect,

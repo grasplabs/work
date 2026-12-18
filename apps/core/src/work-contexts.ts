@@ -4,7 +4,11 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { chatAgentId } from "./agent-scope.ts";
-import { apps, workflowResourceRuns } from "./db/core/schema.ts";
+import {
+  apps,
+  teammatePrincipals,
+  workflowResourceRuns,
+} from "./db/core/schema.ts";
 import { conversation } from "./durable-objects.ts";
 
 // Where an App, agent or workflow works (`WorkContext`): a chat, an App,
@@ -41,6 +45,33 @@ export const requireWorkContext = async (
   context: WorkContext
 ): Promise<void> => {
   const { subject } = authority;
+  if (context.type === "teammate") {
+    const { autonomous } = authority;
+    if (
+      authority.mode !== "autonomous" ||
+      autonomous === undefined ||
+      subject.type !== "agent" ||
+      subject.agentId !== autonomous.principal.id
+    ) {
+      throw contextInvalid();
+    }
+    const found = await drizzle(env.DB)
+      .select({ id: teammatePrincipals.id })
+      .from(teammatePrincipals)
+      .where(
+        and(
+          eq(teammatePrincipals.id, autonomous.principal.id),
+          eq(teammatePrincipals.sponsor, authority.onBehalfOf),
+          eq(teammatePrincipals.generation, autonomous.generation),
+          eq(teammatePrincipals.status, "active")
+        )
+      )
+      .get();
+    if (found === undefined) {
+      throw contextInvalid();
+    }
+    return;
+  }
   if (context.type === "workflowRun") {
     if (
       subject.type !== "workflow" ||

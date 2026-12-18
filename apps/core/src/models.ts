@@ -421,6 +421,8 @@ const sessionShape = {
        * call.
        */
       z.strictObject({ platform: z.literal("home_briefing") }),
+      /** Autonomous Teammate reply drafting through ExecutionEnvelope. */
+      z.strictObject({ platform: z.literal("teammate_draft") }),
       /**
        * Core's own sample records for the picture on an App's card
        * (app-picture-samples.ts): from its published version's sealed

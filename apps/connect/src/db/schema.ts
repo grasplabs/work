@@ -1175,3 +1175,14 @@ export const chatSecrets = sqliteTable(
     ),
   ]
 );
+
+/** Monotonic generation fence per autonomous Teammate principal and responsibility. */
+export const autonomousFences = sqliteTable(
+  "autonomous_fences",
+  {
+    principal: text("principal").notNull(),
+    responsibility: text("responsibility").notNull(),
+    generation: integer("generation").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.principal, table.responsibility] })]
+);

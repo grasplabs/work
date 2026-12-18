@@ -15,3 +15,7 @@ export const devInterviewPath = "/api/dev/onboarding/interview";
 // without waiting for tomorrow: a local stack only, as above.
 
 export const devVoiceBudgetPath = "/api/dev/onboarding/voice-budget";
+
+// Local dev Teammates seed and simulation triggers (core's dev build only).
+export const devTeammatesSeedPath = "/api/dev/teammates/seed";
+export const devTeammatesSimulatePath = "/api/dev/teammates/simulate";

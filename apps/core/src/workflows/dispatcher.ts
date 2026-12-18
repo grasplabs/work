@@ -3,6 +3,7 @@ import type {
   WorkflowStep,
 } from "@grasp-os/workerflow/contracts";
 
+import { runTeammateFollowUp } from "../teammates/workflow-runs.ts";
 import { runCandidateWorkflow } from "./candidate-runs.ts";
 import { engineCall } from "./engine-asks.ts";
 import type { RunPin } from "./engine.ts";
@@ -123,6 +124,10 @@ export const runPinned = async (
   if (pin.type === "candidate") {
     // A test run of a draft checkpoint: its input is its row's.
     return await runCandidateWorkflow(env, pin, event.instanceId, step, memory);
+  }
+  if (pin.type === "teammate") {
+    // A durable autonomous Teammate responsibility (e.g., 4-day quote follow-up).
+    return await runTeammateFollowUp(env, pin, event.instanceId, step);
   }
   // An independent workflow's sealed build started by an App's test: its
   // input is its own record's.

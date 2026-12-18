@@ -10,6 +10,7 @@ import { z } from "zod";
 
 import { objectEnv, withOwnObject } from "../durable-objects.ts";
 import { watcherHandlers } from "../socket-watchers.ts";
+import { projectTeammateFollowUp } from "../teammates/workflow-runs.ts";
 import { projectCandidateRun } from "./candidate-runs.ts";
 import { runPinned } from "./dispatcher.ts";
 import { pinOf } from "./engine.ts";
@@ -511,6 +512,13 @@ export class WorkflowRuns extends WorkflowRun<Env> {
       await this.#independentNotified(pin, latest);
       // Core's record has the status now: a page reads it.
       tellRunFollowers(this.ctx);
+    } else if (pin?.type === "teammate") {
+      await projectTeammateFollowUp(
+        this.env,
+        latest.instanceId,
+        latest.status,
+        latest.sequence
+      );
     }
   }
 

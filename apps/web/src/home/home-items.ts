@@ -28,6 +28,7 @@ const bodyKinds: Readonly<Record<WaitingItem["kind"], HomeBodyKind>> = {
   heldWrite: "action",
   heldStart: "action",
   permissionRequest: "action",
+  teammateProposal: "action",
   unknownOutcome: "decision",
   decision: "decision",
   openQuestion: "decision",

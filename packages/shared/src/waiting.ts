@@ -25,6 +25,12 @@ import type {
 import { grantReviewSchema } from "./permissions.ts";
 import type { Permission } from "./permissions.ts";
 import type { SkillShare } from "./skills.ts";
+import {
+  teammateDraftBodyMax,
+  teammateIdSchema,
+  teammateInstructionMax,
+} from "./teammates/index.ts";
+import type { TeammateWaitingProposal } from "./teammates/index.ts";
 
 // What waits on a person (core's waiting-rpc.ts): one feed of everything
 // that stops until they decide or do something, each item of a kind,
@@ -253,6 +259,13 @@ export interface BriefItem extends ItemBase {
  */
 export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
 
+/** A Teammate draft or unknown-outcome delivery waiting on its sponsor in Home. */
+export interface TeammateProposalItem extends ItemBase {
+  kind: "teammateProposal";
+  verdicts: ("approve" | "dismiss" | "reconcile")[];
+  proposal: TeammateWaitingProposal;
+}
+
 export type WaitingItem =
   | HeldWriteItem
   | UnknownOutcomeItem
@@ -269,7 +282,8 @@ export type WaitingItem =
   | DecisionItem
   | HeldStartItem
   | SkillShareItem
-  | BriefItem;
+  | BriefItem
+  | TeammateProposalItem;
 
 export type WaitingKind = WaitingItem["kind"];
 
@@ -288,6 +302,7 @@ export const waitingParts = [
   "bindings",
   "skillShares",
   "brief",
+  "teammates",
 ] as const;
 export type WaitingPart = (typeof waitingParts)[number];
 
@@ -483,6 +498,44 @@ export const waitingVerdictSchema = z.union([
     kind: z.literal("permissionRequest"),
     id: identifierSchema,
     verdict: z.literal("reject"),
+  }),
+  z.strictObject({
+    kind: z.literal("teammateProposal"),
+    principal: teammateIdSchema,
+    proposalId: identifierSchema,
+    generation: z.int().positive(),
+    revision: z.int().positive(),
+    proposalHash: z.string().regex(/^[0-9a-f]{64}$/u),
+    verdict: z.literal("approve"),
+    editedBody: z.string().trim().min(1).max(teammateDraftBodyMax).optional(),
+    updatePlaybook: z
+      .string()
+      .trim()
+      .min(1)
+      .max(teammateInstructionMax)
+      .optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("teammateProposal"),
+    principal: teammateIdSchema,
+    proposalId: identifierSchema,
+    generation: z.int().positive(),
+    verdict: z.literal("dismiss"),
+  }),
+  z.strictObject({
+    kind: z.literal("teammateProposal"),
+    principal: teammateIdSchema,
+    proposalId: identifierSchema,
+    generation: z.int().positive(),
+    verdict: z.literal("undo"),
+  }),
+  z.strictObject({
+    kind: z.literal("teammateProposal"),
+    principal: teammateIdSchema,
+    proposalId: identifierSchema,
+    generation: z.int().positive(),
+    verdict: z.literal("reconcile"),
+    outcome: z.enum(["happened", "not_happened"]),
   }),
 ]);
 export type WaitingVerdict = z.input<typeof waitingVerdictSchema>;

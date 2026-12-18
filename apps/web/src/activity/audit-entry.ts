@@ -90,7 +90,8 @@ export const entryWords = (
 /** The icon for who did it, where they have no face: an agent, an App, a run, Grasp. */
 export const actorIcon = (actor: AuditActor): IconData => {
   switch (actor.type) {
-    case "agent": {
+    case "agent":
+    case "teammate": {
       return WandSparklesIcon;
     }
     case "app": {

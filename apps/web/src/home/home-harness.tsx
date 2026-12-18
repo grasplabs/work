@@ -70,6 +70,11 @@ const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
       item.outcome.key.idempotencyKey === verdict.key.idempotencyKey
     );
   }
+  if (verdict.kind === "teammateProposal") {
+    return (
+      item.id === `teammateProposal:${verdict.principal}:${verdict.proposalId}`
+    );
+  }
   return item.id === `${verdict.kind}:${verdict.id}`;
 };
 

@@ -8,7 +8,10 @@ import {
   requestIdHeader,
   strictTransportSecurity,
 } from "@grasp-os/shared/http";
-import { inboundRecipientOf } from "@grasp-os/shared/inbound-mail";
+import {
+  inboundRecipientOf,
+  teammateRecipientOf,
+} from "@grasp-os/shared/inbound-mail";
 import { interviewHearPath } from "@grasp-os/shared/interview-hear";
 import { interviewLeavePath } from "@grasp-os/shared/interview-leave";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -204,8 +207,18 @@ const clientHostOfMail = (
   to: string,
   stage: Stage | undefined
 ): string | undefined => {
+  if (stage === undefined) {
+    return undefined;
+  }
+  const teammate = teammateRecipientOf(to);
+  if (teammate !== undefined) {
+    return clientLabel.test(teammate.organization) &&
+      !reservedClientIds.has(teammate.organization)
+      ? `${teammate.organization}.${clientDomain(stage)}`
+      : undefined;
+  }
   const recipient = inboundRecipientOf(to);
-  if (stage === undefined || recipient === undefined) {
+  if (recipient === undefined) {
     return undefined;
   }
   const at = recipient.inbox.lastIndexOf("@");

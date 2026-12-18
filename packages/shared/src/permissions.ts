@@ -16,6 +16,10 @@ import {
 } from "./ids.ts";
 import type { ChatRef, PermissionId } from "./ids.ts";
 import { stableIdPattern } from "./store-limits.ts";
+import {
+  autonomousContextSchema,
+  teammateIdPrefix,
+} from "./teammates/index.ts";
 import type { TriggerSummary } from "./workflow-triggers.ts";
 
 // Apps and agents start with nothing. Each thing they may use is one
@@ -288,6 +292,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // A client connector's draft and the pages that follow it (core's
   // src/connector-draft.ts).
   "CONNECTOR_DRAFTS",
+  // Each autonomous Teammate's office Durable Object (core's src/teammates/office.ts).
+  "AGENT_OFFICES",
   "DATA_STORES",
   "DB",
   "DEV_SKIP_ROUTER_SECRET",
@@ -695,7 +701,13 @@ export const authoritySchema = z
   .strictObject({
     subject: codeSubjectSchema,
     onBehalfOf: identifierSchema,
-    mode: z.enum(["interactive", "workflow"]),
+    mode: z.enum(["interactive", "workflow", "autonomous"]),
+    /**
+     * Present if and only if `mode === "autonomous"`: carries all four actors
+     * (principal, sponsor, requester, audience), monotonic generation fence,
+     * trust mode, and exact proposal hash.
+     */
+    autonomous: autonomousContextSchema.optional(),
     /**
      * For a call from an App's code: the App version whose code made it,
      * set by the host. Required for an App, and it decides access: a
@@ -705,6 +717,24 @@ export const authoritySchema = z
      */
     appVersion: z.int().positive().optional(),
   })
+  .refine(
+    ({ mode, subject, autonomous, onBehalfOf }) =>
+      mode === "autonomous"
+        ? autonomous !== undefined &&
+          subject.type === "agent" &&
+          subject.agentId === autonomous.principal.id &&
+          onBehalfOf === autonomous.principal.sponsor
+        : autonomous === undefined &&
+          !(
+            subject.type === "agent" &&
+            subject.agentId.startsWith(teammateIdPrefix)
+          ),
+    {
+      path: ["autonomous"],
+      message:
+        "Autonomous calls must carry a matching autonomous teammate context; non-autonomous calls cannot act as a tm_* principal",
+    }
+  )
   .refine(
     ({ subject, appVersion }) =>
       (subject.type === "app") === (appVersion !== undefined),
@@ -736,6 +766,7 @@ const appContextSchema = z.strictObject({
 });
 
 export const workContextSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("teammate"), runId: runIdSchema }),
   chatContextSchema,
   appContextSchema,
   z.strictObject({

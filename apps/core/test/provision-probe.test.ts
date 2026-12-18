@@ -274,6 +274,7 @@ describe("the console's provisioning probe", () => {
           CHANNEL_CONVERSATIONS: true,
           BRAIN_STORE: true,
           EMBEDDER: true,
+          AGENT_OFFICES: true,
           // Connect's own, as connect answered for them.
           "connect.DB": true,
           "connect.LOADER": true,

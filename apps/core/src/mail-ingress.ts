@@ -1,7 +1,10 @@
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { readAtMost } from "@grasp-os/shared/http";
-import { inboundRecipientOf } from "@grasp-os/shared/inbound-mail";
+import {
+  inboundRecipientOf,
+  teammateRecipientOf,
+} from "@grasp-os/shared/inbound-mail";
 import { log } from "@grasp-os/shared/log";
 import {
   mailFromHeader,
@@ -87,7 +90,10 @@ const misrouted = (
   if (inbox === undefined) {
     return forbidden(requestId, "not_configured");
   }
-  if (inboundRecipientOf(mail.to)?.inbox === inbox) {
+  if (
+    teammateRecipientOf(mail.to)?.organization === inbox.split("@")[0] ||
+    inboundRecipientOf(mail.to)?.inbox === inbox
+  ) {
     return undefined;
   }
   log.warn("mail.ingress_refused", {
