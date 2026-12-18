@@ -3,7 +3,8 @@
 // it; a text the model fails on is that text's answer alone; what a call
 // deferred goes in the next call; and a call that breaks whole, or runs
 // out of time, gives nothing and blames no text, keeping what was embedded
-// before then; every call is told when the batch gives up.
+// before then; every call is told when the batch gives up; and where the
+// objects share the caller's thread, every batch goes to one object.
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -60,6 +61,7 @@ describe("the bulk embedders", () => {
   it("embeds a batch as one embedder alone would, in order, with the build that made it", async () => {
     const pooled = await embedWithPool(env.BREAKABLE, texts, {
       timeoutMs: 60_000,
+      sharedThread: false,
     });
 
     expect(pooled).toStrictEqual({
@@ -77,6 +79,7 @@ describe("the bulk embedders", () => {
 
     const pooled = await embedWithPool(env.TRAPPING, batch, {
       timeoutMs: 60_000,
+      sharedThread: false,
     });
 
     const expected: (number[] | "unembeddable")[] = await alone();
@@ -96,6 +99,7 @@ describe("the bulk embedders", () => {
 
     const pooled = await embedWithPool(env.BREAKABLE, once, {
       timeoutMs: 60_000,
+      sharedThread: false,
     });
 
     // The calls that held the text: the one that failed on it, then the
@@ -122,6 +126,42 @@ describe("the bulk embedders", () => {
     });
   });
 
+  it("sends every batch to the first object where the objects share the caller's thread, and a text its module failed on to another", async () => {
+    await breakBulk("trap-once");
+    const trapped = `${texts[5] ?? ""} ${poisonWord}`;
+    const once = texts.map((text, index) => (index === 5 ? trapped : text));
+    calls.length = 0;
+
+    const pooled = await Promise.all(
+      [texts, once, texts].map(
+        async (batch) =>
+          await embedWithPool(env.BREAKABLE, batch, {
+            timeoutMs: 60_000,
+            sharedThread: true,
+          })
+      )
+    );
+
+    const first = env.BREAKABLE.getByName("bulk-0").id.toString();
+    const model = await modelIdentity(int8Model);
+    expect({
+      pooled,
+      objects: calls.map(({ object, texts: sent }) => {
+        if (object === first) {
+          return "first";
+        }
+        return sent.length === 1 && sent[0] === trapped ? "retry" : "other";
+      }),
+    }).toStrictEqual({
+      pooled: [
+        { kind: "vectors", model, results: await alone() },
+        { kind: "vectors", model, results: await alone(once) },
+        { kind: "vectors", model, results: await alone() },
+      ],
+      objects: ["first", "first", "first", "retry"],
+    });
+  });
+
   it("keeps what calls returned before one came too late, leaving that call's texts to try again", async () => {
     await breakBulk("late");
     const late = Array.from(
@@ -132,6 +172,7 @@ describe("the bulk embedders", () => {
 
     const pooled = await embedWithPool(env.BREAKABLE, [...texts, ...late], {
       timeoutMs: 60_000,
+      sharedThread: false,
     });
 
     expect({
@@ -161,9 +202,11 @@ describe("the bulk embedders", () => {
 
     const byOther = await embedWithPool(env.FLOAT, refused, {
       timeoutMs: 60_000,
+      sharedThread: false,
     });
     const byOwn = await embedWithPool(env.BREAKABLE, refused, {
       timeoutMs: 60_000,
+      sharedThread: false,
     });
     await Promise.all(
       Array.from({ length: bulkEmbedders }, async (_, index) => {
@@ -190,6 +233,7 @@ describe("the bulk embedders", () => {
 
     const pooled = await embedWithPool(env.BREAKABLE, texts, {
       timeoutMs: 60_000,
+      sharedThread: false,
     });
 
     expect({ budgetTexts, pooled }).toStrictEqual({
@@ -206,7 +250,10 @@ describe("the bulk embedders", () => {
     await breakBulk("crash");
 
     await expect(
-      embedWithPool(env.BREAKABLE, texts, { timeoutMs: 60_000 })
+      embedWithPool(env.BREAKABLE, texts, {
+        timeoutMs: 60_000,
+        sharedThread: false,
+      })
     ).resolves.toStrictEqual({ kind: "unavailable" });
   });
 
@@ -214,7 +261,10 @@ describe("the bulk embedders", () => {
     await breakBulk("slow");
 
     await expect(
-      embedWithPool(env.BREAKABLE, texts, { timeoutMs: slowMs / 5 })
+      embedWithPool(env.BREAKABLE, texts, {
+        timeoutMs: slowMs / 5,
+        sharedThread: false,
+      })
     ).resolves.toStrictEqual({ kind: "unavailable" });
   });
 });

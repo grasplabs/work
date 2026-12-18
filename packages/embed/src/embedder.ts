@@ -179,6 +179,8 @@ export class Embedder extends DurableObject<EmbedderEnv> {
    */
   protected readonly partBytes: number = 2 ** 20;
   private loading: Promise<Loaded> | undefined;
+  /** The last call that gives way (`embedMany`) this object took. */
+  private lastGivingWay: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: EmbedderEnv) {
     super(ctx, env);
@@ -240,16 +242,60 @@ export class Embedder extends DurableObject<EmbedderEnv> {
    * left; a call that starts in time on a loaded model runs to its tokens'
    * bound (`maxTokensPerCall`) whatever the clock. A load already started
    * goes on for whoever else waits for it.
+   *
+   * With `giveWay`, for bulk work where the object shares one thread with
+   * every request of its process (plain workerd, on-prem), the call waits
+   * for the object's earlier such calls to end, and waits on a timer
+   * before each text. Plain workerd reads a process's sockets and fires
+   * its timers only once nothing else is ready to run; a text is tens of
+   * milliseconds of the module's CPU for the real model, more than 100 for
+   * a long one, and the Brain's work goes from one text to the next
+   * without waiting on I/O. Without the wait, every request of an on-prem
+   * core waited while a load was embedded, one touching no object for over
+   * a minute, and no timer of the process could fire. A timer of 1 ms is
+   * due only once the process looks at its clock, which it does with its
+   * sockets: whatever arrived meanwhile runs before the next text, and the
+   * clock moves, so such a call also defers what is left once its caller
+   * gave up between two texts or while it waited for its turn. A wait of 0
+   * didn't always reach the sockets. Calls that gave way text by text side
+   * by side would put a text of each between two looks; one at a time puts
+   * one. A question's call doesn't give way: its one short text would only
+   * wait behind a passage.
    */
   async embedMany(
     texts: readonly string[],
-    giveUpAt?: number
+    giveUpAt?: number,
+    { giveWay = false }: { giveWay?: boolean } = {}
   ): Promise<EmbedResult[]> {
     if (texts.length > maxTextsPerCall) {
       throw new RangeError(
         `An embedder call takes at most ${maxTextsPerCall} texts: send more as several calls.`
       );
     }
+    if (!giveWay) {
+      return await this.embedEach(texts, giveUpAt, false);
+    }
+    // The calls before this one, then this one: a promise of this object's
+    // own, which only its own calls await.
+    const before = this.lastGivingWay;
+    const call = (async (): Promise<EmbedResult[]> => {
+      try {
+        await before;
+      } catch {
+        // Its own caller has its error: this call goes on.
+      }
+      return await this.embedEach(texts, giveUpAt, true);
+    })();
+    this.lastGivingWay = call;
+    return await call;
+  }
+
+  /** `embedMany`'s texts, one after the other. */
+  private async embedEach(
+    texts: readonly string[],
+    giveUpAt: number | undefined,
+    giveWay: boolean
+  ): Promise<EmbedResult[]> {
     const results: EmbedResult[] = [];
     // Every token the encoder was given, a trapped attempt's included, so
     // the bound holds whatever traps.
@@ -258,6 +304,10 @@ export class Embedder extends DurableObject<EmbedderEnv> {
       if (results.at(-1)?.kind === "deferred") {
         results.push(deferred);
         continue;
+      }
+      if (giveWay) {
+        // oxlint-disable-next-line no-await-in-loop -- the process's other work first (`embedMany`)
+        await scheduler.wait(1);
       }
       // oxlint-disable-next-line no-await-in-loop -- one text at a time: after a trap, the next one loads a fresh instance
       let [result, used] = await this.embedOne(

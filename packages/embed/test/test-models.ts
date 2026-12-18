@@ -134,7 +134,8 @@ export class BreakableEmbedder extends Embedder {
 
   override async embedMany(
     texts: readonly string[],
-    giveUpAt?: number
+    giveUpAt?: number,
+    options?: Parameters<Embedder["embedMany"]>[2]
   ): ReturnType<Embedder["embedMany"]> {
     calls.push({ object: this.ctx.id.toString(), texts: [...texts], giveUpAt });
     let breakage = await this.ctx.storage.get<Breakage>("breakage");
@@ -168,7 +169,8 @@ export class BreakableEmbedder extends Embedder {
       }
       const embedded = await super.embedMany(
         texts.filter((_, at) => trapping[at] !== true),
-        giveUpAt
+        giveUpAt,
+        options
       );
       const { identity } = await this.loaded();
       return texts.map((_, at) =>
@@ -184,7 +186,8 @@ export class BreakableEmbedder extends Embedder {
     if (breakage === "budget") {
       const embedded = await super.embedMany(
         texts.slice(0, budgetTexts),
-        giveUpAt
+        giveUpAt,
+        options
       );
       return [
         ...embedded,
@@ -193,7 +196,8 @@ export class BreakableEmbedder extends Embedder {
     }
     const embedded = await super.embedMany(
       texts,
-      breakage === "late" && poisoned ? Date.now() : giveUpAt
+      breakage === "late" && poisoned ? Date.now() : giveUpAt,
+      options
     );
     if (breakage === "nan" || breakage === "zeros") {
       const value = breakage === "nan" ? Number.NaN : 0;
