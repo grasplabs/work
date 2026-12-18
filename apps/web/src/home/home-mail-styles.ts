@@ -13,11 +13,27 @@ import * as stylex from "@stylexjs/stylex";
 // that goes out in the person's name. Every block has the same hairline, soft by
 // day and by night; the one written in takes a firmer one while it is.
 
-/** A block's ground: white by day, a clear step over what holds it by night. */
-const raised = `light-dark(${colors.card}, color-mix(in oklab, ${colors.card} 94%, ${colors.foreground}))`;
+/**
+ * The tray's ground: the muted one a step further from the page, as that
+ * alone is all but the page's own in every theme, white on white in
+ * Evergreen by day.
+ */
+const tray = `light-dark(color-mix(in oklab, ${colors.muted} 96%, ${colors.foreground}), color-mix(in oklab, ${colors.muted} 98%, ${colors.foreground}))`;
 
-/** The ground of what goes out: the accent of the person's own words in a chat, softened. */
-const outgoing = `color-mix(in oklab, ${colors.bubbleTinted} 60%, ${colors.card})`;
+/** A block's ground: white by day, a clear step over what holds it by night. */
+const raised = `light-dark(color-mix(in oklab, ${colors.card}, white), color-mix(in oklab, ${colors.card} 94%, ${colors.foreground}))`;
+
+/**
+ * The ground of what goes out: the accent of the person's own words in a
+ * chat, softened, laid over a block's own ground. Pine's and Paper's accent
+ * is a see-through wash, so mixing it into a colour would leave that
+ * see-through too.
+ */
+const tint = `color-mix(in oklab, ${colors.bubbleTinted} 60%, transparent)`;
+const outgoing = {
+  backgroundColor: raised,
+  backgroundImage: `linear-gradient(${tint}, ${tint})`,
+} as const;
 
 /** Writing in the block: its message, or a name on its envelope. */
 const writing = ":has(:is(input, textarea):focus)";
@@ -42,7 +58,7 @@ export const surface = stylex.create({
     gap: space["2"],
     minWidth: 0,
     padding: { default: space["2"], [media.maxSm]: space["1"] },
-    backgroundColor: colors.muted,
+    backgroundColor: tray,
     borderWidth: size.hairline,
     borderStyle: "solid",
     borderColor: colors.border,
@@ -61,9 +77,9 @@ export const surface = stylex.create({
   },
   raised: { backgroundColor: raised },
   /** The ground of what goes out, for a part that lies over its words. */
-  ground: { backgroundColor: outgoing },
+  ground: outgoing,
   outgoing: {
-    backgroundColor: outgoing,
+    ...outgoing,
     borderColor: {
       default: colors.border,
       [writing]: colors.promptInputBorderFocus,

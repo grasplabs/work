@@ -473,6 +473,44 @@ const latestOnGraph = (output: unknown): Omit<LatestMessage, "own"> => {
   };
 };
 
+/** A tool's failure, with what its connector said of it. */
+const failedOutputSchema = z.object({
+  details: z.object({ output: z.string() }),
+});
+
+/** A connector's word that the fault is in the one item asked for (`ToolErrorCode`). */
+const itemFaultSchema = z.object({
+  error: z.object({ code: z.enum(["invalid", "not_found", "gone"]) }),
+});
+
+/**
+ * Whether `error`, of reading one thread (`latestOf`), is that thread's
+ * alone: its provider has no such thread or refuses the request for it, or
+ * what it answered holds no message to answer. Anything else (the provider
+ * is down or limits its rate, the connection stopped working, its reading
+ * is switched off, connect failed) is the mailbox's, and meets every other
+ * thread of it too.
+ */
+export const isThreadsOwn = (error: unknown): boolean => {
+  const code = connectErrors.codeOf(error);
+  if (error instanceof z.ZodError || code === "connect.answer_too_large") {
+    return true;
+  }
+  if (code !== "connect.action_failed") {
+    return false;
+  }
+  const { data } = failedOutputSchema.safeParse(error);
+  // With no word of a connector's, it is `latestOf`'s own.
+  if (data === undefined) {
+    return true;
+  }
+  try {
+    return itemFaultSchema.safeParse(JSON.parse(data.details.output)).success;
+  } catch {
+    return false;
+  }
+};
+
 /** The latest message of `thread` in `suite`'s mailbox, read now: no draft, nothing thrown away. */
 export const latestOf = async (
   env: Env,

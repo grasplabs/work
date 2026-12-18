@@ -223,10 +223,12 @@ export const ownGmail = async (person: Person, clock?: Date) => {
     signature?: string;
     events: unknown[];
     messages: unknown[];
+    down: number | null;
   } = {
     mailbox,
     events: [],
     messages,
+    down: null,
   };
   const set = async () => {
     await google(world);
@@ -339,9 +341,14 @@ export const ownGmail = async (person: Person, clock?: Date) => {
         }),
       });
     },
-    /** Google fails the next read of the conversation `thread`. */
-    failRead: async (thread: string): Promise<void> => {
-      await google({ failNext: thread, failStatus: 400 });
+    /** Google fails the next read of the conversation `thread`: it refuses it, or by `status`. */
+    failRead: async (thread: string, status = 400): Promise<void> => {
+      await google({ failNext: thread, failStatus: status });
+    },
+    /** Google fails every request for the mailbox by `status`; null once it answers again. */
+    down: async (status: number | null): Promise<void> => {
+      world.down = status;
+      await set();
     },
     /** Google fails the next mail sent: after taking it (a lost answer), or refusing it. */
     failSend: async (how: "lost" | "refused"): Promise<void> => {
