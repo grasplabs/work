@@ -11,8 +11,10 @@ import {
   SheetTrigger,
 } from "@grasp-os/ui/components/sheet";
 import { Text } from "@grasp-os/ui/components/text";
-import { CableIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { CableIcon, ChevronRightIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
@@ -21,9 +23,16 @@ import {
   useConnectorForm,
 } from "../connections/connector-form.tsx";
 import type { TypedConnector } from "../connections/connector-form.tsx";
+import { descriptionOf } from "../connections/descriptions.ts";
 import { integrationKey } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
-import { CardDisc, CardHead, CardFoot, ChatCard } from "./chat-card.tsx";
+import {
+  CardDisc,
+  CardHead,
+  CardFoot,
+  CardShell,
+  ChatCard,
+} from "./chat-card.tsx";
 
 // Inline chat cards for adding a custom MCP server or connecting an offered
 // app from Grasp's web chat (`proposeAddMcp` / `proposeConnectApp`).
@@ -45,42 +54,97 @@ type ConnectAppProposal = Extract<
   { kind: "connect_app" }
 >;
 
+const styles = stylex.create({
+  // Single-row compact connection card: brand mark, title + description, and a quiet outline pill.
+  row: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["3"],
+    paddingBlock: space["3"],
+    paddingInline: space["4"],
+  },
+  info: {
+    display: "grid",
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: "12rem",
+    minWidth: 0,
+  },
+  title: {
+    fontSize: font.textBase,
+    lineHeight: font.textBaseTightLine,
+    fontWeight: font.weightSemibold,
+    color: colors.foreground,
+    overflowWrap: "anywhere",
+  },
+  detail: {
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+    overflowWrap: "anywhere",
+  },
+  detailTruncate: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  action: {
+    flexShrink: 0,
+    marginInlineStart: "auto",
+  },
+});
+
 /** A proposed or existing connection always opens its own page. */
 const ConnectionLink = ({
   id,
   name,
   title,
   action,
+  actionLabel,
   detail,
+  truncateDetail = false,
   source = "connector",
 }: {
   id: string;
   name: string;
   title: string;
   action: string;
+  actionLabel: string;
   detail?: string | undefined;
+  /** True for curated short taglines; false for URLs so the full address stays visible. */
+  truncateDetail?: boolean;
   source?: ConnectAppProposal["source"];
 }) => (
-  <ChatCard label={title}>
-    <CardHead mark={<ProviderMark size="xs" id={id} name={name} logo={null} />}>
-      {title}
-    </CardHead>
-    {detail === undefined ? null : (
-      <Text size="sm" color="muted" wrap="anywhere">
-        {detail}
-      </Text>
-    )}
-    <CardFoot>
-      <Button asChild size="sm">
+  <CardShell label={title}>
+    <div {...stylex.props(styles.row)}>
+      <ProviderMark size="default" id={id} name={name} logo={null} />
+      <div {...stylex.props(styles.info)}>
+        <span {...stylex.props(styles.title)}>{title}</span>
+        {detail === undefined ? null : (
+          <span
+            title={truncateDetail ? detail : undefined}
+            {...stylex.props(
+              styles.detail,
+              truncateDetail && styles.detailTruncate
+            )}
+          >
+            {detail}
+          </span>
+        )}
+      </div>
+      <Button asChild size="sm" style={styles.action} variant="outline">
         <Link
+          aria-label={actionLabel}
           params={{ integration: integrationKey(source, id) }}
           to="/connectors/$integration"
         >
           {action}
+          <Icon icon={ChevronRightIcon} />
         </Link>
       </Button>
-    </CardFoot>
-  </ChatCard>
+    </div>
+  </CardShell>
 );
 
 /** Admin confirmation card for adding a custom MCP server by URL. */
@@ -117,7 +181,8 @@ const AddMcpCard = ({ proposal }: { proposal: AddMcpProposal }) => {
         name={name}
         detail={url}
         title={t`Added ${name}`}
-        action={t`Connect ${name}`}
+        action={t`Connect`}
+        actionLabel={t`Connect ${name}`}
       />
     );
   }
@@ -215,7 +280,8 @@ const ExistingMcpCard = ({ proposal }: { proposal: ExistingMcpProposal }) => {
       name={name}
       title={title}
       detail={url}
-      action={connected || !offered ? t`Open ${name}` : t`Open and connect`}
+      action={connected || !offered ? t`Open` : t`Connect`}
+      actionLabel={connected || !offered ? t`Open ${name}` : t`Connect ${name}`}
     />
   );
 };
@@ -236,7 +302,10 @@ const ConnectAppCard = ({ proposal }: { proposal: ConnectAppProposal }) => {
       name={name}
       source={source}
       title={title}
-      action={connect ? t`Connect ${name}` : t`Open ${name}`}
+      detail={descriptionOf({ source, id }) ?? undefined}
+      truncateDetail
+      action={connect ? t`Connect` : t`Open`}
+      actionLabel={connect ? t`Connect ${name}` : t`Open ${name}`}
     />
   );
 };
