@@ -549,6 +549,7 @@ export default {
       // The Brain evaluation, on request only: vite.brain-eval.config.ts.
       "test/brain-eval.test.ts",
       "test/brain-eval-turns.test.ts",
+      "test/brain-eval-journeys.test.ts",
       // The Brain evaluation against a real model, which costs money, on
       // request only: vite.brain-eval-model.config.ts.
       "test/brain-eval-model.test.ts",
