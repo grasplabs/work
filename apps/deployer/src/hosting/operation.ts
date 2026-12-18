@@ -1800,6 +1800,22 @@ const coreVarsOf = (
   });
 };
 
+/** Only an unrestricted client may use standard processing. */
+const webSearchVars = (secrets: DeploySecrets, jurisdiction: "eu" | "none") => {
+  if (
+    secrets.shared.connect?.LINKUP_API_KEY === undefined ||
+    (jurisdiction !== "none" && secrets.linkupEuZdrApproved !== true)
+  ) {
+    return {};
+  }
+  return {
+    LINKUP_PROCESSING_POLICY:
+      jurisdiction === "none" ? "standard" : "eu-zdr-approved",
+    // $2 per organization per UTC day, metered by Connect.
+    WEB_SEARCH_DAILY_MILLIDOLLARS: "2000",
+  };
+};
+
 /**
  * The vars Worker `app` runs with: core's (`coreVarsOf`, read once and
  * passed as `core`), connect's runtime profile, which it runs client
@@ -1815,7 +1831,12 @@ const varsOf = (
   app: App,
   core: Readonly<Record<string, unknown>>
 ): Record<string, unknown> => ({
-  ...(app === "core" ? core : { RUNTIME_PROFILE: clientRuntimeProfile }),
+  ...(app === "core"
+    ? core
+    : {
+        RUNTIME_PROFILE: clientRuntimeProfile,
+        ...webSearchVars(context.secrets, loaded.client.jurisdiction),
+      }),
   // On both Workers alike: core routes a platform feature by it and
   // connect pins the request to the same host.
   ...(context.usualHosts === undefined
