@@ -21,7 +21,7 @@ import type {
 //   are one person.
 // - One person setting a figure: a timing is the middle of each person's
 //   own middle, so someone who made a move a hundred times counts once;
-//   and a step writes (so may show data copied) only when at least
+//   and a step writes only when at least
 //   `minTeamShown` of the people who made its move wrote at it.
 // - Something of a person in the answer: never `who`, an item, a time, or
 //   a count of people or of steps; only steps, hours between them, and
@@ -232,7 +232,8 @@ const routineFrom = (
       step,
       writes,
       hoursAfter: into === undefined ? null : hoursOf(into),
-      copied: writes && before !== undefined && before.system !== system,
+      crossSystemWrite:
+        writes && before !== undefined && before.system !== system,
     };
   });
   const variants = path.flatMap((key, at): ObservedVariant[] =>

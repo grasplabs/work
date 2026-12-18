@@ -26,13 +26,13 @@ export interface SeenStep {
   step: string;
   /** How many hours after the step before it comes, as a team's people take it; none on the first. */
   hoursAfter: number | null;
-  /** It writes into another system than the step before it: the same data copied, a friction. */
-  copied: boolean;
+  /** A write in a different system from the previous step. The content is unknown. */
+  crossSystemWrite: boolean;
 }
 
 /**
- * A routine as seen in a team's activity: its steps and variants, each
- * taken by at least five people of the team. Never who, nor how many.
+ * At least five teammates made each transition, variants included.
+ * They can differ between transitions. Never who, nor how many.
  */
 export interface SeenRoutine {
   steps: SeenStep[];

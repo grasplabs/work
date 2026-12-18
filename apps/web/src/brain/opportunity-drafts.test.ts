@@ -29,7 +29,7 @@ const ranging = (range: Opportunity["casesRange"]): Opportunity => ({
 
 /** The brief's line of cases a week. */
 const casesLine = (opportunity: Opportunity): string | undefined =>
-  briefOf(opportunity, "workflow", i18n)
+  briefOf(opportunity, i18n)
     .split("\n")
     .find((line) => line.startsWith("Cases a week"));
 
