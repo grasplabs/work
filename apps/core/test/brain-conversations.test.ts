@@ -13,7 +13,7 @@ import { signedInApi, unique } from "./sign-in.ts";
 // a conversation nothing names, added or taken out, showing as more than
 // its statements; and conversations told from different sides read as
 // one. An admin reads each as added, and how sure Grasp is of a piece of
-// work rests on them as added (`brain.work`), dated by their pool.
+// work rests on them as added (`brain.work`), each by the week it came in.
 
 const idp = mockIdp();
 
@@ -389,7 +389,7 @@ describe("the conversations an admin adds, as a member reads them", () => {
     expect(before.sources.map(({ date }) => date)).toStrictEqual([monday]);
   });
 
-  it("leave how sure Grasp is of a piece of work, and the roles it names, to the conversations as added, each dated by its pool", async () => {
+  it("leave how sure Grasp is of a piece of work, and the roles it names, to the conversations as added, each dated by its own week", async () => {
     const [admin, member] = await Promise.all([
       signedInApi(idp, "admin"),
       signedInApi(idp, "user"),
@@ -440,14 +440,14 @@ describe("the conversations an admin adds, as a member reads them", () => {
         weeks: five.sentences.map(({ week }) => week),
       },
       weeksToAdmin: fiveToAdmin.sentences.map(({ week }) => week),
-      // The brain page reads one pool all along, dated as the work is.
+      // The brain page reads one pool all along, dated by its first week.
       pools: [fourRead, fiveRead].map((read) => read.map(({ date }) => date)),
     }).toStrictEqual({
       four: {
         confidence: "waiting",
         by: [null, null, null, null],
-        // Each the pool's week, never one conversation's.
-        weeks: ["2026-W42", "2026-W42", "2026-W42", "2026-W42"],
+        // Each the ISO week it came in, never a day, as an admin reads it.
+        weeks: ["2026-W42", "2026-W43", "2026-W43", "2026-W44"],
       },
       five: {
         confidence: "heard",
@@ -459,7 +459,7 @@ describe("the conversations an admin adds, as a member reads them", () => {
           { team: `Payables ${tag}`, role: "Clerk" },
           { team: `Payables ${tag}`, role: "Clerk" },
         ],
-        weeks: talks.map(() => "2026-W42"),
+        weeks: ["2026-W42", "2026-W43", "2026-W43", "2026-W44", "2026-W44"],
       },
       // An admin, who manages the sources, reads each one's week.
       weeksToAdmin: [
@@ -473,7 +473,7 @@ describe("the conversations an admin adds, as a member reads them", () => {
     });
   });
 
-  it("date what a conversation gave by its week, and what came in that week beside it too, so the newest still counts", async () => {
+  it("date what a conversation gave by its week, and what came in that week before it too, so the newest still counts", async () => {
     const [admin, member] = await Promise.all([
       signedInApi(idp, "admin"),
       signedInApi(idp, "user"),
@@ -522,9 +522,10 @@ describe("the conversations an admin adds, as a member reads them", () => {
       },
       // Week 41: no conversation in it.
       count(manual, "2026-10-07", 11, 6),
-      // Week 42: the list's count on Wednesday (`teamOf`), and one told on
-      // Tuesday, added after it.
+      // Week 42: the list's count on Wednesday (`teamOf`), one told on
+      // Tuesday, added after it, and the manual's on Friday.
       count(talks.early, "2026-10-13", 10, 6),
+      count(manual, "2026-10-16", 13, 5),
       // Week 44: one day, the manual's count first, then one told.
       count(manual, "2026-10-27", 14, 2),
       count(talks.late, "2026-10-27", 15, 6),
@@ -546,10 +547,23 @@ describe("the conversations an admin adds, as a member reads them", () => {
       admin.api.brain.read(),
     ]);
     const pool = poolIn(asMember, ids.team, "interview", "employee");
+    const listed = {
+      people: 12,
+      roles: [
+        { name: "Clerk", people: 6 },
+        { name: "Controller", people: 2 },
+      ],
+    };
     const read = (ws: Workspace) => ({
       counts: ofTeam(ws, ids.team).team?.counts.map(
         ({ sourceId, date, people }) => ({ sourceId, date, people })
       ),
+      // What the list listed, as the web reads an import (brain.ts
+      // `directoryRows`): the newest count on its day.
+      listed: ofTeam(ws, ids.team)
+        .team?.counts.filter(({ date }) => date <= day)
+        .map(({ people, roles }) => ({ people, roles }))
+        .at(-1),
       goals: Object.values(goals).map((id) =>
         ws.goals
           .find((each) => each.id === id)
@@ -562,13 +576,16 @@ describe("the conversations an admin adds, as a member reads them", () => {
       member: {
         counts: [
           { sourceId: manual, date: "2026-10-07", people: 11 },
-          // Monday, in the order they came in: Tuesday's, then Wednesday's.
+          // Tuesday's as of Monday; those after it keep their days.
           { sourceId: pool, date: monday, people: 10 },
-          { sourceId: ids.list, date: monday, people: 12 },
-          // One day, as added: the told one newest, as before.
+          { sourceId: ids.list, date: day, people: 12 },
+          { sourceId: manual, date: "2026-10-16", people: 13 },
+          // One day, as added: the manual's before the told one, so both
+          // as of Monday, the told one newest, as before.
           { sourceId: manual, date: "2026-10-26", people: 14 },
           { sourceId: pool, date: "2026-10-26", people: 15 },
         ],
+        listed,
         goals: [
           [
             { sourceId: manual, date: monday },
@@ -584,6 +601,7 @@ describe("the conversations an admin adds, as a member reads them", () => {
           { sourceId: manual, date: "2026-10-07", people: 11 },
           { sourceId: talks.early, date: "2026-10-13", people: 10 },
           { sourceId: ids.list, date: day, people: 12 },
+          { sourceId: manual, date: "2026-10-16", people: 13 },
           { sourceId: manual, date: "2026-10-27", people: 14 },
           { sourceId: talks.late, date: "2026-10-27", people: 15 },
         ],
@@ -594,6 +612,7 @@ describe("the conversations an admin adds, as a member reads them", () => {
           ],
           [{ sourceId: manual, date: day }],
         ],
+        listed,
         manualBy: "Clerk",
       },
     });

@@ -39,9 +39,10 @@ import { mondayOf } from "./onboarding/rules.ts";
 // - A value a conversation gave saying the day it came in: a team's
 //   count or a goal's wording beside its pool would say which one of the
 //   pool's days. A member reads it dated by its own week's Monday, and
-//   every value of its history in that week too, so the newest still
-//   counts (`weekDated`). A drawing names no added conversation: only
-//   the onboarding draws, citing its own team's interviews.
+//   the values of its history that came before it that week too, so the
+//   newest still counts (`weekDated`); the rest keep their days. A
+//   drawing names no added conversation: only the onboarding draws,
+//   citing its own team's interviews.
 // - A removed conversation counted by its tombstone: every removed one of
 //   a kind is one tombstone, dated by the first removed.
 // - Who spoke for which team: a conversation's first team is the team it
@@ -54,8 +55,9 @@ import { mondayOf } from "./onboarding/rules.ts";
 // more a week (`interviewWeeks`). How sure Grasp is of a piece of work
 // and whether a role may be named rest on the conversations as added
 // (`brain.work`, brain-work.ts), which reads them `countedConversations`:
-// each by its own id, so five tellers are five, but dated by its pool,
-// so a sentence says only its pool's week.
+// each by its own id, so five tellers are five, and dated by its own
+// week's Monday, so a sentence says the ISO week it came in
+// (work-knowledge.ts), never a day.
 
 /** Whether `source` is a conversation: what one or a few people said. */
 const isConversation = ({ kind }: Source): boolean =>
@@ -243,27 +245,37 @@ const poolsOf = async (
 
 /**
  * `history` as a member reads it where a conversation gave a value:
- * oldest first, and each value in a week one of them came in dated by
- * that week's Monday, so none says its day. Each of a week then shares
- * one day in the order they came in, so the newest counts as before
- * (`byDate`, as the web's history.ts reads it). Other weeks keep their
- * days, and a history no conversation is in stays as it is.
+ * oldest first, each value a conversation gave dated by its week's
+ * Monday, so none says its day, and so too every value of that week
+ * that came before the last of them, so the order holds and the newest
+ * counts as before (`byDate`, as the web's history.ts reads it). A value
+ * after it that week, or in another week, keeps its day: a list made
+ * after an interview still reads as made on its own day. One made before
+ * an interview that same week reads as of Monday, before it: no later
+ * day is the interview's to give. A history no conversation is in stays
+ * as it is.
  */
 const weekDated = <T extends Dated>(
   history: T[],
   conversations: ReadonlySet<string>
 ): T[] => {
-  const weeks = new Set(
-    history.flatMap(({ sourceId, date }) =>
-      conversations.has(sourceId) ? [mondayOf(date)] : []
-    )
-  );
-  return weeks.size === 0
-    ? history
-    : byDate(history).map((value) => {
-        const week = mondayOf(value.date);
-        return weeks.has(week) ? { ...value, date: week } : value;
-      });
+  if (!history.some(({ sourceId }) => conversations.has(sourceId))) {
+    return history;
+  }
+  const ordered = byDate(history);
+  /** The place of the last value a conversation gave, by its week. */
+  const lastTold = new Map<string, number>();
+  for (const [index, { sourceId, date }] of ordered.entries()) {
+    if (conversations.has(sourceId)) {
+      lastTold.set(mondayOf(date), index);
+    }
+  }
+  return ordered.map((value, index) => {
+    const week = mondayOf(value.date);
+    return index <= (lastTold.get(week) ?? -1)
+      ? { ...value, date: week }
+      : value;
+  });
 };
 
 /**
@@ -339,9 +351,10 @@ export const pooledConversations = async (
  * `records` and `teams` as how sure Grasp is of a piece of work reads
  * them for a member (`brain.work`): each named conversation by its own
  * id, so five who told it count as five, with who gave it, so a role is
- * named on its team's floor (brain-rpc.ts `witnessed`), but otherwise as
- * its pool, dated by its pool's week. Never served as it is: only what
- * brain-work.ts says of it.
+ * named on its team's floor (brain-rpc.ts `witnessed`), and dated by its
+ * own week's Monday, so a sentence gives the ISO week it came in
+ * (work-knowledge.ts) and no day; otherwise as its pool. Never served as
+ * it is: only what brain-work.ts says of it.
  */
 export const countedConversations = async (
   records: HeldRecords,
@@ -366,6 +379,7 @@ export const countedConversations = async (
               {
                 ...pool,
                 id: source.id,
+                date: mondayOf(source.date),
                 ...(source.who === undefined ? {} : { who: source.who }),
               },
             ];
