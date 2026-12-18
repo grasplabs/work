@@ -780,7 +780,7 @@ export const oauthFlows = sqliteTable(
  *
  * `granted_scopes` is what the provider last said these tokens were
  * granted (its token answer's `scope`), as it said it; null when it said
- * nothing, or for tokens stored before connect kept it. It tells a
+ * nothing, which holds no right. It tells a
  * connection made before its connector asked for a right from one the
  * provider refuses for another reason (tokens.ts `markIfGrantLacks`).
  */
