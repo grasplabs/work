@@ -606,6 +606,19 @@ export const outboxedEventWithDetailWhere = (
 };
 
 /**
+ * `outboxedEventWhere` for an event another store kept (a Durable Object's
+ * own, handed over: file-host.ts), as its text and its row's ID are,
+ * never read here: core's drain reads it, and moves one it can't take
+ * aside with an `audit.gap` (`drainBatch`), as any row of the outbox.
+ */
+export const outboxedTextWhere = (
+  db: DrizzleD1Database,
+  { id, event }: { id: string; event: string },
+  condition: SQL
+) =>
+  insertWhere(db, auditOutbox, { id, event, createdAt: new Date() }, condition);
+
+/**
  * `outboxedWhere` for an event made already (`createAuditEvent`), so the
  * batch's later statements can tell by its ID whether it was stored
  * (`storedEvent`).
@@ -615,10 +628,9 @@ export const outboxedEventWhere = (
   event: AuditEvent,
   condition: SQL
 ) =>
-  insertWhere(
+  outboxedTextWhere(
     db,
-    auditOutbox,
-    { id: event.id, event: JSON.stringify(event), createdAt: new Date() },
+    { id: event.id, event: JSON.stringify(event) },
     condition
   );
 

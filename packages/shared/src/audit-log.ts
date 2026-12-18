@@ -27,11 +27,14 @@ export type AuditEventType = z.infer<typeof auditEventTypeSchema>;
 
 /**
  * The type of each action. The first rule whose `action` is the event's
- * action, or a dotted prefix of it, gives the type (`knowledge` covers
- * `knowledge.document.saved`); a rule with `sideEffect` or `access` applies
- * only to an event whose `detail.sideEffect` or `detail.access` is that
- * value. An action no rule names has no type: it is still found by every
- * other filter. New actions add a rule.
+ * action, or a dotted prefix of it, gives the type (`chat` covers
+ * `chat.renamed`); a rule with `sideEffect` applies only to an event whose
+ * `detail.sideEffect` is that value. An action no rule names has no type:
+ * it is still found by every other filter. New actions add a rule. A
+ * prefix stands for a family only where every action under it but those
+ * of the closer rules before it is of that type, whenever it was recorded;
+ * elsewhere each action Grasp records is named, so one nothing records
+ * any more has no type rather than the type of a family it never had.
  *
  * Actions are stored in the hash-chained log, so they are a data contract:
  * never rename one, add a rule instead. A new action is `noun.verbed`, in
@@ -44,7 +47,6 @@ const typeRules: readonly {
   action: string;
   type: AuditEventType;
   sideEffect?: boolean;
-  access?: "read" | "write";
 }[] = [
   // A person saying what became of a call of unknown outcome (or being
   // refused that): their word, never a send.
@@ -397,7 +399,48 @@ const typeRules: readonly {
   { action: "app.webhook.approved", type: "decision" },
   { action: "app.webhook.undeliverable", type: "action" },
   { action: "webhook.call", type: "action" },
-  { action: "app", type: "config" },
+  // The rest of what an App records, each a change to it: made, saved,
+  // its settings, archived, removed or restored; its preview reset; a
+  // version built or given its picture; marked a blueprint or not; its
+  // members, integrations and own links; its releases sealed, held,
+  // revoked or deleted; its definition exported; a notification it sent,
+  // was refused or gave up, or one it asked for that couldn't be read;
+  // whether its data goes to code outside Grasp; its webhooks added or
+  // removed; and an admin approving or revoking its bindings.
+  { action: "app.created", type: "config" },
+  { action: "app.committed", type: "config" },
+  { action: "app.updated", type: "config" },
+  { action: "app.archived", type: "config" },
+  { action: "app.removed", type: "config" },
+  { action: "app.restored", type: "config" },
+  { action: "app.preview.reset", type: "config" },
+  { action: "app.version.built", type: "config" },
+  { action: "app.version.picture_set", type: "config" },
+  { action: "app.blueprint.marked", type: "config" },
+  { action: "app.blueprint.unmarked", type: "config" },
+  { action: "app.member.added", type: "config" },
+  { action: "app.member.refused", type: "config" },
+  { action: "app.member.removed", type: "config" },
+  { action: "app.integration.added", type: "config" },
+  { action: "app.integration.removed", type: "config" },
+  { action: "app.link_opened", type: "config" },
+  { action: "app.link_set", type: "config" },
+  { action: "app.link_removed", type: "config" },
+  { action: "app.release.sealed", type: "config" },
+  { action: "app.release.held", type: "config" },
+  { action: "app.release.hold_released", type: "config" },
+  { action: "app.release.revoked", type: "config" },
+  { action: "app.release.deleted", type: "config" },
+  { action: "app.definition.exported", type: "config" },
+  { action: "app.notification.sent", type: "config" },
+  { action: "app.notification.refused", type: "config" },
+  { action: "app.notification.abandoned", type: "config" },
+  { action: "app.notify_intent.unreadable", type: "config" },
+  { action: "app.output.classified", type: "config" },
+  { action: "app.webhook.added", type: "config" },
+  { action: "app.webhook.removed", type: "config" },
+  { action: "app.resource_binding.approved", type: "config" },
+  { action: "app.resource_binding.revoked", type: "config" },
   // A person linking a chat platform account to themselves, so the agent
   // knows them there, or unlinking it: who they are on that door.
   { action: "channel_account", type: "permission" },
@@ -445,7 +488,9 @@ const typeRules: readonly {
   { action: "dependency.retired", type: "action" },
   { action: "dependency.withdrawn", type: "action" },
   // A builder approving or denying a request, and core revoking one.
-  { action: "dependency", type: "decision" },
+  { action: "dependency.approved", type: "decision" },
+  { action: "dependency.denied", type: "decision" },
+  { action: "dependency.revoked", type: "decision" },
   // Someone with a role in a workflow reading the organization's people
   // and teams, to name one in its start form (core's
   // src/workflow-start-form.ts): how many it answered, never whom.
@@ -505,9 +550,15 @@ const typeRules: readonly {
   { action: "workflow.item_test", type: "action" },
   { action: "workflow.file.downloaded", type: "read" },
   { action: "workflow.send_event", type: "action" },
-  // An email trigger's message refused or dropped, after its attachments
-  // and replies above.
-  { action: "workflow.email", type: "action" },
+  // An email trigger's message refused or dropped.
+  { action: "workflow.email.refused", type: "action" },
+  { action: "workflow.email.dropped", type: "action" },
+  // A schedule trigger's start refused for good, and its schedule stopped
+  // after its starts kept failing (core's workflows/schedule-triggers.ts);
+  // and a person starting a stopped schedule again (trigger-resources.ts).
+  { action: "trigger.schedule.refused", type: "action" },
+  { action: "trigger.schedule.stopped", type: "action" },
+  { action: "trigger.schedule.restarted", type: "config" },
   // The draft of an App or a workflow saved, restored or discarded, and a
   // version of one published (core's drafts.ts and
   // publish.ts), each naming its App or workflow as the target.
@@ -536,12 +587,16 @@ const typeRules: readonly {
   { action: "file.downloaded", type: "read" },
   { action: "file.previewed", type: "read" },
   { action: "file", type: "action" },
-  // Any other action of a connector, a connection or a workflow, as the
-  // trail's words for the family say it: a change to it. After every rule
-  // above that names one more closely.
+  // Any other action of a connector or a connection, as the trail's words
+  // for the family say it: a change to it. After every rule above that
+  // names one more closely. And the rest of what a workflow records, each
+  // a change to it: its members added, removed or refused, a start an App
+  // asked for given up, refused or unreadable, and a deletion refused.
   { action: "connector", type: "config" },
   { action: "connection", type: "config" },
-  { action: "workflow", type: "config" },
+  { action: "workflow.member", type: "config" },
+  { action: "workflow.start_intent", type: "config" },
+  { action: "workflow.delete_refused", type: "config" },
   // The log's own events, each named, so an `audit` action added later has
   // no type until it gets a rule: retention moving events out and purging
   // them, gaps (outbox rows the log can't take, moved aside), then reading
@@ -563,10 +618,9 @@ export const auditEventTypeOf = (
   event: Pick<AuditEvent, "action" | "detail">
 ): AuditEventType | null =>
   typeRules.find(
-    ({ action, sideEffect, access }) =>
+    ({ action, sideEffect }) =>
       actionHasPrefix(event.action, action) &&
-      (sideEffect === undefined || event.detail.sideEffect === sideEffect) &&
-      (access === undefined || event.detail.access === access)
+      (sideEffect === undefined || event.detail.sideEffect === sideEffect)
   )?.type ?? null;
 
 /** A dotted action or the start of one: `connection` or `connection.call`. */

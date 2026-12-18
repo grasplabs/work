@@ -747,6 +747,58 @@ describe("an App's data, from its page", { timeout: 120_000 }, () => {
     });
   });
 
+  it("ends a record's history at a change whose actor this release can't read, keeping the newer ones and none older", async () => {
+    const notes = await notesApp();
+    const { builder } = notes;
+    const id = await call(notes, builder, "notes.create", { title: "Plan" });
+    if (typeof id !== "string") {
+      throw new TypeError("Expected the note's ID");
+    }
+    for (const title of ["Plan B", "Plan C"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one save after the other
+      await call(notes, builder, "notes.rename", { id, title });
+    }
+    const current = await loadRelease(
+      env,
+      appIdSchema.parse(notes.app),
+      notes.version
+    );
+    if (current.store === null) {
+      throw new Error("Expected the App's store");
+    }
+    // The rename to "Plan B" was made from a page whose part was kept by
+    // its name before pages, which this release no longer reads.
+    await runInDurableObject(
+      inJurisdiction(env, env.DATA_STORES).getByName(current.store.storeId),
+      (_instance, state) => {
+        state.storage.sql.exec(
+          `UPDATE sdk_record_changes SET actor = ?
+           WHERE id = (SELECT id FROM sdk_record_changes
+             WHERE record_id = ? ORDER BY id LIMIT 1 OFFSET 1)`,
+          JSON.stringify({ type: "app", appId: notes.app, part: "screen" }),
+          id
+        );
+      }
+    );
+
+    const history = await historyOf(notes, "notes", id);
+    expect(
+      history.map(({ op, actor, before, after }) => ({
+        op,
+        actor,
+        before,
+        after,
+      }))
+    ).toStrictEqual([
+      {
+        op: "update",
+        actor: { type: "person", userId: builder.userId },
+        before: { title: "Plan B" },
+        after: { title: "Plan C" },
+      },
+    ]);
+  });
+
   it("keeps no values of a table first declared sensitive in a later version, its earlier changes included", async () => {
     const sensitiveFiles = withSensitive(files, "notes");
     expect(sensitiveFiles.files["server/schema.ts"]).not.toBe(

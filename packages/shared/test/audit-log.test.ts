@@ -60,34 +60,54 @@ describe("audit event types", () => {
     expect(typeOf("audit.something_new")).toBeNull();
   });
 
-  it("files any other action of a connector, a connection or a workflow as a change to it, after every closer rule", () => {
+  it("files any other action of a connector or a connection as a change to it, after every closer rule", () => {
     expect(
       [
         "connector.something_new",
         "connection.something_new",
-        "workflow.something_new",
         "connection.call",
         "workflow.run.started",
         "workflow.decision.asked",
       ].map((action) => typeOf(action))
-    ).toStrictEqual([
-      "config",
-      "config",
-      "config",
-      "read",
-      "action",
-      "decision",
-    ]);
+    ).toStrictEqual(["config", "config", "read", "action", "decision"]);
   });
 
-  it("files code refused an App's data as an action, and the rest of an App as configuration", () => {
+  it("gives an action of an App, a workflow or a request for packages that no rule names no type, rather than its family's", () => {
+    expect([
+      typeOf("app.something_new"),
+      typeOf("app.something_new", { access: "read" }),
+      typeOf("app.release.something_new"),
+      typeOf("workflow.something_new"),
+      typeOf("workflow.email.something_new"),
+      typeOf("dependency.something_new"),
+    ]).toStrictEqual([null, null, null, null, null, null]);
+  });
+
+  it("files code refused an App's data as an action, and the rest of what an App records as configuration", () => {
     expect(
       [
         "app.artifact.refused",
         "app.output.classified",
-        "app.version.current",
+        "app.created",
+        "app.archived",
+        "app.link_removed",
+        "app.version.built",
+        "app.release.sealed",
+        "app.member.added",
+        "app.notification.sent",
+        "app.resource_binding.approved",
       ].map((action) => typeOf(action))
-    ).toStrictEqual(["action", "config", "config"]);
+    ).toStrictEqual(["action", ...Array.from({ length: 9 }, () => "config")]);
+  });
+
+  it("files a schedule's start refused for good and the schedule stopped as actions, and starting it again as configuration", () => {
+    expect(
+      [
+        "trigger.schedule.refused",
+        "trigger.schedule.stopped",
+        "trigger.schedule.restarted",
+      ].map((action) => typeOf(action))
+    ).toStrictEqual(["action", "action", "config"]);
   });
 
   it("files an App's or workflow's draft saved, restored or discarded, and a version published, as configuration", () => {
@@ -343,6 +363,9 @@ describe("audit event types", () => {
         "workflow.event.sent",
         "workflow.email.dropped",
         "workflow.file.downloaded",
+        "workflow.member.added",
+        "workflow.start_intent.refused",
+        "workflow.delete_refused",
       ].map((action) => typeOf(action))
     ).toStrictEqual([
       "config",
@@ -360,6 +383,9 @@ describe("audit event types", () => {
       "action",
       "action",
       "read",
+      "config",
+      "config",
+      "config",
     ]);
   });
 

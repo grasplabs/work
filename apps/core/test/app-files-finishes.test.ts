@@ -20,6 +20,7 @@ import {
   statusOf,
   utf8,
 } from "./app-files.ts";
+import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 
 // An App's files (spec 9.6, 10.7.5, 32.5): an upload's finish, checked
@@ -207,6 +208,87 @@ describe("an App's files", { timeout: 120_000 }, () => {
       }
     );
     expect(left).toStrictEqual({ before: 1, failed: true, events: 0 });
+  });
+
+  it("hands every audit event the store kept to core as it was kept, so one core can't take is moved aside and holds no other, nor the store's purge, back", async () => {
+    const { release } = await openedApp();
+    const storeId = storeIdSchema.parse(release.store?.storeId);
+    const event = (id: string, actor: Record<string, unknown>) =>
+      JSON.stringify({
+        id,
+        at: new Date().toISOString(),
+        source: "core",
+        actor,
+        action: "file.deleted",
+        target: { type: "file", id: crypto.randomUUID() },
+        provenance: [],
+        detail: { store: storeId },
+      });
+    const [older = "", broken = "", kept = "", named = "", other = ""] =
+      Array.from({ length: 5 }, () => crypto.randomUUID());
+    // Oldest first: one kept with a staff marking this release refuses, one
+    // that isn't JSON, one as this release keeps them, and one whose event
+    // names an ID other than its row's.
+    const rows = [
+      { id: older, event: event(older, { type: "system", staff: "grace" }) },
+      { id: broken, event: "{not an event" },
+      { id: kept, event: event(kept, { type: "system" }) },
+      { id: named, event: event(other, { type: "system" }) },
+    ];
+    // One already handed over, its answer lost before the store removed it.
+    await env.DB.prepare(
+      "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)"
+    )
+      .bind(kept, rows[2]?.event, Date.now())
+      .run();
+    const left = await runInDurableObject(
+      env.DATA_STORES.getByName(storeId),
+      async (_instance, state) => {
+        for (const [at, { id, event: text }] of rows.entries()) {
+          state.storage.sql.exec(
+            "INSERT INTO sdk_file_events (id, event, created_at) VALUES (?, ?, ?)",
+            id,
+            text,
+            at + 1
+          );
+        }
+        const host = new StoreHost(state, env);
+        await host.files.purgeStore(storeId);
+        return state.storage.sql
+          .exec<{ n: number }>("SELECT count(*) AS n FROM sdk_file_events")
+          .one().n;
+      }
+    );
+    const logged = await allEvents();
+    const { results: rejected } = await env.DB.prepare(
+      "SELECT id, event, reason FROM audit_outbox_rejected WHERE id IN (?, ?, ?, ?) ORDER BY rowid"
+    )
+      .bind(older, broken, kept, named)
+      .all<{ id: string; event: string; reason: string }>();
+    const gaps = logged.filter(
+      ({ action, provenance }) =>
+        action === "audit.gap" &&
+        provenance.some((id) => id === older || id === broken)
+    );
+    expect({
+      left,
+      rejected,
+      // Named by one gap, or by one a drain each, whichever took them.
+      gapped: gaps.flatMap(({ provenance }) => provenance).toSorted(),
+      gapReasons: gaps.map(({ detail }) => detail.reason),
+      kept: logged.filter(({ id }) => id === kept).length,
+      named: logged.filter(({ id }) => id === other).length,
+    }).toStrictEqual({
+      left: 0,
+      rejected: [
+        { id: older, event: rows[0]?.event, reason: "refused" },
+        { id: broken, event: "{not an event", reason: "refused" },
+      ],
+      gapped: [older, broken].toSorted(),
+      gapReasons: gaps.map(() => "refused"),
+      kept: 1,
+      named: 1,
+    });
   });
 
   it("lets the next finish check an upload at once when a check failed before it could say", async () => {

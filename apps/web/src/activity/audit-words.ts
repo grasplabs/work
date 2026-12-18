@@ -7,7 +7,8 @@ import { msg, plural, t } from "@lingui/core/macro";
 // it (`routes/settings/audit.tsx`): a sentence per action, read under who
 // did it and to what. Keyed by the action or a dotted prefix of it, as
 // core files actions into types (`@grasp-os/shared/audit-log`), so an
-// action core adds later reads as its family until it gets its own words.
+// action core files reads as its family until it gets its own words, and
+// one it doesn't file (nothing records it any more) reads as recorded.
 
 /** One action, or a family of them, and what it did in words. */
 export interface ActionWords {
@@ -1200,24 +1201,31 @@ export const detailWords = ({
   return undefined;
 };
 
-/**
- * What `action` did, in words: those of the longest action or prefix of
- * it that has words, or none for an action nothing here names, which the
- * page then shows as core recorded it.
- */
-export const actionWords = (action: string): MessageDescriptor | undefined =>
-  actionWordList
-    .filter((entry) => actionHasPrefix(action, entry.action))
-    .toSorted((one, other) => other.action.length - one.action.length)[0]?.text;
-
 /** The details that decide an event's type, each way the type rules read them. */
 const typeDeciders: readonly AuditEvent["detail"][] = [
   {},
   { sideEffect: true },
   { sideEffect: false },
-  { access: "read" },
-  { access: "write" },
 ];
+
+/** Whether the type rules file `action`, by any detail they read. */
+const isFiled = (action: string): boolean =>
+  typeDeciders.some((detail) => auditEventTypeOf({ action, detail }) !== null);
+
+/**
+ * What `action` did, in words: its own, or those of the longest prefix of
+ * it that has words, for an action the type rules file (core's families
+ * name only what Grasp records); none for any other, which the page then
+ * shows as core recorded it.
+ */
+export const actionWords = (action: string): MessageDescriptor | undefined =>
+  actionWordList
+    .filter(
+      (entry) =>
+        entry.action === action ||
+        (actionHasPrefix(action, entry.action) && isFiled(action))
+    )
+    .toSorted((one, other) => other.action.length - one.action.length)[0]?.text;
 
 /**
  * Whether the event filter's `action` finds more than the one event its

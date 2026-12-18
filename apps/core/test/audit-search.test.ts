@@ -199,7 +199,7 @@ describe("audit log search", () => {
       event({ action: "connection.call.provenance", provenance: [resource] }),
       event({
         actor: staff,
-        action: "knowledge.document.read",
+        action: "admin.snapshot.read",
         detail: { resource },
       })
     );
@@ -240,7 +240,7 @@ describe("audit log search", () => {
       }),
       event({
         source: "core",
-        action: "workflow.param.updated",
+        action: "workflow.params.set",
         provenance: [resource],
       }),
       event({ source: "core", action: "model.call", provenance: [resource] })

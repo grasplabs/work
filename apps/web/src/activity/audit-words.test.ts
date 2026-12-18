@@ -141,10 +141,32 @@ describe("an audit entry's words", () => {
     });
   });
 
-  it("name nothing the trail can't file under a type, so no event it has words for shows without one", () => {
+  it("say an action core files by its family's words, and leave one core doesn't file as recorded", () => {
+    expect({
+      archived: said("app.archived"),
+      connection: said("connection.something_new"),
+      app: said("app.something_new"),
+      workflow: said("workflow.something_new"),
+      packages: said("dependency.something_new"),
+    }).toStrictEqual({
+      archived: "Changed an App",
+      connection: "Changed a connection",
+      app: undefined,
+      workflow: undefined,
+      packages: undefined,
+    });
+  });
+
+  it("name no one event the trail can't file under a type, so no event it has words for shows without one", () => {
+    // A family finds events of each of its actions' types, and is offered
+    // apart from them, under none.
     const untyped = actionWordList
       .map(({ action }) => action)
-      .filter((action) => auditEventTypeOf({ action, detail: {} }) === null);
+      .filter(
+        (action) =>
+          !isActionFamily(action) &&
+          auditEventTypeOf({ action, detail: {} }) === null
+      );
     expect(untyped).toStrictEqual([]);
   });
 });

@@ -38,7 +38,7 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 import {
   auditedBatch,
-  outboxedEventWhere,
+  outboxedTextWhere,
   storedEvent,
 } from "./audit-outbox.ts";
 import {
@@ -1439,26 +1439,28 @@ export class FileHost {
 
   /**
    * Hands the audit events waiting in the store to core's audit outbox,
-   * a page at a time, each stored once (`storedEvent`), then removes them.
-   * One that core already holds is only removed.
+   * a page at a time, each stored once by its row's ID (`storedEvent`),
+   * then removes them, once the batch that stores them has landed. One
+   * that core already holds is only removed. Each goes as it was kept,
+   * never read here (`outboxedTextWhere`): core's drain moves one this
+   * release can't take (an older format, or no event at all) aside with an
+   * `audit.gap`, so it holds no other back, nor the store's purge.
    */
   async flushEvents(): Promise<void> {
     for (;;) {
       const rows = this.#db
-        .select()
+        .select({ id: fileEvents.id, event: fileEvents.event })
         .from(fileEvents)
         .orderBy(asc(fileEvents.createdAt))
         .limit(eventsPage)
         .all();
-      const [first, ...rest] = rows.map(({ event }) =>
-        auditEventSchema.parse(JSON.parse(event))
-      );
+      const [first, ...rest] = rows;
       if (first === undefined) {
         return;
       }
       const db = drizzleD1(this.#env.DB);
-      const insert = (event: AuditEvent) =>
-        outboxedEventWhere(db, event, not(storedEvent(event.id)));
+      const insert = (row: { id: string; event: string }) =>
+        outboxedTextWhere(db, row, not(storedEvent(row.id)));
       // oxlint-disable-next-line no-await-in-loop -- page after page, in order
       await auditedBatch(this.#env, db, [insert(first), ...rest.map(insert)]);
       for (const { id } of rows) {

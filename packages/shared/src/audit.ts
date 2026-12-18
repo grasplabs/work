@@ -178,6 +178,12 @@ export type TurnRecallReads = "person" | "company";
  * such an entry of the log as it is stored, unread (`event: null`) and
  * unverified, its place in the chain verified as any other's.
  *
+ * So a new member, an actor or a value is written only by a release after
+ * the one whose core reads it. Connect goes live before core (the
+ * deployer's order) and core drains connect's outbox with this schema: an
+ * event connect writes before its core knows what it holds is refused,
+ * not delivered.
+ *
  * Events carry identifiers, never secrets or content: the log is
  * append-only, so nothing in it can be purged.
  */

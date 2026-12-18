@@ -139,6 +139,7 @@ import {
   pruneHistory,
   recordChangesIn,
   renameHistoryFields,
+  storedActorOf,
 } from "./store-changes.ts";
 import type { ChangeInput } from "./store-changes.ts";
 import { decodeCursor, encodeCursor } from "./store-cursors.ts";
@@ -681,6 +682,13 @@ const alarmGapMs = 1000;
 
 /** The wait before the alarm tries again after its work failed. */
 const alarmRetryMs = 30_000;
+
+/**
+ * Whom a cascade job's events name: the person its commit was made for,
+ * one of Grasp's staff named so, as the commit's `actor` named them.
+ */
+const cascadeActorOf = (principal: string, actor: AuditActor): AuditActor =>
+  actorOf({ userId: principal, staff: actor.type === "staff" });
 
 /** A stored intent, or undefined if it no longer reads as one. */
 const intentOf = (stored: string) => {
@@ -3967,7 +3975,7 @@ export class StoreHost {
     }
     this.#cascadeEvent(
       "store.cascade_started",
-      { principal, actor: JSON.stringify(actor) },
+      cascadeActorOf(principal, actor),
       {
         job: jobId,
         table: this.#tableName(plan.root.tableId),
@@ -3981,19 +3989,18 @@ export class StoreHost {
   }
 
   /**
-   * Records a cascade job's audit event, `action` by its `principal`, in
-   * the transaction the caller runs: handed to core with the store's other
-   * events (`FileHost.flushEvents`). Identifiers and counts only. One of
-   * Grasp's staff, as the commit's `actor` named them, is named so.
+   * Records a cascade job's audit event, `action` by `by`
+   * (`cascadeActorOf`), in the transaction the caller runs: handed to core
+   * with the store's other events (`FileHost.flushEvents`). Identifiers
+   * and counts only.
    */
   #cascadeEvent(
     action: string,
-    { principal, actor }: { principal: string; actor: string },
+    by: AuditActor,
     detail: Record<string, string | number | null>,
     provenance: readonly string[] = []
   ): void {
-    const staff = auditActorSchema.parse(JSON.parse(actor)).type === "staff";
-    this.#keepEvent(actorOf({ userId: principal, staff }), action, {
+    this.#keepEvent(by, action, {
       target: { type: "store", id: this.#storeId() },
       detail,
       provenance,
@@ -4139,9 +4146,16 @@ export class StoreHost {
    * events name them, per table and owner, at most
    * `auditProvenanceMaxItems` an event. The job finishes with its last
    * member; a batch done clears its failures. A throw changes nothing: the
-   * transaction rolls back.
+   * transaction rolls back. A job whose commit's actor this release can't
+   * read (`storedActorOf`) is refused before anything is read or written: its
+   * deletions would name nobody, or somebody else, in the history.
    */
   #deleteCascadeBatch(job: CascadeJob, deadline: number): void {
+    const actor = storedActorOf(job.actor);
+    if (actor === undefined) {
+      throw new Error("A cascade job's actor is in a format no longer read");
+    }
+    const by = cascadeActorOf(job.principal, actor);
     this.ctx.storage.transactionSync((): void => {
       const deleted: Staged[] = [];
       const batch = this.#cascadeBatchOf(job);
@@ -4197,7 +4211,7 @@ export class StoreHost {
         [],
         () => false
       );
-      this.#cascadeBatchEvents(job, deleted);
+      this.#cascadeBatchEvents(job, by, deleted);
       // In the history too, as the commit's actor's: a deletion that never
       // read the record's fields keeps none of them.
       recordChangesIn(
@@ -4213,7 +4227,7 @@ export class StoreHost {
         })),
         {
           source: "cascade",
-          actor: auditActorSchema.parse(JSON.parse(job.actor)),
+          actor,
           principal: job.principal,
           commit: null,
         },
@@ -4236,7 +4250,7 @@ export class StoreHost {
         .where(eq(cascadeJobs.jobId, job.jobId))
         .run();
       if (left === undefined) {
-        this.#cascadeEvent("store.cascade_finished", job, {
+        this.#cascadeEvent("store.cascade_finished", by, {
           job: job.jobId,
           deleted: done,
           app: job.resourceId,
@@ -4251,7 +4265,11 @@ export class StoreHost {
    * per table and owner, each naming at most `auditProvenanceMaxItems`
    * records.
    */
-  #cascadeBatchEvents(job: CascadeJob, deleted: readonly Staged[]): void {
+  #cascadeBatchEvents(
+    job: CascadeJob,
+    by: AuditActor,
+    deleted: readonly Staged[]
+  ): void {
     const groups = new Map<
       string,
       { table: string; owner: string; ids: string[] }
@@ -4268,7 +4286,7 @@ export class StoreHost {
         const named = ids.slice(at, at + auditProvenanceMaxItems);
         this.#cascadeEvent(
           "store.cascade_batch",
-          job,
+          by,
           {
             job: job.jobId,
             table,
@@ -4290,9 +4308,16 @@ export class StoreHost {
    * its records still deleting, and tried again `cascadeFailedRetryMs`
    * later. Its members are never released: references among them may have
    * been cut (`#cascadeBatchOf`), and records written again would then
-   * disagree with the index.
+   * disagree with the index. A job whose commit's actor this release can't
+   * read is set aside by the platform, as its event says: it names no one
+   * the commit may not have been.
    */
   #cascadeFailed(job: CascadeJob): void {
+    const actor = storedActorOf(job.actor);
+    const by: AuditActor =
+      actor === undefined
+        ? { type: "system" }
+        : cascadeActorOf(job.principal, actor);
     this.ctx.storage.transactionSync(() => {
       const attempts = job.attempts + 1;
       const failing = attempts >= cascadeJobMaxAttempts;
@@ -4309,7 +4334,7 @@ export class StoreHost {
         .from(cascadeMembers)
         .where(eq(cascadeMembers.jobId, job.jobId))
         .get();
-      this.#cascadeEvent("store.cascade_failed", job, {
+      this.#cascadeEvent("store.cascade_failed", by, {
         job: job.jobId,
         table: this.#tableName(job.rootTableId),
         id: job.rootRecordId,

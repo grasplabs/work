@@ -2902,6 +2902,130 @@ describe("a store's cascade jobs", { timeout: 180_000 }, () => {
     });
   });
 
+  it("sets a job whose commit's actor this release can't read aside, as Grasp's, deleting none of it, while the store's other jobs go on", async () => {
+    const store = await newCascadeStore();
+    const [stuck = "", other = ""] = await insertCascading(
+      store,
+      "notes",
+      { title: "Stuck" },
+      { title: "Other" }
+    );
+    const stuckLinks = await insertMany(
+      store,
+      "links",
+      linksTo(stuck, commitMaxCascade + 5)
+    );
+    await insertMany(store, "links", linksTo(other, commitMaxCascade + 5));
+    const before = await recordCount(store);
+    // The older job's first: its commit named an App's page by the name a
+    // part had before pages, which this release no longer reads.
+    const first = await deleteNote(store, stuck);
+    const second = await deleteNote(store, other);
+    const stuckJob = first.cascadePending?.job ?? "";
+    await runInDurableObject(objectOf(store.id), (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE sdk_cascade_jobs SET actor = ? WHERE job_id = ?",
+        JSON.stringify({ type: "app", appId: scope.resource, part: "screen" }),
+        stuckJob
+      );
+    });
+    await cascadeDone(store);
+    const jobs = await cascadeJobsOf(store);
+    const logged = await allEvents();
+    const stuckEvents = logged
+      .filter(({ detail }) => detail.job === stuckJob)
+      .map(({ actor, action, detail }) => ({ actor, action, detail }));
+    // Nothing of it is in the history: no change is put down to anyone.
+    const stuckHistory = await runInDurableObject(
+      objectOf(store.id),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ count: number }>(
+            `SELECT count(*) AS count FROM sdk_record_changes
+             WHERE source = 'cascade'
+               AND record_id IN (SELECT value FROM json_each(?))`,
+            JSON.stringify([stuck, ...stuckLinks])
+          )
+          .one().count
+    );
+    // Its records stay deleting: none was let go.
+    const written = await failure(
+      async () =>
+        await commitIn(store, {
+          principal: ada,
+          schemaHash: cascadeHash,
+          writes: [
+            {
+              op: "patch",
+              table: "links",
+              id: stuckLinks[0] ?? "",
+              fields: { kept: stuck },
+            },
+          ],
+        })
+    );
+    expect({
+      jobs: jobs.map(({ job, finished, failed, attempts, left }) => ({
+        job,
+        finished: finished !== null,
+        failed: failed !== null,
+        attempts,
+        left,
+      })),
+      count: await recordCount(store),
+      stuckEvents,
+      stuckHistory,
+      written,
+    }).toStrictEqual({
+      jobs: [
+        {
+          job: stuckJob,
+          finished: false,
+          failed: true,
+          attempts: 3,
+          left: commitMaxCascade + 6,
+        },
+        {
+          job: second.cascadePending?.job,
+          finished: true,
+          failed: false,
+          attempts: 0,
+          left: 0,
+        },
+      ],
+      count: before - commitMaxCascade - 6,
+      stuckEvents: [
+        {
+          actor: { type: "person", userId: ada.userId },
+          action: "store.cascade_started",
+          detail: {
+            job: stuckJob,
+            table: "notes",
+            id: stuck,
+            members: commitMaxCascade + 6,
+            app: scope.resource,
+            run: null,
+          },
+        },
+        {
+          actor: { type: "system" },
+          action: "store.cascade_failed",
+          detail: {
+            job: stuckJob,
+            table: "notes",
+            id: stuck,
+            deleted: 0,
+            left: commitMaxCascade + 6,
+            app: scope.resource,
+            run: null,
+          },
+        },
+      ],
+      stuckHistory: 0,
+      written: "data.deleting",
+    });
+  });
+
   it("deletes the records of everyone a cascade reaches, each batch's audited per owner", async () => {
     const store = await openStore(env, await storeOfNewApp(env, builder));
     await store.applySchema(applied(ownedManifest));
