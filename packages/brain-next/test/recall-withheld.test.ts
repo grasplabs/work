@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
   exactCandidatesMax,
+  listPageMax,
   recallBudgetMax,
   recallLimit,
   vectorModelNameOf,
@@ -123,39 +124,62 @@ describe("recall after a personal source loses access", () => {
     });
   });
 
-  it("counts equal texts before paging but only among current readable sources", async () => {
+  it("pages one copy per readable group and skips acknowledgements and retries", async () => {
     const text = "Summarize the warehouse dispatches for this week";
-    await add("run:hidden", text);
-    await add("run:first", text);
-    await add("other:copy", text);
+    const turn = async (group: string, message: string, id = 1) =>
+      await store().addSource({
+        group,
+        source: `${group}/${id}`,
+        change: "answer",
+        text: message,
+        access: { kind: "owner", person: reader.person },
+      });
+    await turn("run:hidden", text);
+    await turn("other:copy", text);
+    await turn("run:first", text);
+    await turn("run:first", text, 2);
+    await turn("run:ack", "OK");
     await withdraw();
-    const request = {
-      reader,
-      prefixes: ["run:"],
-      repeated: true as const,
-      limit: 1,
-    };
-    await expect(store().listSources(request)).resolves.toStrictEqual({
-      sources: [],
-      more: false,
+    const request = { reader, prefix: "run:" };
+    using before = await store().repeatedSources(request);
+    await expect(before.next()).resolves.toStrictEqual([]);
+
+    // A long history of acknowledgements from distinct chats, with the
+    // same file, reader set and opening as the real turn above.
+    await runInDurableObject(store(), (_instance, state) => {
+      const { sql } = state.storage;
+      sql.exec(`WITH RECURSIVE ids(id) AS (
+          SELECT 1 UNION ALL SELECT id + 1 FROM ids WHERE id < 5000
+        )
+        INSERT INTO source_versions (source, version, file, reader_set, added_at)
+        SELECT 'run:many' || id || '/1', 1, file, reader_set, added_at
+        FROM ids, source_versions WHERE source = 'run:ack/1'`);
+      sql.exec(`INSERT INTO source_subjects (source, subject, group_subject)
+        SELECT source, source, source FROM source_versions WHERE source GLOB 'run:many*'`);
+      sql.exec(`INSERT INTO chunks (version_row, position, text)
+        SELECT row, 0, 'OK' FROM source_versions WHERE source GLOB 'run:many*'`);
+      sql.exec(`INSERT INTO current_versions (source, version_row)
+        SELECT source, row FROM source_versions WHERE source GLOB 'run:many*'`);
     });
-    await add("run:second", text);
-    const page = await store().listSources(request);
-    const [first] = page.sources;
-    if (first === undefined) {
-      throw new Error("Missing first copy");
+    for (let id = 0; id < listPageMax; id += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- independent groups in insertion order
+      await turn(`run:visible${id}`, text);
     }
-    const next = await store().listSources({
-      ...request,
-      after: { source: first.source, addedAt: first.addedAt },
-    });
-    expect([page.more, next.more]).toStrictEqual([true, false]);
-    expect(first.textHash).toMatch(/^[a-f0-9]{64}$/u);
-    expect(next.sources.map(({ textHash }) => textHash)).toStrictEqual([
-      first.textHash,
-    ]);
-    expect(new Set([first.source, next.sources[0]?.source])).toStrictEqual(
-      new Set(["run:first", "run:second"])
+    using copies = await store().repeatedSources(request);
+    const first = await copies.next();
+    const last = await copies.next();
+    const all = [...first, ...last];
+    expect([first.length, last.length]).toStrictEqual([listPageMax, 1]);
+    expect(
+      new Set(all.map(({ groups, opening }) => [groups, opening].join(" ")))
+    ).toStrictEqual(new Set([`${listPageMax + 1} ${text}`]));
+    expect(
+      new Set(all.map(({ source }) => source.split("/")[0]))
+    ).toStrictEqual(
+      new Set([
+        "run:first",
+        ...Array.from({ length: listPageMax }, (_, id) => `run:visible${id}`),
+      ])
     );
   });
 

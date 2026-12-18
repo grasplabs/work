@@ -62,6 +62,7 @@ import {
   sourceRemovalSchema,
   sourceIdSchema,
   sourceListRequestSchema,
+  repeatedSourcesSchema,
   aboutListRequestSchema,
   stillDeleting,
   staleProposal,
@@ -77,6 +78,7 @@ import {
 } from "./contract.ts";
 import type {
   NewEvents,
+  RepeatedSourcesRequest,
   ObservedRoutine,
   RetireWrittenRequest,
   VersionChange,
@@ -252,6 +254,7 @@ import {
 import { find, recall } from "./recall.ts";
 import { addMemories } from "./remember.ts";
 import { isRemoved, removeSources } from "./removal.ts";
+import { RepeatedSources } from "./repeated-sources.ts";
 import { checkRestore, restoreStatus, startRestore } from "./restore.ts";
 import { isRestoring } from "./restoring.ts";
 import { observedRoutines } from "./routines-observed.ts";
@@ -1415,6 +1418,24 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     )
       ? await this.#search(list)
       : list();
+  }
+
+  /** Only a person's own store can supply repeated requests. */
+  async repeatedSources(
+    request: RepeatedSourcesRequest
+  ): Promise<RepeatedSources> {
+    const asked = checked(repeatedSourcesSchema, request);
+    this.#ownOnly(asked.reader.person);
+    if (!(await this.#readable())) {
+      return new RepeatedSources();
+    }
+    const read = (withheld?: ReadonlySet<string>) =>
+      new RepeatedSources(this.ctx.storage.sql, asked, withheld);
+    const prefix = this.personalAccess?.prefix;
+    return prefix !== undefined &&
+      (asked.prefix.startsWith(prefix) || prefix.startsWith(asked.prefix))
+      ? await this.#search(read)
+      : read();
   }
 
   /**

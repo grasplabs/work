@@ -9815,10 +9815,6 @@ msgstr "Expire aujourd'hui à {time}"
 msgid "Expires tomorrow at {time}"
 msgstr "Expire demain à {time}"
 
-#: src/brain/repeated-request.tsx
-msgid "Explore"
-msgstr "Explorer"
-
 #: src/connections/descriptions.ts
 msgid "Explore customer feedback from every channel"
 msgstr "Explorer les retours clients de tous les canaux"
@@ -16925,6 +16921,10 @@ msgstr "Ouvrir {name}"
 msgid "Open a link outside Grasp?"
 msgstr "Ouvrir un lien hors de Grasp ?"
 
+#: src/brain/repeated-request.tsx
+msgid "Open a past chat to reuse this request or ask Grasp to turn it into a workflow."
+msgstr "Ouvrez une conversation précédente pour réutiliser cette demande ou demandez à Grasp d’en faire un flux de travail."
+
 #: src/chat/approvals.tsx
 msgid "Open a web page"
 msgstr "Ouvrir une page web"
@@ -16942,6 +16942,7 @@ msgid "Open as a page"
 msgstr "Ouvrir en page"
 
 #: src/apps/new-app-workspace.tsx
+#: src/brain/repeated-request.tsx
 msgid "Open chat"
 msgstr "Ouvrir la conversation"
 

@@ -420,63 +420,48 @@ export const listVersionsAs = async (
  * The opening is display text only. The Workspace checks the chats again
  * before use. Only the owner can read these sources, so membership alone
  * suffices and we need no groups or connected accounts.
+ * @yields {object} One request at a time, most distinct chats first.
  */
-export const repeatedChatRequestsAs = async (
+export const repeatedChatRequestsAs = async function* repeatedChatRequestsAs(
   env: BrainEnv & Pick<ReaderEnv, "DB" | "SIGN_IN">,
   personId: string
-) => {
+) {
   const person = checked(idSchema, personId);
   if ((await memberRole(env, person)) === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
-  const own = ownBrain(env, person);
-  const prefixes = [sourceKeyOf({ producer: "chat", id: chatsOf(person) })];
-  const matches = new Map<string, { opening: string; chats: Set<string> }>();
-  let after: { addedAt: Date; source: string } | undefined;
-  do {
-    // oxlint-disable-next-line no-await-in-loop -- each page starts where the previous one ended
-    const page = await own.listSources({
-      reader: { person, groups: [] },
-      prefixes,
-      repeated: true,
-      after,
-    });
-    for (const { source, opening, textHash } of page.sources) {
+  using copies = await ownBrain(env, person).repeatedSources({
+    reader: { person, groups: [] },
+    prefix: sourceKeyOf({ producer: "chat", id: chatsOf(person) }),
+  });
+  // Only hold the current request, even when it crosses a page boundary.
+  let current: string | undefined;
+  const chats = new Set<string>();
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- consume one ordered cursor
+    const page = await copies.next();
+    if (page.length === 0) {
+      return;
+    }
+    for (const { source, opening, file, groups } of page) {
+      if (current !== file) {
+        current = file;
+        chats.clear();
+      }
       const turn = chatTurnOf(sourceRefOf(source).id);
-      if (
-        turn?.personId !== person ||
-        textHash === undefined ||
-        opening === oversizedChatQuestion ||
-        // Ignore short acknowledgements, including punctuation and padding.
-        opening.replaceAll(/[^\p{L}\p{N}]/gu, "").length < 20
-      ) {
+      if (turn?.personId !== person || opening === oversizedChatQuestion) {
         continue;
       }
-      const match = matches.get(textHash) ?? {
-        opening,
-        chats: new Set<string>(),
-      };
-      match.chats.add(turn.chatId);
-      matches.set(textHash, match);
-    }
-    const last = page.sources.at(-1);
-    after =
-      page.more && last !== undefined
-        ? { addedAt: last.addedAt, source: last.source }
-        : undefined;
-  } while (after !== undefined);
-  // Newest chat first in each set. Repeating the request there changes
-  // neither its count nor the identity of the evidence.
-  return await Promise.all(
-    [...matches]
-      .filter(([, match]) => match.chats.size >= 2)
-      .toSorted(([, a], [, b]) => b.chats.size - a.chats.size)
-      .map(async ([hash, { opening, chats }]) => {
+      chats.add(turn.chatId);
+      if (chats.size === groups) {
         const chatIds = [...chats];
+        // Newest first for opening a chat, stable across retries for dismissal.
+        // oxlint-disable-next-line no-await-in-loop -- hash only candidates the caller reaches
         const key = await sha256Hex(
-          JSON.stringify([person, hash, chatIds.toSorted()])
+          JSON.stringify([person, file, chatIds.toSorted()])
         );
-        return { key, opening, chatIds };
-      })
-  );
+        yield { key, opening, chatIds };
+      }
+    }
+  }
 };

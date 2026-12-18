@@ -2629,16 +2629,25 @@ export const coreProbes = {
       await change("readers it already has", { kind: "none" }, source),
     ];
   },
-  repeatedChatRequestsAs: async ({ personId }) => [
-    await answer(
-      "the reader's own chats",
-      async () => await coreBrain.repeatedChatRequestsAs(env, personId)
-    ),
-    await answer(
-      "as someone who isn't a member",
-      async () => await coreBrain.repeatedChatRequestsAs(env, stranger())
-    ),
-  ],
+  repeatedChatRequestsAs: async ({ personId }) => {
+    const read = async (person = personId) => {
+      const requests = [];
+      for await (const request of coreBrain.repeatedChatRequestsAs(
+        env,
+        person
+      )) {
+        requests.push(request);
+      }
+      return requests;
+    };
+    return [
+      await answer("the reader's own chats", async () => await read()),
+      await answer(
+        "as someone who isn't a member",
+        async () => await read(stranger())
+      ),
+    ];
+  },
   listSourcesAs: async ({ personId, hiddenVersions, markers }) => {
     const list = async (
       name: string,
@@ -10799,6 +10808,22 @@ export const storeProbes = {
       `${markers.join("\n")}\u0000`
     ),
     await holds("no key", ""),
+  ],
+  repeatedSources: async ({ personId }) => [
+    await answer("repeated texts in the reader's own groups", async () => {
+      using sources = await personalStore(personId).repeatedSources({
+        reader: { person: personId, groups: [] },
+        prefix: "chat:",
+      });
+      return await sources.next();
+    }),
+    await answer("another person's groups", async () => {
+      using sources = await personalStore(stranger()).repeatedSources({
+        reader: { person: personId, groups: [] },
+        prefix: "chat:",
+      });
+      return await sources.next();
+    }),
   ],
   listSources: async ({ reader, hiddenVersions, markers }) => {
     const list = async (

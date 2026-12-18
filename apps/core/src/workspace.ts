@@ -79,6 +79,7 @@ import { drainObjectOutbox } from "./audit-outbox.ts";
 import { doublingMs } from "./backoff.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { turnNotedEvent } from "./brain-next-origins.ts";
+import { repeatedChatRequestsAs } from "./brain-next.ts";
 import type { MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
@@ -93,7 +94,7 @@ import {
 } from "./chat-transcript.ts";
 import type { ChatFacts, SaidPage, TurnTold } from "./chat-transcript.ts";
 import type { Question, TurnListed } from "./chat-turn.ts";
-import { inList } from "./db/d1.ts";
+import { chunks, inList } from "./db/d1.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import migrations from "./db/workspace/migrations/migrations.js";
 import {
@@ -2312,32 +2313,38 @@ export class Workspace extends CoreObject {
     return name;
   }
 
-  /**
-   * Only core supplies candidates, freshly read from the owner's Brain.
-   * Check every contributing chat here, including pending deletions, in
-   * the same synchronous turn as a dismissal. Keep only the evidence key.
-   */
-  repeatedRequest(
+  /** Check every contributing chat, including pending deletions, in the
+   * same synchronous turn as a dismissal. Keep only the evidence key. */
+  async repeatedRequest(
     personId: string,
-    candidates: readonly { key: string; opening: string; chatIds: string[] }[],
-    action?: "explore" | "dismiss"
+    action?: { kind: "explore" | "dismiss"; key: string }
   ) {
     this.#ownPersonal(personId);
-    for (const { key, opening, chatIds } of candidates) {
+    for await (const { key, opening, chatIds } of repeatedChatRequestsAs(
+      this.env,
+      personId
+    )) {
+      if (action !== undefined && key !== action.key) {
+        continue;
+      }
+      this.#ownPersonal(personId);
       const dismissed = `dismissed-request:${key}`;
       const [chatId] = chatIds;
       if (chatId === undefined || this.ctx.storage.kv.get(dismissed) === true) {
         continue;
       }
-      const live = this.#db
-        .select({ chats: count() })
-        .from(chats)
-        .where(and(shownInGrasp(personId), inList(chats.id, chatIds)))
-        .get();
-      if (live?.chats !== chatIds.length) {
+      const live = chunks(chatIds, chatListPage).every(
+        (ids) =>
+          this.#db
+            .select({ chats: count() })
+            .from(chats)
+            .where(and(shownInGrasp(personId), inList(chats.id, ids)))
+            .get()?.chats === ids.length
+      );
+      if (!live) {
         continue;
       }
-      if (action === "dismiss") {
+      if (action?.kind === "dismiss") {
         this.ctx.storage.kv.put(dismissed, true);
         return null;
       }

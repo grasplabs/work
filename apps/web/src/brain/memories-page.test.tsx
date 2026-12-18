@@ -18,6 +18,8 @@ import {
   closePage,
   field,
   goBack,
+  held,
+  pushChats,
   link,
   lineOf,
   memoryOf,
@@ -330,7 +332,7 @@ describe(MemoriesPage, () => {
     closePage();
   });
 
-  it("opens only the private chat core selects for Explore", async () => {
+  it("opens only the private chat core selects", async () => {
     await showPage({
       repeatedRequest: async () =>
         await Promise.resolve({
@@ -341,8 +343,68 @@ describe(MemoriesPage, () => {
       exploreRequest: async (key: string) =>
         await Promise.resolve(key === "evidence" ? "private-chat" : null),
     });
-    await press(buttons("Explore")[0]);
+    await press(buttons("Open chat")[0]);
     expect(document.body.textContent).toContain("/chats/private-chat");
+  });
+
+  it("drops the request and ignores outstanding reads when chats disappear elsewhere or the list reconnects", async () => {
+    const request = {
+      key: "evidence",
+      opening: "Summarize weekly orders",
+      chats: 2,
+    };
+    const chat = held<string>();
+    const stale = held<typeof request>();
+    const current = held<typeof request>();
+    const reads = [Promise.resolve(request), stale.promise, current.promise];
+    await showPage({
+      repeatedRequest: async () => await reads.shift(),
+      exploreRequest: async () => await chat.promise,
+    });
+    expect(pageText()).toContain(request.opening);
+    await press(buttons("Open chat")[0]);
+    await pushChats(["first", "second"]);
+    expect(pageText()).not.toContain(request.opening);
+    await pushChats();
+    act(() => {
+      chat.release("deleted-chat");
+      stale.release(request);
+    });
+    await settle();
+    expect(pageText()).not.toContain(request.opening);
+    act(() => {
+      current.release({
+        ...request,
+        key: "next",
+        opening: "Compare this month’s orders",
+      });
+    });
+    await settle();
+    expect(pageText()).toContain("Compare this month’s orders");
+  });
+
+  it("stays on the chosen shelf when a chat opens after leaving the suggestion", async () => {
+    const { api } = faked();
+    const chat = held<string>();
+    await showPage({
+      ...api,
+      repeatedRequest: async () =>
+        await Promise.resolve({
+          key: "evidence",
+          opening: "Summarize weekly orders",
+          chats: 2,
+        }),
+      exploreRequest: async () => await chat.promise,
+    });
+    await press(buttons("Open chat")[0]);
+    await press(buttons("Customers")[0]);
+    const customers = cards();
+    expect(customers).toHaveLength(2);
+    act(() => {
+      chat.release("private-chat");
+    });
+    await settle();
+    expect(cards()).toStrictEqual(customers);
   });
 
   it("shows a private request as plain text and checks its key before exploring or dismissing", async () => {
@@ -368,7 +430,7 @@ describe(MemoriesPage, () => {
       "You made this request in 3 private chats"
     );
     expect(document.body.textContent).toContain(opening);
-    await press(buttons("Explore")[0]);
+    await press(buttons("Open chat")[0]);
     expect(document.body.textContent).toContain(
       "This suggestion is no longer available."
     );

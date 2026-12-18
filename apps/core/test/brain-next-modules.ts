@@ -131,6 +131,8 @@ export const brainModules = {
   // Remembers, forgets and corrects for a person, and reads entities for
   // them: its own surface, each export probed as the person.
   "apps/core/src/brain-memories.ts": "memories",
+  // Checks the chats behind a repeated request for the Memories page alone.
+  "apps/core/src/workspace.ts": "memoriesRpc",
   // The chat's undo and the Brain's Memories page, for people: its own
   // surface, each method probed as the signed-in person.
   "apps/core/src/brain-memories-rpc.ts": "memoriesRpc",

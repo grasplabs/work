@@ -37,7 +37,6 @@ import {
   contestedAs,
   memoriesAs,
   ownEntityIdAs,
-  repeatedChatRequestsAs,
   sharedAs,
   shareAudiencesAs,
   shelfAs,
@@ -289,20 +288,14 @@ export class BrainMemoriesRpc
   }
 
   async #request(action?: { kind: "explore" | "dismiss"; key: string }) {
-    return await withPerson(this.#check, async ({ userId }) => {
-      const requests = await repeatedChatRequestsAs(this.#env, userId);
-      const candidates =
-        action === undefined
-          ? requests
-          : requests.filter(({ key }) => key === action.key);
-      if (candidates.length === 0) {
-        return null;
-      }
-      return await workspace(
-        this.#env,
-        personalWorkspaceId(userId)
-      ).repeatedRequest(userId, candidates, action?.kind);
-    });
+    return await withPerson(
+      this.#check,
+      async ({ userId }) =>
+        await workspace(this.#env, personalWorkspaceId(userId)).repeatedRequest(
+          userId,
+          action
+        )
+    );
   }
 
   async repeatedRequest(): Promise<RepeatedRequest | null> {

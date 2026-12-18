@@ -294,6 +294,7 @@ export const readingSurfaces = new Set([
   "memoriesRpc memories",
   "memoriesRpc contested",
   "store listSources",
+  "store repeatedSources",
   "store listAbout",
   "store listVersions",
   "store recall",

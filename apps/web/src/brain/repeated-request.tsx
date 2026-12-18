@@ -7,38 +7,29 @@ import {
 import { Button } from "@grasp-os/ui/components/button";
 import { LockIcon } from "@grasp-os/ui/lib/icons";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import { useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { useCoreRead } from "../apps/use-core-read.ts";
 import { useGoToChat } from "../chat/chat-link.ts";
+import { useChatRemovalRevision } from "../chat/chat-list.ts";
 import { ErrorText } from "../error-text.tsx";
 import { useAsk } from "./memories-asks.ts";
 import { sayChanged } from "./memory-share.tsx";
 
-/** Explore opens an existing private chat. No request text goes into
+/** Open chat goes to an existing private chat. No request text goes into
  * navigation, the active composer or a new message. */
 export const RepeatedRequestNotice = () => {
   const { t } = useLingui();
   const goToChat = useGoToChat();
   const [revision, setRevision] = useState(0);
-  // Deleting a chat from the sidebar invalidates the current route.
-  const router = useRouter();
-  useEffect(
-    () =>
-      router.subscribe("onResolved", ({ hrefChanged }) => {
-        if (!hrefChanged) {
-          setRevision((before) => before + 1);
-        }
-      }),
-    [router]
-  );
+  const removals = useChatRemovalRevision();
+  const readKey = `repeated-request#${removals}#${revision}`;
   const loaded = useCoreRead(
-    `repeated-request#${revision}`,
+    readKey,
     async (session) => await session.brainMemories.repeatedRequest()
   );
   const request = loaded?.state === "ready" ? loaded.data : null;
-  const { busy, failure, ask } = useAsk(`repeated-request#${request?.key}`);
+  const { busy, failure, ask } = useAsk(readKey);
   if (request === null) {
     return null;
   }
@@ -56,7 +47,11 @@ export const RepeatedRequestNotice = () => {
         />
       </AlertTitle>
       <AlertDescription>
-        {opening}
+        <p>{opening}</p>
+        <Trans>
+          Open a past chat to reuse this request or ask Grasp to turn it into a
+          workflow.
+        </Trans>
         <ErrorText>{failure}</ErrorText>
       </AlertDescription>
       <AlertAction>
@@ -79,7 +74,7 @@ export const RepeatedRequestNotice = () => {
           type="button"
           variant="outline"
         >
-          <Trans>Explore</Trans>
+          <Trans>Open chat</Trans>
         </Button>
         <Button
           disabled={busy}

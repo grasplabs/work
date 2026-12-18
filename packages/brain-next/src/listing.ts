@@ -38,12 +38,12 @@ import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
  * newest first, then by key. A source's versions are counted among those
  * the reader may read.
  */
-const sourcesSql = (repeated: boolean) => `
+const sourcesSql = `
 WITH ${readableSql},
-eligible AS (
+listed AS (
   SELECT current_versions.source AS source, source_versions.row AS row,
     source_versions.version AS version, source_versions.added_at AS added_at,
-    source_versions.file AS file
+    source_versions.reader_set AS reader_set
   FROM current_versions
   JOIN source_versions ON source_versions.row = current_versions.version_row
   WHERE source_versions.reader_set IN (SELECT reader_set FROM readable)
@@ -54,15 +54,13 @@ eligible AS (
       SELECT 1 FROM json_each(?1) AS prefix
       WHERE substr(current_versions.source, 1, length(prefix.value)) = prefix.value
     )
-),
-listed AS (
-  SELECT * FROM eligible
-  WHERE (?4 IS NULL OR added_at < ?4 OR (added_at = ?4 AND source < ?5))
-    ${repeated ? "AND file IN (SELECT file FROM eligible GROUP BY file HAVING count(*) > 1)" : ""}
-  ORDER BY added_at DESC, source DESC
+    AND (?4 IS NULL
+      OR source_versions.added_at < ?4
+      OR (source_versions.added_at = ?4 AND current_versions.source < ?5))
+  ORDER BY source_versions.added_at DESC, current_versions.source DESC
   LIMIT ?6
 )
-SELECT listed.source AS source, listed.version AS version, listed.file AS file,
+SELECT listed.source AS source, listed.version AS version,
   listed.added_at AS added_at, ${readAtOf("listed.row")} AS read_at,
   coalesce((
     SELECT substr(chunks.text, 1, ?7) FROM chunks
@@ -90,18 +88,11 @@ export const listSources = (
     after,
     limit = listPageMax,
     withAbout,
-    repeated,
   }: SourceListRequest,
   { personal, withheld }: { personal: boolean; withheld?: ReadonlySet<string> }
 ): SourceList => {
-  // Count matches before the cursor, after all access checks. A file is
-  // the hash of the whole text, even when two openings are identical.
-  if (repeated && !personal) {
-    return { sources: [], more: false };
-  }
   const rows = sql
     .exec<{
-      file: string;
       source: string;
       version: number;
       added_at: number;
@@ -109,7 +100,7 @@ export const listSources = (
       opening: string;
       versions: number;
     }>(
-      sourcesSql(repeated === true),
+      sourcesSql,
       JSON.stringify(prefixes),
       reader.person,
       JSON.stringify(reader.groups),
@@ -125,7 +116,6 @@ export const listSources = (
     .toArray();
   return {
     sources: rows.slice(0, limit).map((row) => ({
-      ...(repeated ? { textHash: row.file } : {}),
       source: row.source,
       version: row.version,
       addedAt: new Date(row.added_at),

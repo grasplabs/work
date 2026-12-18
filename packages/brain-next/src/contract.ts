@@ -846,8 +846,6 @@ export const listPrefixesMax = 16;
  */
 export const sourceListRequestSchema = z.strictObject({
   reader: readerSchema,
-  /** Only current texts repeated among these readable personal sources. */
-  repeated: z.literal(true).optional(),
   /** Only messages and events with current personal sync facts. */
   withAbout: z.literal(true).optional(),
   prefixes: z
@@ -870,8 +868,6 @@ export type SourceListRequest = z.infer<typeof sourceListRequestSchema>;
  * reader may read.
  */
 export interface ListedSource {
-  /** SHA-256 of the entire text, only for a personal repeated-text listing. */
-  textHash?: string;
   source: SourceId;
   version: number;
   addedAt: Date;
@@ -891,6 +887,20 @@ export interface SourceList {
   sources: ListedSource[];
   more: boolean;
 }
+
+/** One current source per group sharing the same whole text, newest first. */
+export interface RepeatedSource {
+  file: string;
+  source: string;
+  opening: string;
+  groups: number;
+}
+
+export const repeatedSourcesSchema = z.strictObject({
+  reader: personReaderSchema,
+  prefix: sourceIdSchema,
+});
+export type RepeatedSourcesRequest = z.infer<typeof repeatedSourcesSchema>;
 
 /**
  * Sources to list by what their current version is about (a person's own
@@ -3273,6 +3283,12 @@ export interface Brain {
    * its order, its counts and whether more follow, as if it didn't exist.
    */
   listSources: (request: SourceListRequest) => Promise<SourceList>;
+  /** One read of repeated personal requests, paged even within a large group. */
+  repeatedSources: (request: RepeatedSourcesRequest) => Promise<
+    Disposable & {
+      next: () => Promise<RepeatedSource[]>;
+    }
+  >;
   /**
    * The sources whose current version the reader may read and is about
    * what was asked (`AboutListRequest`): latest or earliest first by the

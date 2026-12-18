@@ -1,5 +1,13 @@
-import { brainOf, recallBudgetMax } from "@grasp-os/brain-next/contract";
-import type { Brain, SourceErasure } from "@grasp-os/brain-next/contract";
+import {
+  brainOf,
+  listPageMax,
+  recallBudgetMax,
+} from "@grasp-os/brain-next/contract";
+import type {
+  Brain,
+  RepeatedSourcesRequest,
+  SourceErasure,
+} from "@grasp-os/brain-next/contract";
 import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId } from "@grasp-os/shared/ids";
@@ -437,6 +445,8 @@ const holdBrainErase = async (stub: ReturnType<typeof workspace>) => {
     };
     Reflect.set(objectIn(instance), gateKey, gate);
     const held = (store: Brain) => ({
+      repeatedSources: async (request: RepeatedSourcesRequest) =>
+        await store.repeatedSources(request),
       eraseSource: async (request: SourceErasure) => {
         gate.reached = true;
         if ((await gate.end.promise) === "fail") {
@@ -890,6 +900,12 @@ describe("repeated private requests", () => {
     await add(first.id, 4, oversizedChatQuestion);
     await add(second.id, 4, oversizedChatQuestion);
     await expect(mine.repeatedRequest()).resolves.toBeNull();
+    // A higher-ranked request spans two pages but its chats are missing
+    // from the Workspace. Continue to the live request behind it.
+    for (let id = 0; id <= listPageMax; id += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- add one private turn per missing chat
+      await add(`missing-${id}`, 1, "Compare last quarter's dispatches.");
+    }
     await add(second.id, 2, request);
     const shown = await mine.repeatedRequest();
     expect(shown).toMatchObject({ chats: 2 });
