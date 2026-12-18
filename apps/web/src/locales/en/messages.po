@@ -24437,6 +24437,10 @@ msgstr "The lead has talked, and Grasp is preparing the team’s interviews. The
 msgid "The link wasn't opened."
 msgstr "The link wasn't opened."
 
+#: src/workflows/workflow-flow.tsx
+msgid "The live workflow was published with an older version of Grasp, so this draft starts empty. Ask Grasp in the chat to rebuild it."
+msgstr "The live workflow was published with an older version of Grasp, so this draft starts empty. Ask Grasp in the chat to rebuild it."
+
 #: src/settings/workspace-name.tsx
 msgid "The logo couldn't be put back"
 msgstr "The logo couldn't be put back"
@@ -25577,10 +25581,6 @@ msgstr "This doesn't work in a preview: it can't use connections, other Apps, wo
 #: src/brain/skill-doc-dialog.tsx
 msgid "This draft uses the available results. Adding it saves these instructions as a private skill, even if you lose access to the runs or they are deleted."
 msgstr "This draft uses the available results. Adding it saves these instructions as a private skill, even if you lose access to the runs or they are deleted."
-
-#: src/workflows/workflow-flow.tsx
-msgid "This draft was made by an older version of Grasp, so it now starts from an empty workflow. Ask Grasp in the chat to build it again."
-msgstr "This draft was made by an older version of Grasp, so it now starts from an empty workflow. Ask Grasp in the chat to build it again."
 
 #: src/error-words.ts
 msgid "This earlier version is no longer available."

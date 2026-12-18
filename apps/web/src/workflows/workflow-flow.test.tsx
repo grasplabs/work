@@ -723,7 +723,7 @@ describe("a workflow's Flow", () => {
 
     expect(
       document.body.textContent.includes(
-        "This draft was made by an older version of Grasp, so it now starts from an empty workflow."
+        "The live workflow was published with an older version of Grasp, so this draft starts empty."
       )
     ).toBeTruthy();
   });

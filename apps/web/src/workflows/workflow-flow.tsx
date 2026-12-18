@@ -260,7 +260,7 @@ const OutdatedNote = ({
   }
   return (
     <p {...stylex.props(styles.caption)}>
-      {t`This draft was made by an older version of Grasp, so it now starts from an empty workflow. Ask Grasp in the chat to build it again.`}
+      {t`The live workflow was published with an older version of Grasp, so this draft starts empty. Ask Grasp in the chat to rebuild it.`}
     </p>
   );
 };

@@ -24437,6 +24437,10 @@ msgstr "Die Leitung hat gesprochen, und Grasp bereitet die Interviews des Teams 
 msgid "The link wasn't opened."
 msgstr "Der Link wurde nicht geöffnet."
 
+#: src/workflows/workflow-flow.tsx
+msgid "The live workflow was published with an older version of Grasp, so this draft starts empty. Ask Grasp in the chat to rebuild it."
+msgstr "Der aktive Workflow wurde mit einer älteren Version von Grasp veröffentlicht. Deshalb ist dieser Entwurf zunächst leer. Bitten Sie Grasp im Chat, den Workflow neu zu erstellen."
+
 #: src/settings/workspace-name.tsx
 msgid "The logo couldn't be put back"
 msgstr "Das Logo konnte nicht wiederhergestellt werden"
@@ -25577,10 +25581,6 @@ msgstr "Das funktioniert in einer Vorschau nicht: Sie kann keine Verbindungen, a
 #: src/brain/skill-doc-dialog.tsx
 msgid "This draft uses the available results. Adding it saves these instructions as a private skill, even if you lose access to the runs or they are deleted."
 msgstr "Dieser Entwurf basiert auf den verfügbaren Ergebnissen. Wenn Sie ihn hinzufügen, bleiben diese Anweisungen als privater Skill gespeichert, auch wenn Sie den Zugriff auf die Ausführungen verlieren oder diese gelöscht werden."
-
-#: src/workflows/workflow-flow.tsx
-msgid "This draft was made by an older version of Grasp, so it now starts from an empty workflow. Ask Grasp in the chat to build it again."
-msgstr "Dieser Entwurf wurde mit einer älteren Version von Grasp erstellt und beginnt deshalb jetzt mit einem leeren Workflow. Bitten Sie Grasp im Chat, ihn neu zu erstellen."
 
 #: src/error-words.ts
 msgid "This earlier version is no longer available."
