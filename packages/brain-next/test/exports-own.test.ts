@@ -411,7 +411,7 @@ describe("a person's own export", () => {
     });
   });
 
-  it("expires an existing download when the store opens with a removal already recorded", async () => {
+  it("expires an existing download when a store from before removals expired exports is first checked", async () => {
     const person = unique();
     const store = own(person);
     const source = await add(person, "Private words");
@@ -420,7 +420,8 @@ describe("a person's own export", () => {
     const backup = await copyOf(store);
     await store.removeSources({ sources: [source] });
     // The state before removals expired exports. The removal is present,
-    // but the export and its files are still complete and no drop is queued.
+    // but the export and its files are still complete and no drop is queued,
+    // and the copy holds no record of the store's check (open-check.ts).
     const removed = await copyOf(store);
     const marks = new Set(["current_versions", "removed_sources"]);
     await restore(store, {

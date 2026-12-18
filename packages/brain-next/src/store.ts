@@ -216,7 +216,6 @@ import {
 import type { ErasureStore } from "./erasure.ts";
 import { addEvents, expireEvents } from "./events.ts";
 import {
-  expireRemovedExports,
   exportFile,
   exportStatus,
   exportsDue,
@@ -243,6 +242,7 @@ import {
   retireMemory,
   writerErasedAfterSql,
 } from "./memories.ts";
+import { passesOpenCheck, storeUnsupported } from "./open-check.ts";
 import { ownEntityId, readProfile } from "./own-entity.ts";
 import {
   closedOf,
@@ -544,6 +544,14 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   #opened = false;
 
   /**
+   * Whether the store failed its check as it opened (open-check.ts): then
+   * every call but the overview and a person's erasure whole is refused
+   * with what to do, its ledger is never read, and it is checked again
+   * only by the next instance.
+   */
+  #unsupported = false;
+
+  /**
    * The tick's steps' last failures, cleared by a later success, and the
    * time before which no sweep runs again: in memory, gone with the
    * instance.
@@ -619,7 +627,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * it was erased whole, and if so deletes whatever came back (a restore
    * of its storage) before anything else, and answers nothing from then
    * on. Then the schema made current, what an earlier instance had under
-   * way put back in the queue, and the ledger read (`#readLedger`). A
+   * way put back in the queue, the store checked once (open-check.ts:
+   * one that fails reads no ledger and answers nothing), and the ledger
+   * read (`#readLedger`). A
    * person's own store whose schema was never made makes none unless
    * `create` (its first write, `#readyToWrite`): until then it holds
    * nothing and writes nothing. A failure to read whether it was erased
@@ -661,13 +671,16 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       await migrate(this.#db, migrations);
       releaseInterrupted(this.ctx.storage);
       markWordsCurrentIfEmpty(this.ctx.storage.sql);
-      if (this.#kind.kind === "person") {
-        this.ctx.storage.transactionSync(() => {
-          expireRemovedExports(this.ctx.storage);
-        });
-      }
+      this.#unsupported = !passesOpenCheck(
+        this.ctx.storage,
+        this.#kind.kind === "person"
+      );
       this.#opened = true;
       this.#schema = true;
+    }
+    if (this.#unsupported) {
+      this.#ledger = "unreadable";
+      return;
     }
     await this.#readLedger();
   }
@@ -700,6 +713,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     await this.ctx.storage.deleteAll();
     this.#erased = true;
     this.#schema = false;
+    // Nothing it held is left to refuse: its ledger is read again.
+    this.#unsupported = false;
   }
 
   /**
@@ -810,6 +825,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (this.#erased) {
       throw new Error(erasedWhole);
     }
+    if (this.#unsupported) {
+      throw new Error(storeUnsupported(this.#kind.kind === "person"));
+    }
     if (now !== "through") {
       throw new Error(
         now === "replaying" ? ledgerCatchingUp : ledgerUnreadable
@@ -824,14 +842,19 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async #ledgerStep(): Promise<WorkOverview["ledgerReplay"]> {
     // After a failed read, read again at most every `ledgerRetryMs`: calls
     // between are refused at once, so an outage of R2 holds no caller
-    // waiting for it.
-    if (this.#ledger !== "through" && Date.now() >= this.#ledgerRetryAfter) {
+    // waiting for it. A store that failed its check is never read: its
+    // next instance checks it again.
+    if (
+      this.#ledger !== "through" &&
+      !this.#unsupported &&
+      Date.now() >= this.#ledgerRetryAfter
+    ) {
       await this.ctx.blockConcurrencyWhile(async () => {
         if (this.#ledger === "through") {
           return;
         }
         await this.#start(false);
-        if (this.#ledger === "unreadable") {
+        if (this.#ledger === "unreadable" && !this.#unsupported) {
           this.#ledgerRetryAfter = Date.now() + ledgerRetryMs;
         }
         // A replay may have hidden versions to delete, from a read.
@@ -1829,6 +1852,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     // Through, the shared store's schema is made (`#start`); the gate,
     // then the record, with no await between.
     const ledger = await this.#ledgerStep();
+    if (this.#unsupported) {
+      // Never an answer from a record that erasures may have passed by.
+      throw new Error(storeUnsupported(false));
+    }
     if (ledger !== "through") {
       return { state: "unavailable" };
     }
@@ -2030,10 +2057,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   /**
    * A person's own store's alarm set a minute on, unless one is set
-   * sooner, whatever work it holds: after a tick that couldn't run.
+   * sooner, whatever work it holds: after a tick that couldn't run. None
+   * for a store that failed its check: no tick of it runs until it is
+   * erased whole.
    */
   async #armAgain(): Promise<void> {
-    if (this.#erased) {
+    if (this.#erased || this.#unsupported) {
       return;
     }
     const at = Date.now() + alarmWaitMs;
@@ -2095,11 +2124,17 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   /**
    * A person's own store's alarm set for when a tick next has something
    * to do (`#nextWorkAt`), a minute on at the soonest, unless one is set
-   * sooner; none when nothing is left, or the store holds nothing. Run
+   * sooner; none when nothing is left, the store holds nothing, or it
+   * failed its check (open-check.ts). Run
    * after every call that can change the store (`#changing`).
    */
   async #armAlarm(): Promise<void> {
-    if (this.#kind.kind !== "person" || !this.#schema || this.#erased) {
+    if (
+      this.#kind.kind !== "person" ||
+      !this.#schema ||
+      this.#erased ||
+      this.#unsupported
+    ) {
       return;
     }
     const now = Date.now();

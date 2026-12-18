@@ -1183,9 +1183,10 @@ const retire = (
  * In a person's store, expire live exports holding any version of a
  * removed source, including holdings recorded ahead of the bucket write.
  * Match a real version since the holdings also name group keys and writers.
- * Check just the subjects being recorded or removed, and all on opening
- * the store so an existing export cannot bypass the rule. In the caller's
- * transaction. Company backups keep removed history for restore.
+ * Check just the subjects being recorded or removed, and all once, as the
+ * store first opens on a release that checks it (open-check.ts), for
+ * exports written before this rule. In the caller's transaction. Company
+ * backups keep removed history for restore.
  */
 export const expireRemovedExports = (
   storage: DurableObjectStorage,

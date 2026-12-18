@@ -1245,7 +1245,9 @@ export interface WorkOverview {
    * ledger through; otherwise it answers nothing but this overview, each
    * call refused with why, while a replay after a restore is under way
    * (`replaying`: each call applies one more step) or while the ledger
-   * can't be read (`unreadable`: read again at most every 30 s).
+   * can't be read (`unreadable`: read again at most every 30 s). A store
+   * that failed its check as it opened (open-check.ts) is `unreadable`
+   * too, and its calls are refused with what to do.
    */
   ledgerReplay: "through" | "replaying" | "unreadable";
   /**
