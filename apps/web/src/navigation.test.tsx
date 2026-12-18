@@ -377,7 +377,7 @@ const unmounted = (): void => {
 describe("going from page to page", () => {
   afterEach(() => {
     unmounted();
-    setActiveChat(undefined);
+    setActiveChat(undefined, "chat");
     vi.restoreAllMocks();
   });
 
@@ -491,7 +491,7 @@ describe("going from page to page", () => {
   it("forgets no chat and asks nothing as a link is pointed at once the session ran out", async () => {
     const asks = vi.spyOn(globalThis, "fetch");
     const { asked, expire } = await shown();
-    setActiveChat("chat-1");
+    setActiveChat("chat-1", "chat");
     expire();
     // The shell sends a link's read to sign in again, which isn't read ahead.
     pointAt("Apps");

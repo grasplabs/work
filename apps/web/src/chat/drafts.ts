@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
 import type { Whose } from "../stored.ts";
 import type { BoxMention } from "./mentions.tsx";
+import type { PendingFile } from "./pending-question.ts";
 
 // What the person typed in a chat's box and hasn't sent, kept per chat in
 // this browser for them alone (local storage, `grasp.chat.draft.<userId>.`
@@ -10,8 +11,9 @@ import type { BoxMention } from "./mentions.tsx";
 // chat, or after a reload, the box holds it again, until it is sent. Before
 // there is a chat, the draft of the slot's next one (`new.<slot>`): Chat's
 // start and the dock share the person's own. The words and what they
-// mention, never the files: a file picked for the box is the page's until
-// the question carries it, and nothing is kept of it. Every box showing a
+// mention; the files picked for a box stay with its draft too, but only
+// for as long as the page lives, as nothing is stored of them until a
+// question carries them (`useDraftFiles`). Every box showing a
 // chat reads the same draft (the chat's page and its dock alike).
 // Signing out forgets them all; a session that ran out keeps them for its
 // person alone, whose next sign-in finds them (core-connection.ts).
@@ -118,6 +120,31 @@ const keep = (key: string, draft: Draft): void => {
   told();
 };
 
+const noDraftFiles: readonly PendingFile[] = [];
+
+/** The files picked for each draft and not sent yet, by its key. */
+const draftFiles = new Map<string, readonly PendingFile[]>();
+
+/** The files picked for the draft at `key` (`draftKeyOf`), as they are now. */
+export const draftFilesAt = (key: string): readonly PendingFile[] =>
+  draftFiles.get(key) ?? noDraftFiles;
+
+/** Keeps `files` as those picked for the draft at `key`, and for no other. */
+export const keepDraftFiles = (
+  key: string,
+  files: readonly PendingFile[]
+): void => {
+  if (!writesTyped()) {
+    return;
+  }
+  if (files.length === 0) {
+    draftFiles.delete(key);
+  } else {
+    draftFiles.set(key, files);
+  }
+  told();
+};
+
 /** Another tab changed a draft: every box here reads it again. */
 const changedElsewhere = (event: StorageEvent): void => {
   if (event.key === null || event.key.startsWith(prefix)) {
@@ -175,10 +202,14 @@ export const useDraft = (
   ];
 };
 
+/** The files picked for the draft at `key`; every box on the page showing it follows. */
+export const useDraftFiles = (key: string): readonly PendingFile[] =>
+  useSyncExternalStore(subscribe, () => draftFilesAt(key));
+
 /**
  * Moves what is left of `userId`'s draft for the next chat in `slot` to
- * the chat a question just made there (`chatId`): words typed while it
- * was on its way stay the person's, in that chat.
+ * the chat a question just made there (`chatId`): words typed and files
+ * picked while it was on its way stay the person's, in that chat.
  */
 export const moveNewDraft = (
   userId: string,
@@ -186,24 +217,32 @@ export const moveNewDraft = (
   chatId: string
 ): void => {
   const from = draftKeyOf(userId, undefined, slot);
+  const to = draftKeyOf(userId, chatId, slot);
   const left = draftAt(from);
+  const files = draftFilesAt(from);
   keep(from, emptyDraft);
   if (left.text.trim() !== "") {
-    keep(draftKeyOf(userId, chatId, slot), left);
+    keep(to, left);
+  }
+  if (files.length > 0) {
+    keepDraftFiles(from, noDraftFiles);
+    keepDraftFiles(to, files);
   }
 };
 
 /**
- * Forgets the drafts kept in this browser `whose` names: a person's whose
+ * Forgets the drafts, and their files, kept in this browser `whose` names: a person's whose
  * session ended, everyone's but the person who signed in, or everyone's.
  */
 export const forgetDrafts = (whose?: Whose): void => {
   const forgets = goes(whose, (key, userId) =>
     key.startsWith(`${prefix}${userId}.`)
   );
-  for (const key of read.keys()) {
-    if (forgets(key)) {
-      read.delete(key);
+  for (const kept of [read, draftFiles]) {
+    for (const key of kept.keys()) {
+      if (forgets(key)) {
+        kept.delete(key);
+      }
     }
   }
   forgetStoredUnder(

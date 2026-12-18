@@ -3292,6 +3292,7 @@ msgid "After step {position}, some go to {system}: {step}"
 msgstr "Nach Schritt {position} gehen manche zu {system}: {step}"
 
 #: src/activity/audit-event.tsx
+#: src/chat/chat-scope.ts
 #: src/connections/app/words.ts
 #: src/routes/_shell.agents.$agent.tsx
 msgid "Agent"
@@ -4022,6 +4023,7 @@ msgid "API key (HTTP header)"
 msgstr "API-Schlüssel (HTTP-Header)"
 
 #: src/activity/audit-event.tsx
+#: src/chat/chat-scope.ts
 #: src/connections/request-app-dialog.tsx
 #: src/home/home-item-details.ts
 #: src/pages/page-frame.tsx
@@ -4849,6 +4851,10 @@ msgstr "Wieder auf Home: {title}"
 msgid "Back to {name}"
 msgstr "Zurück zu {name}"
 
+#: src/chat/dock-switch.tsx
+msgid "Back to {title}"
+msgstr "Zurück zu {title}"
+
 #: src/routes/_shell.apps.$app_.settings.tsx
 msgid "Back to Apps"
 msgstr "Zurück zu den Apps"
@@ -4876,6 +4882,10 @@ msgstr "Zurück zu den Optionen"
 #: src/workflows/workflow-menu.tsx
 msgid "Back to workflow"
 msgstr "Zurück zum Workflow"
+
+#: src/chat/dock-switch.tsx
+msgid "Back to your chat"
+msgstr "Zurück zu Ihrem Chat"
 
 #: src/apps/app-workspace.tsx
 msgid "Back to your version"
@@ -9018,6 +9028,10 @@ msgstr "Skill bearbeiten"
 #: src/settings/org-card.tsx
 msgid "Edit the name"
 msgstr "Namen bearbeiten"
+
+#: src/chat/dock-switch.tsx
+msgid "Edit with Grasp"
+msgstr "Mit Grasp bearbeiten"
 
 #: src/interview/transcript-looks.tsx
 msgid "Edit your message: {words}"
@@ -15050,6 +15064,7 @@ msgstr "Neu"
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent-chat.tsx
 #: src/agents/new-agent.tsx
+#: src/chat/chat-scope.ts
 #: src/chat/global-chat.tsx
 msgid "New agent"
 msgstr "Neuer Agent"
@@ -17005,6 +17020,11 @@ msgstr "Öffnen"
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
 msgstr "{name} öffnen"
+
+#. At the top of the chat beside an App or workflow: turns from the person's own chat to the one that builds it. {name} is its name.
+#: src/chat/dock-switch.tsx
+msgid "Open {name} chat"
+msgstr "Chat zu {name} öffnen"
 
 #: src/link-confirmation.tsx
 msgid "Open a link outside Grasp?"
@@ -27641,6 +27661,11 @@ msgstr "Deinen Bericht ansehen"
 msgid "Viewed something as Grasp staff"
 msgstr "Als Grasp-Mitarbeitende:r etwas angesehen"
 
+#. On a small label over the chat's box: the App or workflow open beside the chat, which Grasp is told with each question until the person takes the label away. {name} is its name.
+#: src/chat/subject-bar.tsx
+msgid "Viewing {name}"
+msgstr "Geöffnet: {name}"
+
 #: src/activity/audit-event.tsx
 msgid "Views"
 msgstr "Ansichten"
@@ -29192,6 +29217,10 @@ msgstr "Gearbeitet"
 msgid "Worked for {time}"
 msgstr "{time} gearbeitet"
 
+#: src/chat/subject-bar.tsx
+msgid "Worked on <0><1>{name}</1></0>"
+msgstr "Gearbeitet an <0><1>{name}</1></0>"
+
 #: src/workflows/step-inspector.tsx
 msgid "Worked out from the run"
 msgstr "Aus der Ausführung ermittelt"
@@ -29206,6 +29235,7 @@ msgstr "Ermittelt, was sich verbessern ließe"
 
 #: src/activity/audit-event.tsx
 #: src/apps/app-workflows.tsx
+#: src/chat/chat-scope.ts
 #: src/connections/app/words.ts
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/routes/_shell.workflows.runs.tsx

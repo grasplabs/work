@@ -817,10 +817,13 @@ const modelPicker = ({
 
 /**
  * What the question is about, on the tray over the box (subject-bar.tsx):
- * the kind's mark, the line (its name), and what else at its end ("+N").
+ * the kind's mark (none where the line has its own), the line, and what
+ * else at its end ("+N").
  */
 export interface SubjectBar {
-  icon: IconData;
+  /** Whether it says what the chat is about or is told of: shown without the box too (`ScopeLine`). */
+  scoped: boolean;
+  icon: IconData | false;
   line: ReactNode;
   more: ReactNode;
 }

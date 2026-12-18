@@ -53,9 +53,8 @@ import {
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 
-import { setActiveChat } from "../chat/active-chat.ts";
+import type { PageStance } from "../chat/active-chat.ts";
 import { closePlan, usePlanOpen } from "../chat/app-plan.ts";
-import { slotOf } from "../chat/chat-subject.ts";
 import { useChatAbout, useGlobalChat } from "../chat/global-chat.tsx";
 import { ConfirmChange, useDraftChange } from "../drafts/draft-history.tsx";
 import type { Asked } from "../drafts/draft-history.tsx";
@@ -157,7 +156,7 @@ const AppPlanView = lazy(async () => {
 // and the App full page from the preview's controls. The chat that builds
 // it is Grasp's own (chat/global-chat.tsx), about this App
 // (chat/chat-subject.ts): the App's chat, docked open
-// beside the workspace.
+// beside the workspace, and the person's own while it shows Live.
 //
 // Publishing is what gives the team the changes, and sharing is who the
 // team is: Share asks who gets the App, Publish says where it stands and
@@ -832,7 +831,8 @@ const PreviewArea = ({
   const fix: FrameFix = (failed, path) => {
     const message =
       failed.status === "failed" ? (failed.detail ?? failed.reason) : "";
-    void chat.ask(
+    chat.askAbout(
+      { kind: "app", id: app.id },
       fixQuestion(
         t`My version of the App didn't start. Find out why and fix it:`,
         [{ at: path, line: null, message }]
@@ -1325,6 +1325,13 @@ const isPagelessDraft = ({
       draft !== undefined &&
       hasNoPage(app, draft);
 
+/**
+ * How its builders stand to the App on `view`: they change its draft and
+ * its settings; what the team has (`theirs`) they only look at.
+ */
+const stanceOn = (view: WorkspaceView, theirs: boolean): PageStance =>
+  theirs && view !== "settings" ? "live" : "building";
+
 /** Shown above a published App's workspace preview when resources aren't served yet. */
 const WorkspaceResourcesBanner = ({
   app,
@@ -1368,24 +1375,26 @@ const Building = ({
   shown,
   section,
   identity,
-}: {
-  app: ViewedApp;
-  back: LinkedCrumb;
-  view: WorkspaceView;
-  env: WorkspaceEnv;
-  shown: ReadOnlyShown | undefined;
-  section: AppSettingsSection | undefined;
-  identity: Identity;
-}) => {
+  handedOver,
+}: WorkspaceAt & { handedOver: string | undefined }) => {
   const testData = useAskForTestData();
   const navigate = useNavigate();
-  const { running, busy, waiting, worked } = useChatAbout(
-    { kind: "app", id: app.id },
-    app.name
-  );
-  // The plan over the preview while the person reviews it, closed as they
-  // leave the App.
-  const planOpen = usePlanOpen(app.id);
+  const theirs = showsTeams(env, shown);
+  // Its own chat beside what its builders change; what its team sees is
+  // only looked at, beside the person's own.
+  const {
+    running,
+    busy,
+    waiting,
+    worked,
+    shown: chatShown,
+  } = useChatAbout({ kind: "app", id: app.id }, app.name, {
+    at: stanceOn(view, theirs),
+    handedOver,
+  });
+  // The plan over the preview while the person reviews it, beside the chat
+  // that wrote it, closed as they leave the App.
+  const planOpen = usePlanOpen(app.id) && chatShown;
   useEffect(
     () => () => {
       closePlan(app.id);
@@ -1410,7 +1419,6 @@ const Building = ({
   const membersRead = useMembersRead({ kind: "app", id: app.id }, shares);
   const members = membersRead?.state === "ready" ? membersRead.data : undefined;
   const { settingUp, onRunning } = useSettingUp({ app, shown, busy, waiting });
-  const theirs = showsTeams(env, shown);
   const showing: WorkspaceEnv = theirs ? "live" : "draft";
   const { changesLine, previewed } = useChangesLine({
     app,
@@ -1644,19 +1652,18 @@ interface WorkspaceAt {
 }
 
 /**
- * The workspace of App `app`, for one who builds it: Grasp's chat is about
- * the App here, the App's chat, docked beside it; a chat handed over
- * (`handedOver`, building the App in Chat) becomes the App's.
+ * The workspace of App `app`, for one who builds it: Grasp's chat turns to
+ * the App's own here, docked beside it, the one handed over if it is about
+ * the App (`handedOver`).
  */
 const Workspace = ({
   handedOver,
   ...at
 }: WorkspaceAt & {
-  /** The chat the person came from, building this App in Chat. */
+  /** The chat the address names, to carry on beside the App if it is about it. */
   handedOver: string | undefined;
 }) => {
   const { app } = at;
-  const navigate = useNavigate();
   const core = useCore();
   // Its current version's card picture, taken in the background while it
   // has none (card-picture.ts); stopped on leaving, started or not.
@@ -1667,19 +1674,7 @@ const Workspace = ({
         : takeCardPicture(core, app.id, app.currentVersion),
     [core, app.id, app.currentVersion]
   );
-  useEffect(() => {
-    if (handedOver === undefined) {
-      return;
-    }
-    setActiveChat(handedOver, slotOf({ kind: "app", id: app.id }));
-    // Carried on: the address no longer needs it.
-    void navigate({
-      to: ".",
-      search: (held: Record<string, unknown>) => ({ ...held, chat: undefined }),
-      replace: true,
-    });
-  }, [navigate, app.id, handedOver]);
-  return <Building {...at} />;
+  return <Building handedOver={handedOver} {...at} />;
 };
 
 /** The App's workspace, for one who builds it (`buildsApp`). */
@@ -1687,7 +1682,7 @@ export const AppWorkspace = ({
   handedOver,
   ...at
 }: WorkspaceAt & {
-  /** The chat the person came from, building this App in Chat. */
+  /** The chat the address names, to carry on beside the App if it is about it. */
   handedOver: string | undefined;
 }) =>
   at.app.archived ? (

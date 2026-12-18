@@ -1,5 +1,6 @@
 import type { ChatAsked } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -25,6 +26,16 @@ const AskedQuestionsCard = lazy(async () => {
 const styles = stylex.create({
   // Only a hold for where focus goes: no box of its own in the layout.
   room: { display: "contents" },
+  // What the chat is about, over what stands in the place of the box and
+  // its band: as the band has it.
+  scope: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["2"],
+    minWidth: 0,
+    paddingInline: space["2"],
+  },
 });
 
 /** Where focus goes as the questions and the box change places. */
@@ -156,6 +167,10 @@ export const AskOrCompose = ({
   const { onRetry } = composer;
   const { writing, wrote } = useWriting();
   const asked = asking !== undefined && typing !== asking.callId && !writing;
+  // What the chat is about never goes: where the band over the box has no
+  // place for it, it stands on its own.
+  const { subject } = composer;
+  const bandless = asked || noProvider || offer !== undefined;
   // Type instead (or Escape) takes focus to the box; Back to the question,
   // to the question; once each is drawn.
   const room = useRef<HTMLDivElement>(null);
@@ -204,6 +219,12 @@ export const AskOrCompose = ({
       {...stylex.props(styles.room)}
     >
       <AskOfferSaid offer={asked || noProvider ? undefined : offer} />
+      {bandless && subject?.scoped === true ? (
+        <div {...stylex.props(styles.scope)}>
+          {subject.line}
+          {subject.more}
+        </div>
+      ) : null}
       {asking === undefined ? null : (
         <Suspense fallback={null}>
           <AskedQuestionsCard

@@ -16,7 +16,7 @@ import type {
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useRouteContext } from "@tanstack/react-router";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
@@ -35,7 +35,15 @@ import {
 } from "./chat-starts.ts";
 import { useFollowedChat } from "./chat-watch.ts";
 import type { Problem, StopNote } from "./dictation.ts";
-import { draftKeyOf, emptyDraft, moveNewDraft, useDraft } from "./drafts.ts";
+import {
+  draftFilesAt,
+  draftKeyOf,
+  emptyDraft,
+  keepDraftFiles,
+  moveNewDraft,
+  useDraft,
+  useDraftFiles,
+} from "./drafts.ts";
 import type { Draft } from "./drafts.ts";
 import type { ChatView } from "./follow-chat.ts";
 import type { BoxMention } from "./mentions.tsx";
@@ -68,10 +76,11 @@ import { useReconnecting } from "./reconnecting.ts";
 // the question makes (`ChatStart`, chat-starts.ts), so its page opens with
 // the question in it at once. A question's files are attached to its chat
 // as it is sent, one at a time, then the question names them.
-// What is typed belongs to the chat it was typed in, kept as its draft
-// (drafts.ts): once the box is another chat's, it holds that chat's draft,
-// never sending one chat's words or files to the next (the chat a
-// question here just made takes what was typed meanwhile).
+// What is typed, and each file picked, belongs to the chat it was typed
+// in, kept as its draft (drafts.ts): once the box is another chat's, it
+// holds that chat's draft and files, never sending one chat's to the next,
+// and back in the first it has them again (the chat a question here just
+// made takes what was typed meanwhile).
 
 /** Why core wouldn't take `file`, as core says it, before it is sent at all. */
 const problemOf = (file: File): string | undefined => {
@@ -191,11 +200,17 @@ export interface AskOptions {
    */
   onChat?: (chatId: string) => void;
   /**
-   * The page each question is asked on (chat-subject.ts): what a chat it
-   * starts is about (`ChatQuestion.about`), and, in one that stands, what
-   * the person has open (`ChatQuestion.viewing`).
+   * What the box's chat is about, in a subject's own slot
+   * (chat-subject.ts): said as its first question makes it so
+   * (`ChatQuestion.about`), and, in one that stands, as what the person
+   * has open (`ChatQuestion.viewing`).
    */
   subject?: ChatSubject;
+  /**
+   * What the person has open beside their own chat: said with each
+   * question (`ChatQuestion.viewing`), and never what the chat is about.
+   */
+  viewing?: ChatSubject;
   /** What a new chat for this box is making. */
   make?: ChatMake;
   /**
@@ -251,8 +266,8 @@ const purposeFor = (
 
 /**
  * All a question is asked with, as one text: its words, the chat, the
- * model and effort, its files, what it mentions, and what it is about. Two asks with the same are the same
- * question.
+ * model and effort, its files, what it mentions, what it is about and
+ * what the person has open. Two asks with the same are the same question.
  */
 export const askedWith = (asked: {
   question: string;
@@ -262,23 +277,25 @@ export const askedWith = (asked: {
   files: readonly string[];
   mentions: readonly unknown[];
   subject: unknown;
+  viewing?: ChatSubject | undefined;
   make?: ChatMake;
   planMode?: true;
 }): string => JSON.stringify(asked);
 
 /**
- * What a question says of the page it is asked on (`AskOptions.subject`).
- * Its chat's first says what the chat is about, for good: one that starts
- * the chat, or is the first in one core has (`view`). A later one only says
- * what the person looks at.
+ * What a question says of the page it is asked on. In a subject's own slot
+ * (`AskOptions.subject`), its chat's first says what the chat is about, for
+ * good: one that starts the chat, or is the first in one core has (`view`);
+ * a later one only says what the person looks at. In any other chat, each
+ * says what they look at (`AskOptions.viewing`), if anything.
  */
 const saidOf = (
-  subject: ChatSubject | undefined,
+  { subject, viewing }: Pick<AskOptions, "subject" | "viewing">,
   { loaded, messages }: Pick<ChatView, "loaded" | "messages">,
   start: object | undefined
 ): { about?: ChatSubject; viewing?: ChatSubject } => {
   if (subject === undefined) {
-    return {};
+    return viewing === undefined ? {} : { viewing };
   }
   return start !== undefined || (loaded && messages.length === 0)
     ? { about: subject }
@@ -368,7 +385,7 @@ export const useAsk = (
   efforts: Readonly<Record<string, ModelEfforts>> = noModelEfforts,
   /** Which of the tab's open chats a new chat becomes. */
   slot: ChatSlot = "chat",
-  { onChat, subject, make, planMode = false }: AskOptions = noOptions
+  { onChat, subject, viewing, make, planMode = false }: AskOptions = noOptions
 ) => {
   const { identity } = useRouteContext({ from: "/_shell" });
   const { busy, failure, run } = useCoreAction();
@@ -380,18 +397,16 @@ export const useAsk = (
   // it stopped in may have gone (dictation.ts).
   const [stopped, setStopped] = useState<Problem>();
   const stopNote: StopNote = [stopped, setStopped];
-  const [files, setFiles] = useState<readonly PendingFile[]>([]);
-  // Two picker or editor changes can arrive before React commits either.
-  // Reserve only what the editor accepted and sync on a send, return or chat switch.
-  const latestFiles = useRef(files);
-  useLayoutEffect(() => {
-    latestFiles.current = files;
-  }, [files]);
+  // Each chat's draft has its files (drafts.ts): the personal chat's never
+  // go to New app, nor an App's chat's to the personal one.
+  const draftKey = draftKeyOf(identity.userId, chatId, slot);
+  const files = useDraftFiles(draftKey);
+  // Two picker or editor changes can arrive before React draws either:
+  // each starts from the files as the last left them.
   const changeFiles = (
     update: (now: readonly PendingFile[]) => readonly PendingFile[]
   ) => {
-    latestFiles.current = update(latestFiles.current);
-    setFiles(update);
+    keepDraftFiles(draftKey, update(draftFilesAt(draftKey)));
   };
   // Why a file the person chose stays out of the box.
   const [fileProblem, setFileProblem] = useState<string>();
@@ -399,9 +414,6 @@ export const useAsk = (
   const [returnedWhy, setReturnedWhy] = useState<string>();
   // The chat what is typed belongs to, and the chat a question asked here
   // made: the box is that one's still once it opens.
-  // Two empty slots can have different drafts. Never carry the files
-  // attached to the personal chat into New app (or the other way round).
-  const draftKey = draftKeyOf(identity.userId, chatId, slot);
   const [draftOf, setDraftOf] = useState(draftKey);
   const [made, setMade] = useState<string>();
   // Which box the draft is in: another once the box shows another chat's
@@ -411,11 +423,12 @@ export const useAsk = (
     setDraftOf(draftKey);
     if (chatId === undefined || chatId !== made) {
       setBox(box + 1);
-      setFiles([]);
       setFileProblem(undefined);
       setStopped(undefined);
       setReturnedWhy(undefined);
     }
+    // Come back to later, the chat made here is a chat as any other.
+    setMade(undefined);
   }
   // A question that failed to send: asked again, it goes with the same
   // key, so a chat made for it, or the question itself, is never made
@@ -442,12 +455,9 @@ export const useAsk = (
   if (takesBack(here, owner, senderHere) && here !== takenBack) {
     setTakenBack(here);
     setReturnedWhy(here.state.failed);
-    // The box's own: none when it just turned to this chat, its files
-    // left with the chat it showed.
-    const back = filesBack(here, draftKey === draftOf ? files : []);
-    setFiles(back.files);
-    if (back.problem !== undefined) {
-      setFileProblem(back.problem);
+    const { problem } = filesBack(here, files);
+    if (problem !== undefined) {
+      setFileProblem(problem);
     }
   }
   // Taken back, or core's copy in the thread: it is no longer on its way.
@@ -458,13 +468,18 @@ export const useAsk = (
       return;
     }
     if (takesBack(here, owner, senderHere)) {
+      // Another box showing the chat took it back in this same step.
+      if (pendingAt(chatId) !== here) {
+        return;
+      }
       unsent.current = {
         key: here.key,
         question: here.text,
         asked: undefined,
         chatId,
       };
-      // Its words and what they mention, into the draft.
+      // Its files, its words and what they mention, into the draft.
+      keepDraftFiles(draftKey, filesBack(here, draftFilesAt(draftKey)).files);
       const restored = here.draftText ?? here.text;
       changeDraft((now) => ({
         text: now.text === "" ? restored : `${restored}\n\n${now.text}`,
@@ -482,7 +497,16 @@ export const useAsk = (
     } else if (here.state === "sent" && taken(here, messages, queued)) {
       clearPending(chatId, here);
     }
-  }, [here, senderHere, owner, messages, queued, chatId, changeDraft]);
+  }, [
+    here,
+    senderHere,
+    owner,
+    messages,
+    queued,
+    chatId,
+    draftKey,
+    changeDraft,
+  ]);
   // Another box's question on its way into this chat (Chat's start, which
   // opened it): this one waits for it, so the two never pass each other.
   const otherOnItsWay = here?.state === "sending" && here.owner !== owner;
@@ -516,7 +540,7 @@ export const useAsk = (
     const added = chosen
       .filter((file) => problemOf(file) === undefined)
       .map((file) => ({ id: crypto.randomUUID(), file }));
-    const room = chatFilesPerQuestionMax - latestFiles.current.length;
+    const room = chatFilesPerQuestionMax - draftFilesAt(draftKey).length;
     const accepted = added.slice(0, Math.max(0, room));
     if (insert === undefined) {
       changeFiles((now) => [...now, ...accepted]);
@@ -570,6 +594,7 @@ export const useAsk = (
       files: carried.map(({ id }) => id),
       mentions: named,
       subject,
+      viewing,
       ...purpose,
       ...(planned ? { planMode: true as const } : {}),
     });
@@ -638,7 +663,7 @@ export const useAsk = (
         model,
         ...(asksEffort === undefined ? {} : { effort: asksEffort }),
         ...(fileIds.length === 0 ? {} : { files: fileIds }),
-        ...saidOf(subject, view, start),
+        ...saidOf({ subject, viewing }, view, start),
         ...(named.length === 0 ? {} : { mentions: named }),
         ...(start === undefined ? {} : { start }),
         ...(planned ? { planMode: true } : {}),
@@ -951,7 +976,7 @@ export const useAsk = (
       onAttach: attach,
       inlineFiles: files.filter((each) => each.offset !== undefined),
       onInlineFiles: (next: readonly PendingFile[]) => {
-        const { current } = latestFiles;
+        const current = draftFilesAt(draftKey);
         if (next.length === 0 && current.length === 0) {
           return;
         }

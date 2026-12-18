@@ -7,15 +7,15 @@ import { useAsk } from "../chat/use-ask.ts";
 import { ItemStart } from "../frame/item-shell.tsx";
 
 // An App with no page yet, in its own shell (frame/item-shell.tsx): "What
-// should this App do?", and the box to say it in, asked in the App's chat
-// beside it. A new App starts on /apps/new.
+// should this App do?", and the box to say it in, asked in the App's own
+// chat, whichever one stands beside it. A new App starts on /apps/new.
 
 /** An App with no page yet: what it should do, asked in the App's chat beside it. */
 export const AppStart = ({ app }: { app: string }) => {
   const { t } = useLingui();
   const chat = useGlobalChat();
   const { composer } = useAsk(
-    chat.chatId,
+    chat.home.chatId,
     chat.offered?.models,
     chat.offered?.efforts,
     slotOf({ kind: "app", id: app }),

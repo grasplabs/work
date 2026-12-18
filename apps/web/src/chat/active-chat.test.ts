@@ -19,7 +19,7 @@ describe(forgetChat, () => {
   });
 
   it("closes a deleted chat wherever the tab holds it open, and no other", () => {
-    setActiveChat("chat-deleted");
+    setActiveChat("chat-deleted", "chat");
     setActiveChat("chat-deleted", slotOf({ kind: "app", id: "invoices" }));
     setActiveChat("chat-kept", slotOf({ kind: "app", id: "holidays" }));
 

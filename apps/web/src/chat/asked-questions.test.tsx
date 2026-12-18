@@ -85,6 +85,12 @@ const placed = async (model = "openai/gpt-5", questions = asked) => {
           onText={() => {
             // Typed elsewhere.
           }}
+          subject={{
+            scoped: true,
+            icon: false,
+            line: <span>About Invoices</span>,
+            more: undefined,
+          }}
           text=""
         >
           <button type="button">Open the chat</button>
@@ -244,6 +250,12 @@ const press = async (key: string): Promise<void> => {
   });
   await settle();
 };
+
+/** How often the place says what its chat is about, and whether its box shows. */
+const scopeShown = () => ({
+  times: document.body.textContent.split("About Invoices").length - 1,
+  box: document.querySelector('[role="textbox"]') !== null,
+});
 
 /** Types `text` into the field for the person's own words. */
 const typeOwn = async (text: string): Promise<void> => {
@@ -412,6 +424,21 @@ describe("questions in place of the box", () => {
           given: [{ picked: [1] }, { picked: [0, 2] }],
         },
       ],
+    });
+  });
+
+  it("says what the chat is about over the questions too, and once alone over the box", async () => {
+    await placed();
+    const overQuestions = scopeShown();
+    await settle();
+    act(() => {
+      button("Type instead").click();
+    });
+    await settle();
+
+    expect({ overQuestions, overBox: scopeShown() }).toStrictEqual({
+      overQuestions: { times: 1, box: false },
+      overBox: { times: 1, box: true },
     });
   });
 

@@ -6,7 +6,14 @@ import type {
 import type { OfferedModels } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
-import { createContext, use, useEffect, useEffectEvent, useState } from "react";
+import {
+  createContext,
+  use,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 
 import { readUnlessFresh, useFrameRead, useKept } from "../frame/frame-read.ts";
@@ -18,13 +25,16 @@ import { useCore } from "../use-core.ts";
 import { useMediaQuery } from "../use-media-query.ts";
 import {
   setActiveChat,
+  showPage,
+  showPageChat,
   showSlot,
   useActiveChat,
   useShownMake,
-  useShownName,
+  useShownPage,
   useShownSlot,
+  useTellsViewing,
 } from "./active-chat.ts";
-import type { ChatSlot } from "./active-chat.ts";
+import type { ChatSlot, PageStance, ShownPage } from "./active-chat.ts";
 import {
   choosePlanMode,
   closePlan,
@@ -37,10 +47,11 @@ import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import type { ChatNames } from "./chat-details.ts";
 import { closeChat, openChat, useChatLayout } from "./chat-layout.ts";
+import type { ChatPlacement } from "./chat-layout.ts";
 import {
   allows,
-  chatPresence,
   placementOn,
+  presenceOn,
   useChatPresence,
   useOpenChat,
 } from "./chat-presence.ts";
@@ -53,6 +64,7 @@ import {
   slotOf,
   subjectOf,
   subjectWords,
+  useHandedOver,
   useSubjectChat,
 } from "./chat-subject.ts";
 import { useFollowedChat } from "./chat-watch.ts";
@@ -81,9 +93,10 @@ const narrowQuery = "(max-width: 767px)";
 // Where it may show is each page's to say (chat-presence.ts): not at all
 // on Chat's start or a chat's own page (chat-page.tsx), which are where to
 // ask, and the panel doesn't follow the person off them. What it is about
-// is each page's to say too (chat-subject.ts): an App's workspace has the
-// chat that builds the App, a workflow's page the one that draws it,
-// docked beside them.
+// is each page's to say too (chat-subject.ts): where an App or a workflow
+// is built, the dock turns to the chat that builds it, with a way back to
+// the person's own in its head; where it is only looked at or used, the
+// person's own chat stays, told what they have open until they say not to.
 
 /** The models a question may name, as core lists them, with their efforts. */
 export const offeredModels: FrameRead<Loaded<OfferedModels>> = {
@@ -130,17 +143,6 @@ interface ChatWords {
 }
 
 /**
- * Where the chat may show on this page (chat-presence.ts): docked beside
- * a page about a subject (chat-subject.ts), as part of it, whatever its
- * route says for anyone who isn't building there.
- */
-const usePresenceHere = (): ChatPresence => {
-  const presence = useChatPresence();
-  const about = subjectOf(useShownSlot());
-  return about === undefined ? presence : chatPresence.docked;
-};
-
-/**
  * What the chat says: about the page's subject, what that subject's kind
  * says (chat-subject.ts); anywhere else, Grasp's own words.
  */
@@ -169,28 +171,118 @@ const useChatWords = (): ChatWords => {
 };
 
 /**
- * What each question asked in `slot` is about: its subject (chat-subject.ts),
- * named as its page names it; none for the person's own.
+ * What a question asked now says the person has open, in their own chat
+ * (`slot`) beside a page about something: that, until they say not to
+ * (`tells`); nothing the chat is about already (`binding`), nor in a
+ * subject's own slot, whose questions say it themselves.
  */
-const useQuestionSubject = (
-  slot: ChatSlot
-): { about: ChatSubject | undefined; name: string | undefined } => {
-  const name = useShownName();
-  const about = subjectOf(slot);
-  return { about, name: about === undefined ? undefined : name };
+const viewingOf = (
+  slot: ChatSlot,
+  page: ShownPage | undefined,
+  tells: boolean,
+  { binding }: ChatView
+): ChatSubject | undefined => {
+  if (slot !== "chat" || page === undefined || !tells) {
+    return undefined;
+  }
+  const about = binding?.about ?? null;
+  return about !== null && slotOf(about) === page.slot
+    ? undefined
+    : subjectOf(page.slot);
+};
+
+/**
+ * The chat of what the page is about, for who builds it, whichever one the
+ * dock shows: in its slot, found from core while the tab has none, and
+ * followed, so its page knows what its agent does. On any other page, the
+ * one the dock shows (`slot`).
+ */
+const useHomeChat = (slot: ChatSlot, page: ShownPage | undefined) => {
+  const home = page === undefined || page.at === "reading" ? slot : page.slot;
+  const chatId = useActiveChat(home);
+  const finding = useSubjectChat(home, chatId, page?.handing === true);
+  const { view, gone } = useFollowedChat(chatId);
+  // Core has no such chat (deleted, or not the person's): the next question
+  // starts one, and a subject's is found again.
+  useEffect(() => {
+    if (chatId !== undefined && gone === true) {
+      setActiveChat(undefined, home);
+    }
+  }, [chatId, gone, home]);
+  return { slot: home, chatId, view, finding };
+};
+
+/** Nothing is looked for: the person's own chat, beside a page with one of its own. */
+const notFinding: ReturnType<typeof useSubjectChat> = {
+  searching: false,
+  failure: undefined,
+  retry: () => {
+    // Nothing was looked for.
+  },
+};
+
+/**
+ * Asks in the own chat of what the page is about, whichever chat the dock
+ * shows: turned to first, and asked once core said which it is. Dropped
+ * when the person goes on to another page before.
+ */
+const useAskAbout = ({
+  slot,
+  page,
+  finding,
+  busy,
+  ask,
+}: {
+  slot: ChatSlot;
+  page: ShownPage | undefined;
+  finding: ReturnType<typeof useSubjectChat>;
+  /** Whether a question is on its way: one at a time. */
+  busy: boolean;
+  ask: ReturnType<typeof useAsk>["ask"];
+}): ((subject: ChatSubject, text: string) => void) => {
+  const held = useRef<{ slot: ChatSlot; text: string }>(undefined);
+  const found = !finding.searching && finding.failure === undefined;
+  const open = page?.slot;
+  /** Asks what is held for `at`'s chat, once there (`ready`). */
+  const askHeld = useEffectEvent((at: ChatSlot | undefined, ready: boolean) => {
+    const { current } = held;
+    if (current === undefined) {
+      return;
+    }
+    if (current.slot !== at) {
+      held.current = undefined;
+    } else if (ready) {
+      held.current = undefined;
+      void ask(current.text);
+    }
+  });
+  useEffect(() => {
+    askHeld(open, slot === open && found && !busy);
+  }, [open, slot, found, busy]);
+  return (subject, text) => {
+    const own = slotOf(subject);
+    if (slot === own && found) {
+      void ask(text);
+      return;
+    }
+    held.current = { slot: own, text };
+    showPageChat(own);
+  };
 };
 
 const askOptions = (
   make: ChatMake | undefined,
   subject: ChatSubject | undefined,
+  viewing: ChatSubject | undefined,
   { on, kept, settling }: PlanNow
 ): AskOptions | undefined => {
   if (make !== undefined) {
     return { make };
   }
-  return subject === undefined
-    ? undefined
-    : { subject, planMode: on && !kept && !settling };
+  if (subject !== undefined) {
+    return { subject, planMode: on && !kept && !settling };
+  }
+  return viewing === undefined ? undefined : { viewing };
 };
 
 /** An App's chat's plan, as the chat's box, thread and the App's page act on it. */
@@ -351,9 +443,22 @@ const withPlanToggle = <C extends object>(
         },
       };
 
+/**
+ * Where the chat opens: where the person last left it (`left`,
+ * chat-layout.ts), beside an App or a workflow (`kept`) as anywhere else,
+ * but docked where the page has it docked alone, wherever it was put
+ * elsewhere.
+ */
+const placedAt = (
+  presence: ChatPresence,
+  left: ChatPlacement,
+  kept: boolean
+): ChatPlacement => (kept ? (placementOn(presence, left) ?? left) : left);
+
 const useGlobalChatValue = () => {
   const { t } = useLingui();
-  const presence = usePresenceHere();
+  const page = useShownPage();
+  const presence = presenceOn(useChatPresence(), page);
   const available = presence.placements.length > 0;
   // Read once for every page, not again as the person moves between them,
   // and on a chat's own page too, where the panel has no place.
@@ -361,25 +466,33 @@ const useGlobalChatValue = () => {
   const modelsUnavailable = useModelsUnavailable(models);
   const offered = models?.state === "ready" ? models.data : undefined;
   const words = useChatWords();
-  // The open chat of what this page is about (chat-subject.ts), or the
-  // person's own; a subject's found from core while it has none.
+  // The person's own open chat, or that of what this page is about.
   const slot = useShownSlot();
   const chatId = useActiveChat(slot);
-  const finding = useSubjectChat(slot, chatId);
-  // What each question is about: the page's subject, on the box's bar.
-  const subject = useQuestionSubject(slot);
+  const home = useHomeChat(slot, page);
+  const finding = slot === home.slot ? home.finding : notFinding;
+  // What the chat is made about, in a subject's own slot.
+  const about = subjectOf(slot);
   const make = useShownMake();
   const { view, failure, gone } = useFollowedChat(chatId);
   // Plan mode, in an App's chat alone (app-plan.ts).
-  const planNow = usePlanNow(slot, subject.about, chatId, view);
+  const planNow = usePlanNow(slot, about, chatId, view);
+  const viewing = viewingOf(slot, page, useTellsViewing(), view);
   const asking = useAsk(
     chatId,
     offered?.models,
     offered?.efforts,
     slot,
-    askOptions(make, subject.about, planNow)
+    askOptions(make, about, viewing, planNow)
   );
   const { composer, ask, box, sendNow, continueTurn, askAgain } = asking;
+  const askAbout = useAskAbout({
+    slot,
+    page,
+    finding,
+    busy: composer.busy,
+    ask,
+  });
   const plan = chatPlanOf({
     chatId,
     now: planNow,
@@ -393,8 +506,7 @@ const useGlobalChatValue = () => {
     view.worked
   );
   const { summary, retitle } = useChatSummary(chatId, view.running);
-  // Core has no such chat (deleted, or not the person's): the next question
-  // starts one, and a subject's is found again.
+  // As `useHomeChat` does for a subject's own: deleted, or not the person's.
   useEffect(() => {
     if (chatId !== undefined && gone === true) {
       setActiveChat(undefined, slot);
@@ -402,13 +514,11 @@ const useGlobalChatValue = () => {
   }, [chatId, gone, slot]);
   const layout = useChatLayout();
   const roomBeside = !useMediaQuery(narrowQuery);
-  // About the page's subject, it opens and closes as anywhere else: where
-  // the person last left it (chat-layout.ts), docked beside the page.
-  const about = slot === newAppSlot || subjectOf(slot) !== undefined;
-  // A subject's page has it docked, wherever it was put elsewhere.
-  const placement = about
-    ? (placementOn(presence, layout.placement) ?? layout.placement)
-    : layout.placement;
+  const placement = placedAt(
+    presence,
+    layout.placement,
+    slot === newAppSlot || page !== undefined
+  );
   const open = layout.open && allows(presence, placement);
   const stage = stageOf({
     available,
@@ -486,10 +596,16 @@ const useGlobalChatValue = () => {
     words,
     /** The tab's slot the chat is in: a subject's (chat-subject.ts), or the person's. */
     slot,
+    /** What the page is about, and how the person stands to it. */
+    page,
+    /** The page's subject's own chat, for who builds it, shown or not (`useHomeChat`). */
+    home,
+    /** Asks in a subject's own chat on its page, whichever chat shows (`useAskAbout`). */
+    askAbout,
     /** While a subject's chat is found: why core gave none, and asking again. */
     finding,
-    /** What each question is about, by name. */
-    subject,
+    /** What each question in the person's own chat says they have open; none once let go of. */
+    viewing,
     modelsUnavailable,
     /** The models a question may name, with their efforts, once read. */
     offered,
@@ -680,44 +796,70 @@ const hasWaiting = (waits: ChatWaits | undefined): boolean =>
   ) ?? false;
 
 /**
- * Has Grasp's chat be about `subject`, called `name`, while the calling
- * page is open: that subject's chat, in its slot (chat-subject.ts); the
- * person's own again after. None for a page about something the person
- * doesn't build (no subject). Answers that chat, once its slot holds it,
- * and nothing of the chat it showed before: its ID,
- * whether its agent works on it (`running`), checks it too (`busy`), or
- * waits for the person's approval or answer (`waiting`),
- * how often its agent wrote drafts (`worked`), which reads the page again,
- * and what the person calls it, its chat's title, which the plan named.
+ * Tells Grasp's chat, while the calling page is open, which App or workflow
+ * it is about, called `name`, and how the person stands to it (`at`,
+ * `PageStance`); nothing without a subject. `handing` while a chat the
+ * address handed over is checked.
  */
-export const useChatAbout = (
+export const useChatPage = (
   subject: ChatSubject | undefined,
-  name: string
-) => {
-  const chat = useGlobalChat();
+  name: string,
+  at: PageStance,
+  handing = false
+): void => {
   const slot = subject === undefined ? undefined : slotOf(subject);
   useEffect(() => {
     if (slot === undefined) {
-      return () => {
-        // Not about the page's subject: the person's own chat stays.
-      };
-    }
-    showSlot(slot, name);
-    return () => {
       showSlot("chat");
-    };
-  }, [slot, name]);
-  const ours = slot !== undefined && chat.slot === slot;
-  const running = ours && chat.view.running;
-  const waiting =
-    ours && (hasWaiting(chat.view.waits) || chat.asking !== undefined);
+    } else {
+      showPage({ slot, name, at, handing });
+    }
+  }, [slot, name, at, handing]);
+  // Once, as the page goes: what the person chose on it stays while it only
+  // changes (its name, a chat handed over).
+  useEffect(
+    () => () => {
+      showSlot("chat");
+    },
+    []
+  );
+};
+
+/**
+ * `useChatPage`, for who builds `subject`: where they build it (`at`
+ * "building"), Grasp's chat turns to its own chat, in its slot
+ * (chat-subject.ts). A chat the address handed over (`handedOver`) goes
+ * where it belongs first (`useHandedOver`). Answers that chat, whichever
+ * one the dock shows, and nothing of any other: its ID, whether the dock
+ * shows it (`shown`), whether its agent works on it (`running`), checks it
+ * too (`busy`), or waits for the person's approval or answer (`waiting`),
+ * how often its agent wrote drafts (`worked`), which reads the page again,
+ * and what the person calls it, its chat's title, which the plan named,
+ * while it shows.
+ */
+export const useChatAbout = (
+  subject: ChatSubject | undefined,
+  name: string,
+  { at, handedOver }: { at: PageStance; handedOver?: string | undefined }
+) => {
+  const handing = useHandedOver(handedOver);
+  useChatPage(subject, name, at, handing);
+  const { home, slot: shownSlot, summary } = useGlobalChat();
+  const { view } = home;
+  const ours = subject !== undefined && home.slot === slotOf(subject);
+  const shown = ours && shownSlot === home.slot;
+  const running = ours && view.running;
   return {
-    chatId: ours ? chat.chatId : undefined,
+    chatId: ours ? home.chatId : undefined,
+    shown,
     running,
-    busy: running || (ours && chat.view.checking),
-    waiting,
-    worked: chat.view.worked,
-    title: ours ? chat.summary?.title : undefined,
+    busy: running || (ours && view.checking),
+    waiting:
+      ours &&
+      (hasWaiting(view.waits) ||
+        pendingAsk(view.messages, view.running) !== undefined),
+    worked: view.worked,
+    title: shown ? summary?.title : undefined,
   };
 };
 

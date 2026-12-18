@@ -2,6 +2,7 @@ import { chatSubjectKinds } from "@grasp-os/shared/subject";
 import type { ChatSubject, ChatSubjectKind } from "@grasp-os/shared/subject";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { loadFromCore } from "../load-from-core.tsx";
@@ -9,23 +10,29 @@ import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { setActiveChat, useAfresh } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
+import { useFollowedChat } from "./chat-watch.ts";
 
 // What Grasp's one chat is about on a page (global-chat.tsx): by default
-// the person's open chat, carried from page to page; on a page about one
-// thing, that thing's own chat, as an App's workspace has the chat that
-// builds the App and a workflow's page the chat that draws it. A page
-// says so (global-chat.tsx, `useChatAbout`); each kind of subject says, here, how core
+// the person's open chat, carried from page to page; where an App or a
+// workflow is built, that thing's own chat, as an App's workspace has the
+// chat that builds the App and a workflow's canvas the chat that draws it.
+// A page says which it is about and how the person stands to it
+// (`PageStance`, global-chat.tsx `useChatAbout`): where they only look at
+// it or use it, their own chat stays, told what they have open, and the
+// chat's head leads to the subject's own and back (chat-panel.tsx). Each
+// kind of subject says, here, how core
 // finds the person's chat for one, if it has one; what the chat says
 // there is the same for both. The chat is an ordinary one, in the person's list, held in
 // a slot of the tab's own (active-chat.ts), so their other chats stay as
-// they were. There it stays docked open beside the page: the page is
-// where its subject is made, so the chat is part of it, and never closes.
+// they were. Only a chat about the subject is ever put there, as core
+// keeps it (`ChatBinding.about`): one handed over in an address
+// (`?chat=`, `useHandedOver`) is checked first.
 //
 // The question that starts a chat there makes it about the subject, for
 // good (`ChatQuestion.about`): core finds it by that from then on, and
 // tells the agent, by name, what "this" and "it" mean.
 //
-//   useChatAbout({ kind: "app", id: app.id }, app.name);
+//   useChatAbout({ kind: "app", id: app.id }, app.name, { at: "building" });
 
 /**
  * What the chat is called and says on a subject's page: the same for an
@@ -64,11 +71,13 @@ export const subjectOf = (slot: ChatSlot): ChatSubject | undefined => {
  * (`chatId`), and keeps it there: whether it is looking, why not when core
  * couldn't say, and a way to ask again. Nothing for the person's own
  * slot, one left to start afresh, or a subject core has no chat about yet:
- * its next question starts one.
+ * its next question starts one. Nor yet while a chat the address handed
+ * over is checked (`handing`), which may be the one.
  */
 export const useSubjectChat = (
   slot: ChatSlot,
-  chatId: string | undefined
+  chatId: string | undefined,
+  handing: boolean
 ): {
   searching: boolean;
   failure: Loaded<unknown> | undefined;
@@ -87,7 +96,7 @@ export const useSubjectChat = (
   const afresh = useAfresh(slot);
   useEffect(() => {
     const subject = subjectOf(slot);
-    if (subject === undefined || chatId !== undefined || afresh) {
+    if (subject === undefined || chatId !== undefined || afresh || handing) {
       return () => {
         // Nothing asked.
       };
@@ -118,7 +127,7 @@ export const useSubjectChat = (
       live = false;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `attempt` says when to ask again
-  }, [core, slot, chatId, afresh, attempt]);
+  }, [core, slot, chatId, afresh, handing, attempt]);
   const subject = subjectOf(slot);
   const shownFailure =
     failure !== undefined && failure.slot === slot && chatId === undefined
@@ -137,4 +146,37 @@ export const useSubjectChat = (
       setAttempt(attempt + 1);
     },
   };
+};
+
+/**
+ * Takes the chat `handedOver`, which the address brought to the page
+ * (`?chat=`), where it belongs: the slot of what core says it is about
+ * (`ChatBinding.about`), or the person's own for a chat about nothing,
+ * which never becomes an App's or a workflow's by a link. One core has
+ * none of, or won't say now, goes nowhere. The address lets go of it then.
+ * Whether that is still being found out.
+ */
+export const useHandedOver = (handedOver: string | undefined): boolean => {
+  const navigate = useNavigate();
+  const { view, failure, gone } = useFollowedChat(handedOver);
+  // As core has it now, never as the tab last saw it: a chat about nothing
+  // then may have made something since.
+  const told = view.loaded && view.stale !== true;
+  const about = view.binding?.about ?? null;
+  const home = about === null ? "chat" : slotOf(about);
+  const settled = told || failure !== undefined || gone === true;
+  useEffect(() => {
+    if (handedOver === undefined || !settled) {
+      return;
+    }
+    if (told) {
+      setActiveChat(handedOver, home);
+    }
+    void navigate({
+      to: ".",
+      search: (held: Record<string, unknown>) => ({ ...held, chat: undefined }),
+      replace: true,
+    });
+  }, [navigate, handedOver, settled, told, home]);
+  return handedOver !== undefined && !settled;
 };
