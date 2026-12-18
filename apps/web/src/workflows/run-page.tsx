@@ -24,6 +24,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { RunResultBookmark } from "../brain/run-bookmark.tsx";
 import { ErrorText } from "../error-text.tsx";
 import { formatDuration, formatSince } from "../format.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
@@ -300,6 +301,7 @@ export const RunPage = ({
             />
             <StartedWithout run={run} />
           </section>
+          <RunResultBookmark run={run} person={names.me} />
           {run.result === undefined ? null : (
             <Collapsible>
               <CollapsibleTrigger>{t`What it returned`}</CollapsibleTrigger>

@@ -1640,6 +1640,9 @@ const leavingNone = [
   // Memories and entities are written and read whole in their call, and
   // erased with what they rest on: none of their methods leaves work.
   "addMemories",
+  // One statement on the current version's saved mark, which only a
+  // listing reads: the work queue never looks at it.
+  "bookmark",
   // A person's own store takes only their own readers, which its sources
   // already have: it answers with the current version, writing nothing.
   "changeReaders",

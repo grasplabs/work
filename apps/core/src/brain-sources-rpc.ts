@@ -6,6 +6,7 @@ import type {
   BrainSearchMemory,
   BrainSearchPack,
   BrainSourceListed,
+  RunBookmark,
   BrainSourcePage,
   BrainSourceRef,
   BrainSourcesAfter,
@@ -27,6 +28,7 @@ import {
 } from "./brain-memories-rpc.ts";
 import {
   listSourcesAs,
+  runBookmarkAs,
   listVersionsAs,
   readSourceVersionAs,
   readableConnectionsOf,
@@ -39,6 +41,7 @@ import type {
   SourceRef,
   StoredMemory,
 } from "./brain-next.ts";
+import { resultForBookmark } from "./brain-sources.ts";
 import {
   brainUploadOf,
   deleteBrainUpload,
@@ -129,7 +132,27 @@ export class BrainSourcesRpc extends CoreRpcTarget implements BrainSourcesApi {
     this.#check = check;
   }
 
-  async list(after?: BrainSourcesAfter | null): Promise<BrainSourcePage> {
+  async runBookmark(
+    runId: string,
+    saved?: boolean
+  ): Promise<RunBookmark | null> {
+    return await withPerson(
+      this.#check,
+      async (person) =>
+        await runBookmarkAs(
+          this.#env,
+          person.userId,
+          resultForBookmark,
+          runId,
+          saved
+        )
+    );
+  }
+
+  async list(
+    after?: BrainSourcesAfter | null,
+    savedOnly = false
+  ): Promise<BrainSourcePage> {
     return await withPerson(this.#check, async (person) => {
       // Where the page starts, as `list` answered it: brain-next.ts checks
       // it strictly (a time that is one, a source as its rules name one).
@@ -138,8 +161,9 @@ export class BrainSourcesRpc extends CoreRpcTarget implements BrainSourcesApi {
         person.userId,
         // Null, as a client may send for none, is none.
         after === undefined || after === null
-          ? {}
+          ? { savedOnly }
           : {
+              savedOnly,
               after: {
                 addedAt: new Date(after.addedAt),
                 source: refOf(after.source),

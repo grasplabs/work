@@ -817,6 +817,24 @@ export const changeRequestSchema = z.strictObject({
 });
 export type ChangeRequest = z.infer<typeof changeRequestSchema>;
 
+/** Only the owner may bookmark a full, indexed change. The host resolves
+ * its expected file. Without one only an existing mark can be read or removed. */
+export const bookmarkRequestSchema = z.strictObject({
+  person: principalSchema,
+  source: sourceIdSchema,
+  change: changeKeySchema,
+  file: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/u)
+    .nullable(),
+  saved: z.boolean().optional(),
+});
+export type BookmarkRequest = z.infer<typeof bookmarkRequestSchema>;
+export interface SourceBookmark {
+  version: number;
+  saved: boolean;
+}
+
 /** Sources whose current versions to read whole, and who reads them. */
 export const currentRequestSchema = z.strictObject({
   sources: z.array(sourceIdSchema).max(currentReadMax),
@@ -846,6 +864,7 @@ export const listPrefixesMax = 16;
  */
 export const sourceListRequestSchema = z.strictObject({
   reader: readerSchema,
+  savedOnly: z.literal(true).optional(),
   /** Only messages and events with current personal sync facts. */
   withAbout: z.literal(true).optional(),
   prefixes: z
@@ -3151,6 +3170,8 @@ export const packMemoryTokens = ({
 
 /** The Brain, as its host calls it. */
 export interface Brain {
+  /** Check or set a bookmark in the person's own store. */
+  bookmark: (request: BookmarkRequest) => Promise<SourceBookmark | null>;
   /**
    * Adds the change `source.change` to `source.source` as a version with
    * this text, readable as its access says, and makes it the source's

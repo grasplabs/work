@@ -5000,6 +5000,10 @@ msgstr "Objetivos del consejo"
 msgid "Book meetings and manage event types and availability"
 msgstr "Reserva reuniones y gestiona tipos de evento y disponibilidad"
 
+#: src/brain/run-bookmark.tsx
+msgid "Bookmark this searchable result in Brain for up to 30 days after the run ends, while you have access."
+msgstr "Guarda un marcador de este resultado en Brain. Podrás encontrarlo hasta 30 días después de que termine la ejecución, mientras tengas acceso."
+
 #: ../research/client/results.tsx
 msgid "Both are out of 100 and measure what the interviewer captured, not you. The raw score counts every fact once. The weighted score counts surface facts 1×, facts about how the work runs 2× and hidden know-how 3×."
 msgstr "Las dos son sobre 100 y miden lo que recogió el entrevistador, no a ti. La puntuación bruta cuenta cada hecho una vez. La puntuación ponderada cuenta los hechos superficiales 1×, los hechos sobre cómo funciona el trabajo 2× y el conocimiento oculto 3×."
@@ -5939,6 +5943,7 @@ msgid "Chats with Grasp"
 msgstr "Chats con Grasp"
 
 #: ../research/client/results.tsx
+#: src/brain/run-bookmark.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Check again"
 msgstr "Volver a comprobar"
@@ -6225,6 +6230,10 @@ msgstr "Elige el método abajo. La documentación del servicio indica cuál usa.
 #: src/apps/app-access-requests.tsx
 msgid "Choose one"
 msgstr "Elija uno"
+
+#: src/brain/sources-page.tsx
+msgid "Choose Save privately on a workflow result to find it here."
+msgstr "Elige «Guardar en privado» en el resultado de un flujo de trabajo para encontrarlo aquí."
 
 #: src/error-words.ts
 msgid "Choose someone in your company who can open this App."
@@ -15593,6 +15602,10 @@ msgstr "Aún no se ha ejecutado; la primera vez es el {when}."
 msgid "No runs yet."
 msgstr "Aún no hay ejecuciones."
 
+#: src/brain/sources-page.tsx
+msgid "No saved results"
+msgstr "No hay resultados guardados"
+
 #: src/connections/find-server.tsx
 msgid "No server found at {domain}"
 msgstr "No se ha encontrado ningún servidor en {domain}"
@@ -18229,6 +18242,10 @@ msgstr "Imprimir o guardar como PDF"
 msgid "Privacy"
 msgstr "Privacidad"
 
+#: src/brain/sources-page.tsx
+msgid "Private bookmark"
+msgstr "Marcador privado"
+
 #: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
 msgid "Private company network"
@@ -20437,6 +20454,10 @@ msgstr "Guardar primero"
 msgid "Save link"
 msgstr "Guardar enlace"
 
+#: src/brain/run-bookmark.tsx
+msgid "Save privately"
+msgstr "Guardar en privado"
+
 #: src/chat/secret-request-card.tsx
 msgid "Save securely"
 msgstr "Guardar de forma segura"
@@ -20508,6 +20529,14 @@ msgstr "Guardado ahora mismo"
 #: src/workflows/saved-ago.tsx
 msgid "Saved on {date}"
 msgstr "Guardado el {date}"
+
+#: src/brain/run-bookmark.tsx
+msgid "Saved privately for up to 30 days after the run ends, while you have access. Unsaving removes only the bookmark."
+msgstr "Guardado en privado hasta 30 días después de que termine la ejecución, mientras tengas acceso. Al quitarlo, solo se elimina el marcador."
+
+#: src/brain/sources-page.tsx
+msgid "Saved results"
+msgstr "Resultados guardados"
 
 #: src/activity/audit-words.ts
 msgid "Saved the company's groups of teams"
@@ -25869,6 +25898,10 @@ msgstr "Esta investigación graba todas las entrevistas, así que la entrevista 
 msgid "This research records every interview, so the interview is paused. Open your link again later to go on."
 msgstr "Esta investigación graba todas las entrevistas, así que la entrevista está en pausa. Vuelve a abrir tu enlace más tarde para continuar."
 
+#: src/brain/run-bookmark.tsx
+msgid "This result is unavailable to save. If the run just finished, check again in a moment."
+msgstr "No se puede guardar este resultado. Si la ejecución acaba de terminar, vuelve a comprobarlo en un momento."
+
 #: src/error-words.ts
 msgid "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it."
 msgstr "Esta ejecución no puede esperar eventos de una conexión personal hasta que su propietario apruebe que este flujo de trabajo la use. Pide al propietario de la conexión que lo apruebe."
@@ -27107,6 +27140,10 @@ msgstr "No leído"
 msgid "Unreadable event"
 msgstr "Evento ilegible"
 
+#: src/brain/run-bookmark.tsx
+msgid "Unsave"
+msgstr "Quitar marcador"
+
 #: src/onboarding/leads-step.tsx
 msgid "Untick who shouldn’t be interviewed. Mark each team’s lead: leads are interviewed first."
 msgstr "Desmarca a quien no debe ser entrevistado. Marca al responsable de cada equipo: los responsables se entrevistan primero."
@@ -27553,6 +27590,10 @@ msgstr "Ver cambios"
 #: src/frame/ui-words.tsx
 msgid "View full screen"
 msgstr "Ver a pantalla completa"
+
+#: src/brain/run-bookmark.tsx
+msgid "View in Brain"
+msgstr "Ver en Brain"
 
 #: src/brain/note-actions.tsx
 msgid "View in map"

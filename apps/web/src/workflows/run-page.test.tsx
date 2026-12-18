@@ -67,12 +67,16 @@ const opened = async (
   {
     decision,
     decisions = {},
+    initial = running,
+    brainSources = {},
   }: {
+    initial?: WorkflowResourceRun;
+    brainSources?: Readonly<Record<string, unknown>>;
     decision?: DecisionView;
     decisions?: Readonly<Record<string, unknown>>;
   } = {}
 ) => {
-  let current = running;
+  let current = initial;
   const stopped: { workflow: string; run: string }[] = [];
   const workflowResources = {
     run: async () => await Promise.resolve(current),
@@ -94,8 +98,10 @@ const opened = async (
       action: (session: {
         workflowResources: typeof workflowResources;
         decisions: typeof decisions;
+        brainSources: typeof brainSources;
       }) => Promise<T>
-    ): Promise<T> => await action({ workflowResources, decisions }),
+    ): Promise<T> =>
+      await action({ workflowResources, decisions, brainSources }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
@@ -107,7 +113,7 @@ const opened = async (
         decision={decision}
         name="Invoice intake"
         names={{ people: new Map(), me: "ada" }}
-        opened={running}
+        opened={initial}
         workflow="workflow-1"
       />
     ),
@@ -199,6 +205,44 @@ describe("a run's page", () => {
     root = undefined;
     document.body.replaceChildren();
     vi.useRealTimers();
+  });
+
+  it("checks a pending result again, saves its captured version and removes just the bookmark", async () => {
+    const calls: [string, boolean | undefined][] = [];
+    await opened("user", null, {
+      initial: {
+        ...running,
+        status: "completed",
+        endedAt: "2026-10-30T09:05:00.000Z",
+        result: { status: "Ready" },
+      },
+      brainSources: {
+        runBookmark: async (id: string, saved?: boolean) => {
+          calls.push([id, saved]);
+          return await Promise.resolve(
+            calls.length === 1 ? null : { version: 2, saved: saved ?? false }
+          );
+        },
+      },
+    });
+    await press("Check again");
+    await press("Save privately");
+    const link = document.querySelector<HTMLAnchorElement>(
+      'a[href*="/brain/sources"]'
+    );
+    expect(link?.search).toContain("scope=saved");
+    expect(link?.search).toContain("version=2");
+    expect(document.body.textContent).toContain("30 days after the run ends");
+    expect(document.body.textContent).toContain(
+      "Unsaving removes only the bookmark"
+    );
+    await press("Unsave");
+    expect(calls).toStrictEqual([
+      ["run-1", undefined],
+      ["run-1", undefined],
+      ["run-1", true],
+      ["run-1", false],
+    ]);
   });
 
   it("lets a builder stop a run that hasn't ended, after asking, and stops exactly that run", async () => {

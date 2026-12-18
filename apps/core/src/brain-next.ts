@@ -67,6 +67,7 @@ export {
 export type { Said } from "./brain-host/sources.ts";
 export {
   listSourcesAs,
+  runBookmarkAs,
   listVersionsAs,
   ownSyncedReaderAs,
   readSourceVersionAs,

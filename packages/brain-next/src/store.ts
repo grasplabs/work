@@ -10,6 +10,7 @@ import type { BrainBucket } from "./bucket.ts";
 import { readCard } from "./cards.ts";
 import { catchUpDue, catchUpStep } from "./catch-up.ts";
 import {
+  bookmarkRequestSchema,
   cardRequestSchema,
   attributeRuleOf,
   changeRequestSchema,
@@ -77,6 +78,8 @@ import {
   versionRequestSchema,
 } from "./contract.ts";
 import type {
+  BookmarkRequest,
+  SourceBookmark,
   NewEvents,
   RepeatedSourcesRequest,
   ObservedRoutine,
@@ -1183,6 +1186,53 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (withoutMeaning !== undefined) {
       countWithoutMeaning(this.#recallCounts, withoutMeaning);
     }
+  }
+
+  // Only an owner's store, where every version has exactly that reader.
+  // Never let a stale click bookmark a replacement, a status or a partially
+  // erased source. Removal and erasure drop the current pointer and its mark.
+  async bookmark(request: BookmarkRequest): Promise<SourceBookmark | null> {
+    const { person, source, change, file, saved } = checked(
+      bookmarkRequestSchema,
+      request
+    );
+    this.#ownOnly(person);
+    if (!(await this.#readable(source))) {
+      return null;
+    }
+    const { storage } = this.ctx;
+    return storage.transactionSync(() => {
+      const row = storage.sql
+        .exec<{ version: number; saved_version: number | null }>(
+          `SELECT v.version, c.saved_version FROM current_versions c
+         JOIN source_versions v ON v.row = c.version_row
+         JOIN source_changes h ON h.source = c.source AND h.version_row = v.row
+         WHERE c.source = ? AND h.change = ?
+           AND (v.file = ? OR (c.saved_version = v.version AND ? = 0))
+           AND v.row NOT IN (SELECT version_row FROM erasing_versions)
+           AND EXISTS (SELECT 1 FROM chunks WHERE version_row = v.row)`,
+          source,
+          change,
+          file,
+          saved === true ? 1 : 0
+        )
+        .toArray()
+        .at(0);
+      if (row === undefined) {
+        return null;
+      }
+      const marked = row.saved_version === row.version;
+      if (saved !== undefined && saved !== marked) {
+        storage.sql.exec(
+          "UPDATE current_versions SET saved_version = ? WHERE source = ?",
+          saved ? row.version : null,
+          source
+        );
+      }
+      return file === null && saved === false
+        ? null
+        : { version: row.version, saved: saved ?? marked };
+    });
   }
 
   /** A version, current or history, whole: if the reader may read it. */

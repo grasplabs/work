@@ -36,6 +36,7 @@ import m0033 from './0033_memory_replacements.sql';
 import m0034 from './0034_older_release_rows.sql';
 import m0035 from './0035_empty_senator_kelly.sql';
 import m0036 from './0036_clear_obsolete_sync_facts.sql';
+import m0037 from './0037_saved_source_version.sql';
 
   export default {
     journal,
@@ -76,7 +77,8 @@ m0032,
 m0033,
 m0034,
 m0035,
-m0036
+m0036,
+m0037
     }
   }
   

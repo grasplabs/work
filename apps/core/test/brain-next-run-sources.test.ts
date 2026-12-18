@@ -17,6 +17,7 @@ import { memberOf } from "../src/auth/identity.ts";
 import { runRemovalsMax, runSource } from "../src/brain-next-origins.ts";
 import {
   addSource,
+  eraseSource,
   listSourcesAs,
   listVersionsAs,
   ownBrainExport,
@@ -49,6 +50,7 @@ import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { boundIn, definedWith, withFiles } from "./app-definitions.ts";
 import { commitDefined } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { sourcesAs } from "./brain-next-surfaces.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
@@ -1283,6 +1285,89 @@ const withheld = {
 //   task serves it again.
 // - The task still takes the loss out of use for good, recorded once.
 describe("a person's run results as their own store serves them", () => {
+  it("pins the handed-over version and never substitutes newer text or resurrects erased history", async () => {
+    const owner = await builder();
+    const personId = owner.userId;
+    const secret = word();
+    const id = await sharedWorkflow(owner, secret);
+    const run = await endedRun(owner, id);
+    const source = runSource(run);
+    const readers = { kind: "owner", personId } as const;
+    const mine = sourcesAs(personId);
+    await expect(mine.runBookmark(run, true)).resolves.toBeNull();
+    await handOverNow();
+    expect({
+      save: await mine.runBookmark(run, true),
+      page: await mine.list(null, true),
+    }).toMatchObject({
+      save: { version: 1, saved: true },
+      page: {
+        sources: [
+          { source, version: 1, firstLine: JSON.stringify({ status: secret }) },
+        ],
+      },
+    });
+    await addSource(env, { source, readers, change: "another", text: word() });
+    expect({
+      page: await mine.list(null, true),
+      save: await mine.runBookmark(run, true),
+      history: await readSourceVersionAs(env, personId, { source, version: 1 }),
+    }).toMatchObject({
+      page: { sources: [] },
+      save: null,
+      history: {
+        text: `Workflow run completed.\n\n${JSON.stringify({ status: secret })}`,
+      },
+    });
+    await eraseSource(env, { source, readers, reason: "retention" });
+    await expect(servedOf(personId, secret, run)).resolves.toStrictEqual(
+      withheld
+    );
+    await expect(mine.runBookmark(run, true)).resolves.toBeNull();
+  });
+
+  it("distinguishes saved results even when their status takes the entire first chunk", async () => {
+    const owner = await builder();
+    const mine = sourcesAs(owner.userId);
+    const markers = [word(), word()];
+    const runs = [];
+    for (const marker of markers) {
+      // oxlint-disable-next-line no-await-in-loop -- publish one workflow at a time
+      const workflow = await sharedWorkflow(owner, marker.padEnd(1500, "x"));
+      // oxlint-disable-next-line no-await-in-loop -- finish each before capturing its result
+      runs.push(await endedRun(owner, workflow));
+    }
+    await handOverNow();
+    await Promise.all(runs.map(async (id) => await mine.runBookmark(id, true)));
+    const { sources } = await mine.list(null, true);
+    expect(sources).toHaveLength(2);
+    expect(
+      markers.map((marker) =>
+        sources.some(({ firstLine }) => firstLine.includes(marker))
+      )
+    ).toStrictEqual([true, true]);
+  });
+
+  it("drops the bookmark with its source even while the owner can still open the run", async () => {
+    const owner = await builder();
+    const personId = owner.userId;
+    const mine = sourcesAs(personId);
+    const id = await sharedWorkflow(owner, word());
+    const savedRun = await endedRun(owner, id);
+    await handOverNow();
+    await expect(mine.runBookmark(savedRun, true)).resolves.toMatchObject({
+      saved: true,
+    });
+    await eraseSource(env, {
+      source: runSource(savedRun),
+      readers: { kind: "owner", personId },
+      reason: "retention",
+    });
+    await expect(mine.list(null, true)).resolves.toMatchObject({ sources: [] });
+    await expect(mine.runBookmark(savedRun)).resolves.toBeNull();
+    await expect(mine.runBookmark(savedRun, true)).resolves.toBeNull();
+  });
+
   it("are withheld from every read the moment the person loses the workflow, before the clock's task, which still removes them once", async () => {
     const [owner, leaving, staying] = await Promise.all([
       builder(),
@@ -1298,8 +1383,16 @@ describe("a person's run results as their own store serves them", () => {
     ]);
     await handOverNow();
     const before = await servedOf(leaving.userId, secret, leavingRun);
-
+    const mine = sourcesAs(leaving.userId);
+    await expect(mine.runBookmark(leavingRun, true)).resolves.toMatchObject({
+      saved: true,
+    });
+    await expect(mine.list(null, true)).resolves.toMatchObject({
+      sources: [{ source: runSource(leavingRun) }],
+    });
     await unshared(owner, id, leaving);
+    await expect(mine.list(null, true)).resolves.toMatchObject({ sources: [] });
+    await expect(mine.runBookmark(leavingRun)).resolves.toBeNull();
     const lost = {
       leaving: await servedOf(leaving.userId, secret, leavingRun),
       staying: await servedOf(staying.userId, secret, stayingRun),
@@ -1335,9 +1428,14 @@ describe("a person's run results as their own store serves them", () => {
     const [owner, user] = await Promise.all([builder(), builder("user")]);
     const secret = word();
     const id = await sharedWorkflow(owner, secret, user);
-    await endedRun(user, id);
+    const run = await endedRun(user, id);
     await handOverNow();
     const personId = user.userId;
+    await expect(
+      sourcesAs(personId).runBookmark(run, true)
+    ).resolves.toMatchObject({
+      saved: true,
+    });
     const marker = word();
     await addSource(env, {
       source: { producer: "upload", id: crypto.randomUUID() },
@@ -1583,11 +1681,18 @@ describe("a person's run results as their own store serves them", () => {
     const removed = await endedRun(owner, id);
     await handOverNow();
     const before = await recalls(owner.userId, secret, removed);
+    await expect(
+      sourcesAs(owner.userId).runBookmark(removed, true)
+    ).resolves.toMatchObject({ saved: true });
     await env.DB.prepare(
       "UPDATE workflow_start_receipts SET input = NULL, params = NULL, state_hash = NULL, details_removed_at = ? WHERE id = ?"
     )
       .bind(Date.now(), removed)
       .run();
+    const mine = sourcesAs(owner.userId);
+    await expect(mine.list(null, true)).resolves.toMatchObject({ sources: [] });
+    await expect(mine.runBookmark(expired, true)).resolves.toBeNull();
+    await expect(mine.runBookmark(removed)).resolves.toBeNull();
     expect({
       before,
       expired: await servedOf(owner.userId, secret, expired),
@@ -1602,7 +1707,11 @@ describe("a person's run results as their own store serves them", () => {
     // Handed over whole while the workflow had no sources: a copy a later
     // source of it makes as sensitive as what that source gives.
     const runId = await endedRun(user, id);
+    const another = await endedRun(user, id);
     await handOverNow();
+    const mine = sourcesAs(user.userId);
+    await mine.runBookmark(runId, true);
+    await mine.runBookmark(another, true);
     const teamId = await newTeam(owner.userId, user.userId);
     const mail = await appConnection([], mailWithSearch, {
       audience: { teamId },
@@ -1613,10 +1722,36 @@ describe("a person's run results as their own store serves them", () => {
       ["mail.search"],
       "MAIL"
     );
+    // The result of a new run is still visible to its runner, but only
+    // its status crosses into the Brain once the workflow has a source.
+    const statusOnly = await endedRun(user, id);
+    await handOverNow();
+    expect({
+      captured: await readSourceVersionAs(env, user.userId, {
+        source: runSource(statusOnly),
+        version: 1,
+      }),
+      bookmark: await mine.runBookmark(statusOnly, true),
+    }).toMatchObject({
+      captured: { text: "Workflow run completed." },
+      bookmark: null,
+    });
     const inAudience = await servedOf(user.userId, secret, runId);
+    expect({
+      before: await mine.runBookmark(another),
+      unsaved: await mine.runBookmark(another, false),
+      remaining: await mine.list(null, true),
+      resave: await mine.runBookmark(another, true),
+    }).toMatchObject({
+      before: { saved: true },
+      unsaved: null,
+      remaining: { sources: [{ source: runSource(runId) }] },
+      resave: null,
+    });
 
     await leaveTeam(teamId, user.userId);
 
+    await expect(mine.list(null, true)).resolves.toMatchObject({ sources: [] });
     expect({
       inAudience,
       left: await servedOf(user.userId, secret, runId),
