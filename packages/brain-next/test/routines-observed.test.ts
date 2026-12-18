@@ -108,14 +108,14 @@ describe("routines seen in activity", () => {
               step: "deals.read",
               writes: false,
               hoursAfter: null,
-              crossSystemWrite: false,
+              possibleCrossSystemEffect: false,
             },
             {
               system: "mail",
               step: "mail.send",
               writes: true,
               hoursAfter: 1,
-              crossSystemWrite: true,
+              possibleCrossSystemEffect: true,
             },
           ],
           variants: [],
@@ -202,16 +202,22 @@ describe("routines seen in activity", () => {
     const [routine] = await routinesOf(team);
 
     expect({
-      steps: routine?.steps.map(({ step, hoursAfter, crossSystemWrite }) => ({
-        step,
-        hoursAfter,
-        crossSystemWrite,
-      })),
+      steps: routine?.steps.map(
+        ({ step, hoursAfter, possibleCrossSystemEffect }) => ({
+          step,
+          hoursAfter,
+          possibleCrossSystemEffect,
+        })
+      ),
       variants: routine?.variants,
     }).toStrictEqual({
       steps: [
-        { step: "deals.read", hoursAfter: null, crossSystemWrite: false },
-        { step: "mail.send", hoursAfter: 1, crossSystemWrite: true },
+        {
+          step: "deals.read",
+          hoursAfter: null,
+          possibleCrossSystemEffect: false,
+        },
+        { step: "mail.send", hoursAfter: 1, possibleCrossSystemEffect: true },
       ],
       variants: [{ after: 0, system: "crm", step: "deals.update" }],
     });
@@ -232,14 +238,14 @@ describe("routines seen in activity", () => {
     const [routine] = await routinesOf(team);
 
     expect(
-      routine?.steps.map(({ step, writes, crossSystemWrite }) => ({
+      routine?.steps.map(({ step, writes, possibleCrossSystemEffect }) => ({
         step,
         writes,
-        crossSystemWrite,
+        possibleCrossSystemEffect,
       }))
     ).toStrictEqual([
-      { step: "deals.read", writes: false, crossSystemWrite: false },
-      { step: "mail.draft", writes: false, crossSystemWrite: false },
+      { step: "deals.read", writes: false, possibleCrossSystemEffect: false },
+      { step: "mail.draft", writes: false, possibleCrossSystemEffect: false },
     ]);
   });
 

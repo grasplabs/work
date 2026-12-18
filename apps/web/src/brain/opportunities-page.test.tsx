@@ -360,7 +360,7 @@ const both = (id: number, toldOnly: string[] | null): Opportunity => ({
         system: "zendesk",
         step: "tickets.read",
         hoursAfter: null,
-        crossSystemWrite: false,
+        possibleCrossSystemEffect: false,
       },
     ],
     variants: [],
@@ -383,19 +383,19 @@ const observed = proposed(
           system: "exact",
           step: "invoices.read",
           hoursAfter: null,
-          crossSystemWrite: false,
+          possibleCrossSystemEffect: false,
         },
         {
           system: "exact",
           step: "invoices.list",
           hoursAfter: 0,
-          crossSystemWrite: false,
+          possibleCrossSystemEffect: false,
         },
         {
           system: "sheets",
           step: "rows.add",
           hoursAfter: 1,
-          crossSystemWrite: true,
+          possibleCrossSystemEffect: true,
         },
       ],
       variants: [],
@@ -798,7 +798,7 @@ describe("Opportunities", () => {
     const panel = sidePanel();
     expect(panel?.textContent).toContain(evidence);
     expect(panel?.textContent).toContain(
-      "Change recorded in a different system"
+      "Action in another system may have side effects"
     );
     const explore = [...(panel?.querySelectorAll("button") ?? [])].find(
       (each) => wordsOf(each) === "Explore in chat"
@@ -820,7 +820,7 @@ describe("Opportunities", () => {
           evidence,
           "1. exact: invoices.read",
           "2. exact: invoices.list",
-          "3. sheets: rows.add (change recorded in a different system)",
+          "3. sheets: rows.add (action in another system may have side effects)",
         ].join("\n"),
       },
     ]);

@@ -1431,8 +1431,8 @@ msgid "{number}. {system}: {step}"
 msgstr "{number}. {system}: {step}"
 
 #: src/brain/opportunity-drafts.ts
-msgid "{number}. {system}: {step} (change recorded in a different system)"
-msgstr "{number}. {system}: {step} (Änderung in einem anderen System erfasst)"
+msgid "{number}. {system}: {step} (action in another system may have side effects)"
+msgstr "{number}. {system}: {step} (Aktion in einem anderen System kann Nebenwirkungen haben)"
 
 #: src/workflows/workflow-settings.tsx
 msgid "{on, plural, one {# trigger on} other {# triggers on}}"
@@ -2593,6 +2593,10 @@ msgstr "Auf den Bericht des Brain reagiert"
 #: src/workflows/step-inspector.tsx
 msgid "Action"
 msgstr "Aktion"
+
+#: src/brain/opportunities-page.tsx
+msgid "Action in another system may have side effects"
+msgstr "Aktion in einem anderen System kann Nebenwirkungen haben"
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/app-workflows.tsx
@@ -5411,10 +5415,6 @@ msgstr "Bild ändern"
 #: src/chat/plan-card.tsx
 msgid "Change plan"
 msgstr "Plan ändern"
-
-#: src/brain/opportunities-page.tsx
-msgid "Change recorded in a different system"
-msgstr "Änderung in einem anderen System erfasst"
 
 #: src/interview/summary.tsx
 msgid "Change something"

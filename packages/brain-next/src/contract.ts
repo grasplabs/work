@@ -1606,7 +1606,7 @@ export interface ObservedRoutineStep {
   system: string;
   /** What kind of step, as the event names it. */
   step: string;
-  /** Whether it changes something in its system. */
+  /** Whether the action may have side effects, including charges for a read. */
   writes: boolean;
   /**
    * How many hours after the step before it comes: the middle of each
@@ -1614,8 +1614,8 @@ export interface ObservedRoutineStep {
    * Events are kept to the hour, so this is whole hours and halves.
    */
   hoursAfter: number | null;
-  /** A write in a different system from the previous step. The content is unknown. */
-  crossSystemWrite: boolean;
+  /** A step flagged for possible side effects in a different system than the previous step. */
+  possibleCrossSystemEffect: boolean;
 }
 
 /** A step some take instead of the routine's next one: a variant. */

@@ -232,7 +232,7 @@ const routineFrom = (
       step,
       writes,
       hoursAfter: into === undefined ? null : hoursOf(into),
-      crossSystemWrite:
+      possibleCrossSystemEffect:
         writes && before !== undefined && before.system !== system,
     };
   });

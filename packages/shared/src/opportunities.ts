@@ -26,8 +26,8 @@ export interface SeenStep {
   step: string;
   /** How many hours after the step before it comes, as a team's people take it; none on the first. */
   hoursAfter: number | null;
-  /** A write in a different system from the previous step. The content is unknown. */
-  crossSystemWrite: boolean;
+  /** A step flagged for possible side effects in a different system than the previous step. */
+  possibleCrossSystemEffect: boolean;
 }
 
 /**

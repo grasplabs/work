@@ -412,9 +412,9 @@ const AfterText = ({ hours }: { hours: number }) => {
       })}`;
 };
 
-/** One step seen, with when it comes and whether it writes in a different system. */
+/** One step seen, with when it comes and whether it may have side effects in another system. */
 const SeenStepItem = ({
-  seen: { system, step, hoursAfter, crossSystemWrite },
+  seen: { system, step, hoursAfter, possibleCrossSystemEffect },
 }: {
   seen: SeenStep;
 }) => (
@@ -425,9 +425,9 @@ const SeenStepItem = ({
           {system}: {step}
         </Trans>
       </Text>
-      {crossSystemWrite ? (
+      {possibleCrossSystemEffect ? (
         <Badge size="sm">
-          <Trans>Change recorded in a different system</Trans>
+          <Trans>Action in another system may have side effects</Trans>
         </Badge>
       ) : null}
     </span>

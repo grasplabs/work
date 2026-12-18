@@ -479,12 +479,14 @@ const seenRoutineOf = (
   { routine, systems }: Seen,
   catalog: readonly CatalogEntry[]
 ): SeenRoutine => ({
-  steps: routine.steps.map(({ step, hoursAfter, crossSystemWrite }, at) => ({
-    system: systems[at]?.name ?? "",
-    step,
-    hoursAfter,
-    crossSystemWrite,
-  })),
+  steps: routine.steps.map(
+    ({ step, hoursAfter, possibleCrossSystemEffect }, at) => ({
+      system: systems[at]?.name ?? "",
+      step,
+      hoursAfter,
+      possibleCrossSystemEffect,
+    })
+  ),
   variants: routine.variants.map(({ after, system, step }) => ({
     after,
     system: systemOf(catalog, system).name,
@@ -572,12 +574,14 @@ const pairsOf = (
 const seenShapeOf = async ({ routine }: Seen): Promise<string> =>
   await sha256Hex(
     JSON.stringify({
-      steps: routine.steps.map(({ system, step, writes, crossSystemWrite }) => [
-        system,
-        step,
-        writes,
-        crossSystemWrite,
-      ]),
+      steps: routine.steps.map(
+        ({ system, step, writes, possibleCrossSystemEffect }) => [
+          system,
+          step,
+          writes,
+          possibleCrossSystemEffect,
+        ]
+      ),
       variants: routine.variants,
     })
   );

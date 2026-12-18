@@ -75,14 +75,14 @@ const describedLinesOf = (
   });
 };
 
-/** Its steps as seen in activity, with writes in a different system marked. */
+/** Its steps as seen in activity, marking possible side effects after switching systems. */
 const seenLinesOf = (seen: SeenRoutine, i18n: I18n): string[] => [
   i18n._(observedEvidence),
-  ...seen.steps.map(({ system, step, crossSystemWrite }, at) => {
+  ...seen.steps.map(({ system, step, possibleCrossSystemEffect }, at) => {
     const number = at + 1;
-    return crossSystemWrite
+    return possibleCrossSystemEffect
       ? i18n._(
-          msg`${number}. ${system}: ${step} (change recorded in a different system)`
+          msg`${number}. ${system}: ${step} (action in another system may have side effects)`
         )
       : i18n._(msg`${number}. ${system}: ${step}`);
   }),

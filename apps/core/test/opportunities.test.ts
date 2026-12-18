@@ -1054,13 +1054,13 @@ describe("opportunities", { timeout: 120_000 }, () => {
                 system: "zendesk",
                 step: "tickets.read",
                 hoursAfter: null,
-                crossSystemWrite: false,
+                possibleCrossSystemEffect: false,
               },
               {
                 system: "Microsoft 365",
                 step: "mail.send",
                 hoursAfter: 1,
-                crossSystemWrite: true,
+                possibleCrossSystemEffect: true,
               },
             ],
             variants: [],
@@ -1078,13 +1078,13 @@ describe("opportunities", { timeout: 120_000 }, () => {
                 system: "exact",
                 step: "invoices.read",
                 hoursAfter: null,
-                crossSystemWrite: false,
+                possibleCrossSystemEffect: false,
               },
               {
                 system: "sheets",
                 step: "rows.add",
                 hoursAfter: 1,
-                crossSystemWrite: true,
+                possibleCrossSystemEffect: true,
               },
             ],
             variants: [],
@@ -1298,7 +1298,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
       written: {
         dismissed: written?.dismissed,
         writes: written?.seen?.steps.map(
-          ({ crossSystemWrite }) => crossSystemWrite
+          ({ possibleCrossSystemEffect }) => possibleCrossSystemEffect
         ),
       },
     }).toStrictEqual({
