@@ -127,7 +127,8 @@ describe("the admin snapshot as the console reads it", () => {
       flowWithoutOpens: read(
         snapshot({ flow: { flow: flowWithoutOpens, changed: true } })
       ),
-      unknownPurpose: read(
+      // Read as strictly under a purpose it doesn't know as under one it does.
+      unknownPurposeUnread: read(
         snapshot({
           usage: [
             {
@@ -167,10 +168,61 @@ describe("the admin snapshot as the console reads it", () => {
       withoutReviews: false,
       withoutGraspAi: false,
       flowWithoutOpens: false,
-      unknownPurpose: false,
+      unknownPurposeUnread: false,
       removedSource: false,
       contactsHeld: false,
     });
+  });
+
+  it("reads a newer core's use under a purpose it doesn't know apart, naming it, and adds nothing of it to what it knows", () => {
+    const took = { calls: 2, tokensIn: 10, kept: 0, tokensOut: 5, seconds: 0 };
+    const parsed = adminSnapshotSchema.parse(
+      snapshot({
+        usage: [
+          {
+            day: "2026-10-16",
+            use: { reading: { "a-model": took }, dreams: { "a-model": took } },
+          },
+          { day: "2026-10-17", use: { reading: { "a-model": took } } },
+        ],
+      })
+    );
+
+    expect(parsed.usage).toStrictEqual([
+      {
+        day: "2026-10-16",
+        use: { reading: { "a-model": took } },
+        leftOut: ["dreams"],
+      },
+      { day: "2026-10-17", use: { reading: { "a-model": took } } },
+    ]);
+  });
+
+  it("reads a newer core's Grasp's AI, with a provider and a source this admin doesn't know, as their ids", () => {
+    const graspAi = {
+      source: "someone_else",
+      chosen: null,
+      model: null,
+      defaultModel: null,
+      limitUsd: 250,
+      limitChosen: false,
+      spentUsd: 0,
+      models: [
+        {
+          model: "kugel/one",
+          name: "Kugel One",
+          provider: "kugel",
+          inputUsd: 1,
+          outputUsd: 2,
+          keyed: false,
+          whereItRuns: "Kugel, EU",
+        },
+      ],
+    };
+
+    expect(
+      adminSnapshotSchema.parse(snapshot({ graspAi })).graspAi
+    ).toStrictEqual(graspAi);
   });
 
   it("reads Grasp's AI as staff set it, and null while its core couldn't read Grasp's keys there", () => {

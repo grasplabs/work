@@ -1954,9 +1954,11 @@ describe("one release's page", () => {
         builtAt: new Date(Date.UTC(2026, 10, 30, 12, 0)),
         importedAt: new Date(Date.UTC(2026, 10, 30, 12, 2)),
         manifestSha256: "b".repeat(64),
-        compatibilityDate: "2026-11-01",
-        workers: [],
-        changes: stableMove.changes,
+        manifest: {
+          compatibilityDate: "2026-11-01",
+          workers: [],
+          changes: stableMove.changes,
+        },
         history: [
           {
             channel: "beta",
@@ -1996,6 +1998,41 @@ describe("one release's page", () => {
       changes: "Changes3Since 39.01.09",
       built: "Built30 Nov 202612:00 UTC",
       opens: ["/organizations/acme/setup", "/organizations/bolt/setup"],
+    });
+  });
+
+  it("shows a release of a format the deployer no longer reads, saying it can't be deployed, without what its manifest says", async () => {
+    const { container } = await openAdmin("/platform/releases/26.11.3", {
+      fetchRelease: {
+        id: "26.11.3",
+        commitSha: "a".repeat(40),
+        notes: "feat(core): an older format",
+        builtAt: new Date(Date.UTC(2026, 10, 2, 12, 0)),
+        importedAt: new Date(Date.UTC(2026, 10, 2, 12, 2)),
+        manifestSha256: "b".repeat(64),
+        manifest: null,
+        history: [],
+        running: [],
+      },
+    });
+    const record =
+      container.querySelector('section[aria-labelledby="record"]')
+        ?.textContent ?? "";
+
+    expect({
+      changes: figureOf(container, "Changes"),
+      holds:
+        container.querySelector('section[aria-labelledby="holds"]')
+          ?.textContent ?? "",
+      compatibility: record.includes("Compatibility date"),
+      sha: record.includes("b".repeat(64)),
+    }).toStrictEqual({
+      changes:
+        "ChangesUnavailableBuilt in a format this deployer no longer reads: it can't be deployed or rolled back to",
+      holds:
+        "What changedfeat(core): an older formatBuilt in a format this deployer no longer reads: it can't be deployed or rolled back to.",
+      compatibility: false,
+      sha: true,
     });
   });
 });

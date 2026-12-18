@@ -225,8 +225,64 @@ describe("the admin's frame", () => {
     });
   });
 
-  it("asks for the update of a core without the summary, and for nothing else of it", async () => {
-    const ready = row("ready");
+  it("counts a newer core's needs of kinds this admin doesn't name, and asks for the admin's update for them", async () => {
+    const acme = row("acme");
+    const summary = summaryOf(answeredAdmin({ client: acme }), [
+      { kind: "lead", count: 2 },
+    ]);
+    const { container } = await openAdmin("/platform/releases", {
+      fetchClientGrid: [acme],
+      fetchClientSummaries: [
+        summary.state === "answered"
+          ? { ...summary, summary: { ...summary.summary, unnamedNeeds: 3 } }
+          : summary,
+      ],
+      fetchReleases: {
+        releases: [],
+        older: null,
+        channelsOn: {},
+        failures: [],
+      },
+    });
+    const count =
+      sidebarEntry(container, acme.name)?.textContent?.includes(
+        "5 things need Grasp"
+      ) ?? false;
+    const inbox = [
+      ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
+    ].find((tab) => tab.textContent?.includes("Inbox"));
+    await act(() => {
+      inbox?.click();
+    });
+    await settle();
+    const rows = [
+      ...container.querySelectorAll(
+        '[data-slot="sidebar"] a[href^="/organizations/acme"]'
+      ),
+    ]
+      .map((link) => link.textContent?.trim())
+      // Its own row, on Home's list, apart: its Inbox lines alone.
+      .filter((text) => !text?.startsWith(acme.name));
+
+    expect({ count, rows }).toStrictEqual({
+      count: true,
+      rows: [
+        expect.stringContaining("Lead interviews due"),
+        expect.stringContaining("Admin update needed"),
+      ],
+    });
+  });
+
+  it("asks for the update of a core without the summary, after its failed deploy, and for nothing else of it", async () => {
+    const ready = row("ready", {
+      status: "active",
+      rollout: {
+        failed: { releaseId: "26.12.4", error: "probe_unanswered" },
+        retried: null,
+        behind: 0,
+        channelStopped: null,
+      },
+    });
     const { container } = await openAdmin("/platform/releases", {
       fetchClientGrid: [ready],
       fetchClientSummaries: [{ client: ready, state: "older" }],
@@ -239,7 +295,7 @@ describe("the admin's frame", () => {
     });
     const counted =
       sidebarEntry(container, ready.name)?.textContent?.includes(
-        "thing needs Grasp"
+        "2 things need Grasp"
       ) ?? false;
     const inbox = [
       ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
@@ -257,6 +313,10 @@ describe("the admin's frame", () => {
     expect({ counted, lines }).toStrictEqual({
       counted: true,
       lines: [
+        [
+          expect.stringContaining("Deploy failed"),
+          "/organizations/ready/setup",
+        ],
         [
           expect.stringContaining("Update required"),
           "/organizations/ready/setup",

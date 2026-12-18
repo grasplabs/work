@@ -147,7 +147,11 @@ import { DeployError, errorCode, startupRefusal } from "../deploy/errors.ts";
 import { databaseMigrations, migrateDatabases } from "../deploy/migrations.ts";
 import { modelsBucketOf, syncModelFiles } from "../deploy/model-files.ts";
 import type { ModelFilesSynced } from "../deploy/model-files.ts";
-import { importedManifest } from "../deploy/release.ts";
+import {
+  deployableManifest,
+  importedManifest,
+  isRetiredFormat,
+} from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import {
   assetsReady,
@@ -650,6 +654,30 @@ const requireConfigShape = (
 };
 
 /**
+ * Release `releaseId`'s manifest, as an operation may go to it: imported
+ * (`release_not_imported`), in a format this deployer reads
+ * (`release_format_retired`, `storedManifest`), held to the hash its
+ * import recorded (`release_blob_mismatch`), and its core reading the
+ * config it would be sent (`requireConfigShape`). What every start
+ * checks before it records anything, and every phase again.
+ */
+const targetManifest = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  releaseId: string
+): Promise<ReleaseManifest> => {
+  const manifest = await importedManifest(db, store, releaseId);
+  if (manifest === null) {
+    throw new ProvisionOperationError(
+      "release_not_imported",
+      `Release ${releaseId} isn't imported`
+    );
+  }
+  requireConfigShape(manifest, releaseId);
+  return manifest;
+};
+
+/**
  * Throws unless the client of `operation` may go to `target` (a rollback
  * when `rollback`): both imported, and the move allowed (`canMove`):
  * `target` with every Durable Object migration a script ran, every
@@ -674,24 +702,21 @@ const assertCanGo = async (
   const running = operation.releaseId;
   const progress = progressSchema.parse(JSON.parse(operation.progress ?? "{}"));
   const migratedBy = progress.databasesAt;
-  const [from, to, other] = await Promise.all([
+  // Settings applied again, a retry, a rollback or a pin onto a release
+  // whose core can't parse the config it would be sent: refused before
+  // anything is uploaded.
+  const to = await targetManifest(db, store, target);
+  // What runs, and what its databases may be at, read as strictly: one of
+  // a format this deployer no longer reads (`release_format_retired`) or
+  // changed since its import is refused, never read as having nothing
+  // that holds the move back.
+  const [from, other] = await Promise.all([
     importedManifest(db, store, running),
-    importedManifest(db, store, target),
     migratedBy === undefined || migratedBy === running
       ? null
       : importedManifest(db, store, migratedBy),
   ]);
   const databasesAt = migratedBy === running ? from : other;
-  if (to === null) {
-    throw new ProvisionOperationError(
-      "release_not_imported",
-      `Release ${target} isn't imported`
-    );
-  }
-  // Settings applied again, a retry, a rollback or a pin onto a release
-  // whose core can't parse the config it would be sent: refused before
-  // anything is uploaded.
-  requireConfigShape(to, target);
   // Without what runs, what the target would go back past is unknown.
   if (from === null) {
     throw new ProvisionOperationError(
@@ -771,15 +796,59 @@ export const assertReleaseCanGo = async (
 };
 
 /**
+ * Whether `operation` is a first setup that failed having sent nothing
+ * any client's Worker, database or address could have taken: at its first
+ * change, failed, with no call to one of its Workers ever marked
+ * (`sending`, written before every upload and every removal of a secret
+ * is sent: `sendHolding`) and no progress ever recorded (`progress`,
+ * which the migrate step writes before it sends a migration:
+ * `databasesAt`). Neither is ever cleared back to none, and a switch
+ * keeps both, so this holds for every release it was on. Its route is
+ * published only after its core's upload, so nothing of it was live.
+ * What its release says can then hold no move back.
+ */
+const untouchedFirstSetup = (operation: Operation): boolean =>
+  operation.change === 1 &&
+  operation.status === "failed" &&
+  operation.progress === null &&
+  operation.sending === null;
+
+/**
+ * Whether release `releaseId`'s manifest is of a retired format
+ * (`release_format_retired`); one changed since its import is refused
+ * (`release_blob_mismatch`), and one not imported isn't.
+ */
+const isRetired = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  releaseId: string
+): Promise<boolean> => {
+  try {
+    await importedManifest(db, store, releaseId);
+    return false;
+  } catch (error) {
+    if (isRetiredFormat(error)) {
+      return true;
+    }
+    throw error;
+  }
+};
+
+/**
  * Switches client `held.clientId`'s provisioning `operation` to release
  * `releaseId`, newer or older, as `actor`, audited
  * (`provision.switch_release`): only while the client is still being
  * provisioned and its operation isn't done, so nothing of it is live, and
  * only to a release that has every Durable Object migration its scripts
  * ran (`assertCanGo`, the rule a rollback goes by), so a channel set back
- * mid-setup is followed. Its next run starts again from its first step on
- * the new release: every step finds what an earlier one did. A client
- * that's live is refused (`operation_release_changed`).
+ * mid-setup is followed. A first setup that failed untouched
+ * (`untouchedFirstSetup`) on a release of a retired format
+ * (`release_format_retired`) is checked against its target alone
+ * (`targetManifest`): nothing of that release reached the client, so it
+ * doesn't keep it from a current one. That it is still untouched is part
+ * of the switch's own statement. Its next run starts again from its first
+ * step on the new release: every step finds what an earlier one did. A
+ * client that's live is refused (`operation_release_changed`).
  */
 const switchProvisionRelease = async (
   db: AdminDatabase,
@@ -802,7 +871,14 @@ const switchProvisionRelease = async (
   if (client?.status !== "provisioning" || operation.status === "done") {
     throw changed;
   }
-  await assertCanGo(db, store, operation, releaseId, false);
+  // Checked against its target alone only when nothing of it was sent and
+  // what it's on can't be read for its age: otherwise as every move.
+  const untouched =
+    untouchedFirstSetup(operation) &&
+    (await isRetired(db, store, operation.releaseId));
+  await (untouched
+    ? targetManifest(db, store, releaseId)
+    : assertCanGo(db, store, operation, releaseId, false));
   await actIfChanged(
     db,
     actor,
@@ -824,6 +900,14 @@ const switchProvisionRelease = async (
         and(
           eq(clientProvisions.id, operation.id),
           eq(clientProvisions.releaseId, operation.releaseId),
+          untouched
+            ? and(
+                eq(clientProvisions.change, 1),
+                eq(clientProvisions.status, "failed"),
+                isNull(clientProvisions.progress),
+                isNull(clientProvisions.sending)
+              )
+            : undefined,
           stillHolds(held)
         )
       ),
@@ -1141,7 +1225,10 @@ const resumedBy = async (
 /**
  * Records the operation that provisions client `held.clientId` with
  * release `releaseId`, as `actor`, and returns its id: the one it has
- * already when it has one, so starting again resumes it (spec 40.1). One
+ * already when it has one, so starting again resumes it (spec 40.1).
+ * Only to a release an operation may go to (`targetManifest`), checked
+ * before anything is recorded: a refusal leaves no operation on a
+ * release no run could start, nor its last one resumed onto it. One
  * of another release is switched to `releaseId` while nothing of the
  * client is live (`switchProvisionRelease`), so a client started on a
  * release that can't finish takes a fixed one, and one whose channel was
@@ -1159,6 +1246,7 @@ export const startClientProvision = async (
   releaseId: string
 ): Promise<string> => {
   const { clientId } = held;
+  await targetManifest(db, store, releaseId);
   const now = new Date();
   const id = crypto.randomUUID();
   await actIfChanged(
@@ -1912,16 +2000,9 @@ const load = async (
       `${held.clientId} is offboarded`
     );
   }
-  const manifest = await importedManifest(db, store, operation.releaseId);
-  if (manifest === null) {
-    throw new ProvisionOperationError(
-      "release_not_imported",
-      `Release ${operation.releaseId} isn't imported`
-    );
-  }
   // Every phase of every operation, however it started (a client's first
   // provisioning too): never a config its core can't parse.
-  requireConfigShape(manifest, operation.releaseId);
+  const manifest = await targetManifest(db, store, operation.releaseId);
   const placement = await placementOf(db, held.clientId);
   if (placement === undefined) {
     throw new InventoryError("not_placed", `${held.clientId} isn't placed`);
@@ -2249,10 +2330,11 @@ const syncClientModelFiles = async (
       `${held.clientId} has no ${bucketName} in its inventory`
     );
   }
+  // One of a retired format keeps nothing: nothing rolls back to it.
   const previous =
     operation.previousReleaseId === null
       ? null
-      : await importedManifest(
+      : await deployableManifest(
           context.db,
           context.store,
           operation.previousReleaseId

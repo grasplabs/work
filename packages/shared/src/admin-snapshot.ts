@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import { METER_PURPOSES } from "./admin/org-record.ts";
-import { aiProviderIdSchema, aiSourceSchema } from "./ai-providers.ts";
 import { identifierMaxLength } from "./identifier.ts";
 import {
   interviewFeedbackLimit,
@@ -45,6 +44,13 @@ import { roleSchema } from "./roles.ts";
 // doesn't name: core answers with what this schema keeps of what it
 // built, so nothing it doesn't name ever leaves core. Every field it
 // names is the current release's: an answer without one is refused.
+//
+// A newer core still reads here, as the admin and the cores deploy on
+// their own (production's admin through Deploy platform, its cores'
+// releases through Promote release): a field it adds is dropped, and a
+// value of its own in a set that grows (a purpose AI use is counted
+// under, a provider's id) reads as what it is, never as a known one, and
+// is shown as one the admin doesn't know.
 
 /** Where the admin asks core for the snapshot. Behind the router-secret check. */
 export const adminSnapshotPath = "/platform/admin";
@@ -148,14 +154,43 @@ const meteredSchema = z.object({
   seconds: z.number().min(0),
 });
 
-/** One day's AI use, by purpose then model: the prototype's `MeterDay`. */
-export const adminUsageDaySchema = z.object({
-  day: z.iso.date(),
-  use: z.partialRecord(
-    z.enum(METER_PURPOSES),
-    z.record(z.string(), meteredSchema)
-  ),
-});
+/** Whether `purpose` is one this admin counts AI use under. */
+const isMeterPurpose = (
+  purpose: string
+): purpose is (typeof METER_PURPOSES)[number] =>
+  METER_PURPOSES.some((known) => known === purpose);
+
+/**
+ * One day's AI use, by purpose then model: the prototype's `MeterDay`.
+ * Use under a purpose this admin doesn't know, from a newer core, is
+ * read as strictly, then kept out of `use` and named in `leftOut`, so
+ * whatever adds up `use` says it leaves that out, never that it's all.
+ */
+export const adminUsageDaySchema = z
+  .object({
+    day: z.iso.date(),
+    use: z.record(
+      z.string().min(1).max(64),
+      z.record(z.string(), meteredSchema)
+    ),
+  })
+  .transform(({ day, use }) => {
+    const known: Partial<
+      Record<
+        (typeof METER_PURPOSES)[number],
+        Record<string, z.output<typeof meteredSchema>>
+      >
+    > = {};
+    const leftOut: string[] = [];
+    for (const [purpose, models] of Object.entries(use)) {
+      if (isMeterPurpose(purpose)) {
+        known[purpose] = models;
+      } else {
+        leftOut.push(purpose);
+      }
+    }
+    return { day, use: known, ...(leftOut.length === 0 ? {} : { leftOut }) };
+  });
 
 // The roster, plan and agreements as the answer has them: their fields as
 // onboarding.ts has them, but in objects that drop a key they don't know
@@ -320,8 +355,11 @@ export const adminGraspAiModelSchema = z.object({
   model: z.string(),
   /** Its name for people, as the catalog has it. */
   name: z.string(),
-  /** Its provider, by id. */
-  provider: aiProviderIdSchema,
+  /**
+   * Its provider, by id: one this admin doesn't know, which a newer core
+   * offers, reads as its id (apps/admin's grasp-ai.tsx `providerName`).
+   */
+  provider: z.string().min(1).max(64),
   /** List prices, in US dollars per million tokens read and written. */
   inputUsd: z.number().min(0),
   outputUsd: z.number().min(0),
@@ -334,8 +372,12 @@ export type AdminGraspAiModel = z.output<typeof adminGraspAiModelSchema>;
 
 /** Grasp's AI for the company, as staff set it and as it runs now. */
 export const adminGraspAiSchema = z.object({
-  /** Whose key the company's AI runs on, as its admins chose: `grasp` while it runs on Grasp's AI. */
-  source: aiSourceSchema,
+  /**
+   * Whose key the company's AI runs on, as its admins chose: `grasp` while
+   * it runs on Grasp's AI. Only `grasp` means anything here, so one this
+   * admin doesn't know, from a newer core, reads as another's key.
+   */
+  source: z.string().min(1).max(64),
   /** The model staff chose; null while nobody did. */
   chosen: z.string().nullable(),
   /**

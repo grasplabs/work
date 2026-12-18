@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { Channel } from "./channel-ids.ts";
 import type {
   InventoryErrorCode,
+  ManifestRefusal,
   ProvisionOperationErrorCode,
 } from "./stop-codes.ts";
 
@@ -154,6 +155,7 @@ export type PlaceRefusal =
   | PlacementErrorCode
   | InventoryErrorCode
   | ProvisionOperationErrorCode
+  | ManifestRefusal
   | Extract<ProvisionErrorCode, "already_running" | "not_provisioning">;
 
 /** Where one line stands. */

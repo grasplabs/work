@@ -546,7 +546,7 @@ describe("a client's deploy", () => {
         fine: on(ready),
         older: on(before),
         read: {
-          code: "release_blob_mismatch",
+          code: "release_format_retired",
           message: `${manifestKey(formerly)} (manifest) is of a format this deployer no longer reads: an older release's, refused`,
         },
       });

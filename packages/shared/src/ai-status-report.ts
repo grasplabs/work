@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { aiProviderIdSchema, providerTroubles } from "./ai-providers.ts";
+import { providerTroubles } from "./ai-providers.ts";
 import { platformAiFeatures } from "./platform-ai.ts";
 
 // What the admin reads of a client's AI (core's ai-status-report.ts), for
@@ -35,7 +35,12 @@ const at = z.int().min(0).nullable();
 
 /** How one provider's calls last fared, by whose key. */
 export const aiProviderStatusSchema = z.strictObject({
-  provider: aiProviderIdSchema,
+  /**
+   * Its id. One this admin doesn't know, from a newer core (the admin and
+   * the cores deploy on their own), reads as its id, never as a known one
+   * or left out: the first is the organization's default.
+   */
+  provider: z.string().min(1).max(64),
   /**
    * Whose key: the organization's own, which its admins connected, or
    * Grasp's, for its platform features (transcription, speech).

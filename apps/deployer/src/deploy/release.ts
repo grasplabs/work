@@ -77,10 +77,12 @@ export const heldManifest = async (
 
 /**
  * Release `release.id`'s manifest from `store`, held to the hash its
- * import recorded: one that's gone, larger than any manifest imports,
- * changed since, or of a format this deployer no longer reads is refused
- * (`release_blob_mismatch`), as a changed blob is, its body never read
- * past that size.
+ * import recorded: one that's gone, larger than any manifest imports or
+ * changed since is refused (`release_blob_mismatch`), as a changed blob
+ * is, its body never read past that size; one that is what was imported
+ * but of a format this deployer no longer reads, apart
+ * (`release_format_retired`): nothing about it is wrong but its age, and
+ * staff are told to choose a current release, not to import it again.
  */
 export const storedManifest = async (
   store: ManifestStore,
@@ -103,13 +105,17 @@ export const storedManifest = async (
     throw mismatch(file, "doesn't match its hash");
   }
   if (manifest === "unread") {
-    throw mismatch(
-      file,
-      "is of a format this deployer no longer reads: an older release's, refused"
+    throw new DeployError(
+      "release_format_retired",
+      `${file.r2Key} (${file.name}) is of a format this deployer no longer reads: an older release's, refused`
     );
   }
   return manifest;
 };
+
+/** Whether `error` is a manifest refused for its retired format (`storedManifest`). */
+export const isRetiredFormat = (error: unknown): boolean =>
+  error instanceof DeployError && error.code === "release_format_retired";
 
 /** Whether release `id` is imported: its record alone, no manifest read. */
 export const isImported = async (
@@ -136,6 +142,28 @@ export const importedManifest = async (
   return row === undefined
     ? null
     : await storedManifest(store, { id, manifestSha256: row.manifestSha256 });
+};
+
+/**
+ * Release `id`'s manifest, as imported, where only what a release still
+ * deployable says matters: null when it isn't imported, or is of a
+ * retired format (`release_format_retired`), which nothing deploys or
+ * rolls back to. A changed one is still refused. Never for what a move
+ * is checked against (src/hosting/operation.ts `assertCanGo`).
+ */
+export const deployableManifest = async (
+  db: AdminDatabase,
+  store: ManifestStore,
+  id: string
+): Promise<ReleaseManifest | null> => {
+  try {
+    return await importedManifest(db, store, id);
+  } catch (error) {
+    if (isRetiredFormat(error)) {
+      return null;
+    }
+    throw error;
+  }
 };
 
 /**

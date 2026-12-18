@@ -33,6 +33,7 @@ import {
   context,
   importRelease,
   setUp,
+  setUpClaimed,
   operationOf,
   failing,
   appliedMigrations,
@@ -295,23 +296,32 @@ describe("provisioning a placed client", () => {
     });
   });
 
-  it("provisions nothing of a client on a release whose core reads an older config than the admin sends, stopping at its first phase", async () => {
+  it("starts no first setup of a client on a release whose core reads an older config than the admin sends, recording nothing, and starts one at its shape", async () => {
     const older = await importRelease({
       notes: "feat(core): an older shape",
       coreConfigShape: coreConfigShape - 1,
     });
-    const { account, clientId, held } = await setUp(older);
+    const current = await importRelease({ notes: "feat(core): current" });
+    const { account, clientId, held } = await setUpClaimed();
 
-    const code = await codeOf(runClientProvision(context, held));
+    const code = await codeOf(
+      startClientProvision(db, env.RELEASES, staff, held, older.releaseId)
+    );
+    const recorded = await operationOf(clientId);
+    const control = await codeOf(
+      startClientProvision(db, env.RELEASES, staff, held, current.releaseId)
+    );
 
     expect({
       code,
+      recorded,
       uploaded: account.scriptUploads.length,
-      operation: await operationOf(clientId),
-    }).toMatchObject({
+      control,
+    }).toStrictEqual({
       code: "release_older_than_config",
+      recorded: undefined,
       uploaded: 0,
-      operation: { releaseId: older.releaseId, status: "failed" },
+      control: "started",
     });
   });
 

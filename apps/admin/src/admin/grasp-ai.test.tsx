@@ -293,6 +293,36 @@ describe("an organization's Grasp's AI", () => {
     });
   });
 
+  it("says its figures leave out the use a newer Grasp counts under purposes this admin doesn't know, naming them", async () => {
+    const took = { calls: 1, tokensIn: 10, kept: 0, tokensOut: 5, seconds: 0 };
+    await openAdmin("/organizations/acme/ai-use", {
+      fetchClientGrid: [acme],
+      fetchClientAdmin: () =>
+        answeredAdmin({
+          client: acme,
+          snapshot: {
+            ...readySnapshot("Acme"),
+            graspAi: graspAiOf(),
+            usage: [
+              {
+                day: "2026-12-01",
+                use: { reading: { [sonnet.model]: took } },
+                leftOut: ["dreams"],
+              },
+            ],
+          },
+        }),
+      ...sectionReads,
+    });
+    await until(() => modelChoice() !== null);
+
+    expect({
+      said: says(
+        "This organization’s release counts AI use for purposes this admin doesn’t know yet (dreams), so the figures below leave that use out. Deploy the current admin to see it."
+      ),
+    }).toStrictEqual({ said: true });
+  });
+
   it("shows this month's use against its limit, and says when it is near it and when its calls are refused", async () => {
     const underway = {
       ...(await usedAt(42)),

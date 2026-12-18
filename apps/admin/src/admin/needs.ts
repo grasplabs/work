@@ -6,7 +6,13 @@ import { needWhere } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
 import { billingNeeds, rolloutNeedLine, rolloutNeeds } from "./views.ts";
 import type { Organization } from "./views.ts";
-import { needKindLines, needLine, olderLine, plural } from "./words.ts";
+import {
+  needKindLines,
+  needLine,
+  olderLine,
+  plural,
+  unnamedNeedsLine,
+} from "./words.ts";
 
 /**
  * Something that needs Grasp at one organization, how many of it there
@@ -72,13 +78,19 @@ export const needsOf = ({ admin, view }: Organization): OrgNeed[] => [
  * What needs Grasp at one organization as its summary says it, the most
  * pressing first: what its own platform needs, then what its summary and
  * its billing say, a line for each kind with how many of it, naming
- * nothing (`needKindLines`); for a core without the summary, its update
- * alone. The sidebar's counts and its Inbox list it.
+ * nothing (`needKindLines`); for a core without a summary this admin
+ * reads, what its platform needs and its update. The sidebar's counts and
+ * its Inbox list it.
  */
 export const summaryNeedsOf = (entry: ClientSummary): OrgNeed[] => {
-  // A core without the summary: its update, settled from its Setup.
+  // The deployer's, whatever its core answers: a failed deploy or a
+  // stopped rollout is never hidden behind a core that can't say more.
+  const rollout = rolloutOf(entry.client);
+  // A core without a summary this admin reads: its update too, settled
+  // from its Setup.
   if (entry.state === "older") {
     return [
+      ...rollout,
       {
         text: olderLine,
         sidebar: "Update required",
@@ -88,7 +100,6 @@ export const summaryNeedsOf = (entry: ClientSummary): OrgNeed[] => {
       },
     ];
   }
-  const rollout = rolloutOf(entry.client);
   if (entry.state !== "answered") {
     return rollout;
   }
@@ -96,6 +107,7 @@ export const summaryNeedsOf = (entry: ClientSummary): OrgNeed[] => {
     ...entry.summary.needs,
     ...billingNeeds(entry.billing).map(({ kind }) => ({ kind, count: 1 })),
   ];
+  const { unnamedNeeds } = entry.summary;
   return [
     ...rollout,
     ...kinds
@@ -108,6 +120,19 @@ export const summaryNeedsOf = (entry: ClientSummary): OrgNeed[] => {
         count,
         ...needWhere({ kind }),
       })),
+    // Of kinds a newer core names and this admin doesn't: counted, so
+    // the totals stay true, and settled by deploying the admin.
+    ...(unnamedNeeds === undefined
+      ? []
+      : [
+          {
+            text: unnamedNeedsLine,
+            sidebar: "Admin update needed",
+            count: unnamedNeeds,
+            section: "overview" as const,
+            search: undefined,
+          },
+        ]),
   ];
 };
 

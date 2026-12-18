@@ -15,7 +15,9 @@
  * from when its own read starts, as the snapshots are read, so one slow or
  * failing core never holds up the others. One whose core doesn't answer is
  * unreachable; one not deployed yet, not deployed; one whose core has no
- * summary (it answers 404), older: it needs a current release. An answer is kept a
+ * summary (it answers 404), or answers one in a shape this admin doesn't
+ * read (a release from before a field it requires), older: it needs a
+ * current release. An answer is kept a
  * minute in the Worker's cache, as the grid keeps its live answers: the
  * frame reads it on every load, for every staff member, and its weekly
  * count of active people reads weeks of the company's audit log. Counts
@@ -59,8 +61,10 @@ export type ClientSummary =
   | {
       client: GridRow;
       /**
-       * Its core has no summary (it answers 404): a release older than
-       * this admin reads, which needs a current one deployed.
+       * Its core has no summary (it answers 404), or answers one this
+       * admin doesn't read: a release older than this admin reads, which
+       * needs a current one deployed. A newer core's additions read
+       * (`adminSummarySchema`), so this is never a newer core's.
        */
       state: "older" | "not_deployed" | "unreachable";
     };
@@ -185,8 +189,9 @@ const keep = async (
  * Client `row`'s summary, asked of its core within `timeoutMs` from when
  * this is called, signed for the summary's purpose alone, never following
  * a redirect (it would take the signed body elsewhere); `older` when its
- * core answers 404, a release without the summary; null when it can't
- * be asked or doesn't answer with one. Never throws.
+ * core answers 404, a release without the summary, or a summary this
+ * admin doesn't read; null when it can't be asked or doesn't answer.
+ * Never throws.
  */
 const askedSummary = async (
   coreOf: AdminCaller | null,
@@ -230,7 +235,13 @@ const askedSummary = async (
             : null;
         }
         const parsed = adminSummarySchema.safeParse(await response.json());
-        return parsed.success ? parsed.data : null;
+        if (parsed.success) {
+          return parsed.data;
+        }
+        // Signed for and answered by core, in a shape this admin doesn't
+        // read: shown as needing a current release, never as unreachable.
+        log.warn("admin.summary_unread_shape", { clientId: row.id });
+        return answeredByCore(response) ? "older" : null;
       } catch (error) {
         log.warn("admin.summary_unread", {
           clientId: row.id,

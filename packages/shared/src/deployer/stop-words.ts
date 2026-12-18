@@ -7,6 +7,7 @@
 import type {
   DeployErrorCode,
   InventoryErrorCode,
+  ManifestRefusal,
   ProvisionOperationErrorCode,
   RunStopCode,
 } from "./stop-codes.ts";
@@ -142,10 +143,17 @@ const startWords: Readonly<Record<RunStopCode, string>> = {
   not_active: "The organization isn't active any more, so nothing was changed.",
 };
 
-/** Why a deploy stopped, for the deploy's codes the operation's words don't name. */
-const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
+/** Why a release's manifest wasn't read, as a run stops with it and as staff are refused with it. */
+export const manifestWords: Readonly<Record<ManifestRefusal, string>> = {
   release_blob_mismatch:
     "A file of the release in R2 is missing, or isn't what its manifest says: build and import the release again.",
+  release_format_retired:
+    "A release this needs was built in a format this deployer no longer reads, so nothing can be deployed onto it or checked against it. Choose a current release. If the organization already runs that release, it stays as it is: an engineer has to move it.",
+};
+
+/** Why a deploy stopped, for the deploy's codes the operation's words don't name. */
+const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
+  ...manifestWords,
   migration_lists_differ:
     "Two of the release's Workers give one database different migrations: release a fix.",
   database_outside_eu:

@@ -9,6 +9,8 @@ import type { ActAnswers, ActCommand } from "@grasp-os/shared/deployer";
 import type { PlaceResult } from "@grasp-os/shared/deployer/hosting";
 import type { SettingsChange } from "@grasp-os/shared/deployer/organizations";
 import type { RolloutChange } from "@grasp-os/shared/deployer/rollout";
+import { manifestRefusalCodes } from "@grasp-os/shared/deployer/stop-codes";
+import type { ManifestRefusal } from "@grasp-os/shared/deployer/stop-codes";
 import { log } from "@grasp-os/shared/log";
 
 import { sendTestAlert, switchAlertChannel } from "./alerts/channels.ts";
@@ -22,7 +24,7 @@ import {
   SettingsError,
 } from "./clients/settings.ts";
 import { adminDatabase } from "./db/act.ts";
-import { errorCode } from "./deploy/errors.ts";
+import { DeployError, errorCode } from "./deploy/errors.ts";
 import { rotateClientSecrets } from "./deploy/rotation.ts";
 import { DiscardError, discardClient } from "./hosting/discard.ts";
 import { InventoryError } from "./hosting/inventory.ts";
@@ -53,11 +55,25 @@ import {
 import { RolloutError } from "./rollout/errors.ts";
 import { runRolloutPass } from "./rollout/scheduler.ts";
 
+/**
+ * The code of `error` when it's a release's manifest refused where staff
+ * act (`ManifestRefusal`: changed since its import, or of a retired
+ * format); undefined for any other.
+ */
+const manifestRefusalOf = (error: unknown): ManifestRefusal | undefined =>
+  error instanceof DeployError
+    ? manifestRefusalCodes.find((code) => code === error.code)
+    : undefined;
+
 /** Starts an attempt with `start`, a refusal answered as its code. */
 const attempt = async (start: () => Promise<string>): Promise<PlaceResult> => {
   try {
     return { runId: await start(), refused: null };
   } catch (error) {
+    const manifest = manifestRefusalOf(error);
+    if (manifest !== undefined) {
+      return { runId: null, refused: manifest };
+    }
     if (
       error instanceof InventoryError ||
       error instanceof PlacementError ||
@@ -82,6 +98,10 @@ const settingsChange = async (
   try {
     return { changed: await task(), refused: null };
   } catch (error) {
+    const manifest = manifestRefusalOf(error);
+    if (manifest !== undefined) {
+      return { changed: null, refused: manifest };
+    }
     if (error instanceof SettingsError) {
       return { changed: null, refused: error.code };
     }
@@ -102,6 +122,10 @@ const rolloutChange = async (
   try {
     await task();
   } catch (error) {
+    const manifest = manifestRefusalOf(error);
+    if (manifest !== undefined) {
+      return { done: false, refused: manifest };
+    }
     if (error instanceof RolloutError) {
       return { done: false, refused: error.code };
     }
