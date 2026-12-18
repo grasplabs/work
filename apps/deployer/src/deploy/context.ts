@@ -17,6 +17,7 @@ import {
   MissingStoreSecretError,
   storeSecret,
 } from "@grasp-os/shared/deployer/secrets-store";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   clientDomain as stageDomain,
   clientsNamespace,
@@ -79,13 +80,14 @@ const logoDevSecret = "LOGO_DEV_SECRET_KEY";
 /** The secrets every client shares, as their bindings are named. */
 type SharedSecret =
   | "APP_OAUTH_CLIENTS"
+  | "LINKUP_API_KEY"
   | typeof logoDevSecret
   | OnboardingAppSecret
   | PlatformKeySecret;
 
 /**
  * Which Worker gets which shared secret: connect connects people's
- * accounts and reaches logo.dev; core gets none. It signs people in
+ * accounts and reaches logo.dev and Linkup; core gets none. It signs people in
  * through the router's sign-in broker, which alone holds Grasp's Entra
  * and Google apps' secrets (apps/router's sign-in-broker.ts): a core that
  * still holds them from a release before loses them on its next deploy,
@@ -112,6 +114,7 @@ type SharedSecret =
 const sharedSecrets: Readonly<Record<string, readonly SharedSecret[]>> = {
   connect: [
     "APP_OAUTH_CLIENTS",
+    "LINKUP_API_KEY",
     logoDevSecret,
     ...onboardingAppSecrets,
     ...platformKeySecrets,
@@ -157,7 +160,7 @@ const notInStore = /not found/iu;
  */
 const optionalStoreSecret = async (
   env: Env,
-  name: SharedSecret
+  name: SharedSecret | "LINKUP_EU_ZDR_APPROVED_KEY_SHA256"
 ): Promise<string | undefined> => {
   const binding: SecretsStoreSecret | undefined = env[name];
   if (binding === undefined) {
@@ -177,7 +180,7 @@ const optionalStoreSecret = async (
 /**
  * A shared secret's value, or its stand-in while the store has none:
  * undefined for Grasp's AI provider keys, the onboarding's apps and
- * logo.dev's key, which connect then goes without; a platform feature
+ * the logo.dev and Linkup keys, which connect then goes without; a platform feature
  * whose provider has no key says it isn't configured yet, never served by
  * another provider. A deploy never waits on one; Platform's Readiness names
  * a key the features staff chose still lack (src/deploy/readiness.ts).
@@ -215,7 +218,14 @@ const sharedValues = async (env: Env): Promise<DeploySecrets["shared"]> => {
 /** Every secret a deploy gives the Workers, read from Secrets Store. */
 export const deploySecrets = async (env: Env): Promise<DeploySecrets> => {
   const shared = await sharedValues(env);
+  const linkupKey = shared.connect?.LINKUP_API_KEY;
   return {
+    // The store updates each binding separately. A new key must never
+    // inherit an earlier account's approval during a partial rotation.
+    linkupEuZdrApproved:
+      linkupKey !== undefined &&
+      (await optionalStoreSecret(env, "LINKUP_EU_ZDR_APPROVED_KEY_SHA256")) ===
+        (await sha256Hex(linkupKey)),
     routerKey: await storeSecret(env, "ROUTER_KEY"),
     clientKey: await storeSecret(env, "CLIENT_KEY"),
     adminKey: await storeSecret(env, "ADMIN_KEY"),

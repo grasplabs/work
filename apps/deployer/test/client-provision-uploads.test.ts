@@ -1,3 +1,4 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { clientsNamespace, platformWorkerName } from "@grasp-os/shared/names";
 import type { Stage } from "@grasp-os/shared/names";
 import {
@@ -16,6 +17,7 @@ import {
   clientResources,
   clients,
 } from "../src/db/schema.ts";
+import { deploySecrets } from "../src/deploy/context.ts";
 import { rotationWindowMs } from "../src/deploy/secrets.ts";
 import {
   allocateClientResources,
@@ -26,6 +28,7 @@ import {
   runClientProvision,
   startClientRelease,
 } from "../src/hosting/operation.ts";
+import { secretsBehindOf } from "../src/rollout/shared-secrets.ts";
 import { takeAttempt } from "../src/runners.ts";
 import type { HeldClient } from "../src/runners.ts";
 import {
@@ -65,7 +68,7 @@ import { mockCloudflareApi } from "./cloudflare-api-mock.ts";
 import { scriptStartupTimeMs } from "./cloudflare-api-workers.ts";
 import { clientScripts } from "./grasp-account.ts";
 import { db, staff } from "./hosting.ts";
-import { useStoreSecrets } from "./secrets-store.ts";
+import { setStoreSecret, useStoreSecrets } from "./secrets-store.ts";
 
 // Here: namespaces and Workers for Platforms, uploads that lag or never
 // answer, and the secrets each upload gives; the rest in the other
@@ -104,6 +107,93 @@ const observabilityOf = async (
 
 describe("provisioning a placed client", () => {
   useStoreSecrets({ deployer: token });
+
+  it.each([
+    { jurisdiction: "eu", policy: "eu-zdr-approved" },
+    { jurisdiction: "none", policy: "standard" },
+  ] as const)(
+    "rolls Linkup out to $jurisdiction Connect with its own processing policy and daily budget",
+    async ({ jurisdiction, policy }) => {
+      const { account, clientId, held } = await setUp(
+        await importRealRelease()
+      );
+      await db
+        .update(clients)
+        .set({ jurisdiction })
+        .where(eq(clients.id, clientId));
+      const deploy = async (run: HeldClient) => {
+        await runClientProvision(
+          { ...context, secrets: await deploySecrets(env) },
+          run
+        );
+        await expect(secretsBehindOf(env, db, clientId)).resolves.toBeFalsy();
+      };
+      const roll = async () => {
+        await expect(secretsBehindOf(env, db, clientId)).resolves.toBeTruthy();
+        const run = await attempt(clientId);
+        await startClientRelease(db, env.RELEASES, staff, run, {
+          again: true,
+          what: "secrets",
+        });
+        await deploy(run);
+      };
+      await deploy(held);
+      const { connect, core } = await scriptsOf(clientId);
+      const search = (script: string) => {
+        const bindings = liveBindings(account, script);
+        return {
+          key: clientScripts(account)
+            .get(script)
+            ?.versions.at(-1)
+            ?.secrets.get("LINKUP_API_KEY"),
+          policy: bindings.LINKUP_PROCESSING_POLICY?.json,
+          budget: bindings.WEB_SEARCH_DAILY_MILLIDOLLARS?.json,
+        };
+      };
+      const off = { key: undefined, policy: undefined, budget: undefined };
+      expect(search(connect)).toStrictEqual(off);
+
+      const key = "test-search-key";
+      await setStoreSecret(env.LINKUP_API_KEY, "LINKUP_API_KEY", key);
+      await roll();
+      const enabled = { key, policy, budget: "2000" };
+      const withoutApproval =
+        jurisdiction === "none" ? enabled : { ...off, key };
+      expect(search(connect)).toStrictEqual(withoutApproval);
+
+      const approval = "LINKUP_EU_ZDR_APPROVED_KEY_SHA256";
+      await setStoreSecret(env[approval], approval, await sha256Hex(key));
+      await roll();
+      expect({ connect: search(connect), core: search(core) }).toStrictEqual({
+        connect: enabled,
+        core: off,
+      });
+
+      const replacement = "replacement-search-key";
+      await setStoreSecret(env.LINKUP_API_KEY, "LINKUP_API_KEY", replacement);
+      await roll();
+      const staleApproval = search(connect);
+
+      await setStoreSecret(
+        env[approval],
+        approval,
+        await sha256Hex(replacement)
+      );
+      await roll();
+      const approved = search(connect);
+      await setStoreSecret(env[approval], approval, "revoked");
+      await roll();
+      expect({
+        staleApproval,
+        approved,
+        revoked: search(connect),
+      }).toStrictEqual({
+        staleApproval: { ...withoutApproval, key: replacement },
+        approved: { ...enabled, key: replacement },
+        revoked: { ...withoutApproval, key: replacement },
+      });
+    }
+  );
 
   it("probes a core in the namespace the router binds through that binding, its connect through the gateway, and routes its hostname to its script", async () => {
     // Core binds its connect, as the real one does: through the gateway.
