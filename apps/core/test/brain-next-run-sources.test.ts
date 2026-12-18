@@ -34,6 +34,7 @@ import {
 import type { Producers, SourceRef } from "../src/brain-next.ts";
 import { removeLostRunSources } from "../src/brain-run-sources.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+import { setConnectionAudience } from "../src/connection-audiences.ts";
 import {
   auditOutboxRejected,
   teamMembers,
@@ -395,16 +396,20 @@ const copiesOf = async (runId: string, count: number): Promise<string[]> => {
   return ids;
 };
 
+/** A lookup of connections' owners to hold, and whether it is held. */
+interface OwnersGate {
+  armed: boolean;
+  held: boolean;
+  released: boolean;
+}
+
 /**
- * Holds the next lookup of connections' owners `personId`'s own store
- * makes once `gate.armed`, until `gate.released`: `gate.held` while it
- * waits. Only that one: the store asks connect as before after it.
+ * Core's connect, holding the next lookup of connections' owners once
+ * `gate.armed`, until `gate.released`: `gate.held` while it waits. Only
+ * that one: it asks connect as before after it.
  */
-const holdNextOwners = async (
-  personId: string,
-  gate: { armed: boolean; held: boolean; released: boolean }
-): Promise<void> => {
-  const connect = new Proxy(env.CONNECT, {
+const ownersHeld = (gate: OwnersGate): Env["CONNECT"] =>
+  new Proxy(env.CONNECT, {
     get: (target, name): unknown => {
       if (name !== "connectionOwners") {
         return Reflect.get(target, name);
@@ -422,13 +427,19 @@ const holdNextOwners = async (
       };
     },
   });
+
+/** `personId`'s own store, asking connect through `ownersHeld(gate)`. */
+const holdNextOwners = async (
+  personId: string,
+  gate: OwnersGate
+): Promise<void> => {
   await runInDurableObject(
     inJurisdiction(env, env.BRAIN_STORE).getByName(`person:${personId}`),
     (instance) => {
       Reflect.set(
         objectIn(instance),
         "personalAccess",
-        personalSourceAccess({ ...env, CONNECT: connect })
+        personalSourceAccess({ ...env, CONNECT: ownersHeld(gate) })
       );
     }
   );
@@ -1806,8 +1817,12 @@ describe("a person's run results as their own store serves them", () => {
     });
   });
 
-  it("withhold a result whose workflow was unshared while its sources were still being checked", async () => {
-    const [owner, user] = await Promise.all([builder(), builder("user")]);
+  it("withhold a result whose source was narrowed, or whose workflow was unshared, while its sources were still being checked", async () => {
+    const [owner, user, admin] = await Promise.all([
+      builder(),
+      builder("user"),
+      person("admin"),
+    ]);
     const secret = word();
     const id = await sharedWorkflow(owner, secret, user);
     const runId = await endedRun(user, id);
@@ -1823,6 +1838,16 @@ describe("a person's run results as their own store serves them", () => {
       ["mail.search"],
       "MAIL"
     );
+    const audience = async (kind: "everyone" | "nobody") => {
+      await setConnectionAudience(
+        env,
+        admin,
+        mail.id,
+        { kind },
+        { kind: kind === "everyone" ? "nobody" : "everyone" },
+        { kind }
+      );
+    };
     const read = async () =>
       await answerOf(
         async () =>
@@ -1832,14 +1857,25 @@ describe("a person's run results as their own store serves them", () => {
           })
       );
     const before = await read();
-    const gate = { armed: true, held: false, released: false };
-    await holdNextOwners(user.userId, gate);
-    // Her role is read, then the walk of the workflow's sources waits on
-    // connect: the workflow is unshared from her then.
-    const reading = read();
-    await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+    // The walk of the workflow's sources waits on connect, and the source
+    // is closed to everyone meanwhile.
+    const narrowGate = { armed: true, held: false, released: false };
+    await holdNextOwners(user.userId, narrowGate);
+    const narrowing = read();
+    await vi.waitUntil(() => narrowGate.held, { timeout: 10_000 });
+    await audience("nobody");
+    narrowGate.released = true;
+    const narrowed = await narrowing;
+    await audience("everyone");
+    const reopened = await read();
+    // Her role is read, then the walk waits on connect again: the
+    // workflow is unshared from her then.
+    const unshareGate = { armed: true, held: false, released: false };
+    await holdNextOwners(user.userId, unshareGate);
+    const unsharing = read();
+    await vi.waitUntil(() => unshareGate.held, { timeout: 10_000 });
     await unshared(owner, id, user);
-    gate.released = true;
+    unshareGate.released = true;
     const missing = await answerOf(
       async () =>
         await readSourceVersionAs(env, user.userId, {
@@ -1849,7 +1885,73 @@ describe("a person's run results as their own store serves them", () => {
     );
     expect({
       before: before.includes(secret),
-      during: await reading,
-    }).toStrictEqual({ before: true, during: missing });
+      narrowed,
+      reopened: reopened.includes(secret),
+      unshared: await unsharing,
+    }).toStrictEqual({
+      before: true,
+      narrowed: missing,
+      reopened: true,
+      unshared: missing,
+    });
+  });
+
+  it("withhold a result from its run page when the workflow was unshared and its source opened to everyone while connect was asked", async () => {
+    const [owner, user, admin] = await Promise.all([
+      builder(),
+      builder("user"),
+      person("admin"),
+    ]);
+    const secret = word();
+    const id = await sharedWorkflow(owner, secret, user);
+    const runId = await endedRun(user, id);
+    // A source nobody may read: the run page withholds what the run
+    // returned.
+    const mail = await appConnection([], mailWithSearch);
+    await storedGrant(
+      { type: "workflow", id },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    /** What the run page shows her of what the run returned. */
+    const page = async (serving: Env = env) => {
+      const run = await resourceRunFor(serving, user, id, runId);
+      return {
+        result: JSON.stringify(run.result ?? null).includes(secret),
+        withheld: run.resultWithheld ?? null,
+      };
+    };
+    const before = await page();
+    // The page reads her role, then the walk of the workflow's sources
+    // waits on connect: the workflow is unshared from her, and only then
+    // is the source opened to everyone. She never held both at once.
+    const gate = { armed: true, held: false, released: false };
+    const opening = page({ ...env, CONNECT: ownersHeld(gate) });
+    await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+    await unshared(owner, id, user);
+    await setConnectionAudience(
+      env,
+      admin,
+      mail.id,
+      { kind: "everyone" },
+      { kind: "nobody" },
+      { kind: "everyone" }
+    );
+    gate.released = true;
+    const during = await opening;
+    const after = await outcome(resourceRunFor(env, user, id, runId));
+    // Both at once, when the workflow is shared with her again.
+    await shareWorkflowResource(env, owner, id, {
+      type: "person",
+      id: user.userId,
+      role: "user",
+    });
+    expect({ before, during, after, both: await page() }).toStrictEqual({
+      before: { result: false, withheld: "refused" },
+      during: { result: false, withheld: "refused" },
+      after: "workflow.resource_unavailable",
+      both: { result: true, withheld: null },
+    });
   });
 });
