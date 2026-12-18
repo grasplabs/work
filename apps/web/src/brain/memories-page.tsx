@@ -647,8 +647,11 @@ export const MemoriesPage = ({
       />
     ) : (
       <>
-        {search === null && (chosen === "all" || chosen === "own") ? (
-          <RepeatedRequestNotice />
+        {open === undefined &&
+        typed.trim() === "" &&
+        search === null &&
+        (chosen === "all" || chosen === "own") ? (
+          <RepeatedRequestNotice key={chosen} />
         ) : null}
         <Shelf filter={filter} pill={chosen} search={search} shelf={shelf} />
         <SharedDisclosure

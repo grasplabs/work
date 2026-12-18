@@ -327,6 +327,23 @@ const openCheck = () =>
 const download = () =>
   document.querySelectorAll('button[aria-label="Download Acme"]').length;
 
+const beginOpeningChat = async () => {
+  const { api } = faked();
+  const chat = held<string>();
+  await showPage({
+    ...api,
+    repeatedRequest: async () =>
+      await Promise.resolve({
+        key: "evidence",
+        opening: "Summarize weekly orders",
+        chats: 2,
+      }),
+    exploreRequest: async () => await chat.promise,
+  });
+  await press(buttons("Open chat")[0]);
+  return chat;
+};
+
 describe(MemoriesPage, () => {
   afterEach(() => {
     closePage();
@@ -383,28 +400,32 @@ describe(MemoriesPage, () => {
     expect(pageText()).toContain("Compare this month’s orders");
   });
 
-  it("stays on the chosen shelf when a chat opens after leaving the suggestion", async () => {
-    const { api } = faked();
-    const chat = held<string>();
-    await showPage({
-      ...api,
-      repeatedRequest: async () =>
-        await Promise.resolve({
-          key: "evidence",
-          opening: "Summarize weekly orders",
-          chats: 2,
-        }),
-      exploreRequest: async () => await chat.promise,
-    });
-    await press(buttons("Open chat")[0]);
-    await press(buttons("Customers")[0]);
-    const customers = cards();
-    expect(customers).toHaveLength(2);
+  it.each(["Customers", "Only you"])(
+    "stays on %s when a previous request to open a chat returns",
+    async (shelf) => {
+      const chat = await beginOpeningChat();
+      await press(buttons(shelf)[0]);
+      const selectedCards = cards();
+      expect(selectedCards).toHaveLength(2);
+      act(() => {
+        chat.release("private-chat");
+      });
+      await settle();
+      expect(cards()).toStrictEqual(selectedCards);
+    }
+  );
+
+  it("keeps an unfinished correction when a previous request to open a chat returns", async () => {
+    const chat = await beginOpeningChat();
+    await press(link("Acme"));
+    await openLine("Acme is Churned");
+    await press(actionIn("Acme is Churned", "Correct"));
+    await typeInto(box(), "Paused for now");
     act(() => {
       chat.release("private-chat");
     });
     await settle();
-    expect(cards()).toStrictEqual(customers);
+    expect(box()?.value).toBe("Paused for now");
   });
 
   it("shows a private request as plain text and checks its key before exploring or dismissing", async () => {
