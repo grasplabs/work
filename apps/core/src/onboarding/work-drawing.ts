@@ -50,6 +50,16 @@ export interface WorkBrief {
   documents: string;
 }
 
+/**
+ * What a record kept by roster id holds for `id`: its own entry only. A
+ * roster id may be a name every object has from its prototype
+ * (`constructor`), which `record[id]` would find too.
+ */
+export const heldFor = <Value>(
+  record: Readonly<Record<string, Value>>,
+  id: string
+): Value | undefined => (Object.hasOwn(record, id) ? record[id] : undefined);
+
 const by = z.array(z.string());
 
 /**
@@ -518,7 +528,7 @@ const heardOf = (drawn: DrawnWork | null, talked: readonly string[]) => {
   const ways = new Set<boolean>();
   const added: { fresh: number; all: number }[] = [];
   for (const person of talked) {
-    const telling = drawn?.told[person];
+    const telling = drawn === null ? undefined : heldFor(drawn.told, person);
     if (telling === undefined) {
       continue;
     }
@@ -624,7 +634,9 @@ export const knownOf = (
   const own = rulesFor(rules, doers.length);
   const steps = drawn?.steps ?? [];
   const talked =
-    drawn === null ? [] : told.filter((person) => person in drawn.told);
+    drawn === null
+      ? []
+      : told.filter((person) => Object.hasOwn(drawn.told, person));
   const { described, ways, added } = heardOf(drawn, talked);
   const recent = added.slice(-own.run);
   const said = recent.reduce((sum, { all }) => sum + all, 0);

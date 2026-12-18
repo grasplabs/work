@@ -568,4 +568,6 @@ export const onboardingErrors = defineErrorFamily({
     "The team is told: what was agreed stays as it was agreed.",
   "onboarding.interviews_kept":
     "The team is told: the interviews stay part of the onboarding.",
+  "onboarding.flow_unreadable":
+    "This company's onboarding flow can't be read. Grasp's staff need to set it again.",
 });

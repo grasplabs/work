@@ -14,9 +14,8 @@ import { Route as SetupRoute } from "../routes/setup.tsx";
 import { coreStandIn, tabOn } from "../test-core.ts";
 
 // The setup's address (routes/setup.tsx), checked by the route's own
-// `beforeLoad` on a fake core that says who is signed in: a screen no flow
-// has any more goes home, never to a page of its own; anyone but an admin
-// goes home too, and nobody signed in signs in first. The page itself and
+// `beforeLoad` on a fake core that says who is signed in: anyone but an
+// admin goes home, and nobody signed in signs in first. The page itself and
 // what it reads are left out: only where the address leads is tried.
 
 /** Someone signed in, as `role`. */
@@ -83,15 +82,6 @@ const landedOn = async (
 };
 
 describe("the setup's address", () => {
-  it.each(["listening", "review", "open"])(
-    "sends an admin asking for the %s screen home",
-    async (step) => {
-      await expect(
-        landedOn(`/setup?step=${step}`, signedInAs("admin"))
-      ).resolves.toBe("/");
-    }
-  );
-
   it("keeps an admin on a screen the flow has", async () => {
     await expect(
       landedOn("/setup?step=team", signedInAs("admin"))
@@ -99,17 +89,12 @@ describe("the setup's address", () => {
   });
 
   it("sends nobody signed in to sign in first, whatever screen is asked", async () => {
-    await expect(landedOn("/setup?step=listening", null)).resolves.toBe(
-      "/sign-in"
-    );
+    await expect(landedOn("/setup?step=team", null)).resolves.toBe("/sign-in");
   });
 
-  it.each(["listening", "team"])(
-    "sends a member asking for the %s screen home",
-    async (step) => {
-      await expect(
-        landedOn(`/setup?step=${step}`, signedInAs("user"))
-      ).resolves.toBe("/");
-    }
-  );
+  it("sends a member asking for a screen home", async () => {
+    await expect(
+      landedOn("/setup?step=team", signedInAs("user"))
+    ).resolves.toBe("/");
+  });
 });

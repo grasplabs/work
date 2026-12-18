@@ -6,6 +6,7 @@ import type {
   OnboardingFlow,
   SetupStepId,
 } from "@grasp-os/shared/onboarding-flow";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -36,6 +37,12 @@ import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 //   for is in; or waiting for one it isn't asked for.
 // - An interview link going out, or the interviews open, while the flow
 //   has no interviews: a flow without them asks for no agreement.
+// - A flow kept that can't be read (one kept before a step was added)
+//   read as all of it: links going out that staff switched off, and the
+//   team then told, so staff can't put it right. Or, refused, keeping
+//   staff from setting it again, or erasure and the alarm from running.
+// - A plan still to come never sent once the flow has its interviews
+//   again: the alarm that ran while it had none set nothing after it.
 // - What the admin gave on a step lost when the step is switched off.
 //
 // Then that a flow is kept as given and taken back, on record by the
@@ -43,12 +50,29 @@ import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 //
 // The tests run in order: the last one sends a link, which tells the team.
 
+const dayMs = 24 * 60 * 60 * 1000;
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
 const staffActor = { type: "staff", userId: commandStaff, via: "console" };
 const system = { type: "system" } as const;
 
 /** The flow's steps in order, with those in `off` switched off. */
 const stepsOf = (off: readonly FlowStep[] = []) =>
   flowSteps.map((id) => ({ id, on: !off.includes(id) }));
+
+/** When the onboarding's alarm is set for, if it is. */
+const alarmAt = async () =>
+  await runInDurableObject(
+    onboardingStore(env),
+    async (_instance, state) => await state.storage.getAlarm()
+  );
+
+/** Takes the onboarding's alarm away. */
+const clearAlarm = async () => {
+  await runInDurableObject(onboardingStore(env), async (_instance, state) => {
+    await state.storage.deleteAlarm();
+  });
+};
 
 /** The flow as the admin's snapshot says it. */
 const flowNow = async () => {
@@ -225,6 +249,82 @@ describe("a company's onboarding flow", { timeout: 60_000 }, () => {
       off: { open: false, out: false },
       noInterviews: "ok",
       interviewsOff: { open: false, out: false },
+    });
+  });
+
+  it("arms the links of a plan still to come once the flow has its interviews again, though its alarm ran while it had none", async () => {
+    const store = onboardingStore(env);
+    const commands = adminCommands();
+    await team(["lea", "max"]);
+    await commands.setFlow({ ...defaultFlow, on: false });
+    await store.savePlan(
+      { start: isoDay(Date.now() + 3 * dayMs), days: 14 },
+      system
+    );
+    // The alarm the plan set runs while the flow has no interviews and
+    // sends nothing. Whatever else it set again is not this test's: as if
+    // nothing else were left to do.
+    const ran = await runDurableObjectAlarm(onboardingStore(env));
+    await clearAlarm();
+    // Saved again without them, nothing is armed for the links.
+    await commands.setFlow({ ...defaultFlow, on: false });
+    const off = { open: await store.isOpen(), alarm: await alarmAt() };
+    await commands.setFlow({ ...defaultFlow, on: true });
+    const on = { open: await store.isOpen(), alarm: await alarmAt() };
+    // Taken back to all of it, the same.
+    await commands.setFlow({ ...defaultFlow, on: false });
+    await clearAlarm();
+    await commands.setFlow(null);
+    const reset = { open: await store.isOpen(), alarm: await alarmAt() };
+    expect({
+      ran,
+      off,
+      on: { open: on.open, armed: on.alarm !== null },
+      reset: { open: reset.open, armed: reset.alarm !== null },
+    }).toStrictEqual({
+      ran: true,
+      off: { open: false, alarm: null },
+      on: { open: true, armed: true },
+      reset: { open: true, armed: true },
+    });
+  });
+
+  it("opens nothing on a flow kept that can't be read, says so, and takes the one staff set again, while erasure and the alarm run", async () => {
+    const store = onboardingStore(env);
+    const commands = adminCommands();
+    const ids = await team(["lea", "max"], (id) => `${id}@acme.test`);
+    // Staff's flow without the onboarding, kept before a step was added.
+    const stale = JSON.stringify({
+      ...defaultFlow,
+      on: false,
+      steps: stepsOf().slice(1),
+    });
+    await runInDurableObject(store, (_instance, state) => {
+      state.storage.sql.exec("UPDATE onboarding SET flow = ?", stale);
+    });
+    const released = await store.releaseDue();
+    const kept = {
+      open: await store.isOpen(),
+      flow: await outcome(store.flow()),
+      ran: await outcome(runDurableObjectAlarm(store)),
+      erased: await store.eraseEntries(
+        "account",
+        await emailHashOf(env, `${ids.max}@acme.test`)
+      ),
+    };
+    // Set again: kept as staff set it, the team never told.
+    const set = await outcome(commands.setFlow({ ...defaultFlow, on: false }));
+    const after = await flowNow();
+    expect({ released, kept, set, after }).toStrictEqual({
+      released: [],
+      kept: {
+        open: false,
+        flow: "onboarding.flow_unreadable",
+        ran: "ok",
+        erased: 1,
+      },
+      set: "ok",
+      after: { flow: { ...defaultFlow, on: false }, changed: true },
     });
   });
 

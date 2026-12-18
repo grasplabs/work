@@ -27,8 +27,7 @@ export type FlowStep = (typeof flowSteps)[number];
 /**
  * The screens the admin's onboarding has, in the order they come while
  * nobody set another. The interviews' screen comes with the flow's one
- * `interviews` step. `listening`, `review` and `open` are no longer
- * shown: their names stay so places kept with them still read.
+ * `interviews` step.
  */
 export const setupSteps = [
   "welcome",
@@ -39,9 +38,6 @@ export const setupSteps = [
   "leads",
   "team",
   "about",
-  "listening",
-  "review",
-  "open",
 ] as const;
 export type SetupStepId = (typeof setupSteps)[number];
 
@@ -159,14 +155,14 @@ export const defaultFlow: OnboardingFlow = {
 };
 
 /**
- * The flow kept as `stored` (JSON, or null where nobody set one), and
- * whether staff set it. One that can't be read, such as one kept before
- * a step was added, reads as all of it: the company is then asked for
- * more than staff meant, never for less.
+ * The flow kept as `stored` (JSON, or null where nobody set one: all of
+ * it), and whether staff set it. Null for one that can't be read, such
+ * as one kept before a step was added: nothing stands in for what staff
+ * set, until they set it again.
  */
 export const storedFlowOf = (
   stored: string | null
-): { flow: OnboardingFlow; set: boolean } => {
+): { flow: OnboardingFlow; set: boolean } | null => {
   if (stored === null) {
     return { flow: defaultFlow, set: false };
   }
@@ -177,9 +173,7 @@ export const storedFlowOf = (
     // Not JSON: unreadable, as below.
   }
   const read = onboardingFlowSchema.safeParse(raw);
-  return read.success
-    ? { flow: read.data, set: true }
-    : { flow: defaultFlow, set: false };
+  return read.success ? { flow: read.data, set: true } : null;
 };
 
 /** Whether the company's people are interviewed in this flow. */
@@ -243,9 +237,7 @@ export const startingFlowOf = (named: unknown): OnboardingFlow | null => {
 
 /**
  * The screen that comes with the flow's `interviews` step: telling the
- * team and planning the day. The screens that came after it (`listening`,
- * `review`, `open`) are no longer shown; their names stay in `setupSteps`
- * so places kept with them still read.
+ * team and planning the day.
  */
 const interviewScreens: readonly SetupStepId[] = ["team"];
 

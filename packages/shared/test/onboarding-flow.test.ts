@@ -106,7 +106,7 @@ describe("an onboarding flow", () => {
     });
   });
 
-  it("reads a kept flow back, and one that can't be read as all of it", () => {
+  it("reads a kept flow back, all of it where none is kept, and nothing of one that can't be read", () => {
     const short: OnboardingFlow = {
       ...defaultFlow,
       steps: stepsOf(flowSteps, ["documents"]),
@@ -122,8 +122,8 @@ describe("an onboarding flow", () => {
     }).toStrictEqual({
       kept: { flow: short, set: true },
       none: { flow: defaultFlow, set: false },
-      stale: { flow: defaultFlow, set: false },
-      broken: { flow: defaultFlow, set: false },
+      stale: null,
+      broken: null,
     });
   });
 

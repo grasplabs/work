@@ -470,6 +470,7 @@ const settingsCodes: [string, string][] = [
     "onboarding.nothing_to_draw": false,
     "onboarding.agreements_kept": false,
     "onboarding.interviews_kept": false,
+    "onboarding.flow_unreadable": false,
     // The setup says these in words of its own (forget-kickoff.tsx,
     // forget-teams.tsx).
     "onboarding.kickoff_unfinished": false,

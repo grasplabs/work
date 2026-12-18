@@ -9,6 +9,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { emailHashOf } from "../src/erased-people.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { drawnOf, knownOf } from "../src/onboarding/work-drawing.ts";
 import type { RawDrawing } from "../src/onboarding/work-drawing.ts";
@@ -41,6 +42,8 @@ import { unique } from "./sign-in.ts";
 // - What earlier interviews left open never reaching the next interview,
 //   or the drawing as its model wrote it reaching it.
 // - A drawing that keeps failing being tried for good, or never again.
+// - Someone's erasure taking drawings they were never in, because their
+//   id is a name every object has from its prototype.
 
 const dayMs = 24 * 60 * 60 * 1000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -517,6 +520,62 @@ describe("a piece of work, drawn", { timeout: 60_000 }, () => {
       max: { volume: [30, 50], of: "me", takes: [3, 10, 45] },
       mia: { volume: [45, 45], of: "unknown", takes: [12, 12, 12] },
       mo: { volume: [20, 20], of: "me", takes: [5, 5, 5] },
+    });
+  });
+
+  it("draws a piece of work once from what its people agreed, whatever their id", async () => {
+    const store = onboardingStore(env);
+    // Mo's id is the one name a parsed record leaves out unless kept.
+    const ids = await team({ mo: "__proto__" });
+    const { tickets, rota } = await mapped(ids);
+    await agree(await openLink(ids.mo), 0, [
+      fact("o1", "number", "Mo does 20 a week, five minutes each."),
+    ]);
+    const { result } = await answering(
+      [countsReply([]), countsReply([])],
+      async () => [
+        await store.drawNext(),
+        await store.drawNext(),
+        await store.drawNext(),
+      ]
+    );
+    // Lea's rota, then the tickets once, and then nothing is due.
+    expect(result).toStrictEqual([`work:${rota}`, `work:${tickets}`, null]);
+  });
+
+  it("forgets only the drawings an erased person was in, whatever their id", async () => {
+    const store = onboardingStore(env);
+    // Mo's id is one every object has from its prototype.
+    const ids = await team({ mo: "constructor" });
+    const { rota } = await mapped(ids);
+    const reply: ProviderReply = {
+      text: JSON.stringify({
+        steps: [{ text: "Plan next week's rota.", by: [ids.lea] }],
+        open: [],
+      }),
+      inputTokens: 100,
+      outputTokens: 10,
+    };
+    await answering([reply], async () => await store.drawNext());
+    const rotaSteps = async () => {
+      const drawnWorks = await store.teamWorks(ids.team);
+      const work = drawnWorks.find(({ id }) => id === rota);
+      return work?.drawn?.steps.map(({ text }) => text) ?? null;
+    };
+    const before = await rotaSteps();
+    // Mo is erased: he never told of the rota, which Lea drew alone.
+    const erased = await store.eraseEntries(
+      "account",
+      await emailHashOf(env, `${ids.mo}@acme.test`)
+    );
+    expect({
+      before,
+      erased: erased > 0,
+      after: await rotaSteps(),
+    }).toStrictEqual({
+      before: ["Plan next week's rota."],
+      erased: true,
+      after: ["Plan next week's rota."],
     });
   });
 

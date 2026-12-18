@@ -453,9 +453,6 @@ const adminStepWords: Readonly<Record<string, string>> = {
   documents: "Documents",
   leads: "Team leads",
   team: "Notifying the team",
-  listening: "Waiting while Stephen interviews the team",
-  review: "Reviewing open items",
-  open: "Final step before Grasp opens",
   done: "Completed all steps",
 };
 
