@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6a84fb9a-dde4-4e7e-910f-32431b99d353",
+  "id": "cfed2032-063a-4d44-ab8d-842f049763b8",
   "prevId": "2cb1ea3d-441e-4f8a-a892-bb201a3b6312",
   "tables": {
     "chunk_blocks": {
@@ -2568,6 +2568,30 @@
           "name": "restore_cards_subject_entity_pk"
         }
       },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "restore_withdrawals": {
+      "name": "restore_withdrawals",
+      "columns": {
+        "entity": {
+          "name": "entity",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "after": {
+          "name": "after",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
     },

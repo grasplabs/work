@@ -2657,7 +2657,9 @@ export type ReadableMemoriesRequest = z.infer<
  * source it was drawn from, or its writer, and when the store learned it;
  * whose word it is, and the entity it is about and the one it relates to
  * (a person's erasure takes a memory by those: people.ts). None of them
- * ever changes for a memory. What decides is the erasure ledger alone,
+ * changes for a memory but its entities, when an erasure withdraws the
+ * link it rested on (forget.ts `withdrawLinks`): a record names those it
+ * was read with. What decides is the erasure ledger alone,
  * which outlives a lost storage: never whether the store holds the memory
  * now.
  */
@@ -2969,13 +2971,19 @@ export type MemoryChangeOutcome = "done" | "nothing";
 // it, and a later add of that name, finding two holders, links to
 // neither.
 //
-// A link, once made, stays; erasing the evidence does not undo it. Jan
-// holds email x; a source says "Anna Smit" has email x, so her entity is
-// Jan's (by the identifier); "Anna Smit" added without one then links to
-// it by her name. Erasing the source leaves Anna's memories on Jan's
-// card, and later adds of "Anna Smit" go on linking there. No reader sees
-// more than they may read (the readers are the same), but the evidence
-// for the join is gone, and nothing splits an entity.
+// A link made on evidence holds while a memory left on the entity gives
+// that evidence to exactly its readers, unretired, from a source still in
+// use (forget.ts `withdrawLinks`); a link by the entity's id is the
+// add's own word and stays. Jan holds email x; a source says "Anna Smit"
+// has email x, so her entity is Jan's (by the identifier); "Anna Smit"
+// added without one then links to it by her name. Erasing the source, or
+// a person's erasure closing the identifier, parts Anna's memories from
+// Jan's card onto one of her own, in the same transaction, whatever order
+// the evidence came in, and later adds of "Anna Smit" link there. An add
+// never relates an entity to itself on evidence: the side so linked is a
+// new entity, as which names each side gave could not be told apart to
+// part them again. A memory moves only so: what it says, its readers and
+// its basis never change.
 
 // The store's own entity (own-entity.ts, store.ts `ownEntity`).
 //

@@ -1,9 +1,6 @@
 import { brainOf } from "@grasp-os/brain-next/contract";
 import type { NewEntity, NewMemory } from "@grasp-os/brain-next/contract";
-import type {
-  BrainEntityListed,
-  BrainShelfEntity,
-} from "@grasp-os/shared/brain-memories";
+import type { BrainShelfEntity } from "@grasp-os/shared/brain-memories";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
@@ -20,9 +17,10 @@ import { signedInApi } from "./sign-in.ts";
 // (brain-next forget.ts `withdrawLinks`), as core's surfaces show it: one
 // document wrongly gives Anna the address of Jan, a known person, so her
 // facts land on his card; once that document is erased, she has her own
-// card again, for search, for a person's private correction made while
-// the two were one, and for a read as of before the erasure, each as
-// every reader may see it.
+// card again, for search and for a read as of before the erasure, each
+// as every reader may see it. A person's private correction made while
+// the two were one is not checked here: it names Jan's card by its id,
+// and parting it with the memory it corrected is not built (GRA-1858).
 
 const idp = mockIdp();
 
@@ -94,22 +92,8 @@ const searched = async (api: Api, search: string) => {
   return entities.map(({ entity, name }) => ({ ...entity, name }));
 };
 
-/** Entity `ref` as `api`'s person's shelf names it, or null. */
-const listedAs = async (
-  api: Api,
-  ref: { store: "own" | "shared"; id: string }
-): Promise<Pick<BrainEntityListed, "name" | "standsFor"> | null> => {
-  const page = await api.brainMemories.shelf(null, null);
-  const found = page.entities.find(
-    ({ entity }) => entity.store === ref.store && entity.id === ref.id
-  );
-  return found === undefined
-    ? null
-    : { name: found.name, standsFor: found.standsFor };
-};
-
 describe("a link withdrawn once its evidence is erased", () => {
-  it("gives Anna her own card again in search, keeps a private correction on the card it named, and reads the past under the card each memory is on now, as each reader may", async () => {
+  it("gives Anna her own card again in search, and reads the past under the card each memory is on now, as each reader may", async () => {
     const member = await signedInApi(idp, "user");
     const outsider = await signedInApi(idp, "user");
     const sales = await teamOf(member.userId);
@@ -144,18 +128,8 @@ describe("a link withdrawn once its evidence is erased", () => {
         basis: { kind: "writer", writer: "app:crm" },
       }
     );
-    // As reported (GRA-1858): her fact is on Jan's card, where the member
-    // corrects it, privately.
+    // As reported (GRA-1858): her fact is on Jan's card.
     expect(procurement.entity).toBe(known.entity);
-    const saved = await member.api.brainMemories.correct({
-      wrong: {
-        store: "shared",
-        entity: known.entity,
-        memory: procurement.memory,
-      },
-      right: `${anna} leads purchasing`,
-      change: crypto.randomUUID(),
-    });
     const before = new Date();
 
     await eraseSource(env, {
@@ -190,10 +164,6 @@ describe("a link withdrawn once its evidence is erased", () => {
     expect({
       searched: found.filter(({ store }) => store === "shared"),
       outsider: await searched(outsider.api, anna),
-      corrected: await listedAs(member.api, {
-        store: "own",
-        id: saved?.entity ?? "",
-      }),
       past: {
         anna: await past(own, readers.member),
         jan: await past(known.entity, readers.member),
@@ -204,10 +174,6 @@ describe("a link withdrawn once its evidence is erased", () => {
       // Her card alone, with her name; never Jan's.
       searched: [{ store: "shared", id: own, name: anna }],
       outsider: [],
-      // The correction named Jan's card by its id (a shared entity's
-      // reference), which stays his: it is named live as his card is now,
-      // and found by its own words.
-      corrected: { name: jan, standsFor: known.entity },
       past: {
         anna: [`${anna} leads procurement`],
         jan: [`${jan} is at ${email}`],

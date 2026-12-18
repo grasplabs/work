@@ -1386,6 +1386,20 @@ export const restoreCards = sqliteTable(
 );
 
 /**
+ * An entity whose links a restore withdraws once every line is back
+ * (restore.ts, forget.ts `withdrawLinks`), by its id, with the row of
+ * memories after which it walks them: a memory of it the restore passed
+ * over for an erasure, an identifier of it a person's erasure closed, or
+ * an erasure while the restore ran took what its links may have rested
+ * on, before the lines after it were back. Kept while the restore runs,
+ * and through a failure until it is started again; gone once it is done.
+ */
+export const restoreWithdrawals = sqliteTable("restore_withdrawals", {
+  entity: text().primaryKey(),
+  after: integer().notNull(),
+});
+
+/**
  * A memory a person's erasure hides until the tick deletes it (memories.ts
  * `unerasedSql`): every statement that reads, counts, links or exports a
  * memory leaves it out. Gone with the memory.

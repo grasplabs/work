@@ -8,6 +8,7 @@ import { attributeRuleOf, changeReused, restoringNow } from "./contract.ts";
 import type {
   AddedMemories,
   AttributeRule,
+  EntityKind,
   NewMemory,
   newMemoriesSchema,
   Speaker,
@@ -175,53 +176,78 @@ const encoder = new TextEncoder();
  * linked on evidence (an identifier or a name), which its memories keep
  * (`memories.entity_by_evidence`): a link by id, as the store's own, or to
  * a new entity is the add's own word, and stays whatever is erased; one on
- * evidence is withdrawn once no memory left gives it (forget.ts).
+ * evidence is withdrawn once no memory left gives it (forget.ts). One
+ * linked to another entity of the add by an identifier both have rests on
+ * the add's own memories, as that one does: linked on evidence only when
+ * that one was. A
+ * relation never relates an entity to itself on evidence: which names
+ * each side gave it could never be told apart again to withdraw one, so
+ * the side linked on evidence, the related one when both were, is a new
+ * entity instead (migration 0038 refuses any other).
  */
 const entityRowsOf = (
   sql: SqlStorage,
   { entities }: Adding,
+  planned: readonly Planned[],
   readers: string,
   /** Which entities the add gave identifiers, before any was left out (`writeAdd`): only the others link by name. */
   identified: readonly boolean[]
 ): { rows: number[]; byEvidence: boolean[] } => {
-  const linked = new Map<string, number>();
+  const linked = new Map<string, { row: number; evidence: boolean }>();
   const byEvidence: boolean[] = [];
+  const made = (kind: EntityKind): number =>
+    sql
+      .exec<{ row: number }>(
+        "INSERT INTO entities (id, kind) VALUES (?, ?) RETURNING row",
+        crypto.randomUUID(),
+        kind
+      )
+      .one().row;
   const rows = entities.map((entity, index) => {
-    let evidence = false;
     const keys = entity.identifiers.map((id) =>
       JSON.stringify([entity.kind, id.type, foldIdentifier(id)])
     );
+    const inAdd = keys
+      .map((key) => linked.get(key))
+      .find((found) => found !== undefined);
+    let evidence = inAdd?.evidence ?? false;
     let row: number | undefined;
     if (entity.own === true) {
       row = ownEntityRow(sql);
-    } else if (entity.id === undefined) {
+    } else if (entity.id !== undefined) {
+      row = entityRowOf(sql, entity.id)?.row;
+    } else if (inAdd === undefined) {
       row =
-        keys
-          .map((key) => linked.get(key))
-          .find((found) => found !== undefined) ??
         linkedBy(sql, entity.kind, entity.identifiers, readers) ??
         (identified[index] === true
           ? undefined
           : linkedByName(sql, entity.kind, entity.names, readers));
       evidence = row !== undefined;
     } else {
-      row = entityRowOf(sql, entity.id)?.row;
+      ({ row } = inAdd);
+    }
+    if (entity.own === true || entity.id !== undefined) {
+      evidence = false;
     }
     byEvidence.push(evidence);
-    row ??= sql
-      .exec<{ row: number }>(
-        "INSERT INTO entities (id, kind) VALUES (?, ?) RETURNING row",
-        crypto.randomUUID(),
-        entity.kind
-      )
-      .one().row;
+    row ??= made(entity.kind);
     for (const key of keys) {
       if (!linked.has(key)) {
-        linked.set(key, row);
+        linked.set(key, { row, evidence });
       }
     }
     return row;
   });
+  for (const { about, object } of planned) {
+    if (object !== undefined && rows[about] === rows[object]) {
+      const yielding = byEvidence[object] === true ? object : about;
+      const kind = entities[yielding]?.kind;
+      if (byEvidence[yielding] === true && kind !== undefined) {
+        rows[yielding] = made(kind);
+        byEvidence[yielding] = false;
+      }
+    }
+  }
   return { rows, byEvidence };
 };
 
@@ -868,6 +894,7 @@ export const writeAdd = (
     const { rows, byEvidence } = entityRowsOf(
       sql,
       adding,
+      planned,
       readers,
       adding.entities.map((entity) => identified.has(entity.key))
     );

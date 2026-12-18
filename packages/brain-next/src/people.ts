@@ -2,6 +2,7 @@ import type { Identifier, Speaker } from "./contract.ts";
 import { erasedConfirmer } from "./contract.ts";
 import { foldIdentifier } from "./entities.ts";
 import { hashOf } from "./files.ts";
+import { withdrawFrom } from "./forget.ts";
 
 // A person's erasure in the shared store (contract.ts
 // `erasePersonShared`; erasure.ts runs it through the ledger): erasing a
@@ -336,26 +337,38 @@ export const applyPerson = (
     );
   }
   const given = JSON.stringify(identifiers);
-  for (const { row, alone } of entities) {
-    changed += alone
-      ? sql.exec(
-          `INSERT OR IGNORE INTO person_erasure_memories (memory, erasure)
-          SELECT row, ?2 FROM memories WHERE entity = ?1
-          UNION SELECT row, ?2 FROM memories WHERE object = ?1`,
-          row,
-          key
-        ).rowsWritten
-      : sql.exec(
+  for (const { row, id, alone } of entities) {
+    if (alone) {
+      changed += sql.exec(
+        `INSERT OR IGNORE INTO person_erasure_memories (memory, erasure)
+        SELECT row, ?2 FROM memories WHERE entity = ?1
+        UNION SELECT row, ?2 FROM memories WHERE object = ?1`,
+        row,
+        key
+      ).rowsWritten;
+    } else {
+      const gave = sql
+        .exec<{ memory: number }>(
           `DELETE FROM entity_names
           WHERE entity = ?1 AND type <> 'name'
             AND EXISTS (
               SELECT 1 FROM json_each(?2) AS given
               WHERE given.value ->> 0 = entity_names.type
                 AND given.value ->> 1 = entity_names.folded
-            )`,
+            )
+          RETURNING memory`,
           row,
           given
-        ).rowsWritten;
+        )
+        .toArray()
+        .map(({ memory }) => memory);
+      changed += gave.length;
+      // What was linked to it on that identifier after the first memory
+      // that gave it holds no more but on what is left (forget.ts).
+      if (gave.length > 0) {
+        withdrawFrom(sql, { entity: row, id }, Math.min(...gave));
+      }
+    }
   }
   const theirs = JSON.stringify(people);
   changed += sql.exec(
