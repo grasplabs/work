@@ -54,6 +54,12 @@ import type { Citation, WebPage } from "./web-citations.ts";
 
 const HOVER = media.hover;
 
+/**
+ * A figure is 9px tall, so its circle is an odd height too: the room left then
+ * splits evenly over and under it, also on a screen of one pixel per px.
+ */
+const PILL_SIZE = `calc(${size.badgeHeightSm} - ${size.hairline})`;
+
 const styles = stylex.create({
   // A number in a line of words: it gives back what it is taller than the
   // line allows, so a line that holds one stands as far from the next.
@@ -63,13 +69,14 @@ const styles = stylex.create({
     alignItems: "center",
     justifyContent: "center",
     boxSizing: "border-box",
-    minWidth: size.badgeHeightSm,
-    height: size.badgeHeightSm,
-    marginBlock: `calc((1lh - ${size.badgeHeightSm}) / 2)`,
+    minWidth: PILL_SIZE,
+    height: PILL_SIZE,
+    marginBlock: `calc((1lh - ${PILL_SIZE}) / 2)`,
     marginInlineStart: `calc(${space["1"]} / 2)`,
     paddingInline: space["1"],
     borderRadius: radius.full,
-    verticalAlign: "middle",
+    // In the middle of the height of its line's capitals.
+    verticalAlign: size.hairline,
     fontSize: font.textXs,
     lineHeight: 1,
     fontWeight: font.weightMedium,
