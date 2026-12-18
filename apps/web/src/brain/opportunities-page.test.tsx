@@ -160,6 +160,29 @@ const threeRuns = (assessment: AssessableRun["assessment"]) => [
 ];
 
 /**
+ * What core's fake waits on before it answers (`passed`): nothing, until
+ * `hold` holds it up to the release it returns.
+ */
+const gate = () => {
+  let open: Promise<unknown> = Promise.resolve();
+  return {
+    passed: async (): Promise<void> => {
+      await open;
+    },
+    hold: () => {
+      const held = Promise.withResolvers<boolean>();
+      open = held.promise;
+      return () => {
+        open = Promise.resolve();
+        act(() => {
+          held.resolve(true);
+        });
+      };
+    },
+  };
+};
+
+/**
  * Shows the page, under the Brain and `PageWithPanel`, on a faked core
  * listing `listed` and recording calls, sent chats and Brain reads.
  */
@@ -181,8 +204,9 @@ const shown = async (
   let measured: WorkflowOutcome | null = null;
   let finished: AssessableRun[] = [];
   let tokens = 0;
-  // What an assessment or its withdrawal waits on before core answers.
-  let answer: Promise<unknown> = Promise.resolve();
+  // What core's answers to assessments and to pages of runs wait on.
+  const answers = gate();
+  const pages = gate();
   /** Refuses a change made over a revision core no longer holds, as core does. */
   const holds = (runId: string, revision: string | null) => {
     const now = finished.find(({ id }) => id === runId)?.assessment;
@@ -198,7 +222,7 @@ const shown = async (
     },
     assessableRuns: async ({ after }: AssessableRunsPage) => {
       calls.push(`runs after ${after ?? "none"}`);
-      await Promise.resolve();
+      await pages.passed();
       // Two a page, after the run `after` names.
       const from = finished.findIndex(({ id }) => id === after) + 1;
       const runs = finished.slice(from, from + 2);
@@ -209,7 +233,7 @@ const shown = async (
     },
     assessRun: async (assessment: RunAssessment) => {
       changes.push(assessment);
-      await answer;
+      await answers.passed();
       const { runId, revision, useful, minutes } = assessment;
       holds(runId, revision);
       tokens += 1;
@@ -222,7 +246,7 @@ const shown = async (
     },
     withdrawAssessment: async (withdrawal: AssessmentWithdrawal) => {
       changes.push(withdrawal);
-      await answer;
+      await answers.passed();
       holds(withdrawal.runId, withdrawal.revision);
       finished = finished.map((run) =>
         run.id === withdrawal.runId ? { ...run, assessment: null } : run
@@ -437,16 +461,9 @@ const shown = async (
       }
     },
     /** Holds core's answer to the next assessments until the returned release. */
-    holdAnswers: () => {
-      const held = Promise.withResolvers<boolean>();
-      answer = held.promise;
-      return () => {
-        answer = Promise.resolve();
-        act(() => {
-          held.resolve(true);
-        });
-      };
-    },
+    holdAnswers: answers.hold,
+    /** Holds core's next pages of runs until the returned release. */
+    holdPages: pages.hold,
     /** What core reads of the linked workflow and its finished runs from now on. */
     measure: (outcome: WorkflowOutcome, runs: AssessableRun[] = []) => {
       measured = outcome;
@@ -1149,6 +1166,50 @@ describe("Opportunities", () => {
         run2: { form: false, refused: false },
       },
       pressable: [true, true, false],
+    });
+  });
+
+  it("closes the form and keeps every change shut while another page is read, so coming back never shows a stale draft", async () => {
+    const { measure, holdPages, changes } = await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+    ]);
+    measure(
+      linkedOutcome(),
+      threeRuns({ revision: "theirs-1", useful: true, minutes: null })
+    );
+    openRowNamed("Closing the month");
+    await settle();
+    press("Correct");
+    await settle();
+    const release = holdPages();
+    press("Older");
+    await settle();
+    const whileRead = {
+      run1: runShown("run-1"),
+      pressable: ["Correct", "Assess", "Save assessment"].map(
+        (words) => button(words)?.disabled === false
+      ),
+    };
+    press("Save assessment");
+    press("Correct");
+    await settle();
+    release();
+    await settle();
+    press("Newer");
+    await settle();
+    expect({
+      whileRead,
+      back: runShown("run-1"),
+      sent: changes.length,
+    }).toStrictEqual({
+      whileRead: {
+        run1: { form: false, refused: false },
+        pressable: [false, false, false],
+      },
+      back: { form: false, refused: false },
+      sent: 0,
     });
   });
 

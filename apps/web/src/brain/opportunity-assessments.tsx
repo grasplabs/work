@@ -74,7 +74,8 @@ const judgmentOf = (
  * The form to assess `run`, or correct or withdraw what an admin reported.
  * Keyed by the revision it opened on: a read that brings another admin's
  * change opens it afresh, so a draft never goes out with a newer token.
- * The list makes the change (`change`) and is `busy` while it runs.
+ * The list makes the change (`change`) and is `busy` while it runs or
+ * reads another page.
  */
 const AssessForm = ({
   proposal,
@@ -256,8 +257,10 @@ const Reported = ({ run }: { run: AssessableRun }) => {
  * Every finished run of the versions tracked, failures included, to
  * assess one by one, a page at a time. The page shown is read again after
  * each change, so every revision shown is the one stored. While a change
- * runs no other form opens and the page stays: its outcome closes or
- * explains the form it came from, never a draft opened meanwhile.
+ * runs or another page is read, nothing can be changed and no other form
+ * opens: a change's outcome closes or explains the form it came from,
+ * never a draft opened meanwhile. Turning the page closes the form, so
+ * coming back never shows a draft or refusal of a page since read again.
  */
 export const RunAssessments = ({
   outcome,
@@ -290,6 +293,12 @@ export const RunAssessments = ({
   );
   const [refusal, setRefusal] = useState<string>();
   const { busy, run: act } = useCoreAction();
+  const locked = busy || !current;
+  const turn = (to: (before: (string | null)[]) => (string | null)[]) => {
+    setOpen(null);
+    setRefusal(undefined);
+    setCursors(to);
+  };
   const change = async (send: (session: Session) => Promise<void>) => {
     const done = await act(
       async (session) => {
@@ -361,7 +370,7 @@ export const RunAssessments = ({
                         size="sm"
                         type="button"
                         variant="outline"
-                        disabled={busy}
+                        disabled={locked}
                         onClick={() => {
                           setRefusal(undefined);
                           setOpen(run.id);
@@ -380,7 +389,7 @@ export const RunAssessments = ({
                       key={run.assessment?.revision ?? ""}
                       proposal={proposal}
                       run={run}
-                      busy={busy}
+                      busy={locked}
                       change={change}
                     />
                   ) : null}
@@ -394,9 +403,9 @@ export const RunAssessments = ({
                   size="sm"
                   type="button"
                   variant="outline"
-                  disabled={busy || !current || cursors.length === 1}
+                  disabled={locked || cursors.length === 1}
                   onClick={() => {
-                    setCursors((before) => before.slice(0, -1));
+                    turn((before) => before.slice(0, -1));
                   }}
                 >
                   {t`Newer`}
@@ -405,11 +414,11 @@ export const RunAssessments = ({
                   size="sm"
                   type="button"
                   variant="outline"
-                  disabled={busy || !current || loaded.data.next === null}
+                  disabled={locked || loaded.data.next === null}
                   onClick={() => {
                     const { next } = loaded.data;
                     if (next !== null) {
-                      setCursors((before) => [...before, next]);
+                      turn((before) => [...before, next]);
                     }
                   }}
                 >
