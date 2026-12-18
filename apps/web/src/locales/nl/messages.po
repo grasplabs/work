@@ -130,15 +130,15 @@ msgstr "{0} is niet gekoppeld"
 msgid "{0} is connected"
 msgstr "{0} is gekoppeld"
 
-#. placeholder {0}: figure(opportunity.casesRange.low)
-#. placeholder {1}: figure(opportunity.casesRange.high)
-#: src/brain/opportunities-page.tsx
+#. placeholder {0}: figure(casesRange.low)
+#. placeholder {1}: figure(casesRange.high)
+#: src/brain/opportunity-figures.tsx
 msgid "{0}–{1}, going by the quietest to the busiest person"
 msgstr "{0}–{1}, van wie het minst doet tot wie het meest doet"
 
-#. placeholder {0}: figure(opportunity.casesRange.low)
-#. placeholder {1}: figure(opportunity.casesRange.high)
-#: src/brain/opportunities-page.tsx
+#. placeholder {0}: figure(casesRange.low)
+#. placeholder {1}: figure(casesRange.high)
+#: src/brain/opportunity-figures.tsx
 msgid "{0}–{1}, quiet to busy week"
 msgstr "{0}–{1}, rustige tot drukke week"
 
@@ -1216,6 +1216,10 @@ msgstr "{name} · {share}"
 msgctxt "the same pain: these teams told it too"
 msgid "{name} · also {teams}"
 msgstr "{name} · ook {teams}"
+
+#: src/brain/opportunity-figures.tsx
+msgid "{name} · Version {version} · Since {date}"
+msgstr "{name} · Versie {version} · Sinds {date}"
 
 #: src/brain/brain-article/team-work.tsx
 msgctxt "a handover: the work passes between this team and these"
@@ -5422,7 +5426,7 @@ msgstr "Een bevestigde wijziging in een app uitgevoerd, of daarin gefaald"
 msgid "Carried out an action asked on the Brain's report, or failed to"
 msgstr "Een gevraagde actie op het rapport van het Brain uitgevoerd, of daarin gefaald"
 
-#: src/brain/opportunities-page.tsx
+#: src/brain/opportunity-figures.tsx
 msgid "Cases a week"
 msgstr "Gevallen per week"
 
@@ -6158,6 +6162,7 @@ msgid "Choose a webhook."
 msgstr "Kies een webhook."
 
 #: src/apps/app-workflows.tsx
+#: src/brain/opportunity-figures.tsx
 msgid "Choose a workflow"
 msgstr "Kies een workflow"
 
@@ -6568,6 +6573,10 @@ msgstr "Vergelijkt {topic}"
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
 msgstr "Klacht"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Completed"
+msgstr "Voltooid"
 
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
@@ -9919,6 +9928,7 @@ msgid "failed"
 msgstr "mislukt"
 
 #: src/activity/audit-event.tsx
+#: src/brain/opportunity-figures.tsx
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Failed"
@@ -11969,7 +11979,7 @@ msgstr "Horizon"
 msgid "Hours"
 msgstr "Uren"
 
-#: src/brain/opportunities-page.tsx
+#: src/brain/opportunity-figures.tsx
 msgid "Hours a week"
 msgstr "Uren per week"
 
@@ -12521,6 +12531,10 @@ msgstr "Integriteit en archief"
 msgctxt "a source of the Brain"
 msgid "Interview"
 msgstr "Interview"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Interview estimate when linked"
+msgstr "Schatting uit interviews bij het koppelen"
 
 #: ../research/client/enroll.tsx
 msgid "Interview language"
@@ -13628,6 +13642,10 @@ msgstr "Link"
 msgid "Link copied"
 msgstr "Link gekopieerd"
 
+#: src/brain/opportunity-figures.tsx
+msgid "Link one published version to track future runs. You can’t change this link."
+msgstr "Koppel één gepubliceerde versie om toekomstige uitvoeringen te volgen. Je kunt deze koppeling niet wijzigen."
+
 #: src/apps/app-own-link.tsx
 msgid "Link to {name}"
 msgstr "Link naar {name}"
@@ -13640,6 +13658,10 @@ msgstr "Koppeling naar {table}"
 msgctxt "a kind of field"
 msgid "Link to a table"
 msgstr "Koppeling naar een tabel"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Link workflow"
+msgstr "Workflow koppelen"
 
 #: src/settings/chat-accounts.tsx
 msgid "Link your {app} account {account}?"
@@ -13657,6 +13679,10 @@ msgstr "Een chatapp-account gekoppeld"
 #: src/activity/audit-words.ts
 msgid "Linked a directory department to a team"
 msgstr "Een afdeling uit de directory aan een team gekoppeld"
+
+#: src/activity/audit-words.ts
+msgid "Linked a workflow to an opportunity"
+msgstr "Een workflow aan een kans gekoppeld"
 
 #: src/settings/chat-accounts.tsx
 msgid "Linked chat accounts"
@@ -17705,6 +17731,10 @@ msgstr "Mensen loggen in met hun eigen account bij de dienst."
 msgid "People to tick"
 msgstr "Mensen om aan te vinken"
 
+#: src/brain/opportunity-figures.tsx
+msgid "Percentages include all runs started since linking. A review counts once per run when someone approves or rejects a step."
+msgstr "De percentages zijn gebaseerd op alle uitvoeringen die sinds de koppeling zijn gestart. Een beoordeling telt één keer per uitvoering als iemand een stap goedkeurt of afwijst."
+
 #: src/activity/type-labels.ts
 msgid "Permission"
 msgstr "Toestemming"
@@ -18264,6 +18294,10 @@ msgstr "Publiceren"
 msgid "Publish {name}"
 msgstr "{name} publiceren"
 
+#: src/brain/opportunity-figures.tsx
+msgid "Publish a workflow to track its runs here."
+msgstr "Publiceer een workflow om de uitvoeringen hier te volgen."
+
 #: src/drafts/publish-popover.tsx
 msgid "Publish changes"
 msgstr "Wijzigingen publiceren"
@@ -18306,6 +18340,10 @@ msgstr "Een versie van een app maar gedeeltelijk gepubliceerd"
 #: src/activity/audit-words.ts
 msgid "Published a workflow's contract"
 msgstr "Het contract van een workflow gepubliceerd"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Published workflow"
+msgstr "Gepubliceerde workflow"
 
 #: src/activity/audit-words.ts
 msgid "Publishing a version of an App failed"
@@ -19824,6 +19862,10 @@ msgstr "Bekijk het plan in de chat."
 msgid "Review the plan: {title}"
 msgstr "Plan beoordelen: {title}"
 
+#: src/brain/opportunity-figures.tsx
+msgid "Reviewed by a person"
+msgstr "Door iemand beoordeeld"
+
 #. Shown while Grasp summarizes something. {topic} is a few words of the question itself, such as 'Q3 financials'.
 #: src/chat/working-words.tsx
 msgid "Reviewing {topic}"
@@ -20208,6 +20250,10 @@ msgstr "Draait vanzelf"
 #: src/workflows/files-and-apps.tsx
 msgid "Runs on version {otherVersion} will fail the next time they use {alias}. Other versions keep their access."
 msgstr "Uitvoeringen van versie {otherVersion} mislukken zodra ze {alias} weer gebruiken. Andere versies behouden hun toegang."
+
+#: src/brain/opportunity-figures.tsx
+msgid "Runs started"
+msgstr "Gestarte uitvoeringen"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Runs steps, with a way for when they fail."
@@ -24233,6 +24279,10 @@ msgstr "Het nieuwe geheim"
 msgid "The number of personal agents and their spend couldn't be loaded. Reload the page to try again."
 msgstr "Het aantal persoonlijke agents en hun kosten konden niet worden geladen. Laad de pagina opnieuw om het nog eens te proberen."
 
+#: src/error-words.ts
+msgid "The opportunity or workflow changed. Reload the page before linking."
+msgstr "De kans of workflow is gewijzigd. Laad de pagina opnieuw voordat je ze koppelt."
+
 #: src/settings/ai-providers.tsx
 msgid "The organization's own admins connect its AI provider here."
 msgstr "De eigen beheerders van de organisatie koppelen hier haar AI-aanbieder."
@@ -28199,7 +28249,7 @@ msgstr "Waarmee de workflow begon"
 msgid "What it starts with"
 msgstr "Waarmee hij start"
 
-#: src/brain/opportunities-page.tsx
+#: src/brain/opportunity-figures.tsx
 msgid "What it takes now"
 msgstr "Wat het nu kost"
 
@@ -29097,6 +29147,7 @@ msgid "Workflow run details"
 msgstr "Details van workflowruns"
 
 #: src/activity/audit-log.tsx
+#: src/brain/opportunity-figures.tsx
 msgid "Workflow runs"
 msgstr "Workflowruns"
 

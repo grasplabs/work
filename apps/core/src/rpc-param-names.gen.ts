@@ -414,8 +414,10 @@ export const rpcParamNames: ParamNames = {
   },
   "OpportunitiesRpc": {
     "dismiss": ["dismissal"],
+    "linkWorkflow": ["link"],
     "list": [],
     "restore": ["dismissal"],
+    "workflowOutcome": ["proposal"],
   },
   "OrgSettingsRpc": {
     "appsAddress": [],

@@ -468,6 +468,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "brain.forget_missing": msg`This is no longer in the Brain.`,
   "brain.work_not_found": msg`This work is no longer in the Brain.`,
   "brain.spaces_changed": msg`The spaces changed since you opened them. Reload them, then make your change again.`,
+  "brain.opportunity_changed": msg`The opportunity or workflow changed. Reload the page before linking.`,
   "skills.not_found": msg`This skill or version no longer exists.`,
   "skills.name_erased": msg`You deleted a skill with this name before, so the name can't be used again. Choose another name.`,
   "skills.not_in_team": msg`You can share a skill only with a team you're in.`,

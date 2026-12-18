@@ -130,15 +130,15 @@ msgstr "{0} wurde nicht verbunden"
 msgid "{0} is connected"
 msgstr "{0} ist verbunden"
 
-#. placeholder {0}: figure(opportunity.casesRange.low)
-#. placeholder {1}: figure(opportunity.casesRange.high)
-#: src/brain/opportunities-page.tsx
+#. placeholder {0}: figure(casesRange.low)
+#. placeholder {1}: figure(casesRange.high)
+#: src/brain/opportunity-figures.tsx
 msgid "{0}–{1}, going by the quietest to the busiest person"
 msgstr "{0}–{1}, von der Person mit den wenigsten bis zu der mit den meisten Fällen"
 
-#. placeholder {0}: figure(opportunity.casesRange.low)
-#. placeholder {1}: figure(opportunity.casesRange.high)
-#: src/brain/opportunities-page.tsx
+#. placeholder {0}: figure(casesRange.low)
+#. placeholder {1}: figure(casesRange.high)
+#: src/brain/opportunity-figures.tsx
 msgid "{0}–{1}, quiet to busy week"
 msgstr "{0}–{1}, ruhige bis volle Woche"
 
@@ -1216,6 +1216,10 @@ msgstr "{name} · {share}"
 msgctxt "the same pain: these teams told it too"
 msgid "{name} · also {teams}"
 msgstr "{name} · auch {teams}"
+
+#: src/brain/opportunity-figures.tsx
+msgid "{name} · Version {version} · Since {date}"
+msgstr "{name} · Version {version} · Seit {date}"
 
 #: src/brain/brain-article/team-work.tsx
 msgctxt "a handover: the work passes between this team and these"
@@ -5422,7 +5426,7 @@ msgstr "Eine bestätigte Änderung in einer App ausgeführt, oder es nicht gesch
 msgid "Carried out an action asked on the Brain's report, or failed to"
 msgstr "Eine zum Bericht des Brain angefragte Aktion ausgeführt oder dabei gescheitert"
 
-#: src/brain/opportunities-page.tsx
+#: src/brain/opportunity-figures.tsx
 msgid "Cases a week"
 msgstr "Fälle pro Woche"
 
@@ -6158,6 +6162,7 @@ msgid "Choose a webhook."
 msgstr "Wählen Sie einen Webhook."
 
 #: src/apps/app-workflows.tsx
+#: src/brain/opportunity-figures.tsx
 msgid "Choose a workflow"
 msgstr "Workflow wählen"
 
@@ -6568,6 +6573,10 @@ msgstr "Vergleicht {topic}"
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
 msgstr "Beschwerde"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Completed"
+msgstr "Abgeschlossen"
 
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
@@ -9919,6 +9928,7 @@ msgid "failed"
 msgstr "fehlgeschlagen"
 
 #: src/activity/audit-event.tsx
+#: src/brain/opportunity-figures.tsx
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Failed"
@@ -11969,7 +11979,7 @@ msgstr "Horizont"
 msgid "Hours"
 msgstr "Stunden"
 
-#: src/brain/opportunities-page.tsx
+#: src/brain/opportunity-figures.tsx
 msgid "Hours a week"
 msgstr "Stunden pro Woche"
 
@@ -12521,6 +12531,10 @@ msgstr "Integrität und Archiv"
 msgctxt "a source of the Brain"
 msgid "Interview"
 msgstr "Interview"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Interview estimate when linked"
+msgstr "Schätzung aus Interviews bei der Verknüpfung"
 
 #: ../research/client/enroll.tsx
 msgid "Interview language"
@@ -13628,6 +13642,10 @@ msgstr "Link"
 msgid "Link copied"
 msgstr "Link kopiert"
 
+#: src/brain/opportunity-figures.tsx
+msgid "Link one published version to track future runs. You can’t change this link."
+msgstr "Verknüpfe eine veröffentlichte Version, um künftige Ausführungen zu verfolgen. Diese Verknüpfung kannst du nicht ändern."
+
 #: src/apps/app-own-link.tsx
 msgid "Link to {name}"
 msgstr "Link zu {name}"
@@ -13640,6 +13658,10 @@ msgstr "Verknüpfung mit {table}"
 msgctxt "a kind of field"
 msgid "Link to a table"
 msgstr "Verknüpfung mit einer Tabelle"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Link workflow"
+msgstr "Workflow verknüpfen"
 
 #: src/settings/chat-accounts.tsx
 msgid "Link your {app} account {account}?"
@@ -13657,6 +13679,10 @@ msgstr "Ein Chat-App-Konto verknüpft"
 #: src/activity/audit-words.ts
 msgid "Linked a directory department to a team"
 msgstr "Eine Verzeichnisabteilung mit einem Team verknüpft"
+
+#: src/activity/audit-words.ts
+msgid "Linked a workflow to an opportunity"
+msgstr "Einen Workflow mit einer Chance verknüpft"
 
 #: src/settings/chat-accounts.tsx
 msgid "Linked chat accounts"
@@ -17705,6 +17731,10 @@ msgstr "Alle melden sich mit ihrem eigenen Konto beim Dienst an."
 msgid "People to tick"
 msgstr "Personen zum Ankreuzen"
 
+#: src/brain/opportunity-figures.tsx
+msgid "Percentages include all runs started since linking. A review counts once per run when someone approves or rejects a step."
+msgstr "Die Prozentsätze beziehen sich auf alle seit der Verknüpfung gestarteten Ausführungen. Eine Prüfung zählt einmal pro Ausführung, wenn jemand einen Schritt genehmigt oder ablehnt."
+
 #: src/activity/type-labels.ts
 msgid "Permission"
 msgstr "Berechtigung"
@@ -18264,6 +18294,10 @@ msgstr "Veröffentlichen"
 msgid "Publish {name}"
 msgstr "{name} veröffentlichen"
 
+#: src/brain/opportunity-figures.tsx
+msgid "Publish a workflow to track its runs here."
+msgstr "Veröffentliche einen Workflow, um seine Ausführungen hier zu verfolgen."
+
 #: src/drafts/publish-popover.tsx
 msgid "Publish changes"
 msgstr "Änderungen veröffentlichen"
@@ -18306,6 +18340,10 @@ msgstr "Eine Version einer App nur teilweise veröffentlicht"
 #: src/activity/audit-words.ts
 msgid "Published a workflow's contract"
 msgstr "Den Vertrag eines Workflows veröffentlicht"
+
+#: src/brain/opportunity-figures.tsx
+msgid "Published workflow"
+msgstr "Veröffentlichter Workflow"
 
 #: src/activity/audit-words.ts
 msgid "Publishing a version of an App failed"
@@ -19824,6 +19862,10 @@ msgstr "Prüfe den Plan im Chat."
 msgid "Review the plan: {title}"
 msgstr "Plan prüfen: {title}"
 
+#: src/brain/opportunity-figures.tsx
+msgid "Reviewed by a person"
+msgstr "Von einer Person geprüft"
+
 #. Shown while Grasp summarizes something. {topic} is a few words of the question itself, such as 'Q3 financials'.
 #: src/chat/working-words.tsx
 msgid "Reviewing {topic}"
@@ -20208,6 +20250,10 @@ msgstr "Läuft von selbst"
 #: src/workflows/files-and-apps.tsx
 msgid "Runs on version {otherVersion} will fail the next time they use {alias}. Other versions keep their access."
 msgstr "Ausführungen der Version {otherVersion} schlagen fehl, sobald sie {alias} wieder verwenden. Andere Versionen behalten ihren Zugriff."
+
+#: src/brain/opportunity-figures.tsx
+msgid "Runs started"
+msgstr "Gestartete Ausführungen"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Runs steps, with a way for when they fail."
@@ -24233,6 +24279,10 @@ msgstr "Das neue Geheimnis"
 msgid "The number of personal agents and their spend couldn't be loaded. Reload the page to try again."
 msgstr "Die Anzahl der persönlichen Agenten und ihre Kosten konnten nicht geladen werden. Laden Sie die Seite neu, um es noch einmal zu versuchen."
 
+#: src/error-words.ts
+msgid "The opportunity or workflow changed. Reload the page before linking."
+msgstr "Die Chance oder der Workflow hat sich geändert. Lade die Seite vor dem Verknüpfen neu."
+
 #: src/settings/ai-providers.tsx
 msgid "The organization's own admins connect its AI provider here."
 msgstr "Die eigenen Admins der Organisation verbinden hier ihren KI-Anbieter."
@@ -28199,7 +28249,7 @@ msgstr "Womit der Workflow gestartet wurde"
 msgid "What it starts with"
 msgstr "Womit er startet"
 
-#: src/brain/opportunities-page.tsx
+#: src/brain/opportunity-figures.tsx
 msgid "What it takes now"
 msgstr "Was es jetzt kostet"
 
@@ -29097,6 +29147,7 @@ msgid "Workflow run details"
 msgstr "Details von Workflow-Ausführungen"
 
 #: src/activity/audit-log.tsx
+#: src/brain/opportunity-figures.tsx
 msgid "Workflow runs"
 msgstr "Workflow-Ausführungen"
 

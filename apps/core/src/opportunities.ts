@@ -726,6 +726,9 @@ export const proposerOf = (env: Env): Proposer => ({
   },
 });
 
+const trackable = (by: Identity, proposal: Proposal | null): boolean =>
+  !by.staff && proposal?.form === "workflow";
+
 /**
  * Every opportunity the admin `admin` may read, the largest first (by
  * hours a week; those with none last), the dismissed ones marked. Each
@@ -841,10 +844,14 @@ export const listOpportunities = async (
         ? null
         : held;
     const pair = pairs.get(drawing);
+    const opportunity = {
+      ...opportunityOf(drawing, proposal, appNames, connected, doers, own),
+      ...namedTeam(drawing.team),
+      ...(trackable(admin, proposal) ? { drawingSource: drawing.source } : {}),
+    };
     if (pair === undefined) {
       opportunities.push({
-        ...opportunityOf(drawing, proposal, appNames, connected, doers, own),
-        ...namedTeam(drawing.team),
+        ...opportunity,
         dismissed: kept.dismissed.has(key),
       });
       continue;
@@ -853,8 +860,7 @@ export const listOpportunities = async (
     // oxlint-disable-next-line no-await-in-loop -- one hash at a time
     const evidence = await pairedEvidenceOf(drawing, pair);
     opportunities.push({
-      ...opportunityOf(drawing, proposal, appNames, connected, doers, own),
-      ...namedTeam(drawing.team),
+      ...opportunity,
       evidence,
       basis: "both",
       seen: seenRoutineOf(pair, catalog),

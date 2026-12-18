@@ -229,6 +229,7 @@ const areaCodes: [string, string][] = [
     "brain.forget_missing": true,
     "brain.work_not_found": true,
     "brain.spaces_changed": true,
+    "brain.opportunity_changed": true,
   }),
   ...personCodes(skillErrors, {
     "skills.invalid": false,
