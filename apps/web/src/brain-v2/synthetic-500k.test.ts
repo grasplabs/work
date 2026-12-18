@@ -167,7 +167,7 @@ describe("The reader's library", () => {
     const [dispute] = page.disagreements;
     expect(dispute?.review).toStrictEqual({
       label: "Review in Home",
-      href: "/home",
+      href: "/inbox",
     });
     expect(dispute?.alternatives[1].evidence).toStrictEqual({
       kind: "writer",

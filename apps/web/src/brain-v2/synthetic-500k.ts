@@ -64,6 +64,8 @@ const section = (
 const agreement = "Brightwater pays within 30 days of the invoice date.";
 const pilot =
   "The Rotterdam pilot starts with two dispatch desks on 12 January.";
+const training =
+  "Dispatch requested a second training session before the pilot.";
 const company = [
   ...section("company", "Company", 0.57, 0.58, [
     [
@@ -235,7 +237,7 @@ const company = [
       "Meetings",
       40_000,
       "Rotterdam planning call",
-      "Dispatch requested a second training session before the pilot.",
+      training,
       "calendar transcript notes",
       "calendar",
     ],
@@ -355,11 +357,16 @@ const writer = (text: string, author?: string): Fact => ({
     badge: author === undefined ? "Shared fact" : `Said by ${author}`,
   },
 });
-const citation = (producer: string, quote: string): Fact => ({
+const citation = (
+  producer: string,
+  quote: string,
+  folder = producer
+): Fact => ({
   text: quote,
   evidence: {
     kind: "citation",
-    ref: { kind: "source", producer, id: `${producer}/0` },
+    ref: { kind: "source", producer, id: `${folder}/0` },
+    title: company.find((c) => c.folder.id === folder)?.hero ?? unavailable(),
     version: "2",
     quote,
   },
@@ -385,6 +392,8 @@ const agreements: Record<string, string> = {
     "Notify the shift lead by phone if the sailing time changes after 22:00.",
   meridian:
     "Compare the first fifty air waybills with the warehouse register before adding a second location.",
+  portal:
+    "Show a customer only the shipments they filed, and keep the emailed updates running until both desks have switched.",
   pricing:
     "Finance will compare the proposed tiers with the last quarter of invoices before Sales sends renewal letters.",
   migration:
@@ -486,6 +495,14 @@ ${c.root.id === "private" ? "Capture what worked after the next session." : `Rev
     };
   }
   const disputed = c.folder.id === "brightwater";
+  const cited: Record<string, Fact[]> = {
+    brightwater: [citation("drive", pilot)],
+    portal: [
+      citation("drive", pilot),
+      citation("calendar", training, "meetings"),
+    ],
+  };
+  const upcoming = cited[c.folder.id];
   return {
     ...summary,
     kind: "living",
@@ -495,11 +512,10 @@ ${c.root.id === "private" ? "Capture what worked after the next session." : `Rev
       {
         heading: "Working agreements",
         facts: [
-          c.folder.id === "portal"
-            ? citation("drive", pilot)
-            : writer(agreements[c.folder.id] ?? unavailable(), summary.author),
+          writer(agreements[c.folder.id] ?? unavailable(), summary.author),
         ],
       },
+      ...(upcoming ? [{ heading: "Coming up", facts: upcoming }] : []),
     ],
     disagreements: disputed
       ? [
@@ -511,7 +527,7 @@ ${c.root.id === "private" ? "Capture what worked after the next session." : `Rev
                 "Noor de Wit"
               ),
             ],
-            review: { label: "Review in Home", href: "/home" },
+            review: { label: "Review in Home", href: "/inbox" },
           },
         ]
       : [],
@@ -664,14 +680,13 @@ export const synthetic500k: Library = {
   path: async (scope, target) => {
     const collections = await stores[scope];
     if (typeof target === "string") {
-      if (collections.some((c) => c.root.id === target)) {
-        return [];
+      const top = roots(collections).find((each) => each.id === target);
+      if (top) {
+        return [structuredClone(top)];
       }
-      return [
-        structuredClone(
-          collections.find((c) => c.folder.id === target)?.root ?? unavailable()
-        ),
-      ];
+      const { root, folder } =
+        collections.find((c) => c.folder.id === target) ?? unavailable();
+      return structuredClone([root, folder]);
     }
     const { c } = resolve(collections, target);
     return structuredClone([c.root, c.folder]);

@@ -7,7 +7,7 @@
 /** The pages that put a level of their own in place of the main list. */
 const levels = [
   /^\/settings(?:\/|$)/u,
-  /^\/brain(?:\/|$)/u,
+  /^\/brain(?:-look)?(?:\/|$)/u,
   /^\/connectors(?:\/|$)/u,
   /^\/apps\/[^/]+/u,
   /^\/agents\/(?!new$)[^/]+/u,

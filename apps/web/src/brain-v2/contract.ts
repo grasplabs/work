@@ -68,7 +68,14 @@ type SourceRef = Extract<LibraryRef, { kind: "source" }>;
 export interface Fact {
   text: string;
   evidence:
-    | { kind: "citation"; ref: SourceRef; version: string; quote: string }
+    | {
+        kind: "citation";
+        ref: SourceRef;
+        /** The source's own title, so a citation can name it unread. */
+        title: string;
+        version: string;
+        quote: string;
+      }
     | { kind: "writer"; badge: string };
 }
 export interface Disagreement {
@@ -118,13 +125,14 @@ export type LibraryDocument = Omit<DocumentSummary, "kind"> & {
 // before aggregation, ranking or paging. Never cache composed pages by ref alone.
 export interface Library {
   roots: (scope: LibraryScope) => Promise<Folder[]>;
+  /** Folders come before documents. */
   children: (
     scope: LibraryScope,
     parentId: string,
     cursor?: string | null,
     sort?: LibrarySort
   ) => Promise<Page<Folder | DocumentSummary>>;
-  /** Root first, excluding the target. */
+  /** Root first, down to the folder itself, or to the folder that holds the document. */
   path: (scope: LibraryScope, target: LibraryRef | string) => Promise<Folder[]>;
   /** null region selects the whole island. */
   terrain: (

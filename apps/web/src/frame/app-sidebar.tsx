@@ -20,6 +20,7 @@ import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { orbIcon } from "../agents/orb/orb-icon.ts";
+import { useLookSection } from "../brain-v2/look-section.tsx";
 import { useBrainSection } from "../brain/brain-section.tsx";
 import { leaveExpandedChat } from "../chat/chat-layout.ts";
 import { useChatsSearch } from "../chat/chat-switcher.tsx";
@@ -247,10 +248,15 @@ export const AppSidebar = ({
   // Each area says whether one of its pages is open; at most one is.
   const settingsSection = useSettingsSection(identity, outside);
   const brainSection = useBrainSection(identity, outside);
+  const lookSection = useLookSection(outside);
   const integrationsSection = useIntegrationsSection(outside);
   const workflowSection = useWorkflowSection();
   const section =
-    settingsSection ?? brainSection ?? workflowSection ?? integrationsSection;
+    settingsSection ??
+    brainSection ??
+    lookSection ??
+    workflowSection ??
+    integrationsSection;
   // On a phone the sidebar is a sheet over the page, and a full-screen chat
   // covers the page too: going anywhere from it closes both so the destination
   // page is in view.

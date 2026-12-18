@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { nothing } from "@grasp-os/ui/lib/utils";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -15,6 +15,19 @@ let root: Root | undefined;
 const context: unknown = Reflect.get(HTMLCanvasElement.prototype, "getContext");
 const animate: unknown = Reflect.get(HTMLCanvasElement.prototype, "animate");
 
+/** The island under a caller that keeps its path, as the address does. */
+const Island = ({ open }: { open: () => void }) => {
+  const [path, setPath] = useState<string[]>([]);
+  return (
+    <IslandView
+      library={synthetic500k}
+      onNavigate={setPath}
+      onOpenRef={open}
+      path={path}
+    />
+  );
+};
+
 const show = async (query = "") => {
   vi.stubGlobal("matchMedia", (media: string) => ({
     matches: media === query,
@@ -27,7 +40,7 @@ const show = async (query = "") => {
   Reflect.set(HTMLCanvasElement.prototype, "animate", motion);
   await act(async () => {
     root = createRoot(host);
-    root.render(<IslandView library={synthetic500k} onOpenRef={open} />);
+    root.render(<Island open={open} />);
     await Promise.resolve();
   });
   return { open, motion, cancel };
@@ -99,7 +112,6 @@ describe("Island navigation", () => {
       root?.unmount();
     });
     root = undefined;
-    window.history.replaceState(null, "");
     Reflect.set(HTMLCanvasElement.prototype, "getContext", context);
     Reflect.set(HTMLCanvasElement.prototype, "animate", animate);
     vi.restoreAllMocks();

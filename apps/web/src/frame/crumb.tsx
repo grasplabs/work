@@ -1,5 +1,6 @@
 import type { ComponentPropsWithRef, ReactElement } from "react";
 
+import type { LookSearch } from "../brain-v2/place.ts";
 import { UnmarkedLink } from "./unmarked-link.tsx";
 
 /** A step on the way to the page; the last one is the page itself. */
@@ -14,6 +15,7 @@ export type Crumb =
       to: "/brain";
       search: { space: string };
     }
+  | { label: string; to: "/brain-look"; search: LookSearch }
   | { label: string; to: "/brain/$noteId"; params: { noteId: string } }
   | {
       label: string;
@@ -37,6 +39,9 @@ export const crumbLink = (
   crumb: LinkedCrumb,
   props?: CrumbLinkProps
 ): ReactElement<Record<string, unknown>> => {
+  if (crumb.to === "/brain-look") {
+    return <UnmarkedLink {...props} search={crumb.search} to="/brain-look" />;
+  }
   // A place on the brain's atlas: a region, a folder in it, a note there.
   if ("search" in crumb) {
     return <UnmarkedLink {...props} search={crumb.search} to="/brain" />;

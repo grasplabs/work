@@ -22,7 +22,7 @@ const styles = stylex.create({
     height: "100%",
     minHeight: 280,
     overflow: "hidden",
-    backgroundColor: colors.background,
+    backgroundColor: colors.sidebarCard,
     touchAction: "none",
   },
   layer: {
@@ -48,8 +48,8 @@ const styles = stylex.create({
     color: colors.foreground,
     cursor: "pointer",
     borderRadius: radius.md,
-    backgroundColor: `color-mix(in oklch, ${colors.background} 86%, transparent)`,
-    boxShadow: `0 0 9px 5px ${colors.background}`,
+    backgroundColor: `color-mix(in oklch, ${colors.sidebarCard} 86%, transparent)`,
+    boxShadow: `0 0 9px 5px ${colors.sidebarCard}`,
     whiteSpace: "nowrap",
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -68,6 +68,10 @@ const styles = stylex.create({
 type Engine = ReturnType<typeof islandEngine>;
 interface IslandProps {
   library: Library;
+  /** The folders zoomed into, outermost first: none shows the whole island. */
+  path: readonly string[];
+  /** A step in or out. The caller keeps `path`, so the address can. */
+  onNavigate: (path: string[]) => void;
   onOpenRef: (ref: LibraryRef) => void;
 }
 
@@ -141,25 +145,17 @@ const zoom = (
   ];
 };
 
-const pathFrom = (state: unknown): string[] => {
-  if (typeof state !== "object" || !state || !("brainIsland" in state)) {
-    return [];
-  }
-  const path = state.brainIsland;
-  return Array.isArray(path) &&
-    path.length <= 2 &&
-    path.every((id) => typeof id === "string")
-    ? path
-    : [];
-};
-
-export const IslandView = ({ library, onOpenRef }: IslandProps) => {
+export const IslandView = ({
+  library,
+  path,
+  onNavigate,
+  onOpenRef,
+}: IslandProps) => {
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const fallback = useRef<HTMLCanvasElement>(null);
   const previous = useRef<HTMLCanvasElement>(null);
   const engine = useRef<Engine | null>(null);
-  const [path, setPath] = useState(() => pathFrom(window.history.state));
   const [terrain, setTerrain] = useState<
     Terrain & { region: string | null; mesh?: Surface }
   >();
@@ -222,8 +218,7 @@ export const IslandView = ({ library, onOpenRef }: IslandProps) => {
       return;
     }
     selected.current = 0;
-    setPath(path.slice(0, -1));
-    window.history.back();
+    onNavigate(path.slice(0, -1));
   };
   const open = (index: number) => {
     const peak = terrain?.peaks[index];
@@ -234,13 +229,8 @@ export const IslandView = ({ library, onOpenRef }: IslandProps) => {
       onOpenRef(peak.ref);
       return;
     }
-    const next = [...path, peak.id];
     selected.current = index;
-    window.history.pushState(
-      { ...window.history.state, brainIsland: next },
-      ""
-    );
-    setPath(next);
+    onNavigate([...path, peak.id]);
   };
   const key = useEffectEvent((event: KeyboardEvent) => {
     if (
@@ -265,13 +255,8 @@ export const IslandView = ({ library, onOpenRef }: IslandProps) => {
     }
   });
   useEffect(() => {
-    const pop = (event: PopStateEvent) => {
-      setPath(pathFrom(event.state));
-    };
-    window.addEventListener("popstate", pop);
     window.addEventListener("keydown", key);
     return () => {
-      window.removeEventListener("popstate", pop);
       window.removeEventListener("keydown", key);
     };
   }, []);

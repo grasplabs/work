@@ -4840,6 +4840,7 @@ msgstr "En attente d’approbation"
 #: ../research/client/results.tsx
 #: src/agents/new-agent-stage.tsx
 #: src/apps/app-plan-view.tsx
+#: src/brain-v2/look-section.tsx
 #: src/brain/back-button.tsx
 #: src/brain/brain-section.tsx
 #: src/chat/plan-card.tsx
@@ -4884,6 +4885,10 @@ msgstr "Revenir à {title}"
 #: src/routes/_shell.apps.$app_.settings.tsx
 msgid "Back to Apps"
 msgstr "Retour aux applications"
+
+#: src/brain-v2/document-reader.tsx
+msgid "Back to folder"
+msgstr "Retour au dossier"
 
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}"
@@ -5071,10 +5076,12 @@ msgid "Bound to"
 msgstr "Lié à"
 
 #: src/apps/resource-bindings.tsx
+#: src/brain-v2/look-section.tsx
 #: src/brain/brain-crumb.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/space-page.tsx
 #: src/frame/app-sidebar.tsx
+#: src/routes/_shell.brain-look.index.tsx
 #: src/routes/_shell.brain.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Brain"
@@ -6648,6 +6655,10 @@ msgstr "Terminé"
 msgid "Completed · Version {version} · Started {date}"
 msgstr "Terminée · Version {version} · Lancée le {date}"
 
+#: src/brain-v2/document-reader.tsx
+msgid "composed for you"
+msgstr "composée pour vous"
+
 #: src/activity/type-labels.ts
 msgid "Configuration"
 msgstr "Configuration"
@@ -7240,6 +7251,10 @@ msgstr "Copiez-le maintenant : il ne sera plus affiché. Si vous le perdez, vous
 msgid "Copy link"
 msgstr "Copier le lien"
 
+#: src/brain-v2/document-reader.tsx
+msgid "Copy Markdown"
+msgstr "Copier le Markdown"
+
 #: src/frame/ui-words.tsx
 msgid "Copy table"
 msgstr "Copier le tableau"
@@ -7289,6 +7304,7 @@ msgid "Copy: {name}"
 msgstr "Copier : {name}"
 
 #: src/apps/app-tiles.tsx
+#: src/brain-v2/document-reader.tsx
 #: src/brain/interview-links.tsx
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
@@ -7431,6 +7447,7 @@ msgstr "N'a pas pu effacer un fichier importé du Brain"
 msgid "Couldn’t load filtered mail. Close this window and try again."
 msgstr "Impossible de charger les e-mails filtrés. Fermez cette fenêtre et réessayez."
 
+#: src/brain-v2/library-lines.tsx
 #: src/chat/more-chats.tsx
 msgid "Couldn't load more. Try again"
 msgstr "Impossible d’en charger plus. Réessayer"
@@ -7614,6 +7631,11 @@ msgstr "CSV, pour un tableur"
 #: src/workflows/resource-params.tsx
 msgid "Currency"
 msgstr "Devise"
+
+#: src/brain-v2/document-reader.tsx
+msgctxt "the version of a page that counts now"
+msgid "Current"
+msgstr "Actuelle"
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "Current plan"
@@ -10473,6 +10495,11 @@ msgstr "Correction d’un problème…"
 msgid "Float over the page"
 msgstr "Faire flotter sur la page"
 
+#: src/brain-v2/look-page.tsx
+msgctxt "the folders inside the open folder"
+msgid "Folders"
+msgstr "Dossiers"
+
 #: src/settings/erasures.tsx
 msgid "Follow"
 msgstr "Suivre"
@@ -12732,6 +12759,12 @@ msgctxt "a table filter"
 msgid "is not"
 msgstr "n'est pas"
 
+#: src/brain-v2/look-page.tsx
+#: src/brain-v2/look-section.tsx
+msgctxt "the Brain drawn as land"
+msgid "Island"
+msgstr "Île"
+
 #: src/workflows/business-process.tsx
 msgctxt "business process"
 msgid "Issue-to-Resolution"
@@ -13814,6 +13847,11 @@ msgstr "Renvoie à"
 msgid "Lisbon"
 msgstr "Lisbonne"
 
+#: src/brain-v2/look-page.tsx
+msgctxt "a folder's pages, not the island"
+msgid "List"
+msgstr "Liste"
+
 #: src/workflows/output-fields.tsx
 #: src/workflows/step-inspector.tsx
 msgctxt "a kind of value"
@@ -13882,6 +13920,10 @@ msgstr "La version en ligne ne s’ouvre pas"
 #: src/brain/brain.ts
 msgid "Live, being measured"
 msgstr "En production, en cours de mesure"
+
+#: src/brain-v2/library-lines.tsx
+msgid "Living page"
+msgstr "Page vivante"
 
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
@@ -14462,6 +14504,10 @@ msgstr "Marquer comme fait : vous vous en êtes occupé"
 msgid "Mark selected as sent"
 msgstr "Marquer la sélection comme envoyée"
 
+#: src/brain-v2/document-reader.tsx
+msgid "Markdown copied"
+msgstr "Markdown copié"
+
 #: src/home/home-page.tsx
 msgid "Marked as done"
 msgstr "Marqué comme terminé"
@@ -14787,6 +14833,7 @@ msgstr "Plus pour {name}"
 msgid "More for this chat"
 msgstr "Plus d’options pour ce chat"
 
+#: src/brain-v2/document-reader.tsx
 #: src/brain/note-actions.tsx
 msgid "More for this page"
 msgstr "Plus pour cette page"
@@ -16237,6 +16284,10 @@ msgstr "Non défini"
 msgid "Not set up"
 msgstr "Non configurée"
 
+#: src/brain-v2/document-reader.tsx
+msgid "Not settled yet"
+msgstr "Pas encore tranché"
+
 #: src/agents/agents-overview.tsx
 #: src/apps/app-settings.tsx
 #: src/drafts/draft-history.tsx
@@ -16407,6 +16458,10 @@ msgstr "Rien dans le Brain pour l’instant"
 msgid "Nothing in the Brain you may read yet"
 msgstr "Rien encore dans le cerveau que vous puissiez lire"
 
+#: src/brain-v2/look-page.tsx
+msgid "Nothing in this folder yet."
+msgstr "Rien dans ce dossier pour l’instant."
+
 #: src/brain/brain-list.tsx
 msgid "Nothing in this list matches."
 msgstr "Rien dans cette liste ne correspond."
@@ -16443,6 +16498,7 @@ msgstr "Rien n’est encore partagé avec vous."
 msgid "Nothing matches “{query}”"
 msgstr "Rien ne correspond à « {query} »"
 
+#: src/brain-v2/look-page.tsx
 #: src/settings/add-connection/words.ts
 msgid "Nothing matches “{query}”."
 msgstr "Rien ne correspond à « {query} »."
@@ -19935,6 +19991,10 @@ msgstr "Résultat : pas encore mesuré"
 msgid "Results"
 msgstr "Résultats"
 
+#: src/brain-v2/look-page.tsx
+msgid "Results in {store}"
+msgstr "Résultats dans {store}"
+
 #: src/agents/agent-page.tsx
 #: src/workflows/workflow-status.tsx
 msgid "Resume"
@@ -20808,6 +20868,7 @@ msgid "Sealed a release of an App"
 msgstr "A scellé une version d’une application"
 
 #: src/apps/apps-overview.tsx
+#: src/brain-v2/look-page.tsx
 #: src/brain/sources-page.tsx
 msgid "Search"
 msgstr "Rechercher"
@@ -21007,6 +21068,10 @@ msgstr "Rechercher des personnes, des équipes et des rôles"
 msgid "Search providers"
 msgstr "Rechercher des fournisseurs"
 
+#: src/brain-v2/look-page.tsx
+msgid "Search results"
+msgstr "Résultats de la recherche"
+
 #: src/routes/_shell.connectors.index.tsx
 msgctxt "apps a search found that can still be connected"
 msgid "Search results"
@@ -21028,6 +21093,7 @@ msgstr "Rechercher dans des livres techniques, vidéos et cours"
 msgid "Search the archive"
 msgstr "Rechercher dans l’archive"
 
+#: src/brain-v2/look-page.tsx
 #: src/brain/sources-page.tsx
 msgid "Search the Brain"
 msgstr "Chercher dans le cerveau"
@@ -21882,6 +21948,10 @@ msgstr "Afficher les événements plus anciens"
 msgid "Show older versions"
 msgstr "Afficher les versions plus anciennes"
 
+#: src/brain-v2/document-reader.tsx
+msgid "Show on Island"
+msgstr "Afficher sur l’île"
+
 #: src/chat/chat-edge.tsx
 #: src/chat/chat-toggle.tsx
 msgid "Show or hide the chat"
@@ -22155,6 +22225,11 @@ msgstr "Effectif modifié : inconnu"
 msgid "Skill"
 msgstr "Skill"
 
+#: src/brain-v2/library-lines.tsx
+msgctxt "a document's kind"
+msgid "Skill"
+msgstr "Skill"
+
 #: src/brain/skill-doc-dialog.tsx
 msgctxt "what a document in the skills library is"
 msgid "Skill"
@@ -22177,6 +22252,7 @@ msgctxt "a filter of opportunities by what they could become"
 msgid "Skills"
 msgstr "Skills"
 
+#: src/brain-v2/look-section.tsx
 #: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/shelf-head.tsx
@@ -22472,11 +22548,17 @@ msgstr "Trier la boîte de réception"
 msgid "Source"
 msgstr "Source"
 
+#: src/brain-v2/library-lines.tsx
+msgctxt "a document's kind"
+msgid "Source"
+msgstr "Source"
+
 #: src/frame/ui-words.tsx
 msgctxt "where a citation comes from"
 msgid "Source"
 msgstr "Source"
 
+#: src/brain-v2/document-reader.tsx
 #: src/chat/web-sources.tsx
 msgid "Source {number}: {title}"
 msgstr "Source {number} : {title}"
@@ -24068,6 +24150,7 @@ msgstr "Le Brain ne synchronise plus {name}"
 msgid "The Brain stopped syncing a connection"
 msgstr "Le Brain ne synchronise plus une connexion"
 
+#: src/brain-v2/look-section.tsx
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
 msgstr "Les pages du Brain"
@@ -25954,6 +26037,10 @@ msgstr "Cette page contient des erreurs. Demandez à une personne qui crée l’
 msgid "This page is not here"
 msgstr "Cette page n’existe pas"
 
+#: src/routes/_shell.brain-look.index.tsx
+msgid "This page isn't in the Brain"
+msgstr "Cette page n’est pas dans le cerveau"
+
 #: src/interview/api.ts
 msgctxt "the interview"
 msgid "This page left the interview. Load it again to go on."
@@ -27105,6 +27192,10 @@ msgstr "A activé ou désactivé Stephen, ou modifié qui peut le joindre"
 msgid "Twice as long each time"
 msgstr "Deux fois plus longtemps à chaque fois"
 
+#: src/brain-v2/document-reader.tsx
+msgid "Two accounts differ here. <0><1>Review in Home</1></0>"
+msgstr "Deux versions diffèrent ici. <0><1>Vérifier dans Accueil</1></0>"
+
 #: src/workflows/step-inspector.tsx
 msgid "Two fields are named {name}: give each a name of its own."
 msgstr "Deux champs s’appellent {name} : donnez à chacun son propre nom."
@@ -27340,6 +27431,7 @@ msgstr "Jusqu’à {most}."
 msgid "Update {name}"
 msgstr "Mettre à jour {name}"
 
+#: src/brain-v2/document-reader.tsx
 #: src/brain/brain-overview.tsx
 msgid "Updated {date}"
 msgstr "Mis à jour le {date}"
@@ -27533,6 +27625,11 @@ msgid "Used an app"
 msgstr "App utilisée"
 
 #: src/connections/app/words.ts
+msgid "Used by"
+msgstr "Utilisé par"
+
+#: src/brain-v2/document-reader.tsx
+msgctxt "the agents and workflows that use a page"
 msgid "Used by"
 msgstr "Utilisé par"
 
@@ -27740,6 +27837,10 @@ msgstr "Version {version} ; une nouvelle version est en route"
 #: src/brain/skill-doc-dialog.tsx
 msgid "Version {version}; being taken out of use"
 msgstr "Version {version} ; en cours de retrait"
+
+#: src/brain-v2/document-reader.tsx
+msgid "Version history"
+msgstr "Historique des versions"
 
 #: src/inbox/request-details.tsx
 msgid "Version to review: {version}"
@@ -29662,6 +29763,10 @@ msgstr "Écrit"
 #: src/brain/work-knowledge.tsx
 msgid "Written in a document"
 msgstr "Écrit dans un document"
+
+#: src/brain-v2/library-lines.tsx
+msgid "Written page"
+msgstr "Page rédigée"
 
 #: src/chat/thread.tsx
 msgid "Wrote {file}"

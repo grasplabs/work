@@ -18,6 +18,7 @@ import { Route as WaitingRouteImport } from './routes/waiting'
 import { Route as ShellIndexRouteImport } from './routes/_shell.index'
 import { Route as ShellSplatRouteImport } from './routes/_shell.$'
 import { Route as ShellBrainRouteImport } from './routes/_shell.brain'
+import { Route as ShellBrainLookRouteImport } from './routes/_shell.brain-look'
 import { Route as ShellConnectMicrosoftRouteImport } from './routes/_shell.connect-microsoft'
 import { Route as ShellInboxRouteImport } from './routes/_shell.inbox'
 import { Route as ShellSettingsRouteImport } from './routes/_shell.settings'
@@ -29,6 +30,7 @@ import { Route as ShellAgentsNewRouteImport } from './routes/_shell.agents.new'
 import { Route as ShellAppsIndexRouteImport } from './routes/_shell.apps.index'
 import { Route as ShellAppsAppRouteImport } from './routes/_shell.apps.$app'
 import { Route as ShellAppsNewRouteImport } from './routes/_shell.apps.new'
+import { Route as ShellBrainLookIndexRouteImport } from './routes/_shell.brain-look.index'
 import { Route as ShellBrainIndexRouteImport } from './routes/_shell.brain.index'
 import { Route as ShellBrainNoteIdRouteImport } from './routes/_shell.brain.$noteId'
 import { Route as ShellBrainInterviewsRouteImport } from './routes/_shell.brain.interviews'
@@ -108,6 +110,11 @@ const ShellBrainRoute = ShellBrainRouteImport.update({
   path: '/brain',
   getParentRoute: () => ShellRoute,
 } as any)
+const ShellBrainLookRoute = ShellBrainLookRouteImport.update({
+  id: '/brain-look',
+  path: '/brain-look',
+  getParentRoute: () => ShellRoute,
+} as any)
 const ShellConnectMicrosoftRoute = ShellConnectMicrosoftRouteImport.update({
   id: '/connect-microsoft',
   path: '/connect-microsoft',
@@ -162,6 +169,11 @@ const ShellAppsNewRoute = ShellAppsNewRouteImport.update({
   id: '/apps/new',
   path: '/apps/new',
   getParentRoute: () => ShellRoute,
+} as any)
+const ShellBrainLookIndexRoute = ShellBrainLookIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ShellBrainLookRoute,
 } as any)
 const ShellBrainIndexRoute = ShellBrainIndexRouteImport.update({
   id: '/',
@@ -348,6 +360,7 @@ export interface FileRoutesByFullPath {
   '/waiting': typeof WaitingRoute
   '/$': typeof ShellSplatRoute
   '/brain': typeof ShellBrainRouteWithChildren
+  '/brain-look': typeof ShellBrainLookRouteWithChildren
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/inbox': typeof ShellInboxRoute
   '/settings': typeof ShellSettingsRouteWithChildren
@@ -383,6 +396,7 @@ export interface FileRoutesByFullPath {
   '/apps/$app/full': typeof AppsAppFullRouteWithChildren
   '/agents/': typeof ShellAgentsIndexRoute
   '/apps/': typeof ShellAppsIndexRoute
+  '/brain-look/': typeof ShellBrainLookIndexRoute
   '/brain/': typeof ShellBrainIndexRoute
   '/connectors/': typeof ShellConnectorsIndexRoute
   '/settings/': typeof ShellSettingsIndexRoute
@@ -436,6 +450,7 @@ export interface FileRoutesByTo {
   '/apps/$app/full': typeof AppsAppFullRouteWithChildren
   '/agents': typeof ShellAgentsIndexRoute
   '/apps': typeof ShellAppsIndexRoute
+  '/brain-look': typeof ShellBrainLookIndexRoute
   '/brain': typeof ShellBrainIndexRoute
   '/connectors': typeof ShellConnectorsIndexRoute
   '/settings': typeof ShellSettingsIndexRoute
@@ -457,6 +472,7 @@ export interface FileRoutesById {
   '/waiting': typeof WaitingRoute
   '/_shell/$': typeof ShellSplatRoute
   '/_shell/brain': typeof ShellBrainRouteWithChildren
+  '/_shell/brain-look': typeof ShellBrainLookRouteWithChildren
   '/_shell/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/_shell/inbox': typeof ShellInboxRoute
   '/_shell/settings': typeof ShellSettingsRouteWithChildren
@@ -493,6 +509,7 @@ export interface FileRoutesById {
   '/apps/$app/full': typeof AppsAppFullRouteWithChildren
   '/_shell/agents/': typeof ShellAgentsIndexRoute
   '/_shell/apps/': typeof ShellAppsIndexRoute
+  '/_shell/brain-look/': typeof ShellBrainLookIndexRoute
   '/_shell/brain/': typeof ShellBrainIndexRoute
   '/_shell/connectors/': typeof ShellConnectorsIndexRoute
   '/_shell/settings/': typeof ShellSettingsIndexRoute
@@ -515,6 +532,7 @@ export interface FileRouteTypes {
     | '/waiting'
     | '/$'
     | '/brain'
+    | '/brain-look'
     | '/connect-microsoft'
     | '/inbox'
     | '/settings'
@@ -550,6 +568,7 @@ export interface FileRouteTypes {
     | '/apps/$app/full'
     | '/agents/'
     | '/apps/'
+    | '/brain-look/'
     | '/brain/'
     | '/connectors/'
     | '/settings/'
@@ -603,6 +622,7 @@ export interface FileRouteTypes {
     | '/apps/$app/full'
     | '/agents'
     | '/apps'
+    | '/brain-look'
     | '/brain'
     | '/connectors'
     | '/settings'
@@ -623,6 +643,7 @@ export interface FileRouteTypes {
     | '/waiting'
     | '/_shell/$'
     | '/_shell/brain'
+    | '/_shell/brain-look'
     | '/_shell/connect-microsoft'
     | '/_shell/inbox'
     | '/_shell/settings'
@@ -659,6 +680,7 @@ export interface FileRouteTypes {
     | '/apps/$app/full'
     | '/_shell/agents/'
     | '/_shell/apps/'
+    | '/_shell/brain-look/'
     | '/_shell/brain/'
     | '/_shell/connectors/'
     | '/_shell/settings/'
@@ -749,6 +771,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellBrainRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/_shell/brain-look': {
+      id: '/_shell/brain-look'
+      path: '/brain-look'
+      fullPath: '/brain-look'
+      preLoaderRoute: typeof ShellBrainLookRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/_shell/connect-microsoft': {
       id: '/_shell/connect-microsoft'
       path: '/connect-microsoft'
@@ -825,6 +854,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/apps/new'
       preLoaderRoute: typeof ShellAppsNewRouteImport
       parentRoute: typeof ShellRoute
+    }
+    '/_shell/brain-look/': {
+      id: '/_shell/brain-look/'
+      path: '/'
+      fullPath: '/brain-look/'
+      preLoaderRoute: typeof ShellBrainLookIndexRouteImport
+      parentRoute: typeof ShellBrainLookRoute
     }
     '/_shell/brain/': {
       id: '/_shell/brain/'
@@ -1093,6 +1129,18 @@ const ShellBrainRouteWithChildren = ShellBrainRoute._addFileChildren(
   ShellBrainRouteChildren,
 )
 
+interface ShellBrainLookRouteChildren {
+  ShellBrainLookIndexRoute: typeof ShellBrainLookIndexRoute
+}
+
+const ShellBrainLookRouteChildren: ShellBrainLookRouteChildren = {
+  ShellBrainLookIndexRoute: ShellBrainLookIndexRoute,
+}
+
+const ShellBrainLookRouteWithChildren = ShellBrainLookRoute._addFileChildren(
+  ShellBrainLookRouteChildren,
+)
+
 interface ShellSettingsRouteChildren {
   ShellSettingsAiProvidersRoute: typeof ShellSettingsAiProvidersRoute
   ShellSettingsAppearanceRoute: typeof ShellSettingsAppearanceRoute
@@ -1142,6 +1190,7 @@ const ShellAppsAppRouteWithChildren = ShellAppsAppRoute._addFileChildren(
 interface ShellRouteChildren {
   ShellSplatRoute: typeof ShellSplatRoute
   ShellBrainRoute: typeof ShellBrainRouteWithChildren
+  ShellBrainLookRoute: typeof ShellBrainLookRouteWithChildren
   ShellConnectMicrosoftRoute: typeof ShellConnectMicrosoftRoute
   ShellInboxRoute: typeof ShellInboxRoute
   ShellSettingsRoute: typeof ShellSettingsRouteWithChildren
@@ -1166,6 +1215,7 @@ interface ShellRouteChildren {
 const ShellRouteChildren: ShellRouteChildren = {
   ShellSplatRoute: ShellSplatRoute,
   ShellBrainRoute: ShellBrainRouteWithChildren,
+  ShellBrainLookRoute: ShellBrainLookRouteWithChildren,
   ShellConnectMicrosoftRoute: ShellConnectMicrosoftRoute,
   ShellInboxRoute: ShellInboxRoute,
   ShellSettingsRoute: ShellSettingsRouteWithChildren,

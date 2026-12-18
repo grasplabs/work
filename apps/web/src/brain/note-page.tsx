@@ -59,7 +59,7 @@ const leavingSchemes: ReadonlySet<string> = new Set([
 ]);
 
 /** A link in a note's text: to a page of Grasp, in place; out of Grasp, asked first; else its words. */
-const noteLink = (link: MarkdownLink): ReactNode => {
+export const noteLink = (link: MarkdownLink): ReactNode => {
   if (link.type === "image") {
     return <span>{link.children}</span>;
   }
