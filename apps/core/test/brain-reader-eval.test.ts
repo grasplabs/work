@@ -8,7 +8,10 @@ import { realProvider } from "./brain-real-provider.ts";
 import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
 import { readerEvalSet } from "./fixtures/brain-extraction-eval/reader.ts";
 import { setProblems } from "./fixtures/brain-extraction-eval/set.ts";
-import type { EvalFact } from "./fixtures/brain-extraction-eval/set.ts";
+import type {
+  EvalFact,
+  ExtractionEvalSet,
+} from "./fixtures/brain-extraction-eval/set.ts";
 import type { SentRequest } from "./model-provider.ts";
 import { testBinding } from "./test-env.ts";
 
@@ -57,23 +60,36 @@ const answer = (text: string, inputTokens = 100) => ({
   outputTokens: 10,
 });
 
+/** Whether `request` reads or checks a text that holds `words`. */
+const about = (request: SentRequest, words: string) =>
+  JSON.stringify(request.body).includes(words);
+
 /** Whether `request` reads or checks the newer version of the offline probe. */
 const isUpdate = (request: SentRequest) =>
-  JSON.stringify(request.body).includes("which now renews on 1 September 2027");
+  about(request, "which now renews on 1 September 2027");
 
 /** Whether `request` is a read by the candidate. */
 const candidateReads = (request: SentRequest) =>
   isReadCall(request) && sentTo(request, comparison.candidate);
 
-/** The comparison with the candidate reading the offline probe's newer version as `facts`. */
-const readingUpdate = async (facts: readonly EvalFact[]) =>
+/** The comparison of `of` with the candidate reading the text that holds `words` as `facts`. */
+const reading = async (
+  words: string,
+  facts: readonly EvalFact[],
+  of: ExtractionEvalSet = offline
+) =>
   await compareReaders({
     ...comparison,
+    set: of,
     send: (request, labelled) =>
-      candidateReads(request) && isUpdate(request)
+      candidateReads(request) && about(request, words)
         ? answer(JSON.stringify(proposalOf(facts)))
         : answer(labelled()),
   });
+
+/** The comparison with the candidate reading the offline probe's newer version as `facts`. */
+const readingUpdate = async (facts: readonly EvalFact[]) =>
+  await reading("which now renews on 1 September 2027", facts);
 
 /** The comparison with every request about the offline probe's newer version taking `updateTokens`. */
 const pricingUpdate = async (updateTokens: number) =>
@@ -266,6 +282,100 @@ describe("the Brain reader comparison", () => {
         unmatched: "0 → 1",
       },
     ]);
+  });
+
+  it("scores only what stands: of two dates read into one slot, the one the store ended earns nothing", async () => {
+    const [, ...rest] = correction.facts;
+    const february = { ...renewal, value: "2027-02-01" };
+    const compared = [
+      await reading("Correctie op mijn vorige mail", [
+        renewal,
+        february,
+        ...rest,
+      ]),
+      await reading("Correctie op mijn vorige mail", [
+        february,
+        renewal,
+        ...rest,
+      ]),
+    ];
+    // The store keeps the later proposal of a one-value slot and ends the earlier.
+    expect(
+      compared.map(({ baseline, candidate }) => ({
+        lost: baseline.facts.retained.count - candidate.facts.retained.count,
+        criticalLost:
+          baseline.facts.criticalRetained.count -
+          candidate.facts.criticalRetained.count,
+        unmatched: candidate.units.find(({ id }) => id === correction.id)
+          ?.unmatched,
+      }))
+    ).toStrictEqual([
+      {
+        lost: 1,
+        criticalLost: 1,
+        unmatched: [
+          {
+            slot: "customer Havenstad Media renewal_date",
+            value: "2027-02-01",
+            statement: "Havenstad Media: renewal_date 2027-02-01.",
+          },
+        ],
+      },
+      { lost: 0, criticalLost: 0, unmatched: [] },
+    ]);
+    const [februaryStands, mayStands] = compared;
+    expect(februaryStands?.candidate.usdPerRetained).toBeGreaterThan(
+      mayStands?.candidate.usdPerRetained ?? Infinity
+    );
+  });
+
+  it("flags an old allowance a newer version left standing: the lead it replaced", async () => {
+    const retouren = {
+      ...readerEvalSet,
+      documents: readerEvalSet.documents.filter(
+        ({ id }) => id === "nl-proces-retouren"
+      ),
+      probes: readerEvalSet.probes.filter(
+        ({ id }) => id === "nl-change-retouren"
+      ),
+    };
+    const [base] = retouren.documents;
+    const [moved] = retouren.probes;
+    assert.isDefined(base);
+    assert.isDefined(moved);
+    const oldRole = base.alsoTrue.find(({ attribute }) => attribute === "role");
+    assert.isDefined(oldRole);
+    // Noor Hendriks still read as lead, from words the newer version holds.
+    const { baseline, candidate, differences } = await reading(
+      "Daan Willems teamleider van Klantenservice",
+      [
+        ...moved.second.facts,
+        {
+          ...oldRole,
+          quote: "teamleider van Klantenservice; Noor Hendriks",
+        },
+      ],
+      retouren
+    );
+    expect({
+      baseline: baseline.unmatched,
+      candidate: candidate.unmatched,
+      held: candidate.units.find(({ id }) => id === moved.id)?.held.length,
+      unmatched: candidate.units.find(({ id }) => id === moved.id)?.unmatched,
+      differences,
+    }).toStrictEqual({
+      baseline: { documents: 0, updates: 0 },
+      candidate: { documents: 0, updates: 1 },
+      held: moved.second.facts.length,
+      unmatched: [
+        {
+          slot: "person Noor Hendriks role",
+          value: "teamleider",
+          statement: "Noor Hendriks: role teamleider.",
+        },
+      ],
+      differences: [{ id: moved.id, lost: [], gained: [], unmatched: "0 → 1" }],
+    });
   });
 
   it("flags a newer version's changed fact the cheaper reader misses or reads otherwise, though it holds every first label", async () => {

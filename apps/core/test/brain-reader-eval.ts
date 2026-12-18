@@ -32,7 +32,10 @@ import type {
   ReadMemory,
   Share,
 } from "./fixtures/brain-extraction-eval/scoring.ts";
-import { valuesOf } from "./fixtures/brain-extraction-eval/set.ts";
+import {
+  isVersionProbe,
+  valuesOf,
+} from "./fixtures/brain-extraction-eval/set.ts";
 import type {
   EvalFact,
   ExtractionEvalSet,
@@ -55,7 +58,10 @@ import { chooseModels } from "./model-provider.ts";
 // model, and each billed row must name that model (`meter`).
 //
 // Clean draws only (the plants test a checker, which both arms share), and
-// the set's probes, each read by the arm's reader.
+// the set's probes, each read by the arm's reader. Each unit is scored on
+// the memories current after it alone: a value the reader proposed and
+// the store ended in the same read earns nothing, kept, critical or
+// priced.
 
 const phases = ["read", "check"] as const;
 type Phase = (typeof phases)[number];
@@ -128,6 +134,7 @@ const measure = async (
       set,
       model: result.reader,
       draws: ["clean"],
+      history: false,
       mayStart: async (unit) => {
         const id = unit.kind === "draw" ? unit.document.id : unit.probe.id;
         if (!(await charges.mayStart(id))) {
@@ -235,15 +242,15 @@ const unitsOf = (
     }
     const facts = expectedAfter(probe, base);
     const memories =
-      after === undefined || after.parked
-        ? undefined
-        : after.memories.filter(({ current }) => current);
+      after === undefined || after.parked ? undefined : after.memories;
     return [
       {
         id: probe.id,
         kind: "update" as const,
         facts,
-        alsoTrue: base.alsoTrue,
+        // A newer version replaces the first and its allowances with it
+        // (its lead moved on, say); another source leaves the first standing.
+        alsoTrue: isVersionProbe(probe) ? [] : base.alsoTrue,
         memories,
         held: memories === undefined ? undefined : standingOf(facts, memories),
       },
