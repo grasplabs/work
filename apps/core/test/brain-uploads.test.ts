@@ -18,6 +18,7 @@ import { uploadSource } from "../src/brain-next-origins.ts";
 import {
   addSource,
   eraseSource,
+  recallAs,
   removeSource,
   workBrain,
 } from "../src/brain-next.ts";
@@ -33,15 +34,20 @@ import {
   teamMembers,
   teams,
 } from "../src/db/core/schema.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
+import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { returnedOf, says, toolResults } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import { textOf } from "./brain-next-surfaces.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
+import { fakeProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { callAuth, routed, signedInApi } from "./sign-in.ts";
+import { conversationTurn } from "./teams-door.ts";
 
 // Files uploaded straight into the Brain on Brain › Sources (GRA-1824),
 // through core's RPC (`session.brainSources`), from the threat model on
@@ -2414,6 +2420,174 @@ describe("uploading a file straight into the Brain", () => {
         refusedAs: "restoring",
         retried: { source: { producer: "upload", id: uploadId }, version: 1 },
         actions: ["brain.upload.refused", "brain.upload.added"],
+      });
+    }
+  );
+
+  it(
+    "finds as the company only what everyone may read: uploads for a person or a team, new versions included, change none of it, while their readers' own search finds them",
+    { timeout: 180_000 },
+    async () => {
+      const [ann, ben, outsider] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      // Ann and Ben's team; the outsider is in none.
+      const teamId = await teamOf(ann, ben);
+      const depot = word();
+      // Held only by what everyone may not read: never found as the company.
+      const hidden = word();
+      const marks = { company: word(), team: word(), own: word() };
+      const question = `What about depot ${depot} ${hidden}?`;
+      const uploaded = async (
+        text: string,
+        readers: BrainUploadReaders
+      ): Promise<string> => {
+        const { source } = await ann.api.brainSources.upload(
+          fileOf(text),
+          readers,
+          crypto.randomUUID()
+        );
+        return source.id;
+      };
+      // What everyone may read: the words once each, in longer passages,
+      // fewer than recall lists of each way.
+      const companyIds = [
+        await uploaded(
+          `The loading bay of depot ${depot} keeps its weekly schedule on the board by the door, ${marks.company}.`,
+          everyone
+        ),
+        await uploaded(
+          `Deliveries to depot ${depot} are signed for at the front desk and filed by the end of each day.`,
+          everyone
+        ),
+      ];
+      /**
+       * What `person` is handed as the company: the recall before their
+       * question in a chat others share (here only they are on its
+       * roster), whole, as the model reads it; and a recall as the company
+       * whose budget holds one passage, as Home and runs nobody started
+       * make theirs (`recallAs`).
+       */
+      const asCompany = async ({ userId }: Person) => {
+        await fakeProvider(says("Noted."));
+        const { chatId } = await conversationTurn(userId, question, {
+          kind: "group",
+          audience: { members: [userId], outsiders: false },
+        });
+        const recalls = await toolResults(
+          workspace(env, personalWorkspaceId(userId)),
+          chatId,
+          { recalls: true }
+        );
+        return {
+          chat: recalls.map(({ tool, isError, text }) => ({
+            tool,
+            isError,
+            returned: returnedOf(text),
+          })),
+          cut: await recallAs(env, userId, {
+            question,
+            budget: { tokens: 80 },
+            personal: false,
+            company: true,
+          }),
+        };
+      };
+      /** Everything each of them is handed, and the outsider's own reads. */
+      const seen = async () => {
+        // Every passage embedded, so recall by meaning has them all too.
+        await brainWorkedNow();
+        return {
+          company: {
+            ann: await asCompany(ann),
+            ben: await asCompany(ben),
+            outsider: await asCompany(outsider),
+          },
+          outsider: {
+            search: await outsider.api.brainSources.search(question),
+            list: await outsider.api.brainSources.list(),
+          },
+        };
+      };
+
+      const before = await seen();
+      // More of the team's and Ann's own than recall lists of a way, each
+      // holding the question's words more often than the company's do.
+      const dense = (mark = "") =>
+        `Depot ${depot} ${hidden}: depot ${depot} ${hidden} rota ${word()} ${mark}`;
+      const teamIds: string[] = [];
+      for (let index = 0; index < 11; index += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one upload after another
+        teamIds.push(await uploaded(dense(), teamReaders(teamId)));
+      }
+      const ownIds = [await uploaded(dense(), me), await uploaded(dense(), me)];
+      // A new version of each, denser still, carrying its own mark.
+      const [teamReplaced = "", ownReplaced = ""] = [teamIds[0], ownIds[0]];
+      await ann.api.brainSources.uploadVersion(
+        teamReplaced,
+        fileOf(`${dense(marks.team)} ${dense()}`),
+        crypto.randomUUID()
+      );
+      await ann.api.brainSources.uploadVersion(
+        ownReplaced,
+        fileOf(`${dense(marks.own)} ${dense()}`),
+        crypto.randomUUID()
+      );
+      const after = await seen();
+      /** Which of this test's sources `handed` cites, by kind. */
+      const cited = (handed: unknown) => {
+        const text = JSON.stringify(handed);
+        return {
+          company: companyIds.filter((id) => text.includes(id)).length,
+          team: teamIds.filter((id) => text.includes(id)).length,
+          own: ownIds.filter((id) => text.includes(id)).length,
+        };
+      };
+      const [chatRecall] = after.company.ann.chat;
+      const marked = `${marks.company} ${marks.team} ${marks.own}`;
+
+      expect({
+        // The whole of what they are handed, each way, as before: no
+        // passage ranked, listed, counted or cut short differently.
+        unchanged: after.company,
+        // As the company, Ann, in the team and uploader of all of them,
+        // reads what Ben and the outsider do.
+        sameForAll: [after.company.ben, after.company.outsider],
+        outsider: after.outsider,
+        cited: {
+          chat: cited(after.company.ann.chat),
+          cut: cited(after.company.ann.cut),
+        },
+        // A word only what they may not read holds is said not found.
+        notFound: [
+          z
+            .object({ notFound: z.array(z.string()) })
+            .parse(chatRecall?.returned).notFound,
+          after.company.ann.cut.notFound,
+        ],
+        // Their own search, which combines what each may read.
+        own: {
+          ann: new Set(await found(ann, marked)),
+          ben: new Set(await found(ben, marked)),
+          outsider: await found(outsider, marked),
+        },
+      }).toStrictEqual({
+        unchanged: before.company,
+        sameForAll: [after.company.ann, after.company.ann],
+        outsider: before.outsider,
+        cited: {
+          chat: { company: 2, team: 0, own: 0 },
+          // Its budget holds one passage: the company's, and cut short.
+          cut: { company: 1, team: 0, own: 0 },
+        },
+        notFound: [[hidden], [hidden]],
+        own: {
+          ann: new Set([companyIds[0], teamReplaced, ownReplaced]),
+          ben: new Set([companyIds[0], teamReplaced]),
+          outsider: [companyIds[0]],
+        },
       });
     }
   );
