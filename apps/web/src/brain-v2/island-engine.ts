@@ -1,169 +1,94 @@
 import { rgb } from "../brain/dot-ink.ts";
-import type { Anchor, Peak } from "./contract.ts";
+import type { Surface } from "./island-terrain.ts";
+import { spacing, stride } from "./island-terrain.ts";
 
-const { sin, cos, exp, min, max, round } = Math;
-const grid = 256;
-const clamp = (n: number) => min(1, max(0, n));
+const { sin, cos, min, max, round } = Math;
 
-const density = (peaks: Peak[], a: number, b: number) => {
-  let h = 0;
-  let nearest = 0;
-  let strength = 0;
-  let k = 0;
-  for (const p of peaks) {
-    const px = a - p.anchor.x;
-    const py = b - p.anchor.y;
-    const d = px * px * 49 + py * py * 31 + px * py * (k % 2 === 0 ? 12 : -12);
-    const mass = p.height * exp(-d);
-    h += mass;
-    if (mass > strength) {
-      strength = mass;
-      nearest = k;
-    }
-    k += 1;
-  }
-  return { h, nearest };
-};
-
-// Project a rippled height field from front to back. The slant of the
-// sampling lattice follows the coast. Compressed rows trace the contours.
-export const surface = async (
-  peaks: Peak[],
-  compact: boolean,
-  signal: AbortSignal
-) => {
-  const columns = compact ? 508 : 520;
-  const rows = compact ? 365 : 370;
-  const points = new Float32Array(columns * (rows + 24) * 4);
-  const hits = new Uint8Array(grid * grid);
-  const labels = peaks.map(({ anchor }) => ({ x: anchor.x, y: 1 }));
-  let length = 0;
-  const put = (x: number, y: number, ink: number, region: number) => {
-    points[length] = x;
-    points[length + 1] = y;
-    points[length + 2] = ink;
-    points[length + 3] = region;
-    length += 4;
-    hits[round(y * grid) * grid + round(x * grid)] = region + 1;
-  };
-  const above = new Float32Array(columns);
-  const shore = new Float32Array(columns);
-  const shoreX = new Float32Array(columns);
-  const owners = new Uint8Array(columns);
-  const silhouette = new Float32Array(columns).fill(1);
-  const row = (j: number) => {
-    const v = j / rows;
-
-    let last = 0;
-    for (let i = 0; i < columns; i += 1) {
-      const x = i / columns;
-      const y = v + 0.016 * sin(11 * x + v * 5) + 0.013 * sin(30 * x + v * 9);
-      const dx = (x - 0.5) * 2;
-      const dy = (y - 0.51) * 2;
-      const coastX = x + 0.15 * clamp((y - 0.58) * 3);
-      const coast =
-        0.88 -
-        dx * dx -
-        dy * dy +
-        0.105 * sin(13 * coastX + 7 * y) +
-        0.118 * sin(17 * y - 10 * coastX) +
-        0.07 * cos(23 * coastX + 6 * y) +
-        0.021 * sin(41 * coastX - 26 * y);
-      if (coast < 0 || x < 0.004 || x > 0.996) {
-        continue;
-      }
-      const a = x + 0.008 * sin(23 * y + 11 * x) + 0.004 * sin(51 * x - 32 * y);
-      const b = y + 0.017 * sin(x * 17 + y * 7) + 0.008 * cos(36 * x + 24 * y);
-      const { h, nearest } = density(peaks, a, b);
-      const lift =
-        (0.181 * h +
-          0.004 * sin(35 * a + 14 * b) +
-          0.002 * cos(61 * b - 22 * a)) *
-        clamp((1.24 - dx * dx - dy * dy) * 2.1);
-      const screen = 0.135 + y * 0.49 - lift;
-      const slope = (lift - last) * columns;
-      const tilt = (lift - (above[i] ?? 0)) * rows;
-      const shade = clamp(
-        0.28 - 0.57 * slope + 0.21 * tilt + 0.045 * cos(lift * 172)
-      );
-      last = lift;
-      above[i] = lift;
-      if (screen > (silhouette[i] ?? 1)) {
-        continue;
-      }
-      silhouette[i] = screen;
-      const shifted =
-        x + 0.022 * sin(7 * screen + 4 * x) + 0.016 * sin(14 * screen - 3 * x);
-      put(shifted, screen, 0.145 + 0.85 * shade, nearest);
-      const label = labels[nearest];
-      if (label && Math.abs(x - label.x) < 0.045) {
-        label.y = min(label.y, screen);
-      }
-      if (shore[i] !== 0) {
-        continue;
-      }
-      shore[i] = screen;
-      shoreX[i] = shifted;
-      owners[i] = nearest;
-    }
-  };
-  // Let input and paints through while preparing the next level. The
-  // outgoing terrain remains interactive until the new mesh is complete.
-  const prepare = async (start: number): Promise<void> => {
-    const end = Math.max(-1, start - 48);
-    for (let j = start; j > end; j -= 1) {
-      row(j);
-    }
-    if (end < 0) {
-      return;
-    }
-    if (
-      typeof scheduler !== "undefined" &&
-      typeof scheduler.yield === "function"
-    ) {
-      await scheduler.yield();
-    }
-    signal.throwIfAborted();
-    await prepare(end);
-  };
-  await prepare(rows - 1);
-  for (const [i, y] of shore.entries()) {
-    if (!y) {
-      continue;
-    }
-    for (let j = 1; j <= 22; j += 1) {
-      put(shoreX[i] ?? 0, y + 0.0015 * j, 0.38 * (1 - j / 23), owners[i] ?? 0);
-    }
-  }
-  return { points: points.subarray(0, length), labels, hits };
-};
-
-export type Surface = Awaited<ReturnType<typeof surface>>;
-interface Frame {
-  width: number;
-  height: number;
-  scale: number;
-  dpr: number;
-}
-const origin = ({ width, height, scale }: Frame) => ({
-  x: (width - scale) / 2,
-  y: (height - scale * 0.65) / 2,
+export const overview = (aspect: number) => ({
+  yaw: -0.07,
+  // A lower approach gives a wide screen the same sweeping coastline.
+  pitch: max(0.32, min(0.6, 1.42 / max(1, aspect) - 0.345)),
+  zoom: 1,
+  x: 0,
+  y: 0,
+  z: 0.085,
 });
-const project = (frame: Frame, point: Anchor) => {
-  const o = origin(frame);
-  return { x: o.x + point.x * frame.scale, y: o.y + point.y * frame.scale };
+export type Camera = ReturnType<typeof overview>;
+
+export const projection = (camera: Camera, width: number, height: number) => {
+  const { yaw, pitch, zoom } = camera;
+  const scale =
+    min(
+      width * 0.92,
+      (height * 0.876) / (0.9 * sin(pitch) + 0.22 * cos(pitch))
+    ) * zoom;
+  // Perspective brings the near coast down. Lift the overview to keep
+  // the foreshore in frame, then center the selected summit at depth.
+  const lift =
+    scale * (0.016 + 0.059 * sin(2 * pitch)) * min(1, max(0, 2 - zoom));
+  const right = [cos(yaw), -sin(yaw), 0] as const;
+  const down = [
+    sin(yaw) * sin(pitch),
+    cos(yaw) * sin(pitch),
+    -cos(pitch),
+  ] as const;
+  const near = [
+    sin(yaw) * cos(pitch),
+    cos(yaw) * cos(pitch),
+    sin(pitch),
+  ] as const;
+  const project = (x: number, y: number, z: number) => {
+    const a = x - camera.x;
+    const b = y - camera.y;
+    const c = z - camera.z;
+    const depth = a * near[0] + b * near[1] + c * near[2];
+    const factor = scale / (1 - 0.42 * depth);
+    return {
+      x: width / 2 + factor * (a * right[0] + b * right[1]),
+      y: height / 2 - lift + factor * (a * down[0] + b * down[1] + c * down[2]),
+      depth,
+    };
+  };
+  return { camera, width, height, scale, lift, right, down, near, project };
 };
+export type Projection = ReturnType<typeof projection>;
 
 const vertex = `#version 300 es
-layout(location=0) in vec4 point;
+layout(location=0) in vec3 position;
+layout(location=1) in vec4 terrain;
+uniform vec3 right, down, nearAxis, center;
 uniform vec2 scale;
-uniform float size;
-uniform float activeRegion;
+uniform float lift;
+uniform float time, activeRegion, detail, stepSize, size;
+uniform bool skin;
 out float ink;
 void main(){
-  gl_Position=vec4((point.xy-vec2(.5,.325))*scale,0.,1.);
-  gl_PointSize=ceil(size)+1.;
-  ink=min(1.,point.z*(point.w==activeRegion?1.52:1.));
+  vec3 p = position;
+  // At close range add samples on the local tangent plane. The original
+  // dot never moves when the three finer samples fade in.
+  if(gl_InstanceID > 0) {
+    vec2 shift = vec2(gl_InstanceID & 1, gl_InstanceID >> 1)*.5;
+    p.xy += shift*stepSize;
+    p.z += dot(shift, terrain.zw);
+  }
+  float tide = sin(15.*p.x + 8.*p.y + time*.54)
+             + .55*cos(19.*p.y - 7.*p.x - time*.39);
+  p.z *= 1. + .008*tide;
+  vec3 delta = p-center;
+  float depth = dot(delta,nearAxis);
+  float w = 1.-.42*depth;
+  gl_Position = vec4(vec2(dot(delta,right),dot(delta,down))*scale,
+                     (-depth*.68 + (skin ? .008 : 0.))*w,w);
+  gl_Position.y += lift*w;
+  gl_PointSize = ceil(size)+1.;
+  vec3 normal = normalize(vec3(-terrain.zw,stepSize));
+  float shade = .5 + .37*dot(normal,vec3(-.84,.48,.21));
+  float bands = .84 + .16*cos(p.z*485.);
+  float fog = smoothstep(-.64,.24,depth);
+  float coast = mix(.18,.98,terrain.x)*smoothstep(0.,.26,terrain.x);
+  float glow = terrain.y == activeRegion ? 1.25 : 1.;
+  ink = coast*(shade*bands+.06+.037*tide)*(.62+.52*fog)*glow;
+  if(gl_InstanceID > 0) ink *= detail;
 }`;
 const fragment = `#version 300 es
 precision highp float;
@@ -180,8 +105,12 @@ void main(){
 const sprites = (gl: WebGL2RenderingContext) => {
   const program = gl.createProgram();
   const buffer = gl.createBuffer();
+  const skin = gl.createBuffer();
+  const dots = gl.createBuffer();
   const release = () => {
     gl.deleteBuffer(buffer);
+    gl.deleteBuffer(skin);
+    gl.deleteBuffer(dots);
     gl.deleteProgram(program);
     gl.getExtension("WEBGL_lose_context")?.loseContext();
   };
@@ -206,65 +135,101 @@ const sprites = (gl: WebGL2RenderingContext) => {
   gl.useProgram(program);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride * 4, 0);
+  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, stride * 4, 12);
   gl.enable(gl.BLEND);
+  gl.enable(gl.DEPTH_TEST);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   const location = (name: string) => gl.getUniformLocation(program, name);
   const scale = location("scale");
+  const lift = location("lift");
   const size = location("size");
   const color = location("pine");
   const region = location("activeRegion");
-  let previous: Float32Array | undefined;
+  const right = location("right");
+  const down = location("down");
+  const near = location("nearAxis");
+  const center = location("center");
+  const time = location("time");
+  const detail = location("detail");
+  const depthPass = location("skin");
+  gl.uniform1f(location("stepSize"), spacing);
   return {
     release,
+    upload: (mesh: Surface) => {
+      gl.bufferData(gl.ARRAY_BUFFER, mesh.points, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, skin);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.skin, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, dots);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.dots, gl.STATIC_DRAW);
+    },
     draw: (
-      points: Float32Array,
-      frame: Frame,
+      mesh: Surface,
+      view: Projection,
       ink: string,
       active: number,
-      diameter: number
+      diameter: number,
+      seconds: number
     ) => {
-      if (previous !== points) {
-        gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
-        previous = points;
-      }
       const [r, g, b] = rgb(ink);
+      const { camera, width, height } = view;
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.clear(gl.COLOR_BUFFER_BIT + gl.DEPTH_BUFFER_BIT);
       gl.uniform3f(color, r / 255, g / 255, b / 255);
-      gl.uniform2f(
-        scale,
-        (2 * frame.scale) / frame.width,
-        (-2 * frame.scale) / frame.height
-      );
-      gl.uniform1f(size, diameter * frame.dpr);
+      gl.uniform3f(right, ...view.right);
+      gl.uniform3f(down, ...view.down);
+      gl.uniform3f(near, ...view.near);
+      gl.uniform3f(center, camera.x, camera.y, camera.z);
+      gl.uniform2f(scale, (2 * view.scale) / width, (-2 * view.scale) / height);
+      gl.uniform1f(lift, (2 * view.lift) / height);
+      gl.uniform1f(size, diameter * window.devicePixelRatio);
       gl.uniform1f(region, active);
-      gl.drawArrays(gl.POINTS, 0, points.length / 4);
+      gl.uniform1f(time, seconds);
+      gl.uniform1f(detail, min(1, max(0, (camera.zoom - 1.6) * 1.25)));
+      gl.colorMask(false, false, false, false);
+      gl.uniform1i(depthPass, 1);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, skin);
+      gl.drawElements(gl.TRIANGLES, mesh.skin.length, gl.UNSIGNED_INT, 0);
+      gl.colorMask(true, true, true, true);
+      gl.depthMask(false);
+      gl.uniform1i(depthPass, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, dots);
+      gl.drawElementsInstanced(
+        gl.POINTS,
+        mesh.dots.length,
+        gl.UNSIGNED_INT,
+        0,
+        camera.zoom > 1.6 ? 4 : 1
+      );
+      gl.depthMask(true);
     },
   };
 };
 
-const paper = (
-  ctx: CanvasRenderingContext2D,
-  points: Float32Array,
-  frame: Frame,
-  ink: string,
-  diameter: number
-) => {
-  const { dpr, scale, width, height } = frame;
-  const o = origin(frame);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = ink;
-  for (let i = 0; i < points.length; i += 4) {
-    ctx.globalAlpha = points[i + 2] ?? 0;
-    ctx.fillRect(
-      o.x + (points[i] ?? 0) * scale - diameter / 2,
-      o.y + (points[i + 1] ?? 0) * scale - diameter / 2,
-      diameter,
-      diameter
+// Picking follows the same projection as the shader. Only sample on a
+// click, preferring the closest visible face when two ridges overlap.
+export const pick = (mesh: Surface, view: Projection, x: number, y: number) => {
+  let nearest = -1;
+  let front = -Infinity;
+  const radius = max(10, view.scale * spacing * 2);
+  const { points, dots } = mesh;
+  for (let i = 0; i < dots.length; i += 3) {
+    const offset = (dots[i] ?? 0) * stride;
+    const point = view.project(
+      points[offset] ?? 0,
+      points[offset + 1] ?? 0,
+      points[offset + 2] ?? 0
     );
+    if (
+      point.depth > front &&
+      (point.x - x) ** 2 + (point.y - y) ** 2 < radius ** 2
+    ) {
+      front = point.depth;
+      nearest = points[offset + 4] ?? -1;
+    }
   }
+  return nearest;
 };
 
 export const islandEngine = (
@@ -273,83 +238,54 @@ export const islandEngine = (
 ) => {
   const gl = canvas.getContext("webgl2", {
     antialias: false,
-    depth: false,
     preserveDrawingBuffer: true,
   });
   const gpu = gl && sprites(gl);
   const ctx = gpu ? null : fallback.getContext("2d");
-  let frame: Frame = { width: 0, height: 0, scale: 0, dpr: 1 };
-  let mesh: Surface | undefined;
-  let active = -1;
-  const draw = () => {
-    if (!mesh || !frame.scale) {
-      return;
-    }
-    const ink = getComputedStyle(canvas).color;
-    const diameter = max(1, min(1.5, frame.scale / 805));
-    if (gpu) {
-      gpu.draw(mesh.points, frame, ink, active, diameter);
-    } else if (ctx) {
-      paper(ctx, mesh.points, frame, ink, diameter);
-    }
-  };
-  const resize = () => {
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-    if (
-      width === frame.width &&
-      height === frame.height &&
-      frame.dpr === window.devicePixelRatio
-    ) {
-      return;
-    }
-    const scale = min(width * (width < 700 ? 0.94 : 0.73), height * 1.25);
-    const dpr = window.devicePixelRatio;
-    frame = { width, height, scale, dpr };
-    const target = gpu ? canvas : fallback;
-    target.width = round(width * dpr);
-    target.height = round(height * dpr);
-    draw();
-  };
+  const target = gpu ? canvas : fallback;
+  let ink = getComputedStyle(canvas).color;
   return {
-    resize,
-    draw,
-    show: (next: Surface) => {
-      mesh = next;
-      active = -1;
-      draw();
+    target,
+    animated: Boolean(gpu),
+    dispose: () => gpu?.release(),
+    upload: (mesh: Surface) => gpu?.upload(mesh),
+    theme: () => {
+      ink = getComputedStyle(canvas).color;
     },
-    labels: () => mesh?.labels.map((point) => project(frame, point)) ?? [],
-    focus: (index: number) => {
-      if (index === active) {
-        return;
+    draw: (
+      mesh: Surface,
+      view: Projection,
+      active: number,
+      seconds: number
+    ) => {
+      const { width, height, scale } = view;
+      const dpr = window.devicePixelRatio;
+      if (
+        target.width !== round(width * dpr) ||
+        target.height !== round(height * dpr)
+      ) {
+        target.width = round(width * dpr);
+        target.height = round(height * dpr);
       }
-      active = index;
+      const diameter = max(1, min(2.35, 1.36 * (scale / 1000) ** 0.4));
       if (gpu) {
-        draw();
-      }
-    },
-    hit: (x: number, y: number) => {
-      const o = origin(frame);
-      const u = round(((x - o.x) / frame.scale) * grid);
-      const v = round(((y - o.y) / frame.scale) * grid);
-      if (!mesh || u < 0 || u >= grid) {
-        return -1;
-      }
-      const cell = v * grid + u;
-      // A steep face can stretch adjacent rows across two hit cells.
-      for (const delta of [0, -grid, grid, -1, 1]) {
-        const owner = mesh.hits[cell + delta];
-        if (owner !== undefined && owner > 0) {
-          return owner - 1;
+        gpu.draw(mesh, view, ink, active, diameter, seconds);
+      } else if (ctx) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+        ctx.fillStyle = ink;
+        for (const index of mesh.dots) {
+          const offset = index * stride;
+          const { points } = mesh;
+          const p = view.project(
+            points[offset] ?? 0,
+            points[offset + 1] ?? 0,
+            points[offset + 2] ?? 0
+          );
+          ctx.globalAlpha = (points[offset + 3] ?? 0) * 0.46;
+          ctx.fillRect(p.x, p.y, diameter, diameter);
         }
       }
-      return -1;
-    },
-    target: gpu ? canvas : fallback,
-    dispose: () => {
-      gpu?.release();
-      mesh = undefined;
     },
   };
 };

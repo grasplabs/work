@@ -21,7 +21,6 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
-import { MountainIcon } from "@hugeicons/core-free-icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useLocation, useMatch } from "@tanstack/react-router";
@@ -39,7 +38,7 @@ import { homes, islandShown, searchIn, SOURCES } from "./place.ts";
 import type { Section } from "./place.ts";
 
 // The library's level of the product's sidebar (frame/sidebar.tsx), its one
-// navigation: the island, the company's sections and the reader's own
+// navigation: the company's sections and the reader's own
 // folders, each a tree as the Brain's spaces are, then the sources and the
 // skills. Only the section the reader is in is open, and one with more
 // folders than a sidebar can list shows the open folder alone: its page
@@ -217,24 +216,6 @@ export const useLookSection = (
     back: { label: t`Back`, link: <WayOut outside={outside} /> },
     navLabel: t`The Brain's pages`,
     groups: [
-      {
-        id: "island",
-        rows: [
-          {
-            id: "island",
-            label: t({ message: "Island", context: "the Brain drawn as land" }),
-            icon: MountainIcon,
-            render: (
-              <Link
-                activeOptions={{ exact: true }}
-                search={{ view: "island" }}
-                to="/brain-look"
-              />
-            ),
-            current: whole,
-          },
-        ],
-      },
       ...(company === undefined
         ? []
         : [

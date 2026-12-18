@@ -204,6 +204,7 @@ describe("The library", () => {
     };
     note();
     await press(main(), "Customers");
+    expect(seen("header a").map((link) => link.textContent)).toContain("Brain");
     note();
     await press(main(), "List");
     note();
@@ -212,7 +213,7 @@ describe("The library", () => {
     await press(main(), "Decision log · Brightwater 000002");
     note();
     expect(steps).toStrictEqual([
-      [{}, "Island", ["Island"]],
+      [{}, "Brain", []],
       [{ folder: "customers", view: "island" }, "Customers", ["Customers"]],
       [{ folder: "customers" }, "Customers", ["Customers"]],
       [{ folder: "brightwater" }, "Brightwater", ["Brightwater"]],

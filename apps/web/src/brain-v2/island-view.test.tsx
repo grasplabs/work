@@ -83,23 +83,32 @@ const renderer = () => {
     enable: nothing,
     blendFunc: nothing,
     getUniformLocation: nothing,
-    bufferData: nothing,
+    bufferData: vi.fn<() => void>(),
     viewport: nothing,
     clear: nothing,
     uniform1f: nothing,
     uniform2f: nothing,
     uniform3f: nothing,
-    drawArrays: vi.fn<(mode: number, first: number, count: number) => void>(),
+    depthMask: nothing,
+    colorMask: nothing,
+    uniform1i: nothing,
+    drawElements: nothing,
+    drawElementsInstanced:
+      vi.fn<
+        (
+          mode: number,
+          count: number,
+          type: number,
+          offset: number,
+          instances: number
+        ) => void
+      >(),
     deleteBuffer: vi.fn<() => void>(),
     deleteProgram: vi.fn<() => void>(),
     getExtension: () => ({ loseContext }),
   };
-  vi.spyOn(HTMLCanvasElement.prototype, "clientWidth", "get").mockReturnValue(
-    1200
-  );
-  vi.spyOn(HTMLCanvasElement.prototype, "clientHeight", "get").mockReturnValue(
-    800
-  );
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
   Reflect.set(HTMLCanvasElement.prototype, "getContext", (kind: string) =>
     kind === "webgl2" ? gl : null
   );
@@ -155,13 +164,86 @@ describe("Island navigation", () => {
     expect(getContext).not.toHaveBeenCalled();
   });
 
-  it("draws one bounded cloud at rest", async () => {
+  it("draws a single static island with reduced motion", async () => {
     const { gl } = renderer();
-    await show();
-    expect(gl.drawArrays).toHaveBeenCalledOnce();
-    const count = gl.drawArrays.mock.calls[0]?.[2];
-    expect(count).toBeGreaterThanOrEqual(100_000);
-    expect(count).toBeLessThanOrEqual(180_000);
+    const frames = vi.spyOn(window, "requestAnimationFrame");
+    await show("(prefers-reduced-motion: reduce)");
+    expect(gl.drawElementsInstanced).toHaveBeenCalledOnce();
+    const count = gl.drawElementsInstanced.mock.calls[0]?.[1];
+    expect(count).toBeGreaterThanOrEqual(160_000);
+    expect(count).toBeLessThanOrEqual(220_000);
+    expect(frames).not.toHaveBeenCalled();
+  });
+
+  it("focuses a ridge before opening its folder and reveals nearby collections", async () => {
+    const { gl } = renderer();
+    await show("(prefers-reduced-motion: reduce)");
+    gl.bufferData.mockClear();
+    const customers = button("Customers");
+    act(() => {
+      customers.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 1 })
+      );
+    });
+    expect(button("Brightwater").style.visibility).toBe("visible");
+    expect(gl.drawElementsInstanced.mock.calls.at(-1)?.[4]).toBe(4);
+    expect(gl.bufferData).not.toHaveBeenCalled();
+    await activate("Customers");
+    expect(document.activeElement).toBe(button("Brightwater"));
+  });
+
+  it("orbits and zooms within the same level and resets to the overview", async () => {
+    renderer();
+    await show("(prefers-reduced-motion: reduce)");
+    const company = button("Company");
+    const start = company.style.transform;
+    const press = (key: string) => {
+      company.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true })
+      );
+    };
+    press("ArrowRight");
+    expect(company.style.transform).not.toBe(start);
+    company.dispatchEvent(
+      // happy-dom's WheelEvent omits the inherited mouse coordinates.
+      Object.assign(new WheelEvent("wheel", { deltaY: -720, bubbles: true }), {
+        clientX: 600,
+        clientY: 400,
+      })
+    );
+    expect(button("Handbook").style.visibility).toBe("visible");
+    press("0");
+    expect(company.style.transform).toBe(start);
+    expect(button("Handbook").style.visibility).toBe("hidden");
+  });
+
+  it("pans with parallel fingers and zooms when they spread", async () => {
+    const { gl } = renderer();
+    await show("(prefers-reduced-motion: reduce)");
+    const company = button("Company");
+    const start = company.style.transform;
+    const touch = (type: string, pointerId: number, clientX: number) => {
+      company.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerType: "touch",
+          pointerId,
+          clientX,
+          clientY: 400,
+        })
+      );
+    };
+    touch("pointerdown", 1, 500);
+    touch("pointerdown", 2, 700);
+    touch("pointermove", 2, 750);
+    touch("pointermove", 1, 550);
+    expect(company.style.transform).not.toBe(start);
+    expect(gl.drawElementsInstanced.mock.calls.at(-1)?.[4]).toBe(1);
+    touch("pointermove", 1, 320);
+    touch("pointermove", 2, 900);
+    touch("pointerup", 1, 320);
+    touch("pointerup", 2, 900);
+    expect(gl.drawElementsInstanced.mock.calls.at(-1)?.[4]).toBe(4);
   });
 
   it("releases the active transition and GPU resources", async () => {
@@ -181,8 +263,8 @@ describe("Island navigation", () => {
     expect([
       gl.deleteBuffer.mock.calls.length,
       gl.deleteProgram.mock.calls.length,
-    ]).toStrictEqual([1, 1]);
+    ]).toStrictEqual([3, 1]);
     expect(loseContext).toHaveBeenCalledOnce();
-    expect(frames).not.toHaveBeenCalled();
+    expect(frames).toHaveBeenCalledWith(expect.any(Function));
   });
 });

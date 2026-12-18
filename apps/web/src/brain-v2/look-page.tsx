@@ -6,7 +6,7 @@ import {
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
 import { Icon, ListIcon, SearchIcon } from "@grasp-os/ui/lib/icons";
-import { font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { font, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { MountainIcon } from "@hugeicons/core-free-icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -77,7 +77,14 @@ const styles = stylex.create({
     flexGrow: { default: 0, [media.maxSm]: 1 },
     minWidth: 0,
   },
-  island: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minHeight: 0 },
+  island: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
+    minHeight: 0,
+    marginInline: `calc(-1 * ${size.appShellPageInline})`,
+    marginBlockEnd: `calc(-1 * ${size.appShellPageRoomBelow})`,
+  },
   tiles: {
     display: "grid",
     gridTemplateColumns: {
@@ -289,10 +296,7 @@ export const LookPage = ({
   const asked = search.q?.trim() ?? "";
   const island = asked === "" && islandShown(search, phone);
   const listed = asked === "" && document === null && !island;
-  const islandName = t({
-    message: "Island",
-    context: "the Brain drawn as land",
-  });
+  const brain = t`Brain`;
   // The whole island has no folder; every other place does.
   const zoomed = search.folder === undefined ? [] : path;
 
@@ -319,12 +323,12 @@ export const LookPage = ({
       />
     );
   } else if (island) {
-    title = zoomed.at(-1)?.title ?? islandName;
+    title = zoomed.at(-1)?.title ?? brain;
     crumbs =
       zoomed.length === 0
         ? []
         : [
-            crumbOf(islandName, { view: "island" }),
+            crumbOf(brain, { view: "island" }),
             ...zoomed
               .slice(0, -1)
               .map((each) =>
@@ -351,7 +355,7 @@ export const LookPage = ({
           to="/brain-look"
         >
           <Icon icon={MountainIcon} />
-          {islandName}
+          {brain}
         </Link>
       </Button>
     );

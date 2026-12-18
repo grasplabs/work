@@ -5076,6 +5076,7 @@ msgid "Bound to"
 msgstr "Bound to"
 
 #: src/apps/resource-bindings.tsx
+#: src/brain-v2/look-page.tsx
 #: src/brain-v2/look-section.tsx
 #: src/brain/brain-crumb.tsx
 #: src/brain/brain-section.tsx
@@ -12758,12 +12759,6 @@ msgstr "is at most"
 msgctxt "a table filter"
 msgid "is not"
 msgstr "is not"
-
-#: src/brain-v2/look-page.tsx
-#: src/brain-v2/look-section.tsx
-msgctxt "the Brain drawn as land"
-msgid "Island"
-msgstr "Island"
 
 #: src/workflows/business-process.tsx
 msgctxt "business process"

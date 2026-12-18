@@ -12,8 +12,11 @@ import {
 
 import { useMediaQuery } from "../use-media-query.ts";
 import type { Anchor, Library, LibraryRef, Peak, Terrain } from "./contract.ts";
-import type { Surface } from "./island-engine.ts";
-import { islandEngine, surface } from "./island-engine.ts";
+import { explore } from "./island-camera.ts";
+import type { Projection } from "./island-engine.ts";
+import { islandEngine } from "./island-engine.ts";
+import { surface } from "./island-terrain.ts";
+import type { Surface, Summit } from "./island-terrain.ts";
 
 const styles = stylex.create({
   view: {
@@ -24,6 +27,8 @@ const styles = stylex.create({
     overflow: "hidden",
     backgroundColor: colors.sidebarCard,
     touchAction: "none",
+    userSelect: "none",
+    cursor: { default: "grab", ":active": "grabbing" },
   },
   layer: {
     position: "absolute",
@@ -31,6 +36,7 @@ const styles = stylex.create({
     width: "100%",
     height: "100%",
     color: colors.pine,
+    maskImage: "linear-gradient(to bottom, transparent, black 5%)",
     pointerEvents: "none",
   },
   ghost: { opacity: 0 },
@@ -54,7 +60,8 @@ const styles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
   },
-  hover: { zIndex: 1, color: colors.pine, maxWidth: "95%" },
+  hover: { zIndex: 1, color: colors.pine },
+  detail: { fontSize: font.textXs, fontWeight: font.weightNormal },
   list: {
     display: "flex",
     flexDirection: "column",
@@ -75,45 +82,105 @@ interface IslandProps {
   onOpenRef: (ref: LibraryRef) => void;
 }
 
-const place = (host: HTMLElement, engine: Engine) => {
-  const placed: DOMRect[] = [];
-  const positions = engine.labels();
-  for (const [i, button] of host.querySelectorAll("button").entries()) {
-    const point = positions[i];
-    if (!point) {
-      continue;
-    }
-    const width = button.offsetWidth;
-    const height = button.offsetHeight;
-    const x = Math.max(
-      8,
-      Math.min(host.clientWidth - width - 8, point.x - width / 2)
-    );
-    const top = Math.max(
-      8,
-      Math.min(host.clientHeight - height - 8, point.y - height - 8)
-    );
-    let y = top;
-    for (let n = 1; n < 40; n += 1) {
-      const candidate = y;
-      if (
-        y >= 6 &&
-        y + height < host.clientHeight - 5 &&
-        placed.every(
-          (other) =>
-            other.right + 10 < x ||
-            x + width + 10 < other.left ||
-            other.bottom + 8 < candidate ||
-            candidate + height + 8 < other.top
-        )
-      ) {
-        break;
-      }
-      y = top + Math.ceil(n / 2) * (height + 9) * (n % 2 === 0 ? 1 : -1);
-    }
-    placed.push(new DOMRect(x, y, width, height));
-    button.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
+interface Label {
+  peak: Peak;
+  point: Summit;
+  parent?: string;
+}
+
+const labelsFor = async (library: Library, data: Terrain, mesh: Surface) => {
+  const labels: Label[] = mesh.labels.flatMap((point, index) => {
+    const peak = data.peaks[index];
+    return peak ? [{ peak, point }] : [];
+  });
+  const next = data.lod + 1;
+  if (next !== 1 && next !== 2) {
+    return labels;
   }
+  const groups = await Promise.all(
+    labels.map(async ({ peak, point }) => {
+      const children = await library.terrain(
+        "company",
+        peak.id,
+        next,
+        data.revision
+      );
+      return children.peaks.map((child) => {
+        const x = point.x + (child.anchor.x - 0.5) * 0.32;
+        const y = point.y + (child.anchor.y - 0.5) * 0.32;
+        return {
+          peak: child,
+          point: { x, y, z: mesh.elevation(x, y) },
+          parent: peak.id,
+        };
+      });
+    })
+  );
+  return [...labels, ...groups.flat()];
+};
+
+// Measure on layout changes only. Project labels in the camera's frame,
+// with first claim on space going to the main ridges.
+const layout = (host: HTMLElement, labels: Label[]) => {
+  const buttons = [...host.querySelectorAll("button")].map((button, i) => ({
+    button,
+    label: labels[i],
+    width: button.offsetWidth,
+    height: button.offsetHeight,
+  }));
+  return (view: Projection) => {
+    const placed: DOMRect[] = [];
+    for (const { button, label, width, height } of buttons) {
+      if (!label) {
+        continue;
+      }
+      const { x, y, z } = label.point;
+      const p = view.project(x, y, z);
+      const left = p.x - width / 2;
+      const top = p.y - height - 9;
+      const opacity =
+        label.parent === undefined
+          ? 1
+          : Math.min(1, Math.max(0, (view.camera.zoom - 1.65) * 1.5));
+      const fade = Math.min(
+        1,
+        Math.max(
+          0,
+          Math.min(
+            left,
+            top,
+            view.width - left - width,
+            view.height - top - height
+          ) / 18
+        )
+      );
+      let shown = false;
+      if (opacity * fade > 0) {
+        for (const offset of [0, -1, 1, -2, 2]) {
+          const row = top + offset * (height + 14);
+          if (
+            row < 4 ||
+            row + height > view.height - 4 ||
+            placed.some(
+              (other) =>
+                other.right + 15 > left &&
+                left + width + 15 > other.left &&
+                other.bottom + 10 > row &&
+                row + height + 10 > other.top
+            )
+          ) {
+            continue;
+          }
+          placed.push(new DOMRect(left, row, width, height));
+          button.style.transform = `translate(${left}px,${row}px)`;
+          button.style.opacity = String(opacity * fade);
+          shown = true;
+          break;
+        }
+      }
+      button.style.visibility = shown ? "visible" : "hidden";
+    }
+  };
 };
 
 const zoom = (
@@ -157,7 +224,7 @@ export const IslandView = ({
   const previous = useRef<HTMLCanvasElement>(null);
   const engine = useRef<Engine | null>(null);
   const [terrain, setTerrain] = useState<
-    Terrain & { region: string | null; mesh?: Surface }
+    Terrain & { region: string | null; mesh?: Surface; labels: Label[] }
   >();
   const [error, setError] = useState<Error>();
   const [hover, setHover] = useState(-1);
@@ -171,7 +238,7 @@ export const IslandView = ({
   const ready = terrain?.mesh !== undefined;
   const drawnRegion = useRef<string | null>(null);
   const drawn = useRef<Terrain | undefined>(undefined);
-  const selected = useRef(0);
+  const center = useRef<Anchor | undefined>(undefined);
   const revision = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -188,16 +255,12 @@ export const IslandView = ({
         if (signal.aborted) {
           return;
         }
-        const compact =
-          navigator.hardwareConcurrency <= 4 ||
-          (host.current?.clientWidth ?? 0) < 800;
-        const mesh = forced
-          ? undefined
-          : await surface(data.peaks, compact, signal);
+        const mesh = forced ? undefined : await surface(data.peaks, signal);
+        const labels = mesh ? await labelsFor(library, data, mesh) : [];
         if (!signal.aborted) {
           revision.current = data.revision;
           setHover(-1);
-          setTerrain({ ...data, region, mesh });
+          setTerrain({ ...data, region, mesh, labels });
         }
       } catch (error_) {
         if (!signal.aborted) {
@@ -217,11 +280,11 @@ export const IslandView = ({
     if (path.length === 0) {
       return;
     }
-    selected.current = 0;
     onNavigate(path.slice(0, -1));
   };
   const open = (index: number) => {
-    const peak = terrain?.peaks[index];
+    const label = terrain?.labels[index];
+    const peak = label?.peak ?? terrain?.peaks[index];
     if (!peak || terrain?.lod !== lod || terrain.region !== region) {
       return;
     }
@@ -229,8 +292,11 @@ export const IslandView = ({
       onOpenRef(peak.ref);
       return;
     }
-    selected.current = index;
-    onNavigate([...path, peak.id]);
+    onNavigate(
+      label?.parent === undefined
+        ? [...path, peak.id]
+        : [...path, label.parent, peak.id]
+    );
   };
   const key = useEffectEvent((event: KeyboardEvent) => {
     if (
@@ -261,35 +327,17 @@ export const IslandView = ({
     };
   }, []);
 
+  const activate = useEffectEvent(open);
+  const highlight = useRef(-1);
+  const repaint = useRef<(() => void) | undefined>(undefined);
+
   useLayoutEffect(() => {
-    const box = host.current;
-    if (!ready || forced || !box || !canvas.current || !fallback.current) {
+    if (!ready || forced || !canvas.current || !fallback.current) {
       return nothing;
     }
     const painter = islandEngine(canvas.current, fallback.current);
     engine.current = painter;
-    const resize = () => {
-      painter.resize();
-      place(box, painter);
-    };
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(box);
-    const themes = new MutationObserver(painter.draw);
-    for (let node: HTMLElement | null = box; node; node = node.parentElement) {
-      themes.observe(node, {
-        attributes: true,
-        attributeFilter: ["data-theme", "data-mode"],
-      });
-    }
-    const dark = matchMedia("(prefers-color-scheme: dark)");
-    dark.addEventListener("change", painter.draw);
-    window.addEventListener("resize", resize);
     return () => {
-      dark.removeEventListener("change", painter.draw);
-      window.removeEventListener("resize", resize);
-      observer.disconnect();
-      themes.disconnect();
       painter.dispose();
       engine.current = null;
     };
@@ -297,151 +345,136 @@ export const IslandView = ({
 
   useLayoutEffect(() => {
     const box = host.current;
-    if (!terrain || !box) {
+    if (!box || !terrain) {
       return nothing;
     }
     const last = drawn.current;
     const inward = (last?.lod ?? 0) < terrain.lod;
     const focus = inward
       ? 0
-      : terrain.peaks.findIndex((p) => p.id === drawnRegion.current);
-    const painter = engine.current;
-    const ghost = previous.current;
-    const animations: Animation[] = [];
+      : Math.max(
+          0,
+          terrain.peaks.findIndex((p) => p.id === drawnRegion.current)
+        );
     const changed = last !== undefined && last.lod !== terrain.lod;
-    if (terrain.mesh && painter && ghost) {
-      const { target } = painter;
-      const animate = changed && !reduced;
-      const from = painter.labels()[selected.current];
-      if (animate) {
-        ghost.width = target.width;
-        ghost.height = target.height;
-        ghost.getContext("2d")?.drawImage(target, 0, 0);
-      }
-      painter.show(terrain.mesh);
-      place(box, painter);
-      const center = inward ? from : painter.labels()[Math.max(0, focus)];
-      if (animate && center) {
-        animations.push(...zoom(target, ghost, center, inward));
-      }
-    }
-    if (changed) {
-      const buttons = box.querySelectorAll("button");
-      buttons[Math.max(0, focus)]?.focus({ preventScroll: true });
-    }
     drawnRegion.current = terrain.region;
     drawn.current = terrain;
+    const painter = engine.current;
+    const ghost = previous.current;
+    const { mesh, labels } = terrain;
+    const restoreFocus = () => {
+      if (changed) {
+        box.querySelectorAll("button")[focus]?.focus({ preventScroll: true });
+      }
+    };
+    if (!mesh || !painter || !ghost) {
+      restoreFocus();
+      return nothing;
+    }
+    const { target } = painter;
+    const animate = changed && !reduced;
+    if (animate) {
+      ghost.width = target.width;
+      ghost.height = target.height;
+      ghost.getContext("2d")?.drawImage(target, 0, 0);
+    }
+    painter.upload(mesh);
+    let place = layout(box, labels);
+    let initial: Anchor | undefined;
+    const controls = explore(
+      box,
+      mesh,
+      labels.map((label) => label.point),
+      !reduced && painter.animated,
+      (view, seconds) => {
+        if (!view.scale) {
+          return;
+        }
+        painter.draw(mesh, view, highlight.current, seconds);
+        place(view);
+        const point = mesh.labels[focus];
+        if (!initial && point) {
+          initial = view.project(point.x, point.y, point.z);
+        }
+      },
+      (index) => {
+        const button = box.querySelectorAll("button")[index];
+        if (button) {
+          center.current = {
+            x:
+              button.getBoundingClientRect().left -
+              box.getBoundingClientRect().left +
+              button.offsetWidth / 2,
+            y:
+              button.getBoundingClientRect().top -
+              box.getBoundingClientRect().top,
+          };
+        }
+        activate(index);
+      }
+    );
+    const origin = inward ? center.current : initial;
+    center.current = undefined;
+    const animations =
+      animate && origin ? zoom(target, ghost, origin, inward) : [];
+    restoreFocus();
+    const resize = () => {
+      place = layout(box, labels);
+      controls.draw();
+    };
+    repaint.current = resize;
+    let width = box.clientWidth;
+    let height = box.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (width !== box.clientWidth || height !== box.clientHeight) {
+        width = box.clientWidth;
+        height = box.clientHeight;
+        resize();
+      }
+    });
+    observer.observe(box);
+    document.fonts?.addEventListener("loadingdone", resize);
+    const theme = () => {
+      painter.theme();
+      controls.draw();
+    };
+    const themes = new MutationObserver(theme);
+    for (let node: HTMLElement | null = box; node; node = node.parentElement) {
+      themes.observe(node, {
+        attributes: true,
+        attributeFilter: ["data-theme", "data-mode"],
+      });
+    }
+    const dark = matchMedia("(prefers-color-scheme: dark)");
+    dark.addEventListener("change", theme);
+    window.addEventListener("resize", resize);
     return () => {
       for (const animation of animations) {
         animation.cancel();
       }
+      dark.removeEventListener("change", theme);
+      window.removeEventListener("resize", resize);
+      document.fonts?.removeEventListener("loadingdone", resize);
+      observer.disconnect();
+      themes.disconnect();
+      controls.dispose();
+      repaint.current = undefined;
     };
   }, [terrain, reduced]);
 
   useLayoutEffect(() => {
-    engine.current?.focus(hover);
-    if (engine.current && host.current) {
-      place(host.current, engine.current);
-    }
+    highlight.current = hover;
+    repaint.current?.();
   }, [hover]);
 
-  const hit = (event: {
-    clientX: number;
-    clientY: number;
-    target: EventTarget | null;
-  }) => {
-    if (event.target instanceof HTMLButtonElement) {
-      return Number(event.target.value);
-    }
-    const rect = host.current?.getBoundingClientRect();
-    return rect
-      ? (engine.current?.hit(
-          event.clientX - rect.left,
-          event.clientY - rect.top
-        ) ?? -1)
-      : -1;
-  };
-  const stepClick = useEffectEvent((event: MouseEvent) => {
-    open(hit(event));
-  });
-  const step = useEffectEvent(
-    (
-      event: { clientX: number; clientY: number; target: EventTarget | null },
-      inward: boolean
-    ) => {
-      if (inward) {
-        if (lod < 2) {
-          open(hit(event));
-        }
-      } else {
-        back();
-      }
-    }
-  );
-  useEffect(() => {
-    const box = host.current;
-    if (!box || forced) {
-      return nothing;
-    }
-    let last = -Infinity;
-    const wheel = (event: WheelEvent) => {
-      event.preventDefault();
-      const quiet = event.timeStamp - last > 220;
-      last = event.timeStamp;
-      if (quiet && event.deltaY !== 0) {
-        step(event, event.deltaY < 0);
-      }
-    };
-    let start = 0;
-    const pinch = (event: TouchEvent) => {
-      const [a, b] = event.touches;
-      if (!a || !b) {
-        return;
-      }
-      const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-      if (event.type === "touchstart") {
-        start = distance;
-      } else if (start && Math.abs(distance - start) > 26) {
-        step(
-          {
-            clientX: (a.clientX + b.clientX) / 2,
-            clientY: (a.clientY + b.clientY) / 2,
-            target: box,
-          },
-          distance > start
-        );
-        start = 0;
-      }
-    };
-    const click = (event: MouseEvent) => {
-      if (!(event.target instanceof HTMLButtonElement)) {
-        stepClick(event);
-      }
-    };
-    box.addEventListener("wheel", wheel, { passive: false });
-    box.addEventListener("touchstart", pinch);
-    box.addEventListener("touchmove", pinch);
-    box.addEventListener("click", click);
-    return () => {
-      box.removeEventListener("wheel", wheel);
-      box.removeEventListener("touchstart", pinch);
-      box.removeEventListener("touchmove", pinch);
-      box.removeEventListener("click", click);
-    };
-  }, [forced]);
   if (error) {
     throw error;
   }
   return (
     <div
       ref={host}
+      tabIndex={forced ? undefined : -1}
       {...stylex.props(forced ? styles.list : styles.view)}
-      onPointerMove={(event) => {
-        setHover(hit(event));
-      }}
-      onPointerLeave={() => {
-        setHover(-1);
-      }}
     >
       {!forced && (
         <>
@@ -462,10 +495,19 @@ export const IslandView = ({
           />
         </>
       )}
-      {terrain?.peaks.map((peak: Peak, i) => (
+      {(forced
+        ? terrain?.peaks
+        : terrain?.labels.map((label) => label.peak)
+      )?.map((peak: Peak, i) => (
         <button
           type="button"
           key={peak.id}
+          onPointerEnter={() => {
+            setHover(i);
+          }}
+          onPointerLeave={() => {
+            setHover(-1);
+          }}
           value={i}
           onFocus={(event) => {
             if (event.currentTarget.matches(":focus-visible")) {
@@ -475,12 +517,17 @@ export const IslandView = ({
           onBlur={() => {
             setHover(-1);
           }}
-          onClick={() => {
-            open(i);
-          }}
+          onClick={
+            forced
+              ? () => {
+                  open(i);
+                }
+              : undefined
+          }
           {...stylex.props(
             focusRing,
             forced ? styles.row : styles.label,
+            terrain?.labels[i]?.parent !== undefined && styles.detail,
             !forced && hover === i && styles.hover
           )}
         >
