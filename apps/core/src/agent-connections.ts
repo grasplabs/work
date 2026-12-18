@@ -1307,7 +1307,8 @@ export class ConnectionsApi extends RunApi {
     // The consent of the connection, for the call's capture
     // (connection-capture.ts `Read`): read before its admission, so the
     // admission stays the last check before it is sent, and a read under
-    // way across a change of it is never kept. Never fails the call.
+    // way across its item's choice to keep it again is never kept. Never
+    // fails the call.
     const consent = await captureConsentOf(
       this.env,
       grant.connection.connectionId,

@@ -17,7 +17,7 @@ import {
   ownCaptureKeyState,
 } from "./brain-next.ts";
 import { closed as disconnected } from "./brain-sync.ts";
-import { captureKeyOf } from "./capture-generations.ts";
+import { captureKeyOf, choiceKeyOf } from "./capture-generations.ts";
 import {
   captureKeyParts,
   mayHoldCapturesOf,
@@ -66,16 +66,20 @@ import { erasureBegan } from "./source-readers.ts";
 //   erased.
 // - Keeping it again is the person's explicit choice (`allowCapture`),
 //   made only while the connection is still their own and connected, and
-//   only from a generation the record says they forgot: its erasure
-//   finished first, then the item's next generation (a key their store
-//   never closed, `captureKeyOf`) opened at the connection's next consent
-//   revision with a random token of its own, written in one statement
-//   with its event. A read of the connection is kept only if its call saw
-//   the token of the connection's latest choice before it was sent and it
-//   is still the latest (capture-generations.ts `consentOf`): a read under
-//   way as they chose, or across a restore of core's database that lost
-//   a choice, is kept nowhere, however its hosts' clocks run, even when a
-//   choice made again repeats the revision.
+//   only from a generation the record said they forgot as they chose (a
+//   forget recorded while the choice waited, on an erasure owed, takes a
+//   choice of its own): its erasure finished first, then the choice
+//   recorded in the Brain (capture-generations.ts `choiceKeyOf`), then the
+//   item's next generation (a key their store never closed,
+//   `captureKeyOf`) opened at the connection's next consent revision with
+//   a random token of its own, written in one statement with its event. A
+//   read of the item is kept only if the choice that opened its generation
+//   came before its call was sent, and the connection's choice its call saw
+//   is still core's (capture-generations.ts `captureIdAt`): a read under way
+//   as they chose, or across a restore of core's database that lost a
+//   choice, is kept nowhere, however its hosts' clocks run, even when a
+//   choice made again repeats the revision; a choice on another item of
+//   the connection costs it nothing.
 // - Every record and choice is written only while the person may act,
 //   their erasure hasn't begun, and no disconnect of the connection was
 //   drained (brain-sync.ts `closed`, written by that drain before it
@@ -101,19 +105,35 @@ import { erasureBegan } from "./source-readers.ts";
 // generation past the row's records it there. A forget or a choice named
 // from a generation the row no longer records forgotten (none, or one it
 // says is kept) is recorded forgotten again, with no second event, when
-// that very key was erased by its own key (`erasedByKey`): in their own
+// that very key was erased by its own key (`brainStateOf`): in their own
 // store with its connection's group still open, or in the shared ledger,
-// which only its forget writes there. Its erasure is then finished in
-// both stores, so one whose shared write failed before the restore is
-// still written there: the person can still keep the item again, and
-// never by a key nothing erased, or a group's closing. A choice to keep
-// it again never opens a generation the Brain closed since: when their
-// store says the next one is erased, the choice opens nothing and is
-// refused (`brain.forget_missing`). Where that next key was erased by its
-// own key (`erasedByKey`, as for a forget lost above), it is recorded
-// forgotten again and its erasure finished in both stores first, so the
-// person chooses again from the generation they forgot last; where only
-// its group's closing erased it (a disconnect), nothing is recorded.
+// by that key exactly, which their own store is never taken for alone, as
+// one that lost its storage answers every key free. Its erasure is then
+// finished in both stores, so one whose shared write failed before the
+// restore is still written there: the person can still keep the item
+// again, and never by a key nothing erased, or a group's closing. A choice
+// to keep it again never opens a generation the Brain closed since: where
+// the next key was erased by its own key it is recorded forgotten again
+// and the choice opens nothing (`brain.forget_missing`), so the person
+// chooses again from the generation they forgot last; where only its
+// group's closing erased it (a disconnect), nothing is recorded. Where the
+// Brain holds a choice that opened the next generation and core's row
+// doesn't (`opened`), that generation is retired, recorded forgotten and
+// erased, before the choice opens the one after: so a read the lost choice
+// let under way, held past the restore, is refused or erased, never kept
+// under the new choice, nor beside what it keeps.
+//
+// Known, and accepted: a forget whose erasure reached neither of the
+// Brain's stores (both failed, or it was cut off before them) is known to
+// core's row alone, so a restore of core's database to before it loses it
+// whole: its key is served again, as it was before the forget, until its
+// person forgets it again. And what a read kept under a choice a restore
+// then lost, before any choice since, stays as kept, as everything kept
+// before a restore does, until its person forgets it or chooses again.
+// Two choices at once of the same item may retire a generation between
+// them, as each takes the other's record in the Brain for a lost one:
+// both answer, one opens the generation after, and nothing is kept under
+// the one retired.
 
 /** What a person names: a source of the Sources page. */
 const sourceSchema = z.object({
@@ -340,51 +360,74 @@ const ledgerErased = async (env: Env, key: string): Promise<boolean> => {
 };
 
 /**
- * Whether the capture `key` of `capture`'s item was erased by its own
- * key: in their own store, where its connection's group is still open
- * (a disconnect closes that, and with it every key under it, whether it
- * ever held one or not), or else in the shared store's ledger
- * (`ledgerErased`). Only a forget erases a capture by its key (or an add
- * the shared ledger refused, once it already had that key's erasure), so
- * either way it was forgotten. Their own store first: a forget whose
- * shared write failed has only it.
+ * What the Brain has of the capture `key` of `capture`'s item: `held`
+ * while their own store keeps a version of it; `erased` once it was erased
+ * by its own key, in their own store where its connection's group is still
+ * open (a disconnect closes that, and with it every key under it, whether
+ * it ever held one or not), or else in the shared store's ledger
+ * (`ledgerErased`), by that key exactly; `closed` when only its group's
+ * closing erased it; `free` otherwise. The ledger is asked whenever their
+ * own store doesn't say: a store that lost its storage answers every key
+ * free until it is written again, and a forget whose shared write failed
+ * has only their own store's. Only a forget erases a capture by its key
+ * (or a choice retiring a generation core's database lost: `opened`, or
+ * an add the shared ledger refused, once it already had that key's
+ * erasure), so a key erased so was forgotten.
  */
-const erasedByKey = async (
+const brainStateOf = async (
   env: Env,
   { personId, connectionId }: OwnCapture,
   key: string
-): Promise<boolean> => {
+): Promise<"held" | "erased" | "closed" | "free"> => {
+  const own = await stateOf(env, personId, key);
+  if (own === "held") {
+    return "held";
+  }
   if (
-    (await stateOf(env, personId, key)) === "erased" &&
+    own === "erased" &&
     (await ownCaptureKeyState(env, {
       personId,
       source: captureGroupOf(connectionId),
     })) !== "erased"
   ) {
-    return true;
+    return "erased";
   }
-  return await ledgerErased(env, key);
+  if (await ledgerErased(env, key)) {
+    return "erased";
+  }
+  return own === "erased" ? "closed" : "free";
 };
 
 /**
  * Core's row of `capture`'s item, recorded forgotten in its generation
- * again where core's database lost it (`read`: a restore of it alone to
- * before the forget, or to an older row), only if that very key was
- * erased by its own key (`erasedByKey`), and settled: its erasure
- * finished in both stores, so a forget whose shared write failed before
- * the restore is written there too. No event: the forget was audited as
- * it was made. Throws `brain.forget_missing` for any other key, and once
- * they may no longer act or the connection was disconnected.
+ * again where core's database lost it (a restore of it alone to before
+ * the forget, or to an older row), only if that very key was erased by its
+ * own key (`brainStateOf`), and settled: its erasure finished in both
+ * stores, so a forget whose shared write failed before the restore is
+ * written there too. No event: the forget was audited as it was made.
+ * Core's row is read only once the Brain answered, so a forget it holds
+ * by then predates the erasure the Brain showed: undefined when it
+ * already records it, as a call beside this one may have, there and then.
+ * Throws `brain.forget_missing` for any other key, and once they may no
+ * longer act or the connection was disconnected.
  */
 const recordedAgain = async (
   env: Env,
   db: DrizzleD1Database,
-  capture: OwnCapture,
-  read: Row | undefined
-): Promise<Row> => {
+  capture: OwnCapture
+): Promise<Row | undefined> => {
   const { first, generation } = capture;
-  if (!(await erasedByKey(env, capture, captureKeyOf(first, generation)))) {
+  const state = await brainStateOf(
+    env,
+    capture,
+    captureKeyOf(first, generation)
+  );
+  if (state !== "erased") {
     throw missing();
+  }
+  const read = await settledRowOf(env, db, first);
+  if (recordsForgotten(read, generation)) {
+    return undefined;
   }
   await moved(db, capture, read, {
     generation,
@@ -432,17 +475,14 @@ export const forgetCapture = async (
   // Only a key their own store holds, through a connection not
   // disconnected: not one nothing kept, nor one a disconnect closed with
   // its connection, or is about to, which its drain erases with the rest.
-  // One it closed while core's record of its forget was lost: recorded
-  // again (`recordedAgain`).
+  // One the Brain erased by its key while core's record of its forget was
+  // lost: recorded again (`recordedAgain`).
   if (capture.status === "disconnected") {
     throw missing();
   }
-  if (state === "erased") {
-    await recordedAgain(env, db, capture, read);
-    return;
-  }
   if (state !== "held") {
-    throw missing();
+    await recordedAgain(env, db, capture);
+    return;
   }
   await auditedBatch(env, db, [
     moved(db, capture, read, { generation, forgotten: true, erasing: true }),
@@ -546,51 +586,72 @@ export const finishOwedForgetsOf = async (
 };
 
 /**
- * Lets later reads of the item `source` names (one of `personId`'s own
- * captures, as it was when they forgot it) be kept again, under its next
- * generation alone, from the connection's next consent revision on (the
- * header): only while its connection is theirs and takes calls, and only
- * from the generation the record says they forgot last. Safe to repeat:
- * a key of a generation already let go past changes nothing. Throws
- * `brain.forget_missing` for anything else, and what the Brain throws
- * when an erasure owed failed.
+ * Opens the generation after `from`'s, core's row of `capture`'s item, its
+ * generation forgotten and settled: its choice recorded in both of the
+ * Brain's stores (`choiceKeyOf`), then written, at the connection's next
+ * consent revision with a random token of its own, with its event (the
+ * header). A next generation the Brain erased by its key was forgotten
+ * since (core's row behind the Brain): recorded so again
+ * (`recordedAgain`), and this choice, named from a generation since
+ * passed, opens nothing (`brain.forget_missing`): they choose again from
+ * the one they forgot last. One only its group's closing erased opens
+ * nothing either. One a choice opened whose record core's database lost
+ * (the Brain holds the choice, core's row doesn't) is retired first: recorded
+ * forgotten, with no event, and erased in both stores, so what a read
+ * under way kept, or keeps later, of the choice that was lost is erased
+ * or refused, never kept under this one; then this choice opens the one
+ * after. Answers once it was opened, also by a call beside this one.
  */
-export const allowCapture = async (
+const opened = async (
   env: Env,
-  personId: string,
-  source: unknown
+  capture: OwnCapture,
+  from: Row
 ): Promise<void> => {
-  const capture = await ownCaptureOf(env, personId, source);
-  const { connectionId, first, generation, status } = capture;
-  if (status !== "active") {
-    throw missing();
-  }
+  const { personId, connectionId, first } = capture;
   const db = drizzle(env.DB);
-  // Any erasure owed finished first, so nothing of what they forgot stays
-  // while its item is kept again. A forget core's database lost since is
-  // recorded again first (`recordedAgain`).
-  const settled = await settledRowOf(env, db, first);
-  const read = recordsForgotten(settled, generation)
-    ? settled
-    : await recordedAgain(env, db, capture, settled);
-  if (read.generation > generation) {
-    return;
-  }
-  const next = generation + 1;
-  const state = await stateOf(env, personId, captureKeyOf(first, next));
-  if (state !== "free") {
-    // Core's row is behind the Brain (a restore of its database alone):
-    // the next generation was let go and kept since. One erased by its own
-    // key was forgotten too: recorded so again, as a forget lost is
-    // (`recordedAgain`, which refuses one only its group's closing erased,
-    // writing nothing). Either way this choice, named from a generation
-    // since passed, opens nothing: they choose again from the one they
-    // forgot last.
+  let read = from;
+  for (;;) {
+    const next = read.generation + 1;
+    // oxlint-disable-next-line no-await-in-loop -- each lost choice in turn
+    const state = await brainStateOf(env, capture, captureKeyOf(first, next));
     if (state === "erased") {
-      await recordedAgain(env, db, { ...capture, generation: next }, read);
+      // oxlint-disable-next-line no-await-in-loop -- once, then refused
+      await recordedAgain(env, db, { ...capture, generation: next });
+      throw missing();
     }
-    throw missing();
+    if (state === "closed") {
+      throw missing();
+    }
+    if (
+      // oxlint-disable-next-line no-await-in-loop -- each lost choice in turn
+      (await brainStateOf(env, capture, choiceKeyOf(first, next))) !== "erased"
+    ) {
+      // Kept under a generation no choice opened: core's row is behind a
+      // Brain it can't tell of.
+      if (state === "held") {
+        throw missing();
+      }
+      break;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- each lost choice in turn
+    await moved(db, capture, read, {
+      generation: next,
+      forgotten: true,
+      erasing: true,
+    });
+    // oxlint-disable-next-line no-await-in-loop -- read again after each
+    const now = await settledRowOf(env, db, first);
+    if (now === undefined || now.generation <= read.generation) {
+      throw missing();
+    }
+    // Opened by a call beside this one, whose choice it was.
+    if (now.generation > next || !now.forgotten) {
+      return;
+    }
+    read = now;
   }
+  const next = read.generation + 1;
+  await erased(env, personId, choiceKeyOf(first, next));
   await auditedBatch(env, db, [
     moved(db, capture, read, {
       generation: next,
@@ -599,7 +660,7 @@ export const allowCapture = async (
       revision: nextRevision(connectionId),
       // Its own, never repeated, also after a restore of core's database
       // and the same revision taken again (capture-generations.ts
-      // `consentOf`).
+      // `captureIdAt`).
       consent: crypto.randomUUID(),
     }),
     outboxedIfChanged(db, {
@@ -612,7 +673,48 @@ export const allowCapture = async (
   // Moved by a call beside this one, it was let go all the same; not at
   // all, they may no longer act, or it was disconnected.
   const now = await rowOf(db, first);
-  if (now === undefined || now.generation <= generation) {
+  if (now === undefined || now.generation <= read.generation) {
     throw missing();
   }
+};
+
+/**
+ * Lets later reads of the item `source` names (one of `personId`'s own
+ * captures, as it was when they forgot it) be kept again, under its next
+ * generation (`opened`), from the connection's next consent revision on
+ * (the header): only while its connection is theirs and takes calls, and
+ * only from a generation they forgot before they chose, as core's row
+ * said then, or as the Brain says where core's database lost it
+ * (`recordedAgain`): never one forgotten while this waited on an erasure
+ * owed, which takes a choice of its own. Safe to repeat: a key of a
+ * generation already let go past changes nothing. Throws
+ * `brain.forget_missing` for anything else, and what the Brain throws
+ * when an erasure owed failed.
+ */
+export const allowCapture = async (
+  env: Env,
+  personId: string,
+  source: unknown
+): Promise<void> => {
+  const capture = await ownCaptureOf(env, personId, source);
+  const { first, generation, status } = capture;
+  if (status !== "active") {
+    throw missing();
+  }
+  const db = drizzle(env.DB);
+  // As they chose, before any erasure owed is finished, so nothing of what
+  // they forgot stays while its item is kept again.
+  const asked = await rowOf(db, first);
+  const settled = await settledRowOf(env, db, first);
+  const read =
+    recordsForgotten(asked, generation) && recordsForgotten(settled, generation)
+      ? settled
+      : await recordedAgain(env, db, capture);
+  if (read === undefined) {
+    throw missing();
+  }
+  if (read.generation > generation) {
+    return;
+  }
+  await opened(env, capture, read);
 };

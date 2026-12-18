@@ -2764,9 +2764,9 @@ export const connectionBrainReads = sqliteTable(
  * served meanwhile, and the clock finishes it), and the connection's
  * consent revision its generation opened at (`revision`, 0 until a
  * choice to keep it again), with the random token that choice wrote
- * (`consent`, "" for none): only a read whose call saw the token of the
- * connection's latest choice before it was sent, and still sees it, is
- * kept. When the clock last tried an erasure owed (`tried_at`), so it
+ * (`consent`, "" for none): a read is kept only if its call was sent after
+ * its item's choice, and the connection's latest choice its call saw
+ * still holds its revision and token. When the clock last tried an erasure owed (`tried_at`), so it
  * tries the one tried longest ago first. Written before the Brain erases anything,
  * with its audit event, so a forget is recorded once and a retry knows
  * it. Hashes and IDs alone, never what was read. Kept through the
@@ -2794,11 +2794,13 @@ export const captureGenerations = sqliteTable(
     index("capture_generations_erasing_idx")
       .on(table.personId, table.connectionId)
       .where(sql`erasing = 1`),
-    // The erasures owed, the one the clock tried longest ago first.
+    // The erasures owed, in the clock's order (the one tried longest ago
+    // first, then by key), so a run reads its share with no sort.
     index("capture_generations_owed_idx")
-      .on(table.triedAt)
+      .on(table.triedAt, table.sourceId)
       .where(sql`erasing = 1`),
-    // A connection's latest choice, by its consent revision, in one step.
+    // A connection's latest choice, and the one a call saw, by its consent
+    // revision, in one step each.
     index("capture_generations_revision_idx").on(
       table.connectionId,
       table.revision

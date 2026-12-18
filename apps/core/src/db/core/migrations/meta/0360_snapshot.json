@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c0c6097c-e3f2-45de-b8dd-2bc469771649",
+  "id": "fd4df6f8-068d-49f7-897b-d7928dd3406e",
   "prevId": "147d9e87-54af-4e42-8594-9945ab62d471",
   "tables": {
     "access_revocations": {
@@ -4497,7 +4497,8 @@
         "capture_generations_owed_idx": {
           "name": "capture_generations_owed_idx",
           "columns": [
-            "tried_at"
+            "tried_at",
+            "source_id"
           ],
           "isUnique": false,
           "where": "erasing = 1"

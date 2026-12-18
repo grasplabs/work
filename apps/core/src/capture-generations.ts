@@ -1,6 +1,5 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { captureGenerations } from "./db/core/schema.ts";
 
@@ -23,32 +22,49 @@ export const captureKeyOf = (first: string, generation: number): string =>
   generation === 0 ? first : `${first}/${generation}`;
 
 /**
- * The latest choice on `connectionId` (capture-forgetting.ts) to keep a
- * forgotten item again, as SQL: its row, the one of the highest consent
- * revision, in one indexed step.
+ * The key that records a choice to keep the item `first` names again from
+ * generation `generation - 1` (capture-forgetting.ts `allowCapture`): erased
+ * in both of the Brain's stores before the choice is written in core's
+ * database, so the Brain, which a restore of core's database alone never
+ * moves back, still knows a choice opened `generation` once core's record
+ * of it is lost. Never a source's key: nothing is kept under it, and no key
+ * a person names has its shape (connection-capture-key.ts `captureKeyParts`).
  */
-const latestChoiceOf = (db: DrizzleD1Database, connectionId: string) =>
-  db
-    .select({ consent: captureGenerations.consent })
-    .from(captureGenerations)
-    .where(eq(captureGenerations.connectionId, connectionId))
-    .orderBy(desc(captureGenerations.revision))
-    .limit(1);
+export const choiceKeyOf = (first: string, generation: number): string =>
+  `${captureKeyOf(first, generation)}/chosen`;
 
 /**
- * The consent of `connectionId` now: the token its latest choice to keep
- * a forgotten item again wrote, random and its own (capture-forgetting.ts
- * `allowCapture`), "" for none. Taken before a call that may be kept is
- * sent (connection-capture.ts `captureConsentOf`) and compared as its
- * read is kept (`captureIdAt`): a revision alone may repeat once core's
- * database is restored and a choice made again, a token never does.
+ * A connection's consent as a call through it saw it just before it was
+ * sent (connection-capture.ts `captureConsentOf`): the revision of its
+ * latest choice to keep a forgotten item again, and the random token that
+ * choice wrote (capture-forgetting.ts `allowCapture`); 0 and "" for none.
+ */
+export interface Consent {
+  revision: number;
+  consent: string;
+}
+
+/** A connection no choice was made on. */
+export const noChoice: Consent = { revision: 0, consent: "" };
+
+/**
+ * The consent of `connectionId` now (`Consent`): its latest choice, the
+ * row of the highest consent revision, in one indexed step.
  */
 export const consentOf = async (
   env: Pick<Env, "DB">,
   connectionId: string
-): Promise<string> => {
-  const [row] = await latestChoiceOf(drizzle(env.DB), connectionId);
-  return row?.consent ?? "";
+): Promise<Consent> => {
+  const [row] = await drizzle(env.DB)
+    .select({
+      revision: captureGenerations.revision,
+      consent: captureGenerations.consent,
+    })
+    .from(captureGenerations)
+    .where(eq(captureGenerations.connectionId, connectionId))
+    .orderBy(desc(captureGenerations.revision))
+    .limit(1);
+  return row ?? noChoice;
 };
 
 /**
@@ -58,39 +74,56 @@ export const consentOf = async (
  * couldn't be read): its generation's (capture-forgetting.ts), or
  * undefined to keep it nowhere. Nowhere for a read whose consent wasn't
  * read, and nowhere while its person has it forgotten. An item with no
- * row (never forgotten, as core's database says) goes to its first key
- * whatever choice on another item crossed its call: no choice opens that
- * key, and one a forget closed (a row core's database lost in a restore)
- * stays closed in the Brain, which refuses the read. Any item with a row
- * is kept nowhere for a read whose call crossed a change of the
- * connection's consent (a choice made, or one core's database lost in a
- * restore): what is kept is optional, so a read that may predate the
- * choice it would be kept under, however its hosts' clocks run, is kept
- * nowhere. Its row and the connection's consent in one batch.
+ * row (never forgotten, as core's database says) goes to its first key:
+ * no choice opens that key, and one a forget closed (a row core's
+ * database lost in a restore) stays closed in the Brain, which refuses
+ * the read. An item with a row is kept only if the choice that opened its
+ * generation was made before the call was sent (its revision no later
+ * than the one the call saw), and only while the choice the call saw is
+ * still core's (its revision still holds its token): so a choice on
+ * another item of the connection never costs a read under way its item,
+ * while a read whose call may predate its own item's choice, or saw a
+ * choice core's database lost in a restore (whose revisions then repeat,
+ * and tokens never), is kept nowhere, however its hosts' clocks run. Its
+ * row and the choice the call saw in one batch, each by an index.
  */
 export const captureIdAt = async (
   env: Pick<Env, "DB">,
   { connectionId, first }: { connectionId: string; first: string },
-  seen: string | undefined
+  seen: Consent | undefined
 ): Promise<string | undefined> => {
+  if (seen === undefined) {
+    return undefined;
+  }
   const db = drizzle(env.DB);
-  const [[row], [latest]] = await db.batch([
+  const [[row], [saw]] = await db.batch([
     db
       .select({
         generation: captureGenerations.generation,
         forgotten: captureGenerations.forgotten,
+        revision: captureGenerations.revision,
       })
       .from(captureGenerations)
       .where(eq(captureGenerations.sourceId, first)),
-    latestChoiceOf(db, connectionId),
+    db
+      .select({ consent: captureGenerations.consent })
+      .from(captureGenerations)
+      .where(
+        and(
+          eq(captureGenerations.connectionId, connectionId),
+          eq(captureGenerations.revision, seen.revision)
+        )
+      )
+      .limit(1),
   ]);
-  if (seen === undefined) {
-    return undefined;
-  }
   if (row === undefined) {
     return first;
   }
-  if (seen !== (latest?.consent ?? "") || row.forgotten) {
+  if (
+    row.forgotten ||
+    row.revision > seen.revision ||
+    (saw?.consent ?? "") !== seen.consent
+  ) {
     return undefined;
   }
   return captureKeyOf(first, row.generation);

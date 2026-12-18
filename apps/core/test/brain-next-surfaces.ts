@@ -108,6 +108,7 @@ import * as brainSkills from "../src/brain-skills.ts";
 import { BrainSourcesRpc } from "../src/brain-sources-rpc.ts";
 import { producersOf, resultForBookmark } from "../src/brain-sources.ts";
 import { BrainStore } from "../src/brain-store.ts";
+import { noChoice } from "../src/capture-generations.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { captureIdOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
@@ -12822,7 +12823,7 @@ const ownCapture = async (personId: string): Promise<SourceRef> => {
         provenance: [item],
         keep: true,
       },
-      seen: "",
+      seen: noChoice,
       readAt: new Date(now),
     }
   );

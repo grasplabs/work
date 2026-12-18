@@ -33,6 +33,7 @@ import {
 import type { InstructionFile, SourceRef } from "../src/brain-next.ts";
 import { selectSkillsFor } from "../src/brain-skills.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+import { noChoice } from "../src/capture-generations.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
   captureIdOf,
@@ -587,7 +588,7 @@ const plantWorld = async () => {
         provenance: [capturedItem],
         keep: true,
       },
-      seen: "",
+      seen: noChoice,
       readAt: new Date(readAtNow),
     }
   );
@@ -644,7 +645,7 @@ const plantWorld = async () => {
           provenance: [`orders-${marker}`],
           keep: true,
         },
-        seen: "",
+        seen: noChoice,
         readAt: new Date(readAtNow),
       }
     );
@@ -702,7 +703,7 @@ const plantWorld = async () => {
           provenance: [message],
           keep: true,
         },
-        seen: "",
+        seen: noChoice,
         readAt: new Date(readAtNow),
       }
     );
