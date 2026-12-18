@@ -64,8 +64,9 @@ listed AS (
 SELECT listed.source AS source, listed.version AS version,
   listed.added_at AS added_at, ${readAtOf("listed.row")} AS read_at,
   coalesce((
-    SELECT substr(chunks.text, 1, ?7) FROM chunks
-    WHERE chunks.version_row = listed.row AND chunks.position = 0
+    -- A saved result can start in the second chunk after a short status.
+    SELECT substr(group_concat(chunks.text, char(10) ORDER BY chunks.position), 1, ?7)
+    FROM chunks WHERE chunks.version_row = listed.row AND chunks.position <= ?11
   ), '') AS opening,
   (
     SELECT count(*) FROM source_versions AS each

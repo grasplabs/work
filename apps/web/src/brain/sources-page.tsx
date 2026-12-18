@@ -2271,10 +2271,7 @@ const useKept = (revision: number, savedOnly: boolean) => {
   const [listed, setListed] = useState<{
     listing: string;
     read: Read<BrainSourcePage>;
-  }>();
-  const [more, setMore] = useState<{
-    listing: string;
-    read: Read<BrainSourcePage>;
+    more?: Read<BrainSourcePage>;
   }>();
   useEffect(() => {
     let left = false;
@@ -2295,42 +2292,41 @@ const useKept = (revision: number, savedOnly: boolean) => {
   const current: Read<BrainSourcePage> =
     listed?.listing === listing ? listed.read : { state: "loading" };
   const loadMore = (next: BrainSourcesAfter) => {
-    setMore({ listing, read: { state: "loading" } });
+    if (listed === undefined || listed.read.state !== "ready") {
+      return;
+    }
+    // A round trip through another shelf can return to the same URL.
+    // Only the request that still owns this page may extend it or finish it.
+    const pending = { ...listed, more: { state: "loading" as const } };
+    setListed(pending);
     void (async () => {
       const answer = await readFrom(
         core,
         async (read) => await read.list(next, savedOnly)
       );
-      setMore((before) =>
-        before?.listing === listing && answer.state === "refused"
-          ? { listing, read: answer }
-          : undefined
-      );
-      if (answer.state !== "ready") {
-        return;
-      }
-      setListed((before) =>
-        before?.listing === listing && before.read.state === "ready"
-          ? {
-              listing,
-              read: {
-                state: "ready",
-                data: {
-                  sources: [
-                    ...before.read.data.sources,
-                    ...answer.data.sources,
-                  ],
-                  next: answer.data.next,
-                },
-              },
-            }
-          : before
-      );
+      setListed((before) => {
+        if (before !== pending || before.read.state !== "ready") {
+          return before;
+        }
+        if (answer.state !== "ready") {
+          return { ...before, more: answer };
+        }
+        return {
+          listing,
+          read: {
+            state: "ready",
+            data: {
+              sources: [...before.read.data.sources, ...answer.data.sources],
+              next: answer.data.next,
+            },
+          },
+        };
+      });
     })();
   };
   return {
     current,
-    more: more?.listing === listing ? more.read : undefined,
+    more: listed?.listing === listing ? listed.more : undefined,
     loadMore,
   };
 };

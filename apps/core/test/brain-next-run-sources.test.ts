@@ -1326,6 +1326,28 @@ describe("a person's run results as their own store serves them", () => {
     await expect(mine.runBookmark(run, true)).resolves.toBeNull();
   });
 
+  it("distinguishes saved results even when their status takes the entire first chunk", async () => {
+    const owner = await builder();
+    const mine = sourcesAs(owner.userId);
+    const markers = [word(), word()];
+    const runs = [];
+    for (const marker of markers) {
+      // oxlint-disable-next-line no-await-in-loop -- publish one workflow at a time
+      const workflow = await sharedWorkflow(owner, marker.padEnd(1500, "x"));
+      // oxlint-disable-next-line no-await-in-loop -- finish each before capturing its result
+      runs.push(await endedRun(owner, workflow));
+    }
+    await handOverNow();
+    await Promise.all(runs.map(async (id) => await mine.runBookmark(id, true)));
+    const { sources } = await mine.list(null, true);
+    expect(sources).toHaveLength(2);
+    expect(
+      markers.map((marker) =>
+        sources.some(({ firstLine }) => firstLine.includes(marker))
+      )
+    ).toStrictEqual([true, true]);
+  });
+
   it("drops the bookmark with its source even while the owner can still open the run", async () => {
     const owner = await builder();
     const personId = owner.userId;

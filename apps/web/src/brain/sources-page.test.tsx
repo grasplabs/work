@@ -1299,6 +1299,32 @@ describe(SourcesPage, () => {
     });
   });
 
+  it("drops a pending page after visiting Saved results and returning to a fresh first page", async () => {
+    const later = Promise.withResolvers<boolean>();
+    const { router } = await shown([], { laterPage: later.promise });
+    await press("Show more");
+    await act(async () => {
+      await router.navigate({
+        to: "/brain/sources",
+        search: { scope: "saved" },
+      });
+    });
+    await settle();
+    expect(document.body.textContent).toContain("Invoice ready");
+    await act(async () => {
+      await router.navigate({ to: "/brain/sources", search: {} });
+    });
+    await settle();
+    await act(async () => {
+      later.resolve(true);
+      await later.promise;
+    });
+    await settle();
+    expect(document.body.textContent).not.toContain("No first line");
+    await press("Show more");
+    expect(document.body.textContent).toContain("No first line");
+  });
+
   it("drops a later page asked for before an upload read the list again", async () => {
     const later = Promise.withResolvers<boolean>();
     await shown([], { laterPage: later.promise });
