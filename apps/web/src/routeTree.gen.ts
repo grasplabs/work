@@ -17,6 +17,7 @@ import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as WaitingRouteImport } from './routes/waiting'
 import { Route as ShellIndexRouteImport } from './routes/_shell.index'
 import { Route as ShellSplatRouteImport } from './routes/_shell.$'
+import { Route as ShellAgentsLookRouteImport } from './routes/_shell.agents-look'
 import { Route as ShellBrainRouteImport } from './routes/_shell.brain'
 import { Route as ShellConnectMicrosoftRouteImport } from './routes/_shell.connect-microsoft'
 import { Route as ShellInboxRouteImport } from './routes/_shell.inbox'
@@ -101,6 +102,11 @@ const ShellIndexRoute = ShellIndexRouteImport.update({
 const ShellSplatRoute = ShellSplatRouteImport.update({
   id: '/$',
   path: '/$',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellAgentsLookRoute = ShellAgentsLookRouteImport.update({
+  id: '/agents-look',
+  path: '/agents-look',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellBrainRoute = ShellBrainRouteImport.update({
@@ -347,6 +353,7 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof SignInRoute
   '/waiting': typeof WaitingRoute
   '/$': typeof ShellSplatRoute
+  '/agents-look': typeof ShellAgentsLookRoute
   '/brain': typeof ShellBrainRouteWithChildren
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/inbox': typeof ShellInboxRoute
@@ -401,6 +408,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/waiting': typeof WaitingRoute
   '/$': typeof ShellSplatRoute
+  '/agents-look': typeof ShellAgentsLookRoute
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/inbox': typeof ShellInboxRoute
   '/decisions/$decision': typeof DecisionsDecisionRoute
@@ -456,6 +464,7 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRoute
   '/waiting': typeof WaitingRoute
   '/_shell/$': typeof ShellSplatRoute
+  '/_shell/agents-look': typeof ShellAgentsLookRoute
   '/_shell/brain': typeof ShellBrainRouteWithChildren
   '/_shell/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/_shell/inbox': typeof ShellInboxRoute
@@ -514,6 +523,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/waiting'
     | '/$'
+    | '/agents-look'
     | '/brain'
     | '/connect-microsoft'
     | '/inbox'
@@ -568,6 +578,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/waiting'
     | '/$'
+    | '/agents-look'
     | '/connect-microsoft'
     | '/inbox'
     | '/decisions/$decision'
@@ -622,6 +633,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/waiting'
     | '/_shell/$'
+    | '/_shell/agents-look'
     | '/_shell/brain'
     | '/_shell/connect-microsoft'
     | '/_shell/inbox'
@@ -740,6 +752,13 @@ declare module '@tanstack/react-router' {
       path: '/$'
       fullPath: '/$'
       preLoaderRoute: typeof ShellSplatRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/agents-look': {
+      id: '/_shell/agents-look'
+      path: '/agents-look'
+      fullPath: '/agents-look'
+      preLoaderRoute: typeof ShellAgentsLookRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/brain': {
@@ -1141,6 +1160,7 @@ const ShellAppsAppRouteWithChildren = ShellAppsAppRoute._addFileChildren(
 
 interface ShellRouteChildren {
   ShellSplatRoute: typeof ShellSplatRoute
+  ShellAgentsLookRoute: typeof ShellAgentsLookRoute
   ShellBrainRoute: typeof ShellBrainRouteWithChildren
   ShellConnectMicrosoftRoute: typeof ShellConnectMicrosoftRoute
   ShellInboxRoute: typeof ShellInboxRoute
@@ -1165,6 +1185,7 @@ interface ShellRouteChildren {
 
 const ShellRouteChildren: ShellRouteChildren = {
   ShellSplatRoute: ShellSplatRoute,
+  ShellAgentsLookRoute: ShellAgentsLookRoute,
   ShellBrainRoute: ShellBrainRouteWithChildren,
   ShellConnectMicrosoftRoute: ShellConnectMicrosoftRoute,
   ShellInboxRoute: ShellInboxRoute,

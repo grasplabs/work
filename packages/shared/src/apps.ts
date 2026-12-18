@@ -148,6 +148,8 @@ export const appLinkMaxLength = 48;
 export const reservedAppLinks: ReadonlySet<string> = new Set([
   "activity",
   "agents",
+  // The teammates preview (apps/web/src/routes/_shell.agents-look.tsx).
+  "agents-look",
   "api",
   "apps",
   "assets",
