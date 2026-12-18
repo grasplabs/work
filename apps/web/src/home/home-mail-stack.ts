@@ -415,8 +415,12 @@ const useReview = ({
         },
       }));
     },
-    /** The person did something with a mail: it stays open, however it came to be, and is the draft they are on. */
+    /** The person did something with a mail: it stays open, however it came to be. */
     touch: (id: string) => {
+      setFolds((was) => (was.opened === id ? { open: was.open } : was));
+    },
+    /** The person moved into a mail's fields: it stays open and is the draft they are on. */
+    focus: (id: string) => {
       setFolds((was) => (was.opened === id ? { open: was.open } : was));
       if (isMember(id) && id !== current) {
         show(id);
@@ -516,6 +520,7 @@ export const useMailStack = ({
     isOpen,
     fold,
     touch,
+    focus,
     leave,
     back,
   } = useReview({
@@ -896,7 +901,7 @@ export const useMailStack = ({
         /** Who is new in the conversation since the person worked on the reply. */
         joined: joinedOf(work, ready),
         onPeople: (line: Line, next: string[]) => {
-          touch(item.id);
+          focus(item.id);
           patch(item, (was) => {
             const before = was.people ?? ready;
             return before === null
@@ -913,7 +918,7 @@ export const useMailStack = ({
           });
         },
         onLine: (line: Copy, shows: boolean) => {
-          touch(item.id);
+          focus(item.id);
           patch(item, (was) => {
             const before = was.people ?? ready;
             return {
@@ -935,7 +940,7 @@ export const useMailStack = ({
           patch(item, () => ({ lines: [] }));
         },
         onTouch: () => {
-          touch(item.id);
+          focus(item.id);
         },
         onWork: (change: Partial<MailWork>) => {
           touch(item.id);

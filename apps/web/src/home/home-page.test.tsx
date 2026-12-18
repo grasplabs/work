@@ -1061,6 +1061,33 @@ describe("Home", () => {
     }).toStrictEqual({ unfolded: ["true", "true", "true"], focused: true });
   });
 
+  it("stays on another card when dismissing a non-current expanded draft resolves asynchronously", async () => {
+    const gate = Promise.withResolvers<null>();
+    const [first, second] = readyDrafts(2);
+    const note = appMessage("note-1", "Invoices overdue");
+    if (first === undefined || second === undefined) {
+      throw new Error("Missing drafts");
+    }
+    await openHome({
+      items: [first, second, note],
+      beforeDismiss: async () => await gate.promise,
+    });
+    // Both drafts are open and second is current; dismiss first, then switch
+    // to the notice before core answers. Cleanup must not pull back to first.
+    await press(toggleOf(second.id));
+    await press(buttonIn(draft(first.id), "Dismiss"));
+    await pickRow(note.id);
+    await release(gate);
+    await vi.waitFor(() => {
+      expect(counts().sidebar).toBe(2);
+    });
+
+    expect({
+      shown: stagedId(),
+      current: rows().find((row) => row.current)?.title,
+    }).toStrictEqual({ shown: note.id, current: "Invoices overdue" });
+  });
+
   it("opens the next draft when two are dismissed before core answers the first", async () => {
     const gate = Promise.withResolvers<null>();
     const later = Promise.withResolvers<null>();

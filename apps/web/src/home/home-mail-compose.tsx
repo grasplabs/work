@@ -151,6 +151,7 @@ const Writing = ({
               <Signature
                 disabled={disabled}
                 onSign={(next) => {
+                  onTouch();
                   onWork({ includeSignature: next });
                 }}
                 signed={includeSignature}
@@ -187,9 +188,8 @@ export const Compose = ({
     ].map((address) => address.toLowerCase())
   );
   const touch = () => {
-    if (work.touched) {
-      reply.onTouch();
-    } else {
+    reply.onTouch();
+    if (!work.touched) {
       onWork({ touched: true });
     }
   };
@@ -211,6 +211,7 @@ export const Compose = ({
         choice={choice}
         disabled={disabled}
         onPick={(next) => {
+          reply.onTouch();
           onWork({ choice: next });
         }}
         prepared={prepared}
