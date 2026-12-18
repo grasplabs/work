@@ -1100,10 +1100,9 @@ const drawingWorkflows = (drawings: readonly StandingDrawing[]): Workflow[] =>
   });
 
 /**
- * How a member reads the conversations an admin added: in their pools
- * (brain-conversations.ts), or counted, each by its own id but dated by
- * its pool, which only how sure Grasp is of a piece of work reads
- * (`brain.work`), saying no more of them.
+ * Members read conversations in pools (brain-conversations.ts).
+ * Only `brain.work` counts them by individual id to assess confidence.
+ * Each conversation is dated by the Monday of its own week.
  */
 type Conversations = "pooled" | "counted";
 

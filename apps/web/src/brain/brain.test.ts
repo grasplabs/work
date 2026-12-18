@@ -650,6 +650,20 @@ describe(splitTimeline, () => {
       ["2026-08", 2],
     ]);
   });
+
+  it("folds a week's entry with the import it follows across a month boundary", () => {
+    const interview = { ...day("2026-03-30"), sortedOn: "2026-04-01" };
+    const { earlier } = splitTimeline(
+      [day("2026-04-01"), interview, day("2026-04-10"), day("2026-05-01")],
+      1
+    );
+    expect(
+      earlier.map(({ month, events }) => [
+        month,
+        events.map(({ date }) => date),
+      ])
+    ).toStrictEqual([["2026-04", ["2026-04-01", "2026-03-30", "2026-04-10"]]]);
+  });
 });
 
 describe(mentionParts, () => {

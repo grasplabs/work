@@ -1931,6 +1931,9 @@ const isAbout = (
   }
 };
 
+/** Keep a week that crosses a month boundary in the same order when folded. */
+const timelineDay = (entry: NoteEvent): string => entry.sortedOn ?? entry.date;
+
 /** Links between notes that exist, each connection once, and timelines oldest first. */
 const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
   // A link to a statement is a link to the source it was said in.
@@ -1944,9 +1947,7 @@ const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
     );
     note.timeline = note.timeline
       .filter((entry) => given(entry.date))
-      .toSorted((a, b) =>
-        (a.sortedOn ?? a.date).localeCompare(b.sortedOn ?? b.date)
-      );
+      .toSorted((a, b) => timelineDay(a).localeCompare(timelineDay(b)));
     for (const target of note.links) {
       const key = [note.id, target].toSorted().join("|");
       if (!edges.has(key)) {
@@ -2136,7 +2137,7 @@ export const splitTimeline = (
   const cut = events.length - recent;
   const earlier: TimelineMonth[] = [];
   for (const entry of events.slice(0, cut)) {
-    const month = entry.date.slice(0, 7);
+    const month = timelineDay(entry).slice(0, 7);
     const last = earlier.at(-1);
     if (last?.month === month) {
       last.events.push(entry);
