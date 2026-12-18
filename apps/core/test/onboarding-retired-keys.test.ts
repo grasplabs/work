@@ -36,24 +36,43 @@ const retiredKeysDropped = (): number => {
   return entry.idx;
 };
 
-/** Keeps `place` and `choices` as written, then runs the migration on them as the next release's wake does. */
-const keptThenMigrated = async (place: string, choices: string) =>
-  await runInDurableObject(onboardingStore(env), (_instance, state) => {
+/**
+ * Keeps `place` and `choices` as written on the schema of the release
+ * before (every migration before the one that drops the retired keys),
+ * then migrates them as the next release's wake does.
+ */
+const keptThenMigrated = async (place: string | null, choices: string | null) =>
+  await runInDurableObject(onboardingStore(env), async (_instance, state) => {
     const { sql } = state.storage;
+    await state.storage.deleteAll();
+    migrateOnWake(state, {
+      journal: {
+        entries: migrations.journal.entries.filter(
+          ({ idx }) => idx < retiredKeysDropped()
+        ),
+      },
+      migrations: migrations.migrations,
+    });
     sql.exec(
-      "UPDATE onboarding SET place = ?, choices = ? WHERE id = 1",
+      "INSERT INTO onboarding (id, place, choices) VALUES (1, ?, ?)",
       place,
       choices
     );
-    sql.exec("DELETE FROM _migrations WHERE idx = ?", retiredKeysDropped());
     migrateOnWake(state, migrations);
     return sql
       .exec<{
-        place: string;
-        choices: string;
+        place: string | null;
+        choices: string | null;
       }>("SELECT place, choices FROM onboarding WHERE id = 1")
       .one();
   });
+
+/** Whether reading the admin's place is refused. */
+const placeRefused = async () =>
+  await onboardingStore(env)
+    .place()
+    .then(() => false)
+    .catch(() => true);
 
 describe("an onboarding kept before the setup's screens were retired", () => {
   it("reads, sets its flow and opens as before, with every screen and choice that still exists kept", async () => {
@@ -123,5 +142,42 @@ describe("an onboarding kept before the setup's screens were retired", () => {
     );
 
     expect([first, second]).toStrictEqual([notJson, notTheirShape]);
+  });
+
+  it("leaves a place whose finished screens aren't all names as it is, still refused", async () => {
+    const withNull = '{"done": ["welcome", null, "pulse"]}';
+    const withTrue = '{"done": [true, "pulse"]}';
+    const first = await keptThenMigrated(withNull, null);
+    const firstRefused = await placeRefused();
+    const second = await keptThenMigrated(withTrue, null);
+    const secondRefused = await placeRefused();
+
+    expect([first.place, second.place]).toStrictEqual([withNull, withTrue]);
+    expect([firstRefused, secondRefused]).toStrictEqual([true, true]);
+  });
+
+  it("keeps a place with only retired screens finished as one with none finished", async () => {
+    const kept = await keptThenMigrated(
+      JSON.stringify({ done: ["pulse", "listening"] }),
+      null
+    );
+
+    expect(kept.place).toBe(JSON.stringify({ done: [] }));
+    await expect(onboardingStore(env).place()).resolves.toStrictEqual({
+      done: [],
+    });
+  });
+
+  it("leaves no place and no choices as none, and drops a Pulse answer of null alone", async () => {
+    const none = await keptThenMigrated(null, null);
+    const nullAnswers = await keptThenMigrated(
+      null,
+      JSON.stringify({ pulse: null, hr: null })
+    );
+
+    expect([none, nullAnswers]).toStrictEqual([
+      { place: null, choices: null },
+      { place: null, choices: JSON.stringify({ hr: null }) },
+    ]);
   });
 });
