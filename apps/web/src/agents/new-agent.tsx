@@ -60,7 +60,7 @@ const useSetupChat = (
   const chat = useGlobalChat();
   const { slot, chatId: shown } = chat;
   useEffect(() => {
-    showSlot(newAgentSlot, undefined, {
+    showSlot(newAgentSlot, {
       kind: "agent",
       toolClasses: [...toolClasses],
     });

@@ -43,6 +43,7 @@ import { ChatPanel } from "./chat-panel.tsx";
 import { openedStarting, starting } from "./chat-starts.ts";
 import { slotOf } from "./chat-subject.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
+import { forgetDrafts } from "./drafts.ts";
 import {
   askOfferOf,
   GlobalChatProvider,
@@ -758,6 +759,7 @@ describe("a chat's own page", () => {
     vi.unstubAllGlobals();
     document.body.replaceChildren();
     localStorage.clear();
+    forgetDrafts();
     sessionStorage.clear();
     // What the tab kept of chats is the person's: none for the next test.
     forgetActiveChats();
@@ -1229,6 +1231,7 @@ describe("a chat's own page", () => {
       queues: false,
       alreadyQueued: 0,
       key: "key-b",
+      asked: "",
       owner: "a box no longer here",
       restoreInBox: true,
       state: { failed: "Refused." },

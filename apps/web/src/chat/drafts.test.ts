@@ -5,6 +5,7 @@ import {
   draftFor,
   emptyDraft,
   forgetDrafts,
+  giveNewDraft,
   keepDraft,
   moveNewDraft,
 } from "./drafts.ts";
@@ -48,6 +49,28 @@ describe("a chat's draft", () => {
       newChat: { text: "A new one", mentions: [] },
       appsNewChat: emptyDraft,
       otherPerson: emptyDraft,
+    });
+  });
+
+  it("goes to the chat found for what it was typed about, never over a draft of that chat's own", () => {
+    const typed = { text: "Add a due date", mentions: [] };
+    const kept = { text: "Rename it", mentions: [] };
+    keepDraft("ada", undefined, "app:invoices", typed);
+    giveNewDraft("ada", "app:invoices", "chat-found");
+    keepDraft("ada", "chat-drafted", "app:holidays", kept);
+    keepDraft("ada", undefined, "app:holidays", typed);
+    giveNewDraft("ada", "app:holidays", "chat-drafted");
+
+    expect({
+      found: draftFor("ada", "chat-found", "app:invoices"),
+      left: draftFor("ada", undefined, "app:invoices"),
+      drafted: draftFor("ada", "chat-drafted", "app:holidays"),
+      still: draftFor("ada", undefined, "app:holidays"),
+    }).toStrictEqual({
+      found: typed,
+      left: emptyDraft,
+      drafted: kept,
+      still: typed,
     });
   });
 

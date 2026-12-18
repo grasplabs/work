@@ -375,7 +375,7 @@ describe("the open chat's menu", () => {
     await settled();
     forgetActiveChats();
     copied = [];
-    setActiveChat(undefined);
+    setActiveChat(undefined, "chat");
     document.body.replaceChildren();
   });
 
@@ -569,7 +569,7 @@ describe("the open chat's menu", () => {
   });
 
   it("deletes the chat only once the person confirms, and leaves it for a new chat", async () => {
-    setActiveChat("chat-1");
+    setActiveChat("chat-1", "chat");
     const { writes, router } = await opened(leave);
     await choose("Delete");
     expect(writes).toStrictEqual([]);

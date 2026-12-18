@@ -60,8 +60,8 @@ export const parseWorkspaceSearch = (
 ): AppSearch => ({
   view: viewOf(search.view),
   section: settingsSectionOf(search.section),
-  // The chat the person came from, building the App in Grasp's chat: the
-  // workspace makes it the App's. Core checks it is theirs on each read.
+  // A chat to carry on beside the App: the App's own only where core says
+  // it is about the App (chat/chat-subject.ts `useHandedOver`).
   chat: typeof search.chat === "string" ? search.chat : undefined,
   // The live App rather than the draft, in Preview, Code and Data.
   env: search.env === "live" ? "live" : undefined,

@@ -322,7 +322,7 @@ const noneTyped = { draft: "", setup: false, lines: false };
  * sign-in under way, a chat link.
  */
 const leftOpen = (): void => {
-  setActiveChat("their-chat");
+  setActiveChat("their-chat", "chat");
   markMade("invoice-desk");
   closeNotice("invoice-desk", "emptied-1");
   keepChatLink("their-chat-link-secret");
@@ -438,7 +438,7 @@ describe("the tab's one connection to core", () => {
       await core.session();
       const first = frameOn(core);
       const second = frameOn(core);
-      setActiveChat("their-chat");
+      setActiveChat("their-chat", "chat");
       setActiveChat("their-app-chat", slotOf({ kind: "app", id: "invoices" }));
       keepChatLink("their-chat-link-secret");
       const draft = "grasp.chat.draft.one.chat-1";

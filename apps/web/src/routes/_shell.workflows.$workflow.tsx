@@ -30,9 +30,8 @@ import {
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import { setActiveChat } from "../chat/active-chat.ts";
+import type { PageStance } from "../chat/active-chat.ts";
 import { chatPresence } from "../chat/chat-presence.ts";
-import { slotOf } from "../chat/chat-subject.ts";
 import { useChatAbout } from "../chat/global-chat.tsx";
 import {
   ShareWithTeam,
@@ -469,6 +468,17 @@ const BuilderViews = ({
   );
 };
 
+/** How the person stands to the workflow on `view`: its builders draw it on its canvas. */
+const stanceOn = (
+  view: WorkflowView | undefined,
+  builder: boolean
+): PageStance => {
+  if (!builder) {
+    return "reading";
+  }
+  return view === undefined ? "building" : "live";
+};
+
 /**
  * Its canvas for anyone who doesn't build it: its live version, read
  * only; kept while Settings shows, so its zoom, place and open step stay.
@@ -552,7 +562,7 @@ const WorkflowResourceView = ({
   /** The view the address asks for, if any. */
   view: WorkflowView | undefined;
   section: WorkflowSettingsSection | undefined;
-  /** The chat the person came from, building it in Chat. */
+  /** The chat the address names, to carry on beside it if it is about it. */
   handedOver: string | undefined;
 }) => {
   const { resource, draft, activity, names } = read;
@@ -564,8 +574,12 @@ const WorkflowResourceView = ({
     : undefined;
   const view = shownView(asked, builder);
   const label = workflowLabel(resource);
-  // Grasp's chat about it, docked beside its canvas for its builders, draws it.
-  const chat = useChatAbout(view === undefined ? built : undefined, label);
+  // Grasp's chat about it, docked beside its canvas for its builders, draws
+  // it; beside its other views, and for anyone else, the person's own stays.
+  const chat = useChatAbout({ kind: "workflow", id: resource.id }, label, {
+    at: stanceOn(view, builder),
+    handedOver,
+  });
   // Read as the page loaded, so its draft shows from its first render.
   const { draft: shared, reread } = useDraft(built, chat.worked, {
     seed: read.shared,
@@ -578,18 +592,6 @@ const WorkflowResourceView = ({
   const sidebarAway = useSidebarAway();
   // Its runs and what waits, as they go (live-runs.ts).
   const going = useLiveRuns(resource.id, read.runs, read.decisions);
-  useEffect(() => {
-    if (handedOver === undefined) {
-      return;
-    }
-    setActiveChat(handedOver, slotOf({ kind: "workflow", id: resource.id }));
-    // Carried on: the address no longer needs it.
-    void navigate({
-      to: ".",
-      search: (held: Record<string, unknown>) => ({ ...held, chat: undefined }),
-      replace: true,
-    });
-  }, [navigate, resource.id, handedOver]);
   const openRun = (id: string): void => {
     void navigate({
       to: "/workflows/$workflow/runs/$run",
@@ -849,8 +851,9 @@ const refusedIfNone = <T,>(read: Loaded<T | null>): Loaded<T> => {
 const WorkflowMark = () => <Icon icon={WorkflowIcon} />;
 
 export const Route = createFileRoute("/_shell/workflows/$workflow")({
-  // Grasp's chat has no place here but its builders', about the workflow,
-  // docked beside its canvas (chat/chat-subject.ts).
+  // Grasp's chat has no place until the page says which workflow is open
+  // (chat/chat-subject.ts): its own docks beside its builders' canvas, the
+  // person's beside everything else.
   staticData: { chat: chatPresence.hidden },
   validateSearch: workflowSearchOf,
   pendingComponent: PageLoading,

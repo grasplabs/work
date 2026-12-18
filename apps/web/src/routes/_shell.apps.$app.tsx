@@ -114,8 +114,9 @@ const stayInWorkspace = (match: WorkspaceMatch): void => {
 };
 
 export const Route = createFileRoute("/_shell/apps/$app")({
-  // Grasp's chat is no part of the live App; for its builders, the App's
-  // chat docks beside the workspace, about it (chat/chat-subject.ts).
+  // Grasp's chat has no place until the page says which App is open
+  // (chat/chat-subject.ts): the App's own docks beside its workspace, the
+  // person's beside the live App; none beside one archived or not found.
   staticData: { chat: chatPresence.hidden },
   pendingComponent: PageLoading,
   component: AppRoute,

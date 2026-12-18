@@ -22,6 +22,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
+import { useChatPage } from "../chat/global-chat.tsx";
 import type { LinkedCrumb } from "../frame/crumb.tsx";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { pageHref, useAppAddress } from "../pages/app-address.ts";
@@ -162,6 +163,8 @@ const LiveApp = ({
   pages: boolean;
 }) => {
   const { id, name } = app;
+  // The person's own chat stays beside it, told which App they have open.
+  useChatPage(app.archived ? undefined : { kind: "app", id }, name, "reading");
   const router = useRouter();
   const address = useAppAddress({
     root: `/apps/${id}`,
@@ -263,7 +266,7 @@ export const OpenedApp = ({
   /** Whether it has pages to open. */
   pages: boolean;
   identity: Identity;
-  /** The chat the person came from, building this App in Chat. */
+  /** The chat the address names, to carry on beside the App if it is about it. */
   handedOver: string | undefined;
   view: WorkspaceView;
   env: WorkspaceEnv;

@@ -40,6 +40,7 @@ import {
 import { chatLink } from "./chat-link.ts";
 import { useChatMenu, useRenameChat } from "./chat-more.tsx";
 import { allows, useOpenChat } from "./chat-presence.ts";
+import { DockSwitch } from "./dock-switch.tsx";
 import { useGlobalChat } from "./global-chat.tsx";
 import { readingStyles } from "./reading.stylex.ts";
 
@@ -105,7 +106,7 @@ const useFreshItem = (): DropdownMenuMoreItem[] => {
             // A subject's slot would find the chat that last worked on it
             // again: it starts afresh instead.
             if (slot === "chat") {
-              setActiveChat(undefined);
+              setActiveChat(undefined, slot);
             } else {
               startAfresh(slot);
             }
@@ -304,6 +305,7 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
         aria-label={summary?.title ?? words.title}
         {...stylex.props(panelStyles.body, expanded && panelStyles.barless)}
       >
+        <DockSwitch inColumn={expanded} />
         <PanelBody fill inset={!expanded}>
           <div {...stylex.props(panelStyles.whole)}>
             <ChatConversation

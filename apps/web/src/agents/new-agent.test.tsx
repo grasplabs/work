@@ -374,6 +374,16 @@ const open = async ({
   };
 };
 
+/** The label over the chat's box, and whether it leads anywhere or can be taken away. */
+const label = () => {
+  const badge = document.querySelector<HTMLElement>('[data-slot="badge"]');
+  return {
+    says: badge?.textContent.trim(),
+    goes: badge?.getAttribute("href") ?? null,
+    removable: badge?.querySelector("button") instanceof HTMLElement,
+  };
+};
+
 describe("New agent", () => {
   afterEach(async () => {
     vi.useRealTimers();
@@ -413,6 +423,17 @@ describe("New agent", () => {
       { id: "linear", connected: false },
       { id: "hubspot", connected: false },
     ]);
+  });
+
+  it("says over the chat's box which agent it sets up, in a label that leads nowhere and nothing takes away", async () => {
+    const { update } = await open({ path: "/agents/new?chat=chat-1" });
+    const before = label();
+    await update({ tools: [setupCall(1, "agentSetup.create")] });
+
+    expect({ before, made: label() }).toStrictEqual({
+      before: { says: "New agent", goes: null, removable: false },
+      made: { says: "Scout", goes: null, removable: false },
+    });
   });
 
   it("goes from meeting the agent to its connections to its chat, which starts with what was switched on", async () => {

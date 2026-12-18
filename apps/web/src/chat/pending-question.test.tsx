@@ -33,6 +33,7 @@ const pending: PendingQuestion = {
   queues: false,
   alreadyQueued: 0,
   key: "key-1",
+  asked: "",
   owner: "start",
   restoreInBox: true,
   state: "sending",

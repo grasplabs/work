@@ -20,8 +20,8 @@ export interface WorkflowSearch {
   /** In Settings, the section whose dialog is open; none for the column. */
   section?: WorkflowSettingsSection;
   /**
-   * The chat the person came from, building it in Grasp's chat: the page
-   * makes it the workflow's. Core checks it is theirs on each read.
+   * A chat to carry on beside it: the workflow's own only where core says
+   * it is about the workflow (chat/chat-subject.ts `useHandedOver`).
    */
   chat?: string;
 }

@@ -24,7 +24,14 @@ import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useMatch, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useEffectEvent, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 
 import { appIdeaOf, appIdeas } from "../apps/app-ideas.ts";
@@ -32,11 +39,12 @@ import type { AppIdea } from "../apps/app-ideas.ts";
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
-import { setActiveChat } from "./active-chat.ts";
+import { setActiveChat, showPageChat } from "./active-chat.ts";
 import type { ThreadAppPlan } from "./app-plan-card.tsx";
 import { openPlan, usePlanOpen } from "./app-plan.ts";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
+import { useChatScope } from "./chat-scope.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useOlder } from "./chat-watch.ts";
@@ -396,6 +404,8 @@ const useThreadPlan = ({
             openPlan(appId);
             if (slot !== ofApp) {
               setActiveChat(chatId, ofApp);
+              // On the App's page already, the dock turns to it here.
+              showPageChat(ofApp);
               void navigate({ to: "/apps/$app", params: { app: appId } });
             }
           },
@@ -630,6 +640,12 @@ const AppIdeas = ({
   );
 };
 
+/** Where the cursor goes in the chat: its box's text. */
+export const boxOf = (
+  body: HTMLElement | null
+): HTMLElement | null | undefined =>
+  body?.querySelector<HTMLElement>('[role="textbox"]');
+
 /**
  * The box to ask in, or the agent's questions in its place; dictating only
  * while the chat is seen (`listening`); `inColumn` in the chat's column
@@ -640,16 +656,18 @@ export const ChatFooter = ({
   docked,
   listening,
   inColumn = false,
+  agentName,
 }: {
   chat: GlobalChat;
   docked?: boolean;
   listening: boolean;
   inColumn?: boolean;
+  /** What the agent it sets up is called, on the page that makes it. */
+  agentName?: string | undefined;
 }) => {
   const { t } = useLingui();
   const {
     builds,
-    subject,
     chatId,
     composer,
     words,
@@ -683,13 +701,21 @@ export const ChatFooter = ({
   const turnSince = view.running
     ? view.messages.findLast(({ role }) => role === "user")?.at
     : undefined;
-  // The page's subject, by name once it is known.
-  const worked =
-    subject.about === undefined || subject.name === undefined
-      ? undefined
-      : { ...subject.about, name: subject.name };
+  const { bound, viewing } = useChatScope(chat, agentName);
+  const foot = useRef<HTMLDivElement>(null);
   const bar = useSubjectBar({
-    subject: worked,
+    bound,
+    // The label goes with its button: the cursor is back in the box.
+    viewing:
+      viewing === undefined
+        ? undefined
+        : {
+            ...viewing,
+            onStop: () => {
+              viewing.onStop();
+              boxOf(foot.current)?.focus();
+            },
+          },
     work,
     chatId,
     since: turnSince,
@@ -701,6 +727,7 @@ export const ChatFooter = ({
       // box Chat's start asked in glides to (`chat-ask`).
       data-slot="chat-footer"
       data-in-column={inColumn ? "" : undefined}
+      ref={foot}
       {...stylex.props(styles.footer, inColumn && styles.footerInColumn)}
     >
       <BuildsFailure read={builds} />
@@ -745,9 +772,3 @@ export const ChatFooter = ({
     </div>
   );
 };
-
-/** Where the cursor goes in the chat: its box's text. */
-export const boxOf = (
-  body: HTMLElement | null
-): HTMLElement | null | undefined =>
-  body?.querySelector<HTMLElement>('[role="textbox"]');

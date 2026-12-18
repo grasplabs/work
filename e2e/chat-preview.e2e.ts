@@ -18,8 +18,8 @@ import { openSideChat } from "./side-chat.ts";
 import { tallyFiles, tallyPage } from "./tally-app.ts";
 
 // A chat builds an App: once its agent writes a draft, the App shows as a
-// card under the conversation, which opens the App's workspace with this
-// chat and its draft, and there the draft's preview. The preview is the
+// link above the box, which opens the App's workspace on its draft, this
+// chat one press away beside it, and there the draft's preview. It is the
 // draft's page, an App of spec 8's layout: its queries, live
 // queries and mutations run on the draft's sealed release, on the App's
 // preview's one test store, so it reads none of the App's data and
@@ -109,12 +109,13 @@ test("a chat building an App offers its workspace, whose preview changes none of
       document.documentElement.dataset.marked = "";
     });
     await building.click();
-    // It makes this chat the App's, beside the draft it builds, and the
-    // address lets it go.
     await expect(page).toHaveURL(new RegExp(`/apps/${app.id}$`, "u"));
-    // The chat's name at its head, renamed where it stands.
     const side = await openSideChat(page);
     await expect(page.locator("html")).toHaveAttribute("data-marked", "");
+    // The chat is about nothing, so it never becomes the App's, whose own
+    // stands beside the draft: the person's is one press away.
+    await side.getByRole("button", { name: `Back to Build ${tag}` }).click();
+    // The chat's name at its head, renamed where it stands.
     const chatName = side.getByRole("button", {
       name: `Build ${tag}`,
       exact: true,

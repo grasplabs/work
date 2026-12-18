@@ -29,7 +29,7 @@ export const NewAppWorkspace = ({
   const initial = useRef((roomBeside || fromIdea) && !layout.open);
   useEffect(() => {
     const openedHere = initial.current;
-    showSlot(newAppSlot, undefined, { kind: "app" });
+    showSlot(newAppSlot, { kind: "app" });
     if (openedHere) {
       openChat();
     }
