@@ -1125,6 +1125,9 @@ describe("embedder, giving way", () => {
         return results;
       });
     await scheduler.wait(1);
+    // A single initial wait would already have let the first timer run.
+    // The process must keep getting turns while the batch is in progress.
+    await scheduler.wait(1);
     const givingWayEndedBefore = ended.givingWay;
 
     expect({

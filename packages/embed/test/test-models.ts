@@ -94,6 +94,7 @@ export const calls: {
   object: string;
   texts: string[];
   giveUpAt: number | undefined;
+  giveWay: boolean;
 }[] = [];
 
 /** The texts a `trap-once` embedder failed on already, in any object of the isolate. */
@@ -137,7 +138,12 @@ export class BreakableEmbedder extends Embedder {
     giveUpAt?: number,
     options?: Parameters<Embedder["embedMany"]>[2]
   ): ReturnType<Embedder["embedMany"]> {
-    calls.push({ object: this.ctx.id.toString(), texts: [...texts], giveUpAt });
+    calls.push({
+      object: this.ctx.id.toString(),
+      texts: [...texts],
+      giveUpAt,
+      giveWay: options?.giveWay === true,
+    });
     let breakage = await this.ctx.storage.get<Breakage>("breakage");
     const heldUntil = Date.now() + heldMostMs;
     while (breakage === "held") {

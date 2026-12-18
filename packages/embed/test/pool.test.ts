@@ -107,6 +107,7 @@ describe("the bulk embedders", () => {
     const objects = calls
       .filter((call) => call.texts.includes(trapped))
       .map(({ object }) => object);
+    expect(calls.some((call) => call.giveWay)).toBeFalsy();
     // Every call, including the retry on another object, shares one deadline.
     expect([...new Set(calls.map(({ giveUpAt }) => giveUpAt))]).toStrictEqual([
       expect.any(Number),
@@ -142,6 +143,7 @@ describe("the bulk embedders", () => {
       )
     );
 
+    expect(calls.every((call) => call.giveWay)).toBeTruthy();
     const first = env.BREAKABLE.getByName("bulk-0").id.toString();
     const model = await modelIdentity(int8Model);
     expect({
