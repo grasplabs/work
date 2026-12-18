@@ -43,6 +43,11 @@ const expectLabelled = (
 ) => {
   const { set } = comparison;
   const labels = set.documents.flatMap(({ facts }) => facts).length;
+  expect(arm.costs).toMatchObject({
+    facts: { attempts: set.documents.length * 2 },
+    memories: { attempts: memoryCases.length },
+    searches: { attempts: recallCases.length },
+  });
   expect(arm.facts).toStrictEqual({
     supportedKept: { count: labels, of: labels },
     unsupportedKept: {
@@ -180,6 +185,7 @@ describe("the Brain background model comparison", () => {
       status: "provider_timeout",
       billingUncertain: true,
       failedCase: "pronoun",
+      costs: { searches: { attempts: 1, calls: 0 } },
       searches: [{ correct: false }],
     });
     expect(result.candidate.usd).toBeGreaterThan(0);
@@ -219,7 +225,7 @@ describe("the Brain background model comparison", () => {
     expect(result.baseline).toMatchObject({
       status: "model.invalid_output",
       failedCase: "direct",
-      costs: { memories: { calls: 2 } },
+      costs: { memories: { attempts: 2, calls: 2 } },
     });
     expect(result.baseline.costs.memories.usd).toBeGreaterThan(0);
     expect(result.candidate.status).toBe("not_started");
@@ -237,6 +243,7 @@ describe("the Brain background model comparison", () => {
     expect(calls).toBe(1);
     expect(result.baseline).toMatchObject({
       status: "provider_error",
+      costs: { facts: { attempts: 1, calls: 0 } },
       billingUncertain: true,
     });
     expect(result.candidate.status).toBe("not_started");
