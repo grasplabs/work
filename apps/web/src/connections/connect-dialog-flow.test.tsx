@@ -229,6 +229,10 @@ const paste = async (input: Element | null, text: string): Promise<void> => {
 /** A password with a space before, inside and after it, as some are. */
 const spacedPassword = " pass word ";
 
+/** The dialog's field for a key. */
+const keyField = () =>
+  document.querySelector<HTMLInputElement>('input[type="password"]');
+
 describe("connecting a connector whose server takes a key", () => {
   afterEach(() => {
     act(() => {
@@ -264,6 +268,40 @@ describe("connecting a connector whose server takes a key", () => {
         returnTo: `/connectors/connector:${id}`,
       },
     ]);
+  });
+
+  it("says the service didn't accept the key only when it turned the key away, and keeps it to put right", async () => {
+    const [keyed] = integrationsOf(
+      [{ ...entry("connector", "keyed", "Keyed"), auth: "key" }],
+      []
+    );
+    const failures = [
+      "connection.provider_refused",
+      "connection.provider_unavailable",
+    ];
+    await opened(keyed, {
+      connectWithKey: async (): Promise<{ url: string }> =>
+        await Promise.reject(
+          Object.assign(new Error("Refused"), { code: failures.shift() })
+        ),
+    });
+    const shown = () => ({
+      turnedAway: document.body.textContent.includes(
+        "Keyed didn't accept these sign-in details. Check them and try again."
+      ),
+      unavailable: document.body.textContent.includes(
+        "Grasp can't connect or change this service right now."
+      ),
+      typed: keyField()?.value,
+    });
+    await type(keyField(), "key-0001");
+    await press(button("Connect Keyed"));
+    const refused = shown();
+    await press(button("Connect Keyed"));
+    expect({ refused, failed: shown() }).toStrictEqual({
+      refused: { turnedAway: true, unavailable: false, typed: "key-0001" },
+      failed: { turnedAway: false, unavailable: true, typed: "key-0001" },
+    });
   });
 });
 

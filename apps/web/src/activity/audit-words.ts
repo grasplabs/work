@@ -50,6 +50,10 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Marked which tools of a connected app only read`,
   },
   {
+    action: "home.connections.changed",
+    text: msg`Changed which connections Home may read`,
+  },
+  {
     action: "connection.offer_changed",
     text: msg`Changed which connectors are offered`,
   },
@@ -1249,14 +1253,20 @@ const countIn = (
 
 /**
  * What an entry whose words depend on its detail did, in words, read as
- * it is shown: connect's events left out of a poll, or dropped, by why
- * and how many (connect's events.ts). Undefined for any other: its
+ * it is shown: an attempt to connect that was refused or failed, and
+ * connect's events left out of a poll, or dropped, by why and how many
+ * (connect's events.ts). Undefined for any other: its
  * action's words say it (`actionWords`).
  */
 export const detailWords = ({
   action,
   detail,
 }: Pick<AuditEvent, "action" | "detail">): string | undefined => {
+  if (action === "connection.connect") {
+    return detail.outcome === "refused" || detail.outcome === "failed"
+      ? t`Tried to connect an account, but it wasn't connected`
+      : undefined;
+  }
   if (action === "connection.events.read") {
     const dropped = countIn(detail, "dropped");
     return dropped === undefined

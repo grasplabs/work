@@ -285,7 +285,7 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
         "What Grasp may do with an app's tools is chosen on each of its connections, and isn't shown here.",
     }),
     mayDoBlock: (app) =>
-      t`One rule for ${app}, applied across every connection in your company.`,
+      t`One rule for ${app}, applied across every connection in your company. Blocking a tool also clears what was chosen for it on each connection: after you unblock it, it stays off there until someone turns it on again.`,
     mayDoPreview: t`Connect an account to choose what Grasp may do.`,
     mayDoChoosePaid: t`Reads run on their own; changes and anything that costs money always ask in chat first.`,
     mayDoChangesPaid: t`Changes and anything that costs money always ask in chat first.`,

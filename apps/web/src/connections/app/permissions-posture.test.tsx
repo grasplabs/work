@@ -675,7 +675,7 @@ describe("the company's block list, posture first", () => {
 
     expect({ before, calls }).toStrictEqual({
       before: {
-        line: "One rule for Workspace, applied across every connection in your company.",
+        line: "One rule for Workspace, applied across every connection in your company. Blocking a tool also clears what was chosen for it on each connection: after you unblock it, it stays off there until someone turns it on again.",
         postures: ["Read & ask (on)", "Read only", "Off"],
         off: "OffBlocked across every connection in your company.",
       },

@@ -328,12 +328,38 @@ describe("a sign-in with fields sent in headers", () => {
     }).toStrictEqual({
       refused: "connection.provider_refused",
       unsaid: "connection.provider_refused",
-      redirected: "connection.provider_refused",
+      // A redirect says nothing of what was typed.
+      redirected: "connection.provider_unavailable",
       sentOn: [host],
       redirects: ["manual"],
       kept: [],
     });
   });
+
+  it.each<[string, () => Response, string]>([
+    // Nothing there: the address, typed with the fields, may be wrong.
+    [
+      "no answer",
+      () => {
+        throw new TypeError("Network connection lost.");
+      },
+      "provider_refused",
+    ],
+    ["a 404", () => json({}, 404), "provider_refused"],
+    ["a 403", () => json({}, 403), "provider_refused"],
+    // The host answered, and said nothing of what was typed.
+    ["a 405", () => json({}, 405), "provider_unavailable"],
+    ["a 408", () => json({}, 408), "provider_unavailable"],
+    ["a 429", () => json({}, 429), "provider_unavailable"],
+    ["a 503", () => json({}, 503), "provider_unavailable"],
+  ])(
+    "says what was typed, its address included, is wrong only when it may be: %s",
+    async (_, answer, code) => {
+      await expect(
+        answering(answer, async () => await outcome(connect()))
+      ).resolves.toBe(`connection.${code}`);
+    }
+  );
 
   it("follows no redirect of a tool's call either (FS1)", async () => {
     const connection = await connect();

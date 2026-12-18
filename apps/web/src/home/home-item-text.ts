@@ -1,6 +1,7 @@
 import type { PendingAction } from "@grasp-os/shared/connect";
 import type {
   DroppedEventsItem,
+  HeldWriteItem,
   SkillShareItem,
   StoppedEventsItem,
   WaitingItem,
@@ -41,8 +42,13 @@ const connectionOf = ({
   connectionName ?? connectionId;
 
 /** A held write's short title: what it does, with its subject/title or telling field when available. */
-const heldTitle = (action: PendingAction): string => {
-  const what = (action.description?.title ?? action.action).trim();
+const heldTitle = ({ action, source }: HeldWriteItem): string => {
+  // A tool that gives itself no title is named by its own name's words, as
+  // the chat's card names it (approvals.tsx).
+  const what = (
+    action.description?.title ??
+    toolWords(action.action, source?.name ?? connectionOf(action))
+  ).trim();
   const draft = draftOf(action);
   let detail: string | undefined;
   if (draft === undefined) {
@@ -272,7 +278,7 @@ const askText = (subject: AskSubject, directory: Directory): ItemText => {
       const { action } = subject;
       const { context } = action;
       return {
-        title: heldTitle(action),
+        title: heldTitle(subject),
         context: connectionOf(action),
         target:
           context.type === "chat"

@@ -46,6 +46,7 @@ import {
   keyServer,
   mcpInternet,
   refusalOf,
+  rpcOf,
   sent,
   servers,
   startLinear,
@@ -1083,6 +1084,25 @@ describe("a built-in serving its vendor's MCP server with a person's key", () =>
         key,
       });
     const refused = await outcome(connectWith("another-key"));
+    // Answers that judge no key, so none is said to be wrong: its server
+    // down, its path moved, and a tool list connect can't read.
+    const serve = servers.get(sampleTrackerOrigin);
+    const unjudged: string[] = [];
+    for (const answer of [
+      () => new Response(null, { status: 503 }),
+      () => new Response(null, { status: 404 }),
+      async (request: Request) => {
+        const { id } = await rpcOf(request);
+        return Response.json({ jsonrpc: "2.0", id, result: { tools: "none" } });
+      },
+    ]) {
+      servers.set(sampleTrackerOrigin, answer);
+      // oxlint-disable-next-line no-await-in-loop -- one answer after another
+      unjudged.push(await outcome(connectWith("tracker-key")));
+    }
+    if (serve !== undefined) {
+      servers.set(sampleTrackerOrigin, serve);
+    }
     const { connectionId } = await connectWith("tracker-key");
     const listed = await exports.default.listConnections(anna);
     expect(listed.find(({ id }) => id === connectionId)).toMatchObject({
@@ -1099,12 +1119,18 @@ describe("a built-in serving its vendor's MCP server with a person's key", () =>
     expect({
       auth: entries.find(({ id }) => id === "sample-tracker")?.auth,
       refused,
+      unjudged,
       classes,
       started,
       rows: results,
     }).toStrictEqual({
       auth: "key",
       refused: "connection.provider_refused",
+      unjudged: [
+        "connection.provider_unavailable",
+        "connection.provider_unavailable",
+        "connection.provider_unavailable",
+      ],
       classes: { list_notes: "read-own" },
       started: "connection.provider_unavailable",
       rows: [

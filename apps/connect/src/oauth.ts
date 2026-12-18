@@ -96,10 +96,12 @@ import type {
   ConnectorServer,
   FieldsProviderConfig,
   LoginProviderConfig,
+  NotTaken,
   OAuthClientCredentials,
   OAuthProviderConfig,
   ProviderAccount,
   ProviderConfig,
+  TypedCheck,
 } from "./providers.ts";
 import { revokeAtProvider } from "./revocations.ts";
 import type { RevocationServer } from "./revocations.ts";
@@ -1878,6 +1880,31 @@ const givesWhatItAsks = (
       (fields[typed.account] ?? "").length <= maxAccountField;
 
 /**
+ * Why what was typed signed nobody in, as the person reads it. Refused
+ * only when the service turned it away, or when nothing was at an address
+ * typed with it (`hosts`), which may be the part that is wrong. A server
+ * added by its URL that answers with a 404 has no MCP server there,
+ * whatever the key. Anything else says nothing of what was typed.
+ */
+const whyNotTaken = (
+  provider: TypedProviderConfig,
+  answer: NotTaken,
+  hosts: Readonly<Record<string, string>>
+) => {
+  if (answer.refused) {
+    return "connection.provider_refused";
+  }
+  if (answer.missing !== undefined && Object.keys(hosts).length > 0) {
+    return "connection.provider_refused";
+  }
+  return answer.missing === "notFound" &&
+    provider.connector !== undefined &&
+    builtIn(provider.id) === undefined
+    ? "connection.server_not_mcp"
+    : "connection.provider_unavailable";
+};
+
+/**
  * Signs in with what the person typed: a key, or a sign-in's fields,
  * checked by the app's own lookup; or a login's fields, logged in with, the
  * account the one its record names, at the connection's hosts. What
@@ -1893,43 +1920,36 @@ const typedSignIn = async (
 ): Promise<
   | { account: ProviderAccount; kept: Kept }
   | {
-      refused:
-        | "connection.provider_refused"
-        | "connection.provider_unavailable"
-        | "connect.server_unsupported";
+      refused: ReturnType<typeof whyNotTaken> | "connect.server_unsupported";
     }
 > => {
   if (provider.kind === "api_key") {
-    let account: ProviderAccount | null = null;
+    if (key === undefined) {
+      return { refused: "connection.provider_refused" };
+    }
+    let check: TypedCheck;
     try {
-      account =
-        key === undefined
-          ? null
-          : await provider.account(key, owner, send, hosts);
+      check = await provider.account(key, owner, send, hosts);
     } catch (error) {
       if (connectErrors.codeOf(error) === "connect.server_unsupported") {
         return { refused: "connect.server_unsupported" };
       }
       throw error;
     }
-    return account === null || key === undefined
-      ? { refused: "connection.provider_refused" }
-      : { account, kept: { apiKey: key, expiresAt: apiKeyExpiresAt } };
+    return "account" in check
+      ? { ...check, kept: { apiKey: key, expiresAt: apiKeyExpiresAt } }
+      : { refused: whyNotTaken(provider, check, hosts) };
   }
   const given = fields ?? {};
   if (provider.kind === "fields") {
-    const account = await provider.account(given, send, hosts);
-    return account === null
-      ? { refused: "connection.provider_refused" }
-      : { account, kept: { fields: given, expiresAt: apiKeyExpiresAt } };
+    const check = await provider.account(given, send, hosts);
+    return "account" in check
+      ? { ...check, kept: { fields: given, expiresAt: apiKeyExpiresAt } }
+      : { refused: whyNotTaken(provider, check, hosts) };
   }
   const answer = await provider.logIn(given, send, hosts);
   if ("refused" in answer) {
-    return {
-      refused: answer.refused
-        ? "connection.provider_refused"
-        : "connection.provider_unavailable",
-    };
+    return { refused: whyNotTaken(provider, answer, hosts) };
   }
   const name = given[provider.typed.account] ?? "";
   return {
@@ -2051,7 +2071,8 @@ const credentialsFor = async (env: Env, request: unknown) => {
  * fields, once the app answers its login with a session (`typedSignIn`).
  * Kept sealed as a connection's tokens are, under the same rules
  * (`keepAccount`), and never logged, audited or answered; what the app
- * refuses is `connection.provider_refused`, and nothing is kept.
+ * refuses is `connection.provider_refused`, what it said nothing of
+ * `connection.provider_unavailable` (`whyNotTaken`), and nothing is kept.
  */
 export const connectWithKey = async (
   env: Env,

@@ -866,7 +866,8 @@ describe("a connector made from a URL", slow, () => {
 
   it("with a key in a header is connected with the key its person typed, which its server must take", async () => {
     const admin = await signedInApi(idp, "admin");
-    // A path of Linear's origin that serves no MCP: no key works there.
+    // A path of Linear's origin that serves no MCP: no key works there,
+    // and the address is said to be wrong, not the key.
     const { id } = await admin.api.connections.addConnector({
       name: "Keyed",
       url: "https://mcp.linear.app/keyed",
@@ -885,7 +886,7 @@ describe("a connector made from a URL", slow, () => {
           returnTo: "/connectors",
         })
       )
-    ).resolves.toBe("connection.provider_refused");
+    ).resolves.toBe("connection.server_not_mcp");
     const listed = await person.api.connections.list();
     expect(listed.some((connection) => connection.provider === id)).toBeFalsy();
   });

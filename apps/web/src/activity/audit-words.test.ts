@@ -55,6 +55,20 @@ describe("an audit entry's words", () => {
     });
   });
 
+  it("say an attempt to connect an account that was refused or failed connected none", () => {
+    const connect = "connection.connect";
+    const tried = "Tried to connect an account, but it wasn't connected";
+    expect({
+      connected: reads(connect, { provider: "erp", outcome: "ok" }),
+      refused: reads(connect, { provider: "erp", outcome: "refused" }),
+      failed: reads(connect, { provider: "erp", outcome: "failed" }),
+    }).toStrictEqual({
+      connected: "Connected an account",
+      refused: tried,
+      failed: tried,
+    });
+  });
+
   it("say code read the Brain's skills, apart from a release installing them", () => {
     expect({
       select: said("brain.skills.select"),
@@ -113,7 +127,7 @@ describe("an audit entry's words", () => {
     });
   });
 
-  it("say in words what the trail showed as raw codes or its family's words: connector tools, a consent's read tools, a held action, a workflow's settings, a data store", () => {
+  it("say in words what the trail showed as raw codes or its family's words: connector tools, a consent's read tools, a held action, a workflow's settings, a data store, what Home reads", () => {
     expect({
       blocked: said("connector.tool.blocked"),
       unblocked: said("connector.tool.unblocked"),
@@ -124,6 +138,7 @@ describe("an audit entry's words", () => {
       reset: said("store.reset"),
       draft: said("draft.saved"),
       appCreated: said("app.created"),
+      homeReads: said("home.connections.changed"),
     }).toStrictEqual({
       blocked: "Blocked a connector's tool",
       unblocked: "Let a connector's blocked tool through again",
@@ -134,6 +149,7 @@ describe("an audit entry's words", () => {
       reset: "Reset an App's data",
       draft: "Saved a draft",
       appCreated: "Created an App",
+      homeReads: "Changed which connections Home may read",
     });
   });
 

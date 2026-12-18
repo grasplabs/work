@@ -51,6 +51,7 @@ import {
 } from "./mcp-discovery.ts";
 import type { GivenClient, PinnedSignIn, SignIn } from "./mcp-discovery.ts";
 import { McpError, modernMcpServer } from "./mcp.ts";
+import { notTaken } from "./oauth-client.ts";
 import { giveUpOwed } from "./owed-revokes.ts";
 import { appClient, appProvider, providerFor } from "./providers.ts";
 import type {
@@ -59,6 +60,7 @@ import type {
   OAuthClientCredentials,
   ProviderAccount,
   ProviderConfig,
+  TypedCheck,
 } from "./providers.ts";
 import { resealBatchSize, vaultFor } from "./vault.ts";
 import type { Vault } from "./vault.ts";
@@ -860,17 +862,17 @@ export const networkAddressOf = (mcp: McpManifest): string | undefined =>
   mcp.network === "company" ? new URL(mcp.url).origin : undefined;
 
 /**
- * Whether the server at `url` lists its tools for `key` in `header`,
- * asked the connection's way out (`send`). Throws
+ * `owner`'s own account at the server at `url`, once it lists its tools
+ * for `key` in `header`, asked the connection's way out (`send`); or why
+ * it doesn't, a list connect can't read among them. Throws
  * `connect.server_unsupported` for a server that speaks no protocol
  * version connect does: no key would help.
  */
-const keyWorks = async (
-  url: string,
-  header: string,
+const accountOfKey = async (
+  { url, header, owner }: { url: string; header: string; owner: string },
   key: string,
   send: Outbound
-): Promise<boolean> => {
+): Promise<TypedCheck> => {
   const server = modernMcpServer(url, async (request) => {
     const headers = new Headers(request.headers);
     headers.set(header, key);
@@ -878,13 +880,15 @@ const keyWorks = async (
   });
   try {
     await server.list(maxListedTools);
-    return true;
+    return { account: ownAccount(owner) };
   } catch (error) {
     if (error instanceof McpError && error.version === "unsupported") {
       throw connectErrors.create("connect.server_unsupported");
     }
     if (error instanceof McpError) {
-      return false;
+      return error.status === undefined
+        ? { refused: false }
+        : notTaken(error.status);
     }
     throw error;
   } finally {
@@ -955,7 +959,7 @@ const providerOf = async (
       connector: serverOf(row),
       credential: (key) => headerCredential(header, key),
       account: async (key, owner, send) =>
-        (await keyWorks(row.url, header, key, send)) ? ownAccount(owner) : null,
+        await accountOfKey({ url: row.url, header, owner }, key, send),
       companyNetwork: networkAddressOf(mcp),
     };
   }
