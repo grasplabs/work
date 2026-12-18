@@ -139,10 +139,24 @@ describe("recall after a personal source loses access", () => {
     await turn("run:first", text);
     await turn("run:first", text, 2);
     await turn("run:ack", "OK");
+    await turn("capture:hidden", text);
+    await turn("capture:hidden2", text);
+    await turn("capture:visible", text);
     await withdraw();
     const request = { reader, prefix: "run:" };
     using before = await store().repeatedSources(request);
     await expect(before.next()).resolves.toStrictEqual([]);
+    using captures = await store().repeatedSources({
+      reader,
+      prefix: "capture:",
+    });
+    const visible = await captures.next();
+    expect(
+      Object.fromEntries(visible.map(({ source, groups }) => [source, groups]))
+    ).toStrictEqual({
+      "capture:hidden2/1": 2,
+      "capture:visible/1": 2,
+    });
 
     // A long history of acknowledgements from distinct chats, with the
     // same file, reader set and opening as the real turn above.

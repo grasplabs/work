@@ -2,7 +2,7 @@ import { RpcTarget } from "cloudflare:workers";
 
 import { listPageMax, openingMaxLength } from "./contract.ts";
 import type { RepeatedSource, RepeatedSourcesRequest } from "./contract.ts";
-import { readableSql } from "./reader-sets.ts";
+import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 
 // One row per file and source group, even after thousands of retries.
 // SQLite takes the source and row from the version with max(added_at).
@@ -18,7 +18,7 @@ copies AS (
     AND s.group_subject IS NOT NULL
     AND v.reader_set IN (SELECT reader_set FROM readable)
     AND v.row NOT IN (SELECT version_row FROM erasing_versions)
-    AND (?4 IS NULL OR c.source NOT IN (SELECT value FROM json_each(?4)))
+    AND (?4 IS NULL OR c.source NOT IN (${withheldSourcesSql(4)}))
   GROUP BY v.file, s.group_subject
 ),
 ranked AS (

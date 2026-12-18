@@ -1410,14 +1410,20 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         personal: this.#kind.kind === "person",
         withheld,
       });
+    return await this.#readPrefixes(asked.prefixes, list);
+  }
+
+  /** Only listings that overlap a revocable source range need a live check. */
+  async #readPrefixes<T>(
+    requested: readonly string[],
+    read: (withheld?: ReadonlySet<string>) => T
+  ): Promise<T> {
     const prefixes = this.personalAccess?.prefixes ?? [];
     return prefixes.some(({ prefix }) =>
-      asked.prefixes.some(
-        (key) => key.startsWith(prefix) || prefix.startsWith(key)
-      )
+      requested.some((key) => key.startsWith(prefix) || prefix.startsWith(key))
     )
-      ? await this.#search(list)
-      : list();
+      ? await this.#search(read)
+      : read();
   }
 
   /** Only a person's own store can supply repeated requests. */
@@ -1429,13 +1435,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (!(await this.#readable())) {
       return new RepeatedSources();
     }
-    const read = (withheld?: ReadonlySet<string>) =>
-      new RepeatedSources(this.ctx.storage.sql, asked, withheld);
-    const prefix = this.personalAccess?.prefix;
-    return prefix !== undefined &&
-      (asked.prefix.startsWith(prefix) || prefix.startsWith(asked.prefix))
-      ? await this.#search(read)
-      : read();
+    return await this.#readPrefixes(
+      [asked.prefix],
+      (withheld) => new RepeatedSources(this.ctx.storage.sql, asked, withheld)
+    );
   }
 
   /**
