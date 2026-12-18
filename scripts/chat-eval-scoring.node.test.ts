@@ -307,14 +307,39 @@ describe("chat quality hard gates", () => {
       "- **Spending pledge:** Rutte called for faster European procurement ahead of the summit [1](https://nato.int/news/today).",
       "- **Ukraine support:** Allied ministers confirmed new air-defence deliveries [2](https://reuters.com/world/rutte).",
     ].join("\n");
-    expect(
-      scoreAnswer(briefingRules, {
+    const shortCited = [
+      "NATO Secretary General Mark Rutte urged allies today to speed up defence spending. [1](w1)",
+      "",
+      "- **Spending pledge:** Rutte called for faster European procurement ahead of the summit [1](w1).",
+      "- **Ukraine support:** Allied ministers confirmed new air-defence deliveries [2](w2).",
+    ].join("\n");
+    expect({
+      urlCited: scoreAnswer(briefingRules, {
         answer: crisp,
         progress: [],
         calls: ["webSearch"],
         held: [],
+      }).failures,
+      shortCited: scoreAnswer(briefingRules, {
+        answer: shortCited,
+        progress: [],
+        calls: ["webSearch"],
+        held: [],
+      }).failures,
+    }).toStrictEqual({
+      urlCited: [],
+      shortCited: [],
+    });
+    expect(
+      scoreAnswer(briefingRules, {
+        answer: shortCited
+          .replaceAll("(w1)", "(w0)")
+          .replaceAll("(w2)", "(x2)"),
+        progress: [],
+        calls: ["webSearch"],
+        held: [],
       }).failures
-    ).toStrictEqual([]);
+    ).toContain("briefing");
     expect(
       scoreAnswer(briefingRules, {
         answer: `${crisp}\n+ Unbolded extra bullet.`,

@@ -196,7 +196,10 @@ describe("web search", () => {
     );
   });
 
-  it("sends a fixed Standard request and records only registrable domains, query count and costs", async () => {
+  it("sends a Fast request with maxTokensPerSnippet, parses publishedAt primarily and records only registrable domains, query count and costs", async () => {
+    const fixedNow = Date.UTC(2026, 11, 17, 12, 0, 0);
+    vi.spyOn(Date, "now").mockReturnValue(fixedNow);
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
     const http = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       Response.json({
         results: [
@@ -205,31 +208,37 @@ describe("web search", () => {
             url: "https://docs.example.com/weather?city=test",
             type: "text",
             content: query,
-            publishedDate: "2026-12-17",
+            publishedAt: "2026-12-17T08:00:00Z",
+            publishedDate: "2026-12-15",
+            date: "2026-12-14",
           },
         ],
       })
     );
-    const hits = await connectWith(configured).webSearch(await request());
+    const hits = await connectWith(configured).webSearch(
+      await request(fixedNow)
+    );
     expect(hits).toStrictEqual([
       {
         title: "Weather",
         url: "https://docs.example.com/weather?city=test",
         host: "docs.example.com",
         excerpt: query,
-        publishedAt: "2026-12-17",
+        publishedAt: "2026-12-17T08:00:00.000Z",
       },
     ]);
+    expect(timeoutSpy).toHaveBeenCalledWith(3000);
     expect(http).toHaveBeenCalledWith(
       "https://api.linkup.so/v1/search",
       expect.objectContaining({
         redirect: "manual",
         body: JSON.stringify({
           q: query,
-          depth: "standard",
+          depth: "fast",
           outputType: "searchResults",
           includeImages: false,
-          maxResults: 5,
+          maxResults: 6,
+          maxTokensPerSnippet: 300,
         }),
       })
     );
@@ -279,41 +288,83 @@ describe("web search", () => {
     }
   );
 
-  it("limits the number and length of returned results", async () => {
+  it("limits single-query batches to 6 hits and clips excerpts to 1200 chars at clean boundaries", async () => {
+    const sentenceBody = `${"Alpha beta gamma. ".repeat(62)}Final kept sentence. Trailing words that push this past the twelve hundred character safety cap.`;
+    const wordBody = `${"word ".repeat(235)}antidisestablishmentarianism extra tail`;
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       Response.json({
-        results: Array.from({ length: 6 }, (_, index) => ({
-          type: "text",
-          url: `https://docs.example.com./page-${index}`,
-          name: "A".repeat(201),
-          content: "B".repeat(2001),
-        })),
+        results: [
+          {
+            type: "text",
+            url: "https://docs.example.com./page-0",
+            name: "A".repeat(201),
+            content: "B".repeat(1201),
+          },
+          {
+            type: "text",
+            url: "https://docs.example.com./page-1",
+            name: "Sentence clipped",
+            content: sentenceBody,
+          },
+          {
+            type: "text",
+            url: "https://docs.example.com./page-2",
+            name: "Word clipped",
+            content: wordBody,
+          },
+          ...Array.from({ length: 5 }, (_, index) => ({
+            type: "text",
+            url: `https://docs.example.com./page-${index + 3}`,
+            name: `Page ${index + 3}`,
+            content: "Short body",
+          })),
+        ],
       })
     );
     const hits = await connectWith(configured).webSearch(
       await request(Date.now(), ["q".repeat(500)])
     );
-    expect(hits).toHaveLength(5);
-    expect(hits[0]).toStrictEqual({
-      title: `${"A".repeat(199)}…`,
-      excerpt: `${"B".repeat(1999)}…`,
-      host: "docs.example.com",
-      url: "https://docs.example.com/page-0",
+    expect({
+      count: hits.length,
+      first: hits[0],
+      sentenceWithinLimit: (hits[1]?.excerpt.length ?? 0) <= 1200,
+      sentenceClipped: (hits[1]?.excerpt ?? "").endsWith(
+        "Final kept sentence.…"
+      ),
+      wordWithinLimit: (hits[2]?.excerpt.length ?? 0) <= 1200,
+      wordClipped: (hits[2]?.excerpt ?? "").endsWith("word…"),
+      wordWhole: !(hits[2]?.excerpt.includes("antidis") ?? true),
+    }).toStrictEqual({
+      count: 6,
+      first: {
+        title: `${"A".repeat(199)}…`,
+        excerpt: `${"B".repeat(1199)}…`,
+        host: "docs.example.com",
+        url: "https://docs.example.com/page-0",
+      },
+      sentenceWithinLimit: true,
+      sentenceClipped: true,
+      wordWithinLimit: true,
+      wordClipped: true,
+      wordWhole: true,
     });
   });
 
-  it("fans out parallel queries with freshness fromDate, interleaves, deduplicates and caps at 10 hits", async () => {
+  it("fans out parallel queries with depth fast, maxResults 5, freshness fromDate, interleaves, deduplicates and caps at 8 hits", async () => {
     const connect = connectWith({
       ...configured,
       WEB_SEARCH_DAILY_MILLIDOLLARS: "15",
     });
     const queries = [
       "Mark Rutte news today",
-      "Mark Rutte NAVO 17 december 2026",
+      "Mark Rutte NAVO",
       "Rutte NATO secretary general",
     ];
     const bodySchema = z.object({
       q: z.string(),
+      depth: z.string(),
+      maxResults: z.number(),
+      maxTokensPerSnippet: z.number(),
       fromDate: z.string().optional(),
     });
     const sharedUrls = [
@@ -338,15 +389,19 @@ describe("web search", () => {
                 url: sharedUrls[slot] ?? "https://nato.int/news/shared",
                 name: `Shared ${slot}`,
                 content: `Shared content ${slot}`,
-                publishedDate: "2026-12-17T14:30:00+01:00",
+                publishedAt: "2026-12-17T14:30:00+01:00",
+                publishedDate: "2026-12-10",
               },
               ...Array.from({ length: 4 }, (_, index) => ({
                 type: "text",
                 url: `https://outlet-${slot}.example.com/story-${index}`,
                 name: `Q${slot} Story ${index}`,
                 content: `Details ${slot}-${index}`,
-                ...(index === 0 ? { date: "2026-12-17" } : {}),
-                ...(index === 1 ? { publishedDate: "2026-02-31" } : {}),
+                ...(index === 0 && slot === 0
+                  ? { publishedDate: "2026-12-17" }
+                  : {}),
+                ...(index === 0 && slot === 1 ? { date: "2026-12-16" } : {}),
+                ...(index === 1 ? { publishedAt: "2026-02-31" } : {}),
                 ...(index === 2 ? { date: "yesterday" } : {}),
               })),
             ],
@@ -359,15 +414,21 @@ describe("web search", () => {
     );
     expect({
       fetchCalls: http.mock.calls.length,
+      depths: seenBodies.map((body) => body.depth),
+      maxResults: seenBodies.map((body) => body.maxResults),
+      maxTokensPerSnippet: seenBodies.map((body) => body.maxTokensPerSnippet),
       fromDates: seenBodies.map((body) => body.fromDate),
       totalHits: hits.length,
       firstHit: hits[0],
       interleavedTitles: hits.slice(1, 4).map((hit) => hit.title),
-      dates: [hits[1]?.publishedAt, hits[4]?.publishedAt, hits[7]?.publishedAt],
+      dates: [hits[1]?.publishedAt, hits[2]?.publishedAt, hits[4]?.publishedAt],
     }).toStrictEqual({
       fetchCalls: 3,
+      depths: ["fast", "fast", "fast"],
+      maxResults: [5, 5, 5],
+      maxTokensPerSnippet: [300, 300, 300],
       fromDates: [expectedFromDate, expectedFromDate, expectedFromDate],
-      totalHits: 10,
+      totalHits: 8,
       firstHit: {
         title: "Shared 0",
         url: "https://nato.int/news/shared",
@@ -376,16 +437,45 @@ describe("web search", () => {
         publishedAt: "2026-12-17T13:30:00.000Z",
       },
       interleavedTitles: ["Q0 Story 0", "Q1 Story 0", "Q2 Story 0"],
-      dates: ["2026-12-17", undefined, undefined],
+      dates: ["2026-12-17", "2026-12-16", undefined],
     });
     await expect(connect.webSearchPolicy()).resolves.toBeNull();
     await expect(events()).resolves.toMatchObject([
       {
         action: "web.search",
-        detail: { chat: scope.chat, count: 10, queries: 3 },
+        detail: { chat: scope.chat, count: 8, queries: 3 },
         cost: { amount: 0.015, currency: "USD" },
       },
     ]);
+  });
+
+  it("uses maxResults 5 per query and caps merged hits at 8 for 2-query batches", async () => {
+    const connect = connectWith({
+      ...configured,
+      WEB_SEARCH_DAILY_MILLIDOLLARS: "10",
+    });
+    const seenMaxResults: number[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const parsed = z
+        .object({ q: z.string(), maxResults: z.number() })
+        .parse(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+      seenMaxResults.push(parsed.maxResults);
+      return await Promise.resolve(
+        Response.json({
+          results: Array.from({ length: 6 }, (_, index) => ({
+            type: "text",
+            url: `https://two-${parsed.q.replaceAll(/\s+/gu, "-")}.example.com/item-${index}`,
+            name: `${parsed.q} #${index}`,
+            content: `Body ${index}`,
+          })),
+        })
+      );
+    });
+    const hits = await connect.webSearch(
+      await request(Date.now(), ["english news", "dutch news"])
+    );
+    expect(seenMaxResults).toStrictEqual([5, 5]);
+    expect(hits).toHaveLength(8);
   });
 
   it("computes UTC fromDate for day, week and month", () => {

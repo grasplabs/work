@@ -1338,6 +1338,10 @@ export const webSourceSchema = z.object({
   host: z.string(),
   excerpt: z.string().max(webSourceExcerptMaxLength).optional(),
   publishedAt: z.string().regex(webSourcePublishedAt).optional(),
+  id: z
+    .string()
+    .regex(/^w[1-9]\d*$/u)
+    .optional(),
 });
 export type WebSource = z.infer<typeof webSourceSchema>;
 

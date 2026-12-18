@@ -19,15 +19,19 @@ export interface WebSearchAdapter {
   search: (
     query: string,
     deadline: number,
+    maxResults: number,
     fromDate?: string
   ) => Promise<WebSearchHit[] | "unbilled">;
 }
 
 /** Shared wall-clock budget for one parallel batch of up to 3 Linkup queries. */
-const batchTimeoutMs = 5000;
+const batchTimeoutMs = 3000;
 
-/** Most unique pages returned across one parallel search batch. */
-const maxMergedHits = 10;
+/** Results requested from Linkup per query: 6 for single-query calls, 5 for 2–3-query batches. */
+const maxResultsPerQuery = (queryCount: number) => (queryCount === 1 ? 6 : 5);
+
+/** Most unique pages returned across one search batch: 6 for 1 query, 8 for 2–3 queries. */
+const maxMergedHits = (queryCount: number) => (queryCount === 1 ? 6 : 8);
 
 const dedupeKey = (rawUrl: string): string => {
   const parsed = URL.parse(rawUrl);
@@ -39,18 +43,17 @@ const dedupeKey = (rawUrl: string): string => {
 };
 
 /** Interleave hits across parallel query results, deduplicating by normalized HTTPS URL. */
-const mergeHits = (batches: readonly (readonly WebSearchHit[])[]) => {
+const mergeHits = (
+  batches: readonly (readonly WebSearchHit[])[],
+  limit: number
+) => {
   const seen = new Set<string>();
   const merged: WebSearchHit[] = [];
   let longest = 0;
   for (const batch of batches) {
     longest = Math.max(longest, batch.length);
   }
-  for (
-    let index = 0;
-    index < longest && merged.length < maxMergedHits;
-    index += 1
-  ) {
+  for (let index = 0; index < longest && merged.length < limit; index += 1) {
     for (const batch of batches) {
       const hit = batch[index];
       if (hit === undefined) {
@@ -62,7 +65,7 @@ const mergeHits = (batches: readonly (readonly WebSearchHit[])[]) => {
       }
       seen.add(key);
       merged.push(hit);
-      if (merged.length >= maxMergedHits) {
+      if (merged.length >= limit) {
         break;
       }
     }
@@ -174,10 +177,13 @@ export const searchWeb = async (
     request.freshness === undefined
       ? undefined
       : fromDateFor(request.freshness);
+  const perQueryMaxResults = maxResultsPerQuery(queryCount);
   const outcomes = await Promise.all(
     request.queries.map(
       async (query) =>
-        await adapter.search(query, batchDeadline, fromDate).catch(() => null)
+        await adapter
+          .search(query, batchDeadline, perQueryMaxResults, fromDate)
+          .catch(() => null)
     )
   );
   const billed = outcomes.filter((outcome) => outcome !== "unbilled").length;
@@ -185,7 +191,10 @@ export const searchWeb = async (
   const succeeded = outcomes.filter((outcome): outcome is WebSearchHit[] =>
     Array.isArray(outcome)
   );
-  const hits = succeeded.length > 0 ? mergeHits(succeeded) : null;
+  const hits =
+    succeeded.length > 0
+      ? mergeHits(succeeded, maxMergedHits(queryCount))
+      : null;
   const domains = new Set(hits?.flatMap(({ host }) => getDomain(host) ?? []));
   const detail = Object.fromEntries(
     [...domains]

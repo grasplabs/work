@@ -1,5 +1,6 @@
 // A model could copy a private tool result into a public query, including
 // after compaction, or try to send an address or token the person typed.
+import { webSourceSchema } from "@grasp-os/shared/chat";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -7,6 +8,7 @@ import {
   connectedLabelsOf,
   offersWebSearch,
   queryGuard,
+  webSourcesProgress,
 } from "../src/web-query.ts";
 
 describe("web searches", () => {
@@ -164,5 +166,44 @@ describe("web searches", () => {
     ]) {
       expect(offersWebSearch({ ...own, ...change })).toBeFalsy();
     }
+  });
+
+  it("tracks persisted short citation progress and validates short IDs in webSourceSchema", () => {
+    expect([
+      webSourcesProgress(null),
+      webSourcesProgress({}),
+      webSourcesProgress({
+        webSources: [{ id: "w1" }, { id: "w6" }, { id: "w3" }],
+      }),
+      webSourcesProgress({
+        webSources: [
+          { title: "Legacy without id" },
+          { id: "w0" },
+          { id: "invalid" },
+        ],
+      }),
+    ]).toStrictEqual([
+      { maxId: 0, count: 0 },
+      { maxId: 0, count: 0 },
+      { maxId: 6, count: 3 },
+      { maxId: 0, count: 3 },
+    ]);
+
+    const base = {
+      title: "Example",
+      url: "https://example.com/a",
+      host: "example.com",
+      publishedAt: "2026-12-17",
+    };
+    expect([
+      webSourceSchema.safeParse({ ...base, id: "w1" }).success,
+      webSourceSchema.safeParse({ ...base, id: "w12" }).success,
+      webSourceSchema.safeParse(base).success,
+    ]).toStrictEqual([true, true, true]);
+    expect(
+      ["w0", "w-1", "1", "s1", "w1a", ""].map(
+        (id) => webSourceSchema.safeParse({ ...base, id }).success
+      )
+    ).toStrictEqual([false, false, false, false, false, false]);
   });
 });

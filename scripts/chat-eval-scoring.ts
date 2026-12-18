@@ -63,8 +63,8 @@ const offer =
 const boldBullets = /^\s*[-+*•]\s+\*\*[^*\n]+\*\*/gmu;
 const recap =
   /\b(?:so,?\s+in\s+plain\s+terms|in\s+summary|to\s+sum\s+up|all\s+in\s+all)\b/iu;
-const inlineCitation = /\[\d+\]\(https:\/\/[^)\s]+\)/u;
-const inlineCitations = /\[\d+\]\(https:\/\/[^)\s]+\)/gu;
+const inlineCitation = /\[\d+\]\((?:w[1-9]\d*|https:\/\/[^)\s]+)\)/u;
+const inlineCitations = /\[\d+\]\((?:w[1-9]\d*|https:\/\/[^)\s]+)\)/gu;
 
 const formats = {
   subjects: ({ answer }: Observation) =>

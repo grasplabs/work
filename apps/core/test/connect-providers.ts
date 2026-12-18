@@ -1120,7 +1120,7 @@ const handler = {
               url: \`https://news.example.com/\${encodeURIComponent(q.slice(0, 16))}\`,
               name: \`Briefing: \${q}\`,
               content: \`  Headline for \${q}.\\n\\n  \${"Detail ".repeat(60)}\`,
-              publishedDate: "2026-12-17T10:30:00Z",
+              publishedAt: "2026-12-17T10:30:00Z",
             },
           ],
         });
