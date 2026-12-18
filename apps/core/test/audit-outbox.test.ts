@@ -10,6 +10,7 @@ import { auditLog } from "../src/audit-log.ts";
 import {
   databaseOutbox,
   drainLogged,
+  drainMaxBatches,
   drainObjectOutbox,
   keepAuditEvent,
 } from "../src/audit-outbox.ts";
@@ -255,7 +256,7 @@ describe("draining core's outbox", () => {
     });
   });
 
-  it("moves rows too large for one batch aside a batch each, each whole or not at all", async () => {
+  it("settles one batch of D1's a drain's batch, moving rows too large for one aside a batch each, each whole or not at all", async () => {
     await runMinuteTasks();
     const [event] = await store(newEvent());
     const large = Array.from({ length: 3 }, () => ({
@@ -263,58 +264,97 @@ describe("draining core's outbox", () => {
       event: "x".repeat(300 * 1024),
     }));
     await storeRows(...large);
-    const [first, failing, last] = large.map(({ id }) => id);
-    const ids = [event?.id ?? "", ...large.map(({ id }) => id)];
-    // The second row's removal fails, after the first row's batch landed.
+    const largeIds = large.map(({ id }) => id);
+    const [first, failing, last] = largeIds;
+    const ids = [event?.id ?? "", ...largeIds];
+    /** One drain of core's outbox of `batches`, and what it left. */
+    const drainOf = async (batches: number) => {
+      const counted = batchesOf(env.DB);
+      const logs = await errorLogsDuring(
+        async () =>
+          await drainLogged(env, databaseOutbox("core", counted.db), batches)
+      );
+      const rejected = await rejectedWith(ids);
+      return {
+        batches: counted.batches,
+        errors: logs.map((fields) =>
+          fields.event === "audit.outbox.rejected"
+            ? { event: fields.event, count: fields.count }
+            : { event: fields.event }
+        ),
+        left: await waitingIn(env.DB, ids),
+        rejected: rejected.map(({ id }) => id),
+      };
+    };
+
+    // A drain of one batch, as a write starts (`drainSoon`), settles what
+    // fits in one batch of D1's: the event's removal, which the first
+    // large row's copy and removal would take past the limit.
+    const soon = await drainOf(1);
+    const next = await drainOf(1);
+    // The second large row's removal fails: its copy is undone with it.
     await env.DB.prepare(
       `CREATE TRIGGER audit_outbox_stuck BEFORE DELETE ON audit_outbox WHEN OLD.id = '${failing}' BEGIN SELECT RAISE(ABORT, 'outbox down'); END`
     ).run();
-    const cut = batchesOf(env.DB);
+    let stuck: Awaited<ReturnType<typeof drainOf>>;
     try {
-      await errorLogsDuring(
-        async () => await drainLogged(env, databaseOutbox("core", cut.db), 1)
-      );
+      stuck = await drainOf(drainMaxBatches);
     } finally {
       await env.DB.prepare("DROP TRIGGER audit_outbox_stuck").run();
     }
-    const movedFirst = await rejectedWith(ids);
-    const cutShort = {
-      batches: cut.batches,
-      left: await waitingIn(env.DB, ids),
-      rejected: movedFirst.map(({ id }) => id),
-    };
-    const again = batchesOf(env.DB);
-    await errorLogsDuring(
-      async () => await drainLogged(env, databaseOutbox("core", again.db), 1)
-    );
+    // A drain of more batches settles each that its batch before left.
+    const rest = await drainOf(drainMaxBatches);
 
     const rejected = await rejectedWith(ids);
+    const gaps = await gapsNaming(largeIds);
     expect({
-      cutShort,
-      batches: again.batches,
-      left: await waitingIn(env.DB, ids),
+      soon,
+      next,
+      stuck,
+      rest,
       logged: await storedWith(ids),
       rejected: rejected.map(({ id, event: text, reason }) => ({
         id,
         size: text.length,
         reason,
       })),
+      gaps: gaps.map(({ provenance }) => provenance),
     }).toStrictEqual({
-      // The event's removal, then each large row alone: its copy and its
-      // removal, the failing one's copy undone with its removal.
-      cutShort: {
-        batches: [1, 2, 2],
+      soon: {
+        batches: [1],
+        errors: [],
+        left: largeIds,
+        rejected: [],
+      },
+      next: {
+        batches: [2],
+        errors: [{ event: "audit.outbox.rejected", count: 1 }],
         left: [failing, last],
         rejected: [first],
       },
-      batches: [2, 2],
-      left: [],
+      stuck: {
+        batches: [2],
+        errors: [{ event: "audit.outbox.drain_failed" }],
+        left: [failing, last],
+        rejected: [first],
+      },
+      rest: {
+        batches: [2, 2],
+        errors: [
+          { event: "audit.outbox.rejected", count: 1 },
+          { event: "audit.outbox.rejected", count: 1 },
+        ],
+        left: [],
+        rejected: largeIds,
+      },
       logged: [event],
       rejected: large.map(({ id }) => ({
         id,
         size: 300 * 1024,
         reason: "refused",
       })),
+      // One a row, however many drains took it.
+      gaps: largeIds.map((id) => [id]),
     });
   });
 

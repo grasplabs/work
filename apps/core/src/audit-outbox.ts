@@ -65,12 +65,14 @@ export interface Outbox {
    * Removes the rows whose events the log now has, and moves those it
    * can't take to `audit_outbox_rejected`, each whole or not at all: each
    * row as this drain took it, never another stored under its ID since.
-   * One cut short leaves what it didn't settle to the next drain.
+   * It may settle only the first of them (one batch of its store's), and
+   * answers which of the rows moved aside it settled and whether any of
+   * them are left, for the drain's next batch to take again.
    */
   settle: (
     appended: readonly OutboxedAuditEvent[],
     rejected: readonly Rejected[]
-  ) => Promise<void>;
+  ) => Promise<Settled>;
   /**
    * What else is done with the events the log now has, before they leave
    * the outbox: a drain cut short after it hands them over hands them
@@ -101,6 +103,14 @@ export interface Held {
   ids: readonly string[];
   /** The names of the errors that stopped them (`Error.name`), no more. */
   errors: readonly string[];
+}
+
+/** What one settle did of the rows it was given. */
+export interface Settled {
+  /** Those of the rows to move aside it moved aside. */
+  rejected: readonly Rejected[];
+  /** Whether it left any of the rows it was given in the outbox. */
+  more: boolean;
 }
 
 /** A row a drain moves aside, as it took it, and why. */
@@ -137,10 +147,13 @@ const removal = (database: D1Database, row: OutboxedAuditEvent) =>
 
 /**
  * Most bytes of event text one settle batch of D1's binds: a drain's
- * usual batch, of events a few hundred bytes each, fits in one, and a row
- * moved aside as too large (`refused`, up to D1's 2 MB a row) goes alone.
+ * usual batch, of events a few hundred bytes each, fits in one. A row
+ * moved aside binds its text twice, so one past half of it (256 KB: as
+ * `refused`, a row can be up to D1's 2 MB) goes alone.
  */
 const settleBatchMaxBytes = 512 * 1024;
+
+const utf8 = new TextEncoder();
 
 /**
  * A database's own outbox. Its rows go in the order they were stored:
@@ -149,12 +162,12 @@ const settleBatchMaxBytes = 512 * 1024;
  * settle carries each row's text back, as the take read it (`takenRow`):
  * a removal binds it once, a row moved aside twice, in two statements
  * (its copy to `audit_outbox_rejected` and its removal), within D1's 100
- * bound values a statement. Those go in batches of at most
- * {@link settleBatchMaxBytes} of text, each row's statements in the same
- * one, so a row is moved aside whole or not at all; a row past the limit
- * goes alone. A drain's usual batch settles in one (one query of D1's).
- * A settle cut short between batches leaves the rest to the next drain,
- * which the log takes again as it would any event it has.
+ * bound values a statement. A settle runs one batch of D1's (one query),
+ * of the rows that fit in {@link settleBatchMaxBytes} of text, the first
+ * row always, each row's statements in it together, so a row is moved
+ * aside whole or not at all. A drain's usual batch fits in it; the rows
+ * past it stay for the drain's next batch, or the next drain, which the
+ * log takes again as it would any event it has.
  */
 export const databaseOutbox = (
   name: Outbox["name"],
@@ -189,28 +202,24 @@ export const databaseOutbox = (
         ],
       })),
     ];
-    const batches: D1PreparedStatement[][] = [];
-    let batch: D1PreparedStatement[] = [];
+    const statements: D1PreparedStatement[] = [];
     let bytes = 0;
-    for (const { row, statements } of groups) {
+    let settled = 0;
+    for (const group of groups) {
       const size =
-        new TextEncoder().encode(row.event).byteLength * statements.length;
-      if (batch.length > 0 && bytes + size > settleBatchMaxBytes) {
-        batches.push(batch);
-        batch = [];
-        bytes = 0;
+        utf8.encode(group.row.event).byteLength * group.statements.length;
+      if (settled > 0 && bytes + size > settleBatchMaxBytes) {
+        break;
       }
-      batch.push(...statements);
+      statements.push(...group.statements);
       bytes += size;
+      settled += 1;
     }
-    if (batch.length > 0) {
-      batches.push(batch);
-    }
-    for (const statements of batches) {
-      // One after another: what one settled stays if a later one fails.
-      // oxlint-disable-next-line no-await-in-loop
-      await database.batch(statements);
-    }
+    await database.batch(statements);
+    return {
+      rejected: rejected.slice(0, Math.max(0, settled - appended.length)),
+      more: settled < groups.length,
+    };
   },
 });
 
@@ -265,7 +274,7 @@ const objectOutbox = (
         ...takenValues(row)
       );
     }
-    await Promise.resolve();
+    return await Promise.resolve({ rejected, more: false });
   },
 });
 
@@ -290,6 +299,7 @@ export const connectOutbox = (
       appended.map(({ id }) => id),
       rejected.map(({ row, reason }) => ({ id: row.id, reason }))
     );
+    return { rejected, more: false };
   },
 });
 
@@ -394,8 +404,8 @@ const handOver = async (
  * and leaves the rest (`later`) for a batch after it, which the first no
  * longer comes before: the log answers by event ID, so in one batch it
  * couldn't say which of them conflicts. Returns how many it took and left
- * for later, how many the log appended, and the rows it held, by their
- * IDs, with why.
+ * for later, whether its settle left any (`more`), how many the log
+ * appended, and the rows it held, by their IDs, with why.
  */
 const drainBatch = async (
   env: AuditLogEnv,
@@ -404,6 +414,7 @@ const drainBatch = async (
 ): Promise<{
   taken: number;
   later: number;
+  more: boolean;
   appended: number;
   holds: readonly string[];
   errors: readonly string[];
@@ -475,11 +486,13 @@ const drainBatch = async (
     await auditLog(env).append(gaps);
   }
   // Held rows alone settle nothing.
-  if (rowOf.size + rejected.length > 0) {
-    await outbox.settle([...rowOf.values()], rejected);
-  }
+  const settled =
+    rowOf.size + rejected.length > 0
+      ? await outbox.settle([...rowOf.values()], rejected)
+      : { rejected: [], more: false };
+  // Those it moved aside; the next batch takes the rest again.
   for (const reason of auditRejectReasons) {
-    const ids = rejected.filter((one) => one.reason === reason);
+    const ids = settled.rejected.filter((one) => one.reason === reason);
     if (ids.length > 0) {
       log.error("audit.outbox.rejected", {
         outbox: outbox.name,
@@ -489,7 +502,14 @@ const drainBatch = async (
       });
     }
   }
-  return { taken: rows.length, later, appended, holds, errors };
+  return {
+    taken: rows.length,
+    later,
+    more: settled.more,
+    appended,
+    holds,
+    errors,
+  };
 };
 
 /**
@@ -531,8 +551,13 @@ const drain = async (
         errors.add(name);
       }
       // A batch that left rows for later settled or held the first of
-      // each, so the next one goes on with them.
-      if (result.taken < auditOutboxTakeMax && result.later === 0) {
+      // each, so the next one goes on with them, as with the rows its
+      // settle left.
+      if (
+        result.taken < auditOutboxTakeMax &&
+        result.later === 0 &&
+        !result.more
+      ) {
         break;
       }
     }
