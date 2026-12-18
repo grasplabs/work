@@ -168,6 +168,7 @@ const shown = async ({
   heldOverview,
   heldCompare,
   applyLost = false,
+  heldTest = false,
 }: {
   admin: boolean;
   /** Whether a test's usage leaves out a failed request's. */
@@ -178,6 +179,8 @@ const shown = async ({
   heldCompare?: number;
   /** Whether an apply writes, then its answer is lost. */
   applyLost?: boolean;
+  /** Whether a test answers only once released (`releaseTest`). */
+  heldTest?: boolean;
   /** The person's own skills besides the two every test has. */
   more?: ListedSkill[];
   /** The opportunity the composer starts with, as an admin drafts it. */
@@ -219,6 +222,8 @@ const shown = async ({
   let compares = 0;
   /** The held read of the page, answered once released. */
   const held = Promise.withResolvers<boolean>();
+  /** The held test, answered once released. */
+  const testHeld = Promise.withResolvers<boolean>();
   /** Puts `skill` in place of the person's own skill of its name, with `text` when given. */
   const written = (skill: ListedSkill, text?: string) => {
     owned.splice(
@@ -282,6 +287,9 @@ const shown = async ({
       calls.push(
         `test ${key} ${name}@${version} ${cases.map(({ prompt }) => prompt).join(",")} ${apply ? "apply" : "only"}`
       );
+      if (heldTest) {
+        await testHeld.promise;
+      }
       // A passing test whose skill changed since is written only over the version compared.
       const changed =
         owned.find((skill) => skill.name === name)?.version !== version;
@@ -502,6 +510,14 @@ const shown = async ({
     release: async () => {
       await act(async () => {
         held.resolve(true);
+        await Promise.resolve();
+      });
+      await settle();
+    },
+    /** Lets the held test answer. */
+    releaseTest: async () => {
+      await act(async () => {
+        testHeld.resolve(true);
         await Promise.resolve();
       });
       await settle();
@@ -1246,6 +1262,75 @@ describe("the skills page", () => {
       readAgain: 1,
       proposalShown: false,
       restorable: true,
+    });
+  });
+
+  it("changes nothing else and asks no test again while an apply is pending, closed dialog or not, until the page is read after its answer is lost", async () => {
+    // The apply answers only once released, its answer lost; the page's
+    // read after it answers only once released too.
+    const { calls, release, releaseTest } = await shown({
+      admin: false,
+      proposed: [proposalOf("key-1", "weekly-report")],
+      heldTest: true,
+      applyLost: true,
+      heldOverview: 2,
+    });
+    /** Whether the own skill Plan a trip may be edited from its dialog, which it then closes. */
+    const editable = async (): Promise<boolean> => {
+      await press(card("Plan a trip"));
+      await more();
+      const disabled = menuItem("Edit")?.getAttribute("aria-disabled");
+      // Closes the menu, then the dialog.
+      await more();
+      await closeDialog();
+      return disabled !== "true";
+    };
+    await press(card("Weekly report"));
+    await more();
+    await press(menuItem("Test as an update of a skill of yours"));
+    await choose("plan-a-trip");
+    await enter("Task 1", "Which week?");
+    await enter("Expected answer 1", "Week 45");
+    await enter("Task 2", "Who gets it?");
+    await enter("Expected answer 2", "The team");
+    await enter("Task 3", "In what format?");
+    await enter("Expected answer 3", "PDF");
+    await inDialog("Apply if it passes");
+    const testing = dialogText().includes("Testing…");
+    await closeDialog();
+    const closed = dialog() === null;
+    // Back to the proposal: it may not be tested again meanwhile.
+    await press(card("Weekly report"));
+    await more();
+    const retest = menuItem(
+      "Test as an update of a skill of yours"
+    )?.getAttribute("aria-disabled");
+    await more();
+    await closeDialog();
+    const whileTesting = await editable();
+    await releaseTest();
+    const whileReading = await editable();
+    await release();
+    expect({
+      testing,
+      closed,
+      retest,
+      whileTesting,
+      whileReading,
+      afterRead: await editable(),
+      proposalShown: card("Weekly report") !== undefined,
+      calls: changes(calls).filter((call) => !call.startsWith("compare")),
+    }).toStrictEqual({
+      testing: true,
+      closed: true,
+      retest: "true",
+      whileTesting: false,
+      whileReading: false,
+      afterRead: true,
+      proposalShown: false,
+      calls: [
+        "test key-1 plan-a-trip@1 Which week?,Who gets it?,In what format? apply",
+      ],
     });
   });
 

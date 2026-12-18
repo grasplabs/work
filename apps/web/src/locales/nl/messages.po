@@ -344,6 +344,18 @@ msgstr "{by} maakte haar <0>{since}</0>"
 msgid "{by} shared it <0>{since}</0>"
 msgstr "{by} heeft het gedeeld <0>{since}</0>"
 
+#: src/brain/skill-update-test.tsx
+msgid "{calls, plural, one {# call to {model}: {input} input and {output} output tokens, {dollars} at list prices.} other {# calls to {model}: {input} input and {output} output tokens, {dollars} at list prices.}}"
+msgstr "{calls, plural, one {# aanroep naar {model}: {input} invoer- en {output} uitvoertokens, {dollars} tegen catalogusprijzen.} other {# aanroepen naar {model}: {input} invoer- en {output} uitvoertokens, {dollars} tegen catalogusprijzen.}}"
+
+#: src/brain/skill-update-test.tsx
+msgid "{calls, plural, one {# call to {model}: at least {input} input and {output} output tokens, {dollars} at list prices. A call that failed may have used more, which isn't counted here.} other {# calls to {model}: at least {input} input and {output} output tokens, {dollars} at list prices. Calls that failed may have used more, which isn't counted here.}}"
+msgstr "{calls, plural, one {# aanroep naar {model}: minstens {input} invoer- en {output} uitvoertokens, {dollars} tegen catalogusprijzen. Een aanroep die mislukte, kan meer hebben gebruikt; dat is hier niet meegeteld.} other {# aanroepen naar {model}: minstens {input} invoer- en {output} uitvoertokens, {dollars} tegen catalogusprijzen. Aanroepen die mislukten, kunnen meer hebben gebruikt; dat is hier niet meegeteld.}}"
+
+#: src/brain/skill-update-test.tsx
+msgid "{calls, plural, one {Each task is asked twice, as the skill is now and with the change: # call to your organization's default model, with no tools, and nothing is sent or done anywhere. Calls count toward your organization's AI usage.} other {Each task is asked twice, as the skill is now and with the change: # calls to your organization's default model, with no tools, and nothing is sent or done anywhere. Calls count toward your organization's AI usage.}}"
+msgstr "{calls, plural, one {Elke taak wordt twee keer gesteld, met de skill zoals hij nu is en met de wijziging: # aanroep naar het standaardmodel van je organisatie, zonder tools, en er wordt niets verstuurd of gedaan. Aanroepen tellen mee voor het AI-gebruik van je organisatie.} other {Elke taak wordt twee keer gesteld, met de skill zoals hij nu is en met de wijziging: # aanroepen naar het standaardmodel van je organisatie, zonder tools, en er wordt niets verstuurd of gedaan. Aanroepen tellen mee voor het AI-gebruik van je organisatie.}}"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "short weekly case count on an opportunity row"
 msgid "{cases, plural, one {# case/wk} other {# cases/wk}}"
@@ -866,6 +878,10 @@ msgstr "{event}, bij {where, select, named {{account}} asker {het eigen account 
 msgid "{failed, plural, one {# email didn’t arrive} other {# emails didn’t arrive}}"
 msgstr "{failed, plural, one {# e-mail is niet aangekomen} other {# e-mails zijn niet aangekomen}}"
 
+#: src/brain/skill-update-test.tsx
+msgid "{failed, plural, one {# task is missing an answer, so the test is incomplete.} other {# tasks are missing an answer, so the test is incomplete.}}"
+msgstr "{failed, plural, one {# taak mist een antwoord, dus de test is onvolledig.} other {# taken missen een antwoord, dus de test is onvolledig.}}"
+
 #: src/frame/ui-words.tsx
 msgid "{failed} failed"
 msgstr "{failed} mislukt"
@@ -985,6 +1001,10 @@ msgstr "{hours, plural, one {Ongeveer # uur per week} other {Ongeveer # uur per 
 #: src/brain/thinking/use-thinking.ts
 msgid "{hours} of the {all} hours a week"
 msgstr "{hours} van de {all} uur per week"
+
+#: src/brain/skill-update-test.tsx
+msgid "{improved, plural, one {# task matched only with the change.} other {# tasks matched only with the change.}}"
+msgstr "{improved, plural, one {# taak klopte alleen met de wijziging.} other {# taken klopten alleen met de wijziging.}}"
 
 #: src/activity/audit-event.tsx
 msgid "{input} in, {output} out"
@@ -1651,6 +1671,10 @@ msgstr "{records, plural, one {# record bewaard} other {# records bewaard}}"
 msgid "{refused, plural, one {# refused in the last 24 hours} other {# refused in the last 24 hours}}"
 msgstr "{refused, plural, one {# geweigerd in de laatste 24 uur} other {# geweigerd in de laatste 24 uur}}"
 
+#: src/brain/skill-update-test.tsx
+msgid "{regressed, plural, one {# task matched only without it.} other {# tasks matched only without it.}}"
+msgstr "{regressed, plural, one {# taak klopte alleen zonder.} other {# taken klopten alleen zonder.}}"
+
 #: src/frame/ui-words.tsx
 msgid "{removed, plural, =0 {none removed} other {# removed}}"
 msgstr "{removed, plural, =0 {geen verwijderd} other {# verwijderd}}"
@@ -1712,6 +1736,10 @@ msgstr "{runs, plural, one {# klaar} other {# klaar}}"
 #: src/workflows/workflow-rows.tsx
 msgid "{runs, plural, one {# of yours done} other {# of yours done}}"
 msgstr "{runs, plural, one {# van jou klaar} other {# van jou klaar}}"
+
+#: src/brain/skill-update-test.tsx
+msgid "{same, plural, one {# task scored the same both ways.} other {# tasks scored the same both ways.}}"
+msgstr "{same, plural, one {# taak scoorde beide keren hetzelfde.} other {# taken scoorden beide keren hetzelfde.}}"
 
 #: src/agents/agents-overview.tsx
 msgid "{scheduled, plural, one {# schedule} other {# schedules}}"
@@ -2509,6 +2537,10 @@ msgstr "Een team op de personeelslijst heeft deze naam. Het verschijnt hier zodr
 msgid "A test event has a \"type\" and \"data\", of at most 64 KiB together."
 msgstr "Een test-event heeft een \"type\" en \"data\", samen hooguit 64 KiB."
 
+#: src/brain/skill-update-test.tsx
+msgid "A test shows how the change does on these tasks only. Answers can differ from one run to the next, and an answer counts only when it matches the expected one exactly."
+msgstr "Een test laat alleen zien hoe de wijziging het doet op deze taken. Antwoorden kunnen per keer verschillen, en een antwoord telt alleen als het precies overeenkomt met het verwachte."
+
 #: src/apps/field-kinds.tsx
 msgid "A tick: yes or no"
 msgstr "Een vinkje: ja of nee"
@@ -2898,6 +2930,10 @@ msgstr "Stap toevoegen vóór {name}"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Add a step to {way}"
 msgstr "Stap toevoegen aan {way}"
+
+#: src/brain/skill-update-test.tsx
+msgid "Add a task"
+msgstr "Taak toevoegen"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Add a trigger"
@@ -4080,6 +4116,10 @@ msgstr "Applicaties en systemen over teams heen"
 msgid "Apply"
 msgstr "Toepassen"
 
+#: src/brain/skill-update-test.tsx
+msgid "Apply if it passes"
+msgstr "Toepassen als hij slaagt"
+
 #: src/settings/ai-providers.tsx
 msgid "Approaching monthly limit"
 msgstr "Maandlimiet bijna bereikt"
@@ -4840,6 +4880,7 @@ msgstr "Wacht op goedkeuring"
 #: src/apps/app-plan-view.tsx
 #: src/brain/back-button.tsx
 #: src/brain/brain-section.tsx
+#: src/brain/skill-update-test.tsx
 #: src/chat/plan-card.tsx
 #: src/connections/integrations-sidebar.tsx
 #: src/frame/app-sidebar.tsx
@@ -6192,6 +6233,10 @@ msgstr "Kies een PNG-, JPEG- of WebP-afbeelding."
 msgid "Choose a provider."
 msgstr "Kies een provider."
 
+#: src/brain/skill-update-test.tsx
+msgid "Choose a skill"
+msgstr "Kies een skill"
+
 #: src/agents/agent-empty.tsx
 msgid "Choose a task or start from scratch."
 msgstr "Kies een taak of begin helemaal zelf."
@@ -6602,6 +6647,10 @@ msgstr "Bedrijfsgegevens, na bevestiging"
 #: src/connections/connector-information.tsx
 msgid "Company-wide, connected by an admin"
 msgstr "Voor het hele bedrijf, gekoppeld door een beheerder"
+
+#: src/brain/skill-update-test.tsx
+msgid "Compare {proposed} with one of your skills on tasks you write. Nothing is saved unless you choose Apply if it passes."
+msgstr "Vergelijk {proposed} met een van je skills op taken die je zelf schrijft. Er wordt niets opgeslagen tenzij je kiest voor Toepassen als hij slaagt."
 
 #: src/connections/descriptions.ts
 msgid "Compare audiences across web, TV, and social media"
@@ -8563,6 +8612,7 @@ msgid "done"
 msgstr "klaar"
 
 #: src/apps/blueprints.tsx
+#: src/brain/skill-update-test.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list.tsx
 #: src/home/home-mail-body.tsx
@@ -9864,6 +9914,14 @@ msgstr "Bestaande App"
 #: src/home/home-draft-bundle.tsx
 msgid "Expand all"
 msgstr "Alles uitklappen"
+
+#: src/brain/skill-update-test.tsx
+msgid "Expected answer {number}"
+msgstr "Verwacht antwoord {number}"
+
+#: src/brain/skill-update-test.tsx
+msgid "Expected: {expected}"
+msgstr "Verwacht: {expected}"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -12767,6 +12825,10 @@ msgstr "Het is niet gebeurd"
 msgid "It didn't happen: {who}"
 msgstr "Het is niet gebeurd: {who}"
 
+#: src/brain/skill-update-test.tsx
+msgid "It didn't pass, so nothing was saved. A test passes only when every answer came, at least one task matched only with the change, and none matched only without it."
+msgstr "Hij is niet geslaagd, dus er is niets opgeslagen. Een test slaagt alleen als elk antwoord binnenkwam, minstens één taak alleen met de wijziging klopte en geen enkele alleen zonder."
+
 #: src/agents/agent-status.tsx
 msgid "It didn't run on {when}"
 msgstr "Niet gedraaid op {when}"
@@ -12885,6 +12947,18 @@ msgstr "Hij leest alleen. Wat hij wil veranderen, wacht in de chat van die perso
 #: src/drafts/sharing.tsx
 msgid "It opens for the member who created it, the admins, and whoever it is shared with."
 msgstr "Het opent voor het lid dat het maakte, de beheerders en iedereen met wie het gedeeld is."
+
+#: src/brain/skill-update-test.tsx
+msgid "It passed and was saved as version {version}."
+msgstr "Geslaagd en opgeslagen als versie {version}."
+
+#: src/brain/skill-update-test.tsx
+msgid "It passed, but nothing was saved. {why}"
+msgstr "Geslaagd, maar er is niets opgeslagen. {why}"
+
+#: src/brain/skill-update-test.tsx
+msgid "It passed. Nothing was saved."
+msgstr "Geslaagd. Er is niets opgeslagen."
 
 #: src/settings/ai-providers.tsx
 msgid "It refused the call."
@@ -14477,6 +14551,11 @@ msgstr "Veld om te vergelijken"
 msgid "Match value"
 msgstr "Waarde om te vergelijken"
 
+#: src/brain/skill-update-test.tsx
+msgctxt "a test answer"
+msgid "Matched"
+msgstr "Klopt"
+
 #: src/activity/audit-words.ts
 msgid "Matched a directory group to a team"
 msgstr "Een directorygroep aan een team gekoppeld"
@@ -14625,6 +14704,11 @@ msgstr "Minuten met de hand"
 #: src/brain/opportunity-assessments.tsx
 msgid "Minutes with the workflow"
 msgstr "Minuten met de workflow"
+
+#: src/brain/skill-update-test.tsx
+msgctxt "a test answer"
+msgid "Missed"
+msgstr "Klopt niet"
 
 #: src/settings/backdrop-settings.tsx
 msgctxt "a chat background"
@@ -15335,6 +15419,11 @@ msgstr "Geen AI-aanbieder gekoppeld."
 #: src/agents/agent-status.tsx
 msgid "No AI provider is connected."
 msgstr "Er is geen AI-aanbieder gekoppeld."
+
+#: src/brain/skill-update-test.tsx
+msgctxt "a test answer"
+msgid "No answer"
+msgstr "Geen antwoord"
 
 #: src/inbox/decision-card.tsx
 msgid "No answer by {date}: it closes."
@@ -16559,6 +16648,7 @@ msgctxt "the end of a time line: this moment"
 msgid "now"
 msgstr "nu"
 
+#: src/brain/skill-update-test.tsx
 #: src/drafts/draft-history.tsx
 msgid "Now"
 msgstr "Nu"
@@ -16583,6 +16673,14 @@ msgstr "Nu bepalen we met wie ik ga praten. Iedereen uit {signIn} staat er al in
 #: src/onboarding/company-step.tsx
 msgid "Now let’s get to know your company. A staff list works fine for that, one row per person with their team and job. Don’t have one at hand? No problem, skip it and we’ll sort it out together."
 msgstr "Laten we je bedrijf leren kennen. Een personeelslijst werkt daar prima voor, één regel per persoon met hun team en functie. Heb je er geen bij de hand? Geen probleem, sla het over en we regelen het samen."
+
+#: src/brain/skill-update-test.tsx
+msgid "Now, version {version}"
+msgstr "Nu, versie {version}"
+
+#: src/brain/skill-update-test.tsx
+msgid "Now: <0/>"
+msgstr "Nu: <0/>"
 
 #: src/interview/words.ts
 msgid "Number"
@@ -16957,6 +17055,10 @@ msgstr "Alleen de eigenaar van de app of een beheerder kan deze app verwijderen.
 #: src/workflows/runs.tsx
 msgid "Only the first {runsPageSize} runs are included."
 msgstr "Alleen de eerste {runsPageSize} runs tellen mee."
+
+#: src/brain/skill-update-test.tsx
+msgid "Only the instructions change. The skill keeps its name, its description and what it needs."
+msgstr "Alleen de instructies veranderen. De skill houdt zijn naam, zijn beschrijving en wat hij nodig heeft."
 
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs-panel.tsx
@@ -18916,6 +19018,7 @@ msgid "Reading it kept failing, so your triggers there start nothing new for now
 msgstr "Het lezen bleef mislukken, dus je triggers daar starten voorlopig niets nieuws. Grasp blijft het proberen; als het niet terugkomt, controleer dan de verbinding."
 
 #: src/brain/skill-doc-dialog.tsx
+#: src/brain/skill-update-test.tsx
 msgid "Reading the instructions…"
 msgstr "Instructies lezen…"
 
@@ -19446,6 +19549,10 @@ msgstr "Spaties aan het begin en eind weghalen"
 msgid "Remove table"
 msgstr "Tabel verwijderen"
 
+#: src/brain/skill-update-test.tsx
+msgid "Remove task {number}"
+msgstr "Taak {number} verwijderen"
+
 #: src/connections/remove-connector.tsx
 msgid "Remove the {name} connector?"
 msgstr "De connector {name} verwijderen?"
@@ -19881,6 +19988,11 @@ msgstr "Zet het account in de directory terug, dan heft Grasp de schorsing op bi
 msgid "Restore this earlier state?"
 msgstr "Deze eerdere stand herstellen?"
 
+#: src/brain/skill-doc-dialog.tsx
+#: src/brain/skill-update-test.tsx
+msgid "Restore version {previous}"
+msgstr "Versie {previous} terugzetten"
+
 #: src/activity/audit-words.ts
 msgid "Restored a draft"
 msgstr "Een concept hersteld"
@@ -19893,6 +20005,10 @@ msgstr "Een app hersteld"
 msgid "Restored: {replaced}"
 msgstr "Hersteld: {replaced}"
 
+#: src/brain/skill-update-test.tsx
+msgid "Restored: version {version} has the instructions of the version before the change."
+msgstr "Teruggezet: versie {version} heeft de instructies van de versie van vóór de wijziging."
+
 #: src/apps/app-settings.tsx
 msgid "Restoring brings the published version back online and enables its triggers. People it’s shared with can use it again if they still have access to all its data sources."
 msgstr "Bij herstel komt de gepubliceerde versie weer online en worden de triggers weer actief. Mensen met wie de app is gedeeld, kunnen de app weer gebruiken als ze nog toegang hebben tot alle gegevensbronnen."
@@ -19903,6 +20019,7 @@ msgid "Rests on"
 msgstr "Rust op"
 
 #: ../research/client/results.tsx
+#: src/brain/skill-update-test.tsx
 #: src/workflows/step-inspector.tsx
 msgid "Result"
 msgstr "Resultaat"
@@ -22145,6 +22262,10 @@ msgctxt "a skill's miniature sheet"
 msgid "Skill · v{version}"
 msgstr "Skill · v{version}"
 
+#: src/brain/skill-update-test.tsx
+msgid "Skill to update"
+msgstr "Skill om bij te werken"
+
 #: src/brain/skills-page.tsx
 #: src/chat/mentions.tsx
 #: src/connections/app-page.tsx
@@ -23354,11 +23475,16 @@ msgstr "Praten werkt nu niet, dus we zijn overgestapt op typen. Druk op de spraa
 msgid "Target design agreed"
 msgstr "Doelontwerp akkoord"
 
+#: src/brain/skill-update-test.tsx
+msgid "Task {number}"
+msgstr "Taak {number}"
+
 #: src/apps/app-data-model.tsx
 msgid "tasks"
 msgstr "taken"
 
 #: ../research/client/results.tsx
+#: src/brain/skill-update-test.tsx
 msgid "Tasks"
 msgstr "Taken"
 
@@ -23522,6 +23648,20 @@ msgstr "Voorwaarden"
 msgid "Test"
 msgstr "Testen"
 
+#: src/brain/skill-update-test.tsx
+msgctxt "test a skill's change"
+msgid "Test"
+msgstr "Testen"
+
+#: src/brain/skill-doc-dialog.tsx
+#: src/brain/skill-update-test.tsx
+msgid "Test as an update"
+msgstr "Testen als update"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Test as an update of a skill of yours"
+msgstr "Testen als update van een van je skills"
+
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
 msgstr "Testgegevens leeggemaakt"
@@ -23558,6 +23698,10 @@ msgstr "Testen"
 msgctxt "workflow status"
 msgid "Testing"
 msgstr "In test"
+
+#: src/brain/skill-update-test.tsx
+msgid "Testing… This can take a minute or two."
+msgstr "Bezig met testen… Dit kan een minuut of twee duren."
 
 #: src/apps/draft-changes.tsx
 msgctxt "files of an App"
@@ -25346,6 +25490,10 @@ msgid "This change couldn't be saved. Try again, and contact Grasp support if it
 msgstr "Deze wijziging kon niet worden opgeslagen. Probeer het opnieuw, en neem contact op met Grasp-support als het blijft gebeuren."
 
 #: src/error-words.ts
+msgid "This change leaves the skill's instructions as they are, or empty, so there's nothing to test."
+msgstr "Deze wijziging laat de instructies van de skill zoals ze zijn, of leeg, dus er is niets te testen."
+
+#: src/error-words.ts
 msgid "This change may or may not have been made. Check before you ask for it again."
 msgstr "Deze wijziging is misschien wel of niet doorgevoerd. Controleer het voordat je er opnieuw om vraagt."
 
@@ -26175,6 +26323,10 @@ msgstr "Deze dienst werkt op een manier die Grasp nog niet ondersteunt, dus er i
 #: src/error-words.ts
 msgid "This share was withdrawn or replaced. Share it again if you still want to."
 msgstr "Dit delen is ingetrokken of vervangen. Deel het opnieuw als je dat nog wilt."
+
+#: src/error-words.ts
+msgid "This skill changed since you opened it. Open it again and review the change."
+msgstr "Deze skill is veranderd sinds je hem opende. Open hem opnieuw en bekijk de wijziging."
 
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/app/skills.tsx
@@ -29255,6 +29407,14 @@ msgstr "Met alles wat jullie delen maken we een helder overzicht van waar AI ons
 msgid "With the board"
 msgstr "Met het bestuur"
 
+#: src/brain/skill-update-test.tsx
+msgid "With the change"
+msgstr "Met de wijziging"
+
+#: src/brain/skill-update-test.tsx
+msgid "With the change: <0/>"
+msgstr "Met de wijziging: <0/>"
+
 #: src/frame/ui-words.tsx
 msgid "With the chosen {many}"
 msgstr "Met de gekozen {many}"
@@ -29561,6 +29721,10 @@ msgstr "Schrijf vriendelijk en zakelijk. Sluit e-mails aan klanten af met “Met
 #: src/connections/descriptions.ts
 msgid "Write marketing content in your brand voice"
 msgstr "Marketingteksten schrijven in de stijl van je merk"
+
+#: src/brain/skill-update-test.tsx
+msgid "Write new tasks the draft hasn't seen, each with the exact answer that counts as right. Write at least three different ones."
+msgstr "Schrijf nieuwe taken die het concept niet heeft gezien, elk met het precieze antwoord dat als goed telt. Schrijf er minstens drie verschillende."
 
 #: src/connections/descriptions.ts
 msgid "Write newsletters and manage email subscribers"
@@ -30607,165 +30771,3 @@ msgstr "Uitzoomen"
 #: src/settings/time-zone-field.tsx
 msgid "Zurich"
 msgstr "Zürich"
-
-#: src/brain/skill-update-test.tsx
-msgid "{calls, plural, one {# call to {model}: {input} input and {output} output tokens, {dollars} at list prices.} other {# calls to {model}: {input} input and {output} output tokens, {dollars} at list prices.}}"
-msgstr "{calls, plural, one {# aanroep naar {model}: {input} invoer- en {output} uitvoertokens, {dollars} tegen catalogusprijzen.} other {# aanroepen naar {model}: {input} invoer- en {output} uitvoertokens, {dollars} tegen catalogusprijzen.}}"
-
-#: src/brain/skill-update-test.tsx
-msgid "{calls, plural, one {Each task is asked twice, as the skill is now and with the change: # call to your organization's default model, with no tools, and nothing is sent or done anywhere. Calls count toward your organization's AI usage.} other {Each task is asked twice, as the skill is now and with the change: # calls to your organization's default model, with no tools, and nothing is sent or done anywhere. Calls count toward your organization's AI usage.}}"
-msgstr "{calls, plural, one {Elke taak wordt twee keer gesteld, met de skill zoals hij nu is en met de wijziging: # aanroep naar het standaardmodel van je organisatie, zonder tools, en er wordt niets verstuurd of gedaan. Aanroepen tellen mee voor het AI-gebruik van je organisatie.} other {Elke taak wordt twee keer gesteld, met de skill zoals hij nu is en met de wijziging: # aanroepen naar het standaardmodel van je organisatie, zonder tools, en er wordt niets verstuurd of gedaan. Aanroepen tellen mee voor het AI-gebruik van je organisatie.}}"
-
-#: src/brain/skill-update-test.tsx
-msgid "{failed, plural, one {# task is missing an answer, so the test is incomplete.} other {# tasks are missing an answer, so the test is incomplete.}}"
-msgstr "{failed, plural, one {# taak mist een antwoord, dus de test is onvolledig.} other {# taken missen een antwoord, dus de test is onvolledig.}}"
-
-#: src/brain/skill-update-test.tsx
-msgid "{improved, plural, one {# task matched only with the change.} other {# tasks matched only with the change.}}"
-msgstr "{improved, plural, one {# taak klopte alleen met de wijziging.} other {# taken klopten alleen met de wijziging.}}"
-
-#: src/brain/skill-update-test.tsx
-msgid "{regressed, plural, one {# task matched only without it.} other {# tasks matched only without it.}}"
-msgstr "{regressed, plural, one {# taak klopte alleen zonder.} other {# taken klopten alleen zonder.}}"
-
-#: src/brain/skill-update-test.tsx
-msgid "{same, plural, one {# task scored the same both ways.} other {# tasks scored the same both ways.}}"
-msgstr "{same, plural, one {# taak scoorde beide keren hetzelfde.} other {# taken scoorden beide keren hetzelfde.}}"
-
-#: src/brain/skill-update-test.tsx
-msgid "A test shows how the change does on these tasks only. Answers can differ from one run to the next, and an answer counts only when it matches the expected one exactly."
-msgstr "Een test laat alleen zien hoe de wijziging het doet op deze taken. Antwoorden kunnen per keer verschillen, en een antwoord telt alleen als het precies overeenkomt met het verwachte."
-
-#: src/brain/skill-update-test.tsx
-msgid "Add a task"
-msgstr "Taak toevoegen"
-
-#: src/brain/skill-update-test.tsx
-msgid "Apply if it passes"
-msgstr "Toepassen als hij slaagt"
-
-#: src/brain/skill-update-test.tsx
-msgid "Choose a skill"
-msgstr "Kies een skill"
-
-#: src/brain/skill-update-test.tsx
-msgid "Compare {proposed} with one of your skills on tasks you write. Nothing is saved unless you choose Apply if it passes."
-msgstr "Vergelijk {proposed} met een van je skills op taken die je zelf schrijft. Er wordt niets opgeslagen tenzij je kiest voor Toepassen als hij slaagt."
-
-#: src/brain/skill-update-test.tsx
-msgid "Expected answer {number}"
-msgstr "Verwacht antwoord {number}"
-
-#: src/brain/skill-update-test.tsx
-msgid "Expected: {expected}"
-msgstr "Verwacht: {expected}"
-
-#: src/brain/skill-update-test.tsx
-msgid "It didn't pass, so nothing was saved. A test passes only when every answer came, at least one task matched only with the change, and none matched only without it."
-msgstr "Hij is niet geslaagd, dus er is niets opgeslagen. Een test slaagt alleen als elk antwoord binnenkwam, minstens één taak alleen met de wijziging klopte en geen enkele alleen zonder."
-
-#: src/brain/skill-update-test.tsx
-msgid "It passed and was saved as version {version}."
-msgstr "Geslaagd en opgeslagen als versie {version}."
-
-#: src/brain/skill-update-test.tsx
-msgid "It passed, but nothing was saved. {why}"
-msgstr "Geslaagd, maar er is niets opgeslagen. {why}"
-
-#: src/brain/skill-update-test.tsx
-msgid "It passed. Nothing was saved."
-msgstr "Geslaagd. Er is niets opgeslagen."
-
-#: src/brain/skill-update-test.tsx
-msgctxt "a test answer"
-msgid "Matched"
-msgstr "Klopt"
-
-#: src/brain/skill-update-test.tsx
-msgctxt "a test answer"
-msgid "Missed"
-msgstr "Klopt niet"
-
-#: src/brain/skill-update-test.tsx
-msgctxt "a test answer"
-msgid "No answer"
-msgstr "Geen antwoord"
-
-#: src/brain/skill-update-test.tsx
-msgid "Now, version {version}"
-msgstr "Nu, versie {version}"
-
-#: src/brain/skill-update-test.tsx
-msgid "Now: <0/>"
-msgstr "Nu: <0/>"
-
-#: src/brain/skill-update-test.tsx
-msgid "Only the instructions change. The skill keeps its name, its description and what it needs."
-msgstr "Alleen de instructies veranderen. De skill houdt zijn naam, zijn beschrijving en wat hij nodig heeft."
-
-#: src/brain/opportunity-figures.tsx
-msgid "Percentages include all runs started since linking. A review counts once per run when someone approves or rejects a step."
-msgstr "De percentages zijn gebaseerd op alle uitvoeringen die sinds de koppeling zijn gestart. Een beoordeling telt één keer per uitvoering als iemand een stap goedkeurt of afwijst."
-
-#: src/brain/skill-update-test.tsx
-msgid "Remove task {number}"
-msgstr "Taak {number} verwijderen"
-
-#: src/brain/skill-doc-dialog.tsx
-#: src/brain/skill-update-test.tsx
-msgid "Restore version {previous}"
-msgstr "Versie {previous} terugzetten"
-
-#: src/brain/skill-update-test.tsx
-msgid "Restored: version {version} has the instructions of the version before the change."
-msgstr "Teruggezet: versie {version} heeft de instructies van de versie van vóór de wijziging."
-
-#: src/brain/skill-update-test.tsx
-msgid "Skill to update"
-msgstr "Skill om bij te werken"
-
-#: src/brain/skill-update-test.tsx
-msgid "Task {number}"
-msgstr "Taak {number}"
-
-#: src/brain/skill-update-test.tsx
-msgctxt "test a skill's change"
-msgid "Test"
-msgstr "Testen"
-
-#: src/brain/skill-update-test.tsx
-msgid "Test as an update"
-msgstr "Testen als update"
-
-#: src/brain/skill-doc-dialog.tsx
-msgid "Test as an update of a skill of yours"
-msgstr "Testen als update van een van je skills"
-
-#: src/brain/skill-update-test.tsx
-msgid "Testing… This can take a minute or two."
-msgstr "Bezig met testen… Dit kan een minuut of twee duren."
-
-#: src/error-words.ts
-msgid "This skill changed since you opened it. Open it again and review the change."
-msgstr "Deze skill is veranderd sinds je hem opende. Open hem opnieuw en bekijk de wijziging."
-
-#: src/brain/skill-update-test.tsx
-msgid "With the change"
-msgstr "Met de wijziging"
-
-#: src/brain/skill-update-test.tsx
-msgid "With the change: <0/>"
-msgstr "Met de wijziging: <0/>"
-
-#: src/brain/skill-update-test.tsx
-msgid "Write new tasks the draft hasn't seen, each with the exact answer that counts as right. Write at least three different ones."
-msgstr "Schrijf nieuwe taken die het concept niet heeft gezien, elk met het precieze antwoord dat als goed telt. Schrijf er minstens drie verschillende."
-
-
-#: src/brain/skill-update-test.tsx
-msgid "{calls, plural, one {# call to {model}: at least {input} input and {output} output tokens, {dollars} at list prices. A call that failed may have used more, which isn't counted here.} other {# calls to {model}: at least {input} input and {output} output tokens, {dollars} at list prices. Calls that failed may have used more, which isn't counted here.}}"
-msgstr "{calls, plural, one {# aanroep naar {model}: minstens {input} invoer- en {output} uitvoertokens, {dollars} tegen catalogusprijzen. Een aanroep die mislukte, kan meer hebben gebruikt; dat is hier niet meegeteld.} other {# aanroepen naar {model}: minstens {input} invoer- en {output} uitvoertokens, {dollars} tegen catalogusprijzen. Aanroepen die mislukten, kunnen meer hebben gebruikt; dat is hier niet meegeteld.}}"
-
-#: src/error-words.ts
-msgid "This change leaves the skill's instructions as they are, or empty, so there's nothing to test."
-msgstr "Deze wijziging laat de instructies van de skill zoals ze zijn, of leeg, dus er is niets te testen."

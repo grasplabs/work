@@ -76,6 +76,41 @@ const connectMail = async (
   return teamId;
 };
 
+/**
+ * Core's env, with its lookups of connections' owners failing while
+ * `gate.failing`, and the next one held once `gate.armed`, until
+ * `gate.released`: `gate.held` while it waits.
+ */
+const connectGated = (gate: {
+  failing: boolean;
+  armed: boolean;
+  held: boolean;
+  released: boolean;
+}): Env => ({
+  ...env,
+  CONNECT: new Proxy(env.CONNECT, {
+    get: (target, name): unknown => {
+      if (name !== "connectionOwners") {
+        return Reflect.get(target, name);
+      }
+      return async (ids: string[]) => {
+        if (gate.failing) {
+          throw new Error("connect is unreachable");
+        }
+        if (gate.armed) {
+          gate.armed = false;
+          gate.held = true;
+          while (!gate.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the competing change commits
+            await scheduler.wait(10);
+          }
+        }
+        return await target.connectionOwners(ids);
+      };
+    },
+  }),
+});
+
 /** The scopes of the skills named `name` that `userId`'s own chat may use. */
 const usableIn = async (userId: string, name: string): Promise<string[]> => {
   const agent: Authority = actingFor(
@@ -750,6 +785,74 @@ describe("skill proposals", setUpTime, () => {
       again: "skills.not_found",
       versions: [2],
       draftsAsked: 2,
+    });
+  });
+
+  it("lists a proposal only while its person still holds every run it rests on, decided after connect answers", async () => {
+    const name = `weekly-report-${unique()}`;
+    await draftingProvider(name, { numbered: true });
+    const [builder, admin, ada] = await Promise.all([
+      person("builder"),
+      person("admin"),
+      person("user"),
+    ]);
+    // Two workflows, each proposing a draft of the same name.
+    const [mailing, plain] = [
+      await workflowOf(builder.by, [ada.userId]),
+      await workflowOf(builder.by, [ada.userId]),
+    ];
+    await runs(ada.by, mailing.id, 5);
+    await runs(ada.by, plain.id, 5);
+    // A source everyone may read: whether Ada may read the mailing
+    // workflow's sources waits on connect alone.
+    const mail = await appConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    await storedGrant(
+      { type: "workflow", id: mailing.id },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    const by = identityOf(ada.by);
+    const gate = { failing: false, armed: false, held: false, released: false };
+    const listed = async () => {
+      const proposals = await skillProposalsFor(connectGated(gate), by);
+      return proposals.map(({ basis }) => basis.workflow.id).toSorted();
+    };
+    const both = await listed();
+    // Connect can't name the connection's owner: only the proposal
+    // resting on it is hidden, not the other of its name.
+    gate.failing = true;
+    const unreachable = await listed();
+    gate.failing = false;
+    // Ada's lookup waits on connect, and the plain workflow is unshared
+    // from her meanwhile.
+    gate.armed = true;
+    const unsharing = listed();
+    await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+    await unshareWorkflowResource(env, builder.by, plain.id, {
+      type: "person",
+      id: ada.userId,
+    });
+    gate.released = true;
+    const unshared = await unsharing;
+    // Again, and she is removed from the organization meanwhile.
+    Object.assign(gate, { armed: true, held: false, released: false });
+    const removing = listed();
+    await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+    await admin.api.members.remove(ada.userId);
+    gate.released = true;
+    expect({
+      both,
+      unreachable,
+      unshared,
+      removed: await removing,
+    }).toStrictEqual({
+      both: [mailing.id, plain.id].toSorted(),
+      unreachable: [plain.id],
+      unshared: [mailing.id],
+      removed: [],
     });
   });
 });

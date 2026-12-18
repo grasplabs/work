@@ -476,18 +476,31 @@ const Foot = ({
 export const SkillUpdateTest = ({
   proposal,
   own,
+  busy,
+  onPending,
   onBack,
   onChanged,
 }: {
   proposal: SkillProposal;
   own: readonly ListedSkill[];
+  /** Whether the page waits on something, this test's own call or not. */
+  busy: boolean;
+  /**
+   * Runs `work` as the page's own: the page and its dialog start nothing
+   * else until it ends, even once the dialog was closed, so no edit is
+   * made from a version a write is about to replace and no test is asked
+   * twice.
+   */
+  onPending: (work: () => Promise<void>) => void;
   /** Back to the proposal. */
   onBack: () => void;
   /**
-   * After a skill of theirs was written, with what was written; without,
-   * when a write failed and may have landed: the page reads itself again.
+   * After a skill of theirs was written, with what was written: the page
+   * keeps it at once. Without, when a write failed and may have landed or
+   * the skill changed elsewhere: the call stays pending until the page has
+   * read itself again, so nothing is changed from what it showed before.
    */
-  onChanged: (written?: ListedSkill) => void;
+  onChanged: (written?: ListedSkill) => Promise<void>;
 }) => {
   const { t } = useLingui();
   const core = useCore();
@@ -500,7 +513,6 @@ export const SkillUpdateTest = ({
     result: SkillTestResult;
   }>();
   const [restored, setRestored] = useState<ListedSkill>();
-  const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string>();
   /** The last choice, its own each time (none too): only its comparison is shown. */
   const choosing = useRef<object>({});
@@ -527,29 +539,27 @@ export const SkillUpdateTest = ({
   };
 
   /**
-   * Asks core, busy meanwhile; `done` with what it answered, or says why
-   * not. A call that `writes` and fails may still have written: the page
-   * reads itself again, as its own actions do.
+   * Asks core, as the page's pending work; `done` with what it answered,
+   * or says why not. A call that `writes` and fails may still have
+   * written: the page reads itself again, as its own actions do.
    */
   const ask = <T,>(
     call: (skills: Skills) => Promise<T>,
-    done: (data: T) => void,
+    done: (data: T) => Promise<void> | void,
     writes: boolean
   ) => {
-    setBusy(true);
     setFailed(undefined);
-    void (async () => {
+    onPending(async () => {
       const answer = await callSkills(core, call);
       if (answer.state === "ready") {
-        done(answer.data);
+        await done(answer.data);
       } else {
         setFailed(answer.message);
         if (writes) {
-          onChanged();
+          await onChanged();
         }
       }
-      setBusy(false);
-    })();
+    });
   };
 
   const tasks = tasksToSend(rows);
@@ -573,13 +583,14 @@ export const SkillUpdateTest = ({
             tasks,
             apply
           ),
-        (answered) => {
+        async (answered) => {
           setTested({ of: update, result: answered });
           if (answered.applied !== null) {
-            onChanged(answered.applied);
+            // The page keeps what was written: nothing waits on its read.
+            void onChanged(answered.applied);
           } else if (answered.unapplied !== null) {
             // The skill changed since the page read it.
-            onChanged();
+            await onChanged();
           }
         },
         apply
@@ -599,7 +610,7 @@ export const SkillUpdateTest = ({
           ),
         (back) => {
           setRestored(back);
-          onChanged(back);
+          void onChanged(back);
         },
         true
       );

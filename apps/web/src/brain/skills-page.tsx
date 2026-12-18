@@ -867,6 +867,19 @@ export const SkillsPage = ({
   });
 
   /**
+   * Busy while `work` runs, closed dialog or not: every action of the
+   * page and its dialog waits for it, so none starts from what it is
+   * about to change, and none is asked twice.
+   */
+  const hold = (work: () => Promise<void>) => {
+    setBusy(true);
+    void (async () => {
+      await work();
+      setBusy(false);
+    })();
+  };
+
+  /**
    * Runs `call`, then reads the page again, refused or not: a refusal may
    * follow a change (an approval decided, its add failed), and the page
    * shows where things stand with why. Busy until the page is read again,
@@ -876,9 +889,8 @@ export const SkillsPage = ({
     call: (skills: Skills) => Promise<T>,
     after?: (data: T) => void
   ) => {
-    setBusy(true);
     setFailed(undefined);
-    void (async () => {
+    hold(async () => {
       const answer = await callSkills(core, call);
       if (answer.state === "refused") {
         setFailed(answer.message);
@@ -886,8 +898,7 @@ export const SkillsPage = ({
         after?.(answer.data);
       }
       await readPage();
-      setBusy(false);
-    })();
+    });
   };
 
   /**
@@ -909,11 +920,7 @@ export const SkillsPage = ({
 
   /** Reads the page again, after a read that failed. */
   const readAgain = () => {
-    setBusy(true);
-    void (async () => {
-      await readPage();
-      setBusy(false);
-    })();
+    hold(readPage);
   };
 
   const admin = Array.isArray(data?.requests);
@@ -1058,11 +1065,12 @@ export const SkillsPage = ({
 
   const view = viewOf(opened, entry, texts, (proposal) => (
     <SkillUpdateTest
+      busy={busy}
       key={proposal.key}
       onBack={() => {
         setOpened({ kind: "read", key: `proposal:${proposal.key}` });
       }}
-      onChanged={(written) => {
+      onChanged={async (written) => {
         // An applied update settled the proposal; a restore follows one.
         if (written !== undefined) {
           keepOwn(written);
@@ -1070,8 +1078,9 @@ export const SkillsPage = ({
             current.filter(({ key }) => key !== proposal.key)
           );
         }
-        void readPage();
+        await readPage();
       }}
+      onPending={hold}
       own={data?.own ?? []}
       proposal={proposal}
     />
