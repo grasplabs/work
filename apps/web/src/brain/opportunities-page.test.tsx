@@ -1213,6 +1213,96 @@ describe("Opportunities", () => {
     });
   });
 
+  it("keeps every change shut until the page read after a save or a refusal lands, so nothing goes out on a stale revision and no draft is lost", async () => {
+    const { measure, holdPages, changes } = await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+    ]);
+    measure(
+      linkedOutcome(),
+      threeRuns({ revision: "theirs-1", useful: true, minutes: null })
+    );
+    openRowNamed("Closing the month");
+    await settle();
+    press("Correct");
+    await settle();
+    let release = holdPages();
+    press("Save assessment");
+    await settle();
+    const savedWhileRead = pressable();
+    press("Assess");
+    await settle();
+    const assessedWhileRead = runShown("run-2");
+    release();
+    await settle();
+    const savedRead = pressable();
+
+    press("Correct");
+    await settle();
+    // Another admin corrects the same run meanwhile.
+    measure(
+      linkedOutcome(),
+      threeRuns({
+        revision: "theirs-2",
+        useful: false,
+        minutes: { manual: 20, actual: 25 },
+      })
+    );
+    release = holdPages();
+    press("Save assessment");
+    await settle();
+    const refusedWhileRead = {
+      run1: runShown("run-1"),
+      save: button("Save assessment")?.disabled,
+      pressable: pressable(),
+    };
+    press("Save assessment");
+    await settle();
+    release();
+    await settle();
+    const minutes = () =>
+      [
+        ...(sidePanel()?.querySelectorAll<HTMLInputElement>(
+          '[data-slot="field"] input:not([type="hidden"])'
+        ) ?? []),
+      ].map(({ value }) => value);
+    const reopened = minutes();
+    const [, actual] =
+      sidePanel()?.querySelectorAll<HTMLInputElement>(
+        '[data-slot="field"] input:not([type="hidden"])'
+      ) ?? [];
+    typeInto(actual, "15");
+    await settle();
+    press("Save assessment");
+    await settle();
+    expect({
+      savedWhileRead,
+      assessedWhileRead,
+      savedRead,
+      refusedWhileRead,
+      reopened,
+      sent: changes.map((each) =>
+        "minutes" in each ? [each.revision, each.minutes] : each
+      ),
+    }).toStrictEqual({
+      savedWhileRead: [false, false, false],
+      assessedWhileRead: { form: false, refused: false },
+      savedRead: [true, true, false],
+      refusedWhileRead: {
+        run1: { form: true, refused: true },
+        save: true,
+        pressable: [false, false, false],
+      },
+      reopened: ["20", "25"],
+      sent: [
+        ["theirs-1", null],
+        ["rev-1", null],
+        ["theirs-2", { manual: 20, actual: 15 }],
+      ],
+    });
+  });
+
   it("filters by pill tabs and search, and clears search back to the list", async () => {
     await shown([
       proposed(1, "closing the month", "workflow", 9, { teamName: "Finance" }),

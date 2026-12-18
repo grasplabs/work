@@ -277,9 +277,13 @@ export const RunAssessments = ({
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const after = cursors.at(-1) ?? null;
   const [open, setOpen] = useState<string | null>(null);
+  // Counts the changes answered: each reads the page again under a key of
+  // its own, so the page stays shut (`current` false) until that read lands
+  // rather than unlocking on the read before the change.
+  const [changes, setChanges] = useState(0);
   const scope = `${proposal.routine}\n${proposal.drawingSource}`;
   const { loaded, current, again } = useHeldCoreRead(
-    `${scope}\n${after ?? ""}`,
+    `${scope}\n${after ?? ""}\n${String(changes)}`,
     async (session) =>
       await session.opportunities.assessableRuns({ ...proposal, after }),
     scope
@@ -299,6 +303,10 @@ export const RunAssessments = ({
     setRefusal(undefined);
     setCursors(to);
   };
+  const answered = () => {
+    setChanges((before) => before + 1);
+    changed();
+  };
   const change = async (send: (session: Session) => Promise<void>) => {
     const done = await act(
       async (session) => {
@@ -307,15 +315,13 @@ export const RunAssessments = ({
       },
       (reason) => {
         setRefusal(reason);
-        again();
-        changed();
+        answered();
       }
     );
     if (done === true) {
       setRefusal(undefined);
       setOpen(null);
-      again();
-      changed();
+      answered();
     }
   };
   return (
