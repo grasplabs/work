@@ -394,6 +394,7 @@ const useReview = ({
       ),
     /** The mail that comes after what is shown. */
     ahead: following(order, openMails, current),
+    current,
     pick,
     members,
     waiting,
@@ -418,9 +419,13 @@ const useReview = ({
     touch: (id: string) => {
       setFolds((was) => (was.opened === id ? { open: was.open } : was));
     },
-    /** A draft leaves the bundle, and the next one that waits opens. */
-    leave: (id: string) => {
-      if (!isMember(id)) {
+    /**
+     * A draft leaves the bundle, and the next one that waits opens.
+     * `follow`: it is shown too; not once the person went on to something
+     * else, and where that is another draft, nothing opens around it.
+     */
+    leave: (id: string, follow: boolean) => {
+      if (!isMember(id) || (grouped && !follow)) {
         return;
       }
       const next = nextDraft(members, waiting, id);
@@ -429,6 +434,9 @@ const useReview = ({
           ? { open: was.open }
           : { open: { ...was.open, [next]: true }, opened: next }
       );
+      if (!follow) {
+        return;
+      }
       setLanding({ id: next });
       if (next !== undefined) {
         show(next);
@@ -494,6 +502,7 @@ export const useMailStack = ({
     stage,
     shown,
     ahead: coming,
+    current,
     members,
     waiting,
     grouped,
@@ -787,6 +796,8 @@ export const useMailStack = ({
   return {
     /** The card shown, or the bundle by its first draft. */
     stage,
+    /** The card gone to last; of a bundle, the very draft. */
+    current,
     grouped,
     /** The list's rows: the bundle is one, where its first draft stands. */
     rowsOf: (rows: readonly HomeRow[]): HomeRow[] =>

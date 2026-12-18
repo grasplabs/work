@@ -136,6 +136,9 @@ export const openHome = async ({
   originals,
   signature = null,
   rewriteDraft,
+  beforeDismiss,
+  beforeSnooze,
+  beforeReopen,
   beforeFollowUp,
   beforeSend,
   beforeUpload,
@@ -143,6 +146,10 @@ export const openHome = async ({
 }: {
   items: WaitingItem[];
   filtered?: FilteredMail[];
+  /** What core waits for before it marks an item done, by its ID. */
+  beforeDismiss?: (itemId: string) => Promise<null>;
+  beforeSnooze?: Promise<null>;
+  beforeReopen?: Promise<null>;
   beforeFollowUp?: Promise<null>;
   beforeSend?: Promise<null>;
   beforeUpload?: Promise<null>;
@@ -423,6 +430,7 @@ export const openHome = async ({
       },
       snooze: async (input: { itemId: string; snoozeUntil: string }) => {
         asked.snooze.push(input);
+        await beforeSnooze;
         const { itemId, snoozeUntil } = input;
         return await keep(itemId, {
           status: "snoozed",
@@ -432,11 +440,12 @@ export const openHome = async ({
       },
       dismiss: async (input: { itemId: string }) => {
         asked.dismiss.push(input);
+        await beforeDismiss?.(input.itemId);
         return await keep(input.itemId, { status: "dismissed", updatedAt: at });
       },
       reopen: async (input: { itemId: string }) => {
         asked.reopen.push(input);
-        await Promise.resolve();
+        await beforeReopen;
         if (refusing === "reopen") {
           refusing = undefined;
           throw waitingErrors.create("waiting.invalid_item");

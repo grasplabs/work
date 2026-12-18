@@ -68,7 +68,13 @@ const styles = stylex.create({
     minHeight: "4rem",
     paddingBlock: space["3"],
   },
-  first: { display: "flex", alignItems: "center", gap: space["3"] },
+  // Centred on the two lines before it, never on the first alone.
+  tail: {
+    display: "flex",
+    flexShrink: 0,
+    alignItems: "center",
+    gap: space["3"],
+  },
   why: {
     display: "flex",
     flexWrap: "wrap",
@@ -160,14 +166,14 @@ export const Chevron = ({ turned }: { turned: boolean }) => (
 
 /**
  * Who wrote, what about and when, beside the logo of the app it came in:
- * two lines, the name in ink and the subject under it.
+ * two lines, the name in ink and the subject under it, with the time after both.
  */
 export const MailLines = ({
   item,
   end,
 }: {
   item: MailItem;
-  /** What stands after the time, on the name's line. */
+  /** What stands after the time. */
   end?: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -177,29 +183,23 @@ export const MailLines = ({
     <>
       <HomeSourceBadge source={item.source} />
       <span {...stylex.props(layout.grow)}>
-        <span {...stylex.props(styles.first)}>
-          <Text
-            as="span"
-            color="muted"
-            size="sm"
-            style={[layout.grow, layout.inline]}
-            truncate
-          >
-            <span {...stylex.props(layout.strong)}>
-              {entry.from ?? item.source?.name}
-            </span>
-            {item.urgent ? (
-              <span {...stylex.props(visuallyHidden)}>{` · ${t`Urgent`}`}</span>
-            ) : null}
-          </Text>
-          <Text as="span" color="muted" size="xs">
-            {mailTime(entry.latestAt, now)}
-          </Text>
-          {end}
-        </span>
+        <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
+          <span {...stylex.props(layout.strong)}>
+            {entry.from ?? item.source?.name}
+          </span>
+          {item.urgent ? (
+            <span {...stylex.props(visuallyHidden)}>{` · ${t`Urgent`}`}</span>
+          ) : null}
+        </Text>
         <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
           {entry.subject ?? item.title}
         </Text>
+      </span>
+      <span {...stylex.props(styles.tail)}>
+        <Text as="span" color="muted" size="xs">
+          {mailTime(entry.latestAt, now)}
+        </Text>
+        {end}
       </span>
     </>
   );

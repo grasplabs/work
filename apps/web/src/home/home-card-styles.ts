@@ -15,8 +15,6 @@ export const cardStyles = stylex.create({
     minHeight: "4rem",
     paddingBlock: space["3"],
   },
-  /** When it came in, level with the title's first line. */
-  came: { alignSelf: "flex-start" },
   // What is asked is never cut: it wraps beside the source's logo.
   title: { display: "block", textWrap: "pretty", overflowWrap: "anywhere" },
   // Its parts ask how wide the card is.

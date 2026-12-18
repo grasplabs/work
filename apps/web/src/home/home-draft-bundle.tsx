@@ -50,6 +50,12 @@ const styles = stylex.create({
   },
 });
 
+/** What opens and folds the draft of `id` in `box`, while it waits: what focus and scrolling land on. */
+export const draftToggle = (box: HTMLElement | null, id: string) =>
+  box?.querySelector<HTMLElement>(
+    `[data-home-draft="${CSS.escape(id)}"] h3 button[aria-expanded]`
+  );
+
 /** The bundle's tray. `children`: a DraftRow for each of its drafts. */
 export const DraftBundle = ({
   bundle,
@@ -73,9 +79,7 @@ export const DraftBundle = ({
   useSettledScroll(landing, tray, () =>
     landing?.id === undefined
       ? tray.current?.querySelector<HTMLElement>("h2")
-      : tray.current?.querySelector<HTMLElement>(
-          `[data-home-draft="${CSS.escape(landing.id)}"] button[aria-expanded]`
-        )
+      : draftToggle(tray.current, landing.id)
   );
   const rests = useRestsIn(tray, finished);
   let stage: DepartStage | undefined;

@@ -22,6 +22,7 @@ import {
   heldAction,
   heldWrite,
   person,
+  preparedReply,
 } from "./home-fixtures.ts";
 import {
   buttonIn,
@@ -304,6 +305,48 @@ const released = async (item: WaitingItem, opener: "Show more" | "Details") => {
   return [before, off(buttonIn(shownCard, "Confirm"))];
 };
 
+/** `count` drafts ready to send, in their order: one bundle. */
+const readyDrafts = (count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    briefReply(`draft-${index}`, `Draft ${index}`, {
+      priority: index + 1,
+      subject: `Subject ${index}`,
+      prepared: preparedReply({ revision: `revision-${index}` }),
+    })
+  );
+
+/** The line or card of draft `id` in the bundle on the stage. */
+const draft = (id: string): HTMLElement => {
+  const found = staged().querySelector<HTMLElement>(
+    `[data-home-draft="${id}"]`
+  );
+  if (found === null) {
+    throw new Error(`No draft ${id}`);
+  }
+  return found;
+};
+
+/** What folds and opens a draft that waits. */
+const toggleOf = (id: string) =>
+  draft(id).querySelector<HTMLButtonElement>("h3 button[aria-expanded]") ??
+  undefined;
+
+/** Each draft of the bundle on the stage: whether it is open; undefined once it left. */
+const unfolded = () =>
+  [...staged().querySelectorAll<HTMLElement>("[data-home-draft]")].map((each) =>
+    each
+      .querySelector("h3 button[aria-expanded]")
+      ?.getAttribute("aria-expanded")
+  );
+
+/** Lets what a fake core holds back go on, and what follows settle. */
+const release = async (gate: PromiseWithResolvers<null>) => {
+  await act(async () => {
+    gate.resolve(null);
+    await gate.promise;
+  });
+};
+
 const writeAnswer = async (text: string) => {
   const box = card(question.id).querySelector("textarea");
   if (box === null) {
@@ -373,6 +416,7 @@ const adminConnectors = ["Asana", "Basecamp", "ClickUp", "Dropbox"].map(
 describe("Home", () => {
   afterEach(() => {
     closeHome();
+    document.body.removeAttribute("style");
     // A question sent from the chat opens the chat it made: none for the next.
     setActiveChat(undefined, "chat");
     localStorage.clear();
@@ -867,6 +911,238 @@ describe("Home", () => {
       shown: "heldWrite:write-1",
       says: "That isn't an item of what waits.",
     });
+  });
+
+  it.each(["Dismiss", "Snooze"])(
+    "stays on the card the person went on to when a draft's %s is answered late, the next draft open once they are back",
+    async (action) => {
+      const gate = Promise.withResolvers<null>();
+      const [first, second] = readyDrafts(2);
+      const note = appMessage("note-2", "Invoices overdue");
+      if (first === undefined || second === undefined) {
+        throw new Error("Missing drafts");
+      }
+      await openHome({
+        items: [first, second, note],
+        beforeDismiss: async () => await gate.promise,
+        beforeSnooze: gate.promise,
+      });
+      await press(buttonIn(draft(first.id), action));
+      if (action === "Snooze") {
+        await press(
+          [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+            (item) => item.textContent.trim() === "In an hour"
+          )
+        );
+      }
+      await pickRow(note.id);
+      await release(gate);
+      await vi.waitFor(() => {
+        expect(counts().sidebar).toBe(2);
+      });
+      const late = {
+        shown: stagedId(),
+        current: rows().find((row) => row.current)?.title,
+      };
+      await pickRow(first.id);
+
+      expect({ late, unfolded: unfolded() }).toStrictEqual({
+        late: { shown: note.id, current: "Invoices overdue" },
+        unfolded: [undefined, "true"],
+      });
+    }
+  );
+
+  it("leaves the draft the person went on to alone when another's Dismiss is answered late", async () => {
+    const gate = Promise.withResolvers<null>();
+    const drafts = readyDrafts(3);
+    const [first, , third] = drafts;
+    if (first === undefined || third === undefined) {
+      throw new Error("Missing drafts");
+    }
+    await openHome({
+      items: drafts,
+      beforeDismiss: async () => await gate.promise,
+    });
+    await press(buttonIn(draft(first.id), "Dismiss"));
+    await press(toggleOf(third.id));
+    const box = draft(third.id).querySelector("textarea");
+    act(() => {
+      box?.focus();
+    });
+    await release(gate);
+    await vi.waitFor(() => {
+      expect(counts().sidebar).toBe(2);
+    });
+
+    expect({
+      unfolded: unfolded(),
+      focused: box !== null && document.activeElement === box,
+    }).toStrictEqual({ unfolded: [undefined, "false", "true"], focused: true });
+  });
+
+  it("opens the next draft when two are dismissed before core answers the first", async () => {
+    const gate = Promise.withResolvers<null>();
+    const later = Promise.withResolvers<null>();
+    const drafts = readyDrafts(3);
+    const [first, second] = drafts;
+    if (first === undefined || second === undefined) {
+      throw new Error("Missing drafts");
+    }
+    await openHome({
+      items: drafts,
+      beforeDismiss: async (id) =>
+        await (id === first.id ? gate : later).promise,
+    });
+    await press(toggleOf(second.id));
+    await press(toggleOf(first.id));
+    await press(toggleOf(first.id));
+    await press(buttonIn(draft(first.id), "Dismiss"));
+    await press(buttonIn(draft(second.id), "Dismiss"));
+    await release(gate);
+    await vi.waitFor(() => {
+      expect(counts().sidebar).toBe(2);
+    });
+    await release(later);
+    await vi.waitFor(() => {
+      expect(counts().sidebar).toBe(1);
+    });
+
+    expect(unfolded()).toStrictEqual([undefined, undefined, "true"]);
+  });
+
+  it.each(["notice", "draft"])(
+    "puts a %s back without taking the stage when the person goes on while its Undo is on its way",
+    async (kind) => {
+      const gate = Promise.withResolvers<null>();
+      const [first, second] = readyDrafts(2);
+      const note = appMessage("note-1", "Invoices overdue");
+      const other = appMessage("note-2", "Contract expires");
+      if (first === undefined || second === undefined) {
+        throw new Error("Missing drafts");
+      }
+      const isDraft = kind === "draft";
+      const item = isDraft ? first : note;
+      await openHome({
+        items: [first, second, note, other],
+        beforeReopen: gate.promise,
+      });
+      await pickRow(item.id);
+      const place = () => (isDraft ? draft(item.id) : card(item.id));
+      await press(buttonIn(place(), isDraft ? "Dismiss" : "Mark done"));
+      const name = isDraft ? "Undo: Subject 0" : "Undo";
+      await vi.waitFor(() => {
+        expect(buttonIn(place(), name)).toBeDefined();
+      });
+      place().dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" })
+      );
+      await press(buttonIn(place(), name));
+      await pickRow(other.id);
+      const waiting = counts();
+      await release(gate);
+      await vi.waitFor(() => {
+        expect(said()).toContain("Back on Home");
+      });
+      const after = {
+        shown: stagedId(),
+        current: rows().find((row) => row.current)?.title,
+        counts: counts(),
+      };
+      await pickRow(item.id);
+
+      expect({
+        waiting,
+        after,
+        back:
+          buttonIn(place(), isDraft ? "Dismiss" : "Mark done") !== undefined,
+      }).toStrictEqual({
+        waiting: { home: 3, sidebar: 3 },
+        after: {
+          shown: other.id,
+          current: "Contract expires",
+          counts: { home: 4, sidebar: 4 },
+        },
+        back: true,
+      });
+    }
+  );
+
+  it("keeps a receipt's Undo on its way, then why core refused it, while the person looks at another card", async () => {
+    const gate = Promise.withResolvers<null>();
+    const note = appMessage("note-1", "Invoices overdue");
+    const other = appMessage("note-2", "Contract expires");
+    const { asked } = await openHome({
+      items: [note, other],
+      beforeReopen: gate.promise,
+      refuse: "reopen",
+    });
+    await pickRow(note.id);
+    await press(buttonIn(card(note.id), "Mark done"));
+    await vi.waitFor(() => {
+      expect(buttonIn(card(note.id), "Undo")).toBeDefined();
+    });
+    await press(buttonIn(card(note.id), "Undo"));
+    await pickRow(other.id);
+    await pickRow(note.id);
+    const underWay = off(buttonIn(card(note.id), "Undo"));
+    await press(buttonIn(card(note.id), "Undo"));
+    const tries = asked.reopen.length;
+    await pickRow(other.id);
+    await release(gate);
+    await vi.waitFor(() => {
+      expect(buttonIn(document.body, "Open it")).toBeDefined();
+    });
+    const meanwhile = stagedId();
+    await pickRow(note.id);
+
+    expect({
+      underWay,
+      tries,
+      meanwhile,
+      line: headingOf(note.id),
+      says: card(note.id).querySelector('[role="alert"]')?.textContent,
+      undo: off(buttonIn(card(note.id), "Undo")),
+    }).toStrictEqual({
+      underWay: true,
+      tries: 1,
+      meanwhile: other.id,
+      line: "Marked done · Invoices overdue",
+      says: "That isn't an item of what waits.",
+      undo: false,
+    });
+  });
+
+  it.each([
+    { named: "a later draft", index: 2, top: 900 },
+    { named: "the bundle's first draft", index: 0, top: 100 },
+  ])("scrolls to $named when the address names it", async ({ index, top }) => {
+    // Where things stand on a page that isn't laid out here: the stage at
+    // 100, its third draft far down it, in a body that scrolls.
+    const drafts = readyDrafts(3);
+    const named = drafts[index];
+    document.body.style.overflowY = "auto";
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function place(this: Element) {
+        const row = this.closest<HTMLElement>("[data-home-draft]");
+        const holdsCard = this.querySelector("[data-home-item]") !== null;
+        let y = holdsCard && this !== document.body ? 100 : 0;
+        if (row?.dataset.homeDraft === drafts[2]?.id) {
+          y = 900;
+        }
+        return new DOMRect(0, y, 100, 50);
+      }
+    );
+    const scrolled = vi.spyOn(document.body, "scrollBy");
+    await openHome({ items: drafts, item: named?.id ?? "" });
+    await vi.waitFor(() => {
+      expect(scrolled).toHaveBeenCalledWith(expect.objectContaining({ top }));
+    });
+
+    expect({
+      times: scrolled.mock.calls.length,
+      open: toggleOf(named?.id ?? "")?.getAttribute("aria-expanded"),
+    }).toStrictEqual({ times: 1, open: "true" });
   });
 
   it("asks about a card in the chat's empty box, its title quoted whole", async () => {

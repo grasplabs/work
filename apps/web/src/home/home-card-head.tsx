@@ -54,7 +54,7 @@ export const CardHead = ({ item }: { item: HomeItem }) => {
         </Text>
       </div>
       {came === null ? null : (
-        <Text as="span" color="muted" size="xs" style={cardStyles.came}>
+        <Text as="span" color="muted" size="xs">
           {mailTime(came, now)}
         </Text>
       )}

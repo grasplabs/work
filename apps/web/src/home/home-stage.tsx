@@ -4,7 +4,7 @@ import type { ComponentProps, RefObject } from "react";
 
 import { HomeCard } from "./home-card.tsx";
 import type { DepartStage } from "./home-departed.ts";
-import { DraftBundle } from "./home-draft-bundle.tsx";
+import { DraftBundle, draftToggle } from "./home-draft-bundle.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { isMail } from "./home-mail-stack.ts";
 import type { useMailStack } from "./home-mail-stack.ts";
@@ -14,8 +14,9 @@ import { useSettledScroll } from "./use-settled-scroll.ts";
 
 // The one thing Home shows beside its list: the card of the lit row, or the
 // drafts ready to send as one bundle. A card looked at before keeps what was
-// typed or opened in it, out of sight, for as long as it waits; what was
-// written on a mail is kept beside its card (home-mail-kept.ts).
+// typed or opened in it, out of sight, for as long as it is on Home: once it
+// left, where its Undo stands and why core refused that. What was written on
+// a mail is kept beside its card (home-mail-kept.ts).
 
 /** Where the person was led: a new object each time, so the same card comes into view again. */
 export interface Arrival {
@@ -53,7 +54,7 @@ export const HomeStage = ({
   boxRef,
   mail: { stage, grouped, bundle, toggle },
   arrived,
-  waiting,
+  cards,
   stages,
   cardOf,
   regroupFocus,
@@ -64,8 +65,8 @@ export const HomeStage = ({
   boxRef: RefObject<HTMLDivElement | null>;
   mail: ReturnType<typeof useMailStack>;
   arrived: Arrival | undefined;
-  /** The cards that wait. */
-  waiting: readonly HomeItem[];
+  /** Home's cards, those that left this visit too. */
+  cards: readonly HomeItem[];
   stages: ReadonlyMap<string, DepartStage>;
   /** What every card is given. */
   cardOf: (item: HomeItem) => Omit<CardProps, "onHold" | "onNext" | "stage">;
@@ -80,13 +81,23 @@ export const HomeStage = ({
   }
   // Under the list, as on a phone, the card led to comes up from below the
   // fold. Beside it, its top is in sight unless the last one was scrolled.
-  useSettledScroll(arrived, boxRef, () => boxRef.current, "start");
+  // An address may name one draft of the bundle, which the bundle's own row
+  // never does: that one comes up, however many stand over it.
+  useSettledScroll(
+    arrived,
+    boxRef,
+    () =>
+      (grouped && arrived !== undefined && arrived.id !== bundle?.id
+        ? draftToggle(boxRef.current, arrived.id)
+        : null) ?? boxRef.current,
+    "start"
+  );
   if (stage === undefined) {
     return null;
   }
-  const cards = [
+  const mounted = [
     ...(grouped ? [] : [stage]),
-    ...waiting.filter(
+    ...cards.filter(
       (item) => item.id !== stage.id && visited.includes(item.id)
     ),
   ];
@@ -113,7 +124,7 @@ export const HomeStage = ({
           ))}
         </DraftBundle>
       ) : null}
-      {cards.map((item) => (
+      {mounted.map((item) => (
         <Activity
           key={item.id}
           mode={item.id === stage.id ? "visible" : "hidden"}

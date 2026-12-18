@@ -26,6 +26,7 @@ import { HomeCorner } from "./home-corner.tsx";
 import { useDeparted } from "./home-departed.ts";
 import { HomeDoneShutter } from "./home-done-shutter.tsx";
 import type { ShutterMode } from "./home-done-shutter.tsx";
+import { draftToggle } from "./home-draft-bundle.tsx";
 import { FilteredDialog } from "./home-filtered.tsx";
 import { HomeGreeting } from "./home-greeting.tsx";
 import { countOpenHomeItems } from "./home-items.ts";
@@ -148,11 +149,8 @@ const nextFocus = (
   shown: string | undefined,
   landing: Landing | undefined
 ) =>
-  (landing?.id === undefined
-    ? null
-    : stage?.querySelector<HTMLElement>(
-        `[data-home-draft="${CSS.escape(landing.id)}"] button[aria-expanded]`
-      )) ?? headOf(stage, shown);
+  (landing?.id === undefined ? null : draftToggle(stage, landing.id)) ??
+  headOf(stage, shown);
 
 /** Whether the list shows all its rows: once the lit row is among those folded, it does. */
 const useShowsAll = (lit: string | undefined, folded: boolean) => {
@@ -322,7 +320,17 @@ export const HomePage = ({
       toast.dismiss(toastId);
     }
   };
+  // What is shown now, for an act whose answer comes after the person went on.
+  const shownNow = useRef(mail.current);
+  useLayoutEffect(() => {
+    shownNow.current = mail.current;
+  });
+  /**
+   * `shown`: what was shown as the person acted. Only while that, or the
+   * item itself, still is does Home lead on from there.
+   */
   const left = async (
+    shown: string | undefined,
     item: HomeItem,
     outcome: CardOutcome | undefined,
     words: string,
@@ -332,13 +340,16 @@ export const HomePage = ({
     const wasLeft = outcomes.has(item.id);
     const back = outcome === undefined && wasLeft;
     const from = action?.focusFrom;
-    if (outcome !== undefined && from && ownsFocus(from)) {
+    const stays = () =>
+      shownNow.current === shown || shownNow.current === item.id;
+    const follow = stays();
+    if (outcome !== undefined && follow && from && ownsFocus(from)) {
       advanceFocus.current = from;
     }
     if (isMail(item)) {
       // A mail's own receipt brings it back, where it was.
       if (outcome !== undefined && !wasLeft) {
-        mail.leave(item.id);
+        mail.leave(item.id, follow);
       }
     } else {
       tellDone(
@@ -351,7 +362,8 @@ export const HomePage = ({
       bundled: action?.bundled ?? false,
       quiet,
     });
-    if (back) {
+    // Read again: the person may have gone on while Home was read.
+    if (back && stays()) {
       if (from) {
         if (!ownsFocus(from)) {
           return;
@@ -378,6 +390,7 @@ export const HomePage = ({
       const words = t`Sent your reply: ${title}`;
       const at = new Date().toISOString();
       void left(
+        mail.current,
         item,
         { kind: "settled", result: "sent", said: words, at, to },
         words
@@ -405,6 +418,7 @@ export const HomePage = ({
     mail.replyOf(item).onSend();
     sends.hold(reply);
     void left(
+      mail.current,
       item,
       { kind: "sending", to },
       t`Sending your reply: ${title}`,
@@ -415,7 +429,14 @@ export const HomePage = ({
   const takeBack = (item: HomeItem, action: MailAction) => {
     if (sends.takeBack(item.id)) {
       const { title } = item;
-      void left(item, undefined, t`Back on Home: ${title}`, action, true);
+      void left(
+        mail.current,
+        item,
+        undefined,
+        t`Back on Home: ${title}`,
+        action,
+        true
+      );
     }
   };
   const muteFull =
@@ -426,7 +447,16 @@ export const HomePage = ({
     directory: read.directory,
     item,
     muteFull,
-    onOutcome: onLeft,
+    // A card answers through what it was given as it was pressed, so this
+    // is what was shown then.
+    onOutcome: async (
+      of: HomeItem,
+      outcome: CardOutcome | undefined,
+      words: string,
+      action?: MailAction
+    ) => {
+      await onLeft(mail.current, of, outcome, words, action);
+    },
     onRefused,
     outcome: outcomes.get(item.id),
     ...(isMail(item)
@@ -534,13 +564,13 @@ export const HomePage = ({
                 arrived={arrived}
                 boxRef={stageBox}
                 cardOf={cardOf}
+                cards={cards}
                 mail={mail}
                 onHold={onHold}
                 onNext={onNext}
                 onRest={setRests}
                 regroupFocus={regroupFocus}
                 stages={stages}
-                waiting={cards.filter(({ id }) => !outcomes.has(id))}
               />
               {shutter === null ? null : (
                 <HomeDoneShutter
