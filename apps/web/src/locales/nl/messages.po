@@ -30136,6 +30136,10 @@ msgstr "Je agenda kon niet worden nagekeken op de tijden in je antwoord. Probeer
 msgid "Your change didn't go through"
 msgstr "Je wijziging is niet doorgevoerd"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Your change to the run started {started} didn’t go through. {reason}"
+msgstr "Je wijziging aan de uitvoering die op {started} is gestart, is niet doorgevoerd. {reason}"
+
 #: src/pages/page-frame.tsx
 msgid "Your changes are coming…"
 msgstr "Je wijzigingen komen eraan…"

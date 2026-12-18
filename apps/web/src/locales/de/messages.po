@@ -30136,6 +30136,10 @@ msgstr "Ihr Kalender konnte nicht auf die Zeiten in Ihrer Antwort geprüft werde
 msgid "Your change didn't go through"
 msgstr "Deine Änderung wurde nicht übernommen"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Your change to the run started {started} didn’t go through. {reason}"
+msgstr "Deine Änderung an der Ausführung, die am {started} gestartet wurde, wurde nicht übernommen. {reason}"
+
 #: src/pages/page-frame.tsx
 msgid "Your changes are coming…"
 msgstr "Ihre Änderungen kommen…"

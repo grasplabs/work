@@ -30136,6 +30136,10 @@ msgstr "No se pudieron comprobar en tu calendario las horas de tu respuesta. Int
 msgid "Your change didn't go through"
 msgstr "Tu cambio no se aplicó"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Your change to the run started {started} didn’t go through. {reason}"
+msgstr "Tu cambio en la ejecución iniciada el {started} no se aplicó. {reason}"
+
 #: src/pages/page-frame.tsx
 msgid "Your changes are coming…"
 msgstr "Tus cambios están llegando…"

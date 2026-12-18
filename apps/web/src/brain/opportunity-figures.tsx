@@ -196,10 +196,12 @@ const VersionFigures = ({
 /** Where to improve the workflow, and tracking the version published since apart. */
 const Improve = ({
   outcome,
+  current,
   proposal,
   changed,
 }: {
   outcome: WorkflowOutcome;
+  current: boolean;
   proposal: WorkflowProposal;
   changed: () => void;
 }) => {
@@ -255,7 +257,7 @@ const Improve = ({
               size="sm"
               style={styles.action}
               type="button"
-              disabled={busy}
+              disabled={busy || !current}
               onClick={() => {
                 void track(trackable.version);
               }}
@@ -270,12 +272,21 @@ const Improve = ({
   );
 };
 
+/**
+ * The linked workflow's figures, and the changes made to them. `current`
+ * is false while `outcome` is read again after `changes`, the count of
+ * changes made here, which the run assessments read their page again by.
+ */
 const Measured = ({
   outcome,
+  current,
+  changes,
   proposal,
   changed,
 }: {
   outcome: WorkflowOutcome;
+  current: boolean;
+  changes: number;
   proposal: WorkflowProposal;
   changed: () => void;
 }) => {
@@ -298,8 +309,19 @@ const Measured = ({
           figures={outcome.improved}
         />
       )}
-      <Improve outcome={outcome} proposal={proposal} changed={changed} />
-      <RunAssessments outcome={outcome} proposal={proposal} changed={changed} />
+      <Improve
+        outcome={outcome}
+        current={current}
+        proposal={proposal}
+        changed={changed}
+      />
+      <RunAssessments
+        outcome={outcome}
+        current={current}
+        changes={changes}
+        proposal={proposal}
+        changed={changed}
+      />
     </>
   );
 };
@@ -307,11 +329,13 @@ const Measured = ({
 const LinkWorkflow = ({
   proposal,
   evidence,
-  refresh,
+  current,
+  changed,
 }: {
   proposal: WorkflowProposal;
   evidence: string;
-  refresh: () => void;
+  current: boolean;
+  changed: () => void;
 }) => {
   const { t } = useLingui();
   const [selected, setSelected] = useState<string | null>(null);
@@ -359,7 +383,7 @@ const LinkWorkflow = ({
       return true;
     });
     if (linked === true) {
-      refresh();
+      changed();
     }
   };
   return (
@@ -372,7 +396,7 @@ const LinkWorkflow = ({
       </Text>
       <Select
         items={options}
-        disabled={busy}
+        disabled={busy || !current}
         value={selected}
         onValueChange={setSelected}
       >
@@ -386,7 +410,7 @@ const LinkWorkflow = ({
         style={styles.action}
         variant="outline"
         type="button"
-        disabled={busy || chosen === undefined}
+        disabled={busy || !current || chosen === undefined}
         onClick={() => {
           void link();
         }}
@@ -398,7 +422,13 @@ const LinkWorkflow = ({
   );
 };
 
-/** Read counts only for the open proposal, never for the whole list. */
+/**
+ * Read counts only for the open proposal, never for the whole list. Each
+ * change made here (`changes`) reads the outcome again under a key of its
+ * own, the one before held only for the same evidence and shut until the
+ * read lands (`current`), as the run assessments read their page again: no
+ * control opens on one read while the other is still under way.
+ */
 const WorkflowFigures = ({
   opportunity,
   proposal,
@@ -407,13 +437,24 @@ const WorkflowFigures = ({
   proposal: WorkflowProposal;
 }) => {
   const { t } = useLingui();
-  const { loaded, again } = useHeldCoreRead(
-    opportunity.evidence,
-    async (session) => await session.opportunities.workflowOutcome(proposal)
+  const [changes, setChanges] = useState(0);
+  const changed = () => {
+    setChanges((before) => before + 1);
+  };
+  const { loaded, current, again } = useHeldCoreRead(
+    `${opportunity.evidence}\n${String(changes)}`,
+    async (session) => await session.opportunities.workflowOutcome(proposal),
+    opportunity.evidence
   );
   if (loaded?.state === "ready" && loaded.data !== null) {
     return (
-      <Measured outcome={loaded.data} proposal={proposal} changed={again} />
+      <Measured
+        outcome={loaded.data}
+        current={current}
+        changes={changes}
+        proposal={proposal}
+        changed={changed}
+      />
     );
   }
   return (
@@ -426,7 +467,8 @@ const WorkflowFigures = ({
               <LinkWorkflow
                 proposal={proposal}
                 evidence={opportunity.evidence}
-                refresh={again}
+                current={current}
+                changed={changed}
               />
             ) : (
               <PartNotLoaded page={loaded} onRetry={again} />

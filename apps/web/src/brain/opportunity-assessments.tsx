@@ -75,7 +75,7 @@ const judgmentOf = (
  * Keyed by the revision it opened on: a read that brings another admin's
  * change opens it afresh, so a draft never goes out with a newer token.
  * The list makes the change (`change`) and is `busy` while it runs or
- * reads another page.
+ * anything it shows is read again.
  */
 const AssessForm = ({
   proposal,
@@ -86,7 +86,10 @@ const AssessForm = ({
   proposal: WorkflowProposal;
   run: AssessableRun;
   busy: boolean;
-  change: (send: (session: Session) => Promise<void>) => Promise<void>;
+  change: (
+    run: AssessableRun,
+    send: (session: Session) => Promise<void>
+  ) => Promise<void>;
 }) => {
   const { t } = useLingui();
   const { assessment } = run;
@@ -100,7 +103,7 @@ const AssessForm = ({
     if (judgment === null || half) {
       return;
     }
-    await change(async (session) => {
+    await change(run, async (session) => {
       await session.opportunities.assessRun({
         ...proposal,
         runId: run.id,
@@ -114,7 +117,7 @@ const AssessForm = ({
     if (assessment === null) {
       return;
     }
-    await change(async (session) => {
+    await change(run, async (session) => {
       await session.opportunities.withdrawAssessment({
         ...proposal,
         runId: run.id,
@@ -256,18 +259,27 @@ const Reported = ({ run }: { run: AssessableRun }) => {
 /**
  * Every finished run of the versions tracked, failures included, to
  * assess one by one, a page at a time. The page shown is read again after
- * each change, so every revision shown is the one stored. While a change
- * runs or another page is read, nothing can be changed and no other form
+ * each change of the opportunity's (`changes`, counted by the figures
+ * beside it, which read `outcome` again too), so every revision shown is
+ * the one stored. While a change runs, or the page or `outcome` is read
+ * again (`current` false), nothing can be changed and no other form
  * opens: a change's outcome closes or explains the form it came from,
- * never a draft opened meanwhile. Turning the page closes the form, so
+ * never a draft opened meanwhile, and no draft is begun that a failed
+ * read of `outcome` would take away. Turning the page closes the form, so
  * coming back never shows a draft or refusal of a page since read again.
+ * A refusal stays shown once, by its run, or above the page once the
+ * read after it moved the run to another.
  */
 export const RunAssessments = ({
   outcome,
+  current: outcomeCurrent,
+  changes,
   proposal,
   changed,
 }: {
   outcome: WorkflowOutcome;
+  current: boolean;
+  changes: number;
   proposal: WorkflowProposal;
   changed: () => void;
 }) => {
@@ -277,10 +289,9 @@ export const RunAssessments = ({
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const after = cursors.at(-1) ?? null;
   const [open, setOpen] = useState<string | null>(null);
-  // Counts the changes answered: each reads the page again under a key of
-  // its own, so the page stays shut (`current` false) until that read lands
-  // rather than unlocking on the read before the change.
-  const [changes, setChanges] = useState(0);
+  // Each change reads the page again under a key of its own, so the page
+  // stays shut (`current` false) until that read lands rather than
+  // unlocking on the read before the change.
   const scope = `${proposal.routine}\n${proposal.drawingSource}`;
   const { loaded, current, again } = useHeldCoreRead(
     `${scope}\n${after ?? ""}\n${String(changes)}`,
@@ -295,33 +306,40 @@ export const RunAssessments = ({
         : [[each.version, each.label ?? formatNumber(each.version)]]
     )
   );
-  const [refusal, setRefusal] = useState<string>();
+  const [refusal, setRefusal] = useState<{
+    run: AssessableRun;
+    reason: string;
+  }>();
   const { busy, run: act } = useCoreAction();
-  const locked = busy || !current;
+  const locked = busy || !current || !outcomeCurrent;
+  // Said above the page once the read after a refusal moved its run off it.
+  const started =
+    refusal === undefined ? "" : formatDateTime(refusal.run.startedAt);
+  const reason = refusal?.reason ?? "";
+  const refusedElsewhere = t`Your change to the run started ${started} didn’t go through. ${reason}`;
   const turn = (to: (before: (string | null)[]) => (string | null)[]) => {
     setOpen(null);
     setRefusal(undefined);
     setCursors(to);
   };
-  const answered = () => {
-    setChanges((before) => before + 1);
-    changed();
-  };
-  const change = async (send: (session: Session) => Promise<void>) => {
+  const change = async (
+    run: AssessableRun,
+    send: (session: Session) => Promise<void>
+  ) => {
     const done = await act(
       async (session) => {
         await send(session);
         return true;
       },
-      (reason) => {
-        setRefusal(reason);
-        answered();
+      (why) => {
+        setRefusal({ run, reason: why });
+        changed();
       }
     );
     if (done === true) {
       setRefusal(undefined);
       setOpen(null);
-      answered();
+      changed();
     }
   };
   return (
@@ -340,6 +358,10 @@ export const RunAssessments = ({
         )}
         {loaded?.state === "ready" ? (
           <>
+            {refusal === undefined ||
+            loaded.data.runs.some(({ id }) => id === refusal.run.id) ? null : (
+              <ErrorText>{refusedElsewhere}</ErrorText>
+            )}
             {loaded.data.runs.length === 0 ? (
               <Text size="sm">
                 <Trans>No finished runs to assess yet.</Trans>
@@ -399,7 +421,9 @@ export const RunAssessments = ({
                       change={change}
                     />
                   ) : null}
-                  {open === run.id ? <ErrorText>{refusal}</ErrorText> : null}
+                  {refusal?.run.id === run.id ? (
+                    <ErrorText>{refusal.reason}</ErrorText>
+                  ) : null}
                 </div>
               );
             })}

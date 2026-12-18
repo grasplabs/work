@@ -30136,6 +30136,10 @@ msgstr "Les horaires de votre réponse n’ont pas pu être vérifiés dans votr
 msgid "Your change didn't go through"
 msgstr "Votre modification n’a pas été appliquée"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Your change to the run started {started} didn’t go through. {reason}"
+msgstr "Votre modification de l’exécution démarrée le {started} n’a pas abouti. {reason}"
+
 #: src/pages/page-frame.tsx
 msgid "Your changes are coming…"
 msgstr "Vos modifications arrivent…"

@@ -204,9 +204,12 @@ const shown = async (
   let measured: WorkflowOutcome | null = null;
   let finished: AssessableRun[] = [];
   let tokens = 0;
-  // What core's answers to assessments and to pages of runs wait on.
+  // What core's answers to assessments, to pages of runs and to the
+  // outcome wait on, and whether its outcome reads fail.
   const answers = gate();
   const pages = gate();
+  const outcomes = gate();
+  let outcomeFails = false;
   /** Refuses a change made over a revision core no longer holds, as core does. */
   const holds = (runId: string, revision: string | null) => {
     const now = finished.find(({ id }) => id === runId)?.assessment;
@@ -217,7 +220,10 @@ const shown = async (
   const opportunities = {
     workflowOutcome: async ({ routine }: WorkflowProposal) => {
       calls.push(`outcome ${routine}`);
-      await Promise.resolve();
+      await outcomes.passed();
+      if (outcomeFails) {
+        throw new Error("The outcome couldn't be read.");
+      }
       return measured;
     },
     assessableRuns: async ({ after }: AssessableRunsPage) => {
@@ -464,6 +470,12 @@ const shown = async (
     holdAnswers: answers.hold,
     /** Holds core's next pages of runs until the returned release. */
     holdPages: pages.hold,
+    /** Holds core's next outcome reads until the returned release. */
+    holdOutcomes: outcomes.hold,
+    /** Whether core's outcome reads fail from now on. */
+    failOutcomes: (fails: boolean) => {
+      outcomeFails = fails;
+    },
     /** What core reads of the linked workflow and its finished runs from now on. */
     measure: (outcome: WorkflowOutcome, runs: AssessableRun[] = []) => {
       measured = outcome;
@@ -1300,6 +1312,119 @@ describe("Opportunities", () => {
         ["rev-1", null],
         ["theirs-2", { manual: 20, actual: 15 }],
       ],
+    });
+  });
+
+  it("keeps every change shut until the outcome read after a change lands too, so a failed read takes no draft begun meanwhile", async () => {
+    const { measure, holdOutcomes, failOutcomes, changes } = await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+    ]);
+    measure(
+      linkedOutcome({ trackable: { version: 4, label: "26.12.4" } }),
+      threeRuns({ revision: "theirs-1", useful: true, minutes: null })
+    );
+    openRowNamed("Closing the month");
+    await settle();
+    press("Correct");
+    await settle();
+    const release = holdOutcomes();
+    press("Save assessment");
+    await settle();
+    // The page of runs read after the save has landed; the outcome hasn't.
+    const whileRead = {
+      pressable: ["Correct", "Assess", "Older", "Track version 26.12.4"].map(
+        (words) => button(words)?.disabled === false
+      ),
+      figures: figuresOf("Assessments").length > 0,
+    };
+    press("Correct");
+    press("Track version 26.12.4");
+    await settle();
+    failOutcomes(true);
+    release();
+    await settle();
+    const failed = {
+      form: runShown("run-1").form,
+      retry: button("Try again") !== undefined,
+      figures: figuresOf("Assessments").length > 0,
+    };
+    failOutcomes(false);
+    press("Try again");
+    await settle();
+    expect({
+      whileRead,
+      failed,
+      back: pressable(),
+      sent: changes.length,
+    }).toStrictEqual({
+      whileRead: { pressable: [false, false, false, false], figures: true },
+      failed: { form: false, retry: true, figures: false },
+      back: [true, true, false],
+      sent: 1,
+    });
+  });
+
+  it("says a refusal above the page once the read after it moved its run off the page, and forgets it on turning the page", async () => {
+    const { measure } = await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+    ]);
+    measure(linkedOutcome(), [
+      finishedRun("run-1"),
+      finishedRun("run-2", {
+        revision: "theirs-1",
+        useful: true,
+        minutes: null,
+      }),
+      finishedRun("run-3"),
+    ]);
+    openRowNamed("Closing the month");
+    await settle();
+    press("Correct");
+    await settle();
+    // Another admin corrects run 2 and a newer run finishes meanwhile.
+    measure(linkedOutcome(), [
+      finishedRun("run-0"),
+      finishedRun("run-1"),
+      finishedRun("run-2", {
+        revision: "theirs-2",
+        useful: true,
+        minutes: null,
+      }),
+      finishedRun("run-3"),
+    ]);
+    press("Save assessment");
+    await settle();
+    const refusedSays = () =>
+      (
+        sidePanel()?.textContent.match(/didn’t go through\. The workflow/gu) ??
+        []
+      ).length;
+    const refused = {
+      says: refusedSays(),
+      run2: runShown("run-2"),
+      shownRuns: [
+        ...(sidePanel()?.querySelectorAll('a[href*="/runs/"]') ?? []),
+      ].map((each) => each.getAttribute("href")),
+    };
+    press("Older");
+    await settle();
+    expect({
+      refused,
+      older: { says: refusedSays(), run2: runShown("run-2") },
+    }).toStrictEqual({
+      refused: {
+        says: 1,
+        run2: { form: false, refused: false },
+        shownRuns: [
+          "/workflows/month/runs/run-0",
+          "/workflows/month/runs/run-1",
+        ],
+      },
+      older: { says: 0, run2: { form: false, refused: false } },
     });
   });
 

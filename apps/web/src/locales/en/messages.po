@@ -30136,6 +30136,10 @@ msgstr "Your calendar couldn't be checked for the times in your reply. Try again
 msgid "Your change didn't go through"
 msgstr "Your change didn't go through"
 
+#: src/brain/opportunity-assessments.tsx
+msgid "Your change to the run started {started} didn’t go through. {reason}"
+msgstr "Your change to the run started {started} didn’t go through. {reason}"
+
 #: src/pages/page-frame.tsx
 msgid "Your changes are coming…"
 msgstr "Your changes are coming…"
