@@ -1195,7 +1195,7 @@ describe(
       }).toStrictEqual({ answered: true, out: false, keep: true });
     });
 
-    it("gives a reader of a status a team they aren't in contests alike, before and after that side is out of use: on every surface, in a budget the other side would overrun, and to their chat's model, both passes", async () => {
+    it("keeps a hidden team’s rival status out of recall, its budget and both chat searches before and after the rival expires", async () => {
       const readers = await outReaders();
       const names = ["status", "hidden status"];
       const [world, twin] = [
@@ -1224,29 +1224,35 @@ describe(
       });
       const chats = await personalChatsOf(
         readers.reader,
-        ...Array.from({ length: 8 }, () => says("Noted."))
+        ...Array.from({ length: 12 }, () => says("Noted."))
       );
-      /**
-       * What the reader's chat model gets in a new chat asking of `each`:
-       * its customer's word alone, then a follow-up whose own words find
-       * nothing, so the analysis's, that word again, are searched in a
-       * second pass. Every request of the chat and of its analysis.
-       */
+      // Ask directly and then in a fresh chat. The greeting recalls
+      // nothing, so replay cannot supply the follow-up's status.
       const chatOf = async (each: OutWorld) => {
-        const { ask } = await chats.newChat();
+        const direct = await chats.newChat();
+        const followUp = await chats.newChat();
         const [requests, analyses] = [
           chats.provider.requests.length,
           chats.provider.analyses.length,
         ];
-        await ask(each.depot);
+        await direct.ask(each.depot);
+        const greeting = chats.provider.requests.length;
+        await followUp.ask("Hello!");
+        const question = chats.provider.requests.length;
         chats.provider.analysisReplies.push({
           text: JSON.stringify({ query: each.depot }),
           inputTokens: 40,
           outputTokens: 10,
         });
-        await ask("And what is it at now?");
+        await followUp.ask("And what is it at now?");
         return {
-          "the chat's model": sentIn(chats.provider.requests.slice(requests)),
+          "the chat's model": sentIn(
+            chats.provider.requests.slice(requests, greeting)
+          ),
+          greeting: sentIn(chats.provider.requests.slice(greeting, question)),
+          "the follow-up's model": sentIn(
+            chats.provider.requests.slice(question)
+          ),
           "the chat's analysis": sentIn(
             chats.provider.analyses.slice(analyses)
           ),
@@ -1317,6 +1323,7 @@ describe(
         "recall in their own chat within a small budget",
         ...memorySurfaces,
         "the chat's model",
+        "the follow-up's model",
       ];
 
       expect({ before, after }).toStrictEqual({
