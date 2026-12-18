@@ -4625,9 +4625,11 @@ const choiceHeldAt = async (suffix: string, forgetting: boolean) => {
 // choice is made again from the key they forgot first; a copy only the
 // Brain records retired is taken for one they forgot, which then wedges
 // the choice made again from the key they did forget; a retired copy
-// they never forgot authorizes going on with an earlier choice; a choice
-// can't be taken back until something is read under it; the forget is
-// answered but never audited, or audited twice.
+// they never forgot authorizes going on with an earlier choice, also one
+// made from that copy before the person forgot it, which then adopts their
+// later forget as its consent; a choice can't be taken back until
+// something is read under it; the forget is answered but never audited,
+// or audited twice, or answered after a disconnect though it never was.
 describe("forgetting a copy a choice retired or opened", setUpTime, () => {
   it.each([
     ["as it erases the copy it retired", ""],
@@ -4832,7 +4834,7 @@ describe("forgetting a copy a choice retired or opened", setUpTime, () => {
     ["forgotten", "before the choice", "left", "brain.forget_missing", false],
     ["forgotten", "its retirement", "left", "ok", true],
   ] as const)(
-    "%s from a copy a choice retired, once core's database is restored alone to %s and the person %s it, opens nothing past their forget and audits it once",
+    "%s from a copy a choice retired, once core's database is restored alone to %s and the person %s it, opens nothing past their forget, audits it once, and takes a choice from that copy only once they forgot it",
     async (act, restoredTo, then, firstAnswer, theirs) => {
       const { person, connectionId, key, read, text, beforeChoice } =
         await itemOf();
@@ -4875,7 +4877,7 @@ describe("forgetting a copy a choice retired or opened", setUpTime, () => {
         cut: false,
         first: firstAnswer,
         stale: "ok",
-        chosen: "ok",
+        chosen: theirs ? "ok" : "brain.forget_missing",
         record: { generation: 2, forgotten: 0, erasing: 0, revision: 1 },
         kept: theirs ? text(3) : text(2),
         forgets: theirs
@@ -5046,6 +5048,244 @@ describe("forgetting a copy a choice retired or opened", setUpTime, () => {
       kept: text(2),
       forgets: [sourceOf(key).id, `${sourceOf(key).id}/1`],
       choices: [1, 2],
+    });
+  });
+
+  it.each([
+    ["forgets it while the choice waits", "brain.forget_missing"],
+    ["forgot it before core's database lost the forget", "ok"],
+  ] as const)(
+    "goes on with a choice made from a copy a choice retired only from a forget made before it: when the person %s",
+    async (when, answer) => {
+      const { person, connectionId, key, read, text } = await itemOf();
+      const copy = sourceOf(`${key}/1`);
+      // The choice made again, cut off once it retired the generation the
+      // lost one opened: that copy's retirement is pending.
+      const cut = await outcome(
+        allowCapture(
+          ownEraseFailingOf(person.userId, "/2/chosen"),
+          person.userId,
+          sourceOf(key)
+        )
+      );
+      let answered = "";
+      if (answer === "ok") {
+        const retirement = await rowCopyOf(key);
+        await forget(person, copy);
+        await restoredRowOf(key, retirement);
+        answered = await allow(person, copy);
+      } else {
+        // The choice from the retired copy, held as it asks the Brain
+        // whether its person forgot that copy, while they do.
+        const asked = Promise.withResolvers<true>();
+        const resumed = Promise.withResolvers<true>();
+        const asking = ownStoreWith(
+          person.userId,
+          "keyState",
+          async (real, args) => {
+            if (String(args[0]).endsWith(`${key}/1/forgotten`)) {
+              asked.resolve(true);
+              await resumed.promise;
+            }
+            return await real(...args);
+          }
+        );
+        const choice = outcome(allowCapture(asking, person.userId, copy));
+        try {
+          await asked.promise;
+          await forget(person, copy);
+        } finally {
+          resumed.resolve(true);
+        }
+        answered = await choice;
+      }
+      await read(2);
+      const after = {
+        record: await recordOf(key),
+        kept: await firstOf(person, `${key}/2`, [text(2)]),
+      };
+      const again = await allow(person, copy);
+      await read(3);
+
+      expect({
+        cut: cut === "ok",
+        answered,
+        after,
+        again,
+        record: await recordOf(key),
+        kept: await firstOf(person, `${key}/2`, [text(2), text(3)]),
+        forgets: await forgetsOf(connectionId),
+        choices: await choicesOf(connectionId),
+      }).toStrictEqual({
+        cut: false,
+        answered: answer,
+        after:
+          answer === "ok"
+            ? {
+                record: {
+                  generation: 2,
+                  forgotten: 0,
+                  erasing: 0,
+                  revision: 1,
+                },
+                kept: text(2),
+              }
+            : {
+                record: {
+                  generation: 1,
+                  forgotten: 1,
+                  erasing: 0,
+                  revision: 0,
+                },
+                kept: null,
+              },
+        again: "ok",
+        record: { generation: 2, forgotten: 0, erasing: 0, revision: 1 },
+        kept: answer === "ok" ? text(2) : text(3),
+        forgets: [sourceOf(key).id, `${sourceOf(key).id}/1`],
+        choices: [1, 2],
+      });
+    }
+  );
+
+  it.each(["left", "forgotten"] as const)(
+    "after a disconnect, answers a forget of a copy a choice retired as before only once its person forgot it, recording nothing more: %s before",
+    async (before) => {
+      const { person, connectionId, key } = await itemOf();
+      const copy = sourceOf(`${key}/1`);
+      const cut = await outcome(
+        allowCapture(
+          ownEraseFailingOf(person.userId, "/2/chosen"),
+          person.userId,
+          sourceOf(key)
+        )
+      );
+      if (before === "forgotten") {
+        await forget(person, copy);
+      }
+      await person.api.connections.disconnect(connectionId);
+      await erasedSoon(person.userId, [key, `${key}/1`]);
+      await drainAuditOutboxes(env);
+      const held = await rowCopyOf(key);
+      const answered = [await forget(person, copy), await forget(person, copy)];
+      const after = await rowCopyOf(key);
+
+      expect({
+        cut: cut === "ok",
+        answered,
+        row: after.row,
+        retiredFrom: held.row?.retired_from,
+        forgets: await forgetsOf(connectionId),
+      }).toStrictEqual({
+        cut: false,
+        answered:
+          before === "forgotten"
+            ? ["ok", "ok"]
+            : ["brain.forget_missing", "brain.forget_missing"],
+        row: held.row,
+        retiredFrom: before === "forgotten" ? null : 0,
+        forgets:
+          before === "forgotten"
+            ? [sourceOf(key).id, `${sourceOf(key).id}/1`]
+            : [sourceOf(key).id],
+      });
+    }
+  );
+
+  it("refuses a forget of a copy a choice retired whose record lands only once that choice went on past it", async () => {
+    const { person, connectionId, key, read, text } = await itemOf();
+    const cut = await outcome(
+      allowCapture(
+        ownEraseFailingOf(person.userId, "/2/chosen"),
+        person.userId,
+        sourceOf(key)
+      )
+    );
+    // The forget read core's row with the copy's retirement pending, and
+    // writes its record only once the choice made again opened the next.
+    const forgetting = firstBatchHeld();
+    const forgotten = outcome(
+      forgetCapture(forgetting.env, person.userId, sourceOf(`${key}/1`))
+    );
+    let finished = "";
+    try {
+      await forgetting.reached;
+      finished = await allow(person, sourceOf(key));
+    } finally {
+      forgetting.release();
+    }
+    const answered = await forgotten;
+    await read(2);
+
+    expect({
+      cut: cut === "ok",
+      finished,
+      answered,
+      record: await recordOf(key),
+      kept: await firstOf(person, `${key}/2`, [text(2)]),
+      forgets: await forgetsOf(connectionId),
+      choices: await choicesOf(connectionId),
+    }).toStrictEqual({
+      cut: false,
+      finished: "ok",
+      answered: "brain.forget_missing",
+      record: { generation: 2, forgotten: 0, erasing: 0, revision: 1 },
+      kept: text(2),
+      forgets: [sourceOf(key).id],
+      choices: [1, 2],
+    });
+  });
+
+  it("refuses to forget or choose from a copy a choice only retired, pending or let go past, and answers a copy its person forgot as a repeat, writing nothing", async () => {
+    const { person, connectionId, key, beforeChoice } = await itemOf(false);
+    await person.api.brainSources.allowCapture(sourceOf(key));
+    await restoredRowOf(key, beforeChoice);
+    // Made again, cut off once it retired both generations the lost
+    // choices opened.
+    const cut = await outcome(
+      allowCapture(
+        ownEraseFailingOf(person.userId, "/3/chosen"),
+        person.userId,
+        sourceOf(key)
+      )
+    );
+    const both = async (suffix: string) => {
+      const copy = sourceOf(`${key}${suffix}`);
+      return [await forget(person, copy), await allow(person, copy)];
+    };
+    const pending = await both("/1");
+    const finished = await allow(person, sourceOf(key));
+    const passed = [...(await both("/1")), ...(await both("/2"))];
+    const forgotten = await forget(person, sourceOf(`${key}/3`));
+    const chosen = await allow(person, sourceOf(`${key}/3`));
+    const before = await rowCopyOf(key);
+    const repeats = [...(await both("")), ...(await both("/3"))];
+    const after = await rowCopyOf(key);
+
+    expect({
+      cut: cut === "ok",
+      pending,
+      finished,
+      passed,
+      forgotten,
+      chosen,
+      repeats,
+      row: after.row,
+      record: await recordOf(key),
+      forgets: await forgetsOf(connectionId),
+      choices: await choicesOf(connectionId),
+    }).toStrictEqual({
+      cut: false,
+      pending: ["brain.forget_missing", "brain.forget_missing"],
+      finished: "ok",
+      passed: Array.from({ length: 4 }, () => "brain.forget_missing"),
+      forgotten: "ok",
+      chosen: "ok",
+      repeats: ["ok", "ok", "ok", "ok"],
+      row: before.row,
+      record: { generation: 4, forgotten: 0, erasing: 0, revision: 2 },
+      forgets: [sourceOf(key).id, `${sourceOf(key).id}/3`],
+      choices: [1, 2, 3, 4],
     });
   });
 });

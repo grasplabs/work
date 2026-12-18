@@ -46,11 +46,13 @@ import { erasureBegan } from "./source-readers.ts";
 // - Forgetting is recorded first, then erased. The record is core's row
 //   of the item (`capture_generations`: its generation, forgotten, its
 //   erasure owed), with its audit event in the same batch, written only
-//   once their own store holds the key and only if the row is as it was
-//   read: so a forget is audited once, at the moment it was recorded,
-//   however often it is tried, and never for a key their store never held
-//   (a key nothing kept, or one a disconnect closed with its whole
-//   connection, which the store answers alike). Their store is asked
+//   for a key theirs to forget (`forgetCapture`: one their own store
+//   holds, the generation a choice opened before anything is read under
+//   it, or one a choice retired, as core's row says) and only if the row
+//   is as it was read: so a forget is audited once, at the moment it was
+//   recorded, however often it is tried, and never for a key nothing kept
+//   or opened, nor one a disconnect closed with its whole connection,
+//   which the store answers alike. Their store is asked
 //   before the row is read, so a key a forget beside this one erased
 //   meanwhile is read with that forget's record. From the record on,
 //   nothing more of the item is kept (capture-generations.ts
@@ -73,13 +75,13 @@ import { erasureBegan } from "./source-readers.ts";
 // - Keeping it again is the person's explicit choice (`allowCapture`),
 //   made only while the connection is still their own and connected, and
 //   only from a generation the record said they forgot as they chose (a
-//   forget recorded while the choice waited, on an erasure owed, takes a
-//   choice of its own): its erasure finished first, then the choice
-//   recorded in the Brain (capture-generations.ts `choiceKeyOf`), then the
-//   item's next generation (a key their store never closed,
-//   `captureKeyOf`) opened at the connection's next consent revision with
-//   a random token of its own, recorded for good (`capture_consents`), in
-//   one batch with its event. A read of the item is kept only if the
+//   forget recorded while the choice waited, on an erasure owed or on the
+//   Brain, takes a choice of its own): its erasure finished first, then
+//   the choice recorded in the Brain (capture-generations.ts
+//   `choiceKeyOf`), then the item's next generation (a key their store
+//   never closed, `captureKeyOf`) opened at the connection's next consent
+//   revision with a random token of its own, recorded for good
+//   (`capture_consents`), in one batch with its event. A read of the item is kept only if the
 //   choice that opened its generation came before its call was sent, and
 //   the revision its call saw still holds the token it saw
 //   (capture-generations.ts `captureIdAt`): a read under way as they
@@ -131,11 +133,15 @@ import { erasureBegan } from "./source-readers.ts";
 // under the new choice, nor beside what it keeps. A retirement records the
 // generation its choice was made from (`retired_from`), so that choice,
 // cut off before it opened the next, is finished when it is made again by
-// its own key, while a forget of any generation since ends it. A choice goes on only from
-// a write of its own or the same choice's beside it, and answers only once
-// a choice opened a generation, never from another's forget or retirement,
-// and is made only from the generation its person forgot last (or the one
-// a pending retirement was chosen from), never from one a choice retired.
+// its own key, while a forget of any generation since ends it. A choice
+// goes on only from a write of its own or the same choice's beside it, and
+// answers only once a choice opened a generation, never from another's
+// forget or retirement, and is made only from the generation its person
+// forgot last (or the one a pending retirement was chosen from) as core's
+// row said when it was made, never from one a choice retired: a forget
+// only the Brain holds counts where this choice records it again itself,
+// never where a call beside it recorded it first, as a forget made while
+// the choice waited does.
 //
 // A person's forget of a generation a choice retired, as core's row says,
 // is theirs and comes first: recorded with its event (also where its
@@ -153,6 +159,14 @@ import { erasureBegan } from "./source-readers.ts";
 // on. A generation a choice opened, as core's row says, is theirs to
 // forget at once, before anything is read under it: that takes the choice
 // back, audited once, and nothing more is kept until they choose again.
+// Core's row holds only its item's latest generation, so of one let go
+// past the Brain tells which it was: one a choice only retired (its
+// retirement recorded, no forget after) is no one's to forget or choose
+// from, refused as it was before it was passed (generation 0, which no
+// choice retires, is never asked); one its person forgot answers as a
+// repeat, writing and recording nothing: a forget's answer then says that
+// key is forgotten and erased, a choice's that a choice was made from it,
+// whatever is kept of the item under a later generation.
 //
 // Known, and accepted: a forget whose erasure reached neither of the
 // Brain's stores (both failed, or it was cut off before them) is known to
@@ -169,7 +183,11 @@ import { erasureBegan } from "./source-readers.ts";
 // Two choices at once of the same item may retire a generation between
 // them, as each takes the other's record in the Brain for a lost one:
 // both go on from that retirement, one opens the generation after, both
-// answer once it is open, and nothing is kept under the one retired.
+// answer once it is open, and nothing is kept under the one retired. Two
+// choices at once from a forget only the Brain holds (core's database lost
+// it): the one that records it again goes on, and the other takes that
+// record for a forget made as it waited and is refused, answering when
+// made again.
 
 /** What a person names: a source of the Sources page. */
 const sourceSchema = z.object({
@@ -389,12 +407,26 @@ const erased = async (
 };
 
 /**
+ * That core's row still owes the erasure `row` owed as it was read, as
+ * SQL: that generation's, as a retirement from the same origin or as its
+ * person's forget (`retired_from` none), never the other one's.
+ */
+const owes = (row: Row): SQL | undefined =>
+  and(
+    eq(captureGenerations.sourceId, row.sourceId),
+    eq(captureGenerations.generation, row.generation),
+    sql`${captureGenerations.retiredFrom} IS ${row.retiredFrom}`,
+    sql`${captureGenerations.erasing} = 1`
+  );
+
+/**
  * Finishes the erasure `row` owes: its generation's key erased in both of
  * the Brain's stores, a retired one's after its retirement is recorded
  * there (`retiredKeyOf`), a forgotten one's before its person's forget is
  * (`forgottenKeyOf`), then recorded done, only while the row still owes it
- * as it was read: never the erasure a forget of a retired generation came
- * to owe meanwhile. Throws, owing it still, when a store failed.
+ * as it was read (`owes`): never the erasure a forget of a retired
+ * generation came to owe meanwhile. Throws, owing it still, when a store
+ * failed.
  */
 const finished = async (env: Env, row: Row): Promise<void> => {
   const key = captureKeyOf(row.sourceId, row.generation);
@@ -412,14 +444,7 @@ const finished = async (env: Env, row: Row): Promise<void> => {
   await drizzle(env.DB)
     .update(captureGenerations)
     .set({ erasing: false })
-    .where(
-      and(
-        eq(captureGenerations.sourceId, row.sourceId),
-        eq(captureGenerations.generation, row.generation),
-        sql`${captureGenerations.retiredFrom} IS ${row.retiredFrom}`,
-        sql`${captureGenerations.erasing} = 1`
-      )
-    );
+    .where(owes(row));
 };
 
 /**
@@ -540,18 +565,53 @@ const retirementStands = async (
   )) !== "erased";
 
 /**
+ * Whether `generation` of `capture`'s item, one core's row let go past,
+ * was only retired by a choice, as the Brain records (`retirementStands`):
+ * never generation 0, which no choice retires.
+ */
+const retiredOnly = async (
+  env: Env,
+  capture: OwnCapture,
+  generation: number
+): Promise<boolean> =>
+  generation > 0 && (await retirementStands(env, capture, generation));
+
+/**
+ * Whether `row`, core's row of `capture`'s item, records its generation
+ * forgotten by its person: forgotten now, and not only retired by the
+ * choice pending on it (`retiredAs`); or let go past, unless the Brain
+ * records it only retired (`retiredOnly`, asked only then), as core's row
+ * keeps only its latest generation's.
+ */
+const forgottenBy = async (
+  env: Env,
+  capture: OwnCapture,
+  row: Row | undefined
+): Promise<boolean> => {
+  const { generation } = capture;
+  if (!recordsForgotten(row, generation)) {
+    return false;
+  }
+  return row.generation === generation
+    ? !retiredAs(row, generation)
+    : !(await retiredOnly(env, capture, generation));
+};
+
+/**
  * Core's row of `capture`'s item, recorded forgotten in its generation by
  * its person again where core's database lost it (a restore of it alone to
  * before the forget, or to an older row, or to the retirement the forget
  * ended), and settled: its erasure finished in both stores, so a forget
  * whose shared write failed before the restore is written there too. No
- * event: the forget was audited as it was made. Core's row is read only
- * once the Brain answered, so a forget it holds by then predates the
- * erasure the Brain showed: undefined when it already records it, as a
- * call beside this one may have, there and then. Throws
- * `brain.forget_missing` once they may no longer act or the connection
- * was disconnected. Only where the Brain proved the forget
- * (`recordedAgain`).
+ * event: the forget was audited as it was made. Only where the Brain proved
+ * the forget (`recordedAgain`), and only by this call's own write: core's
+ * row is read once the Brain answered, and a forget is written in core
+ * before the Brain, so a row still without it as this call writes is one
+ * core's database lost. Undefined where it wrote nothing: core's row
+ * records it already, or came to between its read and its write (a call
+ * beside this one, a forget made just now among them, which is never a
+ * choice's consent), or they may no longer act, or the connection was
+ * disconnected.
  */
 const recordAgain = async (
   env: Env,
@@ -563,16 +623,12 @@ const recordAgain = async (
   if (recordsForgotten(read, generation) && !retiredAs(read, generation)) {
     return undefined;
   }
-  await moved(db, capture, read, {
+  const { meta } = await moved(db, capture, read, {
     generation,
     forgotten: true,
     erasing: true,
   });
-  const now = await settledRowOf(env, db, first);
-  if (!recordsForgotten(now, generation)) {
-    throw missing();
-  }
-  return now;
+  return meta.changes > 0 ? await settledRowOf(env, db, first) : undefined;
 };
 
 /**
@@ -668,10 +724,13 @@ const recordedFrom = async (
  * generation a choice opened before anything is read under it (taking the
  * choice back), and one a choice retired as core's row says (ending the
  * choice pending on it). Safe to repeat, also at once and once its
- * connection was disconnected: a key they forgot answers alike each time.
- * Throws `brain.forget_missing` for anything else, and what the Brain
- * throws when the erasure failed: recorded all the same, nothing of it is
- * served, and the clock finishes it.
+ * connection was disconnected: a key they forgot answers alike each time,
+ * writing and recording nothing more, which is all a repeat's answer says
+ * (`forgottenBy`): that key is forgotten and erased, whatever is kept of
+ * its item under a later generation. Throws `brain.forget_missing` for
+ * anything else, a key a choice only retired among them, pending or let go
+ * past, and what the Brain throws when the erasure failed: recorded all
+ * the same, nothing of it is served, and the clock finishes it.
  */
 export const forgetCapture = async (
   env: Env,
@@ -687,9 +746,13 @@ export const forgetCapture = async (
   const db = drizzle(env.DB);
   const read = await settledRowOf(env, db, first);
   if (recordsForgotten(read, generation) && !retiredAs(read, generation)) {
-    // Recorded and erased before, by this item's record. A key their store
-    // still holds under a record past it (a restore of core's database
-    // alone): erased all the same.
+    // Recorded and erased before, by this item's record, unless a choice
+    // only retired it before it was let go past. A key their store still
+    // holds under a record past it (a restore of core's database alone):
+    // erased all the same.
+    if (!(await forgottenBy(env, capture, read))) {
+      throw missing();
+    }
     if (state === "held") {
       await erased(env, personId, key);
     }
@@ -703,8 +766,9 @@ export const forgetCapture = async (
       ? await recordedFrom(env, db, capture, recorded, state)
       : recorded;
   // Recorded by a call beside this one, it is forgotten all the same; not
-  // at all, they may no longer act, or it was disconnected.
-  if (!recordsForgotten(now, generation)) {
+  // at all, they may no longer act, it was disconnected, or only a choice's
+  // retirement holds it, pending or let go past since.
+  if (!(await forgottenBy(env, capture, now))) {
     throw missing();
   }
 };
@@ -713,8 +777,10 @@ export const forgetCapture = async (
  * Most owed erasures one run of the clock finishes, six calls each (its
  * mark, their own store and the shared store for its key and again for
  * its forget's or retirement's record, `finished`, then its record), four
- * of them to the Brain: about 400 Brain calls, within the share the shared
- * erasures take (shared-reads.ts `brainCallsPerTick`).
+ * of them to the Brain: about 400 Brain calls and 600 subrequests, with
+ * the read that lists them, on top of the shares the shared erasures and
+ * Brain sync take (shared-reads.ts `brainCallsPerTick`), out of the room
+ * the raised limit leaves the clock's other tasks.
  */
 const owedForgetsPerTick = 100;
 
@@ -746,13 +812,7 @@ export const completeOwedForgets = async (
       const marked = await db
         .update(captureGenerations)
         .set({ triedAt: at })
-        .where(
-          and(
-            eq(captureGenerations.sourceId, row.sourceId),
-            eq(captureGenerations.generation, row.generation),
-            sql`${captureGenerations.erasing} = 1`
-          )
-        )
+        .where(owes(row))
         .returning({ sourceId: captureGenerations.sourceId });
       if (marked.length > 0) {
         // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
@@ -795,44 +855,60 @@ export const finishOwedForgetsOf = async (
 };
 
 /**
- * Opens the generation after `from`'s, core's row of `capture`'s item, its
- * generation forgotten and settled, for a choice made from `origin`, the
- * generation its person forgot last (`allowCapture`): its choice recorded
- * in both of the Brain's stores (`choiceKeyOf`), then written, at the
- * connection's next consent revision with a random token of its own
- * (`capture_consents`), with its event (the header). A next generation the
- * Brain erased by its key, while core's row stayed, was forgotten since
- * (core's row behind the Brain): recorded so again (`recordedAgain`), and
- * this choice, named from a generation since passed, opens nothing
- * (`brain.forget_missing`): they choose again from the one they forgot
- * last. One only its group's closing erased opens nothing either. One a
- * choice opened whose record core's database lost (the Brain holds the
- * choice, core's row doesn't) is retired first: recorded forgotten, with
- * no event, as retired by a choice from `origin`, and erased in both
- * stores, so what a read under way kept, or keeps later, of the choice
- * that was lost is erased or refused, never kept under this one; then this
- * choice opens the one after.
+ * Whether `read`, core's row of an item, is one a choice made from
+ * `origin` goes on from (`opened`): that generation forgotten by its
+ * person, or a retirement a choice from it left pending.
+ */
+const goesOnFrom = (read: Row, origin: number): boolean =>
+  read.forgotten && (pendingChoiceOf(read) ?? read.generation) === origin;
+
+/**
+ * Opens the generation after core's row of `capture`'s item, settled, for
+ * a choice made from `origin`, the generation its person forgot last as
+ * they chose (`allowCapture`), when core's row had choice revision
+ * `revision`: its choice recorded in both of the Brain's stores
+ * (`choiceKeyOf`), then written, at the connection's next consent revision
+ * with a random token of its own (`capture_consents`), with its event (the
+ * header). A next generation the Brain erased by its key, while core's row
+ * stayed, was forgotten since (core's row behind the Brain): recorded so
+ * again (`recordedAgain`), and this choice, named from a generation since
+ * passed, opens nothing (`brain.forget_missing`): they choose again from
+ * the one they forgot last. One only its group's closing erased opens
+ * nothing either. One a choice opened whose record core's database lost
+ * (the Brain holds the choice, core's row doesn't) is retired first:
+ * recorded forgotten, with no event, as retired by a choice from `origin`,
+ * and erased in both stores, so what a read under way kept, or keeps
+ * later, of the choice that was lost is erased or refused, never kept
+ * under this one; then this choice opens the one after.
  *
  * Each step is a write from the row as it was read, and goes on only from
- * what core's row then says, read again: from a generation retired by a
- * choice from `origin` (this one's write, or the same choice's made again,
- * beside it or cut off before), never from anything else, as a forget, or
- * another choice, made meanwhile came after it. Answers once a choice
- * opened a generation since `from` (its revision is past `from`'s, which
- * only a choice raises), by this call or one beside it, whatever came
- * after: never on a retirement still pending, nor on a forget alone.
- * Throws `brain.forget_missing` for anything else.
+ * a row it goes on from (`goesOnFrom`), read again after each step and
+ * moved on by it: `origin` forgotten, or a retirement a choice from
+ * `origin` left pending (this one's write, or the same choice's made
+ * again, beside it or cut off before), never from anything else, as a
+ * forget, or another choice, made meanwhile came after it. Answers once a
+ * choice opened a generation since they chose (a revision past
+ * `revision`, which only a choice raises), by this call or one beside it,
+ * whatever came after: never on a retirement still pending, nor on a
+ * forget alone. Throws `brain.forget_missing` for anything else.
  */
 const opened = async (
   env: Env,
   capture: OwnCapture,
-  from: Row,
-  origin: number
+  origin: number,
+  revision: number
 ): Promise<void> => {
   const { personId, connectionId, first } = capture;
   const db = drizzle(env.DB);
-  let read = from;
-  for (;;) {
+  let read = await settledRowOf(env, db, first);
+  // Generation 0 is the least a row holds: each step must move it past.
+  let last = -1;
+  while (
+    read !== undefined &&
+    read.generation > last &&
+    goesOnFrom(read, origin)
+  ) {
+    last = read.generation;
     const next = read.generation + 1;
     // oxlint-disable-next-line no-await-in-loop -- each step in turn
     const state = await brainStateOf(env, capture, captureKeyOf(first, next));
@@ -913,21 +989,13 @@ const opened = async (
       ]);
     }
     // oxlint-disable-next-line no-await-in-loop -- read again after each
-    const now = await settledRowOf(env, db, first);
-    if (
-      now !== undefined &&
-      now.generation > read.generation &&
-      pendingChoiceOf(now) === origin
-    ) {
-      read = now;
-      continue;
-    }
-    // Not opened since: they may no longer act, it was disconnected, or a
-    // forget, or another choice's retirement, is all that moved it.
-    if (now === undefined || now.revision <= read.revision) {
-      throw missing();
-    }
-    return;
+    read = await settledRowOf(env, db, first);
+  }
+  // Not opened since they chose: they may no longer act, it was
+  // disconnected, or a forget, or another choice's retirement, is all that
+  // moved it.
+  if (read === undefined || read.revision <= revision) {
+    throw missing();
   }
 };
 
@@ -937,14 +1005,16 @@ const opened = async (
  * generation (`opened`), from the connection's next consent revision on
  * (the header): only while its connection is theirs and takes calls, and
  * only from a generation they forgot before they chose, as core's row
- * said then, or as the Brain says where core's database lost it
- * (`recordedAgain`): never one forgotten while this waited on an erasure
- * owed, which takes a choice of its own. Safe to repeat: made again by its
- * key, a choice cut off after it retired a generation is finished, and a
- * key of a generation let go past otherwise changes nothing; a key of a
- * generation a choice retired, which they never forgot, is refused. Throws
- * `brain.forget_missing` for anything else, and what the Brain throws
- * when an erasure owed failed.
+ * said then, or as the Brain says where core's database lost it, recorded
+ * again by this very call (`recordAgain`): never one forgotten while this
+ * waited, on an erasure owed or on the Brain, which takes a choice of its
+ * own. Safe to repeat: made again by its key, a choice cut off after it
+ * retired a generation is finished, and a key of a generation its person
+ * forgot and a choice since let go past changes nothing, which is all its
+ * answer then says: a choice was made from it. A key of a generation a
+ * choice retired, which they never forgot, pending or let go past, is
+ * refused. Throws `brain.forget_missing` for anything else, and what the
+ * Brain throws when an erasure owed failed.
  */
 export const allowCapture = async (
   env: Env,
@@ -961,34 +1031,40 @@ export const allowCapture = async (
   // they forgot stays while its item is kept again.
   const asked = await rowOf(db, first);
   const now = await settled(env, db, asked);
-  const eligible =
+  const recorded =
     recordsForgotten(asked, generation) && recordsForgotten(now, generation)
-      ? now
+      ? asked
       : await recordedAgain(env, db, capture);
-  // A retirement its person forgot since, as the Brain says where core's
-  // database lost their forget: recorded theirs again, so the choice
-  // pending on it never goes on.
-  const read =
-    eligible !== undefined &&
-    pendingChoiceOf(eligible) !== undefined &&
-    !(await retirementStands(env, capture, eligible.generation))
-      ? ((await recordAgain(env, db, {
+  // A retirement pending as they chose that its person forgot, as the
+  // Brain says where core's database lost their forget: recorded theirs
+  // again by this call, so the choice pending on it never goes on. A
+  // forget recorded since, by a call beside this one, came after this
+  // choice: it opens nothing.
+  const chosen =
+    recorded !== undefined &&
+    pendingChoiceOf(recorded) !== undefined &&
+    !(await retirementStands(env, capture, recorded.generation))
+      ? await recordAgain(env, db, {
           ...capture,
-          generation: eligible.generation,
-        })) ?? (await settledRowOf(env, db, first)))
-      : eligible;
-  if (read === undefined) {
+          generation: recorded.generation,
+        })
+      : recorded;
+  if (chosen === undefined) {
     throw missing();
   }
   // The generation a choice is made from: the one they forgot last, or,
   // where a choice made from it was cut off after it retired a generation,
   // that choice's, which this finishes. Never a generation a choice
-  // retired, which they never forgot; one let go past changes nothing.
-  const origin = pendingChoiceOf(read) ?? read.generation;
-  if (generation > origin) {
+  // retired, which they never forgot; one they forgot let go past changes
+  // nothing.
+  const origin = pendingChoiceOf(chosen) ?? chosen.generation;
+  if (
+    generation > origin ||
+    (generation < origin && (await retiredOnly(env, capture, generation)))
+  ) {
     throw missing();
   }
   if (generation === origin) {
-    await opened(env, capture, read, origin);
+    await opened(env, capture, origin, asked?.revision ?? 0);
   }
 };
