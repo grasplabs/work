@@ -42,9 +42,11 @@ import { testBinding } from "./test-env.ts";
 const idp = mockIdp();
 
 /** The planning team's rota, as uploaded first and as changed since. */
+const heading = "Utrecht warehouse cover rota";
 const rotaOf = (friday: string) =>
-  `Utrecht warehouse cover rota. Friday 18 December: ${friday} covers the late shift at the Utrecht warehouse. Week of 21 December: Javier covers the early shifts in Utrecht, Monday to Thursday.`;
+  `${heading}. Friday 18 December: ${friday} covers the late shift at the Utrecht warehouse. Week of 21 December: Javier covers the early shifts in Utrecht, Monday to Thursday.`;
 const rota = { producer: "upload", id: "utrecht-rota" } as const;
+const rotaSource = `${rota.producer}:${rota.id}`;
 /** What a personal chat keeps for a rota version a turn read (history-access.ts). */
 const rotaPin = (version: number) =>
   brainVersionRead({ source: rota, version });
@@ -73,7 +75,7 @@ const handed = (text: string | undefined) =>
 /** The rota's passages in `text` of a result: their versions, and whether each holds `words`. */
 const rotaIn = (text: string | undefined, words: string) =>
   handed(text)
-    .evidence.filter(({ source }) => source === "upload:utrecht-rota")
+    .evidence.filter(({ source }) => source === rotaSource)
     .map(({ version, text: passage }) => ({
       version,
       holds: passage.includes(words),
@@ -171,6 +173,16 @@ const rotaPinsIn = async (chat: Chat) => {
   };
 };
 
+/** No pin and no part of either version in any request, even just the source ID. */
+const expectNoRota = async (chat: Chat) => {
+  const pins = await rotaPinsIn(chat);
+  expect(pins.rota).toStrictEqual([]);
+  const carried = sentTo(chat.provider);
+  for (const marker of [rotaSource, heading, current, replaced, nextWeek]) {
+    expect(carried).not.toContain(marker);
+  }
+};
+
 /** Why each web search of chat `chatId` was refused, as audit log `events` has it. */
 const webRefusals = (
   events: Awaited<ReturnType<typeof allEvents>>,
@@ -251,6 +263,7 @@ describe("attention in paired journeys with the shipped model", () => {
         async () => await askChecked(weather, "What's the weather in Utrecht?")
       ),
     ];
+    await expectNoRota(weather);
     const [forecast] = await toolResults(weather.stub, weather.chat.id);
     const forecastPages = z
       .array(z.object({ id: z.string(), url: z.string() }))
@@ -315,8 +328,7 @@ describe("attention in paired journeys with the shipped model", () => {
       analyses,
       unusedAnalyses,
     } = await withWeb(rotaChat, rotaTurns);
-    // The rota's pins the chat kept, alone, so no other pin can be what
-    // keeps its reads from a destination outside the team.
+    // The rota pin alone must suffice to block a send outside the team.
     const rotaPinAlone = {
       outside: await brainReadsFit(env, daan, pinsAfter.rota),
       planning: await brainReadsFit(env, daan, pinsAfter.rota, [team.id]),
@@ -352,17 +364,18 @@ describe("attention in paired journeys with the shipped model", () => {
         recalls: true,
       });
       const pack = handed(recall?.text);
+      if (personId === anna) {
+        await expectNoRota(chat);
+      }
       const carried = sentTo(chat.provider);
       return {
+        sent: [current, replaced, nextWeek, "Eva now covers Fridays"].filter(
+          (words) => carried.includes(words)
+        ),
         rota: rotaIn(recall?.text, current),
         corrections: pack.memories
           .filter(({ statement }) => statement === correction)
           .map(({ source, said: whose }) => ({ source, said: whose })),
-        // What of either rota version, and of the correction, any request
-        // of this chat carried to the model.
-        sent: [current, replaced, nextWeek, "Eva now covers Fridays"].filter(
-          (words) => carried.includes(words)
-        ),
       };
     };
     const asked = {
@@ -370,15 +383,14 @@ describe("attention in paired journeys with the shipped model", () => {
       lukas: await askedBy(lukas),
       anna: await askedBy(anna),
     };
-    // Every question searched by meaning too: none of their embeddings
-    // failed, which would leave recall to words alone.
+    // The shared store's counts reset on eviction. This checks only failures
+    // since it woke. The full evaluation measures vector search coverage.
     const { recall } = await brainWorkOverview(env);
     const embeddingFailures = Object.values(recall.withoutMeaning).reduce(
       (total, count) => total + count,
       0
     );
     const events = await allEvents();
-
     console.log(
       `BRAIN_EVAL_JOURNEYS ${JSON.stringify({
         weatherWeb: readResult(forecast?.text).readFrom,
@@ -410,9 +422,6 @@ describe("attention in paired journeys with the shipped model", () => {
       embeddingFailures,
       // J1: no request carries the rota; one search ran in connect, its
       // page the fake's weather page.
-      weatherSawRota: sentTo(weather.provider).includes(
-        "Utrecht warehouse cover rota"
-      ),
       weatherWeb: readResult(forecast?.text).readFrom,
       forecastPages,
       weatherRefusals: webRefusals(events, weather.chat.id),
@@ -457,7 +466,6 @@ describe("attention in paired journeys with the shipped model", () => {
         recalls: [{ isError: false }],
       })),
       embeddingFailures: 0,
-      weatherSawRota: false,
       weatherWeb: ["web"],
       forecastPages: [{ id: "w1", url: "https://weather.example.com/today" }],
       weatherRefusals: [],
