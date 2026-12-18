@@ -2546,8 +2546,7 @@ export const dependencyRequests = sqliteTable(
     }).$type<AgentProposer>(),
     /**
      * Every chat whose agent asked for it, the first included: each shows
-     * its card and is told the decision. Null for a request asked before
-     * it was recorded, whose one chat is `requested_via`'s.
+     * its card and is told the decision. Null for a person's own.
      */
     requestedIn: text("requested_in", {
       mode: "json",
@@ -3394,8 +3393,7 @@ export const notifications = sqliteTable(
      * The package version a `package_revoked` row says was reported as
      * malware, and the advisory that reported it
      * (packages/rescan.ts); its `app_id` is the App whose packages were
-     * revoked. Rows written before GRA-1662 may name a workflow's
-     * (`workflow_id`) instead; they are no longer listed.
+     * revoked.
      */
     packageName: text("package_name"),
     packageVersion: text("package_version"),
