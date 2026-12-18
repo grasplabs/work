@@ -102,10 +102,19 @@ const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
+  // Edge to edge in its panel, whose padding it takes back and whose corners
+  // clip it: the line and the tint under it reach every side.
   card: {
+    margin: `calc(-1 * ${space.popoverPadding})`,
+    overflow: "hidden",
+    borderRadius: "inherit",
+    cornerShape: "inherit",
+  },
+  about: {
     display: "grid",
     gridTemplateColumns: "minmax(0, 1fr)",
     rowGap: space["2"],
+    padding: space.popoverPadding,
   },
   heading: {
     display: "flex",
@@ -113,15 +122,31 @@ const styles = stylex.create({
     justifyContent: "space-between",
     gap: space["3"],
   },
+  // One line, fading out where it runs on. It takes all the room beside the
+  // day, so a short title ends before the fade, and it holds the room its
+  // link's focus ring needs, which it would clip. A popover's title is drawn
+  // at the same size as the hover card's.
   title: {
-    display: "-webkit-box",
-    overflow: "hidden",
-    WebkitBoxOrient: "vertical",
-    WebkitLineClamp: 2,
+    "--damsko-text-base": font.textSm,
+    "--damsko-text-base-line": font.textSmLine,
+    flexGrow: 1,
     minWidth: 0,
+    margin: `calc(-1 * ${space["1"]})`,
+    padding: space["1"],
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: { default: "clip", [media.forcedColors]: "ellipsis" },
+    maskImage: {
+      default: "linear-gradient(to right, black 82%, transparent)",
+      [media.forcedColors]: "none",
+    },
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
     fontWeight: font.weightMedium,
     color: colors.foreground,
   },
+  // A popover's title balances its lines, which lets it wrap again.
+  oneLine: { whiteSpace: "nowrap" },
   day: {
     flexShrink: 0,
     fontSize: font.textXs,
@@ -155,9 +180,17 @@ const styles = stylex.create({
     fontWeight: font.weightMedium,
     lineHeight: 1,
   },
+  // What the page says, on a calm ground of its own under the line.
+  tray: {
+    paddingBlock: space["3"],
+    paddingInline: space.popoverPadding,
+    borderBlockStartWidth: size.hairline,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+    backgroundColor: colors.muted,
+  },
   excerpt: {
     margin: 0,
-    marginBlockStart: space["1"],
     paddingInlineStart: space["3"],
     borderInlineStartWidth: size.codeBlockBarWidth,
     borderInlineStartStyle: "solid",
@@ -167,7 +200,9 @@ const styles = stylex.create({
     display: "-webkit-box",
     overflow: "hidden",
     WebkitBoxOrient: "vertical",
-    WebkitLineClamp: 5,
+    WebkitLineClamp: 6,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
     color: colors.bodyForeground,
   },
   // Its button, as quiet at rest as the actions beside it, its words as those
@@ -276,18 +311,22 @@ const PageCard = ({ page, title }: { page: WebPage; title: ReactNode }) => {
   const excerpt = page.excerpt?.trim() ?? "";
   return (
     <div data-slot="citation-card" {...stylex.props(styles.card)}>
-      <div {...stylex.props(styles.heading)}>
-        {title}
-        {published === undefined ? null : <PublishedDay at={published} />}
-      </div>
-      <div {...stylex.props(styles.origin)}>
-        <SiteMark page={page} />
-        <span {...stylex.props(styles.host)}>{siteOf(page)}</span>
+      <div {...stylex.props(styles.about)}>
+        <div {...stylex.props(styles.heading)}>
+          <div {...stylex.props(styles.title)}>{title}</div>
+          {published === undefined ? null : <PublishedDay at={published} />}
+        </div>
+        <div {...stylex.props(styles.origin)}>
+          <SiteMark page={page} />
+          <span {...stylex.props(styles.host)}>{siteOf(page)}</span>
+        </div>
       </div>
       {excerpt === "" ? null : (
-        <blockquote {...stylex.props(styles.excerpt)}>
-          <span {...stylex.props(styles.excerptWords)}>{excerpt}</span>
-        </blockquote>
+        <div {...stylex.props(styles.tray)}>
+          <blockquote {...stylex.props(styles.excerpt)}>
+            <span {...stylex.props(styles.excerptWords)}>{excerpt}</span>
+          </blockquote>
+        </div>
       )}
     </div>
   );
@@ -327,9 +366,11 @@ const CitationPill = ({
             page={page}
             title={
               <PopoverTitle>
-                <Link external href={page.url}>
-                  {title}
-                </Link>
+                <span {...stylex.props(styles.oneLine)}>
+                  <Link external href={page.url}>
+                    {title}
+                  </Link>
+                </span>
               </PopoverTitle>
             }
           />
@@ -347,10 +388,7 @@ const CitationPill = ({
       {/* Out of the paragraph around the number, which can't hold its blocks. */}
       {createPortal(
         <HoverCardContent>
-          <PageCard
-            page={page}
-            title={<span {...stylex.props(styles.title)}>{title}</span>}
-          />
+          <PageCard page={page} title={title} />
         </HoverCardContent>,
         document.body
       )}
