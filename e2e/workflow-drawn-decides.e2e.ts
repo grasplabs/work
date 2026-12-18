@@ -11,7 +11,6 @@ import { approvalDrawn, modelScripts } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 import { toastSaying } from "./said.ts";
-import { openSideChat } from "./side-chat.ts";
 import { origin } from "./stack.ts";
 
 // An independent workflow, end to end, as its people make and use it: a
@@ -109,19 +108,20 @@ const drawnAndPublished = async (
     page.getByRole("button", { name: "Send", exact: true })
   ).toBeEnabled(pageRead);
   await ask.press("Enter");
-  await page
-    .getByRole("region", { name: "Here's what Grasp will make" })
-    .getByRole("button", { name: "Build it" })
-    .click(agentTurn);
-  await expect(page).toHaveURL(/\/workflows\/[^/?]+$/u, agentTurn);
+  const plan = page.getByRole("region", {
+    name: "Here's what Grasp will make",
+  });
+  await plan.getByRole("button", { name: "Build it" }).click(agentTurn);
+  // A general chat stays where it is and builds what the plan made; its card
+  // opens the workflow once ready.
+  await expect(page.getByText(approvalDrawn)).toBeVisible(agentTurn);
+  await plan.getByRole("link", { name: "Open workflow" }).click(pageRead);
+  await expect(page).toHaveURL(/\/workflows\/[^/?]+$/u, pageRead);
   await expect(
     page.getByRole("heading", { level: 1, name: planned, exact: true })
   ).toBeAttached(pageRead);
   const workflow = new URL(page.url()).pathname.split("/").at(-1) ?? "";
 
-  // The chat docked beside the canvas draws the approval.
-  const chat = await openSideChat(page);
-  await expect(chat.getByText(approvalDrawn)).toBeVisible(agentTurn);
   const diagram = page.getByRole("region", { name: "Diagram", exact: true });
   await expect(
     diagram

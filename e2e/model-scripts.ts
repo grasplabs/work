@@ -109,11 +109,10 @@ const sharedTable = (
 const codeOf = withoutDefinition;
 
 /**
- * The workflow a chat's question is about or asked beside, as core's note
- * names it (core's agent.ts, the web's chat-subject.ts).
+ * The workflow a chat's question is about, asked beside, or just made by
+ * Build it, as core's note names it (core's agent.ts, the web's chat-subject.ts).
  */
-const besideWorkflow =
-  /(?:about|has) the workflow ".*?" \((?<found>[^)\s]+)\)/u;
+const besideWorkflow = /the workflow ".*?" \((?<found>[^)\s]+)\)/u;
 
 /** The App the agent plans for the contact list (`buildsApp`): its name. */
 export const appPlanned = "Sales contacts";
