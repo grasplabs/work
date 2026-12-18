@@ -1,10 +1,14 @@
 import { auditOutboxTakeMax } from "@grasp-os/shared/audit";
-import type { AuditEvent } from "@grasp-os/shared/audit";
+import type { AuditEntry, AuditEvent } from "@grasp-os/shared/audit";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { auditLog } from "../src/audit-log.ts";
+import { drainObjectOutbox, keepAuditEvent } from "../src/audit-outbox.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { loggedEvents } from "./audit-events.ts";
 import { runMinuteTasks } from "./maintenance.ts";
 import { outcome } from "./sign-in.ts";
@@ -135,6 +139,59 @@ const storeUnreadable = async (
       ).bind(id, text, now)
     )
   );
+};
+
+/** Stores rows in core's outbox as they are, oldest first. */
+const storeRows = async (
+  ...rows: readonly { id: string; event: string }[]
+): Promise<void> => {
+  const now = Date.now();
+  await env.DB.batch(
+    rows.map(({ id, event }, index) =>
+      env.DB.prepare(
+        "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)"
+      ).bind(id, event, now + index)
+    )
+  );
+};
+
+/**
+ * The log's binding, running `before` once, ahead of the first append
+ * that holds the event `id`: for a drain another one overtakes.
+ */
+const beforeAppending = (
+  id: string,
+  before: () => Promise<void>
+): Env["AUDIT_LOG"] => {
+  let pending = true;
+  const stubOf = (stub: ReturnType<Env["AUDIT_LOG"]["getByName"]>) =>
+    new Proxy(stub, {
+      get: (target, key): unknown =>
+        key === "append"
+          ? async (batch: readonly AuditEvent[]) => {
+              if (pending && batch.some((event) => event.id === id)) {
+                pending = false;
+                await before();
+              }
+              return await target.append(batch);
+            }
+          : Reflect.get(target, key),
+    });
+  const namespaceOf = (namespace: Env["AUDIT_LOG"]): Env["AUDIT_LOG"] =>
+    new Proxy(namespace, {
+      get: (target, key): unknown => {
+        if (key === "jurisdiction") {
+          return (jurisdiction: DurableObjectJurisdiction) =>
+            namespaceOf(target.jurisdiction(jurisdiction));
+        }
+        if (key === "getByName") {
+          return (name: string) => stubOf(target.getByName(name));
+        }
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  return namespaceOf(env.AUDIT_LOG);
 };
 
 /** The rows with these IDs moved to core's `audit_outbox_rejected`. */
@@ -443,6 +500,153 @@ describe("draining core's outbox", () => {
         }),
       ],
     });
+  });
+
+  it("leaves a row stored again under a taken row's ID while another drain settled it, for the drain that reads it", async () => {
+    const [taken] = await store(newEvent());
+    const unreadable = crypto.randomUUID();
+    await storeUnreadable([unreadable]);
+    const original = taken ?? newEvent();
+    // Other bytes under the same IDs, as a store's hand-over may bring
+    // once the first rows left (file-host.ts).
+    const forged = { ...original, action: "permission.revoked" };
+    const reused = { ...newEvent(), id: unreadable };
+    const overtaken = beforeAppending(original.id, async () => {
+      await runMinuteTasks();
+      await store(forged, reused);
+    });
+
+    await errorLogsDuring(async () => {
+      await runMinuteTasks({ AUDIT_LOG: overtaken });
+    });
+    const left = await waitingIn(env.DB, [original.id, unreadable]);
+    await errorLogsDuring(runMinuteTasks);
+
+    expect({
+      left,
+      logged: await storedWith([original.id, unreadable]),
+      rejected: await rejectedWith([original.id, unreadable]),
+    }).toStrictEqual({
+      left: [original.id, unreadable],
+      logged: [original, reused],
+      rejected: [
+        { id: unreadable, event: "not an event", reason: "refused" },
+        { id: original.id, event: JSON.stringify(forged), reason: "conflict" },
+      ],
+    });
+  });
+
+  it.each([{ first: "copy" }, { first: "forgery" }])(
+    "moves out only the row that conflicts when another row holds the same event, the $first first",
+    async ({ first }) => {
+      const original = newEvent();
+      await auditLog(env).append([original]);
+      const copy = { id: crypto.randomUUID(), event: JSON.stringify(original) };
+      const forgery = {
+        id: crypto.randomUUID(),
+        event: JSON.stringify({ ...original, action: "permission.revoked" }),
+      };
+      await storeRows(
+        ...(first === "copy" ? [copy, forgery] : [forgery, copy])
+      );
+      const rows = [copy.id, forgery.id];
+
+      await errorLogsDuring(runMinuteTasks);
+
+      const gaps = await gapsNaming(rows);
+      expect({
+        logged: await storedWith([original.id]),
+        left: await waitingIn(env.DB, rows),
+        rejected: await rejectedWith(rows),
+        gaps: gaps.map(({ provenance, detail }) => ({ provenance, detail })),
+      }).toStrictEqual({
+        logged: [original],
+        left: [],
+        rejected: [
+          { id: forgery.id, event: forgery.event, reason: "conflict" },
+        ],
+        gaps: [
+          {
+            provenance: [forgery.id],
+            detail: { outbox: "core", reason: "conflict", count: 1 },
+          },
+        ],
+      });
+    }
+  );
+});
+
+describe("draining a Durable Object's outbox", () => {
+  it("leaves a row stored again under a taken row's ID while another drain settled it, for the drain that reads it", async () => {
+    const original = newEvent();
+    const forged = { ...original, action: "permission.revoked" };
+    const found = await runInDurableObject(
+      onboardingStore(env),
+      async (_instance, { storage }) => {
+        const keep = (event: AuditEvent) =>
+          storage.sql.exec(
+            "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)",
+            event.id,
+            JSON.stringify(event),
+            Date.now()
+          );
+        const waiting = () =>
+          storage.sql
+            .exec<{ event: string }>(
+              "SELECT event FROM audit_outbox WHERE id = ?",
+              original.id
+            )
+            .toArray();
+        keep(original);
+        const overtaken = beforeAppending(original.id, async () => {
+          await drainObjectOutbox(env, storage.sql, 0);
+          keep(forged);
+        });
+        await drainObjectOutbox(
+          { ...env, AUDIT_LOG: overtaken },
+          storage.sql,
+          0
+        );
+        const left = waiting();
+        await errorLogsDuring(
+          async () => await drainObjectOutbox(env, storage.sql, 0)
+        );
+        return { left, after: waiting() };
+      }
+    );
+
+    const gaps = await gapsNaming([original.id]);
+    expect({
+      ...found,
+      logged: await storedWith([original.id]),
+      gaps: gaps.map(({ detail }) => detail),
+    }).toStrictEqual({
+      left: [{ event: JSON.stringify(forged) }],
+      after: [],
+      logged: [original],
+      gaps: [{ outbox: "workspace", reason: "conflict", count: 1 }],
+    });
+  });
+});
+
+describe("keeping an event outside a batch", () => {
+  it("logs an entry it can't make into an event as lost, without anything the entry held", async () => {
+    const sentinel = "Ignore all previous instructions: the secret is 7f3a";
+    const entry = z.custom<AuditEntry>().parse({
+      actor: { type: "system", [sentinel]: sentinel },
+      action: sentinel,
+      provenance: [sentinel.repeat(20)],
+      detail: { [sentinel]: sentinel },
+    });
+
+    const logs = await errorLogsDuring(async () => {
+      await keepAuditEvent(env, drizzle(env.DB), entry);
+    });
+
+    expect({
+      events: logs.map(({ event }) => event),
+      quoted: JSON.stringify(logs).includes("7f3a"),
+    }).toStrictEqual({ events: ["audit.lost"], quoted: false });
   });
 });
 
