@@ -1671,6 +1671,9 @@ const leavingNone = [
   "listSources",
   // Read alone, as listSources (listing.ts).
   "listAbout",
+  // One cursor over the reader's current versions, behind listSources'
+  // withheld check (repeated-sources.ts).
+  "repeatedSources",
   "listVersions",
   "ownExport",
   "ownExportFile",
