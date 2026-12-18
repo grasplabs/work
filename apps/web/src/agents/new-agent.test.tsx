@@ -312,6 +312,8 @@ const open = async ({
           make: { kind: "agent", toolClasses: [] },
           madeAgentId: made,
           archived: false,
+          about: null,
+          planMode: false,
         }),
     },
   };

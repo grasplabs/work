@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import type { Question } from "../src/chat-turn.ts";
+import type { AskedQuestion } from "../src/chat-turn.ts";
 import {
   askIn,
   codeStep,
@@ -215,11 +215,11 @@ describe("the docs the chat's agent builds from", () => {
     const app = await builder.api.apps.create({ name: `Board ${unique()}` });
     const { stub, provider } = await personalChatsOf(
       builder.userId,
-      ...Array.from({ length: 4 }, () => says("Sure."))
+      ...Array.from({ length: 5 }, () => says("Sure."))
     );
     const about = { id: app.id, name: app.name };
     const asked = async (
-      question: Partial<Question>,
+      question: Partial<AskedQuestion>,
       make?: { kind: "app" }
     ) => {
       const chat = await startedChat(builder, "Board", { make });
@@ -228,14 +228,22 @@ describe("the docs the chat's agent builds from", () => {
     };
 
     expect({
-      subject: await asked({ subject: { kind: "app", ...about } }),
+      subject: await asked({ about: { kind: "app", id: app.id } }),
       plan: await asked({
-        subject: { kind: "app", ...about },
+        about: { kind: "app", id: app.id },
         planMode: true,
       }),
+      // A page visit alone builds nothing.
+      viewing: await asked({ viewing: { kind: "app", id: app.id } }),
       make: await asked({}, { kind: "app" }),
       built: await asked({ built: { plan: "call_plan", app: about } }),
-    }).toStrictEqual({ subject: true, plan: true, make: true, built: true });
+    }).toStrictEqual({
+      subject: true,
+      plan: true,
+      viewing: false,
+      make: true,
+      built: true,
+    });
   });
 
   it("gives a plain chat that comes to build the guides from its next turn on, after all it was told before, and keeps them", async () => {

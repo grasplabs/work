@@ -58,6 +58,8 @@ const boardWeek: ChatSummary = {
   make: null,
   madeAgentId: null,
   archived: false,
+  about: null,
+  planMode: false,
 };
 
 /**

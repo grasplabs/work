@@ -5,13 +5,7 @@
  * it (app-gate.ts), which a workflow's draft leaves empty. Migrates itself
  * on first wake-up after a release.
  */
-import {
-  index,
-  integer,
-  primaryKey,
-  sqliteTable,
-  text,
-} from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 import type { GateBuilds } from "../../app-gate.ts";
 
@@ -91,22 +85,6 @@ export const checkpoints = sqliteTable(
     changeHash: text("change_hash"),
   },
   (table) => [index("checkpoints_change_key").on(table.changeKey)]
-);
-
-/**
- * The chats that worked on the draft, by workspace: each chat's newest
- * checkpoint number, kept with every checkpoint a chat's agent writes or
- * makes, so the fact outlives the checkpoints a publish lets go; at most
- * `chatsPerWorkspace` per workspace, the newest (draft-store.ts).
- */
-export const chats = sqliteTable(
-  "chats",
-  {
-    workspaceId: text("workspace_id").notNull(),
-    chatId: text("chat_id").notNull(),
-    last: integer().notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.workspaceId, table.chatId] })]
 );
 
 /** What the checkpoints hold, each content once, by its SHA-256. */

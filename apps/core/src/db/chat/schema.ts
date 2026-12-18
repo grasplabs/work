@@ -5,7 +5,8 @@
  * release.
  */
 import type { ChatFileType, ChatPictureType } from "@grasp-os/shared/chat";
-import { chatSubjectKinds } from "@grasp-os/shared/subject";
+import type { ModelEffort } from "@grasp-os/shared/models";
+import { chatSubjectKinds, subjectKinds } from "@grasp-os/shared/subject";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -19,6 +20,13 @@ import {
 
 import { codeRunStatuses } from "../../code-run-statuses.ts";
 import type { OutsideTextNote } from "../../outside-text.ts";
+
+/** What an approved plan's build asks the chat's agent, as its person approved it. */
+export interface PlanQuestion {
+  text: string;
+  model: string;
+  effort?: ModelEffort | undefined;
+}
 
 /**
  * What the chat keeps of its answers besides pi's entries, which are its
@@ -226,4 +234,92 @@ export const pendingWrite = sqliteTable(
     runId: text("run_id").notNull(),
   },
   (table) => [check("pending_write_one", sql`${table.slot} = 1`)]
+);
+
+/**
+ * What the chat is about, and its mode (chat-binding.ts): one row, written
+ * with the chat's first question, or as Build it makes what the chat was
+ * started to make, and its subject never changed after. Both null for a
+ * chat about nothing in particular, for good. No row: not decided yet (no
+ * question, or a chat started to make something not made yet), or a chat
+ * from before chats were bound, which stays about nothing. The one record
+ * of what the chat's agent may change: its person's list only has a copy
+ * (`Workspace.chatChanged`).
+ */
+export const binding = sqliteTable(
+  "binding",
+  {
+    slot: integer().primaryKey(),
+    subjectKind: text("subject_kind", { enum: chatSubjectKinds }),
+    subjectId: text("subject_id"),
+    mode: text({ enum: ["default", "plan"] })
+      .notNull()
+      .default("default"),
+  },
+  (table) => [
+    check("binding_one", sql`${table.slot} = 1`),
+    check(
+      "binding_subject",
+      sql`(${table.subjectKind} IS NULL) = (${table.subjectId} IS NULL)`
+    ),
+  ]
+);
+
+/**
+ * The chat's latest plan of a change to its App (`writeAppPlan`), one row:
+ * the call that wrote it, the App, and the revision of that App's draft an
+ * approval of it counts for (`base_revision`), with the paths changed since
+ * it was written that its person has to see before they approve (`changed`).
+ * `state` is `pending` until its person decides; `approved` from their
+ * approval until a turn that isn't its build's comes after it; then `built`;
+ * `cancelled` once Plan mode was left without one. An approved one has the revision approved, its
+ * build's turn (`build_turn_id`, its request ID in pi, so it starts once),
+ * what that turn asks (`question`, until pi has it), the turns that went on
+ * with it since (`continued_turns`), and the revision its next write must be
+ * over (`next_revision`). That first turn's ID names the approval: another
+ * approval of the same plan has another.
+ */
+export const appPlan = sqliteTable(
+  "app_plan",
+  {
+    slot: integer().primaryKey(),
+    callId: text("call_id").notNull(),
+    appId: text("app_id").notNull(),
+    baseRevision: integer("base_revision").notNull(),
+    changed: text({ mode: "json" }).$type<string[]>().notNull(),
+    state: text({
+      enum: ["pending", "approved", "built", "cancelled"],
+    }).notNull(),
+    approvedRevision: integer("approved_revision"),
+    buildTurnId: text("build_turn_id"),
+    question: text({ mode: "json" }).$type<PlanQuestion>(),
+    continuedTurns: text("continued_turns", { mode: "json" })
+      .$type<string[]>()
+      .notNull(),
+    nextRevision: integer("next_revision"),
+  },
+  (table) => [check("app_plan_one", sql`${table.slot} = 1`)]
+);
+
+/**
+ * What the chat itself had made: by Build it, each part of a plan
+ * (`plan_call_id`) under the ID it is made with, kept before it is made, so
+ * a build broken off goes on with the same ones; or by its agent, a
+ * connector, with no plan. `made` once it is there. Besides its own
+ * subject, all a bound chat's agent may change.
+ */
+export const made = sqliteTable(
+  "made",
+  {
+    subjectKind: text("subject_kind", { enum: subjectKinds }).notNull(),
+    subjectId: text("subject_id").notNull(),
+    planCallId: text("plan_call_id"),
+    /** What it is called, once it is made. */
+    name: text(),
+    made: integer({ mode: "boolean" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.subjectKind, table.subjectId] }),
+    uniqueIndex("made_part").on(table.planCallId, table.subjectKind),
+  ]
 );

@@ -56,8 +56,6 @@ export interface DraftObject {
     discarded: { over: number; key: string }
   ) => Promise<number>;
   checkpoints: (live: Live, before?: number) => Promise<DraftCheckpoint[]>;
-  keepMade: (live: Live, writer: Writer, key: string) => Promise<void>;
-  chats: (live: Live, workspaceId: string) => Promise<string[]>;
   activated: (live: Live) => Promise<void>;
   claim: (
     live: Live,
@@ -218,36 +216,6 @@ export const writeToObject = async (
     await callObject(async () => await object().write(live, writer, change))
   );
 };
-
-/**
- * Keeps `drafted`'s subject, which Build it just made in `chat`, as that
- * chat's work before its agent writes a thing (draft-store.ts
- * `keepMade`), so its page carries on in that chat (`chatsOfObject`)
- * whatever happens next.
- */
-export const keepMadeInObject = async (
-  { live, object }: Drafted,
-  by: Pick<Acting, "userId" | "staff" | "actor">,
-  chat: ChatWriter
-): Promise<void> => {
-  const writer: Writer = { ...whoOf(by), chat, detail: {} };
-  const key = crypto.randomUUID();
-  await callObject(async () => {
-    await object().keepMade(live, writer, key);
-  });
-};
-
-/**
- * The chats of workspace `workspaceId` that worked on `drafted`'s
- * subject, whose agent wrote its draft or whose Build it made it, as its
- * checkpoints name them: for its page to carry on in
- * (`ChatsApi.forSubject`).
- */
-export const chatsOfObject = async (
-  { live, object }: Drafted,
-  workspaceId: string
-): Promise<string[]> =>
-  await callObject(async () => await object().chats(live, workspaceId));
 
 /** The draft's checkpoints, newest first: a page (`DraftsApi.checkpoints`). */
 export const checkpointsOfObject = async (

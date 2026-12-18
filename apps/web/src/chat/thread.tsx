@@ -1,6 +1,7 @@
 import { definitionToolNames } from "@grasp-os/shared/chat";
 import type {
   ChatAsked,
+  ChatBuilt,
   ChatCode,
   ChatMessage,
   ChatPartial,
@@ -87,8 +88,6 @@ import { AnswerLinks } from "./answer-words.tsx";
 import { answeredOf } from "./answered.ts";
 import { AppPlanCard } from "./app-plan-card.tsx";
 import type { ThreadAppPlan } from "./app-plan-card.tsx";
-import { planStatesOf } from "./app-plan.ts";
-import type { PlanStates } from "./app-plan.ts";
 import { askedOf } from "./asked-questions-data.ts";
 import { ThreadPlan } from "./build-progress.tsx";
 import type { ThreadBuild } from "./build-progress.tsx";
@@ -1305,10 +1304,10 @@ interface AnswerContext extends StepContext {
   build: ThreadBuild | undefined;
   /** The plan waiting for the person, by its call. */
   waiting: string | undefined;
+  /** What Build it made of each plan, by the call that proposed it. */
+  built: ReadonlyMap<string, ChatBuilt>;
   /** What an App's plan cards do, in its chat; none elsewhere. */
   appPlan: ThreadAppPlan | undefined;
-  /** How the chat's App plans stand: the newest, and those approved. */
-  plans: PlanStates;
   /** What the chat read, under its words: the last answer's alone, once it is done. */
   sources: ReactNode;
 }
@@ -1344,12 +1343,7 @@ const AnswerAfter = ({
         />
       )}
       {appPlan === undefined ? null : (
-        <AppPlanCard
-          actions={context.appPlan}
-          approved={context.plans.approved.has(appPlan.callId)}
-          latest={context.plans.latest === appPlan.callId}
-          plan={appPlan}
-        />
+        <AppPlanCard actions={context.appPlan} plan={appPlan} />
       )}
       {proposals.map(({ callId, proposal }) => (
         <ConnectorProposalCard key={callId} proposal={proposal} />
@@ -1357,6 +1351,7 @@ const AnswerAfter = ({
       {reply.planned === undefined ? null : (
         <ThreadPlan
           build={context.build}
+          built={context.built.get(reply.planned.callId)}
           chatId={context.chatId}
           plan={reply.planned}
           waiting={context.waiting === reply.planned.callId}
@@ -2384,7 +2379,13 @@ export const ChatThread = ({
   const recovered = recoveredSteps(messages);
   // The plan that waits for the person, if one does.
   const waiting = pendingCard(messages, running)?.callId;
-  const plans = planStatesOf(messages);
+  const built = new Map(
+    messages.flatMap((message) =>
+      message.role === "user" && message.built !== undefined
+        ? [[message.built.plan, message.built] as const]
+        : []
+    )
+  );
   const cardOf = (turn: AnswerTurn): ReactNode => {
     const id = turn.replies[0]?.id;
     const thinking =
@@ -2442,9 +2443,9 @@ export const ChatThread = ({
       card: cardOf(turn),
       again: inBrain && !turn.live ? thinking : undefined,
       build,
+      built,
       waiting,
       appPlan,
-      plans,
       sources:
         turn.id === lastAnswerRow?.id && !turn.live ? sources : undefined,
     };

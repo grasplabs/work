@@ -126,7 +126,7 @@ describe("an App's chat in Plan mode", { timeout: 120_000 }, () => {
     const asked = await askIn(stub, chat.id, {
       text: "Plan a kanban board.",
       model,
-      subject: { kind: "app", id: app.id, name: app.name },
+      about: { kind: "app", id: app.id },
       planMode: true,
     });
 
@@ -282,13 +282,13 @@ describe("an App's chat in Plan mode", { timeout: 120_000 }, () => {
       toolStep("writeAppPlan", plan)
     );
     const { chat } = await newChat();
-    const ask = async (subject?: { kind: "app"; id: string }) =>
+    const ask = async (about?: { kind: "app"; id: string }) =>
       await outcome(
         builder.api.chats.send(chat.id, {
           text: "Plan a board.",
           model,
           planMode: true,
-          ...(subject === undefined ? {} : { subject }),
+          ...(about === undefined ? {} : { about }),
         })
       );
 

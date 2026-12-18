@@ -241,9 +241,10 @@ export class WorkflowsApi extends RunApi {
           this.env,
           scope,
           person,
-          workflow,
-          input,
-          key
+          { workflow, input, key },
+          async () => {
+            await admitEffect(this.env, scope, { destination: "internal" });
+          }
         );
         if (asked.status !== "waiting") {
           return asked;

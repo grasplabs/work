@@ -3,6 +3,7 @@ import type {
   ChatBuild,
   ChatMessage,
   ChatPlanned,
+  ChatSummary,
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
 import { i18n } from "@lingui/core";
@@ -18,7 +19,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { activeChat } from "./active-chat.ts";
+import { activeChat, forgetActiveChats } from "./active-chat.ts";
 import { answersText } from "./asked-questions.tsx";
 import { slotOf } from "./chat-subject.ts";
 import { ChatThread } from "./thread.tsx";
@@ -26,7 +27,9 @@ import { ChatThread } from "./thread.tsx";
 // Making something in a chat's thread: the plan the agent proposes, as a
 // card whose Build it waits for every connection it needs (core's own
 // list, read again as the window comes back), builds the plan, nothing
-// more, and lands the person on what it made with this chat as its chat;
+// more, and lands the person on what it made with this chat as its chat,
+// where the chat was started to make it; any other stays, with the way
+// there;
 // after Build it, the agent's steps under "Show details", a step it
 // recovered from never a failure. The person's answers to the agent's
 // questions read as questions and answers. Core is faked at its session;
@@ -103,8 +106,11 @@ const appOnly: ChatPlanned = {
   parts: plan.parts.filter(({ kind }) => kind === "app"),
 };
 
-/** Core's side of the thread: the person's connections, and Build it. */
-const fakeCore = (connected: { current: boolean }) => {
+/** Core's side of the thread: the person's connections, what the chat was started to make, and Build it. */
+const fakeCore = (
+  connected: { current: boolean },
+  make: ChatSummary["make"]
+) => {
   const built: ChatBuild[] = [];
   const session = {
     connections: {
@@ -122,10 +128,12 @@ const fakeCore = (connected: { current: boolean }) => {
         ),
     },
     chats: {
+      summary: async () => await Promise.resolve({ about: null, make }),
       build: async (_chat: string, build: ChatBuild) => {
         built.push(build);
         return await Promise.resolve({
           app: { id: "app-1", name: "Month-end close" },
+          workflow: { id: "workflow-1", name: "Late reminder" },
         });
       },
     },
@@ -147,13 +155,15 @@ const thread = async (
     running = false,
     tools = [],
     connected = { current: true },
+    make = null,
   }: {
     running?: boolean;
     tools?: ChatToolEvent[];
     connected?: { current: boolean };
+    make?: ChatSummary["make"];
   } = {}
 ) => {
-  const { core, built } = fakeCore(connected);
+  const { core, built } = fakeCore(connected, make);
   // The messages the page holds, which a test may change (`show`).
   const view: { show?: (next: readonly ChatMessage[]) => void } = {};
   const Page = () => {
@@ -259,6 +269,7 @@ describe("making something in a chat's thread", () => {
       root?.unmount();
     });
     root = undefined;
+    forgetActiveChats();
     document.body.replaceChildren();
   });
 
@@ -269,7 +280,7 @@ describe("making something in a chat's thread", () => {
         said(1, 0, "Keep track of the month-end close."),
         reply(2, 1, { planned: plan }),
       ],
-      { connected }
+      { connected, make: { kind: "app" } }
     );
     await settle();
     const card = document.querySelector(
@@ -333,6 +344,59 @@ describe("making something in a chat's thread", () => {
       built: [{ plan: "call-plan", text: "Build it", model: "openai/gpt-5" }],
       at: "/apps/app-1",
       docked: "chat-1",
+    });
+  });
+
+  it("stays in a chat that wasn't started to make it, with the way to each thing it made, whose page has a chat of its own", async () => {
+    const asked = said(1, 0, "Keep track of the month-end close.");
+    const planned = reply(2, 1, {
+      planned: {
+        ...plan,
+        parts: plan.parts.map((part) => ({ ...part, needs: [] })),
+      },
+    });
+    const { built, router, show } = await thread([asked, planned]);
+    await settle();
+    await act(async () => {
+      button("Build it")?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    const stayed = router.state.location.pathname;
+    await show([
+      asked,
+      planned,
+      said(3, 2, "Build it", {
+        built: {
+          plan: "call-plan",
+          app: { id: "app-1", name: "Month-end close" },
+          workflow: { id: "workflow-1", name: "Late reminder" },
+        },
+      }),
+    ]);
+    const card = document.querySelector(
+      '[aria-label="Here\'s what Grasp will make"]'
+    );
+
+    expect({
+      built: built.length,
+      stayed,
+      docked: [
+        activeChat(slotOf({ kind: "app", id: "app-1" })),
+        activeChat(slotOf({ kind: "workflow", id: "workflow-1" })),
+      ],
+      opens: [...(card?.querySelectorAll("a") ?? [])].map((link) => [
+        link.textContent,
+        link.getAttribute("href"),
+      ]),
+    }).toStrictEqual({
+      built: 1,
+      stayed: "/",
+      docked: [undefined, undefined],
+      opens: [
+        ["Open app", "/apps/app-1"],
+        ["Open workflow", "/workflows/workflow-1"],
+      ],
     });
   });
 

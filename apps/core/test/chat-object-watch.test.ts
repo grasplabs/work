@@ -336,7 +336,11 @@ describe("a chat followed on its own object", () => {
       };
       // Build it made an App: sent with nothing else changing.
       const app = { kind: "app" as const, id: crypto.randomUUID() };
-      await object.keepMade(userId, app, "plan-1");
+      await object.partMade(userId, app, {
+        name: "Desk",
+        callId: "plan-1",
+        makes: false,
+      });
       await told([{ ...app, callId: "plan-1" }]);
       const madeAt = pages.map(({ frames }) => frames.length);
       // The agent's code sets out to write it, listed already: nothing to

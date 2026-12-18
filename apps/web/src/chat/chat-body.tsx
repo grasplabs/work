@@ -31,12 +31,13 @@ import type { AppIdea } from "../apps/app-ideas.ts";
 import { failureText } from "../error-words.ts";
 import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
+import { setActiveChat } from "./active-chat.ts";
 import type { ThreadAppPlan } from "./app-plan-card.tsx";
 import { openPlan, usePlanOpen } from "./app-plan.ts";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
-import { newAppSlot } from "./chat-subject.ts";
+import { newAppSlot, slotOf } from "./chat-subject.ts";
 import { useOlder } from "./chat-watch.ts";
 import { boxOff, showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
@@ -366,12 +367,17 @@ const quotesInto = (
 /**
  * What the thread's plan cards do in an App's chat (`ChatPlan`), with
  * whether its plan is open over the App's preview; nothing elsewhere.
+ * Reviewed from another page, as the chat's own, the App's opens with it,
+ * this chat beside it.
  */
 const useThreadPlan = ({
+  chatId,
   plan,
+  slot,
   view,
   composer,
 }: GlobalChat): { appPlan?: ThreadAppPlan } => {
+  const navigate = useNavigate();
   const open = usePlanOpen(plan?.appId);
   return plan === undefined
     ? {}
@@ -379,9 +385,16 @@ const useThreadPlan = ({
         appPlan: {
           open,
           onReview: () => {
-            openPlan(plan.appId);
+            const { appId } = plan;
+            const ofApp = slotOf({ kind: "app", id: appId });
+            openPlan(appId);
+            if (slot !== ofApp) {
+              setActiveChat(chatId, ofApp);
+              void navigate({ to: "/apps/$app", params: { app: appId } });
+            }
           },
-          onApprove: plan.approve,
+          onApprove: async () => await plan.approve(),
+          standing: plan.standing,
           ready: !view.running && !composer.busy,
         },
       };
@@ -419,7 +432,7 @@ export const ChatConversation = ({
     view,
     failure,
     empty,
-    ask,
+    askAgain,
     sendNow,
     continueTurn,
     composer,
@@ -462,7 +475,9 @@ export const ChatConversation = ({
       <div {...stylex.props(styles.grow, styles.greeting)}>{greeting}</div>
     );
   }
-  const lastQuestion = view.messages.findLast(({ role }) => role === "user");
+  const lastQuestion = view.messages.findLast(
+    (message) => message.role === "user"
+  );
   // A turn cut off says why in the thread, with Continue, where core said
   // (core says an unplanned failure in no words: the thread says it was
   // cut off).
@@ -485,7 +500,7 @@ export const ChatConversation = ({
         onRetry={whileAsked(view, () => {
           if (lastQuestion !== undefined) {
             focusBox();
-            void ask(lastQuestion.text);
+            void askAgain(chatId, lastQuestion);
           }
         })}
         // It goes on in the answer it cut off: the person is taken to the
@@ -540,7 +555,7 @@ export const ChatConversation = ({
                   // It goes as the question runs again: the box takes the focus.
                   onClick={() => {
                     focusBox();
-                    void ask(lastQuestion.text);
+                    void askAgain(chatId, lastQuestion);
                   }}
                   size="sm"
                   variant="outline"

@@ -1203,6 +1203,10 @@ msgstr "{more, plural, one {{words}, en nog #} other {{words}, en nog #}}"
 msgid "{more, plural, one {# more file} other {# more files}}"
 msgstr "{more, plural, one {# ander bestand} other {# andere bestanden}}"
 
+#: src/chat/app-plan-card.tsx
+msgid "{more, plural, one {# more} other {# more}}"
+msgstr "{more, plural, one {nog #} other {nog #}}"
+
 #: src/chat/approvals.tsx
 #: src/drafts/publish-popover.tsx
 msgid "{more, plural, one {and # more} other {and # more}}"
@@ -4072,7 +4076,6 @@ msgid "Approvals"
 msgstr "Goedkeuringen"
 
 #: src/apps/app-access-requests.tsx
-#: src/apps/app-plan-view.tsx
 #: src/apps/app-webhooks.tsx
 #: src/binding-approvals.tsx
 #: src/brain/skill-doc-dialog.tsx
@@ -4121,7 +4124,6 @@ msgstr "Pakketten voor {subject} goedkeuren"
 msgid "Approve what {name} reaches"
 msgstr "Goedkeuren wat {name} bereikt"
 
-#: src/apps/app-plan-view.tsx
 #: src/apps/app-webhooks.tsx
 #: src/chat/app-plan-card.tsx
 #: src/chat/approval-parts.tsx
@@ -4136,6 +4138,10 @@ msgstr "Goedgekeurd · {time}"
 #: src/activity/audit-words.ts
 msgid "Approved a page's code"
 msgstr "De code van een pagina goedgekeurd"
+
+#: src/activity/audit-words.ts
+msgid "Approved a plan to change an app"
+msgstr "Een plan om een app aan te passen goedgekeurd"
 
 #: src/activity/audit-words.ts
 msgid "Approved a version of the company's own connector"
@@ -12995,6 +13001,10 @@ msgstr "Zijn huidige versie en de workflows die hij gebruikt, in één bestand o
 msgid "Its data"
 msgstr "Gegevens"
 
+#: src/chat/app-plan-card.tsx
+msgid "its data model"
+msgstr "het datamodel"
+
 #: src/settings/event-source-activity.tsx
 msgid "Its data, as JSON"
 msgstr "De gegevens ervan, als JSON"
@@ -16988,6 +16998,10 @@ msgstr "Een webpagina openen"
 msgid "Open and connect"
 msgstr "Openen en koppelen"
 
+#: src/chat/plan-card.tsx
+msgid "Open app"
+msgstr "App openen"
+
 #: src/brain/opportunities-page.tsx
 msgid "Open App"
 msgstr "App openen"
@@ -17134,6 +17148,7 @@ msgstr "Versie {version} openen"
 msgid "Open What it may use"
 msgstr "Wat hij mag gebruiken openen"
 
+#: src/chat/plan-card.tsx
 #: src/workflows/run-panel.tsx
 msgid "Open workflow"
 msgstr "Workflow openen"
@@ -23706,6 +23721,14 @@ msgid "The App can no longer use it, and actions waiting on it are cancelled. Co
 msgstr "De app kan het niet meer gebruiken, en acties die erop wachten worden geannuleerd. Koppel het opnieuw om het te gebruiken."
 
 #: src/error-words.ts
+msgid "The app changed since this plan was written. Check what changed, then approve the plan again."
+msgstr "De app is gewijzigd sinds dit plan is geschreven. Bekijk wat er is gewijzigd en keur het plan daarna opnieuw goed."
+
+#: src/chat/app-plan-card.tsx
+msgid "The app changed since this plan: {files}."
+msgstr "De app is gewijzigd sinds dit plan: {files}."
+
+#: src/error-words.ts
 msgid "The App changed since this preview opened. Reload the page."
 msgstr "De app is veranderd sinds deze preview werd geopend. Laad de pagina opnieuw."
 
@@ -25193,6 +25216,10 @@ msgid "This chat has read private information, and this could share it with othe
 msgstr "Deze chat heeft privégegevens gelezen, en dit kan ze met anderen delen."
 
 #: src/error-words.ts
+msgid "This chat is about something else. Start a new chat to ask about this."
+msgstr "Deze chat gaat over iets anders. Start een nieuwe chat om hiernaar te vragen."
+
+#: src/error-words.ts
 msgid "This chat is full. Start a new one to continue."
 msgstr "Deze chat is vol. Begin een nieuwe om verder te gaan."
 
@@ -25561,6 +25588,10 @@ msgstr "Dit is niet het account waarmee je bij Grasp inlogt. Koppel dat account.
 #: src/error-words.ts
 msgid "This isn't the directory your company signs in to Grasp with. Connect that one instead."
 msgstr "Dit is niet de directory waarmee je bedrijf bij Grasp inlogt. Koppel die in plaats daarvan."
+
+#: src/error-words.ts
+msgid "This isn't the plan to approve any more. Check the latest plan in the chat."
+msgstr "Dit is niet meer het plan om goed te keuren. Bekijk het nieuwste plan in de chat."
 
 #: src/workflows/step-inspector.tsx
 msgid "This isn't valid JSON."

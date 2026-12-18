@@ -62,6 +62,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { ModelEffort, ModelWait } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { chatSkillTitle } from "@grasp-os/shared/skills";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { z } from "zod";
 
 import { apisFor } from "./agent-apis.ts";
@@ -105,6 +106,7 @@ import {
   withhold,
 } from "./chat-agent.ts";
 import type { Audience } from "./chat-audiences.ts";
+import { sameSubject } from "./chat-binding.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
 import { isSecretAnswer, questionKind, ShownDoc } from "./chat-entries.ts";
 import { guidesFor } from "./chat-guides.ts";
@@ -116,6 +118,7 @@ import {
 } from "./chat-messages.ts";
 import type { ShownBody, ShownBuilt } from "./chat-messages.ts";
 import { chatRefOf } from "./chat-ref.ts";
+import { viewedSubject } from "./chat-subjects.ts";
 import { answeredAtIn, messageIdOf } from "./chat-transcript.ts";
 import type { ChatTranscript, ShownMessage } from "./chat-transcript.ts";
 import { codeTimeoutMs, describeRun } from "./code-mode.ts";
@@ -262,6 +265,8 @@ export interface ChatOwn {
   endRun: (runId: string, status: CodeRunStatus) => Promise<CodeRunEnd>;
   /** What the turn of person `personId` may send now. */
   turnGuard: (personId: string) => Promise<TurnGuard>;
+  /** The turn's agent wrote a plan, in call `callId`, over revision `over` of the chat's App's draft (chat-binding.ts). */
+  planWritten: (callId: string, over: number) => void;
   /** The write the chat waits on (pending-write.ts). */
   write: PendingWrite;
   /**
@@ -313,12 +318,14 @@ export interface TurnRequest {
     effort?: ModelEffort;
     /** The files it carries: their IDs and types. */
     files: { id: string; type: string }[];
-    /** What it is about: the page it was asked on, by name. */
+    /** What its chat is about, by name. */
     subject?: QuestionSubject;
     /** What the person picked with `@` in it, each by name. */
     mentions?: QuestionMention[];
-    /** What the chat was started to make, if it was. */
+    /** What the chat was started to make, if it was, and still makes. */
     make?: ChatMake;
+    /** In a chat started to make an agent: it made it. */
+    madeAgent?: true;
     /** Build it, said to the chat's plan: what core made of it (`ChatsApi.build`). */
     built?: QuestionBuilt;
     /**
@@ -334,6 +341,15 @@ export interface TurnRequest {
      */
     key?: string;
   };
+  /**
+   * The App or workflow its person had open beside the chat as they asked,
+   * which the chat isn't about: told with the question in each request of
+   * the turn (chat-agent.ts `viewingShown`), read again by name, for them,
+   * each time the turn is set up (`#setUp`). Kept here alone, for a restart
+   * of the turn, until it settles (`#settle`): never in an entry, so no
+   * later turn and no summary has it.
+   */
+  viewing?: ChatSubject;
   /**
    * Set for a continue (`ChatSession.continueTurn`): the turn picks up the
    * chat's last, which was cut off (`cutOffIn`), from what pi kept of it,
@@ -430,6 +446,8 @@ export interface QueuedQuestion {
   built?: QuestionBuilt;
   /** Asked in Plan mode: only into a turn in Plan mode (`queueQuestion`). */
   plan?: true;
+  /** What its person has open: only into a turn asked with the same (`queueQuestion`). */
+  viewing?: ChatSubject;
   /** The key its page sent it with, kept as its turn's own question's is. */
   key?: string;
 }
@@ -615,6 +633,12 @@ interface TurnRecord extends JsonObject {
    * held (held-steps.ts `heldWaits`), in ms: no time it worked.
    */
   waitedMs: number;
+  /**
+   * The last accepted turn's record (JSON, without `previous`), kept across
+   * claiming a new turn until pi accepts or settles it, so a failure or
+   * restart before submission restores the prior turn and its scope.
+   */
+  previous: string | null;
 }
 
 /**
@@ -744,6 +768,7 @@ const TurnDoc = defineDoc<TurnRecord>({
     captureOwed: false,
     startedAt: null,
     waitedMs: 0,
+    previous: null,
   }),
   checkpointWhen: () => true,
 });
@@ -815,6 +840,7 @@ const questionInput = (
     | "subject"
     | "mentions"
     | "make"
+    | "madeAgent"
     | "built"
     | "plan"
     | "key"
@@ -831,6 +857,7 @@ const questionInput = (
       subject: question.subject,
       mentions: question.mentions,
       make: question.make,
+      madeAgent: question.madeAgent,
       built: question.built,
       plan: question.plan,
     },
@@ -994,11 +1021,33 @@ const turnRequestSchema = z.custom<TurnRequest>(
   (value) => typeof value === "object" && value !== null
 );
 
+/** A saved prior `TurnRecord` held in `TurnRecord.previous`. */
+const turnRecordSchema = z.custom<TurnRecord>(
+  (value) =>
+    typeof value === "object" &&
+    value !== null &&
+    "request" in value &&
+    typeof value.request === "string"
+);
+
+/** Whether two questions were asked with the same open beside the chat, or with nothing. */
+const sameViewing = (
+  a: ChatSubject | undefined,
+  b: ChatSubject | undefined
+): boolean =>
+  a === undefined || b === undefined ? a === b : sameSubject(a, b);
+
 /** The request a turn's record holds, if it holds one. */
 const requestOf = (turn: Readonly<TurnRecord>): TurnRequest | undefined =>
   turn.request === ""
     ? undefined
     : turnRequestSchema.parse(JSON.parse(turn.request));
+
+/** The prior accepted turn record saved on `turn`, if any. */
+const previousOf = (turn: Readonly<TurnRecord>): TurnRecord | undefined =>
+  typeof turn.previous === "string" && turn.previous !== ""
+    ? turnRecordSchema.parse(JSON.parse(turn.previous))
+    : undefined;
 
 /**
  * The chat's last turn, by its record's ID, and its last input pi keeps
@@ -2440,7 +2489,9 @@ export class ChatHarness {
         return null;
       }
       turn.ended = true;
-      turn.request = JSON.stringify({ ...settling, context: { skills: [] } });
+      const { viewing: _over, ...kept } = settling;
+      turn.request = JSON.stringify({ ...kept, context: { skills: [] } });
+      turn.previous = null;
       if (end !== undefined && end.stopped === undefined) {
         const owed: TurnCapture = {
           outcome: end.outcome,
@@ -2744,9 +2795,15 @@ export class ChatHarness {
     const kept: TurnRequest = continues
       ? { ...request, continues: { ...request.continues, after: newest?.id } }
       : request;
-    // The record of the turn a continue picks up, as it was before the
-    // continue took its place.
-    let continued: TurnRecord | undefined;
+    // Keep the prior accepted turn durably on `TurnDoc.previous` while this
+    // turn is claimed and not yet submitted to pi, so a failure or restart
+    // before submission restores what a continue or ask-again is held to.
+    const before = await this.#harness.snapshot(TurnDoc, context);
+    const beforeId =
+      before === undefined ? undefined : requestOf(before)?.turnId;
+    const beforeAccepted =
+      beforeId !== undefined &&
+      (await this.submissionFor(beforeId)) !== undefined;
     await this.#conversation.commit(async (tx) => {
       // The turn's record, before anything else of it: a fresh one.
       const turn = await tx.doc(TurnDoc);
@@ -2765,8 +2822,13 @@ export class ChatHarness {
       ) {
         throw agentErrors.create("agent.nothing_to_continue");
       }
-      if (continues && requestOf(turn)?.turnId !== request.turnId) {
-        continued = { ...turn };
+      const prevId = requestOf(turn)?.turnId;
+      if (prevId !== request.turnId) {
+        if (prevId === undefined) {
+          turn.previous = null;
+        } else if (prevId === beforeId ? beforeAccepted : turn.ended) {
+          turn.previous = JSON.stringify({ ...turn, previous: null });
+        }
       }
       turn.request = JSON.stringify(kept);
       turn.ended = false;
@@ -2778,26 +2840,59 @@ export class ChatHarness {
     try {
       return await this.#setUpAndSubmit(request, admitted);
     } catch (error) {
-      // A continue that never reached pi leaves the chat as cut off as it
-      // was: the turn it continues has its record back, for the next.
-      if (continued !== undefined) {
-        await this.#restore(request.turnId, continued);
+      // A turn that never reached pi gives the one before it its record
+      // back: a continue leaves the chat as cut off as it was, for the
+      // next; and any other leaves what the last question pi took may
+      // change as it was, for asking it again, never this turn's.
+      if ((await this.submissionFor(request.turnId)) === undefined) {
+        await this.#restore(request.turnId);
       }
       throw error;
     }
   }
 
   /**
-   * Gives the turn its record was `record` back in place of turn `turnId`,
-   * claimed but never in pi (`#submit`): unless another took it since.
+   * Restores the prior accepted turn record from `TurnDoc.previous` in place
+   * of unsubmitted turn `turnId` (`#submit`, `#sync`, `setUpStored`): unless
+   * another took it since, or (when `unwaited`) a `run` here is taking it.
    */
-  async #restore(turnId: string, record: TurnRecord): Promise<void> {
-    await this.#conversation.commit(async (tx) => {
+  async #restore(turnId: string, unwaited = false): Promise<boolean> {
+    const outcome = await this.#conversation.commit(async (tx) => {
       const turn = await tx.doc(TurnDoc);
-      if (requestOf(turn)?.turnId === turnId) {
-        Object.assign(turn, record);
+      if (
+        requestOf(turn)?.turnId !== turnId ||
+        (unwaited && this.#taking?.turnId === turnId)
+      ) {
+        return "skipped" as const;
       }
+      const prior = previousOf(turn);
+      Object.assign(
+        turn,
+        prior ?? {
+          request: "",
+          ended: true,
+          answerId: null,
+          captureOwed: false,
+          startedAt: null,
+          waitedMs: 0,
+          previous: null,
+        }
+      );
+      turn.previous = null;
+      return prior === undefined ? ("empty" as const) : ("prior" as const);
     }, context);
+    const restored = outcome !== "skipped";
+    if (this.#active === turnId && (restored || !unwaited)) {
+      this.#active = undefined;
+    }
+    if (outcome === "empty" && this.#told.running !== false) {
+      this.#host.show({ running: false });
+      this.#told.running = false;
+    }
+    if (outcome === "prior") {
+      this.#syncSoon();
+    }
+    return restored;
   }
 
   /**
@@ -3092,16 +3187,7 @@ export class ChatHarness {
     await this.#heardBefore(turn);
     const request = turn === undefined ? undefined : requestOf(turn);
     if (lost && turn?.ended === false && request !== undefined) {
-      this.#stopped = "lost";
-      if (this.#running) {
-        await this.#conversation.abort(context);
-      }
-      this.#active = request.turnId;
-      await this.#settle(request.turnId, {
-        outcome: "failed",
-        answer: "",
-        stopped: "lost",
-      });
+      await this.#abandonLost(request.turnId);
       return;
     }
     // The turn its record holds unsettled: the chat takes no other first.
@@ -3148,6 +3234,27 @@ export class ChatHarness {
     }
   }
 
+  /**
+   * Ends an active turn whose storage was lost (`setUpStored(true)`): restores
+   * the prior record if pi never accepted it, otherwise settles it as lost.
+   */
+  async #abandonLost(turnId: string): Promise<void> {
+    this.#stopped = "lost";
+    if (this.#running) {
+      await this.#conversation.abort(context);
+    }
+    this.#active = turnId;
+    if ((await this.submissionFor(turnId)) === undefined) {
+      await this.#restore(turnId);
+      return;
+    }
+    await this.#settle(turnId, {
+      outcome: "failed",
+      answer: "",
+      stopped: "lost",
+    });
+  }
+
   /** The chat's turn not yet settled, if there is one: what a stop ends. */
   activeTurn(): string | undefined {
     return this.#active;
@@ -3171,6 +3278,27 @@ export class ChatHarness {
       this.#lastTurnInput(),
     ]);
     return cutOffIn(turn, stopped, live, last);
+  }
+
+  /**
+   * What the chat's last accepted turn might change, as it was admitted:
+   * its record's own scope, or the saved prior accepted turn's scope while
+   * a claimed turn has not yet reached pi.
+   */
+  async lastScope(): Promise<TurnRequest["scope"] | undefined> {
+    const turn = await this.#harness.snapshot(TurnDoc, context);
+    if (turn === undefined) {
+      return undefined;
+    }
+    const current = requestOf(turn);
+    if (
+      current !== undefined &&
+      (await this.submissionFor(current.turnId)) !== undefined
+    ) {
+      return current.scope;
+    }
+    const prior = previousOf(turn);
+    return prior === undefined ? undefined : requestOf(prior)?.scope;
   }
 
   /** The chat's last turn, as its record names it, and its last input (`LastInput`). */
@@ -3252,12 +3380,14 @@ export class ChatHarness {
     }
     // Only into a turn of its own mode: a question asked in Plan mode is
     // never answered by a turn that may change things, nor the other way
-    // round. Refused as the chat is busy, for its person to send it once
-    // the turn ended.
+    // round. And only into one asked with the same open beside the chat,
+    // which every request of the turn is told. Refused as the chat is busy,
+    // for its person to send it once the turn ended.
     const open = await this.#requestNow();
     if (
       open?.turnId !== turnId ||
-      (open.scope.plan === true) !== (question.plan === true)
+      (open.scope.plan === true) !== (question.plan === true) ||
+      !sameViewing(open.viewing, question.viewing)
     ) {
       throw agentErrors.create("agent.busy");
     }
@@ -4051,6 +4181,32 @@ export class ChatHarness {
   }
 
   /**
+   * What the person had open as they asked `request`, by name, as they may
+   * open it now: none for what they may not, or when it can't be read, as
+   * the question stands without it.
+   */
+  async #viewedBy({
+    scope: { personId },
+    viewing,
+  }: TurnRequest): Promise<QuestionSubject | undefined> {
+    if (viewing === undefined) {
+      return undefined;
+    }
+    try {
+      const member = await memberOf(this.#env, personId);
+      return member === undefined
+        ? undefined
+        : await viewedSubject(this.#env, member, viewing);
+    } catch (error) {
+      log.warn("chat.viewing_unread", {
+        chatSession: this.#name,
+        ...errorFields(error),
+      });
+      return undefined;
+    }
+  }
+
+  /**
    * Admits the turn's model through the gateway, refused before anything
    * runs, and installs the chat's extension with what the turn runs with:
    * `turn`, and `history`, the transcript as the turn starts. After the
@@ -4065,6 +4221,7 @@ export class ChatHarness {
     const env = this.#env;
     const { scope } = request;
     const authority = chatAuthority(scope);
+    const viewing = await this.#viewedBy(request);
     // Shown in the chat as it goes (`#sync`): a rate limit waited out,
     // another model answering instead. Counted in the turn's record.
     const onWait = (waiting: ModelWait | null) => {
@@ -4211,6 +4368,17 @@ export class ChatHarness {
         history,
         canRequestSecret: (callId) =>
           this.#host.transcript.canRequestSecret(callId),
+        planWritten: (callId) => {
+          if (scope.planOver === undefined) {
+            throw new Error(
+              "There is no App here the person may change now, so there is nothing to plan: tell them so."
+            );
+          }
+          this.#host.own.planWritten(callId, scope.planOver);
+        },
+        ...(viewing === undefined
+          ? {}
+          : { viewing: { question: request.question.text, subject: viewing } }),
         // Only where the answer reaches the person alone, in a turn they
         // started (`personal`, workspace.ts `answersAlone`): their own chat
         // in Grasp's app, or their direct message on a chat app (GRA-1920),
@@ -4539,7 +4707,9 @@ export class ChatHarness {
     if (left) {
       const settled = await this.#endOfTurn(turnId);
       if (settled !== undefined) {
-        await this.#settle(turnId, settled.end, true);
+        await (settled.unsubmitted
+          ? this.#restore(turnId, true)
+          : this.#settle(turnId, settled.end, true));
         return;
       }
     }
@@ -4684,14 +4854,16 @@ export class ChatHarness {
   }
 
   /**
-   * How turn `turnId` ended, as pi settled its last input (`#endOf`): with
-   * no end when it never submitted its question, or asked the model nothing
-   * (`askedNothing`); none while that is in flight.
+   * How turn `turnId` ended, as pi settled its last input (`#endOf`): marked
+   * `unsubmitted` when it never reached pi, with no end when it asked the
+   * model nothing (`askedNothing`); none while that is in flight.
    */
-  async #endOfTurn(turnId: string): Promise<{ end?: TurnEnd } | undefined> {
+  async #endOfTurn(
+    turnId: string
+  ): Promise<{ end?: TurnEnd; unsubmitted?: true } | undefined> {
     const last = await this.#lastInputOf(turnId);
     if (last === undefined) {
-      return {};
+      return { unsubmitted: true };
     }
     const { status } = await last.status(context);
     if (status !== "done" && status !== "unanswered") {

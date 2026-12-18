@@ -21,7 +21,7 @@ import {
   says,
   testRunOpening,
 } from "./agent-chat.ts";
-import { connectionRequestsOf } from "./chat-follow.ts";
+import { connectionRequestsOf, followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -139,8 +139,9 @@ const keptWork = async (chat: ChatRef, personId: string, subjectId: string) => {
 
 /** What chat `chat` of `personId`'s worked on, by subject ID. */
 const workOf = async (chat: ChatRef, personId: string): Promise<string[]> => {
-  const work = await chatSession(env, chat).worked(personId);
-  return work.map(({ id }) => id);
+  const { frames } = await followedChat(chatSession(env, chat), personId);
+  await expect.poll(() => frames.length).toBeGreaterThan(0);
+  return frames.flatMap(({ worked = [] }) => worked.map(({ id }) => id));
 };
 
 /** A workflow resource of `ownerId`'s, for a held start to name. */

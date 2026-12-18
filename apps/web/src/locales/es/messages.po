@@ -1203,6 +1203,10 @@ msgstr "{more, plural, one {{words} y # más} other {{words} y # más}}"
 msgid "{more, plural, one {# more file} other {# more files}}"
 msgstr "{more, plural, one {# archivo más} other {# archivos más}}"
 
+#: src/chat/app-plan-card.tsx
+msgid "{more, plural, one {# more} other {# more}}"
+msgstr "{more, plural, one {# más} other {# más}}"
+
 #: src/chat/approvals.tsx
 #: src/drafts/publish-popover.tsx
 msgid "{more, plural, one {and # more} other {and # more}}"
@@ -4072,7 +4076,6 @@ msgid "Approvals"
 msgstr "Aprobaciones"
 
 #: src/apps/app-access-requests.tsx
-#: src/apps/app-plan-view.tsx
 #: src/apps/app-webhooks.tsx
 #: src/binding-approvals.tsx
 #: src/brain/skill-doc-dialog.tsx
@@ -4121,7 +4124,6 @@ msgstr "Aprobar los paquetes para {subject}"
 msgid "Approve what {name} reaches"
 msgstr "Aprobar a qué accede {name}"
 
-#: src/apps/app-plan-view.tsx
 #: src/apps/app-webhooks.tsx
 #: src/chat/app-plan-card.tsx
 #: src/chat/approval-parts.tsx
@@ -4136,6 +4138,10 @@ msgstr "Aprobado · {time}"
 #: src/activity/audit-words.ts
 msgid "Approved a page's code"
 msgstr "Aprobó el código de una página"
+
+#: src/activity/audit-words.ts
+msgid "Approved a plan to change an app"
+msgstr "Aprobó un plan para cambiar una app"
 
 #: src/activity/audit-words.ts
 msgid "Approved a version of the company's own connector"
@@ -12995,6 +13001,10 @@ msgstr "Su versión actual y los flujos de trabajo que usa, en un archivo para g
 msgid "Its data"
 msgstr "Sus datos"
 
+#: src/chat/app-plan-card.tsx
+msgid "its data model"
+msgstr "su modelo de datos"
+
 #: src/settings/event-source-activity.tsx
 msgid "Its data, as JSON"
 msgstr "Sus datos, en JSON"
@@ -16988,6 +16998,10 @@ msgstr "Abrir una página web"
 msgid "Open and connect"
 msgstr "Abrir y conectar"
 
+#: src/chat/plan-card.tsx
+msgid "Open app"
+msgstr "Abrir app"
+
 #: src/brain/opportunities-page.tsx
 msgid "Open App"
 msgstr "Abrir aplicación"
@@ -17134,6 +17148,7 @@ msgstr "Abrir la versión {version}"
 msgid "Open What it may use"
 msgstr "Abrir Lo que puede usar"
 
+#: src/chat/plan-card.tsx
 #: src/workflows/run-panel.tsx
 msgid "Open workflow"
 msgstr "Abrir flujo de trabajo"
@@ -23706,6 +23721,14 @@ msgid "The App can no longer use it, and actions waiting on it are cancelled. Co
 msgstr "La aplicación ya no puede usarlo y las acciones que esperan se cancelan. Vuelve a conectarlo para usarlo."
 
 #: src/error-words.ts
+msgid "The app changed since this plan was written. Check what changed, then approve the plan again."
+msgstr "La app ha cambiado desde que se escribió este plan. Revisa qué ha cambiado y vuelve a aprobar el plan."
+
+#: src/chat/app-plan-card.tsx
+msgid "The app changed since this plan: {files}."
+msgstr "La app ha cambiado desde este plan: {files}."
+
+#: src/error-words.ts
 msgid "The App changed since this preview opened. Reload the page."
 msgstr "La aplicación cambió desde que se abrió esta vista previa. Vuelve a cargar la página."
 
@@ -25193,6 +25216,10 @@ msgid "This chat has read private information, and this could share it with othe
 msgstr "Este chat ha leído información privada, y esto podría compartirla con otros."
 
 #: src/error-words.ts
+msgid "This chat is about something else. Start a new chat to ask about this."
+msgstr "Este chat trata de otra cosa. Inicia un chat nuevo para preguntar por esto."
+
+#: src/error-words.ts
 msgid "This chat is full. Start a new one to continue."
 msgstr "Este chat está lleno. Empieza uno nuevo para continuar."
 
@@ -25561,6 +25588,10 @@ msgstr "Esta no es la cuenta con la que inicias sesión en Grasp. Conecta esa."
 #: src/error-words.ts
 msgid "This isn't the directory your company signs in to Grasp with. Connect that one instead."
 msgstr "Este no es el directorio con el que tu empresa inicia sesión en Grasp. Conecta ese en su lugar."
+
+#: src/error-words.ts
+msgid "This isn't the plan to approve any more. Check the latest plan in the chat."
+msgstr "Este ya no es el plan que hay que aprobar. Consulta el plan más reciente en el chat."
 
 #: src/workflows/step-inspector.tsx
 msgid "This isn't valid JSON."

@@ -77,6 +77,7 @@ import {
   RunApi,
 } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
+import { asApproved, requireApproved, requireTarget } from "./agent-targets.ts";
 import { listBlueprints } from "./app-blueprints.ts";
 import {
   definitionRefusal,
@@ -1360,8 +1361,16 @@ export class BuildApi extends RunApi {
    * which is read-only until a builder restores it (app-status.ts).
    */
   async #buildable(by: Acting, app: unknown): Promise<AppId> {
-    const { id } = await editableApp(this.env, by, app);
+    const { id } = await this.#editable(by, app);
+    await requireApproved(this.env, this.scope, id);
     return id;
+  }
+
+  /** The App `app` names, which the person builds and this turn may change. */
+  async #editable(by: Acting, app: unknown): Promise<App> {
+    const found = await editableApp(this.env, by, app);
+    await requireTarget(this.env, this.scope, { kind: "app", id: found.id });
+    return found;
   }
 
   /**
@@ -1452,7 +1461,7 @@ export class BuildApi extends RunApi {
     return await this.#build(
       "build.write",
       async (by) => {
-        const found = await editableApp(this.env, by, app);
+        const found = await this.#editable(by, app);
         const expected = appErrors.parse("app.invalid", overSchema, over);
         const written = appErrors.parse(
           "app.invalid",
@@ -1460,12 +1469,19 @@ export class BuildApi extends RunApi {
           changes
         );
         refuseGeneratedFiles(Object.keys(written));
-        const draft = await draftOf(this.env, found.id);
-        if (expected.revision !== draft.revision) {
-          throw draftErrors.create("draft.conflict");
-        }
-        const files = await filesOf(this.env, appKind, found.id, draft);
-        return await this.#save(by, found, draft, files, written);
+        return await asApproved(
+          this.env,
+          this.scope,
+          { id: found.id, over: expected.revision },
+          async () => {
+            const draft = await draftOf(this.env, found.id);
+            if (expected.revision !== draft.revision) {
+              throw draftErrors.create("draft.conflict");
+            }
+            const files = await filesOf(this.env, appKind, found.id, draft);
+            return await this.#save(by, found, draft, files, written);
+          }
+        );
       },
       (written) => ({
         app: typeof app === "string" ? app : null,
@@ -1492,16 +1508,22 @@ export class BuildApi extends RunApi {
     return await this.#build(
       "build.define",
       async (by): Promise<DraftDefineResult> => {
-        const found = await editableApp(this.env, by, app);
+        const found = await this.#editable(by, app);
         const { revision } = appErrors.parse("app.invalid", overSchema, over);
-        const defined = await defineInDraft(
+        const defined = await asApproved(
           this.env,
-          by,
-          found,
-          operation,
-          async (draft, files, changes, definition) =>
-            await this.#save(by, found, draft, files, changes, definition),
-          { revision, whole: false }
+          this.scope,
+          { id: found.id, over: revision },
+          async () =>
+            await defineInDraft(
+              this.env,
+              by,
+              found,
+              operation,
+              async (draft, files, changes, definition) =>
+                await this.#save(by, found, draft, files, changes, definition),
+              { revision, whole: false }
+            )
         );
         return defined.ok
           ? { ok: true, plan: defined.plan, ...defined.saved }
@@ -1540,7 +1562,7 @@ export class BuildApi extends RunApi {
     definition?: AppDefinition
   ): Promise<DraftWrite> {
     const { env } = this;
-    const { workspaceId, chatId, personId, runId } = this.scope;
+    const { workspaceId, chatId, personId, runId, approved } = this.scope;
     const chat = conversation(env, { workspaceId, chatId });
     // The turn and code step that write it, from the run's own record:
     // never what the run's code says. The chat keeps the App as its work
@@ -1561,10 +1583,18 @@ export class BuildApi extends RunApi {
       },
       this.#admit
     );
-    // The chat's thread shows what it worked on, the write among it: the
-    // write landed whether or not that tells.
+    // The chat's thread shows what it worked on, the write among it, and
+    // an approved plan's next write goes over it: the write landed whether
+    // or not that tells.
     await chat
-      .draftWritten(personId, runId, { kind: "app", id: found.id })
+      .draftWritten(
+        personId,
+        runId,
+        { kind: "app", id: found.id },
+        approved === undefined
+          ? undefined
+          : { approval: approved, over: draft.revision, revision }
+      )
       .catch((error: unknown) => {
         log.warn("agent.draft_written_untold", errorFields(error));
       });

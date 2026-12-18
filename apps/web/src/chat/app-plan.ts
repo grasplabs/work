@@ -3,14 +3,14 @@ import { useSyncExternalStore } from "react";
 
 import type { ChatSlot } from "./active-chat.ts";
 
-// Plan mode in an App's chat (`ChatQuestion.planMode`): the agent reads the
-// App and writes a plan (`writeAppPlan`), and changes nothing until the
-// person approves it. Whether the box asks in Plan mode is the person's
-// choice for the App's chat (its slot, active-chat.ts), held for the tab;
-// until they make one, the chat goes on as its last question went, so a
-// plan under review stays in Plan mode after a reload. The plan shows as a
-// card in the chat (app-plan-card.tsx) and full size over the App's
-// preview (apps/app-plan-view.tsx), open while the person reviews it.
+// Plan mode in an App's chat (`ChatBinding.mode`): the agent reads the App
+// and writes a plan (`writeAppPlan`), and changes nothing until the person
+// approves it. Core keeps the chat's mode and where its plan stands, the
+// same in every tab; before there is a chat about the App, the person's
+// choice for the question that starts it is the tab's (its slot,
+// active-chat.ts). The plan shows as a card in the chat (app-plan-card.tsx)
+// and full size over the App's preview (apps/app-plan-view.tsx), open while
+// the person reviews it.
 
 const listeners = new Set<() => void>();
 
@@ -27,13 +27,13 @@ const subscribe = (listener: () => void): (() => void) => {
   };
 };
 
-/** The person's choice of Plan mode, by the App chat's slot. */
+/** The person's choice of Plan mode for a chat not started yet, by its slot. */
 const choices = new Map<ChatSlot, boolean>();
 
 /** The Apps whose plan is open over their preview. */
 const reviewing = new Set<string>();
 
-/** Turns Plan mode on or off for the questions asked in `slot`. */
+/** Turns Plan mode on or off for the question that starts `slot`'s chat. */
 export const choosePlanMode = (slot: ChatSlot, on: boolean): void => {
   if (choices.get(slot) === on) {
     return;
@@ -45,21 +45,6 @@ export const choosePlanMode = (slot: ChatSlot, on: boolean): void => {
 /** The person's choice of Plan mode in `slot`, if they made one. */
 export const usePlanChoice = (slot: ChatSlot): boolean | undefined =>
   useSyncExternalStore(subscribe, () => choices.get(slot));
-
-/**
- * Whether a question asked now goes in Plan mode: as the person chose, or,
- * before they chose, as the chat's last question went.
- */
-export const planModeIn = (
-  chosen: boolean | undefined,
-  messages: readonly ChatMessage[]
-): boolean => {
-  if (chosen !== undefined) {
-    return chosen;
-  }
-  const last = messages.findLast(({ role }) => role === "user");
-  return last?.role === "user" && last.planMode === true;
-};
 
 /** Forgets every choice of Plan mode and every plan open: the person signed out. */
 export const forgetPlans = (): void => {
@@ -101,39 +86,6 @@ export const latestPlanIn = (
     }
   }
   return undefined;
-};
-
-/** How the chat's plans stand: the newest, and each the person approved. */
-export interface PlanStates {
-  /** The newest plan's call: the one Review and Approve act on. */
-  latest: string | undefined;
-  /**
-   * The plans the person approved, by call: each a question after it was
-   * asked out of Plan mode, which builds it.
-   */
-  approved: ReadonlySet<string>;
-}
-
-/** How the plans in `messages` stand (`PlanStates`). */
-export const planStatesOf = (messages: readonly ChatMessage[]): PlanStates => {
-  const approved = new Set<string>();
-  let latest: string | undefined;
-  // The plans not followed yet by a question, newest last.
-  let open: string[] = [];
-  for (const message of messages) {
-    if (message.role === "assistant" && message.appPlan !== undefined) {
-      latest = message.appPlan.callId;
-      open.push(latest);
-    } else if (message.role === "user" && message.planMode !== true) {
-      for (const callId of open) {
-        approved.add(callId);
-      }
-      open = [];
-    } else if (message.role === "user") {
-      open = [];
-    }
-  }
-  return { latest, approved };
 };
 
 /**

@@ -11,7 +11,6 @@ import type { DraftChange, Writer } from "../src/draft-store.ts";
 import { draftWatch } from "../src/durable-objects.ts";
 import type { Drafted } from "../src/object-drafts.ts";
 import {
-  chatsOfObject,
   checkpointsOfObject,
   discardInObject,
   draftOfObject,
@@ -437,47 +436,6 @@ describe("a workflow's draft in its own object", () => {
     });
   });
 
-  it("answers a write sent again as landed after Build it kept a checkpoint, and Build it's own again as the one it kept", async () => {
-    const ada = await person("builder");
-    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
-    const { subject, live } = await workflowDrafted(env, ada, workflow.id);
-    const object = draftWatch(env, subject.id);
-    const writer: Writer = { ...whoOf(ada), chat: null, detail: {} };
-    const change: DraftChange = {
-      over: 0,
-      key: crypto.randomUUID(),
-      changes: {},
-      definition: greetingOf(undefined, "Once"),
-    };
-    const made: Writer = {
-      ...writer,
-      chat: {
-        workspaceId: personalWorkspaceId(ada.userId),
-        chatId: chatIdSchema.parse(crypto.randomUUID()),
-        turnId: null,
-        callId: "plan",
-      },
-    };
-    const madeKey = crypto.randomUUID();
-    const written = await object.write(live, writer, change);
-    await object.keepMade(live, made, madeKey);
-    const again = await outcome(object.write(live, writer, change));
-    const keptAgain = await outcome(object.keepMade(live, made, madeKey));
-    const draft = await object.draft(live);
-
-    expect({
-      again,
-      keptAgain,
-      revision: draft.revision,
-      checkpoints: await rowsOf(workflow.id, "checkpoints"),
-    }).toStrictEqual({
-      again: "ok",
-      keptAgain: "ok",
-      revision: written.revision,
-      checkpoints: 2,
-    });
-  });
-
   it("refuses a call read at an older generation than one it followed", async () => {
     const ada = await person("builder");
     const workflow = await publishedWorkflow(ada, greetingOf(undefined, "v1"));
@@ -615,10 +573,8 @@ describe("a workflow's draft in its own object", () => {
         callId,
         chatId,
       })),
-      chats: await chatsOfObject(drafted, workspaceId),
     }).toStrictEqual({
       checkpoints: [{ number: 1, callId: "call-2", chatId: chat.chatId }],
-      chats: [chat.chatId],
     });
   });
 

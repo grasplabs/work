@@ -449,12 +449,13 @@ describe("a question sent while the agent answers", slow, () => {
     await ann.api.chats.send(chat.id, { text: "Hi?", model });
     await settled(tab);
     // Connection discovery reads the role first. Hold the turn guard's
-    // read until the next question checks its person to join the turn.
+    // read until the next question checks its person, with their teams, to
+    // join the turn.
     // Hold the answer until the second question is taken, so it can't
     // end first. Release the hold from the chat's object, where it waits.
     // A promise the test settled would carry the test's context into it.
     const taking = Promise.withResolvers<boolean>();
-    const now = { preparing: false, askedMeanwhile: -1 };
+    const now = { preparing: false, next: false, askedMeanwhile: -1 };
     await withMembershipReads(
       chatSession(env, {
         workspaceId: personalWorkspaceId(ann.userId),
@@ -464,9 +465,6 @@ describe("a question sent while the agent answers", slow, () => {
         if (read === 2) {
           now.preparing = true;
           await taking.promise;
-        } else if (read === 3) {
-          now.askedMeanwhile = provider.requests.length;
-          taking.resolve(true);
         }
       },
       async () => {
@@ -477,8 +475,15 @@ describe("a question sent while the agent answers", slow, () => {
           },
           { timeout: 10_000 }
         );
+        now.next = true;
         await ann.api.chats.send(chat.id, { text: "Germany?", model });
         await first;
+      },
+      () => {
+        if (now.next && now.askedMeanwhile === -1) {
+          now.askedMeanwhile = provider.requests.length;
+          taking.resolve(true);
+        }
       }
     );
     paris.release();

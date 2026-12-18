@@ -8,9 +8,8 @@ import { work } from "./db/chat/schema.ts";
 // What a chat worked on, kept in the chat's own object (db/chat/schema.ts
 // `work`): each App or workflow its agent set out to write, or its Build
 // it made, as it last did. The chat's page lists it (`ChatUpdate.worked`),
-// its turn's instruction file names the App it worked on last
-// (chat-turn.ts `lastAppOf`), and its turn's check checks the Apps the
-// turn wrote (agent-builds.ts `turnCheck`).
+// and its turn's check checks the Apps the turn wrote (agent-builds.ts
+// `turnCheck`). What the chat is about is kept apart (chat-binding.ts).
 //
 // - Never lost apart from the write it describes. A write of the chat's
 //   agent takes its turn and code step from the chat's object
@@ -19,9 +18,9 @@ import { work } from "./db/chat/schema.ts";
 //   chat's that its work doesn't list. A write refused after that (a
 //   conflict, a limit, its run ended) leaves the subject listed, as one
 //   the agent set out to write: never one its person may not build,
-//   which is refused before. Build it's keep is made again should a
-//   restart break it (chats-rpc.ts `keptInChat`); one still lost is kept
-//   at the agent's first write.
+//   which is refused before. What Build it made is kept as it
+//   tells the chat (agent-conversation.ts), so one asked again keeps what
+//   a restart lost.
 // - Bounded. One row per subject, the latest `chatWorkKept` only.
 // - Erased with the chat (the object's `deleteAll`). It names a subject by
 //   its ID alone: whoever reads it is told the name, if at all, by what

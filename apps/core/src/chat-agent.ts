@@ -69,11 +69,17 @@ import {
   proposePlan,
   resultRunId,
   sectionsOf,
+  viewingNoteText,
   withheldAssistant,
   withheldResult,
   writeAppPlan,
 } from "./agent.ts";
-import type { CodeRuns, QuestionAbout, TurnContext } from "./agent.ts";
+import type {
+  CodeRuns,
+  QuestionAbout,
+  QuestionSubject,
+  TurnContext,
+} from "./agent.ts";
 import { questionKind } from "./chat-entries.ts";
 import { codeRunHooks } from "./code-runs.ts";
 import { ChatSandbox } from "./codemode/chat-sandbox.ts";
@@ -131,6 +137,14 @@ export interface ChatAgent {
    */
   history: readonly Message[];
   canRequestSecret: (callId: string) => boolean;
+  /** Keeps the plan call `callId` wrote (agent.ts `writeAppPlan`), or throws why there is none to write. */
+  planWritten: (callId: string) => void;
+  /**
+   * What the person had open as they asked the turn's question, in its
+   * words: told with it in each request, kept in none of what pi keeps
+   * (`viewingShown`).
+   */
+  viewing?: { question: string; subject: QuestionSubject };
   /** The tool that shows the turn's thinking in the brain (agent-thinking.ts), if it may. */
   thinking?: ToolRegistration;
   web?: { prompt: string; tool: ToolRegistration } | undefined;
@@ -396,6 +410,41 @@ const questionsShown = (messages: readonly Message[]): Message[] =>
           ),
         }
   );
+
+/**
+ * `messages` with what the person has open as they asked the turn's
+ * question (`viewing`) told with it, in what is sent alone: after its own
+ * parts, so nothing sent before it changes. Nowhere when the question is
+ * in them no more (a summary took its place).
+ */
+const viewingShown = (
+  messages: readonly Message[],
+  viewing: ChatAgent["viewing"]
+): readonly Message[] => {
+  const at =
+    viewing === undefined
+      ? -1
+      : messages.findLastIndex(
+          (message) =>
+            message.role === "user" &&
+            questionText(message) === viewing.question
+        );
+  return viewing === undefined || at === -1
+    ? messages
+    : messages.map((message, index) =>
+        index !== at || message.role !== "user"
+          ? message
+          : {
+              ...message,
+              content: [
+                ...(typeof message.content === "string"
+                  ? [{ type: "text" as const, text: message.content }]
+                  : message.content),
+                { type: "text", text: viewingNoteText(viewing.subject) },
+              ],
+            }
+      );
+};
 
 /** Whether the context withholds every run in `withheld` already. */
 const leftOut = (
@@ -1220,7 +1269,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // started asks a few in all, then proposes what to make: its questions
     // are counted from the transcript, and one past them refused as asked.
     ...(agent.context.channel === undefined ? [askQuestions(asksLeft)] : []),
-    ...(planning ? [writeAppPlan()] : []),
+    ...(planning ? [writeAppPlan(agent.planWritten)] : []),
     ...(plans && !planning ? [proposePlan()] : []),
     ...(agent.context.channel === undefined && !planning
       ? [
@@ -1260,7 +1309,9 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           // sends the request unchanged past a hook that throws.
           beforeRequest: async ({ messages }) => {
             agent.asking();
-            const sent = latestSections(questionsShown(messages));
+            const sent = latestSections(
+              questionsShown(viewingShown(messages, agent.viewing))
+            );
             return {
               messages:
                 picture === undefined

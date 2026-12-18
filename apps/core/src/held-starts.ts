@@ -237,16 +237,19 @@ const tellChat = async (
  * Holds a start of workflow `workflowId` with `input` that the agent of
  * `scope` asks for under `key`, for `person` (its person) to confirm:
  * checked first as a start of the version live now would be, so one that
- * couldn't run is refused now. The same key in the chat answers where
- * that start stands.
+ * couldn't run is refused now. `admit` is the last check before it is
+ * held. The same key in the chat answers where that start stands.
  */
 export const holdStart = async (
   env: Env,
   scope: AgentScope,
   person: Member,
-  workflowId: unknown,
-  input: unknown,
-  key: unknown
+  {
+    workflow: workflowId,
+    input,
+    key,
+  }: { workflow: unknown; input: unknown; key: unknown },
+  admit: () => Promise<void>
 ): Promise<AgentStart> => {
   if (
     typeof key !== "string" ||
@@ -288,6 +291,8 @@ export const holdStart = async (
     target: { type: "workflow_resource", id: workflow.id },
     detail: { held: id, workspace: scope.workspaceId, chat: scope.chatId },
   };
+  const inputHash = await sha256Hex(text);
+  await admit();
   await auditedBatch(env, db, [
     db
       .insert(agentHeldStarts)
@@ -298,7 +303,7 @@ export const holdStart = async (
         personId: scope.personId,
         workflowResourceId: workflow.id,
         input: text,
-        inputHash: await sha256Hex(text),
+        inputHash,
         key,
         createdAt: new Date(now),
         expiresAt: new Date(now + heldStartMs),

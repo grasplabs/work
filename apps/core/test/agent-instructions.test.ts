@@ -51,11 +51,11 @@ const saveFile = async (
 ) => await saveInstructions(by.api, file, text);
 
 /**
- * Keeps chat `chatId` of workspace `workspaceId`, `personId`'s, as having
- * worked on App `id` last, as Build it does for what it made there
- * (`ChatSession.keepMade`): the chat's work, as its turns read it.
+ * Makes chat `chatId` of workspace `workspaceId`, `personId`'s, the chat
+ * about App `id`, as Build it does with one that came to make it
+ * (`ChatSession.partMade`).
  */
-const workedOn = async (
+const boundTo = async (
   { workspaceId, chatId }: { workspaceId: WorkspaceId; chatId: string },
   personId: string,
   subject: { kind: "app"; id: string }
@@ -63,7 +63,11 @@ const workedOn = async (
   await chatSession(env, {
     workspaceId,
     chatId: chatIdSchema.parse(chatId),
-  }).keepMade(personId, subject, "call-plan");
+  }).partMade(personId, subject, {
+    name: "Desk",
+    callId: "call-plan",
+    makes: true,
+  });
 };
 
 describe("a chat's instructions", setUpTime, () => {
@@ -157,9 +161,9 @@ describe("a chat's instructions", setUpTime, () => {
       } = await chatOf(personId, says("Hi."));
       const chat = await stub.createChat("About the App", personId);
       if (onApp) {
-        // Ben's too, though no write of his could name it: the turn checks
-        // who builds it whatever the chat's work says.
-        await workedOn({ workspaceId, chatId: chat.id }, personId, {
+        // Ben's too, though he couldn't start one about it: the turn checks
+        // who builds it whatever the chat is about.
+        await boundTo({ workspaceId, chatId: chat.id }, personId, {
           kind: "app",
           id: appId,
         });
@@ -186,7 +190,7 @@ describe("a chat's instructions", setUpTime, () => {
     });
   });
 
-  it("give the file of the one App the chat worked on last, to someone who builds it at that turn", async () => {
+  it("give the file of the one App the chat is about from its first question, whatever else was made in it, to someone who builds it at that turn", async () => {
     const owner = await signedInApi(idp, "builder");
     const ada = await signedInApi(idp, "builder");
     const u = unique();
@@ -212,7 +216,7 @@ describe("a chat's instructions", setUpTime, () => {
       provider,
     } = await chatOf(
       ada.userId,
-      ...Array.from({ length: 6 }, () => says("Noted."))
+      ...Array.from({ length: 3 }, () => says("Noted."))
     );
     const chat = await stub.createChat("Work", ada.userId);
     const held = async () => {
@@ -223,22 +227,12 @@ describe("a chat's instructions", setUpTime, () => {
       );
     };
 
-    const none = await held();
-    await workedOn({ workspaceId, chatId: chat.id }, ada.userId, {
-      kind: "app",
-      id: desk,
-    });
+    // What it is about first, for good: one made in it later isn't.
+    const first = { workspaceId, chatId: chat.id };
+    await boundTo(first, ada.userId, { kind: "app", id: desk });
     const onDesk = await held();
-    await workedOn({ workspaceId, chatId: chat.id }, ada.userId, {
-      kind: "app",
-      id: ledger,
-    });
-    const onLedger = await held();
-    await workedOn({ workspaceId, chatId: chat.id }, ada.userId, {
-      kind: "app",
-      id: desk,
-    });
-    const backOnDesk = await held();
+    await boundTo(first, ada.userId, { kind: "app", id: ledger });
+    const withLedger = await held();
     // No longer one of its builders: from the next turn, no file.
     await owner.api.apps.members.remove(desk, {
       type: "person",
@@ -246,23 +240,14 @@ describe("a chat's instructions", setUpTime, () => {
     });
     const leftDesk = await held();
 
-    expect({
-      none,
-      onDesk,
-      onLedger,
-      backOnDesk,
-      leftDesk,
-    }).toStrictEqual({
-      none: [],
+    expect({ onDesk, withLedger, leftDesk }).toStrictEqual({
       onDesk: [`Desk ${u}`],
-      // Never two Apps' files: the one it worked on last.
-      onLedger: [`Ledger ${u}`],
-      backOnDesk: [`Desk ${u}`],
+      withLedger: [`Desk ${u}`],
       leftDesk: [],
     });
   });
 
-  it("loads no file of an App removed since the chat worked on it", async () => {
+  it("loads no file of an App removed since the chat was bound to it", async () => {
     const owner = await signedInApi(idp, "builder");
     const u = unique();
     const { id: appId } = await owner.api.apps.create({ name: `Desk ${u}` });
@@ -273,7 +258,7 @@ describe("a chat's instructions", setUpTime, () => {
       provider,
     } = await chatOf(owner.userId, says("Noted."), says("Noted."));
     const chat = await stub.createChat("Work", owner.userId);
-    await workedOn({ workspaceId, chatId: chat.id }, owner.userId, {
+    await boundTo({ workspaceId, chatId: chat.id }, owner.userId, {
       kind: "app",
       id: appId,
     });

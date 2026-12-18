@@ -7,22 +7,24 @@ import { describe, expect, it } from "vite-plus/test";
 import { chatWorkKept } from "../src/chat-work.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { chatOf, testRunOpening } from "./agent-chat.ts";
-import { workedOf } from "./chat-follow.ts";
+import { followedChat, workedOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
 // What a chat worked on, kept in the chat's own object (chat-work.ts): as
 // a write of its agent's takes its turn and code step there
 // (`ChatSession.codeRunOf`), and as Build it makes something
-// (`keepMade`). How its readers use it: agent-builds.test.ts (the turn's
-// check, and a turn the person stopped), agent-instructions.test.ts (the
-// App the chat worked on last), drafts.test.ts (the chat's page, and a
+// (`partMade`). How its readers use it: agent-builds.test.ts (the turn's
+// check, and a turn the person stopped), drafts.test.ts (the chat's page, and a
 // subject removed since).
 
 const idp = mockIdp();
 
 /** Signing people in takes a while on CI. */
 const slow = { timeout: 60_000 };
+
+/** A part of a plan, as Build it says it made it. */
+const part = { name: "Desk", callId: "plan", makes: false };
 
 const app = (id: string): ChatSubject => ({ kind: "app", id });
 
@@ -52,7 +54,9 @@ const chatFor = async () => {
     return run;
   };
   const worked = async () => {
-    const work = await object().worked(person.userId);
+    const { frames } = await followedChat(object(), person.userId);
+    await expect.poll(() => frames.length).toBeGreaterThan(0);
+    const work = frames.findLast((frame) => frame.worked)?.worked ?? [];
     return work.map(({ kind, id, callId }) => ({ kind, id, callId }));
   };
   const ofTurn = async (turnId: string) =>
@@ -192,19 +196,11 @@ describe("what a chat worked on, in its own object", () => {
       const chat = await chatFor();
       await chat
         .object()
-        .keepMade(
-          chat.person.userId,
-          { kind: "workflow", id: "intake" },
-          "plan"
-        );
+        .partMade(chat.person.userId, { kind: "workflow", id: "intake" }, part);
       // Made again, as a repeated keep does: still once.
       await chat
         .object()
-        .keepMade(
-          chat.person.userId,
-          { kind: "workflow", id: "intake" },
-          "plan"
-        );
+        .partMade(chat.person.userId, { kind: "workflow", id: "intake" }, part);
 
       expect({
         worked: await chat.worked(),
@@ -247,10 +243,9 @@ describe("what a chat worked on, in its own object", () => {
     await chat.writes(run, app("desk"));
     const object = chat.object();
     const refused = {
-      worked: await outcome(object.worked(other.userId)),
       turn: await outcome(object.turnWorked(other.userId, "turn-1")),
       write: await outcome(object.codeRunOf(other.userId, run, app("ledger"))),
-      made: await outcome(object.keepMade(other.userId, app("ledger"), "plan")),
+      made: await outcome(object.partMade(other.userId, app("ledger"), part)),
       page: await outcome(workedOf(other.api.chats, chat.made.chat.id)),
     };
     const before = await chat.worked();
@@ -260,7 +255,9 @@ describe("what a chat worked on, in its own object", () => {
     expect({
       refused,
       before,
-      worked: await outcome(chat.object().worked(chat.person.userId)),
+      turn: await outcome(
+        chat.object().turnWorked(chat.person.userId, "turn-1")
+      ),
       page: await outcome(workedOf(chat.person.api.chats, chat.made.chat.id)),
       rows: await runInDurableObject(chat.object(), (_instance, state) =>
         state.storage.sql
@@ -269,14 +266,13 @@ describe("what a chat worked on, in its own object", () => {
       ),
     }).toStrictEqual({
       refused: {
-        worked: "agent.chat_not_found",
         turn: "agent.chat_not_found",
         write: "agent.chat_not_found",
         made: "agent.chat_not_found",
         page: "agent.chat_not_found",
       },
       before: [{ kind: "app", id: "desk", callId: "call-1" }],
-      worked: "agent.chat_not_found",
+      turn: "agent.chat_not_found",
       page: "agent.chat_not_found",
       rows: [],
     });
