@@ -219,6 +219,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // The aggregate estimate and linked workflow version name no person.
   // Deleting the interview proposal also deletes this link by cascade.
   "core.opportunity_workflows": noPerson,
+  // What admins reported of a linked run: useful and minutes, never who
+  // (the audit log keeps that). Removed with its link or its run.
+  "core.opportunity_run_assessments": noPerson,
   "core.opportunity_dismissals": noPerson,
   "core.connection_brain_erasures": { company: "erasures an admin asked for" },
   // Sync (brain-sync.ts): a source names its connection's person and their

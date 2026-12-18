@@ -39,6 +39,7 @@ import { seedResourceRun } from "./runs.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   outcome,
+  refusalCode,
   routed,
   signedInApi,
   signedInWithRole,
@@ -310,6 +311,118 @@ const proposeClaimPastMs = 5 * 60_000 + 1000;
 /** Past the first back-off of a proposal that failed (a minute). */
 const pastFirstRetryMs = 61_000;
 
+/** A version's figures before any run of it. */
+const untracked = {
+  runs: 0,
+  completed: 0,
+  failed: 0,
+  reviewed: 0,
+  assessed: 0,
+  useful: 0,
+  timed: 0,
+  savedMinutes: null,
+};
+
+/**
+ * The tickets' interview proposal, linked by an admin to the first
+ * published version of a new workflow; and runs of it to seed, from when
+ * it was linked.
+ */
+const linkedTickets = async () => {
+  const { ids } = await drawnTeam();
+  await proposed([proposing({ form: "workflow" })]);
+  const admin = await signedInApi(idp, "admin");
+  const { tickets } = await ticketsOf(admin.api, ids);
+  if (tickets?.drawingSource === undefined) {
+    throw new Error("Expected an interview proposal.");
+  }
+  const proposal = {
+    routine: tickets.routine,
+    drawingSource: tickets.drawingSource,
+  };
+  const workflow = await admin.api.workflowResources.create(
+    `tickets-${unique()}`
+  );
+  await publishAs(admin, workflow.id, greetingOf());
+  await admin.api.opportunities.linkWorkflow({
+    ...proposal,
+    evidence: tickets.evidence,
+    workflowId: workflow.id,
+    version: 1,
+  });
+  const read = async () => {
+    const got = await admin.api.opportunities.workflowOutcome(proposal);
+    if (got === null) {
+      throw new Error("Expected the linked workflow.");
+    }
+    return got;
+  };
+  const { linkedAt } = await read();
+  const at = Date.parse(linkedAt);
+  const run = async (
+    status: "running" | "completed" | "failed" | "cancelled",
+    seeded: { createdAt?: number; version?: number; workflow?: string } = {}
+  ) =>
+    await seedResourceRun({
+      workflow: workflow.id,
+      principal: admin.userId,
+      createdAt: at,
+      status,
+      ...seeded,
+    });
+  const linkId = await env.DB.prepare(
+    "SELECT id FROM opportunity_workflows WHERE routine = ?"
+  )
+    .bind(proposal.routine)
+    .first<string>("id");
+  return { ids, admin, proposal, workflow, at, run, read, linkId };
+};
+
+/** An assessment as recorded: `manual` and `actual` minutes, or untimed. */
+const someToken: unknown = expect.any(String);
+const judged = (useful: boolean, manual?: number, actual?: number) => ({
+  revision: someToken,
+  useful,
+  minutes:
+    manual === undefined || actual === undefined ? null : { manual, actual },
+});
+
+/** The revision token of each run's assessment `api` reads, or null. */
+const tokensOf = async (
+  api: Awaited<ReturnType<typeof signedInApi>>["api"],
+  proposal: { routine: string; drawingSource: string }
+) => {
+  const { runs } = await api.opportunities.assessableRuns({
+    ...proposal,
+    after: null,
+  });
+  return new Map(
+    runs.map(({ id, assessment }) => [id, assessment?.revision ?? null])
+  );
+};
+
+/** What `api` reports of `runId`, as an organization admin's form sends it. */
+const assessing =
+  (
+    api: Awaited<ReturnType<typeof signedInApi>>["api"],
+    proposal: { routine: string; drawingSource: string }
+  ) =>
+  async (
+    runId: string,
+    useful: boolean,
+    minutes: { manual: number; actual: number } | null = null,
+    revision: string | null = null
+  ) =>
+    await outcome(
+      api.opportunities.assessRun({
+        ...proposal,
+        runId,
+        revision,
+        useful,
+        minutes,
+      })
+    );
+
 describe("opportunities", { timeout: 120_000 }, () => {
   eachAloneInTheStore();
 
@@ -419,16 +532,19 @@ describe("opportunities", { timeout: 120_000 }, () => {
       throw new Error("Expected the adopted workflow.");
     }
     expect(first).toStrictEqual({
+      workflowId: workflow.id,
       name: workflow.name,
       title: "Review tickets",
-      version: 1,
-      label: published.label,
       linkedAt: new Date(first.linkedAt).toISOString(),
       baseline: { casesPerWeek: 42, casesRange: null, hoursPerWeek: 16.8 },
-      runs: 0,
-      completed: 0,
-      failed: 0,
-      reviewed: 0,
+      linked: {
+        ...untracked,
+        version: 1,
+        label: published.label,
+        since: first.linkedAt,
+      },
+      improved: null,
+      trackable: null,
     });
     const at = Date.parse(first.linkedAt);
     const run = {
@@ -466,7 +582,18 @@ describe("opportunities", { timeout: 120_000 }, () => {
       decision(failed, "a", "rejected"),
       decision(waiting, "a", "open"),
     ]);
-    await publishAs(admin, workflow.id, greetingOf(undefined, "Updated"));
+    await api.opportunities.assessRun({
+      ...proposal,
+      runId: failed,
+      revision: null,
+      useful: false,
+      minutes: { manual: 10, actual: 25 },
+    });
+    const updated = await publishAs(
+      admin,
+      workflow.id,
+      greetingOf(undefined, "Updated")
+    );
     await seedResourceRun({ ...run, version: 2, status: "completed" });
     await erasedBy(admin, people[0] ?? "");
     const current = await ticketsOf(api, ids);
@@ -475,7 +602,20 @@ describe("opportunities", { timeout: 120_000 }, () => {
       outcome: await read(),
     }).toStrictEqual({
       basis: "described",
-      outcome: { ...first, runs: 4, completed: 1, failed: 1, reviewed: 2 },
+      outcome: {
+        ...first,
+        linked: {
+          ...first.linked,
+          runs: 4,
+          completed: 1,
+          failed: 1,
+          reviewed: 2,
+          assessed: 1,
+          timed: 1,
+          savedMinutes: -15,
+        },
+        trackable: { version: 2, label: updated.label },
+      },
     });
     const linkedId = await env.DB.prepare(
       "SELECT id FROM opportunity_workflows WHERE routine = ?"
@@ -483,28 +623,47 @@ describe("opportunities", { timeout: 120_000 }, () => {
       .bind(tickets.routine)
       .first<string>("id");
     const logged = await allEvents();
-    const events = logged.filter(
-      ({ action }) => action === "opportunity.workflow_linked"
+    const events = logged.filter(({ action }) =>
+      action.startsWith("opportunity.")
     );
     expect(
-      events.map(({ target, detail, actor }) => ({ target, detail, actor }))
-    ).toStrictEqual([
-      {
-        target: { type: "opportunity_link", id: linkedId },
-        detail: {},
-        actor: { type: "person", userId: admin.userId },
-      },
-    ]);
+      events.map(({ action, target, detail, actor }) => ({
+        action,
+        target,
+        detail,
+        actor,
+      }))
+    ).toStrictEqual(
+      ["opportunity.workflow_linked", "opportunity.run_assessed"].map(
+        (action) => ({
+          action,
+          target: { type: "opportunity_link", id: linkedId },
+          detail: {},
+          actor: { type: "person", userId: admin.userId },
+        })
+      )
+    );
     await interviewOf(await openLink(ids.pim)).withdraw();
-    const withdrawn = await outcome(read());
+    const withdrawn = await Promise.all([
+      outcome(read()),
+      outcome(
+        api.opportunities.assessRun({
+          ...proposal,
+          runId: reviewed,
+          revision: null,
+          useful: true,
+          minutes: null,
+        })
+      ),
+    ]);
     await eraseOwedOnboardingSources(env);
     const kept = await env.DB.prepare(
-      "SELECT COUNT(*) AS kept FROM opportunity_workflows WHERE routine = ?"
+      "SELECT (SELECT COUNT(*) FROM opportunity_workflows WHERE routine = ?) + (SELECT COUNT(*) FROM opportunity_run_assessments WHERE link_id = ?) AS kept"
     )
-      .bind(tickets.routine)
+      .bind(tickets.routine, linkedId)
       .first("kept");
     expect({ withdrawn, kept }).toStrictEqual({
-      withdrawn: "request.not_found",
+      withdrawn: ["request.not_found", "request.not_found"],
       kept: 0,
     });
   });
@@ -567,6 +726,403 @@ describe("opportunities", { timeout: 120_000 }, () => {
     await expect(
       outcome(other.api.opportunities.workflowOutcome(proposal))
     ).resolves.toBe("workflow.resource_unavailable");
+  });
+
+  it("lets organization admins assess finished linked runs, failures included, counting reported minutes over timed runs alone", async () => {
+    const { admin, proposal, at, run, read, linkId } = await linkedTickets();
+    const { api } = admin;
+    const assess = assessing(api, proposal);
+    const other = await admin.api.workflowResources.create(`other-${unique()}`);
+    const [saved, lost, even, untimed, failed] = await Promise.all([
+      run("completed", { createdAt: at + 1 }),
+      run("completed", { createdAt: at + 2 }),
+      run("failed", { createdAt: at + 3 }),
+      run("completed", { createdAt: at + 4 }),
+      run("failed", { createdAt: at + 5 }),
+    ]);
+    const wrong = await Promise.all([
+      run("running"),
+      run("cancelled"),
+      run("completed", { createdAt: at - 1 }),
+      run("completed", { version: 2 }),
+      run("completed", { workflow: other.id }),
+    ]);
+    const assessed = await Promise.all([
+      assess(saved, true, { manual: 30, actual: 10 }),
+      assess(lost, false, { manual: 5, actual: 20 }),
+      assess(even, true, { manual: 15, actual: 15 }),
+      assess(untimed, true),
+      ...[...wrong, "no-such-run"].map(async (id) => await assess(id, true)),
+    ]);
+    const malformed = await Promise.all(
+      [
+        { manual: 5 },
+        { manual: -1, actual: 2 },
+        { manual: 1.5, actual: 1 },
+      ].map(
+        async (minutes) =>
+          await outcome(
+            api.opportunities.assessRun({
+              ...proposal,
+              runId: failed,
+              revision: null,
+              useful: true,
+              // @ts-expect-error -- half or wrong, as a page could send them
+              minutes,
+            })
+          )
+      )
+    );
+    const figures = await read();
+    const listed = await api.opportunities.assessableRuns({
+      ...proposal,
+      after: null,
+    });
+    expect({
+      assessed,
+      malformed,
+      figures: figures.linked,
+      listed,
+    }).toStrictEqual({
+      assessed: [
+        ...Array.from({ length: 4 }, () => "ok"),
+        ...Array.from({ length: 6 }, () => "brain.outcome_changed"),
+      ],
+      malformed: Array.from({ length: 3 }, () => "request.not_found"),
+      figures: {
+        ...figures.linked,
+        runs: 7,
+        completed: 3,
+        failed: 2,
+        assessed: 4,
+        useful: 3,
+        timed: 3,
+        savedMinutes: 5,
+      },
+      listed: {
+        runs: [
+          { id: failed, status: "failed", assessment: null },
+          { id: untimed, status: "completed", assessment: judged(true) },
+          { id: even, status: "failed", assessment: judged(true, 15, 15) },
+          { id: lost, status: "completed", assessment: judged(false, 5, 20) },
+          { id: saved, status: "completed", assessment: judged(true, 30, 10) },
+        ].map((each, index) => ({
+          ...each,
+          version: 1,
+          startedAt: new Date(at + 5 - index).toISOString(),
+        })),
+        next: null,
+      },
+    });
+    const tokens = await tokensOf(api, proposal);
+    const token = (runId: string) => tokens.get(runId) ?? null;
+    const second = await signedInApi(idp, "admin");
+    const raced = await Promise.all([
+      assess(saved, false, { manual: 30, actual: 40 }, token(saved)),
+      assessing(second.api, proposal)(saved, true, null, token(saved)),
+      assess(failed, false),
+      assessing(second.api, proposal)(failed, true),
+    ]);
+    const withdraw = async (runId: string, revision: string | null) =>
+      await outcome(
+        api.opportunities.withdrawAssessment({
+          ...proposal,
+          runId,
+          revision: revision ?? "none",
+        })
+      );
+    // A tab still showing the first assessment of `lost` can neither
+    // correct nor withdraw the one recorded after it was withdrawn.
+    const corrections = [
+      await withdraw(lost, token(even)),
+      await withdraw(lost, token(lost)),
+      await withdraw(lost, token(lost)),
+      await assess(lost, true, { manual: 5, actual: 20 }, token(lost)),
+      await assess(lost, false),
+      await assess(lost, true, { manual: 5, actual: 20 }, token(lost)),
+      await withdraw(lost, token(lost)),
+      await assess(even, true, { manual: 20, actual: 15 }, token(even)),
+    ];
+    const corrected = await read();
+    const { runs: now } = await api.opportunities.assessableRuns({
+      ...proposal,
+      after: null,
+    });
+    const savedNow = now.find(({ id }) => id === saved)?.assessment;
+    const timedNow = savedNow?.minutes === null ? 1 : 2;
+    expect({
+      races: [raced.slice(0, 2).toSorted(), raced.slice(2).toSorted()],
+      corrections,
+      revisions: now.map(({ id, assessment }) => {
+        if (assessment === null) {
+          return null;
+        }
+        return assessment.revision === token(id) ? "same" : "new";
+      }),
+      distinct: new Set(now.map(({ assessment }) => assessment?.revision)).size,
+      figures: [corrected.linked.assessed, corrected.linked.timed],
+    }).toStrictEqual({
+      races: [
+        ["brain.outcome_changed", "ok"],
+        ["brain.outcome_changed", "ok"],
+      ],
+      corrections: [
+        "brain.outcome_changed",
+        "ok",
+        "brain.outcome_changed",
+        "brain.outcome_changed",
+        "ok",
+        "brain.outcome_changed",
+        "brain.outcome_changed",
+        "ok",
+      ],
+      // Newest first: failed, untimed, even, lost, saved.
+      revisions: ["new", "same", "new", "new", "new"],
+      distinct: 5,
+      figures: [5, timedNow],
+    });
+    // More than a page, several started at once: each run once, newest first.
+    await Promise.all(
+      Array.from(
+        { length: 18 },
+        async (_, index) =>
+          await run("completed", { createdAt: at + 10 + (index % 3) })
+      )
+    );
+    const page = await api.opportunities.assessableRuns({
+      ...proposal,
+      after: null,
+    });
+    const rest = await api.opportunities.assessableRuns({
+      ...proposal,
+      after: page.next,
+    });
+    const paged = [...page.runs, ...rest.runs];
+    // Another workflow's run, or none, positions no page.
+    const foreign = await Promise.all(
+      [wrong[4] ?? "", "no-such-run"].map(
+        async (after) =>
+          await api.opportunities.assessableRuns({ ...proposal, after })
+      )
+    );
+    const logged = await allEvents();
+    // The link's opaque ID alone ties an event to it: never a run.
+    const events = logged.filter(
+      ({ action, target }) =>
+        action !== "opportunity.workflow_linked" &&
+        JSON.stringify(target) ===
+          JSON.stringify({ type: "opportunity_link", id: linkId })
+    );
+    expect({
+      sizes: [page.runs.length, rest.runs.length],
+      next: rest.next,
+      foreign,
+      distinct: new Set(paged.map(({ id }) => id)).size,
+      newestFirst: paged.every(
+        ({ startedAt }, index) =>
+          index === 0 || (paged[index - 1]?.startedAt ?? "") >= startedAt
+      ),
+      actions: events.map(({ action }) => action).toSorted(),
+      details: events.every(({ detail }) => Object.keys(detail).length === 0),
+      runsNamed: [saved, lost, even, untimed, failed].some((id) =>
+        JSON.stringify(logged).includes(id)
+      ),
+    }).toStrictEqual({
+      sizes: [20, 3],
+      next: null,
+      foreign: Array.from({ length: 2 }, () => ({ runs: [], next: null })),
+      distinct: 23,
+      newestFirst: true,
+      actions: [
+        "opportunity.assessment_corrected",
+        "opportunity.assessment_corrected",
+        "opportunity.assessment_withdrawn",
+        ...Array.from({ length: 6 }, () => "opportunity.run_assessed"),
+      ],
+      details: true,
+      runsNamed: false,
+    });
+  });
+
+  it("tracks one later published version apart, keeping the version linked first, its baseline and its figures", async () => {
+    const { admin, proposal, workflow, at, run, read } = await linkedTickets();
+    const { api } = admin;
+    const assess = assessing(api, proposal);
+    const linkedRun = await run("completed", { createdAt: at + 1 });
+    await assess(linkedRun, true, { manual: 20, actual: 5 });
+    const track = async (
+      by: Awaited<ReturnType<typeof signedInApi>>["api"],
+      version: number
+    ) => await outcome(by.opportunities.trackVersion({ ...proposal, version }));
+    const before = await read();
+    const unpublished = await track(api, 2);
+    const improved = await publishAs(
+      admin,
+      workflow.id,
+      greetingOf(undefined, "Improved")
+    );
+    const offered = await read();
+    const second = await signedInApi(idp, "admin");
+    const staff = await intakesWith(idp).asStaff();
+    const builder = await signedInApi(idp, "builder");
+    const refused = await Promise.all([
+      outcome(staff.opportunities.trackVersion({ ...proposal, version: 2 })),
+      track(builder.api, 2),
+      track(api, 1),
+    ]);
+    const raced = await Promise.all([track(api, 2), track(second.api, 2)]);
+    const tracked = await read();
+    if (tracked.improved === null) {
+      throw new Error("Expected the improved version tracked.");
+    }
+    const since = Date.parse(tracked.improved.since);
+    const [improvedRun] = await Promise.all([
+      run("failed", { version: 2, createdAt: since + 1 }),
+      run("completed", { version: 2, createdAt: since - 1 }),
+      run("completed", { createdAt: since + 1 }),
+    ]);
+    await assess(improvedRun, true, { manual: 20, actual: 30 });
+    const tokens = await tokensOf(api, proposal);
+    const misfiled = await assess(
+      linkedRun,
+      false,
+      null,
+      tokens.get(linkedRun)
+    );
+    await publishAs(admin, workflow.id, greetingOf(undefined, "Again"));
+    const after = await read();
+    expect({
+      before: before.trackable,
+      unpublished,
+      offered: offered.trackable,
+      refused,
+      raced: raced.toSorted(),
+      misfiled,
+      baseline: after.baseline,
+      linkedAt: after.linkedAt,
+      linked: after.linked,
+      improved: after.improved,
+      trackable: after.trackable,
+    }).toStrictEqual({
+      before: null,
+      unpublished: "brain.outcome_changed",
+      offered: { version: 2, label: improved.label },
+      refused: ["role.forbidden", "role.forbidden", "brain.outcome_changed"],
+      raced: ["brain.outcome_changed", "ok"],
+      misfiled: "ok",
+      baseline: before.baseline,
+      linkedAt: before.linkedAt,
+      linked: {
+        ...before.linked,
+        runs: 2,
+        completed: 2,
+        assessed: 1,
+        useful: 0,
+        timed: 0,
+        savedMinutes: null,
+      },
+      improved: {
+        ...untracked,
+        version: 2,
+        label: improved.label,
+        since: tracked.improved.since,
+        runs: 1,
+        failed: 1,
+        assessed: 1,
+        useful: 1,
+        timed: 1,
+        savedMinutes: -10,
+      },
+      trackable: null,
+    });
+  });
+
+  it("keeps assessments to current organization admins of a live workflow, with no person in them, and removes them with the proposal", async () => {
+    const { ids, admin, proposal, workflow, at, run, linkId } =
+      await linkedTickets();
+    const finished = await run("completed", { createdAt: at + 1 });
+    const staff = await intakesWith(idp).asStaff();
+    const builder = await signedInApi(idp, "builder");
+    const sent = {
+      ...proposal,
+      runId: finished,
+      revision: null,
+      useful: true,
+      minutes: null,
+    };
+    const refused = await Promise.all(
+      [staff, builder.api].flatMap((api) => [
+        outcome(api.opportunities.assessRun(sent)),
+        outcome(api.opportunities.assessableRuns({ ...proposal, after: null })),
+        outcome(
+          api.opportunities.withdrawAssessment({
+            ...proposal,
+            runId: finished,
+            revision: "any",
+          })
+        ),
+      ])
+    );
+    expect(refused).toStrictEqual(
+      Array.from({ length: 6 }, () => "role.forbidden")
+    );
+    const second = await signedInApi(idp, "admin");
+    await second.api.opportunities.assessRun(sent);
+    await admin.api.members.remove(second.userId);
+    await admin.api.members.erase(second.userId, String(second.person.name));
+    const kept = await admin.api.opportunities.assessableRuns({
+      ...proposal,
+      after: null,
+    });
+    const revision = kept.runs[0]?.assessment?.revision ?? "none";
+    const demoted = await signedInApi(idp, "admin");
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+      .bind(demoted.userId)
+      .run();
+    const demotedWrites = await Promise.all([
+      outcome(demoted.api.opportunities.assessRun({ ...sent, revision })),
+      outcome(
+        demoted.api.opportunities.withdrawAssessment({
+          ...proposal,
+          runId: finished,
+          revision,
+        })
+      ),
+    ]);
+    // Refused by the session, else an empty page from the statement.
+    const demotedList = await demoted.api.opportunities
+      .assessableRuns({ ...proposal, after: null })
+      .catch(refusalCode);
+    await admin.api.workflowResources.delete(workflow.id);
+    const deleted = await Promise.all([
+      outcome(admin.api.opportunities.assessRun({ ...sent, revision })),
+      admin.api.opportunities.assessableRuns({ ...proposal, after: null }),
+    ]);
+    expect({
+      kept: kept.runs.map(({ assessment }) => assessment),
+      // Refused by the session once it sees the demotion, else by the write.
+      demotedWrites: demotedWrites.every((code) =>
+        ["brain.outcome_changed", "role.forbidden"].includes(code)
+      ),
+      demotedList: [
+        JSON.stringify({ runs: [], next: null }),
+        JSON.stringify("role.forbidden"),
+      ].includes(JSON.stringify(demotedList)),
+      deleted,
+    }).toStrictEqual({
+      kept: [judged(true)],
+      demotedWrites: true,
+      demotedList: true,
+      deleted: ["brain.outcome_changed", { runs: [], next: null }],
+    });
+    await interviewOf(await openLink(ids.pim)).withdraw();
+    await eraseOwedOnboardingSources(env);
+    const left = await env.DB.prepare(
+      "SELECT COUNT(*) AS left FROM opportunity_run_assessments WHERE link_id = ?"
+    )
+      .bind(linkId)
+      .first("left");
+    expect(left).toBe(0);
   });
 
   it("size a routine people counted only for themselves by the middle of their counts times how many do it, ranging from the quietest person to the busiest, saying how many it rests on", async () => {

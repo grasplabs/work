@@ -1,6 +1,7 @@
 import type {
   Opportunity,
   OpportunityBaseline,
+  VersionOutcome,
   WorkflowOutcome,
   WorkflowProposal,
 } from "@grasp-os/shared/opportunities";
@@ -15,6 +16,7 @@ import { SidePanelSection } from "@grasp-os/ui/components/side-panel";
 import { StatGroup } from "@grasp-os/ui/components/stat";
 import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -29,6 +31,7 @@ import {
 } from "../format.ts";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import { useCoreAction } from "../use-core-action.ts";
+import { OutcomeChanges } from "./opportunity-assessments.tsx";
 
 const styles = stylex.create({
   body: {
@@ -88,47 +91,151 @@ const Estimate = ({
 const workflowName = (title: string | null, name: string) =>
   title === null ? name : `${title} · ${name}`;
 
-const Measured = ({ outcome }: { outcome: WorkflowOutcome }) => {
+/** Reported minutes over the timed runs alone: none, no difference, saved or lost. */
+const useMinutes = () => {
   const { t } = useLingui();
-  const { linkedAt, runs, completed, failed, reviewed } = outcome;
-  const name = workflowName(outcome.title, outcome.name);
-  const version = outcome.label ?? formatNumber(outcome.version);
-  const date = formatDateTime(linkedAt);
+  return ({ savedMinutes, timed }: VersionOutcome) => {
+    if (savedMinutes === null || timed === 0) {
+      return { value: "–", change: t`No timed runs yet` };
+    }
+    const minutes = Math.abs(savedMinutes);
+    let value = t`No difference`;
+    if (savedMinutes > 0) {
+      value = plural(minutes, {
+        one: "# minute saved",
+        other: "# minutes saved",
+      });
+    } else if (savedMinutes < 0) {
+      value = plural(minutes, {
+        one: "# minute lost",
+        other: "# minutes lost",
+      });
+    }
+    return {
+      value,
+      change: plural(timed, {
+        one: "across # timed run",
+        other: "across # timed runs",
+      }),
+    };
+  };
+};
+
+/** One tracked version's runs and what admins reported of them, apart from any other's. */
+const VersionFigures = ({
+  name,
+  title,
+  assessedTitle,
+  figures,
+}: {
+  name: string;
+  title: string;
+  assessedTitle: string;
+  figures: VersionOutcome;
+}) => {
+  const { t } = useLingui();
+  const minutesOf = useMinutes();
+  const { runs, completed, failed, reviewed } = figures;
+  const useful = formatNumber(figures.useful);
+  const assessed = formatNumber(figures.assessed);
+  const finished = formatNumber(completed + failed);
+  const version = figures.label ?? formatNumber(figures.version);
+  const date = formatDateTime(figures.since);
   const stat = (label: string, value: number) => ({
     label,
     value: formatNumber(value),
     ...(runs === 0 ? {} : { change: formatShare(value / runs) }),
   });
   return (
+    <SidePanelSection card={false} title={title}>
+      <div {...stylex.props(styles.body)}>
+        <Text size="sm">
+          <Trans>
+            {name} · Version {version} · Since {date}
+          </Trans>
+        </Text>
+      </div>
+      <StatGroup
+        aria-label={title}
+        columns={2}
+        items={[
+          { label: t`Runs started`, value: formatNumber(runs) },
+          stat(t`Completed`, completed),
+          stat(t`Failed`, failed),
+          stat(t`Reviewed by a person`, reviewed),
+        ]}
+      />
+      <StatGroup
+        aria-label={assessedTitle}
+        columns={2}
+        items={[
+          {
+            label: t`Useful`,
+            value: t`${useful} of ${assessed} assessed`,
+          },
+          {
+            label: t`Assessed`,
+            value: t`${assessed} of ${finished} finished`,
+          },
+          { label: t`Reported time`, ...minutesOf(figures) },
+        ]}
+      />
+      <div {...stylex.props(styles.body)}>
+        <Text size="sm" color="muted">
+          <Trans>
+            Percentages include all runs started since tracking began. A review
+            counts once per run when someone approves or rejects a step.
+          </Trans>
+        </Text>
+      </div>
+    </SidePanelSection>
+  );
+};
+
+/**
+ * The linked workflow's figures, and the changes made to them. `current`
+ * is false while `outcome` is read again after `changes`, the count of
+ * changes made here, which the page of runs is read again by too.
+ */
+const Measured = ({
+  outcome,
+  current,
+  changes,
+  proposal,
+  changed,
+}: {
+  outcome: WorkflowOutcome;
+  current: boolean;
+  changes: number;
+  proposal: WorkflowProposal;
+  changed: () => void;
+}) => {
+  const { t } = useLingui();
+  const name = workflowName(outcome.title, outcome.name);
+  return (
     <>
       <Estimate linked {...outcome.baseline} />
-      <SidePanelSection card={false} title={t`Workflow runs`}>
-        <div {...stylex.props(styles.body)}>
-          <Text size="sm">
-            <Trans>
-              {name} · Version {version} · Since {date}
-            </Trans>
-          </Text>
-        </div>
-        <StatGroup
-          aria-label={t`Workflow runs`}
-          columns={2}
-          items={[
-            { label: t`Runs started`, value: formatNumber(runs) },
-            stat(t`Completed`, completed),
-            stat(t`Failed`, failed),
-            stat(t`Reviewed by a person`, reviewed),
-          ]}
+      <VersionFigures
+        name={name}
+        title={t`Workflow runs`}
+        assessedTitle={t`Assessments`}
+        figures={outcome.linked}
+      />
+      {outcome.improved === null ? null : (
+        <VersionFigures
+          name={name}
+          title={t`Runs after improving`}
+          assessedTitle={t`Assessments after improving`}
+          figures={outcome.improved}
         />
-        <div {...stylex.props(styles.body)}>
-          <Text size="sm" color="muted">
-            <Trans>
-              Percentages include all runs started since linking. A review
-              counts once per run when someone approves or rejects a step.
-            </Trans>
-          </Text>
-        </div>
-      </SidePanelSection>
+      )}
+      <OutcomeChanges
+        outcome={outcome}
+        current={current}
+        changes={changes}
+        proposal={proposal}
+        changed={changed}
+      />
     </>
   );
 };
@@ -136,11 +243,13 @@ const Measured = ({ outcome }: { outcome: WorkflowOutcome }) => {
 const LinkWorkflow = ({
   proposal,
   evidence,
-  refresh,
+  current,
+  changed,
 }: {
   proposal: WorkflowProposal;
   evidence: string;
-  refresh: () => void;
+  current: boolean;
+  changed: () => void;
 }) => {
   const { t } = useLingui();
   const [selected, setSelected] = useState<string | null>(null);
@@ -188,7 +297,7 @@ const LinkWorkflow = ({
       return true;
     });
     if (linked === true) {
-      refresh();
+      changed();
     }
   };
   return (
@@ -201,7 +310,7 @@ const LinkWorkflow = ({
       </Text>
       <Select
         items={options}
-        disabled={busy}
+        disabled={busy || !current}
         value={selected}
         onValueChange={setSelected}
       >
@@ -215,7 +324,7 @@ const LinkWorkflow = ({
         style={styles.action}
         variant="outline"
         type="button"
-        disabled={busy || chosen === undefined}
+        disabled={busy || !current || chosen === undefined}
         onClick={() => {
           void link();
         }}
@@ -227,7 +336,13 @@ const LinkWorkflow = ({
   );
 };
 
-/** Read counts only for the open proposal, never for the whole list. */
+/**
+ * Read counts only for the open proposal, never for the whole list. Each
+ * change made here (`changes`) reads the outcome again under a key of its
+ * own, the one before held only for the same evidence and shut until the
+ * read lands (`current`), as the page of runs is read again: no control
+ * opens on one read while the other is still under way.
+ */
 const WorkflowFigures = ({
   opportunity,
   proposal,
@@ -236,12 +351,25 @@ const WorkflowFigures = ({
   proposal: WorkflowProposal;
 }) => {
   const { t } = useLingui();
-  const { loaded, again } = useHeldCoreRead(
-    opportunity.evidence,
-    async (session) => await session.opportunities.workflowOutcome(proposal)
+  const [changes, setChanges] = useState(0);
+  const changed = () => {
+    setChanges((before) => before + 1);
+  };
+  const { loaded, current, again } = useHeldCoreRead(
+    `${opportunity.evidence}\n${String(changes)}`,
+    async (session) => await session.opportunities.workflowOutcome(proposal),
+    opportunity.evidence
   );
   if (loaded?.state === "ready" && loaded.data !== null) {
-    return <Measured outcome={loaded.data} />;
+    return (
+      <Measured
+        outcome={loaded.data}
+        current={current}
+        changes={changes}
+        proposal={proposal}
+        changed={changed}
+      />
+    );
   }
   return (
     <>
@@ -253,7 +381,8 @@ const WorkflowFigures = ({
               <LinkWorkflow
                 proposal={proposal}
                 evidence={opportunity.evidence}
-                refresh={again}
+                current={current}
+                changed={changed}
               />
             ) : (
               <PartNotLoaded page={loaded} onRetry={again} />

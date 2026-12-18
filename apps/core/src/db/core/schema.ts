@@ -5687,6 +5687,13 @@ export const opportunityWorkflows = sqliteTable(
     workflowId: text("workflow_id").notNull(),
     version: integer().notNull(),
     linkedAt: timestamp("linked_at").notNull(),
+    /**
+     * One later published version an admin chose to track after improving
+     * the workflow, and from when: its runs count apart, so the version
+     * linked first keeps its own figures. Set once, never moved.
+     */
+    improvedVersion: integer("improved_version"),
+    improvedAt: timestamp("improved_at"),
   },
   (table) => [
     uniqueIndex("opportunity_workflows_proposal_idx").on(
@@ -5707,5 +5714,40 @@ export const opportunityWorkflows = sqliteTable(
         workflowResourceVersions.version,
       ],
     }),
+  ]
+);
+
+/**
+ * What an organization admin judged of one finished run of a linked
+ * workflow (opportunity-workflows.ts): whether it was useful and, when
+ * they timed it, the hands-on minutes comparable manual work takes and
+ * the minutes the run actually took of people, corrections, review and
+ * fallback included. Both minutes or neither. Reported, never measured.
+ * Who judged is in the audit log, not here. `revision`, new and opaque on
+ * every write, guards each correction and withdrawal: a token never comes
+ * back after a withdrawal and a new assessment. Removed with its link or
+ * its run.
+ */
+export const opportunityRunAssessments = sqliteTable(
+  "opportunity_run_assessments",
+  {
+    linkId: text("link_id")
+      .notNull()
+      .references(() => opportunityWorkflows.id, { onDelete: "cascade" }),
+    runId: text("run_id")
+      .notNull()
+      .references(() => workflowResourceRuns.id, { onDelete: "cascade" }),
+    useful: integer({ mode: "boolean" }).notNull(),
+    manualMinutes: integer("manual_minutes"),
+    actualMinutes: integer("actual_minutes"),
+    revision: text().notNull(),
+    assessedAt: timestamp("assessed_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.linkId, table.runId] }),
+    check(
+      "opportunity_run_assessments_timed",
+      sql`(manual_minutes IS NULL) = (actual_minutes IS NULL)`
+    ),
   ]
 );

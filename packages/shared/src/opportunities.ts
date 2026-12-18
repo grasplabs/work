@@ -131,19 +131,107 @@ export type OpportunityBaseline = Pick<
   "casesPerWeek" | "casesRange" | "hoursPerWeek"
 >;
 
-/** The interview estimate at adoption and visible runs of that exact version since. */
-export interface WorkflowOutcome {
-  name: string;
-  title: string | null;
+/** The most hands-on minutes an admin reports for one run: a week's worth around the clock. */
+export const runMinutesMax = 7 * 24 * 60;
+
+const minutesSchema = z.int().min(0).max(runMinutesMax);
+
+/**
+ * An organization admin's judgment of one finished run of the linked
+ * workflow. `revision` is the opaque token read, or null for a run not
+ * assessed yet: a correction made over another admin's is refused.
+ */
+export const runAssessmentSchema = workflowProposalSchema.extend({
+  runId: identifierSchema,
+  revision: identifierSchema.nullable(),
+  useful: z.boolean(),
+  /**
+   * Hands-on minutes, both or none: comparable manual work (`manual`), and
+   * what the run took of people, corrections, review and fallback
+   * included (`actual`). Never how long the run itself took.
+   */
+  minutes: z
+    .strictObject({ manual: minutesSchema, actual: minutesSchema })
+    .nullable(),
+});
+export type RunAssessment = z.infer<typeof runAssessmentSchema>;
+
+/** An assessment to withdraw, at the revision read. */
+export const assessmentWithdrawalSchema = workflowProposalSchema.extend({
+  runId: identifierSchema,
+  revision: identifierSchema,
+});
+export type AssessmentWithdrawal = z.infer<typeof assessmentWithdrawalSchema>;
+
+/** A later published version to track apart from the one linked first. */
+export const versionTrackingSchema = workflowProposalSchema.extend({
+  version: z.int().positive(),
+});
+export type VersionTracking = z.infer<typeof versionTrackingSchema>;
+
+/** A page of finished runs to assess, after the run `after` named. */
+export const assessableRunsSchema = workflowProposalSchema.extend({
+  after: identifierSchema.nullable(),
+});
+export type AssessableRunsPage = z.infer<typeof assessableRunsSchema>;
+
+/** One tracked version's runs since it was tracked, and what admins reported of them. */
+export interface VersionOutcome {
   version: number;
   label: string | null;
-  linkedAt: string;
-  baseline: OpportunityBaseline;
+  /** When its runs began to count. */
+  since: string;
   runs: number;
   completed: number;
   failed: number;
   /** Runs where a person approved or rejected at least one decision. */
   reviewed: number;
+  /** Finished runs (completed or failed) an admin assessed. */
+  assessed: number;
+  /** Of those, the ones an admin called useful. */
+  useful: number;
+  /** Of those, the ones an admin also reported both minutes for. */
+  timed: number;
+  /**
+   * Manual minutes less actual minutes, summed over the timed runs alone:
+   * negative is time lost, null when none is timed. Reported, not measured.
+   */
+  savedMinutes: number | null;
+}
+
+/** The interview estimate at adoption and the runs of each version tracked since. */
+export interface WorkflowOutcome {
+  workflowId: string;
+  name: string;
+  title: string | null;
+  linkedAt: string;
+  baseline: OpportunityBaseline;
+  /** The version linked first. */
+  linked: VersionOutcome;
+  /** The one later version tracked after an improvement, if any. */
+  improved: VersionOutcome | null;
+  /** The version live now, when it is later than the one linked and none is tracked yet. */
+  trackable: { version: number; label: string } | null;
+}
+
+/** One finished run of a tracked version, as an admin assesses it: never what it read or wrote. */
+export interface AssessableRun {
+  id: string;
+  version: number;
+  status: "completed" | "failed";
+  startedAt: string;
+  assessment: {
+    /** Opaque, new on every write. */
+    revision: string;
+    useful: boolean;
+    minutes: { manual: number; actual: number } | null;
+  } | null;
+}
+
+/** Finished runs, the newest first; `next` names the last, while more follow. */
+export interface AssessableRuns {
+  runs: AssessableRun[];
+  next: string | null;
 }
 
 /** Opportunities over `/rpc` (`session.opportunities`): for admins alone. */
@@ -156,6 +244,14 @@ export interface OpportunitiesApi {
   workflowOutcome: (
     proposal: WorkflowProposal
   ) => Promise<WorkflowOutcome | null>;
+  /** Finished runs of the tracked versions, with what admins reported of each. */
+  assessableRuns: (page: AssessableRunsPage) => Promise<AssessableRuns>;
+  /** Records or corrects whether a run was useful, at the revision read. */
+  assessRun: (assessment: RunAssessment) => Promise<void>;
+  /** Withdraws an assessment, at the revision read. */
+  withdrawAssessment: (withdrawal: AssessmentWithdrawal) => Promise<void>;
+  /** Tracks the version live now apart from the one linked, once. */
+  trackVersion: (tracking: VersionTracking) => Promise<void>;
   /** Hides an opportunity for every admin until its evidence changes. */
   dismiss: (dismissal: OpportunityDismissal) => Promise<void>;
   /** Shows a dismissed opportunity again, for every admin. */

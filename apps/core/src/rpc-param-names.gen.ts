@@ -420,10 +420,14 @@ export const rpcParamNames: ParamNames = {
     "view": [],
   },
   "OpportunitiesRpc": {
+    "assessRun": ["assessment"],
+    "assessableRuns": ["page"],
     "dismiss": ["dismissal"],
     "linkWorkflow": ["link"],
     "list": [],
     "restore": ["dismissal"],
+    "trackVersion": ["tracking"],
+    "withdrawAssessment": ["withdrawal"],
     "workflowOutcome": ["proposal"],
   },
   "OrgSettingsRpc": {

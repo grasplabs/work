@@ -230,6 +230,7 @@ const areaCodes: [string, string][] = [
     "brain.work_not_found": true,
     "brain.spaces_changed": true,
     "brain.opportunity_changed": true,
+    "brain.outcome_changed": true,
   }),
   ...personCodes(skillErrors, {
     "skills.invalid": false,
