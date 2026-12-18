@@ -187,7 +187,9 @@ export const Compose = ({
     ].map((address) => address.toLowerCase())
   );
   const touch = () => {
-    if (!work.touched) {
+    if (work.touched) {
+      reply.onTouch();
+    } else {
       onWork({ touched: true });
     }
   };

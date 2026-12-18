@@ -415,9 +415,12 @@ const useReview = ({
         },
       }));
     },
-    /** The person did something with a mail: it stays open, however it came to be. */
+    /** The person did something with a mail: it stays open, however it came to be, and is the draft they are on. */
     touch: (id: string) => {
       setFolds((was) => (was.opened === id ? { open: was.open } : was));
+      if (isMember(id) && id !== current) {
+        show(id);
+      }
     },
     /**
      * A draft leaves the bundle, and the next one that waits opens.
@@ -930,6 +933,9 @@ export const useMailStack = ({
         },
         onTidy: () => {
           patch(item, () => ({ lines: [] }));
+        },
+        onTouch: () => {
+          touch(item.id);
         },
         onWork: (change: Partial<MailWork>) => {
           touch(item.id);

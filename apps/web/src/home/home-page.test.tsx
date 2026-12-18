@@ -981,6 +981,86 @@ describe("Home", () => {
     }).toStrictEqual({ unfolded: [undefined, "false", "true"], focused: true });
   });
 
+  it("leaves an already-open draft alone when the person starts editing it while another's Dismiss is on its way", async () => {
+    const gate = Promise.withResolvers<null>();
+    const drafts = readyDrafts(3);
+    const [first, , third] = drafts;
+    if (first === undefined || third === undefined) {
+      throw new Error("Missing drafts");
+    }
+    await openHome({
+      items: drafts,
+      beforeDismiss: async () => await gate.promise,
+    });
+    // Both first and third are already open (and third is even touched once)
+    // before the person returns to first and presses Dismiss.
+    await press(toggleOf(third.id));
+    const box = draft(third.id).querySelector("textarea");
+    act(() => {
+      box?.focus();
+    });
+    await press(toggleOf(first.id));
+    await press(toggleOf(first.id));
+    const dismiss = buttonIn(draft(first.id), "Dismiss");
+    act(() => {
+      dismiss?.focus();
+    });
+    await press(dismiss);
+    act(() => {
+      box?.focus();
+    });
+    await release(gate);
+    await vi.waitFor(() => {
+      expect(counts().sidebar).toBe(2);
+    });
+
+    expect({
+      unfolded: unfolded(),
+      focused: box !== null && document.activeElement === box,
+    }).toStrictEqual({ unfolded: [undefined, "false", "true"], focused: true });
+  });
+
+  it("does not jump back on pointer Undo when the person focuses an already-open draft while Undo is on its way", async () => {
+    const gate = Promise.withResolvers<null>();
+    const drafts = readyDrafts(3);
+    const [first, , third] = drafts;
+    if (first === undefined || third === undefined) {
+      throw new Error("Missing drafts");
+    }
+    await openHome({
+      items: drafts,
+      beforeReopen: gate.promise,
+    });
+    // Expand third upfront, then dismiss first cleanly so second is auto-opened
+    // as the current draft while third is already expanded.
+    await press(toggleOf(third.id));
+    await press(toggleOf(first.id));
+    await press(toggleOf(first.id));
+    await press(buttonIn(draft(first.id), "Dismiss"));
+    await vi.waitFor(() => {
+      expect(buttonIn(draft(first.id), "Undo: Subject 0")).toBeDefined();
+    });
+    draft(first.id).dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" })
+    );
+    await press(buttonIn(draft(first.id), "Undo: Subject 0"));
+    const box = draft(third.id).querySelector("textarea");
+    act(() => {
+      box?.focus();
+    });
+    await release(gate);
+    await vi.waitFor(() => {
+      expect(said()).toContain("Back on Home");
+    });
+
+    // mail.back(first.id) would fold the auto-opened second draft; staying
+    // away from mail.back leaves second open and keeps focus in third.
+    expect({
+      unfolded: unfolded(),
+      focused: box !== null && document.activeElement === box,
+    }).toStrictEqual({ unfolded: ["true", "true", "true"], focused: true });
+  });
+
   it("opens the next draft when two are dismissed before core answers the first", async () => {
     const gate = Promise.withResolvers<null>();
     const later = Promise.withResolvers<null>();
