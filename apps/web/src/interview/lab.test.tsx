@@ -25,6 +25,7 @@ import type { LabRecordingHost } from "./lab.tsx";
 import { doneNow } from "./loop.ts";
 import { freshProgress } from "./progress.ts";
 import { recordVoice, useRecordingStatus } from "./research-audio.ts";
+import { readResearchMetrics } from "./research-metrics.ts";
 import { fakeInterview, refusedWith } from "./test-interview.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -1318,7 +1319,22 @@ describe("research that needs recording", () => {
     browserMic({ given: true });
     const host = recordingHost();
     const { api, asked } = fakeInterview({
-      open: async () => await Promise.resolve(underWay),
+      open: async () =>
+        await Promise.resolve({
+          ...underWay,
+          metrics: {
+            device: "phone",
+            participantMs: 2100,
+            interviewerMs: 3100,
+            silenceMs: 900,
+            overlapMs: 0,
+            responses: 1,
+            responseMs: 900,
+            interruptions: 0,
+            connectionFailures: 2,
+            microphoneFailures: 1,
+          },
+        }),
       save: async () => await Promise.resolve({ saved: true, version: 2 }),
       delete: async () => await Promise.resolve({ deleted: true }),
     });
@@ -1327,7 +1343,18 @@ describe("research that needs recording", () => {
       trainingAllowed: true,
       recording: { host, consent: true, required: true },
     });
-    expect(document.body.textContent).toContain("Interview paused");
+    expect({
+      paused: document.body.textContent.includes("Interview paused"),
+      saved: readResearchMetrics(),
+    }).toMatchObject({
+      paused: true,
+      saved: {
+        device: "phone",
+        participantMs: 2100,
+        connectionFailures: 2,
+        microphoneFailures: 1,
+      },
+    });
     await press("Continue");
     await press("Withdraw training permission");
     await press("Pause interview");

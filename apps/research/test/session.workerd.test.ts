@@ -1,5 +1,8 @@
 import { randomToken } from "@grasp-os/shared/encoding";
-import { labNoticeFor } from "@grasp-os/shared/interview-lab";
+import {
+  agentVersionInput,
+  labNoticeFor,
+} from "@grasp-os/shared/interview-lab";
 import { factRevision } from "@grasp-os/shared/interview-links";
 import type { InterviewSave } from "@grasp-os/shared/interview-links";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -80,6 +83,23 @@ const research = async () => {
   return result;
 };
 
+const verifiedEnrollment = () => {
+  const request = globalThis.fetch;
+  const verified = providerResponse({
+    success: true,
+    action: "enroll",
+    hostname: "interviews.test",
+  });
+  return vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input, init) =>
+      new URL(input instanceof Request ? input.url : input).hostname ===
+      "challenges.cloudflare.com"
+        ? await verified(input, init)
+        : await request(input, init)
+    );
+};
+
 const mailbox = async (
   messageId = "test-message",
   missing?: "voice" | "audio" | "email"
@@ -120,7 +140,46 @@ const fromMessage = (message?: string) => {
   };
 };
 
-const startRole = async (retentionDays = invite.retentionDays) => {
+const registerAgent = async (agentId: string) => {
+  const inspected = await manage({ action: "inspectAgent", agentId });
+  if (inspected.type !== "agent") {
+    throw new Error("Missing test agent");
+  }
+  const version = agentVersionInput("Second version", inspected.agent);
+  if (!version) {
+    throw new Error("Missing verified version");
+  }
+  await expect(
+    manage({
+      action: "addVersion",
+      version,
+      zeroRetentionMode: inspected.agent.zeroRetentionMode,
+    })
+  ).resolves.toStrictEqual({ type: "done" });
+  return version.label;
+};
+
+const testAgent = (agentId: string, versionId: string | null, days: number) =>
+  providerResponse({
+    agent_id: agentId,
+    version_id: versionId,
+    conversation_config: {
+      agent: { prompt: { llm: "gpt-4o-mini", prompt: "Updated prompt" } },
+      tts: { voice_id: "voice_week" },
+    },
+    platform_settings: {
+      privacy: {
+        record_voice: false,
+        retention_days: days,
+        delete_transcript_and_pii: true,
+      },
+    },
+  });
+
+const startRole = async (
+  retentionDays = invite.retentionDays,
+  version = invite.version
+) => {
   const name = "Robin Day";
   await manage({
     action: "savePersona",
@@ -147,6 +206,7 @@ const startRole = async (retentionDays = invite.retentionDays) => {
     action: "create",
     invite: {
       ...invite,
+      version,
       retentionDays,
       persona: { id: role.id, version: role.version, variant: "distracted" },
     },
@@ -897,13 +957,7 @@ describe("Grasp Research sessions", () => {
       id: role.id,
       version: role.version,
     });
-    const verify = vi.spyOn(globalThis, "fetch").mockImplementation(
-      providerResponse({
-        success: true,
-        action: "enroll",
-        hostname: "interviews.test",
-      })
-    );
+    const verify = verifiedEnrollment();
     try {
       const request = {
         email: "participant@example.com",
@@ -947,15 +1001,9 @@ describe("Grasp Research sessions", () => {
         versions: [invite.version],
       },
     });
-    const verified = {
-      success: true,
-      action: "enroll",
-      hostname: "interviews.test",
-    };
-    const verify = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementationOnce(providerResponse({ success: false }))
-      .mockImplementation(providerResponse(verified));
+    const verify = verifiedEnrollment().mockImplementationOnce(
+      providerResponse({ success: false })
+    );
     try {
       await expect(enroll(request)).resolves.toMatchObject({ status: 403 });
       const accepted = await enroll(request);
@@ -1013,13 +1061,7 @@ describe("Grasp Research sessions", () => {
       role: "random",
       turnstileToken: "valid",
     };
-    const verify = vi.spyOn(globalThis, "fetch").mockImplementation(
-      providerResponse({
-        success: true,
-        action: "enroll",
-        hostname: "interviews.test",
-      })
-    );
+    const verify = verifiedEnrollment();
     try {
       const repeats = await Promise.all(
         Array.from({ length: 5 }, async () => {
@@ -1059,13 +1101,7 @@ describe("Grasp Research sessions", () => {
       role: "random",
       turnstileToken: "valid",
     };
-    const verify = vi.spyOn(globalThis, "fetch").mockImplementation(
-      providerResponse({
-        success: true,
-        action: "enroll",
-        hostname: "interviews.test",
-      })
-    );
+    const verify = verifiedEnrollment();
     try {
       const first = await enroll(request);
       const repeat = await enroll(request);
@@ -1736,25 +1772,279 @@ describe("Grasp Research sessions", () => {
     expect(context).not.toContain("distracted");
   });
 
+  it("keeps links with unspecified settings out of registration, invitations and calls", async () => {
+    const messages = await mailbox();
+    const { settings } = await research();
+    await manage({
+      action: "settings",
+      expected: settings,
+      settings: {
+        ...settings,
+        publicRegistration: true,
+        versions: [invite.version],
+      },
+    });
+    const { browser } = await startRole();
+    const email = {
+      action: "email" as const,
+      invite,
+      emails: ["test@example.com"],
+      message: "",
+    };
+    await manage(email);
+    const mailed = fromMessage(messages[0]);
+    const { settings: current } = await research();
+    // The earliest links had only an agent ID. A matching unknown
+    // configuration on both sides must not authorize a call.
+    await runInDurableObject(env.LAB.getByName("research"), (_, state) => {
+      const record = storedInterview(state, browser.id);
+      if (!record) {
+        throw new Error("Missing interview");
+      }
+      state.storage.sql.exec(
+        "UPDATE interviewer_versions SET provider_version_id = NULL, zero_retention_mode = NULL, prompt_version = 'unspecified', model = 'unspecified', voice = 'unspecified', conversation_settings = 'unspecified' WHERE label = ?",
+        invite.version
+      );
+      storeInterview(state, { ...record, configuration: undefined });
+    });
+    const provider = vi.spyOn(globalThis, "fetch");
+    try {
+      const results = [
+        await manage({
+          action: "settings",
+          expected: current,
+          settings: current,
+        }),
+        await manage({ action: "create", invite }),
+        await manage(email),
+        await manage({ action: "resend", id: mailed.id }),
+      ];
+      expect(results.map(({ type }) => type)).toStrictEqual([
+        "error",
+        "error",
+        "error",
+        "error",
+      ]);
+      const signup = await enroll({
+        email: "next@example.com",
+        locale: "en",
+        role: "random",
+        turnstileToken: "valid",
+      });
+      expect({
+        catalog: await catalog(),
+        status: signup.status,
+        sent: messages.length,
+      }).toMatchObject({
+        catalog: { registrationOpen: false },
+        status: 503,
+        sent: 1,
+      });
+      await refused(
+        await post(browser, "interview", openVoice),
+        "interview.voice_not_started"
+      );
+      await expect(storedRecord(browser)).resolves.toMatchObject({
+        voiceStarts: 0,
+      });
+      expect(provider).not.toHaveBeenCalled();
+    } finally {
+      provider.mockRestore();
+    }
+  });
+
+  it("uses a matching live provider ID for an older saved version without guessing a revision", async () => {
+    await runInDurableObject(env.LAB.getByName("research"), (_, state) => {
+      state.storage.sql.exec(
+        "UPDATE interviewer_versions SET provider_version_id = NULL, zero_retention_mode = NULL WHERE label = ?",
+        invite.version
+      );
+    });
+    const { browser } = await startRole();
+    const provider = vi.spyOn(globalThis, "fetch");
+    try {
+      await closeCall(browser);
+      provider.mockImplementationOnce(
+        testAgent("agent_test", "agtvrsn_new", 30)
+      );
+      await refused(
+        await post(browser, "interview", openVoice),
+        "interview.voice_not_started"
+      );
+      expect(
+        provider.mock.calls.map(([url]) => new Request(url).url)
+      ).toStrictEqual([
+        "https://api.elevenlabs.io/v1/convai/agents/agent_test",
+        "https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=agent_test&version_id=agtvrsn_saved",
+        "https://api.elevenlabs.io/v1/convai/agents/agent_test",
+      ]);
+    } finally {
+      provider.mockRestore();
+    }
+  });
+
+  it("uses the saved revision after a newer one goes live, checking both privacy settings", async () => {
+    const { browser } = await startRole();
+    const newer = testAgent("agent_test", "agtvrsn_new", 30);
+    const provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(newer);
+    try {
+      await closeCall(browser);
+      expect(
+        provider.mock.calls.map(([url]) => new Request(url).url)
+      ).toStrictEqual([
+        "https://api.elevenlabs.io/v1/convai/agents/agent_test",
+        "https://api.elevenlabs.io/v1/convai/agents/agent_test?version_id=agtvrsn_saved",
+        "https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=agent_test&version_id=agtvrsn_saved",
+      ]);
+      provider.mockImplementationOnce(
+        testAgent("agent_test", "agtvrsn_new", 31)
+      );
+      await refused(
+        await post(browser, "interview", openVoice),
+        "interview.voice_not_started"
+      );
+      provider
+        .mockImplementationOnce(newer)
+        .mockImplementationOnce(testAgent("agent_test", "agtvrsn_saved", 31));
+      await refused(
+        await post(browser, "interview", openVoice),
+        "interview.voice_not_started"
+      );
+      expect(provider).toHaveBeenCalledTimes(6);
+      await expect(storedRecord(browser)).resolves.toMatchObject({
+        voiceStarts: 1,
+      });
+    } finally {
+      provider.mockRestore();
+    }
+  });
+
+  it("compares unversioned prompts locally and never sends a fingerprint as a revision", async () => {
+    const version = await registerAgent("agent_unversioned");
+    const { browser } = await startRole(7, version);
+    const provider = vi.spyOn(globalThis, "fetch");
+    try {
+      await closeCall(browser);
+      provider.mockImplementationOnce(testAgent("agent_unversioned", null, 7));
+      await refused(
+        await post(browser, "interview", openVoice),
+        "interview.voice_not_started"
+      );
+      expect(
+        provider.mock.calls.map(([url]) => new Request(url).url)
+      ).toStrictEqual([
+        "https://api.elevenlabs.io/v1/convai/agents/agent_unversioned",
+        "https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=agent_unversioned",
+        "https://api.elevenlabs.io/v1/convai/agents/agent_unversioned",
+      ]);
+    } finally {
+      provider.mockRestore();
+    }
+  });
+
+  it("refuses scheduled deletion at zero days when zero retention mode was verified", async () => {
+    const version = await registerAgent("agent_zero");
+    const { browser } = await startRole(7, version);
+    const provider = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce(testAgent("agent_zero", "agtvrsn_saved", 0));
+    try {
+      await refused(
+        await post(browser, "interview", openVoice),
+        "interview.voice_not_started"
+      );
+      expect(provider).toHaveBeenCalledOnce();
+      await join(browser);
+    } finally {
+      provider.mockRestore();
+    }
+  });
+
+  it("blocks changed interviewers before creating or mailing links without using the delivery budget", async () => {
+    const messages = await mailbox();
+    const version = await registerAgent("agent_unversioned");
+    const { settings } = await research();
+    await manage({
+      action: "settings",
+      expected: settings,
+      settings: {
+        ...settings,
+        publicRegistration: true,
+        versions: [version],
+        dailyLimit: 1,
+      },
+    });
+    const input = { ...invite, version };
+    const email = "participant@example.com";
+    const turnstile = verifiedEnrollment();
+    const verified = turnstile.getMockImplementation();
+    if (!verified) {
+      throw new Error("Missing verification handler");
+    }
+    const changed = testAgent("agent_unversioned", null, 7);
+    const request = {
+      email,
+      role: "random",
+      locale: "en",
+      turnstileToken: "valid",
+    };
+    try {
+      turnstile
+        .mockImplementationOnce(changed)
+        .mockImplementationOnce(changed)
+        .mockImplementationOnce(verified)
+        .mockImplementationOnce(changed);
+      const createResult = await manage({ action: "create", invite: input });
+      const emailResult = await manage({
+        action: "email",
+        invite: input,
+        emails: [email],
+        message: "",
+      });
+      expect(createResult.type === "error" && createResult.message).toContain(
+        "changed in ElevenLabs"
+      );
+      expect(emailResult).toStrictEqual(createResult);
+      const refusedSignup = await enroll(request);
+      expect([refusedSignup.status, messages.length]).toStrictEqual([503, 0]);
+      await expect(manage({ action: "list" })).resolves.toMatchObject({
+        rows: [],
+      });
+      const accepted = await enroll(request);
+      expect([accepted.status, messages.length]).toStrictEqual([202, 1]);
+    } finally {
+      turnstile.mockRestore();
+    }
+  });
+
   it.each([
     ["agent_recorded", "research.agent_privacy"],
     ["agent_forever", "research.agent_privacy"],
     ["agent_archived", "research.agent_unavailable"],
     ["agent_outage", "research.agent_unavailable"],
-    ["agent_saved", null],
+    ["agent_saved", "research.agent_changed"],
   ] as const)(
     "checks current privacy before issuing a token for previously attested %s",
     async (agentId, failure) => {
-      const allowed = failure === null;
-      // Model a manual attestation before the interview pins the saved version.
+      const { browser } = await startRole();
+      // An existing link from before provider verification was required.
       await runInDurableObject(env.LAB.getByName("research"), (_, state) => {
+        const record = storedInterview(state, browser.id);
+        if (!record?.configuration) {
+          throw new Error("Missing interview configuration");
+        }
         state.storage.sql.exec(
-          "UPDATE interviewer_versions SET agent_id = ?, prompt_version = 'manual', conversation_settings = 'manual' WHERE label = ?",
+          "UPDATE interviewer_versions SET agent_id = ?, provider_version_id = NULL, prompt_version = 'manual', conversation_settings = 'manual' WHERE label = ?",
           agentId,
           invite.version
         );
+        record.agent = agentId;
+        record.configuration.promptVersion = "manual";
+        record.configuration.conversationSettings = "manual";
+        storeInterview(state, record);
       });
-      const { browser } = await startRole();
       const provider = vi.spyOn(globalThis, "fetch");
       const log = vi.spyOn(console, "error");
       try {
@@ -1764,26 +2054,81 @@ describe("Grasp Research sessions", () => {
             ([code]) =>
               typeof code === "string" && code.startsWith("research.agent_")
           )
-        ).toStrictEqual(allowed ? [] : [[failure]]);
-        const inspect = `https://api.elevenlabs.io/v1/convai/agents/${agentId}`;
-        expect(response.ok).toBe(allowed);
-        await expect(response.json()).resolves.toMatchObject(
-          allowed
-            ? { conversationToken: "test-conversation" }
-            : { code: "interview.voice_not_started" }
-        );
+        ).toStrictEqual([[failure]]);
+        await refused(response, "interview.voice_not_started");
         expect(
           provider.mock.calls.map(([url]) => new Request(url).url)
-        ).toStrictEqual(
-          allowed
-            ? [
-                inspect,
-                `https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=${agentId}`,
-              ]
-            : [inspect]
-        );
+        ).toStrictEqual([
+          `https://api.elevenlabs.io/v1/convai/agents/${agentId}`,
+        ]);
+        await expect(storedRecord(browser)).resolves.toMatchObject({
+          voiceStarts: 0,
+        });
       } finally {
         log.mockRestore();
+        provider.mockRestore();
+      }
+    }
+  );
+
+  it.each([
+    { field: "version", version: "agtvrsn_new" },
+    { field: "model", model: "another-model" },
+    { field: "voice", voice: "another-voice" },
+    { field: "retention", days: 8 },
+  ])(
+    "refuses a changed $field on resume without spending a start, then joins the restored version",
+    async ({ version, model, voice, days }) => {
+      // The weekly agent lets the retention change stay within the general
+      // 30-day ceiling while exceeding this particular version's promise.
+      const { browser } = await startRole(7, await registerAgent("agent_week"));
+      await closeCall(browser);
+      const changed = providerResponse({
+        agent_id: "agent_week",
+        version_id: version ?? "agtvrsn_saved",
+        conversation_config: {
+          agent: { prompt: { llm: model ?? "gpt-4o-mini" } },
+          tts: { voice_id: voice ?? "voice_week" },
+        },
+        platform_settings: {
+          privacy: {
+            record_voice: false,
+            retention_days: days ?? 7,
+            delete_transcript_and_pii: true,
+          },
+        },
+      });
+      const provider = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementationOnce(changed);
+      if (version !== undefined) {
+        // A provider ignoring the requested historical revision must fail closed.
+        provider.mockImplementationOnce(changed);
+      }
+      try {
+        await refused(
+          await post(browser, "interview", openVoice),
+          "interview.voice_not_started"
+        );
+        expect(provider).toHaveBeenCalledTimes(version === undefined ? 1 : 2);
+        await expect(storedRecord(browser)).resolves.toMatchObject({
+          voice: null,
+          voiceStarts: 1,
+        });
+        await join(browser);
+        expect(
+          provider.mock.calls.map(([url]) => new Request(url).url)
+        ).toStrictEqual([
+          "https://api.elevenlabs.io/v1/convai/agents/agent_week",
+          ...(version === undefined
+            ? []
+            : [
+                "https://api.elevenlabs.io/v1/convai/agents/agent_week?version_id=agtvrsn_saved",
+              ]),
+          "https://api.elevenlabs.io/v1/convai/agents/agent_week",
+          "https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=agent_week&version_id=agtvrsn_saved",
+        ]);
+      } finally {
         provider.mockRestore();
       }
     }
@@ -2482,6 +2827,46 @@ describe("Grasp Research sessions", () => {
         },
         session: { participating: true, recordingConsent: true },
       });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hides expired contact details and prevents voice additions before the erasure alarm runs", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { own } = await emailed(365);
+      await recordCall(own);
+      await success(
+        await post(own, "interview", {
+          action: "save",
+          input: {
+            ...save,
+            progress: { ...save.progress, person: "completed" },
+          },
+        })
+      );
+      vi.setSystemTime(Date.now() + 30 * day);
+      const detail = await readInterview(own.id);
+      const list = await manage({ action: "list" });
+      expect(detail).toMatchObject({
+        name: "Participant",
+        status: "completed",
+      });
+      expect(list).toMatchObject({ rows: [{ name: "Participant" }] });
+      expect(JSON.stringify([detail, list])).not.toMatch(
+        /Alex Smith|alex@example\.com|Thanks for helping/u
+      );
+      await expect(
+        success(await post(own, "session", {}))
+      ).resolves.toMatchObject({
+        voiceLimitReached: true,
+      });
+      const repeat = await emailed(365);
+      await expect(readInterview(repeat.own.id)).resolves.toMatchObject({
+        returning: false,
+      });
+      await refused(await post(own, "interview", openVoice), "interview.ended");
     } finally {
       vi.useRealTimers();
     }

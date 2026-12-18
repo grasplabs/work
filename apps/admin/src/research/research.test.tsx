@@ -786,7 +786,7 @@ describe("Interviews", () => {
       score: ownFigure("Raw score"),
       compared: measure("Completed"),
       comparedExpired: measure("Expired (anonymous stats)"),
-      corrected: measure("Facts corrected by participant"),
+      corrected: measure("Interviews with revised notes"),
       nan: page.main().includes("NaN"),
     }).toStrictEqual({
       completed: "6 of 10 (started)",
@@ -794,7 +794,7 @@ describe("Interviews", () => {
       score: "66 / 100 (10 scored)",
       compared: "6 of 10started",
       comparedExpired: "4 completed",
-      corrected: "6 of 106 corrections",
+      corrected: "6 of 106 revisions",
       nan: false,
     });
   });
@@ -2067,7 +2067,7 @@ describe("Interviews", () => {
     });
     await press("Archive Stephen v1");
     expect(page.text()).toContain(
-      "Existing invitations still work, and all interviews and results stay intact."
+      "Existing links still need the saved ElevenLabs settings. Interviews and results stay intact."
     );
     await press("Cancel");
     expect(archived).toStrictEqual([]);
