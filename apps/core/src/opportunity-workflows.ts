@@ -102,7 +102,6 @@ export const linkWorkflow = async (
         id,
         routine,
         drawingSource,
-        evidence,
         workflowId,
         version,
         baseline: {
@@ -169,11 +168,11 @@ export const workflowOutcome = async (
   const row = await drizzle(env.DB)
     .select({
       linkedAt: links.linkedAt,
-      evidence: links.evidence,
       baseline: links.baseline,
       version: links.version,
       label: versions.label,
-      name: sql<string | null>`coalesce(${workflows.title}, ${workflows.name})`,
+      name: workflows.name,
+      title: workflows.title,
       runs: count(runs.id),
       completed: sql<number>`count(*) filter (where ${runs.status} = 'completed')`,
       failed: sql<number>`count(*) filter (where ${runs.status} = 'failed')`,
@@ -215,13 +214,8 @@ export const workflowOutcome = async (
   if (row === undefined) {
     throw requestErrors.create("request.not_found");
   }
-  const { linkedAt, evidence, version, name, baseline } = row;
-  if (
-    linkedAt === null ||
-    evidence === null ||
-    version === null ||
-    baseline === null
-  ) {
+  const { linkedAt, version, name, baseline } = row;
+  if (linkedAt === null || version === null || baseline === null) {
     return null;
   }
   if (name === null) {
@@ -230,7 +224,6 @@ export const workflowOutcome = async (
   return {
     ...row,
     linkedAt: linkedAt.toISOString(),
-    evidence,
     version,
     name,
     baseline,

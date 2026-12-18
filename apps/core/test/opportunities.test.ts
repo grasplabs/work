@@ -379,7 +379,10 @@ describe("opportunities", { timeout: 120_000 }, () => {
       routine: tickets.routine,
       drawingSource: tickets.drawingSource,
     };
-    const workflow = await api.workflowResources.create(`tickets-${unique()}`);
+    const workflow = await api.workflowResources.create(
+      `tickets-${unique()}`,
+      "Review tickets"
+    );
     const link = {
       ...proposal,
       evidence: tickets.evidence,
@@ -417,10 +420,10 @@ describe("opportunities", { timeout: 120_000 }, () => {
     }
     expect(first).toStrictEqual({
       name: workflow.name,
+      title: "Review tickets",
       version: 1,
       label: published.label,
       linkedAt: new Date(first.linkedAt).toISOString(),
-      evidence: tickets.evidence,
       baseline: { casesPerWeek: 42, casesRange: null, hoursPerWeek: 16.8 },
       runs: 0,
       completed: 0,

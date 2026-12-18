@@ -2,7 +2,6 @@ CREATE TABLE `opportunity_workflows` (
 	`id` text PRIMARY KEY NOT NULL,
 	`routine` text NOT NULL,
 	`drawing_source` text NOT NULL,
-	`evidence` text NOT NULL,
 	`baseline` text NOT NULL,
 	`workflow_id` text NOT NULL,
 	`version` integer NOT NULL,

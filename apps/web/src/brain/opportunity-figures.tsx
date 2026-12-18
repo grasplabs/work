@@ -84,9 +84,14 @@ const Estimate = ({
   );
 };
 
+/** Titles and release labels can repeat. The fixed name distinguishes workflows. */
+const workflowName = (title: string | null, name: string) =>
+  title === null ? name : `${title} · ${name}`;
+
 const Measured = ({ outcome }: { outcome: WorkflowOutcome }) => {
   const { t } = useLingui();
-  const { name, linkedAt, runs, completed, failed, reviewed } = outcome;
+  const { linkedAt, runs, completed, failed, reviewed } = outcome;
+  const name = workflowName(outcome.title, outcome.name);
   const version = outcome.label ?? formatNumber(outcome.version);
   const date = formatDateTime(linkedAt);
   const stat = (label: string, value: number) => ({
@@ -149,7 +154,7 @@ const LinkWorkflow = ({
             {
               value: id,
               version: currentVersion,
-              label: [title, name, liveLabel].filter(Boolean).join(" · "),
+              label: `${workflowName(title, name)} · ${liveLabel}`,
             },
           ]
     );
@@ -173,15 +178,18 @@ const LinkWorkflow = ({
     if (chosen === undefined) {
       return;
     }
-    await run(async (session) => {
+    const linked = await run(async (session) => {
       await session.opportunities.linkWorkflow({
         ...proposal,
         evidence,
         workflowId: chosen.value,
         version: chosen.version,
       });
+      return true;
     });
-    refresh();
+    if (linked === true) {
+      refresh();
+    }
   };
   return (
     <>

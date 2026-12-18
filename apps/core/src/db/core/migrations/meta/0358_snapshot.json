@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "fc822d91-8621-42df-ba89-4bc6688fda1e",
+  "id": "7184f95f-3af2-4c00-9b3e-1bb955fc88a3",
   "prevId": "d86ed819-1448-4ca4-b61f-9f9f40732208",
   "tables": {
     "access_revocations": {
@@ -7721,13 +7721,6 @@
         },
         "drawing_source": {
           "name": "drawing_source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "evidence": {
-          "name": "evidence",
           "type": "text",
           "primaryKey": false,
           "notNull": true,

@@ -1,5 +1,6 @@
-// @vitest-environment happy-dom
 import type { ChatQuestion } from "@grasp-os/shared/chat";
+// @vitest-environment happy-dom
+import { opportunityErrors } from "@grasp-os/shared/opportunities";
 import type {
   Opportunity,
   OpportunityLink,
@@ -122,10 +123,10 @@ const shown = async (
       linked.push(link);
       measured = {
         linkedAt: "2026-12-01T10:00:00Z",
-        name: "Month end",
+        name: "monthly",
+        title: "Month end",
         version: 3,
         label: "26.12.3",
-        evidence: link.evidence,
         baseline: {
           casesPerWeek: 12,
           hoursPerWeek: 7.5,
@@ -137,6 +138,10 @@ const shown = async (
         reviewed: 0,
       };
       await Promise.resolve();
+      if (link.workflowId === "other") {
+        // Another admin already linked the workflow with the same title.
+        throw opportunityErrors.create("opportunity.changed");
+      }
     },
     list: async () => {
       await Promise.resolve();
@@ -171,6 +176,13 @@ const shown = async (
           {
             id: "month",
             name: "monthly",
+            title: "Month end",
+            currentVersion: 3,
+            liveLabel: "26.12.3",
+          },
+          {
+            id: "other",
+            name: "other-monthly",
             title: "Month end",
             currentVersion: 3,
             liveLabel: "26.12.3",
@@ -468,6 +480,27 @@ const observed = proposed(
   }
 );
 
+const chooseWorkflow = async (index: number) => {
+  openRowNamed("Closing the month");
+  await settle();
+  const select = sidePanel()?.querySelector<HTMLElement>('[role="combobox"]');
+  act(() => {
+    select?.click();
+  });
+  await settle();
+  const options = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ];
+  expect(options.map((option) => option.textContent)).toStrictEqual([
+    "Month end · monthly · 26.12.3",
+    "Month end · other-monthly · 26.12.3",
+  ]);
+  act(() => {
+    options[index]?.click();
+  });
+  await settle();
+};
+
 describe("Opportunities", () => {
   beforeEach(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -572,6 +605,28 @@ describe("Opportunities", () => {
     });
   });
 
+  it("keeps a rejected link visible until reopening shows the workflow another person chose", async () => {
+    await shown([
+      proposed(1, "closing the month", "workflow", 9, {
+        drawingSource: "source-1",
+      }),
+      proposed(2, "another routine", "app", 4),
+    ]);
+    await chooseWorkflow(1);
+    press("Link workflow");
+    await settle();
+    expect(sidePanel()?.textContent).toContain(
+      "The opportunity or workflow changed"
+    );
+    openRowNamed("Another routine");
+    await settle();
+    openRowNamed("Closing the month");
+    await settle();
+    expect(sidePanel()?.textContent).toContain(
+      "Month end · monthly · Version 26.12.3"
+    );
+  });
+
   it("links only the selected publication and separates the frozen estimate from percentages of started runs", async () => {
     const { linked, recordRuns } = await shown([
       proposed(1, "closing the month", "workflow", 9, {
@@ -579,23 +634,7 @@ describe("Opportunities", () => {
       }),
       proposed(2, "another routine", "app", 4),
     ]);
-    openRowNamed("Closing the month");
-    await settle();
-    const select = sidePanel()?.querySelector<HTMLElement>('[role="combobox"]');
-    act(() => {
-      select?.click();
-    });
-    await settle();
-    const options = [
-      ...document.querySelectorAll<HTMLElement>('[role="option"]'),
-    ];
-    expect(options.map((option) => option.textContent)).toStrictEqual([
-      "Month end · monthly · 26.12.3",
-    ]);
-    act(() => {
-      options[0]?.click();
-    });
-    await settle();
+    await chooseWorkflow(0);
     expect(linked).toStrictEqual([]);
     press("Link workflow");
     await settle();

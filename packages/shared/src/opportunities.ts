@@ -140,10 +140,10 @@ export type OpportunityBaseline = Pick<
 /** The interview estimate at adoption and visible runs of that exact version since. */
 export interface WorkflowOutcome {
   name: string;
+  title: string | null;
   version: number;
   label: string | null;
   linkedAt: string;
-  evidence: string;
   baseline: OpportunityBaseline;
   runs: number;
   completed: number;

@@ -5673,7 +5673,8 @@ export const opportunityDismissals = sqliteTable(
 /**
  * One explicit adoption per interview proposal. A change to what was seen
  * alongside the drawing never moves the baseline or restarts the count.
- * Erasing the proposal also removes the link, even for paired evidence.
+ * Keep no activity fingerprint. A team can fall below the reporting
+ * threshold. Erasing the interview proposal also removes the link.
  */
 export const opportunityWorkflows = sqliteTable(
   "opportunity_workflows",
@@ -5682,7 +5683,6 @@ export const opportunityWorkflows = sqliteTable(
     id: text().primaryKey(),
     routine: text().notNull(),
     drawingSource: text("drawing_source").notNull(),
-    evidence: text().notNull(),
     baseline: text({ mode: "json" }).$type<OpportunityBaseline>().notNull(),
     workflowId: text("workflow_id").notNull(),
     version: integer().notNull(),
