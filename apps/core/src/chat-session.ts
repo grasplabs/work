@@ -18,9 +18,9 @@ import type {
   ChatWaits,
 } from "@grasp-os/shared/chat";
 import type { SealedChatSecret } from "@grasp-os/shared/connect";
-import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { modelErrors } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { drizzle } from "drizzle-orm/durable-sqlite";
@@ -224,14 +224,61 @@ type FollowerRead = { replacedThrough: number | undefined } & (
   | { window: Window; replaced?: undefined }
 );
 
+const permanentAgentBuildRefusals: ReadonlySet<
+  Parameters<typeof agentErrors.create>[0]
+> = new Set([
+  "agent.brain_destination_denied",
+  "agent.change_waiting",
+  "agent.chat_full",
+  "agent.chat_not_found",
+  "agent.file_not_found",
+  "agent.history_revoked",
+  "agent.invalid_question",
+  "agent.model_unknown",
+  "agent.plan_draft_moved",
+  "agent.plan_needs_connection",
+  "agent.plan_not_found",
+  "agent.plan_outdated",
+  "agent.plan_paused",
+]);
+
+const permanentModelBuildRefusals: ReadonlySet<
+  Parameters<typeof modelErrors.create>[0]
+> = new Set([
+  "model.context_too_long",
+  "model.declined",
+  "model.grasp_limit_reached",
+  "model.invalid_call",
+  "model.no_provider",
+  "model.not_allowed",
+  "model.provider_key_failed",
+  "model.provider_out_of_credit",
+  "model.request_refused",
+  "model.unconfigured",
+]);
+
 /**
  * Whether `error`, as an approved build's turn couldn't start, refuses that
- * build for good: an expected refusal that says why, never one that says
- * only that a turn is under way (`agent.busy`), nor an unexpected failure
- * (a store or a call away), which starting it again may get past.
+ * build for good: an explicit permanent refusal (the chat, its person's
+ * rights, the plan, or a model that cannot answer), never a transient guard,
+ * storage, provider, or busy failure (`agent.busy`, `agent.turn_unchecked`,
+ * `agent.history_unchecked`, `agent.erasure_unchecked`, `agent.turn_lost`),
+ * which leaves the build owed to start again.
  */
-const refusesBuild = (error: unknown): boolean =>
-  isExpectedError(error) && agentErrors.codeOf(error) !== "agent.busy";
+const refusesBuild = (error: unknown): boolean => {
+  if (permissionErrors.codeOf(error) !== undefined) {
+    return true;
+  }
+  const agentCode = agentErrors.codeOf(error);
+  if (agentCode !== undefined) {
+    return permanentAgentBuildRefusals.has(agentCode);
+  }
+  const modelCode = modelErrors.codeOf(error);
+  if (modelCode !== undefined) {
+    return permanentModelBuildRefusals.has(modelCode);
+  }
+  return false;
+};
 
 /**
  * The updates a follower is sent from `read` on: those it had (`had`), but

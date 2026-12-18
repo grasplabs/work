@@ -1040,6 +1040,69 @@ describe("Make something", { timeout: 120_000 }, () => {
     );
   });
 
+  it("keeps the last accepted turn's scope across a restart between claiming a new turn and submitting it to pi", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const chats = await personalChatsOf(builder.userId, says("Built."));
+    const { chat } = await chats.newChat();
+    const made = { kind: "app", id: crypto.randomUUID() } as const;
+    const gates: HostGates = {};
+    const seen = await withHostedHarness(
+      chatObjectOf(chats.stub, chat.id),
+      builder.userId,
+      gates,
+      async (hosted) => {
+        // Build it's turn, held to what it made.
+        const built = await hosted.request("Build it");
+        await hosted
+          .harness()
+          .run({ ...built, scope: { ...built.scope, targets: [made] } });
+        await hosted.settled();
+        // Simulate a hard restart right after `TurnDoc` is durably written for
+        // the new unrestricted turn and before pi receives any submission for it.
+        const next = await hosted.request("And the weather?");
+        let restarted = false;
+        gates.stored = (batches) => {
+          if (
+            !restarted &&
+            batches.some((writes) =>
+              writes.some(
+                (write) =>
+                  (write.type === "document.create" ||
+                    write.type === "document.change") &&
+                  JSON.stringify(write).includes(next.turnId)
+              )
+            )
+          ) {
+            restarted = true;
+            throw new Error("The object restarted");
+          }
+        };
+        const failed = await outcome(hosted.harness().run(next));
+        gates.stored = undefined;
+        await hosted.reopen();
+        const scopeAfterReopen = await hosted.harness().lastScope();
+        await hosted.settled();
+        const scopeAfterSync = await hosted.harness().lastScope();
+        return {
+          restarted,
+          ran: failed === "ok",
+          rightAfterReopen: scopeAfterReopen?.targets,
+          afterSync: scopeAfterSync?.targets,
+        };
+      }
+    );
+
+    expect({ ...seen, requests: chats.provider.requests.length }).toStrictEqual(
+      {
+        restarted: true,
+        ran: false,
+        rightAfterReopen: [made],
+        afterSync: [made],
+        requests: 1,
+      }
+    );
+  });
+
   it("makes each part once and asks once when Build it is pressed twice at the same time", async () => {
     const builder = await signedInApi(idp, "builder");
     const { chat, callId, stub } = await plannedChat(builder, closePlan);

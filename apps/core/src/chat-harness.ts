@@ -633,6 +633,12 @@ interface TurnRecord extends JsonObject {
    * held (held-steps.ts `heldWaits`), in ms: no time it worked.
    */
   waitedMs: number;
+  /**
+   * The last accepted turn's record (JSON, without `previous`), kept across
+   * claiming a new turn until pi accepts or settles it, so a failure or
+   * restart before submission restores the prior turn and its scope.
+   */
+  previous: string | null;
 }
 
 /**
@@ -762,6 +768,7 @@ const TurnDoc = defineDoc<TurnRecord>({
     captureOwed: false,
     startedAt: null,
     waitedMs: 0,
+    previous: null,
   }),
   checkpointWhen: () => true,
 });
@@ -1014,6 +1021,15 @@ const turnRequestSchema = z.custom<TurnRequest>(
   (value) => typeof value === "object" && value !== null
 );
 
+/** A saved prior `TurnRecord` held in `TurnRecord.previous`. */
+const turnRecordSchema = z.custom<TurnRecord>(
+  (value) =>
+    typeof value === "object" &&
+    value !== null &&
+    "request" in value &&
+    typeof value.request === "string"
+);
+
 /** Whether two questions were asked with the same open beside the chat, or with nothing. */
 const sameViewing = (
   a: ChatSubject | undefined,
@@ -1026,6 +1042,12 @@ const requestOf = (turn: Readonly<TurnRecord>): TurnRequest | undefined =>
   turn.request === ""
     ? undefined
     : turnRequestSchema.parse(JSON.parse(turn.request));
+
+/** The prior accepted turn record saved on `turn`, if any. */
+const previousOf = (turn: Readonly<TurnRecord>): TurnRecord | undefined =>
+  typeof turn.previous === "string" && turn.previous !== ""
+    ? turnRecordSchema.parse(JSON.parse(turn.previous))
+    : undefined;
 
 /**
  * The chat's last turn, by its record's ID, and its last input pi keeps
@@ -2469,6 +2491,7 @@ export class ChatHarness {
       turn.ended = true;
       const { viewing: _over, ...kept } = settling;
       turn.request = JSON.stringify({ ...kept, context: { skills: [] } });
+      turn.previous = null;
       if (end !== undefined && end.stopped === undefined) {
         const owed: TurnCapture = {
           outcome: end.outcome,
@@ -2772,10 +2795,15 @@ export class ChatHarness {
     const kept: TurnRequest = continues
       ? { ...request, continues: { ...request.continues, after: newest?.id } }
       : request;
-    // The record of the turn before this one, as it was before this one
-    // took its place: what a continue picks up, and what asking the last
-    // question again is held to (`lastScope`).
-    let replaced: TurnRecord | undefined;
+    // Keep the prior accepted turn durably on `TurnDoc.previous` while this
+    // turn is claimed and not yet submitted to pi, so a failure or restart
+    // before submission restores what a continue or ask-again is held to.
+    const before = await this.#harness.snapshot(TurnDoc, context);
+    const beforeId =
+      before === undefined ? undefined : requestOf(before)?.turnId;
+    const beforeAccepted =
+      beforeId !== undefined &&
+      (await this.submissionFor(beforeId)) !== undefined;
     await this.#conversation.commit(async (tx) => {
       // The turn's record, before anything else of it: a fresh one.
       const turn = await tx.doc(TurnDoc);
@@ -2794,8 +2822,13 @@ export class ChatHarness {
       ) {
         throw agentErrors.create("agent.nothing_to_continue");
       }
-      if (requestOf(turn)?.turnId !== request.turnId) {
-        replaced = { ...turn };
+      const prevId = requestOf(turn)?.turnId;
+      if (prevId !== request.turnId) {
+        if (prevId === undefined) {
+          turn.previous = null;
+        } else if (prevId === beforeId ? beforeAccepted : turn.ended) {
+          turn.previous = JSON.stringify({ ...turn, previous: null });
+        }
       }
       turn.request = JSON.stringify(kept);
       turn.ended = false;
@@ -2811,27 +2844,55 @@ export class ChatHarness {
       // back: a continue leaves the chat as cut off as it was, for the
       // next; and any other leaves what the last question pi took may
       // change as it was, for asking it again, never this turn's.
-      if (
-        replaced !== undefined &&
-        (continues || (await this.submissionFor(request.turnId)) === undefined)
-      ) {
-        await this.#restore(request.turnId, replaced);
+      if ((await this.submissionFor(request.turnId)) === undefined) {
+        await this.#restore(request.turnId);
       }
       throw error;
     }
   }
 
   /**
-   * Gives the turn its record was `record` back in place of turn `turnId`,
-   * claimed but never in pi (`#submit`): unless another took it since.
+   * Restores the prior accepted turn record from `TurnDoc.previous` in place
+   * of unsubmitted turn `turnId` (`#submit`, `#sync`, `setUpStored`): unless
+   * another took it since, or (when `unwaited`) a `run` here is taking it.
    */
-  async #restore(turnId: string, record: TurnRecord): Promise<void> {
-    await this.#conversation.commit(async (tx) => {
+  async #restore(turnId: string, unwaited = false): Promise<boolean> {
+    const outcome = await this.#conversation.commit(async (tx) => {
       const turn = await tx.doc(TurnDoc);
-      if (requestOf(turn)?.turnId === turnId) {
-        Object.assign(turn, record);
+      if (
+        requestOf(turn)?.turnId !== turnId ||
+        (unwaited && this.#taking?.turnId === turnId)
+      ) {
+        return "skipped" as const;
       }
+      const prior = previousOf(turn);
+      Object.assign(
+        turn,
+        prior ?? {
+          request: "",
+          ended: true,
+          answerId: null,
+          captureOwed: false,
+          startedAt: null,
+          waitedMs: 0,
+          previous: null,
+        }
+      );
+      turn.previous = null;
+      return prior === undefined ? ("empty" as const) : ("prior" as const);
     }, context);
+    const restored = outcome !== "skipped";
+    if (this.#active === turnId && (restored || !unwaited)) {
+      this.#active = undefined;
+    }
+    if (outcome === "empty" && this.#told.running !== false) {
+      this.#host.show({ running: false });
+      this.#told.running = false;
+    }
+    if (outcome === "prior") {
+      this.#syncSoon();
+    }
+    return restored;
   }
 
   /**
@@ -3126,16 +3187,7 @@ export class ChatHarness {
     await this.#heardBefore(turn);
     const request = turn === undefined ? undefined : requestOf(turn);
     if (lost && turn?.ended === false && request !== undefined) {
-      this.#stopped = "lost";
-      if (this.#running) {
-        await this.#conversation.abort(context);
-      }
-      this.#active = request.turnId;
-      await this.#settle(request.turnId, {
-        outcome: "failed",
-        answer: "",
-        stopped: "lost",
-      });
+      await this.#abandonLost(request.turnId);
       return;
     }
     // The turn its record holds unsettled: the chat takes no other first.
@@ -3182,6 +3234,27 @@ export class ChatHarness {
     }
   }
 
+  /**
+   * Ends an active turn whose storage was lost (`setUpStored(true)`): restores
+   * the prior record if pi never accepted it, otherwise settles it as lost.
+   */
+  async #abandonLost(turnId: string): Promise<void> {
+    this.#stopped = "lost";
+    if (this.#running) {
+      await this.#conversation.abort(context);
+    }
+    this.#active = turnId;
+    if ((await this.submissionFor(turnId)) === undefined) {
+      await this.#restore(turnId);
+      return;
+    }
+    await this.#settle(turnId, {
+      outcome: "failed",
+      answer: "",
+      stopped: "lost",
+    });
+  }
+
   /** The chat's turn not yet settled, if there is one: what a stop ends. */
   activeTurn(): string | undefined {
     return this.#active;
@@ -3207,10 +3280,25 @@ export class ChatHarness {
     return cutOffIn(turn, stopped, live, last);
   }
 
-  /** What the chat's last turn might change, as it was admitted: its record's own scope. */
+  /**
+   * What the chat's last accepted turn might change, as it was admitted:
+   * its record's own scope, or the saved prior accepted turn's scope while
+   * a claimed turn has not yet reached pi.
+   */
   async lastScope(): Promise<TurnRequest["scope"] | undefined> {
-    const last = await this.#requestNow();
-    return last?.scope;
+    const turn = await this.#harness.snapshot(TurnDoc, context);
+    if (turn === undefined) {
+      return undefined;
+    }
+    const current = requestOf(turn);
+    if (
+      current !== undefined &&
+      (await this.submissionFor(current.turnId)) !== undefined
+    ) {
+      return current.scope;
+    }
+    const prior = previousOf(turn);
+    return prior === undefined ? undefined : requestOf(prior)?.scope;
   }
 
   /** The chat's last turn, as its record names it, and its last input (`LastInput`). */
@@ -4619,7 +4707,9 @@ export class ChatHarness {
     if (left) {
       const settled = await this.#endOfTurn(turnId);
       if (settled !== undefined) {
-        await this.#settle(turnId, settled.end, true);
+        await (settled.unsubmitted
+          ? this.#restore(turnId, true)
+          : this.#settle(turnId, settled.end, true));
         return;
       }
     }
@@ -4764,14 +4854,16 @@ export class ChatHarness {
   }
 
   /**
-   * How turn `turnId` ended, as pi settled its last input (`#endOf`): with
-   * no end when it never submitted its question, or asked the model nothing
-   * (`askedNothing`); none while that is in flight.
+   * How turn `turnId` ended, as pi settled its last input (`#endOf`): marked
+   * `unsubmitted` when it never reached pi, with no end when it asked the
+   * model nothing (`askedNothing`); none while that is in flight.
    */
-  async #endOfTurn(turnId: string): Promise<{ end?: TurnEnd } | undefined> {
+  async #endOfTurn(
+    turnId: string
+  ): Promise<{ end?: TurnEnd; unsubmitted?: true } | undefined> {
     const last = await this.#lastInputOf(turnId);
     if (last === undefined) {
-      return {};
+      return { unsubmitted: true };
     }
     const { status } = await last.status(context);
     if (status !== "done" && status !== "unanswered") {

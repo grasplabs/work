@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import type {
   ChatAppPlanned,
   ChatMessage,
@@ -928,12 +929,10 @@ describe("approving a chat's plan", slow, () => {
 
   it("makes and changes no connector once its build is paused as its write is on its way, after every lookup", async () => {
     const { builder, stub, approved } = await aBuilder();
-    const { chat, scope, pause } = await approved();
+    const { scope, pause } = await approved();
     const title = `Stock ${unique()}`;
     const existing = await builder.api.clientConnectors.create(title);
     const subject = { kind: "connector", id: existing.id } as const;
-    // One its build made, which it may change.
-    await chatObjectOf(stub, chat).agentMade(builder.userId, subject);
     const spec = JSON.stringify({
       openapi: "3.1.0",
       info: { title: "Deals", version: "1" },
@@ -973,28 +972,41 @@ describe("approving a chat's plan", slow, () => {
         url: "https://api.example.test/openapi.json",
       })
     );
-    // Paused as the connector is looked up again, right before its write.
+    // Fresh unpaused approval for the edit lookup race, so the call passes
+    // initial admission and pauses only on the second lookup before writing.
+    const {
+      chat: editChat,
+      scope: editScope,
+      pause: pauseEdit,
+    } = await approved();
+    await chatObjectOf(stub, editChat).agentMade(builder.userId, subject);
+    let pausedOnLookup = false;
     const edited = await outcome(
       new ConnectorBuildApi(
         withBeforeStatement(
           env,
           'select "draft_generation" from "client_connectors"',
           2,
-          pause
+          async () => {
+            pausedOnLookup = true;
+            await pauseEdit();
+          }
         ),
-        scope
+        editScope
       ).write(existing.id, 0, { "connector.ts": "export {};\n" })
     );
     const listed = await builder.api.clientConnectors.list();
 
     expect({
       staged,
+      pausedOnLookup,
       created,
       edited,
       made: listed.filter((each) => each.title === title).map(({ id }) => id),
       draft: await builder.api.drafts.files(subject),
     }).toStrictEqual({
       staged: true,
+      pausedOnLookup: true,
       created: "agent.plan_paused",
       edited: "agent.plan_paused",
       made: [existing.id],
@@ -1204,6 +1216,118 @@ describe("approving a chat's plan", slow, () => {
       waiting: "approved",
       file: ["one"],
       after: "plan",
+    });
+  });
+
+  it("keeps an approved build owed through coded transient guard and storage failures, while a permanent refusal returns the plan to pending", async () => {
+    const { builder, id, stub, shown, start } = await aBuilder();
+    await personalChatsOf(
+      builder.userId,
+      plans("A board"),
+      writes(id, "one.md", "one"),
+      says("It's ready to try.")
+    );
+    const chat = await start({ planMode: true });
+    const plan = planOf(await shown(chat));
+    const object = () => chatObjectOf(stub, chat);
+    const failOnceWith = async (
+      code: "agent.turn_unchecked" | "agent.turn_lost"
+    ) => {
+      await runInDurableObject(object(), async (instance) => {
+        const conversation = conversationIn(instance);
+        const own = conversation.turnChat.bind(conversation);
+        conversation.turnChat = async () => {
+          conversation.turnChat = own;
+          await Promise.resolve();
+          throw agentErrors.create(code);
+        };
+        await Promise.resolve();
+      });
+    };
+    await runInDurableObject(object(), (instance) => {
+      conversationIn(instance).binding.approve(
+        {
+          callId: plan.callId,
+          revision: plan.revision,
+          now: plan.revision,
+          changed: [],
+          question: { text: "Approved. Build it.", model },
+        },
+        () => {}
+      );
+    });
+    // Coded transient guard failure (`agent.turn_unchecked`) leaves the build owed.
+    await failOnceWith("agent.turn_unchecked");
+    const first = await outcome(builder.api.chats.setMode(chat, "plan"));
+    const owedAfterUnchecked = await runInDurableObject(
+      object(),
+      (instance) => conversationIn(instance).binding.owedBuild()?.question.text
+    );
+    // Coded transient storage failure (`agent.turn_lost`) before acceptance also leaves it owed.
+    await failOnceWith("agent.turn_lost");
+    const second = await outcome(builder.api.chats.setMode(chat, "plan"));
+    const owedAfterLost = await runInDurableObject(
+      object(),
+      (instance) => conversationIn(instance).binding.owedBuild()?.question.text
+    );
+    const waiting = planOf(await shown(chat)).state;
+    await builder.api.chats.setMode(chat, "plan");
+    await idle(builder, chat);
+
+    // Permanent refusal clears the owed build and returns the plan to pending.
+    await personalChatsOf(builder.userId, plans("Second board"));
+    const secondChat = await start({ planMode: true });
+    const secondPlan = planOf(await shown(secondChat));
+    const secondObject = () => chatObjectOf(stub, secondChat);
+    await runInDurableObject(secondObject(), async (instance) => {
+      const conversation = conversationIn(instance);
+      conversation.binding.approve(
+        {
+          callId: secondPlan.callId,
+          revision: secondPlan.revision,
+          now: secondPlan.revision,
+          changed: [],
+          question: { text: "Approved. Build it.", model },
+        },
+        () => {}
+      );
+      const own = conversation.turnChat.bind(conversation);
+      conversation.turnChat = async () => {
+        conversation.turnChat = own;
+        await Promise.resolve();
+        throw agentErrors.create("agent.chat_full");
+      };
+      await Promise.resolve();
+    });
+    const afterRefusal = await outcome(
+      builder.api.chats.setMode(secondChat, "plan")
+    );
+    const owedAfterRefusal = await runInDurableObject(
+      secondObject(),
+      (instance) => conversationIn(instance).binding.owedBuild()
+    );
+    const planAfterRefusal = planOf(await shown(secondChat)).state;
+
+    expect({
+      first,
+      owedAfterUnchecked,
+      second,
+      owedAfterLost,
+      waiting,
+      file: await draftOf(builder, id, "one.md"),
+      afterRefusal,
+      owedAfterRefusal,
+      planAfterRefusal,
+    }).toStrictEqual({
+      first: "agent.busy",
+      owedAfterUnchecked: "Approved. Build it.",
+      second: "agent.busy",
+      owedAfterLost: "Approved. Build it.",
+      waiting: "approved",
+      file: ["one"],
+      afterRefusal: "ok",
+      owedAfterRefusal: undefined,
+      planAfterRefusal: "pending",
     });
   });
 
