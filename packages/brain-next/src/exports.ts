@@ -256,7 +256,7 @@ export const exportLineSchema = z.strictObject({
    * When its text was last read, in milliseconds, if its producer said
    * (the latest `read_at` of its changes, `NewSource.readAt`): restored on
    * each of its changes, so no add of an earlier read replaces it after a
-   * restore either. Optional: a bundle made before it restores with none.
+   * restore either. Left out when its producer said none.
    */
   readAt: z.int().nonnegative().optional(),
   access: accessSchema,
@@ -1069,8 +1069,9 @@ export const exportFile = async (
   }
   const object = await bucket.get(exportKeyOf(id, file));
   const text = object === null ? null : await object.text();
-  // Recheck the actual part, including files made before this read rule.
-  // Never edit a part in place: its checksum belongs to the manifest.
+  // Recheck the part as stored against what is withheld now, so a source
+  // withheld after the part was written keeps it from being served. Never
+  // edit a part in place: its checksum belongs to the manifest.
   if (text !== null && file !== manifestFile && withheld !== undefined) {
     const partLine = z.object({ source: z.string().nullish() });
     const sources = text

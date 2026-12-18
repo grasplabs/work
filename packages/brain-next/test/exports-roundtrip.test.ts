@@ -593,6 +593,76 @@ describe("a company's export, round trip", () => {
     });
   });
 
+  it("erases a restored source and an added one again when an older copy of the store comes back, keeping what was not erased", async () => {
+    await restore(shared(), empty);
+    const access: Access = { kind: "audience", group: "company" };
+    const reader: PersonReader = { person: "reader", groups: ["company"] };
+    const [restoredSource, addedSource, keptSource] = [
+      "test:restored",
+      "test:added",
+      "test:kept",
+    ];
+    const add = async (source: string) =>
+      await shared().addSource({
+        source,
+        change: "1",
+        text: `Words of ${source}.`,
+        access,
+      });
+    await add(restoredSource);
+    await add(keptSource);
+    const { id } = await shared().startExport("test");
+    const exported = await exportSettled(shared, id);
+    const restored = await restoredAfterLoss(shared, id, empty);
+    await add(addedSource);
+    // A backup holding all three, as the restore and the add left them.
+    const older = await copyOf(shared());
+    for (const source of [restoredSource, addedSource]) {
+      // oxlint-disable-next-line no-await-in-loop -- one erasure at a time
+      await shared().eraseSource({ source, reason: "deleted" });
+    }
+    await restore(shared(), older);
+    const read = async (source: string): Promise<string | null> => {
+      for (let call = 0; ; call += 1) {
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- until the replay is through
+          const version = await shared().readVersion({
+            source,
+            version: 1,
+            reader,
+          });
+          return version?.text ?? null;
+        } catch (error) {
+          if (call === 3) {
+            throw error;
+          }
+        }
+      }
+    };
+    const texts = [
+      await read(restoredSource),
+      await read(addedSource),
+      await read(keptSource),
+    ];
+    await tick(shared());
+    // What the erased versions held is deleted, not only hidden.
+    const held = await runInDurableObject(shared(), (_instance, state) =>
+      state.storage.sql
+        .exec<{ source: string }>(
+          "SELECT DISTINCT source FROM source_versions ORDER BY source"
+        )
+        .toArray()
+        .map(({ source }) => source)
+    );
+
+    expect({ exported, restored, texts, held }).toStrictEqual({
+      exported: "done",
+      restored: "done",
+      texts: [null, null, `Words of ${keptSource}.`],
+      held: [keptSource],
+    });
+  });
+
   it("keeps a source several groups read, its narrowing and what was drawn from it, through an export", async () => {
     await restore(shared(), empty);
     const [kept, taken] = ["team:kept", "team:taken"];

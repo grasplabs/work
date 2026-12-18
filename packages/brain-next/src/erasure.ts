@@ -212,8 +212,7 @@ const ledgerPageSize = 1000;
  * for: a read or listing started just before it may take its own 10 s
  * (`ledgerWaitMs`), and applying an entry is checked against it too, so a
  * step's I/O ends within 20 s, leaving 10 s of the 30 s the store may be
- * held for the rest of a start (`migrate`, and `keepMissingSubjects` once
- * after migration 0006).
+ * held for the rest of a start (`migrate`).
  */
 const replayStepMs = 10_000;
 
@@ -443,35 +442,6 @@ export const isThread = (
     .toArray()
     .at(0);
   return found === undefined ? undefined : found.thread === 1;
-};
-
-/**
- * Keeps the subject of every source recorded before subjects were kept
- * (migration 0006), once: run as the store starts. A store has none left
- * after its first start on this release, so it costs one lookup after.
- */
-export const keepMissingSubjects = async (
-  storage: DurableObjectStorage
-): Promise<void> => {
-  const missing = storage.sql
-    .exec<{ source: string }>(
-      `SELECT DISTINCT source FROM source_versions
-      WHERE source NOT IN (SELECT source FROM source_subjects)`
-    )
-    .toArray();
-  if (missing.length === 0) {
-    return;
-  }
-  const kept = await Promise.all(
-    missing.map(
-      async ({ source }) => [source, await subjectOf(source)] as const
-    )
-  );
-  storage.transactionSync(() => {
-    for (const [source, subject] of kept) {
-      keepSubject(storage.sql, source, subject);
-    }
-  });
 };
 
 /**

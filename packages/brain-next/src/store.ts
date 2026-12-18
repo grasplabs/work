@@ -207,7 +207,6 @@ import {
   writerSubjectOf,
   requireWriterEpoch,
   writerEpochOf,
-  keepMissingSubjects,
   ledgerPrefix,
   readLedgerStart,
   recordStoreErased,
@@ -662,7 +661,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       await migrate(this.#db, migrations);
       releaseInterrupted(this.ctx.storage);
       markWordsCurrentIfEmpty(this.ctx.storage.sql);
-      await keepMissingSubjects(this.ctx.storage);
       if (this.#kind.kind === "person") {
         this.ctx.storage.transactionSync(() => {
           expireRemovedExports(this.ctx.storage);

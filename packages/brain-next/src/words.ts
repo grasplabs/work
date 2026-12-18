@@ -478,7 +478,9 @@ export const indexMemoryWords = (
 /**
  * Marks the store's word indexes as built by the current rules when it
  * holds no chunks and no memories: nothing to rebuild. Run as the store
- * starts.
+ * starts: a new store's migrations leave its rules number 0 (migration
+ * 0006), and an empty store has nothing to rebuild after a change of
+ * `wordsVersion` either.
  */
 export const markWordsCurrentIfEmpty = (sql: SqlStorage): void => {
   sql.exec(
