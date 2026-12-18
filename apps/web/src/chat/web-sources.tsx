@@ -1,3 +1,4 @@
+import { webIconUrl } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
 import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import {
@@ -33,10 +34,11 @@ import { BookOpen02Icon } from "@hugeicons/core-free-icons";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createContext, use } from "react";
+import { createContext, use, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { logoGround } from "../connections/logo-ground.ts";
 import { formatDate, formatDayMonth } from "../format.ts";
 import { useMediaQuery } from "../use-media-query.ts";
 import { useToday } from "../use-minute.ts";
@@ -49,8 +51,9 @@ import type { Citation, WebPage } from "./web-citations.ts";
 // page it links to, with a card of what that page says, and all the pages
 // its searches found behind one quiet button at its foot. Their addresses
 // came from a successful search of this answer (web-citations.ts), so they
-// open directly. Nothing here loads a favicon: asking for one would tell
-// another company which pages the person's question led to.
+// open directly. A site's icon comes through Grasp (core's web-icons.ts),
+// never straight from the site or from an icon service: whoever
+// serves the icon sees that Grasp asked, not who reads.
 
 const HOVER = media.hover;
 
@@ -177,8 +180,16 @@ const styles = stylex.create({
     height: size.badgeHeightSm,
     borderRadius: radius.circle,
     backgroundColor: colors.accent,
+    fontSize: font.textXs,
     fontWeight: font.weightMedium,
     lineHeight: 1,
+  },
+  // As large as the circle a letter stands in, so names line up.
+  siteIcon: {
+    flexShrink: 0,
+    width: size.badgeHeightSm,
+    height: size.badgeHeightSm,
+    objectFit: "contain",
   },
   // What the page says, on a calm ground of its own under the line.
   tray: {
@@ -291,9 +302,22 @@ const PublishedDay = ({ at }: { at: Date }) => {
   return <time {...stylex.props(styles.day)}>{day}</time>;
 };
 
-/** A site's mark: a drawing Grasp ships, else the first letter of its name. */
+/** A site's mark: a drawing Grasp ships, else its own icon, else the first letter of its name. */
 const SiteMark = ({ page }: { page: WebPage }) => {
   const icon = domainMarkOf(page.url);
+  const [missing, setMissing] = useState(false);
+  if (icon === GlobeIcon && page.icon !== undefined && !missing) {
+    return (
+      <img
+        alt=""
+        onError={() => {
+          setMissing(true);
+        }}
+        src={webIconUrl(page.icon)}
+        {...stylex.props(styles.siteIcon, logoGround.bare)}
+      />
+    );
+  }
   return (
     <span aria-hidden="true" {...stylex.props(styles.mark)}>
       {icon === undefined || icon === GlobeIcon ? (
@@ -462,6 +486,7 @@ const PageChip = ({
               <span {...stylex.props(visuallyHidden)}>{", "}</span>
             </span>
           )}
+          <SiteMark page={page} />
           <span {...stylex.props(styles.host)}>{siteOf(page)}</span>
           {said === "" ? null : (
             <span

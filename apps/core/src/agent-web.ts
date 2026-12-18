@@ -9,6 +9,7 @@ import { defineTool } from "@earendil-works/pi-durable";
 import { arr, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import {
   signWebGrant,
+  signWebIcon,
   webFreshnessValues,
   webQueriesMax,
   webQueryMaxLength,
@@ -279,8 +280,17 @@ export const webFor = async (
             guard();
             const offset = Math.max(nextSourceIndex, persistedMax);
             nextSourceIndex = offset + hits.length;
+            const icons = await Promise.all(
+              hits.map(async ({ icon }) =>
+                icon === undefined
+                  ? undefined
+                  : await signWebIcon(env.CAPABILITY_SIGNING_KEY, icon)
+              )
+            );
+            guard();
             return hits.map(
               ({ title, url, host, excerpt, publishedAt }, index) => {
+                const icon = icons[index];
                 const id = `w${offset + index + 1}`;
                 const snippet = webSourceExcerpt(excerpt);
                 pages.push({
@@ -290,6 +300,7 @@ export const webFor = async (
                   ...(snippet === undefined ? {} : { excerpt: snippet }),
                   ...(publishedAt === undefined ? {} : { publishedAt }),
                   id,
+                  ...(icon === undefined ? {} : { icon }),
                 });
                 return {
                   id,

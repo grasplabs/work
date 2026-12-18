@@ -1,14 +1,11 @@
 import type { WebFreshness } from "@grasp-os/shared/capability";
 import type { WebSearchHit } from "@grasp-os/shared/connect";
 import { readAtMost } from "@grasp-os/shared/http";
-import {
-  isPrivateHost,
-  isMetadataHost,
-  carriesAddress,
-} from "@grasp-os/shared/private-hosts";
 import { z } from "zod";
 
+import { webIconUrlOf } from "./icon.ts";
 import type { WebSearchAdapter } from "./index.ts";
+import { publicPageOf } from "./public-url.ts";
 
 const maxTokensPerSnippet = 300;
 const excerptMaxLength = 1200;
@@ -114,6 +111,7 @@ const result = z.object({
   publishedAt: z.string().nullish(),
   publishedDate: z.string().nullish(),
   date: z.string().nullish(),
+  favicon: z.unknown().optional(),
 });
 const responseSchema = z.object({ results: z.array(z.unknown()) });
 const page = (raw: unknown): WebSearchHit[] => {
@@ -122,21 +120,11 @@ const page = (raw: unknown): WebSearchHit[] => {
     return [];
   }
   const { name, content } = parsed.data;
-  const url = URL.parse(parsed.data.url);
-  if (!url || url.protocol !== "https:" || url.username || url.password) {
+  const url = publicPageOf(parsed.data.url);
+  if (url === undefined) {
     return [];
   }
-  const host = url.hostname.toLowerCase().replace(/\.$/u, "");
-  if (
-    host === "" ||
-    host.split(".").includes("") ||
-    isPrivateHost(host) ||
-    isMetadataHost(host) ||
-    carriesAddress(host)
-  ) {
-    return [];
-  }
-  url.hostname = host;
+  const icon = webIconUrlOf(parsed.data.favicon);
   const publishedAt =
     publishedAtOf(parsed.data.publishedAt) ??
     publishedAtOf(parsed.data.publishedDate) ??
@@ -145,9 +133,10 @@ const page = (raw: unknown): WebSearchHit[] => {
     {
       title: clipped(name, 200),
       url: url.href,
-      host,
+      host: url.hostname,
       excerpt: clippedExcerpt(content, excerptMaxLength),
       ...(publishedAt === undefined ? {} : { publishedAt }),
+      ...(icon === undefined ? {} : { icon: icon.href }),
     },
   ];
 };

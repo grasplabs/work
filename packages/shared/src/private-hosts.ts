@@ -194,7 +194,7 @@ const metadataHosts: ReadonlySet<string> = new Set([
  * cloud metadata service's, which hands out the machine's credentials.
  */
 export const isMetadataHost = (host: string): boolean =>
-  metadataHosts.has(host);
+  metadataHosts.has(host) || host.endsWith(".metadata.goog");
 
 /**
  * Wildcard DNS services, which answer a name with the address written in

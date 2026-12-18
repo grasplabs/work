@@ -211,7 +211,16 @@ describe("web search", () => {
             publishedAt: "2026-12-17T08:00:00Z",
             publishedDate: "2026-12-15",
             date: "2026-12-14",
+            favicon: "https://docs.example.com/favicon.ico#dark",
           },
+          // An icon it can't fetch, or none, costs no page.
+          ...["https://10.0.0.1/icon.png", "", 7].map((favicon, index) => ({
+            name: "Other",
+            url: `https://docs.example.com/other-${index}`,
+            type: "text",
+            content: query,
+            favicon,
+          })),
         ],
       })
     );
@@ -225,7 +234,14 @@ describe("web search", () => {
         host: "docs.example.com",
         excerpt: query,
         publishedAt: "2026-12-17T08:00:00.000Z",
+        icon: "https://docs.example.com/favicon.ico",
       },
+      ...[0, 1, 2].map((index) => ({
+        title: "Other",
+        url: `https://docs.example.com/other-${index}`,
+        host: "docs.example.com",
+        excerpt: query,
+      })),
     ]);
     expect(timeoutSpy).toHaveBeenCalledWith(3000);
     expect(http).toHaveBeenCalledWith(
@@ -249,7 +265,7 @@ describe("web search", () => {
       actor: { type: "agent", agentId: scope.agentId, onBehalfOf: scope.actor },
       detail: {
         chat: scope.chat,
-        count: 1,
+        count: 4,
         queries: 1,
         domain1: "example.com",
       },

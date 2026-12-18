@@ -68,6 +68,14 @@ const cite = async (...pages: WebPage[]) => {
 /** The number of a cited page, with a mouse a link, else a button. */
 const pill = (number: number) =>
   document.querySelector<HTMLElement>(`[aria-label^="Source ${number}:"]`);
+/** What a screen reader hears of `element`: its words, but no site's mark. */
+const heard = (element: Element) => {
+  let words = element.textContent;
+  for (const mark of element.querySelectorAll('[aria-hidden="true"]')) {
+    words = words.replace(mark.textContent, "");
+  }
+  return words;
+};
 const card = () => document.querySelector('[data-slot="citation-card"]');
 const popover = () => document.querySelector('[data-slot="popover-content"]');
 
@@ -305,7 +313,7 @@ describe("the web pages an answer stands on", () => {
       await tabTo(document.querySelector('[data-slot="source-link"]'));
 
       expect({
-        names: chips.map((chip) => chip.textContent),
+        names: chips.map(heard),
         tooltips: document.querySelectorAll('[role="tooltip"]').length,
       }).toStrictEqual({
         names: [
@@ -316,6 +324,32 @@ describe("the web pages an answer stands on", () => {
           "example.org",
         ],
         tooltips: 0,
+      });
+    });
+
+    it("draws a site's icon through Grasp alone, and its letter where there is none", async () => {
+      const icon = "payload.mac";
+      await cite({ ...talks, icon });
+      await tap(pill(1));
+      const picture = card()?.querySelector("img");
+      const src = picture?.getAttribute("src");
+      const words = card()?.textContent;
+      await settle(() => {
+        picture?.dispatchEvent(new Event("error"));
+      });
+
+      expect({
+        src,
+        alt: picture?.getAttribute("alt"),
+        words,
+        pictures: card()?.querySelectorAll("img").length,
+        withoutOne: card()?.textContent,
+      }).toStrictEqual({
+        src: "/api/web/icon?of=payload.mac",
+        alt: "",
+        words: "Talks (opens in a new tab)en.lb.ua",
+        pictures: 0,
+        withoutOne: "Talks (opens in a new tab)Een.lb.ua",
       });
     });
   });

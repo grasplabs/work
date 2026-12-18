@@ -6,6 +6,8 @@ import type { CatalogLogo } from "@grasp-os/shared/connect";
 import { log } from "@grasp-os/shared/log";
 
 import { manifestOf } from "./connector-providers.ts";
+import { ImageCache } from "./image-cache.ts";
+import type { FoundImage } from "./image-cache.ts";
 import {
   logoDevLogo,
   logoTimeoutMs,
@@ -23,50 +25,17 @@ const maxCachedBytes = 8 * 1024 * 1024;
 const logoTtlMs = 24 * 60 * 60 * 1000;
 const coolDownSeconds = 60;
 
-interface CachedLogo {
-  expiresAt: number;
-  logo: CatalogLogo | null;
-}
-
-const logos = new Map<string, CachedLogo>();
+const logos = new ImageCache(maxCachedBytes);
 
 export const forgetCatalogLogos = (): void => {
   logos.clear();
 };
 
-/** Evict expired results, then the oldest images until the new one fits. */
-const keep = (domain: string, value: CachedLogo): void => {
-  const now = Date.now();
-  let bytes = value.logo?.bytes.byteLength ?? 0;
-  for (const [key, { expiresAt, logo }] of logos) {
-    if (expiresAt <= now) {
-      logos.delete(key);
-    } else {
-      bytes += logo?.bytes.byteLength ?? 0;
-    }
-  }
-  for (const [key, { logo }] of logos) {
-    if (bytes <= maxCachedBytes) {
-      break;
-    }
-    if (logo !== null) {
-      logos.delete(key);
-      bytes -= logo.bytes.byteLength;
-    }
-  }
-  logos.set(domain, value);
-};
-
 /** A missing logo keeps its first letter for a day. Outages retry sooner. */
-const noLogo = (ttlMs: number): CachedLogo => ({
-  logo: null,
-  expiresAt: Date.now() + ttlMs,
-});
-
-const loadLogo = async (key: string, domain: string): Promise<CachedLogo> => {
+const loadLogo = async (key: string, domain: string): Promise<FoundImage> => {
   try {
     const logo = await logoDevLogo(key, domain);
-    return { logo, expiresAt: Date.now() + logoTtlMs };
+    return { logo, ttlMs: logoTtlMs };
   } catch (error) {
     if (!(error instanceof LogoUnavailableError)) {
       throw error;
@@ -78,7 +47,7 @@ const loadLogo = async (key: string, domain: string): Promise<CachedLogo> => {
       log.warn("catalog.logo_unavailable", { status });
     }
     const seconds = retryAfterSeconds ?? coolDownSeconds;
-    return noLogo(Math.min(300, Math.max(30, seconds)) * 1000);
+    return { logo: null, ttlMs: Math.min(300, Math.max(30, seconds)) * 1000 };
   }
 };
 
@@ -102,19 +71,9 @@ export const catalogLogo = async (
   if (domain === undefined) {
     return null;
   }
-  const cached = logos.get(domain);
-  if (cached !== undefined && cached.expiresAt > Date.now()) {
-    return cached.logo;
-  }
-
-  // A Worker request cannot await another's I/O. Answer concurrent callers
-  // with no logo until this load finishes. Expire the hold if cancelled.
-  const loading = noLogo(2 * logoTimeoutMs);
-  logos.delete(domain);
-  logos.set(domain, loading);
-  const result = await loadLogo(key, domain);
-  if (logos.get(domain) === loading) {
-    keep(domain, result);
-  }
-  return result.logo;
+  return await logos.get(
+    domain,
+    2 * logoTimeoutMs,
+    async () => await loadLogo(key, domain)
+  );
 };

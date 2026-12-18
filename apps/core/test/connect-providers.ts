@@ -27,7 +27,7 @@ import {
   linearToolErrorUrl,
   linearVersionsUrl,
 } from "./linear-service.ts";
-import { logoDevScript } from "./logo-dev-fake.ts";
+import { logoDevPng, logoDevScript } from "./logo-dev-fake.ts";
 import {
   appServerKeyHeader,
   appServerOrigin,
@@ -1121,6 +1121,7 @@ const handler = {
               name: \`Briefing: \${q}\`,
               content: \`  Headline for \${q}.\\n\\n  \${"Detail ".repeat(60)}\`,
               publishedAt: "2026-12-17T10:30:00Z",
+              favicon: \`https://news.example.com/\${q.includes("NAVO") ? "gone" : "favicon"}.ico\`,
             },
           ],
         });
@@ -1136,6 +1137,12 @@ const handler = {
           },
         ],
       });
+    }
+    if (url.href === "https://news.example.com/favicon.ico") {
+      return new Response(Uint8Array.from(atob(${JSON.stringify(logoDevPng)}), (char) => char.codePointAt(0)));
+    }
+    if (url.href === "https://news.example.com/gone.ico") {
+      return new Response("Not found", { status: 404 });
     }
     if (url.hostname === "api.osv.dev") {
       return await osv.answer(request);

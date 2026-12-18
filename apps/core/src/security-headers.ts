@@ -4,7 +4,7 @@ import {
   brainExportsPath,
   brainOwnExportPath,
 } from "@grasp-os/shared/brain-exports";
-import { chatFilesPrefix } from "@grasp-os/shared/chat";
+import { chatFilesPrefix, webIconPath } from "@grasp-os/shared/chat";
 import { catalogLogoPath } from "@grasp-os/shared/connect";
 import {
   frontendDirectives,
@@ -334,6 +334,11 @@ export const setSecurityHeaders = (
     headers.set("content-security-policy", catalogLogoPolicy);
     // Drawn by this origin's pages alone: no other site embeds a logo, or
     // learns from one which connectors this deployment holds.
+    headers.set("cross-origin-resource-policy", "same-origin");
+  } else if (url.pathname === webIconPath) {
+    // A web source's icon (web-icons.ts): another site's bytes, an image
+    // only, held to what a catalog logo is.
+    headers.set("content-security-policy", catalogLogoPolicy);
     headers.set("cross-origin-resource-policy", "same-origin");
   } else if (isFileContentPath(url.pathname)) {
     // A run file's or a Brain export's bytes

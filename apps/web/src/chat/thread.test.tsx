@@ -406,10 +406,19 @@ const sourcesButton = () =>
     /^Sources? \(\d+\)$/u.test(button.textContent)
   );
 
+/** What a screen reader hears of `element`: its words, but no site's mark. */
+const heard = (element: Element) => {
+  let words = element.textContent;
+  for (const mark of element.querySelectorAll('[aria-hidden="true"]')) {
+    words = words.replace(mark.textContent, "");
+  }
+  return words;
+};
+
 /** The pages the open list names, each with where it leads. */
 const sourceLinks = () =>
   [...document.querySelectorAll('[data-slot="source-link"]')].map((link) => [
-    link.textContent,
+    heard(link),
     link.getAttribute("href"),
   ]);
 

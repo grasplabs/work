@@ -1,6 +1,8 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
+import { imageHeaderOf } from "@grasp-os/shared/image-header";
+import type { ImageHeader } from "@grasp-os/shared/image-header";
 import { log } from "@grasp-os/shared/log";
 import {
   organizationErrors,
@@ -19,8 +21,6 @@ import { activeMember, organizationId } from "./auth/auth.ts";
 import { identify } from "./auth/identity.ts";
 import { organizations } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
-import { imageHeaderOf } from "./files/image-header.ts";
-import type { ImageHeader } from "./files/image-header.ts";
 import { stillAdmin } from "./organization-admin.ts";
 import { routeMember } from "./staff-audit.ts";
 

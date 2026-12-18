@@ -569,6 +569,46 @@ export const verifyWebGrant = async (
   return claims;
 };
 
+// The address of the icon of a page a search found, signed by core as the
+// search answers, so connect fetches only an icon a search named and never
+// one a browser or a model asks for. It names a public picture, not a
+// person, and an old chat still draws its sources: it has no end but the
+// signing key's.
+const webIconContext = "grasp-os connect.web-icon v1\n";
+export const webIconUrlMaxLength = 512;
+const webIconClaims = z.strictObject({
+  aud: z.literal("connect.web-icon"),
+  url: z.string().max(webIconUrlMaxLength),
+});
+
+export const signWebIcon = async (
+  secret: string,
+  url: string
+): Promise<string> => {
+  const claims = webIconClaims.parse({ aud: "connect.web-icon", url });
+  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify(claims)));
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    await macKey(secret, "sign"),
+    macInput(payload, webIconContext)
+  );
+  return `${payload}.${toBase64Url(new Uint8Array(mac))}`;
+};
+
+/** The icon's address, if core signed it; throws `capability.invalid` otherwise. */
+export const verifyWebIcon = async (
+  keys: readonly string[],
+  token: unknown
+): Promise<string> => {
+  const parsed = webIconClaims.safeParse(
+    await readPayload(keys, token, webIconContext)
+  );
+  if (!parsed.success) {
+    throw invalid("malformed");
+  }
+  return parsed.data.url;
+};
+
 // The model grant: core's capability for one provider request of a model
 // call, which connect makes with a credential it holds (connect's
 // ai-providers.ts). Core signs it only once the model gateway decided the
