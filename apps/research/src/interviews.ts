@@ -16,9 +16,11 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { interviews } from "./db/schema.ts";
 import {
   contactExpiresAt,
+  contactWindowMs,
   rowOf,
   rowRevision,
   shownDelivery,
+  visibleRow,
 } from "./record.ts";
 import type { StudyInterview } from "./record.ts";
 
@@ -186,7 +188,7 @@ export class InterviewStore {
         const row = JSON.parse(json) as Omit<LabRow, "recordedMs">;
         const delivery = shownDelivery(row.delivery, sending.has(id));
         return {
-          ...row,
+          ...visibleRow(row, now),
           ...(delivery !== undefined && { delivery }),
           recordedMs: recordedMs ?? undefined,
         };
@@ -206,7 +208,12 @@ export class InterviewStore {
         .where(
           and(
             eq(interviews.recipientEmail, email.toLowerCase()),
-            gt(interviews.expiresAt, now)
+            gt(interviews.expiresAt, now),
+            // The erasure alarm can be delayed or rescheduled for a retry.
+            gt(
+              sql<number>`json_extract(${interviews.rowJson}, '$.createdAt')`,
+              now - contactWindowMs
+            )
           )
         )
         .get() !== undefined

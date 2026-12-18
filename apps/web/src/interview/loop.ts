@@ -2026,6 +2026,8 @@ export const startLoop = (): void => {
     now.mode === "talk"
   ) {
     beginResearchMetrics(window.innerWidth);
+  } else if (inLab()) {
+    researchMetrics()?.pause();
   } else {
     clearResearchMetrics();
   }

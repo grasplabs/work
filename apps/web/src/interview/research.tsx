@@ -9,6 +9,16 @@ import type { InterviewLocale } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@grasp-os/ui/components/dialog";
+import {
   Field,
   FieldContent,
   FieldDescription,
@@ -244,7 +254,8 @@ const AudioConsent = ({
   );
 };
 
-export const TrainingWithdrawal = () => {
+/** Separate from the live controls. An active participant first pauses. */
+export const ResearchPrivacy = () => {
   const { t } = useLingui();
   const recording = useResearch()?.recording;
   if (!recording || recording.training === "off" || recording.ended) {
@@ -252,27 +263,42 @@ export const TrainingWithdrawal = () => {
   }
   const state = recording.training;
   return (
-    <>
-      {state === "withdrawn" && (
-        <output>{t`Audio excluded from future training`}</output>
-      )}
-      {state === "failed" && (
-        <TopError>{t`We couldn’t confirm your choice. Please try again.`}</TopError>
-      )}
-      {state !== "withdrawn" && (
-        <Button
-          size={tool.select}
-          variant="outline"
-          disabled={state === "saving"}
-          tooltip={t`Prevent future training with your audio. Your interview and recording stay unchanged.`}
-          onClick={() => {
-            void recording.withdrawTraining();
-          }}
-        >
-          {state === "saving" ? t`Saving…` : t`Withdraw training permission`}
-        </Button>
-      )}
-    </>
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button size={tool.select} variant="outline">{t`Privacy`}</Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t`Privacy`}</DialogTitle>
+          <DialogDescription>
+            {state === "withdrawn" ? (
+              <output>{t`Audio excluded from future training`}</output>
+            ) : (
+              t`Prevent future training with your audio. Your interview and recording stay unchanged.`
+            )}
+          </DialogDescription>
+          {state === "failed" && (
+            <p role="alert">{t`We couldn’t confirm your choice. Please try again.`}</p>
+          )}
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose>{t`Back to the interview`}</DialogClose>
+          {state !== "withdrawn" && (
+            <Button
+              size="sm"
+              disabled={state === "saving"}
+              onClick={() => {
+                void recording.withdrawTraining();
+              }}
+            >
+              {state === "saving"
+                ? t`Saving…`
+                : t`Withdraw training permission`}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };
 
@@ -396,8 +422,8 @@ const ControlParagraph = ({
         <Trans>
           Pause to keep your audio and transcript and return later using your
           private link in this browser. Deleting the interview removes both and
-          leaves no statistics. You can withdraw training permission separately.
-          See our{" "}
+          leaves no statistics. To withdraw training permission, pause or finish
+          the interview. See our{" "}
           <Link
             href={privacy}
             rel="noopener noreferrer"
@@ -563,7 +589,12 @@ export const PauseInterview = ({ onPause }: { onPause: () => void }) => {
   );
 };
 
-export type RecordingHold = "failed" | "unavailable" | "full" | "stale";
+export type RecordingHold =
+  | "failed"
+  | "unavailable"
+  | "full"
+  | "stale"
+  | "unrecorded";
 
 export const recordingHold = (
   research: Research | null,
@@ -571,17 +602,15 @@ export const recordingHold = (
   told: boolean
 ): RecordingHold | null => {
   const recording = research?.recording;
-  // Another tab can consent between this tab claiming the link and opening progress.
-  if (
-    told &&
-    research?.recordingRequired === true &&
-    recording?.chosen !== true &&
-    recording?.ended !== true
-  ) {
-    return "stale";
-  }
-  if (recording?.chosen !== true || recording.ended) {
+  if (recording?.ended === true) {
     return null;
+  }
+  if (recording?.chosen !== true) {
+    // Another tab may have agreed after this one opened the invitation.
+    if (told && research?.recordingRequired === true) {
+      return "stale";
+    }
+    return recording && research?.participating === true ? "unrecorded" : null;
   }
   if (!recording.available) {
     return "unavailable";
@@ -602,6 +631,21 @@ export const RecordingHeld = ({
   onRetry: () => void;
 }) => {
   const { t } = useLingui();
+  if (hold === "unrecorded") {
+    return (
+      <Page>
+        <Words
+          title={t`This interview can’t resume`}
+          line={t`You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part.`}
+        />
+        <Actions>
+          <Link href="mailto:info@joingrasp.com" variant="underline">
+            info@joingrasp.com
+          </Link>
+        </Actions>
+      </Page>
+    );
+  }
   if (hold === "stale") {
     return (
       <Page>

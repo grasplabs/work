@@ -42,7 +42,12 @@ import {
 } from "./countdown.tsx";
 import { DevJump } from "./dev-jump.tsx";
 import { Frame, tool } from "./frame.tsx";
-import { guideVoicing, useGuided, useGuideOpening } from "./guide.tsx";
+import {
+  guideVoicing,
+  resetLabGuide,
+  useGuided,
+  useGuideOpening,
+} from "./guide.tsx";
 import {
   forgetInterview,
   keepNow,
@@ -92,7 +97,7 @@ import {
   recordingHold,
   RecordingSign,
   ResearchConsent,
-  TrainingWithdrawal,
+  ResearchPrivacy,
   useNextCall,
   useResearch,
 } from "./research.tsx";
@@ -456,6 +461,7 @@ export const enterResearchVisit = (
 ): void => {
   if (visit !== currentVisit) {
     currentVisit = visit;
+    resetLabGuide();
     languagePicked = languageChosen;
     readying = null;
   }
@@ -1131,11 +1137,11 @@ const useHeldForRecording = (
 ): { held: ReactNode; talking: boolean } => {
   const research = useResearch();
   const recording = research?.recording;
-  // A full store on return can still hold every clip. Allow finishing the
-  // readback or addition without another call. A rejected upload stays blocked.
+  // A saved readback or addition can be confirmed without another call.
+  // Never bypass an upload failure for a clip we still need to save.
   const finishOnly =
-    pendingHold === "full" &&
-    research?.recordingFull === true &&
+    (pendingHold === "unrecorded" ||
+      (pendingHold === "full" && research?.recordingFull === true)) &&
     ((stopped && progress.adding) ||
       (atEnd(progress) && progress.facts.some(({ out }) => out !== true)));
   const hold =
@@ -1294,7 +1300,7 @@ const InterviewActions = ({
         <TalkActions onTranscript={onTranscript} transcript={transcript} />
       ) : null}
       {active ? <PauseInterview onPause={onPause} /> : null}
-      {canDelete ? <TrainingWithdrawal /> : null}
+      {canDelete && !active ? <ResearchPrivacy /> : null}
       {!active && canDelete && !paused ? (
         <DeleteInterview onDelete={onDelete} onWithdraw={onWithdraw} />
       ) : null}
