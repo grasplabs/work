@@ -363,10 +363,10 @@ export type WorkflowDrawing = Omit<
   "type" | "workflowId"
 > & {
   /**
-   * The ISO week (`2026-W42`) of the newest approval, made before it was
-   * drawn, of the people it was drawn from: what says how old it is,
-   * never `date`, which is when it was drawn. None where that is not
-   * known. Never a day, never whose.
+   * The ISO week (`2026-W42`) of the newest approval of the lines checked
+   * to back what it keeps, as its people had approved them when it was
+   * drawn: what says how old it is, never `date`, which is when it was
+   * drawn. None where that is not known. Never a day, never whose.
    */
   heard?: string;
 };

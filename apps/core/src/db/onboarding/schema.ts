@@ -906,10 +906,11 @@ export const brainDrawings = sqliteTable(
     /** The drawing, as a brain record (`workflowVersion`), as JSON. */
     drawing: text().notNull(),
     /**
-     * The ISO week (`2026-W42`) of the newest approval, before it was
-     * drawn, of the people it was drawn from, never its lead's context, as
-     * noted (brain-intake.ts `intakeOf`): how old it is, never when it was
-     * drawn, a day or whose. None where that is not known.
+     * The ISO week (`2026-W42`) of the newest approval of the lines checked
+     * to back what it keeps, each as its giver had approved it when it was
+     * drawn, never its lead's context, as noted (brain-intake.ts
+     * `versionOf`): how old it is, never when it was drawn, a day or whose.
+     * None where that is not known.
      */
     heard: text(),
     /** When it was noted (ISO 8601): a document's removal takes what came since. */

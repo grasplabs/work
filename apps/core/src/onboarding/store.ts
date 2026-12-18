@@ -9413,6 +9413,11 @@ export class Onboarding extends CoreObject {
    * while it was drawn takes the drawing with them.
    */
   async #drawWork(due: WorkToDraw, at: string): Promise<void> {
+    // When the drawing begins, before its brief is read, by the clock the
+    // approvals it holds are noted by: what it says it was drawn at, so an
+    // approval made while the model draws never dates it
+    // (drawing-support.ts `asDrawn`).
+    const begun = new Date().toISOString();
     // Before anything is read: whose interviews it may be drawn from, the
     // documents and the purge mark as they are now. Whatever changes from
     // here on, while the brief is read too, keeps nothing.
@@ -9440,9 +9445,14 @@ export class Onboarding extends CoreObject {
       return;
     }
     const { brief } = briefed;
-    const drawn = await drawWork(this.env, brief, (took) => {
-      this.meter(took, at);
-    });
+    const drawn = await drawWork(
+      this.env,
+      brief,
+      (took) => {
+        this.meter(took, at);
+      },
+      begun
+    );
     this.ctx.storage.transactionSync(() => {
       // Their interview deleted meanwhile, or deleted and begun anew; or
       // a document it had for context removed meanwhile; or the kickoff
@@ -10022,34 +10032,33 @@ export class Onboarding extends CoreObject {
         // One rule for whom a record rests on (GRA-1084): someone counts
         // only while what they approved is still exactly what the claims
         // and drawings were made from, read in this transaction against
-        // when the intake began (`#goneSince`). Anyone whose approval
-        // changed since is noted as gone (`gonePrefix`), and the team stays
-        // due for another intake.
+        // when the intake began (`#goneSince`). Anyone whose interview
+        // went since counts for nothing it rests on (the recount below),
+        // and what was made from them may hold what is gone: the intake
+        // then notes nothing it made, neither whom it rests on nor its
+        // week, so each claim and drawing noted before keeps the backers
+        // and the week it was noted with, together, and the team stays due
+        // for another.
         const since = new Set(this.#goneSince(began));
-        // A claim rests on exactly the people behind it now, and on nobody
-        // else: whoever it rested on before, gone marks included, is
-        // replaced. Someone who took back their part while this intake ran
-        // was marked gone on it as their take-back committed; kept here, the
-        // mark would stand beside five who back it now, a claim that still
-        // stands, and never be forgotten (`#forgetFallen` forgets only
-        // what falls). Who went while it ran is marked again below.
-        this.#db
-          .delete(brainSent)
-          .where(inList(brainSent.record, claimed))
-          .run();
-        // One row a record: within SQLite's bound parameters.
-        for (const rest of rests) {
+        if (since.size === 0) {
+          // A claim rests on exactly the people behind it now, and on
+          // nobody else: whoever it rested on before, gone marks included,
+          // is replaced, as its week is (`#noteClaims`). A gone mark of
+          // someone who took back their part before is never kept beside
+          // five who back it now, a claim that still stands, where it would
+          // never be forgotten (`#forgetFallen` forgets only what falls).
           this.#db
-            .insert(brainSent)
-            .values({
-              ...rest,
-              person: since.has(rest.person)
-                ? `${gonePrefix}${rest.person}`
-                : rest.person,
-              team: teamId,
-            })
-            .onConflictDoNothing()
+            .delete(brainSent)
+            .where(inList(brainSent.record, claimed))
             .run();
+          // One row a record: within SQLite's bound parameters.
+          for (const rest of rests) {
+            this.#db
+              .insert(brainSent)
+              .values({ ...rest, team: teamId })
+              .onConflictDoNothing()
+              .run();
+          }
         }
         // Each earlier claim or drawing rests on nobody left, and is
         // forgotten here (`#forgetFallen`).
@@ -10193,7 +10202,11 @@ export class Onboarding extends CoreObject {
         }
         // Whoever's interview went meanwhile no longer backs a claim of it.
         this.#recountStanding([teamId]);
-        this.#brainSettled(teamId, dueAt);
+        // Given again from what stands then, as a withdrawal leaves its
+        // team due for nothing else.
+        if (since.size === 0) {
+          this.#brainSettled(teamId, dueAt);
+        }
         return since.size > 0 || stale.length > 0;
       })
     );
@@ -11242,10 +11255,11 @@ export class Onboarding extends CoreObject {
    * The week each of `sources`, claims and drawings the onboarding gave the
    * Brain, rests on (`heard`, noted with it: brain-intake.ts `intakeOf`),
    * by `producer:id`, as a recall cites it, null where its week isn't
-   * known: only those standing now, so one that fell, or isn't the
-   * onboarding's, isn't in it (`oldSourcesOf` counts it old). For what a
-   * chat's model is handed (brain-search.ts `oldSourcesOf`): a few reads
-   * by key, never every record, and never a day, a person or a count.
+   * known: only those standing now, so one that is falling or fell, or
+   * isn't the onboarding's, isn't in it, and is never handed over. For
+   * what a chat's model is handed (brain-search.ts `toldStanding`): a few
+   * reads by key, never every record, and never a day, a person or a
+   * count.
    */
   heardOf(
     sources: readonly { producer: "claim" | "drawing"; id: string }[]

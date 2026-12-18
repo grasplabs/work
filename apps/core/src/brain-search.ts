@@ -53,11 +53,14 @@ import { markPrivateRead } from "./private-reads.ts";
 // A team's claim or drawing, and a routine filed on a drawing, rests on
 // what its people told, maybe long ago, though it reads as how the team
 // works now. Each one the pack holds is marked `old` where its evidence is
-// (`oldSourcesOf`), by the one rule its Knowledge tab and `show_thinking`
+// (`toldStanding`), by the one rule its Knowledge tab and `show_thinking`
 // go by (`freshnessOf`, on the week noted with it: onboarding
 // brain-intake.ts `intakeOf`), with what to do about it said once, in that
 // pack alone. Never how old, whose or how many, and nothing for a pack
-// that holds none of them.
+// that holds none of them. One the onboarding no longer holds standing
+// (falling, or taken out since the Brain found it, as while a withdrawal
+// waits on the Brain) is never handed over, nor said to be old: nothing
+// it rests on counts any more.
 
 /** The producers whose sources rest on what a team told (`heardOf`). */
 type Told = SourceRef & { producer: "claim" | "drawing" };
@@ -69,21 +72,20 @@ const isTold = (source: SourceRef): source is Told =>
 const citedAs = ({ producer, id }: SourceRef): string => `${producer}:${id}`;
 
 /**
- * Of `pack`'s claims and drawings, its passages' sources and its
- * memories', those whose evidence is old at `now` (ms), as cited
- * (`citedAs`): one read of the onboarding's store for them alone, and
- * none for a pack that holds none. Each was read already as the person
- * may read it; only whether it is old comes back. One that no longer
- * stands there (falling, or taken out since the Brain found it) counts as
- * old: what nothing standing dates is never handed over as if it were
- * new. One standing with no week known is not, as its Knowledge tab says
- * nothing of it.
+ * `pack` as it may be handed over at `now` (ms), and which of its claims
+ * and drawings, its passages' sources and its memories', rest on old
+ * evidence, as cited (`citedAs`): one read of the onboarding's store for
+ * them alone, and none for a pack that holds none. Each was read already
+ * as the person may read it; only whether it stands, and its week, come
+ * back. One that no longer stands there is left out, with every passage
+ * and memory of it; one standing with no week known is not old, as its
+ * Knowledge tab says nothing of it.
  */
-export const oldSourcesOf = async (
+export const toldStanding = async (
   env: Env,
   pack: RecalledPack,
   now: number
-): Promise<ReadonlySet<string>> => {
+): Promise<{ pack: RecalledPack; old: ReadonlySet<string> }> => {
   const told = new Map<string, Told>();
   for (const source of [
     ...pack.items.map((item) => item.source),
@@ -96,18 +98,23 @@ export const oldSourcesOf = async (
     }
   }
   if (told.size === 0) {
-    return new Set();
+    return { pack, old: new Set() };
   }
   const heard = await onboardingStore(env).heardOf([...told.values()]);
-  return new Set(
-    [...told.keys()].filter((cited) => {
-      const week = heard.get(cited);
-      return (
-        week === undefined ||
-        (week !== null && freshnessOf([week], now) === "old")
-      );
-    })
-  );
+  const stands = (source: SourceRef | undefined): boolean =>
+    source === undefined || !isTold(source) || heard.has(citedAs(source));
+  return {
+    pack: {
+      ...pack,
+      items: pack.items.filter(({ source }) => stands(source)),
+      memories: pack.memories.filter((memory) => stands(memory.source?.source)),
+    },
+    old: new Set(
+      [...heard].flatMap(([cited, week]) =>
+        week !== null && freshnessOf([week], now) === "old" ? [cited] : []
+      )
+    ),
+  };
 };
 
 /** What a pack holding `old` evidence says of it, once. */
@@ -131,7 +138,7 @@ export const asQuestion = (text: string): string =>
  * alone, as a tool's result is: how to read it is said once, in the
  * system prompt (agent.ts `preamble`), not in every result, where the
  * person reads it in the chat's step and every search pays for it again;
- * but for what rests on old evidence (`old`, the sources `oldSourcesOf`
+ * but for what rests on old evidence (`old`, the sources `toldStanding`
  * gives), said only in a pack that holds some, as a flag on each and a
  * note, like `confirmed`, outside the budget's count of the text.
  */
@@ -344,25 +351,25 @@ export const searchBrainFor = async (
   await requireOpenRun(env, scope, turnRecallMethod);
   const reads = ownReadsAs(scope.ownChat === true);
   try {
-    const { pack, fromOwn, resting } = await recallOwnedAs(
-      env,
-      scope.personId,
-      {
-        question: asQuestion(question),
-        budget: searchBrainBudget,
-        ...reads,
-      }
-    );
+    const {
+      pack: found,
+      fromOwn,
+      resting,
+    } = await recallOwnedAs(env, scope.personId, {
+      question: asQuestion(question),
+      budget: searchBrainBudget,
+      ...reads,
+    });
     // Before anything is handed over: a read that fails hands nothing.
-    const old = await oldSourcesOf(env, pack, Date.now());
+    const { pack: standing, old } = await toldStanding(env, found, Date.now());
     const call = await handOver(env, scope, reads, {
-      pack,
+      pack: standing,
       fromOwn,
       resting,
       profile: new Set(),
     });
     await recordToolCall(env, scope, call);
-    return forModel(pack, old);
+    return forModel(standing, old);
   } catch (error) {
     // However it ended, in the audit log as in the chat, as the recall
     // before a question records its own (`auditToolCall`).

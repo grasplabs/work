@@ -559,7 +559,10 @@ export interface DrawnStep {
  * admin's record shows, and who told which. Numbers are never averaged: each person's are kept.
  */
 export interface DrawnWork {
-  /** When it was drawn, as an ISO time, and from whose interviews. */
+  /**
+   * When it was drawn, as an ISO time: as its drawing began, before what
+   * it was drawn from was read. And from whose interviews.
+   */
   at: string;
   from: string[];
   starts: string;

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { addSource } from "../src/brain-next.ts";
+import { inJurisdiction } from "../src/durable-objects.ts";
 import { intakeIds } from "../src/onboarding/brain-intake.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
@@ -43,7 +44,7 @@ import {
   zendeskClaim,
   zendeskSaid,
 } from "./onboarding-team.ts";
-import type { Ids } from "./onboarding-team.ts";
+import type { Ids, PartJudge } from "./onboarding-team.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // How old what a piece of work rests on is (packages/shared/src/
@@ -68,8 +69,16 @@ import { signedInApi } from "./sign-in.ts";
 //   the person who made it withdrew.
 // - What isn't evidence of it making it new: a line only counted
 //   anonymously, a line the lead adds to their map, a line of someone it
-//   rests on that the check finds backs none of it, or a newer drawing
-//   whose intake waits or failed.
+//   rests on that the check finds backs none of it, a newer drawing
+//   whose intake waits or failed, a line approved since a drawing kept
+//   as it was when drawing it again was given up (never even checked),
+//   or what the Brain's drawing leaves out: a case or the other way of a
+//   step whose step it leaves out, someone's own count beside the team's
+//   or one nobody could do in a week.
+// - A withdrawal while the team's intake ran leaving its claims resting
+//   on the new backers at the old week, or its team never given again.
+// - A claim or drawing that no longer stands, as while a withdrawal waits
+//   on a Brain being restored, handed to the model, or said to be old.
 // - New evidence of a sixth person not counting, though only five are
 //   counted for a part or a claim, or counting only in one order of what
 //   the model cites.
@@ -721,6 +730,413 @@ describe(
         sixth: { claims: 1, weeks: [isoWeekOf(rikAgreed)], drawings: 0 },
         withdrawn: { claims: 0, weeks: [], drawings: 0 },
         madeAgain: { claims: 1, weeks: [longAgo], drawings: 0 },
+      });
+    });
+
+    it("keeps a drawing as old as it was once drawing it again is given up, and never checks a line approved since", async () => {
+      const store = onboardingStore(env);
+      const ids: Ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      const tellers = [ids.max, ids.mia, ids.mo, ids.noor, ids.pim, ids.rik];
+      await answering(
+        [ticketsFrom(tellers)],
+        async () => await store.drawNext()
+      );
+      await intake(ids, [zendeskClaim], backs);
+      const works = await store.teamWorks(ids.team);
+      const tickets = works.find(
+        ({ drawn: drawing }) => drawing?.from.includes(ids.max) === true
+      );
+      if (tickets === undefined) {
+        throw new Error("The tickets weren't drawn");
+      }
+      const work = await intakeIds.workflow(ids.team, tickets.id);
+      const admin = await signedInApi(idp, "admin");
+      const agreed = await agreedLongAgo();
+      const longAgo = isoWeekOf(agreed.get(ids.max) ?? "");
+      // Rik tells it again, today.
+      const told = "Checks the queue again in the afternoon.";
+      await agree(
+        ids.rik,
+        [
+          fact("r1", "step", "Checks the queue at noon."),
+          fact("r2", "step", told),
+        ],
+        1
+      );
+      /** Its team given to the Brain: what its Knowledge tab and drawing say then, and whether the check saw Rik's new line. */
+      const given = async () => {
+        let shown = false;
+        const { gave } = await intake(ids, [zendeskClaim], (part, lines) => {
+          shown ||= lines.includes(told);
+          return backs(part, lines);
+        });
+        const [known, drawings] = await Promise.all([
+          admin.api.brain.work(work),
+          store.standingDrawings(),
+        ]);
+        return {
+          gave: gave === `brain:${ids.team}`,
+          freshness: known.freshness,
+          heard: drawings.find(({ workflow }) => workflow === work)?.heard,
+          shown,
+        };
+      };
+      // Drawing it again fails, every try, until it is given up: the
+      // drawing before stays, and its team is given to the Brain.
+      const tried: (string | null)[] = [];
+      await answeringWith(
+        () => ({ status: 400, errorType: "invalid_request_error" }),
+        async () => {
+          for (let index = 0; index < 16; index += 1) {
+            // oxlint-disable-next-line no-await-in-loop -- one try at a time, a day apart
+            const item = await store.drawNext(Date.now() + index * dayMs);
+            if (item === null) {
+              return;
+            }
+            tried.push(item);
+          }
+        }
+      );
+      const givenUp = await given();
+      // Drawn again, today: from what Rik told.
+      await store.drawWorkAgain(tickets.id, { type: "system" });
+      await answering(
+        [ticketsFrom(tellers)],
+        async () => await store.drawNext()
+      );
+      const redrawn = await given();
+      expect({ tried, givenUp, redrawn }).toStrictEqual({
+        tried: Array.from({ length: 12 }, () => `work:${tickets.id}`),
+        givenUp: {
+          gave: true,
+          freshness: "old",
+          heard: longAgo,
+          shown: false,
+        },
+        redrawn: {
+          gave: true,
+          freshness: "recent",
+          heard: isoWeekOf(new Date().toISOString()),
+          shown: true,
+        },
+      });
+    });
+
+    it("dates a drawing by what the Brain's drawing keeps alone", async () => {
+      const store = onboardingStore(env);
+      const ids: Ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      const tellers = [ids.max, ids.mia, ids.mo, ids.noor, ids.pim, ids.rik];
+      await answering(
+        [ticketsFrom(tellers)],
+        async () => await store.drawNext()
+      );
+      await intake(ids, [zendeskClaim], backs);
+      const works = await store.teamWorks(ids.team);
+      const tickets = works.find(
+        ({ drawn: drawing }) => drawing?.from.includes(ids.max) === true
+      );
+      if (tickets === undefined) {
+        throw new Error("The tickets weren't drawn");
+      }
+      const work = await intakeIds.workflow(ids.team, tickets.id);
+      const agreed = await agreedLongAgo();
+      const longAgo = isoWeekOf(agreed.get(ids.max) ?? "");
+      // Rik says one thing today, all he says now.
+      const told = "Merges a duplicate into the ticket it repeats.";
+      await agree(ids.rik, [fact("r1", "step", told)], 1);
+      /** The week its drawing rests on, drawn again as `reply` and checked by `judge`. */
+      const redrawn = async (reply: ProviderReply, judge: PartJudge) => {
+        await store.drawWorkAgain(tickets.id, { type: "system" });
+        await answering([reply], async () => await store.drawNext());
+        await intake(ids, [zendeskClaim], judge);
+        const drawings = await store.standingDrawings();
+        return drawings.find(({ workflow }) => workflow === work)?.heard;
+      };
+      /** Rik's line backs only what `his` says; no line backs the step "Sort the queue.". */
+      const only =
+        (his: (part: string) => boolean): PartJudge =>
+        (part, lines) =>
+          !part.startsWith("Sort the queue") &&
+          (lines.includes(told) ? his(part) : backs(part, lines));
+      const theFive = tellers.filter((person) => person !== ids.rik);
+      // His line backs a case after a step the drawing leaves out, the
+      // other way of that step, and his own count, beside the team's
+      // count of the five.
+      const sideways = await redrawn(
+        drawingReply({
+          steps: [
+            {
+              text: "Sort the queue.",
+              by: tellers,
+              other: "Group the queue by customer.",
+              other_by: [ids.rik],
+              why: "place",
+            },
+            { text: "Open the ticket.", by: tellers },
+          ],
+          notes: [
+            {
+              kind: "differently",
+              text: "the ticket is a duplicate",
+              detail: "Merge it.",
+              by: [ids.rik],
+              after: 0,
+              out_of_ten: 2,
+              out_of_ten_by: [{ person: ids.rik, out_of_ten: 2 }],
+            },
+          ],
+          numbers: [
+            ...theFive.map((person) => ({
+              person,
+              quiet: 30,
+              busy: 50,
+              of: "team",
+              per: "week",
+              minutes: [-1, 12, -1],
+            })),
+            { person: ids.rik, quiet: 4, busy: 6, of: "me", per: "week" },
+          ],
+        }),
+        only((part) => part !== "Open the ticket.")
+      );
+      // Nobody gives the team's count, and his own is more than one
+      // person could do in a week.
+      const unfit = await redrawn(
+        drawingReply({
+          steps: [{ text: "Open the ticket.", by: tellers }],
+          numbers: [
+            {
+              person: ids.rik,
+              quiet: 1000,
+              busy: 1000,
+              of: "me",
+              per: "week",
+              minutes: [-1, 60, -1],
+            },
+          ],
+        }),
+        only((part) => part.startsWith("They themselves do"))
+      );
+      // His line backs a step it keeps.
+      const kept = await redrawn(
+        ticketsFrom(tellers),
+        only(() => true)
+      );
+      expect({ sideways, unfit, kept }).toStrictEqual({
+        sideways: longAgo,
+        unfit: longAgo,
+        kept: isoWeekOf(new Date().toISOString()),
+      });
+    });
+
+    it("keeps a claim resting on whom it did at its week while someone withdraws during its team's intake, and gives the team again", async () => {
+      const store = onboardingStore(env);
+      // Ada too: seven who tell their own work hold the team's claims
+      // still once she withdraws.
+      const ids: Ids = await eightTeam();
+      await mapped(ids, {
+        map: drawingReply({
+          does: "Answers customers' questions",
+          works: [
+            {
+              name: "planning the rota",
+              local: "het rooster plannen",
+              one: "rota",
+              many: "rotas",
+              doers: [ids.lea],
+              share: 1,
+            },
+          ],
+        }),
+      });
+      await sevenTold(ids);
+      await agree(ids.ada, [fact("a1", "step", "Answers the chat.")]);
+      await intake(ids);
+      const agreed = await agreedLongAgo();
+      /** Whom the team's claim rests on, and its week. */
+      const claimed = async () => {
+        const claims = await store.standingClaims();
+        const own = claims.filter(({ team }) => team === ids.team);
+        const heard = await store.heardOf(
+          own.map(({ source }) => ({ producer: "claim" as const, id: source }))
+        );
+        const backers = await runInDurableObject(store, (_instance, state) =>
+          state.storage.sql
+            .exec<{ person: string }>(
+              "SELECT DISTINCT s.person FROM brain_sent s JOIN brain_claims c ON c.record = s.record WHERE c.team = ? AND c.erase = 0 ORDER BY s.person",
+              ids.team
+            )
+            .toArray()
+            .map(({ person }) => person)
+        );
+        return { claims: own.length, backers, weeks: [...heard.values()] };
+      };
+      const before = await claimed();
+      // Rik says it too, today: the newest, it would rest on him.
+      await agree(
+        ids.rik,
+        [
+          fact("r1", "step", "Checks the queue at noon."),
+          fact("r2", "system", "Tickets arrive in Zendesk."),
+        ],
+        1
+      );
+      const rikAgreed = await runInDurableObject(
+        store,
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ agreed_at: string }>(
+              "SELECT agreed_at FROM interview_states WHERE person = ?",
+              ids.rik
+            )
+            .one().agreed_at
+      );
+      const lastCited = { ...zendeskClaim, cites: zendeskSaid.toReversed() };
+      // Ada, whom it doesn't rest on, withdraws while the claims are put
+      // together.
+      const reply = claimsReply([lastCited]);
+      let withdrew = false;
+      const { result: during } = await answeringWith(
+        async (requests) => {
+          if (!withdrew) {
+            withdrew = true;
+            await interviewOf(await openLink(ids.ada)).withdraw();
+          }
+          return reply(requests);
+        },
+        async () => await store.intakeNext()
+      );
+      const meanwhile = await claimed();
+      const { gave: again } = await intake(ids, [lastCited]);
+      const after = await claimed();
+      expect({
+        before,
+        during,
+        meanwhile,
+        again,
+        after: { ...after, rik: after.backers.includes(ids.rik) },
+      }).toStrictEqual({
+        before: {
+          claims: 1,
+          backers: before.backers,
+          weeks: [isoWeekOf(agreed.get(ids.max) ?? "")],
+        },
+        during: `brain:${ids.team}`,
+        // As it was: whom it rests on and its week together.
+        meanwhile: before,
+        again: `brain:${ids.team}`,
+        after: {
+          claims: 1,
+          backers: after.backers,
+          weeks: [isoWeekOf(rikAgreed)],
+          rik: true,
+        },
+      });
+    });
+
+    it("hands over no claim or drawing that no longer stands, nor says it is old, while its withdrawal waits on the Brain", async () => {
+      const store = onboardingStore(env);
+      const ids: Ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      const tellers = [ids.max, ids.mia, ids.mo, ids.noor, ids.pim, ids.rik];
+      await answering(
+        [ticketsFrom(tellers)],
+        async () => await store.drawNext()
+      );
+      await intake(ids, [zendeskClaim], backs);
+      await handOverNow();
+      const member = await signedInApi(idp, "user");
+      const question = "How are new tickets handled in Zendesk?";
+      const people = [...tellers, ids.lea, ids.sam];
+      /** What the recall before `question` and the model's own search of it are handed, marked. */
+      const handed = async () => {
+        const chats = await personalChatsOf(
+          member.userId,
+          toolStep("searchBrain", { question }),
+          says("They come in through Zendesk.")
+        );
+        const { chat, ask } = await chats.newChat();
+        await ask(question);
+        const [recall] = await toolResults(chats.stub, chat.id, {
+          recalls: true,
+        });
+        const calls = await toolResults(chats.stub, chat.id);
+        const search = calls.find(({ tool }) => tool === "searchBrain");
+        return {
+          recall: markedIn(recall?.text, people),
+          search: markedIn(search?.text, people),
+        };
+      };
+      // Not the team's: a document stays, never marked.
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: "Zendesk export: every new ticket from Zendesk, each night.",
+        readers: { kind: "everyone" },
+      });
+      const fresh = await handed();
+      // Rik withdraws while the Brain is being restored: it can't take
+      // what rests on him out of use, so his withdrawal fails, and what
+      // fell with it stands no more in the onboarding.
+      const brain = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
+      const restore = crypto.randomUUID();
+      await runInDurableObject(brain, (_instance, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO restores (export, checked, part, restored, state, started_at) VALUES (?, 0, 0, 0, 'running', ?)",
+          restore,
+          Date.now()
+        );
+      });
+      const device = await openLink(ids.rik);
+      let refused = false;
+      let falling: Awaited<ReturnType<typeof handed>>;
+      let stands: { claims: number; drawings: number };
+      try {
+        await interviewOf(device)
+          .withdraw()
+          .catch(() => {
+            refused = true;
+          });
+        const [claims, drawings] = await Promise.all([
+          store.standingClaims(),
+          store.standingDrawings(),
+        ]);
+        stands = {
+          claims: claims.filter(({ team }) => team === ids.team).length,
+          drawings: drawings.filter(({ team }) => team === ids.team).length,
+        };
+        falling = await handed();
+      } finally {
+        await runInDurableObject(brain, (_instance, state) => {
+          state.storage.sql.exec(
+            "DELETE FROM restores WHERE export = ?",
+            restore
+          );
+        });
+      }
+      // The claim, the drawing and its routine, none old; and the
+      // document, never marked.
+      const standing = {
+        claim: [false],
+        drawing: [false],
+        routine: [false],
+        upload: [false],
+        note: null,
+        told: false,
+      };
+      // The drawing no longer stands: neither it nor its routine is
+      // handed over, and nothing is said to be old.
+      const withheld = { ...standing, drawing: [], routine: [] };
+      expect({ refused, stands, fresh, falling }).toStrictEqual({
+        refused: true,
+        stands: { claims: 1, drawings: 0 },
+        fresh: { recall: standing, search: standing },
+        falling: { recall: withheld, search: withheld },
       });
     });
 

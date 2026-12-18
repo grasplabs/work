@@ -32,14 +32,17 @@
 //   never decides it.
 // - Looking new without new evidence. A team's claim is as old as the
 //   newest approval of the facts it was checked to rest on, and a drawing
-//   as the newest approval, made before it was drawn, of the people it
-//   was drawn from, never its lead's context or map, nor when it was
-//   drawn (onboarding brain-intake.ts `intakeOf`): noted with it, in the
-//   intake's own transaction, so reading it, drawing it again from the
-//   same interviews, a line only counted anonymously, a newer drawing
-//   whose intake failed or waits, or anyone it doesn't rest on never makes
-//   it new again. One whose approvals aren't known is `unknown`. Only
-//   that week leaves the onboarding, never a day, a person or a count.
+//   as the newest approval of the lines checked to back a part or a
+//   number it keeps, each as its giver had approved it by their agreement
+//   it was drawn from and when it was drawn, never its lead's context or
+//   map, nor when it was drawn (onboarding brain-intake.ts `versionOf`):
+//   noted with it, in the intake's own transaction, so reading it, drawing
+//   it again from the same interviews, a line only counted anonymously, a
+//   newer drawing whose intake failed, waits or was given up, a line
+//   approved since, what it leaves out, or anyone it doesn't rest on
+//   never makes it new again. One whose approvals aren't known is
+//   `unknown`. Only that week leaves the onboarding, never a day, a person
+//   or a count.
 // - Offering what can't be asked. Only a piece of work the onboarding
 //   holds can be put before its team's next newcomers, so only that one
 //   is offered, to its admins alone.

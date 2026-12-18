@@ -27,9 +27,9 @@ import {
   asQuestion,
   forModel,
   handOver,
-  oldSourcesOf,
   ownReadsAs,
   readsOf,
+  toldStanding,
   turnRecallMethod,
 } from "./brain-search.ts";
 import type { Reads } from "./brain-search.ts";
@@ -564,14 +564,15 @@ export const recallForTurn = async (
     const fromOwn = searched.fromOwn || profile.length > 0;
     const ofProfile = new Set(profile.map((memory) => memoryKeyOf(memory)));
     // Within what is left of the recall's time, one after the other: the
-    // read of what is old, then the hand-over, begun only once that read
-    // answered in time and while time is left. Either one that doesn't
-    // answer in time fails the recall, so nothing is handed over and the
-    // turn goes on, told why: a read that answers late hands nothing over,
-    // and marks nothing. An event the log takes after that stands beside
-    // the `failed` written below.
-    const old = await withinTime(
-      async () => await oldSourcesOf(env, pack, Date.now()),
+    // read of what still stands and what is old, then the hand-over of
+    // what stands, begun only once that read answered in time and while
+    // time is left. Either one that doesn't answer in time fails the
+    // recall, so nothing is handed over and the turn goes on, told why: a
+    // read that answers late hands nothing over, and marks nothing. An
+    // event the log takes after that stands beside the `failed` written
+    // below.
+    const { pack: standing, old } = await withinTime(
+      async () => await toldStanding(env, pack, Date.now()),
       leftOf(started, turnRecallDeadlineMs)
     );
     const left = leftOf(started, turnRecallDeadlineMs);
@@ -581,7 +582,7 @@ export const recallForTurn = async (
     const call = await withinTime(
       async () =>
         await handOver(env, scope, reads, {
-          pack,
+          pack: standing,
           fromOwn,
           resting: searched.resting,
           profile: ofProfile,
@@ -589,7 +590,7 @@ export const recallForTurn = async (
       left
     );
     await recordToolCall(env, scope, call);
-    result = JSON.stringify(forModel(pack, old));
+    result = JSON.stringify(forModel(standing, old));
     status = "completed";
   } catch (error) {
     // However it ended, its outcome: through the outbox, which never fails.
