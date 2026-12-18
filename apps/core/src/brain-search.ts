@@ -27,7 +27,13 @@ import {
   recallOwnedAs,
   recallQuestionMaxLength,
 } from "./brain-next.ts";
-import type { PinnedMemory, RecalledPack, SourceRef } from "./brain-next.ts";
+import type {
+  PinnedMemory,
+  RecalledMemory,
+  RecalledPack,
+  SourceRef,
+  Withhold,
+} from "./brain-next.ts";
 import {
   brainCompanyMemoryRead,
   brainCompanyVersionRead,
@@ -60,97 +66,86 @@ import { markPrivateRead } from "./private-reads.ts";
 // that holds none of them. One the onboarding no longer holds standing
 // (falling, or taken out since the Brain found it, as while a withdrawal
 // waits on the Brain) is never handed over, nor said to be old: nothing
-// it rests on counts any more.
-
-/** The producers whose sources rest on what a team told (`heardOf`). */
-type Told = SourceRef & { producer: "claim" | "drawing" };
-
-const isTold = (source: SourceRef): source is Told =>
-  source.producer === "claim" || source.producer === "drawing";
+// it rests on counts any more, so it is withheld before anything is
+// packed of what was found, and takes no room nor counts as found.
 
 /** A source as the model reads it cited: `producer:id`. */
 const citedAs = ({ producer, id }: SourceRef): string => `${producer}:${id}`;
 
+/** The producers whose sources rest on what a team told (`heardOf`). */
+const toldProducers = ["claim", "drawing"] as const;
+
+/** `key` (`producer:id`) as a team's claim or drawing, or none for any other source. */
+const toldOf = (
+  key: string
+): { producer: (typeof toldProducers)[number]; id: string } | undefined => {
+  const producer = toldProducers.find((each) => key.startsWith(`${each}:`));
+  return producer === undefined
+    ? undefined
+    : { producer, id: key.slice(producer.length + 1) };
+};
+
 /**
- * `pack` as it may be handed over at `now` (ms), and which of its claims
- * and drawings, its passages' sources and its memories', rest on old
- * evidence, as cited (`citedAs`): one read of the onboarding's store for
- * them alone, and none for a pack that holds none. Each was read already
- * as the person may read it; only whether it stands, and its week, come
- * back. One that no longer stands there is left out, with every passage
- * and memory of it; one standing with no week known is not old, as its
- * Knowledge tab says nothing of it. A contested fact is handed over with
- * every side or none (`Pack.contested`): one a side of which is left out
- * goes whole, each of its sides, in whichever store, never one side alone
- * still marked contested, nor marked as if nothing contests it. What it
- * leaves out never narrows what the hand-over marks and pins: those go by
- * what was found (`handOver`'s `fromOwn` and `resting`).
+ * What one search of the Brain for a chat (the recall before a question,
+ * or `searchBrain`) reads of the team's claims and drawings it finds, and
+ * from it, at `now` (ms): which it withholds (`withhold`, `Withhold`:
+ * those the onboarding no longer holds standing, in one read of its store
+ * for them alone, and none for a search that found none; `standingOf` for
+ * a profile, packed apart), and which of
+ * them, as a pack hands them over, rest on old evidence (`old`, as cited:
+ * `citedAs`), by the week that same read gave. Each was read already as
+ * the person may read it; only whether it stands, and its week, come
+ * back. One standing with no week known is not old, as its Knowledge tab
+ * says nothing of it.
  */
-export const toldStanding = async (
-  env: Env,
-  pack: RecalledPack,
-  now: number
-): Promise<{ pack: RecalledPack; old: ReadonlySet<string> }> => {
-  const told = new Map<string, Told>();
-  for (const source of [
-    ...pack.items.map((item) => item.source),
-    ...pack.memories.flatMap((memory) =>
-      memory.source === null ? [] : [memory.source.source]
-    ),
-  ]) {
-    if (isTold(source)) {
-      told.set(citedAs(source), source);
+export const toldStanding = (env: Env, now: number) => {
+  const heard = new Map<string, string | null>();
+  const withhold: Withhold = async (sources) => {
+    const told = sources.flatMap((key) => {
+      const source = toldOf(key);
+      return source === undefined ? [] : [source];
+    });
+    if (told.length === 0) {
+      return new Set();
     }
-  }
-  if (told.size === 0) {
-    return { pack, old: new Set() };
-  }
-  const heard = await onboardingStore(env).heardOf([...told.values()]);
-  const stands = (source: SourceRef | undefined): boolean =>
-    source === undefined || !isTold(source) || heard.has(citedAs(source));
-  // The memories left out, by id (a memory's id is its store's own, so
-  // one of the same id in the other store goes too: on the safe side),
-  // and every side of each fact one of them is a side of, until no fact
-  // left has a side gone.
-  const out = new Set(
-    pack.memories.flatMap((memory) =>
-      stands(memory.source?.source) ? [] : [memory.memory]
-    )
-  );
-  let { contested } = pack;
-  for (;;) {
-    const broken = contested.filter(({ memories }) =>
-      memories.some((memory) => out.has(memory))
-    );
-    if (broken.length === 0) {
-      break;
+    const standing = await onboardingStore(env).heardOf(told);
+    for (const [cited, week] of standing) {
+      heard.set(cited, week);
     }
-    for (const memory of broken.flatMap(({ memories }) => memories)) {
-      out.add(memory);
-    }
-    contested = contested.filter((fact) => !broken.includes(fact));
-  }
-  const items = pack.items.filter(({ source }) => stands(source));
-  const memories = pack.memories.filter(({ memory }) => !out.has(memory));
-  // Old only of what is still handed over.
-  const handed = new Set(
-    [
-      ...items.map(({ source }) => source),
-      ...memories.flatMap(({ source }) =>
-        source === null ? [] : [source.source]
-      ),
-    ].map(citedAs)
-  );
-  return {
-    pack: { ...pack, items, memories, contested },
-    old: new Set(
-      [...heard].flatMap(([cited, week]) =>
-        handed.has(cited) && week !== null && freshnessOf([week], now) === "old"
-          ? [cited]
-          : []
-      )
-    ),
+    return new Set(told.map(citedAs).filter((cited) => !standing.has(cited)));
   };
+  const old = (pack: RecalledPack): ReadonlySet<string> =>
+    new Set(
+      [
+        ...pack.items.map(({ source }) => source),
+        ...pack.memories.flatMap(({ source }) =>
+          source === null ? [] : [source.source]
+        ),
+      ]
+        .map(citedAs)
+        .filter((cited) => {
+          const week = heard.get(cited);
+          return (
+            week !== undefined &&
+            week !== null &&
+            freshnessOf([week], now) === "old"
+          );
+        })
+    );
+  /** Of `memories` (a person's profile, packed apart), those that stand. */
+  const standingOf = async (
+    memories: readonly RecalledMemory[]
+  ): Promise<RecalledMemory[]> => {
+    const withheld = await withhold(
+      memories.flatMap(({ source }) =>
+        source === null ? [] : [citedAs(source.source)]
+      )
+    );
+    return memories.filter(
+      ({ source }) => source === null || !withheld.has(citedAs(source.source))
+    );
+  };
+  return { withhold, standingOf, old };
 };
 
 /** What a pack holding `old` evidence says of it, once. */
@@ -387,25 +382,23 @@ export const searchBrainFor = async (
   await requireOpenRun(env, scope, turnRecallMethod);
   const reads = ownReadsAs(scope.ownChat === true);
   try {
-    const {
-      pack: found,
-      fromOwn,
-      resting,
-    } = await recallOwnedAs(env, scope.personId, {
-      question: asQuestion(question),
-      budget: searchBrainBudget,
-      ...reads,
-    });
-    // Before anything is handed over: a read that fails hands nothing.
-    const { pack: standing, old } = await toldStanding(env, found, Date.now());
+    // Before anything is packed: a read that fails hands nothing.
+    const told = toldStanding(env, Date.now());
+    const { pack, fromOwn, resting } = await recallOwnedAs(
+      env,
+      scope.personId,
+      { question: asQuestion(question), budget: searchBrainBudget, ...reads },
+      "search",
+      told.withhold
+    );
     const call = await handOver(env, scope, reads, {
-      pack: standing,
+      pack,
       fromOwn,
       resting,
       profile: new Set(),
     });
     await recordToolCall(env, scope, call);
-    return forModel(standing, old);
+    return forModel(pack, told.old(pack));
   } catch (error) {
     // However it ended, in the audit log as in the chat, as the recall
     // before a question records its own (`auditToolCall`).

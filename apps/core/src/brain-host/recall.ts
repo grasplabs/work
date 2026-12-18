@@ -1,5 +1,6 @@
 import {
   canUseMeaning,
+  findingsWithout,
   foundNothing,
   packAcross,
 } from "@grasp-os/brain-next/across";
@@ -158,6 +159,50 @@ const recallRequestAs = async (
 type Findings =
   | readonly [shared: Finding]
   | readonly [shared: Finding, own: Finding];
+
+/**
+ * Which of the sources (`producer:id`) a recall's stores found its caller
+ * withholds (brain-search.ts `toldStanding`): asked once a search, after
+ * the stores answered and before anything is packed of what they found
+ * (across.ts `findingsWithout`), so nothing withheld takes room, cuts the
+ * pack short or counts as found.
+ */
+export type Withhold = (
+  sources: readonly string[]
+) => Promise<ReadonlySet<string>>;
+
+/** `found` without what `withhold` withholds of it: `found` itself when that is nothing. */
+const withheldFrom = async (
+  question: string,
+  found: Findings,
+  withhold: Withhold
+): Promise<Findings> => {
+  const sources = new Set(
+    found.flatMap((finding) => [
+      ...[
+        ...finding.words,
+        ...finding.stopWords,
+        ...finding.exact,
+        ...finding.meaning,
+      ].map(({ source }) => source),
+      ...Object.values(finding.memories).flatMap((list) =>
+        list.flatMap(({ source }) => (source === null ? [] : [source.source]))
+      ),
+    ])
+  );
+  const withheld =
+    sources.size === 0 ? new Set() : await withhold([...sources]);
+  if (withheld.size === 0) {
+    return found;
+  }
+  const [shared, own] = findingsWithout(question, found, (source) =>
+    withheld.has(source)
+  );
+  if (shared === undefined) {
+    throw new Error("A recall found nothing in the shared store");
+  }
+  return own === undefined ? [shared] : [shared, own];
+};
 
 /** `items` of a pack, each citing its source as its producer named it. */
 const recalledItems = (items: Pack["items"]): RecalledItem[] =>
@@ -468,6 +513,34 @@ const findingsOf = async (
   return [shared, personal];
 };
 
+/** `packed`, packed from `findings`, as a recall for `personId` hands it over. */
+const recalledOf = (
+  { items, memories, contested, notFound, truncated }: Pack,
+  findings: Findings,
+  personId: string
+): RecalledPack => {
+  const stores = storesOf(findings);
+  return {
+    items: recalledItems(items),
+    memories: memories.map((memory) => {
+      const store = stores.get(memory.memory);
+      // A packed memory is one a store found: never one of none.
+      if (store === undefined) {
+        throw new Error("A packed memory no store found");
+      }
+      return {
+        ...memory,
+        store,
+        source: versionRefOf(memory.source),
+        said: saidOf(memory, personId),
+      };
+    }),
+    contested,
+    notFound,
+    truncated,
+  };
+};
+
 /**
  * `recallAs`'s pack, with what it was packed from: the request, what each
  * store found and the pack as the stores' contract gives it.
@@ -480,14 +553,17 @@ const packedAs = async (
     mode = "search",
     usage,
     membership,
+    withhold,
   }: {
     mode?: "automatic" | "search";
     usage?: Promise<Used> | undefined;
     membership?: Membership | undefined;
+    withhold?: Withhold | undefined;
   } = {}
 ): Promise<{
   pack: RecalledPack;
   request: RecallRequest;
+  found: Findings;
   findings: Findings;
   packed: Pack;
 }> => {
@@ -501,32 +577,16 @@ const packedAs = async (
       ? (usage ?? usedOf(env, personId, recall.asOf ?? new Date()))
       : undefined,
   ]);
-  const findings = await findingsOf(env, request, used, company);
+  const found = await findingsOf(env, request, used, company);
+  const findings =
+    withhold === undefined
+      ? found
+      : await withheldFrom(request.question, found, withhold);
   const packed = packAcross(request.question, request.budget.tokens, findings);
-  const { items, memories, contested, notFound, truncated } = packed;
-  const stores = storesOf(findings);
-  const recalledMemories = memories.map((memory) => {
-    const store = stores.get(memory.memory);
-    // A packed memory is one a store found: never one of none.
-    if (store === undefined) {
-      throw new Error("A packed memory no store found");
-    }
-    return {
-      ...memory,
-      store,
-      source: versionRefOf(memory.source),
-      said: saidOf(memory, personId),
-    };
-  });
   return {
-    pack: {
-      items: recalledItems(items),
-      memories: recalledMemories,
-      contested,
-      notFound,
-      truncated,
-    },
+    pack: recalledOf(packed, findings, personId),
     request,
+    found,
     findings,
     packed,
   };
@@ -559,16 +619,45 @@ const linkPins = (
   ].filter((pin) => !handed.has(memoryKeyOf(pin)));
 };
 
-const withOwnership = ({
-  pack,
-  request,
-  findings,
-  packed,
-}: Awaited<ReturnType<typeof packedAs>>) => ({
-  pack,
-  fromOwn: differsByOwn(request, findings, packed),
-  resting: linkPins(findings, pack),
-});
+/**
+ * `packedAs`'s pack, whether the person's own store made it differ
+ * (`differsByOwn`) and the pins of the links it rests on (`linkPins`).
+ * Where something found was withheld (`Withhold`), both are also as what
+ * was found would be handed over: withholding never lowers the chat's
+ * mark nor drops a pin.
+ */
+const withOwnership = (
+  {
+    pack,
+    request,
+    found,
+    findings,
+    packed,
+  }: Awaited<ReturnType<typeof packedAs>>,
+  personId: string
+) => {
+  const fromOwn = differsByOwn(request, findings, packed);
+  const resting = linkPins(findings, pack);
+  if (found === findings) {
+    return { pack, fromOwn, resting };
+  }
+  const whole = packAcross(request.question, request.budget.tokens, found);
+  const handed = new Set(pack.memories.map(memoryKeyOf));
+  const pins = new Map(
+    [
+      ...resting,
+      ...linkPins(found, recalledOf(whole, found, personId)),
+    ].flatMap((pin) => {
+      const key = memoryKeyOf(pin);
+      return handed.has(key) ? [] : [[key, pin] as const];
+    })
+  );
+  return {
+    pack,
+    fromOwn: fromOwn || differsByOwn(request, found, whole),
+    resting: [...pins.values()],
+  };
+};
 
 /**
  * Start a turn's search and profile together, from the same membership.
@@ -582,7 +671,8 @@ export const startTurnRecallAs = (
     question,
     budget,
     personal,
-  }: Pick<Recall, "question" | "budget" | "personal">
+    withhold,
+  }: Pick<Recall, "question" | "budget" | "personal"> & { withhold?: Withhold }
 ) => {
   const membership = personal
     ? memberGroupsOf(env, personId, "person")
@@ -602,7 +692,9 @@ export const startTurnRecallAs = (
         mode: "automatic",
         usage,
         membership: member,
-      })
+        withhold,
+      }),
+      personId
     );
   };
   return {
@@ -626,12 +718,17 @@ export const recallOwnedAs = async (
   env: RecallEnv,
   personId: string,
   recall: Recall,
-  mode: "automatic" | "search" = "search"
+  mode: "automatic" | "search" = "search",
+  withhold?: Withhold
 ): Promise<{
   pack: RecalledPack;
   fromOwn: boolean;
   resting: PinnedMemory[];
-}> => withOwnership(await packedAs(env, personId, recall, { mode }));
+}> =>
+  withOwnership(
+    await packedAs(env, personId, recall, { mode, withhold }),
+    personId
+  );
 
 /**
  * A pack of what the member `personId` may read for `question`, as core

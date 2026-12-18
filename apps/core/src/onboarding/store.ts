@@ -9858,7 +9858,7 @@ export class Onboarding extends CoreObject {
             local: work.local,
             one: work.one,
             drawn,
-            agreed,
+            agreed: new Map(Object.entries(agreed)),
             state: work.known.state,
             namedBy: leadAgreed,
             context: leadAgreed.filter((id) => !drawn.from.includes(id)),
@@ -11979,9 +11979,10 @@ export class Onboarding extends CoreObject {
    * The one rule for whether a claim of `team` resting on `backers` stands
    * now (GRA-1741): its team may have its results shown
    * (`#teamShowsResults`), and every one of `backers` backs it now
-   * (`#restsWhole`, as for a drawing, GRA-1987), none of them its lead: a
-   * lead's facts make no claim (`#tellers`), so one who becomes the lead
-   * takes down what rests on them. Both noting
+   * (`#restsWhole`, as for a drawing, GRA-1987), none of them one who
+   * leads it, its lead or a co-lead (`leadsOfTeam`, as `#tellers` reads
+   * them): a lead's facts make no claim, so one who comes to lead it,
+   * while its intake runs or after, takes down what rests on them. Both noting
    * a claim (`#noteClaims`) and the recount (`#recountStanding`) ask it, so
    * neither keeps what the other drops. A recount over many claims passes
    * the list and the agreed people read once, and a map of what each team
@@ -12000,10 +12001,11 @@ export class Onboarding extends CoreObject {
       mayClaim?: Map<string, boolean>;
     } = {}
   ): boolean {
-    const lead = roster?.teams.find(({ id }) => id === team)?.lead ?? null;
+    const of = roster?.teams.find(({ id }) => id === team);
+    const leading = of === undefined ? [] : leadsOfTeam(of);
     return (
       this.#teamShowsResults(team, { roster, mayClaim }) &&
-      (lead === null || !backers.includes(lead)) &&
+      backers.every((backer) => !leading.includes(backer)) &&
       this.#restsWhole(team, backers, { roster, agreed })
     );
   }

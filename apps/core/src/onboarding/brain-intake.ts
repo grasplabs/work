@@ -118,9 +118,10 @@ export interface TeamIntake {
      * (ISO 8601), or since, where drawing it again was given up: with when
      * it was drawn (`DrawnWork.at`), what of theirs it holds, so a line
      * they approved since is never checked for it nor dates it
-     * (drawing-support.ts `asDrawn`). Never a model's.
+     * (drawing-support.ts `asDrawn`). Never a model's. A map, as
+     * `Dated` is: it reads only who it holds, whatever their id.
      */
-    agreed: Readonly<Record<string, string>>;
+    agreed: ReadonlyMap<string, string>;
     state: WorkflowState;
     /** Who named it: the lead, when the team has one. */
     namedBy: string[];
@@ -274,7 +275,9 @@ const givenOf = (
   const given = told.flatMap(([person, each]) =>
     people.includes(person)
       ? value(each).flatMap((own) =>
-          own === undefined || own === null ? [] : [{ own, at: dated[person] }]
+          own === undefined || own === null
+            ? []
+            : [{ own, at: dated.get(person) }]
         )
       : []
   );
@@ -540,7 +543,7 @@ const versionOf = (
   const rests: (string | undefined)[] = [];
   /** Notes that it keeps a part whose lines `of` dates. */
   const keeps = (of: Dated | undefined): void => {
-    rests.push(...Object.values(of ?? {}));
+    rests.push(...(of?.values() ?? []));
   };
   // A part's words as checked: the claim's allowlist, or nothing.
   const words = (text: string): string => plainPart(clean(text)) ?? "";
@@ -592,7 +595,7 @@ const versionOf = (
       const minutes = middleOf(
         given(
           numbers.stepMinutes[index] ?? [],
-          dated.numbers.stepMinutes[index] ?? {},
+          dated.numbers.stepMinutes[index] ?? new Map(),
           ({ stepMinutes }) =>
             (stepMinutes ?? []).flatMap(({ step, normal }) =>
               step === index ? [normal] : []
@@ -629,7 +632,7 @@ const versionOf = (
       const outOfTen = middleOf(
         given(
           numbers.caseShares[index] ?? [],
-          dated.numbers.caseShares[index] ?? {},
+          dated.numbers.caseShares[index] ?? new Map(),
           ({ caseShares }) =>
             (caseShares ?? []).flatMap((share) =>
               share.case === index ? [share.outOfTen] : []

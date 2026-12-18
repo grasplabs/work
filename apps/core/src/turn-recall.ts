@@ -541,10 +541,15 @@ export const recallForTurn = async (
   let result: string | undefined;
   let failure = "The recall failed.";
   try {
+    // What of the team's claims and drawings each pass finds still
+    // stands, read before anything is packed of it, within the pass's own
+    // time: a read that answers late fails the pass (`recalled`).
+    const told = toldStanding(env, Date.now());
     const search = startTurnRecallAs(env, turn.scope.personId, {
       question: query,
       budget: turnRecallBudget,
       personal: reads.personal,
+      withhold: told.withhold,
     });
     const profiling = profileOf(search.profile);
     const searched = await recalled(
@@ -554,7 +559,28 @@ export const recallForTurn = async (
       started,
       !accepted
     );
-    const profile = fitted(profiling.take(), searched.pack);
+    // Within what is left of the recall's time, one after the other: the
+    // read of what of the profile still stands, then the hand-over, each
+    // begun only while time is left, the hand-over only once that read
+    // answered in time. Either one that doesn't answer in time fails the
+    // recall, so nothing is handed over and the turn goes on, told why: a
+    // read that answers late hands nothing over, and marks nothing. An
+    // event the log takes after that stands beside the `failed` written
+    // below.
+    const timeLeft = (): number => {
+      const left = leftOf(started, turnRecallDeadlineMs);
+      if (left === 0) {
+        throw new DOMException("The recall took too long", "TimeoutError");
+      }
+      return left;
+    };
+    const profile = fitted(
+      await withinTime(
+        async () => await told.standingOf(profiling.take()),
+        timeLeft()
+      ),
+      searched.pack
+    );
     const pack = {
       ...searched.pack,
       memories: [...searched.pack.memories, ...profile],
@@ -563,29 +589,10 @@ export const recallForTurn = async (
     // their profile too, from their own store, whatever the search found.
     const fromOwn = searched.fromOwn || profile.length > 0;
     const ofProfile = new Set(profile.map((memory) => memoryKeyOf(memory)));
-    // Within what is left of the recall's time, one after the other: the
-    // read of what still stands and what is old, then the hand-over of
-    // what stands, each begun only while time is left, the hand-over only
-    // once that read answered in time. Either one that doesn't answer in
-    // time fails the recall, so nothing is handed over and the turn goes
-    // on, told why: a read that answers late hands nothing over, and marks
-    // nothing. An event the log takes after that stands beside the
-    // `failed` written below.
-    const timeLeft = (): number => {
-      const left = leftOf(started, turnRecallDeadlineMs);
-      if (left === 0) {
-        throw new DOMException("The recall took too long", "TimeoutError");
-      }
-      return left;
-    };
-    const { pack: standing, old } = await withinTime(
-      async () => await toldStanding(env, pack, Date.now()),
-      timeLeft()
-    );
     const call = await withinTime(
       async () =>
         await handOver(env, scope, reads, {
-          pack: standing,
+          pack,
           fromOwn,
           resting: searched.resting,
           profile: ofProfile,
@@ -593,7 +600,7 @@ export const recallForTurn = async (
       timeLeft()
     );
     await recordToolCall(env, scope, call);
-    result = JSON.stringify(forModel(standing, old));
+    result = JSON.stringify(forModel(pack, told.old(pack)));
     status = "completed";
   } catch (error) {
     // However it ended, its outcome: through the outbox, which never fails.

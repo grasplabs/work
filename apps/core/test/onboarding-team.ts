@@ -113,10 +113,12 @@ export const team = async (
    * tests look for that where it must not be), and which they sign in with
    * to open their link (`openLink`).
    */
-  emailOf: (person: string) => string = () => `person-${unique()}@acme.test`
+  emailOf: (person: string) => string = () => `person-${unique()}@acme.test`,
+  /** Ids of some of them as given, in place of their own. */
+  named: Partial<Record<Key, string>> = {}
 ) => {
   const store = onboardingStore(env);
-  const ids = idsOf(unique());
+  const ids = { ...idsOf(unique()), ...named };
   const by = { type: "system" } as const;
   const emails = Object.fromEntries(
     keys.map((key) => [key, emailOf(ids[key])])

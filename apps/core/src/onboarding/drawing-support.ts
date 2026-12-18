@@ -103,9 +103,11 @@ export interface Parts<T> {
 /**
  * When each person it rests on last approved a line cited for a part or
  * a number, as they had approved it when it was drawn (ISO 8601), by
- * person: of a part everyone cited for it, of a number its giver.
+ * person: of a part everyone cited for it, of a number its giver. A map,
+ * never an object: a person's id is any the list takes (`constructor`,
+ * `toString`), and reads only what was set for them.
  */
-export type Dated = Readonly<Record<string, string>>;
+export type Dated = ReadonlyMap<string, string>;
 
 /**
  * Who a drawing's parts rest on, as checked: each part's people, one or
@@ -162,7 +164,7 @@ const asDrawn = (
   person: string,
   at: string | undefined
 ): string | undefined | null => {
-  const agreed = work.agreed[person];
+  const agreed = work.agreed.get(person);
   if (agreed === undefined) {
     return null;
   }
@@ -478,11 +480,11 @@ export const checkedSupport = async (
     labels: readonly (string | null)[],
     people: readonly string[]
   ): Dated => {
-    const dated: Record<string, string> = {};
+    const dated = new Map<string, string>();
     for (const { person, at } of labels.flatMap(citedFor)) {
-      const newest = newestOf([dated[person], at]);
+      const newest = newestOf([dated.get(person), at]);
       if (people.includes(person) && newest !== undefined) {
-        dated[person] = newest;
+        dated.set(person, newest);
       }
     }
     return dated;
@@ -494,7 +496,7 @@ export const checkedSupport = async (
           people: backersOf(label),
           dated: datedOf([label], everyBacker(label)),
         }
-      : { people: [], dated: {} };
+      : { people: [], dated: new Map() };
   /** A number: whose own it is (`givers`), and when each of them approved it. */
   const numberOf = (labels: readonly string[], among?: readonly string[]) => {
     const people = givers(labels, among);

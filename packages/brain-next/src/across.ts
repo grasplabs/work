@@ -16,7 +16,7 @@ import type { MemoryOrder } from "./order.ts";
 import { fuse, packOf } from "./pack.ts";
 import type { Entry } from "./pack.ts";
 import { hasTellingWord, holdsTerm, termsOf, wordsOf } from "./words.ts";
-import type { WordMemo } from "./words.ts";
+import type { Word, WordMemo } from "./words.ts";
 
 // A recall's pack from what one store or several found (`Finding`, each a
 // store's `find`): the stores a reader may read from are searched apart,
@@ -245,17 +245,19 @@ const factKey = ({ store, about, attribute }: MemoryOf, linkedAbout?: string) =>
   ]);
 
 /**
- * The memory ways' lists, merged over the stores as one store's
- * statements order them (memories.ts, recall-memories.ts): by words, more
- * of the question's telling words first, then more as written; along
- * entities, the nearest step first; each then as `byMemory`, the first
- * `recallLimit` of all, the order each store cut its own in. A contested
- * memory carries every side found, including a linked one-value fact
- * from the reader's own store. Keep store-local ids for pins and citations.
+ * Every memory `findings` found, tagged with its store, as one fact per
+ * side a link joins (a link found along entities also applies to the
+ * words hit for the same fact and to any sides neither way ranked), by
+ * fact: what `memoriesOf` groups before either list is cut, and
+ * `findingsWithout` withholds whole.
  */
-const memoriesOf = (
+const factsOf = (
   findings: readonly Finding[]
-): { words: Entry[]; entities: Entry[] } => {
+): {
+  words: MemoryOf[];
+  entities: MemoryOf[];
+  facts: Map<string, MemoryOf[]>;
+} => {
   const tagged = (
     pick: (memories: Finding["memories"]) => FoundMemory[]
   ): MemoryOf[] =>
@@ -265,9 +267,6 @@ const memoriesOf = (
   const words = tagged((list) => list.words);
   const entities = tagged((list) => list.entities);
   const all = [...words, ...entities, ...tagged((list) => list.rivals)];
-  // A link found along entities also applies to the words hit for the
-  // same fact and to any sides neither way ranked. Group before either
-  // list is cut so a shared hit can never crowd out its correction.
   const links = new Map<string, string>();
   for (const memory of all) {
     if (memory.linkedAbout !== undefined) {
@@ -284,16 +283,37 @@ const memoriesOf = (
   const facts = Map.groupBy(distinct.values(), (memory) =>
     factKey(memory, memory.linkedAbout)
   );
+  return { words, entities, facts };
+};
+
+/** Whether `memory`, one of the fact `sides`, is contested: as it says, or by another store's side of another value. */
+const contestedIn = (memory: MemoryOf, sides: readonly MemoryOf[]): boolean =>
+  memory.contested ||
+  sides.some(
+    (other) =>
+      other.store !== memory.store &&
+      foldName(other.value ?? "") !== foldName(memory.value ?? "")
+  );
+
+/**
+ * The memory ways' lists, merged over the stores as one store's
+ * statements order them (memories.ts, recall-memories.ts): by words, more
+ * of the question's telling words first, then more as written; along
+ * entities, the nearest step first; each then as `byMemory`, the first
+ * `recallLimit` of all, the order each store cut its own in. A contested
+ * memory carries every side found, including a linked one-value fact
+ * from the reader's own store. Keep store-local ids for pins and citations.
+ */
+const memoriesOf = (
+  findings: readonly Finding[]
+): { words: Entry[]; entities: Entry[] } => {
+  // Grouped before either list is cut so a shared hit can never crowd out
+  // its correction.
+  const { words, entities, facts } = factsOf(findings);
   const entryOf = (memory: MemoryOf, found: "words" | "entities"): Entry => {
     const key = memoryKeyOf(memory);
     const sides = facts.get(factKey(memory, memory.linkedAbout)) ?? [];
-    const contested =
-      memory.contested ||
-      sides.some(
-        (other) =>
-          other.store !== memory.store &&
-          foldName(other.value ?? "") !== foldName(memory.value ?? "")
-      );
+    const contested = contestedIn(memory, sides);
     return {
       kind: "memory",
       key,
@@ -408,6 +428,102 @@ export const packAcross = (
       .map(({ word }) => word),
   ];
   return { ...pack, notFound };
+};
+
+/** Every passage `finding` holds, by any way. */
+const passagesOf = ({
+  words,
+  stopWords,
+  exact,
+  meaning,
+}: Finding): FoundPassage[] => [...words, ...stopWords, ...exact, ...meaning];
+
+/**
+ * `findings` (one per store, each `find` of `question`) without what any
+ * of them found of the sources `gone` names (the host's: a team's claim or
+ * drawing no longer standing), before anything is packed of them: so none
+ * of it takes room in the budget, makes the pack cut short, or counts as
+ * found in `notFound`. Each of its passages goes from every way, and each
+ * of its memories with every side of a fact it contests (`contestedIn`, in
+ * any store, as `memoriesOf` groups them): a contested fact goes whole or
+ * not at all, so no side is handed over alone, or as if nothing contested
+ * it. What each store says of what it found beyond its lists is kept only
+ * where nothing gone could be behind it: a telling term only while no
+ * passage gone holds it or one kept does, a capped part only while no
+ * candidate gone was one of its. On the safe side: such a term or part
+ * may then be said not found though a passage past the lists holds it. A
+ * source gone that a store found only past its lists can't be told apart,
+ * so the other words of what is found stay as the store counted them.
+ * The names found (`subjects`, `otherSubjects`) stay: their pins are
+ * checked again on every replay. `findings` itself where nothing is gone.
+ */
+export const findingsWithout = (
+  question: string,
+  findings: readonly Finding[],
+  gone: (source: string) => boolean
+): readonly Finding[] => {
+  const goes = ({ source }: { source: string }): boolean => gone(source);
+  const memoryGoes = ({ source }: FoundMemory): boolean =>
+    source !== null && gone(source.source);
+  if (
+    !findings.some(
+      (finding) =>
+        passagesOf(finding).some(goes) ||
+        Object.values(finding.memories).some((list) => list.some(memoryGoes))
+    )
+  ) {
+    return findings;
+  }
+  const out = new Set<string>();
+  for (const sides of factsOf(findings).facts.values()) {
+    const falling = sides.filter(memoryGoes);
+    if (falling.length > 0) {
+      const whole = sides.some((memory) => contestedIn(memory, sides));
+      for (const memory of whole ? sides : falling) {
+        out.add(memoryKeyOf(memory));
+      }
+    }
+  }
+  const { telling } = termsOf(question);
+  const memo: WordMemo = new Map();
+  const holds = (passages: readonly FoundPassage[], term: Word): boolean =>
+    passages.some(({ text }) => holdsTerm(wordsOf(text, memo), term));
+  return findings.map((finding, store) => {
+    const kept = <T extends FoundPassage>(passages: readonly T[]): T[] =>
+      passages.filter((passage) => !goes(passage));
+    const memoryKept = (memory: FoundMemory): boolean =>
+      !out.has(memoryKeyOf({ ...memory, store }));
+    const memories = {
+      words: finding.memories.words.filter(memoryKept),
+      entities: finding.memories.entities.filter(memoryKept),
+      rivals: finding.memories.rivals.filter(memoryKept),
+    };
+    const found = passagesOf(finding);
+    const dropped = found.filter(goes);
+    if (dropped.length === 0) {
+      return { ...finding, memories };
+    }
+    const remaining = kept(found);
+    const goneParts = new Set(
+      finding.exact.filter(goes).flatMap(({ parts }) => parts)
+    );
+    return {
+      ...finding,
+      words: kept(finding.words),
+      stopWords: kept(finding.stopWords),
+      exact: kept(finding.exact),
+      meaning: kept(finding.meaning),
+      terms: finding.terms.filter((index) => {
+        const term = telling[index];
+        return (
+          term !== undefined &&
+          (!holds(dropped, term) || holds(remaining, term))
+        );
+      }),
+      capped: finding.capped.filter((part) => !goneParts.has(part)),
+      memories,
+    };
+  });
 };
 
 /**
