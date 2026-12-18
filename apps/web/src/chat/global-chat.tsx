@@ -6,6 +6,7 @@ import type {
 import type { OfferedModels } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
+import { useRouteContext } from "@tanstack/react-router";
 import { createContext, use, useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -65,6 +66,7 @@ import {
 import { useFollowedChat } from "./chat-watch.ts";
 import { boxOff } from "./composer.tsx";
 import type { BoxPlan, FindingChat } from "./composer.tsx";
+import { giveNewDraft } from "./drafts.ts";
 import { emptyView } from "./follow-chat.ts";
 import type { ChatView } from "./follow-chat.ts";
 import type { BoxMention } from "./mentions.tsx";
@@ -197,21 +199,24 @@ const viewingOf = (
  * one the dock shows (`slot`).
  */
 const useHomeChat = (slot: ChatSlot, page: ShownPage | undefined) => {
+  const { identity } = useRouteContext({ from: "/_shell" });
+  const { userId } = identity;
   const home = page === undefined || page.at === "reading" ? slot : page.slot;
   const held = useActiveChat(home);
   const kept = useFollowedChat(held);
   const unsure =
     useRestored(home) && held !== undefined && subjectOf(home) !== undefined;
   const about = isAbout(home, kept.view);
-  const trusted = !unsure || about === true;
-  const chatId = trusted ? held : undefined;
+  // Keep hidden until the effect moves any draft typed meanwhile (`giveNewDraft`)
+  // and marks the restored chat verified (`setActiveChat`).
+  const chatId = unsure ? undefined : held;
   // Core has no such chat (deleted, or not the person's), or one kept isn't
   // about this, or core won't say: the next question starts one, and a
   // subject's is found again.
   const lost =
     kept.gone === true ||
-    (!trusted && (about === false || kept.failure !== undefined));
-  const checking = !trusted && !lost;
+    (unsure && (about === false || kept.failure !== undefined));
+  const checking = unsure && !lost;
   const view = chatId === undefined ? emptyView : kept.view;
   const finding = useSubjectChat(
     home,
@@ -221,11 +226,12 @@ const useHomeChat = (slot: ChatSlot, page: ShownPage | undefined) => {
   useEffect(() => {
     if (held !== undefined && lost) {
       setActiveChat(undefined, home);
-    } else if (unsure && trusted) {
-      // As core said: no longer in question.
+    } else if (held !== undefined && unsure && about === true) {
+      // Move anything typed or attached while core checked, then mark verified.
+      giveNewDraft(userId, home, held);
       setActiveChat(held, home);
     }
-  }, [held, lost, unsure, trusted, home]);
+  }, [held, lost, unsure, about, userId, home]);
   return { slot: home, chatId, view, finding, checking };
 };
 

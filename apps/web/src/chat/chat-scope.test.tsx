@@ -776,6 +776,32 @@ describe("what Grasp's chat is about", () => {
     });
   });
 
+  it("carries a question typed in the box into a kept App chat once core confirms it is the App's", async () => {
+    const stored: ChatSubject = { kind: "app", id: "stored-typed" };
+    sessionStorage.setItem(`grasp.chat.slot.${slotOf(stored)}`, "chat-kept");
+    const said = Promise.withResolvers<ChatUpdate>();
+    const { sent } = await opened(`/apps/${stored.id}`, {
+      following: async () => await said.promise,
+    });
+    await asked("Add a due date");
+    const held = sent.length;
+    said.resolve(emptyAbout(stored));
+    await settled();
+    await settled();
+
+    expect({
+      held,
+      chat: seen.chat?.chatId,
+      sent: sent.map(({ chatId, question }) => [chatId, question.text]),
+      left: document.querySelector('[role="textbox"]')?.textContent,
+    }).toStrictEqual({
+      held: 0,
+      chat: "chat-kept",
+      sent: [["chat-kept", "Add a due date"]],
+      left: "",
+    });
+  });
+
   it("lets go of an empty chat about nothing the tab kept as an App's, and asks what was typed meanwhile in the App's own", async () => {
     const stored: ChatSubject = { kind: "app", id: "stored-empty" };
     const said = Promise.withResolvers<ChatUpdate>();
