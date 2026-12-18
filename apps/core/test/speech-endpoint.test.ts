@@ -386,7 +386,6 @@ describe("lines said at the speech endpoint", { timeout: 60_000 }, () => {
   it.each([
     ["Stephen's line in his voice", {}],
     ["a quick line as any other", { quick: true }],
-    ["a line asked for in Claire's voice in his", { speaker: "claire" }],
   ])("says %s", async (_, change) => {
     const { link } = await opened();
     const text = newLine();

@@ -25,7 +25,6 @@ const known = [42, 38, 30, 18, 14, 9, 8, 6, 5];
 const figures: ShapeKey[] = [
   { kind: "head" },
   { kind: "listen" },
-  { kind: "listen", who: "claire" },
   { kind: "person", who: "mark" },
   { kind: "person", who: "lisa" },
   { kind: "person", who: "tim" },
@@ -102,13 +101,6 @@ describe("the brain shapes", () => {
       dotShape({ kind: "listen" }).hot.some((heat) => heat > 0.5)
     ).toBeTruthy();
     expect(voices).toStrictEqual(new Set([0, 1]));
-  });
-
-  it("draws Claire from a portrait of her own, not Stephen's", () => {
-    const his = dotShape({ kind: "listen" });
-    const hers = dotShape({ kind: "listen", who: "claire" });
-    expect(hers.position).not.toStrictEqual(his.position);
-    expect(hers.hot.some((heat) => heat > 0.5)).toBeTruthy();
   });
 
   it("draws each of the team in the sample interview from a photo of their own, talking", () => {

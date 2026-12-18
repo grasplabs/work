@@ -8,11 +8,8 @@
  * once per shape and kept.
  */
 
-import type { Interviewer } from "@grasp-os/shared/onboarding";
-
-import { CLAIRE_CELLS } from "./claire-portrait.ts";
 import { PORTRAIT_CELLS, PORTRAIT_SIZE } from "./portrait-data.ts";
-import { MARK_CELLS, TIM_CELLS } from "./team-portraits.ts";
+import { LISA_CELLS, MARK_CELLS, TIM_CELLS } from "./team-portraits.ts";
 
 /**
  * The distance between neighbouring dots, in figure units (a figure spans -1 to 1): wide enough
@@ -170,8 +167,8 @@ export type Teammate = (typeof teammates)[number];
 export type ShapeKey =
   | { kind: "head" }
 
-  /** Whoever holds an interview, talking and listening: Stephen, unless it says Claire. */
-  | { kind: "listen"; who?: Interviewer }
+  /** Stephen, who holds every interview, talking and listening. */
+  | { kind: "listen" }
 
   /** One of the team in the sample interview, alone and talking, from their photo. */
   | { kind: "person"; who: Teammate }
@@ -263,9 +260,6 @@ export const shapeId = (key: ShapeKey): string => {
   }
   if (key.kind === "person") {
     return `person:${key.who}`;
-  }
-  if (key.kind === "listen" && key.who && key.who !== "stephen") {
-    return `listen:${key.who}`;
   }
   return key.kind;
 };
@@ -366,7 +360,7 @@ const brainField = (x: number, y: number, z: number): number => {
 /** In the same frame as Stephen: the figure shows the middle of the photo's square, head to chest. */
 const CROP = { x: 0.5, y: 0.47, half: 0.45 };
 
-/** Every person drawn from a photo, by name: the interviewers, and the three of the team in the sample interview. */
+/** Every person drawn from a photo, by name: Stephen, and the three of the team in the sample interview. */
 const PORTRAITS = {
   stephen: {
     cells: PORTRAIT_CELLS,
@@ -375,15 +369,6 @@ const PORTRAITS = {
     mouth: [-0.06, -0.13, 0.36],
     ear: [0.36, 0.09, 0.2],
   },
-  // Claire has no photo of her own yet: until she has, she is drawn from a stand-in portrait (`claire-portrait.ts`), printed a little darker so her face reads as large as an interviewer is shown.
-  claire: {
-    cells: CLAIRE_CELLS,
-    size: 180,
-    crop: CROP,
-    mouth: [-0.02, -0.08, 0.36],
-    ear: [0.31, -0.06, 0.12],
-    gamma: 1.9,
-  },
   mark: {
     cells: MARK_CELLS,
     size: 180,
@@ -391,9 +376,8 @@ const PORTRAITS = {
     mouth: [0, -0.12, 0.36],
     ear: [0.3, -0.03, 0.12],
   },
-  // Lisa is the photo Claire stands in with, printed as it is.
   lisa: {
-    cells: CLAIRE_CELLS,
+    cells: LISA_CELLS,
     size: 180,
     crop: CROP,
     mouth: [-0.02, -0.08, 0.36],
@@ -407,12 +391,6 @@ const PORTRAITS = {
     ear: [0.31, -0.02, 0.12],
   },
 } satisfies Record<string, Portrait>;
-
-/** Which portrait each interviewer is drawn from. */
-const INTERVIEWER_PORTRAITS: Record<Interviewer, keyof typeof PORTRAITS> = {
-  stephen: "stephen",
-  claire: "claire",
-};
 
 /** Where Stephen listens: his ear on the head, and how far its warmth reaches, in the figure's units. */
 export const HEAD_EAR = { at: PORTRAITS.stephen.ear, radius: 0.13 };
@@ -490,7 +468,7 @@ const portraitHits = (portrait: Portrait, pitch = PITCH): Hit[] => {
       if (cell(gx, gy) === 0 || Math.abs(x) > 1 || Math.abs(y) > 1) {
         continue;
       }
-      const lum = sample(gx, gy) ** (portrait.gamma ?? 1);
+      const lum = sample(gx, gy);
       // A little more contrast in the light, so a face's features read as well as its hair.
       const dark = Math.min(1, Math.max(0, (0.86 - lum) / 0.66));
       hits.push({
@@ -1024,10 +1002,7 @@ const plan = (key: ShapeKey): Plan => {
       return portraitPlan(false);
     }
     case "listen": {
-      return portraitPlan(
-        true,
-        PORTRAITS[INTERVIEWER_PORTRAITS[key.who ?? "stephen"]]
-      );
+      return portraitPlan(true, PORTRAITS.stephen);
     }
     // One of the team, talking, as Stephen is: the mouth warms as they speak.
     case "person": {
@@ -1489,8 +1464,6 @@ interface Portrait {
   crop: { x: number; y: number; half: number };
   mouth: [number, number, number];
   ear: [number, number, number];
-  /** Above 1, the light parts of the photo print darker: for a face lit so evenly that its features would print too fine to read. */
-  gamma?: number;
 }
 
 /** One place the brain connects to: how large, and whether it is known or connected yet. */
