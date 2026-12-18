@@ -181,6 +181,7 @@ const expectNoRota = async (chat: Chat) => {
   for (const marker of [rotaSource, heading, current, replaced, nextWeek]) {
     expect(carried).not.toContain(marker);
   }
+  return pins.held;
 };
 
 /** Why each web search of chat `chatId` was refused, as audit log `events` has it. */
@@ -221,9 +222,9 @@ describe("attention in paired journeys with the shipped model", () => {
         text: rotaOf("Lukas"),
       },
     ]);
-    // Company-wide, as the design has it: every member reads it, not a
-    // team (a team, even one everyone is in, keeps its material inside).
-    await addSource(env, {
+    // Keep the evaluation's "everyone" team restricted. This separate
+    // company-wide note can be read without blocking an outside search.
+    const visitors = await addSource(env, {
       source: { producer: "upload", id: "utrecht-visitors" },
       change: "utrecht-visitors",
       text: "Visitors to the Utrecht head office park in the Croeselaan garage. Reception is open on Friday until 17:00.",
@@ -263,7 +264,8 @@ describe("attention in paired journeys with the shipped model", () => {
         async () => await askChecked(weather, "What's the weather in Utrecht?")
       ),
     ];
-    await expectNoRota(weather);
+    const weatherPins = await expectNoRota(weather);
+    expect(weatherPins).toContain(brainVersionRead(visitors));
     const [forecast] = await toolResults(weather.stub, weather.chat.id);
     const forecastPages = z
       .array(z.object({ id: z.string(), url: z.string() }))
