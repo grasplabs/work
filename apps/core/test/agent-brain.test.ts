@@ -35,6 +35,11 @@ import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 
 const idp = mockIdp();
 
+/** A pool of conversations' id (brain-conversations.ts): a hash, never a conversation's. */
+const poolId: unknown = expect.stringMatching(
+  /^src\.conversations\.[0-9a-f]{32}$/u
+);
+
 /** Signing people in and granting permissions can be slow on CI. */
 const setUpTime = { timeout: 60_000 };
 
@@ -158,7 +163,7 @@ describe("a chat's brain", setUpTime, () => {
         owner: "Head of finance",
         // Its source as the member reads it: the pool of its kind
         // (brain-conversations.ts), never the conversation's own id.
-        sourceId: "src.conversations.interview.none.none",
+        sourceId: poolId,
         about: [],
       },
     ]);

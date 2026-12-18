@@ -42,6 +42,11 @@ import { connectDb } from "./test-env.ts";
 
 const idp = mockIdp();
 
+/** A pool of conversations' id (brain-conversations.ts): a hash, never a conversation's. */
+const poolId: unknown = expect.stringMatching(
+  /^src\.conversations\.[0-9a-f]{32}$/u
+);
+
 const today = (): string => new Date().toISOString().slice(0, 10);
 
 /** Grasp's first conversation with the company. */
@@ -704,7 +709,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
           id: record.id,
           name: record.name,
           teamIds: ["ops"],
-          sourceId: "src.conversations.interview.none.none",
+          sourceId: poolId,
           ai: "none",
         },
       ],
@@ -1038,14 +1043,15 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
     const answered = await member.api.brain.read();
     const legal = answered.teams.find(({ name }) => name === "Legal");
     // A team the kickoff named has an id: an admin can add what is known
-    // of it.
+    // of it. (A stakeholder from an interview is an admin's alone to read:
+    // brain-conversations.ts.)
     const source = `src-${unique()}`;
     const stakeholder = await admin.api.brain.addRecords([
       {
         type: "source",
         id: source,
-        kind: "interview",
-        title: "Legal interview",
+        kind: "document",
+        title: "Legal org chart",
         date: today(),
       },
       {
@@ -1104,8 +1110,8 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       {
         type: "source",
         id: source,
-        kind: "interview",
-        title: "Legal interview",
+        kind: "document",
+        title: "Legal org chart",
         date: today(),
       },
       {
@@ -1375,8 +1381,8 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
       {
         type: "source",
         id: source,
-        kind: "interview",
-        title: "Legal interview",
+        kind: "document",
+        title: "Legal org chart",
         date: today(),
       },
       {

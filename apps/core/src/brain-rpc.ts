@@ -43,7 +43,11 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { organizationId } from "./auth/auth.ts";
-import { pooledConversations } from "./brain-conversations.ts";
+import {
+  countedConversations,
+  namedSources,
+  pooledConversations,
+} from "./brain-conversations.ts";
 import { forget, forgetPreview } from "./brain-forget.ts";
 import {
   answerGap,
@@ -905,13 +909,6 @@ const withSuccessors = (
   };
 };
 
-/** The sources `team` names: where it was found, and each of its values. */
-const teamSources = ({ sourceId, counts, stakeholders }: Team): string[] => [
-  sourceId,
-  ...counts.map((count) => count.sourceId),
-  ...stakeholders.map((stakeholder) => stakeholder.sourceId),
-];
-
 /**
  * What the onboarding gives the brain now, that a record may name: its
  * sources, the kickoff once brought in and the staff list once saved, and
@@ -1103,10 +1100,11 @@ const drawingWorkflows = (drawings: readonly StandingDrawing[]): Workflow[] =>
 
 /**
  * How a member reads the conversations an admin added: in their pools
- * (brain-conversations.ts), or each as added, which only how sure Grasp
- * is of a piece of work reads (`brain.work`), saying no more of them.
+ * (brain-conversations.ts), or counted, each by its own id but dated by
+ * its pool, which only how sure Grasp is of a piece of work reads
+ * (`brain.work`), saying no more of them.
  */
-type Conversations = "pooled" | "each";
+type Conversations = "pooled" | "counted";
 
 /**
  * What every read of the brain starts from, as `person` may read it: the
@@ -1164,9 +1162,13 @@ const readBrainCore = async (
   return {
     facts,
     kickoff,
-    ...(isAdmin(person.role) || conversations === "each"
+    ...(isAdmin(person.role)
       ? read
-      : pooledConversations(read.records, read.teams)),
+      : await (
+          conversations === "pooled"
+            ? pooledConversations
+            : countedConversations
+        )(read.records, read.teams)),
     opinions: opinionsSource(opinions),
   };
 };
@@ -1189,6 +1191,23 @@ export const brainGaps = async (
       ? await readBrainCore(env, person)
       : { records: loaded };
   return await gapsWith(env, records.gaps);
+};
+
+/**
+ * The source gap `gapId` names, as `person` reads it (`brain.read`): its
+ * pool, for a member. Refuses a gap they don't read.
+ */
+const gapSourceAsRead = async (
+  env: Env,
+  person: Pick<Identity, "role">,
+  gapId: unknown
+): Promise<string> => {
+  const { records } = await readBrainCore(env, person);
+  const gap = records.gaps.find(({ id }) => id === gapId);
+  if (gap === undefined) {
+    throw brainGapErrors.create("brain.gap_not_found");
+  }
+  return gap.sourceId;
 };
 
 /**
@@ -1230,16 +1249,7 @@ const recordSources = async (
 ): Promise<Source[]> => {
   const named = new Set(
     [
-      ...[...records.tools, ...records.statements, ...records.gaps].map(
-        ({ sourceId }) => sourceId
-      ),
-      ...records.workflows.flatMap(({ drawings }) =>
-        (drawings ?? []).map(({ sourceId }) => sourceId)
-      ),
-      ...records.goals.flatMap(({ versions }) =>
-        versions.map(({ sourceId }) => sourceId)
-      ),
-      ...teams.flatMap(teamSources),
+      ...namedSources(records, teams),
       ...(kickoff === null ? [] : [kickoffSourceId]),
     ].filter(
       (id) =>
@@ -1385,7 +1395,7 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
           this.#env,
           person,
           id,
-          async () => await readBrain(this.#env, person, "each")
+          async () => await readBrain(this.#env, person, "counted")
         )
     );
   }
@@ -1398,7 +1408,7 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
           this.#env,
           person,
           id,
-          async () => await readBrain(this.#env, person, "each")
+          async () => await readBrain(this.#env, person, "counted")
         )
     );
   }
@@ -1468,15 +1478,15 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
 
   async answerGap(gapId: string, answer: string): Promise<Gap> {
     return await withPerson(this.#check, async (person) => {
-      const { id } = await answerGap(this.#env, person, gapId, answer);
       // Any member answers: the gap as `brain.read` serves it to them,
-      // naming its source as they read it (brain-conversations.ts).
-      const read = await brainGaps(this.#env, person);
-      const answered = read.find((gap) => gap.id === id);
-      if (answered === undefined) {
-        throw brainGapErrors.create("brain.gap_not_found");
-      }
-      return answered;
+      // naming its source as they read it (brain-conversations.ts). Read
+      // before the answer is written, so nothing after it can fail it;
+      // an admin reads it as added, as `answerGap` gives it.
+      const sourceId = isAdmin(person.role)
+        ? undefined
+        : await gapSourceAsRead(this.#env, person, gapId);
+      const answered = await answerGap(this.#env, person, gapId, answer);
+      return sourceId === undefined ? answered : { ...answered, sourceId };
     });
   }
 

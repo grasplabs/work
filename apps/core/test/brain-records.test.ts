@@ -1,3 +1,4 @@
+import type { Source } from "@grasp-os/shared/brain";
 import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
 import {
   brainRecordsMaxPerCall,
@@ -23,6 +24,20 @@ import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 // same record sent again.
 
 const idp = mockIdp();
+
+/** A pool of conversations' id (brain-conversations.ts): a hash, never a conversation's. */
+const poolId: unknown = expect.stringMatching(
+  /^src\.conversations\.[0-9a-f]{32}$/u
+);
+
+/**
+ * Whether `source` is the pool a member reads the stakeholders' interviews
+ * of Finance as (brain-conversations.ts), never one of them by its id.
+ */
+const pooled = ({ kind, interviewee, teamIds }: Source): boolean =>
+  kind === "interview" &&
+  interviewee === "stakeholder" &&
+  teamIds?.includes("finance") === true;
 
 /**
  * Who works where: what makes the staff list a source the brain has. Five
@@ -128,9 +143,6 @@ describe("the brain's records", { timeout: 120_000 }, () => {
       teamIds: ["finance"],
     };
     const records = [...interviewed, accountants];
-    // A member reads the stakeholders' interviews of Finance as one source
-    // (brain-conversations.ts), never one of them by its id.
-    const pool = "src.conversations.interview.stakeholder.2.finance";
 
     let added: unknown;
     const events = await auditedDuring(async () => {
@@ -140,6 +152,7 @@ describe("the brain's records", { timeout: 120_000 }, () => {
     // An admin reads the staff list's roles, so the role of one of five
     // shows; a member reads the counts only as records give them.
     const asAdmin = await admin.api.brain.read();
+    const finance = workspace.sources.find(pooled)?.id;
 
     expect({
       added,
@@ -150,7 +163,7 @@ describe("the brain's records", { timeout: 120_000 }, () => {
           provenance,
           detail,
         })),
-      source: workspace.sources.find(({ id }) => id === pool),
+      source: workspace.sources.find(pooled),
       sourceToMember: workspace.sources.some(({ id }) => id === ids.source),
       sourceToAdmin: asAdmin.sources.find(({ id }) => id === ids.source),
       byAnAccountant: asAdmin.sources.find(({ id }) => id === accountants.id)
@@ -186,7 +199,7 @@ describe("the brain's records", { timeout: 120_000 }, () => {
       },
       // Its pool: the week of the first, never who, how or how many.
       source: {
-        id: pool,
+        id: poolId,
         kind: "interview",
         // A member reads no Finance team before the admin confirms it.
         title: "Stakeholder interviews",
@@ -214,7 +227,7 @@ describe("the brain's records", { timeout: 120_000 }, () => {
         id: ids.tool,
         name: "Exact Online",
         teamIds: ["finance"],
-        sourceId: pool,
+        sourceId: finance,
         ai: "none",
       },
       candidate: { id: ids.candidate, name: "Invoice entry" },
@@ -224,7 +237,7 @@ describe("the brain's records", { timeout: 120_000 }, () => {
           id: ids.blocker,
           kind: "blocker",
           text: "Invoices are typed over by hand.",
-          sourceId: pool,
+          sourceId: finance,
           teamIds: ["finance"],
           toolIds: [ids.tool],
           candidateId: ids.candidate,
@@ -234,7 +247,7 @@ describe("the brain's records", { timeout: 120_000 }, () => {
           id: ids.followUp,
           kind: "blocker",
           text: "Typing invoices over still takes a day a week.",
-          sourceId: pool,
+          sourceId: finance,
           teamIds: ["finance"],
           toolIds: [ids.tool],
           candidateId: ids.candidate,

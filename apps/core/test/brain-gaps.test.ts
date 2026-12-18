@@ -70,7 +70,9 @@ const askedOf = async (person: Signed) => {
  * (brain-conversations.ts), never the conversation's own id. An admin
  * reads its own.
  */
-const pooled = "src.conversations.interview.none.none";
+const pooled: unknown = expect.stringMatching(
+  /^src\.conversations\.[0-9a-f]{32}$/u
+);
 
 /** A source, and a gap noticed in it, about a candidate. */
 const gapRecords = (tag: string) => {
@@ -433,7 +435,12 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
       before,
       withGap,
       counts: sales?.counts.map(({ date, people }) => ({ date, people })),
-      stakeholders: sales?.stakeholders.map(({ role }) => role),
+      stakeholders: asAdmin.teams
+        .find(({ id }) => id === team)
+        ?.stakeholders.map(({ role }) => role),
+      // Each names the one person interviewed: an admin's to read alone
+      // (brain-conversations.ts).
+      stakeholdersToMember: sales?.stakeholders,
       finance: asAdmin.teams
         .find(({ id }) => id === "finance")
         ?.counts.map(({ sourceId }) => sourceId)
@@ -449,6 +456,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         { date: "2026-10-21", people: 6 },
       ],
       stakeholders: ["Sales lead", "Head of sales"],
+      stakeholdersToMember: [],
       finance: [source, "src-roster"],
     });
   });
