@@ -30,6 +30,7 @@ import type { Reader } from "@grasp-os/brain-next/contract";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { z } from "zod";
 
 import {
   codeCardAs,
@@ -44,10 +45,12 @@ import {
   recallAs,
   recallOwnedAs,
   recallPassagesAs,
+  recalledTokens,
   workBrain,
 } from "../src/brain-next.ts";
 import type {
   ContestedCursor,
+  RecalledPack,
   SourceRef,
   StorePlace,
 } from "../src/brain-next.ts";
@@ -334,8 +337,10 @@ const ofWorld = (world: OutWorld, value: unknown): boolean => {
 };
 
 /**
- * The contested facts of a pack about `world`'s customer, each with its
- * memories named as the world names them, in the order of their names.
+ * The contested facts of a pack of `world`: about its customer, or with
+ * any memory of the world among their sides, whatever the fact is about.
+ * Each with its memories named as the world names them, in the order of
+ * their names.
  */
 export const packContestedOf = (
   world: OutWorld,
@@ -346,7 +351,11 @@ export const packContestedOf = (
   }[]
 ) =>
   contested
-    .filter(({ about }) => about === world.entity)
+    .filter(
+      ({ about, memories }) =>
+        about === world.entity ||
+        memories.some((id) => Object.values(world.memories).includes(id))
+    )
     .map(({ attribute, memories }) => ({
       attribute,
       memories: memories
@@ -441,28 +450,53 @@ const usedBy = async (personId: string, world: OutWorld): Promise<void> => {
 export type Reads = Record<string, unknown>;
 
 /**
+ * The words of `world`'s own a recall asks of it: its customer's and every
+ * marker but those reached along a relation alone. No word another world
+ * holds, so nothing of another world takes room in its budget.
+ */
+export const ownWordsOf = (world: OutWorld): string =>
+  [
+    world.depot,
+    ...Object.entries(world.markers).flatMap(([name, marker]) =>
+      reachedOnly(name) ? [] : [marker]
+    ),
+  ].join(" ");
+
+/**
  * Every surface `personId` (read by the Brain as `reader`) reaches
  * `world` through, each filtered to the world where it lists more: recall
  * before a question (in their own chat, as their teams, with which store
  * found it, ranked by their use), code's recall, the Brain page's search,
  * memories and versions, readable memories, code's entities and card (an
  * App's read among them), the store's card, contested facts, and each
- * version of the source.
+ * version of the source. With `small`, their own chat's recall within
+ * that many tokens too, before the rest: a budget a hidden side would
+ * overrun, so what it cuts, and whether it cut anything, are compared.
  */
 export const outReadsOf = async (
   personId: string,
   reader: Reader,
   world: OutWorld,
-  versions: number
+  versions: number,
+  { small }: { small?: number } = {}
 ): Promise<Reads> => {
-  const asked = Object.entries(world.markers).flatMap(([name, marker]) =>
-    reachedOnly(name) ? [] : [marker]
-  );
-  const question = `Depot ${world.depot} ${asked.join(" ")}`;
+  const question = `Depot ${ownWordsOf(world)}`;
   const budget = { tokens: recallBudgetMax };
   const entity = { store: world.place, id: world.entity };
   const ref = world.source;
   const reads: Reads = {
+    ...(small === undefined
+      ? {}
+      : {
+          "recall in their own chat within a small budget": packOf(
+            world,
+            await recallAs(env, personId, {
+              personal: true,
+              question: ownWordsOf(world),
+              budget: { tokens: small },
+            })
+          ),
+        }),
     "recall in their own chat": packOf(
       world,
       await recallAs(env, personId, { personal: true, question, budget })
@@ -749,12 +783,8 @@ const inRoles = (
   return value;
 };
 
-/** `reads` as text, each of `world`'s own names replaced by its role and each time by its `events`. */
-const asRoles = (
-  world: OutWorld,
-  reads: Reads,
-  events: Events
-): Record<string, string> => {
+/** `world`'s own names, each with its role, which its twin's of the same role share. */
+const namesOf = (world: OutWorld): [string, string][] => {
   const names: [string, string][] = [
     [world.source.id, "<source>"],
     [world.entity, "<entity>"],
@@ -772,14 +802,65 @@ const asRoles = (
       `<${name} memory>`,
     ]),
   ];
+  return names.filter(([name]) => name !== "");
+};
+
+/**
+ * The tokens `pack`, a recall of `twin`'s, takes once each of its names is
+ * `world`'s of the same role: what the same recall of `world` takes when
+ * it holds just what the twin's does. The ids and words of a world are
+ * random, so they count as a different number of tokens than its twin's
+ * (contract.ts `tokensOf`).
+ */
+export const tokensInWorld = (
+  pack: RecalledPack,
+  twin: OutWorld,
+  world: OutWorld
+): number => {
+  const ours = new Map(namesOf(world).map(([name, role]) => [role, name]));
+  const theirs = namesOf(twin);
+  const renamed = (text: string): string => {
+    let named = text;
+    for (const [name, role] of theirs) {
+      named = named.replaceAll(name, ours.get(role) ?? name);
+    }
+    return named;
+  };
+  const copy: unknown = JSON.parse(
+    JSON.stringify(pack),
+    (_key, value: unknown) =>
+      typeof value === "string" ? renamed(value) : value
+  );
+  // A copy of a pack, its times strings now: only its text counts
+  // (`recalledTokens`).
+  return recalledTokens(
+    z
+      .custom<RecalledPack>(
+        (value) =>
+          z
+            .looseObject({
+              items: z.array(z.unknown()),
+              memories: z.array(z.unknown()),
+            })
+            .safeParse(value).success
+      )
+      .parse(copy)
+  );
+};
+
+/** `reads` as text, each of `world`'s own names replaced by its role and each time by its `events`. */
+const asRoles = (
+  world: OutWorld,
+  reads: Reads,
+  events: Events
+): Record<string, string> => {
+  const names = namesOf(world);
   // Names first, then times: a run of a name's characters never reads as
   // a time.
   const role = (text: string): string => {
     let roled = text;
     for (const [name, each] of names) {
-      if (name !== "") {
-        roled = roled.replaceAll(name, each);
-      }
+      roled = roled.replaceAll(name, each);
     }
     return roled.replaceAll(times, (time) =>
       timeRole(time.includes("T") ? Date.parse(time) : Number(time), events)
@@ -969,6 +1050,12 @@ export const writesOf = async (
   }
   return writes;
 };
+
+/** Whether the reader's recall within a small budget (`outReadsOf`) was cut short. */
+export const truncatedWithin = (reads: Reads): boolean =>
+  z
+    .object({ truncated: z.boolean() })
+    .parse(reads["recall in their own chat within a small budget"]).truncated;
 
 /** The contested facts of the reader's recall in their own chat (`outReadsOf`), as `packContestedOf` names them. */
 export const contestedInRecall = (reads: Reads): unknown => {
