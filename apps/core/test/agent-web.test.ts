@@ -18,8 +18,9 @@ import {
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
+import { logoDevPng } from "./logo-dev-fake.ts";
 import { connectorConnection } from "./mail-connection.ts";
-import { signedInApi, signedInWithRole } from "./sign-in.ts";
+import { routed, signedInApi, signedInWithRole } from "./sign-in.ts";
 import { newTeam } from "./teams.ts";
 import { testBinding } from "./test-env.ts";
 
@@ -27,6 +28,9 @@ const idp = mockIdp();
 const refused = { status: 400, errorType: "invalid_request_error" } as const;
 const searchWeather = () =>
   toolStep("webSearch", { queries: ["Amsterdam weather"] });
+
+const isConnect = (value: unknown): value is Env["CONNECT"] =>
+  typeof value === "object" && value !== null && "webIcon" in value;
 
 const enableWebSearch = async (object: ReturnType<typeof chatObjectOf>) =>
   await setObjectEnv(object, {
@@ -359,6 +363,70 @@ describe("web search in a personal chat", () => {
         [{ id: "w3" }],
         [{ id: "w4" }],
       ]);
+    } finally {
+      await restore();
+    }
+  });
+
+  it("serves the icons of the pages a search found to someone signed in, by the address core signed, and keeps them from the model", async () => {
+    const { userId, session } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(
+      userId,
+      toolStep("webSearch", {
+        queries: ["Mark Rutte news", "Mark Rutte NAVO"],
+      }),
+      says("Done.")
+    );
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    const restore = await enableWebSearch(object);
+    try {
+      await chat.ask("Mark Rutte briefing");
+      const found = await transcriptIn(object);
+      const [icon = "", gone = ""] = found.flatMap((message) => {
+        const shown = chatMessageOf(1, message, new Date());
+        return shown?.role === "result"
+          ? (shown.webSources ?? []).map((source) => source.icon ?? "")
+          : [];
+      });
+      const connect = testBinding("DECISION_CONNECT");
+      if (!isConnect(connect)) {
+        throw new Error("Missing test Connect");
+      }
+      const coreEnv = { ...env, CONNECT: connect };
+      const ask = async (token: string, init: RequestInit = {}) =>
+        await routed(`/api/web/icon?of=${token}`, init, coreEnv);
+      const headers = { cookie: session };
+      const served = await ask(icon, { headers });
+      const body = new Uint8Array(await served.arrayBuffer());
+      const others = await Promise.all([
+        ask(icon),
+        ask(gone, { headers }),
+        ask(`${icon}x`, { headers }),
+        ask("", { headers }),
+        ask(icon, { method: "POST", headers }),
+      ]);
+      expect({
+        status: served.status,
+        type: served.headers.get("content-type"),
+        sniffing: served.headers.get("x-content-type-options"),
+        caching: served.headers.get("cache-control"),
+        readBy: served.headers.get("cross-origin-resource-policy"),
+        policy: served.headers.get("content-security-policy"),
+        body: btoa(String.fromCodePoint(...body)),
+        others: others.map(({ status }) => status),
+      }).toStrictEqual({
+        status: 200,
+        type: "image/png",
+        sniffing: "nosniff",
+        caching: "private, max-age=604800",
+        readBy: "same-origin",
+        policy: "default-src 'none'; sandbox",
+        body: logoDevPng,
+        others: [401, 404, 404, 404, 404],
+      });
+      expect(JSON.stringify(chat.provider.requests)).not.toMatch(
+        /favicon\.ico|"icon"/u
+      );
     } finally {
       await restore();
     }

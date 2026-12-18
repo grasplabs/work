@@ -406,10 +406,19 @@ const sourcesButton = () =>
     /^Sources? \(\d+\)$/u.test(button.textContent)
   );
 
-/** The pages the open list names, each with where it leads. */
+/** The pages the open list names, as a screen reader hears them, each with where it leads. */
 const sourceLinks = () =>
   [...document.querySelectorAll('[data-slot="source-link"]')].map((link) => [
-    link.textContent,
+    [...link.childNodes]
+      .filter(
+        (part) =>
+          !(
+            part instanceof Element &&
+            part.getAttribute("aria-hidden") === "true"
+          )
+      )
+      .map((part) => part.textContent)
+      .join(""),
     link.getAttribute("href"),
   ]);
 

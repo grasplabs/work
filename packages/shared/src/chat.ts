@@ -1390,6 +1390,12 @@ export type ChatMessage =
       webSources?: WebSource[];
     };
 
+/** Where core serves the icon of a web source's site. */
+export const webIconPath = "/api/web/icon";
+
+/** The address of an icon, as core signed it (`WebSource.icon`): in the query, which no log keeps. */
+export const webIconUrl = (icon: string): string => `${webIconPath}?of=${icon}`;
+
 /** Most characters of a web source's hover excerpt (`WebSource.excerpt`). */
 export const webSourceExcerptMaxLength = 320;
 
@@ -1407,6 +1413,11 @@ export const webSourceSchema = z.object({
   id: z
     .string()
     .regex(/^w[1-9]\d*$/u)
+    .optional(),
+  /** Its site's icon, as core signed it, for `webIconUrl`. */
+  icon: z
+    .string()
+    .regex(/^[\w-]+\.[\w-]+$/u)
     .optional(),
 });
 export type WebSource = z.infer<typeof webSourceSchema>;

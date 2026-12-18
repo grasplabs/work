@@ -3326,6 +3326,8 @@ export interface WebSearchHit {
   host: string;
   excerpt: string;
   publishedAt?: string;
+  /** Where its site's icon is: a public https address, not fetched yet. */
+  icon?: string;
 }
 
 /**
@@ -3337,6 +3339,12 @@ export interface ConnectApi
   extends PackageRegistryApi, ChannelApi, AiProviderConnectApi, WebhookApi {
   webSearchPolicy: () => Promise<string | null>;
   webSearch: (request: WebSearchRequest) => Promise<WebSearchHit[]>;
+  /**
+   * The icon of a page a search found, by its address as core signed it
+   * (`signWebIcon`). `null` where that isn't one connect may fetch, or what
+   * comes isn't an image connect serves (`catalogLogoTypes`, size-capped).
+   */
+  webIcon: (token: string) => Promise<CatalogLogo | null>;
   call: (call: ConnectCall) => Promise<ConnectResult>;
   /**
    * The provider URL to send the person's browser to, and whether connect

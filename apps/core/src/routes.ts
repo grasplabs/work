@@ -15,6 +15,7 @@ import {
   brainReportPath,
 } from "@grasp-os/shared/brain-report";
 import { channelPlatformOf } from "@grasp-os/shared/channels";
+import { webIconPath } from "@grasp-os/shared/chat";
 import {
   connectionCallbackPath,
   connectorClientMetadataPath,
@@ -76,6 +77,7 @@ import {
   provisionProbeResponse,
 } from "./provision-probe.ts";
 import { boundedBytes } from "./request-body.ts";
+import { webIconResponse } from "./web-icons.ts";
 import {
   runFileResponse,
   runFileRouteOf,
@@ -230,6 +232,7 @@ const pathHandlers: ReadonlyMap<string, PathHandler> = new Map([
   [adminDeckPath, adminDeckResponse],
   [adminCommandPath, adminCommandResponse],
   [mailIngressPath, mailIngressResponse],
+  [webIconPath, webIconResponse],
 ]);
 
 /**

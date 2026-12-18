@@ -1,0 +1,51 @@
+import { authErrors, requestErrors } from "@grasp-os/shared/errors";
+
+import { identify } from "./auth/identity.ts";
+import { errorResponse } from "./errors.ts";
+import { routeMember } from "./staff-audit.ts";
+
+/**
+ * `/api/web/icon?of=<token>`: the icon of a page a web search found, to
+ * anyone signed in, from the deployment's own origin, so their browser never
+ * asks the page's site for it. Only an address core signed itself, as that
+ * search answered, is fetched (connect's web-search/icon.ts). It says which
+ * site a search found, so it is in the query, which no log keeps.
+ */
+export const webIconResponse = async (
+  request: Request,
+  env: Env,
+  requestId: string
+): Promise<Response> => {
+  const notFound = () =>
+    errorResponse(404, requestErrors.create("request.not_found"), requestId);
+  if (request.method !== "GET") {
+    return notFound();
+  }
+  const person = await routeMember(
+    env,
+    await identify(env, request.headers),
+    "chats.web_icon"
+  );
+  if (person === undefined) {
+    return errorResponse(
+      401,
+      authErrors.create("auth.unauthenticated"),
+      requestId
+    );
+  }
+  const icon = await env.CONNECT.webIcon(
+    new URL(request.url).searchParams.get("of") ?? ""
+  );
+  if (icon === null) {
+    return notFound();
+  }
+  // `nosniff` and a policy that runs nothing come with every answer at
+  // this path (security-headers.ts).
+  return new Response(icon.bytes, {
+    headers: {
+      "content-type": icon.contentType,
+      "content-length": String(icon.bytes.byteLength),
+      "cache-control": "private, max-age=604800",
+    },
+  });
+};

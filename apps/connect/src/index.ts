@@ -247,6 +247,7 @@ import {
   toolChoicesView,
   withdrawStartedReads,
 } from "./tool-choices.ts";
+import { webIcon } from "./web-search/icon.ts";
 import { searchWeb, webSearchPolicy } from "./web-search/index.ts";
 import { webhookPost } from "./webhooks.ts";
 
@@ -782,6 +783,10 @@ export default class Connect
 
   async webSearch(request: WebSearchRequest) {
     return await searchWeb(this.env, signingKeys(this.env), request);
+  }
+
+  async webIcon(token: unknown): Promise<CatalogLogo | null> {
+    return await webIcon(this.env, signingKeys(this.env), token);
   }
 
   async aiProviderKeys(): Promise<AiProviderKey[]> {
