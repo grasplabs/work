@@ -1,3 +1,4 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   triggerIdSchema,
   workflowResourceIdSchema,
@@ -115,6 +116,25 @@ const workflowOf = async (builder: Acting, userIds: readonly string[]) => {
   return workflow;
 };
 
+/** With a team connection, hand-over keeps only how subsequent runs ended. */
+const connectMail = async (
+  workflowId: string,
+  builder: string,
+  member: string
+) => {
+  const teamId = await newTeam(builder, member);
+  const mail = await appConnection([], mailWithSearch, {
+    audience: { teamId },
+  });
+  await storedGrant(
+    { type: "workflow", id: workflowId },
+    { type: "connection", id: mail.id },
+    ["mail.search"],
+    "MAIL"
+  );
+  return teamId;
+};
+
 /** The clock's time for the Brain's ticks here: only forward. */
 const clock = { at: Date.now() };
 
@@ -203,13 +223,15 @@ const drafts = (request: SentRequest): boolean =>
   JSON.stringify(request.body).includes(draftingWords);
 
 /**
- * A provider that drafts a skill named `name` for every request to draft
- * one, and finds nothing for the Brain's extraction of the runs; and the
- * draft requests it got.
+ * A provider that drafts a skill named `name` or declines, and finds
+ * nothing for the Brain's extraction of the runs. Records draft requests.
  */
 const draftingProvider = async (
   name: string,
-  { numbered = false }: { numbered?: boolean } = {}
+  {
+    numbered = false,
+    decline = false,
+  }: { numbered?: boolean; decline?: boolean } = {}
 ) => {
   const provider = await answeringProvider((requests) => {
     const body = JSON.stringify(requests.at(-1)?.body);
@@ -219,7 +241,9 @@ const draftingProvider = async (
         ? ` Draft ${requests.filter((request) => drafts(request)).length}.`
         : "";
       return {
-        text: `---\nname: ${name}\ndescription: When you ask for the weekly report.\n---\nAsk which week, then send it.${draft}`,
+        text: decline
+          ? "NO_SKILL"
+          : `---\nname: ${name}\ndescription: When you ask for the weekly report.\n---\nAsk which week, then send it.${draft}`,
         inputTokens: 50,
         outputTokens: 20,
       };
@@ -236,16 +260,6 @@ const draftingProvider = async (
     drafted: () => provider.requests.filter((request) => drafts(request)),
   };
 };
-
-/** The SHA-256 of `text`, as hex. */
-const sha256Of = async (text: string): Promise<string> =>
-  [
-    ...new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
-    ),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
 
 /** What `api`'s skills page proposes from workflow `id`. */
 const proposedFrom = async (
@@ -325,7 +339,46 @@ describe("skill proposals", setUpTime, () => {
     });
   });
 
-  it("uses a proposed skill only once its person adds it, and asks the model no more", async () => {
+  it("skips drafting when all five runs handed over only their status", async () => {
+    const { drafted } = await draftingProvider(`weekly-report-${unique()}`);
+    const builder = await person("builder");
+    const ada = await person("user");
+    const workflow = await workflowOf(builder.by, [ada.userId]);
+    await connectMail(workflow.id, builder.userId, ada.userId);
+    const ids = await runs(ada.by, workflow.id, 5);
+    const eligible = await proposalRunsFor(env, ada.userId, `${workflow.id}@1`);
+    expect({
+      eligible: eligible.map(({ id }) => id),
+      drafts: drafted().length,
+      proposed: await proposedFrom(ada.api, workflow.id),
+    }).toStrictEqual({ eligible: ids, drafts: 0, proposed: [] });
+  });
+
+  it("lets the model decline a weak example without sending the other runs' statuses or withheld results", async () => {
+    const { drafted } = await draftingProvider(`weekly-report-${unique()}`, {
+      decline: true,
+    });
+    const builder = await person("builder");
+    const ada = await person("user");
+    const workflow = await workflowOf(builder.by, [ada.userId]);
+    await runs(ada.by, workflow.id, 1);
+    await connectMail(workflow.id, builder.userId, ada.userId);
+    await runs(ada.by, workflow.id, 4, { who: "Withheld" });
+    const requests = drafted().map(({ body }) => JSON.stringify(body));
+    expect({
+      examples: requests.map((body) => ({
+        result: body.includes("ADALBERT"),
+        withheld: body.includes("WITHHELD"),
+        status: body.includes("Workflow run completed."),
+      })),
+      proposed: await proposedFrom(ada.api, workflow.id),
+    }).toStrictEqual({
+      examples: [{ result: true, withheld: false, status: false }],
+      proposed: [],
+    });
+  });
+
+  it("keeps the approved instructions as a private skill after workflow access and a source are gone", async () => {
     const name = `weekly-report-${unique()}`;
     const { drafted } = await draftingProvider(name);
     const [builder, ada] = await Promise.all([
@@ -333,18 +386,28 @@ describe("skill proposals", setUpTime, () => {
       person("user"),
     ]);
     const workflow = await workflowOf(builder.by, [ada.userId]);
-    await runs(ada.by, workflow.id, 5);
+    const [run] = await runs(ada.by, workflow.id, 5);
     const [proposal] = await proposedFrom(ada.api, workflow.id);
     const before = await usableIn(ada.userId, name);
     const added = await ada.api.skills.acceptProposal(proposal?.key ?? "");
     const { own } = await ada.api.skills.overview();
-    const after = await usableIn(ada.userId, name);
     // A sixth run that succeeds proposes nothing more, and asks nothing.
     await runs(ada.by, workflow.id, 1);
+    await unshareWorkflowResource(env, builder.by, workflow.id, {
+      type: "person",
+      id: ada.userId,
+    });
+    await eraseSource(env, {
+      source: { producer: "run", id: run ?? "" },
+      readers: { kind: "owner", personId: ada.userId },
+      reason: "deleted",
+    });
+    const saved = await ada.api.skills.read("own", name);
     expect({
       before,
       added: added.name,
-      after,
+      after: await usableIn(ada.userId, name),
+      saved: saved.text,
       toBuilder: await usableIn(builder.userId, name),
       own: own.filter((skill) => skill.name === name).length,
       proposed: await proposedFrom(ada.api, workflow.id),
@@ -354,6 +417,7 @@ describe("skill proposals", setUpTime, () => {
       before: [],
       added: name,
       after: ["person"],
+      saved: proposal?.text,
       toBuilder: [],
       own: 1,
       proposed: [],
@@ -461,6 +525,40 @@ describe("skill proposals", setUpTime, () => {
     });
   });
 
+  it("requires a fresh decision when an erased proposal is replaced for the same workflow version", async () => {
+    const name = `weekly-report-${unique()}`;
+    await draftingProvider(name, { numbered: true });
+    const builder = await person("builder");
+    const ada = await person("user");
+    const workflow = await workflowOf(builder.by, [ada.userId]);
+    const ids = await runs(ada.by, workflow.id, 5);
+    const [original] = await proposedFrom(ada.api, workflow.id);
+    await eraseSource(env, {
+      source: { producer: "run", id: ids.at(-1) ?? "" },
+      readers: { kind: "owner", personId: ada.userId },
+      reason: "deleted",
+    });
+    await runs(ada.by, workflow.id, 1);
+    const [replacement] = await proposedFrom(ada.api, workflow.id);
+    const staleAdd = await outcome(
+      ada.api.skills.acceptProposal(original?.key ?? "")
+    );
+    const staleDismiss = await outcome(
+      ada.api.skills.dismissProposal(original?.key ?? "")
+    );
+    const usable = await usableIn(ada.userId, name);
+    await ada.api.skills.acceptProposal(replacement?.key ?? "");
+    const saved = await ada.api.skills.read("own", name);
+    expect({ staleAdd, staleDismiss, usable, saved: saved.text }).toStrictEqual(
+      {
+        staleAdd: "skills.not_found",
+        staleDismiss: "skills.not_found",
+        usable: [],
+        saved: replacement?.text,
+      }
+    );
+  });
+
   it("requires the workflow's current source audience to draft, list and add a skill", async () => {
     await draftingProvider(`weekly-report-${unique()}`);
     const [builder, ada] = await Promise.all([
@@ -468,17 +566,10 @@ describe("skill proposals", setUpTime, () => {
       person("user"),
     ]);
     const workflow = await workflowOf(builder.by, [ada.userId]);
-    const ids = await runs(ada.by, workflow.id, 5);
-    const teamId = await newTeam(builder.userId, ada.userId);
-    const mail = await appConnection([], mailWithSearch, {
-      audience: { teamId },
-    });
-    await storedGrant(
-      { type: "workflow", id: workflow.id },
-      { type: "connection", id: mail.id },
-      ["mail.search"],
-      "MAIL"
-    );
+    const examples = await runs(ada.by, workflow.id, 3);
+    const teamId = await connectMail(workflow.id, builder.userId, ada.userId);
+    const statuses = await runs(ada.by, workflow.id, 2);
+    const ids = [...statuses, ...examples];
     const [proposal] = await proposedFrom(ada.api, workflow.id);
     // The alarm must recheck the streak even if the request was queued
     // while Ada could still read it.
@@ -495,10 +586,12 @@ describe("skill proposals", setUpTime, () => {
     const back = await proposedFrom(ada.api, workflow.id);
     expect({
       before: before.map(({ id }) => id),
+      basis: proposal?.basis.runs.map(({ id }) => id),
       lost,
       back: back.map(({ key }) => key),
     }).toStrictEqual({
       before: ids,
+      basis: ids,
       lost: { draft: [], listed: [], added: "skills.not_found" },
       back: [proposal?.key],
     });
@@ -512,21 +605,14 @@ describe("skill proposals", setUpTime, () => {
       person("user"),
     ]);
     const mine = `---\nname: ${name}\ndescription: My own way.\n---\nMine.\n`;
-    await ada.api.skills.save(mine);
     const workflow = await workflowOf(builder.by, [ada.userId]);
     await runs(ada.by, workflow.id, 5);
-    // The proposal's key, as core makes it: the workflow and its version.
-    const key = [
-      ...new Uint8Array(
-        await crypto.subtle.digest(
-          "SHA-256",
-          new TextEncoder().encode(`${workflow.id}:1`)
-        )
-      ),
-    ]
-      .map((byte) => byte.toString(16).padStart(2, "0"))
-      .join("");
-    const adds = await outcome(ada.api.skills.acceptProposal(key));
+    const [proposal] = await proposedFrom(ada.api, workflow.id);
+    // The person saves their own skill after opening the proposal.
+    await ada.api.skills.save(mine);
+    const adds = await outcome(
+      ada.api.skills.acceptProposal(proposal?.key ?? "")
+    );
     const { own } = await ada.api.skills.overview();
     const { text } = await ada.api.skills.read("own", name);
     expect({
@@ -609,7 +695,7 @@ describe("skill proposals", setUpTime, () => {
     const text = proposal?.text ?? "";
     // The first try's add landed and its settle didn't: the same write.
     const landed = await addOwnSkill(env, ada.userId, {
-      change: `proposal-${await sha256Of(text)}`,
+      change: `proposal-${await sha256Hex(text)}`,
       text,
       onlyNew: true,
     });
@@ -722,7 +808,7 @@ describe("skill proposals", setUpTime, () => {
     const newer = await runs(ada.by, workflow.id, 4);
     // A proposal saved resting on all five, as one drafted before the old
     // run passed the retention: drawn by her own store from them.
-    const key = await sha256Of(`${workflow.id}:1`);
+    const key = await sha256Hex(`${workflow.id}:1`);
     await ownStore(ada.userId).proposeSkill({
       person: ada.userId,
       key,

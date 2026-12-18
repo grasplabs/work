@@ -110,6 +110,10 @@ const sourceOf = async (text: string, who = person): Promise<string> => {
   return source;
 };
 
+/** A completed run with an example for the draft. */
+const exampleRun = async (result = "Sent the report.") =>
+  await sourceOf(`Workflow run completed.\n\n${result}`);
+
 /** A proposal's key: a SHA-256, as hex. */
 const keyOf = async (): Promise<string> =>
   [
@@ -195,9 +199,50 @@ describe("skill proposals", () => {
     });
   });
 
+  it("skips missing, empty and oversized results and can draft later under the same key", async () => {
+    const key = await keyOf();
+    const model = draftingModel();
+    const sources = [
+      await sourceOf("Workflow run completed."),
+      await sourceOf(
+        "Workflow run completed.\n\nIts result was too large to keep."
+      ),
+      await sourceOf("Workflow run completed.\n\n{}"),
+    ];
+    await propose(key, sources, model.ask);
+    const example = await exampleRun();
+    await propose(key, [...sources, example], model.ask);
+    const [proposal] = await own().skillProposals({ reader: readerOf() });
+    expect({
+      inputs: model.asked.map(({ input }) => input),
+      basis: proposal?.restsOn.map(({ source }) => source),
+    }).toStrictEqual({
+      inputs: [
+        'The routine: Workflow "send-report"\n\nRun 1:\nSent the report.',
+      ],
+      basis: [...sources, example],
+    });
+  });
+
+  it("finishes a declined draft without retrying and lets later examples qualify", async () => {
+    const key = await keyOf();
+    const weak = await exampleRun("OK");
+    const decline = draftingModel("NO_SKILL");
+    await propose(key, [weak], decline.ask);
+    const { waiting, parkedCount } = await own().workOverview();
+    const model = draftingModel();
+    await propose(key, [weak, await exampleRun()], model.ask);
+    expect({
+      declined: decline.asked.length,
+      waiting,
+      parkedCount,
+      later: model.asked.length,
+    }).toStrictEqual({ declined: 1, waiting: [], parkedCount: 0, later: 1 });
+  });
+
   it("drafts nothing from a source its person can't read now, and asks no model", async () => {
-    const kept = await sourceOf("Workflow run completed.");
-    const removed = await sourceOf("Workflow run completed.");
+    const kept = await exampleRun();
+    const removed = await exampleRun();
     await own().removeSources({ sources: [removed] });
     const model = draftingModel();
     await propose(await keyOf(), [kept, removed], model.ask);
@@ -214,12 +259,9 @@ describe("skill proposals", () => {
 
   it("lists a proposal only while every version it rests on is current, and keeps only its key once settled", async () => {
     const model = draftingModel();
-    const first = [
-      await sourceOf("Workflow run completed."),
-      await sourceOf("Workflow run completed."),
-    ];
-    const second = [await sourceOf("Workflow run completed.")];
-    const third = [await sourceOf("Workflow run completed.")];
+    const first = [await exampleRun(), await exampleRun()];
+    const second = [await exampleRun()];
+    const third = [await exampleRun()];
     const [out, accepted, dismissed] = [
       await keyOf(),
       await keyOf(),
@@ -248,8 +290,8 @@ describe("skill proposals", () => {
   });
 
   it("queues a draft naming no source, and draws it from what the host picks as it runs: an erased one drafts nothing", async () => {
-    const kept = await sourceOf("Workflow run completed.");
-    const erased = await sourceOf("Workflow run completed.");
+    const kept = await exampleRun();
+    const erased = await exampleRun();
     const key = await keyOf();
     await own().proposeSkill({
       person,
@@ -284,12 +326,9 @@ describe("skill proposals", () => {
   });
 
   it("deletes a proposal and what names its run on that run's erasure, and saves none whose run is erased while it is drawn, nor sends its text once erased while the draft waits its turn", async () => {
-    const runs = [
-      await sourceOf("Workflow run completed."),
-      await sourceOf("Workflow run completed."),
-    ];
+    const runs = [await exampleRun(), await exampleRun()];
     const [first = "", second = ""] = runs;
-    const third = await sourceOf("Workflow run completed. Third.");
+    const third = await exampleRun("Third.");
     // One saved, then its first run erased.
     await propose(await keyOf(), runs, draftingModel().ask);
     const [saved] = await own().skillProposals({ reader: readerOf() });
@@ -381,7 +420,7 @@ describe("skill proposals", () => {
     const sources = [];
     for (let run = 0; run < 5; run += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
-      sources.push(await sourceOf(long));
+      sources.push(await exampleRun(long));
     }
     const model = draftingModel();
     await propose(await keyOf(), sources, model.ask);
@@ -405,11 +444,7 @@ requires:
 ---
 Send it.
 `);
-    await propose(
-      await keyOf(),
-      [await sourceOf("Workflow run completed.")],
-      model.ask
-    );
+    await propose(await keyOf(), [await exampleRun()], model.ask);
     expect({
       asked: model.asked.length,
       listed: await own().skillProposals({ reader: readerOf() }),
@@ -418,11 +453,7 @@ Send it.
 
   it("refuses an answer that isn't a skill, and writes nothing", async () => {
     const model = draftingModel("Here is a skill: send the report weekly.");
-    await propose(
-      await keyOf(),
-      [await sourceOf("Workflow run completed.")],
-      model.ask
-    );
+    await propose(await keyOf(), [await exampleRun()], model.ask);
     expect({
       asked: model.asked.length,
       listed: await own().skillProposals({ reader: readerOf() }),

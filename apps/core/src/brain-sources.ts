@@ -1,4 +1,8 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
+import {
+  oversizedRunResult,
+  runStatusText,
+} from "@grasp-os/shared/brain-sources";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";
@@ -267,7 +271,7 @@ const runsOfIds = async (
       // row keeps: the same text whether the engine still answers or not.
       const restricted = readAny.has(row.id);
       const ending = [
-        `Workflow run ${row.status}.`,
+        runStatusText(row.status),
         ...(restricted || error?.code === undefined || error.code === null
           ? []
           : [`Failed: ${error.code}`]),
@@ -289,9 +293,7 @@ const runsOfIds = async (
           ),
           // Never a cut part of a result, which would read as half a
           // document.
-          whenTooLarge: [...ending, "Its result was too large to keep."].join(
-            "\n\n"
-          ),
+          whenTooLarge: [...ending, oversizedRunResult].join("\n\n"),
           readers: { kind: "owner", personId: row.principalId },
         })
       );

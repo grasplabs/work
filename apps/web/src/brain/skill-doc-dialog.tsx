@@ -555,8 +555,8 @@ const Basis = ({ proposal }: { proposal: SkillProposal }) => {
   const [latest] = proposal.basis.runs;
   const ended = latest === undefined ? "" : formatDate(latest.endedAt);
   return t`${plural(count, {
-    one: `From your last run of ${workflow}, version ${version}, which succeeded on ${ended}.`,
-    other: `From your last # runs of ${workflow}, version ${version}, which all succeeded, the latest on ${ended}.`,
+    one: `You completed a run of ${workflow}, version ${version}, on ${ended}.`,
+    other: `You completed # runs of ${workflow}, version ${version}. The last of these finished on ${ended}.`,
   })}`;
 };
 
@@ -1120,6 +1120,15 @@ const Reader = ({
             connections: providers.map((each) => each.name),
           }}
         />
+        {entry.kind === "proposal" ? (
+          <Text size="sm">
+            <Trans>
+              This draft uses the available results. Adding it saves these
+              instructions as a private skill, even if you lose access to the
+              runs or they are deleted.
+            </Trans>
+          </Text>
+        ) : null}
         {entry.kind === "request" ? (
           <div {...stylex.props(styles.stack)}>
             <Text size="sm">
