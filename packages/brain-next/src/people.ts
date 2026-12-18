@@ -2,7 +2,7 @@ import type { Identifier, Speaker } from "./contract.ts";
 import { erasedConfirmer } from "./contract.ts";
 import { foldIdentifier } from "./entities.ts";
 import { hashOf } from "./files.ts";
-import { withdrawFrom } from "./forget.ts";
+import { relinkLost } from "./links.ts";
 
 // A person's erasure in the shared store (contract.ts
 // `erasePersonShared`; erasure.ts runs it through the ledger): erasing a
@@ -66,6 +66,15 @@ export const identifierSubjectOf = async (
 
 /** What a person's erasure closes an entity by: its id. */
 export const entityClosureOf = (id: string): string => `entity:${id}`;
+
+/**
+ * What a person's erasure closes a memory by: its id, a UUID never used
+ * again. A recount of links moved it off the card it was linked to
+ * (links.ts, `moved_memories`), so an older copy of the store holds it on
+ * another card, which the erasure doesn't close: by its id, it is taken
+ * there too, and a host's record of it (contract.ts `erasedOf`).
+ */
+export const memoryClosureOf = (id: string): string => `memory:${id}`;
 
 /** The person whose word `speaker` is, if an internal person's. */
 const personOf = (speaker: Speaker): string | undefined =>
@@ -263,11 +272,15 @@ export interface PersonFound {
  * Applies a person's erasure `key` to what `found` names, in the caller's
  * transaction (above): what it closes recorded; on each entity of theirs
  * alone (holding one of their identifiers, or closed by its id), every
- * memory about it or relating to it hidden and the entity closed; on any other entity, their identifiers' names deleted; the
+ * memory about it or relating to it hidden and the entity closed, and
+ * each of those a recount of links moved there closed by its id too
+ * (`memoryClosureOf`); every memory closed by its id hidden; on any
+ * other entity, their identifiers' names deleted; the
  * memories in their word hidden; a confirmation made over a memory it
  * hides kept over the rest; their confirmations' confirmer replaced; and, when any of that changed something, every export started
  * before it made stale (exports.ts `namedSql`, by a row naming the
- * erasure's subject). Each statement seeks by an index: the names by
+ * erasure's subject); then the links what it hid or took held recounted
+ * (links.ts `relinkLost`). Each statement seeks by an index: the names by
  * identifier, the memories by entity, by object and by the person whose
  * word they are, the confirmations by person. Answers how many rows it
  * changed; the same again changes none.
@@ -337,39 +350,48 @@ export const applyPerson = (
     );
   }
   const given = JSON.stringify(identifiers);
-  for (const { row, id, alone } of entities) {
+  for (const { row, alone } of entities) {
     if (alone) {
-      changed += sql.exec(
-        `INSERT OR IGNORE INTO person_erasure_memories (memory, erasure)
-        SELECT row, ?2 FROM memories WHERE entity = ?1
-        UNION SELECT row, ?2 FROM memories WHERE object = ?1`,
+      // What a recount of links moved onto it, by its id as well.
+      sql.exec(
+        `INSERT OR IGNORE INTO person_erasure_subjects (subject, erasure)
+        SELECT 'memory:' || m.id, ?2 FROM moved_memories
+        CROSS JOIN memories AS m ON m.row = moved_memories.memory
+        WHERE m.entity = ?1 OR m.object = ?1`,
         row,
         key
-      ).rowsWritten;
-    } else {
-      const gave = sql
-        .exec<{ memory: number }>(
+      );
+    }
+    changed += alone
+      ? sql.exec(
+          `INSERT OR IGNORE INTO person_erasure_memories (memory, erasure)
+          SELECT row, ?2 FROM memories WHERE entity = ?1
+          UNION SELECT row, ?2 FROM memories WHERE object = ?1`,
+          row,
+          key
+        ).rowsWritten
+      : sql.exec(
           `DELETE FROM entity_names
           WHERE entity = ?1 AND type <> 'name'
             AND EXISTS (
               SELECT 1 FROM json_each(?2) AS given
               WHERE given.value ->> 0 = entity_names.type
                 AND given.value ->> 1 = entity_names.folded
-            )
-          RETURNING memory`,
+            )`,
           row,
           given
-        )
-        .toArray()
-        .map(({ memory }) => memory);
-      changed += gave.length;
-      // What was linked to it on that identifier after the first memory
-      // that gave it holds no more but on what is left (forget.ts).
-      if (gave.length > 0) {
-        withdrawFrom(sql, { entity: row, id }, Math.min(...gave));
-      }
-    }
+        ).rowsWritten;
   }
+  // And each memory it closed by its id (a ledger entry's): in a copy of
+  // the store from before a recount moved it, it is on another card.
+  changed += sql.exec(
+    `INSERT OR IGNORE INTO person_erasure_memories (memory, erasure)
+    SELECT m.row, ?2 FROM json_each(?1) AS closed
+    CROSS JOIN memories AS m ON m.id = substr(closed.value, 8)
+    WHERE closed.value LIKE 'memory:%'`,
+    JSON.stringify(closing),
+    key
+  ).rowsWritten;
   const theirs = JSON.stringify(people);
   changed += sql.exec(
     `INSERT OR IGNORE INTO person_erasure_memories (memory, erasure)
@@ -403,6 +425,8 @@ export const applyPerson = (
       subject
     );
   }
+  // What was linked on what it hid or took (links.ts).
+  relinkLost(sql);
   return changed;
 };
 

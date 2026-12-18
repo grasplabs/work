@@ -24,6 +24,7 @@ import type {
 import { subjectOf } from "./erasure.ts";
 import { extractorOfColumns, extractorSchema } from "./extractors.ts";
 import { fileKeyOf, hashOf } from "./files.ts";
+import { relinkLost } from "./links.ts";
 import { unerasedSql, writerErasedAfterSql } from "./memories.ts";
 import { accessOfKey, readerSetKeyOf } from "./reader-sets.ts";
 import { answerSchema } from "./remember.ts";
@@ -305,10 +306,13 @@ export const memoryLineSchema = z.strictObject({
   /**
    * Whether its add linked it to `about`, and to `object`, on evidence
    * earlier memories gave (`memories.entity_by_evidence`), so a restore
-   * keeps which links an erasure withdraws (forget.ts).
+   * keeps which links a recount may withdraw (links.ts); and whether a
+   * recount moved it (`moved_memories`), so a person's erasure after the
+   * restore closes it by its id too (people.ts).
    */
   aboutByEvidence: z.boolean(),
   objectByEvidence: z.boolean(),
+  moved: z.boolean(),
   entities: z.array(mentionedSchema),
   attribute: z.string().nullable(),
   value: z.string().nullable(),
@@ -413,7 +417,8 @@ export type MemoriesLine =
 /**
  * The format of the exports this release writes, and the only one it
  * restores: format 4 holds which links of memories were made on evidence
- * (`MemoryLine.aboutByEvidence`), and an export of an earlier format
+ * and which a recount moved (`MemoryLine.aboutByEvidence`, `moved`), and
+ * an export of an earlier format
  * would come back without what it lacks (memories before format 2,
  * removals before 3, those links before 4) while reading as whole, so a
  * restore refuses it (restore.ts) and the admin makes a new export.
@@ -762,6 +767,7 @@ const memoryPhaseSqlOf = (
   memories: `SELECT m.row AS row, m.id AS id, about.id AS about, object.id AS object,
   m.entity_by_evidence AS about_by_evidence,
   m.object_by_evidence AS object_by_evidence,
+  EXISTS (SELECT 1 FROM moved_memories WHERE memory = m.row) AS moved,
   m.attribute AS attribute, m.value AS value, m.type AS type,
   m.statement AS statement, m.quote AS quote, m.source AS source,
   m.version AS version, m.subject AS subject, m.writer AS writer,
@@ -917,6 +923,7 @@ const memoriesLineOf = (
       object: row.object,
       aboutByEvidence: row.about_by_evidence === 1,
       objectByEvidence: row.object_by_evidence === 1,
+      moved: row.moved === 1,
       entities: entities.map(([id, kind]) => ({
         id,
         kind,
@@ -1439,18 +1446,27 @@ const sweepWork = defineWork({
 /**
  * Every export being written whose item of the queue is parked for good,
  * or gone, settled as failed and its files' deletion put on the queue; and
- * every restore running likewise settled as failed (restore.ts). So nothing
+ * every restore running likewise settled as failed, its links recounted
+ * (restore.ts `settle`). So nothing
  * stays `writing` or `running` for ever, holding up the next. In the
  * caller's transaction.
  */
 const settleStuck = (storage: DurableObjectStorage): void => {
   retire(storage, "failed", stuckExportSql, Date.now(), workParksMax);
-  storage.sql.exec(
-    `UPDATE restores SET ${restoreFailedSql} WHERE ${stuckRestoreSql}`,
-    Date.now(),
-    0,
-    workParksMax
-  );
+  const failed = storage.sql
+    .exec<{ export: string }>(
+      `UPDATE restores SET ${restoreFailedSql} WHERE ${stuckRestoreSql}
+      RETURNING export`,
+      Date.now(),
+      0,
+      workParksMax
+    )
+    .toArray();
+  // Its links recounted on what came back, as its own run's failure does
+  // (restore.ts `settle`).
+  for (const { export: id } of failed) {
+    relinkLost(storage.sql, id);
+  }
 };
 
 /**
@@ -1540,6 +1556,12 @@ const giveUpRestores = (storage: DurableObjectStorage): void => {
       "DELETE FROM restore_cards WHERE entity NOT IN (SELECT id FROM entities)"
     );
   }
+  // Never started again, what its failure moved stays where it is.
+  storage.sql.exec(
+    `UPDATE moved_memories SET restore = NULL
+    WHERE restore IN (SELECT value FROM json_each(?))`,
+    JSON.stringify(given.map(({ export: id }) => id))
+  );
   for (const restore of given) {
     // Adopted, and its check found a damaged part: what its files hold is
     // not all on record, so they go.

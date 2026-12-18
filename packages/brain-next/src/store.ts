@@ -234,6 +234,7 @@ import {
   vectorsPrefix,
 } from "./files.ts";
 import { enqueueHandOvers } from "./handover.ts";
+import { relinkLost } from "./links.ts";
 import { listAbout, listSources, listVersions } from "./listing.ts";
 import {
   confirmMemory,
@@ -248,6 +249,7 @@ import { ownEntityId, readProfile } from "./own-entity.ts";
 import {
   closedOf,
   entityClosureOf,
+  memoryClosureOf,
   isErasedPerson,
   personSubjectOf,
 } from "./people.ts";
@@ -1024,6 +1026,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     let outcome: { done: true; value: T } | { done: false; error: unknown };
     try {
       outcome = { done: true, value: await change() };
+      this.#relink();
     } catch (error) {
       outcome = { done: false, error };
     }
@@ -1037,6 +1040,23 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       throw new Error(alarmUnset);
     }
     return outcome.value;
+  }
+
+  /**
+   * The links what the call took the evidence of held, recounted (links.ts
+   * `relinkLost`): a retirement, a source removed or given other readers
+   * keep what they took (migration 0038's triggers), recounted here, in a
+   * transaction of its own once the call's is through. An erasure
+   * recounts in its own (forget.ts, people.ts); while a restore runs,
+   * nothing, until it ends.
+   */
+  #relink(): void {
+    if (!this.#schema || this.#erased) {
+      return;
+    }
+    this.ctx.storage.transactionSync(() => {
+      relinkLost(this.ctx.storage.sql);
+    });
   }
 
   /**
@@ -1440,10 +1460,22 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         )
       )
     );
-    const takenByPerson = ({ speaker, about, object }: ErasedMemory): boolean =>
+    // And one a recount of links moved onto such an entity since the host
+    // read it on another (links.ts), by its id.
+    const closedMemories = closedOf(
+      sql,
+      memories.map(({ memory }) => memoryClosureOf(memory))
+    );
+    const takenByPerson = ({
+      memory,
+      speaker,
+      about,
+      object,
+    }: ErasedMemory): boolean =>
       (speaker.kind === "internal" && erasedPeople.has(speaker.person)) ||
       closedCards.has(entityClosureOf(about)) ||
-      (object !== null && closedCards.has(entityClosureOf(object)));
+      (object !== null && closedCards.has(entityClosureOf(object))) ||
+      closedMemories.has(memoryClosureOf(memory));
     return {
       sources: sources.filter((key) => closed.has(key)),
       memories: memories
@@ -2947,6 +2979,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async readEntityNames(request: EntityNamesRequest): Promise<EntityNamesPage> {
     const asked = checked(entityNamesRequestSchema, request);
     this.#mayRead(asked.reader);
+    if (asked.forgotten === true) {
+      this.#ownOnly(asked.reader.person ?? "");
+    }
     if (!(await this.#readable())) {
       return { names: [], more: false };
     }
@@ -2956,6 +2991,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       ...this.#pageMoments(asked.after),
       ...(asked.after === undefined ? {} : { after: asked.after }),
       limit: asked.limit,
+      forgotten: asked.forgotten === true,
     });
   }
 

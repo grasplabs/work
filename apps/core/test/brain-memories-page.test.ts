@@ -1839,7 +1839,11 @@ describe("the Brain's memories, as a person reads them", () => {
       gone: { name: null, unreadable: true, standsFor: undefined },
       byName: [],
       byValue: ["Rotterdam"],
-      held: [{ type: "ref", value: `grasp:shared-entity:${entity}` }],
+      // The shared entity and the memory it corrected, by their ids alone.
+      held: [
+        { type: "ref", value: `grasp:shared-entity:${entity}` },
+        { type: "ref", value: `grasp:shared-memory:${wrong.memory}` },
+      ],
     });
   });
 

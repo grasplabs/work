@@ -255,11 +255,17 @@ export const ownWordAs = async (
   return statements.length === ids.length ? statements : null;
 };
 
-/** The names and identifiers of `entity` that `reader` may see in `store`, each page read. */
+/**
+ * The names and identifiers of `entity` that `reader` may see in `store`,
+ * each page read; with `forgotten`, in their own store, also those only a
+ * memory they forgot gave (what a correction recorded of what it
+ * corrected stays so: memory-listing.ts `standingFor`).
+ */
 export const entityNamesOf = async (
   store: Brain,
   reader: Reader,
-  entity: EntityId
+  entity: EntityId,
+  { forgotten = false }: { forgotten?: boolean } = {}
 ): Promise<{ names: string[]; identifiers: Identifier[] }> => {
   const names: string[] = [];
   const identifiers: Identifier[] = [];
@@ -270,6 +276,7 @@ export const entityNamesOf = async (
       entity,
       reader,
       ...(after === undefined ? {} : { after }),
+      ...(forgotten ? { forgotten } : {}),
     });
     for (const { type, value } of page.names) {
       if (type === "name") {
@@ -301,6 +308,32 @@ export const sharedEntityRefOf = (id: EntityId): Identifier => ({
 /** Whether `identifier` is one `sharedEntityRefOf` made. */
 export const isSharedEntityRef = ({ type, value }: Identifier): boolean =>
   type === "ref" && value.startsWith(sharedEntityRefPrefix);
+
+/**
+ * The exact identifier a correction gives the person's own entity for the
+ * shared memory it corrects (`correctAs`), beside the shared entity's: the
+ * memory's id, which never changes, while the entity it is about may (a
+ * recount of links parts it onto another: brain-next links.ts). So the
+ * own entity is named by the shared one only while every memory its
+ * corrections corrected is still about it (memory-listing.ts
+ * `standingFor`). Kept only in their own store, and never shown.
+ */
+export const sharedMemoryRefPrefix = "grasp:shared-memory:";
+
+/** The identifier a correction of shared memory `id` gives (above). */
+export const sharedMemoryRefOf = (id: MemoryId): Identifier => ({
+  type: "ref",
+  value: `${sharedMemoryRefPrefix}${id}`,
+});
+
+/** The shared memory `identifier` names, if `sharedMemoryRefOf` made it. */
+export const sharedMemoryOfRef = ({
+  type,
+  value,
+}: Identifier): MemoryId | undefined =>
+  type === "ref" && value.startsWith(sharedMemoryRefPrefix)
+    ? value.slice(sharedMemoryRefPrefix.length)
+    : undefined;
 
 /**
  * An entity of a person's own store, as they may read it: its kind, the
@@ -338,8 +371,12 @@ export const ownEntityAs = async (
     kind: read.kind,
     name: read.name,
     names,
-    // What stands for a shared entity is core's own link, not one of it.
-    identifiers: identifiers.filter((each) => !isSharedEntityRef(each)),
+    // What stands for a shared entity or memory is core's own link, not
+    // one of it.
+    identifiers: identifiers.filter(
+      (each) =>
+        !isSharedEntityRef(each) && sharedMemoryOfRef(each) === undefined
+    ),
   };
 };
 

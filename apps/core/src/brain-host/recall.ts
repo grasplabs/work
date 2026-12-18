@@ -9,7 +9,9 @@ import {
 } from "@grasp-os/brain-next/contract";
 import type {
   Brain,
+  EntityId,
   Finding,
+  FoundMemory,
   Memory,
   Pack,
   Reader,
@@ -31,7 +33,12 @@ import {
   versionKeyOf,
 } from "./access.ts";
 import type { PinnedMemory } from "./access.ts";
-import { profileFor, sharedEntityRefPrefix } from "./memories.ts";
+import {
+  entityNamesOf,
+  profileFor,
+  sharedEntityRefPrefix,
+} from "./memories.ts";
+import { standingFor } from "./memory-listing.ts";
 import { memberGroupsOf, personReaderFor, readerFor } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import { memoryKeyOf, questionSchema, saidOf } from "./recall-contract.ts";
@@ -400,6 +407,73 @@ const sharedForTurn = async (
 };
 
 /**
+ * Of the subjects the reader's own store `own` linked to a shared one
+ * (`Finding.subjects`), those that stand for it no more
+ * (memory-listing.ts `standingFor`): a memory one of its corrections
+ * corrected is about another entity now, or one the reader may no longer
+ * read. Read per linked subject (its names, then the shared memories
+ * corrected), in parallel: a find links few.
+ */
+const unstandingOf =
+  (env: BrainEnv, own: Brain, reader: Reader) =>
+  async (finding: Finding): Promise<Set<EntityId>> => {
+    const linked = finding.subjects.flatMap(({ entity, linked: shared }) =>
+      shared === null ? [] : [{ entity, shared }]
+    );
+    const judged = await Promise.all(
+      linked.map(async ({ entity, shared }) => {
+        const { identifiers } = await entityNamesOf(own, reader, entity, {
+          forgotten: true,
+        });
+        return (await standingFor(env, reader, shared, identifiers))
+          ? []
+          : [entity];
+      })
+    );
+    return new Set(judged.flat());
+  };
+
+/**
+ * `finding`, of the reader's own store, with no subject linked to a shared
+ * one it stands for no more (`unstandingOf`): none of its memories found
+ * along the entities a question names or as a rival, which that link may
+ * have reached, nor linked to the shared subject (`linkedAbout`). Those
+ * its own words find are still found, as theirs, named by no shared
+ * entity.
+ */
+const withheldLinks = async (
+  finding: Finding,
+  unstanding: (finding: Finding) => Promise<Set<EntityId>>
+): Promise<Finding> => {
+  const withheld = await unstanding(finding);
+  if (withheld.size === 0) {
+    return finding;
+  }
+  const unlinked = (memory: FoundMemory): FoundMemory => {
+    if (!withheld.has(memory.about)) {
+      return memory;
+    }
+    const { linkedAbout: _linked, ...rest } = memory;
+    return rest;
+  };
+  return {
+    ...finding,
+    subjects: finding.subjects.map((subject) =>
+      withheld.has(subject.entity) ? { ...subject, linked: null } : subject
+    ),
+    memories: {
+      words: finding.memories.words.map(unlinked),
+      entities: finding.memories.entities.filter(
+        ({ about }) => !withheld.has(about)
+      ),
+      rivals: finding.memories.rivals.filter(
+        ({ about }) => !withheld.has(about)
+      ),
+    },
+  };
+};
+
+/**
  * What every store `request`'s reader may read from finds for it: the shared
  * store, and their own when the reader names them (`ownBrainOf`), the
  * shared store first, as ties go to the store given first. With `used`,
@@ -428,15 +502,18 @@ const findingsOf = async (
   // Only a subject the reader actually named, as visible in this search.
   // Never send a name to the personal store or resolve a link by spelling.
   const { otherSubjects } = shared;
-  const personal = await own.find({
-    ...request,
-    ...(used && { used: used.own }),
-    links: {
-      prefix: sharedEntityRefPrefix,
-      ranked: shared.subjects.map(({ entity }) => entity),
-      others: otherSubjects ? [...otherSubjects.witnesses.keys()] : [],
-    },
-  });
+  const personal = await withheldLinks(
+    await own.find({
+      ...request,
+      ...(used && { used: used.own }),
+      links: {
+        prefix: sharedEntityRefPrefix,
+        ranked: shared.subjects.map(({ entity }) => entity),
+        others: otherSubjects ? [...otherSubjects.witnesses.keys()] : [],
+      },
+    }),
+    unstandingOf(env, own, request.reader)
+  );
   if (!otherSubjects) {
     return [shared, personal];
   }

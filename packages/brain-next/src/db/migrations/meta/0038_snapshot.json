@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "cfed2032-063a-4d44-ab8d-842f049763b8",
+  "id": "2053bc77-b756-4e27-a385-eb8bfb1fcc19",
   "prevId": "2cb1ea3d-441e-4f8a-a892-bb201a3b6312",
   "tables": {
     "chunk_blocks": {
@@ -1269,6 +1269,51 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "link_seeds": {
+      "name": "link_seeds",
+      "columns": {
+        "entity": {
+          "name": "entity",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "memory": {
+          "name": "memory",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "readers": {
+          "name": "readers",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "folded": {
+          "name": "folded",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "memories": {
       "name": "memories",
       "columns": {
@@ -1502,6 +1547,22 @@
             "row"
           ],
           "isUnique": false
+        },
+        "memories_entity_word_idx": {
+          "name": "memories_entity_word_idx",
+          "columns": [
+            "entity"
+          ],
+          "isUnique": false,
+          "where": "entity_by_evidence = 0"
+        },
+        "memories_object_word_idx": {
+          "name": "memories_object_word_idx",
+          "columns": [
+            "object"
+          ],
+          "isUnique": false,
+          "where": "object_by_evidence = 0"
         },
         "memories_entity_object_idx": {
           "name": "memories_entity_object_idx",
@@ -2178,6 +2239,44 @@
         }
       }
     },
+    "moved_memories": {
+      "name": "moved_memories",
+      "columns": {
+        "memory": {
+          "name": "memory",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "restore": {
+          "name": "restore",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "moved_memories_memory_memories_row_fk": {
+          "name": "moved_memories_memory_memories_row_fk",
+          "tableFrom": "moved_memories",
+          "tableTo": "memories",
+          "columnsFrom": [
+            "memory"
+          ],
+          "columnsTo": [
+            "row"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "own_entity": {
       "name": "own_entity",
       "columns": {
@@ -2568,30 +2667,6 @@
           "name": "restore_cards_subject_entity_pk"
         }
       },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "restore_withdrawals": {
-      "name": "restore_withdrawals",
-      "columns": {
-        "entity": {
-          "name": "entity",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "after": {
-          "name": "after",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
     },

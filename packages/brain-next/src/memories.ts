@@ -29,9 +29,9 @@ import { termsOf } from "./words.ts";
 
 // Memories (contract.ts "Memories and entities"): small dated statements
 // about an entity, each of one lineage (the source it rests on, or its
-// writer), never written over (an erasure that withdraws the link it
-// rested on moves it to another entity, as it was: forget.ts
-// `withdrawLinks`). What is current is read, never stored: a
+// writer), never written over (a recount of links that parts it from
+// the entity it was linked to moves it to another, as it was: links.ts).
+// What is current is read, never stored: a
 // memory is ended by a newer one of its lineage about the same entity and
 // one-value attribute (or the same value, for one of many), or, filed
 // under no attribute, by a newer one of its lineage that restates it
@@ -1015,15 +1015,21 @@ SELECT m.id AS id FROM json_each(?1) AS asked
 CROSS JOIN memories AS m ON m.id = asked.value
 WHERE m.learned_at <= ?4
   AND (m.retired_at IS NULL OR m.retired_at > ?4)
+  AND (?5 IS NULL OR m.entity = (SELECT row FROM entities WHERE id = ?5))
   AND ${visibleSql("m")}`;
 
 /**
  * Of `memories`, those the reader may read now and their writer has not
- * retired (contract.ts `readableMemories`), in the order asked, each once.
+ * retired (contract.ts `readableMemories`), about `about` now when given,
+ * in the order asked, each once.
  */
 export const readableMemories = (
   sql: SqlStorage,
-  { memories, reader }: { memories: readonly MemoryId[]; reader: Reader }
+  {
+    memories,
+    reader,
+    about,
+  }: { memories: readonly MemoryId[]; reader: Reader; about?: EntityId }
 ): MemoryId[] => {
   const asked = [...new Set(memories)];
   if (asked.length === 0) {
@@ -1036,7 +1042,8 @@ export const readableMemories = (
         JSON.stringify(asked),
         reader.person,
         JSON.stringify(reader.groups),
-        readMoment(sql)
+        readMoment(sql),
+        about ?? null
       )
       .toArray()
       .map(({ id }) => id)

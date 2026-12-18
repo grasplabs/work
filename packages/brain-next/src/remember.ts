@@ -25,6 +25,7 @@ import { extractorRowOf } from "./extractors.ts";
 import type { Extractor } from "./extractors.ts";
 import { fileKeyOf, hashOf } from "./files.ts";
 import { linkedByName } from "./linking.ts";
+import { anchoredOn, linkedOn } from "./links.ts";
 import {
   entityRowOf,
   lineageOfSource,
@@ -176,14 +177,18 @@ const encoder = new TextEncoder();
  * linked on evidence (an identifier or a name), which its memories keep
  * (`memories.entity_by_evidence`): a link by id, as the store's own, or to
  * a new entity is the add's own word, and stays whatever is erased; one on
- * evidence is withdrawn once no memory left gives it (forget.ts). One
+ * evidence is withdrawn once no memory that stays gives it (links.ts). One
  * linked to another entity of the add by an identifier both have rests on
  * the add's own memories, as that one does: linked on evidence only when
  * that one was. A
  * relation never relates an entity to itself on evidence: which names
  * each side gave it could never be told apart again to withdraw one, so
- * the side linked on evidence, the related one when both were, is a new
- * entity instead (migration 0038 refuses any other).
+ * the side linked on evidence is a new entity instead (migration 0038
+ * refuses any other): when both were, the one whose evidence no memory
+ * always staying on the entity gives (links.ts `anchoredOn`), else the
+ * related one. So "Anna reports to Jan", both names on Jan's card while
+ * a document wrongly joins her to it, relates a card of hers to his, and
+ * parting her keeps no second card of his.
  */
 const entityRowsOf = (
   sql: SqlStorage,
@@ -238,9 +243,43 @@ const entityRowsOf = (
     }
     return row;
   });
+  /** Whether the side `index` links on evidence a memory always staying on its entity gives (links.ts `anchoredOn`). */
+  const anchored = (index: number): boolean => {
+    const entity = entities[index];
+    const row = rows[index];
+    return (
+      entity !== undefined &&
+      row !== undefined &&
+      anchoredOn(
+        sql,
+        row,
+        readers,
+        linkedOn([
+          ...entity.identifiers.map(
+            (id) => [id.type, foldIdentifier(id)] as const
+          ),
+          ...entity.names.map((name) => ["name", foldName(name)] as const),
+        ])
+      )
+    );
+  };
+  /**
+   * Of a relation's two sides on one entity, the one that is a new entity
+   * instead: the side whose evidence the entity holds by its own word
+   * keeps it, the other one, linked on what may be taken back, is the one
+   * a recount would part; else the related one, when it was on evidence.
+   */
+  const yieldingOf = (about: number, object: number): number => {
+    if (byEvidence[object] !== true) {
+      return about;
+    }
+    return byEvidence[about] === true && !anchored(about) && anchored(object)
+      ? about
+      : object;
+  };
   for (const { about, object } of planned) {
     if (object !== undefined && rows[about] === rows[object]) {
-      const yielding = byEvidence[object] === true ? object : about;
+      const yielding = yieldingOf(about, object);
       const kind = entities[yielding]?.kind;
       if (byEvidence[yielding] === true && kind !== undefined) {
         rows[yielding] = made(kind);

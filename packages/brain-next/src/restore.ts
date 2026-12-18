@@ -19,9 +19,9 @@ import {
   sourceIdSchema,
   storeBytesMax,
 } from "./contract.ts";
-import type { Access, EntityKind, RestoreStatus } from "./contract.ts";
+import type { Access, Identifier, RestoreStatus } from "./contract.ts";
 import { enqueueEmbedding } from "./embedding.ts";
-import { keepNames } from "./entities.ts";
+import { foldIdentifier, foldName, keepNames } from "./entities.ts";
 import {
   isErased,
   keepSubject,
@@ -68,7 +68,8 @@ import {
   isInDoubt,
   noteWrite,
 } from "./files.ts";
-import { withdrawOnceRestored, withdrawRestored } from "./forget.ts";
+import { deleteMemories } from "./forget.ts";
+import { keepLost, relinkLost } from "./links.ts";
 import {
   lineageOfSource,
   lineageOfWriter,
@@ -79,6 +80,7 @@ import {
   closedOf,
   entityClosureOf,
   isErasedPerson,
+  memoryClosureOf,
   namingOf,
   personSubjectOf,
   strippedOf,
@@ -721,13 +723,15 @@ const entityRowsOf = (
 
 /**
  * Whether the memory `line` is passed over for an erasure: it rests on a
- * version the store doesn't hold, or it is a writer's (`writerSubject`, its lineage's SHA-256) that
- * an erasure of that writer recorded since covers (memories.ts
- * `writerErasedAfterSql`): an erasure that came while the restore ran,
- * whose deletion may already have passed where this memory would go (its
- * sweep, erasure.ts `eraseWriterBatch`), so it would stay for good. In the
- * caller's transaction, so no erasure lands between the check and the
- * write.
+ * version the store doesn't hold, or it is a writer's (`writerSubject`,
+ * its lineage's SHA-256) that an erasure of that writer recorded since
+ * covers (memories.ts `writerErasedAfterSql`): an erasure that came while
+ * the restore ran, whose deletion may already have passed where this
+ * memory would go (its sweep, erasure.ts `eraseWriterBatch`), so it would
+ * stay for good; or a person's erasure took it (people.ts), by its word,
+ * by a card it is about or relates to, or by its own id, once a recount
+ * of links had moved it onto such a card. In the caller's transaction, so
+ * no erasure lands between the check and the write.
  */
 const passesOverMemory = (
   sql: SqlStorage,
@@ -739,12 +743,12 @@ const passesOverMemory = (
   // In the word of a person an erasure took, or about or relating to an
   // entity that was theirs alone (people.ts).
   isErasedPerson(sql, naming.speakers[0]) ||
-  closedOf(
-    sql,
-    [line.about, ...(line.object === null ? [] : [line.object])].map((id) =>
+  closedOf(sql, [
+    ...[line.about, ...(line.object === null ? [] : [line.object])].map((id) =>
       entityClosureOf(id)
-    )
-  ).size > 0 ||
+    ),
+    memoryClosureOf(line.id),
+  ]).size > 0 ||
   (line.source !== null &&
     (subject === null ||
       line.version === null ||
@@ -759,6 +763,33 @@ const passesOverMemory = (
       )
       .toArray().length > 0);
 
+/**
+ * What the entities of the memory `line` lose of it (`entities`, each its
+ * id with the names and identifiers it gives it): kept for the recount of
+ * links once the restore ends (links.ts `keepLost`), by the row it is
+ * written at (`row`, 0 for one passed over), as the erasure that took it
+ * would have recounted them had the store held the lines after it then.
+ */
+const keepLostOf = (
+  sql: SqlStorage,
+  line: MemoryLine,
+  row: number,
+  entities: readonly {
+    id: string;
+    names: readonly string[];
+    identifiers: readonly Identifier[];
+  }[]
+): void => {
+  for (const { id, names, identifiers } of entities) {
+    keepLost(sql, id, row, readerSetKeyOf(line.access), [
+      ...names.map((name) => ["name", foldName(name)] as const),
+      ...identifiers.map(
+        (given) => [given.type, foldIdentifier(given)] as const
+      ),
+    ]);
+  }
+};
+
 /** The lineage of the memory `line`: its writer's, or its source's. */
 const lineageOf = (line: MemoryLine): string =>
   line.writer === null
@@ -766,70 +797,76 @@ const lineageOf = (line: MemoryLine): string =>
     : lineageOfWriter(line.writer);
 
 /**
- * Keeps the entities of the memory `line`, passed over, for the restore
- * to withdraw what was linked on what it gave after the last memory back
- * so far (forget.ts `withdrawOnceRestored`). In the caller's transaction.
+ * What the memory `line`, written back at `row` onto the entities `rows`
+ * (by their ids), keeps beside itself (`restoreMemory`): whether a recount
+ * moved it, what it replaces, its words, and the names it gave its
+ * entities, without an identifier a person's erasure closed, as an add
+ * keeps it; those it strips kept for the recount once the restore ends.
  */
-const withdrawPassedOver = (sql: SqlStorage, line: MemoryLine): void => {
-  withdrawOnceRestored(
-    sql,
-    line.entities.map(({ id }) => id),
-    sql
-      .exec<{ row: number }>(
-        "SELECT coalesce(max(row), 0) AS row FROM memories"
-      )
-      .one().row
-  );
-};
-
-/**
- * The rows of the entities the memory `line` mentions (`entityRowsOf`),
- * with the row and kind of the one it is about; undefined when it is
- * passed over (`passesOverMemory`, or an entity of it the store holds is
- * of another kind), what was linked on it then kept to withdraw
- * (`withdrawPassedOver`). In the caller's transaction.
- */
-const placedOf = (
+const keepWritten = (
   sql: SqlStorage,
   line: MemoryLine,
-  subject: string | null,
-  writerSubject: string | null,
+  row: number,
+  rows: ReadonlyMap<string, number>,
   naming: Naming
-):
-  | { rows: Map<string, number>; about: number; kind: EntityKind }
-  | undefined => {
-  const rows = passesOverMemory(sql, line, subject, writerSubject, naming)
-    ? undefined
-    : entityRowsOf(sql, line);
-  const about = rows?.get(line.about);
-  const kind = line.entities.find(({ id }) => id === line.about)?.kind;
-  if (rows === undefined || about === undefined || kind === undefined) {
-    withdrawPassedOver(sql, line);
-    return undefined;
+): void => {
+  if (line.moved) {
+    sql.exec("INSERT INTO moved_memories (memory) VALUES (?)", row);
   }
-  return { rows, about, kind };
+  // What it replaces, of what this store holds, as its add checked it,
+  // with when an undo ended that: each restored before it, as lines come
+  // in the store's order.
+  if (line.replaces !== undefined) {
+    sql.exec(
+      `INSERT INTO memory_replacements (memory, replaced, undone_at)
+      SELECT ?1, held.row, asked.value ->> 'undoneAt'
+      FROM json_each(?2) AS asked
+      JOIN memories AS held ON held.id = asked.value ->> 'memory'`,
+      row,
+      JSON.stringify(line.replaces)
+    );
+  }
+  indexMemoryWords(sql, row, line.statement, new Map());
+  const kept = strippedOf(
+    sql,
+    line.entities.map((entity) => ({ ...entity, key: entity.id })),
+    naming.identifiers
+  ).entities;
+  for (const { id, names, identifiers } of kept) {
+    const entity = rows.get(id);
+    if (entity !== undefined) {
+      keepNames(sql, entity, row, names, identifiers);
+    }
+  }
+  keepLostOf(
+    sql,
+    line,
+    row,
+    kept.map(({ id, identifiers }, index) => ({
+      id,
+      names: [],
+      identifiers: (line.entities[index]?.identifiers ?? []).filter(
+        (given) =>
+          !identifiers.some(
+            (held) =>
+              held.type === given.type &&
+              foldIdentifier(held) === foldIdentifier(given)
+          )
+      ),
+    }))
+  );
 };
 
-/** The ids of the entities of `line` that `kept` (`strippedOf`) gives fewer identifiers than it. */
-const strippedFrom = (
-  line: MemoryLine,
-  kept: readonly { id: string; identifiers: readonly unknown[] }[]
-): string[] =>
-  kept.flatMap(({ id, identifiers }, index) =>
-    identifiers.length < (line.entities[index]?.identifiers.length ?? 0)
-      ? [id]
-      : []
-  );
-
 /**
- * Writes the memory `line` back as it was (above), with its words and the
- * names it gave the entities it mentions, in one transaction, unless the
- * store holds it already (a run of this restore before) or it is passed
- * over (`passesOverMemory`, or an entity of it the store holds is of
- * another kind). What was linked to its entities on what a memory passed
- * over gave, or on an identifier a person's erasure closed, is withdrawn
- * once every line is back (forget.ts `withdrawOnceRestored`), as the
- * erasure would have, had the store held the lines after it then.
+ * Writes the memory `line` back as it was (above), with its words, the
+ * names it gave the entities it mentions, whether its add linked them on
+ * evidence, and whether a recount of links moved it, in one transaction,
+ * unless the store holds it already (a run of this restore before) or it
+ * is passed over (`passesOverMemory`, or an entity of it the store holds
+ * is of another kind). What it would have given its entities, passed
+ * over, or an identifier a person's erasure closed that it would have
+ * given, is kept for the recount of links once the restore ends
+ * (`keepLostOf`), so what was linked on it holds only on what is left.
  */
 const restoreMemory = async (
   storage: DurableObjectStorage,
@@ -843,17 +880,22 @@ const restoreMemory = async (
   const naming = await namingOf(line.entities, [line.speaker]);
   storage.transactionSync(() => {
     const { sql } = storage;
+    // Held already: a run of this restore before.
     if (
       sql.exec("SELECT 1 FROM memories WHERE id = ?", line.id).toArray()
         .length > 0
     ) {
       return;
     }
-    const placed = placedOf(sql, line, subject, writerSubject, naming);
-    if (placed === undefined) {
+    const rows = passesOverMemory(sql, line, subject, writerSubject, naming)
+      ? undefined
+      : entityRowsOf(sql, line);
+    const about = rows?.get(line.about);
+    const kind = line.entities.find(({ id }) => id === line.about)?.kind;
+    if (rows === undefined || about === undefined || kind === undefined) {
+      keepLostOf(sql, line, 0, line.entities);
       return;
     }
-    const { rows, about, kind } = placed;
     const rule =
       line.attribute === null
         ? undefined
@@ -901,33 +943,7 @@ const restoreMemory = async (
         line.objectByEvidence ? 1 : 0
       )
       .one();
-    // What it replaces, of what this store holds, as its add checked it,
-    // with when an undo ended that: each restored before it, as lines come
-    // in the store's order.
-    if (line.replaces !== undefined) {
-      sql.exec(
-        `INSERT INTO memory_replacements (memory, replaced, undone_at)
-        SELECT ?1, held.row, asked.value ->> 'undoneAt'
-        FROM json_each(?2) AS asked
-        JOIN memories AS held ON held.id = asked.value ->> 'memory'`,
-        row,
-        JSON.stringify(line.replaces)
-      );
-    }
-    indexMemoryWords(sql, row, line.statement, new Map());
-    // Without an identifier a person's erasure closed, as an add keeps it.
-    const kept = strippedOf(
-      sql,
-      line.entities.map((entity) => ({ ...entity, key: entity.id })),
-      naming.identifiers
-    ).entities;
-    for (const { id, names, identifiers } of kept) {
-      const entity = rows.get(id);
-      if (entity !== undefined) {
-        keepNames(sql, entity, row, names, identifiers);
-      }
-    }
-    withdrawOnceRestored(sql, strippedFrom(line, kept), row);
+    keepWritten(sql, line, row, rows, naming);
   });
 };
 
@@ -1121,12 +1137,16 @@ const settle = (
       id
     )
     .toArray();
+  // Ended, done or failed, its links are recounted on what came back
+  // (links.ts): what a failure moves is put back where its lines say on a
+  // start again (`startRestore`), so the restore ends as one that never
+  // failed.
+  if (settled.length > 0) {
+    relinkLost(sql, state === "failed" ? id : null);
+  }
   // Done, its export is no longer held: the ledger may name what its files
   // hold (an erasure before or during the restore).
   if (settled.length > 0 && state === "done") {
-    // What was linked on what an erasure took of the lines, now that
-    // every line is back.
-    withdrawRestored(sql);
     retireIfStale(storage, id);
     // The store holds the cards as their lines gave them now.
     sql.exec("DELETE FROM restore_cards");
@@ -1446,6 +1466,19 @@ export const startRestore = async (
       Date.now()
     );
     recordRestoredExport(sql, manifest);
+    // What the recount of links moved as it failed (`settle`) is written
+    // again where its lines put it, and recounted with them once the
+    // restore ends: a line that failed to come back may have kept it.
+    deleteMemories(
+      sql,
+      sql
+        .exec<{ memory: number }>(
+          "SELECT memory FROM moved_memories WHERE restore = ?",
+          id
+        )
+        .toArray()
+        .map(({ memory }) => memory)
+    );
     // What the export learned by its stamp comes back: the store's stamp
     // is raised to it, never lowered (memories.ts `stampWrite`).
     sql.exec(

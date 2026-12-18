@@ -1,34 +1,46 @@
-CREATE TABLE `restore_withdrawals` (
-	`entity` text PRIMARY KEY NOT NULL,
-	`after` integer NOT NULL
+CREATE TABLE `link_seeds` (
+	`entity` text NOT NULL,
+	`memory` integer NOT NULL,
+	`readers` text NOT NULL,
+	`type` text NOT NULL,
+	`folded` text NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE `moved_memories` (
+	`memory` integer PRIMARY KEY NOT NULL,
+	`restore` text,
+	FOREIGN KEY (`memory`) REFERENCES `memories`(`row`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
 ALTER TABLE `memories` ADD `entity_by_evidence` integer DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE `memories` ADD `object_by_evidence` integer DEFAULT false NOT NULL;--> statement-breakpoint
 CREATE INDEX `memories_entity_row_idx` ON `memories` (`entity`,`row`);--> statement-breakpoint
--- Never overwritten, as 0008 has it, but for one change: an erasure's
--- withdrawal of a link (forget.ts `withdrawLinks`) moves the side of a
--- memory its add linked on evidence (`entity_by_evidence`,
--- `object_by_evidence`), a retired one too, off its entity onto another
--- of the same kind made after it (a greater row), never the store's own
--- nor the other side's; a memory that replaces another
--- (`memory_replacements`) follows the one it replaces there, whatever its
--- own link. A relation's key (`value_key`) then names the entity it
--- relates to now, as the add would have written it (remember.ts
--- `valueKeyFor`). Every memory stored before this kept neither flag, so
--- none of them moves. Nothing else of it is ever written but the moment
--- it is retired, once.
+CREATE INDEX `memories_entity_word_idx` ON `memories` (`entity`) WHERE entity_by_evidence = 0;--> statement-breakpoint
+CREATE INDEX `memories_object_word_idx` ON `memories` (`object`) WHERE object_by_evidence = 0;--> statement-breakpoint
+-- Never overwritten, as 0008 has it, but for two changes. A memory is
+-- retired once (`retired_at` and `retired_change`, from null). And a
+-- recount of links (links.ts) moves the side of a memory its add linked
+-- on evidence (`entity_by_evidence`, `object_by_evidence`), retired or
+-- not, off its entity onto another of the same kind made after it (a
+-- greater row), never the store's own nor the memory's other side; a
+-- memory that replaces another (`memory_replacements`) follows the one it
+-- replaces there, a relation of an entity to itself whole, both sides. A
+-- relation's key (`value_key`) then names the entity it relates to now,
+-- as the add would have written it (remember.ts `valueKeyFor`). Every
+-- memory stored before this keeps neither flag (none is backfilled), so
+-- none of them ever moves: their links stay, whatever is erased.
 DROP TRIGGER `memories_no_update`;
 --> statement-breakpoint
 CREATE TRIGGER `memories_no_update` BEFORE UPDATE ON `memories`
-WHEN (OLD.`retired_at` IS NOT NULL AND (
-		NEW.`retired_at` IS NOT OLD.`retired_at`
-		OR NEW.`retired_change` IS NOT OLD.`retired_change`
-		OR NEW.`extractor` IS NOT OLD.`extractor`
-		OR NEW.`writer_subject` IS NOT OLD.`writer_subject`))
-	OR NEW.`id` IS NOT OLD.`id`
+WHEN NEW.`id` IS NOT OLD.`id`
+	OR ((NEW.`retired_at` IS NOT OLD.`retired_at`
+			OR NEW.`retired_change` IS NOT OLD.`retired_change`)
+		AND NOT (OLD.`retired_at` IS NULL AND NEW.`retired_at` IS NOT NULL))
+	OR NEW.`extractor` IS NOT OLD.`extractor`
+	OR NEW.`writer_subject` IS NOT OLD.`writer_subject`
 	OR (NEW.`entity` IS NOT OLD.`entity` AND (
-		NEW.`entity` < OLD.`entity` OR NEW.`entity` IS NEW.`object`
+		NEW.`entity` < OLD.`entity`
+		OR (NEW.`entity` IS NEW.`object` AND OLD.`object` IS NOT OLD.`entity`)
 		OR NEW.`entity` IN (SELECT `entity` FROM `own_entity`)
 		OR (SELECT `kind` FROM `entities` WHERE `row` = NEW.`entity`)
 			IS NOT (SELECT `kind` FROM `entities` WHERE `row` = OLD.`entity`)
@@ -38,10 +50,11 @@ WHEN (OLD.`retired_at` IS NOT NULL AND (
 			WHERE `named`.`memory` = OLD.`row` AND `replaced`.`entity` = NEW.`entity`))))
 	OR (NEW.`object` IS NOT OLD.`object` AND (
 		OLD.`object` IS NULL OR NEW.`object` IS NULL OR NEW.`object` < OLD.`object`
-		OR NEW.`object` IS NEW.`entity` OR NOT OLD.`object_by_evidence`
 		OR NEW.`object` IN (SELECT `entity` FROM `own_entity`)
 		OR (SELECT `kind` FROM `entities` WHERE `row` = NEW.`object`)
-			IS NOT (SELECT `kind` FROM `entities` WHERE `row` = OLD.`object`)))
+			IS NOT (SELECT `kind` FROM `entities` WHERE `row` = OLD.`object`)
+		OR NOT ((OLD.`object_by_evidence` AND NEW.`object` IS NOT NEW.`entity`)
+			OR (OLD.`object` IS OLD.`entity` AND NEW.`object` IS NEW.`entity`))))
 	OR NEW.`value_key` IS NOT (
 		SELECT CASE
 			WHEN NEW.`object` IS OLD.`object` THEN OLD.`value_key`
@@ -90,4 +103,70 @@ WHEN NEW.`memory` IS NOT OLD.`memory` OR NEW.`type` IS NOT OLD.`type`
 			AND `m`.`entity` IS NOT OLD.`entity` AND `m`.`object` IS NOT OLD.`entity`)
 BEGIN
 	SELECT RAISE(ABORT, 'a name moves only with the memory that gave it');
+END;
+--> statement-breakpoint
+-- What may have held a link and holds it no more, kept for the next
+-- recount of the entity's links (links.ts `relinkLost`): a name or
+-- identifier gone (a memory's delete, an identifier a person's erasure
+-- closed), and every name of a memory retired, hidden by an erasure, or
+-- resting on a source taken out of use or given other readers.
+CREATE TRIGGER `link_seeds_name_gone` AFTER DELETE ON `entity_names`
+BEGIN
+	INSERT INTO `link_seeds` (`entity`, `memory`, `readers`, `type`, `folded`)
+	SELECT `entities`.`id`, OLD.`memory`, `m`.`readers`, OLD.`type`, OLD.`folded`
+	FROM `memories` AS `m` JOIN `entities` ON `entities`.`row` = OLD.`entity`
+	WHERE `m`.`row` = OLD.`memory`;
+END;
+--> statement-breakpoint
+CREATE TRIGGER `link_seeds_retired` AFTER UPDATE OF `retired_at` ON `memories`
+WHEN OLD.`retired_at` IS NULL AND NEW.`retired_at` IS NOT NULL
+BEGIN
+	INSERT INTO `link_seeds` (`entity`, `memory`, `readers`, `type`, `folded`)
+	SELECT `entities`.`id`, `n`.`memory`, NEW.`readers`, `n`.`type`, `n`.`folded`
+	FROM `entity_names` AS `n` INDEXED BY `entity_names_memory_idx`
+	JOIN `entities` ON `entities`.`row` = `n`.`entity`
+	WHERE `n`.`memory` = NEW.`row`;
+END;
+--> statement-breakpoint
+CREATE TRIGGER `link_seeds_person_hidden` AFTER INSERT ON `person_erasure_memories`
+BEGIN
+	INSERT INTO `link_seeds` (`entity`, `memory`, `readers`, `type`, `folded`)
+	SELECT `entities`.`id`, `n`.`memory`, `m`.`readers`, `n`.`type`, `n`.`folded`
+	FROM `memories` AS `m`
+	JOIN `entity_names` AS `n` INDEXED BY `entity_names_memory_idx` ON `n`.`memory` = `m`.`row`
+	JOIN `entities` ON `entities`.`row` = `n`.`entity`
+	WHERE `m`.`row` = NEW.`memory`;
+END;
+--> statement-breakpoint
+CREATE TRIGGER `link_seeds_version_erasing` AFTER INSERT ON `erasing_versions`
+BEGIN
+	INSERT INTO `link_seeds` (`entity`, `memory`, `readers`, `type`, `folded`)
+	SELECT `entities`.`id`, `n`.`memory`, `m`.`readers`, `n`.`type`, `n`.`folded`
+	FROM `source_versions` AS `v`
+	JOIN `memories` AS `m` ON `m`.`source` = `v`.`source` AND `m`.`version` = `v`.`version`
+	JOIN `entity_names` AS `n` INDEXED BY `entity_names_memory_idx` ON `n`.`memory` = `m`.`row`
+	JOIN `entities` ON `entities`.`row` = `n`.`entity`
+	WHERE `v`.`row` = NEW.`version_row`;
+END;
+--> statement-breakpoint
+CREATE TRIGGER `link_seeds_source_removed` AFTER DELETE ON `current_versions`
+BEGIN
+	INSERT INTO `link_seeds` (`entity`, `memory`, `readers`, `type`, `folded`)
+	SELECT `entities`.`id`, `n`.`memory`, `m`.`readers`, `n`.`type`, `n`.`folded`
+	FROM `memories` AS `m` INDEXED BY `memories_version_idx`
+	JOIN `entity_names` AS `n` INDEXED BY `entity_names_memory_idx` ON `n`.`memory` = `m`.`row`
+	JOIN `entities` ON `entities`.`row` = `n`.`entity`
+	WHERE `m`.`source` = OLD.`source`;
+END;
+--> statement-breakpoint
+CREATE TRIGGER `link_seeds_readers_changed` AFTER UPDATE OF `version_row` ON `current_versions`
+WHEN (SELECT `reader_set` FROM `source_versions` WHERE `row` = NEW.`version_row`)
+	IS NOT (SELECT `reader_set` FROM `source_versions` WHERE `row` = OLD.`version_row`)
+BEGIN
+	INSERT INTO `link_seeds` (`entity`, `memory`, `readers`, `type`, `folded`)
+	SELECT `entities`.`id`, `n`.`memory`, `m`.`readers`, `n`.`type`, `n`.`folded`
+	FROM `memories` AS `m` INDEXED BY `memories_version_idx`
+	JOIN `entity_names` AS `n` INDEXED BY `entity_names_memory_idx` ON `n`.`memory` = `m`.`row`
+	JOIN `entities` ON `entities`.`row` = `n`.`entity`
+	WHERE `m`.`source` = NEW.`source`;
 END;

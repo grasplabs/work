@@ -23,6 +23,7 @@ import {
   keptMemory,
   rememberAs,
   sharedEntityRefOf,
+  sharedMemoryRefOf,
 } from "./memories.ts";
 import type { Remembered, RememberedMemory } from "./memories.ts";
 import { entityRefSchema, storeNamed } from "./memory-listing.ts";
@@ -78,7 +79,10 @@ export type Correction = z.input<typeof correctionSchema>;
  * says otherwise. About the same entity: in their own store by its id;
  * from the shared one, the entity of theirs that stands for it, found by
  * its exact identifier (`sharedEntityRefOf`) alone, made at the first
- * correction with no name of its own (`liveNamed` names it). Under the same
+ * correction with no name of its own (`liveNamed` names it), the memory it
+ * corrects named by its id too (`sharedMemoryRefOf`): while every memory
+ * so corrected is still about that shared entity, the person's own one is
+ * named by it (memory-listing.ts `standingFor`). Under the same
  * attribute when it holds a value, so a newer correction of a one-value
  * attribute ends the one before. A wrong memory that is their own word is
  * one the correction replaces (`NewMemory.replaces`): ended, kept as
@@ -120,11 +124,18 @@ export const correctAs = async (
   }
   // No name of the shared entity is copied: a copy would outlive a
   // narrowing or an erasure of the source that gave it. The page names
-  // it live (`liveNamed`).
+  // it live (`liveNamed`), while the memory it corrects, by its id, is
+  // still about that entity: a recount of links may part it from it.
   const about =
     wrong.store === "own"
       ? { id: entity.id, kind: entity.kind }
-      : { kind: entity.kind, identifiers: [sharedEntityRefOf(entity.id)] };
+      : {
+          kind: entity.kind,
+          identifiers: [
+            sharedEntityRefOf(entity.id),
+            sharedMemoryRefOf(read.id),
+          ],
+        };
   const attribute = read.attribute ?? undefined;
   // Their own word it replaces (`NewMemory.replaces`): ended, kept as
   // history, and current again once the correction's save is undone.

@@ -2641,11 +2641,15 @@ export interface VersionChange {
 /**
  * Memories to check a reader may still read, by id, and who reads them:
  * what a host checks before it sends again a memory it once recalled (a
- * chat's earlier recall).
+ * chat's earlier recall); with `about`, only those about that entity now,
+ * as a recount of links may move a memory to another (links.ts): what a
+ * host checks before it names what a person's own word corrected by the
+ * entity the corrected memory was on.
  */
 export const readableMemoriesRequestSchema = z.strictObject({
   memories: z.array(memoryIdSchema).max(readableCheckMax),
   reader: readerSchema,
+  about: entityIdSchema.optional(),
 });
 export type ReadableMemoriesRequest = z.infer<
   typeof readableMemoriesRequestSchema
@@ -2657,9 +2661,10 @@ export type ReadableMemoriesRequest = z.infer<
  * source it was drawn from, or its writer, and when the store learned it;
  * whose word it is, and the entity it is about and the one it relates to
  * (a person's erasure takes a memory by those: people.ts). None of them
- * changes for a memory but its entities, when an erasure withdraws the
- * link it rested on (forget.ts `withdrawLinks`): a record names those it
- * was read with. What decides is the erasure ledger alone,
+ * changes for a memory but its entities, when a recount of links parts
+ * it from the one it was linked to (links.ts): a record names those it
+ * was read with, and a person's erasure of the card it is on now closes
+ * it by its id as well. What decides is the erasure ledger alone,
  * which outlives a lost storage: never whether the store holds the memory
  * now.
  */
@@ -2920,13 +2925,18 @@ export type EntityNamesCursor = z.infer<typeof entityNamesCursorSchema>;
 
 /**
  * The names and identifiers of an entity to read, for a reader: a page of
- * at most `limit`, after `after`.
+ * at most `limit`, after `after`. With `forgotten`, in a person's own
+ * store and for them alone, also those only a memory of theirs they
+ * forgot (retired) gave: what their own word once said of it, which a
+ * host keeps as its own record (core's corrections name the shared
+ * memory they correct so).
  */
 export const entityNamesRequestSchema = z.strictObject({
   entity: entityIdSchema,
   reader: readerSchema,
   after: entityNamesCursorSchema.optional(),
   limit: z.int().min(1).max(memoriesReadMax).default(memoriesReadMax),
+  forgotten: z.boolean().optional(),
 });
 export type EntityNamesRequest = z.input<typeof entityNamesRequestSchema>;
 
@@ -2971,17 +2981,23 @@ export type MemoryChangeOutcome = "done" | "nothing";
 // it, and a later add of that name, finding two holders, links to
 // neither.
 //
-// A link made on evidence holds while a memory left on the entity gives
-// that evidence to exactly its readers, unretired, from a source still in
-// use (forget.ts `withdrawLinks`); a link by the entity's id is the
-// add's own word and stays. Jan holds email x; a source says "Anna Smit"
-// has email x, so her entity is Jan's (by the identifier); "Anna Smit"
-// added without one then links to it by her name. Erasing the source, or
-// a person's erasure closing the identifier, parts Anna's memories from
-// Jan's card onto one of her own, in the same transaction, whatever order
-// the evidence came in, and later adds of "Anna Smit" link there. An add
+// A link made on evidence holds while a memory that stays on the entity
+// gives that evidence and holds a link (entities.ts `holdsSql`, the one
+// rule an add links by too): of exactly its readers, hidden by no
+// erasure, from a source still in use that its readers may still read,
+// and not retired but by the entity's own word (links.ts). A link by the
+// entity's id, as the store's own, or to a new entity is the add's own
+// word and stays, as does every link stored before migration 0038. Jan
+// holds email x; a source says "Anna Smit" has email x, so her entity is
+// Jan's (by the identifier); "Anna Smit" added without one then links to
+// it by her name. Once the last source giving her x holds it no more
+// (erased, removed, narrowed away from her readers, retired), or a
+// person's erasure closes x, Anna's memories part from Jan's card onto
+// one of her own, whatever order the evidence came in, and later adds of
+// "Anna Smit" link there; widening who may read it parts no one. An add
 // never relates an entity to itself on evidence: the side so linked is a
-// new entity, as which names each side gave could not be told apart to
+// new entity (the one whose evidence the entity holds by no memory of its
+// own word), as which names each side gave could not be told apart to
 // part them again. A memory moves only so: what it says, its readers and
 // its basis never change.
 
@@ -3738,6 +3754,7 @@ export interface Brain {
    * version the reader may no longer read, or was retired. One ended by a
    * newer memory of its lineage, or whose time is over, stays: as a
    * source's older version stays readable once a newer one is added.
+   * With `about`, one about another entity now is left out too.
    */
   readableMemories: (request: ReadableMemoriesRequest) => Promise<MemoryId[]>;
   /**
