@@ -57,6 +57,8 @@ describe(freshnessOf, () => {
         Date.parse("2027-01-04T00:00:00Z") + 180 * 86_400_000
       ),
       none: freshnessOf([undefined, weekOfDay(""), "2026-06-15"], firstWeekOld),
+      // 2025 has 52 weeks: never read as 2026-W01.
+      noSuchWeek: freshnessOf(["2025-W53"], firstWeekOld),
     }).toStrictEqual({
       before: "recent",
       after: "old",
@@ -64,6 +66,7 @@ describe(freshnessOf, () => {
       unknownBeside: "old",
       lastWeek: "old",
       none: "unknown",
+      noSuchWeek: "unknown",
     });
   });
 });

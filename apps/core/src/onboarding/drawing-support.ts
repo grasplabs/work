@@ -5,6 +5,7 @@ import type {
   HeardAnswer,
 } from "@grasp-os/shared/admin/org-record";
 
+import { newestOf } from "./brain-intake.ts";
 import type { TeamIntake } from "./brain-intake.ts";
 import { plainPart } from "./plain-text.ts";
 import { backingOf, checkedEnough, howItRunsOf } from "./team-claims.ts";
@@ -36,6 +37,13 @@ import type { CheckItem, CheckLine, Checks } from "./team-claims.ts";
 // checked, and the brain leaves it out. A part with a digit in it is never
 // checked, nor shown: numbers are the number fields', each a median over
 // the people whose own lines are cited for it.
+//
+// How old the drawing is (`at`) goes by the lines the answer cites for a
+// part it keeps or a number it counts, all of them, not only the first
+// `checkedEnough` people: when the newest was approved, as its giver had
+// agreed when the work was drawn (`TeamIntake` `agreed`), so a line
+// approved since, which it doesn't hold, never makes it new. No model is
+// shown when a line was approved.
 
 /** What kind of part each checked part is, as the checker is told. */
 const kindOf = {
@@ -67,6 +75,8 @@ export interface Support {
   /** Who told the step `differs` names the other way. */
   other: string[];
   answers: Partial<Record<HeardAnswer, string[]>>;
+  /** When the newest line it rests on was approved (ISO 8601), none where none is known: never a model's. */
+  at: string | undefined;
   /**
    * Whose own numbers are checked to be theirs, by number and by each part
    * of one as they gave it: one or more, or none.
@@ -209,13 +219,16 @@ interface Question {
  * Who each part of `work`'s drawing rests on, and whose numbers are their
  * own, checked in two calls (`backingOf`, `howItRunsOf`), its words as
  * `clean` leaves them. `factsOf` is what each person who told their own
- * work shared as how their team works, as `clean` leaves it: the lead is
- * not among them, so never counted.
+ * work shared as how their team works, as `clean` leaves it, with when
+ * each was approved (`at`): the lead is not among them, so never counted.
  */
 export const checkedSupport = async (
   checks: Checks,
   work: TeamIntake["works"][number],
-  factsOf: ReadonlyMap<string, readonly string[]>,
+  factsOf: ReadonlyMap<
+    string,
+    readonly { text: string; at: string | undefined }[]
+  >,
   clean: (text: string) => string
 ): Promise<Support> => {
   const { drawn } = work;
@@ -223,13 +236,14 @@ export const checkedSupport = async (
   const named = work.local === "" ? work.name : `${work.name} (${work.local})`;
   // Every line by a neutral label; whose it is stays here.
   const lines = [...factsOf.entries()]
-    .flatMap(([person, facts]) => facts.map((text) => ({ person, text })))
+    .flatMap(([person, facts]) =>
+      facts.map(({ text, at }) => ({ person, text, at }))
+    )
     .map((line, index) => ({ ...line, label: `L${index + 1}` }));
   const linesOf = (people: readonly string[]): string[] =>
     lines.flatMap(({ person, label }) =>
       people.includes(person) ? [label] : []
     );
-  const personOf = new Map(lines.map(({ label, person }) => [label, person]));
   const questions = new Map<string, Question>();
   /** Asks whether `text`, a part of `kind`, is said by the lines of `people`: its label, or null when it is never asked. */
   const part = (
@@ -342,22 +356,20 @@ export const checkedSupport = async (
     lineList,
     true
   );
-  /** Who `label` rests on, as the answer cites them: in the drawing's order, at most `checkedEnough`. */
-  const backersOf = (label: string | null): string[] => {
-    const question = label === null ? undefined : questions.get(label);
-    if (label === null || question === undefined) {
-      return [];
-    }
-    const cited = new Set(
-      (backing.get(label) ?? []).flatMap((each) => {
-        const person = personOf.get(each);
-        return person === undefined ? [] : [person];
-      })
-    );
-    return question.among
-      .filter((person) => cited.has(person))
-      .slice(0, checkedEnough);
+  /** The lines the answer cites for `label`: only ever those it was shown with (`backingOf`). */
+  const citedFor = (label: string | null): typeof lines => {
+    const cited = new Set(label === null ? [] : (backing.get(label) ?? []));
+    return lines.filter((line) => cited.has(line.label));
   };
+  /** Who `label` rests on, as the answer cites them: in the drawing's order, every one. */
+  const everyBacker = (label: string | null): string[] => {
+    const cited = new Set(citedFor(label).map(({ person }) => person));
+    const question = label === null ? undefined : questions.get(label);
+    return (question?.among ?? []).filter((person) => cited.has(person));
+  };
+  /** `everyBacker`, at most `checkedEnough`. */
+  const backersOf = (label: string | null): string[] =>
+    everyBacker(label).slice(0, checkedEnough);
   // Only the parts someone is cited for are judged, and only their words.
   const judged = [
     ...answerParts.map(([, label]) => label),
@@ -377,8 +389,10 @@ export const checkedSupport = async (
       text: questions.get(label)?.item.text ?? "",
     }))
   );
+  const kept = (label: string | null): boolean =>
+    label !== null && verdicts.get(label) === true;
   const shown = (label: string | null): string[] =>
-    label !== null && verdicts.get(label) === true ? backersOf(label) : [];
+    kept(label) ? backersOf(label) : [];
   /** Whose own number each of `labels` is, in the order given, at most `checkedEnough`. */
   const givers = (labels: readonly string[], among?: readonly string[]) =>
     labels
@@ -390,7 +404,41 @@ export const checkedSupport = async (
   const answers: Partial<Record<HeardAnswer, string[]>> = Object.fromEntries(
     answerParts.map(([answer, label]) => [answer, shown(label)])
   );
+  // Every line cited for a part kept or a number counted, each number only
+  // of whom what it is of rests on, before any is left out for
+  // `checkedEnough`.
+  const counted = (labels: readonly string[], among: readonly string[]) =>
+    labels.flatMap((label) =>
+      citedFor(label).filter(({ person }) => among.includes(person))
+    );
+  const keptOf = (label: string | null): string[] =>
+    kept(label) ? everyBacker(label) : [];
+  const evidence = [
+    ...judged.filter(kept).flatMap(citedFor),
+    ...[
+      asked.volume.quiet,
+      asked.volume.busy,
+      asked.own.quiet,
+      asked.own.busy,
+      asked.takes.quickest,
+      asked.takes.normal,
+      asked.takes.longest,
+      asked.wrong,
+    ].flatMap((labels) => labels.flatMap(citedFor)),
+    ...asked.stepMinutes.flatMap((labels, index) =>
+      counted(labels, keptOf(steps[index] ?? null))
+    ),
+    ...asked.caseShares.flatMap((labels, index) =>
+      counted(labels, keptOf(differently[index] ?? null))
+    ),
+  ];
   return {
+    // Only what its giver had approved when it was drawn.
+    at: newestOf(
+      evidence.map(({ person, at }) =>
+        at !== undefined && at <= (work.agreed[person] ?? "") ? at : undefined
+      )
+    ),
     starts: shown(starts),
     steps: stepsShown,
     waits: waits.map(shown),

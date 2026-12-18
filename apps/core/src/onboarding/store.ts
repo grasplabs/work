@@ -4592,6 +4592,16 @@ export class Onboarding extends CoreObject {
   }
 
   teamWorks(team: string): TeamWork[] {
+    return this.#teamWorksOf(team).map(({ work }) => work);
+  }
+
+  /**
+   * `teamWorks`, each with when each person it was drawn from had last
+   * agreed as it was drawn (`agreed`): for the store alone.
+   */
+  #teamWorksOf(
+    team: string
+  ): { work: TeamWork; agreed: Record<string, string> }[] {
     const asked = this.#db.select().from(askedAbout).all();
     const rules = this.#rules();
     const byHand = this.#countedWorks();
@@ -4624,30 +4634,33 @@ export class Onboarding extends CoreObject {
           (agreed[a] ?? "").localeCompare(agreed[b] ?? "")
         );
         return {
-          id: row.id,
-          name: row.name,
-          local: row.local,
-          one: row.one,
-          many: row.many,
-          doers,
-          share: row.share,
-          asked: asked
-            .filter(({ work }) => work === row.id)
-            .map(({ person }) => person),
-          drawn,
-          known: knownOf(
+          work: {
+            id: row.id,
+            name: row.name,
+            local: row.local,
+            one: row.one,
+            many: row.many,
+            doers,
+            share: row.share,
+            asked: asked
+              .filter(({ work }) => work === row.id)
+              .map(({ person }) => person),
             drawn,
-            {
-              id: row.id,
-              team,
-              told,
-              doers: doers.filter((id) => !away.has(id)),
-              lead,
-              holds: settled.get(row.id) ?? null,
-              counted: byHand.has(row.id),
-            },
-            rules
-          ),
+            known: knownOf(
+              drawn,
+              {
+                id: row.id,
+                team,
+                told,
+                doers: doers.filter((id) => !away.has(id)),
+                lead,
+                holds: settled.get(row.id) ?? null,
+                counted: byHand.has(row.id),
+              },
+              rules
+            ),
+          },
+          agreed,
         };
       });
   }
@@ -9800,13 +9813,14 @@ export class Onboarding extends CoreObject {
     const leading = leadsOfTeam(team);
     const leadAgreed = leading.filter((lead) => this.#agreedAt(lead) !== null);
     // The pieces of work are the lead's map: none reach the brain while
-    // what it was drawn from no longer counts (`#mapBacked`).
-    const mapped = this.#worksStanding(teamId);
+    // what it was drawn from no longer counts (`#mapBacked`, as
+    // `#worksStanding`).
+    const mapped = this.#mapBacked(teamId) ? this.#teamWorksOf(teamId) : [];
     return {
       team: { id: team.id, name: team.name },
       names: roster.people.map(({ name }) => name),
       tellers,
-      works: mapped.flatMap((work) => {
+      works: mapped.flatMap(({ work, agreed }) => {
         const { drawn } = work;
         if (
           drawn === null ||
@@ -9822,6 +9836,7 @@ export class Onboarding extends CoreObject {
             local: work.local,
             one: work.one,
             drawn,
+            agreed,
             state: work.known.state,
             namedBy: leadAgreed,
             context: leadAgreed.filter((id) => !drawn.from.includes(id)),
@@ -9948,7 +9963,10 @@ export class Onboarding extends CoreObject {
     const factsOf = new Map(
       intake.tellers.map(({ person, facts }) => [
         person,
-        facts.map(({ record }) => clean(record)),
+        facts.map(({ record, at: approved }) => ({
+          text: clean(record),
+          at: approved,
+        })),
       ])
     );
     const supports = new Map<string, Support>();
@@ -11223,16 +11241,16 @@ export class Onboarding extends CoreObject {
   /**
    * The week each of `sources`, claims and drawings the onboarding gave the
    * Brain, rests on (`heard`, noted with it: brain-intake.ts `intakeOf`),
-   * by `producer:id`, as a recall cites it: only those asked about and
-   * standing now, so one that fell, or isn't the onboarding's, has none,
-   * nor one whose week isn't known. For what a chat's model is handed
-   * (brain-search.ts `oldSourcesOf`): a few reads by key, never every
-   * record, and never a day, a person or a count.
+   * by `producer:id`, as a recall cites it, null where its week isn't
+   * known: only those standing now, so one that fell, or isn't the
+   * onboarding's, isn't in it (`oldSourcesOf` counts it old). For what a
+   * chat's model is handed (brain-search.ts `oldSourcesOf`): a few reads
+   * by key, never every record, and never a day, a person or a count.
    */
   heardOf(
     sources: readonly { producer: "claim" | "drawing"; id: string }[]
-  ): Map<string, string> {
-    const heard = new Map<string, string>();
+  ): Map<string, string | null> {
+    const heard = new Map<string, string | null>();
     const asked = (producer: "claim" | "drawing"): string[] => [
       ...new Set(
         sources.flatMap((source) =>
@@ -11245,9 +11263,7 @@ export class Onboarding extends CoreObject {
       rows: readonly { source: string; heard: string | null }[]
     ): void => {
       for (const { source, heard: week } of rows) {
-        if (week !== null) {
-          heard.set(`${producer}:${source}`, week);
-        }
+        heard.set(`${producer}:${source}`, week);
       }
     };
     const claims = asked("claim");

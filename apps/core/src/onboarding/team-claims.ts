@@ -37,11 +37,12 @@ import type { Took } from "./store.ts";
 //   claims (`backingOf`), which of the facts each cites say it, each
 //   claim shown beside its own cited facts alone, and keeps a claim only
 //   when a fact does; a claim rests on the people whose facts do (at most
-//   `checkedEnough`), and stands only while every one of them still
-//   counts (the store's `#claimStands`). A label the answer gives that the
-//   claim didn't cite counts for nothing. How old a claim is goes by when
-//   those people approved the facts checked to say it (`at`), the newest,
-//   which no model is shown;
+//   `checkedEnough`, those with the newest such fact first: `newestFirst`),
+//   and stands only while every one of them still counts (the store's
+//   `#claimStands`). A label the answer gives that the claim didn't cite
+//   counts for nothing. How old a claim is goes by when the facts checked
+//   to say it were approved (`at`), the newest, which no model is shown,
+//   so always one of a person it rests on;
 // - last, one more call (`howItRunsOf`), holding only the claims' words and
 //   never a fact, asks whether each says only how the work runs: one
 //   holding a judgment, a feeling, praise or blame, a wish or anything
@@ -250,10 +251,32 @@ interface Candidate {
   facts: Labelled[];
 }
 
-/** The distinct people behind some facts. */
-const peopleBehind = (facts: readonly Labelled[]): string[] => [
-  ...new Set(facts.map(({ person }) => person)),
-];
+/** Two strings in code-unit order, never a locale's. */
+const order = (a: string, b: string): number => {
+  if (a === b) {
+    return 0;
+  }
+  return a < b ? -1 : 1;
+};
+
+/**
+ * The distinct people behind some facts, the one whose fact was approved
+ * newest first, then by id; one whose approval isn't known last. Never in
+ * the order the answer cited them: the people a claim rests on, at most
+ * `checkedEnough`, always hold the newest of what was checked to say it,
+ * so its age stands and falls with them.
+ */
+const newestFirst = (
+  facts: readonly { person: string; at: string | undefined }[]
+): string[] => {
+  const newest = new Map<string, string>();
+  for (const { person, at } of facts) {
+    newest.set(person, newestOf([newest.get(person), at]) ?? "");
+  }
+  return [...newest.keys()].toSorted(
+    (a, b) => order(newest.get(b) ?? "", newest.get(a) ?? "") || order(a, b)
+  );
+};
 
 /**
  * The model's claims held to the rules: a claim's facts are those it cites
@@ -702,11 +725,9 @@ const supported = async (
       const fact = factsByLabel.get(each);
       return fact === undefined ? [] : [fact];
     });
-    const people = peopleBehind(says).slice(0, checkedEnough);
-    // As old as the newest fact checked to say it of those it rests on.
-    const at = newestOf(
-      says.flatMap((fact) => (people.includes(fact.person) ? [fact.at] : []))
-    );
+    const people = newestFirst(says).slice(0, checkedEnough);
+    // As old as the newest fact checked to say it: one of a person it rests on.
+    const at = newestOf(says.map((fact) => fact.at));
     return people.length === 0 ? [] : [{ claim, label, people, at }];
   });
   const verdicts = await howItRunsOf(

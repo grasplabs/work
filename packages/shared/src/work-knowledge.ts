@@ -126,17 +126,23 @@ const dayMs = 86_400_000;
 /** How long after its week ends evidence counts as old. */
 const oldAfterMs = 180 * dayMs;
 
-/** When an ISO week (`2026-W42`) ends: its next Monday, UTC; undefined for anything else. */
+/**
+ * When an ISO week (`2026-W42`) ends: its next Monday, UTC; undefined for
+ * anything else, a week its year doesn't have (`2025-W53`) too.
+ */
 const weekEndOf = (week: string): number | undefined => {
   const parsed = /^(?<year>\d{4})-W(?<week>\d{2})$/u.exec(week)?.groups;
-  const number = Number(parsed?.week);
-  if (parsed === undefined || number < 1 || number > 53) {
+  if (parsed === undefined) {
     return undefined;
   }
   // 4 January is always in week 1: its week's Monday starts the year's weeks.
   const fourth = Date.UTC(Number(parsed.year), 0, 4);
   const firstMonday = fourth - ((new Date(fourth).getUTCDay() + 6) % 7) * dayMs;
-  return firstMonday + number * 7 * dayMs;
+  const end = firstMonday + Number(parsed.week) * 7 * dayMs;
+  // Only a week that is its own Monday's.
+  return isoWeekOf(new Date(end - 7 * dayMs).toISOString()) === week
+    ? end
+    : undefined;
 };
 
 /**

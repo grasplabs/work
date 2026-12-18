@@ -459,7 +459,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     });
   });
 
-  it("rests a claim six make on the five checked first, so one of them withdrawing takes it down and leaves nothing of them behind", async () => {
+  it("rests a claim six make on the five who said it newest, whatever order they are cited in, so one of them withdrawing takes it down and leaves nothing of them behind", async () => {
     // Eight tell their own work: Pim leaving leaves the team seven.
     const ids = await eightTeam();
     await mapped(ids);
@@ -486,7 +486,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     const before = {
       statements: await statementsFor(member.api, ids),
       pim: await backs(ids.pim),
-      // Checking stops at five: Rik isn't asked.
+      // Rik, cited last, said it newest: it rests on him.
       rik: await backs(ids.rik),
     };
     await interviewOf(await openLink(ids.pim)).withdraw();
@@ -500,7 +500,7 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
       before: {
         statements: [zendeskClaim.text],
         pim: ["statement"],
-        rik: [],
+        rik: ["statement"],
       },
       after: [],
       restsOn: [],

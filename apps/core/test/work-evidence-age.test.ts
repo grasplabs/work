@@ -32,6 +32,7 @@ import {
   agree,
   anonymous,
   claimsReply,
+  eightTeam,
   fact,
   intake,
   mapReply,
@@ -40,6 +41,7 @@ import {
   sevenTeam,
   sevenTold,
   zendeskClaim,
+  zendeskSaid,
 } from "./onboarding-team.ts";
 import type { Ids } from "./onboarding-team.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -65,8 +67,12 @@ import { signedInApi } from "./sign-in.ts";
 // - Withdrawn evidence still counting: the newest agreement stays after
 //   the person who made it withdrew.
 // - What isn't evidence of it making it new: a line only counted
-//   anonymously, a line the lead adds to their map, or a newer drawing
+//   anonymously, a line the lead adds to their map, a line of someone it
+//   rests on that the check finds backs none of it, or a newer drawing
 //   whose intake waits or failed.
+// - New evidence of a sixth person not counting, though only five are
+//   counted for a part or a claim, or counting only in one order of what
+//   the model cites.
 // - A claim of a team whose work isn't drawn never dated.
 // - A day, or a week, told to the model.
 // - Someone's newer agreement marking new what doesn't rest on them.
@@ -75,6 +81,17 @@ import { signedInApi } from "./sign-in.ts";
 //   handing over, and marking the chat, after all.
 
 const idp = mockIdp();
+
+/** A line of the tickets' people the check finds backs no part of it, nor any number. */
+const unrelated = "Waters the plants in the lobby on Mondays.";
+const backs = (_part: string, lines: readonly string[]) =>
+  !lines.includes(unrelated);
+
+/** Whether what was sent to a model names a day or a week. */
+const dated = (requests: readonly { body?: unknown }[]): boolean =>
+  /\d{4}-(?:\d{2}-\d{2}|W\d{2})/u.test(
+    JSON.stringify(requests.map(({ body }) => body))
+  );
 
 const dayMs = 86_400_000;
 
@@ -330,7 +347,7 @@ describe(
       };
       const drawn = async (people: readonly string[]) => {
         await drawAll(people);
-        await intake(ids);
+        return await intake(ids, [zendeskClaim], backs);
       };
       await drawn(tellers);
       const works = await store.teamWorks(ids.team);
@@ -461,19 +478,31 @@ describe(
         sameTickets: true,
       });
 
+      // Rik, the sixth it was drawn from, shares a line today that the
+      // check finds backs nothing of it: no model is told when.
+      const u = fact("r4", "step", unrelated);
+      await agree(ids.rik, [r1, r2, u], 2);
+      const { requests } = await drawn(tellers);
+      const unbacked = await seen();
+      expect({ unbacked, dated: dated(requests) }).toStrictEqual({
+        unbacked: stillOld(unbacked.drawnOn),
+        dated: false,
+      });
+
       // Rik tells it again, today: drawn anew from it at once, its intake
-      // waiting, then failing, then given again.
+      // waiting, then failing, then given again. Only five are counted
+      // for its step, Rik not among them; what he told counts all the same.
       await agree(
         ids.rik,
-        [r1, r2, fact("r3", "step", "Answers the oldest ticket first.")],
-        2
+        [r1, r2, u, fact("r3", "step", "Answers the oldest ticket first.")],
+        3
       );
       await drawAll(tellers);
       const waiting = await seen();
       await intake(ids, [{ ...zendeskClaim, fails: true }]);
       const failed = await seen();
       await answeringWith(
-        claimsReply([zendeskClaim]),
+        claimsReply([zendeskClaim], backs),
         // Past when its intake may be tried again.
         async () => await store.intakeNext(Date.now() + 30 * 60_000)
       );
@@ -509,7 +538,7 @@ describe(
           [ticketsFrom(people)],
           async () => await store.drawNext()
         );
-        await intake(ids);
+        await intake(ids, [zendeskClaim], backs);
         await handOverNow();
       };
       await drawn(tellers);
@@ -558,15 +587,19 @@ describe(
       await store.drawWorkAgain(tickets.id, { type: "system" });
       await drawn(tellers);
       const redrawn = await handed();
+      // Rik shares a line today that the check finds backs nothing of the
+      // tickets: drawn anew, it rests on what it did.
+      const r1 = fact("r1", "step", "Checks the queue at noon.");
+      const u = fact("r3", "step", unrelated);
+      await agree(ids.rik, [r1, u], 1);
+      await drawn(tellers);
+      const unbacked = await handed();
       // Rik tells the tickets again, today: the drawing rests on him, the
       // Zendesk claim doesn't.
       await agree(
         ids.rik,
-        [
-          fact("r1", "step", "Checks the queue at noon."),
-          fact("r2", "step", "Checks the queue again before leaving."),
-        ],
-        1
+        [r1, u, fact("r2", "step", "Checks the queue again before leaving.")],
+        2
       );
       await drawn(tellers);
       const toldAgain = await handed();
@@ -574,10 +607,18 @@ describe(
       await interviewOf(await openLink(ids.rik)).withdraw();
       await drawn(tellers.filter((person) => person !== ids.rik));
       const withdrawn = await handed();
-      expect({ fresh, old, redrawn, toldAgain, withdrawn }).toStrictEqual({
+      expect({
+        fresh,
+        old,
+        redrawn,
+        unbacked,
+        toldAgain,
+        withdrawn,
+      }).toStrictEqual({
         fresh: both(false, false),
         old: both(true, true),
         redrawn: both(true, true),
+        unbacked: both(true, true),
         toldAgain: both(true, false),
         withdrawn: both(true, true),
       });
@@ -585,7 +626,9 @@ describe(
 
     it("dates a team's claim by when the facts it rests on were approved, though none of its people's work is drawn", async () => {
       const store = onboardingStore(env);
-      const ids: Ids = await sevenTeam();
+      // Ada too: with Rik gone, seven who tell their own work still hold
+      // the team's claims.
+      const ids: Ids = await eightTeam();
       // Lea maps only her own rota: what the others tell is never drawn.
       await mapped(ids, {
         map: drawingReply({
@@ -603,6 +646,7 @@ describe(
         }),
       });
       await sevenTold(ids);
+      await agree(ids.ada, [fact("a1", "step", "Answers the chat.")]);
       await intake(ids);
       /** The weeks of the team's claims standing, and how many of its drawings do. */
       const claimed = async () => {
@@ -616,7 +660,9 @@ describe(
         );
         return {
           claims: own.length,
-          weeks: [...new Set(heard.values())],
+          weeks: [...new Set(heard.values())].flatMap((week) =>
+            week === null ? [] : [week]
+          ),
           drawings: drawings.filter(({ team }) => team === ids.team).length,
         };
       };
@@ -624,13 +670,57 @@ describe(
       const agreed = await agreedLongAgo();
       const old = await claimed();
       const longAgo = isoWeekOf(agreed.get(ids.max) ?? "");
+      // Rik says it too, today: a sixth, though a claim rests on five. The
+      // model cites his line last, after the five's.
+      await agree(
+        ids.rik,
+        [
+          fact("r1", "step", "Checks the queue at noon."),
+          fact("r2", "system", "Tickets arrive in Zendesk."),
+        ],
+        1
+      );
+      const lastCited = { ...zendeskClaim, cites: zendeskSaid.toReversed() };
+      await intake(ids, [lastCited]);
+      const sixth = await claimed();
+      const rikAgreed = await runInDurableObject(
+        store,
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ agreed_at: string }>(
+              "SELECT agreed_at FROM interview_states WHERE person = ?",
+              ids.rik
+            )
+            .one().agreed_at
+      );
+      // It rests on him then: once he withdraws, it falls at once. Made
+      // again once Ada says something new of something else, it is as old
+      // as the five's.
+      await interviewOf(await openLink(ids.rik)).withdraw();
+      const withdrawn = await claimed();
+      await agree(
+        ids.ada,
+        [
+          fact("a1", "step", "Answers the chat."),
+          fact("a2", "step", "Prints the invoices."),
+        ],
+        1
+      );
+      await intake(ids, [lastCited]);
+      const madeAgain = await claimed();
       expect({
         fresh: { ...fresh, weeks: fresh.weeks.map(weekBack) },
         old,
+        sixth,
+        withdrawn,
+        madeAgain,
       }).toStrictEqual({
         // The week it was told, moved back as the store's agreements were.
         fresh: { claims: 1, weeks: [longAgo], drawings: 0 },
         old: { claims: 1, weeks: [longAgo], drawings: 0 },
+        sixth: { claims: 1, weeks: [isoWeekOf(rikAgreed)], drawings: 0 },
+        withdrawn: { claims: 0, weeks: [], drawings: 0 },
+        madeAgain: { claims: 1, weeks: [longAgo], drawings: 0 },
       });
     });
 

@@ -113,6 +113,12 @@ export interface TeamIntake {
     local: string;
     one: string;
     drawn: DrawnWork;
+    /**
+     * When each person it was drawn from had last agreed as it was drawn
+     * (ISO 8601): what of theirs it holds, so what they approved since
+     * never dates it (`Support.at`). Never a model's.
+     */
+    agreed: Readonly<Record<string, string>>;
     state: WorkflowState;
     /** Who named it: the lead, when the team has one. */
     namedBy: string[];
@@ -159,8 +165,8 @@ export interface IntakeDrawing {
   local?: string;
   drawing: WorkflowVersionRecord;
   /**
-   * The ISO week of the newest approval, made before it was drawn, of the
-   * people it was drawn from (`heardOf`); none where not known.
+   * The ISO week of the newest approval of the lines checked to back what
+   * it shows (`Support.at`); none where not known.
    */
   heard?: string;
 }
@@ -183,30 +189,6 @@ export const newestOf = (
     }
   }
   return newest;
-};
-
-/**
- * How old what a drawing rests on is: the ISO week of the newest approval
- * of the people it was drawn from, of what they approved before it was
- * drawn, so an approval since, which it doesn't hold, never makes it new.
- * Never its lead's, whose facts are only its context, nor when it was
- * drawn; none where nobody's is known.
- */
-const heardOf = (
-  { drawn }: TeamIntake["works"][number],
-  tellers: TeamIntake["tellers"]
-): string | undefined => {
-  const from = new Set(drawn.from);
-  const at = newestOf(
-    tellers.flatMap(({ person, facts }) =>
-      from.has(person)
-        ? facts.flatMap((fact) =>
-            fact.at !== undefined && fact.at <= drawn.at ? [fact.at] : []
-          )
-        : []
-    )
-  );
-  return at === undefined ? undefined : isoWeekOf(at);
 };
 
 /**
@@ -636,14 +618,13 @@ export const intakeOf = async (
     if (drawing?.type !== "workflowVersion") {
       continue;
     }
-    const heard = heardOf(work, intake.tellers);
     drawings.push({
       record: id,
       workflow: workflowId,
       name,
       ...(local === undefined ? {} : { local }),
       drawing,
-      ...(heard === undefined ? {} : { heard }),
+      ...(support.at === undefined ? {} : { heard: isoWeekOf(support.at) }),
     });
     // A drawing rests on whom it was drawn from, and the lead whose facts
     // were its context.

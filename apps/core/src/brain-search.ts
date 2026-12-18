@@ -73,7 +73,11 @@ const citedAs = ({ producer, id }: SourceRef): string => `${producer}:${id}`;
  * memories', those whose evidence is old at `now` (ms), as cited
  * (`citedAs`): one read of the onboarding's store for them alone, and
  * none for a pack that holds none. Each was read already as the person
- * may read it; only whether it is old comes back.
+ * may read it; only whether it is old comes back. One that no longer
+ * stands there (falling, or taken out since the Brain found it) counts as
+ * old: what nothing standing dates is never handed over as if it were
+ * new. One standing with no week known is not, as its Knowledge tab says
+ * nothing of it.
  */
 export const oldSourcesOf = async (
   env: Env,
@@ -96,9 +100,13 @@ export const oldSourcesOf = async (
   }
   const heard = await onboardingStore(env).heardOf([...told.values()]);
   return new Set(
-    [...heard].flatMap(([cited, week]) =>
-      freshnessOf([week], now) === "old" ? [cited] : []
-    )
+    [...told.keys()].filter((cited) => {
+      const week = heard.get(cited);
+      return (
+        week === undefined ||
+        (week !== null && freshnessOf([week], now) === "old")
+      );
+    })
   );
 };
 
