@@ -44,10 +44,12 @@ import { usePinnedChatIds } from "./pinned-chats.ts";
 // background or on another device, with nothing read again.
 
 const styles = stylex.create({
-  // Over the status's empty drawing, so it takes the room the Orb at work does.
+  // Over the status's empty drawing, so it takes the room the Orb at work does,
+  // while letting taps fall straight through to the row's client-side Link.
   waiting: {
     display: "inline-flex",
     marginInlineStart: `calc(-1 * ${size.iconSm})`,
+    pointerEvents: "none",
   },
 });
 

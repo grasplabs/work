@@ -79,11 +79,14 @@ const contextOf = (canvas: HTMLCanvasElement) => {
   };
 };
 
+let lastAnswer: ((entries: { isIntersecting: boolean }[]) => void) | undefined;
+
 /** Everything is in view. */
 class InView {
   readonly answer: (entries: { isIntersecting: boolean }[]) => void;
   constructor(answer: (entries: { isIntersecting: boolean }[]) => void) {
     this.answer = answer;
+    lastAnswer = answer;
   }
   observe() {
     this.answer([{ isIntersecting: true }]);
@@ -194,6 +197,19 @@ describe(SidebarOrb, () => {
     expect(atWork.every(({ orbs }) => orbs === 1)).toBeTruthy();
     expect(atWork.flatMap(({ rings }) => rings)).toStrictEqual([]);
     expect(shown).toStrictEqual({ orbs: 0, rings: [] });
+    expect(frames).toHaveLength(0);
+  });
+
+  it("ignores queued IntersectionObserver callbacks delivered after disposal", () => {
+    show("waiting");
+    const answer = lastAnswer;
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    frames = [];
+    answer?.([{ isIntersecting: true }]);
+
     expect(frames).toHaveLength(0);
   });
 });

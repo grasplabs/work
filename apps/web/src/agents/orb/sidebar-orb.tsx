@@ -287,9 +287,13 @@ const playback = (canvas: HTMLCanvasElement) => {
       return;
     }
 
+    let alive = true;
     let id = 0;
     let last: number | undefined = performance.now();
     const tick = (now: number) => {
+      if (!alive) {
+        return;
+      }
       const dt = Math.max(0, now - (last ?? now));
       last = now;
       // Only the time beyond the turn belongs to the next stroke.
@@ -298,11 +302,14 @@ const playback = (canvas: HTMLCanvasElement) => {
       }
       position = clamp(position + (active ? -dt : dt), 0, durations.open);
       draw();
-      if (position < durations.open || active) {
+      if (alive && (position < durations.open || active)) {
         id = requestAnimationFrame(tick);
       }
     };
     const update = () => {
+      if (!alive) {
+        return;
+      }
       cancelAnimationFrame(id);
       if (visible && !document.hidden) {
         id = requestAnimationFrame(tick);
@@ -316,12 +323,16 @@ const playback = (canvas: HTMLCanvasElement) => {
       typeof IntersectionObserver === "undefined"
         ? undefined
         : new IntersectionObserver(([entry]) => {
+            if (!alive) {
+              return;
+            }
             visible = entry?.isIntersecting ?? false;
             update();
           });
     view?.observe(canvas);
     document.addEventListener("visibilitychange", update);
     stopWatching = () => {
+      alive = false;
       cancelAnimationFrame(id);
       view?.disconnect();
       document.removeEventListener("visibilitychange", update);
