@@ -4,8 +4,8 @@ import openUrl from "./letter-open.webp";
 import tumbleUrl from "./letter-tumble.webp";
 import type { Pose } from "./stephen-moves.ts";
 
-// The two lossless Blender sheets are separate files. Only a moving welcome
-// requests them. A late or unavailable image never holds up a live control.
+// Only a moving welcome requests the two Blender sheets. During the take
+// the answer box stays hidden until the letter unfolds in its place.
 const decode = async (image: HTMLImageElement) => {
   try {
     await image.decode?.();
@@ -140,7 +140,13 @@ export const playLetter = (
   animations: Animation[]
 ) => {
   const pen = canvas.getContext("2d");
-  if (!pen || box.contains(document.activeElement)) {
+  if (
+    !pen ||
+    box.contains(document.activeElement) ||
+    Object.values(sheets).some(
+      (image) => !image.complete || image.naturalWidth === 0
+    )
+  ) {
     return null;
   }
   let slit: Point | undefined;
@@ -152,11 +158,7 @@ export const playLetter = (
     box.style.visibility = "";
   };
   const paint = (ms: number, pose: Pose, point: Point | undefined) => {
-    if (
-      !box.isConnected ||
-      sheets.open.naturalWidth === 0 ||
-      sheets.tumble.naturalWidth === 0
-    ) {
+    if (!box.isConnected) {
       finish();
       return false;
     }

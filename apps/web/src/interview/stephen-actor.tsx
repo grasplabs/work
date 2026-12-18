@@ -27,7 +27,7 @@ import { hisLevelNow } from "./stephen-voice.ts";
 export type StephenStep =
   /** The interview is being opened. */
   | "opening"
-  /** The language cards: he stands on one of them, or beside them. */
+  /** He stands above the language heading. */
   | "language"
   /** What the interview is, and their yes. */
   | "welcome"
@@ -62,7 +62,7 @@ export interface StageRect {
 export interface StephenTarget {
   element: HTMLElement;
   /**
-   * Which place it is ("card:nl", "welcome"). A new id is another place, to
+   * Which place it is ("home", "welcome"). A new id is another place, to
    * go to; the same id with another rect is the same place, moved under him
    * by a scroll, a resize or a swell of what he is on, to stay on at once.
    */
@@ -186,7 +186,7 @@ const perform = (time: number, frame: Frame, journey: Journey | null): Rig => {
   const lookY = mix(frame.lookY, pose.gazeY, pose.gaze);
   const waiting = step !== "talk" && step !== "thanks";
   const curious = waiting ? awake * (1 - excitement) : 0;
-  // When the pointer is quiet, glance from the sixth spot toward the cards.
+  // When the pointer is quiet, glance toward the language cards.
   const scan = time % 5.7;
   const glance =
     id === "home"
@@ -194,12 +194,8 @@ const perform = (time: number, frame: Frame, journey: Journey | null): Rig => {
         (1 - ease(2.25, 2.52, scan)) *
         (1 - Math.abs(lookX))
       : 0;
-  // Across the room from the words, he turns to whoever reads them; the pointer draws him off it.
-  const toWords = id === "welcome:room" ? awake * (1 - Math.abs(lookX)) : 0;
   const tilt = curious * (0.12 * Math.sin(time * 1.65) - 0.13 * lookX);
   const speaking = speak * beat;
-  const onCard = id.startsWith("card:");
-  const towardCard = onCard ? 1 - Math.abs(lookY) : 0;
   const rig = orbPose(time, {
     ...frame,
     lookX,
@@ -208,22 +204,11 @@ const perform = (time: number, frame: Frame, journey: Journey | null): Rig => {
     yaw:
       frame.yaw +
       pose.yaw +
-      awake *
-        (0.15 +
-          0.12 * lookX -
-          0.39 * glance -
-          0.4 * toWords +
-          lean * 0.018 -
-          0.13 * towardCard) -
+      awake * (0.15 + 0.12 * lookX - 0.39 * glance + lean * 0.018) -
       0.16 * listen,
     pitch:
       frame.pitch +
-      awake *
-        (0.17 -
-          0.18 * lookY -
-          0.22 * glance -
-          0.25 * think +
-          0.22 * towardCard) +
+      awake * (0.17 - 0.18 * lookY - 0.22 * glance - 0.25 * think) +
       0.15 * happy,
   });
   // Keep the underside on the surface as the shell changes shape, including asleep.

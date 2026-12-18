@@ -51,19 +51,11 @@ import {
 } from "./speech.ts";
 import type { Voicing } from "./speech.ts";
 
-// The guide before the first question: a quick walk round for whoever has
-// never talked to an AI, once, after they agreed and before Stephen asks
-// anything. Nothing to press: it plays by itself. Each real control in turn
-// lights up where it is, the rest of the window dimmed round it and an
-// even dotted outline on it (guide-light.ts),
-// while he says what it is for: the answer box, "type instead", the
-// language, the transcript and the pause. Nothing travels across the
-// window (the owner's ask, 2026-11-27). On the stage stands his orb, as in
-// the conversation, and his words come into the transcript. Each step
-// lasts as long as he takes to say it; then the conversation starts. Every control stays live meanwhile: a
-// language picked during it changes the guide's words, and he says the
-// step he is on again in it. Seen once on this device for this link, and
-// never once anything is said.
+// The guide plays once on this device for this link, before the first question.
+// Stephen introduces himself while the letter unfolds into the answer box.
+// Once the box is visible, the guide highlights each available control in
+// turn (guide-light.ts). Changing language repeats the current step in it.
+// At the end he waits for "I'm ready" before starting the conversation.
 
 /** What the guide shows, in order: the control each step is about. */
 // Talking, then the two levers in the voice box that go with it, typing instead and muting

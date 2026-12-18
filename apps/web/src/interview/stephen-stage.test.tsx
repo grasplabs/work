@@ -15,6 +15,7 @@ import {
 } from "vite-plus/test";
 
 import { LanguageStep } from "./language-step.tsx";
+import { playLetter } from "./letter.ts";
 import { StephenSpot } from "./stephen-spot.tsx";
 import { StephenStage } from "./stephen-stage.tsx";
 
@@ -26,7 +27,7 @@ import { StephenStage } from "./stephen-stage.tsx";
 //
 // - Another Stephen on every screen, so he starts over in the middle of a move.
 // - Left behind: as his place moves, or on one that isn't shown any more.
-// - Taken to a card by a finger that only scrolls past it, or not back from one.
+// - Leaving the answer hidden when a letter sheet cannot load.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -165,6 +166,29 @@ describe("Stephen on his stage", () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
+
+  it.each([
+    { sheet: "open", complete: true, width: 0 },
+    { sheet: "tumble", complete: true, width: 0 },
+    { sheet: "open", complete: false, width: 5760 },
+  ])(
+    "keeps the answer available when $sheet has width $width and complete=$complete",
+    ({ sheet, complete, width }) => {
+      const canvas = document.createElement("canvas");
+      Reflect.set(canvas, "getContext", () => ({}));
+      const box = document.createElement("div");
+      host.append(box);
+      const sheets = { open: new Image(), tumble: new Image() };
+      for (const [name, image] of Object.entries(sheets)) {
+        Object.defineProperties(image, {
+          naturalWidth: { value: name === sheet ? width : 5760 },
+          complete: { value: name === sheet ? complete : true },
+        });
+      }
+      expect(playLetter(canvas, box, sheets, [])).toBeNull();
+      expect(box.style.visibility).toBe("");
+    }
+  );
 
   it("is the same one on every screen, also on one without a place for him", async () => {
     places.set("Welcome", 40).set("Guide", 300);

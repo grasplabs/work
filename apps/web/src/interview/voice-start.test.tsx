@@ -475,6 +475,10 @@ describe("the voice as the interview starts", () => {
     expect(card?.querySelector("textarea")?.getAttribute("aria-label")).toBe(
       "Your answer"
     );
+    act(() => {
+      button("Switch back to voice")?.click();
+    });
+    expect(document.activeElement).toBe(button("Mute"));
   });
 
   it("asks for the guide's first words while they read the start, a sentence each, in the guide's voice", async () => {

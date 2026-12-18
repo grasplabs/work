@@ -22,9 +22,11 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { announce, nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
+import { ringInsetMarker } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
+import type { Ref } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
@@ -117,9 +119,11 @@ const fitAnswer = (field: HTMLTextAreaElement | null) => {
 
 const Spoken = ({
   doing,
+  muteRef,
   onType,
 }: {
   doing: LoopState["doing"];
+  muteRef: Ref<HTMLButtonElement>;
   onType: () => void;
 }) => {
   const { speechButton, voice } = useI18n().promptInput;
@@ -130,12 +134,6 @@ const Spoken = ({
   const mode = useRef<VoiceFieldMode>(active);
   const hill = useRef<VoiceField | null>(null);
   const turn = voice[active];
-  const escapeToType = (event: React.KeyboardEvent) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      onType();
-    }
-  };
   useEffect(() => {
     announce(turn);
   }, [turn]);
@@ -181,7 +179,7 @@ const Spoken = ({
     <>
       <canvas aria-hidden="true" ref={canvas} {...stylex.props(styles.wave)} />
       <Button
-        onKeyDown={escapeToType}
+        ref={muteRef}
         data-guide="mute"
         size="icon-lg"
         variant="ghost"
@@ -192,13 +190,7 @@ const Spoken = ({
       >
         <Icon icon={muted ? MicOffIcon : MicIcon} />
       </Button>
-      <Button
-        onKeyDown={escapeToType}
-        data-guide="type"
-        size="lg"
-        variant="ghost"
-        onClick={onType}
-      >
+      <Button data-guide="type" size="lg" variant="ghost" onClick={onType}>
         {voice.close}
       </Button>
     </>
@@ -246,6 +238,20 @@ export const Composer = ({
   const [inBox, setInBox] = useState(false);
   const typingOn = typing === line || (typing !== null && inBox);
   const spoken = talking && !typed && !typingOn && doing !== "idle";
+  const answer = useRef<HTMLTextAreaElement>(null);
+  const mute = useRef<HTMLButtonElement>(null);
+  const focusMute = useRef(false);
+  useLayoutEffect(() => {
+    if (!spoken) {
+      return fitAnswer(answer.current);
+    }
+    // Only an explicit switch should move focus into the voice controls.
+    if (focusMute.current) {
+      focusMute.current = false;
+      mute.current?.focus();
+    }
+    return nothing;
+  }, [spoken]);
   const words = useI18n().promptInput;
   const typeInstead = () => {
     setTyping(line);
@@ -253,14 +259,28 @@ export const Composer = ({
   };
   const send = () => {
     if (typed) {
+      answer.current?.focus();
       onSend(draft.trim());
       setDraft("");
     }
   };
   return (
     <form
-      {...stylex.props(styles.card, !spoken && styles.growing)}
+      {...stylex.props(styles.card, ringInsetMarker, !spoken && styles.growing)}
       aria-label={spoken ? words.voice.label : undefined}
+      onBlurCapture={(event) => {
+        // Moving to a button in the box must leave it mounted for the click.
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setInBox(false);
+          focusMute.current = false;
+        }
+      }}
+      onKeyDownCapture={(event) => {
+        if (spoken && event.key === "Escape") {
+          event.preventDefault();
+          typeInstead();
+        }
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         send();
@@ -280,18 +300,22 @@ export const Composer = ({
         </TopError>
       ) : null}
       {spoken ? (
-        <Spoken doing={doing} onType={typeInstead} />
+        <Spoken doing={doing} muteRef={mute} onType={typeInstead} />
       ) : (
         <>
           <Button
             size="icon-lg"
             variant="ghost"
             aria-label={t`Switch back to voice`}
+            onMouseDown={(event) => {
+              // Some browsers blur the field without focusing the button.
+              event.preventDefault();
+            }}
             onClick={() => {
-              if (talking) {
-                setTyping(null);
-                setInBox(false);
-              } else {
+              focusMute.current = true;
+              setTyping(null);
+              setInBox(false);
+              if (!talking) {
                 onTalk();
               }
             }}
@@ -299,7 +323,7 @@ export const Composer = ({
             <Icon icon={AudioWaveformIcon} />
           </Button>
           <textarea
-            ref={fitAnswer}
+            ref={answer}
             aria-label={t({
               message: "Your answer",
               context: "the person interviewed",
@@ -310,10 +334,8 @@ export const Composer = ({
             rows={1}
             value={draft}
             onFocus={() => {
+              focusMute.current = false;
               setInBox(true);
-            }}
-            onBlur={() => {
-              setInBox(false);
             }}
             onChange={(event) => {
               const text = event.currentTarget.value;
