@@ -991,6 +991,66 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ answer: "Twelve percent.", offer: true });
   });
 
+  it("leaves out a passage of the person's own holding one of two telling words, marking nothing, and hands over one holding both", async () => {
+    const city = word();
+    const hotel = `Booked the hotel in ${city} for ${word()}`;
+    const chat = await recallingChat(
+      says("Sunny."),
+      says("The one by the station.")
+    );
+    await added(hotel, owner(chat.personId));
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    const handed = async (question: string) => {
+      await chat.ask(question);
+      return {
+        hotel:
+          recallIn(chat.provider.requests.at(-1)?.body)?.includes(hotel) ??
+          false,
+        privateRead: await object.isPrivateRead(),
+        mustConfirm: await object.mustConfirmForOthers(),
+      };
+    };
+
+    const weak = await handed(`What's the weather in ${city}?`);
+    const strong = await handed(`Which hotel in ${city} did I book?`);
+
+    expect({ weak, strong }).toStrictEqual({
+      weak: { hotel: false, privateRead: false, mustConfirm: false },
+      strong: { hotel: true, privateRead: true, mustConfirm: true },
+    });
+  });
+
+  it("asks the analysis for a short follow-up that holds one telling word of an unrelated passage of the person's own, and finds what it points back to", async () => {
+    const client = word();
+    const lead = word();
+    const start = word();
+    const chat = await recallingChat(
+      says(`${lead} leads the ${client} renewal.`),
+      says(`It starts on ${start}.`)
+    );
+    await added(
+      `${lead} starts the ${client} renewal on ${start}`,
+      owner(chat.personId)
+    );
+    // Holds "week" alone of the follow-up's two telling words.
+    await added(`Parcel ${word()} arrives within a week`, owner(chat.personId));
+    await brainWorkedNow();
+    await chat.ask(`Who leads the ${client} renewal?`);
+    const before = {
+      requests: chat.provider.requests.length,
+      analyses: chat.provider.analyses.length,
+    };
+    chat.provider.analysisReplies.push(analysed(`${client} renewal start`));
+
+    await chat.ask("And next week?");
+
+    const recall = recallIn(chat.provider.requests[before.requests]?.body);
+    expect({
+      analyses: chat.provider.analyses.length - before.analyses,
+      renewal: recall?.includes(start),
+    }).toStrictEqual({ analyses: 1, renewal: true });
+  });
+
   it("recalls nothing for a greeting, thanks or an acknowledgement in any of its languages, so a write to an App runs at once, every passage holding its words embedded first: a record read through the person's mailbox and an upload of theirs", async () => {
     const builder = await signedInApi(idp, "builder");
     const { app, release } = await liveNotes(builder);
