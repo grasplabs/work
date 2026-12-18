@@ -1461,6 +1461,9 @@ const counted = (value: number | undefined): number =>
 /** How many people's links one query marks as taken. */
 const takenPage = 90;
 
+/** How many claims or drawings one query reads the age of (`heardOf`). */
+const heardPage = 90;
+
 /** How many interviews a snapshot read parses at once. */
 const adminFactsPage = 100;
 
@@ -11197,6 +11200,84 @@ export class Onboarding extends CoreObject {
   }
 
   /**
+   * The week each of `sources`, claims and drawings the onboarding gave the
+   * Brain, rests on (`#heardWeeks`), by `producer:id`, as a recall cites
+   * it: only those asked about and standing now, each by its own record,
+   * so one that fell, or isn't the onboarding's, has none. For what a
+   * chat's model is handed (brain-search.ts `oldSourcesOf`): a few reads
+   * by key, never every record, and never a day, a person or a count.
+   */
+  heardOf(
+    sources: readonly { producer: "claim" | "drawing"; id: string }[]
+  ): Map<string, string> {
+    const heard = new Map<string, string>();
+    const asked = (producer: "claim" | "drawing"): string[] => [
+      ...new Set(
+        sources.flatMap((source) =>
+          source.producer === producer ? [source.id] : []
+        )
+      ),
+    ];
+    const weeksOf = (
+      producer: "claim" | "drawing",
+      type: Rest["type"],
+      rows: readonly { source: string; record: string }[]
+    ): void => {
+      if (rows.length === 0) {
+        return;
+      }
+      const weeks = this.#heardWeeks(type, [
+        ...new Set(rows.map(({ record }) => record)),
+      ]);
+      for (const { source, record } of rows) {
+        const week = weeks.get(record);
+        if (week !== undefined) {
+          heard.set(`${producer}:${source}`, week);
+        }
+      }
+    };
+    const claims = asked("claim");
+    const drawings = asked("drawing");
+    // A few at a time: a query binds a hundred values at most.
+    for (let at = 0; at < claims.length; at += heardPage) {
+      weeksOf(
+        "claim",
+        "statement",
+        this.#db
+          .select({ source: brainClaims.source, record: brainClaims.record })
+          .from(brainClaims)
+          .where(
+            and(
+              inArray(brainClaims.source, claims.slice(at, at + heardPage)),
+              standingClaim
+            )
+          )
+          .all()
+      );
+    }
+    for (let at = 0; at < drawings.length; at += heardPage) {
+      weeksOf(
+        "drawing",
+        "workflowVersion",
+        this.#db
+          .select({
+            source: brainDrawings.source,
+            record: brainDrawings.record,
+          })
+          .from(brainDrawings)
+          .where(
+            and(
+              inArray(brainDrawings.source, drawings.slice(at, at + heardPage)),
+              standingDrawing
+            )
+          )
+          .all()
+      );
+    }
+    return heard;
+  }
+
+  /**
    * How old what each claim or drawing (`type`) rests on is, by its
    * record: the ISO week of the newest agreement of anyone `brain_sent`
    * notes it rests on who still counts for it (`gonePrefix` marks one who
@@ -11205,16 +11286,25 @@ export class Onboarding extends CoreObject {
    * interviews leaves it as old as it was; never an agreement made since,
    * which nothing drawn holds yet; never the team's first interview or
    * anyone it doesn't rest on. A week, never a day or whose, and none
-   * where nobody's is known. One read for every record of `type`: the one
-   * rule for a claim's and a drawing's age, wherever it is told.
+   * where nobody's is known. One read for every record of `type`, or only
+   * `records` (at most `heardPage`): the one rule for a claim's and a
+   * drawing's age, wherever it is told.
    */
-  #heardWeeks(type: Rest["type"]): Map<string, string> {
+  #heardWeeks(
+    type: Rest["type"],
+    records?: readonly string[]
+  ): Map<string, string> {
     const newest = new Map<string, string>();
     const rows = this.#db
       .select({ record: brainSent.record, drawnAt: interviewStates.drawnAt })
       .from(brainSent)
       .innerJoin(interviewStates, eq(interviewStates.person, brainSent.person))
-      .where(eq(brainSent.type, type))
+      .where(
+        and(
+          eq(brainSent.type, type),
+          records === undefined ? undefined : inArray(brainSent.record, records)
+        )
+      )
       .all();
     for (const { record, drawnAt } of rows) {
       // A generation is `agreedAt|revocations` (`drawn`).

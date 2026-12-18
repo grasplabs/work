@@ -27,6 +27,7 @@ import {
   asQuestion,
   forModel,
   handOver,
+  oldSourcesOf,
   ownReadsAs,
   readsOf,
   turnRecallMethod,
@@ -562,22 +563,27 @@ export const recallForTurn = async (
     // their profile too, from their own store, whatever the search found.
     const fromOwn = searched.fromOwn || profile.length > 0;
     const ofProfile = new Set(profile.map((memory) => memoryKeyOf(memory)));
-    // Within what is left of the recall's time: a log that doesn't answer
-    // in time fails the recall, so nothing is handed over and the turn
-    // goes on, told why. An event the log takes after that stands beside
-    // the `failed` written below.
-    const call = await withinTime(
-      async () =>
-        await handOver(env, scope, reads, {
-          pack,
-          fromOwn,
-          resting: searched.resting,
-          profile: ofProfile,
-        }),
+    // Within what is left of the recall's time: a log, or the read of what
+    // is old, that doesn't answer in time fails the recall, so nothing is
+    // handed over and the turn goes on, told why. An event the log takes
+    // after that stands beside the `failed` written below.
+    const { call, old } = await withinTime(
+      async () => {
+        const marked = await oldSourcesOf(env, pack, Date.now());
+        return {
+          old: marked,
+          call: await handOver(env, scope, reads, {
+            pack,
+            fromOwn,
+            resting: searched.resting,
+            profile: ofProfile,
+          }),
+        };
+      },
       leftOf(started, turnRecallDeadlineMs)
     );
     await recordToolCall(env, scope, call);
-    result = JSON.stringify(forModel(pack));
+    result = JSON.stringify(forModel(pack, old));
     status = "completed";
   } catch (error) {
     // However it ended, its outcome: through the outbox, which never fails.

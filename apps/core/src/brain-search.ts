@@ -9,6 +9,7 @@ import {
   str,
 } from "@earendil-works/pi-schema";
 import type { TurnRecallReads } from "@grasp-os/shared/audit";
+import { freshnessOf, oldEvidenceNote } from "@grasp-os/shared/work-knowledge";
 
 import {
   agentCallEntry,
@@ -26,7 +27,7 @@ import {
   recallOwnedAs,
   recallQuestionMaxLength,
 } from "./brain-next.ts";
-import type { PinnedMemory, RecalledPack } from "./brain-next.ts";
+import type { PinnedMemory, RecalledPack, SourceRef } from "./brain-next.ts";
 import {
   brainCompanyMemoryRead,
   brainCompanyVersionRead,
@@ -37,6 +38,7 @@ import {
   brainVersionRead,
   recalledMemoryPin,
 } from "./history-access.ts";
+import { onboardingStore } from "./onboarding/store-stub.ts";
 import { markPrivateRead } from "./private-reads.ts";
 
 // One search of the Brain for a chat (GRA-2203): the recall before a
@@ -47,6 +49,60 @@ import { markPrivateRead } from "./private-reads.ts";
 // what they found the same way (`handOver`), in the same shape
 // (`forModel`). Kept apart from turn-recall.ts so the tools reach it
 // without the chat's own modules.
+//
+// A team's claim or drawing, and a routine filed on a drawing, rests on
+// what its people told, maybe long ago, though it reads as how the team
+// works now. Each one the pack holds is marked `old` where its evidence is
+// (`oldSourcesOf`), by the one rule its Knowledge tab and `show_thinking`
+// go by (`freshnessOf`, the onboarding store's `#heardWeeks`), with what
+// to do about it said once, in that pack alone. Never how old, whose or
+// how many, and nothing for a pack that holds none of them.
+
+/** The producers whose sources rest on what a team told (`heardOf`). */
+type Told = SourceRef & { producer: "claim" | "drawing" };
+
+const isTold = (source: SourceRef): source is Told =>
+  source.producer === "claim" || source.producer === "drawing";
+
+/** A source as the model reads it cited: `producer:id`. */
+const citedAs = ({ producer, id }: SourceRef): string => `${producer}:${id}`;
+
+/**
+ * Of `pack`'s claims and drawings, its passages' sources and its
+ * memories', those whose evidence is old at `now` (ms), as cited
+ * (`citedAs`): one read of the onboarding's store for them alone, and
+ * none for a pack that holds none. Each was read already as the person
+ * may read it; only whether it is old comes back.
+ */
+export const oldSourcesOf = async (
+  env: Env,
+  pack: RecalledPack,
+  now: number
+): Promise<ReadonlySet<string>> => {
+  const told = new Map<string, Told>();
+  for (const source of [
+    ...pack.items.map((item) => item.source),
+    ...pack.memories.flatMap((memory) =>
+      memory.source === null ? [] : [memory.source.source]
+    ),
+  ]) {
+    if (isTold(source)) {
+      told.set(citedAs(source), source);
+    }
+  }
+  if (told.size === 0) {
+    return new Set();
+  }
+  const heard = await onboardingStore(env).heardOf([...told.values()]);
+  return new Set(
+    [...heard].flatMap(([cited, week]) =>
+      freshnessOf([week], now) === "old" ? [cited] : []
+    )
+  );
+};
+
+/** What a pack holding `old` evidence says of it, once. */
+const oldNote = `Each item marked old was ${oldEvidenceNote}.`;
 
 /** The method the audit log records the recall as, a call of the agent's. */
 export const turnRecallMethod = "brain.recall";
@@ -65,17 +121,22 @@ export const asQuestion = (text: string): string =>
  * holds, as it holds it: its budget was spent on exactly this. Data
  * alone, as a tool's result is: how to read it is said once, in the
  * system prompt (agent.ts `preamble`), not in every result, where the
- * person reads it in the chat's step and every search pays for it again.
+ * person reads it in the chat's step and every search pays for it again;
+ * but for what rests on old evidence (`old`, the sources `oldSourcesOf`
+ * gives), said only in a pack that holds some, as a flag on each and a
+ * note, like `confirmed`, outside the budget's count of the text.
  */
-export const forModel = (pack: RecalledPack) => ({
+export const forModel = (pack: RecalledPack, old: ReadonlySet<string>) => ({
   notFound: pack.notFound,
   truncated: pack.truncated,
+  ...(old.size === 0 ? {} : { oldNote }),
   evidence: pack.items.map(({ source, version, position, text, readAt }) => ({
-    source: `${source.producer}:${source.id}`,
+    source: citedAs(source),
     version,
     place: position,
     // When what an agent read through a connection was last read there.
     ...(readAt === undefined ? {} : { read: new Date(readAt).toISOString() }),
+    ...(old.has(citedAs(source)) ? { old: true } : {}),
     text,
   })),
   memories: pack.memories.map((memory) => ({
@@ -87,11 +148,11 @@ export const forModel = (pack: RecalledPack) => ({
       memory.context === null
         ? null
         : { place: memory.context.position, text: memory.context.text },
-    source:
-      memory.source === null
-        ? null
-        : `${memory.source.source.producer}:${memory.source.source.id}`,
+    source: memory.source === null ? null : citedAs(memory.source.source),
     version: memory.source?.version ?? null,
+    ...(memory.source !== null && old.has(citedAs(memory.source.source))
+      ? { old: true }
+      : {}),
     said: memory.said,
     confirmed: memory.confirmed,
     contested: memory.contested,
@@ -113,6 +174,7 @@ export const searchAnswer = obj(
   {
     notFound: arr(str()),
     truncated: bool(),
+    oldNote: opt(str({ description: "What to do with an item marked `old`." })),
     evidence: arr(
       obj({
         source: str({ description: "`producer:id`." }),
@@ -124,6 +186,7 @@ export const searchAnswer = obj(
               "When a connection's item was last read there (ISO 8601).",
           })
         ),
+        old: opt(bool({ description: "Rests on old evidence: `oldNote`." })),
         text: str(),
       })
     ),
@@ -136,6 +199,7 @@ export const searchAnswer = obj(
         passage: nullable(obj({ place: int(), text: str() })),
         source: nullable(str({ description: "`producer:id`." })),
         version: nullable(int()),
+        old: opt(bool({ description: "Rests on old evidence: `oldNote`." })),
         said: oneOf(["you", "person", "outside", "agent", "system"]),
         confirmed: bool(),
         contested: bool(),
@@ -280,6 +344,8 @@ export const searchBrainFor = async (
         ...reads,
       }
     );
+    // Before anything is handed over: a read that fails hands nothing.
+    const old = await oldSourcesOf(env, pack, Date.now());
     const call = await handOver(env, scope, reads, {
       pack,
       fromOwn,
@@ -287,7 +353,7 @@ export const searchBrainFor = async (
       profile: new Set(),
     });
     await recordToolCall(env, scope, call);
-    return forModel(pack);
+    return forModel(pack, old);
   } catch (error) {
     // However it ended, in the audit log as in the chat, as the recall
     // before a question records its own (`auditToolCall`).

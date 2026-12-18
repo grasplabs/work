@@ -136,6 +136,13 @@ const weekEndOf = (week: string): number | undefined => {
 };
 
 /**
+ * What the model is told of something resting on old evidence
+ * (`freshnessOf`), wherever it is told: never how old.
+ */
+export const oldEvidenceNote =
+  "told more than 180 days ago: confirm with the person it still holds before relying on it";
+
+/**
  * Whether evidence of ISO `weeks` (`2026-W42`, as `isoWeekOf` gives a
  * day's) is old at `now` (ms): the newest of them ended more than 180 days
  * ago, every day of it, so no day within a week ever shows. A week not

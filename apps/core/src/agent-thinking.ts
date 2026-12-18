@@ -11,7 +11,7 @@ import {
   thinkingShapes,
 } from "@grasp-os/shared/thinking";
 import type { ThinkingNoteKind, ThinkingStep } from "@grasp-os/shared/thinking";
-import { freshnessOf } from "@grasp-os/shared/work-knowledge";
+import { freshnessOf, oldEvidenceNote } from "@grasp-os/shared/work-knowledge";
 
 import { showThinkingName } from "./agent-messages.ts";
 import { resultLimits } from "./code-mode.ts";
@@ -109,7 +109,7 @@ export const toldOf = (
         // By the week its newest drawing rests on, never when it was drawn.
         const old =
           freshnessOf([workflow.drawings?.at(-1)?.heard], now) === "old";
-        return `- ${workflow.name}: ${hoursText(weekly)}${old ? " (told more than 180 days ago: confirm with the person it still holds before relying on it)" : ""}`;
+        return `- ${workflow.name}: ${hoursText(weekly)}${old ? ` (${oldEvidenceNote})` : ""}`;
       });
     lines.push(
       "Their hours today, from the brain's own numbers (say a workflow's hours are not known yet where they are not):",

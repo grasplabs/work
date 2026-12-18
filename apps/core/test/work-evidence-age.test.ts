@@ -5,9 +5,18 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { addSource } from "../src/brain-next.ts";
 import { intakeIds } from "../src/onboarding/brain-intake.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { personalChatsOf, says, transcript } from "./agent-chat.ts";
+import {
+  personalChatsOf,
+  readResult,
+  says,
+  toolResults,
+  toolStep,
+  transcript,
+} from "./agent-chat.ts";
+import { handOverNow } from "./brain-next-interviews-harness.ts";
 import { mockIdp } from "./idp.ts";
 import {
   answering,
@@ -31,7 +40,9 @@ import { signedInApi } from "./sign-in.ts";
 // work-knowledge.ts, the onboarding store's `#heardWeeks`), through the
 // onboarding as it draws the work and gives it to the Brain, its Knowledge
 // tab, and what a chat's model is told of its hours in a real turn
-// (`show_thinking`). The model provider is faked behind connect. Connect
+// (`show_thinking`), and of the team's claims, drawings and routines it is
+// handed from the Brain (brain-search.ts `oldSourcesOf`), by the recall
+// before a question and by its own search. The model provider is faked behind connect. Connect
 // checks a model call's grant against its own clock, which a faked `Date`
 // in the tests' isolate never reaches: so the interviews are made old
 // instead, every time the store keeps of their agreements moved back
@@ -44,6 +55,8 @@ import { signedInApi } from "./sign-in.ts";
 // - Withdrawn evidence still counting: the newest agreement stays after
 //   the person who made it withdrew.
 // - A day, or a week, told to the model.
+// - Someone's newer agreement marking new what doesn't rest on them.
+// - Anything but a team's claim, drawing or routine marked old.
 
 const idp = mockIdp();
 
@@ -155,6 +168,66 @@ const weighs = (work: string): Answer[] => [
   },
   says("Here is where the hours go."),
 ];
+
+/** The Brain's results as these tests read them (brain-search.ts `forModel`). */
+const packSchema = z.object({
+  oldNote: z.string().optional(),
+  evidence: z.array(
+    z.object({ source: z.string(), old: z.boolean().optional() })
+  ),
+  memories: z.array(
+    z.object({ source: z.string().nullable(), old: z.boolean().optional() })
+  ),
+});
+
+/** Whether each of `found` is marked old: `[]` where none was found. */
+const marksOf = (found: readonly { old?: boolean }[]): boolean[] => [
+  ...new Set(found.map(({ old }) => old === true)),
+];
+
+/**
+ * What a pack handed to the model (a tool result's `text`) marks old, by
+ * what each item rests on, and whether it names a week or one of `people`.
+ */
+const markedIn = (text: string | undefined, people: readonly string[]) => {
+  const pack = packSchema.parse(readResult(text).returned);
+  const from = (producer: string) =>
+    pack.evidence.filter(({ source }) => source.startsWith(`${producer}:`));
+  return {
+    claim: marksOf(from("claim")),
+    drawing: marksOf(from("drawing")),
+    routine: marksOf(
+      pack.memories.filter(
+        ({ source }) => source?.startsWith("drawing:") === true
+      )
+    ),
+    upload: marksOf(from("upload")),
+    note: pack.oldNote ?? null,
+    told:
+      /\d{4}-W\d{2}/u.test(text ?? "") ||
+      people.some((person) => (text ?? "").includes(person)),
+  };
+};
+
+/**
+ * What the recall and the search both hand over when the claim and the
+ * drawing (with its routine) are old or not: the document never, and
+ * neither a week nor anyone.
+ */
+const both = (claim: boolean, drawing: boolean) => {
+  const marked: ReturnType<typeof markedIn> = {
+    claim: [claim],
+    drawing: [drawing],
+    routine: [drawing],
+    upload: [false],
+    note:
+      claim || drawing
+        ? "Each item marked old was told more than 180 days ago: confirm with the person it still holds before relying on it."
+        : null,
+    told: false,
+  };
+  return { recall: marked, search: marked };
+};
 
 describe(
   "how old what a piece of work rests on is",
@@ -298,6 +371,91 @@ describe(
           hours: warned,
           dated: false,
         },
+      });
+    });
+
+    it("marks the team's claims, drawings and routines a chat's model is handed old by the same rule, in the recall before a question and its own search, and nothing else", async () => {
+      const store = onboardingStore(env);
+      const ids: Ids = await sevenTeam();
+      await mapped(ids);
+      await sevenTold(ids);
+      const tellers = [ids.max, ids.mia, ids.mo, ids.noor, ids.pim, ids.rik];
+      const drawn = async (people: readonly string[]) => {
+        await answering(
+          [ticketsFrom(people)],
+          async () => await store.drawNext()
+        );
+        await intake(ids);
+        await handOverNow();
+      };
+      await drawn(tellers);
+      const works = await store.teamWorks(ids.team);
+      const tickets = works.find(
+        ({ drawn: drawing }) => drawing?.from.includes(ids.max) === true
+      );
+      if (tickets === undefined) {
+        throw new Error("The tickets weren't drawn");
+      }
+      // Not the team's: a document, however old, is never marked.
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: "Zendesk export: every new ticket from Zendesk, each night.",
+        readers: { kind: "everyone" },
+      });
+      const member = await signedInApi(idp, "user");
+      const question = "How are new tickets handled in Zendesk?";
+      const people = [...tellers, ids.lea, ids.sam];
+
+      /** What the recall before `question` and the model's own search of it are handed, marked. */
+      const handed = async () => {
+        const chats = await personalChatsOf(
+          member.userId,
+          toolStep("searchBrain", { question }),
+          says("They come in through Zendesk.")
+        );
+        const { chat, ask } = await chats.newChat();
+        await ask(question);
+        const [recall] = await toolResults(chats.stub, chat.id, {
+          recalls: true,
+        });
+        const calls = await toolResults(chats.stub, chat.id);
+        const search = calls.find(({ tool }) => tool === "searchBrain");
+        return {
+          recall: markedIn(recall?.text, people),
+          search: markedIn(search?.text, people),
+        };
+      };
+      const fresh = await handed();
+      // Its people told it long ago; nothing new said since.
+      await agreedLongAgo();
+      const old = await handed();
+      // Drawn again from the same interviews, today, as a new source.
+      await store.drawWorkAgain(tickets.id, { type: "system" });
+      await drawn(tellers);
+      const redrawn = await handed();
+      // Rik tells the tickets again, today: the drawing rests on him, the
+      // Zendesk claim doesn't.
+      await agree(
+        ids.rik,
+        [
+          fact("r1", "step", "Checks the queue at noon."),
+          fact("r2", "step", "Checks the queue again before leaving."),
+        ],
+        1
+      );
+      await drawn(tellers);
+      const toldAgain = await handed();
+      // Rik withdraws: the drawing is drawn without him.
+      await interviewOf(await openLink(ids.rik)).withdraw();
+      await drawn(tellers.filter((person) => person !== ids.rik));
+      const withdrawn = await handed();
+      expect({ fresh, old, redrawn, toldAgain, withdrawn }).toStrictEqual({
+        fresh: both(false, false),
+        old: both(true, true),
+        redrawn: both(true, true),
+        toldAgain: both(true, false),
+        withdrawn: both(true, true),
       });
     });
   }
