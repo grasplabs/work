@@ -115,6 +115,7 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
       forgotten = await admin.api.brain.forget({ source: ids.source });
     });
     const after = await member.api.brain.read();
+    const afterToAdmin = await admin.api.brain.read();
     const stored = await storedText();
     const gone = (id: string) =>
       before.statements.some((each) => each.id === id) &&
@@ -128,7 +129,12 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
         .filter(({ id }) => gone(id))
         .map(({ id }) => id)
         .toSorted(),
-      source: after.sources.find(({ id }) => id === ids.source),
+      // A member reads every removed interview as one
+      // (brain-conversations.ts); an admin each as it was.
+      source: after.sources.find(
+        ({ id }) => id === "src.conversations-removed.interview"
+      ),
+      sourceToAdmin: afterToAdmin.sources.find(({ id }) => id === ids.source),
       // What said it after stands on its own; the gap is no longer about it.
       followUp: after.statements.find(({ id }) => id === ids.followUp)
         ?.followsUp,
@@ -150,6 +156,13 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
       forgotten: preview,
       wentAsPreviewed: [ids.blocker],
       source: {
+        id: "src.conversations-removed.interview",
+        kind: "interview",
+        title: "",
+        date: "2026-10-19",
+        removedAt: new Date().toISOString().slice(0, 10),
+      },
+      sourceToAdmin: {
         id: ids.source,
         kind: "interview",
         title: "",

@@ -697,13 +697,14 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
           ai: "none",
         },
       ],
-      // A member reads no shared document: the record as it was added.
+      // A member reads no shared document: the record as it was added,
+      // naming the pool of its interview (brain-conversations.ts).
       member: [
         {
           id: record.id,
           name: record.name,
           teamIds: ["ops"],
-          sourceId: record.sourceId,
+          sourceId: "src.conversations.interview.none.none",
           ai: "none",
         },
       ],

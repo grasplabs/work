@@ -156,7 +156,9 @@ describe("a chat's brain", setUpTime, () => {
         id: "gap-open",
         question: "How many invoices come in a month?",
         owner: "Head of finance",
-        sourceId: "src-agent",
+        // Its source as the member reads it: the pool of its kind
+        // (brain-conversations.ts), never the conversation's own id.
+        sourceId: "src.conversations.interview.none.none",
         about: [],
       },
     ]);

@@ -65,6 +65,13 @@ const askedOf = async (person: Signed) => {
   );
 };
 
+/**
+ * The source a member reads a gap's interview by: the pool of its kind
+ * (brain-conversations.ts), never the conversation's own id. An admin
+ * reads its own.
+ */
+const pooled = "src.conversations.interview.none.none";
+
 /** A source, and a gap noticed in it, about a candidate. */
 const gapRecords = (tag: string) => {
   const ids = {
@@ -519,7 +526,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         id: ids.gap,
         question: "How many invoices come in a month?",
         owner: "Head of finance",
-        sourceId: ids.source,
+        sourceId: pooled,
         about: [ids.candidate],
         askedAt: today,
         closedAt: today,
@@ -551,7 +558,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         id: ids.gap,
         question: "How many invoices come in a month?",
         owner: "Head of finance",
-        sourceId: ids.source,
+        sourceId: pooled,
         about: [ids.candidate],
         askedAt: today,
         closedAt: today,
@@ -935,12 +942,12 @@ describe("the brain's gap answers", { timeout: 120_000 }, () => {
         .map(({ action, target }) => ({ action, target })),
     }).toStrictEqual({
       byMember: "role.forbidden",
-      redacted: gap,
+      redacted: { ...gap, sourceId: ids.source },
       gap: {
         id: ids.gap,
         question: "How many invoices come in a month?",
         owner: "Head of finance",
-        sourceId: ids.source,
+        sourceId: pooled,
         about: [ids.candidate],
         closedAt: new Date().toISOString().slice(0, 10),
       },

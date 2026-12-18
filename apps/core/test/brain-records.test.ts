@@ -128,6 +128,9 @@ describe("the brain's records", { timeout: 120_000 }, () => {
       teamIds: ["finance"],
     };
     const records = [...interviewed, accountants];
+    // A member reads the stakeholders' interviews of Finance as one source
+    // (brain-conversations.ts), never one of them by its id.
+    const pool = "src.conversations.interview.stakeholder.2.finance";
 
     let added: unknown;
     const events = await auditedDuring(async () => {
@@ -147,7 +150,9 @@ describe("the brain's records", { timeout: 120_000 }, () => {
           provenance,
           detail,
         })),
-      source: workspace.sources.find(({ id }) => id === ids.source),
+      source: workspace.sources.find(({ id }) => id === pool),
+      sourceToMember: workspace.sources.some(({ id }) => id === ids.source),
+      sourceToAdmin: asAdmin.sources.find(({ id }) => id === ids.source),
       byAnAccountant: asAdmin.sources.find(({ id }) => id === accountants.id)
         ?.who,
       headOfFinanceToAdmin: asAdmin.sources.find(({ id }) => id === ids.source)
@@ -157,8 +162,8 @@ describe("the brain's records", { timeout: 120_000 }, () => {
       staffList: workspace.sources.find(({ id }) => id === "src-roster"),
       tool: workspace.tools.find(({ id }) => id === ids.tool),
       candidate: workspace.candidates.find(({ id }) => id === ids.candidate),
-      statements: workspace.statements.filter(({ sourceId }) =>
-        [ids.source, "src-roster"].includes(sourceId)
+      statements: workspace.statements.filter(({ id }) =>
+        [ids.blocker, ids.followUp, ids.wish].includes(id)
       ),
     }).toStrictEqual({
       added: { added: 7, unchanged: 0 },
@@ -179,9 +184,21 @@ describe("the brain's records", { timeout: 120_000 }, () => {
         date: new Date().toISOString().slice(0, 10),
         step: 2,
       },
+      // Its pool: the week of the first, never who, how or how many.
+      source: {
+        id: pool,
+        kind: "interview",
+        // A member reads no Finance team before the admin confirms it.
+        title: "Stakeholder interviews",
+        date: "2026-10-19",
+        step: 2,
+        interviewee: "stakeholder",
+        teamIds: ["finance"],
+      },
+      sourceToMember: false,
       // The one head of finance's role would point at them: it stays out,
       // for every reader.
-      source: {
+      sourceToAdmin: {
         id: ids.source,
         kind: "interview",
         title: "Finance interview",
@@ -197,7 +214,7 @@ describe("the brain's records", { timeout: 120_000 }, () => {
         id: ids.tool,
         name: "Exact Online",
         teamIds: ["finance"],
-        sourceId: ids.source,
+        sourceId: pool,
         ai: "none",
       },
       candidate: { id: ids.candidate, name: "Invoice entry" },
@@ -207,7 +224,7 @@ describe("the brain's records", { timeout: 120_000 }, () => {
           id: ids.blocker,
           kind: "blocker",
           text: "Invoices are typed over by hand.",
-          sourceId: ids.source,
+          sourceId: pool,
           teamIds: ["finance"],
           toolIds: [ids.tool],
           candidateId: ids.candidate,
@@ -217,7 +234,7 @@ describe("the brain's records", { timeout: 120_000 }, () => {
           id: ids.followUp,
           kind: "blocker",
           text: "Typing invoices over still takes a day a week.",
-          sourceId: ids.source,
+          sourceId: pool,
           teamIds: ["finance"],
           toolIds: [ids.tool],
           candidateId: ids.candidate,
