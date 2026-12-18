@@ -37,8 +37,10 @@ import { inJurisdiction } from "../src/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import { textOf } from "./brain-next-surfaces.ts";
+import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
+import { answeringProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { callAuth, routed, signedInApi } from "./sign-in.ts";
@@ -55,8 +57,10 @@ import { callAuth, routed, signedInApi } from "./sign-in.ts";
 // shared, removes it, its history kept and read by no one (GRA-1877), so a
 // failed erasure leaves it to delete again
 // and an add after the erasure is refused; the audit log names IDs, never
-// the file's name or words. Checks read what the person reads (a version,
-// a search), which hold whichever store keeps what only they may read.
+// the file's name or words; no model reads an upload's words, only the
+// local extractor and the Brain's own index. Checks read what the person
+// reads (a version, a search), which hold whichever store keeps what only
+// they may read.
 
 const idp = mockIdp();
 
@@ -994,6 +998,76 @@ describe("uploading a file straight into the Brain", () => {
         },
         deleted: { readers: "team" },
         leaked: [],
+      });
+    }
+  );
+
+  it(
+    "sends no upload's words to a model, its new versions' and its uploader's own included, once the Brain's work that does ask one is done, and keeps each found",
+    slow,
+    async () => {
+      const [uploader, mate] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const teamId = await teamOf(uploader, mate);
+      const [first, amended, own, drawn] = [word(), word(), word(), word()];
+      // Answers every call: what reaches it is what a model would read.
+      const provider = await answeringProvider(() => ({
+        text: JSON.stringify({ entities: [], memories: [] }),
+        inputTokens: 1,
+        outputTokens: 1,
+      }));
+      const { source } = await uploader.api.brainSources.upload(
+        fileOf(`Contract ${first}`),
+        teamReaders(teamId),
+        crypto.randomUUID()
+      );
+      await uploader.api.brainSources.uploadVersion(
+        source.id,
+        fileOf(`Contract as amended ${amended}`),
+        crypto.randomUUID()
+      );
+      const mine = await uploader.api.brainSources.upload(
+        fileOf(`Notes ${own}`),
+        me,
+        crypto.randomUUID()
+      );
+      // A run's output for the same team, which the Brain draws from: the
+      // same work reaches the model.
+      await addSource(env, {
+        source: { producer: "run", id: crypto.randomUUID() },
+        change: crypto.randomUUID(),
+        text: `Run output ${drawn}`,
+        readers: { kind: "team", teamId },
+        said: { by: { kind: "system" }, at: new Date(), priority: "asked" },
+      });
+      await workBrain(env, new Date(), noProducers);
+      const ownStore = inJurisdiction(env, env.BRAIN_STORE).getByName(
+        `person:${uploader.userId}`
+      );
+      for (let runs = 0; runs < 10; runs += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- its alarm until it has no more work
+        if (!(await ownAlarmRun(ownStore))) {
+          break;
+        }
+      }
+      const sent = provider.requests.map(
+        ({ body }) => JSON.stringify(body) ?? ""
+      );
+
+      expect({
+        drawn: sent.some((body) => body.includes(drawn)),
+        uploaded: [first, amended, own].filter((each) =>
+          sent.some((body) => body.includes(each))
+        ),
+        mateFinds: await found(mate, amended),
+        uploaderFinds: await found(uploader, own),
+      }).toStrictEqual({
+        drawn: true,
+        uploaded: [],
+        mateFinds: [source.id],
+        uploaderFinds: [mine.source.id],
       });
     }
   );
