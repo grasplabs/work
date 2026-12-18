@@ -208,7 +208,9 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   await decisionIn(asDecider, name);
   // Opened beside the list, to be answered there: what it asks.
   await expect(
-    asDecider.getByRole("region", { name: "Approve invoice INV-42" })
+    asDecider
+      .getByRole("article", { name: new RegExp(name, "u") })
+      .getByRole("heading", { name: "Approve invoice INV-42" })
   ).toBeVisible(pageRead);
   // Its page is the decision's link: opened by anyone else, it only says
   // it isn't theirs. The approver answers it there.
@@ -312,8 +314,11 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
     new RegExp(`^Let ${planned} start when its webhook is called\\?`, "u")
   );
   await grant.getByRole("button", { name: "Allow" }).click();
-  // Settled, its card stays where it was for the visit, saying so.
-  await expect(grant).toHaveAccessibleName(/ Approved · /u, pageRead);
+  // Settled, its card leaves a line where it was, saying so.
+  await expect(grant.getByRole("heading")).toHaveText(
+    /^Approved · /u,
+    pageRead
+  );
   await expect(grant.getByRole("button", { name: "Allow" })).toHaveCount(0);
   await page.goto(`/workflows/${workflow}?view=settings&section=triggers`);
   await expect(
@@ -342,6 +347,8 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   // Its run asks the approver, as the one started by hand did.
   await decisionIn(asDecider, name);
   await expect(
-    asDecider.getByRole("region", { name: "Approve invoice INV-43" })
+    asDecider
+      .getByRole("article", { name: new RegExp(name, "u") })
+      .getByRole("heading", { name: "Approve invoice INV-43" })
   ).toBeVisible(pageRead);
 });

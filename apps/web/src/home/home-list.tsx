@@ -34,12 +34,11 @@ import { HomeSourceBadge } from "./home-source-badge.tsx";
 // mark once it left this visit, with a line drawn through its title), what
 // to do, who it is from or when on a quiet line under it, and how much or
 // how pressing at its end. The drafts ready to send are one row. A row
-// leads to its card (`?item=`), which comes into view with a ring; the row
-// of the card looked at stands out. Past the first few, the rest fold
-// under Show all. Only that row is the
-// current one (`aria-current`): the address keeps the row last picked,
-// which the person may since have scrolled away from, so the router's own
-// sense of the current link is left out.
+// leads to its card (`?item=`), which is shown beside the list; its row
+// stands out, also once what it leads to was settled. Past the first few,
+// the rest fold under Show all. Only that row is the current one
+// (`aria-current`): the address keeps the row last picked, which may have
+// left since, so the router's own sense of the current link is left out.
 
 /** Rows the list shows before Show all. */
 export const SHOWN_ROWS = 6;
@@ -131,9 +130,11 @@ const RowMark = ({ item, outcome, bundle }: HomeRow) => {
   );
 };
 
-/** What stands at a row's end while it waits: how many drafts are left, or that a mail is urgent. */
+/** What stands at a row's end while it waits: how many drafts are left, that a mail is urgent, or that a meeting is near. */
 const RowEnd = ({ item, outcome, bundle }: HomeRow) => {
   const { t } = useLingui();
+  const now = useMinute();
+  const { subject } = item;
   if (bundle !== undefined) {
     const { left } = bundle;
     return left === 0 ? null : (
@@ -142,7 +143,15 @@ const RowEnd = ({ item, outcome, bundle }: HomeRow) => {
       </Badge>
     );
   }
-  return outcome === undefined && item.urgent && isMail(item) ? (
+  if (outcome !== undefined || subject.kind !== "brief") {
+    return null;
+  }
+  if (subject.entry.kind === "meeting") {
+    const { at, end } = subject.entry;
+    const { proximity } = formatMeetingTime(at, end, now);
+    return proximity === null ? null : <Badge size="sm">{proximity}</Badge>;
+  }
+  return item.urgent ? (
     <Badge size="sm" variant="warning">{t`Urgent`}</Badge>
   ) : null;
 };
@@ -162,9 +171,8 @@ const HomeListRow = ({
   selected: boolean;
   onPick: (id: string) => void;
 }) => {
-  const { item, outcome, stage, bundle } = row;
+  const { item, stage } = row;
   const under = useUnder(row);
-  const departed = outcome !== undefined || bundle?.mark !== undefined;
   const leaving = stage === "leaving";
   const link = useLinkProps({
     to: "/inbox",
@@ -202,16 +210,8 @@ const HomeListRow = ({
           leaving && listStyles.rowClipping
         )}
       >
-        <Item
-          active={selected && !departed}
-          asChild
-          showChevron={false}
-          size="sm"
-        >
-          <a
-            {...link}
-            aria-current={selected && !departed ? "page" : undefined}
-          >
+        <Item active={selected} asChild showChevron={false} size="sm">
+          <a {...link} aria-current={selected ? "page" : undefined}>
             <ItemMedia>
               <RowMark {...row} />
             </ItemMedia>

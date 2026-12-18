@@ -8,9 +8,9 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
-// The grounds and edges of Home's mail, the contrast tray: one soft tray
-// that holds white blocks, what came in, and in each the tinted block that
-// goes out in the person's name. Every block has the same hairline, soft by
+// The grounds and edges of every card on Home, the contrast tray: one soft
+// tray that holds white blocks, what came in, and in each the tinted block
+// that goes out in the person's name. Every block has the same hairline, soft by
 // day and by night; the one written in takes a firmer one while it is.
 
 /** A block's ground: white by day, a clear step over what holds it by night. */
@@ -106,6 +106,19 @@ export const layout = stylex.create({
   /** Where focus lands to go on from, not a control: no ring. */
   landing: { outline: "none" },
   stack: { display: "flex", flexDirection: "column", minWidth: 0 },
+  /** A part of a card, under the hairline that sets it apart from the one over it. */
+  section: {
+    display: "flex",
+    flexDirection: "column",
+    minWidth: 0,
+    paddingBlock: space["3"],
+  },
+  /** The hairline over a part that no tinted block stands over. */
+  ruled: {
+    borderBlockStartWidth: size.hairline,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: colors.border,
+  },
   grow: { flexGrow: 1, flexBasis: 0, minWidth: 0 },
   inline: { display: "block" },
   strong: { color: colors.foreground },
@@ -117,6 +130,16 @@ export const layout = stylex.create({
     paddingBlock: space["2"],
     paddingInline: space["2"],
   },
+  /** What is said under the actions, on one line where it fits: why core refused, or what an answer waits for. */
+  under: {
+    margin: 0,
+    paddingBlockEnd: space["3"],
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.mutedForeground,
+  },
+  refused: { color: colors.destructive },
   end: {
     display: "flex",
     alignItems: "center",

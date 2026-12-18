@@ -4,43 +4,38 @@ import type { HomeItemStateEntry } from "@grasp-os/shared/waiting";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode, Ref, RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { z } from "zod";
 
 import type { Session } from "../core.ts";
 import type { Directory } from "../directory.ts";
 import { useCore } from "../use-core.ts";
-import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { give } from "./give-core.ts";
 import { HomeActionBody } from "./home-action-body.tsx";
-import { HomeAnswers } from "./home-answers.tsx";
-import { CardHead } from "./home-card-head.tsx";
+import { CardSlot } from "./home-card-slot.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import { CardTools } from "./home-card-tools.tsx";
 import { HomeDecisionBody } from "./home-decision-body.tsx";
 import type { DepartStage } from "./home-departed.ts";
 import type { HomeItem } from "./home-items.ts";
 import { HomeMailBody } from "./home-mail-body.tsx";
-import { DraftRow, MailTray } from "./home-mail-card.tsx";
+import { CardTray, DraftRow } from "./home-mail-card.tsx";
 import type { Disclosure } from "./home-mail-card.tsx";
-import type { ReceiptProps } from "./home-mail-parts.tsx";
 import { isMail } from "./home-mail-stack.ts";
-import type { MailItem, MailReply } from "./home-mail-stack.ts";
+import type { MailReply } from "./home-mail-stack.ts";
 import { HomeMeetingBody } from "./home-meeting-body.tsx";
 import { HomeNoticeBody } from "./home-notice-body.tsx";
 import type { SentReply } from "./home-send-grace.ts";
 import { hasLiveFocus, useRestsIn } from "./use-rests-in.ts";
 
-// A card on Home: its head (home-card-head.tsx), its body by its kind,
-// and at its foot its answers and its own tools (ask in chat, remind me
-// later, mark done), with why core refused what was asked at the row's
-// end; pressed again, it tries again. Settled, its body folds away and its
-// head says in a word what was done, and when: a verdict acts outside
-// Grasp and is never undone here, so there is no Undo. Put off until later
-// or marked done, its head says so, with Undo, which puts it back; an Undo
-// core refused says why beside it. A mail is drawn its own way
-// (home-mail-card.tsx), by the same acts.
+// A card on Home, in the contrast tray (home-mail-card.tsx): its head, its
+// body by its kind, and at its foot its answers and its own tools (ask in
+// chat, remind me later, mark done), with why core refused what was asked
+// under them; pressed again, it tries again. Settled, it is the one line it
+// leaves: a verdict acts outside Grasp and is never undone here, so it has
+// no Undo. Put off until later or marked done it has, which puts it back; an
+// Undo core refused says why under it.
 
 /** What became of a settled card, in a word: approved, declined, answered or its reply sent. */
 export type SettledResult = "approved" | "declined" | "answered" | "sent";
@@ -150,13 +145,6 @@ export interface CardAct {
   reread: (said: string) => void;
 }
 
-/** The kinds whose body draws its own foot: the card's tools stand under it. */
-const ownFoot = new Set<HomeItem["subject"]["kind"]>([
-  "decision",
-  "openQuestion",
-  "bindingApproval",
-]);
-
 /**
  * Marks `item` done, for the person alone: only a notice of what waits,
  * never what waits on a decision.
@@ -212,7 +200,7 @@ const useCardInteraction = (
   return byPointer;
 };
 
-/** The card's body, chosen by its kind, with shared footer answers when needed. */
+/** The body of a card that is no mail, chosen by its kind. */
 const HomeCardBody = ({
   item,
   directory,
@@ -237,77 +225,8 @@ const HomeCardBody = ({
         prep={item.subject.meetingPrep}
       />
     ) : null}
-    {ownFoot.has(item.subject.kind) ? (
-      <HomeAnswers act={act} answers={[]} />
-    ) : null}
   </div>
 );
-
-/** A card's place in the stream, which closes up without a jump as it fades out. */
-const CardSlot = ({
-  itemId,
-  stage,
-  mail = false,
-  children,
-}: {
-  itemId: string;
-  stage: DepartStage | undefined;
-  mail?: boolean;
-  children: ReactNode;
-}) => {
-  const leaving = stage === "leaving";
-  return (
-    <li
-      aria-hidden={leaving ? true : undefined}
-      data-home-item={itemId}
-      data-home-mail={mail ? "" : undefined}
-      data-home-card-stage={stage ?? "open"}
-      inert={leaving}
-      {...stylex.props(
-        cardStyles.slot,
-        !leaving && arrival.rise,
-        leaving && cardStyles.slotLeaving
-      )}
-    >
-      <div
-        {...stylex.props(
-          cardStyles.slotInner,
-          leaving && cardStyles.slotClipping
-        )}
-      >
-        {children}
-      </div>
-    </li>
-  );
-};
-
-/** A mail, in a tray of its own or as a draft of the bundle: what waits of it, or the line it left. */
-const MailCard = ({
-  item,
-  stage,
-  disclosure,
-  receipt,
-  ref,
-  children,
-}: {
-  item: MailItem;
-  stage: DepartStage | undefined;
-  disclosure: Disclosure | undefined;
-  receipt: ReceiptProps | undefined;
-  ref: Ref<HTMLElement & HTMLLIElement>;
-  children: ReactNode;
-}) =>
-  disclosure === undefined ? (
-    <CardSlot itemId={item.id} mail stage={stage}>
-      <MailTray item={item} receipt={receipt} ref={ref}>
-        {children}
-      </MailTray>
-    </CardSlot>
-  ) : (
-    <DraftRow disclosure={disclosure} item={item} receipt={receipt} ref={ref}>
-      {children}
-    </DraftRow>
-  );
 
 /** Whether `outcome` can be undone: never a verdict, which acted already, nor a reply core has. */
 const isUndoable = (
@@ -320,20 +239,20 @@ const isUndoable = (
 
 /**
  * A card on Home. `outcome`: how it left what waits this visit, kept in
- * place until it fades out; `stage`: where it is in the two-beat leave;
- * `onOutcome` hears it, as the page reads what waits again.
+ * place until it fades out; `stage`: where it is in its leave; `onOutcome`
+ * hears it, as the page reads what waits again.
  */
 export const HomeCard = ({
   item,
   directory,
   outcome,
   stage,
-  flash,
   muteFull = false,
   reply,
   disclosure,
   regroupFocus,
   onOutcome,
+  onRefused,
   onSend,
   onTakeBack,
   onNext,
@@ -343,10 +262,8 @@ export const HomeCard = ({
   /** Who and what the read names, by ID. */
   directory: Directory;
   outcome: CardOutcome | undefined;
-  /** Departure stage: body stays open during `striking`, settles in `done`, collapses in `leaving`. */
+  /** Where it is in its leave: settled, or fading out. */
   stage?: DepartStage | undefined;
-  /** Its row was just picked: a ring for a moment. A mail has none: it is the one shown. */
-  flash: boolean;
   /** True when the person already keeps 20 "Don't show me" topics. */
   muteFull?: boolean;
   /** A mail's reply: what was prepared, and what the person did to it. */
@@ -362,32 +279,27 @@ export const HomeCard = ({
     said: string,
     mail?: MailAction
   ) => Promise<void>;
+  /** Core refused what was asked of it, for `reason`. */
+  onRefused: (item: HomeItem, reason: string) => void;
   /** Sends a mail's reply, once Undo no longer takes it back. */
   onSend?: (reply: SentReply, mail: MailAction) => void;
   /** Takes the reply back while that can still be done. */
   onTakeBack?: ((mail: MailAction) => void) | undefined;
-  /** On to the next item that waits, from what is left of a mail. */
+  /** On to the next item that waits, from what is left of this one. */
   onNext?: (() => void) | undefined;
   /** Pauses or resumes the 15 s hold timer while the done card is hovered or focused. */
   onHold?: (id: string, held: boolean) => void;
 }) => {
   const { t } = useLingui();
   const core = useCore();
-  const titleId = useId();
-  const resultId = useId();
   const cardRef = useRef<HTMLElement & HTMLLIElement>(null);
-  const heading = useRef<HTMLSpanElement>(null);
   const pendingFocus = useRef<HTMLElement | null>(null);
   const { id: itemId, title } = item;
-  // Beat 1 (`striking`): the left row strikes first while the card holds briefly.
-  // Beat 2 (`done` / `leaving`): the card settles into its done form with Undo.
-  const shownOutcome = stage === "striking" ? undefined : outcome;
-  const open = shownOutcome === undefined;
+  const open = outcome === undefined;
   const { request, update } = useCardState(reply, open);
   const { busy, refused, closed = false } = request;
   const problem =
     open === (request.undoing === true) ? undefined : request.problem;
-  const effectiveBusy = busy || stage === "striking";
   const byPointer = useCardInteraction(
     cardRef,
     itemId,
@@ -422,11 +334,10 @@ export const HomeCard = ({
       }
       reply.onWork({ files: [] });
     }
-    const mail =
-      reply === undefined
-        ? undefined
-        : { ...focusNow(), focusFrom: pendingFocus.current };
-    await onOutcome(item, result, words, mail);
+    await onOutcome(item, result, words, {
+      ...focusNow(),
+      focusFrom: pendingFocus.current,
+    });
   };
   /** Gives `work` to core, then `after` with its answer; refused, says why, and gives the code back. */
   const attempt = async <T,>(
@@ -445,6 +356,7 @@ export const HomeCard = ({
         closed: given.closed,
         undoing,
       });
+      onRefused(item, given.reason);
       return given.code;
     }
     pendingFocus.current = from;
@@ -452,18 +364,6 @@ export const HomeCard = ({
     update({ busy: false });
     return undefined;
   };
-  // Mail focus follows the current stack, even if this instance unmounts.
-  useEffect(() => {
-    if (
-      reply !== undefined ||
-      pendingFocus.current === null ||
-      stage === "striking"
-    ) {
-      return;
-    }
-    pendingFocus.current = null;
-    heading.current?.focus();
-  }, [stage, reply]);
   /** Sets the card aside as core keeps it. */
   const setAside = async (state: HomeItemStateEntry, unneeded = false) => {
     let words = t`Put off until later: ${title}`;
@@ -492,7 +392,7 @@ export const HomeCard = ({
   };
   const tools = (
     <CardTools
-      busy={effectiveBusy}
+      busy={busy}
       item={item}
       onDone={
         doneAction === undefined
@@ -505,7 +405,7 @@ export const HomeCard = ({
     />
   );
   const act: CardAct = {
-    busy: effectiveBusy,
+    busy,
     closed,
     problem,
     refused,
@@ -520,7 +420,12 @@ export const HomeCard = ({
       }),
     settled: (said, result) => {
       const at = new Date().toISOString();
-      void onOutcome(item, { kind: "settled", result, said, at }, said);
+      void onOutcome(
+        item,
+        { kind: "settled", result, said, at },
+        said,
+        focusNow()
+      );
     },
     reread: (said) => {
       void onOutcome(item, undefined, said);
@@ -571,76 +476,60 @@ export const HomeCard = ({
       true
     );
   };
-  if (isMail(item) && reply !== undefined) {
+  const receipt =
+    outcome === undefined
+      ? undefined
+      : {
+          item,
+          outcome,
+          busy,
+          problem,
+          onUndo: isUndoable(outcome, onTakeBack !== undefined)
+            ? undo
+            : undefined,
+          onNext,
+        };
+  const body =
+    isMail(item) && reply !== undefined ? (
+      <HomeMailBody
+        act={act}
+        item={item}
+        onSend={(sent) => {
+          onSend?.(sent, focusNow());
+        }}
+        reply={reply}
+        settle={{
+          muteFull,
+          onMute: mute,
+          onSnooze: snooze,
+          onDone: () => {
+            dismiss(false);
+          },
+          onDismiss: () => {
+            dismiss(true);
+          },
+        }}
+      />
+    ) : (
+      <HomeCardBody act={act} directory={directory} item={item} />
+    );
+  if (isMail(item) && disclosure !== undefined) {
     return (
-      <MailCard
+      <DraftRow
         disclosure={disclosure}
         item={item}
-        receipt={
-          shownOutcome === undefined
-            ? undefined
-            : {
-                item,
-                outcome: shownOutcome,
-                busy,
-                problem,
-                onUndo: isUndoable(outcome, onTakeBack !== undefined)
-                  ? undo
-                  : undefined,
-                onNext,
-              }
-        }
+        receipt={receipt}
         ref={cardRef}
-        stage={stage}
       >
-        <HomeMailBody
-          act={act}
-          item={item}
-          onSend={(sent) => {
-            onSend?.(sent, focusNow());
-          }}
-          reply={reply}
-          settle={{
-            muteFull,
-            onMute: mute,
-            onSnooze: snooze,
-            onDone: () => {
-              dismiss(false);
-            },
-            onDismiss: () => {
-              dismiss(true);
-            },
-          }}
-        />
-      </MailCard>
+        {body}
+      </DraftRow>
     );
   }
   return (
     <CardSlot itemId={itemId} stage={stage}>
-      <div {...stylex.props(cardStyles.frame, flash && cardStyles.flash)}>
-        {/* Named by what to do while it waits; once it left, by that and what became of it. */}
-        <section
-          aria-labelledby={open ? titleId : `${titleId} ${resultId}`}
-          ref={cardRef}
-          {...stylex.props(cardStyles.stack)}
-        >
-          <CardHead
-            busy={busy}
-            heading={heading}
-            item={item}
-            onUndo={undo}
-            outcome={
-              shownOutcome?.kind === "sending" ? undefined : shownOutcome
-            }
-            problem={problem}
-            resultId={resultId}
-            titleId={titleId}
-          />
-          <CollapsibleSection open={open} style={cardStyles.under}>
-            <HomeCardBody act={act} directory={directory} item={item} />
-          </CollapsibleSection>
-        </section>
-      </div>
+      <CardTray item={item} receipt={receipt} ref={cardRef}>
+        {body}
+      </CardTray>
     </CardSlot>
   );
 };

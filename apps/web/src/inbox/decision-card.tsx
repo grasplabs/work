@@ -8,6 +8,7 @@ import {
   CardTitle,
 } from "@grasp-os/ui/components/card";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
+import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { ClockIcon, Icon } from "@grasp-os/ui/lib/icons";
@@ -17,6 +18,7 @@ import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import type { StyleXStyles } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -34,14 +36,15 @@ import { JsonFields } from "./json-fields.tsx";
 // A decision as the person who answers it sees it, in #2503's shape for
 // every approval: what is asked, where it comes from, what it is about,
 // until when, and the answers core offers, or how it ended. The same card
-// stands on its own page (routes/decisions.$decision.tsx) and in the
-// card on Home. It shows what core serves, never more: once core refuses
+// stands on its own page (routes/decisions.$decision.tsx), and without its
+// frame in the tray of Home's. It shows what core serves, never more: once core refuses
 // something because the decision changed (an ask withheld since it was
 // read, GRA-1988), it reads the decision again and shows it as it is now.
 
 const styles = stylex.create({
   card: { width: "100%", maxWidth: "36rem" },
   stack: { display: "flex", flexDirection: "column", gap: space["3"] },
+  gap: { gap: space["3"] },
   deadline: { display: "flex", alignItems: "center", gap: space["2"] },
   answers: {
     display: "flex",
@@ -97,6 +100,52 @@ const outcomeOf = (decision: DecisionView): string => {
     : i18n._(msg`Declined by ${name} on ${date}.`);
 };
 
+/** Where it comes from, what it is about and until when. */
+const WhatIsAsked = ({
+  decision: { workflowResource, input, status, expiresAt },
+}: {
+  decision: DecisionView;
+}) => {
+  const { t } = useLingui();
+  const date = formatDateTime(expiresAt);
+  return (
+    <>
+      <Text as="span" color="muted" size="sm">
+        {workflowResource.name}
+      </Text>
+      {input === undefined ? null : <JsonFields value={input} />}
+      {status === "open" ? (
+        <span {...stylex.props(styles.deadline)}>
+          <Icon icon={ClockIcon} />
+          <Text as="span" color="muted" size="sm">
+            {t`No answer by ${date}: it closes.`}
+          </Text>
+        </span>
+      ) : null}
+    </>
+  );
+};
+
+/**
+ * How it ended, or why part of it isn't shown: withheld, nobody approves
+ * what they can't read, so it takes a rejection alone, and while that can't
+ * be checked it takes no answer until a later read shows it.
+ */
+const Standing = ({ decision }: { decision: DecisionView }) => {
+  if (decision.status !== "open") {
+    return (
+      <output>
+        <Text as="span">{outcomeOf(decision)}</Text>
+      </output>
+    );
+  }
+  return decision.withheld === undefined ? null : (
+    <Text color="muted">
+      <WithheldAskNote withheld={decision.withheld} />
+    </Text>
+  );
+};
+
 /**
  * The decision, as the prototype's card: what is asked, where it comes
  * from, until when, and the answers core offers, or how it ended.
@@ -105,6 +154,8 @@ export const DecisionCard = ({
   decision,
   held = false,
   level = 2,
+  renderFoot,
+  style,
   onAnswered,
 }: {
   decision: DecisionView;
@@ -112,6 +163,13 @@ export const DecisionCard = ({
   level?: 2 | 3 | 4;
   /** Its answers wait a moment: it opened in place of one just answered. */
   held?: boolean;
+  /**
+   * In a card that has its own tray (Home's), whose foot these answers go
+   * in, their next step first; it draws no card of its own then.
+   */
+  renderFoot?: (answers: ReactNode) => ReactNode;
+  /** The room round what is asked, in such a card. */
+  style?: StyleXStyles;
   /** Called once an answer is recorded, with how it ended: Home lets the item go. */
   onAnswered?: (said: string) => void;
 }) => {
@@ -137,7 +195,6 @@ export const DecisionCard = ({
   const open = current.status === "open";
   const [commenting, setCommenting] = useState(false);
   const off = busy || held;
-  const date = formatDateTime(current.expiresAt);
   /**
    * Reads the decision again and shows it as core serves it now: after
    * core refused something of it (what is asked may have changed since the
@@ -224,6 +281,103 @@ export const DecisionCard = ({
       }
     }
   };
+  const tryAgain = (
+    <Button
+      disabled={off}
+      onClick={() => {
+        void run(readAgain);
+      }}
+      size="sm"
+      variant="ghost"
+    >
+      {t`Try again`}
+    </Button>
+  );
+  const addComment = commenting ? null : (
+    <Button
+      disabled={busy}
+      onClick={() => {
+        setCommenting(true);
+      }}
+      size="sm"
+      variant="ghost"
+    >
+      {t`Add a comment`}
+    </Button>
+  );
+  const decline = (
+    <Button
+      disabled={off}
+      onClick={() => {
+        void answer(false);
+      }}
+      size="sm"
+      variant="ghost"
+    >
+      {t({
+        message: "Decline",
+        context: "a workflow's decision",
+      })}
+    </Button>
+  );
+  // Nobody approves what they can't read: a withheld decision takes a
+  // rejection alone.
+  const approve =
+    current.withheld === "revoked" ? null : (
+      <Button
+        disabled={off}
+        onClick={() => {
+          void answer(true);
+        }}
+        size="sm"
+        variant={renderFoot === undefined ? "outline" : "default"}
+      >
+        {t({
+          message: "Approve",
+          context: "a workflow's decision",
+        })}
+      </Button>
+    );
+  const unchecked = current.withheld === "unchecked";
+  const what = (
+    <>
+      <WhatIsAsked decision={current} />
+      {open && !unchecked && commenting ? (
+        <Field name="decision-comment">
+          <FieldLabel>{t`Comment (optional)`}</FieldLabel>
+          <Textarea
+            disabled={busy}
+            maxLength={2000}
+            onValueChange={setComment}
+            value={comment}
+          />
+        </Field>
+      ) : null}
+      {/* Closed, why a confirmed answer wasn't taken meanwhile. */}
+      <Failure>{failure}</Failure>
+      <Standing decision={current} />
+    </>
+  );
+  const answers = unchecked ? (
+    tryAgain
+  ) : (
+    <>
+      {approve}
+      {decline}
+      {addComment}
+    </>
+  );
+  const title = (children: ReactNode) => (
+    // Where focus lands once an answer is confirmed.
+    <div
+      data-item-heading
+      ref={heading}
+      tabIndex={-1}
+      {...stylex.props(focusRingText)}
+    >
+      {children}
+    </div>
+  );
   return (
     <>
       <DecisionConfirmDialog
@@ -237,143 +391,48 @@ export const DecisionCard = ({
         }}
         pending={pending}
       />
-      <div {...stylex.props(styles.card)}>
-        <Card asChild>
-          <section>
-            <CardHeader>
-              {/* Where focus lands once an answer is confirmed. */}
-              <div
-                data-item-heading
-                ref={heading}
-                tabIndex={-1}
-                {...stylex.props(focusRingText)}
-              >
-                <CardTitle level={level}>{current.description}</CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div {...stylex.props(styles.stack)}>
-                <Text as="span" color="muted" size="sm">
-                  {current.workflowResource.name}
-                </Text>
-                {current.input === undefined ? null : (
-                  <JsonFields value={current.input} />
+      {renderFoot === undefined ? (
+        <div {...stylex.props(styles.card)}>
+          <Card asChild>
+            <section>
+              <CardHeader>
+                {title(
+                  <CardTitle level={level}>{current.description}</CardTitle>
                 )}
-                {open ? (
-                  <span {...stylex.props(styles.deadline)}>
-                    <Icon icon={ClockIcon} />
-                    <Text as="span" color="muted" size="sm">
-                      {t`No answer by ${date}: it closes.`}
-                    </Text>
-                  </span>
-                ) : null}
-                {open && current.withheld === "unchecked" ? (
-                  <>
-                    <Failure>{failure}</Failure>
-                    {/* Not shown for now: it takes no answer until a later
-                      read shows it. */}
-                    <Text color="muted">
-                      <WithheldAskNote withheld={current.withheld} />
-                    </Text>
-                    <Answers
-                      extra={
-                        <Button
-                          disabled={off}
-                          onClick={() => {
-                            void run(readAgain);
-                          }}
-                          size="sm"
-                          variant="ghost"
-                        >
-                          {t`Try again`}
-                        </Button>
-                      }
-                    />
-                  </>
-                ) : null}
-                {open && current.withheld !== "unchecked" ? (
-                  <>
-                    {commenting ? (
-                      <Field name="decision-comment">
-                        <FieldLabel>{t`Comment (optional)`}</FieldLabel>
-                        <Textarea
-                          disabled={busy}
-                          maxLength={2000}
-                          onValueChange={setComment}
-                          value={comment}
-                        />
-                      </Field>
-                    ) : null}
-                    <Failure>{failure}</Failure>
-                    {/* Nobody approves what they can't read: a withheld
-                      decision takes a rejection alone. */}
-                    {current.withheld === "revoked" ? (
-                      <Text color="muted">
-                        <WithheldAskNote withheld={current.withheld} />
-                      </Text>
-                    ) : null}
-                    <Answers
-                      extra={
-                        commenting ? null : (
-                          <Button
-                            disabled={busy}
-                            onClick={() => {
-                              setCommenting(true);
-                            }}
-                            size="sm"
-                            variant="ghost"
-                          >
-                            {t`Add a comment`}
-                          </Button>
-                        )
-                      }
-                    >
-                      <Button
-                        disabled={off}
-                        onClick={() => {
-                          void answer(false);
-                        }}
-                        size="sm"
-                        variant="ghost"
-                      >
-                        {t({
-                          message: "Decline",
-                          context: "a workflow's decision",
-                        })}
-                      </Button>
-                      {current.withheld === "revoked" ? null : (
-                        <Button
-                          disabled={off}
-                          onClick={() => {
-                            void answer(true);
-                          }}
-                          size="sm"
-                          variant="outline"
-                        >
-                          {t({
-                            message: "Approve",
-                            context: "a workflow's decision",
-                          })}
-                        </Button>
+              </CardHeader>
+              <CardContent>
+                <div {...stylex.props(styles.stack)}>
+                  {what}
+                  {open ? (
+                    <Answers extra={unchecked ? tryAgain : addComment}>
+                      {unchecked ? null : (
+                        <>
+                          {decline}
+                          {approve}
+                        </>
                       )}
                     </Answers>
-                  </>
-                ) : null}
-                {open ? null : (
-                  <>
-                    {/* Why a confirmed answer wasn't taken, when the decision
-                      closed meanwhile. */}
-                    <Failure>{failure}</Failure>
-                    <output>
-                      <Text as="span">{outcomeOf(current)}</Text>
-                    </output>
-                  </>
-                )}
-              </div>
-            </CardContent>
-          </section>
-        </Card>
-      </div>
+                  ) : null}
+                </div>
+              </CardContent>
+            </section>
+          </Card>
+        </div>
+      ) : (
+        <>
+          <div {...stylex.props(style, styles.gap)}>
+            {title(
+              <Heading level={level} size="2xs">
+                <Text as="span" color="default" size="sm">
+                  {current.description}
+                </Text>
+              </Heading>
+            )}
+            {what}
+          </div>
+          {renderFoot(open ? answers : null)}
+        </>
+      )}
     </>
   );
 };

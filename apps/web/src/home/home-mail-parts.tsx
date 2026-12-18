@@ -34,15 +34,17 @@ import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
 import { give } from "./give-core.ts";
 import type { CardOutcome } from "./home-card.tsx";
+import type { HomeItem } from "./home-items.ts";
+import { isMail } from "./home-mail-stack.ts";
 import type { MailItem } from "./home-mail-stack.ts";
 import { layout, prose } from "./home-mail-styles.ts";
 import { mailTime, markOf, receiptWords } from "./home-mail-words.ts";
 import type { MailMark } from "./home-mail-words.ts";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
 
-// What Home's mail is read from: who wrote and what about, a hairline, why
-// it is here with the mail's own words a press away, and the line it leaves
-// once it was settled. Everything read is in one size and one weight; only
+// What Home's cards are read from: who wrote a mail and what about, a
+// hairline, why a card is here with what it is about a press away, and the
+// line it leaves once it was settled. Everything read is in one size and one weight; only
 // its ink says what comes first. The same parts draw one mail in a tray of
 // its own and each draft of a bundle (home-mail-card.tsx).
 
@@ -66,17 +68,12 @@ const styles = stylex.create({
     minHeight: "4rem",
     paddingBlock: space["3"],
   },
-  first: { display: "flex", alignItems: "center", gap: space["3"] },
-  // Set apart from who wrote by a hairline, and from the reply by the same
-  // room as over it.
-  about: {
+  // Centred on the two lines before it, never on the first alone.
+  tail: {
     display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
-    paddingBlock: space["3"],
-    borderBlockStartWidth: size.hairline,
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
+    flexShrink: 0,
+    alignItems: "center",
+    gap: space["3"],
   },
   why: {
     display: "flex",
@@ -169,14 +166,14 @@ export const Chevron = ({ turned }: { turned: boolean }) => (
 
 /**
  * Who wrote, what about and when, beside the logo of the app it came in:
- * two lines, the name in ink and the subject under it.
+ * two lines, the name in ink and the subject under it, with the time after both.
  */
 export const MailLines = ({
   item,
   end,
 }: {
   item: MailItem;
-  /** What stands after the time, on the name's line. */
+  /** What stands after the time. */
   end?: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -186,29 +183,23 @@ export const MailLines = ({
     <>
       <HomeSourceBadge source={item.source} />
       <span {...stylex.props(layout.grow)}>
-        <span {...stylex.props(styles.first)}>
-          <Text
-            as="span"
-            color="muted"
-            size="sm"
-            style={[layout.grow, layout.inline]}
-            truncate
-          >
-            <span {...stylex.props(layout.strong)}>
-              {entry.from ?? item.source?.name}
-            </span>
-            {item.urgent ? (
-              <span {...stylex.props(visuallyHidden)}>{` · ${t`Urgent`}`}</span>
-            ) : null}
-          </Text>
-          <Text as="span" color="muted" size="xs">
-            {mailTime(entry.latestAt, now)}
-          </Text>
-          {end}
-        </span>
+        <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
+          <span {...stylex.props(layout.strong)}>
+            {entry.from ?? item.source?.name}
+          </span>
+          {item.urgent ? (
+            <span {...stylex.props(visuallyHidden)}>{` · ${t`Urgent`}`}</span>
+          ) : null}
+        </Text>
         <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
           {entry.subject ?? item.title}
         </Text>
+      </span>
+      <span {...stylex.props(styles.tail)}>
+        <Text as="span" color="muted" size="xs">
+          {mailTime(entry.latestAt, now)}
+        </Text>
+        {end}
       </span>
     </>
   );
@@ -306,9 +297,57 @@ const Original = ({ item, open }: { item: MailItem; open: boolean }) => {
 };
 
 /**
- * Why a mail is here, in one line, and the mail's own words a press away.
- * `children`: what else there is to know before answering.
+ * Why a card is here, in one line, and a press away what it is about, in
+ * full. `children`: what else there is to know before answering.
  */
+export const Reason = ({
+  why,
+  opener,
+  name,
+  open,
+  onToggle,
+  panel,
+  children,
+}: {
+  why: string;
+  /** The words that open the panel. */
+  opener: string;
+  /** Their name, where the words alone don't say what they open. */
+  name?: string;
+  open: boolean;
+  onToggle: () => void;
+  panel: ReactNode;
+  children?: ReactNode;
+}) => {
+  const id = useId();
+  return (
+    <div {...stylex.props(layout.section, layout.ruled, layout.edge)}>
+      <div {...stylex.props(styles.why)}>
+        <Text color="muted" size="sm">
+          {why}
+        </Text>
+        <button
+          aria-controls={open ? id : undefined}
+          aria-expanded={open}
+          aria-label={name}
+          onClick={onToggle}
+          type="button"
+          {...stylex.props(styles.original, focusRing)}
+        >
+          <span aria-hidden="true" {...stylex.props(tapTarget)} />
+          {opener}
+          <Chevron turned={open} />
+        </button>
+      </div>
+      <div {...stylex.props(styles.more)}>{children}</div>
+      <CollapsibleSection open={open}>
+        <div id={id}>{panel}</div>
+      </CollapsibleSection>
+    </div>
+  );
+};
+
+/** Why a mail is here, with the mail's own words a press away. */
 export const About = ({
   item,
   why,
@@ -318,47 +357,30 @@ export const About = ({
   why: string;
   children?: ReactNode;
 }) => {
+  const { t } = useLingui();
   const [reading, setReading] = useState(false);
-  const id = useId();
   const related = formatList(
     item.subject.entry.related.flatMap(
       ({ from, subject }) => subject ?? from ?? []
     )
   );
   return (
-    <div {...stylex.props(styles.about, layout.edge)}>
-      <div {...stylex.props(styles.why)}>
+    <Reason
+      onToggle={() => {
+        setReading(!reading);
+      }}
+      open={reading}
+      opener={t`Original email`}
+      panel={<Original item={item} open={reading} />}
+      why={why}
+    >
+      {related === "" ? null : (
         <Text color="muted" size="sm">
-          {why}
+          <Trans>Also covers {related}</Trans>
         </Text>
-        <button
-          aria-controls={reading ? id : undefined}
-          aria-expanded={reading}
-          onClick={() => {
-            setReading(!reading);
-          }}
-          type="button"
-          {...stylex.props(styles.original, focusRing)}
-        >
-          <span aria-hidden="true" {...stylex.props(tapTarget)} />
-          <Trans>Original email</Trans>
-          <Chevron turned={reading} />
-        </button>
-      </div>
-      <div {...stylex.props(styles.more)}>
-        {related === "" ? null : (
-          <Text color="muted" size="sm">
-            <Trans>Also covers {related}</Trans>
-          </Text>
-        )}
-        {children}
-      </div>
-      <CollapsibleSection open={reading}>
-        <div id={id}>
-          <Original item={item} open={reading} />
-        </div>
-      </CollapsibleSection>
-    </div>
+      )}
+      {children}
+    </Reason>
   );
 };
 
@@ -368,7 +390,7 @@ const markIcons = {
   neutral: CircleMinusIcon,
 };
 
-/** What became of one mail, or of several as one: a tick, a bell or a neutral mark. */
+/** What became of one card, or of several as one: a tick, a bell or a neutral mark. */
 export const OutcomeMark = ({ mark }: { mark: MailMark }) =>
   mark === "done" ? (
     <CompletionCheckmark />
@@ -378,9 +400,9 @@ export const OutcomeMark = ({ mark }: { mark: MailMark }) =>
     </span>
   );
 
-/** What a receipt says and offers of the mail it is left of. */
+/** What a receipt says and offers of the card it is left of. */
 export interface ReceiptProps {
-  item: MailItem;
+  item: HomeItem;
   outcome: CardOutcome;
   busy: boolean;
   /** Why core refused to undo it. */
@@ -405,7 +427,9 @@ export const Receipt = ({
   heading?: boolean;
 }) => {
   const { t } = useLingui();
-  const about = item.subject.entry.subject ?? item.title;
+  const about = isMail(item)
+    ? (item.subject.entry.subject ?? item.title)
+    : item.title;
   const line = (
     <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
       <span {...stylex.props(layout.strong)}>{receiptWords(outcome)}</span>

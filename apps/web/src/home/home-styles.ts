@@ -3,7 +3,7 @@ import * as stylex from "@stylexjs/stylex";
 
 // Home's room, the same whether the day is full, clear, or still loading
 // (home-page.tsx, home-pending.tsx), so Home never moves its first words;
-// Tune Home's button at its corner, beside the chat's.
+// Home's own buttons at its corner, beside the chat's.
 
 // The cards stand beside the list only when both have their room, else
 // below it. The list is at a width its rows fill, so the card gets the
@@ -22,19 +22,22 @@ export const homeStyles = stylex.create({
     minHeight: 0,
     position: "relative",
   },
-  // Tune Home's button at the page bar's height, where the frame lays the
+  // Home's own buttons at the page bar's height, where the frame lays the
   // chat's button (frame/app-frame.tsx), on its layer…
-  tune: {
+  corner: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["1"],
     position: "absolute",
     insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
     insetInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`,
     zIndex: 25,
   },
   // …and a button and a gap before it, while the card has it.
-  tuneBesideChat: {
+  cornerBesideChat: {
     insetInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2 + ${size.sidebarIconButton} + ${space["1"]})`,
   },
-  // Home scrolls on its own below the floating corner bar (Tune Home, chat
+  // Home scrolls on its own below the floating corner bar (Home's own, chat
   // and mobile menu buttons), with the shell's usual room below the last card,
   // so scrolled rows and cards never pass behind the corner controls.
   pane: {
@@ -96,7 +99,7 @@ export const homeStyles = stylex.create({
     display: "flex",
     flexDirection: "column",
     margin: 0,
-    minHeight: `calc(2 * ${font.textLgLine})`,
+    minHeight: font.textLgLine,
     textWrap: "balance",
   },
   // The cards' column: what couldn't be read, over the cards (or the shutter).
@@ -107,15 +110,7 @@ export const homeStyles = stylex.create({
     gap: space["4"],
     minWidth: 0,
   },
-  // Each card carries its own bottom gap inside its collapsible grid slot so
-  // leaving cards close up smoothly; the negative end margin keeps the bottom flush.
-  stream: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 0,
-    margin: 0,
-    marginBlockEnd: `calc(-1 * ${space["6"]})`,
-    padding: 0,
-    listStyleType: "none",
-  },
+  // The one card or bundle shown. Brought into view, it stands as far under
+  // the pane's edge as it does at rest beside the list.
+  stage: { minWidth: 0, scrollMarginBlockStart: space["5"] },
 });

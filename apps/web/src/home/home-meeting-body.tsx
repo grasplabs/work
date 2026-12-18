@@ -42,8 +42,10 @@ import type { ReactNode } from "react";
 import { cutOf } from "../chat/held-summary.ts";
 import { formatList, formatMeetingTime } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
+import { CardFoot } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
+import { layout } from "./home-mail-styles.ts";
 
 // The body of a meeting from the person's Home brief, today or tomorrow,
 // ported from EventDraft onto Damsko: structured icon-led rows (when +
@@ -585,44 +587,44 @@ export const HomeMeetingBody = ({
     now
   );
   return (
-    <div {...stylex.props(cardStyles.parts)}>
-      <MeetingDetails
-        entry={entry}
-        length={length}
-        proximity={proximity}
-        when={when}
-      />
-      {prep !== undefined &&
-      entry.at !== null &&
-      Date.parse(entry.at) > now.getTime() ? (
-        <div {...stylex.props(styles.context)}>
-          <Text as="span" color="muted" size="xs">{t`From the Brain`}</Text>
-          {prep.map((fact) => (
-            <p key={fact} {...stylex.props(styles.description)}>
-              {fact}
-            </p>
-          ))}
-        </div>
-      ) : null}
-      <div {...stylex.props(cardStyles.foot)}>
+    <>
+      <div
+        {...stylex.props(
+          layout.section,
+          layout.ruled,
+          layout.edge,
+          cardStyles.parts
+        )}
+      >
+        <MeetingDetails
+          entry={entry}
+          length={length}
+          proximity={proximity}
+          when={when}
+        />
+        {prep !== undefined &&
+        entry.at !== null &&
+        Date.parse(entry.at) > now.getTime() ? (
+          <div {...stylex.props(styles.context)}>
+            <Text as="span" color="muted" size="xs">{t`From the Brain`}</Text>
+            {prep.map((fact) => (
+              <p key={fact} {...stylex.props(styles.description)}>
+                {fact}
+              </p>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      <CardFoot act={act}>
         {canJoin && entry.joinUrl !== null ? (
-          <Button asChild>
+          <Button asChild size="sm">
             <a href={entry.joinUrl} rel="noopener noreferrer" target="_blank">
               <Icon icon={VideoIcon} />
               {t({ message: "Join", context: "joins a video meeting" })}
             </a>
           </Button>
         ) : null}
-        {act.tools}
-        {act.problem === undefined ? null : (
-          <p
-            role="alert"
-            {...stylex.props(cardStyles.note, cardStyles.problem)}
-          >
-            {act.problem}
-          </p>
-        )}
-      </div>
-    </div>
+      </CardFoot>
+    </>
   );
 };

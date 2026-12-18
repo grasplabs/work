@@ -100,7 +100,13 @@ const marks: Readonly<Record<Became, MailMark>> = {
 
 /** The mark of several that left, as one: theirs where they all share it, else done. */
 export const markOf = (outcomes: readonly CardOutcome[]): MailMark => {
-  const kinds = new Set(outcomes.map((outcome) => marks[became(outcome)]));
+  const kinds = new Set(
+    outcomes.map((outcome) =>
+      outcome.kind === "settled" && outcome.result === "declined"
+        ? "neutral"
+        : marks[became(outcome)]
+    )
+  );
   const [only = "done"] = kinds;
   return kinds.size === 1 ? only : "done";
 };
@@ -116,7 +122,24 @@ export const backWords = (until: string, now: Date = new Date()): string => {
   return t`Back on ${date}`;
 };
 
-/** What became of one mail, in a few words. */
+/** What a verdict, an answer or a reply did. */
+const settledWords = ({
+  result,
+  to,
+}: Extract<CardOutcome, { kind: "settled" }>): string => {
+  if (result === "approved") {
+    return t`Approved`;
+  }
+  if (result === "declined") {
+    return t`Declined`;
+  }
+  if (result === "answered") {
+    return t`Answered`;
+  }
+  return to === undefined ? t`Sent` : t`Sent to ${to}`;
+};
+
+/** What became of one card, in a few words. */
 export const receiptWords = (
   outcome: CardOutcome,
   now: Date = new Date()
@@ -127,8 +150,7 @@ export const receiptWords = (
       return t`Sending to ${to}`;
     }
     case "settled": {
-      const { to } = outcome;
-      return to === undefined ? t`Sent` : t`Sent to ${to}`;
+      return settledWords(outcome);
     }
     case "muted": {
       return t`Left out similar`;

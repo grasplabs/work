@@ -2,7 +2,10 @@ import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
 import {
@@ -14,11 +17,12 @@ import {
 import { useLingui } from "@lingui/react/macro";
 
 import { useAskInChat } from "../chat/global-chat.tsx";
-import { useMinute } from "../use-minute.ts";
+import { useNarrow } from "../use-narrow.ts";
 import type { HomeItem } from "./home-items.ts";
-import { snoozeChoices } from "./snooze-choices.ts";
+import { MoreMenu, SnoozeItems } from "./home-mail-actions.tsx";
 
-// A card's own tools, as icons after its answers: Ask in chat, which
+// A card's own tools, as quiet icons at its foot's end, as a mail's are, and
+// on a phone in one menu: Ask in chat, which
 // starts a question about the card in Grasp's chat for the person to
 // read and send (a title can hold words from outside Grasp, so nothing is
 // sent unread); over a draft of the person's it is offered above the box,
@@ -42,32 +46,53 @@ export const CardTools = ({
 }) => {
   const { t } = useLingui();
   const ask = useAskInChat();
-  const now = useMinute();
+  const narrow = useNarrow();
   const { title, subject } = item;
-  let dismissLabel = t`Mark done`;
-  if (subject.kind === "brief") {
-    dismissLabel = t`Hide meeting`;
+  const later = t`Remind me later`;
+  const inChat = t`Ask in chat`;
+  const done = subject.kind === "brief" ? t`Hide meeting` : t`Mark done`;
+  const onAsk =
+    ask === undefined
+      ? undefined
+      : () => {
+          // The title quoted whole: it may end in its own question mark.
+          ask(
+            t`What is this about, and what should I do next? “${title}”`,
+            title
+          );
+        };
+  if (narrow) {
+    return (
+      <MoreMenu busy={busy}>
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{later}</DropdownMenuLabel>
+          <SnoozeItems onSnooze={onSnooze} />
+        </DropdownMenuGroup>
+        {onAsk === undefined && onDone === undefined ? null : (
+          <DropdownMenuSeparator />
+        )}
+        {onAsk === undefined ? null : (
+          <DropdownMenuItem icon={MessageCircleIcon} onSelect={onAsk}>
+            {inChat}
+          </DropdownMenuItem>
+        )}
+        {onDone === undefined ? null : (
+          <DropdownMenuItem icon={CheckIcon} onSelect={onDone}>
+            {done}
+          </DropdownMenuItem>
+        )}
+      </MoreMenu>
+    );
   }
-  const words = {
-    inAnHour: t`In an hour`,
-    laterToday: t`This afternoon`,
-    tomorrowMorning: t`Tomorrow morning`,
-    nextWeek: t`Next week`,
-  };
   return (
     <>
-      {ask === undefined ? null : (
+      {onAsk === undefined ? null : (
         <Button
-          aria-label={t`Ask in chat`}
-          onClick={() => {
-            // The title quoted whole: it may end in its own question mark.
-            ask(
-              t`What is this about, and what should I do next? “${title}”`,
-              title
-            );
-          }}
-          size="icon"
-          variant="outline"
+          aria-label={inChat}
+          onClick={onAsk}
+          size="icon-sm"
+          tooltip={inChat}
+          variant="ghost"
         >
           <Icon icon={MessageCircleIcon} />
         </Button>
@@ -75,34 +100,27 @@ export const CardTools = ({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
-            aria-label={t`Remind me later`}
+            aria-label={later}
             disabled={busy}
-            size="icon"
-            variant="outline"
+            size="icon-sm"
+            tooltip={later}
+            variant="ghost"
           >
             <Icon icon={BellIcon} />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent>
-          {snoozeChoices(now).map(({ choice, until }) => (
-            <DropdownMenuItem
-              key={choice}
-              onSelect={() => {
-                onSnooze(until);
-              }}
-            >
-              {words[choice]}
-            </DropdownMenuItem>
-          ))}
+        <DropdownMenuContent align="end">
+          <SnoozeItems onSnooze={onSnooze} />
         </DropdownMenuContent>
       </DropdownMenu>
       {onDone === undefined ? null : (
         <Button
-          aria-label={dismissLabel}
+          aria-label={done}
           disabled={busy}
           onClick={onDone}
-          size="icon"
-          variant="outline"
+          size="icon-sm"
+          tooltip={done}
+          variant="ghost"
         >
           <Icon icon={CheckIcon} />
         </Button>

@@ -19,15 +19,17 @@ import {
   closeHome,
   counts,
   openHome,
+  pickRow,
   press,
   rareAction,
   said,
+  staged,
 } from "./home-harness.tsx";
 import { sendGraceMs } from "./home-send-grace.ts";
 
 // Home's mail, against core faked at its RPC session: one mail shown at a
-// time or several drafts in one tray, the most pressing first, the next the
-// moment one is sent, done or put off, and what the person wrote kept with
+// time or several drafts in one tray, the line each leaves once it is sent,
+// done or put off, with the way on to the next, and what the person wrote kept with
 // its mail; Send, which holds a reply for a moment in which Undo takes it
 // back, then sends exactly what the card shows, to the people it shows,
 // once, and waits, saying why, while it can't; and what is prepared when:
@@ -35,50 +37,13 @@ import { sendGraceMs } from "./home-send-grace.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-/** The mail cards on the page: still to deal with, and just dealt with. */
-const stack = () => {
-  const cards = [
-    ...document.querySelectorAll<HTMLElement>("[data-home-item^='brief:']"),
-  ];
-  return {
-    open: cards.filter((card) => card.dataset.homeCardStage === "open"),
-    left: cards.filter((card) => card.dataset.homeCardStage !== "open"),
-  };
-};
-
-/** The mail or the bundle shown. */
-const shown = (): HTMLElement => {
-  const bundle = document
-    .querySelector("[data-home-draft]")
-    ?.closest<HTMLElement>("[data-home-item]");
-  if (bundle?.dataset.homeCardStage === "open") {
-    return bundle;
-  }
-  const open = stack().open.filter(({ dataset }) => "homeMail" in dataset);
-  const [card] = open;
-  if (card === undefined || open.length > 1) {
-    throw new Error(`${open.length} open mail cards`);
-  }
-  return card;
-};
-
-const order = () =>
-  [...document.querySelectorAll<HTMLElement>("[data-home-item]")].map(
-    (node) => node.dataset.homeItem
-  );
 const rail = () =>
   [...document.querySelectorAll('[data-slot="home-row-title"]')].map((title) =>
     title.textContent.trim()
   );
-const pickRow = async (id: string) => {
-  await press(
-    document.querySelector<HTMLElement>(`[data-home-row="${id}"] a`) ??
-      undefined
-  );
-};
 /** A bundle's drafts, those that left as a line of it too. */
 const draftRows = () => [
-  ...shown().querySelectorAll<HTMLElement>("[data-home-draft]"),
+  ...staged().querySelectorAll<HTMLElement>("[data-home-draft]"),
 ];
 const toggle = (row: HTMLElement | undefined) =>
   row?.querySelector<HTMLButtonElement>("h3 button[aria-expanded]") ??
@@ -99,7 +64,7 @@ const isOff = (button: HTMLButtonElement | undefined) =>
 
 /** Why Send waits, as its description says it. */
 const whyHeld = (): string | undefined => {
-  const id = buttonIn(shown(), "Send")?.getAttribute("aria-describedby");
+  const id = buttonIn(staged(), "Send")?.getAttribute("aria-describedby");
   return id === null || id === undefined
     ? undefined
     : (document.querySelector(`[id="${id}"]`)?.textContent ?? undefined);
@@ -107,7 +72,7 @@ const whyHeld = (): string | undefined => {
 
 /** Writes `text` as the reply, in place. */
 const write = async (text: string) => {
-  const box = [...shown().querySelectorAll("textarea")].find(
+  const box = [...staged().querySelectorAll("textarea")].find(
     (each) => each.closest("[inert]") === null
   );
   if (box === undefined) {
@@ -272,8 +237,12 @@ const rewriteMail = briefReply("1", "Confirm delivery", {
   prepared: preparedReply({ reply: originalReply, decline: "No thanks." }),
 });
 const strip = () =>
-  shown().querySelector('[data-rewriting] [role="toolbar"]') ?? shown();
-const replyText = () => shown().querySelector("textarea")?.value;
+  staged().querySelector('[data-rewriting] [role="toolbar"]') ?? staged();
+/** The words still to fill in of the reply on the stage. */
+const marked = (): (string | null)[] =>
+  [...staged().querySelectorAll("mark")].map((mark) => mark.textContent);
+
+const replyText = () => staged().querySelector("textarea")?.value;
 const stripButtons = () =>
   [...strip().querySelectorAll("button")].map(
     (button) => button.getAttribute("aria-label") ?? button.textContent.trim()
@@ -343,7 +312,7 @@ describe("Home's mail", () => {
       async () => await Promise.resolve({ replacement: "verify" })
     );
     await openHome({ items: [rewriteMail], brief: canMake, rewriteDraft });
-    const box = shown().querySelector("textarea");
+    const box = staged().querySelector("textarea");
     await act(async () => {
       box?.focus();
       box?.setSelectionRange(9, 12);
@@ -354,7 +323,7 @@ describe("Home's mail", () => {
     expect([
       box?.selectionStart,
       box?.selectionEnd,
-      shown().querySelector("[data-rewriting] p span")?.textContent,
+      staged().querySelector("[data-rewriting] p span")?.textContent,
     ]).toStrictEqual([7, 14, "confirm"]);
 
     await press(buttonIn(strip(), "Rewrite"));
@@ -386,22 +355,20 @@ describe("Home's mail", () => {
       rewriteDraft: async () =>
         await Promise.resolve({ replacement: "Hello [name]" }),
     });
-    const box = shown().querySelector("textarea");
+    const box = staged().querySelector("textarea");
     act(() => {
       box?.focus();
       box?.setSelectionRange(0, 9);
       document.dispatchEvent(new Event("selectionchange"));
     });
     await press(buttonIn(strip(), "Warmer"));
-    const marks = () =>
-      [...shown().querySelectorAll("mark")].map((mark) => mark.textContent);
     expect(replyText()).toBe("Hello [name], please confirm [start date].");
-    expect(marks()).toStrictEqual(["[name]", "[start date]"]);
+    expect(marked()).toStrictEqual(["[name]", "[start date]"]);
     await press(buttonIn(strip(), "Close rewrite"));
-    expect(shown().querySelector("[data-rewriting] p span")?.textContent).toBe(
+    expect(staged().querySelector("[data-rewriting] p span")?.textContent).toBe(
       "Hello [name]"
     );
-    expect(marks()).toStrictEqual(["[name]", "[start date]"]);
+    expect(marked()).toStrictEqual(["[name]", "[start date]"]);
   });
 
   it.each(["refresh", "follow-up"])(
@@ -426,7 +393,7 @@ describe("Home's mail", () => {
         brief: canMake,
         rewriteDraft,
       });
-      const box = shown().querySelector("textarea");
+      const box = staged().querySelector("textarea");
       act(() => {
         box?.focus();
         box?.setSelectionRange(7, 14);
@@ -444,11 +411,11 @@ describe("Home's mail", () => {
               }),
             },
           ])
-        : press(buttonIn(shown(), "Move to Won")));
+        : press(buttonIn(staged(), "Move to Won")));
       expect(box?.readOnly).toBe(action === "follow-up");
       await release(followUp);
       expect({
-        same: shown().querySelector("textarea") === box,
+        same: staged().querySelector("textarea") === box,
         focused: document.activeElement === box,
         selection: [box?.selectionStart, box?.selectionEnd],
       }).toStrictEqual({ same: true, focused: true, selection: [7, 14] });
@@ -569,9 +536,9 @@ describe("Home's mail", () => {
     await press(buttonIn(strip(), "Rewrite"));
     await press(buttonIn(strip(), "Shorter"));
     await press(buttonIn(strip(), "Warmer"));
-    await press(buttonIn(shown(), "Decline"));
+    await press(buttonIn(staged(), "Decline"));
     expect(replyText()).toBe("No thanks.");
-    await press(buttonIn(shown(), "Reply"));
+    await press(buttonIn(staged(), "Reply"));
     expect(replyText()).toBe("Confirmed.");
     await press(buttonIn(strip(), "Undo rewrite"));
     expect(replyText()).toBe(originalReply);
@@ -724,7 +691,7 @@ describe("Home's mail", () => {
     const [first] = pair();
     const { asked, leave } = await openHome({ items: [first], brief: canMake });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    await press(buttonIn(shown(), "Send"));
+    await press(buttonIn(staged(), "Send"));
     const held = asked.replies.length;
     await leave();
     const left = asked.replies.map(({ itemId }) => itemId);
@@ -773,23 +740,23 @@ describe("Home's mail", () => {
       sendRefusals: ["home.slot_taken"],
     });
     await write("Friday, then.");
-    await press(buttonIn(shown(), "+ Cc"));
-    await type(shown(), "Cc", "sam@client.test");
-    await press(buttonIn(shown(), "Send"));
+    await press(buttonIn(staged(), "+ Cc"));
+    await type(staged(), "Cc", "sam@client.test");
+    await press(buttonIn(staged(), "Send"));
     await leave();
     await release(gate);
     const notice = document.querySelector('[data-slot="toast"]:not([inert])');
     const told = notice?.textContent.includes("no longer free");
     await press(buttonIn(notice ?? document, "Open it"));
     await vi.waitFor(() => {
-      expect(shown().dataset.homeItem).toBe(first.id);
+      expect(staged().dataset.homeItem).toBe(first.id);
     });
     const back = {
-      body: shown().querySelector("textarea")?.value,
-      cc: people(shown(), "Cc"),
-      why: shown().querySelector('[role="alert"]')?.textContent,
+      body: staged().querySelector("textarea")?.value,
+      cc: people(staged(), "Cc"),
+      why: staged().querySelector('[role="alert"]')?.textContent,
     };
-    await send(shown(), "Send anyway");
+    await send(staged(), "Send anyway");
     expect({ told, back, sent: asked.replies }).toMatchObject({
       told: true,
       back: {
@@ -817,7 +784,7 @@ describe("Home's mail", () => {
       sendRefusals: ["home.slot_taken"],
     });
     await write("Leaving fast.");
-    await press(buttonIn(shown(), "Send"));
+    await press(buttonIn(staged(), "Send"));
     await leave();
     await vi.waitFor(() => {
       expect(
@@ -829,11 +796,11 @@ describe("Home's mail", () => {
     const notice = document.querySelector('[data-slot="toast"]:not([inert])');
     await press(buttonIn(notice ?? document, "Open it"));
     await vi.waitFor(() => {
-      expect(shown().dataset.homeItem).toBe(first.id);
+      expect(staged().dataset.homeItem).toBe(first.id);
     });
     expect({
-      body: shown().querySelector("textarea")?.value,
-      why: shown().querySelector('[role="alert"]')?.textContent,
+      body: staged().querySelector("textarea")?.value,
+      why: staged().querySelector('[role="alert"]')?.textContent,
     }).toStrictEqual({
       body: "Leaving fast.",
       why: "A time in your reply is no longer free in your calendar. Change it, or send it anyway.",
@@ -860,11 +827,12 @@ describe("Home's mail", () => {
     };
     mend("waiting");
     await readAgain();
-    const [onItsWay] = stack().left;
+    const other = staged().querySelector("textarea")?.value;
+    const onItsWay = await pickRow(first.id);
     const back = {
-      line: onItsWay?.textContent.includes("Sending to Lena de Vries"),
-      undo: buttonIn(onItsWay ?? document, "Undo"),
-      other: shown().querySelector("textarea")?.value,
+      line: onItsWay.textContent.includes("Sending to Lena de Vries"),
+      undo: buttonIn(onItsWay, "Undo"),
+      other,
     };
     await release(gate);
     await act(async () => {
@@ -985,15 +953,18 @@ describe("Home's mail", () => {
       "Quote",
       "Choose",
     ]);
-    expect(buttonIn(shown(), "Answer in chat")?.textContent).toBe(
+    await pickRow(question.id);
+    expect(buttonIn(staged(), "Answer in chat")?.textContent).toBe(
       "Answer in chat"
     );
     await pickRow(ready.id);
     expect(draftRows()).toHaveLength(2);
     await pickRow(gap.id);
-    expect(shown().querySelector("mark")?.textContent).toBe("[price]");
+    expect(staged().querySelector("mark")?.textContent).toBe("[price]");
     await pickRow(decision.id);
-    expect(buttonIn(shown(), "Yes")?.getAttribute("aria-pressed")).toBe("true");
+    expect(buttonIn(staged(), "Yes")?.getAttribute("aria-pressed")).toBe(
+      "true"
+    );
   });
 
   it("copies the current draft and allows dismissal when the company has turned sending off", async () => {
@@ -1037,7 +1008,7 @@ describe("Home's mail", () => {
       brief: canMake,
       signature: "Anna Visser\nAcme",
     });
-    await press(buttonIn(shown(), "Copy"));
+    await press(buttonIn(staged(), "Copy"));
     expect(copied).toHaveBeenCalledWith("See you Friday.\n\nAnna Visser\nAcme");
   });
 
@@ -1116,7 +1087,7 @@ describe("Home's mail", () => {
     await release(gate);
     const notice = document.querySelector('[data-slot="toast"]:not([inert])');
     const elsewhere = {
-      shown: shown().dataset.homeItem,
+      shown: staged().dataset.homeItem,
       told: notice?.textContent.includes("no longer free in your calendar"),
     };
     await press(buttonIn(notice ?? document, "Open it"));
@@ -1153,14 +1124,14 @@ describe("Home's mail", () => {
       drafts: { [second.id]: preparedReply() },
       beforePrepare: prepare.promise,
     });
-    const box = shown().querySelector("textarea");
+    const box = staged().querySelector("textarea");
     act(() => {
       box?.focus();
     });
     await write("First line");
     await release(prepare);
     expect({
-      same: shown().querySelector("textarea") === box,
+      same: staged().querySelector("textarea") === box,
       focused: document.activeElement === box,
       body: box?.value,
       rail: rail(),
@@ -1187,7 +1158,7 @@ describe("Home's mail", () => {
         beforePrepare: prepare.promise,
       });
       act(() => {
-        buttonIn(shown(), "Dismiss")?.focus();
+        buttonIn(staged(), "Dismiss")?.focus();
       });
       await release(prepare);
       const [row] = draftRows();
@@ -1199,7 +1170,7 @@ describe("Home's mail", () => {
     }
   );
 
-  it("keeps mail before the meeting through keyboard dismissal, Undo and the last receipt", async () => {
+  it("keeps focus through keyboard dismissal, Undo and the bundle's last receipt, which leads on to the meeting", async () => {
     const [first, second] = pair();
     const meeting = briefMeeting("4", "Standup");
     const question = briefReply("3", "Clarify", {
@@ -1211,9 +1182,11 @@ describe("Home's mail", () => {
       brief: canMake,
     });
     await pickRow(question.id);
-    expect(order()).toStrictEqual([question.id, meeting.id]);
-    await keyboard(buttonIn(shown(), "Dismiss"));
-    expect(shown().contains(document.activeElement)).toBeTruthy();
+    expect(staged().dataset.homeItem).toBe(question.id);
+    await keyboard(buttonIn(staged(), "Dismiss"));
+    expect(staged().contains(document.activeElement)).toBeTruthy();
+    await press(buttonIn(staged(), "Next"));
+    await pickRow(first.id);
     await keyboard(buttonIn(draftRows()[0] ?? document, "Dismiss"));
     await keyboard(
       buttonIn(draftRows()[0] ?? document, "Undo: Renewal contract")
@@ -1225,11 +1198,11 @@ describe("Home's mail", () => {
     await keyboard(buttonIn(draftRows()[0] ?? document, "Dismiss"));
     await keyboard(buttonIn(draftRows()[1] ?? document, "Dismiss"));
     expect({
-      order: order(),
+      rows: rail(),
       progress: progress(),
       focused: document.activeElement?.textContent,
     }).toStrictEqual({
-      order: [first.id, question.id, meeting.id],
+      rows: ["Created 2 drafts for you", "Standup", "Clarify"],
       progress: "2 drafts dismissed",
       focused: "2 drafts dismissed",
     });
@@ -1250,16 +1223,16 @@ describe("Home's mail", () => {
         `[data-home-row="${first.id}"] [data-slot="badge"]`
       )?.textContent;
       await (action === "Send"
-        ? send(shown())
-        : press(buttonIn(shown(), action)));
+        ? send(staged())
+        : press(buttonIn(staged(), action)));
       const row = document.querySelector<HTMLElement>("[data-home-row]");
-      const [receipt] = stack().left;
+      const receipt = staged();
       expect({
         urgent,
         id: row?.dataset.homeRow,
         stage: row?.dataset.homeRowStage,
-        receipt: receipt?.dataset.homeItem,
-        undo: buttonIn(receipt ?? document, "Undo") !== undefined,
+        receipt: receipt.dataset.homeItem,
+        undo: buttonIn(receipt, "Undo") !== undefined,
         asked: asked.replies.length + asked.dismiss.length,
         counts: counts(),
       }).toStrictEqual({
@@ -1271,34 +1244,36 @@ describe("Home's mail", () => {
         asked: 1,
         counts: { home: 1, sidebar: 1 },
       });
-      await press(buttonIn(receipt ?? document, "Next"));
+      await press(buttonIn(receipt, "Next"));
       expect(document.activeElement?.textContent).toContain("Standup");
     }
   );
 
-  it("brings a mail marked done back as the one shown with Undo, and shows the mail of a row picked", async () => {
+  it("keeps a mail marked done as the one shown, brings it back there with Undo, and shows the mail of a row picked", async () => {
     const first = briefReply("1", "Confirm the delivery", { priority: 1 });
     const second = briefReply("2", "Send the contract");
     const third = briefReply("3", "Pick a date", { priority: 4 });
     await openHome({ items: [first, second, third], brief: canMake });
 
-    await press(buttonIn(shown(), "Mark done"));
-    const next = shown().dataset.homeItem;
-    const [done] = stack().left;
-    await press(done === undefined ? undefined : buttonIn(done, "Undo"));
-    const undone = shown().dataset.homeItem;
+    await press(buttonIn(staged(), "Mark done"));
+    const done = [staged().dataset.homeItem, staged().textContent];
+    await press(buttonIn(staged(), "Undo"));
+    const undone = [
+      staged().dataset.homeItem,
+      buttonIn(staged(), "Mark done") !== undefined,
+    ];
     await pickRow(third.id);
 
     expect({
-      next,
+      done,
       undone,
-      picked: shown().dataset.homeItem,
+      picked: staged().dataset.homeItem,
       current: document
         .querySelector('[aria-current="page"]')
         ?.closest<HTMLElement>("li")?.dataset.homeRow,
     }).toStrictEqual({
-      next: second.id,
-      undone: first.id,
+      done: [first.id, "Marked done · Renewal contractUndoNext"],
+      undone: [first.id, true],
       picked: third.id,
       current: third.id,
     });
@@ -1321,13 +1296,13 @@ describe("Home's mail", () => {
       },
     });
     const before = asked.opened.length;
-    const original = buttonIn(shown(), "Original email");
+    const original = buttonIn(staged(), "Original email");
     await press(original);
-    const [link] = shown().querySelectorAll("a");
+    const [link] = staged().querySelectorAll("a");
     expect({
       before,
       opened: asked.opened,
-      whole: shown().textContent.includes("The dock closes at four."),
+      whole: staged().textContent.includes("The dock closes at four."),
       link: [link?.textContent, link?.getAttribute("href")],
     }).toStrictEqual({
       before: 0,
@@ -1351,9 +1326,9 @@ describe("Home's mail", () => {
       snippet: "Can you deliver on Friday?",
     });
     await openHome({ items: [mail], brief: canMake });
-    await press(buttonIn(shown(), "Original email"));
-    expect(shown().textContent).toContain("Can you deliver on Friday?");
-    expect(shown().textContent).toContain(
+    await press(buttonIn(staged(), "Original email"));
+    expect(staged().textContent).toContain("Can you deliver on Friday?");
+    expect(staged().textContent).toContain(
       "Only the start of this email can be shown here."
     );
   });
@@ -1365,16 +1340,16 @@ describe("Home's mail", () => {
       }),
     });
     const { asked } = await openHome({ items: [mail], brief: canMake });
-    await press(buttonIn(shown(), "+ Cc"));
-    await press(buttonIn(shown(), "+ Bcc"));
+    await press(buttonIn(staged(), "+ Cc"));
+    await press(buttonIn(staged(), "+ Bcc"));
     const lines = {
-      cc: line(shown(), "Cc") !== null,
-      bcc: line(shown(), "Bcc") !== null,
+      cc: line(staged(), "Cc") !== null,
+      bcc: line(staged(), "Bcc") !== null,
       caret: document.activeElement?.getAttribute("aria-label"),
     };
-    await type(shown(), "Cc", "Sam Klein <sam@client.test>; kim@client.test");
-    await type(shown(), "Bcc", "archive@client.test");
-    await send(shown());
+    await type(staged(), "Cc", "Sam Klein <sam@client.test>; kim@client.test");
+    await type(staged(), "Bcc", "archive@client.test");
+    await send(staged());
     expect({ lines, to: asked.replies[0]?.recipients }).toStrictEqual({
       lines: { cc: true, bcc: true, caret: "Add to Bcc" },
       to: {
@@ -1396,9 +1371,9 @@ describe("Home's mail", () => {
         items: [mail],
         brief: canMake,
       });
-      await press(buttonIn(shown(), `+ ${name}`));
-      await type(shown(), name, "", "Escape");
-      const closed = people(shown(), name);
+      await press(buttonIn(staged(), `+ ${name}`));
+      await type(staged(), name, "", "Escape");
+      const closed = people(staged(), name);
       await change([
         {
           ...mail,
@@ -1413,15 +1388,15 @@ describe("Home's mail", () => {
           }),
         },
       ]);
-      const row = line(shown(), name);
+      const row = line(staged(), name);
       const after = {
         open: row !== null && row.closest("[inert]") === null,
-        people: people(shown(), name),
-        told: shown().textContent.includes(
+        people: people(staged(), name),
+        told: staged().textContent.includes(
           "New in this conversation: kim@client.test. They get your reply too."
         ),
       };
-      await send(shown());
+      await send(staged());
       expect({
         closed,
         after,
@@ -1455,7 +1430,7 @@ describe("Home's mail", () => {
       ],
       brief: canMake,
     });
-    await press(buttonIn(shown(), "Remove Cc and all recipients"));
+    await press(buttonIn(staged(), "Remove Cc and all recipients"));
     await change([
       {
         ...mail,
@@ -1469,11 +1444,11 @@ describe("Home's mail", () => {
         }),
       },
     ]);
-    const told = shown().textContent.includes(
+    const told = staged().textContent.includes(
       "New in this conversation: kim@client.test. Add them if they should get your reply."
     );
-    const cc = people(shown(), "Cc");
-    await send(shown());
+    const cc = people(staged(), "Cc");
+    await send(staged());
     expect({
       told,
       cc,
@@ -1491,7 +1466,7 @@ describe("Home's mail", () => {
     });
     await openHome({ items: [mail], brief: canMake });
     const note = () => {
-      const field = line(shown(), "To")?.querySelector("input");
+      const field = line(staged(), "To")?.querySelector("input");
       const id = field?.getAttribute("aria-describedby");
       return {
         invalid: field?.getAttribute("aria-invalid"),
@@ -1499,21 +1474,21 @@ describe("Home's mail", () => {
           id === null || id === undefined
             ? undefined
             : document.querySelector(`[id="${id}"]`)?.textContent,
-        off: isOff(buttonIn(shown(), "Send")),
+        off: isOff(buttonIn(staged(), "Send")),
       };
     };
-    await type(shown(), "To", "sam@client");
+    await type(staged(), "To", "sam@client");
     const wrong = note();
-    await press(buttonIn(shown(), "Edit sam@client"));
-    const field = line(shown(), "To")?.querySelector("input");
+    await press(buttonIn(staged(), "Edit sam@client"));
+    const field = line(staged(), "To")?.querySelector("input");
     const edited = {
       value: field?.value,
       focused: document.activeElement === field,
     };
-    await type(shown(), "To", "sam@client.test");
-    const right = { people: people(shown(), "To"), off: note().off };
-    await press(buttonIn(shown(), "Remove sam@client.test"));
-    await press(buttonIn(shown(), "Remove lena@client.test"));
+    await type(staged(), "To", "sam@client.test");
+    const right = { people: people(staged(), "To"), off: note().off };
+    await press(buttonIn(staged(), "Remove sam@client.test"));
+    await press(buttonIn(staged(), "Remove lena@client.test"));
     expect({ wrong, edited, right, nobody: whyHeld() }).toStrictEqual({
       wrong: {
         invalid: "true",
@@ -1531,9 +1506,9 @@ describe("Home's mail", () => {
     async (key) => {
       const mail = briefReply("1", "Confirm", { prepared: preparedReply() });
       await openHome({ items: [mail], brief: canMake });
-      await press(buttonIn(shown(), "+ Cc"));
-      await type(shown(), "Cc", "", key);
-      const left = line(shown(), "Cc");
+      await press(buttonIn(staged(), "+ Cc"));
+      await type(staged(), "Cc", "", key);
+      const left = line(staged(), "Cc");
       expect({
         open: left !== null && left.closest("[inert]") === null,
         focused: document.activeElement?.textContent,
@@ -1541,20 +1516,33 @@ describe("Home's mail", () => {
     }
   );
 
-  it("moves focus on to the next mail once one is dealt with from the keyboard", async () => {
+  it("leaves focus on what is left of a mail dealt with from the keyboard, and takes it on to the next with Next", async () => {
     const first = briefReply("1", "Confirm the delivery", { priority: 1 });
     const second = briefReply("2", "Send the contract");
     await openHome({ items: [first, second], brief: canMake });
-    const done = buttonIn(shown(), "Dismiss");
+    const done = buttonIn(staged(), "Dismiss");
     act(() => {
       done?.focus();
     });
     await press(done);
+    const settled = {
+      shown: staged().dataset.homeItem,
+      focused: document.activeElement?.textContent,
+    };
+    await press(buttonIn(staged(), "Next"));
 
     expect({
-      shown: shown().dataset.homeItem,
-      focused: shown().contains(document.activeElement),
-    }).toStrictEqual({ shown: second.id, focused: true });
+      settled,
+      shown: staged().dataset.homeItem,
+      focused: staged().contains(document.activeElement),
+    }).toStrictEqual({
+      settled: {
+        shown: first.id,
+        focused: "Dismissed · Renewal contract",
+      },
+      shown: second.id,
+      focused: true,
+    });
   });
 
   it("selects gaps in place and enables Send only after the last replacement", async () => {
@@ -1570,10 +1558,8 @@ describe("Home's mail", () => {
       items: [{ ...mail, hasSignature: true }],
       brief: canMake,
     });
-    const marks = () =>
-      [...shown().querySelectorAll("mark")].map((mark) => mark.textContent);
-    const initial = marks();
-    const box = shown().querySelector("textarea");
+    const initial = marked();
+    const box = staged().querySelector("textarea");
     if (!box) {
       throw new Error("Missing editor");
     }
@@ -1601,7 +1587,7 @@ describe("Home's mail", () => {
       selected: selected(),
     };
     await replace("500");
-    expect({ initial, clicked, remaining: marks() }).toStrictEqual({
+    expect({ initial, clicked, remaining: marked() }).toStrictEqual({
       initial: ["[audit fee]", "[setup fee]", "[start date]"],
       clicked: { focused: true, selected: "[audit fee]", canRewrite: true },
       remaining: ["[setup fee]", "[start date]"],
@@ -1640,9 +1626,9 @@ describe("Home's mail", () => {
     await press(box);
     expect({
       selected: selected(),
-      remaining: marks(),
+      remaining: marked(),
       canRewrite: afterTab.includes("Rewrite"),
-      held: isOff(buttonIn(shown(), "Send")),
+      held: isOff(buttonIn(staged(), "Send")),
     }).toStrictEqual({
       canRewrite: true,
       selected: "[start date]",
@@ -1651,13 +1637,13 @@ describe("Home's mail", () => {
     });
     await replace("Monday");
     expect({
-      remaining: marks(),
+      remaining: marked(),
       leaves: tab(),
-      held: isOff(buttonIn(shown(), "Send")),
+      held: isOff(buttonIn(staged(), "Send")),
     }).toStrictEqual({ remaining: [], leaves: true, held: false });
-    await press(buttonIn(shown(), "Signature included"));
-    await press(buttonIn(shown(), "No signature"));
-    await send(shown());
+    await press(buttonIn(staged(), "Signature included"));
+    await press(buttonIn(staged(), "No signature"));
+    await send(staged());
     expect(asked.replies).toMatchObject([
       {
         includeSignature: true,
@@ -1724,20 +1710,20 @@ describe("Home's mail", () => {
       brief: canMake,
       sendRefusals: ["home.slot_taken"],
     });
-    await send(shown());
+    await send(staged());
     const full = new File(
       [new Uint8Array(attachmentLimits.totalBytes)],
       "full.txt",
       { type: "text/plain" }
     );
-    await pickFiles(shown(), full, notes("more.txt"));
+    await pickFiles(staged(), full, notes("more.txt"));
     expect(whyHeld()).toContain("2.75 MiB");
     expect(asked.uploads.map((file) => file.name)).toStrictEqual(["full.txt"]);
-    expect(isOff(buttonIn(shown(), "Send anyway"))).toBeTruthy();
-    await press(buttonIn(shown(), "Remove full.txt"));
-    await press(buttonIn(shown(), "Retry uploading more.txt"));
+    expect(isOff(buttonIn(staged(), "Send anyway"))).toBeTruthy();
+    await press(buttonIn(staged(), "Remove full.txt"));
+    await press(buttonIn(staged(), "Retry uploading more.txt"));
     expect(whyHeld()).toBeUndefined();
-    await send(shown(), "Send anyway");
+    await send(staged(), "Send anyway");
     expect(asked.replies[1]).toMatchObject({
       attachmentIds: ["file-2"],
       anyway: true,
@@ -1748,27 +1734,27 @@ describe("Home's mail", () => {
     const [first] = pair();
     const { asked } = await openHome({ items: [first], brief: canMake });
     await pickFiles(
-      shown(),
+      staged(),
       new File([new Uint8Array(attachmentLimits.fileBytes + 1)], "large.pdf"),
       notes("small.txt")
     );
-    await pickFiles(shown(), notes("more.md"));
+    await pickFiles(staged(), notes("more.md"));
     expect(whyHeld()).toContain("2.75 MiB");
     expect(asked.uploads).toMatchObject([
       { name: "small.txt", type: "text/plain" },
       { name: "more.md", type: "text/markdown" },
     ]);
-    expect(isOff(buttonIn(shown(), "Send"))).toBeTruthy();
-    await press(buttonIn(shown(), "Remove large.pdf"));
-    expect(isOff(buttonIn(shown(), "Send"))).toBeFalsy();
+    expect(isOff(buttonIn(staged(), "Send"))).toBeTruthy();
+    await press(buttonIn(staged(), "Remove large.pdf"));
+    expect(isOff(buttonIn(staged(), "Send"))).toBeFalsy();
   });
 
   it("keeps attached files removable after clearing the reply", async () => {
     const [first] = pair();
     const { asked } = await openHome({ items: [first], brief: canMake });
-    await pickFiles(shown(), notes("notes.txt"));
+    await pickFiles(staged(), notes("notes.txt"));
     await write("");
-    await press(buttonIn(shown(), "Remove notes.txt"));
+    await press(buttonIn(staged(), "Remove notes.txt"));
     expect(asked.removed).toStrictEqual([
       { itemId: first.id, revision: "one", attachmentId: "file-1" },
     ]);
@@ -1782,13 +1768,13 @@ describe("Home's mail", () => {
       brief: canMake,
       beforeUpload: gate.promise,
     });
-    await pickFiles(shown(), notes("cancel.txt"));
+    await pickFiles(staged(), notes("cancel.txt"));
     expect(whyHeld()).toContain("finish uploading");
-    await press(buttonIn(shown(), "Remove cancel.txt"));
+    await press(buttonIn(staged(), "Remove cancel.txt"));
     await release(gate);
     expect(asked.removed).toMatchObject([{ attachmentId: "file-1" }]);
     expect(whyHeld()).toBeUndefined();
-    await send(shown());
+    await send(staged());
     expect(asked.replies[0]?.attachmentIds).toBeUndefined();
   });
 
@@ -1837,20 +1823,20 @@ describe("Home's mail", () => {
     });
     const { asked } = await openHome({ items: [mail, other], brief: canMake });
     const held = {
-      off: isOff(buttonIn(shown(), "Send")),
+      off: isOff(buttonIn(staged(), "Send")),
       why: whyHeld(),
-      gap: shown().querySelector("mark")?.textContent,
-      ask: shown().textContent.includes("What does the yearly plan cost?"),
+      gap: staged().querySelector("mark")?.textContent,
+      ask: staged().textContent.includes("What does the yearly plan cost?"),
     };
 
     await write("The price is €400. See [our deck](https://a.test).");
     await pickRow(other.id);
     await pickRow(mail.id);
     const free = {
-      off: isOff(buttonIn(shown(), "Send")),
-      kept: shown().querySelector("textarea")?.value,
+      off: isOff(buttonIn(staged(), "Send")),
+      kept: staged().querySelector("textarea")?.value,
     };
-    await send(draftRows()[0] ?? shown());
+    await send(draftRows()[0] ?? staged());
 
     expect({
       held,
@@ -1883,8 +1869,8 @@ describe("Home's mail", () => {
         brief: canMake,
         models: ["claude"],
       });
-      expect(buttonIn(shown(), "Send")).toBeUndefined();
-      await press(buttonIn(shown(), "Answer in chat"));
+      expect(buttonIn(staged(), "Send")).toBeUndefined();
+      await press(buttonIn(staged(), "Answer in chat"));
       expect(document.querySelector('[role="textbox"]')?.textContent).toContain(
         ask
       );
@@ -1917,21 +1903,21 @@ describe("Home's mail", () => {
       items: [decision, invite],
       brief: canMake,
     });
-    const body = () => shown().querySelector("textarea")?.value;
 
     await write("10% it is.");
-    await press(buttonIn(shown(), "Counteroffer"));
+    await press(buttonIn(staged(), "Counteroffer"));
     const other = {
-      body: body(),
-      pressed: buttonIn(shown(), "Counteroffer")?.getAttribute("aria-pressed"),
+      body: replyText(),
+      pressed: buttonIn(staged(), "Counteroffer")?.getAttribute("aria-pressed"),
     };
     await write("5% is our best.");
-    await press(buttonIn(shown(), "Approve"));
-    const back = body();
-    await press(buttonIn(shown(), "Counteroffer"));
-    await send(shown());
-    await press(buttonIn(shown(), "Decline"));
-    await send(shown());
+    await press(buttonIn(staged(), "Approve"));
+    const back = replyText();
+    await press(buttonIn(staged(), "Counteroffer"));
+    await send(staged());
+    await press(buttonIn(staged(), "Next"));
+    await press(buttonIn(staged(), "Decline"));
+    await send(staged());
 
     expect({
       other,
@@ -1971,7 +1957,7 @@ describe("Home's mail", () => {
       unfolded: unfolded(),
       blocked: isOff(buttonIn(draftRows()[0] ?? document, "Send")),
       sent: asked.replies.map((r) => r.itemId),
-      why: shown().querySelector('[role="alert"]')?.textContent,
+      why: staged().querySelector('[role="alert"]')?.textContent,
     }).toStrictEqual({
       announced:
         "Your reply may have been sent: Confirm. Check your sent mail before you answer again.",
@@ -1990,18 +1976,18 @@ describe("Home's mail", () => {
       sendRefusals: ["home.slot_taken", "home.send_unknown"],
     });
 
-    const offered = buttonIn(shown(), "Send anyway") !== undefined;
-    await send(shown());
-    const taken = shown().querySelector('[role="alert"]')?.textContent;
-    await send(shown(), "Send anyway");
+    const offered = buttonIn(staged(), "Send anyway") !== undefined;
+    await send(staged());
+    const taken = staged().querySelector('[role="alert"]')?.textContent;
+    await send(staged(), "Send anyway");
 
     expect({
       offered,
       taken,
-      unknown: shown().querySelector('[role="alert"]')?.textContent,
-      rewrite: buttonIn(shown(), "Rewrite"),
-      off: isOff(buttonIn(shown(), "Send")),
-      again: buttonIn(shown(), "Send anyway"),
+      unknown: staged().querySelector('[role="alert"]')?.textContent,
+      rewrite: buttonIn(staged(), "Rewrite"),
+      off: isOff(buttonIn(staged(), "Send")),
+      again: buttonIn(staged(), "Send anyway"),
       anyway: asked.replies.map(({ anyway }) => anyway),
     }).toStrictEqual({
       offered: false,
@@ -2026,20 +2012,20 @@ describe("Home's mail", () => {
       sendRefusals: ["home.slot_taken", "home.send_unknown"],
     });
     await write("Kept across revisions.");
-    await send(shown());
-    const hadAnyway = buttonIn(shown(), "Send anyway") !== undefined;
+    await send(staged());
+    const hadAnyway = buttonIn(staged(), "Send anyway") !== undefined;
 
     await change([
       { ...first, prepared: preparedReply({ revision: "rev-2" }) },
     ]);
     const afterSlot = {
-      anyway: buttonIn(shown(), "Send anyway"),
-      alert: shown().querySelector('[role="alert"]')?.textContent,
-      body: shown().querySelector("textarea")?.value,
+      anyway: buttonIn(staged(), "Send anyway"),
+      alert: staged().querySelector('[role="alert"]')?.textContent,
+      body: staged().querySelector("textarea")?.value,
     };
 
-    await send(shown());
-    const blockedOnRev2 = isOff(buttonIn(shown(), "Send"));
+    await send(staged());
+    const blockedOnRev2 = isOff(buttonIn(staged(), "Send"));
     await change([
       { ...first, prepared: preparedReply({ revision: "rev-3" }) },
     ]);
@@ -2049,9 +2035,9 @@ describe("Home's mail", () => {
       afterSlot,
       blockedOnRev2,
       afterUnknown: {
-        off: isOff(buttonIn(shown(), "Send")),
-        alert: shown().querySelector('[role="alert"]')?.textContent,
-        body: shown().querySelector("textarea")?.value,
+        off: isOff(buttonIn(staged(), "Send")),
+        alert: staged().querySelector('[role="alert"]')?.textContent,
+        body: staged().querySelector("textarea")?.value,
       },
     }).toStrictEqual({
       hadAnyway: true,
@@ -2077,9 +2063,9 @@ describe("Home's mail", () => {
       sendRefusals: ["home.times_changed"],
     });
 
-    await send(shown());
-    const why = shown().querySelector('[role="alert"]')?.textContent;
-    await send(shown(), "Send anyway");
+    await send(staged());
+    const why = staged().querySelector('[role="alert"]')?.textContent;
+    await send(staged(), "Send anyway");
 
     expect({
       why,
@@ -2112,15 +2098,15 @@ describe("Home's mail", () => {
       sendRefusals: ["home.thread_moved"],
     });
     await write("Tuesday works.");
-    await send(shown());
+    await send(staged());
     await vi.waitFor(() => {
-      expect(shown().textContent).toContain(ask);
+      expect(staged().textContent).toContain(ask);
     });
-    expect(shown().textContent).not.toMatch(
+    expect(staged().textContent).not.toMatch(
       /Tuesday works|Check it before you send it/u
     );
-    expect(shown().querySelector("textarea")).toBeNull();
-    await press(buttonIn(shown(), "Answer in chat"));
+    expect(staged().querySelector("textarea")).toBeNull();
+    await press(buttonIn(staged(), "Answer in chat"));
     const text = document.querySelector('[role="textbox"]')?.textContent;
     expect(text).toContain(ask);
     expect(text).not.toContain("Tuesday works.");
@@ -2137,13 +2123,13 @@ describe("Home's mail", () => {
       sendRefusals: ["home.thread_moved"],
     });
     await write("Tuesday works.");
-    await send(shown());
+    await send(staged());
     await vi.waitFor(() => {
-      expect(shown().textContent).toContain(
+      expect(staged().textContent).toContain(
         "This conversation changed since you wrote your reply."
       );
     });
-    await send(shown());
+    await send(staged());
 
     expect({
       prepares: asked.prepares,
@@ -2188,12 +2174,12 @@ describe("Home's mail", () => {
       unmade: { [first.id]: ["retryable"] },
       drafts: { [first.id]: preparedReply() },
     });
-    const ready = isOff(buttonIn(shown(), "Send"));
+    const ready = isOff(buttonIn(staged(), "Send"));
     await pickRow(second.id);
 
     expect({
       ready,
-      offered: buttonIn(shown(), "Prepare reply") !== undefined,
+      offered: buttonIn(staged(), "Prepare reply") !== undefined,
       prepares: asked.prepares,
     }).toStrictEqual({
       ready: false,
@@ -2223,7 +2209,7 @@ describe("Home's mail", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await pickRow(last);
     const waiting = {
-      busy: shown().textContent.includes("Preparing your reply…"),
+      busy: staged().textContent.includes("Preparing your reply…"),
       asked: asked.prepares.length,
     };
     await act(async () => {
@@ -2250,7 +2236,7 @@ describe("Home's mail", () => {
       unmade: { [mail.id]: ["preparing", "preparing", "preparing"] },
     });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    await press(buttonIn(shown(), "Prepare reply"));
+    await press(buttonIn(staged(), "Prepare reply"));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
@@ -2286,12 +2272,12 @@ describe("Home's mail", () => {
       paused: true,
       drafts: { [first.id]: preparedReply() },
     });
-    const unprepared = buttonIn(shown(), "Send");
-    await press(buttonIn(shown(), "Prepare reply"));
+    const unprepared = buttonIn(staged(), "Send");
+    await press(buttonIn(staged(), "Prepare reply"));
 
     expect({
       unprepared,
-      ready: isOff(buttonIn(shown(), "Send")),
+      ready: isOff(buttonIn(staged(), "Send")),
       prepares: asked.prepares,
     }).toStrictEqual({
       unprepared: undefined,
@@ -2316,23 +2302,23 @@ describe("Home's mail", () => {
       brief: canMake,
       models: ["claude"],
     });
-    expect(buttonIn(shown(), "Answer in chat")).toBeUndefined();
-    expect(buttonIn(shown(), "Send")).toBeUndefined();
+    expect(buttonIn(staged(), "Answer in chat")).toBeUndefined();
+    expect(buttonIn(staged(), "Send")).toBeUndefined();
     const before = [...asked.followUps];
     // All of it, IDs too, with nothing pressed first.
-    const exact = shown().querySelector("pre")?.textContent;
+    const exact = staged().querySelector("pre")?.textContent;
     const where = document.querySelector(
-      `[id="${buttonIn(shown(), "Move to Won")?.getAttribute("aria-describedby") ?? ""}"]`
+      `[id="${buttonIn(staged(), "Move to Won")?.getAttribute("aria-describedby") ?? ""}"]`
     )?.textContent;
-    await press(buttonIn(shown(), "Move to Won"));
+    await press(buttonIn(staged(), "Move to Won"));
 
     expect({
       before,
       exact,
       where,
       followUps: asked.followUps,
-      done: isOff(buttonIn(shown(), "Done")),
-      still: shown().dataset.homeItem,
+      done: isOff(buttonIn(staged(), "Done")),
+      still: staged().dataset.homeItem,
     }).toStrictEqual({
       before: [],
       exact: '{\n  "record_id": "deal-7",\n  "stage": "Won"\n}',
@@ -2352,7 +2338,7 @@ describe("Home's mail", () => {
       prepared: preparedReply({ reply: "Use the mailbox." }),
     });
     await openHome({ items: [item], brief: canMake });
-    await press(buttonIn(shown(), "Copy"));
+    await press(buttonIn(staged(), "Copy"));
     expect(copied).toHaveBeenCalledWith("Use the mailbox.");
     expect(whyHeld()).toBe(
       "This mail can't be answered from Home. Answer it in your mailbox."
@@ -2376,10 +2362,10 @@ describe("Home's mail", () => {
     });
     await openHome({ items: [off, unread], brief: canMake });
     const first = {
-      off: isOff(buttonIn(shown(), "Send")),
+      off: isOff(buttonIn(staged(), "Send")),
       why: whyHeld(),
-      to: people(shown(), "To"),
-      cc: people(shown(), "Cc"),
+      to: people(staged(), "To"),
+      cc: people(staged(), "Cc"),
     };
     await pickRow(unread.id);
 
@@ -2400,7 +2386,7 @@ describe("Home's mail", () => {
       prepared: preparedReply({ reply: "Attached." }),
     });
     await openHome({ items: [mail], brief: canMake, models: ["claude"] });
-    await press(await rareAction(shown(), "Adjust in chat"));
+    await press(await rareAction(staged(), "Adjust in chat"));
 
     const box = document.querySelector('[role="textbox"]')?.textContent ?? "";
     expect(

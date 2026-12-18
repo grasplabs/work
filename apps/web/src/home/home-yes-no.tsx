@@ -1,22 +1,17 @@
 import type { WaitingVerdict } from "@grasp-os/shared/waiting";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@grasp-os/ui/components/collapsible";
-import { Link } from "@grasp-os/ui/components/link";
-import { Text } from "@grasp-os/ui/components/text";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Answer } from "./home-answers.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
+import { Reason } from "./home-mail-parts.tsx";
 
-// What every body of something to approve answers with: what to read
-// first, folded under Details, then Decline and the yes. Each answer is one
+// What every body of something to approve answers with: why it waits, with
+// what to read first under Details, then the yes and Decline. Each answer is one
 // verdict on core's `waiting.settle`, naming exactly what was shown, so
 // only what the person read is what runs.
 
@@ -26,22 +21,30 @@ export const give =
   async (session: Parameters<Parameters<CardAct["settle"]>[0]>[0]) =>
     await session.waiting.settle(verdict);
 
-/** What to read before answering, folded under Details. */
-export const Details = ({ children }: { children: ReactNode }) => {
+/** Why something waits for a yes, and all there is to read of it under Details. */
+export const ReasonWithDetails = ({
+  why,
+  children,
+}: {
+  why: string;
+  children: ReactNode;
+}) => {
   const { t } = useLingui();
+  const [open, setOpen] = useState(false);
   return (
-    <Collapsible>
-      <Text as="span" color="muted" size="sm">
-        <CollapsibleTrigger asChild>
-          <Link asChild variant="underline">
-            <button type="button">{t`Details`}</button>
-          </Link>
-        </CollapsibleTrigger>
-      </Text>
-      <CollapsibleContent>
-        <div {...stylex.props(cardStyles.parts)}>{children}</div>
-      </CollapsibleContent>
-    </Collapsible>
+    <Reason
+      onToggle={() => {
+        setOpen(!open);
+      }}
+      open={open}
+      opener={t`Details`}
+      panel={
+        <div {...stylex.props(cardStyles.parts, cardStyles.opened)}>
+          {children}
+        </div>
+      }
+      why={why}
+    />
   );
 };
 
@@ -53,13 +56,11 @@ export const useYesNo = (
     yes,
     no,
     yesLabel,
-    yesFilled,
     heldBy,
   }: {
     yes: WaitingVerdict;
     no: WaitingVerdict;
     yesLabel: string;
-    yesFilled?: boolean;
     heldBy?: string | undefined;
   }
 ): Answer[] => {
@@ -75,7 +76,7 @@ export const useYesNo = (
     {
       label: yesLabel,
       primary: true,
-      ...(yesFilled === true ? { filled: true } : {}),
+      filled: true,
       disabled: heldBy !== undefined,
       describedBy: heldBy,
       onPress: () => {

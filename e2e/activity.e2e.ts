@@ -61,8 +61,8 @@ test("an admin approves a permission request, finds it in the audit log, and exp
       hasText: `Approved: Grant ${appName}: brain on Company Brain, read only.`,
     })
   ).toHaveCount(1);
-  // Settled, its card stays where it was for the visit, saying so.
-  await expect(reading).toHaveAccessibleName(/ Approved · /u);
+  // Settled, its card leaves a line where it was, saying so.
+  await expect(reading.getByRole("heading")).toHaveText(/^Approved · /u);
   await expect(reading.getByRole("button", { name: "Grant it" })).toHaveCount(
     0
   );
@@ -75,7 +75,7 @@ test("an admin approves a permission request, finds it in the audit log, and exp
   await expect(
     saidOf(page).filter({ hasText: `Declined: Grant ${brainApp}` })
   ).toHaveCount(1);
-  await expect(recalling).toHaveAccessibleName(/ Declined · /u);
+  await expect(recalling.getByRole("heading")).toHaveText(/^Declined · /u);
   await expect(recalling.getByRole("button", { name: "Decline" })).toHaveCount(
     0
   );

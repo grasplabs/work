@@ -4,23 +4,23 @@ import type {
   BindingApprovalItem,
   OpenQuestionItem,
 } from "@grasp-os/shared/waiting";
-import { Button } from "@grasp-os/ui/components/button";
 import {
   Field,
   FieldDescription,
   FieldLabel,
 } from "@grasp-os/ui/components/field";
 import { Textarea } from "@grasp-os/ui/components/textarea";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { PendingBindingList } from "../binding-approvals.tsx";
 import { DecisionCard } from "../inbox/decision-card.tsx";
-import { HomeAnswers } from "./home-answers.tsx";
-import { cardStyles } from "./home-card-styles.ts";
+import { CardFoot, HomeAnswers } from "./home-answers.tsx";
 import type { CardAct } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
+import { layout } from "./home-mail-styles.ts";
 import { ItemFacts } from "./home-notice-body.tsx";
 import { OutcomeBody } from "./home-outcome-body.tsx";
 
@@ -43,34 +43,44 @@ const QuestionBody = ({
   const [draft, setDraft] = useState("");
   const disabled = act.busy || act.closed;
   return (
-    <div {...stylex.props(cardStyles.parts)}>
-      <Field name={notification.gap}>
-        <FieldLabel>{question}</FieldLabel>
-        {/* Whom it was asked of: the role that can answer it, as the Brain names it. */}
-        <FieldDescription>{t`Asked of ${owner}. Everyone in the company reads your answer, with your name.`}</FieldDescription>
-        <Textarea
-          disabled={disabled}
-          maxLength={brainGapTextMaxLength}
-          onValueChange={setDraft}
-          value={draft}
-          rows={3}
-        />
-      </Field>
-      <div {...stylex.props(cardStyles.foot)}>
-        <Button
-          size="sm"
-          disabled={disabled || draft.trim() === ""}
-          onClick={() => {
-            void act.settle(
-              async (session) =>
-                await session.brain.answerGap(notification.gap, draft.trim()),
-              t`Answered: ${question}`,
-              "answered"
-            );
-          }}
-        >{t`Answer`}</Button>
+    <>
+      <div {...stylex.props(layout.section, layout.ruled, layout.edge)}>
+        <Field name={notification.gap}>
+          {/* The card's own title asks it already. */}
+          <span {...stylex.props(visuallyHidden)}>
+            <FieldLabel>{question}</FieldLabel>
+          </span>
+          {/* Whom it was asked of: the role that can answer it, as the Brain names it. */}
+          <FieldDescription>{t`Asked of ${owner}. Everyone in the company reads your answer, with your name.`}</FieldDescription>
+          <Textarea
+            disabled={disabled}
+            maxLength={brainGapTextMaxLength}
+            onValueChange={setDraft}
+            value={draft}
+            rows={3}
+          />
+        </Field>
       </div>
-    </div>
+      <HomeAnswers
+        act={act}
+        answers={[
+          {
+            label: t`Answer`,
+            primary: true,
+            filled: true,
+            disabled: act.closed || draft.trim() === "",
+            onPress: () => {
+              void act.settle(
+                async (session) =>
+                  await session.brain.answerGap(notification.gap, draft.trim()),
+                t`Answered: ${question}`,
+                "answered"
+              );
+            },
+          },
+        ]}
+      />
+    </>
   );
 };
 
@@ -103,12 +113,17 @@ const BindingsBody = ({
     );
   };
   return (
-    <PendingBindingList
-      pending={pending}
-      busy={act.busy}
-      elsewhere
-      onApprove={approve}
-    />
+    <>
+      <div {...stylex.props(layout.section, layout.ruled, layout.edge)}>
+        <PendingBindingList
+          pending={pending}
+          busy={act.busy}
+          elsewhere
+          onApprove={approve}
+        />
+      </div>
+      <CardFoot act={act} />
+    </>
   );
 };
 
@@ -129,11 +144,13 @@ export const HomeDecisionBody = ({
     return (
       <DecisionCard
         decision={subject.decision}
+        renderFoot={(answers) => <CardFoot act={act}>{answers}</CardFoot>}
         held={act.busy}
         level={3}
         onAnswered={(said) => {
           act.settled(said, "answered");
         }}
+        style={[layout.section, layout.ruled, layout.edge]}
       />
     );
   }
@@ -148,7 +165,7 @@ export const HomeDecisionBody = ({
   }
   const label = subject.kind === "signInAgain" ? t`Sign in again` : t`Review`;
   return (
-    <div {...stylex.props(cardStyles.parts)}>
+    <>
       <ItemFacts subject={subject} />
       <HomeAnswers
         act={act}
@@ -158,6 +175,6 @@ export const HomeDecisionBody = ({
             : [{ label, primary: true, to: item.target }]
         }
       />
-    </div>
+    </>
   );
 };

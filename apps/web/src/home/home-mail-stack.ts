@@ -26,18 +26,21 @@ import { firstNames, markOf, progressWords } from "./home-mail-words.ts";
 import { copies, everyoneOf, sameRecipients } from "./home-recipients.ts";
 import type { Copy, Line } from "./home-recipients.ts";
 import type { Writing } from "./home-rewrite-history.ts";
+import { useAddressChange } from "./use-address-change.ts";
 
-// Home shows one mail at a time, or the drafts ready to send as one bundle,
-// and knows what was prepared for each. Sending a reply, marking a mail
-// done or putting it off shows the next at once. In a bundle the next draft
-// opens instead, and the one that left stays in it as a line until all of
-// it left. The mail shown stays the one shown while Home reads again, and
-// what the person wrote on a card stays with it while they look at another.
+// Home shows one thing at a time, the one its list's lit row names: a card,
+// or the drafts ready to send as one bundle. What is settled stays there as
+// the line it leaves, with the way back and on, until it fades out; the next
+// that waits then takes its place. In a bundle the next draft opens instead,
+// and the one that left stays in it as a line until all of it left. What is
+// shown stays so while Home reads again, and what the person wrote on a mail
+// stays with it while they look at another.
 //
-// The first few are prepared as Home opens; after that the one shown and
-// the one after it, in one call, once the person moves on. Nobody asked for
-// those, so core stops preparing them once Home spent its share of the day
-// (`paused`); the card then offers to, and that press is always met.
+// Home also knows what was prepared for each mail. The first few are
+// prepared as it opens; after that the one shown and the one after it, in
+// one call, once the person moves on. Nobody asked for those, so core stops
+// preparing them once Home spent its share of the day (`paused`); the card
+// then offers to, and that press is always met.
 
 /** A mail that needs the person, as one of Home's items. */
 export interface MailItem extends HomeItem {
@@ -192,15 +195,14 @@ const prepare = async (
   }
 };
 
-/** The mail to show in place of `shown` once it left: the next one open, else the first. */
-const following = (
-  mails: readonly MailItem[],
-  open: readonly MailItem[],
-  shown: string | undefined
-): MailItem | undefined => {
-  const at = mails.findIndex(({ id }) => id === shown);
-  const ids = new Set(open.map(({ id }) => id));
-  return mails.slice(at + 1).find(({ id }) => ids.has(id)) ?? open[0];
+/** The first of `open` that comes after `id` in `order`, round to the first. */
+const following = <Item extends HomeItem>(
+  order: readonly string[],
+  open: readonly Item[],
+  id: string | undefined
+): Item | undefined => {
+  const after = new Set(order.slice(order.indexOf(id ?? "") + 1));
+  return open.find((item) => after.has(item.id)) ?? open[0];
 };
 
 /**
@@ -271,48 +273,79 @@ const membersOf = (
     ? mails.filter((item) => waiting.includes(item) || settled.includes(item))
     : [];
 
-// The mail or the bundle shown, and which drafts are open in it.
+/**
+ * The card shown, for as long as it is on Home, left or not: what goes from
+ * Home leads on to the next that waits after where it was.
+ */
+const useShown = (
+  cards: readonly HomeItem[],
+  open: readonly HomeItem[],
+  chosen: string | undefined
+) => {
+  const [at, setAt] = useState(chosen);
+  const [moved, setMoved] = useState(false);
+  const order = cards.map(({ id }) => id);
+  const [last, setLast] = useState<readonly string[]>(order);
+  const current = order.includes(at ?? "")
+    ? at
+    : (following(last, open, at)?.id ?? order[0]);
+  if (current !== at) {
+    if (last.includes(at ?? "")) {
+      setMoved(true);
+    }
+    setAt(current);
+  }
+  if (order.join(" ") !== last.join(" ")) {
+    setLast(order);
+  }
+  return {
+    current,
+    /** Whether the person went on from the first one shown. */
+    moved,
+    order,
+    show: (id: string) => {
+      setAt(id);
+      if (id !== at) {
+        setMoved(true);
+      }
+    },
+  };
+};
+
+// The card or the bundle shown, and which drafts are open in it.
 const useReview = ({
-  mails,
+  cards,
   open,
+  mails,
   ready,
   settled,
   works,
   chosen,
 }: {
+  cards: readonly HomeItem[];
+  /** Those of them that wait. */
+  open: readonly HomeItem[];
   mails: readonly MailItem[];
-  open: readonly MailItem[];
   ready: readonly MailItem[];
   /** The mails that left from the bundle and stay in it. */
   settled: readonly MailItem[];
   works: Readonly<Record<string, MailWork>>;
   chosen: string | undefined;
 }) => {
-  const [at, setAt] = useState(chosen);
+  const { current, moved, order, show } = useShown(cards, open, chosen);
   const [single, setSingle] = useState<string>();
   const [entered, setEntered] = useState(false);
-  const [moved, setMoved] = useState(false);
   const [folds, setFolds] = useState<Folds>({ open: {} });
   const [landing, setLanding] = useState<Landing>();
   // What is written in on a card of its own keeps its fields until the
   // person goes to another mail: only then it joins the bundle.
-  const writing = single === at && works[at ?? ""]?.touched === true;
-  const waiting = ready.filter(({ id }) => !(writing && id === at));
+  const writing = single === current && works[current ?? ""]?.touched === true;
+  const waiting = ready.filter(({ id }) => !(writing && id === current));
   const members = membersOf(mails, waiting, settled, entered);
   const bundled = members.length > 0;
   const isMember = (id: string | undefined) =>
     members.some((item) => item.id === id);
-  const current =
-    isMember(at) || open.some(({ id }) => id === at)
-      ? at
-      : following(mails, open, at)?.id;
   const grouped = isMember(current);
-  if (current !== at) {
-    if (mails.some(({ id }) => id === at)) {
-      setMoved(true);
-    }
-    setAt(current);
-  }
   const unfold = (id: string) => {
     setFolds((was) => ({ ...was, open: { ...was.open, [id]: true } }));
   };
@@ -330,20 +363,39 @@ const useReview = ({
       unfold(single);
     }
   }
-  const show = (id: string) => {
-    // A receipt can bring back the item that was current when it left.
-    setAt(id);
-    if (id !== at) {
-      setMoved(true);
+  /** Shows the card of `id`. A bundle is picked as a whole: what is open in it stays so. */
+  const pick = (id: string) => {
+    if (!isMember(id)) {
+      if (order.includes(id)) {
+        show(id);
+      }
+    } else if (!grouped) {
+      show(waiting[0]?.id ?? id);
     }
   };
+  // The address leads here while Home is open: to a card, or to one draft of
+  // the bundle, whose own address is its first.
+  useAddressChange(chosen, (id) => {
+    pick(id);
+    if (id !== members[0]?.id && waiting.some((item) => item.id === id)) {
+      unfold(id);
+      show(id);
+    }
+  });
+  const openMails = mails.filter((item) => open.includes(item));
   return {
-    /** The mail shown; of a bundle, the draft gone to last, or the next that waits. */
+    /** The card shown, or the bundle by its first draft. */
+    stage: grouped ? members[0] : cards.find(({ id }) => id === current),
+    /** The mail shown, if it waits; of a bundle, the draft gone to last, or the next that waits. */
     shown:
-      open.find(({ id }) => id === current) ??
-      open.find(
+      openMails.find(({ id }) => id === current) ??
+      openMails.find(
         ({ id }) => grouped && id === nextDraft(members, waiting, current ?? "")
       ),
+    /** The mail that comes after what is shown. */
+    ahead: following(order, openMails, current),
+    current,
+    pick,
     members,
     waiting,
     grouped,
@@ -367,9 +419,20 @@ const useReview = ({
     touch: (id: string) => {
       setFolds((was) => (was.opened === id ? { open: was.open } : was));
     },
-    /** A draft leaves the bundle, and the next one that waits opens. */
-    leave: (id: string) => {
-      if (!isMember(id)) {
+    /** The person moved into a mail's fields: it stays open and is the draft they are on. */
+    focus: (id: string) => {
+      setFolds((was) => (was.opened === id ? { open: was.open } : was));
+      if (isMember(id) && id !== current) {
+        show(id);
+      }
+    },
+    /**
+     * A draft leaves the bundle, and the next one that waits opens.
+     * `follow`: it is shown too; not once the person went on to something
+     * else, and where that is another draft, nothing opens around it.
+     */
+    leave: (id: string, follow: boolean) => {
+      if (!isMember(id) || (grouped && !follow)) {
         return;
       }
       const next = nextDraft(members, waiting, id);
@@ -378,6 +441,9 @@ const useReview = ({
           ? { open: was.open }
           : { open: { ...was.open, [next]: true }, opened: next }
       );
+      if (!follow) {
+        return;
+      }
       setLanding({ id: next });
       if (next !== undefined) {
         show(next);
@@ -393,13 +459,12 @@ const useReview = ({
         },
       }));
       setLanding({ id });
-      setAt(id);
-      setMoved(true);
+      show(id);
     },
   };
 };
 
-/** Home's mail among `cards`, one shown at a time. */
+/** Which of Home's `cards` is shown, and its mail. */
 export const useMailStack = ({
   cards,
   outcomes,
@@ -430,6 +495,7 @@ export const useMailStack = ({
   const mounted = useRef(false);
   const preparedAheadFor = useRef<string | undefined>(undefined);
   const mails = cards.filter((item) => isMail(item));
+  const openCards = cards.filter(({ id }) => !outcomes.has(id));
   const open = mails.filter(({ id }) => !outcomes.has(id));
   const preparedOf = (item: MailItem): HomePrepared | null =>
     [item.subject.prepared, made[keyOf(item)]].find(
@@ -440,21 +506,27 @@ export const useMailStack = ({
     ) ?? null;
 
   const {
+    stage,
     shown,
+    ahead: coming,
+    current,
     members,
     waiting,
     grouped,
     moved,
     landing,
+    pick,
     show,
     isOpen,
     fold,
     touch,
+    focus,
     leave,
     back,
   } = useReview({
+    cards,
+    open: openCards,
     mails,
-    open,
     ready: open.filter((item) => readyReply(item, preparedOf(item))),
     settled: mails.filter(({ id }) => bundledIds.has(id) && outcomes.has(id)),
     works,
@@ -546,23 +618,31 @@ export const useMailStack = ({
   }, [rechecks, mounted]);
 
   useEffect(() => {
-    if (!canPrepare || shown === undefined) {
+    // Beside what is no mail, or what a mail left, the next one is got ready.
+    const front = shown ?? coming;
+    if (!canPrepare || front === undefined) {
       return;
     }
-    if (preparedOf(shown) === null && asks[keyOf(shown)]?.state === "again") {
-      void ask([shown], true);
+    if (
+      front === shown &&
+      preparedOf(front) === null &&
+      asks[keyOf(front)]?.state === "again"
+    ) {
+      void ask([front], true);
     }
     // When the next stop joins the bundle, don't chain into the rest of the inbox.
-    const key = keyOf(shown);
+    const key = keyOf(front);
     const next =
-      preparedAheadFor.current === key ? undefined : stops[index + 1];
-    if (moved) {
+      front !== shown || preparedAheadFor.current === key
+        ? undefined
+        : stops[index + 1];
+    if (moved && front === shown) {
       preparedAheadFor.current = key;
     }
     const ahead = (
       moved
-        ? [shown, ...(next === undefined ? [] : [next])]
-        : [shown, ...open.filter((item) => item !== shown)].slice(
+        ? [front, ...(next === undefined ? [] : [next])]
+        : [front, ...open.filter((item) => item !== front)].slice(
             0,
             homeBriefLimits.maxPrepared
           )
@@ -721,19 +801,12 @@ export const useMailStack = ({
   const progress = progressWords(total, settled);
   const isMember = (id: string | undefined) =>
     members.some((item) => item.id === id);
-  // Keep the whole mail area in the first mail's slot, including receipts:
-  // what is shown, what left on its own, and a bundle done with.
-  const slot = Math.max(0, cards.findIndex(isMail));
-  const stage = grouped ? first : shown;
-  const onPage: HomeItem[] = [
-    ...cards.slice(0, slot),
-    ...(stage === undefined ? [] : [stage]),
-    ...mails.filter(({ id }) => outcomes.has(id) && !isMember(id)),
-    ...(first === undefined || grouped || !finished ? [] : [first]),
-    ...cards.slice(slot).filter((item) => !isMail(item)),
-  ];
   return {
-    onPage,
+    /** The card shown, or the bundle by its first draft. */
+    stage,
+    /** The card gone to last; of a bundle, the very draft. */
+    current,
+    grouped,
     /** The list's rows: the bundle is one, where its first draft stands. */
     rowsOf: (rows: readonly HomeRow[]): HomeRow[] =>
       rows.flatMap((row): HomeRow[] => {
@@ -763,10 +836,6 @@ export const useMailStack = ({
           },
         ];
       }),
-    litFor: (id: string | undefined): string | undefined =>
-      mails.some((item) => item.id === id) ? (stage?.id ?? id) : id,
-    /** The mail or the bundle shown, by the item it is kept by. */
-    stage,
     bundle:
       first === undefined
         ? undefined
@@ -803,20 +872,8 @@ export const useMailStack = ({
       fold([id], true);
     },
     /** Whether `id` is on the page now: shown, or in the bundle that is. */
-    inSight: (id: string) =>
-      stage === undefined || (grouped ? isMember(id) : stage.id === id),
-    /** A row was picked: shows its mail, if it is one still open. */
-    pick: (id: string) => {
-      // A bundle is picked as a whole: what is open in it stays so.
-      const draft = grouped ? undefined : waiting[0];
-      if (isMember(id)) {
-        if (draft !== undefined) {
-          show(draft.id);
-        }
-      } else if (open.some((item) => item.id === id)) {
-        show(id);
-      }
-    },
+    inSight: (id: string) => (grouped ? isMember(id) : stage?.id === id),
+    pick,
     /** What the card of `item` draws and does with its reply. */
     replyOf: (item: MailItem) => {
       const prepared = preparedOf(item);
@@ -844,7 +901,7 @@ export const useMailStack = ({
         /** Who is new in the conversation since the person worked on the reply. */
         joined: joinedOf(work, ready),
         onPeople: (line: Line, next: string[]) => {
-          touch(item.id);
+          focus(item.id);
           patch(item, (was) => {
             const before = was.people ?? ready;
             return before === null
@@ -861,7 +918,7 @@ export const useMailStack = ({
           });
         },
         onLine: (line: Copy, shows: boolean) => {
-          touch(item.id);
+          focus(item.id);
           patch(item, (was) => {
             const before = was.people ?? ready;
             return {
@@ -881,6 +938,9 @@ export const useMailStack = ({
         },
         onTidy: () => {
           patch(item, () => ({ lines: [] }));
+        },
+        onTouch: () => {
+          focus(item.id);
         },
         onWork: (change: Partial<MailWork>) => {
           touch(item.id);
