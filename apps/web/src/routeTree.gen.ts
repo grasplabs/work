@@ -18,6 +18,7 @@ import { Route as WaitingRouteImport } from './routes/waiting'
 import { Route as ShellIndexRouteImport } from './routes/_shell.index'
 import { Route as ShellSplatRouteImport } from './routes/_shell.$'
 import { Route as ShellBrainRouteImport } from './routes/_shell.brain'
+import { Route as ShellBrainLookRouteImport } from './routes/_shell.brain-look'
 import { Route as ShellConnectMicrosoftRouteImport } from './routes/_shell.connect-microsoft'
 import { Route as ShellInboxRouteImport } from './routes/_shell.inbox'
 import { Route as ShellSettingsRouteImport } from './routes/_shell.settings'
@@ -106,6 +107,11 @@ const ShellSplatRoute = ShellSplatRouteImport.update({
 const ShellBrainRoute = ShellBrainRouteImport.update({
   id: '/brain',
   path: '/brain',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellBrainLookRoute = ShellBrainLookRouteImport.update({
+  id: '/brain-look',
+  path: '/brain-look',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellConnectMicrosoftRoute = ShellConnectMicrosoftRouteImport.update({
@@ -348,6 +354,7 @@ export interface FileRoutesByFullPath {
   '/waiting': typeof WaitingRoute
   '/$': typeof ShellSplatRoute
   '/brain': typeof ShellBrainRouteWithChildren
+  '/brain-look': typeof ShellBrainLookRoute
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/inbox': typeof ShellInboxRoute
   '/settings': typeof ShellSettingsRouteWithChildren
@@ -401,6 +408,7 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/waiting': typeof WaitingRoute
   '/$': typeof ShellSplatRoute
+  '/brain-look': typeof ShellBrainLookRoute
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/inbox': typeof ShellInboxRoute
   '/decisions/$decision': typeof DecisionsDecisionRoute
@@ -457,6 +465,7 @@ export interface FileRoutesById {
   '/waiting': typeof WaitingRoute
   '/_shell/$': typeof ShellSplatRoute
   '/_shell/brain': typeof ShellBrainRouteWithChildren
+  '/_shell/brain-look': typeof ShellBrainLookRoute
   '/_shell/connect-microsoft': typeof ShellConnectMicrosoftRoute
   '/_shell/inbox': typeof ShellInboxRoute
   '/_shell/settings': typeof ShellSettingsRouteWithChildren
@@ -515,6 +524,7 @@ export interface FileRouteTypes {
     | '/waiting'
     | '/$'
     | '/brain'
+    | '/brain-look'
     | '/connect-microsoft'
     | '/inbox'
     | '/settings'
@@ -568,6 +578,7 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/waiting'
     | '/$'
+    | '/brain-look'
     | '/connect-microsoft'
     | '/inbox'
     | '/decisions/$decision'
@@ -623,6 +634,7 @@ export interface FileRouteTypes {
     | '/waiting'
     | '/_shell/$'
     | '/_shell/brain'
+    | '/_shell/brain-look'
     | '/_shell/connect-microsoft'
     | '/_shell/inbox'
     | '/_shell/settings'
@@ -747,6 +759,13 @@ declare module '@tanstack/react-router' {
       path: '/brain'
       fullPath: '/brain'
       preLoaderRoute: typeof ShellBrainRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/brain-look': {
+      id: '/_shell/brain-look'
+      path: '/brain-look'
+      fullPath: '/brain-look'
+      preLoaderRoute: typeof ShellBrainLookRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/connect-microsoft': {
@@ -1142,6 +1161,7 @@ const ShellAppsAppRouteWithChildren = ShellAppsAppRoute._addFileChildren(
 interface ShellRouteChildren {
   ShellSplatRoute: typeof ShellSplatRoute
   ShellBrainRoute: typeof ShellBrainRouteWithChildren
+  ShellBrainLookRoute: typeof ShellBrainLookRoute
   ShellConnectMicrosoftRoute: typeof ShellConnectMicrosoftRoute
   ShellInboxRoute: typeof ShellInboxRoute
   ShellSettingsRoute: typeof ShellSettingsRouteWithChildren
@@ -1166,6 +1186,7 @@ interface ShellRouteChildren {
 const ShellRouteChildren: ShellRouteChildren = {
   ShellSplatRoute: ShellSplatRoute,
   ShellBrainRoute: ShellBrainRouteWithChildren,
+  ShellBrainLookRoute: ShellBrainLookRoute,
   ShellConnectMicrosoftRoute: ShellConnectMicrosoftRoute,
   ShellInboxRoute: ShellInboxRoute,
   ShellSettingsRoute: ShellSettingsRouteWithChildren,
