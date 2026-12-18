@@ -135,9 +135,9 @@ const readMatches = async (
 
 /**
  * Highest citation index (`wN`) already emitted by prior `webSearch` tool
- * results in the current turn, scanning backwards to its `questionKind` entry.
- * Keeps short citation IDs unique across multiple searches even after a
- * Durable Object restart mid-turn.
+ * results across the conversation. Keeps short citation IDs strictly monotonic
+ * across multiple searches, turns, and Durable Object restarts so an earlier
+ * turn's ID can never be misattributed to a later turn's source.
  */
 const persistedWebSourceMax = async (
   conversation: Conversation
@@ -146,7 +146,7 @@ const persistedWebSourceMax = async (
   let total = 0;
   let cursor: Cursor | undefined;
   do {
-    // oxlint-disable-next-line no-await-in-loop -- newest first, back to the question
+    // oxlint-disable-next-line no-await-in-loop -- newest first across the chat
     const page = await conversation.entries(
       { order: "descending" },
       50,
@@ -154,9 +154,6 @@ const persistedWebSourceMax = async (
       BACKGROUND_CONTEXT
     );
     for (const entry of page.items) {
-      if (entry.kind === questionKind) {
-        return Math.max(highest, total);
-      }
       if (entry.kind !== "pi.tool-result") {
         continue;
       }

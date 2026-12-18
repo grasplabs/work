@@ -289,7 +289,7 @@ describe("web search in a personal chat", () => {
     }
   });
 
-  it("keeps short citation IDs strictly monotonic across multiple searches and a mid-turn resume, then resets on the next turn", async () => {
+  it("keeps short citation IDs strictly monotonic across multiple searches, mid-turn resume, and later turns", async () => {
     const { userId, api } = await signedInApi(idp, "user");
     const chat = await chatOf(
       userId,
@@ -302,7 +302,7 @@ describe("web search in a personal chat", () => {
       }),
       says("Summarised [1](w1) [3](w3)."),
       toolStep("webSearch", { queries: ["Amsterdam weather"] }),
-      says("Sunny [1](w1).")
+      says("Sunny [1](w4).")
     );
     const object = chatObjectOf(chat.stub, chat.chat.id);
     const restore = await enableWebSearch(object);
@@ -348,7 +348,7 @@ describe("web search in a personal chat", () => {
           ? shown.webSources?.map((source) => source.id)
           : undefined;
       });
-      expect(sourceIds).toStrictEqual([["w1", "w2"], ["w3"], ["w1"]]);
+      expect(sourceIds).toStrictEqual([["w1", "w2"], ["w3"], ["w4"]]);
 
       const allResults = await toolResults(chat.stub, chat.chat.id);
       const toolOutputs = allResults
@@ -357,7 +357,7 @@ describe("web search in a personal chat", () => {
       expect(toolOutputs).toMatchObject([
         [{ id: "w1" }, { id: "w2" }],
         [{ id: "w3" }],
-        [{ id: "w1" }],
+        [{ id: "w4" }],
       ]);
     } finally {
       await restore();
