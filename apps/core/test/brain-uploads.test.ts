@@ -37,10 +37,10 @@ import { inJurisdiction } from "../src/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import { textOf } from "./brain-next-surfaces.ts";
-import { ownAlarmRun } from "./brain-worked.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
-import { answeringProvider } from "./model-provider.ts";
+import { fakeProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { callAuth, routed, signedInApi } from "./sign-in.ts";
@@ -1003,7 +1003,7 @@ describe("uploading a file straight into the Brain", () => {
   );
 
   it(
-    "sends no upload's words to a model, its new versions' and its uploader's own included, once the Brain's work that does ask one is done, and keeps each found",
+    "indexes direct uploads and replacements locally while extracting facts from eligible run output",
     slow,
     async () => {
       const [uploader, mate] = await Promise.all([
@@ -1011,18 +1011,24 @@ describe("uploading a file straight into the Brain", () => {
         signedInApi(idp, "user"),
       ]);
       const teamId = await teamOf(uploader, mate);
-      const [first, amended, own, drawn] = [word(), word(), word(), word()];
-      // Answers every call: what reaches it is what a model would read.
-      const provider = await answeringProvider(() => ({
+      const first = "originalcobalt";
+      const amended = "revisedtopaz";
+      const own = "privatequartz";
+      const company = "publiczircon";
+      const drawn = "runemerald";
+      const provider = await fakeProvider({
         text: JSON.stringify({ entities: [], memories: [] }),
         inputTokens: 1,
         outputTokens: 1,
-      }));
+      });
       const { source } = await uploader.api.brainSources.upload(
         fileOf(`Contract ${first}`),
         teamReaders(teamId),
         crypto.randomUUID()
       );
+      // A replacement retires the first version's pending work.
+      await brainWorkedNow();
+      await expect(found(mate, first)).resolves.toStrictEqual([source.id]);
       await uploader.api.brainSources.uploadVersion(
         source.id,
         fileOf(`Contract as amended ${amended}`),
@@ -1031,6 +1037,11 @@ describe("uploading a file straight into the Brain", () => {
       const mine = await uploader.api.brainSources.upload(
         fileOf(`Notes ${own}`),
         me,
+        crypto.randomUUID()
+      );
+      const shared = await uploader.api.brainSources.upload(
+        fileOf(`Handbook ${company}`),
+        everyone,
         crypto.randomUUID()
       );
       // A run's output for the same team, which the Brain draws from: the
@@ -1042,30 +1053,23 @@ describe("uploading a file straight into the Brain", () => {
         readers: { kind: "team", teamId },
         said: { by: { kind: "system" }, at: new Date(), priority: "asked" },
       });
-      await workBrain(env, new Date(), noProducers);
-      const ownStore = inJurisdiction(env, env.BRAIN_STORE).getByName(
-        `person:${uploader.userId}`
-      );
-      for (let runs = 0; runs < 10; runs += 1) {
-        // oxlint-disable-next-line no-await-in-loop -- its alarm until it has no more work
-        if (!(await ownAlarmRun(ownStore))) {
-          break;
-        }
-      }
+      await brainWorkedNow();
       const sent = provider.requests.map(
         ({ body }) => JSON.stringify(body) ?? ""
       );
 
       expect({
         drawn: sent.some((body) => body.includes(drawn)),
-        uploaded: [first, amended, own].filter((each) =>
+        uploaded: [first, amended, own, company].filter((each) =>
           sent.some((body) => body.includes(each))
         ),
+        companyFinds: await found(mate, company),
         mateFinds: await found(mate, amended),
         uploaderFinds: await found(uploader, own),
       }).toStrictEqual({
         drawn: true,
         uploaded: [],
+        companyFinds: [shared.source.id],
         mateFinds: [source.id],
         uploaderFinds: [mine.source.id],
       });
