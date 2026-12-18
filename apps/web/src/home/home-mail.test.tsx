@@ -2431,6 +2431,43 @@ describe("Home's mail", () => {
     expect(after).toHaveLength(4);
   });
 
+  it("asks for no more by itself while a mailbox is out of reach, and goes on with the rest once it answers", async () => {
+    const mails = Array.from({ length: 12 }, (_, index) =>
+      briefReply(String(index + 1), `Mail ${String(index + 1)}`, {
+        priority: index + 1,
+      })
+    );
+    const ids = mails.map(({ id }) => id);
+    const first = ids.slice(0, 3);
+    const { asked } = await openHome({
+      items: mails,
+      brief: canMake,
+      unmade: Object.fromEntries(first.map((id) => [id, ["unavailable"]])),
+      drafts: Object.fromEntries(
+        ids.map((id) => [id, preparedReply({ revision: id })])
+      ),
+    });
+    const opened = {
+      offered: offersToPrepare(),
+      prepares: [...asked.prepares],
+    };
+    // The mailbox answers again.
+    await press(buttonIn(staged(), "Prepare reply"));
+    await vi.waitFor(() => {
+      expect(draftRows()).toHaveLength(10);
+    });
+
+    const [byHand, ...rest] = asked.prepares.slice(1);
+    expect({ opened, byHand, asks: rest.length }).toStrictEqual({
+      opened: { offered: true, prepares: [{ itemIds: first, ahead: true }] },
+      byHand: { itemIds: [ids[0]], ahead: false },
+      asks: 3,
+    });
+    expect(rest.flatMap(({ itemIds }) => itemIds).toSorted()).toStrictEqual(
+      ids.slice(3).toSorted()
+    );
+  });
+
   it("does a follow-up only once pressed, showing exactly what it sends", async () => {
     const mail = briefReply("1", "Confirm the deal", {
       card: "needs_action",

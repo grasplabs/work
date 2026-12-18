@@ -171,7 +171,7 @@ export const openHome = async ({
   /** The calls core fails from the start. */
   down?: readonly Unavailable[];
   /** What core says of a mail it has no draft for yet, the first times it is asked. */
-  unmade?: Record<string, ("preparing" | "retryable")[]>;
+  unmade?: Record<string, ("preparing" | "retryable" | "unavailable")[]>;
   /** Why core refuses each send, the first ones; the ones after go out. */
   sendRefusals?: (
     | "home.slot_taken"

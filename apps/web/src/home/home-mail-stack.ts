@@ -43,10 +43,11 @@ import { useAddressChange } from "./use-address-change.ts";
 // preparing them once Home spent its share of the day (`paused`). Home then
 // asks for no more, but tries again for a mail the person opens; its card
 // offers to prepare it as well, and that press is always met. It asks for no
-// more either once an ask itself fails (`halted`): the service, not a mail,
-// is in trouble, and trying the rest would only add to it. Those asked for
-// are left to the person, one never asked for is tried as they open it, and
-// the first reply that comes sets the rest going again.
+// more either once an ask itself fails, or a mailbox is out of reach
+// (`halted`): the service, not a mail, is in trouble, and trying the rest
+// would only add to it. Those asked for are left to the person, one never
+// asked for is tried as they open it, and the first reply that comes sets
+// the rest going again.
 
 /** A mail that needs the person, as one of Home's items. */
 export interface MailItem extends HomeItem {
@@ -168,7 +169,8 @@ const askedOf = (card: PreparedCard | undefined, alone: boolean): Asked => {
     return { state: "left" };
   }
   switch (card.status) {
-    case "ready": {
+    case "ready":
+    case "unavailable": {
       return { state: "left" };
     }
     case "preparing": {
@@ -589,8 +591,12 @@ export const useMailStack = ({
       return;
     }
     const { cards: answered } = answer;
-    const anyReady = items.some(({ id }) => answered[id]?.status === "ready");
-    if (anyReady) {
+    const answers = (status: PreparedCard["status"]) =>
+      items.some(({ id }) => answered[id]?.status === status);
+    const anyReady = answers("ready");
+    if (answers("unavailable")) {
+      setHalted(true);
+    } else if (anyReady) {
       setHalted(false);
     }
     setMade((was) => ({

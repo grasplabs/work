@@ -1839,15 +1839,38 @@ const parseCall = <Schema extends z.ZodType>(
  *   Grasp's AI. Only core's own
  *   code goes this way (`models(env).small`): a call that merely names
  *   that model, such as a chat turn's, goes as `chosen` and is refused
- *   unless the admins chose it.
+ *   unless the admins chose it. One whose caller reckoned with a model
+ *   (`expected`) goes to that one or nowhere (`SmallModelChangedError`).
  */
 type Via =
   | { kind: "chosen" }
   | { kind: "test"; provider: ConnectTarget["provider"] }
   | { kind: "opportunityMap" }
-  | { kind: "small" };
+  | { kind: "small"; expected?: string | undefined };
 
 const chosenVia: Via = { kind: "chosen" };
+
+/**
+ * Thrown in place of a small call whose caller reckoned with another model
+ * than the one it would go to now, `model`: the organization chose it
+ * meanwhile. Nothing was sent, nor audited.
+ */
+export class SmallModelChangedError extends Error {
+  readonly model: string;
+
+  constructor(model: string) {
+    super("The organization's small model changed before the call was sent");
+    this.name = "SmallModelChangedError";
+    this.model = model;
+  }
+}
+
+/** Refuses a small call that would go to another `model` than its caller reckoned with. */
+const requireExpected = (via: Via, model: string): void => {
+  if (via.kind === "small" && (via.expected ?? model) !== model) {
+    throw new SmallModelChangedError(model);
+  }
+};
 
 /** Where an admitted call goes, and how. */
 interface Routing {
@@ -2102,6 +2125,7 @@ const routingOf = async (
   if (model === undefined) {
     throw modelErrors.create("model.no_provider");
   }
+  requireExpected(via, model);
   const call = { ...asked, model };
   const ref = parseModelRef(model);
   const provider = aiProviderIdSchema.safeParse(ref?.provider).data;
@@ -4201,11 +4225,14 @@ export const models = (env: Env) => ({
    * organization's model for small tasks (`smallModelOf`), the only route
    * that model takes when it isn't one of the models the admins chose for
    * everything else, and with no fallback to their other, dearer models.
+   * With `expected`, the model its caller reckoned with, it goes to that
+   * one or throws `SmallModelChangedError`.
    */
   small: async <Output = undefined>(
-    call: Omit<CallFields<Output>, "model">
+    call: Omit<CallFields<Output>, "model">,
+    expected?: string
   ): Promise<ModelAnswer<Output>> =>
-    await callModel(env, call, { kind: "small" }),
+    await callModel(env, call, { kind: "small", expected }),
   /**
    * An admin's test of a provider the organization connected: a call to
    * any of its models with the organization's key, whether or not chosen,

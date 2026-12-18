@@ -19,6 +19,7 @@ import {
 } from "../src/home-spend.ts";
 import type { HomeCaller } from "../src/home-spend.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { allEvents } from "./audit-events.ts";
 import {
   cardsOf,
   drafted,
@@ -52,6 +53,35 @@ const mailAt = (later: number) => ({
   body: `Can you confirm this order? ${"We need it on site in good time. ".repeat(30)}`,
   ago: -later * 30,
 });
+
+/** The model the company's admins chose for small tasks, or none of their own. */
+const chooseSmallModel = async (model: string | null) => {
+  await (
+    model === null
+      ? env.DB.prepare("DELETE FROM org_settings WHERE kind = 'ai_small_model'")
+      : env.DB.prepare(
+          "INSERT INTO org_settings (kind, value, updated_at) VALUES ('ai_small_model', ?, ?) ON CONFLICT (kind) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+        ).bind(JSON.stringify({ model }), Date.now())
+  ).run();
+};
+
+/** The models the gateway called for `userId` and what each call cost, as the audit log says. */
+const modelsCalledFor = async (userId: string) => {
+  const events = await allEvents();
+  return events.flatMap(({ action, actor, model, cost }) =>
+    action === "model.call" &&
+    actor.type === "person" &&
+    actor.userId === userId &&
+    model !== undefined
+      ? [
+          {
+            model: `${model.provider}/${model.model}`,
+            cost: Math.ceil((cost?.amount ?? 0) * 1_000_000),
+          },
+        ]
+      : []
+  );
+};
 
 /** Every mail waits for a reply, and gets one. */
 const answersAll: Parameters<typeof homeModel>[0] = {
@@ -283,11 +313,7 @@ describe("what Home spends in a day", slow, () => {
     const person = await signedInApi(idp, "user");
     const gmail = await ownGmail(person);
     await person.api.home.makeBrief();
-    await env.DB.prepare(
-      "INSERT INTO org_settings (kind, value, updated_at) VALUES ('ai_small_model', ?, ?) ON CONFLICT (kind) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
-    )
-      .bind(JSON.stringify({ model: "anthropic/claude-fable-5" }), Date.now())
-      .run();
+    await chooseSmallModel("anthropic/claude-fable-5");
     // The most an answer about all of these may cost is past the day's share.
     for (let each = 0; each < 12; each += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one mail at a time
@@ -303,9 +329,7 @@ describe("what Home spends in a day", slow, () => {
       itemIds: [id],
       ahead: false,
     });
-    await env.DB.prepare(
-      "DELETE FROM org_settings WHERE kind = 'ai_small_model'"
-    ).run();
+    await chooseSmallModel(null);
 
     expect({
       status,
@@ -361,6 +385,72 @@ describe("ordinary and optional spend", slow, () => {
       ahead: false,
       afterAhead: spent,
       background: { decision: 0 },
+    });
+  });
+
+  it("holds a call to its share at the price of the model it goes to, when the company chose another since it was reserved", async () => {
+    await homeModel({ ...answersAll, draft: () => ({ c1: drafted("Hi") }) });
+    const { person, me, day, own } = await atWork();
+    const before = (await activeSmallModel(env)) ?? "";
+    const dear = "anthropic/claude-fable-5";
+    const content = {
+      prompt: { system: "# Home draft", prompt: "One more." },
+      schema: z.object({ drafts: z.array(z.unknown()) }),
+      maxTokens: 1000,
+    };
+    const [was, is] = [before, dear].map((model) =>
+      projectedSpendOf(model, content.prompt, content)
+    );
+    // As a call does that read the model before the company's choice.
+    const call = async (caller: HomeCaller) => {
+      try {
+        await homeModelCall(
+          env,
+          me,
+          { day, caller },
+          {
+            ...content,
+            purpose: "home.draft",
+            provenance: [],
+            timeoutMs: 10_000,
+            modelId: before,
+          }
+        );
+        return "made";
+      } catch (error) {
+        return error instanceof HomeSpentError ? "spent" : "failed";
+      }
+    };
+    const room = homeSpendLimits.ahead - (is ?? 0);
+    await chooseSmallModel(dear);
+
+    // Room for it at the price it was reserved at, not at the new one's.
+    await own.reserveHomeSpend(person.userId, day, room + 1, null);
+    const ahead = await call("ahead");
+    const afterAhead = await own.homeSpendOn(person.userId, day);
+    const calledAhead = await modelsCalledFor(person.userId);
+    const background = await call("background");
+    const called = await modelsCalledFor(person.userId);
+    const spent = await own.homeSpendOn(person.userId, day);
+    await chooseSmallModel(null);
+
+    expect({
+      dearer: (is ?? 0) > (was ?? 0),
+      ahead,
+      afterAhead,
+      calledAhead,
+      background,
+      called: called.map(({ model }) => model),
+      counted: spent - afterAhead,
+    }).toStrictEqual({
+      dearer: true,
+      ahead: "spent",
+      afterAhead: room + 1,
+      calledAhead: [],
+      background: "made",
+      called: [dear],
+      // What it did cost alone: nothing of either reservation is left.
+      counted: called[0]?.cost,
     });
   });
 

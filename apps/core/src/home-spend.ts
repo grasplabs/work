@@ -11,7 +11,8 @@ import type { InboxDecision } from "./home-decision.ts";
 import { pilotRoute } from "./home-filter.ts";
 import type { HomePrompt } from "./home-skills.ts";
 import { parseModelRef } from "./model-catalog.ts";
-import { models, structuredSystem } from "./models.ts";
+import type { ModelAnswer } from "./models.ts";
+import { models, SmallModelChangedError, structuredSystem } from "./models.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // Every model call a person's Home makes (the triage of home-brief.ts, the
@@ -26,7 +27,10 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 // all it sends, and the whole answer it may give) is reserved before it is
 // made, in the same transaction as the check of the bound, and a call whose
 // reservation would pass its own caller's bound isn't made: neither one
-// dear call nor several at once pass it. What it did cost takes its place
+// dear call nor several at once pass it. The call goes to the model it was
+// reserved for or isn't made: when the organization chose another
+// meanwhile, the reservation is let go of and made anew at that one's
+// price, against the same bound. What a call did cost takes its place
 // after. One that fails keeps its reservation: the gateway doesn't say
 // what it cost, and letting go of it would let a call that keeps failing
 // run past the bound unseen.
@@ -112,34 +116,91 @@ const optionalSpend = (decision: InboxDecision | undefined) =>
       )
     : 0;
 
+/** What a call of a person's Home asks. */
+interface HomeCall<Output> {
+  prompt: HomePrompt;
+  /** A subset of the full triage prompt, only after a successful filter. */
+  decision?: InboxDecision & {
+    verify: (filtered: readonly number[]) => Promise<readonly number[]>;
+    without: (filtered: readonly number[]) => HomePrompt | { empty: Output };
+    accepted?: (filtered: readonly number[]) => void;
+  };
+  purpose: string;
+  schema: z.ZodType<Output>;
+  /** The sources the prompt holds, for the audit log. */
+  provenance: string[];
+  /** Most tokens it may answer, what it thinks first among them. */
+  maxTokens: number;
+  timeoutMs: number;
+  /** The small model, when the caller read it already. */
+  modelId?: string | undefined;
+}
+
+/**
+ * Sends `call`, `reserved` on `day` for the model `modelId`, and puts what
+ * it cost in the reservation's place. When the organization chose another
+ * model since, nothing was sent: the reservation is let go of, and
+ * `startOver` makes the call for the new one.
+ */
+const sendReserved = async <Output>(
+  env: Env,
+  person: Identity,
+  call: HomeCall<Output>,
+  {
+    day,
+    asked,
+    modelId,
+    reserved,
+  }: { day: string; asked: boolean; modelId: string; reserved: number },
+  startOver: (call: HomeCall<Output>) => Promise<Output>
+): Promise<Output> => {
+  const own = workspace(env, personalWorkspaceId(person.userId));
+  let answer: ModelAnswer<Output>;
+  try {
+    answer = await models(env).small(
+      {
+        purpose: call.purpose,
+        trigger: actorOf(person),
+        work: { platform: "home_briefing" },
+        effort: "low",
+        maxTokens: call.maxTokens,
+        askAgain: asked,
+        timeoutMs: call.timeoutMs,
+        provenance: call.provenance,
+        system: call.prompt.system,
+        input: call.prompt.prompt,
+        schema: call.schema,
+      },
+      modelId
+    );
+  } catch (error) {
+    if (!(error instanceof SmallModelChangedError)) {
+      throw error;
+    }
+    await own.settleHomeSpend(person.userId, day, reserved, 0);
+    return await startOver({ ...call, modelId: error.model });
+  }
+  await own.settleHomeSpend(
+    person.userId,
+    day,
+    reserved,
+    Math.ceil(answer.cost * 1_000_000)
+  );
+  return answer.output;
+};
+
 /**
  * One call of `person`'s Home to the organization's model for small tasks,
  * counted on the company's day `day`. Throws `HomeSpentError`, before
  * anything is sent, when nobody asked for it and the day's share is spent;
- * and whatever the gateway throws.
+ * and whatever the gateway throws. One the organization changed its model
+ * under, before it was sent, starts over for the new one.
  */
 export const homeModelCall = async <Output>(
   env: Env,
   person: Identity,
   { day, caller }: { day: string; caller: HomeCaller },
-  call: {
-    prompt: HomePrompt;
-    /** A subset of the full triage prompt, only after a successful filter. */
-    decision?: InboxDecision & {
-      verify: (filtered: readonly number[]) => Promise<readonly number[]>;
-      without: (filtered: readonly number[]) => HomePrompt | { empty: Output };
-      accepted?: (filtered: readonly number[]) => void;
-    };
-    purpose: string;
-    schema: z.ZodType<Output>;
-    /** The sources the prompt holds, for the audit log. */
-    provenance: string[];
-    /** Most tokens it may answer, what it thinks first among them. */
-    maxTokens: number;
-    timeoutMs: number;
-    /** The small model, when the caller read it already. */
-    modelId?: string | undefined;
-  }
+  call: HomeCall<Output>
 ): Promise<Output> => {
   const own = workspace(env, personalWorkspaceId(person.userId));
   const modelId = call.modelId ?? (await activeSmallModel(env));
@@ -203,26 +264,15 @@ export const homeModelCall = async <Output>(
     await own.settleHomeSpend(person.userId, day, projected, 0);
     return empty;
   }
-  const { output, cost } = await models(env).small({
-    purpose: call.purpose,
-    trigger: actorOf(person),
-    work: { platform: "home_briefing" },
-    effort: "low",
-    maxTokens: call.maxTokens,
-    askAgain: asked,
-    timeoutMs: call.timeoutMs,
-    provenance: call.provenance,
-    system: prompt.system,
-    input: prompt.prompt,
-    schema: call.schema,
-  });
-  await own.settleHomeSpend(
-    person.userId,
-    day,
-    projected,
-    Math.ceil(cost * 1_000_000)
+  return await sendReserved(
+    env,
+    person,
+    { ...call, prompt },
+    { day, asked, modelId, reserved: projected },
+    // What was decided on the way here stands: only the call starts over.
+    async ({ decision: _decided, ...again }) =>
+      await homeModelCall(env, person, { day, caller }, again)
   );
-  return output;
 };
 
 /** Opting into observations allows up to $0.002 per person per company day. */

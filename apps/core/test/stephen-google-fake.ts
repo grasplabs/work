@@ -32,6 +32,8 @@ export const stephenGoogleFake = () => {
     messages: Record<string, unknown>[];
     /** Its mail from the next read of its calendar on. */
     messagesAfterEvents: Record<string, unknown>[];
+    /** The HTTP status Gmail fails every request for it with, while it is down. */
+    down: number | undefined;
   }
   /** A file of a shared drive: a spreadsheet's text is its first sheet. */
   interface File {
@@ -369,6 +371,20 @@ export const stephenGoogleFake = () => {
     );
   };
 
+  /** Google's own failure, by `status`. */
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: core's tests embed this function's source
+  const failedWith = (status: number): Response =>
+    Response.json(
+      {
+        error: {
+          code: status,
+          status: status === 503 ? "UNAVAILABLE" : "INVALID_ARGUMENT",
+          errors: [{ reason: "backendError", message: "Backend Error" }],
+        },
+      },
+      { status }
+    );
+
   /** Google's answer for a world's request, or `undefined` for the rest. */
   const route = (
     request: Request,
@@ -380,7 +396,10 @@ export const stephenGoogleFake = () => {
       const world = worlds.get((parts[4] ?? "").toLowerCase());
       return world === undefined
         ? undefined
-        : () => gmailAnswer(world, request.method, parts.slice(5), url);
+        : () =>
+            world.down === undefined
+              ? gmailAnswer(world, request.method, parts.slice(5), url)
+              : failedWith(world.down);
     }
     if (url.hostname === "www.googleapis.com" && parts[1] === "calendar") {
       // /calendar/v3/calendars/{calendar}/events[/{event}], or the
@@ -418,16 +437,7 @@ export const stephenGoogleFake = () => {
       return undefined;
     }
     failNext = undefined;
-    return Response.json(
-      {
-        error: {
-          code: failStatus,
-          status: failStatus === 503 ? "UNAVAILABLE" : "INVALID_ARGUMENT",
-          errors: [{ reason: "backendError", message: "Backend Error" }],
-        },
-      },
-      { status: failStatus }
-    );
+    return failedWith(failStatus);
   };
 
   return {
@@ -436,7 +446,8 @@ export const stephenGoogleFake = () => {
     /**
      * POST `{ mailbox, events, messages }` to set a mailbox's world (its
      * calendar is its address; with `messagesAfterEvents`, its mail changes
-     * to those once the calendar is read), `{ drive, files }` a shared drive's files
+     * to those once the calendar is read; with `down`, Gmail fails each
+     * request for it by that HTTP status), `{ drive, files }` a shared drive's files
      * (each `{ id, name, mimeType, text }`), `{ spreadsheet, drive, name,
      * sheets }` a spreadsheet in a shared drive (each sheet `{ title, rows
      * }`, a row Sheets' grid cells), or `{ failNext }`; with an `account`,
@@ -466,6 +477,7 @@ export const stephenGoogleFake = () => {
           events: recordsOf(set.events),
           messages: recordsOf(set.messages),
           messagesAfterEvents: recordsOf(set.messagesAfterEvents),
+          down: typeof set.down === "number" ? set.down : undefined,
         });
       }
       if (typeof drive === "string" && typeof spreadsheet !== "string") {
