@@ -2,54 +2,27 @@ import { useEffect, useState } from "react";
 
 import type { TeammatesPage, TeammatesPort } from "./teammates.ts";
 
-// The page's one way to its teammates: what they are now, read again after
-// everything asked of them, and whether the last thing asked was refused.
-
-type Given<T> = { went: true; value: T } | { went: false };
-
-const give = async <T>(work: () => Promise<T>): Promise<Given<T>> => {
-  try {
-    return { went: true, value: await work() };
-  } catch {
-    return { went: false };
-  }
-};
+// The page's one way to its teammates: what they are now, kept current by
+// watching, and whether the last thing asked of them was refused.
 
 export const useTeammates = (port: TeammatesPort) => {
   const [page, setPage] = useState<TeammatesPage>();
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let current = true;
-    const load = async () => {
-      const given = await give(port.read);
-      if (!current) {
-        return;
-      }
-      if (given.went) {
-        setPage(given.value);
-      } else {
-        setFailed(true);
-      }
-    };
-    void load();
-    return () => {
-      current = false;
-    };
-  }, [port]);
+  useEffect(() => port.watch(setPage), [port]);
   return {
     page,
     failed,
-    /** Asks something of them, then reads them again; whether it went through. */
+    /** Asks something of them; gives what came of it, or undefined where it was refused. */
     act: async <T>(
       work: (port: TeammatesPort) => Promise<T>
-    ): Promise<Given<T>> => {
-      const given = await give(async () => await work(port));
-      const next = await give(port.read);
-      setFailed(!given.went);
-      if (next.went) {
-        setPage(next.value);
+    ): Promise<T | undefined> => {
+      setFailed(false);
+      try {
+        return await work(port);
+      } catch {
+        setFailed(true);
+        return undefined;
       }
-      return given;
     },
   };
 };

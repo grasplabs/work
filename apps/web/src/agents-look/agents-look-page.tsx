@@ -1,310 +1,200 @@
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
-import { Badge } from "@grasp-os/ui/components/badge";
-import { Button } from "@grasp-os/ui/components/button";
-import { Heading } from "@grasp-os/ui/components/heading";
-import { Text } from "@grasp-os/ui/components/text";
-import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import { useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useState } from "react";
 
-import { arrival } from "../home/collapsible-section.tsx";
-import { HomeSourceBadge } from "../home/home-source-badge.tsx";
-import { homeStyles } from "../home/home-styles.ts";
-import { useSettledScroll } from "../home/use-settled-scroll.ts";
-import { Desk } from "./desk.tsx";
-import { HomeView } from "./home-view.tsx";
-import { NewTeammate } from "./new-teammate.tsx";
-import { doingOf, doingSays, Row, RowGroup, RowOrb } from "./parts.tsx";
-import { Rehearsal } from "./rehearsal.tsx";
+import { Creator } from "./creator.tsx";
+import { Directory } from "./directory.tsx";
+import { Inspector } from "./inspector.tsx";
+import { pane } from "./pane-styles.ts";
+import { Rail } from "./rail.tsx";
 import type { Teammate, TeammatesPage, TeammatesPort } from "./teammates.ts";
+import { Thread } from "./thread.tsx";
 import { useTeammates } from "./use-teammates.ts";
 import type { Act } from "./use-teammates.ts";
+import { useWide } from "./use-wide.ts";
 
-// `/agents-look`, a preview for this branch alone: teammates on Home's own
-// page, its list beside its contrast tray, with made-up content. The Agents
-// page (agents/) is untouched. In English alone.
+// `/agents-look`, a preview for this branch alone: teammates as a messenger
+// has people, with made-up content. The list, what is open, and a
+// teammate's details. The Agents page (agents/) is untouched. In English
+// alone.
 
 const styles = stylex.create({
-  title: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["3"],
-  },
-  lists: { display: "flex", flexDirection: "column", gap: space["6"] },
+  failed: { padding: space["3"] },
 });
 
-/** What is in the tray: a teammate's desk, what waits for a yes, or a new teammate. */
+/** What is open beside the list. */
 export interface AgentsLookPlace {
-  /** A teammate's ID, `home` or `new`; none is the first teammate. */
+  /** A teammate's ID, for its thread; none is the person's go-to teammate. */
   item?: string | undefined;
-  /** A desk opened on its playbook. */
-  playbook?: boolean | undefined;
+  /** Something other than a thread. */
+  view?: "company" | "directory" | "new" | undefined;
+  /** Who a new teammate is for: a person's ID. */
+  for?: string | undefined;
 }
 
-/** The ways out of the preview, to the pages that own what it only shows. */
-export interface AgentsLookLeave {
-  brain: () => void;
-  workflows: () => void;
-}
-
-const countSays = (teammates: number, drafts: number): string => {
-  const who =
-    teammates === 1
-      ? "One teammate at work."
-      : `${teammates === 0 ? "No" : teammates} teammates at work.`;
-  if (drafts === 0) {
-    return `${who} Nothing needs you.`;
-  }
-  return `${who} ${drafts === 1 ? "One reply needs" : `${drafts} replies need`} your yes.`;
-};
-
-const Left = ({
-  page: { teammates, drafts },
-  selected,
-  onChoose,
+const Conversation = ({
+  page,
+  teammate,
+  act,
+  onGo,
 }: {
   page: TeammatesPage;
-  selected: string;
-  onChoose: (item: string) => void;
-}) => (
-  <div {...stylex.props(homeStyles.left)}>
-    <div {...stylex.props(homeStyles.intro)}>
-      <div {...stylex.props(styles.title)}>
-        <Heading level={1} size="lg">
-          Teammates
-        </Heading>
-        <Badge tooltip="Made-up customers. Nothing is sent or kept.">
-          Preview
-        </Badge>
-      </div>
-      <Text color="muted" size="lg">
-        {countSays(
-          teammates.filter(({ status }) => status === "active").length,
-          drafts.length
-        )}
-      </Text>
-    </div>
-    <div {...stylex.props(styles.lists)}>
-      <RowGroup name="Your teammates">
-        {teammates.map((teammate) => {
-          const { id, name, palette } = teammate;
-          const doing = doingOf(teammate, drafts);
-          return (
-            <Row
-              key={id}
-              line={doingSays(teammate, doing)}
-              mark={<RowOrb doing={doing} palette={palette} />}
-              onChoose={() => {
-                onChoose(id);
-              }}
-              selected={id === selected}
-              title={name}
-            />
-          );
-        })}
-      </RowGroup>
-      <RowGroup name="On your Home">
-        <Row
-          end={
-            drafts.length === 0 ? undefined : (
-              <Badge size="sm">{`${drafts.length} left`}</Badge>
-            )
-          }
-          line={
-            drafts.length === 0
-              ? "All caught up"
-              : "Read, change and send their replies"
-          }
-          mark={<HomeSourceBadge source={undefined} />}
-          onChoose={() => {
-            onChoose("home");
-          }}
-          selected={selected === "home"}
-          title="Needs your yes"
-        />
-      </RowGroup>
-      <div>
-        <Button
-          onClick={() => {
-            onChoose("new");
-          }}
-          size="sm"
-          variant="outline"
-        >
-          <Icon icon={PlusIcon} />
-          New teammate
-        </Button>
-      </div>
-    </div>
-  </div>
-);
-
-interface StageProps {
-  page: TeammatesPage;
-  teammate: Teammate | undefined;
-  selected: string;
-  reading: boolean;
+  teammate: Teammate;
   act: Act;
-  leave: AgentsLookLeave;
   onGo: (place: AgentsLookPlace) => void;
-  onTest: () => void;
-}
-
-/** What the tray holds for what is selected. */
-const Stage = ({
-  page: { teammates, drafts, jobs },
-  teammate,
-  selected,
-  reading,
-  act,
-  leave,
-  onGo,
-  onTest,
-}: StageProps): ReactNode => {
-  if (selected === "new") {
-    return (
-      <NewTeammate
+}) => {
+  const wide = useWide();
+  // The person's own choice, once made; before it, as the room allows.
+  const [chosen, setChosen] = useState<boolean>();
+  const inspecting = chosen ?? wide;
+  return (
+    <>
+      <Thread
         act={act}
-        jobs={jobs}
-        onMeet={(item) => {
+        inspecting={inspecting}
+        onBack={() => {
+          onGo({});
+        }}
+        onInspect={() => {
+          setChosen(!inspecting);
+        }}
+        onOpen={(item) => {
           onGo({ item });
         }}
+        page={page}
+        teammate={teammate}
       />
-    );
-  }
-  if (selected === "home" || teammate === undefined) {
-    return (
-      <HomeView
-        act={act}
-        drafts={drafts}
-        onPlaybook={(item) => {
-          onGo({ item, playbook: true });
-        }}
-        teammates={teammates}
-      />
-    );
-  }
-  return (
-    <Desk
-      act={act}
-      drafts={drafts}
-      reading={reading}
-      teammate={teammate}
-      ways={{
-        onHome: () => {
-          onGo({ item: "home" });
-        },
-        onTest,
-        onBrain: leave.brain,
-        onWorkflows: leave.workflows,
-      }}
-    />
+      {inspecting ? (
+        <Inspector
+          act={act}
+          key={teammate.id}
+          page={page}
+          teammate={teammate}
+        />
+      ) : null}
+    </>
   );
 };
 
-/** What is in the tray as one word: a new one is a new tray. */
-const shownAs = ({ item = "", playbook = false }: AgentsLookPlace): string =>
-  `${item}-${String(playbook)}`;
+const Stage = ({
+  page,
+  teammate,
+  place: { view, for: forPerson },
+  act,
+  onGo,
+}: {
+  page: TeammatesPage;
+  teammate: Teammate | undefined;
+  place: AgentsLookPlace;
+  act: Act;
+  onGo: (place: AgentsLookPlace) => void;
+}) => {
+  if (view === "directory" || view === "company") {
+    return (
+      <Directory
+        onAdd={(listing) => {
+          void act(async (port) => await port.add(listing));
+        }}
+        onNewFor={(person) => {
+          onGo({ view: "new", for: person });
+        }}
+        onOpen={(item) => {
+          onGo({ item });
+        }}
+        onPeople={(people) => {
+          onGo({ view: people ? "company" : "directory" });
+        }}
+        page={page}
+        people={view === "company"}
+      />
+    );
+  }
+  if (view === "new" || teammate === undefined) {
+    return (
+      <Creator
+        act={act}
+        forPerson={forPerson}
+        // For someone else, it opens anew with their name.
+        key={forPerson ?? "you"}
+        onMade={(item, owner) => {
+          onGo(owner === page.you ? { item } : { view: "company" });
+        }}
+        page={page}
+      />
+    );
+  }
+  return <Conversation act={act} onGo={onGo} page={page} teammate={teammate} />;
+};
 
 const Loaded = ({
   page,
   failed,
   act,
-  port,
-  place: { item, playbook = false },
+  place,
   onGo,
-  leave,
 }: {
   page: TeammatesPage;
   failed: boolean;
   act: Act;
-  port: TeammatesPort;
   place: AgentsLookPlace;
   onGo: (place: AgentsLookPlace) => void;
-  leave: AgentsLookLeave;
 }) => {
-  const [testing, setTesting] = useState(false);
-  /** What the person last went to: on one column it comes into view under the list. */
-  const [found, setFound] = useState<{ shown: string }>();
-  const stage = useRef<HTMLDivElement>(null);
-  const { teammates, samples } = page;
-  const special = item === "home" || item === "new";
-  const teammate = special
-    ? undefined
-    : (teammates.find(({ id }) => id === item) ?? teammates[0]);
-  const selected = special ? item : (teammate?.id ?? "new");
-  const shown = shownAs({ item: selected, playbook });
-  useSettledScroll(
-    // Once it is there: the address changes a moment after the press.
-    found?.shown === shown ? found : undefined,
-    stage,
-    () => stage.current,
-    "start"
-  );
-  const go = (next: AgentsLookPlace) => {
-    setTesting(false);
-    setFound({ shown: shownAs(next) });
-    onGo(next);
-  };
+  const { you, teammates } = page;
+  const own = teammates.filter(({ owner }) => owner === you);
+  const teammate =
+    teammates.find(({ id }) => id === place.item) ??
+    own.find(({ primary }) => primary) ??
+    own[0];
+  // On a phone the list is the way in; elsewhere a thread always stands beside it.
+  const onList = place.view === undefined && place.item === undefined;
   return (
-    <div {...stylex.props(homeStyles.pane)}>
-      <div {...stylex.props(homeStyles.frame)}>
-        <div {...stylex.props(homeStyles.page)}>
-          <Left
-            onChoose={(next) => {
-              go({ item: next });
+    <>
+      {failed ? (
+        <div {...stylex.props(styles.failed)}>
+          <Alert variant="destructive">
+            <AlertDescription>
+              That didn’t go through. Try it once more.
+            </AlertDescription>
+          </Alert>
+        </div>
+      ) : null}
+      <div {...stylex.props(pane.panes)}>
+        <div
+          {...stylex.props(pane.list, onList ? pane.shown : pane.awayOnPhone)}
+        >
+          <Rail
+            onChoose={(item) => {
+              onGo({ item });
+            }}
+            onNew={() => {
+              onGo({ view: "new" });
+            }}
+            onWay={(way) => {
+              onGo(way === "teammates" ? {} : { view: way });
             }}
             page={page}
-            selected={selected}
+            selected={place.view === undefined ? teammate?.id : undefined}
+            way={
+              place.view === "directory" || place.view === "company"
+                ? place.view
+                : "teammates"
+            }
           />
-          <div {...stylex.props(homeStyles.cards)}>
-            {failed ? (
-              <Alert variant="destructive">
-                <AlertDescription>
-                  That didn’t go through. Try it once more.
-                </AlertDescription>
-              </Alert>
-            ) : null}
-            <div
-              key={shown}
-              ref={stage}
-              {...stylex.props(homeStyles.stage, arrival.rise)}
-            >
-              <Stage
-                act={act}
-                leave={leave}
-                onGo={go}
-                onTest={() => {
-                  setTesting(true);
-                }}
-                page={page}
-                reading={playbook}
-                selected={selected}
-                teammate={teammate}
-              />
-            </div>
-          </div>
+        </div>
+        <div
+          {...stylex.props(pane.stage, onList ? pane.awayOnPhone : pane.shown)}
+        >
+          <Stage
+            act={act}
+            onGo={onGo}
+            page={page}
+            place={place}
+            teammate={teammate}
+          />
         </div>
       </div>
-      {teammate === undefined ? null : (
-        <Rehearsal
-          act={act}
-          key={teammate.id}
-          onClose={() => {
-            setTesting(false);
-          }}
-          onPlaybook={() => {
-            go({ item: teammate.id, playbook: true });
-          }}
-          open={testing}
-          port={port}
-          samples={samples[teammate.id] ?? []}
-          teammate={teammate}
-        />
-      )}
-    </div>
+    </>
   );
 };
 
@@ -312,25 +202,21 @@ export const AgentsLookPage = ({
   port,
   place,
   onGo,
-  leave,
 }: {
   port: TeammatesPort;
   place: AgentsLookPlace;
   onGo: (place: AgentsLookPlace) => void;
-  leave: AgentsLookLeave;
 }) => {
   const { page, failed, act } = useTeammates(port);
   return (
-    <div {...stylex.props(homeStyles.screen)}>
+    <div {...stylex.props(pane.root)}>
       {page === undefined ? null : (
         <Loaded
           act={act}
           failed={failed}
-          leave={leave}
           onGo={onGo}
           page={page}
           place={place}
-          port={port}
         />
       )}
     </div>

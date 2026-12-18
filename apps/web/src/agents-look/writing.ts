@@ -182,7 +182,7 @@ export const learned = (
         number: version,
         at,
         by,
-        what: changes.map(({ after }) => ruleLine(after)).join(" "),
+        changes,
       },
       ...playbook.history,
     ],

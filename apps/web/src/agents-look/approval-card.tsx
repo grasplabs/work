@@ -1,358 +1,318 @@
-import type { HomeRecipients } from "@grasp-os/shared/home-preferences";
+import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@grasp-os/ui/components/dropdown-menu";
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
-import { BellIcon, CheckIcon, Icon, XIcon } from "@grasp-os/ui/lib/icons";
+import { Toggle } from "@grasp-os/ui/components/toggle";
+import { ArchiveIcon, CheckIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { fadeIn } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
-import { nothing } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { arrival } from "../home/collapsible-section.tsx";
-import type { CardOutcome } from "../home/home-card.tsx";
-import { MoreMenu, SnoozeItems } from "../home/home-mail-actions.tsx";
-import { EnvelopeRows } from "../home/home-mail-envelope.tsx";
-import { Reason, Receipt, WhoLine } from "../home/home-mail-parts.tsx";
+import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
 import { layout, prose, surface } from "../home/home-mail-styles.ts";
-import { firstProblem } from "../home/home-recipients.ts";
-import type { Copy } from "../home/home-recipients.ts";
-import { useNarrow } from "../use-narrow.ts";
 import { Why } from "../why-tooltip.tsx";
-import { Lesson } from "./lesson.tsx";
-import { mailItemOf } from "./mail-item.ts";
-import { Cites } from "./parts.tsx";
+import { firstNameOf } from "./drafting.ts";
+import { look } from "./look-styles.ts";
+import { Changes, Cites } from "./parts.tsx";
 import { ReplyField } from "./reply-field.tsx";
-import type { Draft, Teammate } from "./teammates.ts";
+import type { Draft, Outcome, Teammate } from "./teammates.ts";
 import type { Act } from "./use-teammates.ts";
-import { runsOf } from "./writing.ts";
+import { lessonsOf, runsOf } from "./writing.ts";
 
-// A teammate's draft as the card it is on Home: Home's own tray, head,
-// envelope and receipt (home-mail-card.tsx, home-mail-parts.tsx), with what
-// the reply rests on under it. Approved, it is the line it leaves; changed
-// first, that line asks once whether the teammate should always write it so.
-// A test's card is the same card, and nothing of it goes out.
+// What a teammate wrote, in the thread, on Home's contrast tray: who it is
+// for, the reply itself, open to write in, and what it rests on. A yes
+// sends it as it stands. Once a sentence was changed, the person can have
+// it always done so, and sees the line their playbook gets before they
+// say yes. Settled, it is one quiet line.
 
 const styles = stylex.create({
-  original: { paddingBlockStart: space["4"], paddingBlockEnd: space["1"] },
+  head: { paddingBlock: space["3"] },
+  names: { gap: "0.125rem" },
+  original: { paddingBlockEnd: space["3"] },
+  letter: { paddingBlockStart: space["2"] },
   rests: { paddingBlockStart: space["3"], paddingBlockEnd: space["1"] },
+  lesson: { gap: space["2"], paddingBlock: space["3"] },
+  foot: { flexWrap: "wrap" },
+  aside: { marginInlineStart: "auto" },
+  settled: {
+    paddingBlock: space["3"],
+    paddingInline: space["4"],
+    gap: space["3"],
+  },
+  sent: { paddingBlockEnd: space["3"], paddingInline: space["4"] },
 });
 
-interface Settling {
-  onSnooze: (until: Date) => void;
-  onDismiss: () => void;
-  onDone: () => void;
-}
+const settledSays = (
+  { to, rehearsal }: Draft,
+  outcome: Outcome
+): { title: string; about: string } => {
+  const name = firstNameOf(to.name);
+  if (outcome.kind === "aside") {
+    return { title: "Set aside", about: `Nothing went to ${name}` };
+  }
+  if (rehearsal) {
+    return { title: "Approved", about: "A test: nothing was sent" };
+  }
+  if (outcome.by === "itself") {
+    return { title: `Sent to ${name}`, about: "By itself, as you allow it to" };
+  }
+  return {
+    title: `Sent to ${name}`,
+    about: outcome.clean ? "As it was written" : "With your changes",
+  };
+};
 
-/** Puts a draft off, dismisses it or marks it done: Home's own quiet actions. */
-const Quiet = ({ onSnooze, onDismiss, onDone }: Settling) =>
-  useNarrow() ? (
-    <MoreMenu busy={false}>
-      <DropdownMenuGroup>
-        <DropdownMenuLabel>Snooze</DropdownMenuLabel>
-        <SnoozeItems onSnooze={onSnooze} />
-      </DropdownMenuGroup>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem icon={XIcon} onSelect={onDismiss}>
-        Dismiss
-      </DropdownMenuItem>
-      <DropdownMenuItem icon={CheckIcon} onSelect={onDone}>
-        Mark done
-      </DropdownMenuItem>
-    </MoreMenu>
-  ) : (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            aria-label="Snooze"
-            size="icon-sm"
-            tooltip="Snooze: back here later"
-            variant="ghost"
-          >
-            <Icon icon={BellIcon} />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <SnoozeItems onSnooze={onSnooze} />
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <Button
-        aria-label="Dismiss"
-        onClick={onDismiss}
-        size="icon-sm"
-        tooltip="Dismiss: it needs no answer"
-        variant="ghost"
-      >
-        <Icon icon={XIcon} />
-      </Button>
-      <Button
-        aria-label="Mark done"
-        onClick={onDone}
-        size="icon-sm"
-        tooltip="Mark done: you took care of it"
-        variant="ghost"
-      >
-        <Icon icon={CheckIcon} />
-      </Button>
-    </>
+const Settled = ({
+  draft,
+  outcome,
+  onUndo,
+}: {
+  draft: Draft;
+  outcome: Outcome;
+  /** Puts it back; none for a teammate that isn't the person's. */
+  onUndo: (() => void) | undefined;
+}) => {
+  const { title, about } = settledSays(draft, outcome);
+  return (
+    <article
+      aria-label={`${title}: ${draft.subject}`}
+      {...stylex.props(surface.tray)}
+    >
+      <div {...stylex.props(surface.block, surface.raised, arrival.rise)}>
+        <div {...stylex.props(look.row, styles.settled)}>
+          {outcome.kind === "sent" ? (
+            <CompletionCheckmark scale="md" />
+          ) : (
+            <span {...stylex.props(look.quietIcon)}>
+              <Icon icon={ArchiveIcon} />
+            </span>
+          )}
+          <span {...stylex.props(look.stack, look.grow, styles.names)}>
+            <span {...stylex.props(look.small, look.medium)}>{title}</span>
+            <span {...stylex.props(look.tiny, look.muted)}>{about}</span>
+          </span>
+          {outcome.kind === "aside" && onUndo !== undefined ? (
+            <Button onClick={onUndo} size="xs" variant="ghost">
+              Undo
+            </Button>
+          ) : null}
+        </div>
+        {outcome.kind === "sent" ? (
+          <div {...stylex.props(styles.sent)}>
+            <Collapsible fitContent variant="plain">
+              <CollapsibleTrigger weight="normal">
+                Read what was written
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <p {...stylex.props(prose.text)}>{outcome.text}</p>
+              </CollapsibleContent>
+            </Collapsible>
+          </div>
+        ) : null}
+      </div>
+    </article>
   );
+};
 
-/** Why the reply can't go out yet; undefined once it can. */
+/** Why the reply can't go out as it is; undefined once it can. */
 const heldBy = (
   text: string,
-  people: HomeRecipients,
-  paused: boolean
+  paused: boolean,
+  own: boolean
 ): string | undefined => {
+  if (!own) {
+    return "Only the person it works for can say yes.";
+  }
   if (paused) {
-    return "This teammate is paused. Resume it to send.";
-  }
-  if (people.to.length === 0) {
-    return "Add someone to send it to first.";
-  }
-  if (firstProblem(people) !== undefined) {
-    return "Check the addresses first.";
+    return "It is asleep. Wake it up to send this.";
   }
   return text.trim() === "" ? "Write the reply first." : undefined;
 };
 
-/** Who it goes to, from the teammate's own address. */
-const Envelope = ({
-  from,
-  knows,
-  people,
-  onPeople,
-}: {
-  from: string;
-  knows: string;
-  people: HomeRecipients;
-  onPeople: (people: HomeRecipients) => void;
-}) => {
-  const [lines, setLines] = useState<readonly Copy[]>([]);
-  return (
-    <EnvelopeRows
-      from={from}
-      knows={(address) => address === knows}
-      onLine={(line, open) => {
-        setLines([
-          ...lines.filter((each) => each !== line),
-          ...(open ? [line] : []),
-        ]);
-        if (!open) {
-          onPeople({ ...people, [line]: [] });
-        }
-      }}
-      onPeople={(line, next) => {
-        onPeople({ ...people, [line]: next });
-      }}
-      onTidy={() => {
-        setLines(lines.filter((line) => people[line].length > 0));
-      }}
-      onTouch={nothing}
-      open={lines}
-      people={people}
-    />
-  );
-};
+/** Who it goes to, what about, and that it waits. */
+const Head = ({ draft: { to, subject, rehearsal } }: { draft: Draft }) => (
+  <div {...stylex.props(layout.row, layout.edge, styles.head)}>
+    <Avatar decorative name={to.name} size="sm">
+      <AvatarFallback />
+    </Avatar>
+    <div {...stylex.props(look.stack, look.grow, styles.names)}>
+      <Heading level={3} size="2xs">
+        {to.name}
+      </Heading>
+      <span {...stylex.props(look.line, look.tiny, look.muted)}>{subject}</span>
+    </div>
+    <Badge dot variant={rehearsal ? "info" : "warning"}>
+      {rehearsal ? "Test" : "Needs your yes"}
+    </Badge>
+  </div>
+);
 
-const now = () => new Date().toISOString();
+/** The email it answers, behind one line. */
+const Original = ({ text }: { text: string }) => (
+  <div {...stylex.props(layout.edge, styles.original)}>
+    <Collapsible fitContent variant="plain">
+      <CollapsibleTrigger weight="normal">What they wrote</CollapsibleTrigger>
+      <CollapsibleContent>
+        <p {...stylex.props(prose.text, styles.letter)}>{text}</p>
+      </CollapsibleContent>
+    </Collapsible>
+  </div>
+);
 
-export const ApprovalCard = ({
+const Waiting = ({
   draft,
-  teammate,
+  teammate: { id: teammate, playbook, mood },
+  own,
   act,
-  onApproved,
-  onPlaybook,
-  onNext,
 }: {
   draft: Draft;
   teammate: Teammate;
+  own: boolean;
   act: Act;
-  /** It was approved (a test's too). */
-  onApproved?: () => void;
-  /** To the playbook it was written by. */
-  onPlaybook: () => void;
-  /** On to the next that waits. */
-  onNext?: (() => void) | undefined;
 }) => {
-  const { id, digest, mail, reply, rehearsal, why } = draft;
+  const { id, digest, mail, reply, rehearsal } = draft;
   const [text, setText] = useState(reply.text);
-  const [reading, setReading] = useState(!rehearsal);
-  const [people, setPeople] = useState<HomeRecipients>({
-    to: [mail.address],
-    cc: [],
-    bcc: [],
-  });
-  const [outcome, setOutcome] = useState<CardOutcome>();
-  const item = mailItemOf(draft);
-  const held = heldBy(text, people, teammate.status === "paused");
+  const [always, setAlways] = useState(false);
+  const held = heldBy(text, mood === "paused", own);
+  const changes = lessonsOf(reply, text, playbook);
+  const changed = changes.length > 0;
   const standing = runsOf(text, reply.cites).flatMap(({ cite }) => cite ?? []);
-  const approve = async () => {
-    if (held !== undefined) {
-      return;
-    }
-    const given = rehearsal
-      ? { went: true }
-      : await act(async (port) => {
-          await port.approve({ draft: id, digest, text, to: people.to });
+  const verdict = { teammate, draft: id, digest };
+  const approve = () => {
+    if (held === undefined) {
+      void act(async (port) => {
+        await port.approve({
+          ...verdict,
+          text,
+          ...(changed && always
+            ? { lesson: { version: playbook.version, changes } }
+            : {}),
         });
-    if (given.went) {
-      setOutcome({
-        kind: "settled",
-        result: rehearsal ? "approved" : "sent",
-        said: mail.subject,
-        at: now(),
-        to: mail.from,
       });
-      onApproved?.();
     }
   };
-  const setAside = async (next: CardOutcome) => {
-    const given = await act(async (port) => {
-      await port.setAside({ draft: id, digest });
-    });
-    if (given.went) {
-      setOutcome(next);
-    }
-  };
-  const undo = async () => {
-    const given = await act(async (port) => {
-      await port.reopen({ draft: id, digest });
-    });
-    if (given.went) {
-      setOutcome(undefined);
-    }
-  };
-  const away = (unneeded: boolean) => {
-    void setAside({
-      kind: "setAside",
-      state: { status: "dismissed", updatedAt: now() },
-      unneeded,
-    });
-  };
-  if (outcome !== undefined) {
-    return (
-      <article aria-label={mail.subject} {...stylex.props(surface.tray)}>
-        <div {...stylex.props(surface.block, surface.raised, arrival.rise)}>
-          <Receipt
-            busy={false}
-            heading
-            item={item}
-            onNext={onNext}
-            onUndo={
-              outcome.kind === "setAside"
-                ? () => {
-                    void undo();
-                  }
-                : undefined
-            }
-            outcome={outcome}
-            problem={undefined}
-          />
-        </div>
-        {outcome.kind === "settled" && text !== reply.text ? (
-          <Lesson
-            act={act}
-            edited={text}
-            onPlaybook={onPlaybook}
-            reply={reply}
-            teammate={teammate}
-          />
-        ) : null}
-      </article>
-    );
-  }
   return (
-    <article aria-label={mail.subject} {...stylex.props(surface.tray)}>
+    <article
+      aria-label={`Reply to ${draft.to.name}`}
+      {...stylex.props(surface.tray)}
+    >
       <div {...stylex.props(surface.block, surface.raised)}>
-        <Heading level={2} size="2xs" tabIndex={-1}>
-          <WhoLine item={item} />
-        </Heading>
-        <Reason
-          onToggle={() => {
-            setReading(!reading);
-          }}
-          open={reading}
-          opener="Original email"
-          panel={
-            <div {...stylex.props(styles.original)}>
-              <p {...stylex.props(prose.text)}>{mail.text}</p>
-            </div>
-          }
-          why={why}
-        />
+        <Head draft={draft} />
+        {/* A test's email stands right over it already. */}
+        {mail === undefined || rehearsal ? null : <Original text={mail.text} />}
         <div {...stylex.props(layout.stack, surface.inset)}>
           <div {...stylex.props(surface.block, surface.outgoing)}>
-            <Envelope
-              from={teammate.address}
-              knows={mail.address}
-              onPeople={setPeople}
-              people={people}
-            />
             <ReplyField
               cites={reply.cites}
-              onSend={() => {
-                void approve();
-              }}
+              onSend={approve}
               onWrite={setText}
               text={text}
             />
           </div>
         </div>
         {standing.length === 0 ? null : (
-          <div {...stylex.props(styles.rests, layout.edge)}>
+          <div {...stylex.props(layout.edge, styles.rests)}>
             <Cites cites={standing} />
           </div>
         )}
-        <div {...stylex.props(layout.foot)}>
+        {changed && always ? (
+          <div
+            {...stylex.props(look.stack, layout.edge, styles.lesson, fadeIn)}
+          >
+            <Text as="span" color="muted" size="xs">
+              {`Goes into “${playbook.name}”`}
+            </Text>
+            <Changes changes={changes} />
+          </div>
+        ) : null}
+        <div {...stylex.props(layout.foot, styles.foot)}>
           <Why why={held}>
             <Button
               disabled={held !== undefined}
               focusableWhenDisabled
-              onClick={() => {
-                void approve();
-              }}
+              onClick={approve}
               size="sm"
             >
               {rehearsal ? "Approve" : "Approve & send"}
             </Button>
           </Why>
-          {rehearsal ? (
-            <Text as="span" color="muted" size="sm">
-              A test: nothing is sent
-            </Text>
-          ) : (
-            <div {...stylex.props(layout.end)}>
-              <Quiet
-                onDismiss={() => {
-                  away(true);
-                }}
-                onDone={() => {
-                  away(false);
-                }}
-                onSnooze={(until) => {
-                  void setAside({
-                    kind: "setAside",
-                    state: {
-                      status: "snoozed",
-                      snoozeUntil: until.toISOString(),
-                      updatedAt: now(),
-                    },
-                  });
-                }}
-              />
-            </div>
-          )}
+          {changed && own ? (
+            <Toggle
+              onPressedChange={setAlways}
+              pressed={always}
+              size="sm"
+              variant="outline"
+            >
+              {always ? <Icon icon={CheckIcon} /> : null}
+              Always do it this way
+            </Toggle>
+          ) : null}
+          {own ? (
+            <Button
+              onClick={() => {
+                void act(async (port) => {
+                  await port.setAside(verdict);
+                });
+              }}
+              size="sm"
+              style={styles.aside}
+              variant="ghost"
+            >
+              Not now
+            </Button>
+          ) : null}
         </div>
       </div>
     </article>
   );
 };
+
+export const ApprovalCard = ({
+  draft,
+  outcome,
+  teammate,
+  own,
+  act,
+}: {
+  draft: Draft;
+  outcome: Outcome | undefined;
+  teammate: Teammate;
+  /** It works for whoever is looking, so they decide. */
+  own: boolean;
+  act: Act;
+}) =>
+  outcome === undefined ? (
+    <Waiting
+      act={act}
+      draft={draft}
+      key={draft.digest}
+      own={own}
+      teammate={teammate}
+    />
+  ) : (
+    <Settled
+      draft={draft}
+      onUndo={
+        own
+          ? () => {
+              void act(async (port) => {
+                await port.reopen({
+                  teammate: teammate.id,
+                  draft: draft.id,
+                  digest: draft.digest,
+                });
+              });
+            }
+          : undefined
+      }
+      outcome={outcome}
+    />
+  );
