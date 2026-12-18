@@ -29,14 +29,16 @@ import { termsOf } from "./words.ts";
 
 // Memories (contract.ts "Memories and entities"): small dated statements
 // about an entity, each of one lineage (the source it rests on, or its
-// writer), never written over. What is current is read, never stored: a
+// writer), never written over (an erasure that withdraws the link it
+// rested on moves it to another entity, as it was: forget.ts
+// `withdrawLinks`). What is current is read, never stored: a
 // memory is ended by a newer one of its lineage about the same entity and
 // one-value attribute (or the same value, for one of many), or, filed
 // under no attribute, by a newer one of its lineage that restates it
 // (remember.ts `valueKeyFor`), counted only when the reader may read the
 // newer one, so a reader is told what a
 // store without the memories hidden from them would tell; or by its
-// writer retiring it, the one change ever written to a memory; or, for a
+// writer retiring it, the one change ever written to what it says; or, for a
 // memory resting on a version before its source's current one, by that
 // version's text no longer holding its quote (quotes.ts). A time-bound
 // one stops being current at its end (`validUntil`).

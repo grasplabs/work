@@ -171,7 +171,11 @@ const encoder = new TextEncoder();
  * the first holding one of its identifiers, or another entity of the add
  * with one of them, else, given no identifier, the one entity of its kind
  * holding one of its names by memories of exactly the add's readers
- * (linking.ts `linkedByName`), else a new one.
+ * (linking.ts `linkedByName`), else a new one. Each with whether it was
+ * linked on evidence (an identifier or a name), which its memories keep
+ * (`memories.entity_by_evidence`): a link by id, as the store's own, or to
+ * a new entity is the add's own word, and stays whatever is erased; one on
+ * evidence is withdrawn once no memory left gives it (forget.ts).
  */
 const entityRowsOf = (
   sql: SqlStorage,
@@ -179,9 +183,11 @@ const entityRowsOf = (
   readers: string,
   /** Which entities the add gave identifiers, before any was left out (`writeAdd`): only the others link by name. */
   identified: readonly boolean[]
-): number[] => {
+): { rows: number[]; byEvidence: boolean[] } => {
   const linked = new Map<string, number>();
-  return entities.map((entity, index) => {
+  const byEvidence: boolean[] = [];
+  const rows = entities.map((entity, index) => {
+    let evidence = false;
     const keys = entity.identifiers.map((id) =>
       JSON.stringify([entity.kind, id.type, foldIdentifier(id)])
     );
@@ -197,9 +203,11 @@ const entityRowsOf = (
         (identified[index] === true
           ? undefined
           : linkedByName(sql, entity.kind, entity.names, readers));
+      evidence = row !== undefined;
     } else {
       row = entityRowOf(sql, entity.id)?.row;
     }
+    byEvidence.push(evidence);
     row ??= sql
       .exec<{ row: number }>(
         "INSERT INTO entities (id, kind) VALUES (?, ?) RETURNING row",
@@ -214,6 +222,7 @@ const entityRowsOf = (
     }
     return row;
   });
+  return { rows, byEvidence };
 };
 
 /**
@@ -327,6 +336,8 @@ interface Into {
   sql: SqlStorage;
   entities: Adding["entities"];
   rows: readonly number[];
+  /** Whether each entity was linked on evidence (`entityRowsOf`), by its place. */
+  byEvidence: readonly boolean[];
   ids: readonly string[];
   /** The add's readers, by their set's key (`reader_sets.key`). */
   readers: string;
@@ -604,6 +615,15 @@ const keepReplaces = (into: Into, row: number, index: number): void => {
   }
 };
 
+/** Whether the add linked what `plan`'s memory is about, and what it relates to, on evidence (`entityRowsOf`): as stored, 1 or 0. */
+const linkedOnEvidence = (
+  { byEvidence }: Into,
+  plan: Planned
+): [about: number, object: number] => [
+  byEvidence[plan.about] === true ? 1 : 0,
+  plan.object !== undefined && byEvidence[plan.object] === true ? 1 : 0,
+];
+
 /**
  * Writes `memory`, the add's `index`th, with its words and stems and the
  * names and identifiers of the entities it mentions, as it gave them.
@@ -631,8 +651,9 @@ const writeMemory = (
       `INSERT INTO memories (id, entity, attribute, object, value, value_key,
         one_value, type, statement, quote, source, version, subject, writer,
         writer_subject, lineage, lineage_order, speaker, valid_from,
-        valid_until, learned_at, readers, extractor)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        valid_until, learned_at, readers, extractor, entity_by_evidence,
+        object_by_evidence)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       RETURNING row`,
       id,
       aboutRow,
@@ -656,7 +677,8 @@ const writeMemory = (
       memory.validUntil?.getTime() ?? null,
       into.learnedAt,
       into.readers,
-      extractor === undefined ? null : extractorRowOf(sql, extractor)
+      extractor === undefined ? null : extractorRowOf(sql, extractor),
+      ...linkedOnEvidence(into, plan)
     )
     .one();
   keepReplaces(into, row, index);
@@ -843,7 +865,7 @@ export const writeAdd = (
     // The set is stored (read sets match readers by it); memories name it
     // by its key alone, never its row id.
     readerSetOf(db, adding.access);
-    const rows = entityRowsOf(
+    const { rows, byEvidence } = entityRowsOf(
       sql,
       adding,
       readers,
@@ -859,6 +881,7 @@ export const writeAdd = (
       sql,
       entities: adding.entities,
       rows,
+      byEvidence,
       ids,
       readers,
       shared,

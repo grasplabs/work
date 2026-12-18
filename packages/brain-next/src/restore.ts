@@ -807,8 +807,8 @@ const restoreMemory = async (
           one_value, type, statement, quote, source, version, subject, writer,
           writer_subject, lineage, lineage_order, speaker, valid_from,
           valid_until, learned_at, retired_at, retired_change, readers,
-          extractor)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          extractor, entity_by_evidence, object_by_evidence)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         RETURNING row`,
         line.id,
         about,
@@ -836,7 +836,9 @@ const restoreMemory = async (
         readerSetKeyOf(line.access),
         line.extractor === undefined || line.extractor === null
           ? null
-          : extractorRowOf(sql, line.extractor)
+          : extractorRowOf(sql, line.extractor),
+        line.aboutByEvidence ? 1 : 0,
+        line.objectByEvidence ? 1 : 0
       )
       .one();
     // What it replaces, of what this store holds, as its add checked it,

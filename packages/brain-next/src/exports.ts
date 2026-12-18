@@ -302,6 +302,13 @@ export const memoryLineSchema = z.strictObject({
   id: memoryIdSchema,
   about: entityIdSchema,
   object: entityIdSchema.nullable(),
+  /**
+   * Whether its add linked it to `about`, and to `object`, on evidence
+   * earlier memories gave (`memories.entity_by_evidence`), so a restore
+   * keeps which links an erasure withdraws (forget.ts).
+   */
+  aboutByEvidence: z.boolean(),
+  objectByEvidence: z.boolean(),
   entities: z.array(mentionedSchema),
   attribute: z.string().nullable(),
   value: z.string().nullable(),
@@ -405,12 +412,13 @@ export type MemoriesLine =
 
 /**
  * The format of the exports this release writes, and the only one it
- * restores: format 3 holds removed sources as removed (`removed`), and an
- * export of an earlier format would come back without what it lacks
- * (memories before format 2, removals before 3) while reading as whole,
- * so a restore refuses it (restore.ts) and the admin makes a new export.
+ * restores: format 4 holds which links of memories were made on evidence
+ * (`MemoryLine.aboutByEvidence`), and an export of an earlier format
+ * would come back without what it lacks (memories before format 2,
+ * removals before 3, those links before 4) while reading as whole, so a
+ * restore refuses it (restore.ts) and the admin makes a new export.
  */
-export const exportFormat = 3;
+export const exportFormat = 4;
 
 /** An export's manifest, as written last. */
 export const manifestSchema = z.strictObject({
@@ -752,6 +760,8 @@ const memoryPhaseSqlOf = (
   scope: ExportScope["kind"]
 ): Record<(typeof memoryPhases)[number], string> => ({
   memories: `SELECT m.row AS row, m.id AS id, about.id AS about, object.id AS object,
+  m.entity_by_evidence AS about_by_evidence,
+  m.object_by_evidence AS object_by_evidence,
   m.attribute AS attribute, m.value AS value, m.type AS type,
   m.statement AS statement, m.quote AS quote, m.source AS source,
   m.version AS version, m.subject AS subject, m.writer AS writer,
@@ -905,6 +915,8 @@ const memoriesLineOf = (
       id: row.id,
       about: row.about,
       object: row.object,
+      aboutByEvidence: row.about_by_evidence === 1,
+      objectByEvidence: row.object_by_evidence === 1,
       entities: entities.map(([id, kind]) => ({
         id,
         kind,

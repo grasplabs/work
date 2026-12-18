@@ -1014,6 +1014,21 @@ export const memories = sqliteTable(
      * evaluation of extraction.
      */
     extractor: integer().references(() => extractors.row),
+    /**
+     * Whether the add linked it to its entity (`entity`) on evidence
+     * earlier memories gave, an identifier or an exact name (remember.ts
+     * `entityRowsOf`), rather than by the entity's id, as the store's own,
+     * or as a new one: such a link is withdrawn once no memory left gives
+     * that evidence (forget.ts `withdrawLinks`). False for every memory
+     * stored before it was kept, so those links stay.
+     */
+    entityByEvidence: integer("entity_by_evidence", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    /** Alike, of what a relation relates to (`object`). */
+    objectByEvidence: integer("object_by_evidence", { mode: "boolean" })
+      .notNull()
+      .default(false),
   },
   (table) => [
     index("memories_entity_idx").on(
@@ -1022,6 +1037,10 @@ export const memories = sqliteTable(
       table.lineage
     ),
     index("memories_object_idx").on(table.object),
+    // An entity's memories after a row, by the row: those an erasure's
+    // withdrawal of links walks (forget.ts `withdrawLinks`), never the
+    // entity's memories before it.
+    index("memories_entity_row_idx").on(table.entity, table.row),
     // The relations between two given entities, and an entity's facts
     // (object null) apart from its relations: what recall's walk seeks
     // (recall-memories.ts), never reading a hub's relations whole. Added
