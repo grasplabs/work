@@ -189,6 +189,126 @@ describe("a piece of work's knowledge", () => {
     expect(JSON.stringify(five)).not.toMatch(/"(?:people|tellers|count)"/u);
   });
 
+  it("names who said a statement in their own source's team, never in a team the statement names first, by that team's newest count", async () => {
+    const [admin, member] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "user"),
+    ]);
+    const list = `list-${unique()}`;
+    const payable = `ap-${unique()}`;
+    const receivable = `ar-${unique()}`;
+    const candidate = `cand-${unique()}`;
+    const sources = idsOf("src", 5);
+    /** A count of `team`'s clerks on `date`. */
+    const clerks = (
+      team: string,
+      date: string,
+      people: number
+    ): BrainRecordInput => ({
+      type: "teamCount",
+      id: `count-${unique()}`,
+      teamId: team,
+      sourceId: list,
+      date,
+      people: 12,
+      roles: [{ name: "Clerk", people }],
+    });
+    /** A clerk of `team` (none: no team) who said `text`, naming `about`. */
+    const told = (
+      index: number,
+      team: string | null,
+      about: string[],
+      text: string
+    ): BrainRecordInput[] => [
+      {
+        type: "source",
+        id: sources[index] ?? "",
+        kind: "interview",
+        title: `Interview ${index}`,
+        date: day,
+        who: "Clerk",
+        teamIds: team === null ? [] : [team],
+      },
+      {
+        type: "statement",
+        id: `st-${unique()}`,
+        kind: "blocker",
+        text,
+        sourceId: sources[index] ?? "",
+        teamIds: about,
+        toolIds: [],
+        candidateId: candidate,
+      },
+    ];
+    await admin.api.brain.addRecords([
+      {
+        type: "source",
+        id: list,
+        kind: "import",
+        title: "Teams",
+        date: day,
+        teamIds: [],
+      },
+      { type: "team", id: payable, name: "Accounts payable", sourceId: list },
+      {
+        type: "team",
+        id: receivable,
+        name: "Accounts receivable",
+        sourceId: list,
+      },
+      // Four clerks in payables: naming one would point at them. Five in
+      // receivables.
+      clerks(payable, day, 4),
+      clerks(receivable, day, 5),
+      { type: "candidate", id: candidate, name: "Matching payments" },
+      // A receivables clerk, about payables first.
+      ...told(0, receivable, [payable, receivable], "Payables send late."),
+      // A payables clerk, about receivables first.
+      ...told(1, payable, [receivable, payable], "Receivables ask twice."),
+      // A clerk of no known team, about receivables.
+      ...told(2, null, [receivable], "Remittances come as PDFs."),
+      ...told(3, receivable, [payable], "Payables batch on Fridays."),
+    ]);
+    const by = async () => {
+      const known = await member.api.brain.work(candidate);
+      return known.sentences.map(({ text, by: who }) => [text, who]);
+    };
+    // Four conversations: no one is named yet.
+    const four = await by();
+
+    await admin.api.brain.addRecords(
+      told(4, receivable, [payable], "Payables never say why.")
+    );
+    const five = await by();
+
+    // An older count, added later, says less: the newest still counts.
+    await admin.api.brain.addRecords([clerks(receivable, "2026-10-01", 9)]);
+    const older = await by();
+
+    // A newer count: four clerks in receivables now.
+    await admin.api.brain.addRecords([clerks(receivable, "2026-10-21", 4)]);
+    const newer = await by();
+
+    const receivables = { team: "Accounts receivable", role: "Clerk" };
+    const payables = { team: "Accounts payable", role: null };
+    const heard = [
+      ["Payables send late.", receivables],
+      ["Receivables ask twice.", payables],
+      ["Remittances come as PDFs.", null],
+      ["Payables batch on Fridays.", receivables],
+      ["Payables never say why.", receivables],
+    ];
+    expect({ four, five, older, newer }).toStrictEqual({
+      four: heard.slice(0, 4).map(([text]) => [text, null]),
+      five: heard,
+      older: heard,
+      newer: heard.map(([text, who]) => [
+        text,
+        who === receivables ? { ...receivables, role: null } : who,
+      ]),
+    });
+  });
+
   it("tells a drawn piece of work as its newest drawing does, and lets go of what a drawing drawn again no longer says", async () => {
     const member = await signedInApi(idp, "user");
     const workflow = `onb-wf-${unique().replaceAll("-", "").slice(0, 32)}`;

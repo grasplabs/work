@@ -1,5 +1,5 @@
 import { actorOf } from "@grasp-os/shared/audit";
-import { brainErrors } from "@grasp-os/shared/brain";
+import { brainErrors, speakerOf } from "@grasp-os/shared/brain";
 import type {
   Source,
   Statement,
@@ -59,36 +59,30 @@ const restsOnOf = (source: Source | undefined): RestsOn => {
     : "written";
 };
 
-/** How many people of `team` hold `role`, as its newest count says; 0 when it doesn't. */
-const holdersOf = (team: Team, role: string): number =>
-  team.counts.at(-1)?.roles?.find((each) => each.name === role)?.people ?? 0;
-
 /**
- * Who said a sentence, as the company may read it: their role in their
- * team where five or more of the team hold it, else the team; nothing
- * until the work is heard, or where no team is known.
+ * Who said a sentence, as the company may read it: their team, and their
+ * role in it where five or more of the team hold it (`speakerOf`);
+ * nothing until the work is heard, or where no team is known.
  */
 const byOf = (
   heard: boolean,
   team: Team | undefined,
-  role?: string
-): KnownSentence["by"] => {
-  if (!heard || team === undefined) {
-    return null;
-  }
-  const named =
-    role !== undefined && role !== "" && holdersOf(team, role) >= minTeamShown;
-  return { team: team.name, role: named ? role : null };
-};
+  role: string | null = null
+): KnownSentence["by"] =>
+  heard && team !== undefined ? { team: team.name, role } : null;
 
-/** The sentences of a statement the brain holds about the work. */
+/**
+ * The sentences of a statement the brain holds about the work, said by
+ * whoever gave its source, in the source's own team: never the first team
+ * the statement names, which may be another team they spoke about.
+ */
 const statementSentence = (
   ws: Workspace,
   statement: Statement,
   heard: boolean
 ): KnownSentence => {
   const source = ws.sources.find(({ id }) => id === statement.sourceId);
-  const team = ws.teams.find(({ id }) => id === statement.teamIds[0]);
+  const speaker = speakerOf(ws.teams, source);
   const kind: StatementKind = statement.kind;
   return {
     id: statement.id,
@@ -96,7 +90,7 @@ const statementSentence = (
     text: statement.text,
     restsOn: restsOnOf(source),
     week: isoWeekOf(source?.date ?? ""),
-    by: byOf(heard, team, source?.who),
+    by: byOf(heard, speaker?.team, speaker?.role),
   };
 };
 

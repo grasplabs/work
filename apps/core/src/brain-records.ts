@@ -532,9 +532,15 @@ const parsedBody = (body: string): unknown => {
   }
 };
 
-/** A dated value of a team, by the team it is for. */
-interface ForTeam<T> {
+/**
+ * A dated value of a team, by the team it is for, with when it came in
+ * (ISO 8601): a record's `addedAt`, the roster's save, the kickoff's
+ * transcript. Read only to order a team's values (`historiesByTeam`), never
+ * served.
+ */
+export interface ForTeam<T> {
   teamId: string;
+  at: string;
   value: T;
 }
 
@@ -544,11 +550,15 @@ export interface HeldRecords {
   tools: Tool[];
   candidates: Candidate[];
   statements: Statement[];
-  /** Its team records, each with the counts and stakeholders added for it. */
+  /**
+   * Its team records, before they take their counts and stakeholders:
+   * brain-rpc.ts gives every team its own (`teamsOf`), once a kickoff
+   * team that joins one reads as it.
+   */
   teams: Team[];
-  /** Counts added for teams that aren't records: the onboarding's. */
+  /** Counts added for any team, the records' and the onboarding's. */
   teamCounts: ForTeam<TeamCount>[];
-  /** Stakeholders added for teams that aren't records: the onboarding's. */
+  /** Stakeholders added for any team, the records' and the onboarding's. */
   stakeholders: ForTeam<Stakeholder>[];
   gaps: GapRecord[];
   /** Its workflows, each with its drawings, the newest its baseline. */
@@ -579,8 +589,11 @@ export type GapRecord = Omit<
   "askedAt" | "closedAt" | "answer" | "answeredBy"
 >;
 
-/** Puts `record` where the brain reads it, as the brain's own type. */
-const collect = (held: HeldRecords, record: BrainRecord): void => {
+/**
+ * Puts `record`, added `at`, where the brain reads it, as the brain's own
+ * type.
+ */
+const collect = (held: HeldRecords, record: BrainRecord, at: string): void => {
   switch (record.type) {
     case "source": {
       const { type: _source, ...source } = record;
@@ -611,6 +624,7 @@ const collect = (held: HeldRecords, record: BrainRecord): void => {
       const { teamId, sourceId, date, people, roles } = record;
       held.teamCounts.push({
         teamId,
+        at,
         value: {
           sourceId,
           date,
@@ -622,7 +636,11 @@ const collect = (held: HeldRecords, record: BrainRecord): void => {
     }
     case "stakeholder": {
       const { teamId, sourceId, date, role } = record;
-      held.stakeholders.push({ teamId, value: { sourceId, date, role } });
+      held.stakeholders.push({
+        teamId,
+        at,
+        value: { sourceId, date, role },
+      });
       break;
     }
     case "gap": {
@@ -675,12 +693,33 @@ const byDate = <T extends { date: string }>(values: T[]): T[] =>
   values.toSorted((a, b) => a.date.localeCompare(b.date));
 
 /**
- * Puts `team`'s counts and stakeholders in date order, which is how the
- * brain reads them (the last one counts), whatever order they came in.
+ * D1 position settles the order of records from the same day. Worker
+ * clocks can run ahead of one another, so use them only to place the
+ * roster and kickoff among the records, never to reorder two records.
+ * Once a record starts after an onboarding update, it and every record
+ * committed after it follow that update, even if a later commit started
+ * earlier. On a tie the onboarding value comes last. The stable date
+ * sort keeps this order within each day.
  */
-export const datedInOrder = (team: Team): void => {
-  team.counts = byDate(team.counts);
-  team.stakeholders = byDate(team.stakeholders);
+export const historiesByTeam = <T extends { date: string }>(
+  records: readonly ForTeam<T>[],
+  onboarding: readonly ForTeam<T>[]
+): Map<string, T[]> => {
+  const groups = Map.groupBy(records, (item) => item.teamId);
+  for (const item of onboarding) {
+    const group = groups.get(item.teamId) ?? [];
+    const later = group.findIndex(
+      (other) => other.value.date === item.value.date && other.at > item.at
+    );
+    group.splice(later === -1 ? group.length : later, 0, item);
+    groups.set(item.teamId, group);
+  }
+  return new Map(
+    [...groups].map(([id, group]) => [
+      id,
+      byDate(group.map(({ value }) => value)),
+    ])
+  );
 };
 
 /** The steps of a drawing, as a workflow's baseline. */
@@ -839,11 +878,12 @@ export const readBrainRecords = async (env: Env): Promise<HeldRecords> => {
       id: brainRecords.id,
       body: brainRecords.body,
       forgottenAt: brainRecords.forgottenAt,
+      addedAt: brainRecords.addedAt,
     })
     .from(brainRecords)
     .orderBy(asc(brainRecords.position));
   const forgotten = new Set<string>();
-  for (const { id, body, forgottenAt } of rows) {
+  for (const { id, body, forgottenAt, addedAt } of rows) {
     if (forgottenAt !== null) {
       forgotten.add(id);
       const removed = removedSourceOf(body, forgottenAt);
@@ -861,21 +901,7 @@ export const readBrainRecords = async (env: Env): Promise<HeldRecords> => {
       log.error("brain.record_unreadable", errorFields(error));
       continue;
     }
-    collect(held, record);
-  }
-  // A team's counts and stakeholders go with it when it is a record; the
-  // rest are for the onboarding's teams, which brain-rpc.ts gives them to.
-  const teams = new Map(held.teams.map((team) => [team.id, team]));
-  held.teamCounts = held.teamCounts.filter(({ teamId, value }) => {
-    teams.get(teamId)?.counts.push(value);
-    return !teams.has(teamId);
-  });
-  held.stakeholders = held.stakeholders.filter(({ teamId, value }) => {
-    teams.get(teamId)?.stakeholders.push(value);
-    return !teams.has(teamId);
-  });
-  for (const team of held.teams) {
-    datedInOrder(team);
+    collect(held, record, addedAt.toISOString());
   }
   withoutForgotten(held, forgotten);
   withDrawings(held);
