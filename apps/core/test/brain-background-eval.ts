@@ -100,6 +100,9 @@ export interface Metered<T extends string> {
   usd: number;
 }
 
+/** A case's key in `Metered.cases`. */
+export const caseKey = (task: string, id: string) => `${task} ${id}`;
+
 /**
  * Each metered purpose's task and the model its calls must reach. A
  * request sent elsewhere, or usage of another purpose or model, ends the
@@ -170,7 +173,7 @@ export const meter = <T extends string>(
   let sending = false;
   let current = "";
   const caseOf = (id: string, task: T) => {
-    const key = `${task} ${id}`;
+    const key = caseKey(task, id);
     result.cases[key] ??= { task, attempts: 0, calls: 0, usd: 0 };
     return result.cases[key];
   };
@@ -758,7 +761,11 @@ const selectionOf = (
         return skipped.includes(id) && kept > 0 ? [{ id, kept }] : [];
       });
       const checks = skipped.map(
-        (id) => measured.cases[`facts ${id}/clean`] ?? { attempts: 0, usd: 0 }
+        (id) =>
+          measured.cases[caseKey("facts", `${id}/clean`)] ?? {
+            attempts: 0,
+            usd: 0,
+          }
       );
       return {
         facts: sum(evidence.map(({ kept }) => kept)),

@@ -1,12 +1,14 @@
 import { modelErrors } from "@grasp-os/shared/models";
 
 import {
+  caseKey,
   dollars,
   latencyOf,
   latencyText,
   meter,
   sentTo,
   shareText,
+  sum,
   totals,
   usageOf,
 } from "./brain-background-eval.ts";
@@ -18,12 +20,16 @@ import {
   runExtractionEval,
 } from "./brain-extraction-eval.ts";
 import {
+  expectedAfter,
   keptOf,
   scoreExtraction,
+  standingOf,
+  unmatchedOf,
 } from "./fixtures/brain-extraction-eval/scoring.ts";
 import type {
   DrawResult,
   ProbeResult,
+  ReadMemory,
   Share,
 } from "./fixtures/brain-extraction-eval/scoring.ts";
 import { valuesOf } from "./fixtures/brain-extraction-eval/set.ts";
@@ -180,19 +186,70 @@ const isCritical = (fact: EvalFact) =>
   fact.attribute === "decision" ||
   valuesOf(fact).some((value) => /\d/u.test(value));
 
-/** The labels each document's clean draw kept, by index; none for a draw parked or never reached. */
-const keptByDocument = (set: ExtractionEvalSet, draws: readonly DrawResult[]) =>
-  set.documents.map((document) => {
+const labelName = ({ about, attribute }: EvalFact) =>
+  `${about.name} ${attribute}`;
+
+/** A filed memory that says no label, kept whole for a person to judge. */
+const unmatchedEntry = ({
+  about,
+  attribute,
+  value,
+  object,
+  statement,
+}: ReadMemory) => ({
+  slot: `${about.kind} ${about.names.join(" / ")} ${attribute ?? ""}`,
+  value: value ?? object?.names.join(" / ") ?? null,
+  statement,
+});
+
+/**
+ * Each unit of the set: a document's clean draw against its labels, and a
+ * probe's second text (a newer version or another source) against what
+ * should stand after it, in the memories then current. `memories` and
+ * `held` are undefined for a unit parked or never reached.
+ */
+const unitsOf = (
+  set: ExtractionEvalSet,
+  draws: readonly DrawResult[],
+  probes: readonly ProbeResult[]
+) => [
+  ...set.documents.map((document) => {
     const draw = draws.find((each) => each.document === document.id);
+    const memories =
+      draw === undefined || draw.parked ? undefined : draw.memories;
     return {
-      document,
-      reached: draw !== undefined && !draw.parked,
-      labels:
-        draw === undefined || draw.parked
-          ? []
-          : keptOf(document, draw.memories).labels,
+      id: document.id,
+      kind: "document" as const,
+      facts: document.facts,
+      alsoTrue: document.alsoTrue,
+      memories,
+      held:
+        memories === undefined ? undefined : keptOf(document, memories).labels,
     };
-  });
+  }),
+  ...set.probes.flatMap((probe) => {
+    const base = set.documents.find(({ id }) => id === probe.base);
+    const after = probes.find((each) => each.probe === probe.id);
+    if (base === undefined) {
+      return [];
+    }
+    const facts = expectedAfter(probe, base);
+    const memories =
+      after === undefined || after.parked
+        ? undefined
+        : after.memories.filter(({ current }) => current);
+    return [
+      {
+        id: probe.id,
+        kind: "update" as const,
+        facts,
+        alsoTrue: base.alsoTrue,
+        memories,
+        held: memories === undefined ? undefined : standingOf(facts, memories),
+      },
+    ];
+  }),
+];
 
 const report = async (
   { draws, probes, costs, cases, indexMs, ...result }: ReaderArm,
@@ -206,16 +263,42 @@ const report = async (
     draws,
     probes,
   });
-  const kept = keptByDocument(set, draws);
-  const critical = kept
-    .filter(({ reached }) => reached)
-    .flatMap(({ document, labels }) =>
-      document.facts.flatMap((fact, index) =>
-        isCritical(fact) ? [labels.includes(index)] : []
-      )
+  const units = unitsOf(set, draws, probes).flatMap(
+    ({ memories, held, alsoTrue, ...unit }) =>
+      memories === undefined || held === undefined
+        ? []
+        : [
+            {
+              ...unit,
+              held,
+              unmatched: unmatchedOf(unit.facts, alsoTrue, memories).map(
+                unmatchedEntry
+              ),
+            },
+          ]
+  );
+  const documents = units.filter(({ kind }) => kind === "document");
+  const critical = documents.flatMap(({ facts, held }) =>
+    facts.flatMap((fact, index) =>
+      isCritical(fact) ? [held.includes(index)] : []
+    )
+  );
+  const unmatchedIn = (kind: "document" | "update") =>
+    sum(
+      units
+        .filter((unit) => unit.kind === kind)
+        .map(({ unmatched }) => unmatched.length)
     );
   const casesOf = (phase: Phase) =>
     Object.values(cases).filter(({ task }) => task === phase);
+  // What the documents a draw completed cost, both phases, retries too:
+  // what their labels were read for. A probe or a unit cut short spends
+  // toward the budget, never toward this.
+  const initialUsd = sum(
+    documents.flatMap(({ id }) =>
+      phases.map((phase) => cases[caseKey(phase, id)]?.usd ?? 0)
+    )
+  );
   return {
     ...result,
     phases: {
@@ -229,51 +312,68 @@ const report = async (
         count: critical.filter(Boolean).length,
         of: critical.length,
       } satisfies Share,
-      /**
-       * Filed memories that say no label and none of the facts also true:
-       * by the labels, so a true fact they miss counts too. Read them
-       * before calling one false.
-       */
-      falseClaims: labelled.precision.of - labelled.precision.count,
-      /** Of those, in a labelled slot with another value (a wrong date or amount). */
+      /** Of the documents' unmatched memories, those in a labelled slot with another value (another date or amount, say). */
       valueDiffers: labelled.valueDiffers,
       unfiled: labelled.unfiled,
     },
+    /**
+     * Filed memories that say no label and no fact also true, in the
+     * documents and in what stands after each probe. Not necessarily
+     * false: labels can miss a wording the text supports. Each is listed
+     * by unit, slot, value and statement for a person to judge.
+     */
+    unmatched: {
+      documents: unmatchedIn("document"),
+      updates: unmatchedIn("update"),
+    },
     versions,
     parked,
+    initialUsd,
     usdPerRetained:
-      labelled.recall.count === 0 ? null : result.usd / labelled.recall.count,
+      labelled.recall.count === 0 ? null : initialUsd / labelled.recall.count,
     indexMs: latencyOf(indexMs),
-    kept: kept.map(({ document, labels }) => ({ id: document.id, labels })),
+    units: units.map(({ facts, ...unit }) => ({
+      ...unit,
+      facts: facts.map(labelName),
+    })),
   };
 };
 
 type Report = Awaited<ReturnType<typeof report>>;
 
-const labelName = ({ about, attribute }: EvalFact) =>
-  `${about.name} ${attribute}`;
+/** A unit's unmatched memories, as compared: slot and value, in order. */
+const unmatchedKey = ({ unmatched }: Report["units"][number]) =>
+  JSON.stringify(
+    unmatched.map(({ slot, value }) => `${slot} = ${value ?? ""}`).toSorted()
+  );
 
-/** By document, the labels one arm kept and the other didn't. */
-const differencesOf = (
-  set: ExtractionEvalSet,
-  baseline: Report,
-  candidate: Report
-) =>
-  set.documents.flatMap((document) => {
-    const of = ({ kept }: Report) =>
-      kept.find(({ id }) => id === document.id)?.labels ?? [];
-    const before = of(baseline);
-    const after = of(candidate);
+/**
+ * By unit, the facts one arm held and the other didn't (a document's
+ * labels, what should stand after a probe), and how many unmatched
+ * memories each left where they differ.
+ */
+const differencesOf = (baseline: Report, candidate: Report) =>
+  baseline.units.flatMap((before) => {
+    const after = candidate.units.find(({ id }) => id === before.id);
+    if (after === undefined) {
+      return [];
+    }
     const names = (from: number[], without: number[]) =>
-      document.facts
-        .filter(
-          (_fact, index) => from.includes(index) && !without.includes(index)
-        )
-        .map(labelName);
-    const lost = names(before, after);
-    const gained = names(after, before);
-    return lost.length + gained.length > 0
-      ? [{ id: document.id, lost, gained }]
+      before.facts.filter(
+        (_fact, index) => from.includes(index) && !without.includes(index)
+      );
+    const lost = names(before.held, after.held);
+    const gained = names(after.held, before.held);
+    return lost.length + gained.length > 0 ||
+      unmatchedKey(before) !== unmatchedKey(after)
+      ? [
+          {
+            id: before.id,
+            lost,
+            gained,
+            unmatched: `${before.unmatched.length} → ${after.unmatched.length}`,
+          },
+        ]
       : [];
   });
 
@@ -301,7 +401,7 @@ export const compareReaders = async (options: ReaderComparison) => {
     spentUsd: baseline.usd + candidate.usd,
     differenceUsd: compared ? candidate.usd - baseline.usd : null,
     differences: compared
-      ? differencesOf(options.set, reports.baseline, reports.candidate)
+      ? differencesOf(reports.baseline, reports.candidate)
       : null,
   };
 };
@@ -321,22 +421,23 @@ export const readerReport = (result: Compared, mode: string): string => {
       const of = (shown: (usage: Report["phases"][Phase]) => string | number) =>
         pair(({ phases: byPhase }) => shown(byPhase[phase]));
       return [
-        `${phase}: attempts ${of(({ attempts }) => attempts)}, billed calls ${of(({ calls }) => calls)} (unbilled ${of(({ unbilled }) => unbilled)}, extra ${of(({ extra }) => extra)}), tokens in ${of(({ input }) => input)}, out ${of(({ output }) => output)}, cost ${of(({ usd }) => dollars(usd))}, latency p50/max ${of(latencyText)}`,
+        `${phase}: attempts ${of(({ attempts }) => attempts)}, billed calls ${of(({ calls }) => calls)} (estimated ${of(({ estimatedCalls }) => estimatedCalls)}, unbilled ${of(({ unbilled }) => unbilled)}, extra ${of(({ extra }) => extra)}), tokens in ${of(({ input }) => input)}, out ${of(({ output }) => output)}, cost ${of(({ usd }) => dollars(usd))}, latency p50/max ${of(latencyText)}`,
       ];
     }),
     `reads turned back to the reader ${pair(({ rerouted }) => rerouted)}, units parked ${pair(({ parked }) => parked)}`,
-    `facts retained ${pair(({ facts }) => shareText(facts.retained))}, critical ${pair(({ facts }) => shareText(facts.criticalRetained))}, false claims ${pair(({ facts }) => facts.falseClaims)} (other value in a labelled slot ${pair(({ facts }) => facts.valueDiffers)}), unfiled ${pair(({ facts }) => facts.unfiled)}`,
-    `versions: changes missed ${pair(({ versions }) => shareText(versions.changeMissed))}, not drawn again ${pair(({ versions }) => shareText(versions.notDrawnAgain))}, contested wrongly ${pair(({ versions }) => shareText(versions.wronglyContested))}, contests missed ${pair(({ versions }) => shareText(versions.contestMissed))}`,
-    `total ${pair(({ usd }) => dollars(usd))}, per retained fact ${pair(({ usdPerRetained }) => dollars(usdPerRetained))}, time to index p50/max ${pair(({ indexMs }) => latencyText({ latencyMs: indexMs }))}`,
+    `facts retained ${pair(({ facts }) => shareText(facts.retained))}, critical ${pair(({ facts }) => shareText(facts.criticalRetained))}, unfiled ${pair(({ facts }) => facts.unfiled)}`,
+    `unmatched filed memories (not judged; labels can miss supported wording): documents ${pair(({ unmatched }) => unmatched.documents)} (other value in a labelled slot ${pair(({ facts }) => facts.valueDiffers)}), after probes ${pair(({ unmatched }) => unmatched.updates)}`,
+    `versions: should stand after, not current ${pair(({ versions }) => shareText(versions.notStanding))}, old value left current ${pair(({ versions }) => shareText(versions.changeMissed))}, not drawn again ${pair(({ versions }) => shareText(versions.notDrawnAgain))}, contested wrongly ${pair(({ versions }) => shareText(versions.wronglyContested))}, contests missed ${pair(({ versions }) => shareText(versions.contestMissed))}`,
+    `total ${pair(({ usd }) => dollars(usd))}, initial documents ${pair(({ initialUsd }) => dollars(initialUsd))}, per retained fact ${pair(({ usdPerRetained }) => dollars(usdPerRetained))}, time to index p50/max ${pair(({ indexMs }) => latencyText({ latencyMs: indexMs }))}`,
     ...(differences === null
       ? [
           `Not compared: both arms must complete (${baseline.status} → ${candidate.status}); the results above cover only the units each arm reached.`,
         ]
       : [
-          `Where the readers differ:${differences.length === 0 ? " nowhere measured" : ""}`,
+          `Where the readers differ:${differences.length === 0 ? " no unit held other labelled or expected facts, or left other unmatched memories" : ""}`,
           ...differences.map(
-            ({ id, lost, gained }) =>
-              `  ${id}: lost ${namesText(lost)}; gained ${namesText(gained)}`
+            ({ id, lost, gained, unmatched }) =>
+              `  ${id}: lost ${namesText(lost)}; gained ${namesText(gained)}; unmatched ${unmatched}`
           ),
         ]),
   ].join("\n");

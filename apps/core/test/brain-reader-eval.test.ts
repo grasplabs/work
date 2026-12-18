@@ -1,19 +1,23 @@
 import { assert, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { sentTo } from "./brain-background-eval.ts";
 import { isReadCall } from "./brain-extraction-eval.ts";
 import { compareReaders, readerReport } from "./brain-reader-eval.ts";
 import { realProvider } from "./brain-real-provider.ts";
 import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
 import { readerEvalSet } from "./fixtures/brain-extraction-eval/reader.ts";
 import { setProblems } from "./fixtures/brain-extraction-eval/set.ts";
+import type { EvalFact } from "./fixtures/brain-extraction-eval/set.ts";
 import type { SentRequest } from "./model-provider.ts";
 import { testBinding } from "./test-env.ts";
 
 // The ordinary workerd project runs the reader comparison offline, on a
-// few documents and one newer version; scripted answers prove only how it
-// counts, never how a reader reads. Only vite.brain-eval-reader.config.ts
-// can enable a paid provider, and then runs the whole set.
+// few documents and one newer version, with fixed token counts; scripted
+// answers prove only how it counts, never how a reader reads. Only
+// vite.brain-eval-reader.config.ts runs the whole set: scripted, with
+// usage estimated from each wire body and labelled answer, or live with
+// a paid provider.
 const run = z
   .object({
     model: z.string(),
@@ -46,13 +50,38 @@ const comparison = {
   set,
 };
 
-const answer = (text: string) => ({ text, inputTokens: 100, outputTokens: 10 });
+/** A fixed answer, for the ordinary offline tests alone. */
+const answer = (text: string, inputTokens = 100) => ({
+  text,
+  inputTokens,
+  outputTokens: 10,
+});
 
-/** Whether `request` was sent to `model`'s id. */
-const sentTo = (request: SentRequest, model: string) =>
-  JSON.stringify(request.body).includes(
-    `"model":"${model.slice(model.indexOf("/") + 1)}"`
-  );
+/** Whether `request` reads or checks the newer version of the offline probe. */
+const isUpdate = (request: SentRequest) =>
+  JSON.stringify(request.body).includes("which now renews on 1 September 2027");
+
+/** Whether `request` is a read by the candidate. */
+const candidateReads = (request: SentRequest) =>
+  isReadCall(request) && sentTo(request, comparison.candidate);
+
+/** The comparison with the candidate reading the offline probe's newer version as `facts`. */
+const readingUpdate = async (facts: readonly EvalFact[]) =>
+  await compareReaders({
+    ...comparison,
+    send: (request, labelled) =>
+      candidateReads(request) && isUpdate(request)
+        ? answer(JSON.stringify(proposalOf(facts)))
+        : answer(labelled()),
+  });
+
+/** The comparison with every request about the offline probe's newer version taking `updateTokens`. */
+const pricingUpdate = async (updateTokens: number) =>
+  await compareReaders({
+    ...comparison,
+    send: (request, labelled) =>
+      answer(labelled(), isUpdate(request) ? updateTokens : 100),
+  });
 
 const correction = offline.documents.find(
   ({ id }) => id === "reader-correction-havenstad"
@@ -60,6 +89,11 @@ const correction = offline.documents.find(
 assert.isDefined(correction);
 const [renewal] = correction.facts;
 assert.isDefined(renewal);
+
+const [change] = offline.probes;
+assert.isDefined(change);
+const [changedRenewal, ...unchanged] = change.second.facts;
+assert.isDefined(changedRenewal);
 
 /** The texts the set reads: each document's clean draw and each probe's second text. */
 const texts = [...set.documents, ...set.probes.map(({ second }) => second)];
@@ -82,7 +116,7 @@ describe("the Brain reader comparison", () => {
     const sent: { read: boolean; model: string }[] = [];
     const result = await compareReaders({
       ...comparison,
-      ...(live === undefined
+      ...(run === undefined
         ? {
             send: (request, labelled) => {
               sent.push({
@@ -94,6 +128,9 @@ describe("the Brain reader comparison", () => {
               return answer(labelled());
             },
           }
+        : {}),
+      ...(live === undefined
+        ? {}
         : {
             budgetUsd: run?.budgetUsd,
             send: async (request) => await live([request]),
@@ -102,7 +139,7 @@ describe("the Brain reader comparison", () => {
     if (run !== undefined) {
       const mode =
         live === undefined
-          ? "SCRIPTED: fixed answers, estimated usage, no provider calls; no claim about any reader"
+          ? "SCRIPTED: labelled answers, every call's usage estimated from its wire body and answer (no cache discount, no hidden reasoning), list prices, no provider calls, no latency or time to index; no claim about any reader"
           : "LIVE";
       console.log(
         `BRAIN_READER_RESULT ${JSON.stringify({
@@ -138,20 +175,28 @@ describe("the Brain reader comparison", () => {
         },
         facts: {
           retained: { count: labels, of: labels },
-          falseClaims: 0,
           valueDiffers: 0,
         },
+        unmatched: { documents: 0, updates: 0 },
+        versions: { notStanding: { count: 0 }, changeMissed: { count: 0 } },
       });
       expect(arm.facts.criticalRetained.count).toBe(
         arm.facts.criticalRetained.of
       );
+      // A configured scripted run estimates every call; the offline one fixes them.
+      expect(arm.phases.read.estimatedCalls).toBe(
+        run === undefined ? 0 : arm.phases.read.calls
+      );
+    }
+    expect(result.differences).toStrictEqual([]);
+    if (run !== undefined) {
+      return;
     }
     // Every read went to its arm's reader, every check to the baseline.
     const { phases } = result.baseline;
     const split = phases.read.attempts + phases.check.attempts;
     expect({
       sent,
-      differences: result.differences,
       differenceUsd: result.differenceUsd,
     }).toStrictEqual({
       sent: sent.map((each, index) => ({
@@ -159,7 +204,6 @@ describe("the Brain reader comparison", () => {
         model:
           index >= split && each.read ? comparison.candidate : comparison.model,
       })),
-      differences: [],
       differenceUsd: result.candidate.usd - result.baseline.usd,
     });
   });
@@ -168,15 +212,12 @@ describe("the Brain reader comparison", () => {
     return;
   }
 
-  it("names the fact the cheaper reader loses and counts its wrong value as a false claim", async () => {
+  it("names the fact the cheaper reader loses and keeps its wrong value as unmatched, to be judged", async () => {
     const { baseline, candidate, differences } = await compareReaders({
       ...comparison,
       send: (request, labelled) => {
         const text = labelled();
-        if (
-          !(isReadCall(request) && sentTo(request, comparison.candidate)) ||
-          !text.includes("Havenstad")
-        ) {
+        if (!candidateReads(request) || !text.includes("Havenstad")) {
           return answer(text);
         }
         // The date of the mail being corrected, not the correction.
@@ -190,26 +231,93 @@ describe("the Brain reader comparison", () => {
         );
       },
     });
-    expect(baseline.facts).toMatchObject({ falseClaims: 0, valueDiffers: 0 });
-    expect(candidate.status).toBe("complete");
-    expect(candidate.facts).toMatchObject({
-      retained: {
-        count: baseline.facts.retained.count - 1,
-        of: baseline.facts.retained.of,
-      },
-      criticalRetained: {
-        count: baseline.facts.criticalRetained.count - 1,
-      },
-      falseClaims: 1,
-      valueDiffers: 1,
+    expect(baseline).toMatchObject({
+      facts: { valueDiffers: 0 },
+      unmatched: { documents: 0 },
     });
+    expect(candidate).toMatchObject({
+      status: "complete",
+      facts: {
+        retained: {
+          count: baseline.facts.retained.count - 1,
+          of: baseline.facts.retained.of,
+        },
+        criticalRetained: {
+          count: baseline.facts.criticalRetained.count - 1,
+        },
+        valueDiffers: 1,
+      },
+      unmatched: { documents: 1, updates: 0 },
+    });
+    expect(
+      candidate.units.find(({ id }) => id === correction.id)?.unmatched
+    ).toStrictEqual([
+      {
+        slot: "customer Havenstad Media renewal_date",
+        value: "2027-02-01",
+        statement: "Havenstad Media: renewal_date 2027-02-01.",
+      },
+    ]);
     expect(differences).toStrictEqual([
       {
         id: correction.id,
         lost: ["Havenstad Media renewal_date"],
         gained: [],
+        unmatched: "0 → 1",
       },
     ]);
+  });
+
+  it("flags a newer version's changed fact the cheaper reader misses or reads otherwise, though it holds every first label", async () => {
+    // Without its new date, then with another one.
+    const compared = [
+      await readingUpdate(unchanged),
+      await readingUpdate([
+        { ...changedRenewal, value: "2027-10-01" },
+        ...unchanged,
+      ]),
+    ];
+    expect(
+      compared.map(({ baseline, candidate, differences }) => ({
+        retained: candidate.facts.retained,
+        versions: candidate.versions,
+        unmatched: candidate.unmatched,
+        differences,
+        baseline: baseline.versions.notStanding.count,
+      }))
+    ).toMatchObject(
+      [0, 1].map((unmatched) => ({
+        retained: compared[0]?.baseline.facts.retained,
+        // March ended under both readers: only what should stand finds it.
+        versions: {
+          changeMissed: { count: 0, of: 1 },
+          notStanding: { count: 1, of: change.second.facts.length },
+        },
+        unmatched: { documents: 0, updates: unmatched },
+        differences: [
+          {
+            id: change.id,
+            lost: ["Brightmoor Analytics renewal_date"],
+            gained: [],
+            unmatched: `0 → ${unmatched}`,
+          },
+        ],
+        baseline: 0,
+      }))
+    );
+  });
+
+  it("prices retained facts by the first documents alone: a cheaper update leaves the ratio as it was", async () => {
+    const dear = await pricingUpdate(100_000);
+    const cheap = await pricingUpdate(100);
+    for (const arm of ["baseline", "candidate"] as const) {
+      expect(dear[arm].usd).toBeGreaterThan(cheap[arm].usd);
+      expect(dear[arm]).toMatchObject({
+        initialUsd: cheap[arm].initialUsd,
+        usdPerRetained: cheap[arm].usdPerRetained,
+      });
+      expect(cheap[arm].initialUsd).toBeLessThan(cheap[arm].usd);
+    }
   });
 
   it("sends a retried read back to the cheaper reader and counts the retry", async () => {
@@ -217,11 +325,7 @@ describe("the Brain reader comparison", () => {
     const result = await compareReaders({
       ...comparison,
       send: (request, labelled) => {
-        if (
-          !invalid &&
-          isReadCall(request) &&
-          sentTo(request, comparison.candidate)
-        ) {
+        if (!invalid && candidateReads(request)) {
           invalid = true;
           return answer("invalid");
         }

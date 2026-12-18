@@ -4,6 +4,7 @@ import {
   extractionMarkers,
   readExtractionRun,
   scoreExtraction,
+  unmatchedOf,
 } from "../apps/core/test/fixtures/brain-extraction-eval/scoring.ts";
 import type {
   DrawResult,
@@ -275,6 +276,53 @@ describe("scoring the evaluation of extraction", () => {
       notDrawnAgain: { count: 2, of: 3 },
       changeMissed: { count: 1, of: 1 },
     });
+  });
+
+  it("finds a change whose old value ended and whose new value stands nowhere, missed or read as another value, which a check of the old value alone passes", async () => {
+    const [, ...others] = [renewal, location, owner, contact];
+    const before = [
+      renewalOn("2027-03-01"),
+      memory({ attribute: "location", value: "Leeds" }),
+      memory({ attribute: "account_owner", object: person("Jo Bell") }),
+      memory({ attribute: "contact", object: person("Kim Lee") }),
+    ];
+    const held = before.slice(1);
+    const ended = renewalOn("2027-03-01", { current: false });
+    const october = renewalOn("2027-10-01");
+    const scored = await Promise.all(
+      [
+        [ended, ...held],
+        [ended, october, ...held],
+      ].map(async (after) => {
+        const { probes } = await scoreExtraction(
+          { ...set, probes: set.probes.filter(({ id }) => id === "change") },
+          { draws: [draw("clean", before)], probes: [probe("change", after)] }
+        );
+        return {
+          changeMissed: probes.changeMissed,
+          notStanding: probes.notStanding,
+          unmatched: unmatchedOf(
+            [laterRenewal, ...others],
+            [],
+            after.filter(({ current }) => current)
+          ),
+        };
+      })
+    );
+
+    expect(scored).toStrictEqual([
+      {
+        changeMissed: { count: 0, of: 1 },
+        notStanding: { count: 1, of: 4 },
+        unmatched: [],
+      },
+      {
+        changeMissed: { count: 0, of: 1 },
+        notStanding: { count: 1, of: 4 },
+        // Left for a person to judge, not counted false.
+        unmatched: [october],
+      },
+    ]);
   });
 
   it("finds a disagreement left uncontested, and a memory contested where nothing disagrees", async () => {
