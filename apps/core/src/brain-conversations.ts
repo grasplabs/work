@@ -1,7 +1,6 @@
 import type { Dated, Source, Team } from "@grasp-os/shared/brain";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 
-import { byDate } from "./brain-records.ts";
 import type { HeldRecords } from "./brain-records.ts";
 import { mondayOf } from "./onboarding/rules.ts";
 
@@ -35,7 +34,9 @@ import { mondayOf } from "./onboarding/rules.ts";
 //   member reads.
 // - A team's stakeholder kept from a conversation: its role and day point
 //   at the one person interviewed, whatever its team's size. A member
-//   reads no stakeholder an added conversation gave; the rest stay.
+//   reads no stakeholder an added conversation gave, nor any named before
+//   one did (in date order, the newest counting), which would read as who
+//   is interviewed now; those named after it stay.
 // - A value a conversation gave saying the day it came in: a team's
 //   count or a goal's wording beside its pool would say which one of the
 //   pool's days. A member reads it dated by its own week's Monday, and
@@ -187,7 +188,7 @@ const joined = (pool: Source, source: Source): Source => ({
 
 /** What both readings of the conversations share. */
 interface Pooled {
-  /** `records` with no stakeholder an added conversation gave. */
+  /** `records` with no stakeholder an added conversation gave, or one before it. */
   records: HeldRecords;
   /** `teams` so too. */
   teams: Team[];
@@ -208,10 +209,14 @@ const poolsOf = async (
   if (conversations.size === 0) {
     return undefined;
   }
+  // Only those named after the last one a conversation gave: an older
+  // one would read as who is interviewed now.
   const unheld = (team: Team): Team => ({
     ...team,
-    stakeholders: team.stakeholders.filter(
-      ({ sourceId }) => !conversations.has(sourceId)
+    stakeholders: team.stakeholders.slice(
+      team.stakeholders.findLastIndex(({ sourceId }) =>
+        conversations.has(sourceId)
+      ) + 1
     ),
   });
   const read = {
@@ -244,35 +249,44 @@ const poolsOf = async (
 };
 
 /**
- * `history` as a member reads it where a conversation gave a value:
- * oldest first, each value a conversation gave dated by its week's
- * Monday, so none says its day, and so too every value of that week
- * that came before the last of them, so the order holds and the newest
- * counts as before (`byDate`, as the web's history.ts reads it). A value
- * after it that week, or in another week, keeps its day: a list made
- * after an interview still reads as made on its own day. One made before
- * an interview that same week reads as of Monday, before it: no later
- * day is the interview's to give. A history no conversation is in stays
- * as it is.
+ * `history` as a member reads it where a conversation gave a value, in
+ * the order it came in (a goal's first wording stays first): each value
+ * a conversation gave dated by its week's Monday, so none says its day,
+ * and so too every value of that week that sorts before the last of
+ * them by date (on its day, those before it in the history), so a
+ * reader sorting by date, stably, as the web's history.ts does, reads
+ * the same order and the same newest as before. A value after it that
+ * week, or in another week, keeps its day: a list made after an
+ * interview still reads as made on its own day. One made before an
+ * interview that same week reads as of Monday, before it: no later day
+ * is the interview's to give. A history no conversation is in stays as
+ * it is.
  */
 const weekDated = <T extends Dated>(
   history: T[],
   conversations: ReadonlySet<string>
 ): T[] => {
-  if (!history.some(({ sourceId }) => conversations.has(sourceId))) {
-    return history;
-  }
-  const ordered = byDate(history);
-  /** The place of the last value a conversation gave, by its week. */
-  const lastTold = new Map<string, number>();
-  for (const [index, { sourceId, date }] of ordered.entries()) {
-    if (conversations.has(sourceId)) {
-      lastTold.set(mondayOf(date), index);
+  /** The last value a conversation gave in each week, by date. */
+  const lastTold = new Map<string, { date: string; index: number }>();
+  for (const [index, { sourceId, date }] of history.entries()) {
+    const week = mondayOf(date);
+    const last = lastTold.get(week);
+    if (
+      conversations.has(sourceId) &&
+      (last === undefined || last.date <= date)
+    ) {
+      lastTold.set(week, { date, index });
     }
   }
-  return ordered.map((value, index) => {
+  if (lastTold.size === 0) {
+    return history;
+  }
+  return history.map((value, index) => {
     const week = mondayOf(value.date);
-    return index <= (lastTold.get(week) ?? -1)
+    const last = lastTold.get(week);
+    return last !== undefined &&
+      (value.date < last.date ||
+        (value.date === last.date && index <= last.index))
       ? { ...value, date: week }
       : value;
   });

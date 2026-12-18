@@ -105,6 +105,21 @@ const said = (
   candidateId: candidate,
 });
 
+/** `role` as `team`'s stakeholder, from `source` on `date`. */
+const holder = (
+  team: string,
+  source: string,
+  date: string,
+  role: string
+): BrainRecordInput => ({
+  type: "stakeholder",
+  id: `holder-${role.toLowerCase().replaceAll(" ", "-")}-${team}`,
+  teamId: team,
+  sourceId: source,
+  date,
+  role,
+});
+
 /** Every source id `ws` names anywhere. */
 const named = (ws: Workspace): string[] => [
   ...ws.tools.map(({ sourceId }) => sourceId),
@@ -482,7 +497,12 @@ describe("the conversations an admin adds, as a member reads them", () => {
     const { ids, records } = teamOf(tag);
     const talks = { early: `talk-early-${tag}`, late: `talk-late-${tag}` };
     const manual = `manual-${tag}`;
-    const goals = { told: `goal-told-${tag}`, written: `goal-written-${tag}` };
+    const goals = {
+      told: `goal-told-${tag}`,
+      written: `goal-written-${tag}`,
+      backdated: `goal-backdated-${tag}`,
+      earlier: `goal-earlier-${tag}`,
+    };
     /** A count of the team from `source`, with its clerks. */
     const count = (
       source: string,
@@ -540,6 +560,30 @@ describe("the conversations an admin adds, as a member reads them", () => {
         date: "2026-10-15",
       },
       goal(goals.written),
+      // Worded again in an interview for a day the week before it was
+      // set: where it was set stays first.
+      goal(goals.backdated),
+      {
+        type: "goalVersion",
+        id: `goal-backdated-again-${tag}`,
+        goalId: goals.backdated,
+        title: "Pay within a week",
+        howWeNotice: "",
+        sourceId: talks.early,
+        date: "2026-10-07",
+      },
+      // Worded again in an interview for the day before it was set, that
+      // week: where it was set stays first, and keeps its day, the newer.
+      goal(goals.earlier),
+      {
+        type: "goalVersion",
+        id: `goal-earlier-again-${tag}`,
+        goalId: goals.earlier,
+        title: "Pay within a week",
+        howWeNotice: "",
+        sourceId: talks.early,
+        date: "2026-10-13",
+      },
     ]);
 
     const [asMember, asAdmin] = await Promise.all([
@@ -593,6 +637,14 @@ describe("the conversations an admin adds, as a member reads them", () => {
           ],
           // No conversation in it: as it came in.
           [{ sourceId: manual, date: day }],
+          [
+            { sourceId: manual, date: day },
+            { sourceId: pool, date: "2026-10-05" },
+          ],
+          [
+            { sourceId: manual, date: day },
+            { sourceId: pool, date: monday },
+          ],
         ],
         manualBy: "Clerk",
       },
@@ -611,10 +663,89 @@ describe("the conversations an admin adds, as a member reads them", () => {
             { sourceId: talks.early, date: "2026-10-15" },
           ],
           [{ sourceId: manual, date: day }],
+          [
+            { sourceId: manual, date: day },
+            { sourceId: talks.early, date: "2026-10-07" },
+          ],
+          [
+            { sourceId: manual, date: day },
+            { sourceId: talks.early, date: "2026-10-13" },
+          ],
         ],
         listed,
         manualBy: "Clerk",
       },
+    });
+  });
+
+  it("show a member no stakeholder older than one a conversation gave, and those named after it", async () => {
+    const [admin, member] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "user"),
+    ]);
+    const tag = unique();
+    const told = teamOf(`told-${tag}`);
+    const renamed = teamOf(`renamed-${tag}`);
+    const manual = `manual-${tag}`;
+    const lead = `lead-${tag}`;
+    await admin.api.brain.addRecords([
+      ...told.records,
+      ...renamed.records,
+      {
+        type: "source",
+        id: manual,
+        kind: "document",
+        title: "Payables manual",
+        date: "2026-10-13",
+        teamIds: [told.ids.team, renamed.ids.team],
+      },
+      {
+        type: "source",
+        id: lead,
+        kind: "interview",
+        title: "Interview with the lead",
+        date: "2026-10-20",
+        step: 2,
+        interviewee: "stakeholder",
+        teamIds: [told.ids.team, renamed.ids.team],
+      },
+      // The manual named a Controller; an interview named another since.
+      holder(told.ids.team, manual, "2026-10-13", "Controller"),
+      holder(told.ids.team, lead, "2026-10-20", "Head of payables"),
+      // So too, and the manual named a role later still.
+      holder(renamed.ids.team, manual, "2026-10-13", "Controller"),
+      holder(renamed.ids.team, lead, "2026-10-20", "Head of payables"),
+      holder(renamed.ids.team, manual, "2026-10-22", "Payables lead"),
+    ]);
+
+    const [asMember, asAdmin] = await Promise.all([
+      member.api.brain.read(),
+      admin.api.brain.read(),
+    ]);
+    const read = (ws: Workspace) =>
+      [told, renamed].map(({ ids }) =>
+        ofTeam(ws, ids.team).team?.stakeholders.map(
+          ({ sourceId, date, role }) => ({ sourceId, date, role })
+        )
+      );
+    expect({ member: read(asMember), admin: read(asAdmin) }).toStrictEqual({
+      member: [
+        // The Controller is no longer who is interviewed: none is shown.
+        [],
+        // Only what came after the interview's.
+        [{ sourceId: manual, date: "2026-10-22", role: "Payables lead" }],
+      ],
+      admin: [
+        [
+          { sourceId: manual, date: "2026-10-13", role: "Controller" },
+          { sourceId: lead, date: "2026-10-20", role: "Head of payables" },
+        ],
+        [
+          { sourceId: manual, date: "2026-10-13", role: "Controller" },
+          { sourceId: lead, date: "2026-10-20", role: "Head of payables" },
+          { sourceId: manual, date: "2026-10-22", role: "Payables lead" },
+        ],
+      ],
     });
   });
 

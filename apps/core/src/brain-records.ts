@@ -687,7 +687,7 @@ const collect = (held: HeldRecords, record: BrainRecord, at: string): void => {
 };
 
 /** Oldest date first: a value added later for an earlier day goes before. */
-export const byDate = <T extends { date: string }>(values: T[]): T[] =>
+const byDate = <T extends { date: string }>(values: T[]): T[] =>
   // A stable sort: values of one day keep the order they were added in,
   // so the one added last counts, as the brain reads a history.
   values.toSorted((a, b) => a.date.localeCompare(b.date));
