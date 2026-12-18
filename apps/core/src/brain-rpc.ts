@@ -979,23 +979,28 @@ const witnessed = (teams: readonly Team[], source: Source): Source => {
  * `records` without the kickoff's teams it no longer names: one a
  * replaced kickoff named, named by an admin's source, tool or statement. Such a
  * team is no one's to read, so it is left out, never shown by its bare
- * id, as its counts and stakeholders already are (`teamsOf`).
+ * id, as its counts and stakeholders already are (`teamsOf`). A source
+ * whose first team is gone names no team: the first is its speaker's
+ * (`speakerOf`), and the next is never theirs, so who spoke is no team's.
  */
 const withoutGoneKickoffTeams = (
   records: HeldRecords,
   kickoff: readonly Team[]
 ): HeldRecords => {
   const named = new Set(kickoff.map(({ id }) => id));
+  const gone = (id: string | undefined): boolean =>
+    id?.startsWith(kickoffTeamIdPrefix) === true && !named.has(id);
   const kept = (teamIds: readonly string[]): string[] =>
-    teamIds.filter(
-      (id) => !id.startsWith(kickoffTeamIdPrefix) || named.has(id)
-    );
+    teamIds.filter((id) => !gone(id));
   return {
     ...records,
     sources: records.sources.map((source) =>
       source.teamIds === undefined
         ? source
-        : { ...source, teamIds: kept(source.teamIds) }
+        : {
+            ...source,
+            teamIds: gone(source.teamIds[0]) ? [] : kept(source.teamIds),
+          }
     ),
     tools: records.tools.map((tool) => ({
       ...tool,
@@ -1278,9 +1283,9 @@ export const readBrain = async (
 
 /**
  * What a picture of a chat's thinking is drawn from, as `person` may read
- * it (`brain.thinking`): the teams, what each said with the team whose
- * source said it, and the workflows with their hours a week. Narrower than
- * `readBrain`: no Knowledge, nothing else of the brain.
+ * it (`brain.thinking`): the teams, what each said with whoever gave its
+ * source (`speakerOf`), and the workflows with their hours a week.
+ * Narrower than `readBrain`: no Knowledge, nothing else of the brain.
  */
 export const readThinkingGround = async (
   env: Env,
@@ -1289,20 +1294,19 @@ export const readThinkingGround = async (
   const core = await readBrainCore(env, person);
   const { records, teams } = core;
   const read = await recordSources(env, core);
-  const sources = new Map(
-    read.map((source) => [source.id, witnessed(teams, source)])
-  );
+  const sources = new Map(read.map((source) => [source.id, source]));
   return {
     teams: teams.map(({ id, name }) => ({ id, name })),
     statements: records.statements.map((statement) => {
-      const source = sources.get(statement.sourceId);
+      const speaker = speakerOf(teams, sources.get(statement.sourceId));
+      const who = speaker?.role ?? undefined;
       return {
         id: statement.id,
         text: statement.text,
         kind: statement.kind,
         sourceId: statement.sourceId,
-        teamId: source?.teamIds?.[0] ?? statement.teamIds[0] ?? "",
-        ...(source?.who === undefined ? {} : { who: source.who }),
+        teamId: speaker?.team.id ?? "",
+        ...(who === undefined ? {} : { who }),
       };
     }),
     workflows: records.workflows.map((workflow) => ({

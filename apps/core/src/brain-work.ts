@@ -82,8 +82,7 @@ const statementSentence = (
   heard: boolean
 ): KnownSentence => {
   const source = ws.sources.find(({ id }) => id === statement.sourceId);
-  const speaker =
-    source === undefined ? undefined : speakerOf(ws.teams, source);
+  const speaker = speakerOf(ws.teams, source);
   const kind: StatementKind = statement.kind;
   return {
     id: statement.id,

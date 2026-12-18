@@ -224,9 +224,9 @@ export interface Source {
  */
 export const speakerOf = (
   teams: readonly Team[],
-  source: Pick<Source, "teamIds" | "who">
+  source: Pick<Source, "teamIds" | "who"> | undefined
 ): { team: Team; role: string | null } | undefined => {
-  const team = teams.find(({ id }) => id === source.teamIds?.[0]);
+  const team = teams.find(({ id }) => id === source?.teamIds?.[0]);
   if (team === undefined) {
     return undefined;
   }
@@ -234,7 +234,7 @@ export const speakerOf = (
   const newest = team.counts
     .toSorted((a, b) => a.date.localeCompare(b.date))
     .at(-1);
-  const { who } = source;
+  const who = source?.who;
   const holders = newest?.roles?.find(({ name }) => name === who)?.people ?? 0;
   return {
     team,
@@ -427,9 +427,10 @@ export interface BrainForgetPreview {
 
 /**
  * What a picture of a chat's thinking is drawn from (`brain.thinking`):
- * the brain's teams, what each said with the team that said it (the one
- * its source speaks for) and the role of who did, and its workflows with
- * their hours a week, `null` where they aren't known.
+ * the brain's teams, what each said with whoever gave its source
+ * (`speakerOf`): their team (`""` where none of `teams` is theirs, never
+ * a team the statement names) and their role where it may be named; and
+ * its workflows with their hours a week, `null` where they aren't known.
  */
 export interface ThinkingGround {
   teams: Pick<Team, "id" | "name">[];

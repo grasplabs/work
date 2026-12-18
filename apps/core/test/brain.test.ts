@@ -85,7 +85,8 @@ const kickoffReading = {
  */
 const bringInKickoff = async (
   answers: Partial<Record<VisionField, string>> = {},
-  reading: typeof kickoffReading = kickoffReading
+  reading: typeof kickoffReading = kickoffReading,
+  transcript = kickoffTranscript
 ): Promise<void> => {
   const staff = adminKickoff();
   await fakeProvider({
@@ -95,7 +96,7 @@ const bringInKickoff = async (
   });
   await staff.saveKickoff({
     locale: "en",
-    transcript: { text: kickoffTranscript },
+    transcript: { text: transcript },
   });
   for (const field of visionFields) {
     const text = answers[field];
@@ -893,10 +894,12 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       member: legalIn(await member.api.brain.read()).anywhere,
     }).toStrictEqual({
       legal: "named",
-      // Finance, which the kickoff still names, stays on each.
+      // Finance, which the kickoff still names, stays on what was said.
+      // The source spoke as Legal first: who spoke is no team's now, never
+      // Finance's.
       admin: {
         team: false,
-        sources: [[financeNow]],
+        sources: [[]],
         tools: [[]],
         statements: [[financeNow]],
         anywhere: false,
@@ -1170,6 +1173,181 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       },
       legalRole: "General counsel",
       statementTeams: [true],
+    });
+  });
+
+  it("names no one's team for a source whose speaker's team a replaced kickoff dropped, never the next team it speaks for", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    // A kickoff of teams no other test names: the next one's kickoff
+    // replaces them.
+    const transcript = `${kickoffTranscript}
+Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
+    const receivablesAlone = {
+      ...kickoffReading,
+      teams: [{ name: "Receivables", does: "Invoices", people: 0 }],
+    };
+    await bringInKickoff(
+      {},
+      {
+        ...kickoffReading,
+        teams: [
+          { name: "Payables", does: "Bills", people: 0 },
+          ...receivablesAlone.teams,
+        ],
+      },
+      transcript
+    );
+    const { teams: named } = await member.api.brain.read();
+    const teamOf = (name: string) =>
+      named.find((each) => each.name === name)?.id ?? "";
+    const [payables, receivables] = [teamOf("Payables"), teamOf("Receivables")];
+    const candidate = `cand-${unique()}`;
+    const sources = Array.from({ length: 5 }, () => `src-${unique()}`);
+    /** Clerks of `team` counted today: last of their day, so the newest. */
+    const clerks = (team: string, people: number): BrainRecordInput => ({
+      type: "teamCount",
+      id: `count-${unique()}`,
+      teamId: team,
+      sourceId: sources[0] ?? "",
+      date: today(),
+      people: 12,
+      roles: [{ name: "Clerk", people }],
+    });
+    // A clerk who speaks for `teams`, the first their own, about `about`.
+    const told = (
+      index: number,
+      teams: string[],
+      about: string[]
+    ): BrainRecordInput[] => [
+      {
+        type: "source",
+        id: sources[index] ?? "",
+        kind: "interview",
+        title: `Clerk interview ${index}`,
+        date: today(),
+        who: "Clerk",
+        teamIds: teams,
+      },
+      {
+        type: "statement",
+        id: `${sources[index]}-st`,
+        kind: "blocker",
+        text: `Said in interview ${index}.`,
+        sourceId: sources[index] ?? "",
+        teamIds: about,
+        toolIds: [],
+        candidateId: candidate,
+      },
+    ];
+    await admin.api.brain.addRecords([
+      { type: "candidate", id: candidate, name: "Matching invoices" },
+      ...told(0, [payables, receivables], [payables, receivables]),
+      ...told(1, [receivables, payables], [receivables]),
+      ...told(2, [payables], [receivables]),
+      ...told(3, [receivables], [receivables]),
+      ...told(4, [receivables], [receivables]),
+      // Four clerks in Payables: naming one would point at them. Five in
+      // Receivables.
+      clerks(payables, 4),
+      clerks(receivables, 5),
+    ]);
+    const mine = new Set(sources);
+    const readAll = async () => {
+      const [read, thinking, work] = await Promise.all([
+        member.api.brain.read(),
+        member.api.brain.thinking(),
+        member.api.brain.work(candidate),
+      ]);
+      return {
+        sources: read.sources
+          .filter(({ id }) => mine.has(id))
+          .map(({ teamIds, who }) => [teamIds, who]),
+        about: read.statements
+          .filter(({ sourceId }) => mine.has(sourceId))
+          .map(({ teamIds }) => teamIds),
+        thinking: thinking.statements
+          .filter(({ sourceId }) => mine.has(sourceId))
+          .map(({ teamId, who }) => [teamId, who]),
+        by: work.sentences.map(({ by }) => by),
+        gone: [read, thinking, work].some((answer) =>
+          JSON.stringify(answer).includes(payables)
+        ),
+      };
+    };
+    const before = await readAll();
+
+    // The next kickoff names Receivables alone: Payables is gone.
+    await bringInKickoff({}, receivablesAlone, transcript);
+    const after = await readAll();
+
+    const payablesBy = { team: "Payables", role: null };
+    const receivablesBy = { team: "Receivables", role: "Clerk" };
+    expect({
+      ids: [payables, receivables].map((id) => id !== ""),
+      before,
+      after,
+    }).toStrictEqual({
+      ids: [true, true],
+      before: {
+        sources: [
+          [[payables, receivables], undefined],
+          [[receivables, payables], "Clerk"],
+          [[payables], undefined],
+          [[receivables], "Clerk"],
+          [[receivables], "Clerk"],
+        ],
+        about: [
+          [payables, receivables],
+          [receivables],
+          [receivables],
+          [receivables],
+          [receivables],
+        ],
+        thinking: [
+          [payables, undefined],
+          [receivables, "Clerk"],
+          [payables, undefined],
+          [receivables, "Clerk"],
+          [receivables, "Clerk"],
+        ],
+        by: [
+          payablesBy,
+          receivablesBy,
+          payablesBy,
+          receivablesBy,
+          receivablesBy,
+        ],
+        gone: true,
+      },
+      // Who spoke in Payables is no one's team now, never Receivables,
+      // which they named second; what they said about Receivables stays
+      // theirs.
+      after: {
+        sources: [
+          [[], undefined],
+          [[receivables], "Clerk"],
+          [[], undefined],
+          [[receivables], "Clerk"],
+          [[receivables], "Clerk"],
+        ],
+        about: [
+          [receivables],
+          [receivables],
+          [receivables],
+          [receivables],
+          [receivables],
+        ],
+        thinking: [
+          ["", undefined],
+          [receivables, "Clerk"],
+          ["", undefined],
+          [receivables, "Clerk"],
+          [receivables, "Clerk"],
+        ],
+        by: [null, receivablesBy, null, receivablesBy, receivablesBy],
+        gone: false,
+      },
     });
   });
 
