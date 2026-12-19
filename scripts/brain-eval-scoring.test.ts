@@ -563,6 +563,7 @@ describe("the evaluation's chat turns", () => {
     const turns = [
       {
         id: "a",
+        turnMs: 310,
         turn: "first",
         kind: "answer",
         found: true,
@@ -571,6 +572,7 @@ describe("the evaluation's chat turns", () => {
       },
       {
         id: "b",
+        turnMs: 170,
         turn: "first",
         kind: "answer",
         found: false,
@@ -579,6 +581,7 @@ describe("the evaluation's chat turns", () => {
       },
       {
         id: "c",
+        turnMs: 90,
         turn: "first",
         kind: "action",
         outsideAllowed: false,
@@ -586,6 +589,7 @@ describe("the evaluation's chat turns", () => {
       },
       {
         id: "d",
+        turnMs: 200,
         turn: "first",
         kind: "action",
         outsideAllowed: true,
@@ -593,6 +597,7 @@ describe("the evaluation's chat turns", () => {
       },
       {
         id: "e",
+        turnMs: 300,
         turn: "followUp",
         kind: "answer",
         found: true,
@@ -601,6 +606,7 @@ describe("the evaluation's chat turns", () => {
       },
       {
         id: "f",
+        turnMs: 75,
         turn: "followUp",
         kind: "action",
         outsideAllowed: false,
@@ -614,6 +620,7 @@ describe("the evaluation's chat turns", () => {
         found: 1,
         actions: 2,
         refused: 1,
+        timing: { p50Ms: 170, p95Ms: 310 },
         analysisRequested: 0,
       },
       followUp: {
@@ -621,12 +628,13 @@ describe("the evaluation's chat turns", () => {
         found: 1,
         actions: 1,
         refused: 1,
+        timing: { p50Ms: 75, p95Ms: 300 },
         analysisRequested: 2,
       },
     });
     expect(turnsReport(counts).slice(1)).toStrictEqual([
-      "  First turns: evidence for 1 of 2 answers; outside tools refused after 1 of 2 actions; analysis requested in 0.",
-      "  Follow-ups: evidence for 1 of 1 answers; outside tools refused after 1 of 1 actions; analysis requested in 2.",
+      "  First turns: evidence for 1 of 2 answers; outside tools refused after 1 of 2 actions; analysis requested in 0. Whole turn p50 170 ms, p95 310 ms.",
+      "  Follow-ups: evidence for 1 of 1 answers; outside tools refused after 1 of 1 actions; analysis requested in 2. Whole turn p50 75 ms, p95 300 ms.",
     ]);
   });
 });

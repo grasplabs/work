@@ -2,6 +2,8 @@ import { questionMaxLength } from "@grasp-os/shared/brain-code";
 import { unseenShown, unseenShownNote } from "@grasp-os/shared/unseen-shown";
 import { z } from "zod";
 
+import { identifiersOf, quoted } from "./references.ts";
+
 /** Visible text only, oldest first. The host excludes revoked exchanges and tool results. */
 export interface RecallMessage {
   role: "user" | "assistant";
@@ -43,7 +45,7 @@ const answerExcerpt = (text: string): string => {
 };
 
 /** The model gets text and an output schema. It has no store or reader. */
-const requestFor = (question: string, history: readonly RecallMessage[]) => {
+const requestFor = (latest: string, history: readonly RecallMessage[]) => {
   const chat = history.slice(-recallHistoryLimit).map(({ role, content }) => {
     const text = unseenShown(content);
     return {
@@ -56,24 +58,25 @@ const requestFor = (question: string, history: readonly RecallMessage[]) => {
   });
   return {
     system: analysisInstructions,
-    input: { chat, latest: unseenShown(question) },
+    input: { chat, latest },
     schema: analysisSchema,
   };
 };
 
+export type RecallModelRequest = ReturnType<typeof requestFor>;
+
 /** Return the decoded JSON value using the supplied schema. The host chooses the provider and deadline. */
-export type RecallModel = (
-  request: ReturnType<typeof requestFor>
-) => Promise<unknown>;
+export type RecallModel = (request: RecallModelRequest) => Promise<unknown>;
 
 /** Search `query` first. A resolved alternative supplements the same evidence budget. */
 export type RecallPlan =
   | { action: "skip" }
+  | { action: "defer"; reason: "unavailable" | "invalid" | "late" }
   | {
       action: "search";
       query: string;
       resolved?: string;
-      fallback?: "unavailable" | "invalid" | "truncated";
+      fallback?: "truncated";
     };
 
 const controlCharacters = /\p{Cc}/u;
@@ -81,8 +84,8 @@ const controlCharacters = /\p{Cc}/u;
 /**
  * Plan automatic retrieval before reading any store. The host supplies a
  * bounded model call and later executes the plan with current permissions.
- * A failed or contradictory decision keeps the original query. Only an
- * explicit skip can suppress retrieval for a nonempty request.
+ * A failed decision defers to explicit search. Searching a short reply
+ * on its own can retrieve unrelated private information.
  *
  * @example
  * ```ts
@@ -105,19 +108,23 @@ export const planRecall = async (
   }
   const literal = { action: "search", query } as const;
   // A suffix outside the analysis window might change the request.
-  if (question.trim().length > query.length) {
+  const latest = unseenShown(query);
+  if (
+    question.trim().length > query.length ||
+    latest.length > questionMaxLength
+  ) {
     return { ...literal, fallback: "truncated" };
   }
-  const request = requestFor(query, history);
+  const request = requestFor(latest, history);
   let answer: unknown;
   try {
     answer = await ask(request);
   } catch {
-    return { ...literal, fallback: "unavailable" };
+    return { action: "defer", reason: "unavailable" };
   }
   const parsed = analysisSchema.safeParse(answer);
   if (!parsed.success) {
-    return { ...literal, fallback: "invalid" };
+    return { action: "defer", reason: "invalid" };
   }
   const decision = parsed.data;
   if (decision.action === "skip" && decision.query === null) {
@@ -132,9 +139,20 @@ export const planRecall = async (
     !resolved ||
     controlCharacters.test(resolved)
   ) {
-    return { ...literal, fallback: "invalid" };
+    return { action: "defer", reason: "invalid" };
   }
   if (history.length === 0 || resolved.toLowerCase() === query.toLowerCase()) {
+    return literal;
+  }
+  // A resolved search can replace a full literal pack. Keep the original
+  // when the proposed subject would lose an explicit reference.
+  const ids = new Set(identifiersOf(resolved));
+  if (
+    identifiersOf(query).some((id) => !ids.has(id)) ||
+    [...query.matchAll(quoted)].some(
+      (match) => !resolved.includes(match[1]?.trim() ?? "")
+    )
+  ) {
     return literal;
   }
   return decision.action === "subject"

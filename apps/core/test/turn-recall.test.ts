@@ -49,7 +49,6 @@ import { brainMemoryRead } from "../src/history-access.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import {
   analysisPurpose,
-  analysisWaitMs,
   recallTimeoutReason,
   secondPassBudget,
   turnRecallBudget,
@@ -461,11 +460,15 @@ describe("the recall before a chat's question", setUpTime, () => {
         warnings: warnings.mock.calls.length,
       };
       await chat.ask(question);
+      // Earlier turns still carry their own evidence. Only a new run
+      // can supply a result for the latest question.
+      const current = chat.provider.requests[before.requests]?.body;
+      const previous = chat.provider.requests[before.requests - 1]?.body;
       return {
         recalled:
-          recallIn(chat.provider.requests[before.requests]?.body)?.includes(
-            fact
-          ) ?? false,
+          recallRunIn(current) === recallRunIn(previous)
+            ? undefined
+            : recallIn(current)?.includes(fact),
         analysed: chat.provider.analyses.length > before.analyses,
         // Waited on and given up on: logged as late.
         waited: warned(
@@ -495,7 +498,7 @@ describe("the recall before a chat's question", setUpTime, () => {
         opening: { recalled: false, analysed: true, waited: false },
         found: { recalled: true, analysed: true, waited: false },
         besideUnknown: { recalled: true, analysed: true, waited: false },
-        thin: { recalled: false, analysed: true, waited: true },
+        thin: { recalled: undefined, analysed: true, waited: true },
         analyses: 4,
       });
     } finally {
@@ -588,22 +591,27 @@ describe("the recall before a chat's question", setUpTime, () => {
   });
 
   it.each([
-    { elapsed: 1300, hang: false, literal: false },
-    { elapsed: 1300, hang: true, literal: false },
-    { elapsed: 1000, hang: true, literal: true },
+    { planning: 1400, searching: 1700 },
+    { planning: 0, searching: 2800 },
   ])(
-    "records a recall after a $elapsed ms first search following a bounded decision (hang: $hang)",
-    async ({ elapsed, hang, literal }) => {
+    "hands over a cold search taking $searching ms after a $planning ms decision",
+    async ({ planning, searching }) => {
       const depot = word();
       const fact = `Depot ${depot} opens at seven`;
-      const chat = await recallingChat(says("Hello."), says("Seven."));
+      const chat = await recallingChat(says("Seven."));
       await added(fact, owner(chat.personId));
-      chat.provider.analysisReplies.push(recallDecision("skip"));
-      await chat.ask("Hi!");
-      chat.provider.analysisReplies.push(
-        hang ? { hang: true } : analysed(`When does depot ${depot} open?`)
-      );
       const started = Date.now();
+      chat.provider.analysisReplies.push(
+        analysed(null, {
+          pause: {
+            at: 0,
+            until: Promise.resolve(),
+            reached: () => {
+              vi.setSystemTime(started + planning);
+            },
+          },
+        })
+      );
       vi.useFakeTimers({ toFake: ["Date"], now: started });
       try {
         await withEnv(
@@ -613,35 +621,24 @@ describe("the recall before a chat's question", setUpTime, () => {
               env.BRAIN_STORE,
               "find",
               async (own, req) => {
-                // Date is frozen while the real deadline expires. Charge the
-                // entire wait before measuring the first search.
-                vi.setSystemTime(
-                  started + (hang ? analysisWaitMs : 0) + elapsed
-                );
+                expect(Date.now()).toBeGreaterThanOrEqual(started + planning);
+                vi.setSystemTime(started + planning + searching);
                 return await own(req);
               }
             ),
           },
-          async () =>
-            await chat.ask(
-              literal ? `When does depot ${depot} open?` : "What time?"
-            )
+          async () => await chat.ask(`When does depot ${depot} open?`)
         );
       } finally {
         vi.useRealTimers();
       }
-      const body = chat.provider.requests[1]?.body;
+      const body = chat.provider.requests[0]?.body;
       const run = recallRunIn(body);
       const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
-      expect({
-        analyses: chat.provider.analyses.length - 1,
-        recalled: recallIn(body)?.includes(fact),
-        logged: outcomesOf(events, run),
-      }).toStrictEqual({
-        analyses: 1,
-        recalled: literal || !hang,
-        logged: [{ outcome: "ok", reason: null }],
-      });
+      expect(recallIn(body)).toContain(fact);
+      expect(outcomesOf(events, run)).toStrictEqual([
+        { outcome: "ok", reason: null },
+      ]);
     }
   );
 
@@ -807,7 +804,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ accepted: true, offer: true });
   });
 
-  it("uses the last exchange to distinguish an accepted offer from a new question in another language", async () => {
+  it("passes the offer and reply to the planner and searches only the subject it returns", async () => {
     const chat = await recallingChat(
       says("Should I find the renewal?"),
       says("Here."),
@@ -857,6 +854,12 @@ describe("the recall before a chat's question", setUpTime, () => {
       return recall;
     };
 
+    await expect(
+      accepted("ja graag", { status: 500, errorType: "api_error" })
+    ).resolves.toBeUndefined();
+    await expect(
+      accepted("yes please", { hang: true })
+    ).resolves.toBeUndefined();
     const dutch = await accepted("ja graag", recallDecision("subject", depot));
     const english = await accepted(
       "yes please",
@@ -1009,7 +1012,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ answer: "Twelve percent.", offer: true });
   });
 
-  it("recalls nothing for a greeting, thanks or an acknowledgement in any of its languages, so a write to an App runs at once, every passage holding its words embedded first: a record read through the person's mailbox and an upload of theirs", async () => {
+  it("keeps an App write free of incidental mailbox and personal reads on skipped and unavailable decisions", async () => {
     const builder = await signedInApi(idp, "builder");
     const { app, release } = await liveNotes(builder);
     const title = `after-thanks-${unique()}`;
@@ -1056,7 +1059,11 @@ describe("the recall before a chat's question", setUpTime, () => {
     const { chat, ask } = await chats.newChat();
 
     for (const question of [...said, "Okay, thank you!"]) {
-      chats.provider.analysisReplies.push(recallDecision("skip"));
+      chats.provider.analysisReplies.push(
+        question === "Thanks!"
+          ? { status: 500, errorType: "api_error" }
+          : recallDecision("skip")
+      );
       // oxlint-disable-next-line no-await-in-loop -- one turn after another
       await ask(question);
     }
@@ -1082,7 +1089,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     });
   });
 
-  it("skips the recall whole for a message that only greets, thanks or acknowledges: embeds nothing, asks no store of the Brain after the decision", async () => {
+  it("opens no search or embedding on a skip decision and keeps earlier evidence", async () => {
     const chat = await recallingChat(
       says("Nobody I know of."),
       says("You're welcome."),
@@ -1204,7 +1211,8 @@ describe("the recall before a chat's question", setUpTime, () => {
     const object = chatObjectOf(chat.stub, chat.chat.id);
     expect({
       analysed: chat.provider.analyses.length > before,
-      handed: recallIn(chat.provider.requests.at(-1)?.body)?.includes(own),
+      handed:
+        recallIn(chat.provider.requests.at(-1)?.body)?.includes(own) ?? false,
       privateRead: await object.isPrivateRead(),
       mustConfirm: await object.mustConfirmForOthers(),
     }).toStrictEqual({
@@ -1250,7 +1258,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     });
   });
 
-  it("hands over exactly what the first pass found when the analysis fails, is slow, or says nothing", async () => {
+  it("distinguishes a literal search from a failed decision and a usable rewrite", async () => {
     const decoy = word();
     // Nothing the person may read matches the literal question. Only
     // a usable rewrite can find the warehouse.
@@ -1295,8 +1303,8 @@ describe("the recall before a chat's question", setUpTime, () => {
       overlong: overlong.recalled?.includes(decoy),
     }).toStrictEqual({
       first: false,
-      failing: alone.recalled,
-      slow: alone.recalled,
+      failing: undefined,
+      slow: undefined,
       steered: true,
       malformed: true,
       overlong: true,
@@ -1407,7 +1415,7 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     });
   });
 
-  it("searches no store once an accepted offer's analysis spent the recall's time, told why, and leaves nothing unhandled", async () => {
+  it("searches no store once the decision spent the recall's time, told why, and leaves nothing unhandled", async () => {
     const depot = word();
     const chat = await recallingChat(
       says(`Shall I check the closing time of depot ${depot}?`),
@@ -1542,77 +1550,22 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     });
   });
 
-  it("lets go of a slow analysis before recording the recall", async () => {
+  it("cancels a late decision and lets the answer model explicitly request evidence", async () => {
     const depot = word();
-    const decoy = word();
+    const question = `When does depot ${depot} open?`;
     const fact = `Depot ${depot} opens at seven`;
     const chat = await recallingChat(
       says("Hello."),
-      says("Seven."),
-      says("No idea.")
+      toolStep("searchBrain", { question }),
+      says("Seven.")
     );
     await added(fact, owner(chat.personId));
-    await added(`Warehouse ${decoy} locks at nine`, owner(chat.personId));
-    chat.provider.analysisReplies.push(recallDecision("skip"));
+    chat.provider.analysisReplies.push(recallDecision("skip"), { hang: true });
     await chat.ask("Hi!");
-    chat.provider.analysisReplies.push(analysed(null), { hang: true });
-    await chat.ask(`And when does depot ${depot} open on Sundays?`);
-    const afterSufficient = chat.provider.analyses.length;
-    // The log holds the thin recall's event until the test saw the slow
-    // analysis aborted: flags, as what one object resolves the test can't
-    // go on from.
-    const step = { reached: false, released: false };
-
-    await withEnv(
-      chat,
-      {
-        AUDIT_LOG: answering(env.AUDIT_LOG, "append", async (own, events) => {
-          if (holdsRecalled(events)) {
-            step.reached = true;
-            for (let waits = 0; !step.released && waits < 500; waits += 1) {
-              // oxlint-disable-next-line no-await-in-loop -- until the test saw it
-              await scheduler.wait(20);
-            }
-          }
-          return await own(events);
-        }),
-      },
-      async () => {
-        const asked = chat
-          .ask(`Who keeps the ${word()} keys?`)
-          .then(() => "answered")
-          .catch((error: unknown) =>
-            error instanceof Error ? error.message : ""
-          );
-        await vi.waitFor(
-          () => {
-            expect(step.reached).toBeTruthy();
-          },
-          { timeout: 10_000, interval: 20 }
-        );
-        // While the recall's event is still on its way to the log.
-        await vi.waitFor(
-          () => {
-            expect(chat.provider.analyses.at(-1)?.signal.aborted).toBeTruthy();
-          },
-          { timeout: 5000, interval: 20 }
-        );
-        step.released = true;
-        return await asked;
-      }
-    );
-
-    expect({
-      afterSufficient,
-      analyses: chat.provider.analyses.length,
-      rewrite: recallIn(chat.provider.requests[1]?.body)?.includes(decoy),
-      found: recallIn(chat.provider.requests[1]?.body)?.includes(fact),
-    }).toStrictEqual({
-      afterSufficient: 2,
-      analyses: 3,
-      rewrite: false,
-      found: true,
-    });
+    await chat.ask(question);
+    expect(chat.provider.analyses.at(-1)?.signal.aborted).toBeTruthy();
+    expect(recallIn(chat.provider.requests[1]?.body)).toBeUndefined();
+    expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(fact);
   });
 
   it("logs a recall revoked after it was recorded and before it was handed over as failed for its run, and hands the model nothing of it", async () => {
@@ -3121,8 +3074,18 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     }
   );
 
+  it("searches the original words of a mixed request when the planner asks for them", async () => {
+    const question =
+      "Search the web for insulation and compare our supplier quote";
+    const chat = await recallingChat(says("Done."));
+    const answer = word();
+    await added(`${question} ${answer}`, owner(chat.personId));
+    chat.provider.analysisReplies.push(analysed(null));
+    await chat.ask(question);
+    expect(recallIn(chat.provider.requests[0]?.body)).toContain(answer);
+  });
+
   it.each([
-    ["mixed", analysed(null)],
     [
       "contradictory",
       says(JSON.stringify({ action: "skip", query: "unrelated" })),
@@ -3131,16 +3094,22 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     ["late", { hang: true } as const],
     ["unavailable", { status: 500, errorType: "api_error" } as const],
   ] as const)(
-    "keeps the original question when the decision is %s",
+    "allows an explicit search without automatic reads when the decision is %s",
     async (_, decision) => {
-      const chat = await recallingChat(says("Done."));
       const question =
         "Search the web for insulation and compare our supplier quote";
+      const chat = await recallingChat(
+        toolStep("searchBrain", { question }),
+        says("Done.")
+      );
       const answer = word();
       await added(`${question} ${answer}`, owner(chat.personId));
       chat.provider.analysisReplies.push(decision);
       await chat.ask(question);
-      expect(recallIn(chat.provider.requests[0]?.body)).toContain(answer);
+      expect(recallIn(chat.provider.requests[0]?.body)).toBeUndefined();
+      expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(
+        answer
+      );
     }
   );
 

@@ -6,7 +6,7 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/attention.ts",
+    ".": "./src/recall-plan.ts",
     "./across": "./src/across.ts",
     "./contract": "./src/contract.ts",
     "./exact": "./src/exact.ts",

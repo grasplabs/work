@@ -2075,7 +2075,7 @@ describe(
     // own, finds them too.
     it.each([
       {
-        analysis: "nothing to look up",
+        analysis: "the literal question",
         reply: recallDecision("search", null),
         routine: [],
       },
@@ -2127,6 +2127,7 @@ describe(
             );
           });
         };
+        const defers = "status" in reply || "hang" in reply;
         let analyses = 0;
         let refused = false;
         // Establish the drawing on the first follow-up. While resolving
@@ -2136,7 +2137,7 @@ describe(
         await answeringProvider(() => says("Noted."), {
           answerAnalysis: async () => {
             analyses += 1;
-            if (analyses === 1) {
+            if (analyses === 1 || (defers && analyses !== 3)) {
               return recallDecision("search", null);
             }
             if (analyses === 3) {
@@ -2166,6 +2167,11 @@ describe(
           await ask("How are new tickets handled in Zendesk?");
           await ask(thinQuestion);
           await ask(thinQuestion);
+          if (defers) {
+            // Search again once the planner recovers. The withdrawn drawing
+            // must still stay out, even though its store removal failed.
+            await ask(thinQuestion);
+          }
           const drawings = await store.standingDrawings();
           stands = drawings.filter(({ team }) => team === ids.team).length;
         } finally {
@@ -2174,13 +2180,14 @@ describe(
         const recalls = await toolResults(chats.stub, chat.id, {
           recalls: true,
         });
+        expect(recalls).toHaveLength(3);
         const people = [...tellers, ids.lea, ids.sam];
         const [, standing, falling] = recalls.map(({ text }) => {
           const marked = markedIn(text, people);
           return { drawing: marked.drawing, routine: marked.routine };
         });
         expect({ analyses, refused, stands, standing, falling }).toStrictEqual({
-          analyses: 3,
+          analyses: defers ? 4 : 3,
           refused: true,
           stands: 0,
           standing: { drawing: [false], routine },

@@ -3,7 +3,7 @@ import type { RecallModel } from "@grasp-os/brain";
 import { describe, expect, it } from "vite-plus/test";
 
 describe("planning recall with a host's model", () => {
-  it("uses the same words for a public explanation and a saved agreement", async () => {
+  it("passes the same words with different history and respects both model decisions", async () => {
     const question = "How long?";
     const previous = "What did we agree with the supplier?";
     const subject = "Delivery period in the supplier agreement";
@@ -65,6 +65,46 @@ describe("planning recall with a host's model", () => {
     });
   });
 
+  it("defers to explicit retrieval if the model fails before deciding", async () => {
+    await expect(
+      planRecall(
+        { question: "Thanks!" },
+        async () => await Promise.reject(new Error("offline"))
+      )
+    ).resolves.toStrictEqual({ action: "defer", reason: "unavailable" });
+  });
+
+  it("bounds the visible request even when showing hidden characters expands it", async () => {
+    const question = `${"a".repeat(1999)}\u202E`;
+    const plan = await planRecall(
+      { question },
+      async () => await Promise.resolve({ action: "skip", query: null })
+    );
+    expect(plan).toStrictEqual({
+      action: "search",
+      query: question,
+      fallback: "truncated",
+    });
+  });
+
+  it.each(["Yes, and INV-2231?", "What about “early delivery”?"])(
+    "retains a reference missing from the proposed subject of %s",
+    async (question) => {
+      const plan = await planRecall(
+        {
+          question,
+          history: [{ role: "assistant", content: "Check opening times?" }],
+        },
+        async () =>
+          await Promise.resolve({
+            action: "subject",
+            query: "opening times for INV-22310",
+          })
+      );
+      expect(plan).toStrictEqual({ action: "search", query: question });
+    }
+  );
+
   it("refuses a decision carrying a reader or dropping the original subject without context", async () => {
     const question = "この記録の期限は？";
     const plan = await planRecall(
@@ -77,9 +117,8 @@ describe("planning recall with a host's model", () => {
         })
     );
     expect(plan).toStrictEqual({
-      action: "search",
-      query: question,
-      fallback: "invalid",
+      action: "defer",
+      reason: "invalid",
     });
     await expect(
       planRecall(

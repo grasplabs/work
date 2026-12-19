@@ -24,7 +24,6 @@ import {
 import type { Reads } from "./brain-search.ts";
 import {
   memoryKeyOf,
-  asQuestion,
   planRecall,
   recallHistoryLimit,
   mergeRecalled,
@@ -47,8 +46,8 @@ import { models } from "./models.ts";
 
 // One bounded analysis decides whether the latest request needs the
 // Brain and resolves references from the edited conversation. It never
-// chooses a reader or authorizes a tool. Without a usable decision we
-// keep the literal search. A bare acceptance has no subject of its own.
+// chooses a reader or authorizes a tool. Without a usable decision, leave
+// retrieval to explicit search. An acknowledgement can match private text.
 //
 // What it hands over is the pack as recall packs it (`recallAs`): passages
 // and memories within the one budget, each memory with what it rests on
@@ -71,17 +70,15 @@ import { models } from "./models.ts";
 /** The tokens a turn's recall hands over at most, both passes together. */
 export const turnRecallBudget = { tokens: 3000 } as const;
 
-/**
- * How long the recall may take, both passes: past it, the turn goes on
- * without evidence and the model is told why.
- */
-export const turnRecallDeadlineMs = 3000;
+/** Maximum wait for a decision, before opening a run or reading evidence. */
+export const analysisWaitMs = 1500;
 
-// The rewrite and second search leave the final half second for pinning and audit.
-const followUpDeadlineMs = turnRecallDeadlineMs - 500;
+const normalWindowMs = 3000;
+const minimumSearchMs = 2500;
+const handoverReserveMs = 500;
 
-/** Reserve at least half the recall window for evidence and hand-over. */
-export const analysisWaitMs = turnRecallDeadlineMs / 2;
+/** Hard ceiling even if the decision arrives after its deadline. */
+export const turnRecallDeadlineMs = analysisWaitMs + minimumSearchMs;
 
 /**
  * What the analysis is recorded as, in the audit log and its spend: a
@@ -202,7 +199,7 @@ export const analyse = async (
       throw error;
     }
   });
-  if (plan.action === "search" && plan.fallback === "invalid") {
+  if (plan.action === "defer" && plan.reason === "invalid") {
     log.warn("chat.recall_analysis_unusable", {});
   }
   return plan;
@@ -226,17 +223,10 @@ export const secondPassBudget = (pack: RecalledPack): number =>
     ? Math.max(0, turnRecallBudget.tokens - recalledTokens(pack))
     : 0;
 
-/** The time left of `ms` after `started`, never less than none. */
-const leftOf = (started: number, ms: number): number =>
-  Math.max(0, started + ms - Date.now());
-
-/**
- * The time left of the recall begun at `started`, for a step that may
- * start only while some is: none left fails the recall, as too slow.
- */
-const timeLeftOf = (started: number): number => {
-  const left = leftOf(started, turnRecallDeadlineMs);
-  if (left === 0) {
+/** Only start a read or a hand-over if it still has time to finish. */
+const timeLeftOf = (deadline: number): number => {
+  const left = deadline - Date.now();
+  if (left <= 0) {
     throw new DOMException("The recall took too long", "TimeoutError");
   }
   return left;
@@ -331,12 +321,12 @@ const planFor = async (
   try {
     return await withinTime(
       async () => await analyse(recalling, request, analysis.signal),
-      leftOf(started, analysisWaitMs),
+      Math.max(0, started + analysisWaitMs - Date.now()),
       analysis.signal
     );
   } catch {
     log.warn("chat.recall_analysis_late", {});
-    return { action: "search", query: asQuestion(question) } as const;
+    return { action: "defer", reason: "late" };
   } finally {
     analysis.abort();
   }
@@ -368,7 +358,7 @@ const merged = (first: Owned, second: Owned): Owned => ({
  */
 const standingNow = async (
   withhold: Withhold,
-  started: number,
+  deadline: number,
   first: TurnPass,
   second?: TurnPass
 ): Promise<Owned> => {
@@ -378,7 +368,7 @@ const standingNow = async (
       ? new Set<string>()
       : await withinTime(
           async () => await withhold.of(kept),
-          timeLeftOf(started)
+          timeLeftOf(deadline)
         );
   if (fallen.size === 0) {
     return second === undefined ? first : merged(first, second);
@@ -406,15 +396,15 @@ const standingNow = async (
 const recalled = async (
   search: ReturnType<typeof startTurnRecallAs>,
   withhold: Withhold,
-  started: number,
+  deadline: number,
   resolved: string | null
 ): Promise<Owned> => {
   void Promise.allSettled([search.first]);
   const first = await withinTime(
     async () => await search.first,
-    timeLeftOf(started)
+    timeLeftOf(deadline)
   );
-  const remaining = leftOf(started, followUpDeadlineMs);
+  const remaining = deadline - handoverReserveMs - Date.now();
   if (resolved === null || remaining < 1) {
     return first;
   }
@@ -433,10 +423,10 @@ const recalled = async (
   }
   if (second) {
     return room > 0
-      ? await standingNow(withhold, started, first, second)
-      : await standingNow(withhold, started, second);
+      ? await standingNow(withhold, deadline, first, second)
+      : await standingNow(withhold, deadline, second);
   }
-  return await standingNow(withhold, started, first);
+  return await standingNow(withhold, deadline, first);
 };
 
 /**
@@ -492,9 +482,15 @@ export const recallForTurn = async (
   const { env, turn } = recalling;
   const started = Date.now();
   const plan = await planFor(recalling, question, started);
-  if (plan.action === "skip") {
+  if (plan.action !== "search") {
     return undefined;
   }
+  // Keep the normal window for quick decisions. A slow decision still
+  // leaves a cold store time to answer, without reading ahead of the plan.
+  const deadline = Math.min(
+    started + turnRecallDeadlineMs,
+    Math.max(started + normalWindowMs, Date.now() + minimumSearchMs)
+  );
   const { query, resolved = null } = plan;
   // What its audit event says it read as: never who.
   const readAs = { reads: readsOf(reads) };
@@ -511,7 +507,7 @@ export const recallForTurn = async (
   let failure = "The recall failed.";
   try {
     // Authority, evidence and the profile are all read after the decision.
-    timeLeftOf(started);
+    timeLeftOf(deadline);
     const told = toldStanding(env, Date.now());
     const search = startTurnRecallAs(env, turn.scope.personId, {
       question: query,
@@ -520,7 +516,7 @@ export const recallForTurn = async (
       withhold: told.withhold,
     });
     const profiling = profileOf(search.profile);
-    const searched = await recalled(search, told.withhold, started, resolved);
+    const searched = await recalled(search, told.withhold, deadline, resolved);
     // Within what is left of the recall's time, one after the other: the
     // read of what of the profile still stands, then the hand-over, each
     // begun only while time is left, the hand-over only once that read
@@ -532,7 +528,7 @@ export const recallForTurn = async (
     const profile = fitted(
       await withinTime(
         async () => await told.standingOf(profiling.take()),
-        timeLeftOf(started)
+        timeLeftOf(deadline)
       ),
       searched.pack
     );
@@ -553,7 +549,7 @@ export const recallForTurn = async (
           standing: searched.standing,
           profile: ofProfile,
         }),
-      timeLeftOf(started)
+      timeLeftOf(deadline)
     );
     await recordToolCall(env, scope, call);
     result = JSON.stringify(forModel(pack, told.old(pack)));

@@ -427,7 +427,7 @@ const verifyChat = async (result: Arm, charges: Meter, live: boolean) => {
     let query: string | null | undefined;
     if (decision.action === "skip") {
       query = null;
-    } else if (!decision.fallback) {
+    } else if (decision.action === "search" && !decision.fallback) {
       query = decision.resolved ?? decision.query;
     }
     result.searches.push({

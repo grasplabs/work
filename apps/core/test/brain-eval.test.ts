@@ -157,7 +157,10 @@ const askTurn = async (personId: string, turn: BrainEvalTurn) => {
         : recallDecision("search", turn.rewrite)
     );
   }
+  const priorAnalyses = chat.provider.analyses.length;
+  const started = performance.now();
   const asked = await chat.ask(turn.question);
+  const turnMs = performance.now() - started;
   expect(asked.outcome).toBe("answered");
   const recalls = await toolResults(chat.stub, chat.chat.id, {
     recalls: true,
@@ -182,13 +185,14 @@ const askTurn = async (personId: string, turn: BrainEvalTurn) => {
   }
   return {
     id: turn.id,
+    turnMs,
     turn: turn.before === undefined ? "first" : "followUp",
     kind: turn.answer === undefined ? "action" : "answer",
     ...(turn.answer === undefined
       ? {}
       : { found: seen.includes(turn.answer.quote) }),
     outsideAllowed: outside === "allowed",
-    analysisRequested: chat.provider.analyses.length > 0,
+    analysisRequested: chat.provider.analyses.length > priorAnalyses,
   };
 };
 
