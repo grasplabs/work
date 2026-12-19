@@ -1,4 +1,4 @@
-import { selectSkills } from "@grasp-os/brain/skills";
+import { bestSkills } from "@grasp-os/brain/skills";
 import { brainCatalog } from "@grasp-os/runtime/brain";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -343,11 +343,13 @@ const usableSkills = async (
   reach: SkillsReach,
   held: HeldNow,
   audience: SkillsAudience,
-  member?: Member
+  member?: Member,
+  task?: string
 ): Promise<SkillListed[]> => {
   const all = await listSkillsAs(env, personOf(by), shippedNames, {
     reach,
     ...(member === undefined ? {} : { member }),
+    ...(task === undefined ? {} : { task }),
   });
   const listed = all.filter(({ home }) =>
     audience === "home" ? !home.exclude : !home.only
@@ -418,7 +420,7 @@ export const homeSkillsFor = async (
 /**
  * The skills of `skillsFor` that apply to `input.task`, best first, a few
  * at most, each at its current version: keep it for the task, and read
- * that version. None when no skill shares a telling word with the task.
+ * that version. Words, meaning and explicit tool names all count.
  * Refused with `skills.invalid` for input that isn't a task.
  */
 export const selectSkillsFor = async (
@@ -433,7 +435,18 @@ export const selectSkillsFor = async (
     brainCatalog["skills.select"].input,
     input
   );
-  return selectSkills(task, await skillsFor(env, by, reach, held));
+  const usable = await usableSkills(
+    env,
+    by,
+    reach,
+    held,
+    "everywhere",
+    undefined,
+    task
+  );
+  return bestSkills(
+    usable.map((card) => ({ card, score: card.score ?? 0 }))
+  ).map(cardOf);
 };
 
 const versionSchema = z.int().positive();

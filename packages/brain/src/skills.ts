@@ -9,9 +9,8 @@ import { holdsTerm, termsOf, wordsOf } from "./words.ts";
 // `description`, then the instructions). The store keeps each as a
 // source of its own, whole, like an instruction file (contract.ts
 // `addInstructions`): never cut into chunks, so recall never returns one.
-// What a host may select from is its own to say; this file only reads a
-// skill's card from its text and ranks cards for a task, the same way
-// for every word, with no model.
+// The store scores metadata in skill-index.ts. The host resolves
+// audience, requirements and overrides before taking the best matches.
 
 export { skillNameSchema } from "@grasp-os/shared/skills";
 
@@ -87,6 +86,18 @@ export const skillCardOf = (text: string): SkillCard | null => {
 /** Most skills a selection answers. */
 export const skillsSelectedMax = 5;
 
+/** Rank eligible cards across stores. Preserve team order for tied names. */
+export const bestSkills = <Card extends SkillCard>(
+  scored: readonly { card: Card; score: number }[]
+): Card[] =>
+  scored
+    .filter(({ score }) => score > 0)
+    .toSorted(
+      (a, b) => b.score - a.score || a.card.name.localeCompare(b.card.name)
+    )
+    .slice(0, skillsSelectedMax)
+    .map(({ card }) => card);
+
 /**
  * The cards of `cards` that apply to `task`, best first, at most
  * `skillsSelectedMax`: those whose name or description holds at least one
@@ -104,21 +115,11 @@ export const selectSkills = <Card extends SkillCard>(
   if (telling.length === 0) {
     return [];
   }
-  return (
-    cards
-      .map((card) => {
-        // A name's hyphens separate its words, as a word index reads them.
-        const words = wordsOf(`${card.name} ${card.description}`);
-        const held = telling.filter((term) => holdsTerm(words, term)).length;
-        return { card, held };
-      })
-      .filter(({ held }) => held > 0)
-      // Names are lowercase ASCII letters, digits and hyphens: any
-      // collation orders them alike.
-      .toSorted(
-        (a, b) => b.held - a.held || a.card.name.localeCompare(b.card.name)
-      )
-      .slice(0, skillsSelectedMax)
-      .map(({ card }) => card)
+  return bestSkills(
+    cards.map((card) => {
+      const words = wordsOf(`${card.name} ${card.description}`);
+      const score = telling.filter((term) => holdsTerm(words, term)).length;
+      return { card, score };
+    })
   );
 };

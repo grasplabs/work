@@ -1,5 +1,7 @@
+import { withinTime } from "@grasp-os/shared/deadline";
 import { z } from "zod";
 
+import { bucketCallMs } from "./bucket.ts";
 import {
   embedReplySchema,
   embedTextsMax,
@@ -14,7 +16,10 @@ import type {
   SourceId,
   VectorsToPut,
 } from "./contract.ts";
+import { fileKeyOf } from "./files.ts";
+import { indexSkill } from "./skill-index.ts";
 import {
+  fineOf,
   currentChunkSql,
   dropVectorsStep,
   forgetModel,
@@ -100,6 +105,26 @@ const isVector = (vector: readonly number[]): boolean =>
   vector.every((value) => Number.isFinite(value)) &&
   vector.some((value) => value !== 0);
 
+/**
+ * `call` to the bucket, at most `bucketCallMs` and never past the item's
+ * time: a `WorkError` once either is up (`timed_out`, or the reason the
+ * item's signal gives: `erased`). A call left behind goes on, unheard.
+ */
+const bucketCall = async <T>(
+  signal: AbortSignal,
+  call: () => Promise<T>
+): Promise<T> => {
+  signal.throwIfAborted();
+  try {
+    return await withinTime(call, bucketCallMs, signal);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new WorkError("timed_out");
+    }
+    throw error;
+  }
+};
+
 interface Passage extends Record<string, SqlStorageValue> {
   position: number;
   text: string;
@@ -131,25 +156,16 @@ WHERE source_versions.source = ?1 AND source_versions.version = ?2
 ORDER BY chunks.position
 LIMIT ?4`;
 
-/** What a run has for a text: as the host's embedders answer (contract.ts `embedReplySchema`). */
-type Result = number[] | "unembeddable" | null;
-
-/** Embed each remaining text once and check the whole reply before writing it. */
-const resultsOf = async (
-  texts: ReadonlyMap<string, string>,
-  model: EmbedModel,
-  { embedders }: WorkContext
-): Promise<Map<string, Result>> => {
-  const name = vectorModelNameOf(model);
-  const missing = [...texts.keys()];
-  const results = new Map<string, Result>();
-  const parsed = embedReplySchema.safeParse(
-    await embedders.embed([...texts.values()])
-  );
+const embedTexts = async (
+  embedders: WorkContext["embedders"],
+  name: string,
+  texts: string[]
+) => {
+  const parsed = embedReplySchema.safeParse(await embedders.embed(texts));
   if (
     !parsed.success ||
     parsed.data.kind !== "vectors" ||
-    parsed.data.results.length !== missing.length
+    parsed.data.results.length !== texts.length
   ) {
     throw new WorkError("embedder_unavailable");
   }
@@ -162,6 +178,99 @@ const resultsOf = async (
   ) {
     throw new WorkError("embedder_unavailable");
   }
+  return answered;
+};
+
+/** A skill's vector lives with the card. Only the initial index build
+ * needs its source file. An edit or erasure wins over either await. */
+const embedSkill = async (
+  context: WorkContext,
+  source: string,
+  version: number
+) => {
+  const { storage, bucket, signal, embedders } = context;
+  const { sql } = storage;
+  const current = () =>
+    sql
+      .exec<{
+        row: number;
+        file: string;
+        title: string | null;
+        summary: string;
+        triggers: string;
+        model: string | null;
+      }>(
+        `SELECT v.row, v.file, c.title, c.summary, c.triggers, c.model
+      FROM current_versions live JOIN source_versions v ON v.row = live.version_row
+      LEFT JOIN skill_cards c ON c.version_row = v.row
+      WHERE live.source = ? AND v.version = ?`,
+        source,
+        version
+      )
+      .toArray()
+      .at(0);
+  let card = current();
+  if (card?.title === null) {
+    const { file } = card;
+    const text = await bucketCall(signal, async () => {
+      const object = await bucket.get(fileKeyOf(file));
+      return await object?.text();
+    });
+    signal.throwIfAborted();
+    if (text === undefined) {
+      throw new WorkError("failed");
+    }
+    card = storage.transactionSync(() => {
+      const live = current();
+      if (live?.title === null) {
+        indexSkill(sql, live.row, source, text);
+      }
+      return current();
+    });
+  }
+  if (!card || card.title === null || !embedders.model) {
+    return;
+  }
+  const model = vectorModelNameOf(embedders.model);
+  if (card.model === model) {
+    return;
+  }
+  const triggers = z.array(z.string()).parse(JSON.parse(card.triggers));
+  const [result] = await embedTexts(embedders, model, [
+    [card.title, card.summary, ...triggers].join("\n"),
+  ]);
+  signal.throwIfAborted();
+  if (
+    result === null ||
+    result === undefined ||
+    (Array.isArray(result) && !isVector(result))
+  ) {
+    throw new WorkError("embedder_unavailable");
+  }
+  const code = result === "unembeddable" ? null : fineOf(result);
+  sql.exec(
+    "UPDATE skill_cards SET model = ?, vector = ?, inverse_length = ? WHERE version_row = ? AND source = ?",
+    model,
+    code?.fine.buffer ?? null,
+    code?.inverseLength ?? null,
+    card.row,
+    source
+  );
+};
+
+/** What a run has for a text: as the host's embedders answer (contract.ts `embedReplySchema`). */
+type Result = number[] | "unembeddable" | null;
+
+/** Embed each remaining text once and check the whole reply before writing it. */
+const resultsOf = async (
+  texts: ReadonlyMap<string, string>,
+  model: EmbedModel,
+  { embedders }: WorkContext
+): Promise<Map<string, Result>> => {
+  const name = vectorModelNameOf(model);
+  const missing = [...texts.keys()];
+  const results = new Map<string, Result>();
+  const answered = await embedTexts(embedders, name, [...texts.values()]);
   for (const [at, result] of answered.entries()) {
     const hash = missing[at] ?? "";
     if (Array.isArray(result) && !isVector(result)) {
@@ -199,6 +308,10 @@ const embedWork = defineWork({
     rebuild: z.boolean().optional(),
   }),
   run: async ({ source, version }, context) => {
+    if (source.startsWith("skill:")) {
+      await embedSkill(context, source, version);
+      return;
+    }
     const { model } = context.embedders;
     if (model === null) {
       return;
@@ -350,6 +463,8 @@ SELECT current_versions.version_row AS row, source_versions.source AS source,
       AND NOT EXISTS (
         SELECT 1 FROM unembeddable
         WHERE unembeddable.model = ?2 AND unembeddable.hash = chunks.hash)
+  ) OR EXISTS (
+    SELECT 1 FROM skill_cards WHERE version_row = current_versions.version_row AND model IS NOT ?2
   ) AS lacking
 FROM current_versions
 JOIN source_versions ON source_versions.row = current_versions.version_row

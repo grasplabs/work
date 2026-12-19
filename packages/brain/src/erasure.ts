@@ -749,7 +749,7 @@ const apply = (
       )
       .toArray()) {
       sql.exec(
-        "DELETE FROM skill_proposals WHERE key = ? AND state = 'open'",
+        "DELETE FROM skill_proposals WHERE key = ? AND state <> 'settled'",
         proposal
       );
       sql.exec("DELETE FROM proposal_sources WHERE proposal = ?", proposal);

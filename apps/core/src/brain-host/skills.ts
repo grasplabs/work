@@ -1,13 +1,14 @@
 import {
   currentReadMax,
   instructionsTextSchema,
-  listPageMax,
+  shippedSkillsPrefix,
 } from "@grasp-os/brain/contract";
 import type {
   Access,
   Brain,
   PersonReader,
   Reader,
+  SkillListRequest,
   SourceId,
 } from "@grasp-os/brain/contract";
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain/skills";
@@ -19,12 +20,16 @@ import { memberOf } from "../auth/identity.ts";
 import type { Member } from "../auth/identity.ts";
 import { allInOrder } from "../in-order.ts";
 import { shippedSkills } from "../shipped-skills.ts";
-import { skillCards, skillCardsKept } from "../skill-cards.ts";
-import type { SkillCardText } from "../skill-cards.ts";
-import { homeSkillMetaOf, skillNeedsOf } from "../skill-needs.ts";
-import { checkedInParts, ownSkillPrefix } from "./access.ts";
+import {
+  homeSkillMetaOf,
+  skillNeedsOf,
+  skillNeedsFrom,
+  homeMetaFrom,
+} from "../skill-needs.ts";
+import { ownSkillPrefix } from "./access.ts";
 import { companyGroup, teamGroup } from "./readers.ts";
 import type { ReaderEnv, SkillsReach } from "./readers.ts";
+import { meaningOf } from "./recall.ts";
 import {
   skillAtSchema,
   skillKeyOf,
@@ -146,71 +151,8 @@ export const addShippedSkill = async (
   return { ...skill, version, changed: true };
 };
 
-/**
- * Most of the company's skills, and of the teams' a reader is in, a
- * listing answers of each: past them, the ones whose current version is
- * oldest are left out. Far more than a company writes.
- */
-const sharedSkillsMax = 10 * listPageMax;
-
-/** The isolate's skill cards (skill-cards.ts). */
-const cards = skillCards;
-
 const cardKeyOf = (source: SourceId, version: number): string =>
   `${source}\u0000${version}`;
-
-/**
- * Keeps `card` as the card of `source` at `version` in the shared cache,
- * emptying it first when full. A response holds the cards it needs in a
- * map of its own, so emptying the cache never takes one from it.
- */
-const keepCard = (
-  source: SourceId,
-  version: number,
-  card: SkillCardText | null
-): void => {
-  if (cards.size >= skillCardsKept) {
-    cards.clear();
-  }
-  cards.set(cardKeyOf(source, version), card);
-};
-
-/**
- * The card `text` declares, with what it needs and what it says of itself
- * for Home, if it is the one `source` names and both are the format's:
- * otherwise none, and the skill is listed nowhere.
- */
-const declaredCard = (source: SourceId, text: string): SkillCardText | null => {
-  const card = skillCardOf(text);
-  const needs = skillNeedsOf(text);
-  const home = homeSkillMetaOf(text);
-  return card !== null &&
-    needs !== null &&
-    home !== null &&
-    card.name === skillOfKey(source)?.name
-    ? { description: card.description, needs, home }
-    : null;
-};
-
-/** `source` at `version` as a listing gives it, with its card, if it has one. */
-const listedOf = (
-  source: SourceId,
-  version: number,
-  card: SkillCardText | null | undefined
-): SkillListed[] => {
-  const skill = skillOfKey(source);
-  return skill === null || card === undefined || card === null
-    ? []
-    : [
-        {
-          ...skill,
-          version,
-          description: card.description,
-          needs: card.needs,
-          home: card.home,
-        },
-      ];
-};
 
 /**
  * `personId` as a reader of skills (`skillReaderOf`), and the names of the
@@ -277,116 +219,57 @@ const readEachCurrent = async (
   return read;
 };
 
-/** The company's or teams' readable skills, newest first. */
-const sharedSkillVersions = async (
+/** Current cards only. Read full files on a pinned read or preview. */
+const indexedSkills = async (
   store: Brain,
-  reader: Reader,
-  prefix: string
-) => {
-  const listed: { source: SourceId; version: number }[] = [];
-  let after: { addedAt: Date; source: SourceId } | undefined;
+  reader: PersonReader,
+  prefix: string,
+  search?: Pick<SkillListRequest, "task" | "meaning">
+): Promise<SkillListed[]> => {
+  const listed: SkillListed[] = [];
+  let after: SkillListRequest["after"];
   do {
-    // oxlint-disable-next-line no-await-in-loop -- a page at a time, in order
-    const page = await store.listSources({
+    // oxlint-disable-next-line no-await-in-loop -- each page starts where the previous one ended
+    const page = await store.listSkillCards({
       reader,
       prefixes: [prefix],
       after,
-      limit: listPageMax,
+      ...search,
     });
-    listed.push(...page.sources);
-    const last = page.sources.at(-1);
-    after =
-      page.more && last !== undefined
-        ? { addedAt: last.addedAt, source: last.source }
-        : undefined;
-  } while (after !== undefined && listed.length < sharedSkillsMax);
-  return listed.slice(0, sharedSkillsMax);
-};
-
-/**
- * Grasp's skills by exact key in release order, or the company's or teams'
- * by prefix. Check access and version before using any cached card. The
- * keys name no person, so only the shared store may use this cache.
- */
-const sharedSkillsAs = async (
-  store: Brain,
-  reader: Reader,
-  requested: string | readonly SourceId[]
-): Promise<SkillListed[]> => {
-  const byName = typeof requested !== "string";
-  const listed = byName
-    ? await checkedInParts(
-        requested,
-        async (sources) => await store.currentVersionRefs({ sources, reader })
-      )
-    : await sharedSkillVersions(store, reader, requested);
-  // Hold this response's hits even if keeping a miss empties the cache.
-  // Grasp's order is fixed, so a newer version read on a miss still
-  // belongs in that slot. A newer company or team skill has moved.
-  const slot = (source: SourceId, version: number) =>
-    byName ? source : cardKeyOf(source, version);
-  const known = new Map<string, SkillListed[]>();
-  const missing: SourceId[] = [];
-  for (const { source, version } of listed) {
-    const card = cards.get(cardKeyOf(source, version));
-    if (card === undefined) {
-      missing.push(source);
-    } else {
-      known.set(slot(source, version), listedOf(source, version, card));
+    for (const card of page.skills) {
+      const skill = skillOfKey(card.source);
+      const needs = skillNeedsFrom(
+        card.requirements === null ? undefined : JSON.parse(card.requirements)
+      );
+      const home = homeMetaFrom(
+        card.home === null ? undefined : JSON.parse(card.home)
+      );
+      if (skill?.name === card.title && needs && home) {
+        listed.push({
+          ...skill,
+          version: card.version,
+          description: card.summary,
+          needs,
+          home,
+          ...(search ? { score: card.score } : {}),
+        });
+      }
     }
-  }
-  const read = await readEachCurrent(store, reader, missing);
-  for (const { source, version, text } of read) {
-    const card = declaredCard(source, text);
-    keepCard(source, version, card);
-    known.set(slot(source, version), listedOf(source, version, card));
-  }
-  return listed.flatMap(
-    ({ source, version }) => known.get(slot(source, version)) ?? []
-  );
-};
-
-/**
- * `reader`'s own skills, from their own store, at their current versions,
- * with their cards, newest first, every page of them: read whole each
- * time, never from the cards kept, whose keys name no person.
- */
-const ownSkillsAs = async (
-  env: BrainEnv,
-  reader: PersonReader
-): Promise<SkillListed[]> => {
-  const store = ownBrain(env, reader.person);
-  const listed: SourceId[] = [];
-  let after: { addedAt: Date; source: SourceId } | undefined;
-  do {
-    // oxlint-disable-next-line no-await-in-loop -- a page at a time, in order
-    const page = await store.listSources({
-      reader,
-      prefixes: [ownSkillPrefix],
-      after,
-      limit: listPageMax,
-    });
-    listed.push(...page.sources.map(({ source }) => source));
-    const last = page.sources.at(-1);
+    const last = page.skills.at(-1);
     after =
-      page.more && last !== undefined
-        ? { addedAt: last.addedAt, source: last.source }
+      page.more && last
+        ? { addedAt: last.updatedAt, source: last.source }
         : undefined;
   } while (after !== undefined);
-  const read = await readEachCurrent(store, reader, listed);
-  return read.flatMap(({ source, version, text }) =>
-    listedOf(source, version, declaredCard(source, text))
-  );
+  return listed;
 };
 
 /**
  * Every skill `personId` may read, as far as `reach` goes (`SkillsReach`),
  * at its current version, with its description and what it needs: Grasp's
- * by the names in `shipped` (this release's), read by name, so however
- * long ago they were installed; the company's, and, beyond the company's
+ * in this release’s order, however long ago they were installed; the company's, and, beyond the company's
  * reach, their teams' (as the store filters them by the teams core counts
- * them in now), each listed on its own, newest first, at most
- * `sharedSkillsMax`; and, at the person's reach alone, their own, from
+ * them in now), newest first; and, at the person's reach alone, from
  * their own store, which is otherwise never addressed (only where what
  * the skills shape reaches the person alone: their own chat, their own
  * page). Those that declare their own name only. Every one, whatever
@@ -395,12 +278,13 @@ const ownSkillsAs = async (
  * `permission.person_inactive` once they are no longer a member.
  */
 export const listSkillsAs = async (
-  env: BrainEnv & ReaderEnv,
+  env: BrainEnv & ReaderEnv & Pick<Env, "MODEL_FILES" | "EMBEDDER">,
   personId: string,
   shipped: ReadonlySet<string>,
   {
     reach,
     member,
+    task,
   }: {
     reach: SkillsReach;
     /**
@@ -408,6 +292,7 @@ export const listSkillsAs = async (
      * (chat-turn.ts `memberTakingTurn`): taken in place of reading them again.
      */
     member?: Member;
+    task?: string;
   }
 ): Promise<SkillListed[]> => {
   const { reader, teamNames } = await skillReaderWithTeamsOf(
@@ -416,10 +301,8 @@ export const listSkillsAs = async (
     reach,
     member
   );
-  const graspSources = [...shipped].flatMap((name) => {
-    const skill = skillSchema.safeParse({ scope: "grasp", name });
-    return skill.success ? [skillKeyOf(skill.data)] : [];
-  });
+  const { meaning } = task === undefined ? {} : await meaningOf(env, task);
+  const search = task === undefined ? undefined : { task, meaning };
   // Open the shared store before starting any reads. If that throws while
   // building the array, allInOrder never sees the reads already started.
   const store = brain(env);
@@ -429,13 +312,24 @@ export const listSkillsAs = async (
   const [company, listedTeams, grasp, own] = await allInOrder([
     reach === "grasp"
       ? []
-      : sharedSkillsAs(store, reader, `${skillsKind}:company:`),
+      : indexedSkills(store, reader, `${skillsKind}:company:`, search),
     reach === "teams" || reach === "person"
-      ? sharedSkillsAs(store, reader, teamSkillPrefix)
+      ? indexedSkills(store, reader, teamSkillPrefix, search)
       : [],
-    sharedSkillsAs(store, reader, graspSources),
+    shipped.size === 0
+      ? []
+      : indexedSkills(store, reader, shippedSkillsPrefix, search),
     reach === "person"
-      ? ownOr(async () => await ownSkillsAs(env, reader), [])
+      ? ownOr(
+          async () =>
+            await indexedSkills(
+              ownBrain(env, reader.person),
+              reader,
+              ownSkillPrefix,
+              search
+            ),
+          []
+        )
       : [],
   ]);
   // Each named as the reader's team: only theirs are listed.
@@ -444,7 +338,9 @@ export const listSkillsAs = async (
       ? { ...skill, teamName: teamNames.get(skill.team) ?? skill.team }
       : skill
   );
-  return [...grasp, ...company, ...teams, ...own];
+  const byName = new Map(grasp.map((skill) => [skill.name, skill]));
+  const release = [...shipped].flatMap((name) => byName.get(name) ?? []);
+  return [...release, ...company, ...teams, ...own];
 };
 
 /**

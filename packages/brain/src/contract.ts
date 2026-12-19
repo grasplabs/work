@@ -930,6 +930,34 @@ export const sourceListRequestSchema = z.strictObject({
 });
 export type SourceListRequest = z.infer<typeof sourceListRequestSchema>;
 
+export const skillListRequestSchema = sourceListRequestSchema
+  .pick({
+    reader: true,
+    prefixes: true,
+    after: true,
+  })
+  .extend({
+    task: recallQuestionSchema.optional(),
+    meaning: recallRequestSchema.shape.meaning,
+  });
+export type SkillListRequest = z.infer<typeof skillListRequestSchema>;
+
+/** Only the host interprets requirements and Home eligibility. */
+export interface IndexedSkill {
+  source: SourceId;
+  version: number;
+  updatedAt: Date;
+  title: string;
+  summary: string;
+  requirements: string | null;
+  home: string | null;
+  score: number;
+}
+export interface SkillList {
+  skills: IndexedSkill[];
+  more: boolean;
+}
+
 /**
  * A source, as a listing names it: its current version and when that was
  * added; the opening of its text (of its first passage, at most
@@ -1849,11 +1877,10 @@ export const storeUnsupported =
   "The Brain can't use this store: it holds a source with no recorded subject, which erasures can't reach, so it answers nothing and changes nothing until Grasp support repairs its storage";
 
 /**
- * The keys of what is kept whole, never indexed: instruction files
+ * The keys of what is kept whole, never indexed for recall: instruction files
  * (`instructions:`) and skills (`skill:`, core's skills, #2198), both added
  * with `addInstructions`. `addInstructions` takes only such keys and
- * `addSource` none, so nothing kept whole is ever indexed, and nothing
- * indexed is kept whole.
+ * `addSource` none, so their bodies never enter recall. Skill metadata has a separate index.
  */
 export const wholeKeyPrefixes = ["instructions:", "skill:"] as const;
 
@@ -3458,6 +3485,8 @@ export interface Brain {
    * nothing: `free`.
    */
   keyState: (source: SourceId) => Promise<KeyState>;
+  /** Readable, current skill metadata and task scores, without fetching files. */
+  listSkillCards: (request: SkillListRequest) => Promise<SkillList>;
   /**
    * The sources whose current version the reader may read, among those
    * whose key starts with one of the prefixes asked: newest first by when

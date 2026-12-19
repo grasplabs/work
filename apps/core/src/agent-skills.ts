@@ -234,7 +234,7 @@ const skillsCapabilities = (personal: boolean) => {
       callers: ["model", "code"],
       executionMode: "parallel",
       description:
-        "The skills that apply to a task, in your words, best first, a few at most; none when none shares the task's words: then go without, never with a skill that only seems close. A skill is how something is done here, at one version: keep it for the whole task, and read that version.",
+        "Find skills by task, meaning or tool name, best matches first. If none applies, go without. A skill is how something is done here, at one version: keep it for the whole task, and read that version.",
       parameters: obj({ task: str({ minLength: 1 }) }),
       returns: obj({
         skills: arr(

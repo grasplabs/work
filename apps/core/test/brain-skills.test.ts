@@ -13,13 +13,14 @@ import {
 import type { SkillAt, SkillCardAt } from "../src/brain-skills.ts";
 import {
   addShippedSkill,
+  addOwnSkill,
+  eraseOwnSkill,
   addSource,
   listSkillsAs,
   recallAs,
 } from "../src/brain.ts";
 import releaseSkills from "../src/release-skills.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
-import { skillCards, skillCardsKept } from "../src/skill-cards.ts";
 import { allEvents } from "./audit-events.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
@@ -193,7 +194,44 @@ describe("skills in the Brain", setUpTime, () => {
     });
   });
 
-  it("lists Grasp skills in release order and reads only new or changed bodies", async () => {
+  it("opens only the selected personal file and forgets its indexed terms on erasure", async () => {
+    const { userId, agent } = await memberAgent();
+    const other = await memberAgent();
+    const name = "payroll";
+    const text =
+      "---\nname: payroll\ndescription: Prepare employee payments.\ntags: [wages]\ntools: [ledger.transfer]\n---\nThe private steps.";
+    const pin = await addOwnSkill(env, userId, { text, change: unique() });
+    await addOwnSkill(env, userId, {
+      text: skillText("travel", "Book a flight."),
+      change: unique(),
+    });
+    const selected = async (task: string, by = agent) =>
+      await selectSkillsFor(env, by, "person", holdsNothing, { task });
+    const reads = vi.spyOn(env.BRAIN_OBJECTS, "get");
+    const bodies = () =>
+      reads.mock.calls.filter(([key]) => key.includes("/sources/")).length;
+    try {
+      const stranger = await selected("wages", other.agent);
+      const tags = await selected("wages");
+      const tools = await selected("ledger.transfer");
+      expect({ stranger, tags, tools, files: bodies() }).toMatchObject({
+        stranger: [],
+        tags: [pin],
+        tools: [pin],
+        files: 0,
+      });
+      await expect(
+        readSkillFor(env, agent, "person", holdsNothing, { skill: pin })
+      ).resolves.toMatchObject({ text });
+      expect(bodies()).toBe(1);
+      await eraseOwnSkill(env, userId, name);
+      await expect(selected("wages")).resolves.toStrictEqual([]);
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
+  it("lists Grasp skills in release order without opening bodies, including after edits", async () => {
     const { userId } = await memberAgent();
     for (const { name, text } of releaseSkills) {
       // oxlint-disable-next-line no-await-in-loop -- install in release order
@@ -238,13 +276,13 @@ describe("skills in the Brain", setUpTime, () => {
         skillCardOf(text)?.description,
       ]);
       expect({ first, again, updated }).toStrictEqual({
-        first: { cards, files: names.length },
+        first: { cards, files: 0 },
         again: { cards, files: 0 },
         updated: {
           cards: cards.map((card) =>
             card[0] === changed ? [changed, version, description] : card
           ),
-          files: 1,
+          files: 0,
         },
       });
     } finally {
@@ -572,40 +610,27 @@ describe("skills in the Brain", setUpTime, () => {
     });
   });
 
-  it("lists every company skill in one response though the isolate's card cache empties while it is built", async () => {
+  it("finds an older company skill beyond ten pages", setUpTime, async () => {
     const { agent } = await memberAgent();
     const topic = `wren${unique()}`.toLowerCase();
-    const named = (index: number) => `${topic}-${index}`;
-    for (const index of [0, 1, 2]) {
-      // oxlint-disable-next-line no-await-in-loop -- in order
-      await storeSkill(
-        "company",
-        named(index),
-        skillText(named(index), `About ${topic}.`)
+    await storeSkill("company", "archive", skillText("archive", topic));
+    for (let batch = 0; batch < 25; batch += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- bound concurrent writes to the store
+      await Promise.all(
+        Array.from({ length: 20 }, async (_, offset) => {
+          const name = `newer-${batch * 20 + offset}`;
+          await storeSkill(
+            "company",
+            name,
+            skillText(name, "A more recent skill.")
+          );
+        })
       );
     }
-    // Their cards cached by a first listing.
-    await skillsFor(env, agent, "teams", holdsNothing);
-    for (const index of [3, 4]) {
-      // oxlint-disable-next-line no-await-in-loop -- in order
-      await storeSkill(
-        "company",
-        named(index),
-        skillText(named(index), `About ${topic}.`)
-      );
-    }
-    // The cache one card short of full: the next card kept empties it.
-    for (let filler = 0; skillCards.size < skillCardsKept - 1; filler += 1) {
-      skillCards.set(`filler-${filler}`, null);
-    }
-
-    const listed = await skillsFor(env, agent, "teams", holdsNothing);
-
-    expect(
-      listed
-        .filter(({ name }) => name.startsWith(`${topic}-`))
-        .map(({ name }) => name)
-    ).toStrictEqual([0, 1, 2, 3, 4].map(named));
+    await expect(selectedFor(agent, topic)).resolves.toContainEqual([
+      "company",
+      "archive",
+    ]);
   });
 
   it("refuses a skill this release doesn't ship or whose text isn't one of its own name, and someone who left", async () => {

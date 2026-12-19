@@ -10993,6 +10993,26 @@ export const storeProbes = {
       return await sources.next();
     }),
   ],
+  listSkillCards: async ({ reader, personId, sharedWord }) => [
+    await answer(
+      "readable team and company cards",
+      async () =>
+        await store().listSkillCards({
+          reader,
+          prefixes: ["skill:"],
+          task: sharedWord,
+        })
+    ),
+    await answer(
+      "another person's private cards",
+      async () =>
+        await personalStore(stranger()).listSkillCards({
+          reader: { person: personId, groups: [] },
+          prefixes: ["skill:person:"],
+          task: sharedWord,
+        })
+    ),
+  ],
   listSources: async ({ reader, hiddenVersions, markers }) => {
     const list = async (
       name: string,

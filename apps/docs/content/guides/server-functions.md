@@ -374,7 +374,7 @@ export const howTo = action({
 });
 ```
 
-Pass a nonblank `task` of up to 2,000 characters (counting surrounding whitespace) to `select`. It returns matching `skills` ranked best first, each with `scope` (`"grasp"` or `"company"`), `name`, `version`, and `description`. An empty list means no skill matched the task's distinguishing words.
+Pass a nonblank `task` of up to 2,000 characters (counting surrounding whitespace) to `select`. It returns matching `skills` ranked best first, each with `scope` (`"grasp"` or `"company"`), `name`, `version`, and `description`. Selection matches words in skill metadata, explicit tool names and, when embeddings are available, the meaning of the task. An empty list means no accessible skill matched.
 
 Pass a selected skill directly to `read` to retrieve its exact version. Skill names use 1 to 64 lowercase ASCII letters and digits separated by single hyphens. Publishing a newer skill version leaves earlier selections intact, and a company adaptation overrides Grasp's built-in skill of the same name. Malformed requests fail with `permission.invalid_args`, and missing, removed, or erased skills fail with `permission.item_not_found`.
 

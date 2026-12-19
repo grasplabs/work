@@ -66,6 +66,7 @@ import {
 } from "./reader-sets.ts";
 import { refuseRemoved } from "./removal.ts";
 import { isRestoring } from "./restoring.ts";
+import { indexSkill } from "./skill-index.ts";
 import { forgetUnembeddable, removeVectorsOf } from "./vectors.ts";
 import { indexWords } from "./words.ts";
 import type { WordMemo } from "./words.ts";
@@ -480,6 +481,9 @@ const record = (
       set: pointer,
     })
     .run();
+  if (indexSkill(storage.sql, row, added.source, added.text)) {
+    enqueueEmbedding(storage, added.source, version);
+  }
   judgeVersion(storage.sql, {
     source: added.source,
     version,

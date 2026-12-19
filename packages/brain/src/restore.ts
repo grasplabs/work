@@ -90,6 +90,7 @@ import type { Naming } from "./people.ts";
 import { readerSetKeyOf, readerSetOf } from "./reader-sets.ts";
 import { planOf, restatementOf, valueKeyFor } from "./remember.ts";
 import { memoriesWrittenSinceSql, restoreFailedSql } from "./restoring.ts";
+import { indexSkill } from "./skill-index.ts";
 import { indexMemoryWords, indexWords } from "./words.ts";
 import type { WordMemo } from "./words.ts";
 import { WorkError, defineWork, enqueueWork } from "./work.ts";
@@ -638,7 +639,10 @@ const restoreVersion = async (
           row
         )
         .toArray().length > 0;
-    if (pointed && chunks.length > 0) {
+    if (
+      pointed &&
+      (chunks.length > 0 || indexSkill(sql, row, line.source, line.text))
+    ) {
       enqueueEmbedding(storage, line.source, line.version);
     }
     // The version that was current when its source was removed: the

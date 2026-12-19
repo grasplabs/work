@@ -31,6 +31,7 @@ import type {
   Breakage,
 } from "../../embed/test/test-models.ts";
 import { vectorModelNameOf } from "../src/contract.ts";
+import migrations from "../src/db/migrations/migrations.js";
 import { embedBatch } from "../src/embedding.ts";
 import { workAttemptsMax } from "../src/work.ts";
 import { countRowsRead } from "./rows-read.ts";
@@ -274,6 +275,89 @@ describe("embedding through the queue", () => {
     ]);
     asked.length = 0;
     await breakBulk(null);
+  });
+
+  it("indexes current skills already held when the index is installed, even without a model", async () => {
+    const source = "skill:company:budget";
+    for (const change of ["initial", "revised"]) {
+      // oxlint-disable-next-line no-await-in-loop -- order the versions
+      await store().addInstructions({
+        source,
+        change,
+        access: readBy("anna"),
+        text: `---\nname: budget\ndescription: Check ${change} estimates.\n---\nPrivate instructions`,
+      });
+    }
+    await runInDurableObject(store(), (_instance, state) => {
+      const { sql } = state.storage;
+      state.storage.transactionSync(() => {
+        sql.exec("DELETE FROM work_items WHERE key = ?", source);
+        sql.exec("DROP TABLE skill_cards");
+        sql.exec("DROP TABLE skill_words");
+        for (const statement of migrations.migrations.m0040.split(
+          "--> statement-breakpoint"
+        )) {
+          sql.exec(statement);
+        }
+      });
+    });
+    await tick(embeddersOf(null));
+    const page = await store().listSkillCards({
+      reader: { person: "anna", groups: [groupOf("anna")] },
+      prefixes: ["skill:"],
+      task: "revised",
+    });
+    expect(page.skills).toMatchObject([{ source, version: 2, score: 1 }]);
+  });
+
+  it("matches skill metadata by meaning only for its audience and current version", async () => {
+    const source = "skill:team:finance:ledger";
+    const write = async (trigger: string) =>
+      await store().addInstructions({
+        source,
+        change: trigger,
+        access: readBy("anna"),
+        text: `---\nname: ledger\ndescription: Check outstanding invoices.\ntriggers: [${trigger}]\n---\nPrivate instructions`,
+      });
+    const search = async (person: string, task: string, model = int8) => {
+      const page = await store().listSkillCards({
+        reader: { person, groups: [groupOf(person)] },
+        prefixes: ["skill:"],
+        task,
+        meaning: { model, vector: [1, 0], floor: 0.8 },
+      });
+      return page.skills
+        .filter((card) => card.score > 0)
+        .map((card) => card.version);
+    };
+    await write("collections");
+    await tick({
+      model: int8,
+      embed: async ({ texts }) => {
+        asked.push(...texts);
+        return await Promise.resolve({
+          kind: "vectors",
+          model: int8,
+          results: [[1, 0]],
+        });
+      },
+    });
+    expect({
+      asked,
+      semantic: await search("anna", "overdue bills"),
+      hidden: await search("bert", "ledger"),
+      differentBuild: await search("anna", "overdue bills", float),
+    }).toStrictEqual({
+      asked: ["ledger\nCheck outstanding invoices.\ncollections"],
+      semantic: [1],
+      hidden: [],
+      differentBuild: [],
+    });
+    await write("payroll");
+    await expect(search("anna", "collections")).resolves.toStrictEqual([]);
+    await expect(search("anna", "payroll")).resolves.toStrictEqual([2]);
+    await store().removeSources({ sources: [source] });
+    await expect(search("anna", "payroll")).resolves.toStrictEqual([]);
   });
 
   it("embeds a source's chunks in batches, every chunk once, found only by its readers", async () => {

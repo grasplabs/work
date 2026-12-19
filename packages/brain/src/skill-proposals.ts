@@ -1,4 +1,5 @@
 import { completedRunResult } from "@grasp-os/shared/brain-sources";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { unseenShown, unseenShownNote } from "@grasp-os/shared/unseen-shown";
 import { drizzle } from "drizzle-orm/durable-sqlite";
@@ -77,8 +78,8 @@ Write in the language the routine and its results are written in.`;
 const payloadSchema = proposalRequestSchema.omit({ person: true });
 type Payload = z.infer<typeof payloadSchema>;
 
-/** Whether a proposal was drafted under `key`, open or settled. */
-const draftedBefore = (sql: SqlStorage, key: string): boolean =>
+/** Whether this exact proposal or decline is already recorded. */
+const hasVerdict = (sql: SqlStorage, key: string): boolean =>
   sql.exec("SELECT 1 FROM skill_proposals WHERE key = ?", key).toArray()
     .length > 0;
 
@@ -190,14 +191,21 @@ const inputOf = (
 /**
  * The draft of `payload`: the sources the host picks now, read as the
  * person reads them, and the model's answer; undefined when the host
- * picks none, one is unreadable, none has a result, or the model declines.
+ * picks none, one is unreadable, none has a result, or the same evidence was declined.
  * Never kept with the item, so the queue holds nothing of a source.
  */
 const draftOf = async (
   context: WorkContext,
   payload: Payload,
   owner: string
-): Promise<{ text: string; restsOn: SourceVersionRef[] } | undefined> => {
+): Promise<
+  | {
+      text: string | null;
+      restsOn: SourceVersionRef[];
+      key: string;
+    }
+  | undefined
+> => {
   if (context.proposalSources === undefined) {
     return undefined;
   }
@@ -232,19 +240,31 @@ const draftOf = async (
   if (examples.length === 0) {
     return undefined;
   }
+  // Core's key pins the workflow and version. Hash the examples themselves:
+  // a new run ID or a withheld result alone teaches the model nothing.
+  const [evidenceHash, promptVersion] = await Promise.all([
+    sha256Hex(JSON.stringify(examples)),
+    sha256Hex(instructions),
+  ]);
+  // The host's hex keys can never collide with a compound decline key.
+  // Keep each verdict until its evidence is erased, even if an intervening
+  // streak has since shown other examples.
+  const declineKey = `${payload.key}:${evidenceHash}:${promptVersion}`;
+  if (hasVerdict(context.storage.sql, declineKey)) {
+    return undefined;
+  }
   const { text } = await context.ask({
     system: instructions,
     input: inputOf(payload.about, examples, context.contextTokens),
   });
-  if (text.trim() === noSkill) {
-    return undefined;
-  }
-  const skill = draftSkillOf(text);
-  if (skill === null) {
+  const declined = text.trim() === noSkill;
+  const skill = declined ? null : draftSkillOf(text);
+  if (!declined && skill === null) {
     throw new WorkError("invalid_answer");
   }
   return {
     text: skill,
+    key: declined ? declineKey : payload.key,
     restsOn: read.map(({ source, version }) => ({ source, version })),
   };
 };
@@ -255,7 +275,7 @@ const proposeWork = defineWork({
   run: async (payload, context) => {
     const { owner, storage } = context;
     // Only a person's own store drafts for its person.
-    if (owner === undefined || draftedBefore(storage.sql, payload.key)) {
+    if (owner === undefined || hasVerdict(storage.sql, payload.key)) {
       return;
     }
     const drafted = await draftOf(context, payload, owner);
@@ -268,15 +288,16 @@ const proposeWork = defineWork({
     // place `proposal_sources` is written.
     const written = storage.transactionSync(() => {
       if (
-        draftedBefore(storage.sql, payload.key) ||
+        hasVerdict(storage.sql, payload.key) ||
         !currentBasis(storage.sql, owner, drafted.restsOn)
       ) {
         return false;
       }
       storage.sql.exec(
         `INSERT INTO skill_proposals (key, state, text, rests_on, drafted_at)
-        VALUES (?, 'open', ?, ?, ?)`,
-        payload.key,
+        VALUES (?, ?, ?, ?, ?)`,
+        drafted.key,
+        drafted.text === null ? "declined" : "open",
         drafted.text,
         JSON.stringify(drafted.restsOn),
         Date.now()
@@ -284,14 +305,14 @@ const proposeWork = defineWork({
       storage.sql.exec(
         `INSERT OR IGNORE INTO proposal_sources (source, proposal)
         SELECT json_extract(value, '$.source'), ? FROM json_each(?)`,
-        payload.key,
+        drafted.key,
         JSON.stringify(drafted.restsOn)
       );
       return true;
     });
     log.info("brain.skill_proposed", {
       sources: drafted.restsOn.length,
-      written: written ? 1 : 0,
+      written: written && drafted.text !== null ? 1 : 0,
     });
   },
 });

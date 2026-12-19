@@ -60,8 +60,8 @@ import { detailsRemoved } from "./workflows/retention.ts";
 //   core which runs as it runs (`proposalRunsFor`), among those that still
 //   have their details, so what retention erased is never among them.
 // - A model asked for nothing new: only after hand-over and only until
-//   a draft exists for that workflow version. A decline leaves room for
-//   better examples on a later run.
+//   a draft exists for that workflow version. The store remembers a
+//   decline for the same examples and prompt under this version key.
 // - Accepting a replacement after erasure: the person's decision names
 //   the exact draft and runs shown, not just the store's workflow key.
 //   Adding it deliberately saves the text as an independent private skill.

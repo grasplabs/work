@@ -83,6 +83,7 @@ export type SkillListed = SkillCardAt & {
   needs: SkillNeeds;
   home: HomeSkillMeta;
   teamName?: string;
+  score?: number;
 };
 
 /** A skill at one version, whole. */
