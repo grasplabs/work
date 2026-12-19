@@ -310,7 +310,10 @@ const nowIso = (): string => new Date().toISOString();
 
 /**
  * Where the server is: Linear's origin, or another a test stands it up at,
- * with its MCP endpoint, issuer and metadata under it as at Linear's.
+ * with its MCP endpoint, issuer and metadata under it as at Linear's; and
+ * the query its endpoint's address carries, if it has one, as a server
+ * whose mode is chosen there names it in its resource and its metadata's
+ * address (RFC 9728 §3.1).
  */
 interface Address {
   origin: string;
@@ -319,11 +322,11 @@ interface Address {
   resourceMetadataUrl: string;
 }
 
-const addressOf = (origin: string): Address => ({
+const addressOf = (origin: string, query: string): Address => ({
   origin,
-  mcpUrl: `${origin}/mcp`,
+  mcpUrl: `${origin}/mcp${query}`,
   issuer: origin,
-  resourceMetadataUrl: `${origin}/.well-known/oauth-protected-resource/mcp`,
+  resourceMetadataUrl: `${origin}/.well-known/oauth-protected-resource/mcp${query}`,
 });
 
 const protectedResource = (at: Address, resource: string) => ({
@@ -333,10 +336,11 @@ const protectedResource = (at: Address, resource: string) => ({
   bearer_methods_supported: ["header"],
 });
 
+/** Its metadata documents, by path and query. */
 const metadataDocumentsOf = (at: Address) =>
   new Map<string, unknown>([
     [
-      "/.well-known/oauth-protected-resource/mcp",
+      new URL(at.resourceMetadataUrl).href.slice(at.origin.length),
       protectedResource(at, at.mcpUrl),
     ],
     ["/.well-known/oauth-protected-resource", protectedResource(at, at.origin)],
@@ -2204,11 +2208,15 @@ const forever = 2_147_483_647;
 
 /**
  * The fake, fresh as `reset()` leaves it, at Linear's origin or at
- * `origin`; pass `handle` to the fake internet (test/internet.ts) for
- * requests to its `origin`.
+ * `origin`, its endpoint's address with `query` (`?…`, or none); pass
+ * `handle` to the fake internet (test/internet.ts) for requests to its
+ * `origin`.
  */
-export const linearMcpFake = (origin: string = linearOrigin): LinearMcpFake => {
-  const at = addressOf(origin);
+export const linearMcpFake = (
+  origin: string = linearOrigin,
+  query = ""
+): LinearMcpFake => {
+  const at = addressOf(origin, query);
   const metadataDocuments = metadataDocumentsOf(at);
   const fake = freshState();
   const codes = new Map<string, Authorization>();
@@ -2857,7 +2865,7 @@ export const linearMcpFake = (origin: string = linearOrigin): LinearMcpFake => {
           path: url.pathname,
           headers: headersOf(request),
         });
-        const document = metadataDocuments.get(url.pathname);
+        const document = metadataDocuments.get(`${url.pathname}${url.search}`);
         if (document === undefined) {
           return notFound();
         }

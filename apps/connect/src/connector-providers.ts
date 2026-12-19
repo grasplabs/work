@@ -1,6 +1,7 @@
 import {
   connectorManifestSchema,
   isPaid,
+  mcpServerAddress,
   mcpServerKey,
 } from "@grasp-os/runtime/connector";
 import type {
@@ -470,7 +471,7 @@ const atServer = (row: HeldRow, mcp: McpManifest): boolean => {
   const { registration } = mcp;
   const header = typeof registration === "object" ? registration.header : null;
   return (
-    row.url === mcp.url &&
+    row.url === mcpServerAddress(mcp) &&
     row.auth === (header === null ? "oauth" : "header") &&
     row.header === header
   );
@@ -572,7 +573,7 @@ const builtInState = async (
   return await signInRow(
     vault,
     name,
-    await discoverSignIn(new URL(mcp.url), given),
+    await discoverSignIn(new URL(mcpServerAddress(mcp)), given),
     new URL(origin).origin,
     given
   );
@@ -612,7 +613,7 @@ const firstRow = async (
     .insert(connectors)
     .values({
       id: name,
-      ...serverColumns(mcp.url),
+      ...serverColumns(mcpServerAddress(mcp)),
       ...state,
       createdBy: builtInCreator,
       createdAt: new Date(),
@@ -666,7 +667,7 @@ const moveEvent = (
     detail: {
       connector: name,
       from: row.url,
-      url: mcp.url,
+      url: mcpServerAddress(mcp),
       ...(entered !== undefined && { clientId: entered.client.id }),
     },
   };
@@ -832,7 +833,7 @@ export const prepareBuiltIn = async (
     const moved = await moveRow(
       env,
       id,
-      found.mcp.url,
+      mcpServerAddress(found.mcp),
       row,
       state,
       moveEvent(found, row, entered)

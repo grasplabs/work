@@ -17,7 +17,10 @@ import { Resolver } from "node:dns/promises";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
-import { mcpManifestSchema } from "@grasp-os/runtime/connector";
+import {
+  mcpManifestSchema,
+  mcpServerAddress,
+} from "@grasp-os/runtime/connector";
 import { connectorKeyHeaderSchema } from "@grasp-os/shared/connect";
 import type { ToolClass } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
@@ -930,13 +933,18 @@ export const checkServer = async (
   }
 };
 
-/** The release's connectors that serve a vendor's MCP server, by name. */
+/**
+ * The release's connectors that serve a vendor's MCP server, by name, each
+ * at its address as connect reaches it, settings included.
+ */
 const builtIns = async (): Promise<Server[]> => {
   const { connectorManifests, connectorEntries } =
     await import("../apps/connect/build.ts");
   const manifests = await connectorManifests(connectorEntries());
   return manifests.flatMap(({ name, title, mcp }) =>
-    mcp === undefined ? [] : [{ name: title ?? name, url: mcp.url }]
+    mcp === undefined
+      ? []
+      : [{ name: title ?? name, url: mcpServerAddress(mcp) }]
   );
 };
 

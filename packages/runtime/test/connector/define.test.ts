@@ -26,6 +26,7 @@ import type { ConnectorTool } from "../../src/connector/connector.ts";
 import {
   connectorManifestSchema,
   mcpManifestSchema,
+  mcpServerAddress,
   shadowingConnectors,
   sharedMcpServers,
 } from "../../src/connector/manifest.ts";
@@ -2503,6 +2504,105 @@ describe("a connector's definition", () => {
       apart: [],
       shadowing: ["tracker"],
       suiteNamed: ["google"],
+    });
+  });
+
+  it("fixes settings in its server's address in name order, of plain names and values alone, none that signing in or the transport uses, and none for one made from a URL", () => {
+    const url = "https://mcp.tracker.test/mcp";
+    const takes = (query: unknown): boolean =>
+      mcpManifestSchema.safeParse({ url, query, registration: "dcr" }).success;
+    const { manifest } = defineConnector({
+      id: "tracker",
+      name: "Tracker",
+      mcp: {
+        url,
+        query: { read_only: "true", Mode: "tools", features: "docs,issues" },
+        registration: "dcr",
+      },
+    });
+    const madeFromUrl = `mcp_${"0".repeat(32)}`;
+    const reserved = [
+      "access_token",
+      "Access_Token",
+      "client_id",
+      "code",
+      "iss",
+      "redirect_uri",
+      "resource",
+      "scope",
+      "sessionId",
+      "state",
+    ];
+    expect({
+      address: manifest.mcp && mcpServerAddress(manifest.mcp),
+      none: mcpServerAddress({ url }),
+      plain: takes({ read_only: "true", features: "a,b", v: "1.2_x-y~z" }),
+      empty: takes({}),
+      emptyValue: takes({ read_only: "" }),
+      twiceInAnyCase: takes({ read_only: "true", READ_ONLY: "false" }),
+      ampersand: takes({ read_only: "true&read_only=false" }),
+      equals: takes({ read_only: "a=b" }),
+      fragment: takes({ read_only: "true#x" }),
+      encoded: takes({ read_only: "%74rue" }),
+      space: takes({ read_only: "tr ue" }),
+      plus: takes({ read_only: "tr+ue" }),
+      slash: takes({ mode: "../admin" }),
+      question: takes({ mode: "a?b" }),
+      at: takes({ mode: "me@host" }),
+      notAscii: takes({ mode: "t\u043Eols" }),
+      nameWithSpace: takes({ "read only": "true" }),
+      nameFromDigit: takes({ "1mode": "a" }),
+      nameBrackets: takes({ "features[]": "a" }),
+      longestValue: takes({ mode: "a".repeat(256) }),
+      longerValue: takes({ mode: "a".repeat(257) }),
+      sixteen: takes(
+        Object.fromEntries(
+          Array.from({ length: 16 }, (_, at) => [`s${at}`, "1"])
+        )
+      ),
+      seventeen: takes(
+        Object.fromEntries(
+          Array.from({ length: 17 }, (_, at) => [`s${at}`, "1"])
+        )
+      ),
+      notText: takes({ read_only: true }),
+      reserved: reserved.filter((name) => takes({ [name]: "x" })),
+      madeFromUrl: connectorManifestSchema
+        .safeParse({
+          ...manifest,
+          name: madeFromUrl,
+          provider: madeFromUrl,
+        })
+        .error?.issues.map(({ message }) => message),
+    }).toStrictEqual({
+      address: `${url}?Mode=tools&features=docs,issues&read_only=true`,
+      none: url,
+      plain: true,
+      empty: false,
+      emptyValue: false,
+      twiceInAnyCase: false,
+      ampersand: false,
+      equals: false,
+      fragment: false,
+      encoded: false,
+      space: false,
+      plus: false,
+      slash: false,
+      question: false,
+      at: false,
+      notAscii: false,
+      nameWithSpace: false,
+      nameFromDigit: false,
+      nameBrackets: false,
+      longestValue: true,
+      longerValue: false,
+      sixteen: true,
+      seventeen: false,
+      notText: false,
+      reserved: [],
+      madeFromUrl: [
+        "A connector made from a URL fixes no settings in its server's address",
+      ],
     });
   });
 

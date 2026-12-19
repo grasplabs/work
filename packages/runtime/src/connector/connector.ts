@@ -126,6 +126,7 @@ export {
   isPaid,
   isSuite,
   mcpManifestSchema,
+  mcpServerAddress,
   mcpServerKey,
   provenanceSchema,
   readAsSchema,

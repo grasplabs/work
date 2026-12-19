@@ -363,7 +363,11 @@ export const connectors = sqliteTable(
   "connectors",
   {
     id: text().primaryKey(),
-    /** The server's URL, as the URL parser writes it. */
+    /**
+     * The server's address, as the URL parser writes it: its URL, and for
+     * a built-in the settings its release fixes in the query
+     * (`mcpServerAddress`).
+     */
     url: text().notNull(),
     /**
      * `url` as `mcpServerKey` writes it. A built-in and the URL connector

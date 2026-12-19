@@ -3,6 +3,7 @@ import type { McpConnectorFields } from "@grasp-os/compiler/connector-source";
 import {
   classByRules,
   connectorManifestSchema,
+  mcpServerAddress,
   readsMailByRules,
   topNames,
 } from "@grasp-os/runtime/connector";
@@ -510,11 +511,15 @@ export const addConnector = async (
  * A client for `connection`'s server that sends only what `allows` lets
  * through, an older server's handshake, and the bodyless DELETE ending
  * the session that handshake opened (unless an answer of the server
- * paused the connection), to the connector's own URL, with the
+ * paused the connection), to the connector's own address, with the
  * connection's credential; none once its connector moved from
- * `admitted`, the server a call's tool was read from. It speaks `speaks`
- * alone, the protocol version that tool was read in, or finds out which
- * the server speaks (mcp.ts `modernMcpServer`).
+ * `admitted`, the server a call's tool was read from, nor while its row
+ * is for another address than its manifest names now (a release moved
+ * its server or changed the settings in its address, and nobody has
+ * connected since, which moves the row: connector-providers.ts
+ * `prepareBuiltIn`). It speaks `speaks` alone, the protocol version that
+ * tool was read in, or finds out which the server speaks (mcp.ts
+ * `modernMcpServer`).
  */
 const serverFor = async (
   env: Env,
@@ -531,6 +536,7 @@ const serverFor = async (
   if (
     row === undefined ||
     mcp === undefined ||
+    row.url !== mcpServerAddress(mcp) ||
     (admitted !== undefined && !sameServer(row, serverOf(admitted)))
   ) {
     throw connectErrors.create("connect.server_unavailable");

@@ -627,7 +627,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     });
   });
 
-  it("sends no credential read as its server moved to the server it moved from", async () => {
+  it("reads no credential for a call while its row is for a server the release moved it from, and sends nothing there", async () => {
     await parkEarlierLinears();
     const anna = someone();
     const annas = await connectLinear("linear", anna, "personal", linearItself);
@@ -641,108 +641,35 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       throw new Error("Expected Anna's connection");
     }
     const before = sent.length;
-    // Once the list's request read the row it sends to, the release moves
-    // it and Anna signs in again, just before her credential is read.
-    let moved = false;
+    // A row for another address than its manifest names is used for
+    // nothing until a connection moves it: no credential is read for it,
+    // so none, nor a refresh of one, can go to the server or the issuer it
+    // moves from.
+    let read = false;
     const listed = await outcome(
       currentTools(
         {
           ...env,
           DB: racingRead(/from "connection_tokens"/iu, async () => {
-            moved = true;
-            await startLinear("linear", someone());
-            await connectLinear("linear", anna, "personal", linearItself);
+            read = true;
+            await Promise.resolve();
           }),
         },
         { ...connection, toolListFreshUntil: null }
       )
     );
     expect({
-      moved,
+      read,
       listed,
       toOld: sent
         .slice(before)
         .filter(({ url }) => url.startsWith("https://mcp.linear-old.example")),
     }).toStrictEqual({
-      moved: true,
+      read: false,
       listed: "connect.server_unavailable",
       toOld: [],
     });
   });
-
-  it.each([
-    ["its connection's", 0],
-    ["the refresh's", 1],
-  ])(
-    "sends no refresh token read as its server moved to the issuer it moved from, read after %s read of its tokens",
-    async (_, skip) => {
-      await parkEarlierLinears();
-      const anna = someone();
-      const annas = await connectLinear(
-        "linear",
-        anna,
-        "personal",
-        linearItself
-      );
-      await madeForAnotherUrl();
-      await env.DB.batch([
-        env.DB.prepare(
-          "UPDATE connectors SET token_endpoint = ? WHERE id = ?"
-        ).bind("https://mcp.linear-old.example/token", "linear"),
-        env.DB.prepare(
-          "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
-        ).bind(annas),
-      ]);
-      const connection = await drizzle(env.DB)
-        .select()
-        .from(connections)
-        .where(eq(connections.id, annas))
-        .get();
-      if (connection === undefined) {
-        throw new Error("Expected Anna's connection");
-      }
-      const before = sent.length;
-      // Once the old issuer was read for her credential, the release moves
-      // the connector and Anna signs in again, and her new token is due a
-      // refresh by the time it is read.
-      let moved = false;
-      const listed = await outcome(
-        currentTools(
-          {
-            ...env,
-            DB: racingRead(
-              /from "connection_tokens"/iu,
-              async () => {
-                moved = true;
-                await startLinear("linear", someone());
-                await connectLinear("linear", anna, "personal", linearItself);
-                await env.DB.prepare(
-                  "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
-                )
-                  .bind(annas)
-                  .run();
-              },
-              { skip }
-            ),
-          },
-          { ...connection, toolListFreshUntil: null }
-        )
-      );
-      expect({
-        moved,
-        listed,
-        toOld: sent
-          .slice(before)
-          .filter(({ url }) =>
-            url.startsWith("https://mcp.linear-old.example")
-          ),
-      }).toStrictEqual({
-        moved: true,
-        listed: "connect.server_unavailable",
-        toOld: [],
-      });
-    }
-  );
 
   it("sends no token read as its server moved to revoke at the issuer it moved from, and owes its revoke", async () => {
     await parkEarlierLinears();
