@@ -6,11 +6,11 @@ import { readableSql } from "./reader-sets.ts";
 // Reads use the reader's actual visibility. An add's receipt can only use
 // evidence available to its entire audience. Erasure has no reader and
 // closes all reachable personal anchors, including their memory ids.
-// Only a single synchronous recall shares these index probes. In
+// Only a single synchronous read shares these index probes. In
 // particular, a second read (even for the same person) starts empty.
 const probes = Symbol("identity probes");
 type IdentityReader = Reader & { [probes]?: Map<string, Evidence[]> };
-export const forRecall = (reader: Reader): IdentityReader => ({
+export const forIdentityRead = (reader: Reader): IdentityReader => ({
   ...reader,
   [probes]: new Map(),
 });
@@ -149,7 +149,7 @@ const evidenceOf = (
         break;
       }
     }
-    const next: string[][] = [];
+    const next: (string | number)[][] = [];
     for (const item of read("n.entity=asked.value", frontier)) {
       evidence.push(item);
       if (item.retired === 1 && !initial.has(item.row)) {
@@ -159,7 +159,7 @@ const evidenceOf = (
       const token = JSON.stringify(key);
       if (!keys.has(token)) {
         keys.add(token);
-        next.push(key);
+        next.push([...key, item.row]);
       }
     }
     const batch = frontier;
@@ -168,13 +168,18 @@ const evidenceOf = (
     if (!next.length) {
       continue;
     }
-    for (const item of read(
-      "n.type=asked.value ->> 0 AND n.folded=asked.value ->> 1 AND (SELECT kind FROM entities WHERE row=n.entity)=asked.value ->> 2",
-      next
-    )) {
-      if (!reached.has(item.row)) {
-        reached.add(item.row);
-        frontier.push(item.row);
+    // Two index ranges skip every occurrence on the anchor just
+    // visited, however many times that source repeats the same name.
+    for (const direction of ["<", ">"]) {
+      for (const item of read(
+        `n.type=asked.value ->> 0 AND n.folded=asked.value ->> 1
+        AND n.entity ${direction} (asked.value ->> 3) AND (SELECT kind FROM entities WHERE row=n.entity)=asked.value ->> 2`,
+        next
+      )) {
+        if (!reached.has(item.row)) {
+          reached.add(item.row);
+          frontier.push(item.row);
+        }
       }
     }
   }
