@@ -235,6 +235,8 @@ export interface BrainUploadFile {
   /** Such as `Travel policy.docx`: its type is read from its extension. */
   name: string;
   bytes: Uint8Array;
+  /** Allow the model to draw memories from this file. Omitted means text search only. */
+  extractMemories?: boolean;
 }
 
 /** An upload in the Brain, as the person may act on it. */

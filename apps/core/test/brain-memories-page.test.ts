@@ -670,14 +670,9 @@ describe("the Brain's memories, as a person reads them", () => {
       )
       .map(({ detail }) => String(detail?.outcome));
     expect(audited.toSorted(byCodeUnits)).toStrictEqual(
-      [
-        "attempted",
-        "attempted",
-        "attempted",
-        "done",
-        "done",
-        "refused",
-      ].toSorted(byCodeUnits)
+      ["attempted", "attempted", "attempted", "done", "refused"].toSorted(
+        byCodeUnits
+      )
     );
 
     // Forgotten, then saved again as it was (the page's Undo): on the same
@@ -2031,7 +2026,9 @@ describe("the Brain's memories, as a person reads them", () => {
       ],
       audited: unordered([
         step(said.memory, "attempted"),
-        step(said.memory, "refused"),
+        // The save landed before the confirmation failed. Core cannot
+        // claim the store refused the change.
+        step(said.memory, "unknown"),
         step(said.memory, "attempted"),
         { ...step(said.memory, "done", "done"), saved: saved?.memory },
       ]),

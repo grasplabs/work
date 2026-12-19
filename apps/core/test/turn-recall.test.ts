@@ -22,19 +22,20 @@ import { chatAgentId, recordRunReads } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { captureGroupOf } from "../src/brain-origins.ts";
-import { turnRecallMethod } from "../src/brain-search.ts";
+import { forModel, turnRecallMethod } from "../src/brain-search.ts";
 import {
   addSource,
   correctAs,
   eraseSource,
   forgetAs,
+  readSourceVersionAs,
   recallAs,
   recallOwnedAs,
   recalledTokens,
   rememberAs,
   startTurnRecallAs,
 } from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+import type { RecalledItem, SourceReaders, SourceRef } from "../src/brain.ts";
 import type { ChannelPlace } from "../src/channels/door.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatAudiences, teamMembers, teams } from "../src/db/core/schema.ts";
@@ -438,6 +439,41 @@ const counting = (namespace: object, calls: string[]): object =>
 const notesIn = (body: unknown) =>
   stringsIn(body).filter((text) => text.startsWith('<connected today="'));
 
+/** What the model is handed of a recall, as far as these tests read it. */
+const handedSchema = z.object({
+  evidence: z.array(
+    z.object({
+      source: z.string(),
+      version: z.number(),
+      date: z.iso.datetime(),
+      kind: z.string(),
+      match: z.enum(["exact", "words", "meaning"]),
+    })
+  ),
+  memories: z.array(
+    z.object({
+      memory: z.string(),
+      statement: z.string(),
+      quote: z.string().nullable(),
+      source: z.string().nullable(),
+      version: z.number().nullable(),
+      said: z.string().nullable(),
+      confirmed: z.boolean(),
+      contested: z.boolean(),
+    })
+  ),
+  contested: z.array(
+    z.object({ attribute: z.string(), memories: z.array(z.string()) })
+  ),
+  notFound: z.array(z.string()),
+});
+
+/** What the recall before the question handed the model in `body`, parsed. */
+const handedIn = (body: unknown) => {
+  const handed = recallIn(body) ?? "";
+  return handedSchema.parse(returnedOf(handed.slice(handed.indexOf("{"))));
+};
+
 /** Whether `events`, an append's, hold a recall's `ok`. */
 const holdsRecalled = (events: unknown): boolean =>
   Array.isArray(events) &&
@@ -449,6 +485,34 @@ const holdsRecalled = (events: unknown): boolean =>
   );
 
 describe("the recall before a chat's question", setUpTime, () => {
+  it("reports how each passage was found, grouping stop words with word matches", () => {
+    const matches = ["exact", "meaning", "words", "stop words"] as const;
+    const { evidence } = forModel(
+      {
+        items: matches.map((found, position): RecalledItem => ({
+          source: { producer: "upload", id: "handbook" },
+          version: 1,
+          text: "Delivery.",
+          whole: true,
+          addedAt: 0,
+          position,
+          found,
+        })),
+        memories: [],
+        contested: [],
+        notFound: [],
+        truncated: false,
+      },
+      new Set()
+    );
+    expect(evidence.map(({ match }) => match)).toStrictEqual([
+      "exact",
+      "meaning",
+      "words",
+      "words",
+    ]);
+  });
+
   it("bounds the decision to one call on each question, even with a strong literal match", async () => {
     const depot = word();
     const fact = `Depot ${depot} opens at seven`;
@@ -806,11 +870,27 @@ describe("the recall before a chat's question", setUpTime, () => {
   it("searches as much of a long question as the Brain takes: an ID past its first 500 characters is found", async () => {
     const invoice = word();
     const chat = await recallingChat(says("Paid."));
-    await added(`Invoice ${invoice} was paid on 3 March`, owner(chat.personId));
+    const source = await added(
+      `Invoice ${invoice} was paid on 3 March`,
+      owner(chat.personId)
+    );
     const padding = "Some context about our month end close. ".repeat(14);
 
     await chat.ask(`${padding}What is the status of invoice ${invoice}?`);
 
+    const version = await readSourceVersionAs(env, chat.personId, {
+      source,
+      version: 1,
+    });
+    expect(handedIn(chat.provider.requests[0]?.body).evidence[0]).toMatchObject(
+      {
+        source: `upload:${source.id}`,
+        version: 1,
+        kind: "upload",
+        date: version?.addedAt.toISOString(),
+        match: "words",
+      }
+    );
     expect({
       past500: padding.length > 500,
       found: recallIn(chat.provider.requests[0]?.body)?.includes(invoice),
@@ -3090,33 +3170,6 @@ const rememberedAbout = async (
 /** Adds a memory that `group` may read, `statement`, about a customer of its own. */
 const remembered = async (group: string, statement: string) =>
   await rememberedAbout(group, `Depot ${word()}`, [{ statement }]);
-
-/** What the model is handed of a recall, as far as these tests read it. */
-const handedSchema = z.object({
-  evidence: z.array(z.object({ source: z.string(), version: z.number() })),
-  memories: z.array(
-    z.object({
-      memory: z.string(),
-      statement: z.string(),
-      quote: z.string().nullable(),
-      source: z.string().nullable(),
-      version: z.number().nullable(),
-      said: z.string().nullable(),
-      confirmed: z.boolean(),
-      contested: z.boolean(),
-    })
-  ),
-  contested: z.array(
-    z.object({ attribute: z.string(), memories: z.array(z.string()) })
-  ),
-  notFound: z.array(z.string()),
-});
-
-/** What the recall before the question handed the model in `body`, parsed. */
-const handedIn = (body: unknown) => {
-  const handed = recallIn(body) ?? "";
-  return handedSchema.parse(returnedOf(handed.slice(handed.indexOf("{"))));
-};
 
 // Memories before a question (GRA-1864): the pack as recall packs it,
 // passages and memories within one budget, each memory with what it rests

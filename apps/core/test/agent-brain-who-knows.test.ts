@@ -237,7 +237,7 @@ const askedInOwnChat = async (
  * What recall itself packs for `person` for `question`, as their own
  * chat's code reads (their teams and the company, never their own store),
  * and whether each person `answer` names comes with exactly one of its
- * items, and its `truncated`.
+ * items without its internal receipt time, and its `truncated`.
  */
 const recallsAs = async (
   person: Person,
@@ -254,7 +254,8 @@ const recallsAs = async (
     pack,
     eachRecalls: peopleIn(answer).every(({ passage }) =>
       pack.items.some(
-        (item) => JSON.stringify(item) === JSON.stringify(passage)
+        ({ addedAt: _addedAt, ...item }) =>
+          JSON.stringify(item) === JSON.stringify(passage)
       )
     ),
     truncated:

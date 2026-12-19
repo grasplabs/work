@@ -112,18 +112,19 @@ export const brainStoreShell = (): typeof BrainStore => {
           configurable: true,
           writable: true,
           value(this: BrainStoreShell, ...args: unknown[]): unknown {
+            // Resolve the method on this store at call time, as lazyObject
+            // does, so a test can drop the reply after a real commit.
+            const call = (store: BrainStore): unknown => {
+              const method: unknown = Reflect.get(store, key);
+              if (typeof method !== "function") {
+                throw new TypeError(`Missing Brain method ${String(key)}`);
+              }
+              return Reflect.apply(method, store, args);
+            };
             if (this.object !== undefined) {
-              const result: unknown = Reflect.apply(value, this.object, args);
-              return result;
+              return call(this.object);
             }
-            return (async (): Promise<unknown> => {
-              const result: unknown = Reflect.apply(
-                value,
-                await this.made(),
-                args
-              );
-              return result;
-            })();
+            return (async () => call(await this.made()))();
           },
         });
       }

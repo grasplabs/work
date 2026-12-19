@@ -3512,6 +3512,14 @@ msgstr "{app} toestaan in deze chat"
 msgid "Allow {name}"
 msgstr "{name} toestaan"
 
+#: src/brain/upload-files-dialog.tsx
+msgid "Allow AI to read the selected files and save facts as memories."
+msgstr "Geef AI toestemming om de geselecteerde bestanden te lezen en feiten als herinneringen op te slaan."
+
+#: src/brain/sources-page.tsx
+msgid "Allow AI to read this file and save facts as memories."
+msgstr "Geef AI toestemming om dit bestand te lezen en feiten als herinneringen op te slaan."
+
 #: src/apps/field-editor.tsx
 msgid "Allow decimals"
 msgstr "Decimalen toestaan"

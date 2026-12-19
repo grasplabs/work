@@ -1,5 +1,4 @@
 import {
-  changeReused,
   entityKinds,
   memoryTypes,
   valueMaxLength,
@@ -122,7 +121,7 @@ const rememberFirstOf = async (
   } catch (error) {
     if (
       rest.length === 0 ||
-      !(error instanceof Error && error.message === changeReused)
+      brainMemoryErrors.codeOf(error) !== "brain.memory_reused"
     ) {
       throw error;
     }
@@ -250,7 +249,7 @@ export const correctAs = async (
       abouts
     );
   } catch (error) {
-    if (error instanceof Error && error.message === changeReused) {
+    if (brainMemoryErrors.codeOf(error) === "brain.memory_reused") {
       throw brainMemoryErrors.create("brain.correction_reused");
     }
     throw error;
@@ -268,10 +267,6 @@ export const correctAs = async (
   }
   return saved;
 };
-
-/** Whether the store refused an add as a change it holds with other content. */
-const reused = (error: unknown): boolean =>
-  error instanceof Error && error.message === changeReused;
 
 // The page's bound on a memory a person adds (its field's `maxLength`) is
 // the Brain's on a statement: a type error the day the two part.
@@ -419,16 +414,10 @@ export const addAs = async (
   if (abouts.length === 0) {
     return null;
   }
-  try {
-    return await rememberFirstOf(
-      env,
-      personId,
-      { change: `add:${change}`, ...memory, quote: memory.statement },
-      abouts
-    );
-  } catch (error) {
-    throw reused(error)
-      ? brainMemoryErrors.create("brain.memory_reused")
-      : error;
-  }
+  return await rememberFirstOf(
+    env,
+    personId,
+    { change: `add:${change}`, ...memory, quote: memory.statement },
+    abouts
+  );
 };

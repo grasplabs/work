@@ -1,4 +1,8 @@
-import { exactCandidatesMax, recallBudgetMax } from "@grasp-os/brain/contract";
+import {
+  exactCandidatesMax,
+  recallBudgetMax,
+  recallLimit,
+} from "@grasp-os/brain/contract";
 import { brainUploadReadersSchema } from "@grasp-os/shared/brain-sources";
 import type { BrainUploadReaders } from "@grasp-os/shared/brain-sources";
 import { chatIdSchema } from "@grasp-os/shared/ids";
@@ -1088,17 +1092,6 @@ const plantWorld = async () => {
     { producer: "interview", id: crypto.randomUUID() }
   );
   ownerIds.push(interviewId);
-  // More marked matches than a recall returns, each shorter than the
-  // outsider's own, so hidden ones would crowd it out if they took
-  // places.
-  for (let index = 0; index <= 10; index += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one source at a time
-    const id = await add(`${sharedWord} ${ownerMarker}`, {
-      kind: "owner",
-      personId: holder,
-    });
-    ownerIds.push(id);
-  }
   // More hidden chunks holding a marker than the exact way checks of
   // a part: its cap counts only what the reader may read, so a marker
   // the reader asks for is still not found, as its twin is. They hold
@@ -1109,6 +1102,9 @@ const plantWorld = async () => {
   // hold fewer than two digits about once in 180 draws, and then the
   // ID was a word, found "words" instead of "exact".
   const capId = `CAP-42-${unique()}`;
+  // Add the readable copy first so every hidden copy outranks it.
+  const capped = `The outsider's own, much longer than any copy: ${capId}.`;
+  await add(capped, { kind: "owner", personId: outsider });
   for (let index = 0; index <= exactCandidatesMax; index += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one source at a time
     await add(`Copy ${index} ${ownerMarker} ${capId}`, {
@@ -1116,8 +1112,6 @@ const plantWorld = async () => {
       personId: holder,
     });
   }
-  const capped = `The outsider's own, much longer than any copy: ${capId}.`;
-  await add(capped, { kind: "owner", personId: outsider });
   // The outsider's own source, with more earlier versions than a
   // recall returns, each holding the shared word and shorter than the
   // current one: superseded, they may neither show nor take its place.
@@ -1257,6 +1251,18 @@ const plantWorld = async () => {
   const { runId } = await start(holderMember, workflow.id);
   await ended(holderMember, workflow.id, runId);
   const runSource: SourceRef = { producer: "run", id: runId ?? "" };
+  // Plant more than a full recall of private matches last. On a tie
+  // newer versions win, so these would crowd out the outsider's handbook
+  // if access were checked too late. In the holder's own turns they put
+  // the marked uploads outside the window, as the prompt checks require.
+  for (let index = 0; index <= recallLimit; index += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one source at a time
+    const id = await add(`${sharedWord} ${ownerMarker}`, {
+      kind: "owner",
+      personId: holder,
+    });
+    ownerIds.push(id);
+  }
   await answeringProvider(() => says(`${sharedWord} ${answerMarker}`));
   const chat = await startedChat(holderApi, "Questions");
   const holderChat = {

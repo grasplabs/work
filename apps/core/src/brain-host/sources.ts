@@ -4,6 +4,7 @@ import {
   fitsSourceText,
   isSourceText,
   removedSource,
+  sourceTitleSchema,
   storeErased,
   wellFormedString,
   workPriorities,
@@ -53,11 +54,12 @@ const saidBySchema = z.discriminatedUnion("kind", [
  * "we pay next Friday" quoted in a reply would become the colleague's
  * word and count from the reply's date. A synced file's last editor
  * need not be its author, so files stay outside too.
+ * An uploaded document may have no known writing date (null).
  */
 const saidSchema = z.strictObject({
   by: saidBySchema,
   // From 1970 on, as the Brain takes it (`extractSchema`).
-  at: z.date().min(new Date(0)),
+  at: z.date().min(new Date(0)).nullable(),
   priority: z.enum(workPriorities),
 });
 
@@ -88,6 +90,7 @@ const newSourceSchema = z.strictObject({
   source: sourceRefSchema,
   change: changeSchema,
   text: wellFormedString(),
+  title: sourceTitleSchema,
   readers: sourceReadersSchema,
   said: saidSchema.optional(),
   group: sourceRefSchema.optional(),
@@ -150,8 +153,8 @@ const refuseOtherConnectionReaders = (
  * `error`, one of the Brain's own refusals of an add by its whole message
  * (@grasp-os/brain/contract), as the code producers can test: what an
  * erasure closed (a source's key, or a person's own store erased whole),
- * a change added before with other text or readers, a removed source.
- * Anything else as it was.
+ * a change added before with other text, readers or upload consent, or
+ * a removed source. Anything else as it was.
  */
 const sourceRefusalOf = (error: unknown): unknown => {
   if (!(error instanceof Error)) {
@@ -198,10 +201,9 @@ const extractOf = async (
  * revision, a message id, or an id minted before the first try. Repeat an
  * add with the same `change` (after a lost reply, at once or much later)
  * and it answers with the version it first made, whatever came since; the
- * same `change` with other text or readers is refused (which tells the
- * producer the text or readers differ from that change's: producers are
- * the server's own code). A new `change` with the same text and readers
- * as the current version is that version.
+ * same `change` with other text, readers or upload consent is refused.
+ * A new `change` with the same text and readers as the current version
+ * is that version.
  *
  * For producers on the server only: `source.id` and `change` come from
  * the server, never from a person's input. An id is not a secret within
@@ -213,7 +215,7 @@ const extractOf = async (
  * `brain.source_no_text` for a text of whitespace alone and
  * `brain.source_too_large` past a source's bound (`sourceTextProblem`),
  * each final, never to be retried; and `brain.source_change_taken` when
- * `change` was added before with other text or readers (nothing changed),
+ * `change` was added before with other text, readers or upload consent,
  * which an upload settles as refused, while `handOver` doesn't yet treat
  * it as final: it throws, so the hand-over is tried again until parked.
  * And `brain.restoring` while the Brain restores an export: nothing is
@@ -231,6 +233,7 @@ export const addSource = async (
     source: SourceRef;
     change: string;
     text: string;
+    title?: string;
     readers: SourceReaders;
     said?: Said;
     group?: SourceRef;
@@ -241,12 +244,11 @@ export const addSource = async (
      * the adds arrive in.
      */
     readAt?: Date;
-  }
-): Promise<SourceVersionRef & { newer?: true }> => {
-  const { source, change, text, readers, said, group, about, readAt } = checked(
-    newSourceSchema,
-    added
-  );
+  },
+  options?: { receipt: true }
+): Promise<SourceVersionRef & { newer?: true; addedAt?: Date }> => {
+  const { source, change, text, title, readers, said, group, about, readAt } =
+    checked(newSourceSchema, added);
   if (about !== undefined && group?.producer !== "sync") {
     throw new Error(
       "Refused: only a personal sync can supply mail or calendar facts"
@@ -284,31 +286,41 @@ export const addSource = async (
   const extract =
     said === undefined ? {} : { extract: await extractOf(env, said) };
   let version: number;
+  let addedAt: Date | undefined;
   let newer: true | undefined;
   try {
-    ({ version, newer } = await whileNotRestoring(
+    ({ version, newer, addedAt } = await whileNotRestoring(
       async () =>
         await keptIn(
           env,
           key,
           access,
           async (store) =>
-            await store.addSource({
-              source: key,
-              change,
-              text,
-              access,
-              ...extract,
-              ...(group === undefined ? {} : { group: sourceKeyOf(group) }),
-              ...(about === undefined ? {} : { about }),
-              ...(readAt === undefined ? {} : { readAt: readAt.getTime() }),
-            })
+            await store.addSource(
+              {
+                source: key,
+                change,
+                text,
+                ...(title === undefined || title === "" ? {} : { title }),
+                access,
+                ...extract,
+                ...(group === undefined ? {} : { group: sourceKeyOf(group) }),
+                ...(about === undefined ? {} : { about }),
+                ...(readAt === undefined ? {} : { readAt: readAt.getTime() }),
+              },
+              options
+            )
         )
     ));
   } catch (error) {
     throw sourceRefusalOf(error);
   }
-  return { source, version, ...(newer === true ? { newer } : {}) };
+  return {
+    source,
+    version,
+    ...(addedAt === undefined ? {} : { addedAt }),
+    ...(newer === true ? { newer } : {}),
+  };
 };
 
 const readersChangeSchema = z.strictObject({

@@ -442,11 +442,6 @@ const longTextOf = (side: number): string =>
     return `${opening} ${"q".repeat(700 + 2 * index + side - opening.length - 1)}`;
   }).join("\n\n");
 
-/** A moment passed: the store's next time is later than its last. */
-const moment = async (): Promise<void> => {
-  await scheduler.wait(5);
-};
-
 /** The sources the split-pack test adds a second version of. */
 const revised = (index: number): boolean => index % 7 === 3;
 
@@ -1068,14 +1063,19 @@ describe("a person's own store", () => {
         ],
       });
     }
-    // One store; then two; then, past a moment, second versions of some.
-    await addAll(one, shared(), "1", () => true);
-    await addAll(two, own(), "1", () => true);
-    await moment();
-    const between = new Date();
-    await moment();
-    await addAll(one, shared(), "2", revised);
-    await addAll(two, own(), "2", revised);
+    // The same version has the same timestamp in either layout, including
+    // ties within each batch. The second batch falls after the as-of read.
+    const between = new Date("2026-03-02");
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-01") });
+    try {
+      await addAll(one, shared(), "1", () => true);
+      await addAll(two, own(), "1", () => true);
+      vi.setSystemTime(new Date("2026-03-03"));
+      await addAll(one, shared(), "2", revised);
+      await addAll(two, own(), "2", revised);
+    } finally {
+      vi.useRealTimers();
+    }
 
     const requests = splitQuestions.flatMap((question) =>
       [whole, { tokens: 150 }].flatMap((budget) => [

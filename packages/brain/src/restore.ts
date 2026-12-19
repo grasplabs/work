@@ -3,11 +3,9 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import type { BrainBucket } from "./bucket.ts";
-import { placeChunks } from "./chunk-blocks.ts";
-import { chunksOf } from "./chunks.ts";
+import { prepareChunks, writeChunks } from "./chunk-index.ts";
 import {
   attributeRuleOf,
-  changeKeySchema,
   erasedConfirmer,
   isWholeKey,
   newInstructionsSchema,
@@ -89,8 +87,7 @@ import { readerSetKeyOf, readerSetOf } from "./reader-sets.ts";
 import { planOf, restatementOf, valueKeyFor } from "./remember.ts";
 import { memoriesWrittenSinceSql, restoreFailedSql } from "./restoring.ts";
 import { indexSkill } from "./skill-index.ts";
-import { indexMemoryWords, indexWords } from "./words.ts";
-import type { WordMemo } from "./words.ts";
+import { indexMemoryWords } from "./words.ts";
 import { WorkError, defineWork, enqueueWork } from "./work.ts";
 import type { WorkContext } from "./work.ts";
 
@@ -352,7 +349,6 @@ const versionLineSchema = exportLineSchema.superRefine((line, context) => {
   if (
     !asAdd.success ||
     !sourceIdSchema.safeParse(line.source).success ||
-    !z.array(changeKeySchema).safeParse(line.changes).success ||
     !readByGroups(line.access) ||
     line.source.startsWith(shippedSkillsPrefix) ||
     isWholeKey(line.source) === line.indexed
@@ -555,12 +551,7 @@ const restoreVersion = async (
   }
   const body = encoder.encode(line.text);
   const hash = await hashOf(body);
-  const chunks = await Promise.all(
-    (line.indexed ? chunksOf(line.text) : []).map(async (text) => ({
-      text,
-      hash: await hashOf(encoder.encode(text)),
-    }))
-  );
+  const chunks = line.indexed ? await prepareChunks(line.text) : [];
   if (isInDoubt(db, hash)) {
     throw new WorkError("failed");
   }
@@ -596,33 +587,18 @@ const restoreVersion = async (
         line.addedAt
       )
       .one();
-    const memo: WordMemo = new Map();
-    // In its set of readers' own block, as an add places them.
-    const first = placeChunks(sql, readerSet, chunks.length);
-    for (const [position, chunk] of chunks.entries()) {
-      const written = sql
-        .exec<{ row: number }>(
-          `INSERT INTO chunks (row, version_row, position, text, hash)
-          VALUES (?, ?, ?, ?, ?) RETURNING row`,
-          first + position,
-          row,
-          position,
-          chunk.text,
-          chunk.hash
-        )
-        .one();
-      indexWords(sql, written.row, chunk.text, memo);
-    }
-    for (const change of line.changes) {
+    writeChunks(sql, row, readerSet, chunks);
+    for (const key of line.changes) {
       sql.exec(
-        `INSERT OR IGNORE INTO source_changes (source, change, version_row, read_at)
-        VALUES (?, ?, ?, ?)`,
+        `INSERT OR IGNORE INTO source_changes (source, change, version_row, read_at, upload_consent_at)
+        VALUES (?, ?, ?, ?, ?)`,
         line.source,
-        change,
+        typeof key === "string" ? key : key.change,
         row,
         // When the version's text was last read, on each of its changes:
         // the latest is what an add of an earlier read is held against.
-        line.readAt ?? null
+        line.readAt ?? null,
+        typeof key === "string" ? null : key.uploadConsentAt
       );
     }
     keepSubject(sql, line.source, subject, null, line.thread === true);

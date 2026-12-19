@@ -8,6 +8,7 @@ import {
   uploadTypes,
 } from "@grasp-os/shared/uploads";
 import { Button } from "@grasp-os/ui/components/button";
+import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import {
   Dialog,
   DialogBody,
@@ -19,6 +20,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@grasp-os/ui/components/dialog";
+import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import {
   Select,
   SelectContent,
@@ -83,6 +85,13 @@ export interface UploadTeam {
 export type UploadAnswer =
   | { state: "ready"; source: BrainSourceRef }
   | { state: "refused"; message: string };
+
+type UploadFile = (
+  file: File,
+  readers: BrainUploadReaders,
+  uploadId: string,
+  extractMemories: boolean
+) => Promise<UploadAnswer>;
 
 /** The file types an upload into the Brain may be, for the file picker: core's own list. */
 export const uploadAccept = Object.keys(uploadTypes)
@@ -534,6 +543,29 @@ const DropZone = ({
   );
 };
 
+export const ExtractionChoice = ({
+  children,
+  checked,
+  disabled,
+  onChange,
+}: {
+  children: ReactNode;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) => (
+  <Field orientation="horizontal">
+    <Checkbox
+      checked={checked}
+      disabled={disabled}
+      onCheckedChange={(next) => {
+        onChange(next === true);
+      }}
+    />
+    <FieldLabel>{children}</FieldLabel>
+  </Field>
+);
+
 /** The dialog's form: the files, who may read them, and Upload. */
 const UploadFilesForm = ({
   dropped,
@@ -545,11 +577,7 @@ const UploadFilesForm = ({
   /** The files it starts with: those dropped on the page. */
   dropped: readonly File[];
   teams: UploadTeam[];
-  upload: (
-    file: File,
-    readers: BrainUploadReaders,
-    uploadId: string
-  ) => Promise<UploadAnswer>;
+  upload: UploadFile;
   onUploaded: (source: BrainSourceRef, done: boolean) => void;
   onUploading: (uploading: boolean) => void;
 }) => {
@@ -560,6 +588,7 @@ const UploadFilesForm = ({
   const [queued, setQueued] = useState<Queued[]>(() =>
     dropped.map((file) => ({ file, uploadId: crypto.randomUUID() }))
   );
+  const [extractMemories, setExtractMemories] = useState(false);
   const [choice, setChoice] = useState<Choice>("me");
   const [teamId, setTeamId] = useState(teams[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
@@ -594,7 +623,12 @@ const UploadFilesForm = ({
     for (const each of sendable) {
       // Sent one at a time, so a refusal stops the rest and says why.
       // oxlint-disable-next-line no-await-in-loop -- each waits on the one before
-      const answer = await upload(each.file, readers, each.uploadId);
+      const answer = await upload(
+        each.file,
+        readers,
+        each.uploadId,
+        extractMemories
+      );
       if (answer.state === "refused") {
         refused = answer.message;
         setQueued((before) =>
@@ -831,6 +865,24 @@ const UploadFilesForm = ({
               </span>
             ) : null}
           </fieldset>
+          <ExtractionChoice
+            checked={extractMemories}
+            disabled={busy}
+            onChange={(checked) => {
+              setExtractMemories(checked);
+              setRefusal(undefined);
+              setQueued(
+                queued.map(({ file }) => ({
+                  file,
+                  uploadId: crypto.randomUUID(),
+                }))
+              );
+            }}
+          >
+            <Trans>
+              Allow AI to read the selected files and save facts as memories.
+            </Trans>
+          </ExtractionChoice>
           <ErrorText>{refusal}</ErrorText>
         </div>
       </DialogBody>
@@ -883,11 +935,7 @@ export const UploadFilesDialog = ({
   open: boolean;
   files: readonly File[];
   teams: UploadTeam[];
-  upload: (
-    file: File,
-    readers: BrainUploadReaders,
-    uploadId: string
-  ) => Promise<UploadAnswer>;
+  upload: UploadFile;
   onOpenChange: (open: boolean) => void;
   onUploaded: (source: BrainSourceRef, done: boolean) => void;
 }) => {

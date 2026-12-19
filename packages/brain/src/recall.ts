@@ -64,9 +64,16 @@ import type { Terms } from "./words.ts";
 // verbatim coverage, decide first. Rarity over all stores, phrasing and
 // length break ties (order.ts, across.ts).
 //
-// Explicit searches keep the original order: coverage, stop words, exact
-// forms, length, recency, source and position. Only those searches fill
-// spare places with passages that share just the phrasing ("wie helpt me").
+// Explicit searches keep the original order:
+// 1. how many distinct telling terms its body holds, in any form;
+// 2. how many it holds including the breadcrumb, counting each term once;
+// 3. how many stop words its body holds as written;
+// 4. how many telling terms its body holds as written;
+// 5. newer first, then shorter, then by source and place.
+//
+// Only explicit searches fill spare places with passages found only
+// by stop words in the body, ordered by 3 and 5.
+// A breadcrumb can supply a topic, never evidence of shared phrasing.
 //
 // A stop word's posting list is read whole, as any word's, and joined
 // with the chunks found: seeking it in each found chunk instead was
@@ -168,20 +175,26 @@ const checkedSql = `EXISTS (SELECT 1 FROM checked_prefixes
  */
 const foundBy = (
   index: "chunk_words" | "chunk_stems",
+  column: "text" | "stems" | "context",
   query: "$.exact" | "$.forms",
-  exact: 0 | 1,
   scope: string,
   checked: string | undefined
 ): string => `
-  SELECT chunks.row AS row, asked.key AS term, ${exact} AS exact${
-    checked === undefined ? "" : `, ${checked} AS checked`
-  }
+  SELECT chunks.row AS row, asked.key AS term,
+    ${column === "context" ? 0 : 1} AS body,
+    ${query === "$.exact" ? 1 : 0} AS exact${
+      checked === undefined ? "" : `, ${checked} AS checked`
+    }
   FROM json_each(?1) AS asked
   CROSS JOIN blocks
   CROSS JOIN ${index}
   JOIN chunks ON chunks.row = ${index}.rowid${scope}
-    AND ${index} MATCH asked.value ->> '${query}'
+    AND ${index}.${column} MATCH asked.value ->> '${query}'
     AND ${index}.rowid BETWEEN blocks.first AND blocks.last`;
+
+/** Also used when merging these lists across stores (across.ts `byPassage`). */
+const passageOrder = `source_versions.added_at DESC, length(chunks.text),
+  source_versions.source, chunks.position`;
 
 /** What a statement returns of a chunk it found. */
 const chunkColumns = `chunks.row AS row, source_versions.source AS source,
@@ -220,12 +233,11 @@ weights AS MATERIALIZED (
 ),
 ranked AS (
   SELECT scored.*, stops * ${charactersPerStop} - length(chunks.text) AS phrasing,
-    rank() OVER (ORDER BY words DESC, scored.exact DESC) AS coverage,
+    rank() OVER (ORDER BY body_words DESC, words DESC, scored.exact DESC) AS coverage,
     row_number() OVER (
-      PARTITION BY matches, verbatim
+      PARTITION BY body_words, matches, verbatim
       ORDER BY stops * ${charactersPerStop} - length(chunks.text) DESC,
-        stops DESC, source_versions.added_at DESC,
-        source_versions.source, chunks.position
+        stops DESC, ${passageOrder}
     ) AS place
   FROM scored
   JOIN chunks ON chunks.row = scored.row
@@ -245,7 +257,7 @@ listed AS (
   SELECT candidates.*, row_number() OVER (ORDER BY coverage, score DESC, phrasing DESC, stops DESC, place, matches, verbatim) AS seq
   FROM candidates
 )
-SELECT ${chunkColumns}, listed.words, listed.stops, listed.exact,
+SELECT ${chunkColumns}, listed.body_words, listed.words, listed.stops, listed.exact,
   listed.matches, listed.verbatim,
   CASE WHEN seq = 1 THEN (SELECT json_group_array(term) FROM frequency) END AS terms,
   CASE WHEN seq = 1 THEN (
@@ -262,9 +274,9 @@ ORDER BY seq`;
  * `?1` the question's telling terms (JSON, words.ts `Term`), `?2` the
  * reader's person, `?3` their groups (JSON), `?4` the limit, `?5` its stop
  * words (JSON). A term's forms find every chunk its exact form does, and
- * more: so `words` counts the terms a chunk holds in any form, `exact`
- * those it holds as written. Stop words are counted only for chunks
- * `matched` holds, which the reader may read: no other chunk is grouped.
+ * more. Count distinct terms across both columns and in the body alone,
+ * where `exact` counts those held as written. Count stop words only for
+ * chunks in `matched`, which the reader may read.
  * The first row carries the terms (by index) that any chunk found holds: those
  * no chunk the reader may read holds are what was not found. With the
  * prefixes of the sources the host checks (bound at `checks`:
@@ -282,9 +294,11 @@ const recallSql = (
   return `
 WITH ${readableSql},
 ${blocksSql},${checks === undefined ? "" : checkedPrefixesSql(checks)}
-found AS MATERIALIZED (${foundBy("chunk_words", "$.exact", 1, scope, checked)}
-  UNION ALL${foundBy("chunk_words", "$.forms", 0, scope, checked)}
-  UNION ALL${foundBy("chunk_stems", "$.forms", 0, scope, checked)}
+found AS MATERIALIZED (${foundBy("chunk_words", "text", "$.exact", scope, checked)}
+  UNION ALL${foundBy("chunk_words", "text", "$.forms", scope, checked)}
+  UNION ALL${foundBy("chunk_stems", "stems", "$.forms", scope, checked)}
+  UNION ALL${foundBy("chunk_words", "context", "$.forms", scope, checked)}
+  UNION ALL${foundBy("chunk_stems", "context", "$.forms", scope, checked)}
 ),${
     checked === undefined
       ? ""
@@ -297,12 +311,13 @@ held AS MATERIALIZED (
 ),`
   }
 matched AS (
-  SELECT row, count(DISTINCT term) AS words, sum(exact) AS exact${
-    automatic
-      ? `, json_group_array(DISTINCT term ORDER BY term) AS matches,
+  SELECT row, count(DISTINCT term) AS words,
+    count(DISTINCT term) FILTER (WHERE body) AS body_words, sum(exact) AS exact${
+      automatic
+        ? `, json_group_array(DISTINCT term ORDER BY term) AS matches,
       json_group_array(term ORDER BY term) FILTER (WHERE exact) AS verbatim`
-      : ""
-  }
+        : ""
+    }
   FROM found
   GROUP BY row
 ),
@@ -311,7 +326,7 @@ stopped AS (
   FROM json_each(?5) AS stop
   CROSS JOIN blocks
   CROSS JOIN chunk_words
-  WHERE chunk_words MATCH stop.value
+  WHERE chunk_words.text MATCH stop.value
     AND chunk_words.rowid BETWEEN blocks.first AND blocks.last
     AND +chunk_words.rowid IN (SELECT row FROM matched)
   GROUP BY chunk_words.rowid
@@ -324,8 +339,8 @@ scored AS (
     automatic
       ? automaticWordsSql(checked)
       : `
-SELECT ${chunkColumns}, scored.words AS words, scored.stops AS stops,
-  scored.exact AS exact, ${
+SELECT ${chunkColumns}, scored.body_words, scored.words, scored.stops,
+  scored.exact, ${
     checked === undefined
       ? `(SELECT json_group_array(DISTINCT term) FROM found) AS terms,
   '[]' AS checked_terms`
@@ -335,9 +350,8 @@ SELECT ${chunkColumns}, scored.words AS words, scored.stops AS stops,
 FROM scored
 JOIN chunks ON chunks.row = scored.row
 JOIN source_versions ON source_versions.row = chunks.version_row
-ORDER BY scored.words DESC, scored.stops DESC, scored.exact DESC,
-  length(chunks.text), source_versions.added_at DESC, source_versions.source,
-  chunks.position
+ORDER BY scored.body_words DESC, scored.words DESC, scored.stops DESC,
+  scored.exact DESC, ${passageOrder}
 LIMIT ?4`
   }`;
 };
@@ -358,7 +372,7 @@ found AS (
   CROSS JOIN blocks
   CROSS JOIN chunk_words
   JOIN chunks ON chunks.row = chunk_words.rowid${scope}
-    AND chunk_words MATCH asked.value
+    AND chunk_words.text MATCH asked.value
     AND chunk_words.rowid BETWEEN blocks.first AND blocks.last
     AND chunks.row NOT IN (SELECT value FROM json_each(?5))
 ),
@@ -369,8 +383,7 @@ SELECT ${chunkColumns}, matched.stops AS stops
 FROM matched
 JOIN chunks ON chunks.row = matched.row
 JOIN source_versions ON source_versions.row = chunks.version_row
-ORDER BY matched.stops DESC, length(chunks.text),
-  source_versions.added_at DESC, source_versions.source, chunks.position
+ORDER BY matched.stops DESC, ${passageOrder}
 LIMIT ?4`;
 
 /**
@@ -382,7 +395,8 @@ LIMIT ?4`;
  * each with the parts (by index) within whose most it is (`parts`), and
  * those whose most it is the first past (`past`), which are capped. The
  * cap counts only what the reader may read, in the one statement that
- * checks access: `near` only orders what `found` holds. A date's
+ * checks access: `near` only orders what `found` holds. Both match only
+ * the body column, the text exact verification will read. A date's
  * candidates are the chunks that mention one of its days (`chunk_days`):
  * the same day, of the same year or of none written on either side.
  * With the prefixes of the sources the host checks (bound at `checks`:
@@ -411,7 +425,7 @@ found AS (
   CROSS JOIN blocks
   CROSS JOIN chunk_words
   JOIN chunks ON chunks.row = chunk_words.rowid${scope}
-    AND chunk_words MATCH asked.query
+    AND chunk_words.text MATCH asked.query
     AND chunk_words.rowid BETWEEN blocks.first AND blocks.last
   UNION
   SELECT chunks.row AS row, dated.key AS part
@@ -428,7 +442,7 @@ near AS (
   FROM asked
   CROSS JOIN blocks
   CROSS JOIN chunk_words
-  WHERE chunk_words MATCH asked.near
+  WHERE chunk_words.text MATCH asked.near
     AND chunk_words.rowid BETWEEN blocks.first AND blocks.last
 ),
 ranked AS${checks === undefined ? "" : " MATERIALIZED"} (
@@ -441,8 +455,7 @@ ranked AS${checks === undefined ? "" : " MATERIALIZED"} (
     near.row IS NOT NULL AS near,
     row_number() OVER (
       PARTITION BY found.part
-      ORDER BY near.row IS NOT NULL DESC, length(chunks.text),
-        source_versions.added_at DESC, source_versions.source, chunks.position
+      ORDER BY near.row IS NOT NULL DESC, ${passageOrder}
     ) AS rank
   FROM found
   CROSS JOIN chunks ON chunks.row = found.row
@@ -467,8 +480,7 @@ CROSS JOIN chunks ON chunks.row = ranked.row
 CROSS JOIN source_versions ON source_versions.row = chunks.version_row
 WHERE ranked.rank <= ?4 + 1
 GROUP BY chunks.row
-ORDER BY length(chunks.text), source_versions.added_at DESC,
-  source_versions.source, chunks.position`;
+ORDER BY ${passageOrder}`;
 
 /** A chunk a statement found, with what the ways order it by. */
 interface Row extends Record<string, SqlStorageValue> {
@@ -555,6 +567,7 @@ const byWords = (
   const rows = sql
     .exec<
       Row & {
+        body_words: number;
         words: number;
         stops: number;
         exact: number;
@@ -605,6 +618,7 @@ const byWords = (
         },
       }),
       ...passageOf(row),
+      bodyWords: row.body_words,
       words: row.words,
       stops: row.stops,
       exact: row.exact,
