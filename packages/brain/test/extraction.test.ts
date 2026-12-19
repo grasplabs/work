@@ -124,7 +124,7 @@ const callsOf = (token: string) =>
 
 /** A check call's message, as far as the tests read it. */
 const checkedSchema = z.object({
-  written: z.string(),
+  written: z.string().nullable(),
   statements: z.array(
     z.object({ value: z.string().nullable(), until: z.string().nullable() })
   ),
@@ -506,6 +506,65 @@ describe("extracting memories", () => {
     await added("Warm.", audience(unique("g")));
     await tick();
   }, startMs);
+
+  it("checks an undated document without resolving a weekday, an offset or a relative expiry", async () => {
+    const token = unique("t");
+    const name = unique("Acme");
+    const group = unique("g");
+    const proposal = [
+      {
+        quote: "Renewal on 2030-04-15",
+        date: { kind: "date", date: "2030-04-15" },
+      },
+      {
+        quote: "Billing starts next Friday",
+        date: { kind: "weekday", weekday: 5, weeks: 0 },
+      },
+      { quote: "Shipping starts tomorrow", date: { kind: "offset", days: 1 } },
+      { quote: "Discount until tomorrow", until: { kind: "offset", days: 1 } },
+      {
+        quote: "Reviewed last quarter",
+        date: { kind: "phrase", phrase: "last quarter" },
+      },
+    ];
+    answers.set(
+      token,
+      answering({
+        entities: [{ key: "c", kind: "customer", names: [name] }],
+        memories: [
+          ...proposal,
+          {
+            quote: "Discount until tomorrow",
+            until: { kind: "date", date: "2030-04-16" },
+          },
+        ].map((item) => ({
+          ...item,
+          about: "c",
+          type: "fact",
+          statement: item.quote,
+        })),
+      })
+    );
+    await added(
+      `${token} ${name}. ${proposal.map(({ quote }) => quote).join(". ")}.`,
+      audience(group),
+      { extract: fromOutside({ saidAt: null }) }
+    );
+    await tick();
+    expect(checkedOf(token)).toStrictEqual({
+      written: null,
+      statements: ["2030-04-15", null, null, null, "last quarter"].map(
+        (value) => ({ value, until: null })
+      ),
+    });
+    const memories = await readAs(
+      { person: unique("p"), groups: [group] },
+      name
+    );
+    expect(memories.map(({ statement }) => statement).toSorted()).toStrictEqual(
+      proposal.map(({ quote }) => quote).toSorted()
+    );
+  });
 
   it("draws memories from a version, checks them in a second, quicker call, and files them for the version's readers", async () => {
     const token = unique("t");

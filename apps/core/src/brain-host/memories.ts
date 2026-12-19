@@ -32,6 +32,7 @@ import {
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { z } from "zod";
 
+import { landed } from "../brain-audited.ts";
 import { personReaderOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
 import { saidOf } from "./recall-contract.ts";
@@ -110,6 +111,8 @@ export type Remembered = z.input<typeof rememberedSchema>;
 export interface RememberedMemory {
   memory: MemoryId;
   entity: EntityId;
+  /** The original placement and time, stable even when a recount moves the memory. */
+  receipt: { entity: EntityId; change: string; at: Date };
   kept: Pick<Memory, "type" | "attribute" | "value" | "statement">;
 }
 
@@ -205,40 +208,52 @@ export const rememberAs = async (
   );
   const reader = await personReaderOf(env, personId);
   const { person } = reader;
-  const store = ownBrain(env, person);
   let added: Awaited<ReturnType<Brain["addMemories"]>>;
   try {
-    added = await store.addMemories({
-      change,
-      access: { kind: "owner", person },
-      // An entity's id is taken only as they may see it.
-      reader,
-      entities: [{ key: "about", ...about }],
-      memories: [
-        {
-          about: "about",
-          ...memory,
-          speaker: { kind: "internal", person },
-          basis: { kind: "writer", writer: person, quote },
-        },
-      ],
-    });
+    added = await landed(
+      async () =>
+        await ownBrain(env, person).addMemories({
+          change,
+          access: { kind: "owner", person },
+          // An entity's id is taken only as they may see it.
+          reader,
+          entities: [{ key: "about", ...about }],
+          memories: [
+            {
+              about: "about",
+              ...memory,
+              speaker: { kind: "internal", person },
+              basis: { kind: "writer", writer: person, quote },
+            },
+          ],
+        })
+    );
   } catch (error) {
     throw erasedAs(error);
   }
   const [saved] = added.memories;
   const entity = added.entities.about;
-  const placed =
-    saved === undefined || entity === undefined
-      ? undefined
-      : await placedMemory(store, reader, entity, saved);
-  if (saved === undefined || placed === undefined) {
+  if (saved === undefined || entity === undefined) {
+    throw new Error("The Brain kept no memory");
+  }
+  const placed = await placedMemory(
+    ownBrain(env, person),
+    reader,
+    entity,
+    saved
+  );
+  if (placed === undefined) {
     throw new Error("The Brain kept no memory");
   }
   const { type, attribute, value, statement } = placed.kept;
   return {
     memory: saved,
     entity: placed.entity,
+    receipt: {
+      entity,
+      change: JSON.stringify(["own", person, change]),
+      at: placed.kept.learnedAt,
+    },
     kept: { type, attribute, value, statement },
   };
 };
@@ -505,15 +520,18 @@ export const forgetAs = async (
   const id = checked(memoryIdSchema, memory);
   const reader = await personReaderOf(env, personId);
   try {
-    const retired = await ownBrain(env, reader.person).retireMemory({
-      memory: id,
-      reader,
-      writer: reader.person,
-      // Their own store holds only their own word, so one forget of a
-      // memory is theirs: a retry is the same change.
-      change: `forget:${id}`,
-      undo: true,
-    });
+    const retired = await landed(
+      async () =>
+        await ownBrain(env, reader.person).retireMemory({
+          memory: id,
+          reader,
+          writer: reader.person,
+          // Their own store holds only their own word, so one forget of a
+          // memory is theirs: a retry is the same change.
+          change: `forget:${id}`,
+          undo: true,
+        })
+    );
     return retired === null ? "nothing" : "done";
   } catch (error) {
     throw erasedAs(error);

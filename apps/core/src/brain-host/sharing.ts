@@ -23,6 +23,7 @@ import { permissionErrors } from "@grasp-os/shared/permissions";
 import { z } from "zod";
 
 import { memberOf } from "../auth/identity.ts";
+import { landed } from "../brain-audited.ts";
 import { largeEnoughAudiences } from "../brain-share-audiences.ts";
 import { erasedAs, keptMemory, placedMemory } from "./memories.ts";
 import { storedMemories } from "./memory-listing.ts";
@@ -243,30 +244,34 @@ export const publishAs = async (
   }
   const { read, kind, name } = shared;
   const { person } = reader;
-  const store = brain(env);
   let added: Awaited<ReturnType<Brain["addMemories"]>>;
   try {
-    added = await store.addMemories({
-      // One share of one person: another's key can't answer theirs.
-      change: `publish:${person}:${change}`,
-      access: { kind: "audience", group },
-      entities: [{ key: "about", kind, names: [name] }],
-      memories: [
-        {
-          about: "about",
-          // Each optional field on its own: a value may stand without an
-          // attribute, and is copied as it was shown.
-          ...(read.attribute === null ? {} : { attribute: read.attribute }),
-          ...(read.value === null ? {} : { value: read.value }),
-          type: read.type,
-          statement: read.statement,
-          ...(read.validFrom === null ? {} : { validFrom: read.validFrom }),
-          ...(read.validUntil === null ? {} : { validUntil: read.validUntil }),
-          speaker: { kind: "internal", person },
-          basis: { kind: "writer", writer: person },
-        },
-      ],
-    });
+    added = await landed(
+      async () =>
+        await brain(env).addMemories({
+          // One share of one person: another's key can't answer theirs.
+          change: `publish:${person}:${change}`,
+          access: { kind: "audience", group },
+          entities: [{ key: "about", kind, names: [name] }],
+          memories: [
+            {
+              about: "about",
+              // Each optional field on its own: a value may stand without an
+              // attribute, and is copied as it was shown.
+              ...(read.attribute === null ? {} : { attribute: read.attribute }),
+              ...(read.value === null ? {} : { value: read.value }),
+              type: read.type,
+              statement: read.statement,
+              ...(read.validFrom === null ? {} : { validFrom: read.validFrom }),
+              ...(read.validUntil === null
+                ? {}
+                : { validUntil: read.validUntil }),
+              speaker: { kind: "internal", person },
+              basis: { kind: "writer", writer: person },
+            },
+          ],
+        })
+    );
   } catch (error) {
     if (error instanceof Error && error.message === changeReused) {
       throw brainMemoryErrors.create("brain.share_reused");
@@ -284,6 +289,7 @@ export const publishAs = async (
   // still theirs, and answered as shared: it was. On the entity it is on
   // now: a recount of links may have parted it from the one it was
   // linked to by its name (`placedMemory`).
+  const store = brain(env);
   const [placed, readable] = await Promise.all([
     placedMemory(store, reader, about, saved),
     store.readableMemories({ memories: [saved], reader }),
@@ -320,12 +326,15 @@ export const unpublishAs = async (
   const id = checked(memoryIdSchema, memory);
   const { person } = await personReaderOf(env, personId);
   try {
-    return await brain(env).retireWritten({
-      memory: id,
-      writer: person,
-      // One take-back of one memory of theirs: a retry is the same change.
-      change: `unpublish:${person}:${id}`,
-    });
+    return await landed(
+      async () =>
+        await brain(env).retireWritten({
+          memory: id,
+          writer: person,
+          // One take-back of one memory of theirs: a retry is the same change.
+          change: `unpublish:${person}:${id}`,
+        })
+    );
   } catch (error) {
     throw erasedAs(error);
   }

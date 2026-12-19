@@ -3492,6 +3492,10 @@ msgstr "{app} in diesem Chat erlauben"
 msgid "Allow {name}"
 msgstr "{name} erlauben"
 
+#: src/brain/upload-files-dialog.tsx
+msgid "Allow AI to read the selected files and save facts as memories."
+msgstr "Erlaube der KI, die ausgewählten Dateien zu lesen und Fakten als Erinnerungen zu speichern."
+
 #: src/apps/field-editor.tsx
 msgid "Allow decimals"
 msgstr "Dezimalzahlen erlauben"

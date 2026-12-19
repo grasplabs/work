@@ -52,12 +52,12 @@ const saidBySchema = z.discriminatedUnion("kind", [
  * forwards before adding it: otherwise a customer's "we pay next Friday",
  * quoted in a colleague's reply, would become the colleague's word and
  * count from the reply's date. A document is one author's words at the
- * moment it was saved.
+ * moment it was saved, or has no known date (null).
  */
 const saidSchema = z.strictObject({
   by: saidBySchema,
   // From 1970 on, as the Brain takes it (`extractSchema`).
-  at: z.date().min(new Date(0)),
+  at: z.date().min(new Date(0)).nullable(),
   priority: z.enum(workPriorities),
 });
 
@@ -241,8 +241,9 @@ export const addSource = async (
      * the adds arrive in.
      */
     readAt?: Date;
-  }
-): Promise<SourceVersionRef & { newer?: true }> => {
+  },
+  options?: { receipt: true }
+): Promise<SourceVersionRef & { newer?: true; addedAt?: Date }> => {
   const { source, change, text, readers, said, group, about, readAt } = checked(
     newSourceSchema,
     added
@@ -284,31 +285,40 @@ export const addSource = async (
   const extract =
     said === undefined ? {} : { extract: await extractOf(env, said) };
   let version: number;
+  let addedAt: Date | undefined;
   let newer: true | undefined;
   try {
-    ({ version, newer } = await whileNotRestoring(
+    ({ version, newer, addedAt } = await whileNotRestoring(
       async () =>
         await keptIn(
           env,
           key,
           access,
           async (store) =>
-            await store.addSource({
-              source: key,
-              change,
-              text,
-              access,
-              ...extract,
-              ...(group === undefined ? {} : { group: sourceKeyOf(group) }),
-              ...(about === undefined ? {} : { about }),
-              ...(readAt === undefined ? {} : { readAt: readAt.getTime() }),
-            })
+            await store.addSource(
+              {
+                source: key,
+                change,
+                text,
+                access,
+                ...extract,
+                ...(group === undefined ? {} : { group: sourceKeyOf(group) }),
+                ...(about === undefined ? {} : { about }),
+                ...(readAt === undefined ? {} : { readAt: readAt.getTime() }),
+              },
+              options
+            )
         )
     ));
   } catch (error) {
     throw sourceRefusalOf(error);
   }
-  return { source, version, ...(newer === true ? { newer } : {}) };
+  return {
+    source,
+    version,
+    ...(addedAt === undefined ? {} : { addedAt }),
+    ...(newer === true ? { newer } : {}),
+  };
 };
 
 const readersChangeSchema = z.strictObject({

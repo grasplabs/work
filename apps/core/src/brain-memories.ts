@@ -82,7 +82,8 @@ export const rememberFor = async (
       ...replacesOf(remembered),
     },
     async () => await rememberAs(env, caller.person, remembered),
-    ({ memory, entity }) => ({ memory, entity })
+    ({ memory, receipt }) => ({ memory, entity: receipt.entity }),
+    { doneOnce: ({ receipt }) => receipt }
   );
 
 /**
@@ -112,7 +113,12 @@ export const addFor = async (
     (saved): Detail =>
       saved === null
         ? { result: "nothing" }
-        : { result: "done", memory: saved.memory, entity: saved.entity }
+        : {
+            result: "done",
+            memory: saved.memory,
+            entity: saved.receipt.entity,
+          },
+    { doneOnce: (saved) => saved?.receipt }
   );
 };
 
@@ -175,7 +181,7 @@ export const confirmFor = async (
  * (`correctAs`): saved as their own word, theirs alone, and confirmed; the
  * same again for a retry of it. Null alike for a memory they may not read
  * and for a relation. Audited as `brain.memory.corrected`, with the memory
- * saved: one outcome per attempt.
+ * saved: one success per change.
  */
 export const correctFor = async (
   env: Env,
@@ -194,7 +200,8 @@ export const correctFor = async (
     (saved): Detail =>
       saved === null
         ? { result: "nothing" }
-        : { result: "done", saved: saved.memory, entity: saved.entity }
+        : { result: "done", saved: saved.memory, entity: saved.receipt.entity },
+    { doneOnce: (saved) => saved?.receipt }
   );
 
 /**

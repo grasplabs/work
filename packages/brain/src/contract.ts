@@ -258,7 +258,8 @@ const isTimeZone = (timeZone: string): boolean => {
 export const extractSchema = z.strictObject({
   speaker: speakerSchema,
   // From 1970 on: the queue keeps it as milliseconds since then.
-  saidAt: z.date().min(new Date(0)),
+  // Null for an undated document. Its upload time says nothing about authorship.
+  saidAt: z.date().min(new Date(0)).nullable(),
   timeZone: z.string().min(1).max(64).refine(isTimeZone, {
     message: "Is no time zone",
   }),
@@ -3333,9 +3334,14 @@ export interface Brain {
    * version it made, whatever was added since, and is refused with other
    * text or readers; a new change with the same text and readers as the
    * current version is that version. So an add is safe to repeat, late
-   * or at once, after a lost reply or a crash.
+   * or at once, after a lost reply or a crash. With receipt, include
+   * the version's stored time for a repeatable audit event. A plain
+   * version reference can be passed directly to a read.
    */
-  addSource: (source: NewSource) => Promise<AddedVersion>;
+  addSource: (
+    source: NewSource,
+    options?: { receipt: true }
+  ) => Promise<AddedVersion & { addedAt?: Date }>;
   /**
    * Gives `source` other readers (`change.access`): a new version with the
    * text of its current one, added as `addSource` adds one, in one

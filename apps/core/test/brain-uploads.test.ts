@@ -38,12 +38,13 @@ import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { returnedOf, says, toolResults } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
+import { loseBrainReply } from "./brain-lost-reply.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import { textOf } from "./brain-surfaces.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
-import { fakeProvider } from "./model-provider.ts";
+import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { callAuth, routed, signedInApi } from "./sign-in.ts";
@@ -61,7 +62,7 @@ import { conversationTurn } from "./teams-door.ts";
 // shared, removes it, its history kept and read by no one (GRA-1877), so a
 // failed erasure leaves it to delete again
 // and an add after the erasure is refused; the audit log names IDs, never
-// the file's name or words; no model reads an upload's words, only the
+// the file's name or words; without consent no model reads an upload's words, only the
 // local extractor and the Brain's own index. Checks read what the person
 // reads (a version, a search), which hold whichever store keeps what only
 // they may read.
@@ -215,14 +216,15 @@ const rowsWith = async (uploadId: string) =>
     .from(brainUploads)
     .where(eq(brainUploads.id, uploadId));
 
-/** Has the shared store's next write to its bucket fail. */
-const failNextBucketPut = async (): Promise<void> => {
+/** Keep R2 unavailable through both the write and the receipt retry. */
+const failBothBucketPuts = async (): Promise<void> => {
   await runInDurableObject(sharedStore(), (instance) => {
     const objectEnv: unknown = Reflect.get(objectIn(instance), "env");
     if (typeof objectEnv !== "object" || objectEnv === null) {
       throw new TypeError("The store has no env");
     }
     const bucket = env.BRAIN_OBJECTS;
+    let failures = 0;
     Reflect.set(objectIn(instance), "env", {
       ...objectEnv,
       BRAIN_OBJECTS: {
@@ -232,7 +234,10 @@ const failNextBucketPut = async (): Promise<void> => {
           await bucket.delete(keys);
         },
         put: async () => {
-          Reflect.set(objectIn(instance), "env", objectEnv);
+          failures += 1;
+          if (failures === 2) {
+            Reflect.set(objectIn(instance), "env", objectEnv);
+          }
           await Promise.resolve();
           throw new Error("R2 failed, by the test");
         },
@@ -889,7 +894,7 @@ describe("uploading a file straight into the Brain", () => {
         teamReaders(teamId),
         crypto.randomUUID()
       );
-      await failNextBucketPut();
+      await failBothBucketPuts();
 
       const failed = await outcome(async () => {
         await admin.api.brainSources.deleteUpload(source.id);
@@ -1007,6 +1012,129 @@ describe("uploading a file straight into the Brain", () => {
   );
 
   it(
+    "settles an upload and its erasure once when both replies are lost",
+    slow,
+    async () => {
+      const admin = await signedInApi(idp, "admin");
+      const uploadId = crypto.randomUUID();
+      const file = fileOf("Travel policy");
+      await loseBrainReply("brain", "addSource");
+      const added = await admin.api.brainSources.upload(
+        file,
+        everyone,
+        uploadId
+      );
+      const again = await admin.api.brainSources.upload(
+        file,
+        everyone,
+        uploadId
+      );
+      const versions = await admin.api.brainSources.versions(added.source);
+      await loseBrainReply("brain", "eraseSource");
+      await admin.api.brainSources.deleteUpload(uploadId);
+      expect({
+        added,
+        again,
+        versions: versions.versions.map(({ version }) => version),
+        actions: await actionsOf(uploadId),
+        remaining: await rowsWith(uploadId),
+      }).toStrictEqual({
+        added: { source: uploadSource(uploadId), version: 1 },
+        again: added,
+        versions: [1],
+        actions: ["brain.upload.added", "brain.upload.deleted"],
+        remaining: [],
+      });
+    }
+  );
+
+  it(
+    "draws policy facts for the chosen team only with consent and keeps relative dates literal",
+    slow,
+    async () => {
+      const uploader = await signedInApi(idp, "user");
+      const teamId = await teamOf(uploader);
+      const name = word();
+      const policy = `${name} requires approval for travel.`;
+      const start = `The policy at ${name} starts on 2030-04-15.`;
+      const renewal = `${name} renews next Friday.`;
+      const provider = await answeringProvider((requests) => ({
+        text: JSON.stringify(
+          JSON.stringify(requests.at(-1)?.body).includes("You check statements")
+            ? { supported: [0, 1, 2] }
+            : {
+                entities: [{ key: "c", kind: "customer", names: [name] }],
+                memories: [
+                  {
+                    about: "c",
+                    type: "fact",
+                    statement: policy,
+                    quote: policy,
+                  },
+                  {
+                    about: "c",
+                    type: "fact",
+                    date: { kind: "date", date: "2030-04-15" },
+                    statement: start,
+                    quote: start,
+                  },
+                  {
+                    about: "c",
+                    type: "fact",
+                    attribute: "renewal_date",
+                    date: { kind: "phrase", phrase: "next Friday" },
+                    statement: renewal,
+                    quote: renewal,
+                  },
+                ],
+              }
+        ),
+        inputTokens: 50,
+        outputTokens: 20,
+      }));
+      const { source } = await uploader.api.brainSources.upload(
+        { ...fileOf(`${policy} ${start} ${renewal}`), extractMemories: true },
+        teamReaders(teamId),
+        crypto.randomUUID()
+      );
+      await expect(found(uploader, name)).resolves.toContain(source.id);
+      await brainWorkedNow();
+      const reader = { person: uploader.userId, groups: [`team:${teamId}`] };
+      const {
+        entities: [entity],
+      } = await sharedBrain().findEntities({ reader, name });
+      const { memories } = await sharedBrain().readMemories({
+        reader,
+        entity: entity?.id ?? "",
+      });
+      const outside = await sharedBrain().findEntities({
+        reader: { person: crypto.randomUUID(), groups: [] },
+        name,
+      });
+      expect({
+        sent: provider.requests.filter(({ body }) =>
+          JSON.stringify(body).includes(name)
+        ).length,
+        outside: outside.entities,
+        facts: Object.fromEntries(
+          memories.map(({ statement, value, speaker }) => [
+            statement,
+            { value, speaker },
+          ])
+        ),
+      }).toStrictEqual({
+        sent: 2,
+        outside: [],
+        facts: {
+          [renewal]: { value: "next Friday", speaker: { kind: "outside" } },
+          [policy]: { value: null, speaker: { kind: "outside" } },
+          [start]: { value: "2030-04-15", speaker: { kind: "outside" } },
+        },
+      });
+    }
+  );
+
+  it(
     "indexes direct uploads and replacements locally while extracting facts from eligible run output",
     slow,
     async () => {
@@ -1035,7 +1163,7 @@ describe("uploading a file straight into the Brain", () => {
       await expect(found(mate, first)).resolves.toStrictEqual([source.id]);
       await uploader.api.brainSources.uploadVersion(
         source.id,
-        fileOf(`Contract as amended ${amended}`),
+        { ...fileOf(`Contract as amended ${amended}`), extractMemories: false },
         crypto.randomUUID()
       );
       const mine = await uploader.api.brainSources.upload(
@@ -2258,7 +2386,7 @@ describe("uploading a file straight into the Brain", () => {
       const uploadId = crypto.randomUUID();
       const file = fileOf(`Unknown ${word()}`);
       // The store's write fails part-way: core can't tell whether it landed.
-      await failNextBucketPut();
+      await failBothBucketPuts();
 
       const failed = await outcome(
         async () =>
