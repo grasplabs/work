@@ -1,5 +1,5 @@
 import journal from './meta/_journal.json';
-import m0000 from './0000_aspiring_night_thrasher.sql';
+import m0000 from './0000_messy_betty_brant.sql';
 
   export default {
     journal,

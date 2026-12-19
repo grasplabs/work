@@ -18,12 +18,15 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { addedNumbers } from "./added-numbers.ts";
+import { askedFor, beforeOf, useAnew } from "./begun.ts";
 import { useCopied } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles } from "./files.ts";
 import { ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import type { Look } from "./look.ts";
 import { Failed, PriceColumns } from "./parts.tsx";
+import { needsOnlyPrices, priceTrouble } from "./price-trouble.ts";
+import type { Trouble } from "./price-trouble.ts";
 import { ReplyField } from "./reply-field.tsx";
 import { Sources } from "./sources.tsx";
 import { tellDesks } from "./sync.ts";
@@ -81,21 +84,65 @@ export interface Checked {
   put: (card: DraftCard) => void;
   /** It was finished or dismissed here, or an undo brought it back. */
   onSettled: (card: DraftCard) => void;
+  /** Where the request is written again, when that isn't here: to there. */
+  onAnew?: () => void;
 }
 
 /** A quote that has none of its prices: its words are all there is to copy. */
 const hasNoPrices = ({ failure, block, body }: DraftCard): boolean =>
   failure === "prices" && block === "" && body !== null;
 
+/** Why a quote has no total, a line for each thing that would help. */
+const usePriceNotes = (card: DraftCard, name: string): string[] => {
+  const { t } = useLingui();
+  const trouble = priceTrouble(card);
+  if (trouble === undefined) {
+    return [];
+  }
+  const { missing, unclear, unnamed, clash, unreadable, noList } = trouble;
+  const notes: string[] = [];
+  if (missing.length > 0) {
+    const items = formatList(missing);
+    notes.push(t`No price found for: ${items}`);
+  }
+  if (unclear.length > 0) {
+    const items = formatList(unclear);
+    notes.push(
+      t`It isn’t clear how many to quote: ${items}. Name each product once, with the number right before it.`
+    );
+  }
+  if (unnamed) {
+    notes.push(
+      t`${name} can’t tell what to quote and how many. Put the number right before each product, such as “12 oak desks”.`
+    );
+  }
+  if (clash.length > 0) {
+    const items = formatList(clash);
+    notes.push(
+      t`These prices don’t go together: ${items}. Keep one price for each product, all in one currency.`
+    );
+  }
+  if (unreadable.length > 0) {
+    const files = formatList(unreadable);
+    notes.push(
+      t`The prices in ${files} aren’t clear. Check each line, and write an amount such as 1,234 as 1234 or 1,234.00.`
+    );
+  }
+  if (notes.length === 0 && noList) {
+    notes.push(t`There is no price list to quote from yet.`);
+  }
+  return notes;
+};
+
 /** What the person has to know of it before they use it, a line each. */
 const useNotes = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
   const { missing, noReplyReason, reasons, failure, unmatched, lines } = card;
+  const priceNotes = usePriceNotes(card, name);
   const notes: string[] = [];
   if (noReplyReason !== null) {
     notes.push(t`Nobody is waiting for an answer. ${noReplyReason}`);
   }
-  const items = formatList(unmatched);
   if (missing !== null) {
     notes.push(t`${name} still needs: ${missing}`);
   } else if (
@@ -111,21 +158,15 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   if (failure === "writing") {
     notes.push(t`${name} couldn’t write this one.`);
   }
-  if (unmatched.length > 0) {
-    notes.push(t`No price found for: ${items}`);
-  } else if (failure === "prices") {
-    notes.push(t`There is no price list to quote from yet.`);
-  }
+  notes.push(...priceNotes);
   if (hasNoPrices(card)) {
     notes.push(t`If you copy it now, there are no prices in it.`);
   }
   if (reasons.includes("changed")) {
     notes.push(t`Something changed since this was written. Redraft it first.`);
   }
-  if (reasons.includes("file")) {
-    notes.push(t`One of the files couldn’t be read.`);
-  }
-  if (reasons.includes("conflict")) {
+  // Of a quote's prices, what is in doubt is said above.
+  if (reasons.includes("conflict") && failure !== "prices") {
     notes.push(t`Two sources disagree. Check which one is right.`);
   }
   if (reasons.includes("availability")) {
@@ -627,20 +668,71 @@ const CopyWords = ({
   return again ? <Trans>Copy again</Trans> : <Trans>Copy</Trans>;
 };
 
-const Answers = ({ card, doing }: { card: DraftCard; doing: Doing }) => {
-  const { actions, body, copied, failure } = card;
+/** Asks it again in better words, or with better prices, in this one's place. */
+const AskBetter = ({
+  card,
+  busy,
+  onAnew,
+}: Pick<Checked, "card" | "onAnew"> & { busy: boolean }) => {
+  const { begin } = useAnew(beforeOf(card));
+  return (
+    <Button
+      disabled={busy}
+      focusableWhenDisabled
+      onClick={() => {
+        begin(askedFor(card));
+        onAnew?.();
+      }}
+      size="sm"
+    >
+      {card.unreadableFiles.length > 0 ? (
+        <Trans>Use another price list</Trans>
+      ) : (
+        <Trans>Change the request</Trans>
+      )}
+    </Button>
+  );
+};
+
+/** What would give a quote its total: one more price list, or asking it again. */
+const ForTotal = ({
+  card,
+  doing,
+  onAnew,
+  trouble,
+}: Pick<Checked, "card" | "onAnew"> & { doing: Doing; trouble: Trouble }) =>
+  needsOnlyPrices(trouble) ? (
+    <AddPrices card={card} doing={doing} />
+  ) : (
+    <AskBetter busy={doing.busy} card={card} onAnew={onAnew} />
+  );
+
+const Answers = ({
+  card,
+  doing,
+  onAnew,
+}: Pick<Checked, "card" | "onAnew"> & { doing: Doing }) => {
+  const { actions, body, copied } = card;
   const { busy, held, wasCopied, copy, restore, ask } = doing;
   const finishes =
     (wasCopied || copied !== null) && actions.includes("finishDraft");
   const used = isUsed(card, doing);
   const redrafts = actions.includes("redraft");
-  // Only a price list helps there, and adding one has it written again.
-  const pricesFirst = failure === "prices" && redrafts;
+  const trouble = redrafts ? priceTrouble(card) : undefined;
+  // Written again as it was asked, it would be no clearer.
+  const pricesFirst = trouble !== undefined;
   return (
     <div {...stylex.props(layout.foot, styles.foot)}>
       <div {...stylex.props(styles.does)}>
         {finishes && used ? <Finish doing={doing} /> : null}
-        {pricesFirst ? <AddPrices card={card} doing={doing} /> : null}
+        {trouble === undefined ? null : (
+          <ForTotal
+            card={card}
+            doing={doing}
+            onAnew={onAnew}
+            trouble={trouble}
+          />
+        )}
         {body === null ? null : (
           <Why why={held}>
             <Button
@@ -682,6 +774,10 @@ const Answers = ({ card, doing }: { card: DraftCard; doing: Doing }) => {
 /** What is said under the actions: that it was copied, why it can't be, or why something was refused. */
 const Under = ({ card, doing }: { card: DraftCard; doing: Doing }) => {
   const { failed, held, onClipboard } = doing;
+  const trouble = priceTrouble(card);
+  const lists =
+    trouble !== undefined &&
+    (trouble.unreadable.length > 0 || needsOnlyPrices(trouble));
   return (
     <div {...stylex.props(layout.edge)}>
       {held === undefined || card.body === null ? null : (
@@ -691,7 +787,7 @@ const Under = ({ card, doing }: { card: DraftCard; doing: Doing }) => {
           </Text>
         </span>
       )}
-      {card.failure === "prices" && card.actions.includes("redraft") ? (
+      {lists && card.actions.includes("redraft") ? (
         <div {...stylex.props(styles.under)}>
           <PriceColumns />
         </div>
@@ -720,7 +816,7 @@ const Under = ({ card, doing }: { card: DraftCard; doing: Doing }) => {
 
 /** A draft to check: what it still needs, its text to write in, and what can be done with it. */
 export const Checking = (checked: Checked) => {
-  const { card, writer, you } = checked;
+  const { card, writer, you, onAnew } = checked;
   const { t } = useLingui();
   const doing = useChecking(checked);
   const { busy, text, asks, ask, unask } = doing;
@@ -748,7 +844,7 @@ export const Checking = (checked: Checked) => {
       )}
       <Rests card={card} name={name} text={text} />
       {asks === undefined ? (
-        <Answers card={card} doing={doing} />
+        <Answers card={card} doing={doing} onAnew={onAnew} />
       ) : (
         <Change
           busy={busy}

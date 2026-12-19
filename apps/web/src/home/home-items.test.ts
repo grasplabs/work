@@ -91,7 +91,6 @@ describe("Home's items", () => {
         revision: 1,
         draftId: state,
         failure: null,
-        dueAt: null,
       },
     });
     const feed = feedOf([entry("writing"), entry("review")]);

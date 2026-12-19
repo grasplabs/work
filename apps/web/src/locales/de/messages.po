@@ -1299,6 +1299,10 @@ msgstr "{name} kann kein Feldname sein: Wähle einen anderen mit höchstens 64 Z
 msgid "{name} can’t take work now."
 msgstr "{name} kann gerade keine Arbeit annehmen."
 
+#: src/teammates/checking.tsx
+msgid "{name} can’t tell what to quote and how many. Put the number right before each product, such as “12 oak desks”."
+msgstr "{name} kann nicht erkennen, was angeboten werden soll und wie viel. Setze die Anzahl direkt vor jedes Produkt, zum Beispiel „12 Eichentische“."
+
 #: src/teammates/draft-words.ts
 msgid "{name} copied an edited version, {when}"
 msgstr "{name} hat eine geänderte Fassung kopiert, {when}"
@@ -2513,10 +2517,6 @@ msgstr "Eine Person oder ein Team"
 msgctxt "what a workflow input takes"
 msgid "A person or team, optional"
 msgstr "Eine Person oder ein Team, optional"
-
-#: src/teammates/parts.tsx
-msgid "A price list has three columns, in this order: product, currency, price. Such as: Oak desk, EUR, 450."
-msgstr "Eine Preisliste hat drei Spalten, in dieser Reihenfolge: Produkt, Währung, Preis. Zum Beispiel: Eichentisch, EUR, 450."
 
 #: ../research/client/interview.tsx
 msgid "A private link, just for you, by email."
@@ -5554,9 +5554,9 @@ msgstr "Kann gerade nicht angezeigt werden."
 #: src/settings/org-card.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
+#: src/teammates/anew.tsx
 #: src/teammates/checking.tsx
 #: src/teammates/details.tsx
-#: src/teammates/on-its-way.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Cancel"
 msgstr "Abbrechen"
@@ -5726,6 +5726,10 @@ msgstr "Den Link /{link} ändern"
 #: src/settings/workspace-name.tsx
 msgid "Change the logo"
 msgstr "Logo ändern"
+
+#: src/teammates/checking.tsx
+msgid "Change the request"
+msgstr "Anfrage ändern"
 
 #: src/settings/stephen-audience.tsx
 msgid "Change their own"
@@ -9088,6 +9092,10 @@ msgstr "Jedes Ereignis genau so, wie es gespeichert und gehasht wurde, mit dem K
 #: src/routes/_shell.settings.billing.tsx
 msgid "Each invoice to your billing email"
 msgstr "Jede Rechnung an Ihre Rechnungs-E-Mail"
+
+#: src/teammates/parts.tsx
+msgid "Each line of a price list has a product, its currency and its price, in that order. Such as: Oak desk, EUR, 450.00"
+msgstr "Jede Zeile einer Preisliste hat ein Produkt, die Währung und den Preis, in dieser Reihenfolge. Zum Beispiel: Eichentisch; EUR; 450,00"
 
 #: src/settings/stephen-settings.tsx
 msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
@@ -12905,6 +12913,10 @@ msgstr "Sie veröffentlicht wird"
 #: src/workflows/run-panel.tsx
 msgid "It is running now."
 msgstr "Er läuft gerade."
+
+#: src/teammates/checking.tsx
+msgid "It isn’t clear how many to quote: {items}. Name each product once, with the number right before it."
+msgstr "Es ist nicht klar, wie viel angeboten werden soll: {items}. Nenne jedes Produkt einmal, mit der Anzahl direkt davor."
 
 #: src/connections/integration-facts.ts
 msgid "It isn't offered any more, so no one can connect it again."
@@ -16866,10 +16878,6 @@ msgstr "Auswahl"
 #: src/frame/ui-words.tsx
 msgid "one of its options"
 msgstr "eine ihrer Optionen"
-
-#: src/teammates/checking.tsx
-msgid "One of the files couldn’t be read."
-msgstr "Eine der Dateien konnte nicht gelesen werden."
 
 #: src/error-words.ts
 msgid "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
@@ -24670,6 +24678,10 @@ msgstr "Die Vorschau ist nicht gestartet"
 msgid "The preview started again to stay fast after many changes."
 msgstr "Die Vorschau wurde neu gestartet, damit sie nach vielen Änderungen schnell bleibt."
 
+#: src/teammates/checking.tsx
+msgid "The prices in {files} aren’t clear. Check each line, and write an amount such as 1,234 as 1234 or 1,234.00."
+msgstr "Die Preise in {files} sind nicht klar. Prüfe jede Zeile und schreibe einen Betrag wie 1.234 als 1234 oder 1.234,00."
+
 #: src/home/home-item-details.ts
 msgid "The provider refused access, so nothing new from there reaches the Brain. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
 msgstr "Der Anbieter hat den Zugriff verweigert, deshalb kommt von dort nichts Neues ins Brain. Melden Sie sich erneut bei der Verbindung an oder bitten Sie die Person, die sie verwaltet, den Zugriff wiederherzustellen. Grasp fragt einmal täglich erneut nach."
@@ -25094,6 +25106,10 @@ msgstr "Diese Notizen stützen sich auf nichts anderes und gehen mit: {named} un
 msgid "These notes rest on nothing else and go too: {named}."
 msgstr "Diese Notizen stützen sich auf nichts anderes und gehen mit: {named}."
 
+#: src/teammates/checking.tsx
+msgid "These prices don’t go together: {items}. Keep one price for each product, all in one currency."
+msgstr "Diese Preise passen nicht zusammen: {items}. Behalte einen Preis pro Produkt, alle in derselben Währung."
+
 #: src/settings/guests.tsx
 msgid "They are signed out everywhere and cannot sign in again."
 msgstr "Sie werden überall abgemeldet und können sich nicht wieder anmelden."
@@ -25257,6 +25273,10 @@ msgstr "Diese Aktion ist für diese Verbindung noch nicht erlaubt, deshalb wurde
 #: src/error-words.ts
 msgid "This action was declined or dropped, so it won't run."
 msgstr "Diese Aktion wurde abgelehnt oder verworfen, deshalb wird sie nicht ausgeführt."
+
+#: src/error-words.ts
+msgid "This address belongs to a Grasp user. Only outside contacts can be erased here."
+msgstr "Diese Adresse gehört einer Person, die Grasp nutzt. Hier kannst du nur externe Kontakte löschen."
 
 #: src/error-words.ts
 msgid "This address belongs to someone in your company or at Grasp, so it can't be a guest's."
@@ -27663,6 +27683,10 @@ msgstr "Verwenden Sie eine E-Mail-Adresse bei einer der Domains, mit denen sich 
 #: src/settings/ai-providers.tsx
 msgid "Use an OpenAI-compatible endpoint"
 msgstr "Einen OpenAI-kompatiblen Endpunkt verwenden"
+
+#: src/teammates/checking.tsx
+msgid "Use another price list"
+msgstr "Andere Preisliste verwenden"
 
 #: src/apps/app-access-requests.tsx
 msgid "Use capital letters, digits and underscores, starting with a letter, and not a name the platform uses itself."

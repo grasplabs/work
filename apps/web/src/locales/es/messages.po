@@ -1299,6 +1299,10 @@ msgstr "{name} no puede ser el nombre de un campo: elige otro de 64 caracteres c
 msgid "{name} can’t take work now."
 msgstr "{name} no puede aceptar trabajo ahora."
 
+#: src/teammates/checking.tsx
+msgid "{name} can’t tell what to quote and how many. Put the number right before each product, such as “12 oak desks”."
+msgstr "{name} no puede saber qué presupuestar ni cuánto. Pon la cantidad justo antes de cada producto, como «12 mesas de roble»."
+
 #: src/teammates/draft-words.ts
 msgid "{name} copied an edited version, {when}"
 msgstr "{name} copió una versión modificada, {when}"
@@ -2513,10 +2517,6 @@ msgstr "Una persona o un equipo"
 msgctxt "what a workflow input takes"
 msgid "A person or team, optional"
 msgstr "Una persona o un equipo, opcional"
-
-#: src/teammates/parts.tsx
-msgid "A price list has three columns, in this order: product, currency, price. Such as: Oak desk, EUR, 450."
-msgstr "Una lista de precios tiene tres columnas, en este orden: producto, moneda, precio. Por ejemplo: Mesa de roble, EUR, 450."
 
 #: ../research/client/interview.tsx
 msgid "A private link, just for you, by email."
@@ -5554,9 +5554,9 @@ msgstr "No se puede mostrar ahora."
 #: src/settings/org-card.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
+#: src/teammates/anew.tsx
 #: src/teammates/checking.tsx
 #: src/teammates/details.tsx
-#: src/teammates/on-its-way.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Cancel"
 msgstr "Cancelar"
@@ -5726,6 +5726,10 @@ msgstr "Cambiar el enlace /{link}"
 #: src/settings/workspace-name.tsx
 msgid "Change the logo"
 msgstr "Cambiar el logotipo"
+
+#: src/teammates/checking.tsx
+msgid "Change the request"
+msgstr "Cambiar la petición"
 
 #: src/settings/stephen-audience.tsx
 msgid "Change their own"
@@ -9088,6 +9092,10 @@ msgstr "Cada evento exactamente como se guardó y se calculó su hash, con la ca
 #: src/routes/_shell.settings.billing.tsx
 msgid "Each invoice to your billing email"
 msgstr "Cada factura a tu correo de facturación"
+
+#: src/teammates/parts.tsx
+msgid "Each line of a price list has a product, its currency and its price, in that order. Such as: Oak desk, EUR, 450.00"
+msgstr "Cada línea de una lista de precios tiene un producto, su moneda y su precio, en ese orden. Por ejemplo: Mesa de roble; EUR; 450,00"
 
 #: src/settings/stephen-settings.tsx
 msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
@@ -12905,6 +12913,10 @@ msgstr "Se publica"
 #: src/workflows/run-panel.tsx
 msgid "It is running now."
 msgstr "Se está ejecutando ahora."
+
+#: src/teammates/checking.tsx
+msgid "It isn’t clear how many to quote: {items}. Name each product once, with the number right before it."
+msgstr "No está claro cuánto hay que presupuestar: {items}. Nombra cada producto una sola vez, con la cantidad justo antes."
 
 #: src/connections/integration-facts.ts
 msgid "It isn't offered any more, so no one can connect it again."
@@ -16866,10 +16878,6 @@ msgstr "Uno de varios"
 #: src/frame/ui-words.tsx
 msgid "one of its options"
 msgstr "una de sus opciones"
-
-#: src/teammates/checking.tsx
-msgid "One of the files couldn’t be read."
-msgstr "No se ha podido leer uno de los archivos."
 
 #: src/error-words.ts
 msgid "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
@@ -24670,6 +24678,10 @@ msgstr "La vista previa no se inició"
 msgid "The preview started again to stay fast after many changes."
 msgstr "La vista previa se reinició para seguir siendo rápida tras muchos cambios."
 
+#: src/teammates/checking.tsx
+msgid "The prices in {files} aren’t clear. Check each line, and write an amount such as 1,234 as 1234 or 1,234.00."
+msgstr "Los precios de {files} no están claros. Revisa cada línea y escribe un importe como 1.234 así: 1234 o 1.234,00."
+
 #: src/home/home-item-details.ts
 msgid "The provider refused access, so nothing new from there reaches the Brain. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
 msgstr "El proveedor ha denegado el acceso, así que no llega nada nuevo de ahí al Brain. Vuelve a iniciar sesión en la conexión o pide a quien la gestiona que devuelva el acceso. Grasp vuelve a preguntar una vez al día."
@@ -25094,6 +25106,10 @@ msgstr "Estas notas no se apoyan en nada más y también se van: {named} y {more
 msgid "These notes rest on nothing else and go too: {named}."
 msgstr "Estas notas no se apoyan en nada más y también se van: {named}."
 
+#: src/teammates/checking.tsx
+msgid "These prices don’t go together: {items}. Keep one price for each product, all in one currency."
+msgstr "Estos precios no encajan: {items}. Deja un solo precio por producto, todos en la misma moneda."
+
 #: src/settings/guests.tsx
 msgid "They are signed out everywhere and cannot sign in again."
 msgstr "Se cierra su sesión en todas partes y no pueden volver a iniciarla."
@@ -25257,6 +25273,10 @@ msgstr "Esta acción todavía no está permitida en esta conexión, así que no 
 #: src/error-words.ts
 msgid "This action was declined or dropped, so it won't run."
 msgstr "Esta acción se rechazó o se descartó, así que no se ejecutará."
+
+#: src/error-words.ts
+msgid "This address belongs to a Grasp user. Only outside contacts can be erased here."
+msgstr "Esta dirección es de una persona que usa Grasp. Aquí solo puedes eliminar contactos externos."
 
 #: src/error-words.ts
 msgid "This address belongs to someone in your company or at Grasp, so it can't be a guest's."
@@ -27663,6 +27683,10 @@ msgstr "Usa una dirección de correo de uno de los dominios con los que inicia s
 #: src/settings/ai-providers.tsx
 msgid "Use an OpenAI-compatible endpoint"
 msgstr "Usar un endpoint compatible con OpenAI"
+
+#: src/teammates/checking.tsx
+msgid "Use another price list"
+msgstr "Usar otra lista de precios"
 
 #: src/apps/app-access-requests.tsx
 msgid "Use capital letters, digits and underscores, starting with a letter, and not a name the platform uses itself."

@@ -288,14 +288,15 @@ export const Desk = ({
                   >
                     {thread === open ? (
                       <ListedWork
-                        generation={generation}
+                        onOpen={go}
                         onSettled={() => {
                           // It stays where it is, finished, rather than the next one opening in its place.
                           setSettled(thread.draftId);
                           go(thread.draftId);
                         }}
-                        teammateId={teammateId}
+                        teammate={teammate}
                         thread={thread}
+                        threads={threads}
                         writer={writer}
                         you={you}
                       />
@@ -318,15 +319,12 @@ export const Desk = ({
                   >
                     <LinkedWork
                       draftId={draft}
-                      generation={generation}
-                      name={name}
-                      onBack={() => {
-                        go();
-                      }}
+                      onOpen={go}
                       onSettled={() => {
                         go(draft);
                       }}
-                      teammateId={teammateId}
+                      teammate={teammate}
+                      threads={threads}
                       writer={writer}
                       you={you}
                     />

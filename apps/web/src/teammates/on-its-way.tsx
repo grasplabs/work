@@ -7,11 +7,11 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent } from "react";
 import type { ReactNode } from "react";
 
-import { usePagePanelShown } from "../frame/page-panel.tsx";
 import { layout, surface } from "../home/home-mail-styles.ts";
 import { useCore } from "../use-core.ts";
+import { Anew } from "./anew.tsx";
+import { useAnew } from "./begun.ts";
 import type { Writer } from "./checking.tsx";
-import { Composer, useAnew } from "./composer.tsx";
 import { Writing } from "./draft-body.tsx";
 import type { Thread } from "./draft-words.ts";
 import { look } from "./look-styles.ts";
@@ -25,7 +25,6 @@ import { Asked, Head } from "./work.tsx";
 // stands, so nothing written next is in its way.
 
 const styles = stylex.create({
-  anew: { gap: space["2"], padding: space["2"] },
   foots: { flexWrap: "wrap" },
   work: { gap: space["3"] },
 });
@@ -47,47 +46,32 @@ const NotSent = ({
   sending: { request, failure },
   teammate,
   threads,
-  onCalendars,
   onOpen,
 }: {
   sending: Sending;
   teammate: OpenTeammate;
   threads: readonly Thread[];
-  onCalendars: () => void;
   onOpen: (draftId: string) => void;
 }) => {
   const core = useCore();
-  const [changing, change] = useAnew(request);
+  const { changing, begin, stop } = useAnew(request);
   const { generation, rights } = teammate;
   const code = failure?.code ?? "";
   if (changing) {
     return (
-      <div {...stylex.props(look.stack, styles.anew)}>
-        <Composer
-          instead={request}
-          onCalendars={onCalendars}
-          onOpen={(draftId) => {
-            letGo(core, request);
-            onOpen(draftId);
-          }}
-          onSent={() => {
-            letGo(core, request);
-          }}
-          teammate={teammate}
-          threads={threads}
-        />
-        <span>
-          <Button
-            onClick={() => {
-              change(false);
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            <Trans>Cancel</Trans>
-          </Button>
-        </span>
-      </div>
+      <Anew
+        before={request}
+        onCancel={stop}
+        onOpen={(draftId) => {
+          letGo(core, request);
+          onOpen(draftId);
+        }}
+        onSent={() => {
+          letGo(core, request);
+        }}
+        teammate={teammate}
+        threads={threads}
+      />
     );
   }
   return (
@@ -110,7 +94,7 @@ const NotSent = ({
         {finalRefusals.has(code) || !rights.includes("assign") ? null : (
           <Button
             onClick={() => {
-              change(true);
+              begin(request);
             }}
             size="sm"
             variant="outline"
@@ -150,7 +134,6 @@ export const OnItsWay = ({
   children?: ReactNode;
 }) => {
   const { t } = useLingui();
-  const { show } = usePagePanelShown();
   const { request, at, status } = sending;
   const { to: whom } = request;
   return (
@@ -161,9 +144,6 @@ export const OnItsWay = ({
           <Head contact={request.to} end={null} subject={request.subject} />
           {status === "failed" ? (
             <NotSent
-              onCalendars={() => {
-                show(true);
-              }}
               onOpen={onOpen}
               sending={sending}
               teammate={teammate}

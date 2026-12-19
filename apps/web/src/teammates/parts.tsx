@@ -273,8 +273,8 @@ export const Face = ({ name }: { name: string }) => (
 export const PriceColumns = () => (
   <Text as="p" color="muted" size="sm">
     <Trans>
-      A price list has three columns, in this order: product, currency, price.
-      Such as: Oak desk, EUR, 450.
+      Each line of a price list has a product, its currency and its price, in
+      that order. Such as: Oak desk, EUR, 450.00
     </Trans>
   </Text>
 );

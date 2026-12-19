@@ -11,11 +11,15 @@ export const busyProjection = (
       : "microsoft",
     JSON.parse(result.output)
   );
-  if (busy.some(({ start, end }) => start >= end)) {
+  if (busy.some(({ start, end }) => start > end)) {
     throw new Error("Invalid interval");
   }
   return {
-    output: JSON.stringify({ busy, next, complete: next === null }),
+    output: JSON.stringify({
+      busy: busy.filter(({ start, end }) => start !== end),
+      next,
+      complete: next === null,
+    }),
     provenance: [],
   };
 };

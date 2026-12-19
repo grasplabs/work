@@ -9,6 +9,7 @@ import { Text } from "@grasp-os/ui/components/text";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useNavigate } from "@tanstack/react-router";
 
 import { LoadingLines } from "../frame/page-states.tsx";
 import { DraftBody } from "../teammates/draft-body.tsx";
@@ -35,6 +36,7 @@ export const HomeDraftBody = ({
   onSettled: (card: Card) => void;
 }) => {
   const { t } = useLingui();
+  const navigate = useNavigate();
   const read = useDraft(draft, onSettled);
   const whoAsked = useWhoAsked();
   const { teammateId, draftId, name, reviewerRole, ownerName, requester } =
@@ -76,6 +78,12 @@ export const HomeDraftBody = ({
       </div>
       <DraftBody
         draftId={draftId}
+        onAnew={() => {
+          void navigate({
+            to: "/teammates",
+            search: { item: teammateId, draft: draftId },
+          });
+        }}
         onSettled={onSettled}
         read={read}
         teammateId={teammateId}

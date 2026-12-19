@@ -99,6 +99,15 @@ const protectedTimingOf = (text: string): string[] => {
   return kept.toSorted();
 };
 
+// A count or a duration in a demo reply is not a proposed appointment.
+export const namesAppointment = (text: string) =>
+  /\b(?:[01]?\d|2[0-3])(?:[:.h][0-5]\d|\s*(?:am|pm|a\.m\.|p\.m\.|uur|uhr|h))\b|\b(?:\d{4}[-/])?\d{1,2}[-/]\d{1,2}(?:[-/]\d{2,4})?\b/iu.test(
+    text
+  ) ||
+  protectedTimingOf(text).some(
+    (token) => !/^\d|^(?:today|heute|vandaag|hoy|aujourd'hui)$/u.test(token)
+  );
+
 // Keep paths, queries and address tags intact, excluding surrounding prose
 // punctuation. Match bare domains as well as links with an explicit scheme.
 const destination =

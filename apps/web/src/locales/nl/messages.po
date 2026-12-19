@@ -1299,6 +1299,10 @@ msgstr "{name} kan geen veldnaam zijn: kies een andere van hoogstens 64 tekens."
 msgid "{name} can’t take work now."
 msgstr "{name} kan nu geen werk aannemen."
 
+#: src/teammates/checking.tsx
+msgid "{name} can’t tell what to quote and how many. Put the number right before each product, such as “12 oak desks”."
+msgstr "{name} kan niet zien wat er in de offerte moet en hoeveel. Zet het aantal direct voor elk product, zoals “12 eiken bureaus”."
+
 #: src/teammates/draft-words.ts
 msgid "{name} copied an edited version, {when}"
 msgstr "{name} heeft een aangepaste versie gekopieerd, {when}"
@@ -2513,10 +2517,6 @@ msgstr "Een persoon of team"
 msgctxt "what a workflow input takes"
 msgid "A person or team, optional"
 msgstr "Een persoon of team, optioneel"
-
-#: src/teammates/parts.tsx
-msgid "A price list has three columns, in this order: product, currency, price. Such as: Oak desk, EUR, 450."
-msgstr "Een prijslijst heeft drie kolommen, in deze volgorde: product, valuta, prijs. Bijvoorbeeld: Eiken bureau, EUR, 450."
 
 #: ../research/client/interview.tsx
 msgid "A private link, just for you, by email."
@@ -5554,9 +5554,9 @@ msgstr "Kan nu niet worden getoond."
 #: src/settings/org-card.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/teams.tsx
+#: src/teammates/anew.tsx
 #: src/teammates/checking.tsx
 #: src/teammates/details.tsx
-#: src/teammates/on-its-way.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Cancel"
 msgstr "Annuleren"
@@ -5726,6 +5726,10 @@ msgstr "De link /{link} wijzigen"
 #: src/settings/workspace-name.tsx
 msgid "Change the logo"
 msgstr "Logo wijzigen"
+
+#: src/teammates/checking.tsx
+msgid "Change the request"
+msgstr "Pas het verzoek aan"
 
 #: src/settings/stephen-audience.tsx
 msgid "Change their own"
@@ -9088,6 +9092,10 @@ msgstr "Elke gebeurtenis precies zoals opgeslagen en gehasht, met de kop van de 
 #: src/routes/_shell.settings.billing.tsx
 msgid "Each invoice to your billing email"
 msgstr "Elke factuur naar je factuur-e-mailadres"
+
+#: src/teammates/parts.tsx
+msgid "Each line of a price list has a product, its currency and its price, in that order. Such as: Oak desk, EUR, 450.00"
+msgstr "Elke regel van een prijslijst heeft een product, de valuta en de prijs, in die volgorde. Bijvoorbeeld: Eiken bureau; EUR; 450,00"
 
 #: src/settings/stephen-settings.tsx
 msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
@@ -12905,6 +12913,10 @@ msgstr "De app wordt gepubliceerd"
 #: src/workflows/run-panel.tsx
 msgid "It is running now."
 msgstr "Hij loopt nu."
+
+#: src/teammates/checking.tsx
+msgid "It isn’t clear how many to quote: {items}. Name each product once, with the number right before it."
+msgstr "Het is niet duidelijk hoeveel er in de offerte moet: {items}. Noem elk product één keer, met het aantal er direct voor."
 
 #: src/connections/integration-facts.ts
 msgid "It isn't offered any more, so no one can connect it again."
@@ -16866,10 +16878,6 @@ msgstr "Keuze uit een reeks"
 #: src/frame/ui-words.tsx
 msgid "one of its options"
 msgstr "een van de opties"
-
-#: src/teammates/checking.tsx
-msgid "One of the files couldn’t be read."
-msgstr "Een van de bestanden kon niet worden gelezen."
 
 #: src/error-words.ts
 msgid "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
@@ -24670,6 +24678,10 @@ msgstr "Het voorbeeld is niet gestart"
 msgid "The preview started again to stay fast after many changes."
 msgstr "De preview is opnieuw gestart om na veel wijzigingen snel te blijven."
 
+#: src/teammates/checking.tsx
+msgid "The prices in {files} aren’t clear. Check each line, and write an amount such as 1,234 as 1234 or 1,234.00."
+msgstr "De prijzen in {files} zijn niet duidelijk. Controleer elke regel en schrijf een bedrag als 1.234 als 1234 of 1.234,00."
+
 #: src/home/home-item-details.ts
 msgid "The provider refused access, so nothing new from there reaches the Brain. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
 msgstr "De provider heeft de toegang geweigerd, dus er komt daarvandaan niets nieuws in het Brain. Meld je opnieuw aan bij de verbinding, of vraag wie haar beheert om de toegang terug te geven. Grasp vraagt het eens per dag opnieuw."
@@ -25094,6 +25106,10 @@ msgstr "Deze notities rusten nergens anders op en gaan ook mee: {named} en nog {
 msgid "These notes rest on nothing else and go too: {named}."
 msgstr "Deze notities rusten nergens anders op en gaan ook mee: {named}."
 
+#: src/teammates/checking.tsx
+msgid "These prices don’t go together: {items}. Keep one price for each product, all in one currency."
+msgstr "Deze prijzen gaan niet samen: {items}. Houd één prijs per product aan, allemaal in dezelfde valuta."
+
 #: src/settings/guests.tsx
 msgid "They are signed out everywhere and cannot sign in again."
 msgstr "Ze worden overal uitgelogd en kunnen niet meer inloggen."
@@ -25257,6 +25273,10 @@ msgstr "Deze actie is nog niet toegestaan voor deze verbinding, dus die is niet 
 #: src/error-words.ts
 msgid "This action was declined or dropped, so it won't run."
 msgstr "Deze actie is afgewezen of vervallen, dus die wordt niet uitgevoerd."
+
+#: src/error-words.ts
+msgid "This address belongs to a Grasp user. Only outside contacts can be erased here."
+msgstr "Dit adres is van een Grasp-gebruiker. Hier kun je alleen externe contacten verwijderen."
 
 #: src/error-words.ts
 msgid "This address belongs to someone in your company or at Grasp, so it can't be a guest's."
@@ -27663,6 +27683,10 @@ msgstr "Gebruik een e-mailadres bij een van de domeinen waarmee je bedrijf inlog
 #: src/settings/ai-providers.tsx
 msgid "Use an OpenAI-compatible endpoint"
 msgstr "Een OpenAI-compatibel endpoint gebruiken"
+
+#: src/teammates/checking.tsx
+msgid "Use another price list"
+msgstr "Gebruik een andere prijslijst"
 
 #: src/apps/app-access-requests.tsx
 msgid "Use capital letters, digits and underscores, starting with a letter, and not a name the platform uses itself."

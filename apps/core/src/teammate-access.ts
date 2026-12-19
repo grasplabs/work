@@ -31,6 +31,7 @@ export const refuse = (
     | "invalid"
     | "forbidden"
     | "not_found"
+    | "member_contact"
     | "no_owner"
     | "conflict"
     | "paused"
@@ -175,6 +176,7 @@ export const eventFor = (
     "core"
   );
 interface Edge {
+  formerAllowed?: boolean;
   kind: "person" | "address";
   lookup: string;
 }
@@ -192,10 +194,11 @@ export const personEdges = async (env: Env, user: string): Promise<Edge[]> => {
 };
 export const permitted = (id: string, edges: Edge[], active = true) =>
   sql.join(
-    edges.map(({ kind, lookup }) => {
-      const person = active
-        ? eligible(lookup)
-        : sql`not exists(select 1 from person_erasures where user_id=${lookup})`;
+    edges.map(({ kind, lookup, formerAllowed }) => {
+      const person =
+        active && formerAllowed !== true
+          ? eligible(lookup)
+          : sql`not exists(select 1 from person_erasures where user_id=${lookup})`;
       return sql`(not exists(select 1 from teammate_erasures where teammate_id=${id} and kind=${kind} and lookup=${lookup} and phase!='touched') and ${kind === "person" ? person : sql`not exists(select 1 from person_erasures where email_hash=${lookup})`})`;
     }),
     sql` and `
@@ -309,14 +312,18 @@ export const createProfile = async (
     by.userId
   );
 };
-const changeField = (input: Input<"update">) => {
+const changeDetail = (
+  input: Input<"update">
+): { field: string } & Record<string, string> => {
   if ("ownerId" in input) {
-    return "owner";
+    return { field: "owner", ownerId: input.ownerId };
   }
   if ("backupId" in input) {
-    return "backup";
+    return input.backupId === null
+      ? { field: "backup" }
+      : { field: "backup", backupId: input.backupId };
   }
-  return "state" in input ? "state" : "profile";
+  return { field: "state" in input ? "state" : "profile" };
 };
 const managementRight = (field: string) => {
   if (field === "owner") {
@@ -342,13 +349,26 @@ const handoverAt = (transfer: boolean, state: Row["state"]) => {
   }
   return state === "active" ? null : undefined;
 };
+const interruptedBy = (row: Row, profile: Profile, outsideMail: string) => {
+  if (
+    row.owner_id !== profile.ownerId ||
+    profile.state === "paused" ||
+    row.role !== profile.role
+  ) {
+    return "all";
+  }
+  return outsideMail !== row.outside_mail && outsideMail === "off"
+    ? "outside"
+    : null;
+};
 export const changeProfile = async (
   env: Env,
   by: Identity,
   input: Input<"update">
 ) => {
   const user = by.userId;
-  const field = changeField(input);
+  const detail = changeDetail(input);
+  const { field } = detail;
   const transfer = field === "owner";
   const row = await live(env, user, input, managementRight(field));
   const ownerId = "ownerId" in input ? input.ownerId : row.owner_id;
@@ -379,7 +399,7 @@ export const changeProfile = async (
       backupId === row.backup_id,
     ].every(Boolean)
   ) {
-    return profileOf(row, user);
+    return { profile: profileOf(row, user), interrupt: null };
   }
   const edges = [
     ...(ownerId === null ? [] : await personEdges(env, ownerId)),
@@ -390,9 +410,7 @@ export const changeProfile = async (
     actorOf(by),
     { ...input, generation: input.generation + 1 },
     "changed",
-    {
-      field,
-    }
+    detail
   );
   const db = drizzle(env.DB);
   const [result] = await auditedBatch(env, db, [
@@ -422,7 +440,11 @@ export const changeProfile = async (
   if (!result.length) {
     return refuse("conflict");
   }
-  return profileOf(await live(env, user, { teammateId: row.id }), user);
+  const profile = profileOf(
+    await live(env, user, { teammateId: row.id }),
+    user
+  );
+  return { profile, interrupt: interruptedBy(row, profile, outsideMail) };
 };
 export const eraseProfile = async (
   env: Env,
@@ -507,7 +529,7 @@ export const eraseProfile = async (
         .bind(address)
         .first()
     ) {
-      return refuse("invalid");
+      return refuse("member_contact");
     }
     await auditedBatch(env, db, [
       enqueue(

@@ -42,7 +42,6 @@ export const reviewAssignment = async (idp: ReturnType<typeof mockIdp>) => {
       cited: [],
       usedSlots: [],
       lines: [],
-      needsSlots: false,
       noReplyReason: null,
     })
   );

@@ -5,6 +5,8 @@ import { defineErrorFamily } from "./errors.ts";
 import { connectionIdSchema, identifierSchema } from "./ids.ts";
 
 export const teammateErrors = defineErrorFamily({
+  "teammate.member_contact":
+    "This address belongs to a Grasp user. Only outside contacts can be erased here.",
   "teammate.no_owner": "This teammate has no owner. Choose one first.",
   "teammate.file_limit":
     "These files are too long together. Use fewer or shorter ones.",
@@ -27,10 +29,15 @@ export const teammateText = (max: number, body = false) =>
     .refine(
       (value) =>
         value.isWellFormed() &&
-        !/[\u202A-\u202E\u2066-\u2069\p{Zl}\p{Zp}]/u.test(value) &&
+        !/[\p{Zl}\p{Zp}]/u.test(value) &&
         (body || !/[\p{Cc}]/u.test(value))
     )
-    .transform((value) => value.replaceAll("\r\n", "\n").trim())
+    .transform((value) =>
+      value
+        .replaceAll(/\p{Bidi_Control}/gu, "")
+        .replaceAll("\r\n", "\n")
+        .trim()
+    )
     .refine(
       (value) =>
         value.length > 0 &&
@@ -202,7 +209,6 @@ export interface Preview {
 }
 export type Reason =
   | "changed"
-  | "file"
   | "availability"
   | "conflict"
   | "missing"
@@ -240,6 +246,7 @@ export type Card = Decision & {
   settled: { by: Person | null; at: string } | null;
   lines: { asked: string; item: string; quantity: number }[];
   unmatched: string[];
+  unreadableFiles: string[];
   threadId: string;
   state: "writing" | "review" | "done" | "dismissed";
   to: string | null;
@@ -319,7 +326,6 @@ export interface TeammatesApi {
   messages: (input: Input<"messages">) => Promise<
     List<{
       id: string;
-      kind: string;
       body: string;
       files: Preview[];
       at: string;

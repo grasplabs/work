@@ -1,4 +1,4 @@
-import type { Profile as OpenTeammate } from "@grasp-os/shared/teammates";
+import type { Card, Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
@@ -16,10 +16,14 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
+import type { CoreConnection } from "../core-connection.ts";
 import { LoadingLines } from "../frame/page-states.tsx";
 import { layout, surface } from "../home/home-mail-styles.ts";
 import { mailTime } from "../home/home-mail-words.ts";
+import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
+import { Anew } from "./anew.tsx";
+import { beforeOf, useAnew } from "./begun.ts";
 import type { Writer } from "./checking.tsx";
 import { DraftBody } from "./draft-body.tsx";
 import { useCopied, useStands, useWhoAsked } from "./draft-words.ts";
@@ -28,6 +32,7 @@ import { Folded } from "./folded.tsx";
 import { look } from "./look-styles.ts";
 import { Face } from "./parts.tsx";
 import { withoutGaps } from "./request-words.ts";
+import { tellDesks } from "./sync.ts";
 import { useDraft } from "./use-draft.ts";
 
 // One piece of a teammate's work in its conversation: what was asked, and
@@ -116,27 +121,53 @@ export const Head = ({
 
 type Read = ReturnType<typeof useDraft>;
 
+/** Dismisses the one that was asked anew; where it can't be, it waits on beside the new one. */
+const putAway = async (
+  core: CoreConnection,
+  { teammateId, generation, draftId, revision }: Card
+): Promise<void> => {
+  const key = { teammateId, generation, draftId, revision };
+  try {
+    await core.withSession(
+      async (session) => await session.teammates.dismissDraft(key)
+    );
+  } catch {
+    // Someone else did something with it meanwhile.
+  }
+  void tellDesks();
+};
+
 /** The one piece of work that is open: what was asked, and the draft under it. */
 const OpenWork = ({
   work,
-  teammateId,
   read,
   writer,
   you,
+  teammate,
+  threads,
   onSettled,
-}: Pick<OpenTeammate, "teammateId"> & {
+  onOpen,
+}: {
   work: Pick<Thread, "contact" | "draftId" | "failure" | "state" | "subject">;
   read: Read;
   writer: Writer;
   you: string;
   /** It was finished or dismissed, here or by someone else, or came back. */
   onSettled: () => void;
+  teammate: OpenTeammate;
+  threads: readonly Thread[];
+  /** Opens another piece of its work, or whichever waits. */
+  onOpen: (draftId?: string) => void;
 }) => {
   const { t } = useLingui();
+  const core = useCore();
+  const { teammateId } = teammate;
   const stands = useStands();
   const whoAsked = useWhoAsked();
   const { draftId, subject, contact } = work;
   const { card } = read;
+  const before = beforeOf({ teammateId, draftId });
+  const { changing, stop } = useAnew(before);
   const whom = contact ?? subject;
   const { words, variant } = stands(card ?? work);
   return (
@@ -162,36 +193,53 @@ const OpenWork = ({
             }
             subject={subject}
           />
-          <DraftBody
-            draftId={draftId}
-            onSettled={onSettled}
-            read={read}
-            teammateId={teammateId}
-            waiting={
-              <div {...stylex.props(layout.edge, styles.head)}>
-                <LoadingLines lines={4} />
-              </div>
-            }
-            writer={writer}
-            you={you}
-          />
+          {changing && card?.state === "review" ? (
+            <Anew
+              before={before}
+              onCancel={stop}
+              onOpen={(other) => {
+                stop();
+                onOpen(other);
+              }}
+              onSent={() => {
+                stop();
+                void putAway(core, card);
+                onOpen();
+              }}
+              teammate={teammate}
+              threads={threads.filter((each) => each.draftId !== draftId)}
+            />
+          ) : (
+            <DraftBody
+              draftId={draftId}
+              onSettled={onSettled}
+              read={read}
+              teammateId={teammateId}
+              waiting={
+                <div {...stylex.props(layout.edge, styles.head)}>
+                  <LoadingLines lines={4} />
+                </div>
+              }
+              writer={writer}
+              you={you}
+            />
+          )}
         </div>
       </article>
     </div>
   );
 };
 
-type OpenWorkProps = Omit<Parameters<typeof OpenWork>[0], "read" | "work"> &
-  Pick<OpenTeammate, "generation">;
+type OpenWorkProps = Omit<Parameters<typeof OpenWork>[0], "read" | "work">;
 
 /** One of the list, open. */
 export const ListedWork = ({
   thread,
-  generation,
   ...rest
 }: OpenWorkProps & { thread: Thread }) => {
   const { draftId } = thread;
-  const read = useDraft({ teammateId: rest.teammateId, generation, draftId });
+  const { teammateId, generation } = rest.teammate;
+  const read = useDraft({ teammateId, generation, draftId });
   return <OpenWork {...rest} read={read} work={thread} />;
 };
 
@@ -201,18 +249,12 @@ export const ListedWork = ({
  */
 export const LinkedWork = ({
   draftId,
-  generation,
-  name,
-  onBack,
   ...rest
-}: OpenWorkProps & {
-  draftId: string;
-  name: string;
-  /** To the work that is there. */
-  onBack: () => void;
-}) => {
+}: OpenWorkProps & { draftId: string }) => {
   const { t } = useLingui();
-  const read = useDraft({ teammateId: rest.teammateId, generation, draftId });
+  const { onOpen } = rest;
+  const { teammateId, generation, name } = rest.teammate;
+  const read = useDraft({ teammateId, generation, draftId });
   const { card, gone, failed } = read;
   if (card !== undefined && !gone) {
     const { to, subject, state, failure } = card;
@@ -235,7 +277,13 @@ export const LinkedWork = ({
             {gone ? t`This request is no longer available.` : failed}
           </Text>
           <span>
-            <Button onClick={onBack} size="sm" variant="outline">
+            <Button
+              onClick={() => {
+                onOpen();
+              }}
+              size="sm"
+              variant="outline"
+            >
               <Trans>See what {name} has now</Trans>
             </Button>
           </span>

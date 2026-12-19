@@ -1,7 +1,4 @@
-import type {
-  Profile as OpenTeammate,
-  Starter,
-} from "@grasp-os/shared/teammates";
+import type { Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import {
   Attachment,
   AttachmentAction,
@@ -51,6 +48,8 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import { formatList } from "../format.ts";
 import { isAddress } from "../home/home-recipients.ts";
 import { useCore } from "../use-core.ts";
+import { blank, changeOf, isBlank, requestTo } from "./begun.ts";
+import type { Before, Begun } from "./begun.ts";
 import type { Thread } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles, withFiles } from "./files.ts";
 import { keep, keptAs, ofTeammate, useKept } from "./kept.ts";
@@ -58,7 +57,6 @@ import { look } from "./look-styles.ts";
 import { PriceColumns } from "./parts.tsx";
 import { addressIn, subjectFrom } from "./request-words.ts";
 import { send, useSending } from "./sending.ts";
-import type { Asked } from "./sending.ts";
 import { tellDesks } from "./sync.ts";
 
 // Where a person gives a teammate work, in the box Grasp's chat is written
@@ -127,29 +125,6 @@ const styles = stylex.create({
   },
 });
 
-/** A request as it is being written. */
-interface Begun {
-  to: string;
-  subject: string;
-  /** The person wrote these themselves: what is pasted changes them no more. */
-  own: { to: boolean; subject: boolean };
-  text: string;
-  files: File[];
-  times: boolean;
-}
-
-const blank = (starter: Starter): Begun => ({
-  to: "",
-  subject: "",
-  own: { to: false, subject: false },
-  text: "",
-  files: [],
-  times: starter === "demos",
-});
-
-const isBlank = ({ to, subject, text, files }: Begun): boolean =>
-  to === "" && subject === "" && text === "" && files.length === 0;
-
 /** Words as they are told apart: no matter how they are spaced, broken into lines or capitalised. */
 const bare = (words: string | null): string =>
   (words ?? "").trim().replaceAll(/\s+/gu, " ").toLowerCase();
@@ -157,39 +132,6 @@ const bare = (words: string | null): string =>
 /** Whether two addresses, subjects or requests are the same, however they were typed. */
 const same = (one: string | null, other: string): boolean =>
   bare(one) === bare(other);
-
-/** The name a request begun for a teammate is kept under. */
-const requestTo = (teammateId: string): string =>
-  ofTeammate(teammateId, "request");
-
-/** The name the change of one that couldn't be sent is kept under, apart from any new one. */
-const changeOf = ({ teammateId, key }: Asked): string =>
-  ofTeammate(teammateId, `change ${key}`);
-
-/** The request being written anew in place of `asked`, and the way to begin with that or let go of it. */
-export const useAnew = (
-  asked: Asked
-): [boolean, (changes: boolean) => void] => {
-  const [begun, setBegun] = useKept<Begun>(changeOf(asked));
-  return [
-    begun !== undefined,
-    (changes) => {
-      const { to, subject, task, files, suggestTimes } = asked;
-      setBegun(
-        changes
-          ? {
-              to,
-              subject,
-              own: { to: true, subject: true },
-              text: task,
-              files: [...files],
-              times: suggestTimes,
-            }
-          : undefined
-      );
-    },
-  ];
-};
 
 /** The name of the mark on a teammate that was just made: its box takes the focus once. */
 const freshOne = (teammateId: string): string =>
@@ -559,8 +501,8 @@ interface ComposerProps {
   >;
   /** What was asked of it already, as far as the person may know. */
   threads: readonly Thread[];
-  /** The one that couldn't be sent, which this takes the place of. */
-  instead?: Asked;
+  /** The one before it, which this takes the place of. */
+  instead?: Before;
   /** Opens the place where its calendars are chosen. */
   onCalendars: () => void;
   /** Opens a piece of its work. */

@@ -218,6 +218,7 @@ export const DraftBody = ({
   you,
   waiting,
   onSettled,
+  onAnew,
 }: Omit<Checked, "card" | "put"> & {
   read: DraftRead;
   teammateId: DraftCard["teammateId"];
@@ -241,7 +242,7 @@ export const DraftBody = ({
   if (card.state === "writing") {
     return <Writing writer={writer} />;
   }
-  const checked = { card, onSettled, put, writer, you };
+  const checked = { card, onAnew, onSettled, put, writer, you };
   return (
     <>
       {card.state === "review" ? (

@@ -445,8 +445,10 @@ const readBusy = async (
     const result = await env.CONNECT.call({ ...call, capability });
     await check();
     const page = pageSchema.parse(JSON.parse(result.output));
-    const busy = busySpans(page.busy, zone);
-    if (busy.some((span) => span.end <= span.start)) {
+    const busy = busySpans(page.busy, zone).filter(
+      ({ start, end }) => start !== end
+    );
+    if (busy.some((span) => span.end < span.start)) {
       return refuse("unavailable");
     }
     if (page.next === null && page.complete) {
