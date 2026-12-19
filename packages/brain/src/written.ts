@@ -6,6 +6,7 @@ import type {
   WrittenPage,
 } from "./contract.ts";
 import {
+  checkIdentitySize,
   forIdentityRead,
   memoryProjection,
   resolveIdentity,
@@ -131,8 +132,7 @@ export const listWritten = (
         false,
         {
           wholePairs: false,
-          eligible:
-            "m.lineage=?2 AND m.learned_at<=?4 AND (m.valid_from IS NULL OR m.valid_from<=?4) AND m.retired_at IS NULL",
+          eligible: `m.lineage=?2 AND m.learned_at<=?4 AND (m.valid_from IS NULL OR m.valid_from<=?4) AND m.retired_at IS NULL AND ${unerasedSql("m")}`,
           superseded,
           includeRequested: requested,
         }
@@ -209,80 +209,84 @@ export const retireWritten = (
   }
 ): RetiredMemory | null => {
   const stamp = nextStamp(sql);
-  // Take back the copies this assertion ended in its own audience.
+  // Take back only the copies this assertion ended for their readers.
   // Compute the projected subjects before retiring anything, in this
   // same transaction. Losing membership does not forfeit authorship.
   const [target] = sql
-    .exec<{ entity: number; object: number | null; readers: string }>(
-      "SELECT entity,object,readers FROM memories WHERE id=? AND lineage=? AND retired_at IS NULL",
+    .exec<{ entity: number; object: number | null }>(
+      `SELECT entity,object FROM memories m WHERE id=? AND lineage=? AND retired_at IS NULL AND ${unerasedSql("m")}`,
       id,
       lineageOfWriter(writer)
     )
     .toArray();
-  // A share can rely on directory evidence available to every group.
-  // Never borrow unrelated memberships from the writer's current view.
-  const access = target && accessOfKey(target.readers);
-  const groups = access?.kind === "audience" ? [access.group] : [];
-  if (access?.kind === "readers") {
-    groups.push(...access.groups);
-  }
-  const identity =
-    target &&
-    resolveIdentity(
-      sql,
-      groups.length
-        ? {
-            person: null,
-            groups:
-              commonGroup === undefined ? groups : [...groups, commonGroup],
-          }
-        : target.readers,
-      stamp,
-      target.object === null ? [target.entity] : [target.entity, target.object]
+  // Judge a copy in its own audience. A wider share can supersede
+  // it, but a narrower one cannot withdraw it for the other readers.
+  // Keep the two ends of each relation in the very same view.
+  const views = [];
+  let size = 0;
+  if (target) {
+    const audiences = sql.exec<{ readers: string }>(
+      `SELECT DISTINCT m.readers FROM memories taken CROSS JOIN memories m
+        WHERE taken.id=?1 AND m.writer_subject=taken.writer_subject AND m.lineage=taken.lineage AND m.row<taken.row
+          AND m.attribute IS taken.attribute AND m.retired_at IS NULL AND ${unerasedSql("m")}
+          AND (m.readers=taken.readers OR (m.readers<>'[]' AND NOT EXISTS (
+            SELECT 1 FROM json_each(m.readers) required WHERE required.value ->> 0 <> 'group'
+              OR NOT EXISTS (SELECT 1 FROM reader_set_members held
+                WHERE held.reader_set=(SELECT id FROM reader_sets WHERE key=taken.readers)
+                AND held.kind='group' AND held.principal IN (required.value ->> 1,?2))
+          )))`,
+      id,
+      commonGroup ?? null
     );
-  const anchors = target && identity ? identity.membersOf([target.entity]) : [];
-  const objects =
-    target && identity && target.object !== null
-      ? identity.membersOf([target.object])
-      : [];
-  const retiredRows = sql
-    .exec<{ id: string; retired_at: number; retired_change: string | null }>(
-      `WITH taken AS MATERIALIZED (
-        SELECT m.row, m.entity,m.object, m.attribute, m.one_value, m.value_key,
-          m.lineage_order
+    for (const { readers } of audiences) {
+      const access = accessOfKey(readers);
+      const identity = resolveIdentity(
+        sql,
+        access?.kind === "audience" || access?.kind === "readers"
+          ? { required: readers, commonGroup }
+          : readers,
+        stamp,
+        target.object === null
+          ? [target.entity]
+          : [target.entity, target.object]
+      );
+      const anchors = identity.membersOf([target.entity]);
+      const objects =
+        target.object === null ? [] : identity.membersOf([target.object]);
+      size += anchors.length + objects.length;
+      checkIdentitySize(size);
+      views.push([readers, anchors, objects]);
+    }
+  }
+  const retired = sql.exec(
+    `WITH taken AS MATERIALIZED (
+        SELECT m.row,m.attribute,m.object,m.value_key,m.lineage
         FROM memories AS m
         WHERE m.id = ?1 AND m.lineage = ?2 AND m.retired_at IS NULL
           AND ${unerasedSql("m")}
       )
-      UPDATE memories AS m SET retired_at = ?3, retired_change = ?4
-      WHERE m.lineage = ?2 AND m.retired_at IS NULL AND ${unerasedSql("m")}
-        AND EXISTS (
-          SELECT 1 FROM taken WHERE taken.row = m.row
-            OR (m.entity IN (SELECT value FROM json_each(?5))
-              AND (taken.lineage_order > m.lineage_order
-                OR (taken.lineage_order = m.lineage_order AND taken.row > m.row))
-              AND ((m.one_value = 1 AND m.attribute = taken.attribute)
-                OR (m.one_value = 0 AND m.attribute IS taken.attribute
-                  AND ((taken.object IS NULL AND m.value_key = taken.value_key)
-                    OR (m.object IN (SELECT value FROM json_each(?6))
-                      AND (taken.attribute IS NOT NULL OR substr(m.value_key,1,65)=substr(taken.value_key,1,65)))))))
-        )
-      RETURNING id, retired_at, retired_change`,
-      id,
-      lineageOfWriter(writer),
-      stamp,
-      change,
-      JSON.stringify(anchors),
-      JSON.stringify(objects)
-    )
-    .toArray();
-  const retired = retiredRows.find((row) => row.id === id);
-  if (retired !== undefined) {
+      UPDATE memories SET retired_at = ?3, retired_change = ?4
+      WHERE row IN (
+        SELECT row FROM taken
+        UNION ALL
+        SELECT m.row FROM taken CROSS JOIN json_each(?5) view
+        CROSS JOIN json_each(view.value,'$[1]') anchor
+        CROSS JOIN memories m ON m.entity=anchor.value AND m.attribute IS taken.attribute AND m.lineage=taken.lineage
+        WHERE m.readers=view.value ->> 0 AND m.row<taken.row AND m.retired_at IS NULL
+          AND ${unerasedSql("m")}
+          AND (m.one_value=1 OR (taken.object IS NULL AND m.value_key=taken.value_key)
+            OR (m.object IN (SELECT value FROM json_each(view.value,'$[2]'))
+              AND (taken.attribute IS NOT NULL OR substr(m.value_key,1,65)=substr(taken.value_key,1,65))))
+      )`,
+    id,
+    lineageOfWriter(writer),
+    stamp,
+    change,
+    JSON.stringify(views)
+  );
+  if (retired.rowsWritten > 0) {
     raiseStamp(sql, stamp);
-    return {
-      retiredAt: new Date(retired.retired_at),
-      change: retired.retired_change,
-    };
+    return { retiredAt: new Date(stamp), change };
   }
   const [again] = sql
     .exec<{ retired_at: number; retired_change: string | null }>(

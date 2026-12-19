@@ -2988,6 +2988,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const asked = checked(memoriesRequestSchema, request);
     this.#mayRead(asked.reader);
     const { attribute } = asked;
+    const reader = forIdentityRead(asked.reader);
     if (
       attribute !== undefined &&
       !memoryAttributeSchema.safeParse(attribute).success
@@ -3002,7 +3003,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       if (attribute !== undefined) {
         const seen = readEntity(sql, {
           entity: asked.entity,
-          reader: asked.reader,
+          reader,
         });
         if (
           seen !== null &&
@@ -3013,7 +3014,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       }
       return readMemories(sql, {
         entity: asked.entity,
-        reader: asked.reader,
+        reader,
         ...(attribute === undefined ? {} : { attribute }),
         ...this.#pageMoments(asked.after, asked.asOf),
         history: asked.history ?? false,
@@ -3057,7 +3058,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       readVersionChange(this.ctx.storage.sql, {
         source: asked.source,
         version: asked.version,
-        reader: asked.reader,
+        reader: forIdentityRead(asked.reader),
         at: this.#pageMoments(asked.after).at,
         ...(asked.after === undefined ? {} : { after: asked.after }),
         limit: asked.limit,

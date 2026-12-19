@@ -178,6 +178,7 @@ END`;
  * `?4`, by part, then when each was learned, then id; at most `?5`.
  */
 const changeSql = memoriesSql({
+  relations: "one",
   // Start with the physical rows the version touched. Include reports
   // of the same value along their lineage on every alias. Relation
   // targets may themselves have aliases. The projection also brings
@@ -188,19 +189,29 @@ const changeSql = memoriesSql({
       ${sinceSql}, touched AS MATERIALIZED (${touchedSql}),
       reports AS MATERIALIZED (
         SELECT DISTINCT i.card,m.attribute,m.lineage,
-          CASE WHEN m.object IS NULL THEN m.value_key END AS scalar
+          CAST(CASE WHEN m.object IS NULL THEN m.value_key END AS TEXT) AS scalar,o.card AS target
         FROM touched t CROSS JOIN memories m ON m.row=t.row AND m.one_value=0
         JOIN identity_map i ON i.anchor=m.entity
+        LEFT JOIN identity_map o ON o.anchor=m.object
+      ),
+      -- Seek a single value directly. For several values on the same
+      -- aliases, intersect one lineage per anchor with the requested set.
+      scalars AS MATERIALIZED (
+        SELECT card,attribute,lineage,min(scalar) AS first,max(scalar) AS last
+        FROM reports WHERE scalar IS NOT NULL GROUP BY card,attribute,lineage
       )
       SELECT row FROM touched
+      UNION SELECT m.row FROM scalars s JOIN identity_map i ON i.card=s.card
+      CROSS JOIN main.memories m ON m.entity=i.anchor AND m.attribute IS s.attribute
+        AND m.lineage=s.lineage AND m.value_key BETWEEN s.first AND s.last
+      JOIN reports r ON r.card=s.card AND r.attribute IS s.attribute
+        AND r.lineage=s.lineage AND r.scalar=m.value_key
       UNION SELECT m.row FROM reports r JOIN identity_map i ON i.card=r.card
-      CROSS JOIN memories m ON m.entity=i.anchor AND m.attribute IS r.attribute
-        AND m.lineage=r.lineage AND m.value_key=r.scalar
-      WHERE r.scalar IS NOT NULL
-      UNION SELECT m.row FROM reports r JOIN identity_map i ON i.card=r.card
-      CROSS JOIN memories m ON m.entity=i.anchor AND m.attribute IS r.attribute
-        AND m.lineage=r.lineage AND m.object IS NOT NULL
-      WHERE r.scalar IS NULL`,
+      JOIN identity_map o ON o.card=r.target
+      CROSS JOIN main.memories m INDEXED BY memories_entity_object_idx
+        ON m.entity=i.anchor AND m.object=o.anchor
+        AND m.attribute IS r.attribute AND m.lineage=r.lineage
+      WHERE r.target IS NOT NULL`,
   },
   prelude: sinceSql,
   base: touchedSql,
@@ -222,6 +233,8 @@ LIMIT ?5`,
  * read that say something else, as `readMemories` orders them.
  */
 const rivalsSql = memoriesSql({
+  currentOnly: true,
+  preferred: true,
   scope: attributeScope,
   relations: "attribute",
   anchors: subjectAnchorSql,
@@ -251,11 +264,13 @@ const beforeSql = `(m.learned_at < first.learned
 const firstSeenSql = `
 WITH ${readableSql},
 mentions AS (
-  SELECT asked.value AS entity, m.learned_at AS learned, m.id AS id
-  FROM json_each(?1) AS asked
-  JOIN identity_map i ON i.card=asked.value
-  CROSS JOIN memories AS m ON m.source = ?5 AND m.version = ?6
-  WHERE (m.entity = i.anchor OR m.object = i.anchor) AND ${keptSql}
+  SELECT i.card AS entity, m.learned_at AS learned, m.id AS id
+  FROM memories m CROSS JOIN identity_map i ON i.anchor=m.entity
+  WHERE m.source=?5 AND m.version=?6 AND i.card IN (SELECT value FROM json_each(?1)) AND ${keptSql}
+  UNION ALL
+  SELECT i.card, m.learned_at, m.id
+  FROM memories m CROSS JOIN identity_map i ON i.anchor=m.object
+  WHERE m.source=?5 AND m.version=?6 AND m.object IS NOT NULL AND i.card IN (SELECT value FROM json_each(?1)) AND ${keptSql}
 ),
 first AS (
   SELECT entity, learned, id FROM (

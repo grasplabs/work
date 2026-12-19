@@ -34,6 +34,7 @@ import {
 } from "./identity.ts";
 import {
   readableKeysSql,
+  unerasedSql,
   versionVisibleSql,
   visibleSql,
 } from "./memory-access.ts";
@@ -124,8 +125,11 @@ const outSql = (alias: string, at: string, only = ""): string => `
   CROSS JOIN source_versions AS current ON current.row = pointer.version_row
   WHERE out.memory = ${alias}.row AND current.added_at <= ${at} ${only}`;
 
-export const eligibleReport = `m.learned_at<=?4 AND ${startSql("m")}<=?4 AND NOT ${retiredSql("m", "?4")}
- AND NOT EXISTS (${outSql("m", "?4")}) AND ${visibleSql("m")}`;
+const eligibleAt = (
+  valid: string
+) => `m.learned_at<=?4 AND ${startSql("m")}<=${valid} AND NOT ${retiredSql("m", "?4")}
+ AND (m.source IS NULL OR NOT EXISTS (${outSql("m", "?4")})) AND ${visibleSql("m")}`;
+export const eligibleReport = eligibleAt("?4");
 
 /**
  * The newer memories of `alias`'s lineage that end it, by the order of
@@ -167,7 +171,7 @@ export const newerSql = (
     AND newer.learned_at <= ${learned}
     AND ${startSql("newer")} <= ${valid}
     AND NOT EXISTS (${outSql("newer", learned)})
-    ${visible ? `AND ${visibleSql("newer")}` : ""}
+    AND ${visible ? visibleSql("newer") : unerasedSql("newer")}
     ${only}`;
   const rest = `${named}
     AND (newer.retired_at IS NULL OR newer.retired_at > ${learned})`;
@@ -328,9 +332,22 @@ export interface MemoryRow extends Record<string, SqlStorageValue> {
   confirmation: string | null;
 }
 
+// The same two lineage keys and ordering as newerSql. Rank only
+// visible, started, unretired reports whose quote still stands. Expiry
+// and named replacements may end the winner but never revive a loser.
+const reportGroup = (subject: string) =>
+  `${subject},m.attribute,m.lineage,CASE WHEN m.one_value=0 THEN m.value_key END`;
+// SQLite takes the other columns from the row supplying a single max.
+// Version (zero for writers) and row are nonnegative integers. Compare
+// them as a pair, including late arrivals from an earlier version.
+const latestReport = "max(printf('%016x%016x',m.lineage_order,m.row))";
+
 /** What a statement over memories is made of (`memoriesSql`). */
 export interface MemoriesQuery {
   scope?: ProjectionScope;
+  /** Eliminate superseded candidates before judging rivals. Keep the
+   * complete memory set for checking what confirmations rested on. */
+  currentOnly?: boolean;
   /** Common tables the others use, after `readable`. */
   prelude?: string;
   /** The memories asked about, as rows (`row`). */
@@ -376,6 +393,7 @@ export const memoriesSql = ({
   preferred,
   relations = false,
   anchors: supplied,
+  currentOnly = false,
   scope,
 }: MemoriesQuery) => {
   const tables = `
@@ -384,17 +402,25 @@ base AS MATERIALIZED (${base}),
 candidates AS MATERIALIZED (
   SELECT row FROM base
   UNION
-  SELECT partner.row FROM base
-  CROSS JOIN memories AS asked ON asked.row = base.row AND asked.one_value = 1
-  CROSS JOIN memories AS partner
-    ON partner.attribute = asked.attribute
-    AND partner.entity = asked.entity
+  SELECT partner.row FROM (
+    SELECT DISTINCT asked.entity, asked.attribute FROM base
+    CROSS JOIN memories AS asked ON asked.row=base.row AND asked.one_value=1
+  ) fact CROSS JOIN memories AS partner
+    ON partner.attribute=fact.attribute AND partner.entity=fact.entity
 ),
+${
+  currentOnly
+    ? `latest AS (
+ SELECT m.row, ${latestReport} FROM candidates c
+ CROSS JOIN memories m ON m.row=c.row WHERE ${eligibleAt(validSql)} GROUP BY ${reportGroup("m.entity")}
+),`
+    : ""
+}
 seen AS MATERIALIZED (
   SELECT m.row AS row, ${endedAtSql} AS ended_at
-  FROM candidates
-  CROSS JOIN memories AS m ON m.row = candidates.row
-  WHERE m.learned_at <= ?4 AND ${visibleSql("m")}
+  FROM ${currentOnly ? "latest" : "candidates"} c
+  CROSS JOIN memories AS m ON m.row=c.row
+  WHERE ${currentOnly ? "1" : `m.learned_at <= ?4 AND ${visibleSql("m")}`}
 ),
 judged AS MATERIALIZED (
   SELECT seen.row AS row, seen.ended_at AS ended_at,
@@ -695,33 +721,42 @@ export const subjectAnchorSql =
 // the card's own reports first. A confirmation can lose its standing
 // after projection, so offer those rows in both positions in page order.
 // Only the position the full judgement supports is returned.
-const cardCandidatesSql = `WITH ${readableSql},
+const cardCandidatesSql = (history: boolean) => `WITH ${readableSql},
 reports AS (
- SELECT m.row FROM identity_map i CROSS JOIN memories m ON m.entity=i.anchor
+ SELECT m.row,?1 AS subject FROM identity_map i CROSS JOIN memories m ON m.entity=i.anchor
  WHERE i.card=?1 AND (?6 IS NULL OR m.attribute=?6)
- UNION SELECT m.row FROM identity_map i CROSS JOIN memories m ON m.object=i.anchor
- WHERE i.card=?1 AND ?6 IS NULL
+ UNION ALL SELECT m.row,m.entity FROM identity_map i CROSS JOIN memories m ON m.object=i.anchor
+ WHERE i.card=?1 AND ?6 IS NULL AND m.entity NOT IN (SELECT anchor FROM identity_map WHERE card=?1)
+),
+-- Collapse restatements on the requested card before paging. For
+-- incoming reports keep subjects distinct until the other end is walked.
+ranked AS (
+ SELECT m.row,m.attribute,m.learned_at,m.id,
+   ${history ? "1" : latestReport}
+ FROM reports r CROSS JOIN memories m ON m.row=r.row
+ WHERE ${history ? `m.learned_at<=?4 AND ${visibleSql("m")}` : eligibleAt("?5")}
+ ${history ? "" : `GROUP BY ${reportGroup("r.subject")}`}
 ),
 positions AS (
  SELECT m.row,m.attribute,m.learned_at,m.id,rank.value AS unconfirmed
- FROM reports r CROSS JOIN memories m ON m.row=r.row CROSS JOIN json_each('[0,1]') rank
- WHERE m.learned_at<=?4 AND ${visibleSql("m")}
- AND (?7 OR NOT ${retiredSql("m", "?4")})
- AND (rank.value=1 OR EXISTS(SELECT 1 FROM memory_confirmations c WHERE c.memory=m.row AND c.at<=?4))
+ FROM ranked m CROSS JOIN json_each('[0,1]') rank
+ WHERE (rank.value=1 OR EXISTS(SELECT 1 FROM memory_confirmations c WHERE c.memory=m.row AND c.at<=?4))
 )
 SELECT row,unconfirmed FROM positions
-WHERE ?8=0 OR (attribute IS NULL, coalesce(attribute,''),unconfirmed,-learned_at)
-  > (?9,?10,?11,-?12)
- OR ((attribute IS NULL,coalesce(attribute,''),unconfirmed,learned_at)=(?9,?10,?11,?12) AND id<?13)
+WHERE ?7=0 OR (attribute IS NULL, coalesce(attribute,''),unconfirmed,-learned_at)
+  > (?8,?9,?10,-?11)
+ OR ((attribute IS NULL,coalesce(attribute,''),unconfirmed,learned_at)=(?8,?9,?10,?11) AND id<?12)
 ORDER BY attribute IS NULL,coalesce(attribute,''),unconfirmed,learned_at DESC,id DESC`;
 
-const aboutSql = memoriesSql({
-  scope: "rows",
-  seeds: "SELECT ?6,NULL",
-  base: "SELECT value AS row FROM json_each(?1)",
-  filter: "(?7 OR judged.is_current=1) AND (m.entity=?6 OR m.object=?6)",
-  order: "m.row",
-});
+const aboutSql = (history: boolean) =>
+  memoriesSql({
+    currentOnly: !history,
+    scope: "rows",
+    seeds: "SELECT ?6,NULL",
+    base: "SELECT value AS row FROM json_each(?1)",
+    filter: "(?7 OR judged.is_current=1) AND (m.entity=?6 OR m.object=?6)",
+    order: "m.row",
+  });
 
 /**
  * `?1` the entity's row, `?6` the attribute: its current memories the
@@ -734,6 +769,7 @@ export const attributeScope = {
 } as const;
 
 export const currentOfAttributeSql = memoriesSql({
+  currentOnly: true,
   scope: attributeScope,
   relations: "attribute",
   anchors: subjectAnchorSql,
@@ -771,14 +807,13 @@ const cardRows = (
     [subject],
     subject
   ).queryAnchors<{ row: number; unconfirmed: number }>(
-    cardCandidatesSql,
+    cardCandidatesSql(history),
     subject,
     reader.person,
     JSON.stringify(reader.groups),
     learned,
-    null,
+    at,
     attribute ?? null,
-    history ? 1 : 0,
     after === undefined ? 0 : 1,
     after?.attribute === null ? 1 : 0,
     after?.attribute ?? "",
@@ -788,12 +823,13 @@ const cardRows = (
   );
   const rows: MemoryRow[] = [];
   const batch: { row: number; unconfirmed: number }[] = [];
+  const statement = { ...aboutSql(history), preferredRow: subject };
   const judge = () => {
     const ids = [...new Set(batch.map(({ row }) => row))];
     const byRow = new Map(
       memoryRowsAt(
         sql,
-        { ...aboutSql, preferredRow: subject },
+        statement,
         at,
         JSON.stringify(ids),
         reader,
@@ -1526,7 +1562,7 @@ matched AS (
 )
 SELECT matched.*, m.entity, m.object FROM matched
 CROSS JOIN memories m ON m.row=matched.row
-WHERE m.learned_at<=?4 AND ${visibleSql("m")}`;
+WHERE m.learned_at<=?4 AND NOT ${retiredSql("m", "?4")} AND ${visibleSql("m")}`;
 
 const wordsSql = memoriesSql({
   ...chosenQuery,

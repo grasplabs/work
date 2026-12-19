@@ -372,6 +372,55 @@ describe("what a version changed", () => {
     await expect(read()).rejects.toThrow("Too many connected mentions");
   });
 
+  it("names the earlier manager on the canonical card when a later version updates an alias", async () => {
+    const group = unique("team");
+    const access = audience(group);
+    const person = (key: string, name: string): NewEntity => ({
+      key,
+      kind: "person",
+      names: [name],
+      identifiers: [{ type: "ref", value: `${group}:${key}` }],
+    });
+    const directory = await addVersion(unique("directory"), "Manager", access);
+    const bob = unique("Bob Jansen");
+    const known = await remember(
+      access,
+      [person("bob", bob)],
+      [drawn("bob", directory, "Manager", "Directory entry")]
+    );
+    const old = await addVersion(unique("roster"), "First", access);
+    await remember(
+      access,
+      [person("anna", "Anna Smit"), person("bob", "Bob J.")],
+      [
+        drawn("anna", old, "First", "First manager", {
+          attribute: "manager",
+          object: "bob",
+        }),
+      ]
+    );
+    const next = await addVersion(old.source, "First. Second.", access);
+    await remember(
+      access,
+      [person("anna", "Anna S."), person("carol", "Carol Bakker")],
+      [
+        drawn("anna", next, "Second", "Second manager", {
+          attribute: "manager",
+          object: "carol",
+        }),
+      ]
+    );
+    const pages = await pagesOf(next, readerOf("reader", group), 1);
+    const ended = pages?.find((page) => page.memories[0]?.part === "ended");
+    expect(ended?.memories[0]?.memory.object).toBe(known.entities.bob);
+    expect(ended?.entities).toContainEqual({
+      id: known.entities.bob,
+      kind: "person",
+      name: bob,
+      firstSeen: false,
+    });
+  });
+
   // Threat 3, 4, 5: the second version's change: what it added, the
   // earlier memory it replaced, the fact it made contested and with what,
   // and the entity it made seen.

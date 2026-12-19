@@ -189,6 +189,12 @@ const add = async (
 const finding = async (stub: Store, reader: Reader, question: string) =>
   await stub.find({ question, reader, budget: { tokens: 20_000 } });
 
+const account = (key: string): NewEntity => ({
+  key,
+  kind: "customer",
+  names: [],
+});
+
 const interleavedRelations = async (kind: "connected" | "independent") => {
   const { stub } = await countedStore();
   const group = "team:gaps";
@@ -219,7 +225,7 @@ const interleavedRelations = async (kind: "connected" | "independent") => {
   const request = { name, reader };
   const find = async () => await stub.findEntities(request);
   const before = await find();
-  // Populate 40,000 relations by id, each to an unrelated anchor in
+  // Complete the 40,000 relations by id, each to an unrelated anchor in
   // a gap between two mentions. No pair of mentions is ever found.
   await runInDurableObject(stub, (_instance, state) => {
     state.storage.sql.exec(
@@ -231,7 +237,7 @@ const interleavedRelations = async (kind: "connected" | "independent") => {
         FROM memories a JOIN entity_names n ON n.memory=a.row
         CROSS JOIN memories b JOIN entity_names t ON t.memory=b.row
         JOIN entities e ON e.row=t.entity
-        WHERE n.value LIKE ? AND t.value='Other'`,
+        WHERE n.value LIKE ? AND t.value='Other' AND t.entity<>a.object`,
       `${name}%`
     );
   });
@@ -346,6 +352,40 @@ describe("what reading memories costs", () => {
     expect(pack.memories.length).toBeGreaterThan(0);
     expect(pack.memories[0]?.statement).toContain("unrelated 8100");
   }, 120_000);
+
+  it("skips identity walks for retired word matches", async () => {
+    const { stub, measureSql } = await countedStore();
+    const group = "team:retired";
+    const reader = readerOf("writer", group);
+    const report = await add(
+      stub,
+      group,
+      [{ key: "p", kind: "person", names: ["Anna Smit"] }],
+      [fact("p", "Forecasting")]
+    );
+    await stub.retireMemory({
+      reader,
+      writer: "writer",
+      change: "retire",
+      memory: report.memories[0] ?? "",
+    });
+    const ask = async () =>
+      await measureSql(async () => {
+        const result = await finding(stub, reader, "Forecasting");
+        expect(result.memories.words).toStrictEqual([]);
+      });
+    const before = await ask();
+    const keys = Array.from({ length: 100 }, (_, i) => `alias${i}`);
+    await add(
+      stub,
+      group,
+      keys.map((key) => ({ key, kind: "person", names: ["Anna Smit"] })),
+      keys.map((key) => fact(key, "Directory"))
+    );
+    const after = await ask();
+    expect(after.rows).toBeLessThanOrEqual(before.rows + seekMargin);
+    expect(after.statements).toBeLessThanOrEqual(before.statements);
+  });
 
   it("fills a writer page past replaced and restated memories on aliases", async () => {
     const { stub } = await countedStore();
@@ -502,7 +542,7 @@ describe("what reading memories costs", () => {
     });
     // Three reads, each scanning the repeated names and sorting the
     // card's own reports, but resolving only a page of opposite ends.
-    // Measured with an alias: 247,593 rows and 64 statements in total.
+    // Measured with an alias: 247,515 rows and 60 statements in total.
     expect(cost.rows).toBeLessThan(3 * 8200 * 12);
     expect(cost.statements).toBeLessThan(3 * 24);
   }, 120_000);
@@ -672,6 +712,29 @@ describe("what reading memories costs", () => {
     const found = await finding(stub, reader, "Supervises");
     expect(found.memories.words.map(({ id }) => id)).toContain(
       alias.memories[0]
+    );
+  });
+
+  it("seeks each requested relation independently when its subjects have aliases", async () => {
+    const { stub, group, reader, pins } =
+      await interleavedRelations("independent");
+    for (let batch = 0; batch < 4; batch += 1) {
+      const keys = Array.from({ length: 50 }, (_, index) => `p${2 * index}`);
+      // oxlint-disable-next-line no-await-in-loop -- mirror the independent subjects in order
+      await add(
+        stub,
+        group,
+        keys.map((key) => ({
+          key,
+          kind: "person",
+          names: [`Jan Smit ${batch} ${key}`],
+        })),
+        keys.map((key) => fact(key, "Directory"))
+      );
+    }
+    const result = await finding(stub, reader, "Supervises");
+    expect(result.memories.words.map(({ id }) => id)).toStrictEqual(
+      pins.slice(-50).toSorted().toReversed().slice(0, recallLimit)
     );
   });
 
@@ -1539,5 +1602,181 @@ describe("what reading memories costs", () => {
     ).toStrictEqual(
       [10, 50, 99].map((contested) => ({ contested, withinOneMoreRead: true }))
     );
+  });
+
+  it.each([false, true])(
+    "reads the current role over repeated source versions (aliases %s)",
+    async (aliases) => {
+      const { stub, measureSql } = await countedStore();
+      const access = audience("finance");
+      const reader = readerOf("reader", "finance");
+      let entity: string | undefined;
+      let version = 0;
+      const measure = async (size: number) => {
+        let latest: string | undefined;
+        while (version < size) {
+          version += 1;
+          // oxlint-disable-next-line no-await-in-loop -- successive versions of the same source
+          const doc = await stub.addSource({
+            change: crypto.randomUUID(),
+            source: "roles",
+            text: `Team lead. Version ${version}.`,
+            access,
+          });
+          // oxlint-disable-next-line no-await-in-loop -- draw the report from this version
+          const added = await stub.addMemories({
+            change: crypto.randomUUID(),
+            access,
+            reader,
+            entities: [
+              {
+                key: "p",
+                kind: "person",
+                ...(!aliases && entity !== undefined
+                  ? { id: entity }
+                  : { names: ["Anna Smit"] }),
+              },
+            ],
+            memories: [
+              fact("p", "Team lead", {
+                attribute: "role",
+                value: "Lead",
+                basis: { kind: "source", ...doc, quote: "Team lead" },
+              }),
+            ],
+          });
+          entity ??= added.entities.p;
+          [latest] = added.memories;
+        }
+        const request = { reader, entity: entity ?? "", limit: 2 };
+        const page = await measureSql(async () => {
+          const result = await stub.readMemories(request);
+          expect(result.memories.map(({ id }) => id)).toStrictEqual([latest]);
+          expect(result.more).toBeFalsy();
+        });
+        const card = await measureSql(async () => {
+          const result = await stub.readCard(request);
+          expect(
+            result?.attributes.flatMap(({ memories }) =>
+              memories.map(({ id }) => id)
+            )
+          ).toStrictEqual([latest]);
+        });
+        return { page, card };
+      };
+      const few = await measure(250);
+      const many = await measure(1000);
+      // With four times the history, the number of statements stays
+      // nearly flat, even with a fresh physical anchor each version.
+      for (const way of ["page", "card"] as const) {
+        expect(many[way].rows).toBeLessThan(5 * few[way].rows);
+        expect(many[way].statements).toBeLessThan(2 * few[way].statements);
+      }
+    },
+    120_000
+  );
+
+  it("reads the changed ownership on an alias independently of the source's other targets", async () => {
+    const group = "team:accounts";
+    const access = audience(group);
+    const reader = readerOf("member", group);
+    const measure = async (batches: number) => {
+      const { stub, measureSql } = await countedStore();
+      const hub = { key: "p", kind: "person" as const, names: ["Anna Smit"] };
+      const { entities } = await add(
+        stub,
+        group,
+        [hub],
+        [fact("p", "Directory")]
+      );
+      const old = await stub.addSource({
+        change: crypto.randomUUID(),
+        source: "accounts",
+        text: "Clients",
+        access,
+      });
+      const owns = (doc: typeof old, object: string) =>
+        fact("p", `Handles ${object}`, {
+          attribute: "owns",
+          object,
+          basis: { kind: "source", ...doc, quote: "Clients" },
+        });
+      for (let part = 0; part < batches; part += 1) {
+        const keys = Array.from({ length: 90 }, (_, i) => `client${part}x${i}`);
+        // oxlint-disable-next-line no-await-in-loop -- batches of the same version
+        await stub.addMemories({
+          change: crypto.randomUUID(),
+          reader,
+          access,
+          entities: [
+            { key: "p", kind: "person", id: entities.p },
+            ...keys.map(account),
+          ],
+          memories: keys.map((key) => owns(old, key)),
+        });
+      }
+      const next = await stub.addSource({
+        change: crypto.randomUUID(),
+        source: "accounts",
+        text: "Clients updated",
+        access,
+      });
+      const latest = await add(
+        stub,
+        group,
+        [hub, account("new")],
+        [owns(next, "new")]
+      );
+      return await measureSql(async () => {
+        const result = await stub.readVersionChange({ ...next, reader });
+        expect(result?.memories.map(({ memory }) => memory.id)).toStrictEqual(
+          latest.memories
+        );
+      });
+    };
+    const few = await measure(1);
+    const many = await measure(10);
+    // This stays at 572 rows for 90 and 900 earlier targets.
+    expect(many.rows).toBeLessThanOrEqual(few.rows + seekMargin);
+    expect(many.statements).toBeLessThanOrEqual(few.statements);
+  });
+
+  it("reads first mentions across a version's aliases", async () => {
+    const access = audience("finance");
+    const reader = readerOf("reader", "finance");
+    const measure = async (size: number) => {
+      const { stub, measureSql } = await countedStore();
+      const doc = await stub.addSource({
+        change: crypto.randomUUID(),
+        source: "roles",
+        text: "Team list",
+        access,
+      });
+      const keys = Array.from({ length: size }, (_, i) => `entry${i}`);
+      await stub.addMemories({
+        change: crypto.randomUUID(),
+        access,
+        entities: keys.map((key) => ({
+          key,
+          kind: "person",
+          names: ["Anna Smit"],
+        })),
+        memories: keys.map((key) =>
+          fact(key, `Team entry ${key}`, {
+            basis: { kind: "source", ...doc, quote: "Team list" },
+          })
+        ),
+      });
+      return await measureSql(async () => {
+        const page = await stub.readVersionChange({ ...doc, reader, limit: 2 });
+        expect(page?.entities.map(({ firstSeen }) => firstSeen)).toStrictEqual([
+          true,
+        ]);
+      });
+    };
+    const few = await measure(20);
+    const many = await measure(100);
+
+    expect(many.rows).toBeLessThan(6 * few.rows);
   });
 });

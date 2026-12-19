@@ -775,9 +775,8 @@ WHERE m.learned_at <= ?4
   AND CASE WHEN ?5 IS NULL THEN m.retired_at IS NULL OR m.retired_at > ?4
     ELSE about.id = ?5
       AND (m.retired_at IS NULL OR m.retired_at>?4
-        OR (SELECT entity FROM main.memories WHERE row=m.row)<>m.entity
-        OR EXISTS (SELECT 1 FROM main.memories live
-          WHERE (live.entity=m.entity OR live.object=m.entity)
+        OR EXISTS (SELECT 1 FROM json_each(?6) member CROSS JOIN main.memories live
+          WHERE (live.entity=member.value OR live.object=member.value)
           AND live.learned_at<=?4 AND NOT ${retiredSql("live", "?4")} AND ${visibleSql("live")})) AND
          (m.source IS NULL OR NOT EXISTS (
           SELECT 1 FROM current_versions p JOIN source_versions v ON v.row=p.version_row
@@ -804,17 +803,13 @@ const readableBatch = (
   if (asked.length === 0) {
     return [];
   }
-  const identity = identityOfMemories(
-    sql,
-    reader,
-    at,
-    asked,
+  const preferred =
     about === undefined
       ? undefined
       : sql
           .exec<{ row: number }>("SELECT row FROM entities WHERE id=?", about)
-          .toArray()[0]?.row
-  );
+          .toArray()[0]?.row;
+  const identity = identityOfMemories(sql, reader, at, asked, preferred);
   const readable = new Map(
     identity
       .query<{
@@ -831,7 +826,10 @@ const readableBatch = (
         reader.person,
         JSON.stringify(reader.groups),
         at,
-        about ?? null
+        about ?? null,
+        JSON.stringify(
+          preferred === undefined ? [] : identity.membersOf([preferred])
+        )
       )
       .toArray()
       .map((row) => [row.id, row])
