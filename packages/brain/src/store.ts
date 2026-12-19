@@ -2119,7 +2119,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     await this.#confirm(tickAt);
     this.#erase(tickAt);
     await this.#sweep(tickAt);
-    this.#repack(tickAt, embedders.model);
+    await this.#repack(tickAt, embedders.model);
+    if (this.#erased || this.#work.restarting) {
+      return;
+    }
     this.#reindex(tickAt);
     await this.#catchUp(tickAt);
     this.#embedding(tickAt, embedders.model);
@@ -2463,28 +2466,45 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * until it is fixed; the queue still runs, searches stay exact (removed
    * codes are skipped, only kept longer), and staff see it.
    */
-  #repack(at: Date, model: Embedders["model"]): void {
+  async #repack(at: Date, model: Embedders["model"]): Promise<void> {
     try {
-      let remaining = repackPerTick;
-      while (remaining > 0) {
-        const result = this.#repackOne();
-        if (result !== "none") {
-          remaining -= 1;
-        }
-        if (result !== "more") {
+      const name = model === null ? null : vectorModelNameOf(model);
+      const perSlice = 4;
+      for (let left = repackPerTick; left > 0; left -= perSlice) {
+        if (
+          !this.#repackSlice(name, Math.min(left, perSlice)) ||
+          left <= perSlice
+        ) {
           break;
         }
+        // Never hold a selection across a turn: an erasure can remove a
+        // block or cancel a tail while a read gets its turn.
+        // oxlint-disable-next-line no-await-in-loop -- yield between committed groups
+        await scheduler.wait(0);
+        if (this.#erased || this.#work.restarting) {
+          return;
+        }
       }
-      compactTails(
-        this.ctx.storage,
-        model === null ? null : vectorModelNameOf(model),
-        remaining
-      );
       this.#stepsFailed.repack = null;
     } catch {
       // Nothing of the error is kept: the block stays marked.
       this.#stepsFailed.repack = { at, reason: "failed" };
     }
+  }
+
+  /** Whether another block or group waits after this slice. */
+  #repackSlice(model: string | null, limit: number): boolean {
+    let remaining = limit;
+    while (remaining > 0) {
+      const result = this.#repackOne();
+      if (result !== "none") {
+        remaining -= 1;
+      }
+      if (result !== "more") {
+        return compactTails(this.ctx.storage, model, remaining);
+      }
+    }
+    return true;
   }
 
   /**
