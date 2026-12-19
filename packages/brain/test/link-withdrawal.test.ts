@@ -756,6 +756,122 @@ describe("a link whose evidence is erased", () => {
     }
   );
 
+  it("keeps single-word mentions separate even in the same source", async () => {
+    const { reader, access } = people();
+    const doc = await addSource(
+      shared(),
+      "Jan leads sales. Jan runs finance.",
+      access
+    );
+    const first = await add(
+      access,
+      [person("Jan")],
+      [fromSource(doc, "Jan leads sales.")]
+    );
+    const second = await add(
+      access,
+      [person("Jan")],
+      [fromSource(doc, "Jan runs finance.")]
+    );
+    await expect(cardsOf("Jan", reader)).resolves.toStrictEqual([
+      { id: first.entities.p, holds: ["Jan leads sales."] },
+      { id: second.entities.p, holds: ["Jan runs finance."] },
+    ]);
+  });
+
+  it("keeps a new mention independent of evidence attached by explicit id", async () => {
+    const { jan, anna, email, reader, access } = people();
+    const first = await add(
+      access,
+      [person(jan, email)],
+      [byWriter("Original")]
+    );
+    await add(
+      access,
+      [person(anna, "anna@mutated.test", first.entities.p)],
+      [byWriter("By id")],
+      { reader }
+    );
+    await retire(first.memories[0] ?? "", reader);
+    await add(access, [person(jan, email)], [byWriter("New mention")]);
+    await expect(cardsOf(anna, reader)).resolves.toStrictEqual([
+      { id: first.entities.p, holds: ["By id", "Original"] },
+    ]);
+  });
+
+  it("erases only the name unambiguous in its source audience", async () => {
+    const company = unique("company");
+    const sales = unique("sales");
+    const access = audience(company);
+    const both = readerOf("member", company, sales);
+    const name = "Anna Smith";
+    const email = "anna1@company.test";
+    await add(access, [person(name, email)], [byWriter("Company directory")]);
+    const seller = await add(
+      audience(sales),
+      [person(name, "anna2@company.test")],
+      [byWriter("Sales directory")]
+    );
+    const first = await addSource(shared(), "Company mention", access);
+    const second = await addSource(shared(), "Sales mention", audience(sales));
+    const visible = await add(
+      access,
+      [person(name)],
+      [fromSource(first, "Company mention")]
+    );
+    const restricted = await add(
+      access,
+      [person(name)],
+      [fromSource(second, "Sales mention")]
+    );
+    const request = {
+      reader: both,
+      memories: [...visible.memories, ...restricted.memories],
+    };
+    await expect(readableIds(shared(), request)).resolves.toStrictEqual(
+      request.memories
+    );
+    await erasePerson(email);
+    await expect(readableIds(shared(), request)).resolves.toStrictEqual(
+      restricted.memories
+    );
+    await expect(cardsOf(name, both)).resolves.toStrictEqual([
+      { id: seller.entities.p, holds: ["Sales directory", "Sales mention"] },
+    ]);
+  });
+
+  it("revisits a third team's name when a bridge unites both holders", async () => {
+    const { anna, email, reader, access } = people();
+    const alias = `${unique("alias")}@example.test`;
+    const bridge = unique("bridge");
+    const sales = unique("sales");
+    await add(access, [person(anna, email)], [byWriter("First holder")]);
+    await add(access, [person(anna, alias)], [byWriter("Second holder")]);
+    await add(
+      audience(bridge),
+      [mailed("Directory record", email, alias)],
+      [byWriter("Same person")]
+    );
+    const loose = await add(
+      audience(sales),
+      [person(anna)],
+      [byWriter("Leads sales")]
+    );
+    await expect(
+      foundBy(anna, readerOf("member", ...reader.groups, sales))
+    ).resolves.toHaveLength(3);
+    await expect(
+      foundBy(anna, readerOf("member", ...reader.groups, bridge, sales))
+    ).resolves.toHaveLength(1);
+    await erasePerson(email);
+    await expect(
+      readableIds(shared(), {
+        reader: readerOf("member", sales),
+        memories: loose.memories,
+      })
+    ).resolves.toStrictEqual([]);
+  });
+
   it("closes a name joined across two groups despite a namesake in a third", async () => {
     const { jan, email, reader, access } = people();
     const sales = unique("sales");
@@ -1057,10 +1173,14 @@ describe("a link whose evidence is erased", () => {
   });
 
   it.each([false, true])(
-    "keeps a source relation distinct from a third namesake (identified end %s)",
+    "keeps a source relation and two more namesakes distinct (identified end %s)",
     async (identified) => {
       const { jan, email, reader, access } = people();
-      const doc = await addSource(shared(), "They met. Leads sales.", access);
+      const doc = await addSource(
+        shared(),
+        "They met. Leads sales. Leads finance.",
+        access
+      );
       await add(
         access,
         [
@@ -1070,11 +1190,12 @@ describe("a link whose evidence is erased", () => {
         [fromSource(doc, "They met.", { object: "other" })]
       );
       await add(access, [person(jan)], [fromSource(doc, "Leads sales.")]);
-      await expect(foundBy(jan, reader)).resolves.toHaveLength(3);
+      await add(access, [person(jan)], [fromSource(doc, "Leads finance.")]);
+      await expect(foundBy(jan, reader)).resolves.toHaveLength(4);
     }
   );
 
-  it("keeps a third namesake separate from both ends of a relation", async () => {
+  it("keeps two more namesakes separate from each other and both relation ends", async () => {
     const { jan, reader, access } = people();
     await add(
       access,
@@ -1082,7 +1203,8 @@ describe("a link whose evidence is erased", () => {
       [byWriter("Reports to", { object: "other" })]
     );
     await add(access, [person(jan)], [byWriter("Unattributed")]);
-    await expect(foundBy(jan, reader)).resolves.toHaveLength(3);
+    await add(access, [person(jan)], [byWriter("Another mention")]);
+    await expect(foundBy(jan, reader)).resolves.toHaveLength(4);
   });
 
   it("preserves conflicting indirect matches when another name has one match", async () => {

@@ -577,6 +577,7 @@ const resolveEvidence = (
         members.has(row) ? [JSON.stringify([type, folded])] : []
       ),
     mapping,
+    evidenceRows: all.length,
     query: projection(sql, mapping),
   };
 };
@@ -598,8 +599,8 @@ export const resolveIdentity = (
   );
 
 // Split the index walks, never the statement that judges rivals, ranks
-// and pages. Each batch follows complete clusters, so overlaps project
-// to the same card. A retired seed may follow more keys than a bystander.
+// and pages. Only the batch seeded with a retired anchor follows all
+// its keys. A bystander match in another batch cannot decide its card.
 export const memoryProjection = (
   sql: SqlStorage,
   reader: Reader,
@@ -609,12 +610,17 @@ export const memoryProjection = (
   relations: Relations
 ) => {
   const mapping = new Map<number, number>();
-  const whole = typeof relations === "object" ? relations.whole : undefined;
+  const seeded = new Set(seeds);
+  const whole =
+    typeof relations === "object" && relations.whole !== undefined
+      ? new Set(relations.whole)
+      : undefined;
   identityBatches(seeds, (batch) => {
+    const batchSet = batch === seeds ? seeded : new Set(batch);
     const expansion =
       whole === undefined
         ? relations
-        : { whole: batch.filter((row) => whole.includes(row)) };
+        : { whole: batch.filter((row) => whole.has(row)) };
     const identity = resolveIdentity(
       sql,
       reader,
@@ -624,7 +630,10 @@ export const memoryProjection = (
       expansion
     );
     for (const [row, card] of identity.mapping) {
-      if (row !== card || !mapping.has(row)) {
+      if (
+        batchSet.has(row) ||
+        (!seeded.has(row) && (row !== card || !mapping.has(row)))
+      ) {
         mapping.set(row, card);
       }
     }

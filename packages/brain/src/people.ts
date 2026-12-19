@@ -1,8 +1,8 @@
-import type { Identifier, Reader, Speaker } from "./contract.ts";
+import type { Access, Identifier, Reader, Speaker } from "./contract.ts";
 import { erasedConfirmer } from "./contract.ts";
 import { foldIdentifier } from "./entities.ts";
 import { hashOf } from "./files.ts";
-import { resolveIdentity } from "./identity.ts";
+import { checkIdentitySize, resolveIdentity } from "./identity.ts";
 import { accessOfKey } from "./reader-sets.ts";
 
 // A person's erasure in the shared store (contract.ts
@@ -269,37 +269,72 @@ export interface PersonFound {
 // A memory requires its own audience and, for a source, both the based
 // and current version's audiences. Add only a missing principal at each
 // step. Two different people's private views can never be combined.
-const includingAudience = (reader: Reader, key: string): Reader[] => {
-  const access = accessOfKey(key);
+// Enumerate one view at a time so the work limit applies before a
+// product of three large audiences could be allocated.
+const includingAudience = function* includingAudience(
+  reader: Reader,
+  access: Access | undefined
+): Generator<Reader> {
   if (!access || access.kind === "none") {
-    return [];
+    return;
   }
   if (access.kind === "owner") {
-    return reader.person === null || reader.person === access.person
-      ? [{ ...reader, person: access.person }]
-      : [];
+    if (reader.person === null || reader.person === access.person) {
+      yield { ...reader, person: access.person };
+    }
+    return;
   }
   const groups = access.kind === "audience" ? [access.group] : access.groups;
-  return groups.some((group) => reader.groups.includes(group))
-    ? [reader]
-    : groups.map((group) => ({
-        ...reader,
-        groups: [...reader.groups, group].toSorted(),
-      }));
+  if (groups.some((group) => reader.groups.includes(group))) {
+    yield reader;
+    return;
+  }
+  for (const group of groups) {
+    yield { ...reader, groups: [...reader.groups, group].toSorted() };
+  }
 };
+
+interface ErasureView {
+  reader: Reader;
+  followed: Set<string>;
+  parent: Set<number>;
+}
 
 // A name can be unique for A+B even when a namesake in C would veto it
 // for A+B+C. Start with each audience of the exact anchors. Follow each
 // newly visible key to its other audiences, keeping the principals that
 // established the link. An alias can thus lead into a third group.
 const erasureMembers = (sql: SqlStorage, cards: number[]) => {
-  const views = new Map<string, { reader: Reader; followed: Set<string> }>();
+  const views = new Map<string, ErasureView>();
+  // Bound both the candidates considered (including duplicate views)
+  // and the cumulative anchors or evidence processed across all views.
+  let expansions = 0;
+  let resolved = 0;
   const extend = (
     reader: Reader,
     followed: Set<string>,
+    parent: Set<number>,
     mentions: string,
     values: readonly (string | number)[]
   ) => {
+    const visit = (
+      view: Reader,
+      required: (Access | undefined)[],
+      index: number
+    ) => {
+      expansions += 1;
+      checkIdentitySize(expansions);
+      if (index < required.length) {
+        for (const next of includingAudience(view, required[index])) {
+          visit(next, required, index + 1);
+        }
+        return;
+      }
+      const token = JSON.stringify([view.person, view.groups]);
+      if (!views.has(token)) {
+        views.set(token, { reader: view, followed, parent });
+      }
+    };
     for (const { audience, based, current } of sql.exec<{
       audience: string;
       based: string | null;
@@ -315,22 +350,15 @@ const erasureMembers = (sql: SqlStorage, cards: number[]) => {
        LEFT JOIN reader_sets c ON c.id=now.reader_set`,
       JSON.stringify(values)
     )) {
-      let readers = [reader];
-      for (const key of new Set([audience, based, current])) {
-        if (key !== null) {
-          readers = readers.flatMap((view) => includingAudience(view, key));
-        }
-      }
-      for (const view of readers) {
-        const token = JSON.stringify([view.person, view.groups]);
-        if (!views.has(token)) {
-          views.set(token, { reader: view, followed });
-        }
-      }
+      const required = [...new Set([audience, based, current])].flatMap((key) =>
+        key === null ? [] : [accessOfKey(key)]
+      );
+      visit(reader, required, 0);
     }
   };
   extend(
     { person: null, groups: [] },
+    new Set(),
     new Set(),
     "SELECT n.memory FROM json_each(?1) a CROSS JOIN entity_names n ON n.entity=a.value",
     cards
@@ -338,24 +366,30 @@ const erasureMembers = (sql: SqlStorage, cards: number[]) => {
   const closed = new Set<number>();
   // Map iteration includes the new views added by extend. A limit failure
   // aborts the transaction, never recording a partial erasure as complete.
-  for (const { reader, followed } of views.values()) {
+  for (const { reader, followed, parent } of views.values()) {
     const identity = resolveIdentity(
       sql,
       reader,
       Number.MAX_SAFE_INTEGER,
       cards
     );
+    resolved += Math.max(identity.mapping.length, identity.evidenceRows);
+    checkIdentitySize(resolved);
     const members = new Set(identity.membersOf(cards));
     for (const row of members) {
       closed.add(row);
     }
+    // Joining two holders can make a previously ambiguous name unique.
+    // Revisit its audiences even if the smaller view followed it already.
+    const grew = [...members].some((row) => !parent.has(row));
     const keys = new Set(
-      identity.liveKeysOf(members).filter((key) => !followed.has(key))
+      identity.liveKeysOf(members).filter((key) => grew || !followed.has(key))
     );
     if (keys.size) {
       extend(
         reader,
-        new Set([...followed, ...keys]),
+        grew ? keys : new Set([...followed, ...keys]),
+        members,
         `SELECT n.memory FROM json_each(?1) k CROSS JOIN entity_names n
          ON n.type=k.value ->> 0 AND n.folded=k.value ->> 1
          CROSS JOIN entities e ON e.row=n.entity AND e.kind='person' AND e.apart=0`,

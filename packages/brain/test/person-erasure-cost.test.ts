@@ -10,6 +10,7 @@ import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { audience, fact, readerOf } from "./entity-helpers.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 const group = "team:cost";
@@ -120,7 +121,108 @@ const rowsOfErasure = async (others: number): Promise<number> => {
   });
 };
 
+const eraseAnna = async (stub: Store) => {
+  await stub.erasePersonShared({
+    person: "anna",
+    identifiers: [{ type: "email", value: "anna@cost.test" }],
+    reason: "person_erased",
+  });
+};
+
+const manyReaders = (prefix: string) => ({
+  kind: "readers" as const,
+  groups: Array.from({ length: 21 }, (_, index) => `${prefix}:${index}`),
+});
+
 describe("a person's erasure in the shared store", () => {
+  it("reads and erases 4,500 App facts about a member on one anchor", async () => {
+    const { stub } = await countedStore();
+    const identifier = { type: "email" as const, value: "anna@cost.test" };
+    const reader = readerOf("member", group);
+    const sample: string[] = [];
+    for (let part = 0; part < 50; part += 1) {
+      const keys = Array.from({ length: 90 }, (_, i) => `person${i}`);
+      // oxlint-disable-next-line no-await-in-loop -- successive App writes about one member
+      const added = await stub.addMemories({
+        change: `app-${part}`,
+        access: audience(group),
+        entities: keys.map((key) => ({
+          key,
+          kind: "person",
+          names: ["Anna Smit", part % 2 ? "Anna" : "Annie"],
+          identifiers: [identifier],
+        })),
+        memories: keys.map((key) =>
+          fact(key, `Report ${part} ${key}`, {}, "app:reports")
+        ),
+      });
+      sample.push(...added.memories.slice(0, 2));
+    }
+    const anchors = await runInDurableObject(
+      stub,
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ total: number }>("SELECT count(*) AS total FROM entities")
+          .one().total
+    );
+    const { entities } = await stub.findEntities({ reader, identifier });
+    expect({ anchors, cards: entities.length }).toStrictEqual({
+      anchors: 1,
+      cards: 1,
+    });
+    const entity = entities[0]?.id ?? "";
+    await expect(stub.readCard({ reader, entity })).resolves.not.toBeNull();
+    const request = { reader, memories: sample };
+    await expect(stub.readableMemories(request)).resolves.toHaveLength(
+      sample.length
+    );
+    await eraseAnna(stub);
+    await expect(stub.readableMemories(request)).resolves.toStrictEqual([]);
+    await expect(stub.readCard({ reader, entity })).resolves.toBeNull();
+  }, 120_000);
+
+  it("rolls back when the memory and both source audiences require too many views", async () => {
+    const { stub } = await countedStore();
+    const identifier = { type: "email" as const, value: "anna@cost.test" };
+    const text = "Anna leads finance";
+    const version = await stub.addSource({
+      source: "directory",
+      change: "first",
+      access: manyReaders("based"),
+      text,
+    });
+    const { memories } = await stub.addMemories({
+      change: "mention",
+      access: manyReaders("company"),
+      entities: [
+        {
+          key: "anna",
+          kind: "person",
+          names: ["Anna Smit"],
+          identifiers: [identifier],
+        },
+      ],
+      memories: [
+        fact("anna", text, {
+          basis: { kind: "source", ...version, quote: text },
+        }),
+      ],
+    });
+    await stub.addSource({
+      source: version.source,
+      change: "second",
+      access: manyReaders("current"),
+      text,
+    });
+    await expect(eraseAnna(stub)).rejects.toThrow(
+      "Too many connected mentions"
+    );
+    const reader = readerOf("member", "company:0", "based:0", "current:0");
+    await expect(
+      stub.readableMemories({ reader, memories })
+    ).resolves.toHaveLength(1);
+  });
+
   it("rejects an oversized erasure without recording a partial result", async () => {
     const { stub } = await countedStore();
     const identifier = { type: "email" as const, value: "anna@cost.test" };
@@ -161,16 +263,13 @@ describe("a person's erasure in the shared store", () => {
         basis: { kind: "writer", writer: "directory" },
       })),
     });
-    const erase = async () => {
-      await stub.erasePersonShared({
-        person: "anna",
-        identifiers: [identifier],
-        reason: "person_erased",
-      });
-    };
-    await expect(erase()).rejects.toThrow("Too many connected mentions");
+    await expect(eraseAnna(stub)).rejects.toThrow(
+      "Too many connected mentions"
+    );
     // A retry must walk the same view again, never find a completed ledger entry.
-    await expect(erase()).rejects.toThrow("Too many connected mentions");
+    await expect(eraseAnna(stub)).rejects.toThrow(
+      "Too many connected mentions"
+    );
     const reader = { person: "reader", groups: [group, "team:0"] };
     const memories = await stub.readableMemories({
       reader,
