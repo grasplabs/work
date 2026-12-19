@@ -14,6 +14,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Store } from "./entity-helpers.ts";
 import { shared, unique } from "./entity-helpers.ts";
+import { countRowsRead } from "./rows-read.ts";
 
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);
@@ -190,6 +191,53 @@ describe("a person's profile", () => {
       again: said.toReversed(),
       cut: said.toReversed().slice(0, 2),
     });
+  });
+
+  it("reads just the newest statements within budget, breaking learned-time ties by descending id", async () => {
+    const person = unique("profile");
+    let latest: string[] = [];
+    for (let batch = 0; batch < 50; batch += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- distinct learned times, ten ties per add
+      const added = await remember(
+        person,
+        ...Array.from({ length: 10 }, (_, index) =>
+          aboutThem(person, `Works on project ${batch}-${index}`)
+        )
+      );
+      latest = added.memories;
+    }
+    const store = own(person);
+    const measure = await countRowsRead(store);
+    const rows = await measure(async () => {
+      const { memories } = await store.readProfile({
+        reader: readerOf(person),
+        budget: { tokens: 3 * tokensOf("Works on project 49-0") },
+      });
+      expect(memories.map((m) => m.id)).toStrictEqual(
+        latest.toSorted().toReversed().slice(0, 3)
+      );
+    });
+    expect(rows).toBeLessThan(400);
+  });
+
+  it("skips expired and future facts but stops at a current statement that cannot fit", async () => {
+    const person = unique("profile");
+    const short = "Works in sales";
+    const budget = { tokens: tokensOf(short) };
+    await remember(person, aboutThem(person, short));
+    await remember(
+      person,
+      aboutThem(person, "Former director", {
+        validUntil: new Date("2020-01-01"),
+      }),
+      aboutThem(person, "Moving abroad", { validFrom: new Date("2200-01-01") })
+    );
+    await expect(statementsOf(person, budget)).resolves.toStrictEqual([short]);
+    await remember(
+      person,
+      aboutThem(person, "Leads the sales department in Rotterdam")
+    );
+    await expect(statementsOf(person, budget)).resolves.toStrictEqual([]);
   });
 
   // AC 4: a change or a retirement shows in the next profile, with no extra step.

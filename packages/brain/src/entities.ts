@@ -266,19 +266,36 @@ const candidatesSql = (
   forgotten: boolean,
   named: boolean
 ) => {
-  let from = "entities";
-  if (search) {
-    from = `(${searchedSql(search, forgotten)}) hits CROSS JOIN entities ON entities.row=hits.entity`;
-  } else if (named) {
-    from = `(SELECT DISTINCT entity FROM entity_names
-     WHERE type=?4 ->> '$[0][0]' AND folded=?4 ->> '$[0][1]') names
-     CROSS JOIN entities ON entities.row=names.entity`;
+  if (!search && !named) {
+    // Drive the browse from readable sets. A private directory should
+    // cost no per-entity probes. Both ends count as mentions, and we
+    // must finish every tie before stopping at a page boundary.
+    return `WITH ${readableSql}, mentions AS MATERIALIZED (
+      SELECT m.entity, m.object, m.learned_at FROM memories m
+      WHERE m.learned_at<=?9 AND ${keptSql(forgotten)} AND ${visibleSql("m")}
+    ), anchors AS (
+      SELECT entity AS row, learned_at FROM mentions
+      UNION ALL SELECT object, learned_at FROM mentions WHERE object IS NOT NULL
+    )
+    SELECT row, min(learned_at) AS earliest FROM anchors
+    GROUP BY row
+    HAVING ?1 IS NULL OR EXISTS (
+      SELECT 1 FROM entities WHERE entities.row=anchors.row AND entities.kind=?1
+    )
+    ORDER BY earliest`;
   }
+  // Each hit already has a visible mention. Only the projected card's
+  // first mention matters, so avoid a second walk over its anchor here.
+  const hits = search
+    ? searchedSql(search, forgotten)
+    : `
+    SELECT DISTINCT n.entity FROM entity_names n
+    CROSS JOIN memories m ON m.row=n.memory
+    WHERE n.type=?4 ->> '$[0][0]' AND n.folded=?4 ->> '$[0][1]'
+      AND m.learned_at<=?9 AND ${keptSql(forgotten)} AND ${visibleSql("m")}`;
   return `WITH ${readableSql}
- SELECT entities.row,${firstMentionSql("entities.row", forgotten)} AS earliest
- FROM ${from}
- WHERE (?1 IS NULL OR entities.kind=?1)
- ORDER BY earliest`;
+ SELECT entities.row, NULL AS earliest FROM (${hits}) hits CROSS JOIN entities ON entities.row=hits.entity
+ WHERE (?1 IS NULL OR entities.kind=?1)`;
 };
 
 // Recheck every requested key on the projected card, then apply the
@@ -663,10 +680,7 @@ const matchingCards = (
       .slice(0, limit + 1);
   };
   for (const { row, earliest } of candidates) {
-    if (earliest === null) {
-      continue;
-    }
-    if (browsing) {
+    if (earliest !== null) {
       if (earliest < (after?.learnedAt.getTime() ?? 0)) {
         continue;
       }

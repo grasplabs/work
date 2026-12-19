@@ -28,7 +28,6 @@ import type { ProjectionScope } from "./identity.ts";
 import {
   identityOfMemories,
   identityBatches,
-  maxIdentityRows,
   memoryProjection,
   resolveIdentity,
 } from "./identity.ts";
@@ -675,7 +674,7 @@ const bindingsBeforeValid = 14;
  * As `memoryRows`, with the moment the dates a fact is true are judged at
  * (`?20`), when not `at`.
  */
-const memoryRowsAt = (
+export const memoryRowsAt = (
   sql: SqlStorage,
   statement: MemoryStatement,
   valid: number | null,
@@ -1120,6 +1119,16 @@ export const readMemoriesHeld = (
   };
 };
 
+// Two different anchors can be the same card. Only rule out attributes
+// that have a single possible value across the entire readable audience.
+// Projecting relation targets can merge equalities, never split them.
+// Expired and retired rows still participate in the final lineage checks.
+const possibleDisputes = `WITH ${readableSql}
+ SELECT m.attribute FROM memories m
+ WHERE m.one_value=1 AND m.attribute IS NOT NULL AND ${eligibleReport}
+   AND (m.valid_until IS NULL OR m.valid_until>?4)
+ GROUP BY m.attribute HAVING min(m.value_key) IS NOT max(m.value_key)`;
+
 /**
  * `?1` the entity's row or null, `?6` the most facts, `?7` 1 to go on
  * after the fact whose place is `?8` (when its first memory the reader
@@ -1129,22 +1138,17 @@ export const readMemoriesHeld = (
  * so where a fact stands, and whether it is listed, depends on nothing
  * hidden; each fact's first `?11` sides in `readMemories`' order.
  */
-// Its cost: without an entity, every current one-value memory the reader
-// may read is judged (with its ending and its rivals) before the facts
-// are ranked and cut, so it grows with the store, not with the page. No
-// cheap bound keeps the answer exact: a fact's first readable memory may
-// be any of them. Measure before a client's scale; an entity narrows it
-// to that entity's memories.
-const contestedSql = memoriesSql({
-  relations: "one",
-  seeds: "SELECT ?1,NULL",
-  preferred: true,
-  base: `SELECT row FROM memories
-    WHERE one_value = 1 AND attribute IS NOT NULL
-      AND (?1 IS NULL OR entity = ?1)`,
-  filter: `judged.is_current = 1 AND contested = 1`,
-  order: "m.row",
-  outer: `,
+const contestedSql = (scoped: boolean) =>
+  memoriesSql({
+    relations: "one",
+    ...(scoped && { anchors: subjectAnchorSql, preferred: true }),
+    base: `SELECT m.row FROM memories m
+    WHERE m.one_value = 1 AND m.attribute IS NOT NULL
+      AND ${scoped ? "m.entity = ?1" : "m.attribute IN (SELECT value FROM json_each(?12))"}
+      AND ${eligibleReport} AND (m.valid_until IS NULL OR m.valid_until>?4)`,
+    filter: `judged.is_current = 1 AND contested = 1`,
+    order: "m.row",
+    outer: `,
 facts AS (
   SELECT entity_row, about, attribute, min(learned_at) AS first FROM rows
   GROUP BY entity_row, attribute
@@ -1168,7 +1172,7 @@ SELECT * FROM (
 )
 WHERE side <= ?11
 ORDER BY fact_first, about, attribute, side`,
-});
+  });
 
 /**
  * A page of the contested facts the reader may read (contract.ts
@@ -1201,10 +1205,26 @@ export const listContested = (
     }
     entityRow = found.row;
   }
+  const attributes =
+    entityRow === null
+      ? sql
+          .exec<{ attribute: string }>(
+            possibleDisputes,
+            null,
+            reader.person,
+            JSON.stringify(reader.groups),
+            at
+          )
+          .toArray()
+          .map(({ attribute }) => attribute)
+      : undefined;
+  if (attributes?.length === 0) {
+    return { facts: [], at: new Date(cursorAt), more: false };
+  }
   const facts = new Map<string, ContestedFact & { first: number }>();
   for (const row of memoryRows(
     sql,
-    contestedSql,
+    contestedSql(entityRow !== null),
     entityRow,
     reader,
     at,
@@ -1214,7 +1234,8 @@ export const listContested = (
     after?.learnedAt.getTime() ?? 0,
     after?.entity ?? "",
     after?.attribute ?? "",
-    factSidesShown + 1
+    factSidesShown + 1,
+    JSON.stringify(attributes ?? [])
   )) {
     const key = JSON.stringify([row.entity_row, row.attribute]);
     const fact = facts.get(key) ?? {
@@ -1573,21 +1594,25 @@ matched AS (
   SELECT row, count(DISTINCT term) AS words, sum(exact) AS exact
   FROM found GROUP BY row
 )
-SELECT matched.*, m.entity, m.object FROM matched
-CROSS JOIN memories m ON m.row=matched.row
-WHERE m.learned_at<=?4 AND NOT ${retiredSql("m", "?4")} AND ${visibleSql("m")}`;
+SELECT matched.*, m.id, m.learned_at, m.one_value,
+  EXISTS (SELECT 1 FROM memory_confirmations c WHERE c.memory=m.row AND c.at<=?4) AS possible
+FROM matched CROSS JOIN memories m ON m.row=matched.row
+WHERE m.learned_at<=?4 AND NOT ${retiredSql("m", "?4")} AND ${visibleSql("m")}
+ORDER BY words DESC, exact DESC, possible DESC, m.learned_at DESC, m.id DESC`;
 
 const wordsSql = memoriesSql({
   ...chosenQuery,
-  outer: candidatesOuter(),
-}).statement;
+  relations: "changed",
+});
 
 interface WordMatch extends Record<string, SqlStorageValue> {
   row: number;
   words: number;
   exact: number;
-  entity: number;
-  object: number | null;
+  possible: number;
+  one_value: number;
+  learned_at: number;
+  id: string;
 }
 
 /**
@@ -1609,10 +1634,10 @@ export interface MemoryFound extends Memory {
  * recall's words way: each memory is scored on its own words alone, never
  * on how often a word is in what the reader may not read.
  *
- * Stream the scores once. Each batch resolves both ends and looks up
- * all replacements and rivals, including those outside the batch. The
- * order is total, so only the best recallLimit so far can make the cut.
- * The chosen rows are read whole in the same synchronous snapshot.
+ * Stream in optimistic order. Any confirmation might count for this
+ * reader. Judgement can only lower that rank or discard the row. Once
+ * the next upper bound loses to the last winner, no later match can win.
+ * Keep the fully judged winners in this same synchronous snapshot.
  */
 export const memoriesByWords = (
   sql: SqlStorage,
@@ -1623,72 +1648,83 @@ export const memoriesByWords = (
   if (telling.length === 0) {
     return [];
   }
-  let candidates: (WordsOrder & { row: number })[] = [];
+  const winners: (WordsOrder & { memory: MemoryFound })[] = [];
   const matches = new Map<number, WordMatch>();
-  const groups = JSON.stringify(reader.groups);
+  // An alias walk can prove later hits to be restatements too. Keep
+  // that bounded cache only for many-value batches. For one-value
+  // claims even superseded rivals can still underpin a confirmation.
+  const superseded = new Set<number>();
   const rank = () => {
-    const anchors = new Set<number>();
-    for (const { entity, object } of matches.values()) {
-      anchors.add(entity);
-      if (object !== null) {
-        anchors.add(object);
-      }
-    }
-    const project = memoryProjection(
+    for (const row of memoryRows(
       sql,
+      {
+        ...wordsSql,
+        scope: {
+          wholePairs: false,
+          eligible: eligibleReport,
+          ...([...matches.values()].every((match) => !match.one_value) && {
+            superseded,
+          }),
+        },
+      },
+      JSON.stringify([...matches.keys()]),
       reader,
       at,
-      [...anchors],
-      undefined,
-      false,
-      { wholePairs: false, eligible: eligibleReport }
-    );
-    for (const candidate of project<CandidateRow>(
-      wordsSql,
-      JSON.stringify([...matches.keys()]),
-      reader.person,
-      groups,
-      at,
-      -1,
-      ...Array.from<null>({ length: bindingsBeforeValid + 1 }).fill(null)
+      -1
     )) {
-      const match = matches.get(candidate.row);
+      const match = matches.get(row.row);
       if (match) {
-        candidates.push({
-          ...orderOf(candidate, search),
-          row: candidate.row,
-          words: match.words,
-          exact: match.exact,
+        const { words, exact } = match;
+        const memory = rankedMemoryOf(row, search);
+        winners.push({
+          words,
+          exact,
+          id: row.id,
+          learnedAt: row.learned_at,
+          confirmed: row.confirmation !== null,
+          confirmedByReader: memory.confirmedByReader,
+          memory: { ...memory, words, exact },
         });
       }
     }
-    candidates = candidates.toSorted(byWordsFound).slice(0, recallLimit);
+    winners.sort(byWordsFound);
+    winners.splice(recallLimit);
     matches.clear();
   };
   for (const match of sql.exec<WordMatch>(
     wordMatches,
     JSON.stringify(telling),
     reader.person,
-    groups,
+    JSON.stringify(reader.groups),
     at
   )) {
+    const last = winners[recallLimit - 1];
+    if (
+      last &&
+      byWordsFound(
+        {
+          words: match.words,
+          exact: match.exact,
+          id: match.id,
+          learnedAt: match.learned_at,
+          confirmed: match.possible === 1,
+          confirmedByReader: match.possible === 1,
+        },
+        last
+      ) >= 0
+    ) {
+      break;
+    }
+    if (!match.one_value && superseded.has(match.row)) {
+      continue;
+    }
     matches.set(match.row, match);
-    if (matches.size === maxIdentityRows) {
+    if (matches.size === recallLimit) {
       rank();
     }
   }
   if (matches.size) {
     rank();
   }
-  const counts = new Map(candidates.map((found) => [found.row, found]));
-  return chosenMemories(
-    sql,
-    candidates.map(({ row }) => row),
-    reader,
-    at
-  ).map((row) => ({
-    ...rankedMemoryOf(row, search),
-    words: counts.get(row.row)?.words ?? 0,
-    exact: counts.get(row.row)?.exact ?? 0,
-  }));
+  return winners.map(({ memory }) => memory);
 };

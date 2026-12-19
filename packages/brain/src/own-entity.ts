@@ -1,12 +1,12 @@
-import { memoriesReadMax, tokensOf } from "./contract.ts";
-import type {
-  EntityId,
-  MemoriesCursor,
-  Memory,
-  Profile,
-  Reader,
-} from "./contract.ts";
-import { readMemories } from "./memories.ts";
+import { tokensOf } from "./contract.ts";
+import type { EntityId, Memory, Profile, Reader } from "./contract.ts";
+import {
+  memoryOf,
+  memoryRowsAt,
+  memoriesSql,
+  retiredSql,
+  subjectAnchorSql,
+} from "./memories.ts";
 
 // The store's own entity (contract.ts "The store's own entity"): the
 // entity a person's own store's person is, one row at most, made fresh by
@@ -51,79 +51,97 @@ export const ownEntityRow = (sql: SqlStorage): number => {
   return row;
 };
 
-/**
- * Newest first: by when it was learned, then by id, so the order is the
- * same at every read while the memories are.
- */
-const newestFirst = (a: Memory, b: Memory): number =>
-  b.learnedAt.getTime() - a.learnedAt.getTime() || b.id.localeCompare(a.id);
+// The writer index orders by learned time within a writer subject. Seek
+// the subject on the own entity first, then sort only ties by id. Check
+// the actual writer and speaker independently of that index key.
+const profileCandidates = `
+SELECT m.row, m.statement FROM memories m INDEXED BY memories_writer_idx
+WHERE m.writer_subject = (
+  SELECT writer_subject FROM memories INDEXED BY memories_entity_object_idx
+  WHERE entity = ?1 AND object IS NULL AND writer = ?2 ORDER BY row DESC LIMIT 1
+)
+AND m.entity = ?1 AND m.object IS NULL AND m.source IS NULL
+AND m.writer = ?2 AND m.speaker ->> 'kind' = 'internal' AND m.speaker ->> 'person' = ?2
+AND m.type IN ('fact','preference') AND m.attribute IS NOT 'instruction'
+AND m.learned_at <= ?3 AND NOT ${retiredSql("m", "?3")}
+AND (m.valid_from IS NULL OR m.valid_from <= ?4)
+AND (m.valid_until IS NULL OR m.valid_until > ?4)
+ORDER BY m.learned_at DESC, m.id DESC`;
 
-/**
- * The profile of `reader` (contract.ts `readProfile`): the current memories
- * about their own entity in their own word, read at one moment, newest
- * first (`newestFirst`), each whole, as many as fit `tokens` in that
- * order (statement only), stopping at the first that doesn't fit.
- * Nothing while the store has no own entity. One synchronous read: a
- * snapshot.
- */
+// No evidence can link the own entity to another anchor. Judge only
+// the requested rows, keeping all rivals and replacements in scope.
+const profileSql = memoriesSql({
+  currentOnly: true,
+  anchors: subjectAnchorSql,
+  base: "SELECT value AS row FROM json_each(?6)",
+  filter: "judged.is_current = 1",
+  order: "m.learned_at DESC, m.id DESC",
+});
+
+/** Whole current statements in the reader's own word, stopping at the first that won't fit. */
 export const readProfile = (
   sql: SqlStorage,
   {
     reader,
     tokens,
-    ...moments
+    at,
+    learned,
   }: {
     reader: Reader & { person: string };
     tokens: number;
     at: number;
-    cursorAt: number;
     learned: number;
   }
 ): Profile => {
-  const entity = ownEntityId(sql);
-  const theirs: Memory[] = [];
-  if (entity === null) {
-    return { memories: theirs };
-  }
-  let after: MemoriesCursor | undefined;
-  for (;;) {
-    const page = readMemories(sql, {
-      entity,
-      reader,
-      ...moments,
-      history: false,
-      ...(after === undefined ? {} : { after }),
-      limit: memoriesReadMax,
-    });
-    // readMemories includes relations in both directions. Neither those
-    // nor source attributions are self-authored facts about them alone.
-    theirs.push(
-      ...page.memories.filter(
-        ({ about, object, source, speaker, writer, type, attribute }) =>
-          about === entity &&
-          object === null &&
-          source === null &&
-          (type === "fact" || type === "preference") &&
-          attribute !== "instruction" &&
-          writer === reader.person &&
-          speaker.kind === "internal" &&
-          speaker.person === reader.person
-      )
-    );
-    if (!page.more || page.next === undefined) {
-      break;
-    }
-    after = page.next;
-  }
+  const [own] = sql
+    .exec<{ entity: number }>("SELECT entity FROM own_entity WHERE id=1")
+    .toArray();
   const memories: Memory[] = [];
+  if (!own) {
+    return { memories };
+  }
   let left = tokens;
-  for (const memory of theirs.toSorted(newestFirst)) {
-    const cost = tokensOf(memory.statement);
-    if (cost > left) {
-      break;
+  // Check a batch as soon as its statements could fill the budget.
+  // Superseded or hidden rows may leave room for the next batch.
+  let pending = 0;
+  const batch: number[] = [];
+  const collect = () => {
+    for (const row of memoryRowsAt(
+      sql,
+      profileSql,
+      at,
+      own.entity,
+      reader,
+      learned,
+      -1,
+      JSON.stringify(batch)
+    )) {
+      const cost = tokensOf(row.statement);
+      if (cost > left) {
+        return false;
+      }
+      memories.push(memoryOf(row));
+      left -= cost;
     }
-    left -= cost;
-    memories.push(memory);
+    batch.length = 0;
+    pending = 0;
+    return left > 0;
+  };
+  for (const { row, statement } of sql.exec<{ row: number; statement: string }>(
+    profileCandidates,
+    own.entity,
+    reader.person,
+    learned,
+    at
+  )) {
+    batch.push(row);
+    pending += tokensOf(statement);
+    if ((pending >= left || batch.length === 32) && !collect()) {
+      return { memories };
+    }
+  }
+  if (batch.length) {
+    collect();
   }
   return { memories };
 };
