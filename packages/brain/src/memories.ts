@@ -24,6 +24,7 @@ import type {
   RetiredMemory,
   SourceVersionRef,
 } from "./contract.ts";
+import type { ProjectionScope } from "./identity.ts";
 import {
   identityOfMemories,
   identityBatches,
@@ -120,6 +121,9 @@ const outSql = (alias: string, at: string, only = ""): string => `
     ON pointer.source = ${alias}.source AND pointer.judged_row = pointer.version_row
   CROSS JOIN source_versions AS current ON current.row = pointer.version_row
   WHERE out.memory = ${alias}.row AND current.added_at <= ${at} ${only}`;
+
+export const eligibleReport = `m.learned_at<=?4 AND ${startSql("m")}<=?4 AND NOT ${retiredSql("m", "?4")}
+ AND NOT EXISTS (${outSql("m", "?4")}) AND ${visibleSql("m")}`;
 
 /**
  * The newer memories of `alias`'s lineage that end it, by the order of
@@ -324,6 +328,7 @@ export interface MemoryRow extends Record<string, SqlStorageValue> {
 
 /** What a statement over memories is made of (`memoriesSql`). */
 export interface MemoriesQuery {
+  scope?: ProjectionScope;
   /** Common tables the others use, after `readable`. */
   prelude?: string;
   /** The memories asked about, as rows (`row`). */
@@ -372,6 +377,7 @@ export const memoriesSql = ({
   preferred,
   relations = false,
   anchors: supplied,
+  scope,
 }: MemoriesQuery) => {
   const tables = `
 WITH ${readableSql},${prelude === undefined ? "" : `\n${prelude},`}
@@ -426,6 +432,7 @@ WHERE judged.row IN (SELECT row FROM base) AND ${filter}`;
   return {
     statement,
     anchors: supplied ?? anchors,
+    scope,
     preferred,
     relations,
   };
@@ -494,7 +501,8 @@ export const executeMemories = <T extends Record<string, SqlStorageValue>>(
     at,
     [...rows],
     query.preferred === true && typeof first === "number" ? first : undefined,
-    relationsOf(query, bindings[5])
+    relationsOf(query, bindings[5]),
+    query.scope
   )<T>(query.statement, ...bindings);
 };
 
@@ -1409,15 +1417,29 @@ export const chosenMemories = (
   sql: SqlStorage,
   chosen: readonly number[],
   reader: Reader,
-  at: number
+  at: number,
+  superseded?: Set<number>
 ): MemoryRow[] => {
   if (chosen.length === 0) {
     return [];
   }
   const read = new Map(
-    memoryRows(sql, chosenSql, JSON.stringify(chosen), reader, at, -1).map(
-      (row) => [row.row, row]
-    )
+    memoryRows(
+      sql,
+      {
+        ...chosenSql,
+        scope: {
+          base: "SELECT value AS row FROM json_each(?1)",
+          wholePairs: false,
+          eligible: eligibleReport,
+          ...(superseded && { superseded }),
+        },
+      },
+      JSON.stringify(chosen),
+      reader,
+      at,
+      -1
+    ).map((row) => [row.row, row])
   );
   return chosen.flatMap((row) => read.get(row) ?? []);
 };
@@ -1427,8 +1449,7 @@ export const chosenMemories = (
  * memories the reader may read that hold any, in any form, with how many
  * they hold so and as written, as candidates (`candidatesOuter`).
  */
-const wordsSql = memoriesSql({
-  prelude: `found AS MATERIALIZED (
+const wordMatches = `found AS MATERIALIZED (
   SELECT memory_words.rowid AS row, asked.key AS term, 1 AS exact
   FROM json_each(?1) AS asked CROSS JOIN memory_words
   WHERE memory_words MATCH asked.value ->> '$.exact'
@@ -1444,7 +1465,13 @@ const wordsSql = memoriesSql({
 matched AS MATERIALIZED (
   SELECT row, count(DISTINCT term) AS words, sum(exact) AS exact
   FROM found GROUP BY row
-)`,
+)`;
+const wordsSql = memoriesSql({
+  prelude: wordMatches,
+  scope: {
+    base: `WITH ${wordMatches} SELECT row FROM matched`,
+    wholePairs: false,
+  },
   base: "SELECT row FROM matched",
   joins: "\nJOIN matched ON matched.row = m.row",
   columns: ", matched.words AS words, matched.exact AS exact",

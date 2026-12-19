@@ -914,6 +914,41 @@ describe("a link whose evidence is erased", () => {
     ]);
   });
 
+  it.each(["private", "retired"])(
+    "protects a namesake whose identifier is %s during erasure",
+    async (visibility) => {
+      const { jan, email, reader, access } = people();
+      const other = await add(
+        access,
+        [person(jan)],
+        [byWriter("Another person")]
+      );
+      const address = await add(
+        visibility === "private" ? audience(unique("private")) : access,
+        [
+          {
+            ...person(jan, `${unique("other")}@example.test`),
+            id: other.entities.p,
+          },
+        ],
+        [byWriter("Directory")],
+        { reader }
+      );
+      if (visibility === "retired") {
+        await retire(address.memories[0] ?? "", reader);
+      }
+      await add(access, [person(jan, email)], [byWriter("Erase this person")]);
+      await erasePerson(email);
+      await expect(
+        statementsOf(other.entities.p, reader)
+      ).resolves.toStrictEqual(
+        visibility === "private"
+          ? ["Another person"]
+          : ["Another person", "Directory"]
+      );
+    }
+  );
+
   it("closes a name joined across two groups despite a namesake in a third", async () => {
     const { jan, email, reader, access } = people();
     const sales = unique("sales");

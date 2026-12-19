@@ -9,9 +9,14 @@ import type {
   RecallRequest,
 } from "./contract.ts";
 import { foldIdentifier, foldName } from "./entities.ts";
-import { identityBatches, resolveIdentity } from "./identity.ts";
+import {
+  identityBatches,
+  identityMapping,
+  resolveIdentity,
+} from "./identity.ts";
 import {
   endedAtSql,
+  eligibleReport,
   executeMemories,
   candidatesOuter,
   chosenMemories,
@@ -256,40 +261,13 @@ const currentRelationSql = `m.learned_at <= ?4 AND ${visibleSql("m")}
   AND (m.valid_until IS NULL OR m.valid_until > ?4)
   AND ${endedAtSql} IS NULL`;
 
-// Resolving only the frontier gives an upper bound. Opposite endpoints
-// can merge, ending more restatements than this first pass can see.
-// Page by object then row so both directions seek in index order
-// (entity, object and object, each followed by rowid). The initial
-// (0, 0) skips facts with no object as well.
-const relationRows = (entity: string) => `
-    SELECT m.object,m.row FROM memories AS m
-    WHERE m.entity = ${entity} AND (m.object,m.row) > (?6,?7)
-      AND ${currentRelationSql}
-    UNION ALL
-    SELECT m.object,m.row FROM memories AS m
-    -- A relation of the entity to itself is counted once, above.
-    WHERE m.object = ${entity} AND m.entity != ${entity} AND (m.object,m.row) > (?6,?7)
-      AND ${currentRelationSql}`;
-
-const hubCountSql = {
-  relations: false,
-  preferred: false,
-  anchors:
-    "SELECT value AS entity,NULL AS object FROM json_each(?1) WHERE ?20 IS ?20",
-  statement: `
-WITH ${readableSql}
-SELECT asked.value AS entity, (
-  SELECT count(*) FROM (${relationRows("asked.value")} LIMIT ?5)
-) AS relations
-FROM json_each(?1) AS asked`,
-};
-
-const hubRelationsSql = {
-  relations: false,
-  preferred: false,
-  anchors: "SELECT ?1 AS entity, NULL AS object WHERE ?20 IS ?20",
-  statement: `WITH ${readableSql} ${relationRows("?1")} ORDER BY object, row LIMIT ?5`,
-};
+const relationRows = (
+  table: string,
+  asked: string
+) => `SELECT m.row FROM ${asked} AS asked
+    CROSS JOIN ${table} AS m ON m.entity = asked.value AND m.object IS NOT NULL
+    UNION SELECT m.row FROM ${asked} AS asked
+    CROSS JOIN ${table} AS m ON m.object = asked.value`;
 
 /**
  * `?1` entities (JSON rows) to step from, none a hub: the relations on
@@ -298,15 +276,44 @@ const hubRelationsSql = {
  */
 const stepSql = memoriesSql({
   relations: true,
-  anchors: hubCountSql.anchors,
-  base: `SELECT m.row FROM json_each(?1) AS asked
-    CROSS JOIN memories AS m ON m.entity = asked.value AND m.object IS NOT NULL
-    UNION SELECT m.row FROM json_each(?1) AS asked
-    CROSS JOIN memories AS m ON m.object = asked.value`,
+  scope: {
+    eligible: eligibleReport,
+    wholePairs: true,
+    base: `WITH anchors AS MATERIALIZED (
+  SELECT i.anchor AS value FROM json_each(?1) asked JOIN identity_map i ON i.card=asked.value
+  ) ${relationRows("main.memories", "anchors")}`,
+  },
+  anchors:
+    "SELECT value AS entity,NULL AS object FROM json_each(?1) WHERE ?20 IS ?20",
+  base: relationRows("memories", "json_each(?1)"),
   filter: "judged.is_current = 1",
   columns: ", m.entity AS entity_end, m.object AS object_end",
   order: "m.row",
 });
+
+// Every arm a seek from this step's entities (and those reached) into
+// memories' indexes: `memories_entity_object_idx` for an entity's facts
+// and for the relations between two given entities, so a hub's own
+// relations, out or in, are never read whole.
+const stepRows = (
+  table: string
+) => `SELECT m.row FROM here CROSS JOIN ${table} AS m
+      ON m.entity = here.entity
+    WHERE here.whole = 1
+    UNION SELECT m.row FROM here CROSS JOIN ${table} AS m
+      ON m.object = here.entity
+    WHERE here.whole = 1
+    UNION SELECT m.row FROM here CROSS JOIN ${table} AS m
+      ON m.entity = here.entity AND m.object IS NULL
+    WHERE here.whole = 0
+    UNION SELECT m.row FROM here CROSS JOIN reached
+    CROSS JOIN ${table} AS m
+      ON m.entity = here.entity AND m.object = reached.entity
+    WHERE here.whole = 0
+    UNION SELECT m.row FROM here CROSS JOIN reached
+    CROSS JOIN ${table} AS m
+      ON m.entity = reached.entity AND m.object = here.entity
+    WHERE here.whole = 0`;
 
 /**
  * `?1` one step of the walk (JSON: `here`, each `[row, whole]`; `before`,
@@ -322,6 +329,16 @@ const stepSql = memoriesSql({
  * left out: that step gave them already.
  */
 const stepReadSql = {
+  scope: {
+    eligible: eligibleReport,
+    wholePairs: true,
+    base: `WITH here AS MATERIALIZED (
+  SELECT i.anchor AS entity, asked.value ->> 1 AS whole FROM json_each(?1,'$.here') asked
+  JOIN identity_map i ON i.card=asked.value ->> 0
+), reached AS MATERIALIZED (
+  SELECT i.anchor AS entity FROM json_each(?1,'$.reached') asked JOIN identity_map i ON i.card=asked.value
+) ${stepRows("main.memories")}`,
+  },
   relations: false,
   // The graph walk already knows every anchor in this step. Resolve
   // those and the opposite ends of their relations without running the
@@ -340,27 +357,7 @@ before AS MATERIALIZED (
 reached AS MATERIALIZED (
   SELECT value AS entity FROM json_each(?1, '$.reached')
 )`,
-    // Every arm a seek from this step's entities (and those reached) into
-    // memories' indexes: `memories_entity_object_idx` for an entity's facts
-    // and for the relations between two given entities, so a hub's own
-    // relations, out or in, are never read whole.
-    base: `SELECT m.row FROM here CROSS JOIN memories AS m
-      ON m.entity = here.entity
-    WHERE here.whole = 1
-    UNION SELECT m.row FROM here CROSS JOIN memories AS m
-      ON m.object = here.entity
-    WHERE here.whole = 1
-    UNION SELECT m.row FROM here CROSS JOIN memories AS m
-      ON m.entity = here.entity AND m.object IS NULL
-    WHERE here.whole = 0
-    UNION SELECT m.row FROM here CROSS JOIN reached
-    CROSS JOIN memories AS m
-      ON m.entity = here.entity AND m.object = reached.entity
-    WHERE here.whole = 0
-    UNION SELECT m.row FROM here CROSS JOIN reached
-    CROSS JOIN memories AS m
-      ON m.entity = reached.entity AND m.object = here.entity
-    WHERE here.whole = 0`,
+    base: stepRows("memories"),
     filter: `judged.is_current = 1
     AND m.entity NOT IN (SELECT entity FROM before)
     AND (m.object IS NULL OR m.object NOT IN (SELECT entity FROM before))`,
@@ -386,17 +383,6 @@ const foundOf = (
 });
 
 /**
- * After the hub cursor (`?6`, `?7`), leave through `?20` null so dates
- * are judged at `?4`, the one moment of the recall (memories.ts `validSql`).
- */
-const unusedBindings = 13;
-
-interface RelationCursor extends Record<string, SqlStorageValue> {
-  object: number;
-  row: number;
-}
-
-/**
  * Runs `statement`, one that judges memories (memories.ts `memoriesSql`,
  * `endedAtSql`), with the reader's bindings around `first`.
  */
@@ -406,8 +392,7 @@ const run = <T extends Record<string, SqlStorageValue>>(
   first: SqlStorageValue,
   reader: Reader,
   at: number,
-  limit: number,
-  after?: RelationCursor
+  limit: number
 ): T[] =>
   executeMemories<T>(
     sql,
@@ -419,65 +404,67 @@ const run = <T extends Record<string, SqlStorageValue>>(
     JSON.stringify(reader.groups),
     at,
     limit,
-    after?.object ?? 0,
-    after?.row ?? 0,
-    ...Array.from<null>({ length: unusedBindings }).fill(null)
+    ...Array.from<null>({ length: 15 }).fill(null)
   ).toArray();
 
-// Judge both ends of a possible hub's relations in small pages. Only
-// when some were restatements can it take more than one page to decide.
-const isHub = (sql: SqlStorage, entity: number, reader: Reader, at: number) => {
+// Keep each physical index cursor open until we can stop. No sort or
+// projection of a hub's other relations, and no restart at a page edge.
+// A restatement across anchors can reduce this upper bound. Skip reports
+// already disproved while judging another alias in a previous page.
+const isHub = (
+  sql: SqlStorage,
+  anchors: readonly number[],
+  reader: Reader,
+  at: number
+) => {
+  const page: number[] = [];
   let count = 0;
-  let after: RelationCursor | undefined;
-  while (count <= hubRelationsMax) {
-    const rows = run<RelationCursor>(
-      sql,
-      hubRelationsSql,
-      entity,
-      reader,
-      at,
-      hubRelationsMax + 1,
-      after
-    );
-    if (count + rows.length <= hubRelationsMax) {
-      return false;
+  const superseded = new Set<number>();
+  const judge = () => {
+    count += chosenMemories(sql, page, reader, at, superseded).length;
+    page.length = 0;
+    return count > hubRelationsMax;
+  };
+  const members = new Set(anchors);
+  for (const anchor of anchors) {
+    for (const outgoing of [true, false]) {
+      for (const row of sql.exec<{ row: number; entity: number }>(
+        `WITH ${readableSql} SELECT m.row,m.entity FROM memories m
+        WHERE ${outgoing ? "m.entity=?1 AND m.object IS NOT NULL" : "m.object=?1"}
+        AND ${currentRelationSql} AND ?20 IS ?20`,
+        anchor,
+        reader.person,
+        JSON.stringify(reader.groups),
+        at,
+        ...Array.from<null>({ length: 16 }).fill(null)
+      )) {
+        if ((!outgoing && members.has(row.entity)) || superseded.has(row.row)) {
+          continue;
+        }
+        page.push(row.row);
+        if (page.length > hubRelationsMax && judge()) {
+          return true;
+        }
+      }
     }
-    count += chosenMemories(
-      sql,
-      rows.map(({ row }) => row),
-      reader,
-      at
-    ).length;
-    if (rows.length <= hubRelationsMax) {
-      break;
-    }
-    after = rows.at(-1);
   }
-  return count > hubRelationsMax;
+  return count + page.length > hubRelationsMax && judge();
 };
 
-/** The entities of `frontier` that are hubs for the reader as of `at`. */
 const hubsOf = (
   sql: SqlStorage,
   frontier: readonly number[],
   reader: Reader,
   at: number
-): Set<number> =>
-  new Set(
-    run<{ entity: number; relations: number }>(
-      sql,
-      hubCountSql,
-      JSON.stringify(frontier),
-      reader,
-      at,
-      hubRelationsMax + 1
+): Set<number> => {
+  const mapping = identityMapping(sql, reader, at, frontier, undefined, false);
+  const groups = Map.groupBy([...mapping.keys()], (row) => mapping.get(row));
+  return new Set(
+    frontier.filter((entity) =>
+      isHub(sql, groups.get(entity) ?? [entity], reader, at)
     )
-      .filter(
-        ({ entity, relations }) =>
-          relations > hubRelationsMax && isHub(sql, entity, reader, at)
-      )
-      .map(({ entity }) => entity)
   );
+};
 
 interface NamedSubject extends Record<string, SqlStorageValue> {
   entity: number;
@@ -722,11 +709,14 @@ const linkedPaths = () => {
     }
   };
   const record = (memory: FoundMemory) => {
-    const path =
-      paths.get(memory.about) ??
-      (memory.object === null ? undefined : paths.get(memory.object));
-    if (path && path.length > 0) {
-      memory.via = path;
+    const via = new Set(paths.get(memory.about));
+    if (memory.object !== null) {
+      for (const relation of paths.get(memory.object) ?? []) {
+        via.add(relation);
+      }
+    }
+    if (via.size) {
+      memory.via = [...via];
     }
   };
   return { start, follow, record };
@@ -741,7 +731,8 @@ const byEntities = (
   reader: Reader,
   at: number,
   used: UsedAt,
-  linking: RecallRequest["links"]
+  linking: RecallRequest["links"],
+  paths: ReturnType<typeof linkedPaths>
 ): Pick<Finding["memories"], "entities" | "rivals"> &
   Pick<Finding, "subjects" | "otherSubjects"> => {
   const matched: Pick<Finding, "subjects" | "otherSubjects"> = { subjects: [] };
@@ -758,7 +749,6 @@ const byEntities = (
   // same synchronous step: no await between them, so both read one
   // snapshot, and the second judges them again all the same.
   const links = new Map<number, string | null>();
-  const paths = linkedPaths();
   const reached = new Set<number>();
   const before: number[] = [];
   let frontier = named.map(({ entity }) => entity);
@@ -845,6 +835,13 @@ const byEntities = (
  */
 const sidesSql = memoriesSql({
   relations: "one",
+  scope: {
+    wholePairs: true,
+    base: `SELECT m.row FROM json_each(?1) asked
+    CROSS JOIN entities subject ON subject.id=asked.value ->> 0
+    JOIN identity_map i ON i.card=subject.row
+    CROSS JOIN main.memories m ON m.entity=i.anchor AND m.attribute=asked.value ->> 1 AND m.one_value=1`,
+  },
   seeds:
     "SELECT subject.row,NULL FROM json_each(?1) asked CROSS JOIN entities subject ON subject.id=asked.value ->> 0",
   base: `SELECT m.row FROM json_each(?1) AS asked
@@ -1040,6 +1037,7 @@ export const findMemories = (
   },
   way: WayRunner
 ): Pick<Finding, "subjects" | "otherSubjects" | "memories"> => {
+  const paths = linkedPaths();
   const search = () => {
     const linking = reader.person === null ? undefined : links;
     const named = namedSubjects(
@@ -1049,7 +1047,7 @@ export const findMemories = (
       at,
       linking === "shared" ? undefined : linking
     );
-    return byEntities(sql, named, words, reader, at, used, linking);
+    return byEntities(sql, named, words, reader, at, used, linking, paths);
   };
   const { entities, rivals, ...matched } =
     question.trim() === ""
@@ -1057,6 +1055,9 @@ export const findMemories = (
       : way("entities", search);
   const ranked = [...words, ...entities];
   rivals.push(...rivalsOf(sql, [...ranked, ...rivals], reader, at, used));
+  for (const rival of rivals) {
+    paths.record(rival);
+  }
   const withContext = (hit: Reached) =>
     withPassages ? { ...hit, context: contextOf(sql, hit) } : hit;
   // Only an actual dispute in the ranked results needs its other sides'

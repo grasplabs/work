@@ -31,12 +31,15 @@ import type { Copy } from "./store-copy.ts";
 type Store = DurableObjectStub<BrainStore>;
 const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 const unique = (name: string): string => `${name}${crypto.randomUUID()}`;
-/** A word of letters only, so a find by name takes it as one name. */
-const word = (): string =>
-  `w${crypto.randomUUID().replaceAll("-", "").replaceAll(/\d/gu, "")}`.slice(
-    0,
-    14
-  );
+// Keep the markers alphabetic for search and equal in length for raw
+// substring checks. Dropping digits could leave "wee" inside a second mark.
+let wordIndex = 0;
+const word = (): string => {
+  wordIndex += 1;
+  return `w${String(wordIndex)
+    .padStart(10, "0")
+    .replaceAll(/\d/gu, (digit) => String.fromCodePoint(97 + Number(digit)))}`;
+};
 const email = (local: string): Identifier => ({
   type: "email",
   value: `${local}@acme.test`,
@@ -396,7 +399,7 @@ const gone = {
  * and Carl's relations to her, then enough of a project's memories to fill
  * a part of an export, then her address on her card and on Greta's.
  */
-const lateWorld = async (anotherMention = false) => {
+const lateWorld = async (anotherMention: boolean | "namesake" = false) => {
   const group = unique("g");
   const reader: Reader = { person: unique("reader-"), groups: [group] };
   const local = word();
@@ -433,7 +436,28 @@ const lateWorld = async (anotherMention = false) => {
     [fromApp("a", `${name} is on leave ${marker.nameOnly}`)]
   );
   const card = her.entities.a ?? "";
-  if (anotherMention) {
+  if (anotherMention === "namesake") {
+    const alias = `Annie ${word()}`;
+    await add(
+      [{ key: "a", id: card, kind: "person", names: [alias] }],
+      [fromApp("a", "Uses another name")]
+    );
+    await add(
+      [{ key: "a", kind: "person", names: [alias] }],
+      [fromApp("a", "Chairs the committee")]
+    );
+    await add(
+      [
+        {
+          key: "b",
+          kind: "person",
+          names: [name],
+          identifiers: [email(word())],
+        },
+      ],
+      [fromApp("b", "Runs operations")]
+    );
+  } else if (anotherMention) {
     // A separate anchor linked by name before either address is written.
     await add(
       [{ key: "a", kind: "person", names: [name] }],
@@ -907,6 +931,37 @@ describe("a person's erasure and restores", () => {
   });
 
   describe("a person's erasure on a store a restore half filled", () => {
+    it("keeps an identified namesake through erasure and restart while closing the checked card and its alias", async () => {
+      const w = await lateWorld("namesake");
+      const id = await exportNow();
+      await restore(shared(), empty);
+      await expect(failedAtHerAddress(id, w.local)).resolves.toBe("failed");
+      const remaining = async () => {
+        const { memories } = await shared().listWritten({
+          writer: "app:hr",
+          reader: w.reader,
+          limit: 50,
+        });
+        return memories
+          .flatMap(({ memory }) => memory?.statement ?? [])
+          .filter(
+            (statement) =>
+              statement.includes(w.marker.nameOnly) ||
+              [
+                "Runs operations",
+                "Chairs the committee",
+                "Uses another name",
+              ].includes(statement)
+          );
+      };
+      await expect(remaining()).resolves.toHaveLength(4);
+      await erase(w.anna, [email(w.local)]);
+      await expect(remaining()).resolves.toStrictEqual(["Runs operations"]);
+      await shared().startRestore(id, "test");
+      await expect(restoreEnded(id)).resolves.toBe("done");
+      await expect(remaining()).resolves.toStrictEqual(["Runs operations"]);
+    });
+
     it("takes her card the restore wrote by name only, and it stays gone once the store is used", async () => {
       const w = await lateWorld(true);
       const id = await exportNow();
