@@ -121,7 +121,7 @@ const rowsOfErasure = async (others: number): Promise<number> => {
 };
 
 describe("a person's erasure in the shared store", () => {
-  it("closes every exact anchor and the speaker's words across an oversized shared view", async () => {
+  it("rejects an oversized erasure without recording a partial result", async () => {
     const { stub } = await countedStore();
     const identifier = { type: "email" as const, value: "anna@cost.test" };
     const ids: string[] = [];
@@ -161,21 +161,27 @@ describe("a person's erasure in the shared store", () => {
         basis: { kind: "writer", writer: "directory" },
       })),
     });
-    await stub.erasePersonShared({
-      person: "anna",
-      identifiers: [identifier],
-      reason: "person_erased",
-    });
-    const reader = { person: "reader", groups: [group] };
-    const page = await stub.findEntities({ reader, identifier });
-    expect(page.entities).toStrictEqual([]);
+    const erase = async () => {
+      await stub.erasePersonShared({
+        person: "anna",
+        identifiers: [identifier],
+        reason: "person_erased",
+      });
+    };
+    await expect(erase()).rejects.toThrow("Too many connected mentions");
+    // A retry must walk the same view again, never find a completed ledger entry.
+    await expect(erase()).rejects.toThrow("Too many connected mentions");
+    const reader = { person: "reader", groups: [group, "team:0"] };
     const memories = await stub.readableMemories({
       reader,
-      memories: [...ids, ...other.memories],
+      memories: other.memories,
     });
-    expect(memories.map(({ memory }) => memory)).toStrictEqual([
-      other.memories[1],
-    ]);
+    expect(memories.map(({ memory }) => memory)).toStrictEqual(other.memories);
+    const exact = await stub.readableMemories({
+      reader: { person: "reader", groups: ["team:0"] },
+      memories: ids,
+    });
+    expect(exact).toHaveLength(90);
   });
 
   it("reads rows linear in what is theirs, never in what others said or confirmed", async () => {

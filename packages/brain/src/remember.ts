@@ -159,13 +159,8 @@ export interface RememberStore {
 
 const encoder = new TextEncoder();
 
-/**
- * A source asserting one exact identifier for a person uses its stable
- * address in that audience. Its key is a function of this assertion
- * alone. No lookup of other memories, names or co-occurring identifiers
- * decides what is written. Writers can replace individual assertions,
- * and relations distinguish both ends, so both need separate anchors.
- */
+/** An address depends only on the evidence asserted and its audience.
+ * Never use an inferred match to choose how a mention is stored. */
 const anchorOf = (
   sql: SqlStorage,
   entity: Adding["entities"][number],
@@ -326,6 +321,7 @@ interface Into {
   ids: readonly string[];
   /** The add's readers, by their set's key (`reader_sets.key`). */
   readers: string;
+  reader: Adding["reader"];
   /** Whether the add is to the shared store. */
   shared: boolean;
   /** Each source the add names, by its SHA-256 as the erasure ledger names it. */
@@ -640,7 +636,9 @@ const placementOf = (
     .one();
   if (
     entity === subject ||
-    !matchesIdentity(into.sql, into.readers, into.learnedAt, subject, keys)
+    into.reader === undefined ||
+    !matchesIdentity(into.sql, into.readers, into.learnedAt, subject, keys) ||
+    !matchesIdentity(into.sql, into.reader, into.learnedAt, subject, keys)
   ) {
     return into;
   }
@@ -766,6 +764,71 @@ export interface AddHashes {
   addresses: ReadonlyMap<string, string>;
 }
 
+// A writer can replace its subject independently. Other mentions of
+// the same evidence in the same audience need just one physical anchor.
+const addressesOf = async (adding: Adding, naming: Naming) => {
+  const readers = readerSetKeyOf(adding.access);
+  const independent = new Set(
+    adding.memories.flatMap(({ about, basis }) =>
+      basis.kind === "writer" ? [about] : []
+    )
+  );
+  const signatures = new Map(
+    adding.entities.map((entity, index) => {
+      const identifiers = [...new Set(naming.identifiers[index])].toSorted();
+      const names = [...new Set(entity.names.map(foldName))].toSorted();
+      const signature = JSON.stringify([
+        readers,
+        entity.kind,
+        identifiers,
+        names,
+      ]);
+      return [entity.key, { entity, identifiers, names, signature }] as const;
+    })
+  );
+  for (const { about, object } of adding.memories) {
+    if (object === undefined || object === about) {
+      continue;
+    }
+    const left = signatures.get(about);
+    const right = signatures.get(object);
+    if (!left || !right || left.entity.kind !== right.entity.kind) {
+      continue;
+    }
+    // A namesake relation is evidence of two distinct people. Its
+    // unidentified end cannot stand for an unrelated third mention.
+    if (left.signature === right.signature) {
+      independent.add(about);
+      independent.add(object);
+    } else if (left.names.some((name) => right.names.includes(name))) {
+      if (!left.identifiers.length) {
+        independent.add(about);
+      }
+      if (!right.identifiers.length) {
+        independent.add(object);
+      }
+    }
+  }
+  return new Map(
+    await Promise.all(
+      [...signatures].flatMap(
+        ([key, { entity, identifiers, names, signature }]) =>
+          entity.own === true ||
+          entity.id !== undefined ||
+          entity.apart === true ||
+          independent.has(key) ||
+          !(identifiers.length || names.length)
+            ? []
+            : [
+                hashOf(encoder.encode(signature)).then(
+                  (address) => [key, address] as const
+                ),
+              ]
+      )
+    )
+  );
+};
+
 /** `adding`'s change key, content and sources, hashed: what its write needs, made before it. */
 export const hashesOf = async (adding: Adding): Promise<AddHashes> => {
   const key = await hashOf(encoder.encode(adding.change));
@@ -813,39 +876,7 @@ export const hashesOf = async (adding: Adding): Promise<AddHashes> => {
     adding.entities,
     adding.memories.map(({ speaker }) => speaker)
   );
-  const independent = new Set(
-    adding.memories.flatMap(({ about, object, basis }) => {
-      if (object !== undefined) {
-        return [about, object];
-      }
-      return basis.kind === "writer" ? [about] : [];
-    })
-  );
-  const readers = readerSetKeyOf(adding.access);
-  const addresses = new Map(
-    await Promise.all(
-      adding.entities.flatMap(
-        ({ key: local, kind, id, apart, identifiers }, index) => {
-          const [subject] = naming.identifiers[index] ?? [];
-          if (
-            kind !== "person" ||
-            id !== undefined ||
-            apart === true ||
-            identifiers.length !== 1 ||
-            subject === undefined ||
-            independent.has(local)
-          ) {
-            return [];
-          }
-          return [
-            hashOf(encoder.encode(JSON.stringify([readers, subject]))).then(
-              (address) => [local, address] as const
-            ),
-          ];
-        }
-      )
-    )
-  );
+  const addresses = await addressesOf(adding, naming);
   return { key, hash, subjects, writers, restatements, naming, addresses };
 };
 
@@ -926,15 +957,36 @@ export const writeAdd = (
     // The set is stored (read sets match readers by it); memories name it
     // by its key alone, never its row id.
     readerSetOf(db, adding.access);
+    // Erasure strips identifiers inside this transaction, after hashing.
+    // Never use an address that includes a stripped identifier.
+    const original = new Map(
+      asked.entities.map((entity) => [entity.key, entity])
+    );
     const rows = adding.entities.map((entity) =>
       anchorOf(
         sql,
         entity,
-        entity.identifiers.length === 1
+        original.get(entity.key) === entity
           ? (addresses.get(entity.key) ?? null)
           : null
       )
     );
+    // An explicit id can name the very anchor the other end would reuse.
+    for (const { about, object } of planned) {
+      if (
+        object === undefined ||
+        object === about ||
+        rows[about] !== rows[object]
+      ) {
+        continue;
+      }
+      for (const index of [about, object]) {
+        const entity = adding.entities[index];
+        if (entity && addresses.has(entity.key)) {
+          rows[index] = anchorOf(sql, entity, null);
+        }
+      }
+    }
     const ids = rows.map(
       (row) =>
         sql
@@ -947,6 +999,7 @@ export const writeAdd = (
       rows,
       ids,
       readers,
+      reader: asked.reader,
       shared,
       subjects,
       writers,

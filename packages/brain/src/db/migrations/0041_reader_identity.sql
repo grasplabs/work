@@ -1,3 +1,10 @@
+-- An unfinished export already contains format 4 lines. Its queued
+-- work drops the files once it sees the failed state.
+DELETE FROM export_parts WHERE export IN (SELECT id FROM exports WHERE state='writing');
+--> statement-breakpoint
+UPDATE exports SET state='failed',finished_at=CAST(unixepoch('subsec')*1000 AS INTEGER)
+WHERE state='writing';
+--> statement-breakpoint
 DROP TRIGGER `memories_no_update`;
 --> statement-breakpoint
 DROP TRIGGER `memories_no_self_link`;

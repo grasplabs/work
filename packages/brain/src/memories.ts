@@ -24,10 +24,9 @@ import type {
   SourceVersionRef,
 } from "./contract.ts";
 import {
-  resolveIdentity,
   identityOfMemories,
   identityBatches,
-  checkIdentitySize,
+  memoryProjection,
 } from "./identity.ts";
 import {
   readableKeysSql,
@@ -484,17 +483,16 @@ export const executeMemories = <T extends Record<string, SqlStorageValue>>(
     if (object !== null) {
       rows.add(object);
     }
-    checkIdentitySize(rows.size);
   }
   const [first] = bindings;
-  return resolveIdentity(
+  return memoryProjection(
     sql,
     reader,
     at,
     [...rows],
     query.preferred === true && typeof first === "number" ? first : undefined,
     relationsOf(query, bindings[5])
-  ).query<T>(query.statement, ...bindings);
+  )<T>(query.statement, ...bindings);
 };
 
 /** The latest stamp a write was given, or 0 before the first. */

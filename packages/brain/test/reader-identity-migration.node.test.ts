@@ -54,6 +54,32 @@ const store = () => {
 };
 
 describe("reader identity migration", () => {
+  it("ends unfinished exports before writing the new format", () => {
+    const { db, migrate } = store();
+    try {
+      db.exec(`INSERT INTO exports(id,deployment,up_to,cursor,state,parts,versions,started_at)
+        VALUES ('old','test',1,1,'writing',1,0,1),('complete','test',1,1,'done',1,0,1);
+        INSERT INTO export_parts(export,part,hash,versions,bytes) VALUES
+        ('old',1,'hash',0,1),('complete',1,'hash',0,1)`);
+      migrate();
+      expect(
+        db
+          .prepare(
+            "SELECT state, finished_at IS NOT NULL AS finished FROM exports WHERE id='old'"
+          )
+          .get()
+      ).toMatchObject({ state: "failed", finished: 1 });
+      expect(
+        db
+          .prepare("SELECT export FROM export_parts")
+          .all()
+          .map((row) => row.export)
+      ).toStrictEqual(["complete"]);
+    } finally {
+      db.close();
+    }
+  });
+
   it("keeps single-word mentions together before the first marked memory", () => {
     const { db, add, migrate } = store();
     try {

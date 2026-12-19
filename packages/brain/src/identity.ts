@@ -6,7 +6,7 @@ import { readableSql } from "./reader-sets.ts";
 // A hidden mention must neither supply a match nor make a name ambiguous.
 // Reads use the reader's actual visibility. An add's receipt can only use
 // evidence available to its entire audience. Live erasure closes
-// each principal’s view. Replay uses only the recorded closures.
+// the views linked by visible evidence. Replay uses recorded closures.
 // Only a single synchronous read shares these index probes. In
 // particular, a second read (even for the same person) starts empty.
 const probes = Symbol("identity probes");
@@ -432,6 +432,38 @@ const distinctEnds = (
   }
 };
 
+/** Project both relation ends before SQLite judges lineage, rivals,
+ * confirmations, ranking and pagination. Never write the projection. */
+const projection =
+  (sql: SqlStorage, mapping: readonly (readonly [number, number])[]) =>
+  <T extends Record<string, SqlStorageValue>>(
+    statement: string,
+    ...parameters: SqlStorageValue[]
+  ) => {
+    if (!mapping.some(([row, to]) => row !== to)) {
+      return sql.exec<T>(statement, ...parameters);
+    }
+    return sql.exec<T>(
+      `WITH identity_map AS MATERIALIZED (
+ SELECT value ->> 0 AS anchor,value ->> 1 AS card FROM json_each(?${parameters.length + 1})
+ ), memories AS MATERIALIZED (
+ SELECT coalesce(a.card,m.entity) AS entity,coalesce(b.card,m.object) AS object,
+ CASE WHEN b.card IS NULL THEN m.value_key WHEN m.attribute IS NULL THEN substr(m.value_key,1,65)||target.id ELSE target.id END AS value_key,m.*
+ FROM (SELECT m.row FROM identity_map i CROSS JOIN main.memories m ON m.entity=i.anchor
+ UNION SELECT m.row FROM identity_map i CROSS JOIN main.memories m ON m.object=i.anchor) reached
+ CROSS JOIN main.memories m ON m.row=reached.row
+ LEFT JOIN identity_map a ON a.anchor=m.entity LEFT JOIN identity_map b ON b.anchor=m.object
+ LEFT JOIN entities target ON target.row=b.card
+ ),entity_names AS MATERIALIZED (
+ SELECT i.card AS entity,n.memory,n.type,n.folded,n.value FROM identity_map i
+ CROSS JOIN main.entity_names n ON n.entity=i.anchor
+ )
+ SELECT * FROM (${statement})`,
+      ...parameters,
+      JSON.stringify(mapping)
+    );
+  };
+
 /** A relation between distinct anchors is a negative assertion. Keep it
  * even when a third mention would indirectly join its two sides. */
 const resolveEvidence = (
@@ -536,35 +568,16 @@ const resolveEvidence = (
       const groups = new Set(rows.map(canonical));
       return mapping.flatMap(([from, to]) => (groups.has(to) ? [from] : []));
     },
-    /** Project both relation ends before SQLite judges lineage, rivals,
-     * confirmations, ranking and pagination. Never write the projection. */
-    query: <T extends Record<string, SqlStorageValue>>(
-      statement: string,
-      ...parameters: SqlStorageValue[]
-    ) => {
-      if (!mapping.some(([row, to]) => row !== to)) {
-        return sql.exec<T>(statement, ...parameters);
-      }
-      return sql.exec<T>(
-        `WITH identity_map AS MATERIALIZED (
- SELECT value ->> 0 AS anchor,value ->> 1 AS card FROM json_each(?${parameters.length + 1})
- ), memories AS MATERIALIZED (
- SELECT coalesce(a.card,m.entity) AS entity,coalesce(b.card,m.object) AS object,
- CASE WHEN b.card IS NULL THEN m.value_key WHEN m.attribute IS NULL THEN substr(m.value_key,1,65)||target.id ELSE target.id END AS value_key,m.*
- FROM (SELECT m.row FROM identity_map i CROSS JOIN main.memories m ON m.entity=i.anchor
- UNION SELECT m.row FROM identity_map i CROSS JOIN main.memories m ON m.object=i.anchor) reached
- CROSS JOIN main.memories m ON m.row=reached.row
- LEFT JOIN identity_map a ON a.anchor=m.entity LEFT JOIN identity_map b ON b.anchor=m.object
- LEFT JOIN entities target ON target.row=b.card
- ),entity_names AS MATERIALIZED (
- SELECT i.card AS entity,n.memory,n.type,n.folded,n.value FROM identity_map i
- CROSS JOIN main.entity_names n ON n.entity=i.anchor
- )
- SELECT * FROM (${statement})`,
-        ...parameters,
-        JSON.stringify(mapping)
-      );
-    },
+    // Only live evidence visible in this very read can establish that
+    // an old pin id and today's chosen id still name the same card.
+    aliases: () =>
+      new Map([...ids].map(([row, id]) => [id, ids.get(canonical(row))])),
+    liveKeysOf: (members: ReadonlySet<number>) =>
+      evidence.flatMap(({ row, type, folded }) =>
+        members.has(row) ? [JSON.stringify([type, folded])] : []
+      ),
+    mapping,
+    query: projection(sql, mapping),
   };
 };
 
@@ -584,17 +597,53 @@ export const resolveIdentity = (
     preferred
   );
 
+// Split the index walks, never the statement that judges rivals, ranks
+// and pages. Each batch follows complete clusters, so overlaps project
+// to the same card. A retired seed may follow more keys than a bystander.
+export const memoryProjection = (
+  sql: SqlStorage,
+  reader: Reader,
+  at: number,
+  seeds: readonly number[],
+  preferred: number | undefined,
+  relations: Relations
+) => {
+  const mapping = new Map<number, number>();
+  const whole = typeof relations === "object" ? relations.whole : undefined;
+  identityBatches(seeds, (batch) => {
+    const expansion =
+      whole === undefined
+        ? relations
+        : { whole: batch.filter((row) => whole.includes(row)) };
+    const identity = resolveIdentity(
+      sql,
+      reader,
+      at,
+      batch,
+      preferred,
+      expansion
+    );
+    for (const [row, card] of identity.mapping) {
+      if (row !== card || !mapping.has(row)) {
+        mapping.set(row, card);
+      }
+    }
+    return [];
+  });
+  return projection(sql, [...mapping]);
+};
+
 /** Would this evidence alone place a correction on the specified card? */
 export const matchesIdentity = (
   sql: SqlStorage,
-  readers: string,
+  audience: Audience,
   at: number,
   subject: number,
   keys: readonly IdentityKey[]
 ) => {
   const seeds = [subject];
-  const found = evidenceOf(sql, readers, at, seeds, false, keys);
-  const identity = resolveEvidence(sql, readers, seeds, found);
+  const found = evidenceOf(sql, audience, at, seeds, false, keys);
+  const identity = resolveEvidence(sql, audience, seeds, found);
   return identity.holder(keys) === identity.canonical(subject);
 };
 

@@ -436,6 +436,11 @@ export const brainMemoryOf = (
   return { store, memory, basis };
 };
 
+const pinnedPlacementKey = (
+  ref: StoredMemoryPlace,
+  placement: Pick<MemoryBasis, "about" | "object">
+) => JSON.stringify([memoryKeyOf(ref), placement.about, placement.object]);
+
 /**
  * Of the memories in `sources` pinned under `prefix`, those `reach` may
  * still read (`readableMemoriesAs`) about and relating to the entities
@@ -468,28 +473,23 @@ const readableMemoriesAt = async (
         await readableMemoriesAs(
           env,
           scope.personId,
-          those.map(({ pin: { store, memory } }) => ({ store, memory })),
+          those.map(({ pin: { store, memory, basis } }) => ({
+            store,
+            memory,
+            placement: { about: basis.about, object: basis.object },
+          })),
           { reach, ...(entity === undefined ? {} : { about: entity }) }
         )
     )
   );
-  const groups = [...byEntity.keys()];
-  const placed = new Map(
-    read.flatMap((group, index) =>
-      group.map(
-        (found) =>
-          [JSON.stringify([memoryKeyOf(found), groups[index]]), found] as const
-      )
-    )
+  // Standing pins are already grouped by their pinned subject. Check
+  // both endpoints, including two pins of one memory on different cards.
+  const placed = new Set(
+    read.flat().map((found) => pinnedPlacementKey(found, found))
   );
-  return pins.flatMap(({ source, pin }) => {
-    const now = placed.get(
-      JSON.stringify([memoryKeyOf(pin), about ? pin.basis.about : undefined])
-    );
-    return now?.about === pin.basis.about && now.object === pin.basis.object
-      ? [source]
-      : [];
-  });
+  return pins.flatMap(({ source, pin }) =>
+    placed.has(pinnedPlacementKey(pin, pin.basis)) ? [source] : []
+  );
 };
 
 /**

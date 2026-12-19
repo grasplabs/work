@@ -3100,6 +3100,8 @@ describe("what a chat's code read of an erased member's card", () => {
         entities: Array.from({ length: 100 }, (_, place) => ({
           key: `c${place}`,
           kind: "customer" as const,
+          // Each namesake is a separate customer, so they fill a page.
+          identifiers: [{ type: "ref" as const, value: `customer:${place}` }],
           names: [at.name],
         })),
         memories: Array.from({ length: 100 }, (_, place) => ({

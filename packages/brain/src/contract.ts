@@ -2753,7 +2753,20 @@ export interface VersionChange {
  * this before attributing a private correction to a shared entity.
  */
 export const readableMemoriesRequestSchema = z.strictObject({
-  memories: z.array(memoryIdSchema).max(readableCheckMax),
+  // A pin asks for both original endpoints. Answer in its own ids
+  // only if both still resolve to the memory's cards for this reader.
+  memories: z
+    .array(
+      z.union([
+        memoryIdSchema,
+        z.strictObject({
+          memory: memoryIdSchema,
+          about: entityIdSchema,
+          object: entityIdSchema.nullable(),
+        }),
+      ])
+    )
+    .max(readableCheckMax),
   reader: readerSchema,
   about: entityIdSchema.optional(),
 });
@@ -3860,7 +3873,8 @@ export interface Brain {
    * With `about`, one about another entity now is left out too, and one
    * retired is answered only as history of that entity. Each with
    * what it rests on and the entities it is about and
-   * relates to now (`ReadableMemory`).
+   * relates to now (`ReadableMemory`). A pinned placement is returned
+   * in the requested ids only while both resolve to those cards.
    */
   readableMemories: (
     request: ReadableMemoriesRequest
