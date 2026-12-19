@@ -95,13 +95,14 @@ const objectOf = (
     const value = read(additionalProperties, depth + 1);
     return value === undefined ? undefined : base("record", { value });
   }
+  const requiredNames = new Set(required);
   const fields: Draft = {};
   for (const name of names) {
     const field = read(properties[name], depth + 1);
     if (field === undefined) {
       return undefined;
     }
-    fields[name] = required.includes(name)
+    fields[name] = requiredNames.has(name)
       ? field
       : { ...field, presence: "optional" };
   }
@@ -154,10 +155,15 @@ const draftOf = (
   }
   const { anyOf, type } = schema;
   if (Object.hasOwn(schema, "const")) {
-    const value = schema.const;
+    const value = schema.const ?? null;
+    if (value === null) {
+      // The one value null: read as `type: "null"` is, so a union holds it
+      // as nullable either way.
+      return base("null");
+    }
     return isList(value) || isRecord(value)
       ? undefined
-      : base("literal", { value: value ?? null });
+      : base("literal", { value });
   }
   if (isList(schema.enum)) {
     const values = schema.enum;
