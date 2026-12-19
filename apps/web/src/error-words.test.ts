@@ -378,6 +378,8 @@ const settingsCodes: [string, string][] = [
     "directory.unknown_domain": false,
   }),
   ...personCodes(teammateErrors, {
+    "teammate.file_limit": true,
+    "teammate.excluded": true,
     "teammate.invalid": true,
     "teammate.not_found": true,
     "teammate.forbidden": true,
