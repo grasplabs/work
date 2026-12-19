@@ -241,15 +241,15 @@ const weeksInMonth = 52 / 12;
  */
 export const fitsAWeek = (told: Told, per: DrawnWork["per"]): boolean => {
   const { gave } = told;
-  const count = gave?.busy ?? gave?.quiet ?? null;
-  const [quickest, normal, longest] = gave?.takes ?? [null, null, null];
+  const count = gave.busy ?? gave.quiet;
+  const [quickest, normal, longest] = gave.takes;
   const minutes =
     normal ??
     (quickest !== null && longest !== null ? (quickest + longest) / 2 : null);
   if (count === null || minutes === null) {
     return true;
   }
-  const weekly = (gave?.per ?? per) === "week" ? count : count / weeksInMonth;
+  const weekly = (gave.per ?? per) === "week" ? count : count / weeksInMonth;
   return weekly * minutes <= workingWeekMinutes;
 };
 
@@ -270,14 +270,12 @@ const givenOf = (
   told: readonly (readonly [string, Told])[],
   people: readonly string[],
   dated: Dated,
-  value: (each: Told) => readonly (number | null | undefined)[]
+  value: (each: Told) => readonly (number | null)[]
 ): Given => {
   const given = told.flatMap(([person, each]) =>
     people.includes(person)
       ? value(each).flatMap((own) =>
-          own === undefined || own === null
-            ? []
-            : [{ own, at: dated.get(person) }]
+          own === null ? [] : [{ own, at: dated.get(person) }]
         )
       : []
   );
@@ -351,9 +349,6 @@ export const checkedOwnCounts = (
   { own, takes }: Pick<Support["numbers"], "own" | "takes">
 ): OwnCount[] =>
   Object.entries(drawn.told).flatMap(([person, { gave }]) => {
-    if (gave === undefined) {
-      return [];
-    }
     const backed = (people: readonly string[], value: number | null) =>
       people.includes(person) ? value : null;
     const given = [
@@ -385,7 +380,7 @@ const ownCountsLeast = 1;
 /** A quiet or a busy count as someone gave it (`givenOf`). */
 const countOf =
   (value: "quiet" | "busy") =>
-  ({ gave }: Told) => [gave?.[value]];
+  ({ gave }: Told) => [gave[value]];
 
 /**
  * How often the whole team does it: a median of the quiet weeks (or
@@ -467,7 +462,7 @@ const takesOf = (
   given: (
     people: readonly string[],
     dated: Dated,
-    value: (each: Told) => readonly (number | null | undefined)[]
+    value: (each: Told) => readonly (number | null)[]
   ) => Given,
   { numbers, dated }: Pick<Support, "numbers" | "dated">,
   unit: DrawnWork["unit"]
@@ -475,7 +470,7 @@ const takesOf = (
   const middle = (end: "quickest" | "normal" | "longest", at: 0 | 1 | 2) =>
     middleOf(
       given(numbers.takes[end], dated.numbers.takes[end], ({ gave }) => [
-        gave?.takes[at],
+        gave.takes[at],
       ])
     );
   // Medians of the minutes as each gave them, rounded to the unit only
@@ -537,7 +532,7 @@ const versionOf = (
   const given = (
     people: readonly string[],
     of: Dated,
-    value: (each: Told) => readonly (number | null | undefined)[]
+    value: (each: Told) => readonly (number | null)[]
   ): Given => givenOf(tellers, people, of, value);
   /** When what it keeps was approved. */
   const rests: (string | undefined)[] = [];
@@ -597,7 +592,7 @@ const versionOf = (
           numbers.stepMinutes[index] ?? [],
           dated.numbers.stepMinutes[index] ?? new Map(),
           ({ stepMinutes }) =>
-            (stepMinutes ?? []).flatMap(({ step, normal }) =>
+            stepMinutes.flatMap(({ step, normal }) =>
               step === index ? [normal] : []
             )
         )
@@ -634,7 +629,7 @@ const versionOf = (
           numbers.caseShares[index] ?? [],
           dated.numbers.caseShares[index] ?? new Map(),
           ({ caseShares }) =>
-            (caseShares ?? []).flatMap((share) =>
+            caseShares.flatMap((share) =>
               share.case === index ? [share.outOfTen] : []
             )
         )

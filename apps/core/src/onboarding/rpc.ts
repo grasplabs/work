@@ -125,10 +125,15 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
     return await withPerson(this.#check, async (person) => {
       const store = onboardingStore(this.#env);
       const [{ flow }, place, open] = await Promise.all([
-        store.flow(),
+        store.keptFlow(),
         store.place(),
         gateOpen(this.#env),
       ]);
+      // A flow kept that can't be read: the gate alone says, until staff
+      // set the flow again. Nothing is finished or opened for it.
+      if (flow === null) {
+        return open;
+      }
       const admin = isAdmin(person.role);
       // Every screen finished and the gate still closed: the opening the
       // last screen made (`finishSteps`) may have failed. Made again here,

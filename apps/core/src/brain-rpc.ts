@@ -21,6 +21,7 @@ import type {
 } from "@grasp-os/shared/brain";
 import { speakerOf } from "@grasp-os/shared/brain";
 import {
+  brainGapErrors,
   companyOpinionIdPrefix,
   companyOpinionsSourceId,
   onboardingIdPrefix,
@@ -42,9 +43,15 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { organizationId } from "./auth/auth.ts";
+import {
+  countedConversations,
+  namedSources,
+  pooledConversations,
+} from "./brain-conversations.ts";
 import { forget, forgetPreview } from "./brain-forget.ts";
 import {
   answerGap,
+  gapAnswerOf,
   askAboutGap,
   closeGap,
   gapsWith,
@@ -144,9 +151,11 @@ import { listWorkflowResources } from "./workflow-resources.ts";
 //
 // The brain's records are company facts with no person in them (no
 // author, no transcript), added by admins (`brain.addRecords`), so every
-// member reads them. What an App keeps (its statements, sources or
-// workflows) stays in its own store, which only its builders reach
-// (#716): it reaches the brain only as records added here.
+// member reads them, but for the conversations among them: a member reads
+// those pooled, never one by one (brain-conversations.ts). What an App
+// keeps (its statements, sources or workflows) stays in its own store,
+// which only its builders reach (#716): it reaches the brain only as
+// records added here.
 
 /** Who works where, as the admin gave it: the source of the teams' sizes. */
 const rosterSourceId = "src-roster";
@@ -901,29 +910,6 @@ const withSuccessors = (
   };
 };
 
-/** The sources `team` names: where it was found, and each of its values. */
-const teamSources = ({ sourceId, counts, stakeholders }: Team): string[] => [
-  sourceId,
-  ...counts.map((count) => count.sourceId),
-  ...stakeholders.map((stakeholder) => stakeholder.sourceId),
-];
-
-/**
- * The brain's gaps, with what became of each, as every member reads
- * them: what `brain.read` serves, and what a chat's agent reads too.
- */
-export const brainGaps = async (
-  env: Env,
-  // The one access point the brain page and an agent share: per-team gaps
-  // would be filtered here for both. Today every member reads every gap.
-  _person: Pick<Identity, "userId" | "role" | "teams">,
-  // The records `brain.read` loaded already, so it reads them once.
-  loaded?: HeldRecords
-): Promise<Gap[]> => {
-  const { gaps } = loaded ?? (await readBrainRecords(env));
-  return await gapsWith(env, gaps);
-};
-
 /**
  * What the onboarding gives the brain now, that a record may name: its
  * sources, the kickoff once brought in and the staff list once saved, and
@@ -1115,6 +1101,13 @@ const drawingWorkflows = (drawings: readonly StandingDrawing[]): Workflow[] =>
   });
 
 /**
+ * Members read conversations in pools (brain-conversations.ts).
+ * Only `brain.work` counts them by individual id to assess confidence.
+ * Each conversation is dated by the Monday of its own week.
+ */
+type Conversations = "pooled" | "counted";
+
+/**
  * What every read of the brain starts from, as `person` may read it: the
  * onboarding (an admin's alone), the brain's records, and its teams.
  */
@@ -1130,7 +1123,8 @@ interface BrainCore {
 
 const readBrainCore = async (
   env: Env,
-  person: Pick<Identity, "role">
+  person: Pick<Identity, "role">,
+  conversations: Conversations = "pooled"
 ): Promise<BrainCore> => {
   const store = onboardingStore(env);
   const [facts, kickoff, companyTeams, held, claims, drawings, opinions] =
@@ -1150,7 +1144,7 @@ const readBrainCore = async (
     facts === null ? confirmedTeams(companyTeams) : onboardingTeams(facts);
   const kickoffTeams = await kickoffTeamsOf(kickoff);
   const joins = kickoffJoins(roster, kickoffTeams, held.teams);
-  const records = withSuccessors(joins, {
+  const joined = withSuccessors(joins, {
     ...held,
     statements: [
       ...held.statements,
@@ -1159,15 +1153,66 @@ const readBrainCore = async (
     ],
     workflows: [...held.workflows, ...drawingWorkflows(drawings)],
   });
-  return {
-    facts,
-    kickoff,
-    records: withoutGoneKickoffTeams(records, kickoffTeams),
-    teams: teamsOf(roster, kickoffTeams, joins, records, {
+  const read = {
+    records: withoutGoneKickoffTeams(joined, kickoffTeams),
+    teams: teamsOf(roster, kickoffTeams, joins, joined, {
       roster: (facts === null ? companyTeams?.at : facts.rosterSavedAt) ?? "",
       kickoff: kickoff?.at ?? "",
     }),
+  };
+  return {
+    facts,
+    kickoff,
+    ...(isAdmin(person.role)
+      ? read
+      : await (
+          conversations === "pooled"
+            ? pooledConversations
+            : countedConversations
+        )(read.records, read.teams)),
     opinions: opinionsSource(opinions),
+  };
+};
+
+/**
+ * The brain's gaps, with what became of each, as every member reads
+ * them: what `brain.read` serves, and what a chat's agent reads too.
+ */
+export const brainGaps = async (
+  env: Env,
+  // The one access point the brain page and an agent share: per-team gaps
+  // would be filtered here for both. Today every member reads every gap,
+  // each naming its source as `brain.read` serves it to them.
+  person: Pick<Identity, "userId" | "role" | "teams">,
+  // The records `brain.read` loaded already, so it reads them once.
+  loaded?: HeldRecords
+): Promise<Gap[]> => {
+  const { records } =
+    loaded === undefined
+      ? await readBrainCore(env, person)
+      : { records: loaded };
+  return await gapsWith(env, records.gaps);
+};
+
+/**
+ * What gap `gapId` names, as `person` reads it (`brain.read`): its
+ * source's pool and the week it was noticed in, for a member, and none of
+ * what was taken out of the brain. Refuses a gap they don't read.
+ */
+const gapAsRead = async (
+  env: Env,
+  person: Pick<Identity, "role">,
+  gapId: unknown
+): Promise<Pick<Gap, "sourceId" | "date" | "about">> => {
+  const { records } = await readBrainCore(env, person);
+  const gap = records.gaps.find(({ id }) => id === gapId);
+  if (gap === undefined) {
+    throw brainGapErrors.create("brain.gap_not_found");
+  }
+  return {
+    sourceId: gap.sourceId,
+    ...(gap.date === undefined ? {} : { date: gap.date }),
+    about: gap.about,
   };
 };
 
@@ -1210,16 +1255,7 @@ const recordSources = async (
 ): Promise<Source[]> => {
   const named = new Set(
     [
-      ...[...records.tools, ...records.statements, ...records.gaps].map(
-        ({ sourceId }) => sourceId
-      ),
-      ...records.workflows.flatMap(({ drawings }) =>
-        (drawings ?? []).map(({ sourceId }) => sourceId)
-      ),
-      ...records.goals.flatMap(({ versions }) =>
-        versions.map(({ sourceId }) => sourceId)
-      ),
-      ...teams.flatMap(teamSources),
+      ...namedSources(records, teams),
       ...(kickoff === null ? [] : [kickoffSourceId]),
     ].filter(
       (id) =>
@@ -1260,10 +1296,11 @@ export const readBrainTools = async (
 /** The brain's workspace, as `person` may read it. */
 export const readBrain = async (
   env: Env,
-  person: Identity
+  person: Identity,
+  conversations: Conversations = "pooled"
 ): Promise<Workspace> => {
   const [core, name, connections, kept, weeks] = await Promise.all([
-    readBrainCore(env, person),
+    readBrainCore(env, person, conversations),
     organizationName(env),
     connectionsOf(env, person),
     teamGroupsOf(env),
@@ -1364,7 +1401,7 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
           this.#env,
           person,
           id,
-          async () => await readBrain(this.#env, person)
+          async () => await readBrain(this.#env, person, "counted")
         )
     );
   }
@@ -1377,7 +1414,7 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
           this.#env,
           person,
           id,
-          async () => await readBrain(this.#env, person)
+          async () => await readBrain(this.#env, person, "counted")
         )
     );
   }
@@ -1446,10 +1483,20 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
   }
 
   async answerGap(gapId: string, answer: string): Promise<Gap> {
-    return await withPerson(
-      this.#check,
-      async (person) => await answerGap(this.#env, person, gapId, answer)
-    );
+    return await withPerson(this.#check, async (person) => {
+      // Any member answers: the gap as `brain.read` serves it to them,
+      // naming its source and what it is about as they read them
+      // (brain-conversations.ts, and nothing taken out of the brain).
+      // Read before the answer is written, so nothing after it can fail
+      // it, and after the answer is checked, so every reader is refused
+      // alike; an admin reads it as added, as `answerGap` gives it.
+      const words = gapAnswerOf(answer);
+      const read = isAdmin(person.role)
+        ? undefined
+        : await gapAsRead(this.#env, person, gapId);
+      const answered = await answerGap(this.#env, person, gapId, words);
+      return { ...answered, ...read };
+    });
   }
 
   async redactGapAnswer(gapId: string): Promise<Gap> {

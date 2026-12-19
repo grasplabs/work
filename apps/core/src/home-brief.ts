@@ -147,9 +147,8 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   badly, for the person who received it, as their own calendar or
 //   mailbox shows it to them.
 // - A connection they chose and can no longer use (disconnected, hidden by
-//   an admin, or a shared one kept before Home was theirs alone) is
-//   checked at each run, not when they chose it: only one of their own
-//   they can use now is read.
+//   an admin, or no longer their own) is checked at each run, not when
+//   they chose it: only one of their own they can use now is read.
 // - Another person's items, or the company's: Home is offered only the
 //   connections the person connected themself (home-rpc.ts), and every
 //   read is of their own store alone (`ownSyncedReaderAs`), never the

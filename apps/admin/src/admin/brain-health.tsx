@@ -444,14 +444,13 @@ const unreadWords: Record<
  * be listed, so nothing here is called healthy for want of one.
  */
 const connectUnanswered = (report: BrainReport): boolean =>
-  report.sync?.connectAnswered === false;
+  !report.sync.connectAnswered;
 
-/** The tick's own steps that failed, those the admin knows, in their order. */
+/** The tick's own steps that failed, in their order. */
 const failedSteps = (report: BrainReport) =>
   brainSteps.flatMap((step) => {
-    // Not reported (undefined) by a core of an older release: nothing.
     const failed = report.stepsFailed[step];
-    return failed === null || failed === undefined ? [] : [{ step, failed }];
+    return failed === null ? [] : [{ step, failed }];
   });
 
 /** Everything in the report that needs someone, in the order of the parts. */
@@ -498,9 +497,7 @@ const needsOf = (report: BrainReport): Need[] => {
         "The Brain rejects all requests until ledger replay finishes.",
     });
   }
-  const attention = (report.sync?.connections ?? []).filter((row) =>
-    needsSomeone(row)
-  );
+  const attention = report.sync.connections.filter((row) => needsSomeone(row));
   if (attention.length > 0) {
     needs.push({
       key: "synced",
@@ -520,7 +517,7 @@ const needsOf = (report: BrainReport): Need[] => {
     });
   }
   const failedRecalls = brainSearchWays.reduce(
-    (sum, way) => sum + (report.recall.ways[way]?.failed ?? 0),
+    (sum, way) => sum + report.recall.ways[way].failed,
     0
   );
   if (failedRecalls > 0) {
@@ -549,7 +546,7 @@ const needsOf = (report: BrainReport): Need[] => {
     });
   }
   const own = report.ownStores;
-  if (own !== undefined && own.failing + own.parked + own.nearLimit > 0) {
+  if (own.failing + own.parked + own.nearLimit > 0) {
     needs.push({
       key: "own",
       label: "Personal stores need attention",
@@ -954,17 +951,6 @@ const Recall = ({ report }: { report: BrainReport }) => {
         <TableBody>
           {brainSearchWays.map((way) => {
             const counts = recall.ways[way];
-            if (counts === undefined) {
-              // A core of an older release, on a slower channel, doesn't send it.
-              return (
-                <TableRow key={way}>
-                  <TableCell>{wayWords[way]}</TableCell>
-                  <TableCell align="end" colSpan={2}>
-                    Not available yet
-                  </TableCell>
-                </TableRow>
-              );
-            }
             return (
               <TableRow key={way}>
                 <TableCell>{wayWords[way]}</TableCell>
@@ -1011,20 +997,6 @@ const Recall = ({ report }: { report: BrainReport }) => {
  */
 const ModelSpend = ({ report }: { report: BrainReport }) => {
   const spend = report.modelSpend;
-  if (spend === undefined) {
-    // A core of an older release, on a slower channel, doesn't send it.
-    return (
-      <PagePart title="Model spend">
-        <PartRows>
-          <PartRow label="Not available yet">
-            <span>
-              This organization&apos;s release does not report model spend yet.
-            </span>
-          </PartRow>
-        </PartRows>
-      </PagePart>
-    );
-  }
   const month = formatMonth(spend.month);
   return (
     <PagePart
@@ -1204,25 +1176,6 @@ const OwnStores = ({ report }: { report: BrainReport }) => {
   const own = report.ownStores;
   const description =
     "Private content is kept in per-person stores that run independent upkeep. Aggregate totals only, never per-person details.";
-  if (own === undefined) {
-    // A core of an older release, on a slower channel, doesn't send them.
-    return (
-      <PagePart
-        description={description}
-        id={partIds.ownStores}
-        title="Personal stores"
-      >
-        <PartRows>
-          <PartRow label="Not available yet">
-            <span>
-              This organization&apos;s release does not report personal store
-              totals yet.
-            </span>
-          </PartRow>
-        </PartRows>
-      </PagePart>
-    );
-  }
   const people = `${whole(own.stores)} ${plural(own.stores, "person", "people")}`;
   return (
     <PagePart
@@ -1396,26 +1349,7 @@ const Synced = ({ report }: { report: BrainReport }) => {
   const now = Date.parse(report.now);
   const description =
     "Connections synced into the Brain, identified by connection hash only. Never shows the account owner or synced content.";
-  const reported = report.sync?.connections;
-  if (reported === undefined) {
-    // A core of an older release, on a slower channel, doesn't send them.
-    return (
-      <PagePart
-        description={description}
-        id={partIds.synced}
-        title="Synced connections"
-      >
-        <PartRows>
-          <PartRow label="Not available yet">
-            <span>
-              This organization&apos;s release does not report synced
-              connections yet.
-            </span>
-          </PartRow>
-        </PartRows>
-      </PagePart>
-    );
-  }
+  const reported = report.sync.connections;
   const unanswered = connectUnanswered(report) ? (
     <Badge variant="warning">{unreadWords.unreachable}</Badge>
   ) : null;

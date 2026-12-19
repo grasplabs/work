@@ -297,10 +297,4 @@ describe("the parts the setup is told in", () => {
       share: 1,
     });
   });
-
-  it("puts the screens no longer shown in no part", () => {
-    expect(partOf("listening")).toBeNull();
-    expect(partOf("review")).toBeNull();
-    expect(partOf("open")).toBeNull();
-  });
 });

@@ -164,13 +164,9 @@ const SetupMark = ({
   </Tooltip>
 );
 
-/** How many apps a company asked Grasp for, as its summary or, from an older core, its snapshot says. */
-const askedOf = (entry: ClientSummary): number => {
-  if (entry.state === "answered") {
-    return entry.summary.asked ?? 0;
-  }
-  return entry.state === "older" ? entry.admin.snapshot.asked.length : 0;
-};
+/** How many apps a company asked Grasp for, as its summary says. */
+const askedOf = (entry: ClientSummary): number =>
+  entry.state === "answered" ? (entry.summary.asked ?? 0) : 0;
 
 /** How many things need Grasp, as a row's count; none at 0. */
 const needsCount = (needs: number): Partial<AppShellNavRow> =>

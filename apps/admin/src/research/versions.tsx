@@ -132,7 +132,7 @@ const ArchiveVersion = ({
       </Button>
     }
     title={`Archive ${version.label}?`}
-    description="This version will stop being offered for new invitations and public sign-ups (closing public sign-ups if it’s the last active version selected). Existing invitations still work, and all interviews and results stay intact. Version labels can’t be reused."
+    description="This version will stop being offered for new invitations and public sign-ups (closing public sign-ups if it’s the last active version selected). Existing links still need the saved ElevenLabs settings. Interviews and results stay intact. Version labels can’t be reused."
     confirm="Archive version"
     command={{ action: "archiveVersion", label: version.label }}
     done={archived}
@@ -343,8 +343,9 @@ const AgentPicker = ({
           </Combobox>
           {selection === null && (
             <FieldDescription>
-              Grasp checks the agent’s ElevenLabs privacy settings before you
-              can add it. To change settings later, add a new version.
+              Grasp checks the agent’s settings before invitations and calls.
+              For changes, add a new version and keep the previous revision
+              available in ElevenLabs for existing links.
             </FieldDescription>
           )}
         </Field>

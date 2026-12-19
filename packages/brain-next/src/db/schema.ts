@@ -134,10 +134,9 @@ export const currentVersions = sqliteTable(
      * The version the source's memories were last judged against
      * (quotes.ts): its out memories (`memory_outs`) count only while this
      * is `version_row`. Set with the pointer by an add; a path that moves
-     * the pointer without judging (a restore) leaves it
-     * behind, and the source's out memories then count for no one until it
-     * is judged again. Added by a later migration than the table's: null
-     * in a store made before it.
+     * the pointer without judging (a restore) leaves it behind, and the
+     * source's out memories then count for no one until it is judged
+     * again.
      */
     judgedRow: integer("judged_row"),
     /** Only in a personal store. A bookmark never follows a new version. */

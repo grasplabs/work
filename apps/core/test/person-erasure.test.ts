@@ -1751,10 +1751,7 @@ describe("erasing a person", () => {
       await sayForAdmin(admin.session, other),
     ];
     // An admin's lines are kept in the admin's own voice (ElevenLabs).
-    const before = [
-      await stillKept(theirs, "onboarding"),
-      await stillKept(other, "onboarding"),
-    ];
+    const before = [await stillKept(theirs), await stillKept(other)];
     await admin.api.members.remove(person.userId);
 
     await admin.api.members.erase(person.userId, String(person.person.name));
@@ -1772,8 +1769,8 @@ describe("erasing a person", () => {
     expect({
       said,
       before,
-      theirs: await stillKept(theirs, "onboarding"),
-      other: await stillKept(other, "onboarding"),
+      theirs: await stillKept(theirs),
+      other: await stillKept(other),
       noted,
     }).toStrictEqual({
       said: [200, 200],
@@ -1812,7 +1809,7 @@ describe("erasing a person", () => {
     } finally {
       down.mockRestore();
     }
-    const meanwhile = await stillKept(theirs, "onboarding");
+    const meanwhile = await stillKept(theirs);
     // The store's alarm takes the line out, then the clock finishes the erasure.
     await runHeldAlarm();
     await runMinuteTasks();
@@ -1823,7 +1820,7 @@ describe("erasing a person", () => {
       pending: pending.areas.find(({ area }) => area === "interview")?.state,
       meanwhile,
       done: areaOf(done, "interview"),
-      theirs: await stillKept(theirs, "onboarding"),
+      theirs: await stillKept(theirs),
     }).toStrictEqual({
       said: 200,
       pending: "pending",
@@ -2205,10 +2202,10 @@ describe("erasing a person", () => {
     }).toStrictEqual({ entry: [{ email: "" }], opened: 0, corrected: 0 });
   });
 
-  it("closes the link of an entry erased before any went out: it opens for nobody, and no link, reminder or mail goes to it", async () => {
+  it("closes the link of an entry erased before any went out: it opens for nobody, staff read no link of theirs and can't start, delete or remind one, and no link, reminder or mail goes to it", async () => {
     const { admin, person } = await removedPerson();
     const email = String(person.person.email);
-    const { theirs, roster } = await onTheList(
+    const { theirs, others, roster } = await onTheList(
       `away-${crypto.randomUUID().slice(0, 8)}@acme.test`
     );
     const store = onboardingStore(env);
@@ -2230,25 +2227,50 @@ describe("erasing a person", () => {
     const later = new Date(Date.now() + 7 * 86_400_000).toISOString();
     const reminded = await store.remindDue(later);
     const again = await store.sendAgain(theirs, by);
+    // What staff can do with a link, tried on the one closed for them.
+    const tried = {
+      newStart: await store.newStart(theirs, by),
+      deleted: await store.deleteOnRequest(theirs, by),
+      remindedByHand: await store.remind([theirs], by),
+      taken: await store.linksTaken([theirs], by),
+    };
     const listed = await admin.api.onboarding.links();
     const mail = await onList(
       "SELECT key FROM mail_outbox WHERE about = ?",
       theirs
     );
+    const facts = await store.adminFacts();
+    const shown = new Set(facts.links.map(({ person: one }) => one));
+    const sent = await store.sentLinks();
+    const sentTo = new Set(sent.map(({ person: one }) => one));
     expect({
       released: released.includes(theirs),
       reminded: reminded.includes(theirs),
       again,
+      tried,
       path: pathOf(listed, theirs),
       link: await store.linkOf(theirs),
       mail,
+      shown: { theirs: shown.has(theirs), others: shown.has(others) },
+      sent: sentTo.has(theirs),
+      // Someone else's link still is one: reminded on time, taken, and
+      // started anew.
+      other: {
+        reminded: reminded.includes(others),
+        taken: await store.linksTaken([others], by),
+        newStart: await store.newStart(others, by),
+      },
     }).toStrictEqual({
       released: false,
       reminded: false,
       again: "none_failed",
+      tried: { newStart: false, deleted: false, remindedByHand: [], taken: 0 },
       path: null,
       link: null,
       mail: [],
+      shown: { theirs: false, others: true },
+      sent: false,
+      other: { reminded: true, taken: 1, newStart: true },
     });
   });
 

@@ -6,9 +6,7 @@ import { z } from "zod";
 // extractor makes one from an uploaded WebVTT file.
 //
 // Named for its role (`TranscriptInput`): `@grasp-os/shared/brain` has the
-// `Transcript` a page reads. Today's Brain package keeps its own copy of
-// this schema for its documents until the cutover deletes the package: it
-// can't import this one, since shared depends on it.
+// `Transcript` a page reads.
 //
 // A flood is held off here: at most `transcriptMaxTurns` turns,
 // `transcriptMaxChapters` chapters and `transcriptMaxBytes` in all.

@@ -10,10 +10,16 @@
  * it: a fixed code, never a message or a response body (threat model R17).
  */
 export const deployErrorCodes = [
-  /** The release isn't imported, or its manifest no longer parses. */
+  /** The release isn't imported. */
   "release_not_imported",
   /** A blob in R2 is missing, or isn't what the imported manifest says. */
   "release_blob_mismatch",
+  /**
+   * The release's manifest is what was imported, but of a format this
+   * deployer no longer reads (an older release's): nothing deploys it,
+   * rolls back to it, or checks a move against it.
+   */
+  "release_format_retired",
   /** Two Workers give one database different migrations. */
   "migration_lists_differ",
   /** A D1 database the release binds exists outside the EU. */
@@ -76,6 +82,34 @@ export const deployErrorCodes = [
 ] as const;
 
 export type DeployErrorCode = (typeof deployErrorCodes)[number];
+
+/**
+ * Why a release's manifest wasn't read where staff act on it (placing or
+ * retrying a client, its settings, a channel or a pin): it changed since
+ * its import, or is of a retired format. Answered as a refusal, with its
+ * words (stop-words.ts `manifestWords`), never as a failed request.
+ */
+export const manifestRefusalCodes = [
+  "release_blob_mismatch",
+  "release_format_retired",
+] as const satisfies readonly DeployErrorCode[];
+
+export type ManifestRefusal = (typeof manifestRefusalCodes)[number];
+
+/**
+ * Why the release a client should run can't be what an operation goes
+ * to (apps/deployer/src/hosting/operation.ts `targetManifest`): not
+ * imported, its manifest refused (`ManifestRefusal`), or its core reading
+ * an older or a newer shape of the config than the deployer writes.
+ */
+export const targetRefusalCodes = [
+  "release_not_imported",
+  ...manifestRefusalCodes,
+  "release_older_than_config",
+  "admin_older_than_release",
+] as const;
+
+export type TargetRefusal = (typeof targetRefusalCodes)[number];
 
 export const inventoryErrorCodes = [
   /** No destination by that id. */

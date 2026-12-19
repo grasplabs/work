@@ -4,14 +4,15 @@ import type { Need } from "@grasp-os/shared/admin/onboarding-admin";
 import type { ClientSummary } from "../clients/summary.ts";
 import { needWhere } from "./sections.ts";
 import type { OrgSection } from "./sections.ts";
-import {
-  billingNeeds,
-  organizationOf,
-  rolloutNeedLine,
-  rolloutNeeds,
-} from "./views.ts";
+import { billingNeeds, rolloutNeedLine, rolloutNeeds } from "./views.ts";
 import type { Organization } from "./views.ts";
-import { needKindLines, needLine, olderLine, plural } from "./words.ts";
+import {
+  needKindLines,
+  needLine,
+  olderLine,
+  plural,
+  unnamedNeedsLine,
+} from "./words.ts";
 
 /**
  * Something that needs Grasp at one organization, how many of it there
@@ -73,48 +74,75 @@ export const needsOf = ({ admin, view }: Organization): OrgNeed[] => [
       }))),
 ];
 
+/** A line for each kind of `kinds`, with how many of it, naming nothing (`needKindLines`), the most pressing first. */
+const kindLines = (
+  kinds: readonly { kind: Need["kind"]; count: number }[]
+): OrgNeed[] =>
+  kinds
+    .toSorted((a, b) => NEED_ORDER.indexOf(a.kind) - NEED_ORDER.indexOf(b.kind))
+    .map(({ kind, count }) => ({
+      text: needKindLines[kind],
+      sidebar: sidebarNames[kind],
+      count,
+      ...needWhere({ kind }),
+    }));
+
 /**
  * What needs Grasp at one organization as its summary says it, the most
  * pressing first: what its own platform needs, then what its summary and
  * its billing say, a line for each kind with how many of it, naming
- * nothing (`needKindLines`); for a core from before the summary, in full
- * from its snapshot. The sidebar's counts and its Inbox list it.
+ * nothing (`needKindLines`); for a core without a summary this admin
+ * reads, what its platform needs, its update, and its billing; for a core
+ * that didn't answer, what its platform needs and its billing. The
+ * sidebar's counts and its Inbox list it.
  */
 export const summaryNeedsOf = (entry: ClientSummary): OrgNeed[] => {
-  // A core from before the summary: its update first, settled from its
-  // Setup, then its needs in full, as before, until it updates.
-  if (entry.state === "older") {
-    return [
-      {
-        text: olderLine,
-        sidebar: "Update required",
-        count: 1,
-        section: setupSection,
-        search: undefined,
-      },
-      ...needsOf(organizationOf(entry.admin)),
-    ];
-  }
+  // The deployer's, whatever its core answers: a failed deploy or a
+  // stopped rollout is never hidden behind a core that can't say more.
   const rollout = rolloutOf(entry.client);
-  if (entry.state !== "answered") {
+  if (entry.state === "not_deployed") {
     return rollout;
   }
-  const kinds: { kind: Need["kind"]; count: number }[] = [
-    ...entry.summary.needs,
-    ...billingNeeds(entry.billing).map(({ kind }) => ({ kind, count: 1 })),
-  ];
+  // Stripe's, read apart from its core: an overdue invoice is never
+  // hidden behind a core that can't say more either.
+  const billed = billingNeeds(entry.billing).map(({ kind }) => ({
+    kind,
+    count: 1,
+  }));
+  if (entry.state !== "answered") {
+    // A core without a summary this admin reads: its update too, settled
+    // from its Setup.
+    const update: OrgNeed[] =
+      entry.state === "older"
+        ? [
+            {
+              text: olderLine,
+              sidebar: "Update required",
+              count: 1,
+              section: setupSection,
+              search: undefined,
+            },
+          ]
+        : [];
+    return [...rollout, ...update, ...kindLines(billed)];
+  }
+  const { unnamedNeeds } = entry.summary;
   return [
     ...rollout,
-    ...kinds
-      .toSorted(
-        (a, b) => NEED_ORDER.indexOf(a.kind) - NEED_ORDER.indexOf(b.kind)
-      )
-      .map(({ kind, count }) => ({
-        text: needKindLines[kind],
-        sidebar: sidebarNames[kind],
-        count,
-        ...needWhere({ kind }),
-      })),
+    ...kindLines([...entry.summary.needs, ...billed]),
+    // Of kinds a newer core names and this admin doesn't: counted, so
+    // the totals stay true, and settled by deploying the admin.
+    ...(unnamedNeeds === undefined
+      ? []
+      : [
+          {
+            text: unnamedNeedsLine,
+            sidebar: "Admin update needed",
+            count: unnamedNeeds,
+            section: "overview" as const,
+            search: undefined,
+          },
+        ]),
   ];
 };
 
@@ -126,12 +154,8 @@ export const billingUnreadLine =
  * Whether Stripe couldn't be read for `entry` now: what needs Grasp there
  * may then lack an overdue invoice, so nothing may claim none waits.
  */
-export const billingUnread = (entry: ClientSummary): boolean => {
-  if (entry.state === "answered") {
-    return entry.billing.state === "unread";
-  }
-  return entry.state === "older" && entry.admin.billing.state === "unread";
-};
+export const billingUnread = (entry: ClientSummary): boolean =>
+  entry.state !== "not_deployed" && entry.billing.state === "unread";
 
 /** Coverage for the same open items on Home, in the sidebar and in the Inbox. */
 export const needsCoverage = (summaries: readonly ClientSummary[]) => {

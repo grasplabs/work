@@ -477,6 +477,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
         detail: {
           type: "m365.mail.received",
           resource: "mailbox-ben",
+          consumer: "workflows",
           status: 403,
           failures: 10,
         },
@@ -499,6 +500,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       const source: SourceEventDetail = {
         type: "m365.mail.received",
         resource: "mailbox-ben",
+        consumer: "workflows",
         ...cause,
       };
       return createAuditEvent(
@@ -533,13 +535,34 @@ describe("connector triggers", { timeout: 120_000 }, () => {
           actor: { type: "system" },
           action: "connection.events.failed",
           target: { type: "connection", id: shared },
-          detail: { type: "m365.mail.received", resource: "mailbox-ben" },
+          detail: {
+            type: "m365.mail.received",
+            resource: "mailbox-ben",
+            consumer: "workflows",
+          },
         },
         "core"
       ),
     ]);
+    // Nor does connect's record that names no consumer.
+    await noticeSources(env, [
+      createAuditEvent(
+        {
+          actor: { type: "system" },
+          action: "connection.events.refused",
+          target: { type: "connection", id: shared },
+          detail: {
+            type: "m365.mail.received",
+            resource: "mailbox-ben",
+            status: 403,
+            failures: 10,
+          },
+        },
+        "connect"
+      ),
+    ]);
     // Nor does connect's record of a source the Brain reads at the same
-    // place (events.ts `consumerOf`), a trigger listening there or not:
+    // place (events.ts `sourceEntry`), a trigger listening there or not:
     // that tells the connection's admins, as the Brain's
     // (brain-sync-health.test.ts).
     await noticeSources(env, [
@@ -616,6 +639,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
           detail: {
             type: "m365.mail.received",
             resource: "mailbox-ben",
+            consumer: "workflows",
             ...(kept > 0
               ? { count: kept, dropped: 2 }
               : { reason: "not_declared", count: 2 }),

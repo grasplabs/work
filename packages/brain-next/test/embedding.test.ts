@@ -92,7 +92,10 @@ const embeddersOf = (
   embed: async ({ texts, timeoutMs }) => {
     asked.push(...texts);
     await before?.();
-    return await embedWithPool(namespace, texts, { timeoutMs });
+    return await embedWithPool(namespace, texts, {
+      timeoutMs,
+      sharedThread: false,
+    });
   },
 });
 

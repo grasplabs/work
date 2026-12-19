@@ -13,6 +13,7 @@ import {
   researchMetricsSchema,
 } from "@grasp-os/shared/interview-lab";
 import type {
+  AgentPrivacy,
   AnonymousBenchmark,
   InterviewChoice,
   InterviewerVersion,
@@ -42,7 +43,6 @@ import { z } from "zod";
 import { ResearchAudio } from "./audio.ts";
 import type { Upload } from "./audio.ts";
 import { ResearchCatalogStore } from "./catalog.ts";
-import { importLegacy, setAside } from "./db/legacy.ts";
 import migrations from "./db/migrations/migrations.js";
 import { accessLog, benchmarks } from "./db/schema.ts";
 import { InterviewStore } from "./interviews.ts";
@@ -90,7 +90,8 @@ import {
 import type { StudyInterview } from "./record.ts";
 import { originOf, reviewConfig, voiceConfig } from "./settings.ts";
 import type { Settings } from "./settings.ts";
-import { InterviewerVersions } from "./versions.ts";
+import { InterviewerVersions, verifiable } from "./versions.ts";
+import type { ProviderPin, StoredVersion } from "./versions.ts";
 
 // Anyone can request a link. Only a verified request may spend the mail
 // budget. Public responses never identify prior participants or return
@@ -197,6 +198,70 @@ const unavailable: LabResult = {
   message: "This interview is no longer available.",
 };
 
+const missingVersion = {
+  type: "error",
+  message: "Add an interviewer version before creating an interview.",
+} satisfies LabResult;
+const archivedVersion = {
+  type: "error",
+  message: "This version is archived. Choose a current one.",
+} satisfies LabResult;
+
+const respectsPrivacy = (agent: AgentPrivacy, version: StoredVersion) => {
+  const days = agentRetentionDays(agent);
+  return (
+    days !== null &&
+    days <= version.providerRetentionDays &&
+    (version.zeroRetentionMode !== true || agent.zeroRetentionMode)
+  );
+};
+
+// Check current privacy even when requesting an older revision. Only staff
+// receive the explanation, never a participant.
+const checkedAgent = async (
+  config: Pick<Settings, "LAB_ELEVENLABS_KEY">,
+  version: StoredVersion
+) => {
+  const command = { action: "inspectAgent", agentId: version.agentId } as const;
+  const live = await readElevenLabsAgents(config, command);
+  const pinned = version.providerVersionId;
+  const read =
+    live.type === "agent" &&
+    respectsPrivacy(live.agent, version) &&
+    pinned !== null &&
+    live.versionId !== pinned
+      ? await readElevenLabsAgents(config, command, pinned)
+      : live;
+  if (read.type !== "agent") {
+    console.error("research.agent_unavailable");
+    return {
+      type: "error" as const,
+      message:
+        "Couldn’t verify this interviewer with ElevenLabs. Check the agent and try again.",
+    };
+  }
+  if (!respectsPrivacy(read.agent, version)) {
+    console.error("research.agent_privacy");
+    return {
+      type: "error" as const,
+      message:
+        "Restore the interviewer’s recording and retention settings in ElevenLabs before inviting participants.",
+    };
+  }
+  if (
+    (pinned !== null && read.versionId !== pinned) ||
+    !matchesVersion(read.agent, version.agentId, version)
+  ) {
+    console.error("research.agent_changed");
+    return {
+      type: "error" as const,
+      message:
+        "This interviewer changed in ElevenLabs. Restore the saved settings for existing links or add a new version for new invitations.",
+    };
+  }
+  return read;
+};
+
 const invitationUrl = (env: Settings, id: string, token: string) =>
   `${originOf(env)}/interviews/${id}#${token}`;
 const newLink = async () => {
@@ -285,6 +350,10 @@ const afterRevocation: ReadonlySet<Instruction["action"]> = new Set([
 const allowsAudioDeletion = (record: StudyInterview) =>
   record.notice !== labNoticeFor(record.personaVersion, "benchmarked");
 
+const pastVoice = (record: StudyInterview) =>
+  profileErased(record, Date.now()) ||
+  (participating(record) && record.recordingConsent === undefined);
+
 const legacyAudioOption = (record: StudyInterview) =>
   record.recordingConsent !== undefined && allowsAudioDeletion(record)
     ? { separateAudioDeletion: true as const }
@@ -349,18 +418,10 @@ export class InterviewLab extends DurableObject<Settings> {
     this.#catalog = new ResearchCatalogStore(this.#db);
     this.#versions = new InterviewerVersions(this.#db);
     this.#interviews = new InterviewStore(this.#db);
-    // Nothing reaches the object before its schema is current. An object
-    // from before this schema moves its data over first (src/db/legacy.ts)
-    // and its alarm then picks up whatever came due meanwhile.
+    // Nothing reaches the object before its schema is current.
     void ctx.blockConcurrencyWhile(async () => {
-      setAside(ctx.storage);
       await migrate(this.#db, migrations);
-      const now = Date.now();
-      const imported = importLegacy(ctx.storage, this.#db, now);
-      this.#catalog.seed(now);
-      if (imported) {
-        this.#arm();
-      }
+      this.#catalog.seed(Date.now());
     });
   }
 
@@ -404,7 +465,15 @@ export class InterviewLab extends DurableObject<Settings> {
 
   #read(id: string) {
     const record = this.#interviews.read(id);
-    return record && record.expiresAt > Date.now() ? record : undefined;
+    const now = Date.now();
+    // Never serve contact details while their erasure alarm is delayed.
+    if (record) {
+      const due = contactExpiresAt(record);
+      if (due !== null && due <= now) {
+        eraseContact(record);
+      }
+    }
+    return record && record.expiresAt > now ? record : undefined;
   }
 
   #authorized(who: Participant, consent = true, revoked = false) {
@@ -459,6 +528,7 @@ export class InterviewLab extends DurableObject<Settings> {
   #pinned(record: StudyInterview) {
     const version = this.#versions.get(record.invite.version);
     return version &&
+      verifiable(version) &&
       matchesVersion(version, record.agent, record.configuration)
       ? version
       : undefined;
@@ -498,18 +568,12 @@ export class InterviewLab extends DurableObject<Settings> {
       : base;
     const version = this.#versions.get(invite.version);
     if (version === undefined) {
-      return {
-        type: "error",
-        message: "Add an interviewer version before creating an interview.",
-      };
+      return missingVersion;
     }
     const activeVersions =
       staff === null ? [...publicVersions] : [...this.#versions.current()];
     if (!activeVersions.includes(invite.version)) {
-      return {
-        type: "error",
-        message: "This version is archived. Choose a current one.",
-      };
+      return archivedVersion;
     }
     return {
       invite,
@@ -704,14 +768,26 @@ export class InterviewLab extends DurableObject<Settings> {
     if (!(await verifyEnrollment(this.env, input.turnstileToken, ip))) {
       return 403;
     }
-    const [link, keys] = await Promise.all([
-      newLink(),
-      emailLimitKeys(input.email, ip),
-    ]);
-    // Re-check the active experiment and pin both choices after all awaits.
     const versions = this.#publicVersions(voiceReady);
     const version = versions[Math.floor(Math.random() * versions.length)];
-    if (version === undefined) {
+    const selected =
+      version === undefined ? undefined : this.#versions.get(version);
+    if (!selected) {
+      return 503;
+    }
+    const [link, keys, read] = await Promise.all([
+      newLink(),
+      emailLimitKeys(input.email, ip),
+      checkedAgent(this.env, selected),
+    ]);
+    // A changed experiment invalidates the draw. Never silently substitute
+    // a different interviewer because the selected one failed inspection.
+    const current = this.#publicVersions(voiceReady);
+    if (
+      read.type === "error" ||
+      current.length !== versions.length ||
+      current.some((label, index) => label !== versions[index])
+    ) {
       return 503;
     }
     const persona =
@@ -721,7 +797,7 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     const invite: LabInvite = {
       persona,
-      version,
+      version: selected.label,
       locale: input.locale,
       retentionDays: this.#catalog.settings().retentionDays,
       name: input.name ?? "",
@@ -758,7 +834,8 @@ export class InterviewLab extends DurableObject<Settings> {
   }
 
   async #invitationError(
-    action: "create" | "email" | "resend"
+    action: "create" | "email" | "resend",
+    label: string
   ): Promise<LabResult | null> {
     const setup = await this.#invitationSetup();
     if (!setup.voice || !setup.audio) {
@@ -774,11 +851,19 @@ export class InterviewLab extends DurableObject<Settings> {
         message: "Configure email before sending invitations.",
       };
     }
-    return null;
+    const version = this.#versions.get(label);
+    if (!version || !verifiable(version)) {
+      return missingVersion;
+    }
+    if (version.archivedAt !== null) {
+      return archivedVersion;
+    }
+    const read = await checkedAgent(this.env, version);
+    return read.type === "error" ? read : null;
   }
 
   async #create(staff: string, invite: StaffInvite): Promise<LabResult> {
-    const error = await this.#invitationError("create");
+    const error = await this.#invitationError("create", invite.version);
     if (error) {
       return error;
     }
@@ -791,7 +876,10 @@ export class InterviewLab extends DurableObject<Settings> {
     staff: string,
     command: Extract<LabCommand, { action: "email" }>
   ): Promise<LabResult> {
-    const error = await this.#invitationError(command.action);
+    const error = await this.#invitationError(
+      command.action,
+      command.invite.version
+    );
     if (error) {
       return error;
     }
@@ -850,7 +938,7 @@ export class InterviewLab extends DurableObject<Settings> {
     ) {
       return unavailable;
     }
-    const error = await this.#invitationError("resend");
+    const error = await this.#invitationError("resend", before.invite.version);
     if (error) {
       return error;
     }
@@ -976,17 +1064,27 @@ export class InterviewLab extends DurableObject<Settings> {
     return this.#manageVersion(staff, {
       action: "addVersion",
       version: verified,
+      provider: {
+        providerVersionId: read.versionId ?? null,
+        zeroRetentionMode: read.agent.zeroRetentionMode,
+      },
     });
   }
 
   #manageVersion(
     staff: string,
-    command: Extract<LabCommand, { action: "addVersion" | "archiveVersion" }>
+    command:
+      | Extract<LabCommand, { action: "archiveVersion" }>
+      | (Extract<LabCommand, { action: "addVersion" }> & {
+          provider: ProviderPin;
+        })
   ): LabResult {
     const now = Date.now();
     return this.#db.transaction((): LabResult => {
       if (command.action === "addVersion") {
-        if (!this.#versions.add(command.version, staff, now)) {
+        if (
+          !this.#versions.add(command.version, staff, now, command.provider)
+        ) {
           return {
             type: "error",
             code: "label_taken",
@@ -1040,7 +1138,9 @@ export class InterviewLab extends DurableObject<Settings> {
       case "inspectAgent": {
         const read = await readElevenLabsAgents(this.env, command);
         this.#log(staff, command.action, null);
-        return read;
+        return read.type === "agent"
+          ? { type: "agent", agent: read.agent }
+          : read;
       }
       case "addVersion": {
         return await this.#addVersion(staff, command);
@@ -1225,6 +1325,7 @@ export class InterviewLab extends DurableObject<Settings> {
   #session(record: StudyInterview) {
     const agreed = participating(record);
     const recordingConsent = agreed && record.recordingConsent !== undefined;
+    const voiceEnded = pastVoice(record);
     return {
       ...(record.awaitingChoice === false && { languageChosen: true }),
       ...(record.awaitingChoice === true && {
@@ -1237,7 +1338,7 @@ export class InterviewLab extends DurableObject<Settings> {
       participating: agreed,
       ...(needsVoiceConsent(record) &&
         !withdrawn(record) &&
-        !profileErased(record, Date.now()) && {
+        !voiceEnded && {
           // Reading results requires no new agreement. Only a spoken addition does.
           needsVoiceConsent:
             record.state.progress?.person === "completed"
@@ -1247,7 +1348,9 @@ export class InterviewLab extends DurableObject<Settings> {
       recordingAvailable: this.env.RESEARCH_AUDIO !== undefined,
       recordingConsent,
       recorded: (record.recordedMs ?? 0) > 0,
-      ...(record.voiceStarts >= voiceStartLimit && { voiceLimitReached: true }),
+      ...((voiceEnded || record.voiceStarts >= voiceStartLimit) && {
+        voiceLimitReached: true,
+      }),
       ...(this.#recordingFull(record) && { recordingFull: true }),
       ...legacyAudioOption(record),
       trainingAllowed: record.configuration?.trainingAllowed === true,
@@ -1309,7 +1412,8 @@ export class InterviewLab extends DurableObject<Settings> {
     return (
       !needsVoiceConsent(record) &&
       !withdrawn(record) &&
-      (record.recordingConsent === undefined || !!this.env.RESEARCH_AUDIO)
+      record.recordingConsent !== undefined &&
+      !!this.env.RESEARCH_AUDIO
     );
   }
 
@@ -1339,7 +1443,8 @@ export class InterviewLab extends DurableObject<Settings> {
     }
     // A missing version or one that no longer matches the pin spends no
     // provider quota. An archived one still serves interviews issued with it.
-    if (!this.#pinned(record)) {
+    const version = this.#pinned(record);
+    if (!version) {
       throw interviewErrors.create("interview.voice_not_started");
     }
     // Up to eight starts for a participant, including resumes and language
@@ -1347,7 +1452,7 @@ export class InterviewLab extends DurableObject<Settings> {
     if (record.voiceStarts >= voiceStartLimit || this.#recordingFull(record)) {
       throw interviewErrors.create("interview.limited");
     }
-    return record;
+    return { record, version };
   }
 
   async #join(
@@ -1358,23 +1463,20 @@ export class InterviewLab extends DurableObject<Settings> {
     }: Extract<Instruction, { action: "openVoice" }>
   ) {
     const config = await voiceConfig(this.env);
-    const { agent } = this.#availableVoice(who, protocol);
-    // A saved attestation may predate a provider settings or region change.
-    const read = await readElevenLabsAgents(config, {
-      action: "inspectAgent",
-      agentId: agent,
-    });
-    if (read.type !== "agent" || agentRetentionDays(read.agent) === null) {
-      console.error(
-        read.type === "agent"
-          ? "research.agent_privacy"
-          : "research.agent_unavailable"
-      );
+    const { version } = this.#availableVoice(who, protocol);
+    const read = await checkedAgent(config, version);
+    if (read.type === "error") {
       throw interviewErrors.create("interview.voice_not_started");
     }
     // Consent, the pin or the active call may have changed during inspection.
-    const record = this.#availableVoice(who, protocol);
-    if (record.agent !== agent) {
+    const { record, version: checkedVersion } = this.#availableVoice(
+      who,
+      protocol
+    );
+    if (
+      !matchesVersion(read.agent, record.agent, record.configuration) ||
+      !respectsPrivacy(read.agent, checkedVersion)
+    ) {
       throw interviewErrors.create("interview.voice_not_started");
     }
     const now = Date.now();
@@ -1393,7 +1495,8 @@ export class InterviewLab extends DurableObject<Settings> {
         record.invite,
         record.agent,
         input,
-        pass
+        pass,
+        read.versionId
       );
       if (activeVoice(this.#voiceSession(who), Date.now())?.pass !== pass) {
         throw noInterview();
@@ -1439,6 +1542,16 @@ export class InterviewLab extends DurableObject<Settings> {
       throw interviewErrors.create("interview.voice_not_started");
     }
     this.#interviews.touch(record);
+  }
+
+  #withdrawTraining(record: StudyInterview, now: number) {
+    // A stale tab may still hold a call. Pause it before changing
+    // permission and keep the final recorded clip eligible for upload.
+    if (record.voice) {
+      this.#closeVoice(record, record.voice.pass, now);
+    }
+    clearTraining(record);
+    this.#write(record);
   }
 
   #removeRecording(record: StudyInterview, endInterview: boolean | undefined) {
@@ -1592,7 +1705,7 @@ export class InterviewLab extends DurableObject<Settings> {
     addition: StudyInterview["state"]["progress"],
     previousLines: number
   ) {
-    if (!this.#canUseVoice(record)) {
+    if (profileErased(record, now) || !this.#canUseVoice(record)) {
       return false;
     }
     const canStart =
@@ -1836,8 +1949,7 @@ export class InterviewLab extends DurableObject<Settings> {
           }
           case "withdrawTraining": {
             if (record.configuration?.trainingAllowed === true) {
-              clearTraining(record);
-              this.#write(record);
+              this.#withdrawTraining(record, now);
             }
             return null;
           }
@@ -1937,11 +2049,7 @@ export class InterviewLab extends DurableObject<Settings> {
           this.#interviews.setContactDue(id, null);
           continue;
         }
-        const due = contactExpiresAt(record);
-        if (due !== null && due <= now) {
-          eraseContact(record);
-        }
-        // The alarm schedules the next run once it is done.
+        // Persist the redaction applied on read. Schedule once after the batch.
         this.#write(record, false);
       } catch {
         // Tried again in an hour, not at once: the alarm would otherwise

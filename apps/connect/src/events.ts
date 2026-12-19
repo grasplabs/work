@@ -853,17 +853,9 @@ export const listensOn = async (
 type SourceKey = Pick<EventSource, "connectionId" | "type" | "resource">;
 
 /**
- * Whose source an audit event is of, as core reads it
- * (`SourceEventDetail.consumer`): named only for the Brain's, so an event
- * without it is a workflows' source's, as every one recorded before.
- * Core tells no trigger's owner of a source of the Brain's.
- */
-const consumerOf = (consumer: SourceConsumer): { consumer?: "brain" } =>
-  consumer === "brain" ? { consumer } : {};
-
-/**
  * What the audit log says of a source: its connection, type and resource,
- * and whose it is (`consumerOf`).
+ * and whose it is (`SourceEventDetail.consumer`), always named: core
+ * tells no trigger's owner of a source of the Brain's.
  */
 const sourceEntry = (
   action:
@@ -890,7 +882,7 @@ const sourceEntry = (
     ...({
       type,
       ...(resource === "" ? {} : { resource }),
-      ...consumerOf(consumer),
+      consumer,
     } satisfies SourceEventDetail),
     ...detail,
   },
@@ -1751,7 +1743,7 @@ const keepRead = async (
   const where = {
     type: source.type,
     ...(source.resource === "" ? {} : { resource: source.resource }),
-    ...consumerOf(source.consumer),
+    consumer: source.consumer,
   };
   // A listing of the Brain's that saw nothing still tells core its end
   // (declared-syncs.ts): the gap is recorded as when it tells nothing.

@@ -280,23 +280,15 @@ const usageWords = (row: Row): string => {
   return `${runs} · ${peopleLine(activity)}`;
 };
 
-/** Why organization AI spend isn't there: not set up, its release doesn't report it, or not read. */
-const unspentWords = (row: Row, spend: Spend): string => {
-  if (row.entry.state === "not_deployed") {
-    return missingWords(row);
-  }
-  return spend?.unreported.some(({ clientId }) => clientId === row.id) === true
-    ? "Not reported by its release"
-    : "Unavailable";
-};
+/** Why organization AI spend isn't there: not set up, or not read. */
+const unspentWords = (row: Row): string =>
+  row.entry.state === "not_deployed" ? missingWords(row) : "Unavailable";
 
 /** The monthly total includes platform features. Only requests use the budget. */
 const Ai = ({ row, spend }: { row: Row; spend: Spend }) => {
   const own = spend === null ? undefined : spendOf(spend, row);
   if (own === undefined) {
-    return (
-      <span {...stylex.props(styles.quiet)}>{unspentWords(row, spend)}</span>
-    );
+    return <span {...stylex.props(styles.quiet)}>{unspentWords(row)}</span>;
   }
   const { graspAi } = own;
   return (

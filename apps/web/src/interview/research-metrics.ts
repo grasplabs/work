@@ -14,7 +14,11 @@ const duration = (total: number, elapsed: number): number =>
 
 // These are estimates. The local detector includes short pauses and the
 // agent smooths mode changes. Overlap alone cannot tell us intent.
-const measure = (width: number, clock: () => number) => {
+const measure = (
+  width: number,
+  clock: () => number,
+  saved?: ResearchMetrics
+) => {
   const totals: ResearchMetrics = {
     device: layout(width),
     participantMs: 0,
@@ -26,6 +30,7 @@ const measure = (width: number, clock: () => number) => {
     interruptions: 0,
     connectionFailures: 0,
     microphoneFailures: 0,
+    ...saved,
   };
   let since: number | null = null;
   let waiting: number | null = null;
@@ -99,6 +104,12 @@ const measure = (width: number, clock: () => number) => {
 let current: ReturnType<typeof measure> | undefined;
 export const researchMetrics = () => current;
 
+// Keep the first device category and totals, never an in-flight interval.
+// Time spent away from the interview does not count as silence.
+export const restoreResearchMetrics = (saved: ResearchMetrics | undefined) => {
+  current = saved && measure(window.innerWidth, () => performance.now(), saved);
+};
+
 export const beginResearchMetrics = (
   width: number,
   clock = () => performance.now()
@@ -111,6 +122,6 @@ export const clearResearchMetrics = (): void => {
   current = undefined;
 };
 
-/** Cumulative for this mounted interview. Replace previous snapshots on save. */
+/** Cumulative across visits to this interview. Replace previous snapshots on save. */
 export const readResearchMetrics = (): ResearchMetrics | undefined =>
   current?.read();

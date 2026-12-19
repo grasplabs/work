@@ -116,6 +116,7 @@ export const withdrawn = (record: StudyInterview) =>
   (requiresRecording(record) && record.recordingConsent === undefined);
 
 const day = 86_400_000;
+export const contactWindowMs = labContactRetentionDays * day;
 // Who the participant is, rather than the role they play: their address,
 // staff's message to them, their name, and on their own work its profile.
 // A persona's profile is fictional and stays.
@@ -135,20 +136,31 @@ const hasContact = (record: StudyInterview) =>
 
 /** When the interview's contact details are erased, if it outlives them and still has any. */
 export const contactExpiresAt = (record: StudyInterview) => {
-  const at = record.createdAt + labContactRetentionDays * day;
+  const at = record.createdAt + contactWindowMs;
   return record.expiresAt > at && hasContact(record) ? at : null;
 };
 
 /**
- * An unfinished interview on the participant's own work can't go on once
+ * An interview on the participant's own work can't resume once
  * its contact details are due for erasure: the interviewer would only
  * have the erased profile to greet. Its transcript stays to read,
  * withdraw from or delete. A persona's profile is fictional and stays.
  */
 export const profileErased = (record: StudyInterview, now: number) =>
   record.personaVersion === undefined &&
-  record.state.completedAt === null &&
-  now >= record.createdAt + labContactRetentionDays * day;
+  now >= record.createdAt + contactWindowMs;
+
+// List rows are cached, and a delayed alarm must not extend visibility.
+// The persona's fictional name replaces any private invitation name.
+export const visibleRow = (row: LabRow, now: number): LabRow => {
+  if (now < row.createdAt + contactWindowMs) {
+    return row;
+  }
+  const { email: _email, ...rest } = row;
+  return row.personaName === undefined
+    ? { ...rest, ...anonymous }
+    : { ...rest, name: row.personaName };
+};
 
 /**
  * Erases contact details only: the interview, its transcript and
@@ -283,9 +295,9 @@ const toSecond = roundTo(1000);
 
 /**
  * `benchmark` with its durations rounded to ten seconds, its response time
- * to a second: a benchmark as this lab keeps it, whenever it was made.
+ * to a second: a benchmark as this lab keeps it.
  */
-export const coarseBenchmark = (
+const coarseBenchmark = (
   benchmark: AnonymousBenchmark
 ): AnonymousBenchmark => ({
   ...benchmark,

@@ -30,7 +30,7 @@ const quiet: AdminStephenSignals = {
 };
 
 /** A connection of the company's, as its snapshot lists it, standing as `state`. */
-const connection = (state: "works" | "again" | "stopped") => ({
+const connection = (state: "works" | "again") => ({
   source: "native" as const,
   provider: "microsoft",
   state,

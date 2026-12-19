@@ -351,7 +351,7 @@ describe("provisioning a placed client", () => {
       .update(clients)
       .set({ closedFrom: new Date() })
       .where(eq(clients.id, clientId));
-    cloudflare.coreOf(clientId).coreProbe = { beforeStartingClosed: true };
+    cloudflare.coreOf(clientId).coreProbe = { startsOpen: true };
     let held: LostWrite | undefined;
     // Held once the operation records it failed.
     using attempts = startsOf(

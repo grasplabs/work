@@ -176,20 +176,16 @@ const stepFailureSchema = z
  * The tick's own steps, each with its last failure since the store
  * started, in the tick's order: every one the store's overview names
  * (core's brain-next.ts holds the two to the same keys, so one the store
- * adds and the report doesn't carry fails to compile). Core always sends
- * every step. Each is optional only so the admin reads the report of a
- * core of an older release (one on a slower channel), which lacks a step
- * added since; a step of a newer release's core that this list lacks is
- * left out. A step not reported shows as nothing, neither failed nor fine.
+ * adds and the report doesn't carry fails to compile).
  */
 const stepsFailedSchema = z.object({
-  ledger: stepFailureSchema.optional(),
-  erase: stepFailureSchema.optional(),
-  sweep: stepFailureSchema.optional(),
-  repack: stepFailureSchema.optional(),
-  reindex: stepFailureSchema.optional(),
-  quotes: stepFailureSchema.optional(),
-  embedding: stepFailureSchema.optional(),
+  ledger: stepFailureSchema,
+  erase: stepFailureSchema,
+  sweep: stepFailureSchema,
+  repack: stepFailureSchema,
+  reindex: stepFailureSchema,
+  quotes: stepFailureSchema,
+  embedding: stepFailureSchema,
 });
 
 /** The steps of the store's tick, in the tick's order (`stepsFailedSchema`). */
@@ -301,7 +297,6 @@ export const brainSyncConnectionSchema = z.object({
    * place stands couldn't be read there: connect didn't answer
    * (`unreachable`), or connect doesn't read a place core keeps
    * (`not_read`). Absent while every place was read.
-   * Optional so the admin reads a core of an older release.
    */
   unread: z.enum(["unreachable", "not_read"]).optional(),
 });
@@ -401,12 +396,7 @@ export const brainReportSchema = z.object({
     ways: z.object({
       words: wayCountSchema,
       exact: wayCountSchema,
-      /**
-       * Core always sends it; optional only so the admin reads a core of
-       * an older release (one on a slower channel) and shows the rest of
-       * its report.
-       */
-      entities: wayCountSchema.optional(),
+      entities: wayCountSchema,
       meaning: wayCountSchema,
     }),
     withoutMeaning: z.record(z.enum(brainWithoutMeaningReasons), count),
@@ -415,51 +405,39 @@ export const brainReportSchema = z.object({
    * People's own stores (what one person alone may read), as each last
    * told core of itself when its tick ended: totals across them only,
    * never a store, a person or anything a store holds. `recall` above is
-   * the shared store's, which every recall searches. Core always sends
-   * it; optional only so the admin reads a core of an older release (one
-   * on a slower channel) and shows the rest of its report.
+   * the shared store's, which every recall searches.
    */
-  ownStores: z
-    .object({
-      /** Stores that hold anything, as their own work last found them. */
-      stores: count,
-      /** Items waiting in their queues. */
-      waiting: count,
-      /** When the item waiting longest across them was added; null while none waits. */
-      oldestWaitingAt: isoTime.nullable(),
-      /** Items parked in their queues. */
-      parked: count,
-      /** Stores whose last tick failed a step, whose queue is paused, or whose ledger isn't read through. */
-      failing: count,
-      /** Stores whose rebuild for the shipped model isn't done. */
-      notRebuilt: count,
-      /** Stores near what one object holds. */
-      nearLimit: count,
-    })
-    .optional(),
-  /**
-   * What the Brain's model calls spent this month, by purpose. Core
-   * always sends it; optional only so the admin reads a core of an older
-   * release and shows the rest of its report.
-   */
-  modelSpend: brainModelSpendSchema.optional(),
+  ownStores: z.object({
+    /** Stores that hold anything, as their own work last found them. */
+    stores: count,
+    /** Items waiting in their queues. */
+    waiting: count,
+    /** When the item waiting longest across them was added; null while none waits. */
+    oldestWaitingAt: isoTime.nullable(),
+    /** Items parked in their queues. */
+    parked: count,
+    /** Stores whose last tick failed a step, whose queue is paused, or whose ledger isn't read through. */
+    failing: count,
+    /** Stores whose rebuild for the shipped model isn't done. */
+    notRebuilt: count,
+    /** Stores near what one object holds. */
+    nearLimit: count,
+  }),
+  /** What the Brain's model calls spent this month, by purpose. */
+  modelSpend: brainModelSpendSchema,
   /**
    * Brain sync (core's brain-sync.ts): how many sources' daily full
    * relist is past its day, where a reader list can be staler than the
    * day the sync promises; and each synced connection, sync by sync
    * (`brainSyncConnectionSchema`). And whether connect answered how the
    * syncs it reads stand: if not, it may read some `connections` doesn't
-   * name. Core always sends all of it; `sync` and its last two are
-   * optional only so the admin reads a core of an older release, on a
-   * slower channel: required, its whole report would be refused.
+   * name.
    */
-  sync: z
-    .object({
-      overdueRelists: count,
-      connections: z.array(brainSyncConnectionSchema).optional(),
-      connectAnswered: z.boolean().optional(),
-    })
-    .optional(),
+  sync: z.object({
+    overdueRelists: count,
+    connections: z.array(brainSyncConnectionSchema),
+    connectAnswered: z.boolean(),
+  }),
 });
 export type BrainReport = z.infer<typeof brainReportSchema>;
 

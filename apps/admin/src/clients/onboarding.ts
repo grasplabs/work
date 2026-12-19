@@ -22,8 +22,9 @@ const encoder = new TextEncoder();
 
 /**
  * What a client's onboarding shows: its summary; `unreachable` when its
- * core can't be asked from here (no route, or a release from before the
- * summary), which is known, not missing; null when its core didn't answer.
+ * core can't be asked from here (no route, or a core that serves no
+ * summary: 404), which is known, not missing; null when its core didn't
+ * answer.
  */
 export type OnboardingCell = OnboardingSummary | "unreachable" | null;
 

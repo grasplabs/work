@@ -10,6 +10,7 @@ import { z } from "zod";
 import {
   askedAnd,
   consentCode,
+  googleHoldUrl,
   stephenGoogleUrl,
 } from "./connect-providers.ts";
 import { suiteToolsChosen } from "./mail-connection.ts";
@@ -45,6 +46,27 @@ export const worldHolds = async (
     method: "POST",
     body: JSON.stringify(world),
   });
+};
+
+/**
+ * Holds every call to Gmail's mailboxes at Google (connect-providers.ts
+ * `googleHoldUrl`) until `release`: `reached` once one waits there.
+ */
+export const gmailHeld = async () => {
+  await worldHolds(googleHoldUrl, {
+    hold: true,
+    prefix: "https://gmail.googleapis.com/gmail/v1/users/",
+  });
+  return {
+    reached: async (): Promise<boolean> => {
+      const response = await providers().fetch(googleHoldUrl);
+      const body: unknown = await response.json();
+      return z.object({ reached: z.boolean() }).parse(body).reached;
+    },
+    release: async (): Promise<void> => {
+      await worldHolds(googleHoldUrl, { hold: false });
+    },
+  };
 };
 
 /** Text as Gmail's API encodes a part's data: its UTF-8 in base64url, unpadded. */

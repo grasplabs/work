@@ -1,8 +1,8 @@
 {
+  "id": "07cfd324-ae82-4bbd-92ac-efa867eb080c",
+  "prevId": "c9a3b720-9833-450b-96cd-7a7ed588053a",
   "version": "6",
   "dialect": "sqlite",
-  "id": "48478e37-17f9-49c2-b234-7f9b7d68eeae",
-  "prevId": "c9a3b720-9833-450b-96cd-7a7ed588053a",
   "tables": {
     "approvals": {
       "name": "approvals",
@@ -151,13 +151,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "heard": {
-          "name": "heard",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "erase": {
           "name": "erase",
           "type": "integer",
@@ -231,13 +224,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "heard": {
-          "name": "heard",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "at": {
@@ -2282,9 +2268,9 @@
   "views": {},
   "enums": {},
   "_meta": {
+    "columns": {},
     "schemas": {},
-    "tables": {},
-    "columns": {}
+    "tables": {}
   },
   "internal": {
     "indexes": {}

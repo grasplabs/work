@@ -1,4 +1,4 @@
-import { interviewerNames } from "@grasp-os/shared/onboarding";
+import { interviewerName } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Dialog,
@@ -26,7 +26,6 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { reportError } from "../error-reports.ts";
-import { useInterviewer } from "./kept.ts";
 import { FACE_CELLS, ditherFaces } from "./rating-faces.ts";
 import type { FaceMood } from "./rating-faces.ts";
 
@@ -425,7 +424,7 @@ export const Rating = ({
   onLean?: (rating: number | null) => void;
 }) => {
   const { t } = useLingui();
-  const who = interviewerNames[useInterviewer()];
+  const who = interviewerName;
   const question = t`How was talking to ${who}?`;
   const names = [t`Bad`, t`Not great`, t`Okay`, t`Good`, t`Great`] as const;
   // Their words while they write them; the card stays open until they send.

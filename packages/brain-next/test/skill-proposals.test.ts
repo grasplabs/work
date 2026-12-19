@@ -68,11 +68,11 @@ const draftingModel = (answer = drafted) => {
 const tick = async (
   ask: AskModel,
   picked: readonly string[] = [],
-  who = person
+  at = new Date()
 ): Promise<void> => {
-  await own(who).work({
+  await own().work({
     ask,
-    at: new Date(),
+    at,
     embedders: noModel,
     handOvers: noHandOvers,
     contextTokens: null,
@@ -228,6 +228,59 @@ describe("skill proposals", () => {
       ],
       basis: [...sources, example],
     });
+  });
+
+  it("retries a failed access lookup without sending the draft or pausing other drafts", async () => {
+    const report = await exampleRun("Weekly totals");
+    const other = await exampleRun("Monthly forecast");
+    await runInDurableObject(own(), (store) => {
+      let failed = false;
+      Reflect.set(store, "personalAccess", {
+        prefixes: [{ prefix: "run:" }],
+        withheld: async (_owner: string, sources: Iterable<string>) => {
+          if (!failed && [...sources].includes(report)) {
+            failed = true;
+            throw new Error("Run access unavailable");
+          }
+          return await Promise.resolve(new Set<string>());
+        },
+      });
+    });
+    const provider = draftingModel();
+    const ask: AskModel = async (request) => {
+      try {
+        await request.reauthorize?.();
+      } catch {
+        // The gateway reports a temporary outage as model trouble.
+        return { kind: "busy", reason: "unavailable" };
+      }
+      return await provider.ask(request);
+    };
+    const key = await keyOf();
+    await propose(key, [report], ask);
+    const { waiting, paused } = await own().workOverview();
+    expect({ sent: provider.asked.length, waiting, paused }).toMatchObject({
+      sent: 0,
+      waiting: [{ kind: "skill.propose", count: 1 }],
+      paused: null,
+    });
+
+    await propose(await keyOf(), [other], ask);
+    expect(provider.asked.map(({ input }) => input)).toStrictEqual([
+      expect.stringContaining("Monthly forecast"),
+    ]);
+    await tick(ask, [report], new Date(Date.now() + 10 * 60_000));
+    const after = await own().workOverview();
+    const proposals = await own().skillProposals({ reader: readerOf() });
+    expect({
+      sent: provider.asked.length,
+      waiting: after.waiting,
+    }).toStrictEqual({
+      sent: 2,
+      waiting: [],
+    });
+    expect(provider.asked[1]?.input).toContain("Weekly totals");
+    expect(proposals.map((proposal) => proposal.key)).toContain(key);
   });
 
   it("finishes a declined draft without retrying and lets later examples qualify", async () => {

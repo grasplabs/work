@@ -3,9 +3,15 @@
  * core reported (src/clients/ai-status.ts): which provider its
  * organization connected, and whether its real calls work.
  */
-import { aiProviders } from "@grasp-os/shared/ai-providers";
+import { aiProviderIdSchema, aiProviders } from "@grasp-os/shared/ai-providers";
 import type { ProviderTrouble } from "@grasp-os/shared/ai-providers";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
+
+/** A provider's name for people, from its id as the core sent it: the id itself for one this admin doesn't know. */
+export const providerName = (provider: string): string => {
+  const known = aiProviderIdSchema.safeParse(provider);
+  return known.success ? aiProviders[known.data].label : provider;
+};
 
 const minuteMs = 60 * 1000;
 const hourMs = 60 * minuteMs;
@@ -77,7 +83,7 @@ export const aiStatusLine = (
   }
   const more =
     others.length === 0 ? "" : ` (and ${String(others.length)} more)`;
-  const connected = `${aiProviders[first.provider].label}${more} connected`;
+  const connected = `${providerName(first.provider)}${more} connected`;
   const { lastOkAt, failingSince, failingClass } = first;
   if (failingSince !== null && failingClass !== null) {
     return `${connected} · ${troubleWords[failingClass]} since ${sinceWords(failingSince, now)}`;

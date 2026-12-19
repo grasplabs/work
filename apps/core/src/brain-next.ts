@@ -50,7 +50,7 @@ export type {
   SkillsReach,
   SourceReaders,
 } from "./brain-host/readers.ts";
-export { versionRefSchema } from "./brain-host/source-keys.ts";
+export { sourceKeyOf, versionRefSchema } from "./brain-host/source-keys.ts";
 export type {
   PinnedVersionRef,
   ProducerKind,
@@ -261,6 +261,7 @@ export {
   erasePerson,
   eraseSource,
   eraseWriter,
+  ownCaptureKeyState,
   removeOwnSources,
   removeSharedSources,
   removeSource,

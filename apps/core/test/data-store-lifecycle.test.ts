@@ -481,7 +481,7 @@ describe("deleting stores", () => {
     ]);
   });
 
-  it("purges the records on the alarm, keeping only the deletion mark", async () => {
+  it("purges the records on the alarm, keeping only the deletion mark, once the audit events it kept are with core", async () => {
     const owner = await person("builder");
     const store = await storeOf(owner);
     await commitNote(store, owner);
@@ -495,14 +495,58 @@ describe("deleting stores", () => {
     });
     await expireReceipts(store.id);
     await deleteStore(env, owner, store.id);
+    // Audit events still waiting in the store, which has no files: one as
+    // this release keeps them, and one kept with a staff marking this
+    // release refuses.
+    const kept = crypto.randomUUID();
+    const older = crypto.randomUUID();
+    const waiting = [
+      { id: kept, actor: { type: "person", userId: owner.userId } },
+      { id: older, actor: { ...actorOf(owner), staff: false } },
+    ].map(({ id, actor }, at) => ({
+      id,
+      createdAt: at + 1,
+      event: JSON.stringify({
+        id,
+        at: new Date().toISOString(),
+        source: "core",
+        actor,
+        action: "store.reset",
+        target: { type: "store", id: store.id },
+        provenance: [],
+        detail: {},
+      }),
+    }));
+    await runInDurableObject(objectOf(store.id), (_instance, state) => {
+      for (const { id, event, createdAt } of waiting) {
+        state.storage.sql.exec(
+          "INSERT INTO sdk_file_events (id, event, created_at) VALUES (?, ?, ?)",
+          id,
+          event,
+          createdAt
+        );
+      }
+    });
 
     // Its alarm, run here rather than waited for (its own may have run).
     await inHost(store.id, async (host) => {
       await host.runAlarm({});
     });
+    const logged = await allEvents();
+    const { results: rejected } = await env.DB.prepare(
+      "SELECT id, event, reason, created_at AS createdAt FROM audit_outbox_rejected WHERE id IN (?, ?)"
+    )
+      .bind(kept, older)
+      .all();
     const left = await runInDurableObject(
       objectOf(store.id),
       (_instance, state) => ({
+        files: state.storage.sql
+          .exec("SELECT count(*) AS n FROM sdk_files")
+          .one().n,
+        events: state.storage.sql
+          .exec("SELECT count(*) AS n FROM sdk_file_events")
+          .one().n,
         records: state.storage.sql
           .exec("SELECT count(*) AS n FROM sdk_records")
           .one().n,
@@ -520,12 +564,35 @@ describe("deleting stores", () => {
           .one().d,
       })
     );
-    expect(left).toStrictEqual({
-      records: 0,
-      tables: 0,
-      receipts: 0,
-      references: 0,
-      deleted: 1,
+    expect({
+      left,
+      kept: logged.filter(({ id }) => id === kept).length,
+      gaps: logged
+        .filter(({ action }) => action === "audit.gap")
+        .filter(({ provenance }) => provenance.includes(older))
+        .map(({ detail }) => detail.reason),
+      rejected,
+    }).toStrictEqual({
+      left: {
+        files: 0,
+        events: 0,
+        records: 0,
+        tables: 0,
+        receipts: 0,
+        references: 0,
+        deleted: 1,
+      },
+      kept: 1,
+      gaps: ["refused"],
+      // As the store kept it, when it kept it.
+      rejected: [
+        {
+          id: older,
+          event: waiting[1]?.event,
+          reason: "refused",
+          createdAt: 2,
+        },
+      ],
     });
   });
 

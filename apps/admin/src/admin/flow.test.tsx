@@ -2,6 +2,7 @@
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import {
   defaultFlow,
+  flowPresets,
   onboardingFlowSchema,
 } from "@grasp-os/shared/onboarding-flow";
 import { describe, expect, it } from "vite-plus/test";
@@ -21,7 +22,9 @@ import {
 // preset is a draft until saved, a flow that can't work says why and
 // can't be saved, a step moved from the keyboard keeps whether it is on,
 // and saving gives the company's Grasp one command, which it then keeps;
-// taking it back gives it none. What the command does there is in core's
+// taking it back gives it none. A flow its Grasp can't read is said to be
+// so, and none stands in for it until staff pick one and save it. What
+// the command does there is in core's
 // tests, apps/core/test/admin-command.test.ts; the stages it leaves the
 // admin in test/flow-stages.node.test.ts.
 
@@ -37,9 +40,9 @@ const fieldOf = (data: unknown, key: string): unknown =>
 const flowGiven = (command: unknown) =>
   onboardingFlowSchema.safeParse(fieldOf(fieldOf(command, "payload"), "flow"));
 
-/** Acme's Flow, its Grasp keeping what each command gave it. */
-const openFlow = async () => {
-  let kept: NonNullable<AdminSnapshot["flow"]> = {
+/** Acme's Flow, kept as `start` at first, its Grasp keeping what each command gave it. */
+const openFlow = async (start?: NonNullable<AdminSnapshot["flow"]>) => {
+  let kept: NonNullable<AdminSnapshot["flow"]> = start ?? {
     flow: defaultFlow,
     changed: false,
   };
@@ -256,6 +259,39 @@ describe("a company's Flow", () => {
       short: { go: "true", short: "true" },
       given: ["go"],
       none: { off: true, says: true },
+    });
+  });
+
+  it("says so where its Grasp can't read the flow it keeps, fills in none, and saves the preset staff pick as one command", async () => {
+    const page = await openFlow({ flow: null, changed: true });
+    await until(() => named("button", "Short") !== undefined);
+    const unreadable = "can’t be read, so its interviews stay closed";
+    const atFirst = {
+      said: says(unreadable),
+      picked: named("button", "Full")?.getAttribute("aria-pressed") === "true",
+      save: named("button", "Save flow") !== undefined,
+      steps: step("Welcome").control !== null,
+    };
+    await press(named("button", "Short"));
+    const drafted = {
+      said: says(unreadable),
+      short: named("button", "Short")?.getAttribute("aria-pressed"),
+      saveOff: outOfUse(named("button", "Save flow")),
+    };
+    await press(named("button", "Save flow"));
+    expect({
+      atFirst,
+      drafted,
+      given: page.given.map((command) => flowGiven(command).data ?? null),
+      saved: {
+        said: says(unreadable),
+        keeps: says("Saved in the organization’s Grasp."),
+      },
+    }).toStrictEqual({
+      atFirst: { said: true, picked: false, save: false, steps: false },
+      drafted: { said: true, short: "true", saveOff: false },
+      given: [flowPresets.short],
+      saved: { said: false, keeps: true },
     });
   });
 

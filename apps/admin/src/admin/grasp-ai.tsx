@@ -10,21 +10,11 @@
  */
 
 import type { AdminGraspAi } from "@grasp-os/shared/admin-snapshot";
-import {
-  aiProviderIdSchema,
-  aiProviders,
-  graspAi,
-} from "@grasp-os/shared/ai-providers";
+import { graspAi } from "@grasp-os/shared/ai-providers";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
 import type { ComboboxItems } from "@grasp-os/ui/components/combobox";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
 import {
   Field,
   FieldDescription,
@@ -42,6 +32,7 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
+import { providerName } from "./ai-status-words.ts";
 import { CommandFailure, useCommand } from "./commands.tsx";
 import { nearLimit } from "./platform-spend-sums.ts";
 import { dollars, dollarsWhole, formatPercent } from "./words.ts";
@@ -66,12 +57,6 @@ const styles = stylex.create({
     maxWidth: "36rem",
   },
 });
-
-/** A provider's name for people, from its id as the core sent it. */
-const providerName = (provider: string): string => {
-  const known = aiProviderIdSchema.safeParse(provider);
-  return known.success ? aiProviders[known.data].label : provider;
-};
 
 /** A model's name for people, from the core's list, or its id where the list doesn't have it. */
 const nameOf = (ai: AdminGraspAi, model: string): string =>
@@ -386,15 +371,14 @@ const LimitChoice = ({
 
 /**
  * An organization's Grasp's AI, as its Grasp says it is now (`graspAi`;
- * none from a Grasp that can't take a choice yet, null when it couldn't
- * read which keys Grasp has there).
+ * null when it couldn't read which keys Grasp has there).
  */
 export const GraspAiSettings = ({
   clientId,
   graspAi: ai,
 }: {
   clientId: string;
-  graspAi: AdminGraspAi | null | undefined;
+  graspAi: AdminGraspAi | null;
 }) => (
   <Part aria-labelledby="grasp-ai">
     <SectionHeader
@@ -402,16 +386,6 @@ export const GraspAiSettings = ({
       id="grasp-ai"
       title="AI budget (USD)"
     />
-    {ai === undefined ? (
-      <Empty align="start" size="sm">
-        <EmptyHeader>
-          <EmptyTitle>Not configurable on this release</EmptyTitle>
-          <EmptyDescription>
-            {`This organization’s current release runs Grasp’s AI on the default model with a ${dollarsWhole(graspAi.monthlyLimitUsd)} monthly limit and does not support staff overrides yet. Update its release in Setup to configure these settings.`}
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    ) : null}
     {ai === null ? (
       <Alert variant="warning">
         <AlertDescription>
@@ -420,7 +394,7 @@ export const GraspAiSettings = ({
         </AlertDescription>
       </Alert>
     ) : null}
-    {ai === null || ai === undefined ? null : (
+    {ai === null ? null : (
       <div {...stylex.props(styles.parts)}>
         {ai.source === "grasp" ? null : (
           <Text color="muted" size="sm">

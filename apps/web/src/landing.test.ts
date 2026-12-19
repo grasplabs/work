@@ -100,7 +100,6 @@ describe("the onboarding being behind the company", () => {
     const screens = flowScreens(defaultFlow);
     const closed = { flow: defaultFlow, open: false };
     expect({
-      screens: screens.includes("listening"),
       adminHalfWay: onboardingBehind({
         ...closed,
         done: ["welcome", "ai", "company"],
@@ -110,7 +109,6 @@ describe("the onboarding being behind the company", () => {
       member: onboardingBehind({ ...closed, done: screens }),
       open: onboardingBehind({ flow: defaultFlow, done: [], open: true }),
     }).toStrictEqual({
-      screens: false,
       adminHalfWay: false,
       adminDone: true,
       member: false,

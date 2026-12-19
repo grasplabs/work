@@ -292,7 +292,6 @@ const progressAt = (
   const startedAt = now - before.size * minutesPerPhase * 60_000;
   return {
     ...freshProgress,
-    interviewer: was.interviewer,
     person: jump === "done" ? "completed" : "progress",
     told: true,
     mode: was.mode ?? "type",
@@ -309,13 +308,12 @@ const progressAt = (
 
 /** The interview as it stands after jumping to `jump` from `was`. */
 const jumpedTo = (jump: Jump, was: InterviewProgress): InterviewProgress => {
-  const fresh = { ...freshProgress, interviewer: was.interviewer };
   if (jump === "start") {
-    return fresh;
+    return { ...freshProgress };
   }
   // Just agreed, nothing said yet: the guide comes first.
   return jump === "guide"
-    ? begun(fresh, Date.now(), "talk")
+    ? begun(freshProgress, Date.now(), "talk")
     : progressAt(jump, was);
 };
 

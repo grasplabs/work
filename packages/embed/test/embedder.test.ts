@@ -4,7 +4,8 @@
 // and shape run from its file alone, a model with a trimmed token table,
 // its model files checked before use, a reload after an eviction part by
 // part, a damaged copy refused and copied again, a model the module
-// refuses kept and refused from its copy, and a caller's deadline.
+// refuses kept and refused from its copy, a caller's deadline, and calls
+// that give way to their process before each text.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -1097,6 +1098,90 @@ const copyWithoutRowsAndWidth = async (
     });
   });
 };
+
+describe("embedder, giving way", () => {
+  /** One call's most texts, and the bits the int8 path gives each. */
+  const texts = reference.embeddings.slice(0, 16).map(({ text }) => text);
+  const bits = int8Bits.slice(0, 16);
+
+  it("lets its process run other work before each text of a call that gives way, with the same bits, and not otherwise", async () => {
+    await upload(int8Model, int8Files);
+    const stub = env.INT8.getByName("giving-way");
+    await stub.warm();
+    const ended = { together: false, givingWay: false };
+
+    const together = stub.embedMany(texts).then((results) => {
+      ended.together = true;
+      return results;
+    });
+    // A timer of this test's own: due only once the process looks at its
+    // clock and sockets, which it does when nothing else is ready to run.
+    await scheduler.wait(1);
+    const togetherEndedBefore = ended.together;
+    const givingWay = stub
+      .embedMany(texts, undefined, { giveWay: true })
+      .then((results) => {
+        ended.givingWay = true;
+        return results;
+      });
+    await scheduler.wait(1);
+    // A single initial wait would already have let the first timer run.
+    // The process must keep getting turns while the batch is in progress.
+    await scheduler.wait(1);
+    const givingWayEndedBefore = ended.givingWay;
+
+    expect({
+      togetherEndedBefore,
+      givingWayEndedBefore,
+      together: outcomes(await together),
+      givingWay: outcomes(await givingWay),
+    }).toStrictEqual({
+      togetherEndedBefore: true,
+      givingWayEndedBefore: false,
+      together: bits,
+      givingWay: bits,
+    });
+  });
+
+  it("takes the calls that give way one after the other, a call that doesn't at once, and defers one whose caller gave up while it waited", async () => {
+    await upload(int8Model, int8Files);
+    const stub = env.INT8.getByName("giving-way-turns");
+    await stub.warm();
+    const order: string[] = [];
+    const ended =
+      (name: string) =>
+      (results: EmbedResult[]): EmbedResult[] => {
+        order.push(name);
+        return results;
+      };
+
+    const [first, after, late, question] = await Promise.all([
+      stub.embedMany(texts, undefined, { giveWay: true }).then(ended("first")),
+      stub
+        .embedMany(texts.slice(0, 1), undefined, { giveWay: true })
+        .then(ended("after")),
+      // Given up on long before the first call's 16 timers are through.
+      stub
+        .embedMany(texts.slice(0, 2), Date.now() + 5, { giveWay: true })
+        .then(ended("late")),
+      stub.embedMany(texts.slice(0, 1)).then(ended("question")),
+    ]);
+
+    expect({
+      order,
+      first: outcomes(first),
+      after: outcomes(after),
+      late: outcomes(late),
+      question: outcomes(question),
+    }).toStrictEqual({
+      order: ["question", "first", "after", "late"],
+      first: bits,
+      after: bits.slice(0, 1),
+      late: ["deferred", "deferred"],
+      question: bits.slice(0, 1),
+    });
+  });
+});
 
 describe("embedder, waking", () => {
   const damaged =

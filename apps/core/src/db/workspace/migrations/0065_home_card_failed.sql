@@ -1,0 +1,1 @@
+ALTER TABLE `home_cards` ADD `failed_at` integer;

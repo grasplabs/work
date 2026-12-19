@@ -348,7 +348,7 @@ const sessionShape = {
   effort: z.enum(modelEfforts).optional(),
   /** Why the call is made, for the audit log. */
   purpose: z.string().max(modelPurposeMaxLength).regex(purposePattern),
-  /** Who or what asked: a person, an agent, an App or a workflow run. */
+  /** Who or what asked: a person, an agent, an App or the platform. */
   trigger: auditActorSchema,
   /**
    * IDs of the resources that fed the prompt. The audit log records as
@@ -652,11 +652,18 @@ const toMessages = (call: Call, model: Model<Api>): Message[] => {
   );
 };
 
-const structuredInstructions = (schema: z.ZodType): string =>
+/** What a call with a `schema` sends as its system prompt: its own, and the schema its answer must match. */
+export const structuredSystem = (
+  system: string | undefined,
+  schema: z.ZodType
+): string =>
   [
-    "Answer with only a JSON value that matches this JSON Schema, and no other text:",
-    JSON.stringify(z.toJSONSchema(schema, { unrepresentable: "any" })),
-  ].join("\n");
+    ...(system === undefined ? [] : [system]),
+    [
+      "Answer with only a JSON value that matches this JSON Schema, and no other text:",
+      JSON.stringify(z.toJSONSchema(schema, { unrepresentable: "any" })),
+    ].join("\n"),
+  ].join("\n\n");
 
 const answerText = (answer: AssistantMessage): string =>
   answer.content
@@ -1832,15 +1839,38 @@ const parseCall = <Schema extends z.ZodType>(
  *   Grasp's AI. Only core's own
  *   code goes this way (`models(env).small`): a call that merely names
  *   that model, such as a chat turn's, goes as `chosen` and is refused
- *   unless the admins chose it.
+ *   unless the admins chose it. One whose caller reckoned with a model
+ *   (`expected`) goes to that one or nowhere (`SmallModelChangedError`).
  */
 type Via =
   | { kind: "chosen" }
   | { kind: "test"; provider: ConnectTarget["provider"] }
   | { kind: "opportunityMap" }
-  | { kind: "small" };
+  | { kind: "small"; expected?: string | undefined };
 
 const chosenVia: Via = { kind: "chosen" };
+
+/**
+ * Thrown in place of a small call whose caller reckoned with another model
+ * than the one it would go to now, `model`: the organization chose it
+ * meanwhile. Nothing was sent, nor audited.
+ */
+export class SmallModelChangedError extends Error {
+  readonly model: string;
+
+  constructor(model: string) {
+    super("The organization's small model changed before the call was sent");
+    this.name = "SmallModelChangedError";
+    this.model = model;
+  }
+}
+
+/** Refuses a small call that would go to another `model` than its caller reckoned with. */
+const requireExpected = (via: Via, model: string): void => {
+  if (via.kind === "small" && (via.expected ?? model) !== model) {
+    throw new SmallModelChangedError(model);
+  }
+};
 
 /** Where an admitted call goes, and how. */
 interface Routing {
@@ -1886,14 +1916,12 @@ const connectRouting = async (
  * Whether `call` may fall back to the organization's other models: only a
  * call that names no model of its own approval, the organization's own
  * chats, agents and core's features, which use whichever of its chosen
- * models answers. A call through an App's model binding, or an App's or a
- * workflow's own, goes to the model it was approved for, and to no other:
- * its prompt never reaches a provider its approval didn't name.
+ * models answers. A call through an App's model binding, or an App's own,
+ * goes to the model it was approved for, and to no other: its prompt
+ * never reaches a provider its approval didn't name.
  */
 const mayFallBack = ({ binding, trigger }: Asked): boolean =>
-  binding === undefined &&
-  trigger.type !== "app" &&
-  trigger.type !== "workflow";
+  binding === undefined && trigger.type !== "app";
 
 /** The organization's providers and Grasp's, from connect; failed when unread. */
 const routesOrFailed = async (env: Env): Promise<AiProviderRoutes> => {
@@ -2095,6 +2123,7 @@ const routingOf = async (
   if (model === undefined) {
     throw modelErrors.create("model.no_provider");
   }
+  requireExpected(via, model);
   const call = { ...asked, model };
   const ref = parseModelRef(model);
   const provider = aiProviderIdSchema.safeParse(ref?.provider).data;
@@ -2590,9 +2619,7 @@ const callModel = async <Output>(
         system:
           schema === undefined
             ? call.system
-            : [call.system, structuredInstructions(schema)]
-                .filter((part) => part !== undefined)
-                .join("\n\n"),
+            : structuredSystem(call.system, schema),
         messages: toMessages(call, model),
       },
       schema,
@@ -4196,11 +4223,14 @@ export const models = (env: Env) => ({
    * organization's model for small tasks (`smallModelOf`), the only route
    * that model takes when it isn't one of the models the admins chose for
    * everything else, and with no fallback to their other, dearer models.
+   * With `expected`, the model its caller reckoned with, it goes to that
+   * one or throws `SmallModelChangedError`.
    */
   small: async <Output = undefined>(
-    call: Omit<CallFields<Output>, "model">
+    call: Omit<CallFields<Output>, "model">,
+    expected?: string
   ): Promise<ModelAnswer<Output>> =>
-    await callModel(env, call, { kind: "small" }),
+    await callModel(env, call, { kind: "small", expected }),
   /**
    * An admin's test of a provider the organization connected: a call to
    * any of its models with the organization's key, whether or not chosen,

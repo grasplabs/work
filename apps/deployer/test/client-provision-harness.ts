@@ -197,11 +197,8 @@ export const importRealRelease = async (
   return manifest;
 };
 
-/** A client placed in `destinationId`, its operation started and claimed by a first attempt. */
-export const placedOperation = async (
-  destinationId: string,
-  manifest: ReleaseManifest
-) => {
+/** A client placed in `destinationId`, claimed by a first attempt, no operation started yet. */
+export const claimedClient = async (destinationId: string) => {
   const { clientId } = await placedClient(destinationId);
   // Claimed first: only the holder starts the operation.
   const runId = await claimRun(
@@ -216,6 +213,15 @@ export const placedOperation = async (
     throw new Error("The run wasn't claimed");
   }
   const held: HeldClient = { clientId, runId };
+  return { clientId, held };
+};
+
+/** A client placed in `destinationId`, its operation started and claimed by a first attempt. */
+export const placedOperation = async (
+  destinationId: string,
+  manifest: ReleaseManifest
+) => {
+  const { clientId, held } = await claimedClient(destinationId);
   const operationId = await startClientProvision(
     db,
     env.RELEASES,
@@ -227,14 +233,10 @@ export const placedOperation = async (
 };
 
 /**
- * A client placed in a destination on Grasp's account, in `inNamespace`
- * (the stage's clients' namespace unless said), its operation started
- * and claimed.
+ * A destination on Grasp's account, in `inNamespace` (the stage's
+ * clients' namespace unless said).
  */
-export const setUp = async (
-  manifest: ReleaseManifest,
-  inNamespace = namespace
-) => {
+const accountDestination = async (inNamespace: string) => {
   const account = graspAccount(cloudflare);
   if (!account.namespaces.has(inNamespace)) {
     account.namespaces.set(inNamespace, new Map());
@@ -243,8 +245,33 @@ export const setUp = async (
     { accountId: account.id, namespace: inNamespace },
     stageOfNamespace(inNamespace) ?? "production"
   );
-  const placed = await placedOperation(destinationId, manifest);
-  return { account, destinationId, ...placed };
+  return { account, destinationId };
+};
+
+/**
+ * A client placed in a destination on Grasp's account, in `inNamespace`
+ * (the stage's clients' namespace unless said), claimed, with no
+ * operation started yet.
+ */
+export const setUpClaimed = async (inNamespace = namespace) => {
+  const placed = await accountDestination(inNamespace);
+  return { ...placed, ...(await claimedClient(placed.destinationId)) };
+};
+
+/**
+ * A client placed in a destination on Grasp's account, in `inNamespace`
+ * (the stage's clients' namespace unless said), its operation started
+ * and claimed.
+ */
+export const setUp = async (
+  manifest: ReleaseManifest,
+  inNamespace = namespace
+) => {
+  const placed = await accountDestination(inNamespace);
+  return {
+    ...placed,
+    ...(await placedOperation(placed.destinationId, manifest)),
+  };
 };
 
 export const operationOf = async (clientId: string) =>

@@ -171,7 +171,7 @@ describe("commands from an organization's pages", () => {
     };
     const answers = [
       await toldFor({ status: 403, code: "org_settings.staff_access_off" }),
-      // A core of a release before the switch, its staff window closed.
+      // A code this admin doesn't know: a refusal, said as one.
       await toldFor({ status: 403, code: "onboarding.staff_only" }),
       await toldFor({ status: 409, code: "admin.command_pending" }),
       await toldFor({ status: 409, code: "onboarding.no_team" }),
@@ -181,7 +181,7 @@ describe("commands from an organization's pages", () => {
     ];
     expect(answers).toStrictEqual([
       { refused: "shut_out" },
-      { refused: "older_release" },
+      { refused: "refused" },
       { refused: "pending" },
       { refused: "onboarding.no_team" },
       { refused: "onboarding.no_address" },

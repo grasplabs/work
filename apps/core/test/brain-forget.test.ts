@@ -1,6 +1,6 @@
 import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
@@ -93,6 +93,10 @@ const said = (tag: string) => {
   return { ids, words, records };
 };
 
+/** The ISO day `by` days from `from`. */
+const days = (from: Date, by: number): string =>
+  new Date(from.getTime() + by * 86_400_000).toISOString().slice(0, 10);
+
 /** Every stored body of the brain's records, as one text. */
 const storedText = async (): Promise<string> => {
   const { results } = await env.DB.prepare(
@@ -111,11 +115,29 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
 
     const preview = await admin.api.brain.forgetPreview({ source: ids.source });
     let forgotten: unknown;
-    const events = await auditedDuring(async () => {
-      forgotten = await admin.api.brain.forget({ source: ids.source });
-    });
+    // Taken out on a Wednesday, so its day and its week's Monday differ.
+    const wednesday = new Date();
+    wednesday.setUTCDate(
+      wednesday.getUTCDate() - ((wednesday.getUTCDay() + 4) % 7)
+    );
+    wednesday.setUTCHours(12, 0, 0, 0);
+    vi.useFakeTimers({ toFake: ["Date"], now: wednesday });
+    let events: Awaited<ReturnType<typeof auditedDuring>>;
+    try {
+      events = await auditedDuring(async () => {
+        forgotten = await admin.api.brain.forget({ source: ids.source });
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     const after = await member.api.brain.read();
+    const afterToAdmin = await admin.api.brain.read();
     const stored = await storedText();
+    // A member answering the gap reads it as `brain.read` does.
+    const answered = await member.api.brain.answerGap(
+      ids.gap,
+      "The controller."
+    );
     const gone = (id: string) =>
       before.statements.some((each) => each.id === id) &&
       !after.statements.some((each) => each.id === id);
@@ -128,11 +150,17 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
         .filter(({ id }) => gone(id))
         .map(({ id }) => id)
         .toSorted(),
-      source: after.sources.find(({ id }) => id === ids.source),
+      // A member reads every removed interview as one
+      // (brain-conversations.ts); an admin each as it was.
+      source: after.sources.find(
+        ({ id }) => id === "src.conversations-removed.interview"
+      ),
+      sourceToAdmin: afterToAdmin.sources.find(({ id }) => id === ids.source),
       // What said it after stands on its own; the gap is no longer about it.
       followUp: after.statements.find(({ id }) => id === ids.followUp)
         ?.followsUp,
       gapAbout: after.gaps.find(({ id }) => id === ids.gap)?.about,
+      answered: { sourceId: answered.sourceId, about: answered.about },
       wordsLeft: [words.title, words.blocker, "Head of finance"].filter(
         (text) => JSON.stringify(after).includes(text) || stored.includes(text)
       ),
@@ -150,14 +178,23 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
       forgotten: preview,
       wentAsPreviewed: [ids.blocker],
       source: {
+        id: "src.conversations-removed.interview",
+        kind: "interview",
+        title: "",
+        date: "2026-10-19",
+        // Taken out in its week, never on its day.
+        removedAt: days(wednesday, -2),
+      },
+      sourceToAdmin: {
         id: ids.source,
         kind: "interview",
         title: "",
         date: "2026-10-20",
-        removedAt: new Date().toISOString().slice(0, 10),
+        removedAt: days(wednesday, 0),
       },
       followUp: undefined,
       gapAbout: [ids.elsewhere],
+      answered: { sourceId: ids.other, about: [ids.elsewhere] },
       // The gap's question stays: it is the other source's.
       wordsLeft: [],
       events: [

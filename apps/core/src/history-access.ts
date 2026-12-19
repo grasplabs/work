@@ -56,8 +56,7 @@ import {
 // one it may not (`withheld` in chat-agent.ts, then `withhold`): a person
 // who left a team or an App, an agent whose grant was revoked (the one a
 // connection call was made under, whatever other grant on that connection
-// stays), an App deleted. A source no check here names (one an earlier
-// release recorded, a Knowledge collection or document say) is never
+// stays), an App deleted. A source no check here names is never
 // readable: its run is withheld.
 
 /** Public pages remain readable. Only this pin belongs to the run. */

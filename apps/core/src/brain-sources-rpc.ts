@@ -49,6 +49,7 @@ import {
   uploadToBrain,
   uploadVersionToBrain,
 } from "./brain-uploads.ts";
+import { allowCapture, forgetCapture } from "./capture-forgetting.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -66,7 +67,9 @@ import { keptOf } from "./shared-reads.ts";
 // read it are the Brain's, and brain-next.ts checks every source and
 // version it is given with its own rules. Uploads
 // are brain-uploads.ts's, which checks the file, who may act on an upload
-// and its readers, and audits each.
+// and its readers, and audits each; forgetting one of their own captures,
+// and letting its item be kept again, capture-forgetting.ts's, which
+// checks the connection is theirs and audits each.
 
 /**
  * `source` as core's Brain takes it: its own rules check the producer and
@@ -348,6 +351,18 @@ export class BrainSourcesRpc extends CoreRpcTarget implements BrainSourcesApi {
   async deleteUpload(uploadId: string): Promise<void> {
     await withPerson(this.#check, async (person) => {
       await deleteBrainUpload(this.#env, person, uploadId);
+    });
+  }
+
+  async forgetCapture(source: BrainSourceRef): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      await forgetCapture(this.#env, person.userId, source);
+    });
+  }
+
+  async allowCapture(source: BrainSourceRef): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      await allowCapture(this.#env, person.userId, source);
     });
   }
 

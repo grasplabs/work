@@ -12,8 +12,9 @@ export type { ResearchMetrics } from "./research-metrics.ts";
 
 // The lab's staff interface. Only the private service binding accepts these
 // commands. A participant never sees a staff id, note or review.
-// Every notice stays valid on the interviews agreed to under it, each with
-// a second number for a guided role. "optional" left recording to a choice;
+// Keep the notice agreed to for existing data. New calls always require
+// recording consent. Each notice has a second number for a guided role.
+// "optional" left recording to a choice;
 // "recorded" required it and keeps nothing once the interview is deleted;
 // "benchmarked", the one new interviews agree to, also erases contact
 // details within labContactRetentionDays and, once the interview expires,

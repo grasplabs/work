@@ -183,8 +183,7 @@ export const storedManifest = (
  * version's code is run for nothing else until GRA-1378 (db/schema.ts
  * `connectorVersions`). Undefined for any other ID, and for a URL-made one
  * whose manifest this release doesn't read. Every URL-made one has a
- * version: those made before versions were removed (migration 0050), for
- * an admin to add again.
+ * version.
  */
 export const manifestOf = async (
   db: D1Database,

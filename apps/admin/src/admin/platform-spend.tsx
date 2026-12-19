@@ -219,14 +219,6 @@ const OrganizationSpendBody = ({
     );
   }
   const overview = organizationSpendOf(report);
-  if (overview === null) {
-    return (
-      <EmptyPart>
-        Not reported by this release. Update the organization to a newer release
-        to see platform AI spend.
-      </EmptyPart>
-    );
-  }
   if (nothingSpent(overview)) {
     return (
       <EmptyPart>
@@ -289,18 +281,12 @@ export const OrganizationPlatformSpend = ({
 );
 
 /** Which organizations aren't in the sums, and why, in a line each. */
-const leftOutLines = ({ unread, unreported, organizations }: PlatformSpend) => [
-  ...(unread.length === 0
+const leftOutLines = ({ unread, organizations }: PlatformSpend) =>
+  unread.length === 0
     ? []
     : [
         `Read from ${organizations - unread.length} of ${organizations} active ${plural(organizations, "organization", "organizations")}. Excluded because ${plural(unread.length, "core is", "cores are")} unreachable: ${formatList(unread.map(({ name }) => name))}.`,
-      ]),
-  ...(unreported.length === 0
-    ? []
-    : [
-        `Excluded because the running ${plural(unreported.length, "release does", "releases do")} not report platform AI spend: ${formatList(unreported.map(({ name }) => name))}.`,
-      ]),
-];
+      ];
 
 /** How `pace` stands against last month's whole, in words: "12% above Nov 2026"; null without a last month to compare. */
 const againstLast = (pace: number, last: MonthSpend): string | null => {

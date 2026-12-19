@@ -1,4 +1,5 @@
 import { labNoticeFor } from "@grasp-os/shared/interview-lab";
+import type { LabSession } from "@grasp-os/shared/interview-lab";
 import { interviewErrors } from "@grasp-os/shared/interview-links";
 import type {
   InterviewApi,
@@ -27,6 +28,7 @@ import {
   primeRecording,
   retryRecording,
 } from "./research-audio.ts";
+import { restoreResearchMetrics } from "./research-metrics.ts";
 import { ResearchContext } from "./research.tsx";
 import type { ResearchInvite, ResearchRecording } from "./research.tsx";
 
@@ -247,7 +249,8 @@ const Participant = ({
       if (!isRefused(session)) {
         // The pause on reopening saves before the voice loop starts.
         // Older typed sessions must already be in the supported mode.
-        const { progress } = session;
+        const { progress, metrics }: LabSession = session;
+        restoreResearchMetrics(metrics);
         holdSession({
           ...session,
           progress:

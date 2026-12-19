@@ -565,6 +565,8 @@ export type PreparedCard =
   | { status: "preparing" }
   /** This run made nothing for it: asked for on its own, it may. */
   | { status: "retryable" }
+  /** Its mailbox can't be read now, so no other mail of it can either. */
+  | { status: "unavailable" }
   /** None is prepared ahead any more today: the person can still ask for it. */
   | { status: "paused" };
 

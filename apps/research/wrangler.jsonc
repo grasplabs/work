@@ -26,10 +26,6 @@
       "pattern": "research.joingrasp.app/*",
       "zone_name": "joingrasp.app",
     },
-    {
-      "pattern": "interviews.joingrasp.app/*",
-      "zone_name": "joingrasp.app",
-    },
   ],
   "vars": {
     "STAGE": "production",
@@ -96,10 +92,6 @@
       "routes": [
         {
           "pattern": "research.staging.joingrasp.app/*",
-          "zone_name": "joingrasp.app",
-        },
-        {
-          "pattern": "interviews.staging.joingrasp.app/*",
           "zone_name": "joingrasp.app",
         },
       ],

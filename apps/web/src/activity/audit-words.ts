@@ -7,7 +7,8 @@ import { msg, plural, t } from "@lingui/core/macro";
 // it (`routes/settings/audit.tsx`): a sentence per action, read under who
 // did it and to what. Keyed by the action or a dotted prefix of it, as
 // core files actions into types (`@grasp-os/shared/audit-log`), so an
-// action core adds later reads as its family until it gets its own words.
+// action core files reads as its family until it gets its own words, and
+// one it doesn't file (nothing records it any more) reads as recorded.
 
 /** One action, or a family of them, and what it did in words. */
 export interface ActionWords {
@@ -41,14 +42,6 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Signed in to a connection again`,
   },
   { action: "connection.disconnect", text: msg`Disconnected an account` },
-  { action: "connection.consent", text: msg`Gave consent for a connection` },
-  {
-    // Recorded with the consent, naming the tools of its allowlist the
-    // admin marked as reads: no longer recorded, kept for the events
-    // already in the log.
-    action: "connection.consent.read_tools",
-    text: msg`Marked which tools of a connected app only read`,
-  },
   {
     action: "connection.offer_changed",
     text: msg`Changed which connectors are offered`,
@@ -127,21 +120,6 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Removed the third-party app connections, which Grasp no longer has, with a release`,
   },
   { action: "connection", text: msg`Changed a connection` },
-  { action: "knowledge.search", text: msg`Searched knowledge` },
-  { action: "knowledge.read", text: msg`Read a knowledge document` },
-  {
-    action: "knowledge.signals.computed",
-    text: msg`Worked out how knowledge is used`,
-  },
-  { action: "knowledge.signals.read", text: msg`Read how knowledge is used` },
-  {
-    action: "knowledge.signal.dismissed",
-    text: msg`Dismissed a knowledge signal`,
-  },
-  { action: "knowledge.collection.created", text: msg`Created a collection` },
-  { action: "knowledge.collection", text: msg`Changed a collection` },
-  { action: "knowledge.upload", text: msg`Uploaded to knowledge` },
-  { action: "knowledge", text: msg`Changed knowledge` },
   { action: "chat.created", text: msg`Started a chat` },
   {
     action: "chat.history_withheld",
@@ -214,29 +192,16 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "permission.granted", text: msg`Granted a permission` },
   { action: "permission.revoked", text: msg`Revoked a permission` },
   { action: "permission", text: msg`Changed a permission` },
-  // No longer recorded (restricted mode was retired), but past records stay.
-  {
-    action: "context.restricted",
-    text: msg`Read restricted sources, and is held to them`,
-  },
   { action: "staff.session", text: msg`Grasp staff signed in` },
   {
     action: "org_settings.staff_access",
     text: msg`Changed whether Grasp staff may sign in`,
   },
   { action: "app.data.read", text: msg`Read records of a sensitive table` },
-  { action: "app.call", text: msg`Called another App` },
-  { action: "app.called", text: msg`Was called by another App` },
   { action: "app.member.added", text: msg`Added a member to an App` },
   {
     action: "app.member.refused",
     text: msg`Was refused adding a member to an App`,
-  },
-  // No longer recorded (pages need no approval), but past records stay.
-  { action: "app.artifact.approved", text: msg`Approved a page's code` },
-  {
-    action: "app.artifact.revoked",
-    text: msg`Took back the approval of a page's code`,
   },
   {
     action: "app.artifact.refused",
@@ -402,7 +367,6 @@ export const actionWordList: readonly ActionWords[] = [
     action: "workflow.event.kept_full",
     text: msg`Didn't keep a connection's event: it keeps as many as it may`,
   },
-  { action: "workflow.email.read", text: msg`Read an email attachment` },
   {
     action: "workflow.email.attachment.sent",
     text: msg`Handed an email attachment to a run`,
@@ -422,11 +386,6 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Woke a waiting run whose wake hadn't got through`,
   },
   { action: "workflow.step", text: msg`Ran a step of a workflow` },
-  { action: "workflow.param", text: msg`Changed a workflow's parameter` },
-  {
-    action: "workflow.schedule",
-    text: msg`Stopped a schedule that kept failing`,
-  },
   { action: "workflow", text: msg`Changed a workflow` },
   { action: "ai_provider.added", text: msg`Added an AI provider's key` },
   { action: "ai_provider.replaced", text: msg`Replaced an AI provider's key` },
@@ -454,14 +413,6 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Changed the monthly limit of Grasp's AI`,
   },
   { action: "platform", text: msg`Updated Grasp` },
-  {
-    action: "improvement.signals.computed",
-    text: msg`Worked out what could be improved`,
-  },
-  {
-    action: "improvement.signals.read",
-    text: msg`Read what could be improved`,
-  },
   { action: "brain.recall", text: msg`Recalled from the Brain` },
   {
     action: "brain.who_knows",
@@ -524,10 +475,6 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Took on an agent offered to the company`,
   },
   { action: "agent.app.changed", text: msg`Changed an App an agent may use` },
-  {
-    action: "agent.apps.worked_out",
-    text: msg`Asked Grasp which Apps an agent needs`,
-  },
   { action: "agent.changed", text: msg`Changed an agent` },
   {
     action: "agent.class.changed",
@@ -688,7 +635,6 @@ export const actionWordList: readonly ActionWords[] = [
   { action: "store.created", text: msg`Created a data store` },
   { action: "store.deleted", text: msg`Deleted a data store` },
   { action: "version.published", text: msg`Published a version` },
-  { action: "version.rolled_back", text: msg`Went back to an earlier version` },
   { action: "version", text: msg`Changed a version` },
   // Connectors: an admin's own, a built-in's sign-in client, and the tools
   // a connector's server offers.
@@ -719,11 +665,6 @@ export const actionWordList: readonly ActionWords[] = [
   {
     action: "connector.tools.changed",
     text: msg`A connector's server changed its tools`,
-  },
-  { action: "connector.tool.blocked", text: msg`Blocked a connector's tool` },
-  {
-    action: "connector.tool.unblocked",
-    text: msg`Let a connector's blocked tool through again`,
   },
   {
     action: "connector.version.proposed",
@@ -757,32 +698,12 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Chose what a connection's tool may do in chats`,
   },
   {
-    action: "connection.tools.added",
-    text: msg`Allowed more tools of a connected app`,
-  },
-  {
-    action: "connection.tools.removed",
-    text: msg`Took tools away from a connected app`,
-  },
-  {
-    action: "connection.tools",
-    text: msg`Changed which tools a connected app allows`,
-  },
-  {
     action: "connection.class.changed",
     text: msg`Turned a kind of tool on or off, or changed for whom`,
   },
   {
-    action: "connection.app_class.changed",
-    text: msg`Narrowed a kind of tool for one app`,
-  },
-  {
     action: "connection.mailbox.pointed",
     text: msg`Pointed Stephen at a shared mailbox`,
-  },
-  {
-    action: "connection.app.pointed",
-    text: msg`Pointed Stephen at a company app`,
   },
   {
     action: "connection.account_changed",
@@ -857,7 +778,6 @@ export const actionWordList: readonly ActionWords[] = [
     action: "skill.retire_superseded",
     text: msg`A later decision replaced a skill's retirement`,
   },
-  { action: "knowledge.skill", text: msg`Chose a skill for a task` },
   // Drafts of Apps and workflows.
   { action: "draft.saved", text: msg`Saved a draft` },
   { action: "draft.restored", text: msg`Restored a draft` },
@@ -936,10 +856,6 @@ export const actionWordList: readonly ActionWords[] = [
   },
   { action: "brain.gap", text: msg`Changed one of the Brain's questions` },
   {
-    action: "brain.entity_match",
-    text: msg`Decided whether two records are the same thing`,
-  },
-  {
     action: "brain.export.downloaded",
     text: msg`Downloaded the export of their own Brain`,
   },
@@ -975,7 +891,6 @@ export const actionWordList: readonly ActionWords[] = [
     action: "app.blueprint.unmarked",
     text: msg`Stopped offering an App as a blueprint`,
   },
-  { action: "app.blueprint.updated", text: msg`Updated an App's blueprint` },
   { action: "app.release.sealed", text: msg`Sealed a release of an App` },
   { action: "app.release.held", text: msg`Held a release of an App` },
   {
@@ -988,10 +903,6 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Deleted an old release of an App`,
   },
   { action: "app.version.built", text: msg`Built a version of an App` },
-  {
-    action: "app.version.publish_failed",
-    text: msg`Publishing a version of an App failed`,
-  },
   {
     action: "app.version.unfinished",
     text: msg`Published a version of an App only in part`,
@@ -1058,9 +969,6 @@ export const actionWordList: readonly ActionWords[] = [
     action: "app.resource_binding.revoked",
     text: msg`Took back an App's reach of a resource`,
   },
-  // No longer recorded (the portable host was removed), but past records stay.
-  { action: "app.token.issued", text: msg`Issued a token to an App` },
-  { action: "app.portable.called", text: msg`Called an App outside Grasp` },
   // Chats, members and teams.
   { action: "chat.renamed", text: msg`Renamed a chat` },
   { action: "chat.archived", text: msg`Archived a chat` },
@@ -1231,9 +1139,6 @@ export const actionWordList: readonly ActionWords[] = [
     action: "dependency.retired",
     text: msg`Retired an approval of packages a later one replaced`,
   },
-  // No longer recorded (published templates were removed), but past records stay.
-  { action: "resource.template.read", text: msg`Read a published template` },
-  { action: "resource.template", text: msg`Published a template` },
 ];
 
 /** `detail[key]`, where it is a whole number above 0. */
@@ -1296,24 +1201,31 @@ export const detailWords = ({
   return undefined;
 };
 
-/**
- * What `action` did, in words: those of the longest action or prefix of
- * it that has words, or none for an action nothing here names, which the
- * page then shows as core recorded it.
- */
-export const actionWords = (action: string): MessageDescriptor | undefined =>
-  actionWordList
-    .filter((entry) => actionHasPrefix(action, entry.action))
-    .toSorted((one, other) => other.action.length - one.action.length)[0]?.text;
-
 /** The details that decide an event's type, each way the type rules read them. */
 const typeDeciders: readonly AuditEvent["detail"][] = [
   {},
   { sideEffect: true },
   { sideEffect: false },
-  { access: "read" },
-  { access: "write" },
 ];
+
+/** Whether the type rules file `action`, by any detail they read. */
+const isFiled = (action: string): boolean =>
+  typeDeciders.some((detail) => auditEventTypeOf({ action, detail }) !== null);
+
+/**
+ * What `action` did, in words: its own, or those of the longest prefix of
+ * it that has words, for an action the type rules file (core's families
+ * name only what Grasp records); none for any other, which the page then
+ * shows as core recorded it.
+ */
+export const actionWords = (action: string): MessageDescriptor | undefined =>
+  actionWordList
+    .filter(
+      (entry) =>
+        entry.action === action ||
+        (actionHasPrefix(action, entry.action) && isFiled(action))
+    )
+    .toSorted((one, other) => other.action.length - one.action.length)[0]?.text;
 
 /**
  * Whether the event filter's `action` finds more than the one event its

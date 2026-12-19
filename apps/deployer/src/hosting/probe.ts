@@ -204,11 +204,10 @@ const isArmed = (clock: ClockRegistration | null): boolean =>
 /**
  * Checks core's `answer` against what the deployer deployed: client
  * `clientId` at version `version`, running release `release`, each of
- * `bindings` answering, on the release's schema (`installMismatch`: what a
- * core from before it doesn't say isn't held against it), both clocks
- * armed with tasks to run and, where the company has to start closed
- * (`startsClosed`), a core that says it does: one from a release before
- * that starts open to all its people. Null when it checks out.
+ * `bindings` answering, on the release's schema (`installMismatch`), both
+ * clocks armed with tasks to run and, where the company has to start
+ * closed (`startsClosed`), a core that says it does. Null when it checks
+ * out.
  */
 export const probeFault = (
   answer: ProvisionProbe,
@@ -277,7 +276,7 @@ export const probeFault = (
       message: `The ${unarmed.join(" and ")} clock isn't armed`,
     };
   }
-  if (startsClosed && answer.startsClosed !== true) {
+  if (startsClosed && !answer.startsClosed) {
     return {
       code: "probe_starts_open",
       message: `Core doesn't start closed for ${clientId}'s onboarding`,

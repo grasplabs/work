@@ -142,6 +142,8 @@ const updateOf = (at: number, question: ChatQuestion): ChatUpdate => ({
   running: false,
   stopped: null,
   cutOff: false,
+  checking: false,
+  waiting: null,
   worked: [],
 });
 
@@ -459,6 +461,8 @@ const emptyAbout = (about: ChatSubject | null): ChatUpdate => ({
   running: false,
   stopped: null,
   cutOff: false,
+  checking: false,
+  waiting: null,
   worked: [],
   binding: { about, mode: "default", plan: null },
 });

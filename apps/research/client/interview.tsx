@@ -222,8 +222,8 @@ const apiOf = ({
 });
 
 /**
- * A private link (`/interviews/<id>#<token>`, or an issued link's
- * `?i=<id>#<token>`): claimed only on an explicit press, the token then
+ * A private link (`/interviews/<id>#<token>`): claimed only on an
+ * explicit press, the token then
  * dropped from the address. Without a token, or with a damaged one, this
  * browser's cookie resumes the interview it claimed.
  */

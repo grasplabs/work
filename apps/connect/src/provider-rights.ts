@@ -171,7 +171,7 @@ export const grantedRights = (scope: string | undefined): string[] | null =>
 
 /**
  * Whether a `provider` connection granted `granted` (a token answer's
- * `scope`; null for one kept before grants were, which holds nothing)
+ * `scope`; null for one whose answer named none, which holds nothing)
  * holds every right `classes` ask for, but the sign-in's: the provider's
  * answer may leave those out, or name them otherwise. A provider not
  * asked by class holds what it holds.

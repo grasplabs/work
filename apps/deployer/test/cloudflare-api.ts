@@ -312,19 +312,13 @@ const answerProbe = async (
       ? null
       : { armed: true, tasks: clockTaskNames[name] };
   const answering = answeringAs(core, live, named, probe.asRelease);
-  return Response.json({
+  const answer: ProvisionProbe = {
     version: answering.version,
-    ...(probe.noConnectVersion === true
-      ? {}
-      : { connectVersion: connectAnswering({ account, core }, live) }),
+    connectVersion: connectAnswering({ account, core }, live),
     clientId:
       probe.asClient ?? (typeof clientId === "string" ? clientId : null),
-    ...(probe.beforeRelease === true
-      ? {}
-      : {
-          release: answering.release,
-          schema: { ...schema, ...probe.schemaAt },
-        }),
+    release: answering.release,
+    schema: { ...schema, ...probe.schemaAt },
     bindings: Object.fromEntries(
       [
         ...bindings.map((binding) => ({ ...binding, answers: binding.name })),
@@ -336,17 +330,15 @@ const answerProbe = async (
         .filter(({ type }) => probedKinds.has(type))
         .map(({ answers }) => [answers, !down.has(answers)])
     ),
-    ...(probe.beforeStartingClosed === true
-      ? {}
-      : {
-          startsClosed: bindings.some(
-            ({ name }) => name === "ONBOARDING_CLOSED_FROM"
-          ),
-        }),
+    startsClosed:
+      probe.startsOpen !== true &&
+      bindings.some(({ name }) => name === "ONBOARDING_CLOSED_FROM"),
     // Left out of the JSON where it's given none.
     people: probe.people,
     clocks: { core: clock("core"), connect: clock("connect") },
-  } satisfies ProvisionProbe);
+  };
+  const { release: _release, schema: _schema, ...older } = answer;
+  return Response.json(probe.beforeRelease === true ? older : answer);
 };
 
 /**
@@ -364,7 +356,7 @@ const answerConnectVersion = async (
   request: Request
 ): Promise<Response> => {
   const probe = core.coreProbe ?? {};
-  if (probe === "absent" || probe.noConnectVersion === true) {
+  if (probe === "absent") {
     return frontendPage();
   }
   const body = await request.text();

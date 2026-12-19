@@ -313,7 +313,7 @@ export default defineConfig({
         files: [
           "apps/core/test/brain-next-work.test.ts",
           "apps/core/test/brain-next-surfaces.ts",
-          "apps/core/test/brain-next-vectors.test.ts",
+          "apps/core/test/brain-next-vectors-clock.test.ts",
           "apps/core/test/brain-next-erasure.test.ts",
           "apps/core/test/brain-report.test.ts",
           "apps/core/test/brain-next-own-work.test.ts",

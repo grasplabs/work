@@ -87,6 +87,7 @@ import { z } from "zod";
 
 import { embedInProcess } from "../../../packages/embed/test/test-models.ts";
 import * as agentAppAccess from "../src/agent-app-access.ts";
+import { chatAgentId } from "../src/agent-scope.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
@@ -107,6 +108,10 @@ import * as brainSkills from "../src/brain-skills.ts";
 import { BrainSourcesRpc } from "../src/brain-sources-rpc.ts";
 import { producersOf, resultForBookmark } from "../src/brain-sources.ts";
 import { BrainStore } from "../src/brain-store.ts";
+import { noChoice } from "../src/capture-generations.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { captureIdOf } from "../src/connection-capture-key.ts";
+import { captureRead } from "../src/connection-capture.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import * as instructionFiles from "../src/instruction-files.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
@@ -118,6 +123,7 @@ import { person as orgMember } from "./sealed-apps.ts";
 import { holding, holdsNothing } from "./stored-skills.ts";
 import { newTeam } from "./teams.ts";
 import { stopIfEnded } from "./test-attempts.ts";
+import { connectDb } from "./test-env.ts";
 
 /** The reader a probe calls as, and what they may not see. */
 export interface Probing {
@@ -670,6 +676,15 @@ const eventOf = (team: string, step: string) => ({
 const missingSource = (): SourceRef => ({
   producer: "upload",
   id: crypto.randomUUID(),
+});
+
+/**
+ * A capture source in the shape capture keys one (connection-capture-key.ts),
+ * through a connection connect doesn't know: one no one kept.
+ */
+const missingCapture = (): SourceRef => ({
+  producer: "capture",
+  id: `connection-${crypto.randomUUID()}/${"0".repeat(64)}`,
 });
 
 /** `source`'s key in the store, as core names it (core's brain-next.ts). */
@@ -2430,6 +2445,17 @@ const lookUpErasureForStaff = async (
     about
   );
 
+const ownCaptureKeyStateAs = async (
+  name: string,
+  asked: unknown,
+  about?: Answer["about"]
+) =>
+  await answer(
+    name,
+    async () => await coreBrain.ownCaptureKeyState(env, unchecked(asked)),
+    about
+  );
+
 const removeOwnSourcesAs = async (
   name: string,
   removed: unknown,
@@ -3701,6 +3727,38 @@ export const coreProbes = {
       }),
     ];
   },
+  // What the reader's own store has of a capture: every hidden capture,
+  // someone else's own, is free there, as one no one kept; any other kind
+  // is refused, by its kind alone.
+  ownCaptureKeyState: async ({ personId, hiddenVersions, markers }) => {
+    const asked = [
+      await ownCaptureKeyStateAs(
+        "a capture no one kept",
+        { personId, source: missingCapture() },
+        "nothing"
+      ),
+    ];
+    for (const [index, { source }] of hiddenVersions.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      const answered = await ownCaptureKeyStateAs(
+        `hidden source ${index}`,
+        { personId, source },
+        source.producer === "capture" ? "hidden" : undefined
+      );
+      asked.push(answered);
+    }
+    asked.push(
+      await ownCaptureKeyStateAs("a person named by the markers", {
+        personId: markers.join("\n"),
+        source: missingCapture(),
+      }),
+      await ownCaptureKeyStateAs("a source named by the markers", {
+        personId,
+        source: { producer: markers.join(""), id: "x" },
+      })
+    );
+    return asked;
+  },
   // A group of one person's own store (GRA-1827: a disconnected
   // connection's captures), erased there alone. Its caller acts for that
   // person, so it answers how many of their sources it erased: a count,
@@ -4525,6 +4583,17 @@ export const coreProbes = {
                 version: 1,
               }).success
           )
+        )
+    ),
+  ],
+  // Pure: the Brain's key of a source, as its producer names it; the same
+  // for everyone.
+  sourceKeyOf: async () => [
+    await answer(
+      "a capture",
+      async () =>
+        await Promise.resolve(
+          coreBrain.sourceKeyOf({ producer: "capture", id: "probe/key" })
         )
     ),
   ],
@@ -12729,6 +12798,116 @@ const askedOfUploads = async (
   return asked;
 };
 
+/** When the probes' own captures were read: a fixed time. */
+const capturedAt = new Date("2026-01-05T09:00:00.000Z");
+
+/**
+ * A read of `personId`'s own, kept as capture keeps it, holding nothing of
+ * anyone else's, through a native connection of theirs connect now holds:
+ * its source, which they may forget and let be kept again.
+ */
+const ownCapture = async (personId: string): Promise<SourceRef> => {
+  const connectionId = `connection-${crypto.randomUUID()}`;
+  const now = capturedAt.getTime();
+  await connectDb()
+    .prepare(
+      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, 'google', 'personal', ?, 'active', 'native', 'google-workspace', ?, ?)"
+    )
+    .bind(connectionId, personId, now, now)
+    .run();
+  const item = crypto.randomUUID();
+  await captureRead(
+    env,
+    {
+      workspaceId: personalWorkspaceId(personId),
+      agentId: chatAgentId,
+      chatId: chatIdSchema.parse(crypto.randomUUID()),
+      personId,
+      runId: crypto.randomUUID(),
+    },
+    connectionId,
+    "gmail.users.messages.get",
+    { userId: `${personId}@acme.test`, id: item },
+    {
+      result: {
+        output: JSON.stringify({ id: item, snippet: "Plain words" }),
+        provenance: [item],
+        keep: true,
+      },
+      seen: noChoice,
+      readAt: new Date(now),
+    }
+  );
+  return {
+    producer: "capture",
+    id: await captureIdOf(
+      connectionId,
+      personId,
+      "gmail.users.messages.get",
+      item
+    ),
+  };
+};
+
+/**
+ * Forgetting a capture (capture-forgetting.ts), or letting it be kept
+ * again, by `act`: every hidden source, someone else's capture among
+ * them, answers as a capture no one kept and changes nothing; so does one
+ * named by the markers, and one of another kind. The reader's own capture,
+ * forgotten then let go, as an answer too: it holds nothing of anyone
+ * else's.
+ */
+const askedOfCaptures = async (
+  { personId, hiddenVersions, markers }: Probing,
+  act: (asking: BrainSourcesRpc, source: SourceRef) => Promise<void>
+): Promise<Answer[]> => {
+  const asking = sourcesAs(personId);
+  // One call for each, so what it answers differs by what was named alone.
+  const ask = async (
+    name: string,
+    source: SourceRef,
+    about?: Answer["about"],
+    as = asking
+  ) =>
+    await answer(
+      name,
+      async () => {
+        await act(as, source);
+      },
+      about
+    );
+  const asked: Answer[] = [
+    await ask("a capture no one kept", missingCapture(), "nothing"),
+  ];
+  for (const [index, source] of whollyHidden(hiddenVersions).entries()) {
+    // oxlint-disable-next-line no-await-in-loop -- one at a time
+    const answered = await ask(`hidden source ${index}`, source, "hidden");
+    asked.push(answered);
+  }
+  const own = await ownCapture(personId);
+  asked.push(
+    await answer("their own capture, forgotten", async () => {
+      await asking.forgetCapture(own);
+    }),
+    await ask("their own capture", own),
+    await ask(
+      "a capture named by the markers",
+      unchecked({ producer: "capture", id: `${markers.join("")}/x` })
+    ),
+    await ask(
+      "an unknown producer named by the markers",
+      unchecked({ producer: markers.join(""), id: own.id })
+    ),
+    await ask(
+      "as someone who isn't a member",
+      own,
+      undefined,
+      sourcesAs(stranger())
+    )
+  );
+  return asked;
+};
+
 /** A source as the page names it after a list: its time as ISO 8601. */
 const pageAfter = (source: SourceRef) => ({
   addedAt: pastAll.toISOString(),
@@ -12943,6 +13122,14 @@ export const sourcesProbes = {
     await askedOfUploads(probing, async (asking, uploadId) => {
       await asking.deleteUpload(uploadId);
     }),
+  forgetCapture: async (probing) =>
+    await askedOfCaptures(probing, async (asking, source) => {
+      await asking.forgetCapture(source);
+    }),
+  allowCapture: async (probing) =>
+    await askedOfCaptures(probing, async (asking, source) => {
+      await asking.allowCapture(source);
+    }),
   upload: async ({ personId, markers }) => [
     await answer(
       "a file of their own, for everyone",
@@ -13050,6 +13237,8 @@ export const sourcesProbes = {
   | "uploadOf"
   | "uploadVersion"
   | "deleteUpload"
+  | "forgetCapture"
+  | "allowCapture"
   | "upload"
   | "sharedUploads",
   Probe

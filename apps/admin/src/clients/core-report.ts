@@ -30,7 +30,7 @@ export interface CoreReportRequest {
 /**
  * What client core answers at `report.path`, signed for with a key derived
  * for `report.purpose` alone; null when its core didn't give it (refused
- * it, a release from before the report, or an answer that isn't one).
+ * it, has no such report, or answered what isn't this release's report).
  * Throws when the request fails without an answer.
  */
 export const signedCoreReport = async <T>(

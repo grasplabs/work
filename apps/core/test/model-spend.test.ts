@@ -244,7 +244,7 @@ describe("model spend", { timeout: 60_000 }, () => {
       work: { onboarding: true },
     }).speak({
       text: "Hello there.",
-      voice: platformAi.speech.voices.stephen,
+      voice: platformAi.speech.voice,
       language: "en",
     });
     const [grasp] = await recordedUsage(month, 1, { credential: "platform" });

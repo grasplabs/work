@@ -13,6 +13,7 @@ import type {
 } from "@grasp-os/shared/deployer/hosting";
 import {
   inventoryWords,
+  manifestWords,
   operationWords,
 } from "@grasp-os/shared/deployer/stop-words";
 
@@ -20,6 +21,7 @@ import {
 export const placeRefusals: Readonly<Record<PlaceRefusal, string>> = {
   ...inventoryWords,
   ...operationWords,
+  ...manifestWords,
   no_destination:
     "The deployer's STAGE names no stage, so it has no destination to place the organization in: set it in apps/deployer/wrangler.jsonc.",
   other_run_held:

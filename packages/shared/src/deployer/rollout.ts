@@ -14,6 +14,7 @@ import { organizationSchema } from "./client-id.ts";
 import { operationPhases } from "./hosting.ts";
 import type { WorkerDeployment } from "./hosting.ts";
 import type { ReleaseChanges } from "./releases.ts";
+import type { ManifestRefusal } from "./stop-codes.ts";
 import { weekdays } from "./weekdays.ts";
 
 /** A fact that should make staff stop before a change to Stable. */
@@ -446,4 +447,4 @@ export type OutsideWindowInput = z.infer<typeof outsideWindowSchema>;
 /** What a change to a rollout answers: done, or why it was refused. */
 export type RolloutChange =
   | { done: true; refused: null }
-  | { done: false; refused: RolloutErrorCode };
+  | { done: false; refused: RolloutErrorCode | ManifestRefusal };

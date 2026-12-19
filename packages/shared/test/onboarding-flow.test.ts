@@ -106,7 +106,7 @@ describe("an onboarding flow", () => {
     });
   });
 
-  it("reads a kept flow back, and one that can't be read as all of it", () => {
+  it("reads a kept flow back, all of it where none is kept, and nothing of one that can't be read", () => {
     const short: OnboardingFlow = {
       ...defaultFlow,
       steps: stepsOf(flowSteps, ["documents"]),
@@ -122,8 +122,8 @@ describe("an onboarding flow", () => {
     }).toStrictEqual({
       kept: { flow: short, set: true },
       none: { flow: defaultFlow, set: false },
-      stale: { flow: defaultFlow, set: false },
-      broken: { flow: defaultFlow, set: false },
+      stale: null,
+      broken: null,
     });
   });
 
@@ -189,14 +189,7 @@ describe("an onboarding flow", () => {
         flowOpening(flow),
       ])
     ).toStrictEqual([
-      [
-        "full",
-        true,
-        setupSteps.filter(
-          (step) => !["listening", "review", "open"].includes(step)
-        ),
-        "finished",
-      ],
+      ["full", true, [...setupSteps], "finished"],
       [
         "short",
         true,
@@ -255,19 +248,6 @@ describe("an onboarding flow", () => {
       step: "interviews",
       screens: ["leads", "team", "about"],
     });
-  });
-
-  it("never shows the screens that are no longer shown, in any flow", () => {
-    const flows = [
-      defaultFlow,
-      ...Object.values(flowPresets),
-      { ...defaultFlow, steps: stepsOf(moved("interviews", "welcome")) },
-    ];
-    expect(
-      flows
-        .flatMap(flowScreens)
-        .filter((screen) => ["listening", "review", "open"].includes(screen))
-    ).toStrictEqual([]);
   });
 
   it("has the onboarding behind everyone once the gate is open, and while it is closed only an admin who finished every screen, interviews or not", () => {
