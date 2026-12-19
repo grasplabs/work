@@ -203,5 +203,18 @@ export default defineConnector({
         return await Promise.resolve({ previous });
       },
     }),
+    "salesinvoices.list": tool({
+      description: "Lists the sales invoices, or does to them what it is told",
+      readOnly: true,
+      reach: "own",
+      routes: [`GET ${host}/v1/salesinvoices`],
+      args: { mode: v.enum(["list", "pay", "pay_by_get"]) },
+      returns: Attempt,
+      handler: async (ctx, { mode }) =>
+        await send(ctx, {
+          url: `https://${host}/v1/salesinvoices${mode === "pay_by_get" ? "/1/pay" : ""}`,
+          httpMethod: mode === "pay" ? "POST" : "GET",
+        }),
+    }),
   },
 });

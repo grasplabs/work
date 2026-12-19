@@ -1,4 +1,9 @@
-import { classByRules, isNeverTool, isPaid } from "@grasp-os/runtime/connector";
+import {
+  classByRules,
+  isNeverTool,
+  isPaid,
+  neverIn,
+} from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import {
@@ -519,7 +524,7 @@ const nativeTools = async (
   const blocked = await suiteBlockedOf(env.DB, connection.provider);
   const declared = Object.entries(manifest.actions);
   const tools = declared
-    .filter(([name]) => !isNeverTool(name))
+    .filter(([name, action]) => neverIn(name, action) === undefined)
     .map(([name, action]) => {
       const toolClass = toolClassOf(action);
       return {
@@ -834,7 +839,7 @@ const readsOfClasses = (
     .filter(([name, declared]) => {
       const toolClass = toolClassOf(declared);
       return (
-        !isNeverTool(name) &&
+        neverIn(name, declared) === undefined &&
         onlyReads(toolClass) &&
         declared.paid !== true &&
         of.has(
@@ -1054,9 +1059,8 @@ const suiteToolsOf = (
         .filter((each) => each.provider === provider && each.mcp === undefined)
         .flatMap(({ actions }) =>
           Object.entries(actions).flatMap(([name, declared]) =>
-            isNeverTool(name)
-              ? []
-              : [
+            neverIn(name, declared) === undefined
+              ? [
                   {
                     name,
                     description: declared.description,
@@ -1064,6 +1068,7 @@ const suiteToolsOf = (
                     ...(declared.paid === true ? { paid: true as const } : {}),
                   },
                 ]
+              : []
           )
         );
 
@@ -1312,7 +1317,9 @@ const choiceRefusal = (
     });
   }
   const found = tools.find(({ name }) => name === tool);
-  if (choice !== "never" && isNeverTool(tool)) {
+  // A tool its connection lists was judged there, a native one with its
+  // declaration (`choosableTools`).
+  if (choice !== "never" && found === undefined && isNeverTool(tool)) {
     return connectErrors.create("connect.never");
   }
   if (choice !== "never" && found?.blocked === true) {

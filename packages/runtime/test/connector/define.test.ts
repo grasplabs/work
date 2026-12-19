@@ -16,6 +16,7 @@ import {
   httpServer,
   httpRunnerBusy,
   isPaid,
+  neverIn,
   page,
   runExclusive,
   tool,
@@ -1242,6 +1243,202 @@ describe("a connector's definition", () => {
         })
       )
     ).not.toThrow();
+  });
+
+  // How a declared read of payment records could act on one: by its name, a
+  // route, or what a call puts in that route's path. What a vendor does on
+  // a GET it declares is the vendor's, as for every other read.
+  it("runs a declared read of payment records, held to its GET routes", () => {
+    const allowed = [
+      ["invoices.list", "GET /v1/customers/{customer}/invoices"],
+      ["invoices.listInvoices", "GET /api/v2/invoices"],
+      ["sales_invoices.get", "GET /v1/sales-invoices/{invoice}"],
+      ["purchaseOrders.list", "GET /v1/purchaseOrders"],
+      ["payments.get", "HEAD /v1/payments/{id}"],
+      ["invoices.lines.list", "GET /v1/invoices/{id}/lines"],
+      ["salesinvoices.list", "GET /salesinvoices"],
+      ["salesinvoices.id.get", "GET /salesinvoices/{id}"],
+      ["purchaseorders.list", "GET /purchaseorders"],
+      ["purchaseorderlines.list", "GET /purchaseorderlines"],
+      ["purchaseorderreceiptlines.list", "GET /purchaseorderreceiptlines"],
+      [
+        "purchaseorderinvoicematching.list",
+        "GET /purchaseorderinvoicematching",
+      ],
+      ["purchaseinvoices.list", "GET /purchaseinvoices"],
+      ["purchaseinvoices.id.get", "GET /purchaseinvoices/{id}"],
+      ["purchaseinvoicelines.list", "GET /purchaseinvoicelines"],
+      ["purchaseinvoiceapprovals.list", "GET /purchaseinvoiceapprovals"],
+    ] as const;
+    for (const [name, route] of allowed) {
+      expect(
+        connectorWithTool(
+          name,
+          declared({
+            readOnly: true,
+            reach: "company",
+            routes: [route],
+            args: { mode: v.string().optional() },
+          })
+        )
+      ).not.toThrow();
+    }
+  });
+
+  it("refuses a declared tool that names payment records and may do more than read them", () => {
+    const read = { readOnly: true, reach: "company", args: {} } as const;
+    const list = { ...read, routes: ["GET /v1/invoices"] } as const;
+    const never = /Grasp never runs it|names what Grasp never does/u;
+    const names = [
+      "forget_invoices",
+      "forgetinvoices.list",
+      "forget_payments",
+      "invoice_customer_list",
+      "open_invoice_list",
+      "openInvoices.list",
+      "payinvoices.list",
+      "orderinvoices.list",
+      "approvepaymentinvoices.list",
+      "get_invoices_bulkapprove",
+      "invoices.approve.list",
+      "invoices.payout.list",
+      "invoices.list.pay",
+      "betalen_invoices.list",
+      "documents.list",
+      "invoices",
+      // No collection of payment records, or only what stands beside one.
+      "get",
+      "list",
+      "id.get",
+      "customers.list",
+      // Not plain words, whatever verb is read in them.
+      "invoices.get---",
+      "invoices._get",
+    ];
+    const paths = [
+      "/v1/invoices/{id}/forget",
+      "/v1/invoices/{id}/{action}",
+      "/v1/invoices/{id}/{subresource}",
+      "/v1/invoices/v2/{id}",
+      "/v1/{division}/invoices",
+      "/v1/invoices/{id}:payout",
+      "/v1/invoices/{id}:get",
+      ...[
+        "approval",
+        "approve",
+        "bulkapprove",
+        "charges",
+        "draft",
+        "invoice",
+        "open",
+        "pay",
+        "payout",
+        "receipt",
+        "refunds",
+        "reverse",
+        "transfers",
+        "withdrawal",
+      ].map((piece) => `/v1/invoices/{id}/${piece}`),
+    ];
+    // Routes with no collection of payment records: the tool's name has one.
+    const elsewhere = [
+      "/v1/{id}",
+      "/api/{id}",
+      "/v1/{a}/api/{b}",
+      "/v1",
+      "/v1/customers",
+      "/v1/customers/{invoices}",
+    ];
+    const tools: [string, ReturnType<typeof declared>][] = [
+      ...names.map((name): [string, ReturnType<typeof declared>] => [
+        name,
+        declared(list),
+      ]),
+      ...paths.flatMap((path): [string, ReturnType<typeof declared>][] => {
+        const each = declared({ ...read, routes: [`GET ${path}`] });
+        return [
+          ["invoices.get", each],
+          ["documents.get", each],
+        ];
+      }),
+      ...elsewhere.map((path): [string, ReturnType<typeof declared>] => [
+        "invoices.get",
+        declared({ ...read, routes: [`GET ${path}`] }),
+      ]),
+      [
+        "invoices.list",
+        declared({
+          ...read,
+          routes: ["GET /v1/invoices", "GET /v1/customers/{customer}"],
+        }),
+      ],
+      ["invoices.list", declared({ ...read, routes: [] })],
+      // No read, by its class or a route's method.
+      ["invoices.list", declared({ ...list, reach: "others" })],
+      ["invoices.list", declared({ ...list, readOnly: false })],
+      ["invoices.list", declared({ ...list, routes: ["POST /v1/invoices"] })],
+      ["documents.store", declared({ ...list, readOnly: false })],
+    ];
+    for (const [name, each] of tools) {
+      expect(connectorWithTool(name, each)).toThrow(never);
+    }
+    // Refused by the rules too, though a manifest takes neither: a name
+    // outside plain ASCII, and a path that doesn't start at its host's root.
+    for (const [name, path] of [
+      ["invoices.getудалить", "/v1/invoices"],
+      ["invoices.list", "delete/invoices"],
+    ] as const) {
+      expect(
+        neverIn(name, {
+          readOnly: true,
+          reach: "company",
+          routes: [{ method: "GET", path }],
+        })
+      ).toBe("name");
+    }
+    // Who a read tells makes it reach others, and so no read.
+    for (const [name, schema] of [
+      ["recipients", v.array(v.string())],
+      ["sendNow", v.boolean()],
+      ["webhook_url", v.string()],
+    ] as const) {
+      expect(
+        connectorWithTool(
+          "invoices.list",
+          declared({ ...list, args: { [name]: schema } })
+        )
+      ).toThrow("invoices.list: ");
+    }
+  });
+
+  it("lets a read of employees' leave name it in its name and path, and no path that leaves something", () => {
+    const read = { readOnly: true, reach: "company", args: {} } as const;
+    for (const [name, route] of [
+      ["leave.list", "GET /v1/employees/{id}/leave"],
+      ["leave_requests.list", "GET /api/v1/leave-requests"],
+      ["list_leave", "GET /v1/leave"],
+    ] as const) {
+      expect(
+        connectorWithTool(name, declared({ ...read, routes: [route] }))
+      ).not.toThrow();
+    }
+    for (const [name, route] of [
+      ["leave.list", "GET /v1/channels/leave"],
+      ["leave.list", "GET /v1/channels/{channel}/leave"],
+      ["channels.list", "GET /v1/channels/leave"],
+    ] as const) {
+      expect(
+        connectorWithTool(name, declared({ ...read, routes: [route] }))
+      ).toThrow("changes");
+    }
+    for (const name of ["forget_leave", "leave_list", "list_leave_channel"]) {
+      expect(
+        connectorWithTool(
+          name,
+          declared({ ...read, routes: ["GET /v1/leave"] })
+        )
+      ).toThrow("changes");
+    }
   });
 
   it("makes a write to a collection of what is sent to people reach others, a comment too, but not one that resolves a comment", () => {

@@ -6,6 +6,8 @@ import {
   isNeverDispatch,
   isNeverTool,
   maxRetryAfterSeconds,
+  namesPaymentRead,
+  neverIn,
   stampMetaKey,
   webAddressesIn,
 } from "@grasp-os/runtime/connector";
@@ -262,7 +264,11 @@ const actionFor = async (
   // Never, whatever is allowed: before anything else is looked up. Nor
   // a tool's input that names it as what to do (`isNeverDispatch`), so
   // a harmless name can't carry it; the tool stays callable otherwise.
-  if (isNeverTool(action) || isNeverDispatch(input)) {
+  // A native tool named for a read of payment records may be one it
+  // declares, and is judged with that declaration (`neverIn`), below.
+  const judgedDeclared =
+    connection.serverKind === "native" && namesPaymentRead(action);
+  if ((!judgedDeclared && isNeverTool(action)) || isNeverDispatch(input)) {
     throw connectErrors.create("connect.never");
   }
   // The chat's agent's call of a connector's or a suite's tool goes by the
@@ -273,6 +279,9 @@ const actionFor = async (
     await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
     const native = await nativeAction(env, connection, action, ran);
+    if (neverIn(action, native.declared) !== undefined) {
+      throw connectErrors.create("connect.never");
+    }
     // An admin's block on the suite is the last word, whoever calls.
     await requireSuiteUnblocked(env.DB, connection, action);
     const chosen = await chosenNow();

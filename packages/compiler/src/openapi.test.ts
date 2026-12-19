@@ -317,6 +317,42 @@ describe("a spec as tools", () => {
     });
   });
 
+  it("makes a tool of a GET of payment records only where its tools reach no one else, and none of any other request for them", async () => {
+    const answer = ok({ type: "object", properties: {} });
+    const spec = specText({
+      "/invoices": {
+        get: { operationId: "findInvoices", responses: answer },
+        post: { operationId: "addInvoice", responses: answer },
+      },
+      "/invoices/{id}/pay": {
+        parameters: [idParameter],
+        get: { operationId: "payInvoice", responses: answer },
+      },
+      "/payments": {
+        get: {
+          operationId: "findPayments",
+          parameters: [
+            { name: "recipients", in: "query", schema: { type: "string" } },
+          ],
+          responses: answer,
+        },
+      },
+      "/deals": { get: { operationId: "getDeals", responses: answer } },
+    });
+    const namesWith = async (options?: { reach: "company" }) => {
+      const { spec: read } = await generateConnector(spec, url, options);
+      return read.operations.map(({ name }) => name);
+    };
+
+    expect({
+      unsaid: await namesWith(),
+      company: await namesWith({ reach: "company" }),
+    }).toStrictEqual({
+      unsaid: ["deals.getDeals"],
+      company: ["invoices.findInvoices", "deals.getDeals"],
+    });
+  });
+
   it("holds the path under the spec's base to the class rules, which no tool's name holds", async () => {
     const answer = ok({ type: "object", properties: {} });
     const paths = {

@@ -1510,6 +1510,19 @@ describe("a connector's tools", () => {
       "add_payee",
       "update_ruleset",
       "grantaccess",
+      // Only its vendor says a server's tool reads: its name doesn't
+      // excuse a payment.
+      "list_invoices",
+      "get_invoice",
+      "invoices.get",
+      "salesinvoices.list",
+      "purchaseorders.list",
+      "search_purchase_orders",
+      "list_payments",
+      "list_paid_orders",
+      "forget_invoices",
+      "invoice_customer_list",
+      "open_invoice_list",
     ];
     linear.tools = [...linear.tools, ...refused.map((name) => tool(name))];
     const { connectionId, agent } = await connected();
@@ -1566,6 +1579,7 @@ describe("a connector's tools", () => {
       { verb: "grant", notes: "a note" },
       { tool: "drop_table" },
       { function: "create_webhook" },
+      { tool: "list_invoices" },
     ];
     // Honest values, and what isn't one plain name or isn't at the top
     // level: left to the tool.

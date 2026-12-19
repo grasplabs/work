@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import {
+  connectorManifestSchema,
+  manifestMethod,
+} from "@grasp-os/runtime/connector";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { buildConnectorSdk, connectorBuilder } from "./build-connectors.ts";
 import { releaseEgress } from "./src/connector.ts";
@@ -435,6 +440,74 @@ describe("a connector's build", { timeout: 120_000 }, () => {
         "It imports a module as it runs: a connector imports nothing but the SDK and its own files, as it is built.",
       ],
       warned: ['Duplicate key "key" in object literal'],
+    });
+  });
+
+  it("generates a connector whose manifest connect takes, whomever its tools are said to reach", async () => {
+    const responses = {
+      "200": {
+        description: "ok",
+        content: { "application/json": { schema: { type: "object" } } },
+      },
+    };
+    const invoicesSpec = JSON.stringify({
+      openapi: "3.0.1",
+      info: { title: "Invoices", version: "1.0.0" },
+      servers: [{ url: "https://api.deals.test/v1" }],
+      components: {
+        securitySchemes: {
+          api_key: { type: "apiKey", name: "x-api-key", in: "header" },
+        },
+      },
+      security: [{ api_key: [] }],
+      paths: {
+        "/deals": { get: { operationId: "getDeals", responses } },
+        "/invoices": {
+          get: { operationId: "getInvoices", responses },
+        },
+      },
+    });
+    const build = await connectorBuilder();
+    const toolsWith = async (options?: { reach: "company" }) => {
+      const { source } = await generateConnector(
+        invoicesSpec,
+        "https://developers.deals.test/openapi.json",
+        options
+      );
+      const built = await build(
+        folder({ [entry]: generatedConnector, "src/tools.gen.ts": source })
+      );
+      const file = path.join(
+        mkdtempSync(path.join(tmpdir(), "connector-")),
+        "connector.mjs"
+      );
+      writeFileSync(file, built.ok ? built.code : "");
+      const loaded: unknown = await import(pathToFileURL(file).href);
+      const answer = isModule(loaded)
+        ? await loaded.default.fetch(
+            new Request("https://connector.internal/mcp", {
+              method: "POST",
+              body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: manifestMethod,
+                params: {},
+              }),
+            })
+          )
+        : undefined;
+      const { result } = z
+        .object({ result: connectorManifestSchema })
+        .parse(await answer?.json());
+      return Object.keys(result.actions).toSorted(byText);
+    };
+
+    expect({
+      unsaid: await toolsWith(),
+      company: await toolsWith({ reach: "company" }),
+    }).toStrictEqual({
+      unsaid: ["deals.getDeals"],
+      company: ["deals.getDeals", "invoices.getInvoices"],
     });
   });
 

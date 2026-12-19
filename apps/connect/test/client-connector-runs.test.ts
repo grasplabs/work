@@ -790,6 +790,53 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
+  it("offers and runs a read of payment records it declares, sending only its GET route whatever a call says, and none it doesn't declare", async () => {
+    const id = clientConnectorId();
+    await live(id);
+    const { connection } = await connectTo(id);
+    const connectionId = connection.id;
+    const { tools, never } = await hosted.connectionToolChoices({
+      person: connection.person,
+      connectionId,
+    });
+    const called = async (action: string, input: Call["input"]) =>
+      await outcome(call(connection, action, input));
+    const told = async (mode: string) => {
+      const output = await outputOf(
+        call(connection, "salesinvoices.list", { mode })
+      );
+      return z.object({ status: z.number() }).parse(output).status;
+    };
+
+    expect({
+      never,
+      offered: tools
+        .filter(({ name }) => name.startsWith("salesinvoices"))
+        .map(({ name, class: toolClass }) => [name, toolClass]),
+      statuses: [
+        await told("list"),
+        await told("pay"),
+        await told("pay_by_get"),
+      ],
+      dispatched: await called("salesinvoices.list", {
+        mode: "list",
+        action: "approve_invoice",
+      }),
+      undeclared: await Promise.all([
+        called("salesinvoices.get", {}),
+        called("salesinvoices.create", {}),
+      ]),
+      reached: api.sent.map(({ method, path }) => [method, path]),
+    }).toStrictEqual({
+      never: 0,
+      offered: [["salesinvoices.list", "read-own"]],
+      statuses: [200, 403, 403],
+      dispatched: "connect.never",
+      undeclared: ["connect.action_not_found", "connect.never"],
+      reached: [["GET", "/v1/salesinvoices"]],
+    });
+  });
+
   it("offers its contracts to bind a workflow to by its ID, and serves each one it offers, a name that isn't a connector's refused", async () => {
     const id = clientConnectorId();
     await live(id);
@@ -815,7 +862,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
         })
       ),
     }).toStrictEqual({
-      offered: [`${id}.items@1`, `${id}.probe@1`],
+      offered: [`${id}.items@1`, `${id}.probe@1`, `${id}.salesinvoices@1`],
       served: {
         [`${id}.items@1`]: ["list", "send"],
         [`${id}.probe@1`]: [
@@ -827,6 +874,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
           "remember",
           "send",
         ],
+        [`${id}.salesinvoices@1`]: ["list"],
       },
       notAConnector: "connect.invalid",
     });
@@ -1483,7 +1531,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
           outcome: "ok",
           connectorVersion: first.id,
           // The first version's reads, which connecting started allowed.
-          readsAllowed: 6,
+          readsAllowed: 7,
         },
         refused,
         refused,
