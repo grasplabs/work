@@ -2948,9 +2948,6 @@ msgid "Add branch"
 msgstr "Añadir rama"
 
 #: src/connections/find-server.tsx
-msgid "Add by address"
-msgstr "Añadir por dirección"
-
 #: src/routes/_shell.connectors.index.tsx
 msgid "Add custom MCP"
 msgstr "Añadir MCP propio"
@@ -15284,6 +15281,10 @@ msgstr "Ninguna app de aquí se llama «{asked}»."
 msgid "No app here matches this filter."
 msgstr "Ninguna app de aquí coincide con este filtro."
 
+#: src/routes/_shell.connectors.index.tsx
+msgid "No apps here match your search"
+msgstr "Ninguna app de aquí coincide con tu búsqueda"
+
 #: src/connections/find-server.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "No apps match your search"
@@ -24733,6 +24734,10 @@ msgstr "Después {task}"
 #: src/onboarding/plan-story.tsx
 msgid "Then I pull it all together, and we walk through the report: where work gets stuck, and what makes the most sense to tackle first."
 msgstr "Luego lo junto todo y repasamos el informe: dónde se atasca el trabajo y qué tiene más sentido abordar primero."
+
+#: src/routes/_shell.connectors.index.tsx
+msgid "There are matches among all connectors."
+msgstr "Hay resultados entre todos los conectores."
 
 #: src/onboarding/company-step.tsx
 msgid "There are more people in {signIn} than I can take: up to {peopleMost} people in up to {teamsMost} teams. A staff list of those taking part works."
