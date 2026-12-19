@@ -1547,7 +1547,10 @@ describe("Desk handovers", () => {
     expect(owned.items).toMatchObject([
       { teammateId, name: setup.name, offersTimes: false },
     ]);
-    await fakeProvider(answerFor("Private answer."));
+    await fakeProvider(
+      answerFor("Private answer."),
+      answerFor("Another customer.")
+    );
     const receipt = await owner.api.teammates.assign({
       ...key,
       ...work,
@@ -1557,6 +1560,18 @@ describe("Desk handovers", () => {
       ...key,
       draftId: receipt.draftId ?? "",
     });
+    const address = "other@example.com";
+    const erased = await owner.api.teammates.assign({
+      ...key,
+      ...work,
+      to: address,
+      key: crypto.randomUUID(),
+    });
+    await reviewed(owner.api.teammates, {
+      ...key,
+      draftId: erased.draftId ?? "",
+    });
+    await owner.api.teammates.eraseContact({ ...key, address });
     const notices = async (reader: typeof next) => {
       const { items } = await reader.api.waiting.list();
       return items.flatMap((item) =>
@@ -1593,10 +1608,14 @@ describe("Desk handovers", () => {
       generation: orphan.generation,
       ownerId: next.userId,
     });
+    const during = await notices(next);
+    await cleanupTeammates(env, new Date());
     expect({
+      during,
       admin: await notices(admin),
       next: await notices(next),
     }).toMatchObject({
+      during: [{ teammateId, ownerId: next.userId, waiting: null }],
       admin: [],
       next: [{ teammateId, ownerId: next.userId, waiting: 1 }],
     });
