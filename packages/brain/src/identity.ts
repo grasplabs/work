@@ -51,12 +51,12 @@ const visibleTo = (audience: Audience): string =>
 
 // Never return a partial cluster. In particular a partial walk could
 // turn an ambiguous name into a unique match or miss a person's data.
-const maxIdentityRows = 8192;
+export const maxIdentityRows = 8192;
 export class IdentityLimitError extends Error {
   override name = "IdentityLimitError";
 }
-export const checkIdentitySize = (size: number) => {
-  if (size > maxIdentityRows) {
+export const checkIdentitySize = (size: number, limit = maxIdentityRows) => {
+  if (size > limit) {
     throw new IdentityLimitError(
       "Too many connected mentions to resolve safely. Narrow the request."
     );

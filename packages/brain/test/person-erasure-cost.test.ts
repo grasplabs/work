@@ -129,10 +129,39 @@ const eraseAnna = async (stub: Store) => {
   });
 };
 
-const manyReaders = (prefix: string) => ({
+const manyReaders = (prefix: string, count = 21) => ({
   kind: "readers" as const,
-  groups: Array.from({ length: 21 }, (_, index) => `${prefix}:${index}`),
+  groups: Array.from({ length: count }, (_, index) => `${prefix}:${index}`),
 });
+
+const addDirectory = async (stub: Store, groups: number) => {
+  const access = manyReaders("directory", groups);
+  const text = "Anna leads finance";
+  const version = await stub.addSource({
+    source: "directory",
+    change: "first",
+    access,
+    text,
+  });
+  // 45 anchors with nine names and an address each give 450 rows per view.
+  const keys = Array.from({ length: 45 }, (_, index) => `entry${index}`);
+  const { memories } = await stub.addMemories({
+    change: "directory-entries",
+    access,
+    entities: keys.map((key) => ({
+      key,
+      kind: "person",
+      names: Array.from({ length: 9 }, (_, i) => `${key} name ${i}`),
+      identifiers: [{ type: "email", value: "anna@cost.test" }],
+    })),
+    memories: keys.map((key) =>
+      fact(key, `${text} (${key})`, {
+        basis: { kind: "source", ...version, quote: text },
+      })
+    ),
+  });
+  return { reader: readerOf("member", "directory:0"), memories };
+};
 
 describe("a person's erasure in the shared store", () => {
   it("reads and erases 4,500 App facts about a member on one anchor", async () => {
@@ -180,6 +209,23 @@ describe("a person's erasure in the shared store", () => {
     await expect(stub.readableMemories(request)).resolves.toStrictEqual([]);
     await expect(stub.readCard({ reader, entity })).resolves.toBeNull();
   }, 120_000);
+
+  it("erases a directory shared with 21 groups when each view fits the read limit", async () => {
+    const { stub } = await countedStore();
+    const request = await addDirectory(stub, 21);
+    await expect(stub.readableMemories(request)).resolves.toHaveLength(45);
+    await eraseAnna(stub);
+    await expect(stub.readableMemories(request)).resolves.toStrictEqual([]);
+  });
+
+  it("rolls back when the directory exceeds the cumulative erasure budget", async () => {
+    const { stub } = await countedStore();
+    const request = await addDirectory(stub, 300);
+    await expect(eraseAnna(stub)).rejects.toThrow(
+      "Too many connected mentions"
+    );
+    await expect(stub.readableMemories(request)).resolves.toHaveLength(45);
+  });
 
   it("rolls back when the memory and both source audiences require too many views", async () => {
     const { stub } = await countedStore();

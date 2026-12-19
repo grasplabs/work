@@ -805,9 +805,13 @@ const addressesOf = (
       continue;
     }
     const identifiers = [...new Set(naming.identifiers[index])].toSorted();
+    // A person's nickname can vary across writes. A customer's only
+    // identifier may be a contact address that erasure later removes.
     const names = [
       ...new Set(
-        entity.names.map(foldName).filter((name) => name.includes(" "))
+        entity.names
+          .map(foldName)
+          .filter((name) => entity.kind !== "person" || name.includes(" "))
       ),
     ].toSorted();
     // The checked version's readers are known only inside transactionSync.
