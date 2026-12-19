@@ -419,24 +419,26 @@ const recalled = async (
     return first;
   }
   const room = secondPassBudget(first.pack);
-  let second: TurnPass | undefined;
+  const next = await withinTime(
+    async () => await search.prepareNext(resolved, room),
+    remaining
+  );
+  let second: TurnPass;
   try {
     second = await withinTime(
-      async () =>
-        room > 0
-          ? await search.followUp(resolved, room)
-          : await search.resolved(resolved),
-      remaining
+      next.read,
+      timeLeftOf(deadline - handoverReserveMs)
     );
-  } catch {
+  } catch (error) {
+    if (!next.keepFirst) {
+      throw error;
+    }
     log.warn("chat.recall_second_pass_failed", {});
+    return await standingNow(withhold, deadline, first);
   }
-  if (second) {
-    return room > 0
-      ? await standingNow(withhold, deadline, first, second)
-      : await standingNow(withhold, deadline, second);
-  }
-  return await standingNow(withhold, deadline, first);
+  return next.keepFirst && room > 0
+    ? await standingNow(withhold, deadline, first, second)
+    : await standingNow(withhold, deadline, second);
 };
 
 /**

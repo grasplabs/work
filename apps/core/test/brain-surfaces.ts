@@ -8847,15 +8847,19 @@ const corePersonMemories = {
         answer(`${name}, profile`, async () => await turn.profile),
         answer(`${name}, first search`, async () => await turn.first),
       ]);
+      const second = async (room: number) => {
+        const next = await turn.prepareNext("When?", room);
+        return await next.read();
+      };
       return [
         ...initial,
         await answer(
           `${name}, rewrite`,
-          async () => await turn.followUp("When?", budget.tokens)
+          async () => await second(budget.tokens)
         ),
         await answer(
           `${name}, resolved follow-up`,
-          async () => await turn.resolved("When?")
+          async () => await second(0)
         ),
       ];
     };

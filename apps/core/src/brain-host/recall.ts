@@ -707,35 +707,13 @@ const packedFrom = (
   };
 };
 
-/**
- * `recallAs`'s pack, with what it was packed from: the request, what each
- * store found, what of it was withheld (`withheld`, of the sources under
- * `withhold`'s prefixes it found, `checks`), and the pack as the stores'
- * contract gives it.
- */
-const packedAs = async (
+const packRequest = async (
   env: RecallEnv,
   personId: string,
-  recall: Recall,
-  {
-    mode = "search",
-    membership,
-    first,
-    withhold,
-  }: {
-    mode?: "automatic" | "search";
-    membership?: Membership | undefined;
-    first?: Packed | undefined;
-    withhold?: Withhold | undefined;
-  } = {}
+  { request: asked, company }: Awaited<ReturnType<typeof recallRequestAs>>,
+  withhold?: Withhold,
+  first?: Packed
 ): Promise<Packed> => {
-  const { request: asked, company } = await recallRequestAs(
-    env,
-    personId,
-    recall,
-    mode,
-    membership
-  );
   const request =
     withhold === undefined
       ? asked
@@ -755,6 +733,33 @@ const packedAs = async (
     withheld: first ? new Set([...first.withheld, ...withheld]) : withheld,
   });
 };
+
+/**
+ * `recallAs`'s pack, with what it was packed from: the request, what each
+ * store found, what of it was withheld (`withheld`, of the sources under
+ * `withhold`'s prefixes it found, `checks`), and the pack as the stores'
+ * contract gives it.
+ */
+const packedAs = async (
+  env: RecallEnv,
+  personId: string,
+  recall: Recall,
+  {
+    mode = "search",
+    membership,
+    withhold,
+  }: {
+    mode?: "automatic" | "search";
+    membership?: Membership | undefined;
+    withhold?: Withhold | undefined;
+  } = {}
+): Promise<Packed> =>
+  await packRequest(
+    env,
+    personId,
+    await recallRequestAs(env, personId, recall, mode, membership),
+    withhold
+  );
 
 /** Of `pins`, each first of its memory, none of those in `seen`. */
 const once = (pins: PinnedMemory[], seen = new Set<string>()) =>
@@ -940,35 +945,45 @@ export const startTurnRecallAs = (
     : undefined;
   const profile = async (member: Membership) =>
     await profileFor(env, personReaderFor(await member), budget);
-  const search = async (
-    query: string,
-    tokens: number,
-    member?: Membership,
-    first?: Packed
-  ) =>
-    await packedAs(
-      env,
-      personId,
-      {
-        question: query,
-        budget: { tokens },
-        personal,
-        company: !personal,
-      },
-      { mode: "automatic", membership: member, withhold, first }
-    );
-  const first = search(question, budget.tokens, membership);
+  const scope = { personal, company: !personal };
+  const first = packedAs(
+    env,
+    personId,
+    { ...scope, question, budget },
+    { mode: "automatic", membership, withhold }
+  );
   const firstPass = async () => turnPassOf(await first, personId);
   return {
     profile: membership && profile(membership),
     first: firstPass(),
-    followUp: async (query: string, tokens: number) =>
-      turnPassOf(await search(query, tokens), personId),
-    resolved: async (query: string) =>
-      turnPassOf(
-        await search(query, budget.tokens, undefined, await first),
-        personId
-      ),
+    // Check access before deciding whether even a failed second search
+    // can fall back to the first. A lost group can affect rivals, pins
+    // and coverage as well as the excerpts that made it into the pack.
+    prepareNext: async (query: string, room: number) => {
+      const prior = await first;
+      const next = await recallRequestAs(
+        env,
+        personId,
+        { ...scope, question: query, budget },
+        "automatic"
+      );
+      const groups = new Set(next.request.reader.groups);
+      const keepFirst = prior.request.reader.groups.every((group) =>
+        groups.has(group)
+      );
+      const original = keepFirst && room === 0 ? prior : undefined;
+      if (keepFirst && room > 0) {
+        next.request.budget = { tokens: room };
+      }
+      return {
+        keepFirst,
+        read: async () =>
+          turnPassOf(
+            await packRequest(env, personId, next, withhold, original),
+            personId
+          ),
+      };
+    },
   };
 };
 

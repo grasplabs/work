@@ -1,5 +1,9 @@
 import { questionMaxLength } from "@grasp-os/shared/brain-code";
-import { unseenShown, unseenShownNote } from "@grasp-os/shared/unseen-shown";
+import {
+  shownEscape,
+  unseenShown,
+  unseenShownNote,
+} from "@grasp-os/shared/unseen-shown";
 import { z } from "zod";
 
 import { identifiersOf, quoted } from "./references.ts";
@@ -85,9 +89,11 @@ export type RecallPlan =
     };
 
 const controlCharacters = /[\p{Cc}--\s]/v;
+const escapes = new RegExp(shownEscape, "gu");
 // Only compare the words for an echo. Never change the text sent to search.
 const normalizedWords = (text: string) =>
   text
+    .replaceAll(escapes, "")
     .replaceAll(/\p{Default_Ignorable_Code_Point}/gu, "")
     .normalize("NFKC")
     .toLowerCase()
@@ -165,17 +171,15 @@ export const planRecall = async (
     return literal;
   }
   const resolved = asQuestion(decision.query ?? "");
+  const words = normalizedWords(resolved);
   if (
     decision.action === "skip" ||
-    !resolved ||
+    !/[\p{L}\p{N}]/u.test(words) ||
     controlCharacters.test(resolved)
   ) {
     return { action: "defer", reason: "invalid" };
   }
-  if (
-    !request.input.chat.length ||
-    normalizedWords(resolved) === normalizedWords(query)
-  ) {
+  if (!request.input.chat.length || words === normalizedWords(latest)) {
     // A subject must resolve something. Searching an echoed acceptance
     // can pull unrelated private text into an otherwise public exchange.
     return decision.action === "subject"

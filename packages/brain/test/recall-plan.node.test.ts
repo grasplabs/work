@@ -139,6 +139,13 @@ describe("planning recall with a host's model", () => {
   );
 
   it.each([
+    ["symbols only", "Yes please", "Look up the order?", "👍"],
+    [
+      "shown tag",
+      "Yes please\u{E0041}",
+      "Look up the order?",
+      "Yes please\\u{E0041}",
+    ],
     ["blank history", "Yes please!", "   ", "invented"],
     ["punctuation", "Yes please!", "Look up the order?", "Yes, PLEASE"],
     ["emoji", "Yes please 👍", "Look up the order?", "Yes please"],

@@ -647,50 +647,64 @@ describe("the recall before a chat's question", setUpTime, () => {
     }
   );
 
-  it("rechecks membership for a resolved search after the literal pass", async () => {
-    const chat = await recallingChat(says("Noted."), says("Done."));
-    const { teamId, readers } = await teamOf(chat.personId);
-    const topic = word();
-    const publicFact = `The ${topic} order has shipped.`;
-    const teamFact = `The ${topic} order needs a refund.`;
-    const source = await added(publicFact, { kind: "everyone" });
-    await added(teamFact, readers);
-    const literal = word();
-    chat.provider.analysisReplies.push(recallDecision("skip"), analysed(topic));
-    await chat.ask("What happened to the order?");
-    let left = false;
-    await withEnv(
-      chat,
-      {
-        BRAIN_STORE: answering(env.BRAIN_STORE, "find", async (own, req) => {
-          const result = await own(req);
-          if (
-            !left &&
-            typeof req === "object" &&
-            req !== null &&
-            "question" in req &&
-            req.question === literal
-          ) {
-            left = true;
-            await drizzle(env.DB)
-              .delete(teamMembers)
-              .where(eq(teamMembers.teamId, teamId));
-          }
-          return result;
-        }),
-      },
-      async () => await chat.ask(literal)
-    );
-    expect(left).toBeTruthy();
-    const result = recallIn(chat.provider.requests.at(-1)?.body);
-    expect(result).toContain(publicFact);
-    expect(result).not.toContain(teamFact);
-    await eraseSource(env, {
-      source,
-      readers: { kind: "everyone" },
-      reason: "deleted",
-    });
-  });
+  it.each(["empty first search", "team match", "failed second search"])(
+    "uses only current team access after a literal search (%s)",
+    async (scenario) => {
+      const chat = await recallingChat(says("Noted."), says("Done."));
+      const { teamId, readers } = await teamOf(chat.personId);
+      const topic = word();
+      const publicFact = `The ${topic} order has shipped.`;
+      const teamFact = `The ${topic} order needs a refund.`;
+      const source = await added(publicFact, { kind: "everyone" });
+      await added(teamFact, readers);
+      const literal = word();
+      const previous = `Former team delivery for ${literal}.`;
+      if (scenario !== "empty first search") {
+        await added(previous, readers);
+      }
+      chat.provider.analysisReplies.push(
+        recallDecision("skip"),
+        analysed(topic)
+      );
+      await chat.ask("What happened to the order?");
+      let left = false;
+      await withEnv(
+        chat,
+        {
+          BRAIN_STORE: answering(env.BRAIN_STORE, "find", async (own, req) => {
+            const query =
+              typeof req === "object" && req !== null && "question" in req
+                ? req.question
+                : undefined;
+            if (scenario === "failed second search" && query === topic) {
+              throw new Error("Search unavailable");
+            }
+            const result = await own(req);
+            if (!left && query === literal) {
+              left = true;
+              await drizzle(env.DB)
+                .delete(teamMembers)
+                .where(eq(teamMembers.teamId, teamId));
+            }
+            return result;
+          }),
+        },
+        async () => await chat.ask(literal)
+      );
+      expect(left).toBeTruthy();
+      const result = recallIn(chat.provider.requests.at(-1)?.body);
+      expect(result).toContain(
+        scenario === "failed second search" ? "The recall failed." : publicFact
+      );
+      expect(result).not.toContain(teamFact);
+      expect(result).not.toContain(previous);
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+    }
+  );
 
   it("still records the first search when the second never answers", async () => {
     const chat = await recallingChat(says("Hello."), says("I can't say."));
@@ -2913,7 +2927,8 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       personal: true,
     });
     await Promise.all([search.first, search.profile]);
-    const { pack, fromOwn } = await search.resolved(subject);
+    const next = await search.prepareNext(subject, 0);
+    const { pack, fromOwn } = await next.read();
     expect(pack.items.map(({ text }) => text)).toStrictEqual([
       schedule,
       literal,
@@ -2964,7 +2979,8 @@ describe("the recall before a question hands over memories", setUpTime, () => {
         },
       });
       await Promise.all([search.first, search.profile]);
-      const combined = await search.resolved(byName ? right : name);
+      const next = await search.prepareNext(byName ? right : name, 0);
+      const combined = await next.read();
       expect(combined.pack.contested).toHaveLength(1);
       expect(combined.pack.memories).toHaveLength(2);
       const { pack } = combined.without(

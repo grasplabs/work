@@ -337,7 +337,7 @@ const recallAnalysisOpening =
   "Decide whether the latest request needs stored knowledge.";
 
 /** Whether a request's body is a recall's analysis. */
-const isRecallAnalysis = (body: unknown): boolean =>
+export const isRecallAnalysis = (body: unknown): boolean =>
   (JSON.stringify(body) ?? "").includes(recallAnalysisOpening);
 
 /** How a chat title's instructions begin: the provider sees no purpose. */
