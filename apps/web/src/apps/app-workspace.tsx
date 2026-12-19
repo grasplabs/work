@@ -298,7 +298,9 @@ const MoreMenu = ({
  * own, where changes are real. There in every view for who builds the App,
  * Live out of use until it is published (`published`), saying why. Each choice is a new history
  * entry, at the address of Publish's live link; from General, which has
- * nothing of either version's to show, it leads to Preview.
+ * nothing of either version's to show, it leads to Preview. A press on the
+ * version that shows says what it is, on a phone too; one that leads to the
+ * other says nothing over what opens, which may have something to say.
  */
 const PreviewVersion = ({
   env,
@@ -325,13 +327,13 @@ const PreviewVersion = ({
       }}
       value={[env]}
     >
-      <Tooltip toggleable>
+      <Tooltip toggleable={env === "draft"}>
         <TooltipTrigger asChild>
           <ToggleGroupItem value="draft">{t`Draft`}</ToggleGroupItem>
         </TooltipTrigger>
         <TooltipContent style={styles.oneLine}>{t(draftRule)}</TooltipContent>
       </Tooltip>
-      <Tooltip toggleable>
+      <Tooltip toggleable={env === "live" || !published}>
         <TooltipTrigger asChild>
           <ToggleGroupItem disabled={!published} value="live">
             {t({ message: "Live", context: "where an App stands" })}

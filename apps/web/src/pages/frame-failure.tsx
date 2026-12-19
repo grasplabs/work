@@ -21,6 +21,7 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
 
 import { appUnreadable } from "../error-words.ts";
 import { shownFailure } from "../frame/page-states.tsx";
@@ -171,7 +172,9 @@ const FailureDetails = ({ details }: { details: string }) => {
  * offers it (`fix`), Try again unless that can't (`noRetry`), and the
  * technical details, unless what failed is their access
  * (`accessRefusals`). Anyone else hears that it doesn't load, and may try
- * again: a preview's address alone makes nobody its builder.
+ * again: a preview's address alone makes nobody its builder. Whom core says
+ * there is no such App gets a way back to theirs: it says the same of one
+ * that isn't shared with them, so the page names both and tells neither.
  */
 export const FrameFailure = ({
   state,
@@ -205,6 +208,19 @@ export const FrameFailure = ({
     );
   }
   const { reason, detail } = state;
+  if (!builds && reason === "not-found") {
+    return (
+      <PreviewFailed
+        actions={
+          <Button asChild>
+            <Link to="/apps">{t`Back to Apps`}</Link>
+          </Button>
+        }
+        sentence={t`This app may not be shared with you, or it may not exist.`}
+        title={t`You can't open this page`}
+      />
+    );
+  }
   const offered = fixable(reason) ? fix : undefined;
   const said = (): { title: string; sentence: string | undefined } => {
     if (!builds && pageFailures.has(reason)) {

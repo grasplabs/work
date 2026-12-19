@@ -211,6 +211,7 @@ export const titles = action({
           "server/notes.ts:7: Identifier 'internal' is imported but never used.",
           "src/routes/index.tsx:1: Identifier 'Badge' is imported but never used.",
         ].join("\n"),
+        testData: true,
       },
       refused: {
         passed: false,
@@ -258,7 +259,11 @@ export const titles = action({
       marker
     );
     const [before, after] = await codeResults(chat.stub, chat.chat.id);
-    expect(returned(before?.text)).toStrictEqual({ ok: true, answer: "hi" });
+    expect(returned(before?.text)).toStrictEqual({
+      ok: true,
+      answer: "hi",
+      testData: true,
+    });
     expect(returned(after?.text)).toContain("Start a new chat");
   });
 
@@ -311,8 +316,9 @@ export const shout = action({
       previewSeen: checked.seen,
     }).toStrictEqual({
       calls: {
-        current: { ok: true, answer: "hi" },
-        older: { ok: true, answer: "hi", olderBuild: true },
+        // Test data also where no sample was read: what it saved earlier is.
+        current: { ok: true, answer: "hi", testData: true },
+        older: { ok: true, answer: "hi", olderBuild: true, testData: true },
         missing: { ok: false, code: "function.not_found", olderBuild: true },
       },
       previewSeen: false,

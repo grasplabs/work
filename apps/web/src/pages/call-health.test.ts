@@ -37,6 +37,7 @@ const sandboxed: CallTrouble = {
   code: "app.preview_no_sample",
   name: "emails.top",
   blocking: true,
+  refused: 0,
 };
 
 describe(CallHealth, () => {
@@ -92,6 +93,7 @@ describe(CallHealth, () => {
           code: "internal.unexpected",
           name: "b",
           blocking: false,
+          refused: 0,
         },
       ],
     });
@@ -114,6 +116,7 @@ describe(CallHealth, () => {
         code: "internal.unexpected",
         name: "emails.action",
         blocking: false,
+        refused: 0,
       },
     });
   });
@@ -136,6 +139,7 @@ describe(CallHealth, () => {
           code: "internal.unexpected",
           name: "notes.create",
           blocking: false,
+          refused: 0,
         },
       ],
     });
@@ -162,6 +166,30 @@ describe(CallHealth, () => {
       "data.index_required",
       "submission.key_conflict",
       "version.build_failed",
+    ]);
+  });
+
+  it("counts each act of the person's a draft refused, the same one again too, whatever else fails, until it works or newer code shows", () => {
+    const { health, told } = followed();
+    const send = { kind: "action" };
+    const refused = "app.preview_side_effect";
+    health.called(query("invoices.list", null), 1);
+    health.called(query("ai.sum", sandboxed.code, send), 1);
+    health.called(query("emails.send", refused, send), 1);
+    health.called(query("emails.send", refused, send), 1);
+    health.called(query("emails.send", null, send), 1);
+    health.called(query("emails.send", refused, send), 1);
+    health.renewed(2);
+
+    expect(
+      told.map((each) => (each === null ? null : [each.cause, each.refused]))
+    ).toStrictEqual([
+      ["sandbox", 0],
+      ["sandbox", 1],
+      ["sandbox", 2],
+      ["sandbox", 0],
+      ["sandbox", 3],
+      null,
     ]);
   });
 

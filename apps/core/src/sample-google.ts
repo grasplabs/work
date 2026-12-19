@@ -1,6 +1,6 @@
+import { v } from "@grasp-os/runtime/connector";
 import type { ContractAction } from "@grasp-os/runtime/host";
 import { toBase64 } from "@grasp-os/shared/encoding";
-import { z } from "zod";
 
 import type { SampleAnswersOf, SampleStory } from "./sample-answers.ts";
 import {
@@ -31,11 +31,13 @@ type Events = "google-workspace.calendar.calendars.events@1";
 type GoogleEvent = ContractAction<Events, "list">["output"]["items"][number];
 type EventDetail = ContractAction<Events, "get">["output"];
 
-const address = z.email();
+// The connector's own rule (its google.ts `checkAddressed`), of the same `v`.
+// Its package runs in an isolate of its own, so core can't load it.
+const address = v.string().email();
 
 /** Refuses Google's aliases (`me`, `primary`), as its tools do. */
 const checkAddressed = (value: string): void => {
-  if (!address.safeParse(value).success) {
+  if (address["~standard"].validate(value).issues !== undefined) {
     throw sampleRefusal();
   }
 };

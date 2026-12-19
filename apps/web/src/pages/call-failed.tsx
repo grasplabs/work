@@ -41,7 +41,20 @@ interface CallFailedProps {
 const causeIn = (cause: CallCause, preview: boolean): CallCause =>
   preview && cause === "unavailable" ? "sandbox" : cause;
 
-/** What helps with `cause`, the one that helps most first; one main button at most. */
+/** What a draft never does, and the live App does: nothing is broken to fix. */
+const isLimit = (cause: CallCause): boolean =>
+  cause === "sandbox" || cause === "change";
+
+/**
+ * Whether anything helps with `cause`: trying again never does with what a
+ * draft can't do, nor is there anything to fix in what it refused to send.
+ */
+const helps = (cause: CallCause, help: FrameHelp | undefined): boolean =>
+  !isLimit(cause) ||
+  help?.onOpenLive !== undefined ||
+  (help !== undefined && cause === "sandbox");
+
+/** What helps with `cause` (`helps`), the one that helps most first; one main button at most. */
 const CallActions = ({
   cause,
   help,
@@ -67,9 +80,7 @@ const CallActions = ({
   if (help === undefined) {
     return retry(true);
   }
-  // What a draft never does, the live App does: nothing is broken to fix.
-  const limit = cause === "sandbox" || cause === "change";
-  if (limit && help.onOpenLive !== undefined) {
+  if (isLimit(cause) && help.onOpenLive !== undefined) {
     return (
       <Button
         onClick={() => {
@@ -81,9 +92,6 @@ const CallActions = ({
         {t`Open Live`}
       </Button>
     );
-  }
-  if (cause === "change") {
-    return null;
   }
   const first = cause === "unavailable" ? help.access?.(size) : undefined;
   const follows = first !== undefined;
@@ -115,7 +123,7 @@ export const CallFailedCard = ({
   const { t } = useLingui();
   const cause = causeIn(trouble.cause, preview);
   const said = (): { title: string; sentence: string } => {
-    if (cause === "sandbox" || cause === "change") {
+    if (isLimit(cause)) {
       return {
         title: t`This part only works on Live`,
         sentence:
@@ -143,7 +151,11 @@ export const CallFailedCard = ({
   const { title, sentence } = said();
   return (
     <PreviewFailed
-      actions={<CallActions cause={cause} help={help} onRetry={onRetry} />}
+      actions={
+        helps(cause, help) ? (
+          <CallActions cause={cause} help={help} onRetry={onRetry} />
+        ) : undefined
+      }
       onShowAnyway={onShowAnyway}
       sentence={sentence}
       title={title}
@@ -179,18 +191,19 @@ export const CallFailedStrip = ({
   return (
     <Alert
       appearance="banner"
-      live="polite"
+      // Said at once and each time, where it answers what the person pressed.
+      live={cause === "change" ? "assertive" : "polite"}
       onClose={onClose}
       style={style}
       // A draft's limit is how drafts work: no warning, as nothing is broken.
-      variant={
-        cause === "sandbox" || cause === "change" ? "default" : "warning"
-      }
+      variant={isLimit(cause) ? "default" : "warning"}
     >
       <AlertTitle>{said()}</AlertTitle>
-      <AlertAction>
-        <CallActions cause={cause} help={help} onRetry={onRetry} size="xs" />
-      </AlertAction>
+      {helps(cause, help) ? (
+        <AlertAction>
+          <CallActions cause={cause} help={help} onRetry={onRetry} size="xs" />
+        </AlertAction>
+      ) : null}
     </Alert>
   );
 };

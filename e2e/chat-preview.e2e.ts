@@ -311,11 +311,22 @@ test("a draft that reads mail opens working on made-up data, says so, and sends 
     await expect(said).toHaveText("Publish to use your own data.");
 
     // The message it lists opens; a reply is refused, never said to be sent.
-    await invoice.click();
-    await frame.getByRole("button", { name: "Reply", exact: true }).click();
+    // What fails beside it never hides that, nor does having closed it.
+    await frame.getByRole("button", { name: "Sum up" }).click();
     await expect(
-      preview.getByText("Nothing was sent or changed: it's a draft.")
+      preview.getByText("Part of this app only works on Live.")
     ).toBeVisible();
+    await invoice.click();
+    const reply = frame.getByRole("button", { name: "Reply", exact: true });
+    const nothingSent = preview.getByRole("alert").filter({
+      hasText: "Nothing was sent or changed: it's a draft.",
+    });
+    await reply.click();
+    await expect(nothingSent).toBeVisible();
+    await nothingSent.getByRole("button", { name: "Dismiss" }).click();
+    await expect(nothingSent).toHaveCount(0);
+    await reply.click();
+    await expect(nothingSent).toBeVisible();
     await expect(invoice).toBeVisible();
 
     // A phone keeps the switch, and a press on it says the same.
@@ -338,6 +349,18 @@ test("a draft that reads mail opens working on made-up data, says so, and sends 
         .getByRole("button", { name: "Invoice 2044 needs your approval" })
     ).toBeVisible({ timeout: 30_000 });
 
+    // What a draft never does, trying again doesn't either.
+    await page
+      .frameLocator("iframe")
+      .getByRole("button", { name: "Sum up" })
+      .click();
+    await expect(
+      page.getByText("Part of this app only works on Live.")
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(
+      0
+    );
+
     // Published, it shows nothing made up: it asks for the access it needs.
     await publishApp(api, app.id, mailApp());
     await page.goto(`/apps/${app.id}?env=live`);
@@ -356,6 +379,13 @@ test("a draft that reads mail opens working on made-up data, says so, and sends 
     await choice("Draft").click();
     await expect(invoice).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText("This app needs access to")).toHaveCount(0);
+
+    // Going to Live says nothing over what it asks for there.
+    await choice("Live").click();
+    await expect(
+      live.getByText("Part of this app needs access it doesn't have yet.")
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(said).toHaveCount(0);
   } finally {
     core[Symbol.dispose]();
   }

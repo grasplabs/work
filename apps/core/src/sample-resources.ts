@@ -24,8 +24,10 @@ import { microsoftAnswers } from "./sample-microsoft.ts";
 //   draft-runs.ts binds these, so no version of the App, no workflow, Home,
 //   Brain or chat can be answered one. Nothing is noted as read of a
 //   connection or written to the audit log. The switch beside every
-//   preview says a draft runs on made-up data, the agent's call says so
-//   (`onSample`), and every name and address in them is an example's.
+//   preview says a draft runs on made-up data, every answer the agent gets
+//   of a draft says so (agent-builds.ts `DraftCall.testData`), also of what
+//   the draft saved of them, and every name and address in them is an
+//   example's.
 // - Something private stands in them: they are code, the same for every
 //   client, made from the clock and the request alone.
 // - A write seems to have happened: an action its contract says writes is
@@ -107,10 +109,10 @@ const sampleCall = async (
  * What a draft's connections are bound to (`Invocation.resources`): a
  * native contract to its samples; nothing for a client's own connector, the
  * model or the Brain, which the function host then refuses as having no
- * sample data. `onSample` is told once one was answered.
+ * sample data.
  */
 export const sampleResources =
-  (env: Env, onSample?: () => void): ResourceBindings =>
+  (env: Env): ResourceBindings =>
   async (declaration): Promise<BoundResource | undefined> => {
     if (declaration["~binding"] !== "connectors") {
       return undefined;
@@ -122,10 +124,7 @@ export const sampleResources =
       : {
           kind: "connectors",
           contract,
-          call: async (_method, args) => {
-            const answer = await sampleCall(env, contract, served, args);
-            onSample?.();
-            return answer;
-          },
+          call: async (_method, args) =>
+            await sampleCall(env, contract, served, args),
         };
   };

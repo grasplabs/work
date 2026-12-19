@@ -55,10 +55,12 @@ const refusal = (code: string, message: string): Error =>
 class DraftCore extends RpcTarget {
   readonly userId = "user-1";
   readonly #builds: boolean;
+  readonly #found: boolean;
 
-  constructor(builds: boolean) {
+  constructor(builds: boolean, found: boolean) {
     super();
     this.#builds = builds;
+    this.#found = found;
   }
 
   authenticate(): this {
@@ -83,7 +85,9 @@ class DraftCore extends RpcTarget {
 
   async open(): Promise<PreviewBundle> {
     return await Promise.reject(
-      refusal("page.build_failed", `src/secret.ts:4 of ${this.userId}`)
+      this.#found
+        ? refusal("page.build_failed", `src/secret.ts:4 of ${this.userId}`)
+        : refusal("app.not_found", "There is no such App.")
     );
   }
 
@@ -105,8 +109,8 @@ class DraftCore extends RpcTarget {
 }
 
 /** What the draft's full page says, once its preview didn't start. */
-const seenBy = async (builds: boolean) => {
-  socketsTo(new DraftCore(builds));
+const seenBy = async (builds: boolean, found = true) => {
+  socketsTo(new DraftCore(builds, found));
   const core = new CoreConnection({
     onSessionEnded: () => {
       // Nobody signs out here.
@@ -161,12 +165,20 @@ const seenBy = async (builds: boolean) => {
     details?.click();
     await Promise.resolve();
   });
+  const acts = [...host.querySelectorAll("section a, section button")].map(
+    (each) => `${wordsOf(each)} ${each.getAttribute("href") ?? ""}`.trim()
+  );
   return {
     title: host.querySelector('[role="alert"] h2, h2[data-slot="card-title"]')
       ?.textContent,
     details: details !== undefined,
     secret: host.textContent.includes("src/secret.ts:4"),
     status: host.querySelector("header output")?.textContent,
+    // What helps, before the details' own controls.
+    acts: acts.slice(
+      0,
+      details === undefined ? undefined : acts.indexOf("Technical details")
+    ),
   };
 };
 
@@ -186,6 +198,7 @@ describe("the draft's full page whose preview doesn't start", () => {
       details: true,
       secret: true,
       status: "Draft has a problem",
+      acts: ["Try again"],
     });
   });
 
@@ -195,6 +208,17 @@ describe("the draft's full page whose preview doesn't start", () => {
       details: false,
       secret: false,
       status: "",
+      acts: ["Try again"],
+    });
+  });
+
+  it("tells someone it isn't shared with that it may not be, or not exist, with a way back to their Apps and nothing to try again", async () => {
+    await expect(seenBy(false, false)).resolves.toStrictEqual({
+      title: "You can't open this page",
+      details: false,
+      secret: false,
+      status: "",
+      acts: ["Back to Apps /apps"],
     });
   });
 });

@@ -40,6 +40,13 @@ export interface CallTrouble {
    * call has succeeded since its frame started.
    */
   readonly blocking: boolean;
+  /**
+   * Which of the person's acts a preview refused to send or change
+   * something for, counted from 1 as each is refused, came last, while
+   * what it called still fails so; 0 for none. The page says each one,
+   * whatever else fails: nobody may take an answer for sent.
+   */
+  readonly refused: number;
 }
 
 /** The refusals the page has words of its own for. */
@@ -105,6 +112,14 @@ const order: readonly CallCause[] = [
 const buildKey = (at: PreviewAt | undefined): string | undefined =>
   at === undefined ? undefined : JSON.stringify(at);
 
+/** Whether the page would say `next` as it says `told`. */
+const isSame = (next: CallTrouble | null, told: CallTrouble | null): boolean =>
+  next?.cause === told?.cause &&
+  next?.code === told?.code &&
+  next?.name === told?.name &&
+  next?.blocking === told?.blocking &&
+  next?.refused === told?.refused;
+
 /** Follows the calls of one start of an App's frame, and tells what fails of them. */
 export class CallHealth {
   readonly #tell: (trouble: CallTrouble | null) => void;
@@ -112,7 +127,7 @@ export class CallHealth {
   /** What fails now, by function: until it succeeds. */
   readonly #failing = new Map<
     string,
-    Omit<CallTrouble, "blocking"> & {
+    Omit<CallTrouble, "blocking" | "refused"> & {
       /** Whether it is a query, which an App reads to show anything. */
       readonly reads: boolean;
       /** The build that called it (`buildKey`). */
@@ -120,6 +135,8 @@ export class CallHealth {
     }
   >();
   #told: CallTrouble | null = null;
+  /** How many of the person's acts a preview refused so far. */
+  #refused = 0;
 
   constructor(tell: (trouble: CallTrouble | null) => void) {
     this.#tell = tell;
@@ -144,6 +161,9 @@ export class CallHealth {
         // It ran, and said no: what it failed with before is over.
         this.#failing.delete(key);
       } else if (this.#failing.has(key) || this.#failing.size < failingMost) {
+        if (cause === "change" && kind !== "query") {
+          this.#refused += 1;
+        }
         // A mutation or an action is an act on an App that shows already.
         this.#failing.set(key, {
           cause,
@@ -189,6 +209,9 @@ export class CallHealth {
     if (first !== undefined && !this.#succeeded && waiting > 0) {
       return;
     }
+    const refusing = all.some(
+      ({ cause, reads }) => cause === "change" && !reads
+    );
     const next: CallTrouble | null =
       first === undefined
         ? null
@@ -197,14 +220,9 @@ export class CallHealth {
             code: first.code,
             name: first.name,
             blocking,
+            refused: refusing ? this.#refused : 0,
           };
-    const told = this.#told;
-    if (
-      next?.cause === told?.cause &&
-      next?.code === told?.code &&
-      next?.name === told?.name &&
-      next?.blocking === told?.blocking
-    ) {
+    if (isSame(next, this.#told)) {
       return;
     }
     this.#told = next;

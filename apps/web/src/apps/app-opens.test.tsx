@@ -435,6 +435,7 @@ describe("opening an App", () => {
       unpublished: { live: false, draft: () => unchanged },
       namesDraft: { env: "draft", draft: () => unchanged },
       namesLive: { env: "live" },
+      namesLiveUnpublished: { env: "live", live: false },
     } as const;
     const seen: Record<string, string[]> = {};
     for (const [name, holds] of Object.entries(cases)) {
@@ -459,6 +460,7 @@ describe("opening an App", () => {
       unpublished: ["Draft"],
       namesDraft: ["Draft"],
       namesLive: ["Live"],
+      namesLiveUnpublished: ["Draft"],
     });
   });
 

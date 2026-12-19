@@ -684,10 +684,16 @@ interface FrameCalls {
   shownAnyway: boolean;
   /** The trouble whose line the person closed. */
   closedFor?: string | undefined;
+  /** The last refused act whose line the person closed (`CallTrouble.refused`). */
+  closedRefused: number;
 }
 
 /** A start whose page has called nothing yet. */
-const noCalls: FrameCalls = { trouble: null, shownAnyway: false };
+const noCalls: FrameCalls = {
+  trouble: null,
+  shownAnyway: false,
+  closedRefused: 0,
+};
 
 /** How a frame in `state` ended, if it did. */
 const endedOf = (
@@ -697,9 +703,33 @@ const endedOf = (
     ? state
     : undefined;
 
-/** What fails, as one line says it. */
-const lineOf = ({ cause, name }: CallTrouble): string =>
-  `${cause}:${name ?? ""}`;
+/** What fails, as one line says it: each refused act a line of its own. */
+const lineOf = ({ cause, name, refused }: CallTrouble): string =>
+  cause === "change" ? `${cause}:${refused}` : `${cause}:${name ?? ""}`;
+
+/**
+ * What the line over an App says of `trouble`, if anything: first that an
+ * act of the person's sent and changed nothing, each time again, then what
+ * else fails, each until the person closes it.
+ */
+const linedOf = (
+  trouble: CallTrouble,
+  { closedFor, closedRefused }: FrameCalls
+): CallTrouble | undefined => {
+  if (trouble.refused > closedRefused) {
+    return { ...trouble, cause: "change" };
+  }
+  const closed =
+    (trouble.cause === "change" && trouble.refused > 0) ||
+    closedFor === lineOf(trouble);
+  return closed ? undefined : trouble;
+};
+
+/** `calls` once the person closed the line that said `lined`. */
+const closedLine = (calls: FrameCalls, lined: CallTrouble): FrameCalls =>
+  lined.cause === "change" && lined.refused > 0
+    ? { ...calls, closedRefused: lined.refused }
+    : { ...calls, closedFor: lineOf(lined) };
 
 /**
  * The number of the build a frame `shows`: a preview's revision of the
@@ -737,7 +767,7 @@ const factsOf = (
  */
 const useFrameCalls = (state: PageState, onMissing: FrameHelp["onMissing"]) => {
   const [calls, setCalls] = useState<FrameCalls>(noCalls);
-  const { trouble, shownAnyway, closedFor } = calls;
+  const { trouble, shownAnyway } = calls;
   const missing = trouble?.cause === "unavailable";
   useEffect(() => {
     onMissing?.(missing);
@@ -750,10 +780,7 @@ const useFrameCalls = (state: PageState, onMissing: FrameHelp["onMissing"]) => {
   return {
     trouble,
     covering: covering ? shown : undefined,
-    lined:
-      shown === undefined || covering || closedFor === lineOf(shown)
-        ? undefined
-        : shown,
+    lined: shown === undefined || covering ? undefined : linedOf(shown, calls),
     setCalls,
   };
 };
@@ -1028,7 +1055,7 @@ const FramedPage = ({
           help={help}
           key={lineOf(lined)}
           onClose={() => {
-            setCalls((calls) => ({ ...calls, closedFor: lineOf(lined) }));
+            setCalls((calls) => closedLine(calls, lined));
           }}
           onRetry={retry}
           preview={preview}

@@ -616,8 +616,6 @@ interface DraftCall {
   readonly origin: RunOrigin;
   /** Its one gate (`gateFrom`), before the call and every commit. */
   readonly authorize: () => Promise<WriterRoles>;
-  /** Told once it was answered sample data (sample-resources.ts), for the agent alone. */
-  readonly onSample?: () => void;
 }
 
 /**
@@ -630,7 +628,7 @@ const invocationOf = (
   by: Pick<Identity, "userId" | "staff">,
   run: DraftRun,
   store: OpenStore,
-  { requestId, deadline, draftFailure, origin, authorize, onSample }: DraftCall
+  { requestId, deadline, draftFailure, origin, authorize }: DraftCall
 ): Invocation => ({
   ...(draftFailure === undefined ? {} : { draftFailure }),
   principal: by.userId,
@@ -650,7 +648,7 @@ const invocationOf = (
   // Loaded by the first request of a connection, never as core starts.
   resources: async (declaration, byDefault) => {
     const { sampleResources } = await import("./sample-resources.ts");
-    return await sampleResources(env, onSample)(declaration, byDefault);
+    return await sampleResources(env)(declaration, byDefault);
   },
   authorize,
   people: memberPeople(env, {
@@ -712,8 +710,6 @@ interface DraftCallOptions {
    * hears how the call went itself.
    */
   readonly thrown?: (message: string) => void;
-  /** Told once the call was answered sample data (sample-resources.ts). */
-  readonly onSample?: () => void;
   /** Where the call comes from: the person's preview page, or the agent. */
   readonly origin: "page" | "agent";
   /**

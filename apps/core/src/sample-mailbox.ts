@@ -48,14 +48,14 @@ const kim = person("Kim Example", "kim@example.com");
 const robin = person("Robin Example", "robin@example.com");
 const alex = person("Alex Example", "alex@example.com");
 const noor = person("Noor Sample", "noor@sample-supplies.example");
-const jo = person("Jo Customer", "jo@sample-customer.example");
+const jo = person("Jo Sample", "jo@sample-customer.example");
 const desk = person("Example Travel", "desk@example-travel.example");
 const insurer = person(
   "Placeholder Insurance",
   "renewals@placeholder-insurance.example"
 );
 const weekly = person("Example Weekly", "news@example-weekly.example");
-const printer = person("Office Printer", "printer@example.com");
+const printer = person("Example Printer", "printer@example.com");
 const tickets = person("Sample Helpdesk", "tickets@sample-helpdesk.example");
 
 /** A file a message carries. */

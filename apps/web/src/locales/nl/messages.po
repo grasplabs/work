@@ -4918,6 +4918,7 @@ msgstr "Terug naar {name}"
 msgid "Back to {title}"
 msgstr "Terug naar {title}"
 
+#: src/pages/frame-failure.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 msgid "Back to Apps"
 msgstr "Terug naar Apps"
@@ -25362,6 +25363,10 @@ msgstr "Deze App bewaart geen gegevens, dus ook geen bestanden."
 msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
 msgstr "Deze app bewaart wat mensen buiten het bedrijf hem via een e-mailadres of een webhook sturen, dus hij kan niet met een gast gedeeld worden. Met mensen in het bedrijf kan hij nog wel gedeeld worden."
 
+#: src/pages/frame-failure.tsx
+msgid "This app may not be shared with you, or it may not exist."
+msgstr "Misschien is deze app niet met je gedeeld, of bestaat hij niet."
+
 #: src/error-words.ts
 msgid "This App needed too much computing power and was stopped. Tell the person who built it."
 msgstr "Deze app had te veel rekenkracht nodig en is gestopt. Laat het weten aan wie de app heeft gebouwd."
@@ -29944,6 +29949,10 @@ msgstr "Je kunt deze App niet openen"
 #: src/pages/frame-failure.tsx
 msgid "You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see."
 msgstr "Je kunt deze app niet openen: je rol staat het niet toe, of hij gebruikt gegevens die je niet mag zien."
+
+#: src/pages/frame-failure.tsx
+msgid "You can't open this page"
+msgstr "Je kunt deze pagina niet openen"
 
 #: src/brain/memory-document.tsx
 msgid "You can't read anything the Brain remembers about this."

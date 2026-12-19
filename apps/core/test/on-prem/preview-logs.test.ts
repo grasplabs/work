@@ -101,6 +101,7 @@ describe(
           const { preview } = await tools.buildCheck({ app: app.id });
           return {
             created: created.ok,
+            testData: preview.testData,
             logs: preview.logs.map(({ level, message, method }) => ({ level, message, method })),
           };`),
         says("Checked.")
@@ -114,6 +115,7 @@ describe(
       const [result] = await codeResults(stub, chat.id);
       expect(z.unknown().parse(returnedOf(result?.text))).toStrictEqual({
         created: true,
+        testData: true,
         logs: [
           {
             level: "warn",

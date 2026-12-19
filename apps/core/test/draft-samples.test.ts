@@ -152,11 +152,7 @@ const drafted = lazyPromise(async () => {
 });
 
 /** `request` of the App's draft, as its page or its agent makes it. */
-const asked = async (
-  name: string,
-  args: Json,
-  onSample?: () => void
-): Promise<unknown> => {
+const asked = async (name: string, args: Json): Promise<unknown> => {
   const { by, app } = await drafted();
   return outcome(
     await callDraftOn(
@@ -166,9 +162,7 @@ const asked = async (
       JSON.stringify({ reference: { name, kind: "action" }, args }),
       {
         deadline: Date.now() + 60_000,
-        ...(onSample === undefined
-          ? { origin: "page" as const }
-          : { origin: "agent" as const, onSample }),
+        origin: "page",
       }
     )
   );
@@ -178,9 +172,8 @@ const asked = async (
 const ask = async (
   alias: Alias,
   action: string,
-  input: Json,
-  onSample?: () => void
-): Promise<unknown> => await asked(pathOf(alias, action), { input }, onSample);
+  input: Json
+): Promise<unknown> => await asked(pathOf(alias, action), { input });
 
 const pageSchema = z.object({
   items: z.array(z.looseObject({ id: z.string() })),
@@ -483,20 +476,7 @@ describe("a draft App's connections", { timeout: 180_000 }, () => {
     expect(outcome(live)).toBe("permission.unavailable");
   });
 
-  it("tells the agent which of its calls were answered sample data", async () => {
-    const sampled: string[] = [];
-    const call = async (alias: Alias, action: string, input: Json) => {
-      await ask(alias, action, input, () => {
-        sampled.push(pathOf(alias, action));
-      });
-    };
-    await call("gmail", "list", { userId: you });
-    await call("drives", "list", {});
-    await call("gmail", "get", { userId: you, id: "18c2f" });
-    expect(sampled).toStrictEqual(["reads.gmailList"]);
-  });
-
-  it("says to the App's chat, with what its call of the draft answered, that it was sample data", async () => {
+  it("says to the App's chat, with what its call of the draft answered, that it was test data, a refusal too", async () => {
     const { builder, app } = await drafted();
     await expect(
       agentsAnswer(
@@ -509,13 +489,14 @@ const refused = await tools.buildCall({ app, method: "reads.drivesList", args: {
 return { said, found: answer.items.length > 0, refused };`
       )
     ).resolves.toStrictEqual({
-      said: { ok: true, sampleData: true },
+      said: { ok: true, testData: true },
       found: true,
       refused: {
         ok: false,
         code: "app.preview_no_sample",
         message:
           "This part only works on Live. Draft has no made-up data for it, so nothing was read or sent.",
+        testData: true,
       },
     });
   });

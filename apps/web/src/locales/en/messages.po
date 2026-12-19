@@ -4918,6 +4918,7 @@ msgstr "Back to {name}"
 msgid "Back to {title}"
 msgstr "Back to {title}"
 
+#: src/pages/frame-failure.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 msgid "Back to Apps"
 msgstr "Back to Apps"
@@ -25362,6 +25363,10 @@ msgstr "This App keeps no records, so it keeps no files."
 msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
 msgstr "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
 
+#: src/pages/frame-failure.tsx
+msgid "This app may not be shared with you, or it may not exist."
+msgstr "This app may not be shared with you, or it may not exist."
+
 #: src/error-words.ts
 msgid "This App needed too much computing power and was stopped. Tell the person who built it."
 msgstr "This App needed too much computing power and was stopped. Tell the person who built it."
@@ -29944,6 +29949,10 @@ msgstr "You can't open this App"
 #: src/pages/frame-failure.tsx
 msgid "You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see."
 msgstr "You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see."
+
+#: src/pages/frame-failure.tsx
+msgid "You can't open this page"
+msgstr "You can't open this page"
 
 #: src/brain/memory-document.tsx
 msgid "You can't read anything the Brain remembers about this."

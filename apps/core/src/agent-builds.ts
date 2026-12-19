@@ -281,7 +281,7 @@ const detailLines = (details: unknown): string[] => {
  * fix, as the agent reads it: a function its path doesn't name, code that
  * doesn't seal, or no build to run. Undefined for anything else.
  */
-const draftCallFailure = (error: unknown): DraftCall | undefined => {
+const draftCallFailure = (error: unknown): CallAnswer | undefined => {
   const code: unknown =
     typeof error === "object" && error !== null
       ? Reflect.get(error, "code")
@@ -305,8 +305,14 @@ const draftCallFailure = (error: unknown): DraftCall | undefined => {
  * change (`DraftRun.current`), a refusal of that build (a function it
  * lacks) as much as its value. None before a build was loaded.
  */
-const answeredBy = (run: DraftRun | undefined, called: DraftCall): DraftCall =>
-  run === undefined || run.current ? called : { ...called, olderBuild: true };
+const answeredBy = (
+  run: DraftRun | undefined,
+  called: CallAnswer
+): DraftCall => ({
+  ...called,
+  ...(run === undefined || run.current ? {} : { olderBuild: true as const }),
+  testData: true,
+});
 
 /** A function call's result, as the agent's call reads it. */
 const functionResultSchema = z.discriminatedUnion("ok", [
@@ -326,7 +332,7 @@ const functionResultSchema = z.discriminatedUnion("ok", [
 const functionCall = (
   answer: FunctionAnswer,
   thrown: string | undefined
-): DraftCall => {
+): CallAnswer => {
   const parsed = functionResultSchema.safeParse(answer.result);
   if (!parsed.success) {
     return {
@@ -455,6 +461,8 @@ export interface DraftCheck {
    * fails nothing, and how many older lines were left out.
    */
   preview: {
+    /** As a call's (`DraftCall.testData`): its problems and lines may quote it. */
+    testData: true;
     problems: PreviewProblem[];
     logs: ServerLog[];
     logsLeftOut: number;
@@ -487,6 +495,7 @@ const previewOf = async (
     runs ? previewWaitMs : 0
   );
   return {
+    testData: true,
     ...newestLogs(logs),
     seen,
     problems: problems.map(({ stack, ...problem }) =>
@@ -640,11 +649,13 @@ const gateWritten = (
   };
 };
 
-/** How a call of a draft's server code went (`BuildApi.call`). */
-export type DraftCall = (
+/** What a call of a draft's server code answered. */
+type CallAnswer =
   | { ok: true; answer: AppAnswer }
-  | { ok: false; code: string; message: string }
-) & {
+  | { ok: false; code: string; message: string };
+
+/** How a call of a draft's server code went (`BuildApi.call`). */
+export type DraftCall = CallAnswer & {
   /**
    * It ran on the last build that passed its check, not the draft's
    * newest change, which still builds or doesn't build (draft-runs.ts
@@ -652,10 +663,12 @@ export type DraftCall = (
    */
   olderBuild?: true;
   /**
-   * It read sample mail or a sample calendar (sample-resources.ts), never
-   * anyone's own: what the agent may not tell the person it checked.
+   * Said of every call, as a draft has nothing else to answer: its mail and
+   * calendars are samples (sample-resources.ts), and so is what it saved of
+   * them, whichever call reads it back. What the agent may not tell the
+   * person is theirs.
    */
-  sampleData?: true;
+  testData: true;
 };
 
 /**
@@ -1834,7 +1847,6 @@ export class BuildApi extends RunApi {
         // What the draft's code threw, for the agent's own call: as data
         // in its tool's result, never in any page's answer.
         let thrown: string | undefined;
-        let sampled = false;
         const answer = await callDraft(
           this.env,
           by,
@@ -1849,16 +1861,9 @@ export class BuildApi extends RunApi {
             thrown: (message) => {
               thrown = message;
             },
-            onSample: () => {
-              sampled = true;
-            },
           }
         );
-        const called = functionCall(answer, thrown);
-        return answeredBy(
-          run,
-          sampled ? { ...called, sampleData: true } : called
-        );
+        return answeredBy(run, functionCall(answer, thrown));
       },
       (called) => ({
         app: typeof app === "string" ? app : null,
@@ -1981,14 +1986,14 @@ const previewAnswer = union([
     ok: lit(true),
     answer: unknown(),
     olderBuild: opt(lit(true)),
-    sampleData: opt(lit(true)),
+    testData: lit(true),
   }),
   obj({
     ok: lit(false),
     code: str(),
     message: str(),
     olderBuild: opt(lit(true)),
-    sampleData: opt(lit(true)),
+    testData: lit(true),
   }),
 ]);
 
@@ -2966,7 +2971,7 @@ systems only through its connections.`,
       name: "buildCall",
       callers: ["code"],
       description:
-        "Calls the draft as a page would, to see it run, in a preview that never touches the App's live data: `method` is a public function's path (`\"notes.create\"`) and `args` its input object. It runs on what the preview shows, sealed as a release: your newest change once it passed its check; until then the last build that did, and the answer says `olderBuild: true`, so it tells you nothing of your newest change: check and fix it first. On the App's preview's one store of test data, which its builders share and which keeps what calls write across your writes until a builder resets it. A connection's reads of mail and calendars (Google's and Microsoft's) answer sample data Grasp made up, and the answer says `sampleData: true`: nobody's mail or calendar was read, so never tell the person you checked theirs, or that something in it is real; test data a call stored from it is made up too. A call that sends or changes something outside the App fails with `app.preview_side_effect`, and one with no sample data (any other connection, the Brain, a model) with `app.preview_no_sample`: the preview's limits, which no setting or permission lifts; what it wrote with `console`, in the next `tools.buildCheck`'s `preview.logs`. A failure the draft's to fix comes back as `ok: false`: a path that names none of its functions, code that doesn't seal (`message` names why: each diagnostic as `file:line: message`, or what its registration threw), or a function's own failure as the preview answered it (a contract it broke, say); anything else (no draft, a refusal of the call) is thrown.",
+        "Calls the draft as a page would, to see it run, in a preview that never touches the App's live data: `method` is a public function's path (`\"notes.create\"`) and `args` its input object. It runs on what the preview shows, sealed as a release: your newest change once it passed its check; until then the last build that did, and the answer says `olderBuild: true`, so it tells you nothing of your newest change: check and fix it first. On the App's preview's one store of test data, which its builders share and which keeps what calls write across your writes until a builder resets it. A connection's reads of mail and calendars (Google's and Microsoft's) answer sample data Grasp made up, never anyone's own. So every answer says `testData: true`: what a call saved stays test data whichever call reads it back, and a saved record is no evidence of a real mail, meeting or customer. Never tell the person you checked theirs, or that something in an answer is real. A call that sends or changes something outside the App fails with `app.preview_side_effect`, and one with no sample data (any other connection, the Brain, a model) with `app.preview_no_sample`: the preview's limits, which no setting or permission lifts; what it wrote with `console`, in the next `tools.buildCheck`'s `preview.logs`. A failure the draft's to fix comes back as `ok: false`: a path that names none of its functions, code that doesn't seal (`message` names why: each diagnostic as `file:line: message`, or what its registration threw), or a function's own failure as the preview answered it (a contract it broke, say); anything else (no draft, a refusal of the call) is thrown.",
       parameters: obj({ app: appParameter, ...previewCall }),
       returns: previewAnswer,
       run: async ({ env, scope }, { app, method, args }) =>
@@ -2988,7 +2993,7 @@ systems only through its connections.`,
       name: "buildCheck",
       callers: ["code"],
       description:
-        "Checks the draft as publishing it does, and waits for it: its builds (types and lint included) and what its pages ran into so far in the App's preview (runtime errors), which its builders share. The check of your turn tells you how many problems the preview ran into: read them here, as data. A preview problem fails it but a `warning` (React's development warnings, or a call that needed what a preview can't reach); `preview.seen` is false when nobody has the preview open, so its pages weren't run: say so, or `tools.buildCall` the server yourself. A preview reaches nothing outside it: its mail and calendars (Google's and Microsoft's) are sample data, as the Draft | Live switch over it says, what sends or changes something and a page's workflow run reject with `app.preview_side_effect`, and what has no sample data (any other connection, the Brain, a model) with `app.preview_no_sample`. Neither is a missing permission or a mistake in your code: never tell the person to change a setting for it. Handle it as a failed call, as a page must live, so the rest of the page still works, and say that the person's own data shows once the App is live. You never publish: once it passes, tell the person their draft is ready, and a builder of the App publishes it in Grasp.",
+        "Checks the draft as publishing it does, and waits for it: its builds (types and lint included) and what its pages ran into so far in the App's preview (runtime errors), which its builders share. The check of your turn tells you how many problems the preview ran into: read them here, as data. A preview problem fails it but a `warning` (React's development warnings, or a call that needed what a preview can't reach); `preview.seen` is false when nobody has the preview open, so its pages weren't run: say so, or `tools.buildCall` the server yourself. A preview reaches nothing outside it: its mail and calendars (Google's and Microsoft's) are sample data, as the Draft | Live switch over it says, and so is every record saved there and every line logged (`preview.testData`), what sends or changes something and a page's workflow run reject with `app.preview_side_effect`, and what has no sample data (any other connection, the Brain, a model) with `app.preview_no_sample`. Neither is a missing permission or a mistake in your code: never tell the person to change a setting for it. Handle it as a failed call, as a page must live, so the rest of the page still works, and say that the person's own data shows once the App is live. You never publish: once it passes, tell the person their draft is ready, and a builder of the App publishes it in Grasp.",
       parameters: obj({ app: appParameter }),
       returns: obj({
         passed: bool(),
@@ -2997,6 +3002,7 @@ systems only through its connections.`,
         lint: build,
         kitChanges,
         preview: obj({
+          testData: lit(true),
           problems: arr(
             obj({
               source: oneOf(["page", "server"]),

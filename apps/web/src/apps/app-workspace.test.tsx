@@ -1363,6 +1363,13 @@ const recovery = (name: string) => {
   };
 };
 
+/** The line above the App's preview, if any. */
+const lineAbove = () => recovery("Invoices, your version").line;
+
+/** The same line where it is an alert, which is read out as it appears. */
+const alertAbove = () =>
+  document.querySelector('[data-slot="alert"][role="alert"]');
+
 /** What the bar says of the App, and whether a spinner turns beside it. */
 const barSays = () => ({
   says: barStatus()?.textContent,
@@ -3211,7 +3218,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("says over the App that a draft's press sent nothing", async () => {
+  it("says over the App each time that a draft's press sent nothing, before anything else that fails, also once its line was closed", async () => {
     const core = new PreviewingCore(undefined, deskOfDraft);
     socketsTo(core);
     await opened(
@@ -3225,18 +3232,48 @@ describe(AppWorkspace, () => {
     });
     await settled();
     const bridge = bridgeOf(await startFrame());
-    await tells(bridge, {
+    const reply: FrameCall = {
       ...callOf("emails.send", "app.preview_side_effect"),
       kind: "action",
+    };
+    await tells(bridge, callOf("emails.list", null), {
+      ...callOf("emails.sum", "app.preview_no_sample"),
+      kind: "action",
     });
+    const summed = lineAbove();
+    await tells(bridge, reply);
+    const replied = lineAbove();
+    const first = alertAbove();
+    await tells(bridge, reply);
+    const again = lineAbove();
+    // A new alert, so a screen reader says it again.
+    const anew = alertAbove() !== null && alertAbove() !== first;
+    await press(button("Dismiss"));
+    const closed = lineAbove();
+    await tells(bridge, reply);
 
-    expect(recovery("Invoices, your version")).toStrictEqual({
-      frame: "shown",
-      card: null,
-      line: {
-        says: "Nothing was sent or changed: it's a draft.",
-        acts: ["Dismiss"],
-      },
+    const nothingSent = {
+      says: "Nothing was sent or changed: it's a draft.",
+      acts: ["Dismiss"],
+    };
+    const limited = {
+      says: "Part of this app only works on Live.",
+      acts: ["Fix with Grasp", "Dismiss"],
+    };
+    expect({
+      summed,
+      replied,
+      again,
+      anew,
+      closed,
+      afterClosed: lineAbove(),
+    }).toStrictEqual({
+      summed: limited,
+      replied: nothingSent,
+      again: nothingSent,
+      anew: true,
+      closed: limited,
+      afterClosed: nothingSent,
     });
   });
 
