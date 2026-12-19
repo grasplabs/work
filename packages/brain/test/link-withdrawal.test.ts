@@ -756,6 +756,65 @@ describe("a link whose evidence is erased", () => {
     }
   );
 
+  it("closes a name joined across two groups despite a namesake in a third", async () => {
+    const { jan, email, reader, access } = people();
+    const sales = unique("sales");
+    const research = unique("research");
+    const both = readerOf("member", ...reader.groups, sales);
+    const known = await add(
+      access,
+      [person(jan, email)],
+      [byWriter("Directory")]
+    );
+    const loose = await add(
+      audience(sales),
+      [person(jan)],
+      [byWriter("Leads sales")]
+    );
+    const other = await add(
+      audience(research),
+      [person(jan, `${unique("other")}@example.test`)],
+      [byWriter("Leads research")]
+    );
+    await expect(cardsOf(jan, both)).resolves.toStrictEqual([
+      { id: known.entities.p, holds: ["Directory", "Leads sales"] },
+    ]);
+    await erasePerson(email);
+    await expect(foundBy(jan, both)).resolves.toStrictEqual([]);
+    await expect(
+      readableIds(shared(), {
+        reader: readerOf("sales", sales),
+        memories: loose.memories,
+      })
+    ).resolves.toStrictEqual([]);
+    await expect(
+      foundBy(jan, readerOf("research", research))
+    ).resolves.toStrictEqual([other.entities.p]);
+  });
+
+  it("follows a second identifier into a group that supplies the only name", async () => {
+    const { jan, email, reader, access, anna } = people();
+    const alias = `${unique("alias")}@example.test`;
+    const sales = unique("sales");
+    const office = unique("office");
+    const all = readerOf("member", ...reader.groups, sales, office);
+    await add(access, [mailed(jan, email, alias)], [byWriter("Directory")]);
+    await add(
+      audience(sales),
+      [person(anna, alias)],
+      [byWriter("Another name")]
+    );
+    await add(audience(office), [person(anna)], [byWriter("Leads sales")]);
+    const [card] = await cardsOf(anna, all);
+    expect(card?.holds).toStrictEqual([
+      "Another name",
+      "Directory",
+      "Leads sales",
+    ]);
+    await erasePerson(email);
+    await expect(foundBy(anna, all)).resolves.toStrictEqual([]);
+  });
+
   it("erases a team's unambiguous mention despite a namesake elsewhere", async () => {
     const { jan, email, reader, access } = people();
     const group = unique("elsewhere");
@@ -996,6 +1055,24 @@ describe("a link whose evidence is erased", () => {
       { id: known.entities.p, name: jan },
     ]);
   });
+
+  it.each([false, true])(
+    "keeps a source relation distinct from a third namesake (identified end %s)",
+    async (identified) => {
+      const { jan, email, reader, access } = people();
+      const doc = await addSource(shared(), "They met. Leads sales.", access);
+      await add(
+        access,
+        [
+          person(jan),
+          { ...person(jan, identified ? email : undefined), key: "other" },
+        ],
+        [fromSource(doc, "They met.", { object: "other" })]
+      );
+      await add(access, [person(jan)], [fromSource(doc, "Leads sales.")]);
+      await expect(foundBy(jan, reader)).resolves.toHaveLength(3);
+    }
+  );
 
   it("keeps a third namesake separate from both ends of a relation", async () => {
     const { jan, reader, access } = people();
@@ -1463,6 +1540,43 @@ describe("a link whose evidence is erased", () => {
     }
   );
 
+  it("keeps a sales correction on its specified card when the writer also sees a company namesake", async () => {
+    const { jan, email, reader, access } = people();
+    const company = unique("company");
+    const writer = readerOf("writer", ...reader.groups, company);
+    const known = await add(
+      access,
+      [person(jan, email)],
+      [byWriter("Directory")]
+    );
+    const alias = await add(
+      access,
+      [person(jan, email)],
+      [byWriter("Leads sales")]
+    );
+    const other = await add(
+      audience(company),
+      [person(jan, `${unique("other")}@example.test`)],
+      [byWriter("Leads research")]
+    );
+    const entity = known.entities.p ?? "";
+    const correction = await add(
+      access,
+      [person(jan, undefined, entity)],
+      [byWriter("Leads procurement", { replaces: alias.memories })],
+      { reader: writer }
+    );
+    const current = await shared().readMemories({ reader: writer, entity });
+    expect(current.memories.map(({ id }) => id)).toStrictEqual([
+      ...correction.memories,
+      ...known.memories,
+    ]);
+    await expect(foundBy(jan, writer)).resolves.toStrictEqual([
+      entity,
+      other.entities.p,
+    ]);
+  });
+
   it.each(["new email", "new spelling", "ambiguous name"])(
     "keeps a correction on the specified card when the evidence is %s",
     async (change) => {
@@ -1735,25 +1849,20 @@ describe("a link whose evidence is erased", () => {
     });
   });
 
-  it("keeps Anna on the entity when Jan's document is erased instead", async () => {
+  it("keeps Anna on her surviving assertion when Jan's document is erased instead", async () => {
     const at = await setUp();
-
     await erase(at.janDoc);
-
-    // Nothing is left that was linked before the mistake: the earliest
-    // memory left keeps the entity's id, so it isn't changed for nothing.
-    expect({
-      kept: await statementsOf(at.entity, at.reader),
-      found: await foundBy(at.anna, at.reader),
-      jan: await foundBy(at.jan, at.reader),
-    }).toStrictEqual({
-      kept: [
-        `${at.anna} is at ${at.email}`,
-        `${at.anna} leads procurement`,
-      ].toSorted(),
-      found: [at.entity],
-      jan: [],
-    });
+    // The address alone cannot keep Jan's erased anchor alive.
+    await expect(statementsOf(at.entity, at.reader)).resolves.toStrictEqual([]);
+    await expect(foundBy(at.jan, at.reader)).resolves.toStrictEqual([]);
+    await expect(cardsOf(at.anna, at.reader)).resolves.toMatchObject([
+      {
+        holds: [
+          `${at.anna} is at ${at.email}`,
+          `${at.anna} leads procurement`,
+        ].toSorted(),
+      },
+    ]);
   });
 
   it("moves a relation to Anna, so a newer one of its lineage ends it", async () => {

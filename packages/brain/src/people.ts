@@ -1,8 +1,9 @@
-import type { Identifier, Speaker } from "./contract.ts";
+import type { Identifier, Reader, Speaker } from "./contract.ts";
 import { erasedConfirmer } from "./contract.ts";
 import { foldIdentifier } from "./entities.ts";
 import { hashOf } from "./files.ts";
-import { resolveIdentity, IdentityLimitError } from "./identity.ts";
+import { resolveIdentity } from "./identity.ts";
+import { accessOfKey } from "./reader-sets.ts";
 
 // A person's erasure in the shared store (contract.ts
 // `erasePersonShared`; erasure.ts runs it through the ledger): erasing a
@@ -265,6 +266,106 @@ export interface PersonFound {
   subjects: string[];
 }
 
+// A memory requires its own audience and, for a source, both the based
+// and current version's audiences. Add only a missing principal at each
+// step. Two different people's private views can never be combined.
+const includingAudience = (reader: Reader, key: string): Reader[] => {
+  const access = accessOfKey(key);
+  if (!access || access.kind === "none") {
+    return [];
+  }
+  if (access.kind === "owner") {
+    return reader.person === null || reader.person === access.person
+      ? [{ ...reader, person: access.person }]
+      : [];
+  }
+  const groups = access.kind === "audience" ? [access.group] : access.groups;
+  return groups.some((group) => reader.groups.includes(group))
+    ? [reader]
+    : groups.map((group) => ({
+        ...reader,
+        groups: [...reader.groups, group].toSorted(),
+      }));
+};
+
+// A name can be unique for A+B even when a namesake in C would veto it
+// for A+B+C. Start with each audience of the exact anchors. Follow each
+// newly visible key to its other audiences, keeping the principals that
+// established the link. An alias can thus lead into a third group.
+const erasureMembers = (sql: SqlStorage, cards: number[]) => {
+  const views = new Map<string, { reader: Reader; followed: Set<string> }>();
+  const extend = (
+    reader: Reader,
+    followed: Set<string>,
+    mentions: string,
+    values: readonly (string | number)[]
+  ) => {
+    for (const { audience, based, current } of sql.exec<{
+      audience: string;
+      based: string | null;
+      current: string | null;
+    }>(
+      `WITH mentions AS (${mentions})
+       SELECT DISTINCT m.readers AS audience,b.key AS based,c.key AS current
+       FROM mentions CROSS JOIN memories m ON m.row=mentions.memory
+       LEFT JOIN source_versions v ON v.source=m.source AND v.version=m.version
+       LEFT JOIN current_versions p ON p.source=m.source
+       LEFT JOIN source_versions now ON now.row=p.version_row
+       LEFT JOIN reader_sets b ON b.id=v.reader_set
+       LEFT JOIN reader_sets c ON c.id=now.reader_set`,
+      JSON.stringify(values)
+    )) {
+      let readers = [reader];
+      for (const key of new Set([audience, based, current])) {
+        if (key !== null) {
+          readers = readers.flatMap((view) => includingAudience(view, key));
+        }
+      }
+      for (const view of readers) {
+        const token = JSON.stringify([view.person, view.groups]);
+        if (!views.has(token)) {
+          views.set(token, { reader: view, followed });
+        }
+      }
+    }
+  };
+  extend(
+    { person: null, groups: [] },
+    new Set(),
+    "SELECT n.memory FROM json_each(?1) a CROSS JOIN entity_names n ON n.entity=a.value",
+    cards
+  );
+  const closed = new Set<number>();
+  // Map iteration includes the new views added by extend. A limit failure
+  // aborts the transaction, never recording a partial erasure as complete.
+  for (const { reader, followed } of views.values()) {
+    const identity = resolveIdentity(
+      sql,
+      reader,
+      Number.MAX_SAFE_INTEGER,
+      cards
+    );
+    const members = new Set(identity.membersOf(cards));
+    for (const row of members) {
+      closed.add(row);
+    }
+    const keys = new Set(
+      identity.liveKeysOf(members).filter((key) => !followed.has(key))
+    );
+    if (keys.size) {
+      extend(
+        reader,
+        new Set([...followed, ...keys]),
+        `SELECT n.memory FROM json_each(?1) k CROSS JOIN entity_names n
+         ON n.type=k.value ->> 0 AND n.folded=k.value ->> 1
+         CROSS JOIN entities e ON e.row=n.entity AND e.kind='person' AND e.apart=0`,
+        [...keys]
+      );
+    }
+  }
+  return closed;
+};
+
 /**
  * Applies a person's erasure `key` to what `found` names, in the caller's
  * transaction (above): what it closes recorded; on each entity of theirs
@@ -326,48 +427,12 @@ export const applyPerson = (
   const cards = holding.filter(({ alone }) => alone).map(({ row }) => row);
   if (!confirmed && cards.length > 0) {
     const closedRows = new Set(entities.map(({ row }) => row));
-    // Each principal sees its own sets, including sources shared with
-    // other teams. An unrelated namesake elsewhere cannot veto a match.
-    for (const { kind, principal } of sql.exec<{
-      kind: string;
-      principal: string;
-    }>(
-      `
-      SELECT DISTINCT member.kind, member.principal
-      FROM json_each(?) asked CROSS JOIN entity_names n ON n.entity=asked.value
-      CROSS JOIN memories m ON m.row=n.memory
-      JOIN reader_sets audience ON audience.key=m.readers
-      JOIN reader_set_members member ON member.reader_set=audience.id`,
-      JSON.stringify(cards)
-    )) {
-      const reader =
-        kind === "person"
-          ? { person: principal, groups: [] }
-          : { person: null, groups: [principal] };
-      let members: number[];
-      try {
-        members = resolveIdentity(
-          sql,
-          reader,
-          Number.MAX_SAFE_INTEGER,
-          cards
-        ).membersOf(cards);
-      } catch (error) {
-        if (!(error instanceof IdentityLimitError)) {
-          throw error;
-        }
-        // Never infer identity from a partial walk. Exact holders and
-        // the person's own words still close, even for an oversized view.
-        continue;
-      }
-      for (const row of members) {
-        if (!closedRows.has(row)) {
-          closedRows.add(row);
-          const { id } = sql
-            .exec<{ id: string }>("SELECT id FROM entities WHERE row=?", row)
-            .one();
-          entities.push({ row, id, alone: true });
-        }
+    for (const row of erasureMembers(sql, cards)) {
+      if (!closedRows.has(row)) {
+        const { id } = sql
+          .exec<{ id: string }>("SELECT id FROM entities WHERE row=?", row)
+          .one();
+        entities.push({ row, id, alone: true });
       }
     }
   }
@@ -399,6 +464,12 @@ export const applyPerson = (
       key
     );
   }
+  // A later mention must never reuse a closed card or an address
+  // whose evidence has just lost an identifier.
+  sql.exec(
+    "UPDATE entities SET address=NULL WHERE address IS NOT NULL AND row IN (SELECT value FROM json_each(?))",
+    JSON.stringify(entities.map(({ row }) => row))
+  );
   const given = JSON.stringify(identifiers);
   for (const { row, alone } of entities) {
     if (alone) {

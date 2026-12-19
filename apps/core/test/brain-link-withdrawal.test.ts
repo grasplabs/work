@@ -1306,6 +1306,96 @@ describe("a chat's recall that linked a note of theirs to Jan", () => {
 });
 
 describe("a destination of a chat that recalled a linked correction", () => {
+  it("accepts either pin of a merged relation until the bridge is erased", async () => {
+    const member = await signedInApi(idp, "user");
+    const reader = { person: member.userId, groups: ["company"] };
+    const access = { kind: "audience" as const, group: "company" };
+    const name = `Anna Smit ${crypto.randomUUID()}`;
+    const email = {
+      type: "email" as const,
+      value: `${crypto.randomUUID()}@example.test`,
+    };
+    const fact = {
+      type: "fact" as const,
+      speaker: { kind: "system" as const },
+      basis: { kind: "writer" as const, writer: "directory" },
+    };
+    const directory = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access,
+      entities: [{ key: "known", kind: "person", identifiers: [email] }],
+      memories: [{ ...fact, about: "known", statement: "Directory contact" }],
+    });
+    const relation = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access,
+      entities: [
+        { key: "sender", kind: "person" },
+        { key: "recipient", kind: "person", names: [name] },
+      ],
+      memories: [
+        {
+          ...fact,
+          about: "sender",
+          object: "recipient",
+          statement: `Wrote to ${name}`,
+        },
+      ],
+    });
+    const read = async () => {
+      const page = await shared().readMemories({
+        reader,
+        entity: relation.entities.sender ?? "",
+      });
+      const [memory] = page.memories;
+      if (!memory) {
+        throw new Error("Missing relation");
+      }
+      return memory;
+    };
+    const before = await read();
+    const source = await shared().addSource({
+      access,
+      change: crypto.randomUUID(),
+      source: `upload:${crypto.randomUUID()}`,
+      text: name,
+    });
+    await shared().addMemories({
+      change: crypto.randomUUID(),
+      access,
+      entities: [
+        { key: "bridge", kind: "person", names: [name], identifiers: [email] },
+      ],
+      memories: [
+        {
+          ...fact,
+          about: "bridge",
+          statement: name,
+          basis: {
+            kind: "source",
+            source: source.source,
+            version: source.version,
+            quote: name,
+          },
+        },
+      ],
+    });
+    const merged = await read();
+    const pins = [before, merged].map((memory) =>
+      brainMemoryRead(pinOf(memory))
+    );
+    expect([before.object, merged.object]).toStrictEqual([
+      relation.entities.recipient,
+      directory.entities.known,
+    ]);
+    await expect(brainReadsFit(env, member.userId, pins)).resolves.toBeTruthy();
+    await shared().eraseSource({ source: source.source, reason: "deleted" });
+    await expect(brainReadsFit(env, member.userId, pins)).resolves.toBeFalsy();
+    await expect(
+      brainReadsFit(env, member.userId, pins.slice(0, 1))
+    ).resolves.toBeTruthy();
+  });
+
   it("takes the company's fact it corrected, retired, while it is still on Jan's card, and refuses it once it parts from him", async () => {
     const member = await signedInApi(idp, "user");
     const tag = crypto.randomUUID().slice(0, 8);
@@ -1339,17 +1429,28 @@ describe("a destination of a chat that recalled a linked correction", () => {
       { names: [jan], identifiers: email },
       `${jan} is at his desk`
     );
-    // A writer wrongly gives Anna his address; her fact, by her name,
-    // lands on his card.
-    const bridge = await company(
-      { names: [anna], identifiers: email },
-      "Uses the shared mailbox"
-    );
     const procurement = await company(
       { names: [anna] },
       `${anna} leads procurement`
     );
     const reader = { person: member.userId, groups: ["company"] };
+    const {
+      memories: [before],
+    } = await shared().readMemories({ reader, entity: procurement.entity });
+    if (!before) {
+      throw new Error("Missing procurement fact");
+    }
+    const original = brainMemoryRead(pinOf(before));
+    // A later report joins Anna to Jan's older card. Her old pin is
+    // still valid even though the representative is now Jan's id.
+    const bridge = await company(
+      { names: [anna], identifiers: email },
+      "Uses the shared mailbox"
+    );
+    expect(procurement.entity).not.toBe(known.entity);
+    await expect(
+      brainReadsFit(env, member.userId, [original])
+    ).resolves.toBeTruthy();
     const { memories } = await shared().readMemories({
       entity: known.entity,
       reader,
@@ -1379,7 +1480,7 @@ describe("a destination of a chat that recalled a linked correction", () => {
     // The bridge taken back: her fact parts from his card with her.
     await retire(bridge.memory);
     expect({
-      joined: procurement.entity === known.entity,
+      joined: found.about === known.entity,
       retired,
       parted: await brainReadsFit(env, member.userId, standing),
     }).toStrictEqual({

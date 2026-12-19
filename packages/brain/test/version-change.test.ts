@@ -574,7 +574,13 @@ const replacedWith = async (
   const first = await addVersion(source, "Acme is Active.", audience(group));
   const { entities } = await remember(
     audience(group),
-    [customer("c", "Acme")],
+    // The two comparison documents share a store and an audience.
+    // Give each its own customer so neither can supply the other's rival.
+    [
+      customer("c", "Acme", {
+        identifiers: [{ type: "ref", value: `customer:${source}` }],
+      }),
+    ],
     [
       drawn("c", first, "Acme is Active", "Acme is active", {
         attribute: "status",

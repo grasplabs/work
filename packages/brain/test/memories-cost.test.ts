@@ -1,5 +1,5 @@
 import type { NewEntity, NewMemory, Reader } from "@grasp-os/brain/contract";
-import { reset } from "cloudflare:test";
+import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -184,6 +184,97 @@ const finding = async (stub: Store, reader: Reader, question: string) =>
   await stub.find({ question, reader, budget: { tokens: 20_000 } });
 
 describe("what reading memories costs", () => {
+  it("resolves thousands of repeated source mentions by their distinct evidence", async () => {
+    const { stub } = await countedStore();
+    const group = "team:sales";
+    const reader = readerOf("member", group);
+    const name = "Jan de Vries";
+    const email = { type: "email" as const, value: "jan@office.test" };
+    const ref = { type: "ref" as const, value: "directory:jan" };
+    const statements = [
+      "Jan de Vries leads procurement",
+      "Anna emailed Jan de Vries",
+      "Jan de Vries runs forecasting",
+    ];
+    const { source, version } = await stub.addSource({
+      source: "roster",
+      change: "roster",
+      access: audience(group),
+      text: statements.join("\n"),
+    });
+    const sample: string[] = [];
+    for (let part = 0; part < 50; part += 1) {
+      const keys = Array.from({ length: 90 }, (_, i) => `p${i}`);
+      const identifiers = part % 2 ? [email, ref] : [ref, email];
+      // oxlint-disable-next-line no-await-in-loop -- each batch asserts the same evidence again
+      const added = await add(
+        stub,
+        group,
+        [
+          { key: "anna", kind: "person", names: ["Anna Smit"] },
+          ...keys.map((key, index) => ({
+            key,
+            kind: "person" as const,
+            names: [part % 2 ? name : name.toUpperCase()],
+            identifiers: index % 3 === 2 ? identifiers : [],
+          })),
+        ],
+        keys.map((key, index) => {
+          const statement = statements[index % 3] ?? "";
+          return fact(index % 3 === 1 ? "anna" : key, statement, {
+            ...(index % 3 === 1 ? { object: key } : {}),
+            basis: { kind: "source", source, version, quote: statement },
+          });
+        })
+      );
+      sample.push(...added.memories.slice(0, 3));
+    }
+    const anchors = await runInDurableObject(
+      stub,
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ total: number }>("SELECT count(*) AS total FROM entities")
+          .one().total
+    );
+    const { entities } = await stub.findEntities({ reader, identifier: email });
+    expect({ anchors, cards: entities.length }).toStrictEqual({
+      anchors: 3,
+      cards: 1,
+    });
+    const entity = entities[0]?.id ?? "";
+    const card = await stub.readCard({ reader, entity });
+    expect(card).not.toBeNull();
+    const names = await stub.readEntityNames({ reader, entity });
+    expect(names.names).toHaveLength(3);
+    const held = await stub.readableMemories({ reader, memories: sample });
+    expect(held.map((item) => item.object ?? item.about)).toStrictEqual(
+      sample.map(() => entity)
+    );
+    const pack = await stub.recall({
+      reader,
+      question: name,
+      budget: { tokens: 4000 },
+    });
+    expect(
+      pack.memories.some(
+        (item) => item.about === entity || item.object === entity
+      )
+    ).toBeTruthy();
+  }, 120_000);
+
+  it("ranks a word shared by more than 8,192 unrelated anchors", async () => {
+    const { stub } = await countedStore();
+    const group = "team:wide";
+    await unrelated(stub, group, 8200);
+    const pack = await stub.recall({
+      reader: readerOf("member", group),
+      question: "unrelated",
+      budget: { tokens: 4000 },
+    });
+    expect(pack.memories.length).toBeGreaterThan(0);
+    expect(pack.memories[0]?.statement).toContain("unrelated 8100");
+  }, 120_000);
+
   it("pages unrelated people whose combined names exceed one identity walk", async () => {
     const { stub } = await countedStore();
     const group = word();

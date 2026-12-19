@@ -10,7 +10,7 @@ import type {
   EntityId,
   EntityKind,
   Identifier,
-  MemoryId,
+  ReadableMemoriesRequest,
   ReadableMemory,
   Reader,
 } from "./contract.ts";
@@ -794,13 +794,16 @@ WHERE m.learned_at <= ?4
  */
 export const readableMemories = (
   sql: SqlStorage,
-  {
-    memories,
-    reader,
-    about,
-  }: { memories: readonly MemoryId[]; reader: Reader; about?: EntityId }
+  { memories, reader, about }: ReadableMemoriesRequest
 ): ReadableMemory[] => {
-  const asked = [...new Set(memories)];
+  const requests = new Map(
+    memories.map((item) => [JSON.stringify(item), item])
+  );
+  const asked = [
+    ...new Set(
+      memories.map((item) => (typeof item === "string" ? item : item.memory))
+    ),
+  ];
   if (asked.length === 0) {
     return [];
   }
@@ -837,20 +840,34 @@ export const readableMemories = (
       .toArray()
       .map((row) => [row.id, row])
   );
-  return asked.flatMap((id) => {
+  const aliases = memories.some((item) => typeof item !== "string")
+    ? identity.aliases()
+    : undefined;
+  const matches = (pinned: string | null, current: string | null) =>
+    pinned === current || (pinned !== null && aliases?.get(pinned) === current);
+  return [...requests.values()].flatMap((request) => {
+    const id = typeof request === "string" ? request : request.memory;
     const row = readable.get(id);
-    return row === undefined
-      ? []
-      : [
-          {
-            memory: id,
-            source: row.source,
-            writer: row.writer,
-            learnedAt: row.learned_at,
-            speaker: speakerSchema.parse(JSON.parse(row.speaker)),
-            about: row.about,
-            object: row.object,
-          },
-        ];
+    if (!row) {
+      return [];
+    }
+    const placement = typeof request === "string" ? row : request;
+    if (
+      !matches(placement.about, row.about) ||
+      !matches(placement.object, row.object)
+    ) {
+      return [];
+    }
+    return [
+      {
+        memory: id,
+        source: row.source,
+        writer: row.writer,
+        learnedAt: row.learned_at,
+        speaker: speakerSchema.parse(JSON.parse(row.speaker)),
+        about: placement.about,
+        object: placement.object,
+      },
+    ];
   });
 };
