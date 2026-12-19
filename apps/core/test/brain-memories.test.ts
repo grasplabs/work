@@ -15,6 +15,7 @@ import {
   rememberAs,
 } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { loseBrainReply } from "./brain-lost-reply.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
 import { mockIdp } from "./idp.ts";
@@ -279,12 +280,17 @@ describe("a person's memories", () => {
 });
 
 describe("a person's memories, for a caller", () => {
-  it("audits each attempt before it writes and then its outcome, with ids only", async () => {
+  it("settles one audit outcome per attempt from the saved change when save and undo replies are lost", async () => {
     const anna = await person();
     const caller = themselves(anna);
     const name = `Secretname ${unique()}`;
     const remembered = status(name, "Renewing");
+    await loseBrainReply(`person:${anna}`, "addMemories");
     const saved = await rememberFor(env, caller, remembered);
+    expect(values(await currentOf(anna, saved.entity))).toStrictEqual([
+      { id: saved.memory, value: "Renewing" },
+    ]);
+    await loseBrainReply(`person:${anna}`, "retireMemory");
     await forgetFor(env, caller, saved.memory);
     // The outcomes come through core's outbox, after their attempts.
     const events = await vi.waitFor(

@@ -68,13 +68,16 @@ export const audited = async <T>(
     result = await call();
   } catch (error) {
     const refused = refusedAs(error);
+    const known = isExpectedError(refused);
     await keepAuditEvent(
       env,
       db,
       entry({
         ...attempt,
-        outcome: "refused",
-        reason: isExpectedError(refused) ? refused.code : "internal.unexpected",
+        // A transport failure can follow a commit. Only a known
+        // refusal establishes that the operation was rejected.
+        outcome: known ? "refused" : "unknown",
+        reason: known ? refused.code : "internal.unexpected",
       })
     );
     throw refused;
@@ -113,7 +116,10 @@ export const inHostBrainWords = (error: unknown): unknown =>
 /**
  * `write` once, and once more when its reply was lost (an error no rule
  * of the Brain's gave): the same change, so it answers what landed, never
- * what the first reply said.
+ * what the first reply said. Only for operations whose owning store
+ * commits the change key with the result. Acquire a fresh stub on each
+ * call: a disconnected stub cannot recover. Never repeat the attempt
+ * audit or replay a multi-step operation around the write.
  */
 export const landed = async <T>(write: () => Promise<T>): Promise<T> => {
   try {

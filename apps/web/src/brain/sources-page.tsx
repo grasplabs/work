@@ -140,6 +140,7 @@ import type { SourceKind } from "./source-item.tsx";
 import { onShelf } from "./sources-view.ts";
 import type { Shelf, SourcesView } from "./sources-view.ts";
 import {
+  ExtractionChoice,
   UploadFilesDialog,
   droppedFiles,
   uploadAccept,
@@ -229,11 +230,15 @@ const changeIn = async <T,>(
  * would, before reading and sending it all: the size the browser reports
  * only saves the trip. Core checks the bytes that arrive.
  */
-const fileOf = async (file: File) => {
+const fileOf = async (file: File, extractMemories: boolean) => {
   if (file.size > uploadMaxBytes) {
     throw uploadErrors.create("upload.too_large");
   }
-  return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
+  return {
+    name: file.name,
+    extractMemories,
+    bytes: new Uint8Array(await file.arrayBuffer()),
+  };
 };
 
 /**
@@ -754,11 +759,15 @@ const UploadDialog = ({
       onUploaded={onUploaded}
       open={importing.open}
       teams={teams}
-      upload={async (file, readers, uploadId) => {
+      upload={async (file, readers, uploadId, extractMemories) => {
         const answer = await changeIn(
           core,
           async (sources) =>
-            await sources.upload(await fileOf(file), readers, uploadId)
+            await sources.upload(
+              await fileOf(file, extractMemories),
+              readers,
+              uploadId
+            )
         );
         if (answer.state === "ready") {
           return { state: "ready", source: answer.data.source };
@@ -830,6 +839,7 @@ const UploadActions = ({
   const core = useCore();
   // The new version's id, minted for the file chosen and sent again when
   // it is retried, so a retry after a lost answer is the same version.
+  const [extractMemories, setExtractMemories] = useState(false);
   const [file, setFile] = useState<{ chosen: File; versionId: string }>();
   const [acting, setActing] = useState<Read<unknown>>();
   // Which action is under way: a new version shows it uploads.
@@ -865,7 +875,7 @@ const UploadActions = ({
                 async (sources) =>
                   await sources.uploadVersion(
                     source.id,
-                    await fileOf(file.chosen),
+                    await fileOf(file.chosen, extractMemories),
                     file.versionId
                   )
               );
@@ -884,6 +894,7 @@ const UploadActions = ({
             <FileUpload
               accept={uploadAccept}
               onValueChange={([chosen]) => {
+                setExtractMemories(false);
                 setFile(
                   chosen === undefined
                     ? undefined
@@ -893,6 +904,13 @@ const UploadActions = ({
               variant="button"
             />
           </Field>
+          {file === undefined ? null : (
+            <ExtractionChoice
+              checked={extractMemories}
+              disabled={busy}
+              onChange={setExtractMemories}
+            />
+          )}
           {/* Why it waits shows under it, never over the file chooser above
               or beside it, where a pointer moving to the chooser would rest
               on the tooltip and keep it open. */}
