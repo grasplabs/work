@@ -14,6 +14,7 @@ export const officeMeta = sqliteTable("office_meta", {
   connectFenceAcked: integer("connect_fence_acked").notNull().default(0),
   alarmBackoffAttempts: integer("alarm_backoff_attempts").notNull().default(0),
   alarmBackoffUntil: integer("alarm_backoff_until"),
+  homeSyncSeq: integer("home_sync_seq").notNull().default(0),
 });
 
 /**

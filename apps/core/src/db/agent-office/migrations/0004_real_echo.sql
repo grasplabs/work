@@ -1,0 +1,1 @@
+ALTER TABLE `office_meta` ADD `home_sync_seq` integer DEFAULT 0 NOT NULL;

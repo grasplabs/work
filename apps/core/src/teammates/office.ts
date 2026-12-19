@@ -31,20 +31,22 @@ import type {
   TeammateTrustMode,
   TeammateWaitingProposal,
 } from "@grasp-os/shared/teammates";
-import { and, eq, lt, ne, sql } from "drizzle-orm";
+import { and, eq, exists, lt, ne, notExists, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberMayAct } from "../auth/membership-sql.ts";
 import migrations from "../db/agent-office/migrations/migrations.js";
 import {
+  personErasures,
   teammateErasures,
   teammatePendingProposals,
   teammatePrincipals,
 } from "../db/core/schema.ts";
+import { insertWhere } from "../db/insert-where.ts";
 import { migrateOnWake } from "../db/migrate.ts";
 import { CoreObject, withOwnObject } from "../durable-objects.ts";
-import { emailHashOf, isErasedEmail } from "../erased-people.ts";
+import { emailHashOf, erasedAddress, isErasedEmail } from "../erased-people.ts";
 import { ObjectOutbox } from "../object-outbox.ts";
 import { draftTeammateReply, verifyEvidenceBeforeSend } from "./draft.ts";
 import {
@@ -231,7 +233,15 @@ interface MetaRow extends Record<string, SqlStorageValue> {
   connect_fence_acked: number;
   alarm_backoff_attempts: number;
   alarm_backoff_until: number | null;
+  home_sync_seq: number;
 }
+
+type HomeSyncPrincipalHint = Pick<
+  OfficePrincipalInfo,
+  "name" | "handle" | "role" | "address"
+> & {
+  readonly sponsor?: string;
+};
 
 interface HomeSyncRow extends Record<string, SqlStorageValue> {
   proposal_id: string;
@@ -488,11 +498,22 @@ const deliveryKeyOf = (
   revision: number
 ): string => `tm:${principal}:${proposalId}:r${String(revision)}`;
 
+const proposalMatchesWaitingStatus = (
+  proposal: TeammateProposal,
+  waitingStatus: TeammateWaitingProposal["status"]
+): boolean =>
+  waitingStatus === "sent_autonomously"
+    ? proposal.status === "sent"
+    : proposal.status === waitingStatus;
+
 /**
  * Hardened `AgentOffice` Durable Object — one per autonomous Teammate (`tm_*`).
  */
 export class AgentOffice extends CoreObject {
   readonly #audit: ObjectOutbox;
+  #homeSyncDraining: Promise<void> | null = null;
+  #homeSyncRescan = false;
+  #homeSyncPrincipalHint: HomeSyncPrincipalHint | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -509,9 +530,9 @@ export class AgentOffice extends CoreObject {
   #meta(): MetaRow | undefined {
     return this.#sql()
       .exec<MetaRow>(
-        `SELECT principal, generation, erased_at, erased_reason,
+        `SELECT principal, generation, erased_at, erased_reason, erasure_pending,
                 connect_fence_target, connect_fence_acked,
-                alarm_backoff_attempts, alarm_backoff_until
+                alarm_backoff_attempts, alarm_backoff_until, home_sync_seq
          FROM office_meta WHERE singleton = 1`
       )
       .toArray()[0];
@@ -550,6 +571,7 @@ export class AgentOffice extends CoreObject {
       connect_fence_acked: 0,
       alarm_backoff_attempts: 0,
       alarm_backoff_until: null,
+      home_sync_seq: 0,
     };
   }
 
@@ -696,29 +718,58 @@ export class AgentOffice extends CoreObject {
   }
 
   /**
+   * Allocates a strictly monotonic DO-wide sequence number from `office_meta.home_sync_seq`
+   * so `sync_version` never resets to `1` after a row is deleted and re-enqueued.
+   */
+  #nextHomeSyncVersion(): number {
+    const [updated] = this.#sql()
+      .exec<{ home_sync_seq: number }>(
+        `UPDATE office_meta
+         SET home_sync_seq = max(
+           home_sync_seq,
+           COALESCE((SELECT max(sync_version) FROM office_home_sync), 0)
+         ) + 1
+         WHERE singleton = 1
+         RETURNING home_sync_seq`
+      )
+      .toArray();
+    if (updated !== undefined) {
+      return updated.home_sync_seq;
+    }
+    const [current] = this.#sql()
+      .exec<{ max_v: number | null }>(
+        "SELECT max(sync_version) AS max_v FROM office_home_sync"
+      )
+      .toArray();
+    return (current?.max_v ?? 0) + 1;
+  }
+
+  /**
    * Queues a durable Home-index sync operation inside `transactionSync` with a
-   * monotonic `sync_version` so a transient D1 outage never strands a Home card
-   * and an in-flight stale drain can NEVER overwrite a newer revision, dismiss,
-   * or erasure!
+   * strictly monotonic DO-wide `sync_version` so a transient D1 outage never
+   * strands a Home card and a stale drain can never overwrite or resurrect a
+   * newer revision, dismiss, or erasure.
    */
   #queueHomeSync(
     proposalId: string,
     action: "upsert" | "delete",
     waitingStatus: TeammateWaitingProposal["status"] | null = null
   ): void {
+    const syncVersion = this.#nextHomeSyncVersion();
     this.#sql().exec(
       `INSERT INTO office_home_sync
         (proposal_id, action, waiting_status, sync_version, attempts, next_attempt_at)
-       VALUES (?, ?, ?, 1, 0, ?)
+       VALUES (?, ?, ?, ?, 0, ?)
        ON CONFLICT(proposal_id) DO UPDATE SET
          action = excluded.action,
          waiting_status = excluded.waiting_status,
-         sync_version = office_home_sync.sync_version + 1,
+         sync_version = excluded.sync_version,
          attempts = 0,
          next_attempt_at = excluded.next_attempt_at`,
       proposalId,
       action,
       waitingStatus,
+      syncVersion,
       Date.now()
     );
   }
@@ -737,28 +788,97 @@ export class AgentOffice extends CoreObject {
     return cleanup !== undefined;
   }
 
+  async #deleteFromHomeAndClearSync(
+    proposalId: string,
+    syncVersion: number | null
+  ): Promise<boolean> {
+    await drizzle(this.env.DB)
+      .delete(teammatePendingProposals)
+      .where(eq(teammatePendingProposals.id, proposalId));
+    if (syncVersion === null) {
+      return false;
+    }
+    const cleared = this.#sql()
+      .exec<{ proposal_id: string }>(
+        "DELETE FROM office_home_sync WHERE proposal_id = ? AND sync_version = ? RETURNING proposal_id",
+        proposalId,
+        syncVersion
+      )
+      .toArray();
+    return cleared.length === 0;
+  }
+
+  #readLiveHomeSync(
+    proposalId: string
+  ): { sync_version: number; action: string } | undefined {
+    return this.#sql()
+      .exec<{ sync_version: number; action: string }>(
+        "SELECT sync_version, action FROM office_home_sync WHERE proposal_id = ?",
+        proposalId
+      )
+      .toArray()[0];
+  }
+
+  #isProposalUpsertCurrent(
+    proposalId: string,
+    snapshot: TeammateProposal,
+    waitingStatus: TeammateWaitingProposal["status"]
+  ): { current: boolean; erased: boolean; live: TeammateProposal | null } {
+    const live = this.getProposal(proposalId);
+    const erased = live === null || this.#isProposalErased(proposalId);
+    const current =
+      !erased &&
+      proposalMatchesWaitingStatus(live, waitingStatus) &&
+      live.generation === snapshot.generation &&
+      live.revision === snapshot.revision;
+    return { current, erased, live };
+  }
+
+  async #reconcilePostUpsertHomeSync(
+    proposalId: string,
+    snapshot: TeammateProposal,
+    waitingStatus: TeammateWaitingProposal["status"],
+    snapshotSyncVersion: number
+  ): Promise<boolean> {
+    const { current } = this.#isProposalUpsertCurrent(
+      proposalId,
+      snapshot,
+      waitingStatus
+    );
+    const liveSync = this.#readLiveHomeSync(proposalId);
+    if (!current) {
+      if (liveSync === undefined || liveSync.action === "delete") {
+        return await this.#deleteFromHomeAndClearSync(
+          proposalId,
+          liveSync?.sync_version ?? null
+        );
+      }
+      return true;
+    }
+    if (
+      liveSync !== undefined &&
+      liveSync.sync_version === snapshotSyncVersion
+    ) {
+      this.#sql().exec(
+        "DELETE FROM office_home_sync WHERE proposal_id = ? AND sync_version = ?",
+        proposalId,
+        snapshotSyncVersion
+      );
+      return false;
+    }
+    return true;
+  }
+
   async #drainOneHomeSyncItem(
     item: HomeSyncRow,
-    ensureInfo: () => Promise<
-      | (Pick<OfficePrincipalInfo, "name" | "handle" | "role" | "address"> & {
-          readonly sponsor?: string;
-        })
-      | null
-    >
+    ensureInfo: () => Promise<HomeSyncPrincipalHint | null>
   ): Promise<boolean> {
     const snapshotSyncVersion = item.sync_version;
     if (item.action === "delete") {
-      await drizzle(this.env.DB)
-        .delete(teammatePendingProposals)
-        .where(eq(teammatePendingProposals.id, item.proposal_id));
-      const cleared = this.#sql()
-        .exec<{ proposal_id: string }>(
-          "DELETE FROM office_home_sync WHERE proposal_id = ? AND sync_version = ? RETURNING proposal_id",
-          item.proposal_id,
-          snapshotSyncVersion
-        )
-        .toArray();
-      return cleared.length === 0;
+      return await this.#deleteFromHomeAndClearSync(
+        item.proposal_id,
+        snapshotSyncVersion
+      );
     }
     const proposal = this.getProposal(item.proposal_id);
     const waitingStatus =
@@ -771,77 +891,72 @@ export class AgentOffice extends CoreObject {
     if (
       proposal === null ||
       waitingStatus === null ||
-      this.#isProposalErased(item.proposal_id)
+      this.#isProposalErased(item.proposal_id) ||
+      !proposalMatchesWaitingStatus(proposal, waitingStatus)
     ) {
-      await drizzle(this.env.DB)
-        .delete(teammatePendingProposals)
-        .where(eq(teammatePendingProposals.id, item.proposal_id));
-      this.#sql().exec(
-        "DELETE FROM office_home_sync WHERE proposal_id = ? AND sync_version = ?",
+      return await this.#deleteFromHomeAndClearSync(
         item.proposal_id,
         snapshotSyncVersion
       );
-      return false;
     }
     const resolved = await ensureInfo();
     if (resolved === null) {
       throw new Error("Principal metadata unavailable for Home sync");
     }
-    await this.#indexForHome(proposal, resolved, waitingStatus);
+    const recipientHash = await emailHashOf(this.env, proposal.recipient);
 
-    // Re-verify live DO state AFTER the async D1 upsert!
-    const liveProposal = this.getProposal(item.proposal_id);
-    const [liveSync] = this.#sql()
-      .exec<{ sync_version: number }>(
-        "SELECT sync_version FROM office_home_sync WHERE proposal_id = ?",
-        item.proposal_id
-      )
-      .toArray();
-    if (liveProposal === null || this.#isProposalErased(item.proposal_id)) {
-      await drizzle(this.env.DB)
-        .delete(teammatePendingProposals)
-        .where(eq(teammatePendingProposals.id, item.proposal_id));
-      this.#sql().exec(
-        "DELETE FROM office_home_sync WHERE proposal_id = ? AND sync_version = ?",
+    // Re-verify live DO state AFTER async prep and BEFORE writing D1.
+    const pre = this.#isProposalUpsertCurrent(
+      item.proposal_id,
+      proposal,
+      waitingStatus
+    );
+    const preSync = this.#readLiveHomeSync(item.proposal_id);
+    if (pre.erased) {
+      await this.#deleteFromHomeAndClearSync(
         item.proposal_id,
         snapshotSyncVersion
       );
       return false;
     }
     if (
-      liveSync !== undefined &&
-      liveSync.sync_version === snapshotSyncVersion &&
-      liveProposal.generation === proposal.generation &&
-      liveProposal.revision === proposal.revision
+      !pre.current ||
+      preSync === undefined ||
+      preSync.sync_version !== snapshotSyncVersion ||
+      preSync.action !== "upsert"
     ) {
-      this.#sql().exec(
-        "DELETE FROM office_home_sync WHERE proposal_id = ? AND sync_version = ?",
-        item.proposal_id,
-        snapshotSyncVersion
-      );
-      return false;
+      if (preSync === undefined && !pre.current) {
+        await this.#deleteFromHomeAndClearSync(item.proposal_id, null);
+        return false;
+      }
+      return preSync !== undefined;
     }
-    return true;
+
+    await this.#indexForHome(proposal, resolved, waitingStatus, recipientHash);
+    return await this.#reconcilePostUpsertHomeSync(
+      item.proposal_id,
+      proposal,
+      waitingStatus,
+      snapshotSyncVersion
+    );
   }
 
-  /**
-   * Drains due `office_home_sync` rows to D1 `teammate_pending_proposals`.
-   * Snapshots `(proposalId, revision, generation, status, syncVersion)` before
-   * awaiting D1, only clears the dirty flag when SQLite's `sync_version` still
-   * matches after the D1 write, immediately deletes D1 if the proposal was
-   * erased mid-flight, and re-drains immediately if a newer mutation landed.
-   */
-  async #drainHomeSync(
-    principalHint:
-      | (Pick<OfficePrincipalInfo, "name" | "handle" | "role" | "address"> & {
-          readonly sponsor?: string;
-        })
-      | null = null
-  ): Promise<void> {
-    let info = principalHint;
-    const ensureInfo = async () => {
-      if (info !== null) {
-        return info;
+  /** Waits for any active single-flight Home sync drain to finish before direct D1 cleanup. */
+  async #waitForHomeSyncIdle(): Promise<void> {
+    while (this.#homeSyncDraining !== null) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- wait for active single-flight Home sync
+        await this.#homeSyncDraining;
+      } catch {
+        // Transient per-item errors are already caught, logged, and scheduled for retry.
+      }
+    }
+  }
+
+  async #runHomeSyncLoop(): Promise<void> {
+    const ensureInfo = async (): Promise<HomeSyncPrincipalHint | null> => {
+      if (this.#homeSyncPrincipalHint !== null) {
+        return this.#homeSyncPrincipalHint;
       }
       const meta = this.#meta();
       if (meta === undefined) {
@@ -859,20 +974,28 @@ export class AgentOffice extends CoreObject {
         .where(eq(teammatePrincipals.id, meta.principal))
         .get();
       if (row !== undefined) {
-        info = row;
+        this.#homeSyncPrincipalHint = row;
       }
-      return info;
+      return this.#homeSyncPrincipalHint;
     };
 
-    for (let pass = 0; pass < 4; pass += 1) {
+    for (let pass = 0; pass < 8; pass += 1) {
+      this.#homeSyncRescan = false;
+      const meta = this.#meta();
+      if (meta !== undefined && meta.erased_at !== null) {
+        return;
+      }
       const due = this.#sql()
         .exec<HomeSyncRow>(
-          "SELECT * FROM office_home_sync WHERE next_attempt_at <= ? ORDER BY next_attempt_at ASC LIMIT 20",
+          "SELECT * FROM office_home_sync WHERE next_attempt_at <= ? ORDER BY sync_version ASC LIMIT 20",
           Date.now()
         )
         .toArray();
       if (due.length === 0) {
-        return;
+        if (!this.#homeSyncRescan) {
+          return;
+        }
+        continue;
       }
       let needsAnotherPass = false;
       for (const item of due) {
@@ -898,11 +1021,43 @@ export class AgentOffice extends CoreObject {
           });
         }
       }
-      if (!needsAnotherPass) {
+      if (!needsAnotherPass && !this.#homeSyncRescan) {
         return;
       }
     }
+    this.#homeSyncRescan = false;
     this.#armAlarm();
+  }
+
+  /**
+   * Drains due `office_home_sync` rows to D1 `teammate_pending_proposals`.
+   * Serialized single-flight inside the DO (`#homeSyncDraining` + `#homeSyncRescan`)
+   * so concurrent callers never issue overlapping D1 upserts and deletes.
+   */
+  async #drainHomeSync(
+    principalHint: HomeSyncPrincipalHint | null = null
+  ): Promise<void> {
+    if (principalHint !== null) {
+      this.#homeSyncPrincipalHint = principalHint;
+    }
+    this.#homeSyncRescan = true;
+    while (this.#homeSyncRescan) {
+      if (this.#homeSyncDraining !== null) {
+        // oxlint-disable-next-line no-await-in-loop -- serialize concurrent Home sync callers
+        await this.#homeSyncDraining;
+        continue;
+      }
+      this.#homeSyncDraining = this.#runHomeSyncLoop();
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- single-flight Home sync drain
+        await this.#homeSyncDraining;
+      } finally {
+        this.#homeSyncDraining = null;
+        if (!this.#homeSyncRescan) {
+          this.#homeSyncPrincipalHint = null;
+        }
+      }
+    }
   }
 
   /** Durably records that Connect must be fenced to at least `generation` and arms alarm retry. */
@@ -1313,7 +1468,9 @@ export class AgentOffice extends CoreObject {
     });
     this.#audit.deliverSoon();
 
-    // Preserve unresolved `unknown_outcome` cards in Home across pause / sponsor transfer!
+    // Wait for any in-flight Home sync drain to settle before bulk-deleting stale
+    // generation rows, preserving unresolved `unknown_outcome` cards across pause / sponsor transfer.
+    await this.#waitForHomeSyncIdle();
     await drizzle(this.env.DB)
       .delete(teammatePendingProposals)
       .where(
@@ -2156,10 +2313,9 @@ export class AgentOffice extends CoreObject {
 
   async #indexForHome(
     proposal: TeammateProposal,
-    info: Pick<OfficePrincipalInfo, "name" | "handle" | "role" | "address"> & {
-      readonly sponsor?: string;
-    },
-    waitingStatus: TeammateWaitingProposal["status"]
+    info: HomeSyncPrincipalHint,
+    waitingStatus: TeammateWaitingProposal["status"],
+    recipientHash: string
   ): Promise<void> {
     const [thread] = this.#sql()
       .exec<{ preview: string }>(
@@ -2177,9 +2333,11 @@ export class AgentOffice extends CoreObject {
       thread?.preview ?? proposal.subject,
       waitingStatus
     );
-    await drizzle(this.env.DB)
-      .insert(teammatePendingProposals)
-      .values({
+    const db = drizzle(this.env.DB);
+    await insertWhere(
+      db,
+      teammatePendingProposals,
+      {
         id: proposal.id,
         principal: proposal.principal,
         sponsor: effectiveSponsor,
@@ -2188,18 +2346,55 @@ export class AgentOffice extends CoreObject {
         status: waitingPayload.status,
         payload: JSON.stringify(waitingPayload),
         createdAt: new Date(proposal.createdAt),
-      })
-      .onConflictDoUpdate({
-        target: teammatePendingProposals.id,
-        set: {
-          sponsor: effectiveSponsor,
-          generation: proposal.generation,
-          revision: proposal.revision,
-          status: waitingPayload.status,
-          payload: JSON.stringify(waitingPayload),
-        },
-        setWhere: sql`excluded.generation > ${teammatePendingProposals.generation} OR (excluded.generation = ${teammatePendingProposals.generation} AND excluded.revision >= ${teammatePendingProposals.revision})`,
-      });
+      },
+      and(
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(teammateErasures)
+            .where(eq(teammateErasures.principal, proposal.principal))
+        ),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(personErasures)
+            .where(erasedAddress(recipientHash))
+        ),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(personErasures)
+            .where(eq(personErasures.userId, effectiveSponsor))
+        ),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(teammatePrincipals)
+            .where(
+              waitingStatus === "unknown_outcome"
+                ? and(
+                    eq(teammatePrincipals.id, proposal.principal),
+                    ne(teammatePrincipals.status, "erased")
+                  )
+                : and(
+                    eq(teammatePrincipals.id, proposal.principal),
+                    ne(teammatePrincipals.status, "erased"),
+                    eq(teammatePrincipals.generation, proposal.generation)
+                  )
+            )
+        )
+      )
+    ).onConflictDoUpdate({
+      target: teammatePendingProposals.id,
+      set: {
+        sponsor: effectiveSponsor,
+        generation: proposal.generation,
+        revision: proposal.revision,
+        status: waitingPayload.status,
+        payload: JSON.stringify(waitingPayload),
+      },
+      setWhere: sql`excluded.generation > ${teammatePendingProposals.generation} OR (excluded.generation = ${teammatePendingProposals.generation} AND excluded.revision >= ${teammatePendingProposals.revision})`,
+    });
   }
 
   /**
@@ -4126,6 +4321,7 @@ export class AgentOffice extends CoreObject {
       }
     });
     this.#audit.deliverSoon();
+    await this.#waitForHomeSyncIdle();
     try {
       await drizzle(this.env.DB)
         .delete(teammatePendingProposals)
@@ -4245,6 +4441,8 @@ export class AgentOffice extends CoreObject {
         .toArray()
         .map(({ proposal_id }) => proposal_id);
     });
+
+    await this.#waitForHomeSyncIdle();
 
     return {
       erasedProposalIds,

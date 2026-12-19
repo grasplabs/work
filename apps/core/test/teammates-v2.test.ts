@@ -21,6 +21,7 @@ import {
 } from "../src/brain.ts";
 import {
   permissions,
+  personErasures,
   teammateErasures,
   teammateFollowUpRuns,
   teammatePendingProposals,
@@ -30,6 +31,7 @@ import {
   users,
 } from "../src/db/core/schema.ts";
 import { agentOffice } from "../src/durable-objects.ts";
+import { emailHashOf, emailKeyVersion } from "../src/erased-people.ts";
 import {
   assembleExecutionEnvelope,
   buildDraftPrompt,
@@ -41,6 +43,7 @@ import {
   eraseTeammate,
   pauseTeammate,
   resumePendingTeammateErasures,
+  startTeammateFollowUp,
 } from "../src/teammates/service.ts";
 import {
   intersectWorkflowAndTeammatePermissions,
@@ -3707,6 +3710,549 @@ describe("Teammates OS v2 — Hardened Core Backend", () => {
       departedStatus: "failed",
       departedCode: "teammate.external_blocked",
       departedSendCalls: 0,
+    });
+  });
+
+  it("serializes concurrent Home sync drains, keeps sync_version strictly monotonic, and never resurrects deleted or erased Home cards", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const db = drizzle(env.DB);
+    const tm = await admin.api.teammates.create({
+      name: "Iris HomeSync",
+      handle: "iris-homesync",
+      role: "Handles serialized Home projection sync tests.",
+    });
+    const principalInfo = {
+      id: tm.id,
+      name: tm.name,
+      handle: tm.handle,
+      role: tm.role,
+      address: tm.address,
+      sponsor: admin.userId,
+      generation: 1,
+      trustMode: "asks_first" as const,
+      externalDisclosurePolicy: "known_thread_allowed" as const,
+      playbookSkillName: tm.playbookSkillName,
+      playbookVersion: 1,
+      calendarConnectionIds: [],
+    };
+    const makeProposalInput = (
+      id: string,
+      recipient: string,
+      threadId: string
+    ) => ({
+      id,
+      principal: principalInfo,
+      requester: {
+        type: "external_mail" as const,
+        address: recipient,
+        badge: "outside" as const,
+      },
+      audience: {
+        type: "external" as const,
+        addresses: [recipient],
+        policy: "known_thread_allowed" as const,
+      },
+      threadId,
+      recipient,
+      subject: `Re: ${id}`,
+      draftBody: `Draft for ${id}`,
+      effectiveTrustMode: "asks_first" as const,
+      forcedAsksFirstReason: null,
+      evidence: {
+        citedFacts: [],
+        hasContestedFacts: false,
+        contestedSummaries: [],
+        calendarSlots: [],
+        playbookSkillName: tm.playbookSkillName,
+        playbookVersion: 1,
+        threadMessageCount: 1,
+        threadMessageIds: [threadId],
+        externalRecipient: true,
+        evidenceHash: "a".repeat(64),
+      },
+    });
+
+    // Part A: `sync_version` is backed by strictly monotonic `office_meta.home_sync_seq`
+    // and NEVER resets to 1 after a row is drained (deleted) and re-enqueued.
+    await agentOffice(env, tm.id).seedThread({
+      principal: tm.id,
+      generation: 1,
+      threadId: "<seq-thread@graspmail.com>",
+      contact: "seq@acme-client.test",
+      subject: "Seq check",
+      initialBody: "Initial.",
+      fromAddress: tm.address,
+      external: true,
+    });
+    await agentOffice(env, tm.id).createProposal(
+      makeProposalInput(
+        "prop_seq_1",
+        "seq@acme-client.test",
+        "<seq-thread@graspmail.com>"
+      )
+    );
+    const readHomeSyncSeq = async (): Promise<number> =>
+      await runInDurableObject(agentOffice(env, tm.id), (_office, state) => {
+        const [meta] = state.storage.sql
+          .exec<{ home_sync_seq: number }>(
+            "SELECT home_sync_seq FROM office_meta WHERE singleton = 1"
+          )
+          .toArray();
+        return meta?.home_sync_seq ?? 0;
+      });
+    const seqAfterCreate = await readHomeSyncSeq();
+    await admin.api.teammates.dismissProposal({
+      teammateId: tm.id,
+      proposalId: "prop_seq_1",
+      generation: 1,
+    });
+    const seqAfterDismiss = await readHomeSyncSeq();
+    // Simulate a D1 blip during undo so the re-enqueued row stays in `office_home_sync`,
+    // proving its `sync_version` strictly increased and did NOT reset to 1!
+    const reEnqueuedVersion = await runInDurableObject(
+      agentOffice(env, tm.id),
+      async (office, state) => {
+        let shouldFail = true;
+        await withFlakyPendingDb(
+          office,
+          env.DB,
+          () => shouldFail,
+          async () => {
+            await office.undoProposal({
+              principal: principalInfo,
+              proposalId: "prop_seq_1",
+              generation: 1,
+              decidedBy: admin.userId,
+            });
+          }
+        );
+        const [queued] = state.storage.sql
+          .exec<{ sync_version: number }>(
+            "SELECT sync_version FROM office_home_sync WHERE proposal_id = ?",
+            "prop_seq_1"
+          )
+          .toArray();
+        shouldFail = false;
+        state.storage.sql.exec(
+          "UPDATE office_home_sync SET next_attempt_at = 0 WHERE proposal_id = ?",
+          "prop_seq_1"
+        );
+        await office.alarm();
+        return queued?.sync_version ?? 0;
+      }
+    );
+
+    // Part B: Deterministic concurrent upsert drain + dismiss delete race NEVER
+    // resurrects the deleted Home card in D1!
+    await agentOffice(env, tm.id).seedThread({
+      principal: tm.id,
+      generation: 1,
+      threadId: "<race-dismiss@graspmail.com>",
+      contact: "race@acme-client.test",
+      subject: "Race dismiss",
+      initialBody: "Initial.",
+      fromAddress: tm.address,
+      external: true,
+    });
+    const d1Events: string[] = [];
+    const wrapGatedPendingStatement = (
+      query: string,
+      stmt: D1PreparedStatement,
+      hooks: {
+        readonly onInsert?: () => Promise<void>;
+        readonly onInsertDone?: () => void;
+        readonly onDelete?: () => void;
+        readonly onDeleteDone?: () => void;
+      }
+    ): D1PreparedStatement => {
+      const isPendingTable = query.includes("teammate_pending_proposals");
+      const isInsert = isPendingTable && query.toLowerCase().includes("insert");
+      const isDelete = isPendingTable && query.toLowerCase().includes("delete");
+      const intercept = async <T>(exec: () => Promise<T>): Promise<T> => {
+        if (isInsert && hooks.onInsert !== undefined) {
+          await hooks.onInsert();
+          const result = await exec();
+          hooks.onInsertDone?.();
+          return result;
+        }
+        if (isDelete && hooks.onDelete !== undefined) {
+          hooks.onDelete();
+          const result = await exec();
+          hooks.onDeleteDone?.();
+          return result;
+        }
+        return await exec();
+      };
+      return new Proxy(stmt, {
+        get(target, prop, receiver) {
+          if (prop === "bind") {
+            return (...values: unknown[]) =>
+              wrapGatedPendingStatement(query, target.bind(...values), hooks);
+          }
+          if (prop === "run") {
+            return async () => await intercept(async () => await target.run());
+          }
+          if (prop === "all") {
+            return async () => await intercept(async () => await target.all());
+          }
+          if (prop === "first") {
+            return async (colName?: string) =>
+              await intercept(async () =>
+                colName === undefined
+                  ? await target.first()
+                  : await target.first(colName)
+              );
+          }
+          if (prop === "raw") {
+            return async (options?: { columnNames?: boolean }) =>
+              await intercept(async () =>
+                options?.columnNames === true
+                  ? await target.raw({ columnNames: true })
+                  : await target.raw()
+              );
+          }
+          const value: unknown = Reflect.get(target, prop, receiver);
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      });
+    };
+
+    await runInDurableObject(agentOffice(env, tm.id), async (office) => {
+      const objectEnv: unknown = Reflect.get(objectIn(office), "env");
+      if (!isRecord(objectEnv)) {
+        throw new Error("Expected env on AgentOffice");
+      }
+      const previousDb: unknown = Reflect.get(objectEnv, "DB");
+      const realDb = env.DB;
+      let pauseNextInsert = true;
+      const upsertEntered = Promise.withResolvers<null>();
+      const upsertGate = Promise.withResolvers<null>();
+
+      const gatedDb = {
+        prepare: (query: string) =>
+          wrapGatedPendingStatement(query, realDb.prepare(query), {
+            onInsert: async () => {
+              if (!pauseNextInsert) {
+                return;
+              }
+              pauseNextInsert = false;
+              d1Events.push("insert:start");
+              upsertEntered.resolve(null);
+              await upsertGate.promise;
+            },
+            onInsertDone: () => {
+              d1Events.push("insert:done");
+            },
+            onDelete: () => {
+              d1Events.push("delete:start");
+            },
+            onDeleteDone: () => {
+              d1Events.push("delete:done");
+            },
+          }),
+        batch: async (statements: D1PreparedStatement[]) =>
+          await realDb.batch(statements),
+        exec: async (query: string) => await realDb.exec(query),
+        withSession: (bookmark?: string) => realDb.withSession(bookmark),
+      };
+      Reflect.set(objectEnv, "DB", gatedDb);
+      try {
+        const createPromise = office.createProposal(
+          makeProposalInput(
+            "prop_race_dismiss",
+            "race@acme-client.test",
+            "<race-dismiss@graspmail.com>"
+          )
+        );
+        await upsertEntered.promise;
+        // Concurrently dismiss the proposal while `createProposal`'s Home upsert is paused in D1!
+        const dismissPromise = office.dismissProposal({
+          principal: principalInfo,
+          proposalId: "prop_race_dismiss",
+          generation: 1,
+          decidedBy: admin.userId,
+        });
+        // Yield microtasks: single-flight guard MUST prevent `delete:start` from racing ahead of `insert:done`.
+        await Promise.resolve();
+        await Promise.resolve();
+        upsertGate.resolve(null);
+        await Promise.all([createPromise, dismissPromise]);
+      } finally {
+        Reflect.set(objectEnv, "DB", previousDb);
+      }
+    });
+
+    const resurrectedDismissed = await db
+      .select({ id: teammatePendingProposals.id })
+      .from(teammatePendingProposals)
+      .where(eq(teammatePendingProposals.id, "prop_race_dismiss"))
+      .get();
+
+    // Part C: Deterministic concurrent upsert drain + person erasure NEVER resurrects
+    // an erased contact's Home card in D1!
+    const erasedUser = await signedInWithRole(idp, "user");
+    const erasedUserRow = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, erasedUser.userId))
+      .get();
+    const erasedEmail = requireValue(erasedUserRow?.email, "erased user email");
+    await agentOffice(env, tm.id).seedThread({
+      principal: tm.id,
+      generation: 1,
+      threadId: "<race-erase@graspmail.com>",
+      contact: erasedEmail,
+      subject: "Race erase",
+      initialBody: "Initial.",
+      fromAddress: tm.address,
+      external: true,
+    });
+    const erasedHash = await emailHashOf(env, erasedEmail);
+    await runInDurableObject(agentOffice(env, tm.id), async (office) => {
+      const objectEnv: unknown = Reflect.get(objectIn(office), "env");
+      if (!isRecord(objectEnv)) {
+        throw new Error("Expected env on AgentOffice");
+      }
+      const previousDb: unknown = Reflect.get(objectEnv, "DB");
+      const realDb = env.DB;
+      let pauseNextInsert = true;
+      const upsertEntered = Promise.withResolvers<null>();
+      const upsertGate = Promise.withResolvers<null>();
+
+      const gatedDb = {
+        prepare: (query: string) =>
+          wrapGatedPendingStatement(query, realDb.prepare(query), {
+            onInsert: async () => {
+              if (!pauseNextInsert) {
+                return;
+              }
+              pauseNextInsert = false;
+              upsertEntered.resolve(null);
+              await upsertGate.promise;
+            },
+          }),
+        batch: async (statements: D1PreparedStatement[]) =>
+          await realDb.batch(statements),
+        exec: async (query: string) => await realDb.exec(query),
+        withSession: (bookmark?: string) => realDb.withSession(bookmark),
+      };
+      Reflect.set(objectEnv, "DB", gatedDb);
+      try {
+        const createPromise = office.createProposal(
+          makeProposalInput(
+            "prop_race_erase",
+            erasedEmail,
+            "<race-erase@graspmail.com>"
+          )
+        );
+        await upsertEntered.promise;
+        await db.insert(personErasures).values({
+          userId: erasedUser.userId,
+          name: "Erased User",
+          emailHash: erasedHash,
+          emailKeyVersion,
+          requestedBy: admin.userId,
+          requestedAt: new Date(),
+          completedAt: new Date(),
+        });
+        const erasePromise = office.eraseForPerson(
+          erasedUser.userId,
+          erasedEmail
+        );
+        upsertGate.resolve(null);
+        await Promise.all([createPromise, erasePromise]);
+      } finally {
+        Reflect.set(objectEnv, "DB", previousDb);
+      }
+    });
+
+    const resurrectedErased = await db
+      .select({ id: teammatePendingProposals.id })
+      .from(teammatePendingProposals)
+      .where(eq(teammatePendingProposals.id, "prop_race_erase"))
+      .get();
+
+    expect({
+      seqMonotonic:
+        seqAfterCreate >= 1 &&
+        seqAfterDismiss > seqAfterCreate &&
+        reEnqueuedVersion > seqAfterDismiss,
+      d1Events,
+      resurrectedDismissed,
+      resurrectedErased,
+    }).toStrictEqual({
+      seqMonotonic: true,
+      d1Events: ["insert:start", "insert:done", "delete:start", "delete:done"],
+      resurrectedDismissed: undefined,
+      resurrectedErased: undefined,
+    });
+  });
+
+  it("terminates and removes a newly created follow-up run when the contact is concurrently erased during createTeammate", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const db = drizzle(env.DB);
+    const tm = await admin.api.teammates.create({
+      name: "Klara FollowUpRace",
+      handle: "klara-fup-race",
+      role: "Checks follow-up erasure race cleanup.",
+    });
+    const erasedContact = await signedInWithRole(idp, "user");
+    const erasedContactRow = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, erasedContact.userId))
+      .get();
+    const contact = requireValue(
+      erasedContactRow?.email,
+      "erased contact email"
+    );
+    const threadId = "<fup-erasure-race@graspmail.com>";
+    await agentOffice(env, tm.id).seedThread({
+      principal: tm.id,
+      generation: 1,
+      threadId,
+      contact,
+      subject: "Follow-up race",
+      initialBody: "Waiting on your reply.",
+      fromAddress: tm.address,
+      external: true,
+    });
+
+    const contactHash = await emailHashOf(env, contact);
+    const captured: { runId: string | null } = { runId: null };
+    let erasureTriggered = false;
+
+    const wrapWorkflowRuns = (ns: Env["WORKFLOW_RUNS"]): Env["WORKFLOW_RUNS"] =>
+      new Proxy(ns, {
+        get(target, prop, receiver) {
+          if (prop === "jurisdiction") {
+            return (jurisdiction: DurableObjectJurisdiction) =>
+              wrapWorkflowRuns(target.jurisdiction(jurisdiction));
+          }
+          if (prop === "get") {
+            return (id: DurableObjectId) => {
+              const stub = target.get(id);
+              return new Proxy(stub, {
+                get(stubTarget, stubProp, stubReceiver) {
+                  if (stubProp === "start") {
+                    return async (
+                      command: Parameters<typeof stubTarget.start>[0]
+                    ) => {
+                      captured.runId = command.instanceId;
+                      const result = await stubTarget.start(command);
+                      // Simulate concurrent person erasure completing right as
+                      // `engine.createTeammate` returns!
+                      if (!erasureTriggered) {
+                        erasureTriggered = true;
+                        await db.insert(personErasures).values({
+                          userId: erasedContact.userId,
+                          name: "Erased Contact",
+                          emailHash: contactHash,
+                          emailKeyVersion,
+                          requestedBy: admin.userId,
+                          requestedAt: new Date(),
+                          completedAt: new Date(),
+                        });
+                        await agentOffice(env, tm.id).eraseForPerson(
+                          erasedContact.userId,
+                          contact
+                        );
+                      }
+                      return result;
+                    };
+                  }
+                  const value: unknown = Reflect.get(
+                    stubTarget,
+                    stubProp,
+                    stubReceiver
+                  );
+                  return typeof value === "function"
+                    ? (...args: unknown[]): unknown =>
+                        Reflect.apply(value, stubTarget, args)
+                    : value;
+                },
+              });
+            };
+          }
+          const value: unknown = Reflect.get(target, prop, receiver);
+          return typeof value === "function"
+            ? (...args: unknown[]): unknown =>
+                Reflect.apply(value, target, args)
+            : value;
+        },
+      });
+
+    const raceEnv: Env = {
+      ...env,
+      WORKFLOW_RUNS: wrapWorkflowRuns(env.WORKFLOW_RUNS),
+    };
+    const adminRow = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, admin.userId))
+      .get();
+    const adminIdentity = {
+      userId: admin.userId,
+      email: requireValue(adminRow?.email, "admin email"),
+      name: "Admin",
+      role: "admin" as const,
+      staff: false,
+      teams: [],
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    };
+
+    let caughtCode: string | undefined;
+    try {
+      await startTeammateFollowUp(raceEnv, adminIdentity, {
+        teammateId: tm.id,
+        threadId,
+        contact,
+        subject: "Follow-up race",
+        waitMs: 60_000,
+      });
+    } catch (error) {
+      caughtCode =
+        typeof error === "object" && error !== null && "code" in error
+          ? String(Reflect.get(error, "code"))
+          : undefined;
+    }
+
+    const runId = requireValue(captured.runId, "captured follow-up run id");
+    const runStatus = await runEngine(env).status(runId);
+    const dbRow = await db
+      .select()
+      .from(teammateFollowUpRuns)
+      .where(eq(teammateFollowUpRuns.id, runId))
+      .get();
+
+    expect({
+      erasureTriggered,
+      caughtCode,
+      runStatus,
+      scrubbedRow:
+        dbRow === undefined
+          ? undefined
+          : {
+              contact: dbRow.contact,
+              contactHash: dbRow.contactHash,
+              subject: dbRow.subject,
+              status: dbRow.status,
+              outcome: dbRow.outcome,
+            },
+    }).toStrictEqual({
+      erasureTriggered: true,
+      caughtCode: "teammate.erased",
+      runStatus: undefined,
+      scrubbedRow: {
+        contact: "erased",
+        contactHash: null,
+        subject: "erased",
+        status: "terminated",
+        outcome: "person_erased",
+      },
     });
   });
 });

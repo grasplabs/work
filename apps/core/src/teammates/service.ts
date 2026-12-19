@@ -1505,6 +1505,75 @@ export const rehearseTeammateShadow = async (
   };
 };
 
+const verifyFollowUpNotErasedAfterCreate = async (params: {
+  readonly env: Env;
+  readonly db: ReturnType<typeof drizzle>;
+  readonly engine: ReturnType<typeof runEngine>;
+  readonly office: ReturnType<typeof agentOffice>;
+  readonly principalId: TeammateId;
+  readonly sponsorId: string;
+  readonly contact: string;
+  readonly runId: string;
+}): Promise<FollowUpRunView> => {
+  const { env, db, engine, office, principalId, sponsorId, contact, runId } =
+    params;
+  const row = await db
+    .select()
+    .from(teammateFollowUpRuns)
+    .where(eq(teammateFollowUpRuns.id, runId))
+    .get();
+  const [principalErased, sponsorErased, contactErased, officePersonErased] =
+    await Promise.all([
+      db
+        .select({ principal: teammateErasures.principal })
+        .from(teammateErasures)
+        .where(eq(teammateErasures.principal, principalId))
+        .get()
+        .then((tombstone) => tombstone !== undefined),
+      db
+        .select({ userId: personErasures.userId })
+        .from(personErasures)
+        .where(eq(personErasures.userId, sponsorId))
+        .get()
+        .then((tombstone) => tombstone !== undefined),
+      isErasedEmail(env, contact),
+      office.isPersonErased(contact),
+    ]);
+  const rowErased =
+    row !== undefined &&
+    (row.contact === "erased" ||
+      row.outcome === "erased" ||
+      row.outcome === "person_erased");
+  const erased =
+    rowErased ||
+    principalErased ||
+    sponsorErased ||
+    contactErased ||
+    officePersonErased;
+  if (erased || row === undefined) {
+    await engine.terminate(runId);
+    await engine.remove(runId);
+    if (erased && row !== undefined && row.contact !== "erased") {
+      await db
+        .update(teammateFollowUpRuns)
+        .set({
+          contact: "erased",
+          contactHash: null,
+          subject: "erased",
+          contextNote: null,
+          status: "terminated",
+          outcome: principalErased ? "erased" : "person_erased",
+          updatedAt: new Date(),
+        })
+        .where(eq(teammateFollowUpRuns.id, runId));
+    }
+    throw teammateErrors.create(
+      erased ? "teammate.erased" : "teammate.not_found"
+    );
+  }
+  return toFollowUpView(row);
+};
+
 /** Starts a durable follow-up run on `WORKFLOW_RUNS` (`type: "teammate"`). */
 export const startTeammateFollowUp = async (
   env: Env,
@@ -1670,15 +1739,16 @@ export const startTeammateFollowUp = async (
     },
   });
 
-  const row = await db
-    .select()
-    .from(teammateFollowUpRuns)
-    .where(eq(teammateFollowUpRuns.id, runId))
-    .get();
-  if (row === undefined) {
-    throw teammateErrors.create("teammate.not_found");
-  }
-  return toFollowUpView(row);
+  return await verifyFollowUpNotErasedAfterCreate({
+    env,
+    db,
+    engine,
+    office,
+    principalId: current.id,
+    sponsorId: current.sponsor,
+    contact,
+    runId,
+  });
 };
 
 /** Lists active and recent durable follow-up runs for a Teammate. */
