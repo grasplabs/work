@@ -3274,7 +3274,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
   });
 
   it.each([
-    ["Where is the conference centre?", "And flights for Wednesday?"],
+    ["Find flights to Oslo", "And flights for Wednesday?"],
     ["Zoek het weer in Amsterdam", "En op zaterdag?"],
     ["Suche Flüge nach Berlin", "Und am Donnerstag?"],
     ["Cherche la météo à Lyon", "Et la semaine prochaine ?"],
@@ -3301,6 +3301,9 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     ["What's the weather in Oslo?", "And our flights for Tuesday?"],
     ["What's the weather in Oslo?", "And flights?"],
     ["Where is the flight policy?", "And flights for Tuesday?"],
+    ["Where is Ada?", "And flights for Wednesday?"],
+    ["Where is the offsite?", "And flights for Tuesday?"],
+    ["Waar is de conferentie?", "En vluchten voor vrijdag?"],
     ["Search the web for a conference", "And on Tuesday?"],
   ])(
     "still searches after %s for %s despite a public rewrite",
@@ -3317,13 +3320,19 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     }
   );
 
-  it("does not carry a location across an erased exchange", async () => {
-    const chat = await recallingChat(says("In Oslo."), says("Done."));
-    const readers = owner(chat.personId);
+  it("does not carry a flight search across an erased exchange", async () => {
     const place = word();
+    const chat = await recallingChat(
+      toolStep("searchBrain", { question: `Where is ${place}?` }),
+      says("In Oslo."),
+      says("Done.")
+    );
+    const readers = owner(chat.personId);
     const source = await added(`${place} is in Oslo.`, readers);
-    await chat.ask(`Where is ${place}?`);
-    expect(recallIn(chat.provider.requests[0]?.body)).toContain("Oslo");
+    await chat.ask(`Find flights to ${place}`);
+    expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(
+      "Oslo"
+    );
     await eraseSource(env, { source, readers, reason: "deleted" });
     const answer = word();
     await added(`Flights for Thursday: ${answer}`, readers);
