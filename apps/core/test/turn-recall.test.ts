@@ -654,83 +654,90 @@ describe("the recall before a chat's question", setUpTime, () => {
     }
   );
 
-  it("hands over the literal evidence when embedding the resolved query runs out of time", async () => {
-    const chat = await recallingChat(says("Hello."), says("Seven."));
-    chat.provider.analysisReplies.push(recallDecision("skip"));
-    await chat.ask("Hi!");
-    const topic = word();
-    const fact = `The ${topic} depot opens at seven.`;
-    await added(fact, owner(chat.personId));
-    const literal = `When does ${topic} open?`;
-    chat.provider.analysisReplies.push(
-      analysed(`Opening time for the ${topic} depot`)
-    );
-    const started = Date.now();
-    const warnings = vi.spyOn(console, "warn");
-    let firstRead = false;
-    let expired = false;
-    const delayEmbedding = async () => {
-      // The model file check can run once per file. Advance only once.
-      if (firstRead && !expired) {
-        expired = true;
-        await vi.advanceTimersByTimeAsync(150);
-      }
-    };
-    vi.useFakeTimers({
-      toFake: ["Date", "setTimeout", "clearTimeout"],
-      now: started,
-    });
-    try {
-      await withEnv(
-        chat,
-        {
-          BRAIN_STORE: answering(env.BRAIN_STORE, "find", async (own, req) => {
-            const result = await own(req);
-            if (
-              typeof req === "object" &&
-              req !== null &&
-              "question" in req &&
-              req.question === literal
-            ) {
-              firstRead = true;
-              // Leave 150 ms before the handover reserve.
-              vi.setSystemTime(started + 2350);
-            }
-            return result;
-          }),
-          EMBEDDER: answering(
-            env.EMBEDDER,
-            "embedMany",
-            async (own, ...args) => {
-              await delayEmbedding();
-              return await own(...args);
-            }
-          ),
-          MODEL_FILES: {
-            head: async () => {
-              await delayEmbedding();
-              return null;
-            },
+  it.each([
+    { embeddingMs: 149, inTime: true },
+    { embeddingMs: 150, inTime: false },
+  ])(
+    "keeps literal evidence and includes a resolved match only before the deadline ($embeddingMs ms)",
+    async ({ embeddingMs, inTime }) => {
+      const chat = await recallingChat(says("Hello."), says("Seven."));
+      chat.provider.analysisReplies.push(recallDecision("skip"));
+      await chat.ask("Hi!");
+      const topic = word();
+      const depot = word();
+      const fact = `The ${topic} depot opens at seven.`;
+      const resolvedFact = `${depot} accepts deliveries until noon.`;
+      await added(fact, owner(chat.personId));
+      await added(resolvedFact, owner(chat.personId));
+      const literal = `When does ${topic} open?`;
+      const resolved = `Delivery hours for ${depot}`;
+      chat.provider.analysisReplies.push(analysed(resolved));
+      const started = Date.now();
+      const resolvedRead = Promise.withResolvers<unknown>();
+      vi.useFakeTimers({
+        toFake: ["Date", "setTimeout", "clearTimeout"],
+        now: started,
+      });
+      try {
+        await withEnv(
+          chat,
+          {
+            BRAIN_STORE: answering(
+              env.BRAIN_STORE,
+              "find",
+              async (own, req) => {
+                const result = await own(req);
+                if (
+                  typeof req === "object" &&
+                  req !== null &&
+                  "question" in req &&
+                  "links" in req &&
+                  typeof req.links === "object"
+                ) {
+                  if (req.question === literal) {
+                    // Leave 150 ms for the second search before handover.
+                    vi.setSystemTime(started + 2350);
+                  } else if (req.question === resolved) {
+                    resolvedRead.resolve(result);
+                  }
+                }
+                return result;
+              }
+            ),
+            EMBEDDER: answering(
+              env.EMBEDDER,
+              "embedMany",
+              async (_own, questions) => {
+                if (Array.isArray(questions) && questions[0] === resolved) {
+                  await vi.advanceTimersByTimeAsync(embeddingMs);
+                }
+                // Search both questions by words alone.
+                return [{ kind: "deferred" }];
+              }
+            ),
           },
-        },
-        async () => await chat.ask(literal)
-      );
-      expect(expired).toBeTruthy();
-      expect(
-        warned(warnings.mock.calls, "chat.recall_second_pass_failed")
-      ).toBeTruthy();
-    } finally {
-      warnings.mockRestore();
-      vi.useRealTimers();
+          async () => {
+            await chat.ask(literal);
+            // The deadline stops waiting for evidence. Let the personal
+            // store finish and verify its match before restoring the env.
+            expect(stringsIn(await resolvedRead.promise)).toContain(
+              resolvedFact
+            );
+          }
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+      const body = chat.provider.requests[1]?.body;
+      expect(recallIn(body)).toContain(fact);
+      expect(recallIn(body)?.includes(resolvedFact)).toBe(inTime);
+      const run = recallRunIn(body);
+      const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
+      expect(outcomesOf(events, run)).toStrictEqual([
+        { outcome: "ok", reason: null },
+      ]);
     }
-    const body = chat.provider.requests[1]?.body;
-    expect(recallIn(body)).toContain(fact);
-    const run = recallRunIn(body);
-    const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
-    expect(outcomesOf(events, run)).toStrictEqual([
-      { outcome: "ok", reason: null },
-    ]);
-  });
+  );
 
   it("still records the first search when the second never answers", async () => {
     const chat = await recallingChat(says("Hello."), says("I can't say."));
