@@ -58,8 +58,10 @@ const visibleTo = (audience: Audience): string => {
   const covers = (set: string) =>
     typeof audience === "string"
       ? coversSql(set)
-      : `(${coversSql(set)} OR EXISTS (SELECT 1 FROM reader_set_members company
-       WHERE company.reader_set=${set} AND company.kind='group' AND company.principal=?6))`;
+      : `(${set}=(SELECT id FROM reader_sets WHERE key=?5)
+       OR EXISTS (SELECT 1 FROM reader_set_members company
+       WHERE company.reader_set=${set} AND company.kind='group' AND company.principal=?6)
+       OR ${coversSql(set)})`;
   const readers =
     typeof audience === "string"
       ? "m.readers=?5"
@@ -724,6 +726,44 @@ const hasGroup = (
 ) => `EXISTS(SELECT 1 FROM reader_set_members member
     WHERE member.reader_set=${set} AND member.kind='group')`;
 
+const liveGroupEvidence = `m.retired_at IS NULL AND m.learned_at<=?4
+    AND ${coveredEvidence(hasGroup("(SELECT id FROM reader_sets WHERE key=m.readers)"), hasGroup)}`;
+
+// A new anchor merely repeating a name, an identifier, or the same
+// name and identifier together cannot distinguish the common holders.
+// Check all its live keys and both relation directions. Neither the
+// mention nor its neighbours can contribute to the common mapping.
+const distinguishes = `(
+  EXISTS(SELECT 1 FROM entity_names other CROSS JOIN memories m ON m.row=other.memory
+    WHERE other.entity=n.entity AND (other.type<>'name' OR instr(other.folded,' ')>0)
+      AND (other.type,other.folded)<>(k.value ->> 1,k.value ->> 2)
+      AND (other.type,other.folded) IS NOT (k.value ->> 4,k.value ->> 5)
+      AND ${liveGroupEvidence})
+  OR EXISTS(SELECT 1 FROM memories m CROSS JOIN entities peer ON peer.row=m.object
+    WHERE m.entity=n.entity AND m.object<>n.entity AND peer.kind=k.value ->> 3 AND peer.apart=0 AND ${liveGroupEvidence})
+  OR EXISTS(SELECT 1 FROM memories m CROSS JOIN entities peer ON peer.row=m.entity
+    WHERE m.object=n.entity AND m.entity<>n.entity AND peer.kind=k.value ->> 3 AND peer.apart=0 AND ${liveGroupEvidence})
+)`;
+
+// Record a pair only when it was actually given on one common anchor.
+// Never use one holder's identifier to excuse a namesake on another.
+const pairedKeys = (evidence: Evidence[]) => {
+  const pairs = new Map<string, string[]>();
+  for (const items of Map.groupBy(evidence, (item) => item.row).values()) {
+    const [a, b] = items;
+    if (
+      items.length === 2 &&
+      a &&
+      b &&
+      (a.type === "name") !== (b.type === "name")
+    ) {
+      pairs.set(JSON.stringify([a.type, a.folded, a.kind]), [b.type, b.folded]);
+      pairs.set(JSON.stringify([b.type, b.folded, b.kind]), [a.type, a.folded]);
+    }
+  }
+  return pairs;
+};
+
 // A reader may belong to any combination of teams. Extra keys can
 // introduce namesakes, and an extra relation can distinguish two
 // otherwise identical anchors. A still wider view might hide that
@@ -754,28 +794,35 @@ const uncertainMatches = (
       }
     }
   }
+  const paired = pairedKeys(evidence);
   const boundary = [
-    ...keys.values(),
+    ...[...keys].map(([key, entry]) => [...entry, ...(paired.get(key) ?? [])]),
     ...[...anchors].map((row) => [row]),
     ...pairs.filter(([a, b]) => root(a) === root(b)),
   ];
   // A nonempty group audience on the memory and both versions can
   // be read by some combination of teams. A hidden or owner-only
   // source cannot veto a shared copy. Return only common anchor ids.
-  const extra = `m.retired_at IS NULL AND m.learned_at<=?4 AND (m.source IS NOT NULL OR m.readers<>?5)
-    AND ${coveredEvidence(hasGroup("(SELECT id FROM reader_sets WHERE key=m.readers)"), hasGroup)}
-    AND NOT (${visibleTo(audience)})`;
+  const extra = `(m.source IS NOT NULL OR m.readers<>?5)
+    AND ${liveGroupEvidence} AND NOT (${visibleTo(audience)})`;
+  // Check each extra anchor once, even if a hub repeats the same key
+  // in thousands of reports. Checking every mention would be quadratic.
+  const newKey = `NOT EXISTS(SELECT 1 FROM known WHERE known.anchor=n.entity AND known.type=n.type AND known.folded=n.folded)`;
   const uncertain = new Set<number>();
   for (const { row } of sql.exec<{ row: number }>(
-    `SELECT k.value ->> 0 AS row FROM json_each(?1) k WHERE CASE json_array_length(k.value)
+    `WITH known AS MATERIALIZED(SELECT CAST(value ->> 0 AS INTEGER) AS anchor,value ->> 1 AS type,value ->> 2 AS folded FROM json_each(?7))
+    SELECT k.value ->> 0 AS row FROM json_each(?1) k WHERE CASE json_array_length(k.value)
        WHEN 1 THEN EXISTS(SELECT 1 FROM entity_names n CROSS JOIN memories m ON m.row=n.memory
-         WHERE n.entity=k.value ->> 0 AND (n.type<>'name' OR instr(n.folded,' ')>0) AND ${extra})
+         WHERE n.entity=k.value ->> 0 AND (n.type<>'name' OR instr(n.folded,' ')>0) AND ${extra} AND ${newKey})
        WHEN 2 THEN EXISTS(SELECT 1 FROM memories m WHERE m.entity=k.value ->> 0 AND m.object=k.value ->> 1 AND ${extra})
-       ELSE EXISTS(SELECT 1 FROM entity_names n CROSS JOIN entities e ON e.row=n.entity AND e.apart=0 AND e.kind=k.value ->> 3
+       ELSE EXISTS(SELECT 1 FROM (
+         SELECT DISTINCT n.entity FROM entity_names n CROSS JOIN entities e ON e.row=n.entity AND e.apart=0 AND e.kind=k.value ->> 3
          CROSS JOIN memories m ON m.row=n.memory
-         WHERE n.type=k.value ->> 1 AND n.folded=k.value ->> 2 AND ${extra})
+         WHERE n.type=k.value ->> 1 AND n.folded=k.value ->> 2 AND ${extra} AND ${newKey}
+       ) n WHERE ${distinguishes})
       END`,
-    ...bindings(boundary)
+    ...bindings(boundary),
+    JSON.stringify(evidence.map((item) => [item.row, item.type, item.folded]))
   )) {
     uncertain.add(root(row));
   }
@@ -783,6 +830,7 @@ const uncertainMatches = (
 };
 
 interface WriterProjection {
+  hasPrefix?: boolean;
   // Shortened in place to the prefix whose pairs were checked.
   requested: number[];
   budget: { seeks: number };
@@ -823,7 +871,7 @@ interface RequestedPair {
 const writerPairs = (
   sql: SqlStorage,
   ordered: RequestedPair[],
-  { requested, budget }: WriterProjection
+  { requested, budget, hasPrefix = false }: WriterProjection
 ) => {
   const pairs: (readonly [number, number])[] = [];
   for (const { position, subjects, objects } of ordered) {
@@ -836,7 +884,7 @@ const writerPairs = (
       if (
         !(error instanceof IdentityLimitError) ||
         error.limit !== maxRelationProbes ||
-        (used === 0 && position === 0)
+        (!hasPrefix && used === 0 && position === 0)
       ) {
         throw error;
       }
@@ -1299,6 +1347,9 @@ export const identityMapping = (
   options?: {
     copies?: number[];
     onBatch: (identity: ReturnType<typeof resolveIdentity>) => void;
+    // A writer page can stop between complete walks and resume at the
+    // first report for which it has not checked both endpoints.
+    page?: { accepted: number; canStart: () => boolean };
   }
 ) => {
   const mapping = new Map<number, number>();
@@ -1308,6 +1359,9 @@ export const identityMapping = (
       ? new Set(relations.whole)
       : undefined;
   identityBatches(seeds, (batch) => {
+    if (options?.page && !options.page.canStart()) {
+      return [];
+    }
     const batchSet = batch === seeds ? seeded : new Set(batch);
     const expansion =
       whole === undefined
@@ -1325,6 +1379,9 @@ export const identityMapping = (
       options?.copies
     );
     options?.onBatch(identity);
+    if (options?.page) {
+      options.page.accepted += batch.length;
+    }
     for (const [row, card] of identity.mapping) {
       if (
         batchSet.has(row) ||

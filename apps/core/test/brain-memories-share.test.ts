@@ -803,6 +803,23 @@ describe("sharing a memory of a person's own", () => {
     const newest = await anna.api.brainMemories.publish(
       shareOf(churned.shown, name, "company")
     );
+    // A team outside the writer's audience repeats just that name.
+    // Its members still see a single customer and the newest status.
+    const sales = await teamOf(dora.userId);
+    await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: `team:${sales}` },
+      entities: [{ key: "c", kind: "customer", names: [name] }],
+      memories: [
+        {
+          about: "c",
+          type: "fact",
+          statement: "Sales directory",
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: crypto.randomUUID() },
+        },
+      ],
+    });
     const listed = await anna.api.brainMemories.shared();
     const ids = new Set([first?.memory, twice?.memory, newest?.memory]);
     const taken = await anna.api.brainMemories.unpublish(newest?.memory ?? "");

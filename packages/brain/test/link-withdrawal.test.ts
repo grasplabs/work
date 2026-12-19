@@ -1229,6 +1229,63 @@ describe("a link whose evidence is erased", () => {
     ]);
   });
 
+  it.each(["name", "identifier", "relation"])(
+    "judges a team repeat of the same identifier by the evidence it adds (%s)",
+    async (mode) => {
+      const { jan, email, access, reader } = people();
+      const company = unique("company");
+      const writer = unique("writer");
+      const report = async (value: string) =>
+        await add(
+          audience(company),
+          [person(jan, mode === "relation" ? undefined : email)],
+          [
+            byWriter(value, {
+              attribute: "role",
+              value,
+              basis: { kind: "writer", writer },
+            }),
+          ]
+        );
+      const old = await report("Sales");
+      const latest = await report("VP");
+      await (mode === "relation"
+        ? add(
+            access,
+            [person(jan), { ...person(jan), key: "q" }],
+            [byWriter("Namesakes", { object: "q" })]
+          )
+        : add(
+            access,
+            [person(jan, mode === "name" ? undefined : email)],
+            [byWriter("Directory")]
+          ));
+      const both = readerOf(writer, company, ...reader.groups);
+      const { memories } = await shared().listWritten({
+        writer,
+        reader: both,
+        commonGroup: company,
+      });
+      const kept = mode === "relation" ? old.memories : [];
+      expect(memories.map(({ id }) => id)).toStrictEqual([
+        ...kept,
+        ...latest.memories,
+      ]);
+      await shared().retireWritten({
+        writer,
+        memory: latest.memories[0] ?? "",
+        commonGroup: company,
+        change: unique("withdraw"),
+      });
+      await expect(
+        readableIds(shared(), {
+          reader: both,
+          memories: [...old.memories, ...latest.memories],
+        })
+      ).resolves.toStrictEqual(kept);
+    }
+  );
+
   it.each(["single team", "subset"])(
     "keeps a share current for readers with extra evidence (%s)",
     async (mode) => {
