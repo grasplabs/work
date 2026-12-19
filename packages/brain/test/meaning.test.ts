@@ -188,6 +188,9 @@ describe("recall by meaning", () => {
       // oxlint-disable-next-line no-await-in-loop -- put each file's codes with its own readers
       await addFile(index, 20, { kind: "audience", group });
     }
+    // Finish the first bucket sweep before scheduling the read. No active
+    // model yet, so all reader groups still wait for the measured tick.
+    await tick(null);
     const initial = await vectorLayout();
     const before = await search(groups);
     const single = await search(groups.slice(0, 1));

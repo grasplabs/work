@@ -63,18 +63,20 @@ const hostOf = (
 /** The queue's clock across a test: only forward, as core's clock goes. */
 const clock = { at: Date.now() };
 
-const tickRequest = (host: HandOvers) => ({
-  ask: quietAsk,
-  at: new Date(clock.at),
-  embedders: noEmbedders,
-  handOvers: host,
-  contextTokens: null,
-});
+const tickRequest = (host: HandOvers, aheadMs = 0) => {
+  clock.at = Math.max(clock.at, Date.now()) + aheadMs;
+  return {
+    ask: quietAsk,
+    at: new Date(clock.at),
+    embedders: noEmbedders,
+    handOvers: host,
+    contextTokens: null,
+  };
+};
 
 /** One tick with `host`, `aheadMs` past the last. */
 const tick = async (host: HandOvers, aheadMs = 0): Promise<void> => {
-  clock.at = Math.max(clock.at, Date.now()) + aheadMs;
-  await store().work(tickRequest(host));
+  await store().work(tickRequest(host, aheadMs));
 };
 
 /** The hand-overs parked before this test: the store is the file's. */
@@ -126,6 +128,8 @@ describe("handing a source over through the queue", () => {
       access: { kind: "audience", group: "team" },
       text: "A source due to be handed over.",
     });
+    // Finish the first bucket sweep before the read can race its I/O.
+    await tick(host);
     const sources = Array.from(
       { length: handOversMax },
       (_, at) => `upload:local-${at}`
