@@ -244,7 +244,7 @@ const anaphora = new Set(
 );
 
 const followUpOpening =
-  /^(?:what about|how about|hoe zit het met|wat dacht je van|was ist mit|quid de|et pour|que tal|next|tomorrow|volgende|morgen|nachste[nrs]?|demain|la semaine prochaine|manana)\b/u;
+  /^(?:what about|how about|hoe zit het met|wat dacht je van|was ist mit|quid de?|et pour|que tal|next|tomorrow|volgende|morgen|nachste[nrs]?|demain|la semaine prochaine|manana)\b/u;
 
 const deictic = (words: string[]): boolean =>
   words.length <= 8 &&
@@ -264,7 +264,7 @@ const rewriteStrategy = (accepted: boolean, words: string[]) => {
 // Skip only explicit external searches. A noun beside an action can
 // just as easily name company evidence ("check the flight policy").
 const webSearch =
-  /^(?:search (?:on )?the (?:web|internet)(?: for |$)|google |zoek op (?:het )?internet\b|such(?:e)? im internet\b|(?:re)?cherche sur (?:le web|internet)\b|busca en internet\b)/u;
+  /^(?:search (?:on )?the (?:web|internet)(?: for |$)|zoek op (?:het )?internet\b|such(?:e)? im internet\b|(?:re)?cherche sur (?:le web|internet)\b|busca en internet\b)/u;
 
 const weatherSearch = [
   /^(?:what (?:s|is)|look up|check|find|show me) (?:the )?weather(?:$| (?:in|for|at|there|tomorrow|next|today)\b)/u,
@@ -284,16 +284,17 @@ const flightSearch = [
 
 const companyContext = new Set(
   sequenceOf(`our we my ons onze mijn wij unser unsere unseren meinem notre nos nuestro nuestra
-    policy plan protocol guidelines contract confirmation orders expenses team roadmap rules`)
+    policy plan protocol guidelines contract confirmation order orders expense expenses
+    booking trip budget team roadmap rules beleid richtlinie política pedido données`)
 );
 
 const externalLookup = (words: string[]): boolean => {
   const text = words.join(" ").replace(/^(?:please|can you|could you) /u, "");
   return (
-    webSearch.test(text) ||
-    (!words.some((word) => companyContext.has(word)) &&
-      (weatherSearch.some((pattern) => pattern.test(text)) ||
-        flightSearch.some((pattern) => pattern.test(text))))
+    !words.some((word) => companyContext.has(word)) &&
+    (webSearch.test(text) ||
+      weatherSearch.some((pattern) => pattern.test(text)) ||
+      flightSearch.some((pattern) => pattern.test(text)))
   );
 };
 

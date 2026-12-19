@@ -3107,6 +3107,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     "Hoe zit het met Amersfoort?",
     "Wat dacht je van Amersfoort?",
     "Quid de Amersfoort ?",
+    "Quid d'Amersfoort ?",
     "Et pour Amersfoort ?",
     "¿Qué tal Amersfoort?",
     "Nächsten Freitag?",
@@ -3181,6 +3182,14 @@ describe("the recall before a question hands over memories", setUpTime, () => {
   );
 
   it.each([
+    "Google Drive access policy",
+    "Google Workspace setup",
+    "Google Calendar sync error",
+    "Google Cloud contract",
+    "Zoek op internet-contract",
+    "vols de données",
+    "Cherche des vols de données",
+    "Search the web for an expense report",
     "Find the flight confirmation for Ada's trip",
     "Check the flight policy",
     "Find the weather contingency plan",
