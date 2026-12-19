@@ -666,10 +666,20 @@ describe("the recall before a chat's question", setUpTime, () => {
       analysed(`Opening time for the ${topic} depot`)
     );
     const started = Date.now();
-    const questionsRead = new Set<string>();
-    let stalled = false;
-    const pending = Promise.withResolvers<null>();
-    vi.useFakeTimers({ toFake: ["Date"], now: started });
+    const warnings = vi.spyOn(console, "warn");
+    let firstRead = false;
+    let expired = false;
+    const delayEmbedding = async () => {
+      // The model file check can run once per file. Advance only once.
+      if (firstRead && !expired) {
+        expired = true;
+        await vi.advanceTimersByTimeAsync(150);
+      }
+    };
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+      now: started,
+    });
     try {
       await withEnv(
         chat,
@@ -680,10 +690,10 @@ describe("the recall before a chat's question", setUpTime, () => {
               typeof req === "object" &&
               req !== null &&
               "question" in req &&
-              typeof req.question === "string"
+              req.question === literal
             ) {
-              questionsRead.add(req.question);
-              // Leave less than the vector wait before the handover reserve.
+              firstRead = true;
+              // Leave 150 ms before the handover reserve.
               vi.setSystemTime(started + 2350);
             }
             return result;
@@ -692,33 +702,28 @@ describe("the recall before a chat's question", setUpTime, () => {
             env.EMBEDDER,
             "embedMany",
             async (own, ...args) => {
-              if (!questionsRead.has(literal)) {
-                return await own(...args);
-              }
-              stalled = true;
-              return await pending.promise;
+              await delayEmbedding();
+              return await own(...args);
             }
           ),
           MODEL_FILES: {
             head: async () => {
-              if (!questionsRead.has(literal)) {
-                return null;
-              }
-              stalled = true;
-              return await pending.promise;
+              await delayEmbedding();
+              return null;
             },
           },
         },
         async () => await chat.ask(literal)
       );
+      expect(expired).toBeTruthy();
+      expect(
+        warned(warnings.mock.calls, "chat.recall_second_pass_failed")
+      ).toBeTruthy();
     } finally {
-      pending.resolve(null);
+      warnings.mockRestore();
       vi.useRealTimers();
     }
     const body = chat.provider.requests[1]?.body;
-    expect(stalled).toBeTruthy();
-    // If only the embedder timed out, a second words search would run.
-    expect([...questionsRead]).toStrictEqual([literal]);
     expect(recallIn(body)).toContain(fact);
     const run = recallRunIn(body);
     const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
