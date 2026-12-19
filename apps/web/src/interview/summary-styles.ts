@@ -14,6 +14,7 @@ import * as stylex from "@stylexjs/stylex";
 import { lineRow } from "./transcript-looks.stylex.ts";
 
 const wide = "@media (width >= 62rem)";
+const desktop = "@media (width >= 75rem)";
 const medium = "@media (40rem <= width < 62rem)";
 const touch = "@media not ((hover: hover) and (pointer: fine))";
 const arrive = stylex.keyframes({
@@ -90,48 +91,55 @@ const copy = {
   whiteSpace: "pre-wrap",
 } as const;
 const orbSide = { default: "68px", [media.sm]: "88px" };
-const gap = space["5"];
+const gap = space["4"];
+const afterHeading = `calc(${duration.open} + ${duration.mark})`;
+const deal = `calc(${afterHeading} + ${duration.stagger})`;
+const fade = stylex.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
 export const styles = stylex.create({
+  canvas: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+  },
   book: {
     overflowY: "auto",
     overflowX: "hidden",
     minHeight: 0,
     flexGrow: 1,
     overflowWrap: "anywhere",
-    scrollPaddingBlockStart: "9rem",
+    scrollPaddingBlockStart: "6rem",
     scrollPaddingBlockEnd: space["5"],
   },
   page: {
     maxWidth: "66rem",
     marginInline: "auto",
     paddingInline: { default: space["4"], [media.sm]: space["6"] },
-    paddingBlockEnd: `max(${space["8"]}, env(safe-area-inset-bottom))`,
+    paddingBlockEnd: space["5"],
   },
+  wide: { maxWidth: "78rem" },
   intro: {
-    position: "sticky",
+    position: {
+      default: "sticky",
+      "@container interview (height < 30rem)": "static",
+    },
     insetBlockStart: 0,
     zIndex: 2,
     backgroundColor: colors.background,
     marginInline: "-1rem",
     paddingInline: "1rem",
     display: "flex",
-    alignItems: { default: "stretch", [media.sm]: "center" },
-    justifyContent: "space-between",
-    flexDirection: { default: "column", [media.sm]: "row" },
-    gap: space["3"],
-    paddingBlock: {
-      default: space["3"],
-      [media.sm]: "clamp(0.5rem, 1vh, 1.5rem)",
-    },
-  },
-  heading: {
-    display: "flex",
-    flexDirection: { default: "row-reverse", [media.sm]: "column" },
-    justifyContent: "space-between",
-    alignItems: { default: "center", [media.sm]: "flex-start" },
+    alignItems: "center",
+    flexDirection: "column",
     gap: space["2"],
+    paddingBlock: { default: space["3"], [media.sm]: space["5"] },
   },
   title: {
+    ...entrance,
+    animationName: { default: fade, [media.reducedMotion]: "none" },
+    animationDelay: duration.open,
+    animationFillMode: "backwards",
+    textAlign: "center",
     margin: 0,
     fontFamily: font.serif,
     fontWeight: font.weightNormal,
@@ -141,24 +149,21 @@ export const styles = stylex.create({
     color: colors.foreground,
     textWrap: "balance",
   },
-  count: {
-    fontSize: font.textSm,
-    fontWeight: font.weightMedium,
-    color: colors.foreground,
-    flexShrink: 0,
-    fontVariantNumeric: "tabular-nums",
-  },
+  // Only the book scrolls. Reserve the actual height of the cloud, including
+  // wrapped translations, above the safe area and below every action.
   speaker: {
-    ...row,
-    gap: space["5"],
     display: "grid",
+    alignItems: "center",
     gridTemplateColumns: {
-      default: "minmax(0,auto) 68px",
-      [media.sm]: "minmax(0,auto) 88px",
+      default: "minmax(0, auto) 68px",
+      [media.sm]: "minmax(0, auto) 88px",
     },
-    justifyContent: "flex-end",
+    gap: space["5"],
     flexShrink: 0,
-    maxWidth: { default: "100%", [media.sm]: "50%" },
+    justifyContent: "flex-end",
+    paddingInline: { default: space["3"], [media.sm]: space["6"] },
+    paddingBlockStart: space["2"],
+    paddingBlockEnd: `max(${space["4"]}, env(safe-area-inset-bottom))`,
   },
   stephen: {
     width: orbSide,
@@ -168,14 +173,16 @@ export const styles = stylex.create({
   cloud: {
     ...entrance,
     animationName: { default: pop, [media.reducedMotion]: "none" },
+    animationDelay: afterHeading,
+    animationFillMode: "backwards",
     transformOrigin: "right center",
     position: "relative",
-    maxWidth: "19rem",
+    maxWidth: "22rem",
     paddingBlock: space["3"],
     paddingInline: space["4"],
     color: colors.foreground,
     fontSize: font.textSm,
-    lineHeight: font.textBaseLine,
+    lineHeight: font.textSmLine,
     textWrap: "pretty",
   },
   outline: {
@@ -195,6 +202,13 @@ export const styles = stylex.create({
     maxHeight: "25vh",
     overflowY: "auto",
   },
+  reply: {
+    ...entrance,
+    display: "block",
+    animationName: { default: fade, [media.reducedMotion]: "none" },
+    animationDuration: duration.mark,
+  },
+  skip: { position: "relative", marginBlockStart: space["1"] },
   points: {
     display: "flex",
     flexWrap: "wrap",
@@ -203,6 +217,12 @@ export const styles = stylex.create({
     margin: 0,
     padding: 0,
     listStyleType: "none",
+  },
+  single: { maxWidth: "24rem", marginInline: "auto", "--columns": "1" },
+  quads: {
+    "--columns": { default: "3", [desktop]: "4" },
+    "--banner": "clamp(5rem, 11vh, 7rem)",
+    "--art": "66px",
   },
   pairs: { maxWidth: "48rem", marginInline: "auto", "--columns": "2" },
   overview: {
@@ -225,7 +245,7 @@ export const styles = stylex.create({
     minWidth: 0,
     width: {
       default: "100%",
-      [medium]: `calc((100% - ${gap}) / 2)`,
+      [medium]: `calc((100% + ${gap}) / min(2, var(--columns, 2)) - ${gap})`,
       [wide]: `calc((100% + ${gap}) / var(--columns, 3) - ${gap})`,
     },
     backgroundColor: colors.card,
@@ -235,7 +255,7 @@ export const styles = stylex.create({
   band: {
     ...row,
     position: "relative",
-    height: "8.5rem",
+    height: "var(--banner, clamp(6rem, 13vh, 8.5rem))",
     flexShrink: 0,
     borderStartStartRadius: "24px",
     borderStartEndRadius: "24px",
@@ -247,8 +267,8 @@ export const styles = stylex.create({
       linear-gradient(135deg,transparent 25%,oklch(35% .08 var(--hue) / .23) 72%,transparent)`,
   },
   emblem: {
-    width: "86px",
-    height: "86px",
+    width: "var(--art, 80px)",
+    height: "var(--art, 80px)",
     objectFit: "contain",
     filter: "drop-shadow(0 9px 9px oklch(22% .06 var(--hue) / .25))",
   },
@@ -268,14 +288,14 @@ export const styles = stylex.create({
     flexGrow: 1,
     paddingInline: space["5"],
     paddingBlockStart: space["2"],
-    paddingBlockEnd: space["2"],
+    paddingBlockEnd: space["4"],
     gap: space["2"],
   },
   copy: {
     ...copy,
     margin: 0,
     flexGrow: 1,
-    minHeight: `calc(3 * ${font.textBaseLine})`,
+    minHeight: `calc(2 * ${font.textBaseLine})`,
   },
   field: {
     ...copy,
@@ -302,6 +322,28 @@ export const styles = stylex.create({
     outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
     outlineOffset: "3px",
   },
+  clickable: { cursor: "pointer" },
+  invite: {
+    transitionProperty: {
+      default: "transform, outline-color",
+      [media.reducedMotion]: "none",
+    },
+    transitionDuration: duration.hover,
+    transitionTimingFunction: duration.ease,
+    transform: {
+      default: "none",
+      "@media (hover: hover) and (prefers-reduced-motion: no-preference)": {
+        ":hover": "translateY(-3px)",
+      },
+    },
+    outlineStyle: "solid",
+    outlineWidth: "2px",
+    outlineOffset: "2px",
+    outlineColor: {
+      default: "transparent",
+      ":hover": `color-mix(in oklab, ${colors.ring} 55%, transparent)`,
+    },
+  },
   tools: {
     ...row,
     marginBlockStart: "auto",
@@ -323,14 +365,16 @@ export const styles = stylex.create({
     transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
     transitionDuration: duration.hover,
   },
-  bin: {
+  corner: {
     position: "absolute",
-    insetBlockStart: "8.75rem",
-    insetInlineEnd: space["3"],
+    insetBlockStart: space["2"],
+    display: "flex",
     borderRadius: radius.full,
     backgroundColor: colors.card,
-    display: "flex",
+    color: colors.mutedForeground,
   },
+  pencil: { insetInlineStart: space["2"] },
+  bin: { insetInlineEnd: space["2"] },
   deck: {
     position: "relative",
     width: "100%",
@@ -340,6 +384,8 @@ export const styles = stylex.create({
   },
   behind: {
     ...edge,
+    animationDelay: "var(--deal, 0s)",
+    animationFillMode: "backwards",
     ...entrance,
     animationName: { default: fan, [media.reducedMotion]: "none" },
     position: "absolute",
@@ -369,6 +415,8 @@ export const styles = stylex.create({
   },
   hero: {
     ...entrance,
+    animationDelay: "var(--deal, 0s)",
+    animationFillMode: "backwards",
     zIndex: 1,
     animationName: { default: present, [media.reducedMotion]: "none" },
     width: "100%",
@@ -382,14 +430,14 @@ export const styles = stylex.create({
     ...entrance,
     animationName: { default: lift, [media.reducedMotion]: "none" },
     animationDuration: duration.ui,
-    animationDelay: `calc(${duration.stagger} / 2)`,
+    animationDelay: `calc(var(--deal, 0s) + ${duration.stagger} / 2)`,
     animationFillMode: "backwards",
   },
   heroBody: {
     ...entrance,
     animationName: { default: read, [media.reducedMotion]: "none" },
     animationDuration: duration.mark,
-    animationDelay: duration.stagger,
+    animationDelay: `calc(var(--deal, 0s) + ${duration.stagger})`,
     animationFillMode: "backwards",
     display: "flex",
     flexDirection: "column",
@@ -408,7 +456,12 @@ export const styles = stylex.create({
     textWrap: "balance",
     margin: 0,
   },
+  firstCard: { "--deal": deal },
   showcase: {
+    ...entrance,
+    animationName: { default: fade, [media.reducedMotion]: "none" },
+    animationDelay: deal,
+    animationFillMode: "backwards",
     paddingBlockStart: {
       default: 0,
       [media.sm]: "clamp(0.5rem, 6vh - 2rem, 3rem)",
@@ -437,6 +490,13 @@ export const styles = stylex.create({
   },
   active: { backgroundColor: colors.foreground, width: "16px" },
   fraction: { marginInlineStart: space["2"] },
+  pagination: {
+    ...row,
+    marginBlockStart: space["3"],
+    fontSize: font.textSm,
+    fontVariantNumeric: "tabular-nums",
+    color: colors.mutedForeground,
+  },
   actions: {
     ...row,
     flexDirection: { default: "column", [media.sm]: "row-reverse" },
@@ -452,11 +512,9 @@ export const styles = stylex.create({
   undo: {
     ...row,
     ...edge,
-    position: "sticky",
-    insetBlockEnd: space["3"],
+
     width: "fit-content",
     marginInline: "auto",
-    marginBlockStart: space["3"],
     paddingInline: space["3"],
     paddingBlock: space["1"],
     borderRadius: radius.full,
@@ -476,7 +534,11 @@ export const washes = stylex.create({
 });
 
 export const choiceStyles = stylex.create({
-  option: {
+  badge: {
+    ...entrance,
+    animationName: { default: pop, [media.reducedMotion]: "none" },
+    animationDuration: duration.mark,
+    alignSelf: "center",
     ...row,
     position: "relative",
     gap: space["1"],
@@ -486,37 +548,14 @@ export const choiceStyles = stylex.create({
     fontFamily: font.sans,
     paddingInline: space["3"],
     paddingBlock: space["1"],
-    minHeight: "36px",
+    minHeight: "28px",
     borderRadius: radius.full,
     cursor: "pointer",
-    color: colors.foreground,
-    backgroundColor: { default: "transparent", ":hover": colors.muted },
+    color: colors.background,
+    backgroundColor: colors.foreground,
     borderWidth: 0,
     outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
     outlineOffset: "1px",
     [iconVars.size]: "15px",
-    transitionProperty: {
-      default: "background-color",
-      [media.reducedMotion]: "none",
-    },
-    transitionDuration: duration.hover,
-  },
-  selected: {
-    backgroundColor: colors.foreground,
-    color: colors.background,
-  },
-  disabled: {
-    opacity: 0.5,
-    cursor: "not-allowed",
-    backgroundColor: "transparent",
-  },
-  edit: {
-    position: "absolute",
-    insetInlineStart: space["5"],
-    insetBlockStart: "9.25rem",
-    color: colors.mutedForeground,
-    display: "flex",
-    pointerEvents: "none",
-    [iconVars.size]: "16px",
   },
 });

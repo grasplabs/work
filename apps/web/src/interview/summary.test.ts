@@ -4,7 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { freshProgress, withPointChange } from "./progress.ts";
 import { summaryArt } from "./summary-art.ts";
-import { pointChange, summaryIn, summaryPoints } from "./summary-points.ts";
+import { nextChoice } from "./summary-picks.ts";
+import {
+  pointsOf,
+  pointChange,
+  summaryIn,
+  summaryPoints,
+} from "./summary-points.ts";
 
 describe(summaryIn, () => {
   it("leaves out the short lead-in and the question he ends on", () => {
@@ -205,5 +211,32 @@ describe(summaryArt, () => {
       "link",
     ]);
     expect(icons[8]?.art.icon).not.toBe(icons[9]?.art.icon);
+  });
+});
+
+describe(nextChoice, () => {
+  it("checks capacity for the other card and asks again for a cleared first choice", () => {
+    const points = pointsOf(
+      "Every morning you review every new invoice against its order in Exact. You send it to Sam for approval. Is that correct?",
+      1
+    );
+    const [first, second] = points;
+    if (!first || !second) {
+      throw new Error("Missing points");
+    }
+    expect(
+      nextChoice(
+        points,
+        [{ id: first.id, choice: "drop" }],
+        (id) => id === first.id
+      )
+    ).toBe("full");
+    expect(
+      nextChoice(
+        points,
+        [{ id: second.id, choice: "keep" }],
+        (id, choice) => id === first.id && choice === "drop"
+      )
+    ).toBe("drop");
   });
 });

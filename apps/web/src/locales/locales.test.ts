@@ -151,6 +151,20 @@ describe("translations", () => {
     }
   );
 
+  it.each(["en", ...translated])(
+    "%s distinguishes the two interview preferences",
+    (locale) => {
+      const words = new Map(
+        catalog(locale).map(({ key, str }) => [key, str.trim()])
+      );
+      const most = words.get("Most frustrating");
+      const least = words.get("Least relevant");
+      expect(most).toBeTruthy();
+      expect(least).toBeTruthy();
+      expect(most).not.toBe(least);
+    }
+  );
+
   // The rating's five (interview/rating.tsx) are told apart by their words alone.
   it.each(translated)("%s names each of the five ratings its own", (locale) => {
     const words = new Map(catalog(locale).map(({ key, str }) => [key, str]));

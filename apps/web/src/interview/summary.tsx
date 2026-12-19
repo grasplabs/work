@@ -1,19 +1,15 @@
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import { Button } from "@grasp-os/ui/components/button";
-import { ControlTooltip } from "@grasp-os/ui/components/tooltip";
 import {
   Icon,
   PencilIcon,
   TrashIcon,
   ArrowRightIcon,
-  ThumbsDownIcon,
-  ThumbsUpIcon,
   CheckIcon,
   PauseIcon,
   PlayIcon,
 } from "@grasp-os/ui/lib/icons";
 import { announce, nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -47,7 +43,7 @@ import { outline } from "./speech-cloud.ts";
 import { StephenSpot } from "./stephen-spot.tsx";
 import type { SummaryArt } from "./summary-art.ts";
 import type { CanPick, Choice } from "./summary-picks.ts";
-import { availableChoices } from "./summary-picks.ts";
+import { availableChoices, nextChoice } from "./summary-picks.ts";
 import { pointsOf, summaryIn, summaryPoints } from "./summary-points.ts";
 import type { SummaryPoint } from "./summary-points.ts";
 import { styles, washes, choiceStyles } from "./summary-styles.ts";
@@ -157,61 +153,6 @@ const PointEditor = ({
   );
 };
 
-const Choices = ({
-  id,
-  chosen,
-  available,
-}: {
-  id: string;
-  chosen: Choice | undefined;
-  available: CanPick;
-}) => {
-  const labels = useChoiceLabels();
-  const { t } = useLingui();
-  return (
-    <div {...stylex.props(styles.tools)}>
-      {(["drop", "keep"] as const).map((choice) => {
-        const selected = choice === chosen;
-        const icon = choice === "drop" ? ThumbsDownIcon : ThumbsUpIcon;
-        const full = !selected && !available(id, choice);
-        return (
-          <ControlTooltip
-            key={choice}
-            iconOnly={false}
-            tooltip={
-              full
-                ? t`Your interview is full. You can’t add another preference.`
-                : undefined
-            }
-          >
-            <button
-              id={`${choice}-${id}`}
-              aria-labelledby={`${choice}-${id} statement-${id}`}
-              type="button"
-              aria-pressed={selected}
-              aria-disabled={full}
-              onClick={(event) => {
-                event.stopPropagation();
-                if (!full) {
-                  pickSummaryPoint({ id, choice });
-                }
-              }}
-              {...stylex.props(
-                choiceStyles.option,
-                selected && choiceStyles.selected,
-                full && choiceStyles.disabled
-              )}
-            >
-              <Icon icon={selected ? CheckIcon : icon} />
-              {labels[choice]}
-            </button>
-          </ControlTooltip>
-        );
-      })}
-    </div>
-  );
-};
-
 const Art = ({ art, hero = false }: { art: SummaryArt; hero?: boolean }) => (
   <div {...stylex.props(styles.band, washes[art.hue], hero && styles.heroBand)}>
     <img
@@ -236,16 +177,16 @@ const NoteCard = ({
   summary,
   restored,
   onRemoved,
-  onWriting,
-  available,
+  choice,
+  onPick,
 }: {
   point: SummaryPoint;
   number: number;
   summary: SummaryState;
   restored: boolean;
   onRemoved: (how: Closed) => void;
-  onWriting: (id: string | null) => void;
-  available: CanPick;
+  choice: Choice | undefined;
+  onPick: (id: string, choice: Choice) => void;
 }) => {
   const { t } = useLingui();
   const [state, setState] = useState<"resting" | "writing" | "back">(
@@ -254,15 +195,23 @@ const NoteCard = ({
   const research = useResearch();
   const own = summary.points !== null && !summary.agreed;
   const only = summary.points?.length === 1;
-  const picks = summary.picks ?? [];
-  const chosen = picks.find((pick) => pick.id === id)?.choice;
+  const labels = useChoiceLabels();
+  const chosen =
+    research === null
+      ? summary.picks?.find((pick) => pick.id === id)?.choice
+      : undefined;
   const writing = own && state === "writing";
+  const edit = () => {
+    setState("writing");
+  };
+  const pick = choice && (chosen ?? choice);
   return (
     <li
       {...stylex.props(
         styles.point,
         styles.overview,
         lineRow,
+        pick && styles.invite,
         writing && styles.writing
       )}
     >
@@ -275,7 +224,6 @@ const NoteCard = ({
           text={text}
           onClose={(how) => {
             setState(how === "keyboard" ? "back" : "resting");
-            onWriting(null);
           }}
         />
       ) : (
@@ -286,20 +234,32 @@ const NoteCard = ({
           {own ? (
             <>
               <button
-                aria-label={t`Edit point ${number}`}
-                autoFocus={state === "back"}
-                onClick={() => {
-                  setState("writing");
-                  onWriting(id);
-                }}
+                aria-label={pick ? labels[pick] : t`Edit`}
+                aria-describedby={`statement-${id}`}
+                onClick={
+                  pick
+                    ? () => {
+                        onPick(id, pick);
+                      }
+                    : edit
+                }
                 type="button"
-                {...stylex.props(styles.open)}
+                {...stylex.props(styles.open, pick && styles.clickable)}
+              />
+              <span
+                {...stylex.props(styles.corner, styles.pencil, styles.quiet)}
               >
-                <span {...stylex.props(choiceStyles.edit, styles.quiet)}>
+                <Button
+                  aria-label={t`Edit point ${number}`}
+                  autoFocus={state === "back"}
+                  onClick={edit}
+                  size="icon-sm"
+                  variant="ghost"
+                >
                   <Icon icon={PencilIcon} />
-                </span>
-              </button>
-              <span {...stylex.props(styles.bin, styles.quiet)}>
+                </Button>
+              </span>
+              <span {...stylex.props(styles.corner, styles.bin, styles.quiet)}>
                 <Button
                   aria-label={t`Remove point ${number}`}
                   disabled={only}
@@ -318,8 +278,19 @@ const NoteCard = ({
                   <Icon icon={TrashIcon} />
                 </Button>
               </span>
-              {research === null ? (
-                <Choices id={id} chosen={chosen} available={available} />
+              {chosen ? (
+                <button
+                  type="button"
+                  aria-pressed="true"
+                  aria-describedby={`statement-${id}`}
+                  onClick={() => {
+                    onPick(id, chosen);
+                  }}
+                  {...stylex.props(choiceStyles.badge)}
+                >
+                  <Icon icon={CheckIcon} />
+                  {labels[chosen]}
+                </button>
               ) : null}
             </>
           ) : null}
@@ -335,8 +306,14 @@ interface WhileChanging {
   children?: ReactNode;
 }
 
-const SpeechCloud = ({ message }: { message: string }) => {
-  const cloud = useRef<HTMLOutputElement>(null);
+const SpeechCloud = ({
+  message,
+  action,
+}: {
+  message: string;
+  action: ReactNode;
+}) => {
+  const cloud = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const card = cloud.current;
     const path = card?.querySelector("path");
@@ -357,66 +334,35 @@ const SpeechCloud = ({ message }: { message: string }) => {
     };
   }, []);
   return (
-    <output ref={cloud} {...stylex.props(styles.cloud)}>
+    <div ref={cloud} {...stylex.props(styles.cloud)}>
       <svg aria-hidden="true" {...stylex.props(styles.outline)}>
         <path />
       </svg>
-      <span {...stylex.props(styles.message)}>{message}</span>
-    </output>
+      <output {...stylex.props(styles.message)}>
+        <span key={message} {...stylex.props(styles.reply)}>
+          {message}
+        </span>
+      </output>
+      {action}
+    </div>
   );
 };
 
-const Introduction = ({
-  count,
-  summary,
-  writing,
-  speaking,
-  clock,
-  onPause,
-}: {
-  count: number;
-  summary: SummaryState;
-  writing: boolean;
-  speaking: boolean;
-} & WhileChanging) => {
+type Step = "present" | "review" | "full" | Choice;
+
+const usePrompt = (summary: SummaryState, step: Step) => {
   const { t } = useLingui();
   const research = useResearch();
-  const latest =
-    research || summary.changing || writing ? undefined : summary.reaction;
-  let message =
-    summary.update ??
-    (research === null
-      ? t`Nothing is shared until you’ve reviewed and approved it.`
-      : t`Does this look right to you?`);
-  if (latest === "drop") {
-    message = t`Got it. We’ll look at taking that one off your plate first.`;
-  } else if (latest === "keep") {
-    message = t`Noted. We’ll leave that one to you.`;
+  if (research !== null || summary.agreed || summary.changing) {
+    return summary.update ?? t`Does this look right to you?`;
   }
-  return (
-    <div {...stylex.props(styles.intro)}>
-      <div {...stylex.props(styles.heading)}>
-        <div {...stylex.props(styles.count)}>
-          {clock ?? t`${plural(count, { one: "# point", other: "# points" })}`}
-        </div>
-        <h1
-          id="interview-summary"
-          {...stylex.props(styles.title)}
-        >{t`Here’s what I wrote down`}</h1>
-      </div>
-      <div {...stylex.props(styles.speaker)}>
-        <SpeechCloud message={message} />
-        <OrbPress label={t`Pause`} onPress={onPause}>
-          <StephenSpot
-            id="summary"
-            state={speaking ? "speaking" : "idle"}
-            step="talk"
-            style={styles.stephen}
-          />
-        </OrbPress>
-      </div>
-    </div>
-  );
+  return {
+    present: t`Here’s what I wrote down. Nothing is shared until you approve it.`,
+    drop: t`Click the card that frustrates you most — we’ll tackle that first.`,
+    keep: t`Got it. Now click the card that’s least relevant — or skip straight to approve.`,
+    full: t`Your interview is full. You can still edit the cards or approve the summary.`,
+    review: t`All set. Click any card to tweak the wording, or approve when it looks right.`,
+  }[step];
 };
 
 // Follow his voice while he reads. A manual step takes over the pace. For
@@ -470,7 +416,7 @@ const Spotlight = ({
     return null;
   }
   return (
-    <div {...stylex.props(styles.showcase)}>
+    <div {...stylex.props(styles.showcase, current === 0 && styles.firstCard)}>
       <div {...stylex.props(styles.progress)}>
         {count <= 6
           ? points.map(({ id }, index) => (
@@ -567,6 +513,96 @@ const Spotlight = ({
   );
 };
 
+const pageSize = 8;
+
+const useRanking = (
+  summary: SummaryState,
+  overview: boolean,
+  available: CanPick
+) => {
+  const { t } = useLingui();
+  const research = useResearch();
+  const [skipped, setSkipped] = useState(false);
+  const points = summary.points ?? [];
+  const ranking =
+    research === null &&
+    !summary.agreed &&
+    !summary.changing &&
+    points.length > 1;
+  const next =
+    ranking && !skipped
+      ? nextChoice(points, summary.picks ?? [], available)
+      : "review";
+  const step = !overview || !summary.points ? "present" : next;
+  const choice = step === "drop" || step === "keep" ? step : undefined;
+  const message = usePrompt(summary, step);
+  const action =
+    choice || (ranking && skipped && step === "review") ? (
+      <Button
+        style={styles.skip}
+        size="xs"
+        variant="ghost"
+        onClick={() => {
+          setSkipped(!skipped);
+        }}
+      >
+        {skipped ? t`Change picks` : t`Skip`}
+      </Button>
+    ) : null;
+  const onPick = (id: string, value: Choice) => {
+    setSkipped(false);
+    pickSummaryPoint({ id, choice: value });
+  };
+  return { choice, message, action, onPick };
+};
+
+const useSummaryPage = (summary: SummaryState) => {
+  const [page, setPage] = useState(0);
+  const points = summary.points ?? pointsOf(summary.line, summary.round);
+  const book = useRef<HTMLDivElement>(null);
+  const goTo = (index: number) => {
+    if (book.current?.contains(document.activeElement) === true) {
+      book.current.focus();
+    }
+    if (book.current) {
+      book.current.scrollTop = 0;
+    }
+    setPage(index);
+  };
+  const { line } = summary;
+  const [previous, setPrevious] = useState(line);
+  const pages = Math.ceil(points.length / pageSize);
+  if (previous !== line) {
+    setPrevious(line);
+    setPage(0);
+  } else if (page > 0 && page >= pages) {
+    setPage(page - 1);
+  }
+  const shown = useRef({ line, page });
+  useLayoutEffect(() => {
+    if (
+      book.current &&
+      (shown.current.line !== line || shown.current.page !== page)
+    ) {
+      book.current.scrollTop = 0;
+      shown.current = { line, page };
+    }
+  }, [line, page]);
+  const start = page * pageSize;
+  const visible = points.slice(start, start + pageSize);
+  return { page, pages, goTo, setPage, book, points, start, visible };
+};
+
+const columns = (count: number) => {
+  if (count === 1) {
+    return styles.single;
+  }
+  if (count === 2 || count === 4) {
+    return styles.pairs;
+  }
+  return count >= 7 && styles.quads;
+};
+
 const SummaryCards = ({
   summary,
   spoken,
@@ -590,9 +626,8 @@ const SummaryCards = ({
   );
   const [removedBy, setRemovedBy] = useState<Closed>("pointer");
   const [restored, setRestored] = useState<string | null>(null);
-  const [writing, setWriting] = useState<string | null>(null);
+
   const { removed } = summary;
-  const book = useRef<HTMLElement>(null);
   const setCanvas = use(FrameContext)?.setCanvas;
   useLayoutEffect(() => {
     setCanvas?.(true);
@@ -600,7 +635,6 @@ const SummaryCards = ({
       setCanvas?.(false);
     };
   }, [setCanvas]);
-  const points = summary.points ?? pointsOf(summary.line, summary.round);
   const composer = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (summary.changing) {
@@ -610,64 +644,31 @@ const SummaryCards = ({
       });
     }
   }, [summary.changing, reduced]);
-  const showAll = () => {
-    if (book.current?.contains(document.activeElement) === true) {
-      book.current.focus();
-    }
-    if (book.current) {
-      book.current.scrollTop = 0;
-    }
-    setOverview(true);
-  };
   if (reduced && !overview) {
     setOverview(true);
   }
-  const { line } = summary;
-  const previous = useRef(line);
-  useLayoutEffect(() => {
-    if (book.current && previous.current !== line) {
-      book.current.scrollTop = 0;
-      previous.current = line;
-    }
-  }, [line]);
+  const { page, pages, goTo, setPage, book, points, start, visible } =
+    useSummaryPage(summary);
+  const count = visible.length;
+  const { choice, message, action, onPick } = useRanking(
+    summary,
+    overview,
+    available
+  );
   return (
     <section
-      ref={book}
-      tabIndex={-1}
       data-stephen-room=""
       aria-labelledby="interview-summary"
-      {...stylex.props(styles.book)}
+      {...stylex.props(styles.canvas)}
     >
-      <div {...stylex.props(styles.page)}>
-        <Introduction
-          count={points.length}
-          summary={summary}
-          writing={writing !== null}
-          speaking={speaking || !overview}
-          clock={clock}
-          onPause={onPause}
-        />
-        {overview ? (
-          <>
-            <ol
-              {...stylex.props(
-                styles.points,
-                (points.length === 2 || points.length === 4) && styles.pairs
-              )}
-            >
-              {points.map((point, index) => (
-                <NoteCard
-                  key={point.id}
-                  point={point}
-                  number={index + 1}
-                  restored={point.id === restored}
-                  onRemoved={setRemovedBy}
-                  onWriting={setWriting}
-                  available={available}
-                  summary={summary}
-                />
-              ))}
-            </ol>
+      <div ref={book} tabIndex={-1} {...stylex.props(styles.book)}>
+        <div {...stylex.props(styles.page, count >= 7 && styles.wide)}>
+          <div {...stylex.props(styles.intro)}>
+            <h1
+              id="interview-summary"
+              {...stylex.props(styles.title)}
+            >{t`Here’s what I wrote down`}</h1>
+            {clock}
             {removed === null || summary.agreed ? null : (
               <div {...stylex.props(styles.undo)}>
                 {t`Removed.`}
@@ -675,6 +676,7 @@ const SummaryCards = ({
                   autoFocus={removedBy === "keyboard"}
                   key={removed.point.id}
                   onClick={() => {
+                    setPage(Math.floor(removed.at / pageSize));
                     setRestored(removed.point.id);
                     restoreSummaryPoint();
                   }}
@@ -683,16 +685,80 @@ const SummaryCards = ({
                 >{t`Undo`}</Button>
               </div>
             )}
-            <div {...stylex.props(styles.actions)}>{actions}</div>
-            {summary.changing ? (
-              <div ref={composer} {...stylex.props(styles.composer)}>
-                {children}
-              </div>
-            ) : null}
-          </>
-        ) : (
-          <Spotlight points={points} spoken={spoken} onFinish={showAll} />
-        )}
+          </div>
+          {overview ? (
+            <>
+              <ol
+                start={start + 1}
+                {...stylex.props(styles.points, columns(count))}
+              >
+                {visible.map((point, index) => (
+                  <NoteCard
+                    key={point.id}
+                    point={point}
+                    number={start + index + 1}
+                    restored={point.id === restored}
+                    onRemoved={setRemovedBy}
+                    choice={choice}
+                    onPick={onPick}
+                    summary={summary}
+                  />
+                ))}
+              </ol>
+              {pages > 1 ? (
+                <div {...stylex.props(styles.pagination)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={page === 0}
+                    focusableWhenDisabled
+                    onClick={() => {
+                      goTo(page - 1);
+                    }}
+                  >{t`Previous`}</Button>
+                  <span aria-live="polite">
+                    {page + 1} / {pages}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={page === pages - 1}
+                    focusableWhenDisabled
+                    onClick={() => {
+                      goTo(page + 1);
+                    }}
+                  >{t`Next`}</Button>
+                </div>
+              ) : null}
+              <div {...stylex.props(styles.actions)}>{actions}</div>
+              {summary.changing ? (
+                <div ref={composer} {...stylex.props(styles.composer)}>
+                  {children}
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <Spotlight
+              points={points}
+              spoken={spoken}
+              onFinish={() => {
+                goTo(0);
+                setOverview(true);
+              }}
+            />
+          )}
+        </div>
+      </div>
+      <div {...stylex.props(styles.speaker)}>
+        <SpeechCloud message={message} action={action} />
+        <OrbPress label={t`Pause`} onPress={onPause}>
+          <StephenSpot
+            id="summary"
+            state={speaking || !overview ? "speaking" : "idle"}
+            step="talk"
+            style={styles.stephen}
+          />
+        </OrbPress>
       </div>
     </section>
   );

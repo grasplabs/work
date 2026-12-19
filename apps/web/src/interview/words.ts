@@ -72,7 +72,7 @@ export const useMicHelp = (): Record<MicProblem, string> => {
 
 export const useChoiceLabels = () => {
   const { t } = useLingui();
-  return { drop: t`Drop first`, keep: t`Keep doing` };
+  return { drop: t`Most frustrating`, keep: t`Least relevant` };
 };
 
 /** The words of the conversation, in `locale`. */

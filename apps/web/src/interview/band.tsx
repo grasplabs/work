@@ -1,8 +1,9 @@
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
 import { duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import * as stylex from "@stylexjs/stylex";
-import { createContext, use, useLayoutEffect } from "react";
+import { createContext, use, useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -49,6 +50,48 @@ export const useShell = (own = true): void => {
       hold(-1);
     };
   }, [hold, own]);
+};
+
+// Keep the live room mounted while it clears. Stephen is drawn on the stage
+// outside it, so he can leave from his last measured position.
+export const useSummaryReady = (requested: boolean) => {
+  const [ready, setReady] = useState(requested);
+  const reduced = useReducedMotion();
+  const under = use(FrameContext)?.under;
+  if (!requested && ready) {
+    setReady(false);
+  }
+  const clearing = requested && !ready && !reduced && under !== undefined;
+  useLayoutEffect(() => {
+    if (!clearing) {
+      return nothing;
+    }
+    const room = under.parentElement;
+    const seconds =
+      room &&
+      Number(getComputedStyle(room).animationDuration.replace(/s$/u, ""));
+    const fade =
+      room && seconds !== null && seconds > 0
+        ? room.animate([{ opacity: 1 }, { opacity: 0 }], {
+            duration: seconds * 1000,
+            easing: "ease-out",
+            fill: "forwards",
+          })
+        : null;
+    let active = true;
+    const finish = async () => {
+      await Promise.allSettled([fade?.finished]);
+      if (active) {
+        setReady(true);
+      }
+    };
+    void finish();
+    return () => {
+      active = false;
+      fade?.cancel();
+    };
+  }, [clearing, under]);
+  return requested && !clearing;
 };
 
 const styles = stylex.create({

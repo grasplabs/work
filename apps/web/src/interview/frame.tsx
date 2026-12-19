@@ -1,6 +1,12 @@
 import { Icon } from "@grasp-os/ui/lib/icons";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useReducer, useState, useSyncExternalStore } from "react";
@@ -144,6 +150,7 @@ const styles = stylex.create({
     width: "100%",
   },
   roomShell: {
+    animationDuration: duration.leave,
     "--bar": { default: bar, [short]: "3rem" },
     // The room Stephen stands in, let go of where a keyboard or a phone on its side leaves none.
     "--perch": {

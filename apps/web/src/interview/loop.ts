@@ -164,7 +164,6 @@ export interface LoopState {
     points: SummaryPoint[] | null;
     /** In order of selection. A fresh read-back has its own point ids. */
     picks?: SummaryPick[] | undefined;
-    reaction?: Choice | undefined;
     // Keep the selected words through partial lines until the full read-back is ready.
     pending?: { text: string; choice: Choice }[] | undefined;
     /** The point they took out last, to put back. */
@@ -1123,7 +1122,6 @@ const takeSummary = (heardText: string, final: boolean): void => {
         asked: was.asked && state.doing !== "speaking",
         agreed: false,
         round: was.round + 1,
-        reaction: undefined,
         update: heardText,
       },
     });
@@ -2197,7 +2195,6 @@ export const pickSummaryPoint = ({ id, choice }: SummaryPick): void => {
     summary: {
       ...summary,
       picks,
-      reaction: picks.find((pick) => pick.id === id)?.choice,
     },
   });
 };
@@ -2242,7 +2239,6 @@ export const removeSummaryPoint = (id: string): void => {
       ...summary,
       points: points.toSpliced(at, 1),
       picks: summary.picks?.filter((pick) => pick.id !== id),
-      reaction: undefined,
       removed: {
         at,
         point,

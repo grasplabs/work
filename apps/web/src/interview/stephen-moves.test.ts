@@ -222,10 +222,10 @@ describe("from the guide to the conversation", () => {
 });
 
 describe("the jump to the summary", () => {
-  it("hops up to the right beside the summary, even if redirected mid-flight", () => {
+  it("glides down to the right beside the summary, even if redirected mid-flight", () => {
     const destination = standing({
       id: "summary",
-      rect: { x: 1040, y: 78, width: 108, height: 108 },
+      rect: { x: 1300, y: 770, width: 108, height: 108 },
       size: 108,
     });
     for (const moving of [false, true]) {
@@ -233,7 +233,10 @@ describe("the jump to the summary", () => {
       expect(move.span).toBeLessThanOrEqual(300);
       const middle = move.at(stage, destination, move.span / 2);
       expect(middle.x).toBeGreaterThan(stage.x);
-      expect(middle.lift).toBeGreaterThan(0);
+      expect(middle.ground).toBeGreaterThan(stage.ground);
+      expect(move.at(stage, destination, move.span * 0.85).x).toBeLessThan(
+        destination.x
+      );
       expect(move.at(stage, destination, move.span)).toMatchObject({
         x: destination.x,
         ground: destination.ground,

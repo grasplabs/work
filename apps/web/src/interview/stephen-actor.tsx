@@ -446,7 +446,7 @@ export const StephenActor = ({
       } else if (before !== null) {
         const entering = entersRoom(before.id, target.id);
         const moving = before.jump !== null;
-        // End his hop with the card's entrance, including a mid-flight redirect.
+        // The heading waits one glide (duration.open) before it fades in.
         const span =
           target.id === "summary"
             ? Number(

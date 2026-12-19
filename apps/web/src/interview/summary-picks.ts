@@ -6,7 +6,7 @@ import type {
 
 import type { SummaryPoint } from "./summary-points.ts";
 
-const labels = { drop: "Drop first", keep: "Keep doing" };
+const labels = { drop: "Most frustrating", keep: "Least relevant" };
 export type Choice = keyof typeof labels;
 export interface SummaryPick {
   id: string;
@@ -76,6 +76,26 @@ export const availableChoices =
       interviewLimits.facts
     );
   };
+
+// Only unpicked cards can take the next preference. A full interview may
+// still have room to replace a wish saved on an earlier visit.
+export const nextChoice = (
+  points: SummaryPoint[],
+  picks: SummaryPick[],
+  available: CanPick
+) => {
+  const next = (["drop", "keep"] as const).find(
+    (choice) => !picks.some((pick) => pick.choice === choice)
+  );
+  if (!next) {
+    return "review";
+  }
+  return points.some(
+    ({ id }) => !picks.some((pick) => pick.id === id) && available(id, next)
+  )
+    ? next
+    : "full";
+};
 
 // A reload can find choices saved during a goodbye. Resolve them in
 // order, just like pressing the pills, with the most recent choice winning.

@@ -32,6 +32,8 @@ import {
 } from "./kept.ts";
 import {
   agreeToSummary,
+  pickSummaryPoint,
+  saveSummaryBeforePause,
   goOn,
   setLoopWords,
   startLoop,
@@ -39,6 +41,7 @@ import {
   useLoop,
 } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
+import { pointsOf } from "./summary-points.ts";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import {
   coreFailing,
@@ -66,7 +69,7 @@ await agentSdkLoaded();
 
 const words: LoopWords = {
   locale: "en",
-  choices: { drop: "Drop first", keep: "Keep doing" },
+  choices: { drop: "Most frustrating", keep: "Least relevant" },
   yes: "Yes, that’s correct.",
   opening: (name) => `${name}, what do you do here?`,
   welcomeBack: "Welcome back. Ready to continue?",
@@ -401,6 +404,27 @@ describe("the interview as it runs", () => {
         again: false,
       },
     });
+  });
+
+  it("keeps a pick once across orb pauses", async () => {
+    const agents = agentSockets();
+    await running(starting, opening);
+    await joinedTo(agents);
+    await doing(() => {
+      agents[0]?.says(summaryLine);
+    });
+    const [first] = pointsOf(summaryLine, 1);
+    if (!first) {
+      throw new Error("Missing summary");
+    }
+    await doing(() => {
+      pickSummaryPoint({ id: first.id, choice: "drop" });
+      saveSummaryBeforePause();
+      saveSummaryBeforePause();
+    });
+    expect(progressNow().facts).toMatchObject([
+      { tag: "wish", record: `Most frustrating — ${first.text}` },
+    ]);
   });
 
   it("sends his summary one yes, however often they press it", async () => {

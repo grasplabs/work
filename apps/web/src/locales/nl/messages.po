@@ -586,10 +586,6 @@ msgstr "{count, plural, one {# persoon of team heeft geen toegang meer, en hun g
 msgid "{count, plural, one {# person} other {# people}}"
 msgstr "{count, plural, one {# persoon} other {# mensen}}"
 
-#: src/interview/summary.tsx
-msgid "{count, plural, one {# point} other {# points}}"
-msgstr "{count, plural, one {# punt} other {# punten}}"
-
 #: src/brain/region-marks.tsx
 msgid "{count, plural, one {# question still open} other {# questions still open}}"
 msgstr "{count, plural, one {# vraag nog open} other {# vragen nog open}}"
@@ -3473,6 +3469,10 @@ msgctxt "opens every run of a workflow and its tests"
 msgid "All runs"
 msgstr "Alle runs"
 
+#: src/interview/summary.tsx
+msgid "All set. Click any card to tweak the wording, or approve when it looks right."
+msgstr "Duidelijk. Klik op een kaartje om iets aan te passen, of keur goed als het klopt."
+
 #: src/frame/ui-words.tsx
 msgid "All steps done"
 msgstr "Alle stappen klaar"
@@ -5571,6 +5571,10 @@ msgstr "Pas hem aan, pauzeer of verwijder hem wanneer je wilt."
 msgid "Change name and look"
 msgstr "Naam en uiterlijk wijzigen"
 
+#: src/interview/summary.tsx
+msgid "Change picks"
+msgstr "Keuzes wijzigen"
+
 #: src/frame/ui-words.tsx
 msgid "Change picture"
 msgstr "Afbeelding wijzigen"
@@ -6398,6 +6402,10 @@ msgstr "Gewist"
 #: src/frame/ui-words.tsx
 msgid "Click or drop a picture."
 msgstr "Klik of sleep een afbeelding hierheen."
+
+#: src/interview/summary.tsx
+msgid "Click the card that frustrates you most — we’ll tackle that first."
+msgstr "Klik op het kaartje waar je je het meest aan stoort — dat pakken we als eerste aan."
 
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-form.tsx
@@ -8875,10 +8883,6 @@ msgstr "Zet bestanden hier neer of <0>blader</0>"
 msgid "Drop files to import into Sources"
 msgstr "Zet bestanden hier neer om ze in Bronnen te importeren"
 
-#: src/interview/words.ts
-msgid "Drop first"
-msgstr "Eerst uitbesteden"
-
 #: src/brain/upload-files-dialog.tsx
 msgid "Drop more files, or add another"
 msgstr "Zet meer bestanden neer of voeg er een toe"
@@ -9018,6 +9022,7 @@ msgstr "Eerdere berichten zijn niet geladen. Probeer het opnieuw"
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
+#: src/interview/summary.tsx
 msgid "Edit"
 msgstr "Bewerken"
 
@@ -11056,8 +11061,8 @@ msgid "Got it."
 msgstr "Genoteerd."
 
 #: src/interview/summary.tsx
-msgid "Got it. We’ll look at taking that one off your plate first."
-msgstr "Duidelijk. We kijken eerst hoe we je dat uit handen kunnen nemen."
+msgid "Got it. Now click the card that’s least relevant — or skip straight to approve."
+msgstr "Genoteerd. Klik nu op het kaartje dat het minst relevant is — of ga direct door."
 
 #: src/activity/pending.tsx
 msgid "Grant {who}?"
@@ -11927,6 +11932,10 @@ msgstr "Dit gaat Grasp maken"
 #: src/interview/summary.tsx
 msgid "Here’s what I wrote down"
 msgstr "Dit heb ik opgeschreven"
+
+#: src/interview/summary.tsx
+msgid "Here’s what I wrote down. Nothing is shared until you approve it."
+msgstr "Dit heb ik opgeschreven. Er wordt niets gedeeld tot je het goedkeurt."
 
 #: src/interview/guide.tsx
 msgid "Hey {name}, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at {at}, together with you."
@@ -13257,10 +13266,6 @@ msgstr "Houd je antwoorden kort en deel alleen details als erom wordt gevraagd. 
 msgid "Keep deals, meetings, and tasks up to date"
 msgstr "Deals, meetings en taken bijhouden"
 
-#: src/interview/words.ts
-msgid "Keep doing"
-msgstr "Zelf blijven doen"
-
 #: src/workflows/step-inspector.tsx
 msgid "Keep editing"
 msgstr "Verder bewerken"
@@ -13549,6 +13554,10 @@ msgstr "Teamleiders krijgen hun link {when}. De rest van het team zodra hun team
 #: src/inbox/conflict-detail.tsx
 msgid "Learned {learned}"
 msgstr "Geleerd op {learned}"
+
+#: src/interview/words.ts
+msgid "Least relevant"
+msgstr "Minst relevant"
 
 #: src/pages/leave-confirm-dialog.tsx
 msgid "Leave"
@@ -14853,6 +14862,10 @@ msgstr "Meer, bronnen"
 #: src/apps/field-editor.tsx
 msgid "Most characters"
 msgstr "Meeste tekens"
+
+#: src/interview/words.ts
+msgid "Most frustrating"
+msgstr "Meest irritant"
 
 #: src/onboarding/plan-story.tsx
 msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Grasp opens for you and your team soon."
@@ -16358,10 +16371,6 @@ msgstr "Een vraag uit een chat-app genoteerd, om te bewaren in het eigen Brain v
 msgid "Noted a question asked in a chat, to keep in its person's own Brain"
 msgstr "Een vraag uit een chat genoteerd, om te bewaren in het eigen Brain van de persoon"
 
-#: src/interview/summary.tsx
-msgid "Noted. We’ll leave that one to you."
-msgstr "Genoteerd. Dat laten we aan jou over."
-
 #: src/chat/call-body.tsx
 msgctxt "an event's or a task's field"
 msgid "Notes"
@@ -16449,7 +16458,6 @@ msgid "Nothing is proposed to you right now."
 msgstr "Er is je nu niets voorgesteld."
 
 #: src/interview/start.tsx
-#: src/interview/summary.tsx
 msgid "Nothing is shared until you’ve reviewed and approved it."
 msgstr "Er wordt niets gedeeld voordat je het hebt nagelezen en goedgekeurd."
 
@@ -18342,6 +18350,10 @@ msgstr "Voorbeeld: wijzigt niets, leest geen echte gegevens"
 #: src/activity/audit-words.ts
 msgid "Previewed a file"
 msgstr "Een voorbeeld van een bestand bekeken"
+
+#: src/interview/summary.tsx
+msgid "Previous"
+msgstr "Vorige"
 
 #: src/frame/ui-words.tsx
 msgctxt "the question before"
@@ -22214,6 +22226,7 @@ msgctxt "the Brain's skills page"
 msgid "Skills"
 msgstr "Skills"
 
+#: src/interview/summary.tsx
 #: src/onboarding/plan-story.tsx
 msgid "Skip"
 msgstr "Overslaan"
@@ -30394,8 +30407,8 @@ msgid "Your interview is already open in another window. Close it there, then tr
 msgstr "Je interview staat al open in een ander venster. Sluit het daar en probeer het dan opnieuw."
 
 #: src/interview/summary.tsx
-msgid "Your interview is full. You can’t add another preference."
-msgstr "Je interview is vol. Je kunt geen voorkeur meer toevoegen."
+msgid "Your interview is full. You can still edit the cards or approve the summary."
+msgstr "Je interview is vol. Je kunt de kaartjes nog aanpassen of de samenvatting goedkeuren."
 
 #: ../research/client/results.tsx
 msgid "Your interview is saved. We couldn’t score the interviewer. You can check again later."

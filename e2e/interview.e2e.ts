@@ -43,6 +43,12 @@ const conversationsRead = async (): Promise<Set<string>> => {
 test("someone has their interview typed, stops for now and carries on, puts the summary right and agrees to it", async ({
   page,
 }) => {
+  const tooltipWarnings: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().includes("[ui-sdk] tooltip")) {
+      tooltipWarnings.push(message.text());
+    }
+  });
   const staff = await signInStaff();
   const run = crypto.randomUUID().slice(0, 8);
   const person = `noor-${run}`;
@@ -250,13 +256,25 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   const task = summary
     .getByRole("listitem")
     .filter({ hasText: "Kim in finance" });
-  await task.getByRole("button", { name: "Drop first" }).click();
-  await expect(summary.getByRole("status")).toContainText("off your plate");
+  await expect(summary.getByRole("status")).toContainText(
+    "frustrates you most"
+  );
+  await task.getByRole("button", { name: "Most frustrating" }).click();
+  await expect(summary.getByRole("status")).toContainText("least relevant");
+  await summary.getByRole("button", { name: "Least relevant" }).first().click();
+  await expect(summary.getByRole("status")).toContainText("All set");
+  await summary
+    .getByRole("button", { name: "Least relevant", pressed: true })
+    .click();
+  await summary.getByRole("button", { name: "Skip" }).click();
+  await expect(summary.getByRole("status")).toContainText("All set");
   await expect(summary.getByRole("status")).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Noor." })
   ).toBeVisible();
+
+  expect(tooltipWarnings).toStrictEqual([]);
 
   // Core keeps it agreed to, with both facts and the wish. Grasp's admin sees its
   // numbers, never its words (GRA-329).
@@ -419,10 +437,12 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   await expect(
     transcript.getByText("What would you like to add?")
   ).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await answer.fill("Then I book it in Exact.");
   await answer.press("Enter");
-  await expect(summary).toContainText("you book each of them in Exact");
-  await summary.getByRole("button", { name: "Show all" }).click();
+  await expect(summary.getByRole("list")).toContainText(
+    "you book each of them in Exact"
+  );
   await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Ria." })

@@ -586,10 +586,6 @@ msgstr "{count, plural, one {# person or team can no longer open it, and their o
 msgid "{count, plural, one {# person} other {# people}}"
 msgstr "{count, plural, one {# person} other {# people}}"
 
-#: src/interview/summary.tsx
-msgid "{count, plural, one {# point} other {# points}}"
-msgstr "{count, plural, one {# point} other {# points}}"
-
 #: src/brain/region-marks.tsx
 msgid "{count, plural, one {# question still open} other {# questions still open}}"
 msgstr "{count, plural, one {# question still open} other {# questions still open}}"
@@ -3473,6 +3469,10 @@ msgctxt "opens every run of a workflow and its tests"
 msgid "All runs"
 msgstr "All runs"
 
+#: src/interview/summary.tsx
+msgid "All set. Click any card to tweak the wording, or approve when it looks right."
+msgstr "All set. Click any card to tweak the wording, or approve when it looks right."
+
 #: src/frame/ui-words.tsx
 msgid "All steps done"
 msgstr "All steps done"
@@ -5571,6 +5571,10 @@ msgstr "Change it, pause it or delete it anytime."
 msgid "Change name and look"
 msgstr "Change name and look"
 
+#: src/interview/summary.tsx
+msgid "Change picks"
+msgstr "Change picks"
+
 #: src/frame/ui-words.tsx
 msgid "Change picture"
 msgstr "Change picture"
@@ -6398,6 +6402,10 @@ msgstr "Cleared"
 #: src/frame/ui-words.tsx
 msgid "Click or drop a picture."
 msgstr "Click or drop a picture."
+
+#: src/interview/summary.tsx
+msgid "Click the card that frustrates you most — we’ll tackle that first."
+msgstr "Click the card that frustrates you most — we’ll tackle that first."
 
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-form.tsx
@@ -8875,10 +8883,6 @@ msgstr "Drop files here, or <0>browse</0>"
 msgid "Drop files to import into Sources"
 msgstr "Drop files to import into Sources"
 
-#: src/interview/words.ts
-msgid "Drop first"
-msgstr "Drop first"
-
 #: src/brain/upload-files-dialog.tsx
 msgid "Drop more files, or add another"
 msgstr "Drop more files, or add another"
@@ -9018,6 +9022,7 @@ msgstr "Earlier messages didn't load. Try again"
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
+#: src/interview/summary.tsx
 msgid "Edit"
 msgstr "Edit"
 
@@ -11056,8 +11061,8 @@ msgid "Got it."
 msgstr "Got it."
 
 #: src/interview/summary.tsx
-msgid "Got it. We’ll look at taking that one off your plate first."
-msgstr "Got it. We’ll look at taking that one off your plate first."
+msgid "Got it. Now click the card that’s least relevant — or skip straight to approve."
+msgstr "Got it. Now click the card that’s least relevant — or skip straight to approve."
 
 #: src/activity/pending.tsx
 msgid "Grant {who}?"
@@ -11927,6 +11932,10 @@ msgstr "Here's what Grasp will make"
 #: src/interview/summary.tsx
 msgid "Here’s what I wrote down"
 msgstr "Here’s what I wrote down"
+
+#: src/interview/summary.tsx
+msgid "Here’s what I wrote down. Nothing is shared until you approve it."
+msgstr "Here’s what I wrote down. Nothing is shared until you approve it."
 
 #: src/interview/guide.tsx
 msgid "Hey {name}, great to have you here. I'm Stephen, an AI interviewer working for Grasp. I'm here to look at how work gets done at {at}, together with you."
@@ -13257,10 +13266,6 @@ msgstr "Keep answers short and share details only when asked. Say more when they
 msgid "Keep deals, meetings, and tasks up to date"
 msgstr "Keep deals, meetings, and tasks up to date"
 
-#: src/interview/words.ts
-msgid "Keep doing"
-msgstr "Keep doing"
-
 #: src/workflows/step-inspector.tsx
 msgid "Keep editing"
 msgstr "Keep editing"
@@ -13549,6 +13554,10 @@ msgstr "Leads get their link {when}. Everyone else right after their lead has ta
 #: src/inbox/conflict-detail.tsx
 msgid "Learned {learned}"
 msgstr "Learned {learned}"
+
+#: src/interview/words.ts
+msgid "Least relevant"
+msgstr "Least relevant"
 
 #: src/pages/leave-confirm-dialog.tsx
 msgid "Leave"
@@ -14853,6 +14862,10 @@ msgstr "More, sources"
 #: src/apps/field-editor.tsx
 msgid "Most characters"
 msgstr "Most characters"
+
+#: src/interview/words.ts
+msgid "Most frustrating"
+msgstr "Most frustrating"
 
 #: src/onboarding/plan-story.tsx
 msgid "Most of the time, it’s the small things that pile up and end up making the biggest difference. Grasp opens for you and your team soon."
@@ -16358,10 +16371,6 @@ msgstr "Noted a question asked in a chat app, to keep in its person's own Brain"
 msgid "Noted a question asked in a chat, to keep in its person's own Brain"
 msgstr "Noted a question asked in a chat, to keep in its person's own Brain"
 
-#: src/interview/summary.tsx
-msgid "Noted. We’ll leave that one to you."
-msgstr "Noted. We’ll leave that one to you."
-
 #: src/chat/call-body.tsx
 msgctxt "an event's or a task's field"
 msgid "Notes"
@@ -16449,7 +16458,6 @@ msgid "Nothing is proposed to you right now."
 msgstr "Nothing is proposed to you right now."
 
 #: src/interview/start.tsx
-#: src/interview/summary.tsx
 msgid "Nothing is shared until you’ve reviewed and approved it."
 msgstr "Nothing is shared until you’ve reviewed and approved it."
 
@@ -18342,6 +18350,10 @@ msgstr "Preview: changes nothing, reads no real data"
 #: src/activity/audit-words.ts
 msgid "Previewed a file"
 msgstr "Previewed a file"
+
+#: src/interview/summary.tsx
+msgid "Previous"
+msgstr "Previous"
 
 #: src/frame/ui-words.tsx
 msgctxt "the question before"
@@ -22214,6 +22226,7 @@ msgctxt "the Brain's skills page"
 msgid "Skills"
 msgstr "Skills"
 
+#: src/interview/summary.tsx
 #: src/onboarding/plan-story.tsx
 msgid "Skip"
 msgstr "Skip"
@@ -30394,8 +30407,8 @@ msgid "Your interview is already open in another window. Close it there, then tr
 msgstr "Your interview is already open in another window. Close it there, then try again."
 
 #: src/interview/summary.tsx
-msgid "Your interview is full. You can’t add another preference."
-msgstr "Your interview is full. You can’t add another preference."
+msgid "Your interview is full. You can still edit the cards or approve the summary."
+msgstr "Your interview is full. You can still edit the cards or approve the summary."
 
 #: ../research/client/results.tsx
 msgid "Your interview is saved. We couldn’t score the interviewer. You can check again later."

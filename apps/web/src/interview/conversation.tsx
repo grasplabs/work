@@ -6,7 +6,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
-import { useShell } from "./band.tsx";
+import { useShell, useSummaryReady } from "./band.tsx";
 import { Composer, SaveTrouble } from "./composer.tsx";
 import { Countdown } from "./countdown.tsx";
 import { Guide } from "./guide.tsx";
@@ -217,7 +217,8 @@ export const Conversation = ({
   const { lines, mode } = useProgress();
   const loop = useLoop();
   // His summary, once he begins it, has the whole tray; not while they pause in it.
-  const summary = guiding || paused ? null : loop.summary;
+  const ready = useSummaryReady(!guiding && !paused && loop.summary !== null);
+  const summary = ready ? loop.summary : null;
   // The answer box follows the cards while they tell him what to change.
   const changing = summary?.changing === true;
   const slot = (element: HTMLDivElement | null) =>

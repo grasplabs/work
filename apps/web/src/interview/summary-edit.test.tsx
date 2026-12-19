@@ -341,7 +341,7 @@ const spotlight = () =>
 const toggle = async (at: number, label: string) => {
   const card = document.querySelectorAll("ol > li").item(at);
   const button = [...card.querySelectorAll("button")].find(
-    (item) => item.textContent === label
+    (item) => (item.getAttribute("aria-label") ?? item.textContent) === label
   );
   if (!button) {
     throw new Error(label);
@@ -356,7 +356,7 @@ const selected = () =>
   );
 const cloud = () => document.querySelector("section output")?.textContent;
 
-const savedDrop = "Drop first — You send it to Sam.";
+const savedDrop = "Most frustrating — You send it to Sam.";
 
 const returnWithDrop = async () => {
   await returnWith(savedDrop);
@@ -367,7 +367,7 @@ const returnWithDrop = async () => {
     )
   );
   await press("Show all");
-  expect(selected()).toStrictEqual([null, "Drop first", null]);
+  expect(selected()).toStrictEqual([null, "Most frustrating", null]);
 };
 
 describe("the summary they put right", () => {
@@ -462,7 +462,11 @@ describe("the summary they put right", () => {
 
   it("introduces each card in turn, then leaves every point open for editing", async () => {
     await says(summary);
-    expect(spotlight()).toBe(cards[0]);
+    expect({ first: spotlight(), words: cloud() }).toStrictEqual({
+      first: cards[0],
+      words:
+        "Here’s what I wrote down. Nothing is shared until you approve it.",
+    });
 
     await beat();
     expect(spotlight()).toBe(cards[1]);
@@ -494,41 +498,94 @@ describe("the summary they put right", () => {
     expect(shown()).toStrictEqual(cards);
   });
 
-  it("opens a long read-back in full after one card", async () => {
+  it("keeps picks across pages and restores the last page with Undo", async () => {
     const long = Array.from(
       { length: 17 },
       (_, index) =>
         `Every morning you review the outstanding invoices for supplier ${index + 1}.`
     );
     await says(`${long.join(" ")} Is that right?`);
-    expect(spotlight()).toBe(long[0]);
+    const first = spotlight();
     await beat();
-    expect(shown()).toStrictEqual(long);
+    const pageOne = shown();
+    await toggle(0, "Most frustrating");
+    await press("Next");
+    const pageTwo = shown();
+    await press("Next");
+    expect([first, pageOne, pageTwo, shown()]).toStrictEqual([
+      long[0],
+      long.slice(0, 8),
+      long.slice(8, 16),
+      long.slice(16),
+    ]);
+    await toggle(0, "Least relevant");
+    await press("Remove point 17");
+    expect(shown()).toStrictEqual(long.slice(8, 16));
+    await press("Undo");
+    expect(selected()).toStrictEqual(["Least relevant"]);
+    await press("Previous");
+    await press("Previous");
+    expect(selected()[0]).toBe("Most frustrating");
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(progressNow().facts.slice(3)).toMatchObject([
+      { record: `Most frustrating — ${long[0]}`, agreed: true },
+      { record: `Least relevant — ${long[16]}`, agreed: true },
+    ]);
   });
 
-  it("moves each preference and clears it on a second press", async () => {
+  it("returns to the first prompt when they click their first pick again", async () => {
     await overview();
-    await toggle(0, "Drop first");
-    expect(cloud()).toContain("off your plate");
-    await toggle(2, "Drop first");
-    expect(selected()).toStrictEqual([null, null, "Drop first"]);
-    await toggle(2, "Keep doing");
-    expect(selected()).toStrictEqual([null, null, "Keep doing"]);
-    expect(cloud()).toContain("leave that one to you");
-    await toggle(2, "Keep doing");
-    expect({
-      picks: selected(),
-      message: cloud()?.includes("Nothing is shared"),
-    }).toStrictEqual({
-      picks: [null, null, null],
-      message: true,
-    });
+    const initial = cloud();
+    await toggle(0, "Most frustrating");
+    expect(cloud()).toContain("least relevant");
+    await toggle(0, "Most frustrating");
+    expect(cloud()).toBe(initial);
+  });
+
+  it("edits a card during ranking and revises a completed pick", async () => {
+    await overview();
+    await toggle(2, "Most frustrating");
+    await press("Edit point 1");
+    await write("Changed.", "Enter");
+    expect(selected()).toStrictEqual([null, null, "Most frustrating"]);
+    await toggle(0, "Least relevant");
+    expect(cloud()).toContain("All set");
+    await toggle(0, "Edit");
+    expect(field()?.value).toBe("Changed.");
+    await write("Edited again.", "Enter");
+    await toggle(2, "Most frustrating");
+    expect(cloud()).toContain("frustrates you most");
+    await toggle(1, "Most frustrating");
+    expect(selected()).toStrictEqual([
+      "Least relevant",
+      "Most frustrating",
+      null,
+    ]);
+  });
+
+  it("skips either prompt, resumes on request and reviews a single card directly", async () => {
+    await overview();
+    await press("Remove point 3");
+    await press("Skip");
+    expect(cloud()).toContain("All set");
+    await press("Change picks");
+    await toggle(0, "Most frustrating");
+    await press("Skip");
+    expect(cloud()).toContain("All set");
+    await press("Change picks");
+    await toggle(1, "Least relevant");
+    expect(selected()).toStrictEqual(["Most frustrating", "Least relevant"]);
+    await press("Remove point 1");
+    expect(cloud()).toContain("All set");
+    await toggle(0, "Edit");
+    expect(field()?.value).toBe(cards[1]);
   });
 
   it("approves their picks when they finish from Paused after asking for a change", async () => {
     await overview();
-    await toggle(0, "Keep doing");
-    await toggle(1, "Drop first");
+    await toggle(1, "Most frustrating");
+    await toggle(0, "Least relevant");
     await press("Change something");
     await doing(() => {
       agents.at(-1)?.finishes();
@@ -538,8 +595,8 @@ describe("the summary they put right", () => {
     await approval.promise;
     expect(approved).toStrictEqual(["f1", "f2", "f3", "f4", "f5"]);
     expect(progressNow().facts.slice(3)).toMatchObject([
-      { record: `Keep doing — ${cards[0]}`, agreed: true },
-      { record: `Drop first — ${cards[1]}`, agreed: true },
+      { record: `Most frustrating — ${cards[1]}`, agreed: true },
+      { record: `Least relevant — ${cards[0]}`, agreed: true },
     ]);
   });
 
@@ -555,7 +612,7 @@ describe("the summary they put right", () => {
     await returnWithDrop();
     await press("Edit point 2");
     await write("You send it to Kim.", "Enter");
-    await toggle(1, "Drop first");
+    await toggle(1, "Most frustrating");
     await press("Yes, that's right", 5000);
     await approval.promise;
     expect(approved).toStrictEqual(["f1", "f2", "f3"]);
@@ -566,12 +623,15 @@ describe("the summary they put right", () => {
     await returnWithDrop();
     await press("Edit point 2");
     await write("You send it to Kim.", "Enter");
-    await toggle(1, "Keep doing");
+    await toggle(1, "Most frustrating");
+    await toggle(0, "Most frustrating");
+    await toggle(1, "Least relevant");
+    await toggle(0, "Most frustrating");
     await press("Yes, that's right", 5000);
     await approval.promise;
     expect(approved).toStrictEqual(["f1", "f2", "f3", "f4"]);
     expect(progressNow().facts.slice(3)).toMatchObject([
-      { record: "Keep doing — You send it to Kim.", agreed: true },
+      { record: "Least relevant — You send it to Kim.", agreed: true },
     ]);
   });
 
@@ -584,7 +644,7 @@ describe("the summary they put right", () => {
       "f3",
     ]);
     await press("Undo");
-    expect(selected()).toStrictEqual([null, "Drop first", null]);
+    expect(selected()).toStrictEqual([null, "Most frustrating", null]);
     await press("Yes, that's right", 5000);
     await approval.promise;
     expect(approved).toStrictEqual(["f1", "f2", "f3", "f4"]);
@@ -594,25 +654,27 @@ describe("the summary they put right", () => {
   });
 
   it("keeps an earlier drop when they choose to keep a new task on a return visit", async () => {
-    const drop = "Drop first — You chase overdue payments.";
+    const drop = "Most frustrating — You chase overdue payments.";
     await returnWith(drop);
     await overview();
-    await toggle(2, "Keep doing");
+    await toggle(0, "Most frustrating");
+    await toggle(2, "Least relevant");
+    await toggle(0, "Most frustrating");
     await press("Yes, that's right", 5000);
     await approval.promise;
     expect(progressNow().facts.slice(3)).toMatchObject([
       { id: "f4", record: drop, agreed: true },
-      { record: `Keep doing — ${cards[2]}`, agreed: true },
+      { record: `Least relevant — ${cards[2]}`, agreed: true },
     ]);
   });
 
   it("keeps an earlier choice when only the other card still matches the read-back", async () => {
-    const keep = `Keep doing — ${cards[0]}`;
-    const drop = `Drop first — ${cards[1]}`;
+    const keep = `Least relevant — ${cards[0]}`;
+    const drop = `Most frustrating — ${cards[1]}`;
     await returnWith(keep, drop);
     await says(summary.replace("Every morning", "Every afternoon"));
     await press("Show all");
-    expect(selected()).toStrictEqual([null, "Drop first", null]);
+    expect(selected()).toStrictEqual([null, "Most frustrating", null]);
     await press("Yes, that's right", 5000);
     await approval.promise;
     expect(progressNow().facts.slice(3)).toMatchObject([
@@ -623,7 +685,9 @@ describe("the summary they put right", () => {
 
   it("approves picks when their typed yes is followed by the agent hanging up", async () => {
     await overview();
-    await toggle(1, "Keep doing");
+    await toggle(0, "Most frustrating");
+    await toggle(1, "Least relevant");
+    await toggle(0, "Most frustrating");
     await press("Change something");
     await doing(() => {
       sendTyped("Yes, that’s right.");
@@ -637,14 +701,14 @@ describe("the summary they put right", () => {
     expect(approved).toContain("f4");
     expect(progressNow().facts.at(-1)).toMatchObject({
       tag: "wish",
-      record: `Keep doing — ${cards[1]}`,
+      record: `Least relevant — ${cards[1]}`,
       agreed: true,
     });
   });
 
   it("carries a choice to the matching wording in a longer read-back", async () => {
     await overview();
-    await toggle(1, "Drop first");
+    await toggle(1, "Most frustrating");
     await press("Change something");
     await doing(() => {
       sendTyped("I check the numbers too.");
@@ -655,28 +719,33 @@ describe("the summary they put right", () => {
         "You check the numbers in the ledger before sending any invoices. Every morning"
       )
     );
-    expect(selected()).toStrictEqual([null, null, "Drop first", null]);
+    expect(selected()).toStrictEqual([null, null, "Most frustrating", null]);
     await press("Yes, that's right", 5000);
     await approval.promise;
-    expect(progressNow().facts.at(-1)?.record).toBe(`Drop first — ${cards[1]}`);
+    expect(progressNow().facts.at(-1)?.record).toBe(
+      `Most frustrating — ${cards[1]}`
+    );
   });
 
   it("replaces a previously approved preference and leaves ordinary wishes alone", async () => {
     await returnWith(
       "A new laptop",
-      `Keep doing — ${cards[1]}`,
-      `Drop first — ${cards[1]}`
+      `Least relevant — ${cards[1]}`,
+      `Most frustrating — ${cards[1]}`
     );
     await overview();
-    expect(selected()[1]).toBe("Drop first");
-    await toggle(1, "Keep doing");
+    expect(selected()[1]).toBe("Most frustrating");
+    await toggle(1, "Most frustrating");
+    await toggle(0, "Most frustrating");
+    await toggle(1, "Least relevant");
+    await toggle(0, "Most frustrating");
     await press("Yes, that's right", 5000);
     await approval.promise;
     expect(
       progressNow()
         .facts.filter((fact) => fact.tag === "wish")
         .map((fact) => fact.record)
-    ).toStrictEqual(["A new laptop", `Keep doing — ${cards[1]}`]);
+    ).toStrictEqual(["A new laptop", `Least relevant — ${cards[1]}`]);
     expect(approved).toStrictEqual(["f1", "f2", "f3", "f4", "f5"]);
   });
 
@@ -686,6 +755,8 @@ describe("the summary they put right", () => {
     });
     await overview();
     expect(cloud()).toContain("Does this look right");
+    await toggle(0, "Edit");
+    await write("Discard", "Escape");
     expect(document.querySelectorAll("ol button[aria-pressed]")).toHaveLength(
       0
     );
@@ -698,18 +769,18 @@ describe("the summary they put right", () => {
 
   it("restores a removed preference unless someone moved it to another card", async () => {
     await overview();
-    await toggle(1, "Drop first");
+    await toggle(1, "Most frustrating");
     await press("Remove point 2");
     await press("Undo");
-    expect(selected()).toStrictEqual([null, "Drop first", null]);
+    expect(selected()).toStrictEqual([null, "Most frustrating", null]);
     await press("Remove point 2");
-    await toggle(0, "Drop first");
+    await toggle(0, "Most frustrating");
     await press("Undo");
-    expect(selected()).toStrictEqual(["Drop first", null, null]);
+    expect(selected()).toStrictEqual(["Most frustrating", null, null]);
   });
 
   it("only lets them replace the off-screen preference when the interview is full", async () => {
-    await returnWith("Drop first — You chase overdue payments.");
+    await returnWith("Most frustrating — You chase overdue payments.");
     await doing(() => {
       updateProgress((progress) => ({
         ...progress,
@@ -728,17 +799,18 @@ describe("the summary they put right", () => {
       }));
     });
     await overview();
-    await toggle(0, "Keep doing");
-    expect(selected()).toStrictEqual([null, null, null]);
-    await toggle(0, "Drop first");
+    await toggle(0, "Most frustrating");
+    expect(cloud()).toContain("Your interview is full");
     await press("Yes, that's right", 5000);
     await approval.promise;
     expect(
       progressNow().facts.filter(({ tag }) => tag === "wish")
-    ).toMatchObject([{ record: `Drop first — ${cards[0]}`, agreed: true }]);
+    ).toMatchObject([
+      { record: `Most frustrating — ${cards[0]}`, agreed: true },
+    ]);
   });
 
-  it("describes a full choice by its own statement and explains the limit on focus", async () => {
+  it("explains the limit and opens cards for editing when the interview is full", async () => {
     await doing(() => {
       updateProgress((progress) => ({
         ...progress,
@@ -751,33 +823,19 @@ describe("the summary they put right", () => {
       }));
     });
     await overview();
-    const button = document.querySelector<HTMLButtonElement>(
-      "ol button[aria-pressed]"
-    );
-    expect(button?.getAttribute("aria-disabled")).toBe("true");
-    expect(
-      button
-        ?.getAttribute("aria-labelledby")
-        ?.split(" ")
-        .map((id) => document.querySelector(`#${id}`)?.textContent)
-    ).toStrictEqual(["Drop first", cards[0]]);
-    await toggle(0, "Drop first");
+    expect(cloud()).toContain("Your interview is full");
+    await toggle(0, "Edit");
+    expect(field()?.value).toBe(cards[0]);
+    await write("You check each invoice.", "Enter");
     expect(selected()).toStrictEqual([null, null, null]);
-    await doing(() => {
-      button?.focus();
-    }, 1000);
-    expect(
-      document.querySelector(`#${button?.getAttribute("aria-describedby")}`)
-        ?.textContent
-    ).toContain("Your interview is full");
   });
 
   it("approves only the final choices as private wishes, including a pending edit", async () => {
     await overview();
-    await toggle(1, "Drop first");
-    await toggle(0, "Keep doing");
+    await toggle(1, "Most frustrating");
+    await toggle(0, "Least relevant");
     await press("Edit point 2");
-    expect(cloud()).toContain("Nothing is shared");
+    expect(cloud()).toContain("All set");
     await write("You send it to Kim.");
     await press("Yes, that's right", 5000);
     await approval.promise;
@@ -788,15 +846,15 @@ describe("the summary they put right", () => {
       {
         id: "f4",
         tag: "wish",
-        text: "Drop first — You send it to Kim.",
-        record: "Drop first — You send it to Kim.",
+        text: "Most frustrating — You send it to Kim.",
+        record: "Most frustrating — You send it to Kim.",
         agreed: true,
       },
       {
         id: "f5",
         tag: "wish",
-        text: `Keep doing — ${cards[0]}`,
-        record: `Keep doing — ${cards[0]}`,
+        text: `Least relevant — ${cards[0]}`,
+        record: `Least relevant — ${cards[0]}`,
         agreed: true,
       },
     ]);
@@ -903,7 +961,7 @@ describe("the summary they put right", () => {
 
   it("goes on listening when he asks what to change, with the cards and their yes still there", async () => {
     await overview();
-    await toggle(0, "Drop first");
+    await toggle(0, "Most frustrating");
     await press("Change something");
     await doing(() => {
       sendTyped("I want to change something.");
@@ -922,7 +980,7 @@ describe("the summary they put right", () => {
     await press("Edit point 2");
     await write("You send it to Kim.", "Enter");
     await press("Back");
-    expect(cloud()).toContain("Sure, what would you like to change?");
+    expect(cloud()).toContain("least relevant");
     expect({
       box: answerBox(),
       shown: shown()[1],
@@ -961,7 +1019,7 @@ describe("the summary they put right", () => {
     await overview();
     await press("Change something");
     const list = document.querySelector<HTMLElement>(
-      "section[aria-labelledby=interview-summary]"
+      "section[aria-labelledby=interview-summary] > [tabindex]"
     );
     if (!list) {
       throw new Error("No summary");

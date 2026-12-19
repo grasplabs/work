@@ -90,7 +90,6 @@ export interface Move {
 
 // A gentle crouch, then buoyant flight and soft settle. Redirecting mid-air skips the crouch.
 const takeoff = 0.08;
-const touchdown = 0.74;
 
 /** The shadow through the flight (0 to 1): gone as he leaves, back under him on the last of the way down. */
 const contactAt = (from: Contact, to: Contact, t: number): Contact =>
@@ -127,10 +126,18 @@ const hopping = (
   from: Pose,
   to: Pose,
   progress: number,
-  span: number
+  span: number,
+  gliding = false
 ): Pose => {
+  // Give the long diagonal to the summary the whole beat, without a wind-up or bounce.
+  const touchdown = gliding ? 1 : 0.74;
+  if (gliding && progress >= 1) {
+    return to;
+  }
   const wait =
-    from.lift > 0 || Math.hypot(from.vx, from.vy) > 0.02 ? 0 : takeoff;
+    gliding || from.lift > 0 || Math.hypot(from.vx, from.vy) > 0.02
+      ? 0
+      : takeoff;
   if (progress < wait) {
     return {
       ...from,
@@ -183,7 +190,7 @@ const hopping = (
     lift: from.lift * (1 - glide) + extra * arc,
     stretch:
       mix(wait === 0 ? from.stretch : 0.9, 1, ease(0, 0.3, t)) +
-      0.11 * arc * ease(0, 0.3, t),
+      (gliding ? 0.035 : 0.11) * arc * ease(0, 0.3, t),
     lean:
       mix(from.lean, 8.5 * clamp(dx / 120, -1, 1), ease(0, 0.42, t)) *
       (1 - ease(0.55, 1, t)),
@@ -598,7 +605,11 @@ export const moveFor = (
     return enter;
   }
   if (id === "summary") {
-    return hop(summarySpan);
+    return {
+      span: summarySpan,
+      at: (start, end, ms) =>
+        hopping(start, end, clamp(ms / summarySpan), summarySpan, true),
+    };
   }
   if (was.moving) {
     return hop(hopSpan(from, to));
