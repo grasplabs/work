@@ -25,8 +25,48 @@ export const preference = (fact: InterviewFact): Choice | undefined =>
       )
     : undefined;
 
-export const choiceSlots = (facts: InterviewFact[]) =>
-  interviewLimits.facts - facts.filter((fact) => !preference(fact)).length;
+const matchingPoint = (
+  points: SummaryPoint[],
+  choice: Choice,
+  record: string
+) => points.find(({ text }) => wish(labels[choice], text) === record);
+
+// A return visit may cover only new work. Replace a choice when it
+// moved to a new card or its original card was available to clear.
+const retainedFacts = (
+  facts: InterviewFact[],
+  points: SummaryPoint[],
+  choices: Choice[]
+) =>
+  facts.filter((fact) => {
+    const choice = preference(fact);
+    return (
+      !choice ||
+      (!choices.includes(choice) && !matchingPoint(points, choice, fact.record))
+    );
+  });
+
+export type CanPick = (id: string, choice: Choice) => boolean;
+
+export const availableChoices =
+  (
+    facts: InterviewFact[],
+    points: SummaryPoint[],
+    picks: SummaryPick[]
+  ): CanPick =>
+  (id, choice) => {
+    if (facts.length + 2 <= interviewLimits.facts) {
+      return true;
+    }
+    const choices = picks
+      .filter((pick) => pick.id !== id && pick.choice !== choice)
+      .map((pick) => pick.choice);
+    choices.push(choice);
+    return (
+      retainedFacts(facts, points, choices).length + choices.length <=
+      interviewLimits.facts
+    );
+  };
 
 // A reload can find choices saved during a goodbye. Resolve them in
 // order, just like pressing the pills, with the most recent choice winning.
@@ -37,9 +77,7 @@ export const readChoices = (facts: InterviewFact[], points: SummaryPoint[]) => {
     if (!choice) {
       continue;
     }
-    const point = points.find(
-      ({ text }) => wish(labels[choice], text) === fact.record
-    );
+    const point = matchingPoint(points, choice, fact.record);
     if (point) {
       picks = picks.filter(
         (pick) => pick.id !== point.id && pick.choice !== choice
@@ -57,10 +95,17 @@ export const withChoices = (
   picks: SummaryPick[],
   localized: Record<Choice, string>
 ): InterviewProgress => {
-  const facts = progress.facts.filter((fact) => !preference(fact));
-  for (const { id, choice } of picks) {
+  const active = picks.flatMap(({ id, choice }) => {
     const point = points.find((each) => each.id === id);
-    if (!point || facts.length >= interviewLimits.facts) {
+    return point ? [{ point, choice }] : [];
+  });
+  const facts = retainedFacts(
+    progress.facts,
+    points,
+    active.map(({ choice }) => choice)
+  );
+  for (const { point, choice } of active) {
+    if (facts.length >= interviewLimits.facts) {
       continue;
     }
     facts.push({

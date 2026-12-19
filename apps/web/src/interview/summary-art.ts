@@ -24,7 +24,7 @@ const topics: { words: RegExp; icon: WorkIcon }[] = [
   },
   { words: /checklist|task|taak|aufgabe|tâche|tarea/iu, icon: "checklist" },
   { words: /sheet|excel|table|tabel|tabla/iu, icon: "table" },
-  { words: /link|lien|enlace/iu, icon: "link" },
+  { words: /link|\blien\b|enlace/iu, icon: "link" },
   { words: /phone|call|telefoon|anruf|appel|llamad/iu, icon: "phone" },
   { words: /ship|deliver|pakket|paket|colis|paquete/iu, icon: "package" },
   { words: /draft|writ|schrij|schreib|rédig|escrib/iu, icon: "pen" },

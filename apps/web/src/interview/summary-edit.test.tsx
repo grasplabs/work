@@ -37,13 +37,16 @@ import {
 } from "./kept.ts";
 import { noteFunction } from "./live.ts";
 import {
+  doneNow,
   sendTyped,
   setLoopWords,
   startLoop,
   stopLoop,
   switchToTalk,
+  useStoppedForNow,
 } from "./loop.ts";
 import { ResearchContext } from "./research.tsx";
+import { Paused } from "./start.tsx";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import { coreFailing, reachFakeInterview } from "./test-interview.ts";
 import { useLoopWords } from "./words.ts";
@@ -156,12 +159,23 @@ const Page = ({ band, under }: { band: HTMLElement; under: HTMLElement }) => {
         },
       }}
     >
-      <Conversation
-        left={600}
-        onTalk={() => {
-          void switchToTalk();
-        }}
-      />
+      {useStoppedForNow() ? (
+        <Paused
+          closes="Friday"
+          minutesLeft={10}
+          onCarryOn={startLoop}
+          onDone={() => {
+            void doneNow();
+          }}
+        />
+      ) : (
+        <Conversation
+          left={600}
+          onTalk={() => {
+            void switchToTalk();
+          }}
+        />
+      )}
     </FrameContext>
   );
 };
@@ -295,6 +309,25 @@ class FakeAudioContext {
 const overview = async () => {
   await says(summary);
   await press("Show all");
+};
+
+const returnWith = async (...records: string[]) => {
+  await doing(() => {
+    updateProgress((progress) => ({
+      ...progress,
+      adding: true,
+      facts: [
+        ...progress.facts,
+        ...records.map((record, index) => ({
+          id: `f${index + 4}`,
+          tag: "wish" as const,
+          text: record,
+          record,
+          agreed: true as const,
+        })),
+      ],
+    }));
+  });
 };
 
 const beat = async () => {
@@ -478,6 +511,52 @@ describe("the summary they put right", () => {
     });
   });
 
+  it("approves their picks when they finish from Paused after asking for a change", async () => {
+    await overview();
+    await toggle(0, "Keep doing");
+    await toggle(1, "Drop first");
+    await press("Change something");
+    await doing(() => {
+      agents.at(-1)?.finishes();
+    }, 1000);
+    expect(progressNow().person).toBe("progress");
+    await press("I’m done");
+    await approval.promise;
+    expect(approved).toStrictEqual(["f1", "f2", "f3", "f4", "f5"]);
+    expect(progressNow().facts.slice(3)).toMatchObject([
+      { record: `Keep doing — ${cards[0]}`, agreed: true },
+      { record: `Drop first — ${cards[1]}`, agreed: true },
+    ]);
+  });
+
+  it("keeps an earlier drop when they choose to keep a new task on a return visit", async () => {
+    const drop = "Drop first — You chase overdue payments.";
+    await returnWith(drop);
+    await overview();
+    await toggle(2, "Keep doing");
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(progressNow().facts.slice(3)).toMatchObject([
+      { id: "f4", record: drop, agreed: true },
+      { record: `Keep doing — ${cards[2]}`, agreed: true },
+    ]);
+  });
+
+  it("keeps an earlier choice when only the other card still matches the read-back", async () => {
+    const keep = `Keep doing — ${cards[0]}`;
+    const drop = `Drop first — ${cards[1]}`;
+    await returnWith(keep, drop);
+    await says(summary.replace("Every morning", "Every afternoon"));
+    await press("Show all");
+    expect(selected()).toStrictEqual([null, "Drop first", null]);
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(progressNow().facts.slice(3)).toMatchObject([
+      { id: "f4", record: keep, agreed: true },
+      { record: drop, agreed: true },
+    ]);
+  });
+
   it("approves picks when their typed yes is followed by the agent hanging up", async () => {
     await overview();
     await toggle(1, "Keep doing");
@@ -519,36 +598,11 @@ describe("the summary they put right", () => {
   });
 
   it("replaces a previously approved preference and leaves ordinary wishes alone", async () => {
-    await doing(() => {
-      updateProgress((progress) => ({
-        ...progress,
-        adding: true,
-        facts: [
-          ...progress.facts,
-          {
-            id: "f4",
-            tag: "wish",
-            text: "A new laptop",
-            record: "A new laptop",
-            agreed: true,
-          },
-          {
-            id: "f5",
-            tag: "wish",
-            text: `Keep doing — ${cards[1]}`,
-            record: `Keep doing — ${cards[1]}`,
-            agreed: true,
-          },
-          {
-            id: "f6",
-            tag: "wish",
-            text: `Drop first — ${cards[1]}`,
-            record: `Drop first — ${cards[1]}`,
-            agreed: true,
-          },
-        ],
-      }));
-    });
+    await returnWith(
+      "A new laptop",
+      `Keep doing — ${cards[1]}`,
+      `Drop first — ${cards[1]}`
+    );
     await overview();
     expect(selected()[1]).toBe("Drop first");
     await toggle(1, "Keep doing");
@@ -590,6 +644,36 @@ describe("the summary they put right", () => {
     expect(selected()).toStrictEqual(["Drop first", null, null]);
   });
 
+  it("only lets them replace the off-screen preference when the interview is full", async () => {
+    await returnWith("Drop first — You chase overdue payments.");
+    await doing(() => {
+      updateProgress((progress) => ({
+        ...progress,
+        facts: [
+          ...progress.facts,
+          ...Array.from(
+            { length: interviewLimits.facts - progress.facts.length },
+            (_, at) => ({
+              id: `f${at + 5}`,
+              tag: "step" as const,
+              text: "A step",
+              record: "A step",
+            })
+          ),
+        ],
+      }));
+    });
+    await overview();
+    await toggle(0, "Keep doing");
+    expect(selected()).toStrictEqual([null, null, null]);
+    await toggle(0, "Drop first");
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(
+      progressNow().facts.filter(({ tag }) => tag === "wish")
+    ).toMatchObject([{ record: `Drop first — ${cards[0]}`, agreed: true }]);
+  });
+
   it("describes a full choice by its own statement and explains the limit on focus", async () => {
     await doing(() => {
       updateProgress((progress) => ({
@@ -608,15 +692,20 @@ describe("the summary they put right", () => {
     );
     expect(button?.getAttribute("aria-disabled")).toBe("true");
     expect(
-      document.querySelector(`#${button?.getAttribute("aria-describedby")}`)
-        ?.textContent
-    ).toBe(cards[0]);
+      button
+        ?.getAttribute("aria-labelledby")
+        ?.split(" ")
+        .map((id) => document.querySelector(`#${id}`)?.textContent)
+    ).toStrictEqual(["Drop first", cards[0]]);
     await toggle(0, "Drop first");
     expect(selected()).toStrictEqual([null, null, null]);
     await doing(() => {
       button?.focus();
     }, 1000);
-    expect(document.body.textContent).toContain("Your interview is full");
+    expect(
+      document.querySelector(`#${button?.getAttribute("aria-describedby")}`)
+        ?.textContent
+    ).toContain("Your interview is full");
   });
 
   it("approves only the final choices as private wishes, including a pending edit", async () => {

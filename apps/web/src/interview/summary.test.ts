@@ -188,18 +188,22 @@ describe(summaryArt, () => {
         "Freitag",
         "Teams",
         "Automatisation",
+        "Call a client",
+        "Un lien",
         "Unclear",
         "Other",
       ].map(point)
     );
-    expect(icons.slice(0, 6).map(({ art }) => art.icon)).toStrictEqual([
+    expect(icons.slice(0, 8).map(({ art }) => art.icon)).toStrictEqual([
       "envelope",
       "clock",
       "receipt",
       "calendar",
       "badge",
       "workflow",
+      "phone",
+      "link",
     ]);
-    expect(icons[6]?.art.icon).not.toBe(icons[7]?.art.icon);
+    expect(icons[8]?.art.icon).not.toBe(icons[9]?.art.icon);
   });
 });

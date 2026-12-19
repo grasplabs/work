@@ -374,6 +374,7 @@ export const Composer = ({
             size="icon-lg"
             type="submit"
             disabled={!typed}
+            focusableWhenDisabled
             aria-label={words.submit}
           >
             <Icon icon={ArrowUpIcon} />

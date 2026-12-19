@@ -72,7 +72,7 @@ import {
 import { onFirstSound, setSound, stopSpeaking, unlockAudio } from "./speech.ts";
 import { questionOf } from "./spoken.tsx";
 import {
-  choiceSlots,
+  availableChoices,
   preference,
   readChoices,
   withChoices,
@@ -1760,7 +1760,9 @@ const handlersFor = (
         return;
       }
       if (mine() && !leftReading()) {
-        // They stop for now: what was said is kept, and the interview waits for them, paused (page.tsx).
+        // Paused can approve only what survives leaving the conversation.
+        settleEdit?.();
+        update((progress) => saveChoices(progress, state.summary));
         void leaveLive();
         rest();
         show("idle", { line: "", said: null, sign: null });
@@ -2173,7 +2175,9 @@ export const pickSummaryPoint = ({ id, choice }: SummaryPick): void => {
     (pick) => pick.id !== id && pick.choice !== choice
   );
   if (!before.some((pick) => pick.id === id && pick.choice === choice)) {
-    if (picks.length >= choiceSlots(progressNow().facts)) {
+    if (
+      !availableChoices(progressNow().facts, found.points, before)(id, choice)
+    ) {
       return;
     }
     picks.push({ id, choice });

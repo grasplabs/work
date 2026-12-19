@@ -46,8 +46,8 @@ import { useResearch } from "./research.tsx";
 import { outline } from "./speech-cloud.ts";
 import { StephenSpot } from "./stephen-spot.tsx";
 import type { SummaryArt } from "./summary-art.ts";
-import type { SummaryPick, Choice } from "./summary-picks.ts";
-import { choiceSlots } from "./summary-picks.ts";
+import type { CanPick, Choice } from "./summary-picks.ts";
+import { availableChoices } from "./summary-picks.ts";
 import { pointsOf, summaryIn, summaryPoints } from "./summary-points.ts";
 import type { SummaryPoint } from "./summary-points.ts";
 import { styles, washes, choiceStyles } from "./summary-styles.ts";
@@ -161,12 +161,10 @@ const Choices = ({
   id,
   chosen,
   available,
-  picks,
 }: {
   id: string;
   chosen: Choice | undefined;
-  available: number;
-  picks: SummaryPick[];
+  available: CanPick;
 }) => {
   const labels = useChoiceLabels();
   const { t } = useLingui();
@@ -175,10 +173,7 @@ const Choices = ({
       {(["drop", "keep"] as const).map((choice) => {
         const selected = choice === chosen;
         const icon = choice === "drop" ? ThumbsDownIcon : ThumbsUpIcon;
-        const full =
-          !chosen &&
-          !picks.some((pick) => pick.choice === choice) &&
-          picks.length >= available;
+        const full = !selected && !available(id, choice);
         return (
           <ControlTooltip
             key={choice}
@@ -190,7 +185,8 @@ const Choices = ({
             }
           >
             <button
-              aria-describedby={`statement-${id}`}
+              id={`${choice}-${id}`}
+              aria-labelledby={`${choice}-${id} statement-${id}`}
               type="button"
               aria-pressed={selected}
               aria-disabled={full}
@@ -249,7 +245,7 @@ const NoteCard = ({
   restored: boolean;
   onRemoved: (how: Closed) => void;
   onWriting: (id: string | null) => void;
-  available: number;
+  available: CanPick;
 }) => {
   const { t } = useLingui();
   const [state, setState] = useState<"resting" | "writing" | "back">(
@@ -323,12 +319,7 @@ const NoteCard = ({
                 </Button>
               </span>
               {research === null ? (
-                <Choices
-                  id={id}
-                  chosen={chosen}
-                  available={available}
-                  picks={picks}
-                />
+                <Choices id={id} chosen={chosen} available={available} />
               ) : null}
             </>
           ) : null}
@@ -589,7 +580,7 @@ const SummaryCards = ({
   summary: SummaryState;
   spoken: number | null;
   speaking: boolean;
-  available: number;
+  available: CanPick;
   actions: ReactNode;
 } & WhileChanging) => {
   const { t } = useLingui();
@@ -732,7 +723,11 @@ export const SpokenSummary = (changing: WhileChanging) => {
       summary={summary}
       spoken={spoken}
       speaking={loop.doing === "speaking"}
-      available={choiceSlots(facts)}
+      available={availableChoices(
+        facts,
+        summary.points ?? [],
+        summary.picks ?? []
+      )}
       actions={
         !summary.asked || saying ? null : (
           <>
