@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   factSidesShown,
+  memoryAttributeSchema,
   memoryTypes,
   recallLimit,
   speakerSchema,
@@ -534,8 +535,8 @@ export const lineageOfWriter = (writer: string): string => `writer:${writer}`;
 export const lineageOfSource = (source: string): string => `source:${source}`;
 
 /** A date of a memory, from its milliseconds. */
-export const dateOf = (at: number | null | undefined): Date | null =>
-  at === null || at === undefined ? null : new Date(at);
+const dateOf = (at: number | null): Date | null =>
+  at === null ? null : new Date(at);
 
 /** A confirmation as `confirmationSql` builds it. */
 const confirmationSchema = z.strictObject({
@@ -563,7 +564,10 @@ export const memoryOf = (row: MemoryRow): Memory => {
   return {
     id: row.id,
     about: row.about,
-    attribute: row.attribute,
+    attribute:
+      row.attribute === null
+        ? null
+        : memoryAttributeSchema.parse(row.attribute),
     object: row.object,
     value: row.value,
     type: memoryTypeSchema.parse(row.type),
@@ -1050,7 +1054,7 @@ export const listContested = (
     const key = JSON.stringify([row.entity_row, row.attribute]);
     const fact = facts.get(key) ?? {
       about: row.about,
-      attribute: row.attribute ?? "",
+      attribute: memoryAttributeSchema.parse(row.attribute),
       memories: [],
       more: false,
       first: Number(row.fact_first),
@@ -1280,39 +1284,55 @@ export const retireMemory = (
 };
 
 /**
- * The reader's use (the request's `used`) as recall cuts by it: each
- * memory's id to the latest moment they used it, in milliseconds.
- */
-export type UsedAt = ReadonlyMap<string, number>;
-
-/**
  * What a statement returns of each candidate it judged instead of the
  * memory itself, so the store orders and cuts them (`cutMemories`):
  * `rows` as `memoriesSql`'s `outer` gives them, and what the way scores
  * them by besides.
  */
 export const candidatesOuter = (score = ""): string => `
-SELECT row, id, confirmation IS NOT NULL AS confirmed, learned_at${score}
+SELECT row, id, json_extract(confirmation, '$.by') AS confirmed_by, learned_at${score}
 FROM rows`;
 
 /** A candidate as `candidatesOuter` returns it. */
 export interface CandidateRow extends Record<string, SqlStorageValue> {
   row: number;
   id: string;
-  confirmed: number;
+  confirmed_by: string | null;
   learned_at: number;
 }
 
-/** `candidate` as `byFreshness` (order.ts) orders it, with the reader's use. */
+/** Only the access reader reaches SQL. The host can narrow a private
+ * search to groups and still rank their results for the same person. */
+export interface MemorySearch {
+  reader: Reader;
+  at: number;
+  rankConfirmationsFor?: string | undefined;
+}
+
+// Use only the confirmation judged by confirmationSql, both at the cut
+// and in the full results.
+const confirmedByReader = (
+  by: string | null,
+  { reader, rankConfirmationsFor }: MemorySearch
+): boolean => by !== null && by === (reader.person ?? rankConfirmationsFor);
+
 export const orderOf = (
-  { id, confirmed, learned_at: learnedAt }: CandidateRow,
-  used: UsedAt
+  { id, confirmed_by: by, learned_at: learnedAt }: CandidateRow,
+  search: MemorySearch
 ): MemoryOrder => ({
-  confirmed: confirmed === 1,
+  confirmed: by !== null,
   learnedAt,
-  usedAt: used.get(id) ?? null,
+  confirmedByReader: confirmedByReader(by, search),
   id,
 });
+
+export const rankedMemoryOf = (row: MemoryRow, search: MemorySearch) => {
+  const memory = memoryOf(row);
+  return {
+    ...memory,
+    confirmedByReader: confirmedByReader(memory.confirmed?.by ?? null, search),
+  };
+};
 
 /**
  * `?1` the rows of memories a cut chose (JSON): those of them the reader
@@ -1390,14 +1410,14 @@ matched AS MATERIALIZED (
 export interface MemoryFound extends Memory {
   words: number;
   exact: number;
-  usedAt: Date | null;
+  confirmedByReader: boolean;
 }
 
 /**
  * The current memories the reader may read, as of `at` (milliseconds),
  * that hold the question's telling words in any form, best first, as
  * order.ts `byWordsFound` orders them: more of them, then more of them as
- * written, then confirmed, fresher for the reader (`used`), newer. At
+ * written, then confirmed, newer, confirmed by this reader. At
  * most `recallLimit`, cut in that order. For
  * recall's words way: each memory is scored on its own words alone, never
  * on how often a word is in what the reader may not read.
@@ -1411,18 +1431,9 @@ export interface MemoryFound extends Memory {
  */
 export const memoriesByWords = (
   sql: SqlStorage,
-  {
-    question,
-    reader,
-    at,
-    used = new Map(),
-  }: {
-    question: string;
-    reader: Reader;
-    at: number;
-    used?: UsedAt;
-  }
+  search: MemorySearch & { question: string }
 ): MemoryFound[] => {
+  const { question, reader, at } = search;
   const { telling } = termsOf(question);
   if (telling.length === 0) {
     return [];
@@ -1439,7 +1450,7 @@ export const memoriesByWords = (
     )
     .toArray()
     .map((candidate) => ({
-      ...orderOf(candidate, used),
+      ...orderOf(candidate, search),
       row: candidate.row,
       words: candidate.words,
       exact: candidate.exact,
@@ -1453,9 +1464,8 @@ export const memoriesByWords = (
     reader,
     at
   ).map((row) => ({
-    ...memoryOf(row),
+    ...rankedMemoryOf(row, search),
     words: counts.get(row.row)?.words ?? 0,
     exact: counts.get(row.row)?.exact ?? 0,
-    usedAt: dateOf(used.get(row.id)),
   }));
 };

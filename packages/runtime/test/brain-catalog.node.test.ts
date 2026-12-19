@@ -71,7 +71,7 @@ describe("Brain requests and results at the SDK boundary", () => {
     }
   });
 
-  it("takes an App fact with omitted names, refusing a person's own entity or instructions", () => {
+  it("takes an App fact with omitted names, refusing a person's own entity, personal attributes or relations", () => {
     const { input } = brainCatalog.remember;
     const about = {
       kind: "person",
@@ -90,8 +90,8 @@ describe("Brain requests and results at the SDK boundary", () => {
     expect(
       input.safeParse({ ...fact, about: { ...about, own: true } }).success
     ).toBeFalsy();
-    expect(
-      input.safeParse({ ...fact, attribute: "instruction" }).success
-    ).toBeFalsy();
+    for (const attribute of ["instruction", "preference", "manager"]) {
+      expect(input.safeParse({ ...fact, attribute }).success).toBeFalsy();
+    }
   });
 });

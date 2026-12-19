@@ -9,6 +9,7 @@ import type {
   HandOverRequest,
   HandOverResult,
   HandOvers,
+  MemoryAttribute,
   MemoryType,
   NewEntity,
   SourceId,
@@ -76,7 +77,7 @@ export interface Filed {
   entities: NewEntity[];
   memories: {
     about: string;
-    attribute?: string;
+    attribute?: MemoryAttribute;
     object?: string;
     value?: string;
     type: MemoryType;

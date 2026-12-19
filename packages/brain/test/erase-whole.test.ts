@@ -5,21 +5,19 @@
 // has passed since the record's moment, and the listing is empty. A write
 // still on its way a grace on moves the moment and restarts the store: two
 // graces at most. GRA-1839 (review round 5), GRA-1866.
-import type { Access } from "@grasp-os/brain/contract";
+import type { Access, WorkRequest } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { fileGraceMs } from "../src/contract.ts";
+import { fileGraceMs, stillDeleting } from "../src/contract.ts";
 import { ledgerRetryMs } from "../src/store.ts";
 import { defineWork, enqueueWork } from "../src/work.ts";
-import type { Store } from "./export-reads.ts";
 import { kill } from "./store-copy.ts";
 
 const unique = (): string => crypto.randomUUID();
-const own = (person: string): Store =>
-  env.BRAIN_STORE.getByName(`person:${person}`);
+const own = (person: string) => env.BRAIN_STORE.getByName(`person:${person}`);
 const alone = (person: string): Access => ({ kind: "owner", person });
 
 /**
@@ -146,25 +144,27 @@ const quietAsk = async () => {
   return { kind: "answer" as const, text: "", model: "test/model" };
 };
 
+const tickRequest = (): WorkRequest => ({
+  ask: quietAsk,
+  at: new Date(),
+  embedders: {
+    model: null,
+    embed: async () => {
+      await Promise.resolve();
+      return { kind: "unavailable" };
+    },
+  },
+  handOvers: {
+    handOver: async (sources) => {
+      await Promise.resolve();
+      return sources.map(() => ({ kind: "nothing" as const }));
+    },
+  },
+  contextTokens: null,
+});
+
 const tick = async (person: string): Promise<void> => {
-  await own(person).work({
-    ask: quietAsk,
-    at: new Date(),
-    embedders: {
-      model: null,
-      embed: async () => {
-        await Promise.resolve();
-        return { kind: "unavailable" };
-      },
-    },
-    handOvers: {
-      handOver: async (sources) => {
-        await Promise.resolve();
-        return sources.map(() => ({ kind: "nothing" as const }));
-      },
-    },
-    contextTokens: null,
-  });
+  await own(person).work(tickRequest());
 };
 
 /**
@@ -236,6 +236,54 @@ const writeLate = defineWork({
 });
 
 describe("a person's own store erased whole, against writes that land late", () => {
+  it("stops claiming work when the person erases their store between claims", async () => {
+    const person = unique();
+    await own(person).addSource({
+      source: `test:${unique()}`,
+      change: unique(),
+      text: "Mine alone",
+      access: alone(person),
+    });
+    // Finish the initial bucket sweep before measuring work without I/O.
+    await tick(person);
+    let ran = 0;
+    const immediate = defineWork({
+      kind: `test.immediate_${unique().replaceAll("-", "")}`,
+      payload: z.null(),
+      run: async () => {
+        await Promise.resolve();
+        ran += 1;
+      },
+    });
+    const total = 64;
+    const { before: completed, alarm } = await runInDurableObject(
+      own(person),
+      async (instance, { storage }) => {
+        for (let i = 0; i < total; i += 1) {
+          enqueueWork(storage, immediate, {
+            key: String(i),
+            priority: "asked",
+            payload: null,
+          });
+        }
+        const ticking = instance.work(tickRequest());
+        await scheduler.wait(0);
+        const before = ran;
+        await expect(
+          instance.erasePerson({ person, reason: "person_erased" })
+        ).rejects.toThrow(stillDeleting);
+        await ticking;
+        return { before, alarm: await storage.getAlarm() };
+      }
+    );
+    expect(completed).toBeGreaterThan(0);
+    expect(completed).toBeLessThan(total);
+    expect(ran).toBe(completed);
+    expect(alarm).toBeNull();
+    await aGraceLater(person);
+    await expect(erase(person)).resolves.toBe("fulfilled");
+  });
+
   // The reviewer's probe: a ledger write the store stopped waiting for
   // (erasure.ts `inTime`, 10 s) is counted until R2 answers it.
   it("isn't done while a ledger write the store stopped waiting for is on its way", async () => {

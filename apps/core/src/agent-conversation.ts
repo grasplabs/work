@@ -56,7 +56,7 @@ import { typedOf } from "./chat-addresses.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import { ChatBindingRecord, sameSubject } from "./chat-binding.ts";
 import { boundaryOf, ChatCodeRuns } from "./chat-code-runs.ts";
-import type { CodeRunOpening, MemoryUsed } from "./chat-code-runs.ts";
+import type { CodeRunOpening } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import {
   isSecretAnswer,
@@ -117,7 +117,6 @@ import migrations from "./db/chat/migrations/migrations.js";
 import { auditOutbox } from "./db/chat/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
 import { DeliveryMarks } from "./delivery-marks.ts";
-import { workspace } from "./durable-objects.ts";
 import { dropHeldStarts, withdrawHeldStarts } from "./held-starts.ts";
 import { heldStateOf } from "./held-steps.ts";
 import {
@@ -133,7 +132,6 @@ import type { AdmittedSession } from "./models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { PendingWrite } from "./pending-write.ts";
 import type { PendingWriteRow } from "./pending-write.ts";
-import { personalWorkspaceId } from "./personal-workspace.ts";
 import { forgettingSettledCalls } from "./settled-calls.ts";
 import { recordTurn } from "./turn-records.ts";
 import type { ChatTurn } from "./turn-records.ts";
@@ -1339,11 +1337,10 @@ export class AgentConversation {
     await this.ownedBy(personId);
     const { call } = this.runs.admit(runId);
     if (call === "open") {
-      const used = this.runs.recordSources(runId, ids, runReads);
+      this.runs.recordSources(runId, ids, runReads);
       this.#shownProvenance = undefined;
       // What its answers may hold changed: its followers are sent it.
       this.#surface.changed();
-      await this.#memoriesUsed(used);
     }
     return call;
   }
@@ -1362,36 +1359,9 @@ export class AgentConversation {
     await this.ownedBy(personId);
     const { call } = this.runs.admit(runId);
     if (call === "open") {
-      await this.#memoriesUsed(this.runs.recordRunReads(runId, ids));
+      this.runs.recordRunReads(runId, ids);
     }
     return call;
-  }
-
-  /**
-   * Tells the chat's Workspace the memories a recall as its person handed
-   * over in a run, which their own recall ranks by (`memory_uses`, kept
-   * per person there). Never fails the read it came with: a use not told
-   * only ranks a memory lower.
-   */
-  async #memoriesUsed(used: readonly MemoryUsed[]): Promise<void> {
-    if (used.length === 0) {
-      return;
-    }
-    const personId = this.transcript.facts?.personId;
-    if (personId === undefined) {
-      return;
-    }
-    try {
-      // Their own Workspace, wherever the conversation is.
-      await workspace(this.#env, personalWorkspaceId(personId)).noteMemoryUses(
-        used
-      );
-    } catch (error) {
-      log.warn("chat.memory_uses_untold", {
-        chatSession: this.#ctx.id.name,
-        ...errorFields(error),
-      });
-    }
   }
 
   /**

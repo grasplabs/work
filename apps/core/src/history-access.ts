@@ -172,13 +172,11 @@ export const skillReads = (skill: SkillAt): string[] => {
 
 // The memories' prefixes (below), beside the versions': what a recall as
 // the company pinned is either kind.
-export const brainMemoryPrefix = "brain-memory:";
+const brainMemoryPrefix = "brain-memory:";
 const brainCompanyMemoryPrefix = "brain-company-memory:";
 /**
  * A memory of the person's profile (turn-recall.ts `profileOf`): read
- * again as a memory the person recalled is, but never counted as their
- * use of it (workspace.ts `memory_uses`), which only what a search found
- * is.
+ * again as a memory the person recalled is.
  */
 const brainProfileMemoryPrefix = "brain-profile-memory:";
 /**
@@ -186,8 +184,7 @@ const brainProfileMemoryPrefix = "brain-profile-memory:";
  * didn't hand over (agent-brain.ts): the one that gave an entity its
  * name, made it seen, a contested fact's rival, what a confirmation was
  * made over, the one past the page. Read again as a memory the person
- * recalled is, but never their use of it (`memory_uses`): they never saw
- * it (GRA-1982).
+ * recalled is (GRA-1982).
  */
 const brainRestingMemoryPrefix = "brain-resting-memory:";
 /**
@@ -378,9 +375,6 @@ export const brainStandingMemoryRead = (pin: MemoryPin): string =>
 export const brainCompanyMemoryRead = (pin: MemoryPin): string =>
   `${brainCompanyMemoryPrefix}${brainMemoryRead(pin).slice(brainMemoryPrefix.length)}`;
 
-/** A memory's place in a pin: its store, and its id, a UUID as the Brain's are. */
-export const brainMemorySchema = z.tuple([z.enum(["own", "shared"]), z.uuid()]);
-
 /** What a memory rests on, as a pin holds it (`brainMemoryRead`). */
 const memoryBasisSchema = z
   .tuple([
@@ -415,7 +409,7 @@ const memoryPinSchema = z.tuple([
 ]);
 
 /** The memory `source`, pinned under `prefix`, names, if it is one. */
-export const brainMemoryOf = (
+const brainMemoryOf = (
   source: string,
   prefix: string
 ): MemoryPin | undefined => {

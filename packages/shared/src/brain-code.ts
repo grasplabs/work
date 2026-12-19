@@ -32,12 +32,6 @@ export const wellFormedString = () =>
 export const memoryIdSchema = z.uuid();
 export type MemoryId = z.infer<typeof memoryIdSchema>;
 
-/** Milliseconds a Date can represent exactly when ranking a memory. */
-export const isMemoryUseTime = (at: unknown): at is number =>
-  typeof at === "number" &&
-  Number.isInteger(at) &&
-  Math.abs(at) <= 8_640_000_000_000_000;
-
 /** The kinds of entity. */
 export const entityKinds = [
   "person",
@@ -65,6 +59,8 @@ export type EntityKind = (typeof entityKinds)[number];
 export interface AttributeRule {
   readonly values: "one" | "many";
   readonly relation?: readonly EntityKind[];
+  /** Only a person's own word may be filed under this name, even as a fact. */
+  readonly ownWordOnly?: true;
 }
 
 /**
@@ -99,8 +95,8 @@ export const entityAttributes = {
         "connection",
       ],
     },
-    preference: { values: "many" },
-    instruction: { values: "many" },
+    preference: { values: "many", ownWordOnly: true },
+    instruction: { values: "many", ownWordOnly: true },
   },
   team: {
     purpose: { values: "one" },
@@ -184,6 +180,35 @@ export const entityAttributes = {
     synonym: { values: "many" },
   },
 } as const satisfies Record<EntityKind, Record<string, AttributeRule>>;
+
+/** Every attribute name the Brain can file a memory under. */
+export type MemoryAttribute = {
+  [Kind in EntityKind]: keyof (typeof entityAttributes)[Kind];
+}[EntityKind];
+
+/** The rules in declaration order, including names used by more than one kind. */
+export const attributeEntries = entityKinds.flatMap((kind) =>
+  Object.entries<AttributeRule>(entityAttributes[kind])
+);
+
+const attributeNames = [
+  ...new Set(attributeEntries.map(([name]) => name)),
+].toSorted();
+
+/** All names once, alphabetically. Each kind keeps its own order above. */
+// SAFETY: MemoryAttribute is the union of these exact keys.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+const memoryAttributes = attributeNames as readonly MemoryAttribute[];
+
+export const memoryAttributeSchema = z.enum(memoryAttributes);
+
+const personalAttributes = new Set(
+  attributeEntries.flatMap(([name, rule]) => (rule.ownWordOnly ? [name] : []))
+);
+
+/** An attribute marked personal for one kind stays personal for every kind. */
+export const isPersonalAttribute = (name: string | null | undefined): boolean =>
+  personalAttributes.has(name ?? "");
 
 /** Most names, and most identifiers, an entity of an add gives. */
 export const namesPerEntityMax = 20;

@@ -990,11 +990,7 @@ describe(
           name.startsWith("recall") || name === "the Brain page's search"
       );
       // Where a current memory shows when it contests another, besides.
-      const contestedToo = [
-        ...memorySurfaces.slice(0, -1),
-        "contested",
-        ...memorySurfaces.slice(-1),
-      ];
+      const contestedToo = [...memorySurfaces, "contested"];
 
       expect({
         contestedBefore: ["out", "rival"].map((name) =>

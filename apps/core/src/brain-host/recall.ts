@@ -19,12 +19,9 @@ import type {
 import { exactsOf, foundIn } from "@grasp-os/brain/exact";
 import { termsOf } from "@grasp-os/brain/words";
 import { shippedModel } from "@grasp-os/embed/model-files";
-import { withinTime } from "@grasp-os/shared/deadline";
 import { log } from "@grasp-os/shared/log";
 
-import { workspace } from "../durable-objects.ts";
-import { questionVectorMs, questionVectorOf } from "../embedder.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
+import { questionVectorOf } from "../embedder.ts";
 import {
   readableIn,
   readableMemoriesIn,
@@ -56,7 +53,7 @@ import { checked } from "./validation.ts";
 
 type RecallEnv = BrainEnv &
   ReaderEnv &
-  Pick<Env, "EMBEDDER" | "MODEL_FILES" | "RUNTIME_PROFILE" | "WORKSPACES">;
+  Pick<Env, "EMBEDDER" | "MODEL_FILES" | "RUNTIME_PROFILE">;
 type Membership = ReturnType<typeof memberGroupsOf>;
 
 /** Whether `vector` is one the Brain takes: finite numbers, not all zero. */
@@ -130,9 +127,7 @@ const reachOf = ({ personal, company = false }: Recall): Reach => {
  * `company`, as the company and, of `teams`, those they are in now.
  */
 const recallRequestAs = async (
-  env: BrainEnv &
-    ReaderEnv &
-    Pick<Env, "EMBEDDER" | "MODEL_FILES" | "RUNTIME_PROFILE">,
+  env: RecallEnv,
   personId: string,
   recall: Recall,
   sources: "search" | "automatic" | "sdk",
@@ -343,42 +338,6 @@ const differsByOwn = (
       )
     );
 
-/** A person's use of memories, per store (`usedOf`), for its requests. */
-type Used = Record<MemoryStore, NonNullable<RecallRequest["used"]>>;
-
-/**
- * The last time a search handed each memory to `personId`'s own chat,
- * at or before `until`, as their Workspace keeps it with the run
- * (workspace.ts `memoriesUsed`). A handover says nothing about whether
- * it helped. Each store uses it for freshness only after relevance and
- * explicit confirmation (including corrections) have tied. Their
- * own use alone, and only in the requests: no store keeps it. Read
- * alongside the question's embedding, within the same bound
- * (`questionVectorMs`), so it adds no wait to a recall that has one. A
- * ranking hint: a lookup that fails or is slow leaves the recall unranked
- * by use, logged by the error's name alone, never failed.
- */
-const usedOf = async (
-  env: Pick<Env, "WORKSPACES" | "DURABLE_OBJECT_JURISDICTION">,
-  personId: string,
-  until: Date
-): Promise<Used> => {
-  try {
-    return await withinTime(
-      async () =>
-        await workspace(env, personalWorkspaceId(personId)).memoriesUsed(
-          until.getTime()
-        ),
-      questionVectorMs
-    );
-  } catch (error) {
-    log.warn("brain.recall.without_use", {
-      error: error instanceof Error ? error.name : "unknown",
-    });
-  }
-  return { own: new Map(), shared: new Map() };
-};
-
 const factKeyOf = ({ about, attribute }: Pick<Memory, "about" | "attribute">) =>
   JSON.stringify([about, attribute]);
 
@@ -397,8 +356,7 @@ const sharedForTurn = async (
   store: Brain,
   request: RecallRequest,
   reader: Reader,
-  shared: Finding,
-  used: Used["shared"]
+  shared: Finding
 ): Promise<Finding> => {
   const minimum = Math.min(2, termsOf(request.question).telling.length);
   const strong = (hit: { words: number }) => hit.words >= minimum;
@@ -463,7 +421,9 @@ const sharedForTurn = async (
     question: request.question,
     budget: request.budget,
     reader,
-    used,
+    // This is still a private turn. Break ties before the company's cut
+    // without giving its reader a person or any of their groups.
+    rankConfirmationsFor: request.reader.person ?? undefined,
     ...(request.asOf === undefined ? {} : { asOf: request.asOf }),
     ...(request.only === undefined ? {} : { only: request.only }),
     ...(request.checked === undefined ? {} : { checked: request.checked }),
@@ -594,29 +554,25 @@ const withheldLinks = (
 /**
  * What every store `request`'s reader may read from finds for it: the shared
  * store, and their own when the reader names them (`ownBrainOf`), the
- * shared store first, as ties go to the store given first. With `used`,
- * each store is given the reader's use of its own memories (`usedOf`).
+ * shared store first, as ties go to the store given first.
  */
 const findingsOf = async (
   env: BrainEnv,
   request: RecallRequest,
-  used?: Used,
   company?: Reader
 ): Promise<Findings> => {
   const store = brain(env);
   const own = ownBrainOf(env, request.reader);
   const found = await store.find({
     ...request,
-    ...(used && { used: used.shared }),
     ...(own && { links: "shared" as const }),
   });
   if (!own) {
     return [found];
   }
-  const shared =
-    company && used
-      ? await sharedForTurn(store, request, company, found, used.shared)
-      : found;
+  const shared = company
+    ? await sharedForTurn(store, request, company, found)
+    : found;
   // Only a subject the reader actually named, as visible in this search.
   // Never send a name to the personal store or resolve a link by spelling.
   const { otherSubjects } = shared;
@@ -624,7 +580,6 @@ const findingsOf = async (
   const findOwn = async (others: EntityId[]) => {
     const local = await own.find({
       ...request,
-      ...(used && { used: used.own }),
       links: { prefix: sharedEntityRefPrefix, ranked, others },
     });
     const links = await unstandingOf(env, own, request.reader, local);
@@ -764,33 +719,28 @@ const packedAs = async (
   recall: Recall,
   {
     mode = "search",
-    usage,
     membership,
     first,
     withhold,
   }: {
     mode?: "automatic" | "search";
-    usage?: Promise<Used> | undefined;
     membership?: Membership | undefined;
     first?: Packed | undefined;
     withhold?: Withhold | undefined;
   } = {}
 ): Promise<Packed> => {
-  // Ranked by their use only where the answer reaches them alone: a
-  // recall as their teams or the company (a channel, a thread, a turn
-  // they didn't start, code) is ordered as for anyone, and
-  // their Workspace isn't asked.
-  const [{ request: asked, company }, used] = await Promise.all([
-    recallRequestAs(env, personId, recall, mode, membership),
-    reachOf(recall) === "person"
-      ? (usage ?? usedOf(env, personId, recall.asOf ?? new Date()))
-      : undefined,
-  ]);
+  const { request: asked, company } = await recallRequestAs(
+    env,
+    personId,
+    recall,
+    mode,
+    membership
+  );
   const request =
     withhold === undefined
       ? asked
       : { ...asked, checked: [...withhold.prefixes] };
-  const found = await findingsOf(env, request, used, company);
+  const found = await findingsOf(env, request, company);
   const checks =
     withhold === undefined ? [] : checkedIn(found, withhold.prefixes);
   const withheld =
@@ -988,7 +938,6 @@ export const startTurnRecallAs = (
   const membership = personal
     ? memberGroupsOf(env, personId, "person")
     : undefined;
-  const usage = personal ? usedOf(env, personId, new Date()) : undefined;
   const profile = async (member: Membership) =>
     await profileFor(env, personReaderFor(await member), budget);
   const search = async (
@@ -1006,7 +955,7 @@ export const startTurnRecallAs = (
         personal,
         company: !personal,
       },
-      { mode: "automatic", usage, membership: member, withhold, first }
+      { mode: "automatic", membership: member, withhold, first }
     );
   const first = search(question, budget.tokens, membership);
   const firstPass = async () => turnPassOf(await first, personId);
@@ -1086,9 +1035,7 @@ export const recallAs = async (
  * SDK's `BrainPack`).
  */
 export const recallPassagesAs = async (
-  env: BrainEnv &
-    ReaderEnv &
-    Pick<Env, "EMBEDDER" | "MODEL_FILES" | "RUNTIME_PROFILE">,
+  env: RecallEnv,
   personId: string,
   recall: Recall
 ): Promise<RecalledPassages> => {

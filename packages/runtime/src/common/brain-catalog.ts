@@ -1,8 +1,9 @@
 import {
-  entityAttributes,
+  attributeEntries,
   entityIdSchema,
   entityKinds,
   identifierSchema,
+  isPersonalAttribute,
   memoryIdSchema,
   namesPerEntityMax,
   recallQuestionSchema,
@@ -11,7 +12,6 @@ import {
   valueMaxLength,
   memoryText,
 } from "@grasp-os/shared/brain-code";
-import type { AttributeRule } from "@grasp-os/shared/brain-code";
 import { skillNameSchema } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
@@ -61,14 +61,12 @@ export const memoryAboutSchema = z.strictObject({
 
 // Attributes with a text value, as opposed to a relation to another
 // entity. The App's facts exclude a person's own words.
-export const valueRules = Object.values(entityAttributes).flatMap((rules) =>
-  Object.entries(rules).flatMap(([name, rule]: [string, AttributeRule]) =>
-    rule.relation === undefined ? [{ name, many: rule.values === "many" }] : []
-  )
+export const valueRules = attributeEntries.flatMap(([name, rule]) =>
+  rule.relation === undefined ? [{ name, many: rule.values === "many" }] : []
 );
 const factAttributes = valueRules
   .map(({ name }) => name)
-  .filter((name) => name !== "preference" && name !== "instruction");
+  .filter((name) => !isPersonalAttribute(name));
 
 const inputs = {
   recall: z.strictObject({

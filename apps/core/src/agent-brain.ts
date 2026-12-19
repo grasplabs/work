@@ -193,9 +193,8 @@ const entitiesRead = async (
                 ? brainTeamVersionRead(version)
                 : brainCompanyVersionRead(version)
             ),
-            // Each with what it rests on, so an erasure of it, a person's
-            // too, is told (history-access.ts): in their own chat what it
-            // handed over as their use of it, the rest as no use.
+            // Pin both the memories shown and what they rest on so an
+            // erasure of either reaches the chat (history-access.ts).
             ...memories.map((memory) => {
               if (!ownChat) {
                 return brainCompanyMemoryRead(memory);

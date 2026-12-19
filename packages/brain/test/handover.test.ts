@@ -2,13 +2,14 @@
 // clock drives the shared store: the host puts a source's key on the
 // queue, and a tick asks the host to hand it over. Each test's storage is
 // its own; the host here is the test's.
-import { handOversPerPage } from "@grasp-os/brain/contract";
+import { handOversMax, handOversPerPage } from "@grasp-os/brain/contract";
 import type {
   AskModel,
   Embedders,
   HandOverAnswer,
   HandOvers,
 } from "@grasp-os/brain/contract";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -62,16 +63,20 @@ const hostOf = (
 /** The queue's clock across a test: only forward, as core's clock goes. */
 const clock = { at: Date.now() };
 
-/** One tick with `host`, `aheadMs` past the last. */
-const tick = async (host: HandOvers, aheadMs = 0): Promise<void> => {
+const tickRequest = (host: HandOvers, aheadMs = 0) => {
   clock.at = Math.max(clock.at, Date.now()) + aheadMs;
-  await store().work({
+  return {
     ask: quietAsk,
     at: new Date(clock.at),
     embedders: noEmbedders,
     handOvers: host,
     contextTokens: null,
-  });
+  };
+};
+
+/** One tick with `host`, `aheadMs` past the last. */
+const tick = async (host: HandOvers, aheadMs = 0): Promise<void> => {
+  await store().work(tickRequest(host, aheadMs));
 };
 
 /** The hand-overs parked before this test: the store is the file's. */
@@ -112,6 +117,46 @@ const handoverRefusal = async (request: unknown): Promise<string> => {
 describe("handing a source over through the queue", () => {
   beforeEach(async () => {
     parkedBefore = new Set(await parkedNow());
+  });
+
+  it("serves a read and honours an erasure while draining immediately answered pages", async () => {
+    const host = hostOf();
+    const erased = "upload:erased";
+    await store().addSource({
+      source: erased,
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "team" },
+      text: "A source due to be handed over.",
+    });
+    // Finish the first bucket sweep before the read can race its I/O.
+    await tick(host);
+    const sources = Array.from(
+      { length: handOversMax },
+      (_, at) => `upload:local-${at}`
+    );
+    await store().handOver({
+      items: sources.map((source) => ({ source, priority: "conversation" })),
+    });
+    await store().handOver({
+      items: [{ source: erased, priority: "conversation" }],
+    });
+
+    // Answer in the object so even the host needs no I/O. A read on the
+    // next event-loop turn must get in before the last claim.
+    const waiting = await runInDurableObject(store(), async (instance) => {
+      const ticking = instance.work(tickRequest(host));
+      await scheduler.wait(0);
+      const during = instance.workOverview();
+      await instance.eraseSource({ source: erased, reason: "deleted" });
+      await ticking;
+      return (
+        during.waiting.find(({ kind }) => kind === "source.handover")?.count ??
+        0
+      );
+    });
+    expect(waiting).toBeGreaterThan(0);
+    expect(waiting).toBeLessThan(sources.length);
+    expect(host.asked.toSorted()).toStrictEqual(sources.toSorted());
   });
 
   it("asks the host to hand each source over once, however often it was put on before a tick", async () => {
