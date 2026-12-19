@@ -74,10 +74,7 @@ const failed = (reason: string, status?: number) => {
  */
 export const speechLineOf = (body: string) => {
   const line = speechRequestSchema.safeParse(jsonOf(body));
-  return line.success &&
-    line.data.interview &&
-    line.data.stream &&
-    line.data.speaker === "stephen"
+  return line.success && line.data.interview && line.data.stream
     ? line.data
     : undefined;
 };

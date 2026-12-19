@@ -8,11 +8,15 @@ import { memberOf } from "./connections.ts";
 import { homeBriefDue } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";
 import { workspace } from "./durable-objects.ts";
-import { homeBriefAutoMinIntervalMs } from "./home-brief-cache.ts";
+import {
+  homeBriefAutoMinIntervalMs,
+  homeCardRetryMs,
+} from "./home-brief-cache.ts";
 import {
   daysAround,
   erasedSql,
   makeHomeBrief,
+  missingRestores,
   pruneBriefStates,
   setAsideAmong,
   standing,
@@ -72,9 +76,12 @@ const checkAutoBriefErasure = async (
 };
 
 /**
- * Prepares the first cards of the brief just kept, in one call, so Home
- * opens on replies ready to read. Never fails the refresh: a card not
- * prepared is prepared once the person opens it.
+ * Prepares the first cards of the brief just kept that aren't yet, in one
+ * call, so Home opens on replies ready to read, and a mail that just came
+ * gets its turn wherever it stands. One that failed before waits until none
+ * is left that didn't, and for `homeCardRetryMs`, so those that keep failing
+ * hold up no other; it is then tried on its own, so it takes none with it.
+ * Never fails the refresh: Home prepares the rest once the person opens it.
  */
 const prepareFirst = async (
   env: Env,
@@ -82,22 +89,49 @@ const prepareFirst = async (
   now: Date
 ): Promise<void> => {
   try {
-    const { entries } = await workspace(
+    const { entries, restored } = await workspace(
       env,
       personalWorkspaceId(person.userId)
     ).homeBriefForFeed(person.userId);
-    const cards = entries.flatMap(({ id, entry }) =>
-      entry.kind === "reply"
-        ? [{ itemId: id, at: Date.parse(entry.at ?? entry.latestAt) }]
+    // One brought back whose mail is gone is never prepared: it takes no turn.
+    const gone = await missingRestores(
+      env,
+      person,
+      entries.map(({ entry }) => entry),
+      restored
+    );
+    const cards = entries.flatMap(({ id, entry, prepared, failedAt }) =>
+      entry.kind === "reply" && prepared === null && !gone.has(entry.key)
+        ? [
+            {
+              itemId: id,
+              at: Date.parse(entry.at ?? entry.latestAt),
+              failedAt: failedAt?.getTime() ?? null,
+            },
+          ]
         : []
     );
     const aside = await setAsideAmong(env, person.userId, cards, now);
-    const first = cards
-      .map(({ itemId }) => itemId)
-      .filter((itemId) => !aside.has(itemId))
-      .slice(0, homeBriefLimits.maxPrepared);
-    if (first.length > 0) {
-      await prepareCards(env, person, { itemIds: first, ahead: true }, now);
+    const waiting = cards.filter(({ itemId }) => !aside.has(itemId));
+    const fresh = waiting.filter(({ failedAt }) => failedAt === null);
+    const again = waiting
+      .flatMap(({ itemId, failedAt }) =>
+        failedAt !== null && failedAt <= now.getTime() - homeCardRetryMs
+          ? [{ itemId, failedAt }]
+          : []
+      )
+      .toSorted((one, other) => one.failedAt - other.failedAt);
+    const next =
+      fresh.length > 0
+        ? fresh.slice(0, homeBriefLimits.maxPrepared)
+        : again.slice(0, 1);
+    if (next.length > 0) {
+      await prepareCards(
+        env,
+        person,
+        { itemIds: next.map(({ itemId }) => itemId), ahead: true },
+        now
+      );
     }
   } catch (error) {
     log.warn("home.prepare_ahead_failed", errorFields(error));

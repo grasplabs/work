@@ -91,12 +91,12 @@ export const overBars = (signals: StephenSignals): Set<SignalKind> =>
   new Set(bars.flatMap(({ kind, over }) => (over(signals) ? [kind] : [])));
 
 /**
- * How Stephen fares, as `snapshot` says; null from a core that doesn't count
- * Stephen yet, or couldn't read its counts.
+ * How Stephen fares, as `snapshot` says; null when its core couldn't read
+ * its counts.
  */
 export const signalsOf = (snapshot: AdminSnapshot): StephenSignals | null => {
   const { stephen, integrations } = snapshot;
-  if (stephen === null || stephen === undefined) {
+  if (stephen === null) {
     return null;
   }
   return {

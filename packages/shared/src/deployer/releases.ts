@@ -39,13 +39,23 @@ export interface ReleaseChanges {
   complete: boolean;
 }
 
-/** A release as its page shows it. */
-export interface ReleaseView extends ReleaseSummary {
-  manifestSha256: string;
+/** What a release's manifest says, as its page shows it. */
+export interface ReleaseManifestView {
   compatibilityDate: string;
   workers: WorkerView[];
   /** What it holds beyond the release built before it. */
   changes: ReleaseChanges;
+}
+
+/** A release as its page shows it. */
+export interface ReleaseView extends ReleaseSummary {
+  manifestSha256: string;
+  /**
+   * What its manifest says; null when it is of a format this deployer no
+   * longer reads (`release_format_retired`): an older release's, still
+   * listed, that nothing deploys or rolls back to.
+   */
+  manifest: ReleaseManifestView | null;
 }
 
 /** A release that didn't import, as the pages show it. */

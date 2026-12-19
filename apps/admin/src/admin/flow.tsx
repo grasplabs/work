@@ -1,6 +1,5 @@
 import type { AdminSnapshot } from "@grasp-os/shared/admin-snapshot";
 import {
-  defaultFlow,
   flowAgreements,
   flowOpening,
   flowOpenings,
@@ -17,12 +16,6 @@ import type {
 } from "@grasp-os/shared/onboarding-flow";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import {
   Section as Part,
@@ -73,7 +66,9 @@ const styles = stylex.create({
 // taking all of it back gives it with none. No onboarding at all is a
 // preset like the others: picking another one switches it back on. A
 // preset leaves how it opens as it was. Beside the save, how the
-// company's Grasp opens, in a sentence.
+// company's Grasp opens, in a sentence. A flow kept that its Grasp can't
+// read is said to be so, and staff set it again from a preset they pick:
+// nothing stands in for it until they save.
 
 /** Each of the admin's steps, as staff read it. */
 const stepWords: Record<FlowStep, string> = {
@@ -216,9 +211,44 @@ const presetOf = (flow: OnboardingFlow): FlowPreset | undefined =>
       JSON.stringify(presetFlow(id, flow.opens)) === JSON.stringify(flow)
   )?.id;
 
+/** The presets to start from, one of them picked (`value`) where the flow is one. */
+const Presets = ({
+  value,
+  disabled,
+  onPick,
+}: {
+  value: FlowPreset | undefined;
+  disabled: boolean;
+  onPick: (preset: FlowPreset) => void;
+}) => (
+  <ToggleGroup
+    aria-label="Onboarding preset"
+    disabled={disabled}
+    onValueChange={(next) => {
+      const chosen = presets.find(({ id }) => id === next[0]);
+      if (chosen !== undefined) {
+        onPick(chosen.id);
+      }
+    }}
+    size="sm"
+    style={styles.presets}
+    value={value === undefined ? [] : [value]}
+  >
+    {presets.map(({ id, name }) => (
+      <ToggleGroupItem key={id} value={id}>
+        {name}
+      </ToggleGroupItem>
+    ))}
+  </ToggleGroup>
+);
+
+/** What staff are told of a flow kept that its Grasp can't read. */
+const unreadableWords =
+  "The flow saved in this organization’s Grasp can’t be read, so its interviews stay closed and its admin can’t continue setup. Pick a preset and save it to set the flow again.";
+
 /**
- * An organization's Flow, on what its Grasp says it is now (`flow`; none
- * from a Grasp that keeps no flow yet, which can't take one either).
+ * An organization's Flow, on what its Grasp says it is now (`flow`; a null
+ * flow where the one kept can't be read).
  */
 export const OrgFlow = ({
   clientId,
@@ -227,29 +257,44 @@ export const OrgFlow = ({
   clientId: string;
   flow: AdminSnapshot["flow"];
 }) => {
-  const saved = kept?.flow ?? defaultFlow;
   const { busy, failure, give } = useCommand(clientId);
   // What staff changed and haven't saved; none while the page shows what is kept.
   const [draft, setDraft] = useState<OnboardingFlow | null>(null);
-  if (kept === undefined) {
+  const saved = kept.flow;
+  const unreadable =
+    saved === null ? (
+      <Alert live="polite" variant="warning">
+        <AlertDescription>{unreadableWords}</AlertDescription>
+      </Alert>
+    ) : null;
+  const flow = draft ?? saved;
+  if (flow === null) {
     return (
-      <Empty align="start" size="sm">
-        <EmptyHeader>
-          <EmptyTitle>Custom flow not supported yet</EmptyTitle>
-          <EmptyDescription>
-            This organization’s Grasp doesn’t support custom onboarding flows
-            yet, so it runs the full onboarding. Deploy a newer release from
-            Setup to configure it.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <div {...stylex.props(styles.parts)}>
+        {unreadable}
+        <Part aria-labelledby="how-much">
+          <SectionHeader
+            description="Start from a preset, then customize the steps and save."
+            id="how-much"
+            title="Onboarding preset"
+            variant="group"
+          />
+          <Presets
+            disabled={busy}
+            onPick={(id) => {
+              setDraft(flowPresets[id]);
+            }}
+            value={undefined}
+          />
+        </Part>
+      </div>
     );
   }
-  const flow = draft ?? saved;
   const preset = presetOf(flow);
   const problem = flow.on ? flowProblemOf(flow.steps) : null;
   const changed =
-    draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
+    draft !== null &&
+    (saved === null || JSON.stringify(draft) !== JSON.stringify(saved));
   const save = async (next: OnboardingFlow | null) => {
     if (await give({ type: "onboarding.flow", payload: { flow: next } })) {
       setDraft(null);
@@ -257,6 +302,7 @@ export const OrgFlow = ({
   };
   return (
     <div {...stylex.props(styles.parts)}>
+      {unreadable}
       <Part aria-labelledby="how-much">
         <SectionHeader
           description={
@@ -268,25 +314,13 @@ export const OrgFlow = ({
           title="Onboarding preset"
           variant="group"
         />
-        <ToggleGroup
-          aria-label="Onboarding preset"
+        <Presets
           disabled={busy}
-          onValueChange={(next) => {
-            const chosen = presets.find(({ id }) => id === next[0]);
-            if (chosen !== undefined) {
-              setDraft(presetFlow(chosen.id, flow.opens));
-            }
+          onPick={(id) => {
+            setDraft(presetFlow(id, flow.opens));
           }}
-          size="sm"
-          style={styles.presets}
-          value={preset === undefined ? [] : [preset]}
-        >
-          {presets.map(({ id, name }) => (
-            <ToggleGroupItem key={id} value={id}>
-              {name}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+          value={preset}
+        />
       </Part>
       <Part aria-labelledby="admin-steps">
         <SectionHeader

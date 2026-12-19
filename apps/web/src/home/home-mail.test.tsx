@@ -269,6 +269,9 @@ const instruction = async (words: string) => {
   });
 };
 
+/** Whether the mail shown waits for the person to have its reply prepared. */
+const offersToPrepare = () => buttonIn(staged(), "Prepare reply") !== undefined;
+
 describe("Home's mail", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -2143,7 +2146,7 @@ describe("Home's mail", () => {
     });
   });
 
-  it("prepares three as Home opens, then only the one after the mail a person moved on to", async () => {
+  it("prepares every mail as Home opens, a few at a time, with nothing pressed", async () => {
     const mails = ["1", "2", "3", "4", "5"].map((id) =>
       briefReply(id, `Mail ${id}`, { priority: Number(id) })
     );
@@ -2155,13 +2158,52 @@ describe("Home's mail", () => {
         ids.map((id) => [id, preparedReply({ revision: id })])
       ),
     });
-    const opened = [...asked.prepares];
-    await press(toggle(draftRows()[1]));
-    expect(draftRows()).toHaveLength(4);
+    await vi.waitFor(() => {
+      expect(draftRows()).toHaveLength(5);
+    });
 
-    expect({ opened, after: asked.prepares.slice(1) }).toStrictEqual({
-      opened: [{ itemIds: ids.slice(0, 3), ahead: true }],
-      after: [{ itemIds: ids.slice(3, 4), ahead: true }],
+    expect({
+      offered: buttonIn(document, "Prepare reply"),
+      prepares: asked.prepares,
+    }).toStrictEqual({
+      offered: undefined,
+      prepares: [
+        { itemIds: ids.slice(0, 3), ahead: true },
+        { itemIds: ids.slice(3), ahead: true },
+      ],
+    });
+  });
+
+  it("prepares the mail a person goes to at once, while others are on their way", async () => {
+    const mails = ["1", "2", "3", "4", "5", "6", "7"].map((id) =>
+      briefReply(id, `Mail ${id}`, { priority: Number(id) })
+    );
+    const ids = mails.map(({ id }) => id);
+    const held = Promise.withResolvers<null>();
+    const { asked } = await openHome({
+      items: mails,
+      brief: canMake,
+      beforePrepare: held.promise,
+      drafts: Object.fromEntries(
+        ids.map((id) => [id, preparedReply({ revision: id })])
+      ),
+    });
+    await pickRow(ids[5] ?? "");
+    const meanwhile = [...asked.prepares];
+    await act(async () => {
+      held.resolve(null);
+      await held.promise;
+    });
+    await vi.waitFor(() => {
+      expect(draftRows()).toHaveLength(7);
+    });
+
+    expect({ meanwhile, after: asked.prepares.slice(2) }).toStrictEqual({
+      meanwhile: [
+        { itemIds: ids.slice(0, 3), ahead: true },
+        { itemIds: [ids[5]], ahead: true },
+      ],
+      after: [{ itemIds: [ids[6], ids[3], ids[4]], ahead: true }],
     });
   });
 
@@ -2200,13 +2242,14 @@ describe("Home's mail", () => {
       })
     );
     const last = mails[3]?.id ?? "";
+    // Home asks for it as it opens, so the clock is held before.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { asked } = await openHome({
       items: mails,
       brief: canMake,
       unmade: { [last]: ["preparing"] },
       drafts: { [last]: preparedReply({ revision: "4" }) },
     });
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await pickRow(last);
     const waiting = {
       busy: staged().textContent.includes("Preparing your reply…"),
@@ -2263,14 +2306,16 @@ describe("Home's mail", () => {
     });
   });
 
-  it("prepares nothing ahead once the day's share is spent, but the mail a person asks for", async () => {
-    const first = briefReply("1", "First", { priority: 1 });
-    const second = briefReply("2", "Second");
+  it("prepares no more by itself once the day's share is spent, but the mail a person asks for", async () => {
+    const mails = ["1", "2", "3", "4"].map((id) =>
+      briefReply(id, `Mail ${id}`, { priority: Number(id) })
+    );
+    const ids = mails.map(({ id }) => id);
     const { asked } = await openHome({
-      items: [first, second],
+      items: mails,
       brief: canMake,
       paused: true,
-      drafts: { [first.id]: preparedReply() },
+      drafts: { [ids[0] ?? ""]: preparedReply() },
     });
     const unprepared = buttonIn(staged(), "Send");
     await press(buttonIn(staged(), "Prepare reply"));
@@ -2283,10 +2328,144 @@ describe("Home's mail", () => {
       unprepared: undefined,
       ready: false,
       prepares: [
-        { itemIds: [first.id, second.id], ahead: true },
-        { itemIds: [first.id], ahead: false },
+        { itemIds: ids.slice(0, 3), ahead: true },
+        { itemIds: [ids[0]], ahead: false },
       ],
     });
+  });
+
+  it("tries again for a mail the person goes to after the day's share was spent, and for the rest once there is room", async () => {
+    const mails = ["1", "2", "3", "4"].map((id) =>
+      briefReply(id, `Mail ${id}`, { priority: Number(id) })
+    );
+    const ids = mails.map(({ id }) => id);
+    const { asked, resume } = await openHome({
+      items: mails,
+      brief: canMake,
+      paused: true,
+      drafts: Object.fromEntries(
+        ids.map((id) => [id, preparedReply({ revision: id })])
+      ),
+    });
+    await pickRow(ids[1] ?? "");
+    const offered = buttonIn(staged(), "Prepare reply") !== undefined;
+    const spent = [...asked.prepares];
+    resume();
+    await pickRow(ids[2] ?? "");
+    await vi.waitFor(() => {
+      expect(draftRows()).toHaveLength(4);
+    });
+
+    expect({ offered, spent, after: asked.prepares.slice(2) }).toStrictEqual({
+      offered: true,
+      spent: [
+        { itemIds: ids.slice(0, 3), ahead: true },
+        { itemIds: [ids[1]], ahead: true },
+      ],
+      after: [
+        { itemIds: [ids[2]], ahead: true },
+        { itemIds: [ids[3], ids[0], ids[1]], ahead: true },
+      ],
+    });
+  });
+
+  it("asks for no more by itself once preparing fails, and goes on with the rest after the first reply that comes", async () => {
+    const mails = Array.from({ length: 12 }, (_, index) =>
+      briefReply(String(index + 1), `Mail ${String(index + 1)}`, {
+        priority: index + 1,
+      })
+    );
+    const ids = mails.map(({ id }) => id);
+    const { asked, mend } = await openHome({
+      items: mails,
+      brief: canMake,
+      down: ["prepareCards"],
+      drafts: Object.fromEntries(
+        ids.map((id) => [id, preparedReply({ revision: id })])
+      ),
+    });
+    const opened = {
+      offered: offersToPrepare(),
+      prepares: [...asked.prepares],
+    };
+    // One of those that failed together is left to the person; one never
+    // asked for is tried once as they open it.
+    await pickRow(ids[1] ?? "");
+    const failedBefore = {
+      offered: offersToPrepare(),
+      prepares: asked.prepares.slice(1),
+    };
+    await pickRow(ids[5] ?? "");
+    await pickRow(ids[1] ?? "");
+    await pickRow(ids[5] ?? "");
+    const neverAsked = {
+      offered: offersToPrepare(),
+      prepares: asked.prepares.slice(1),
+    };
+    mend("prepareCards");
+    await press(buttonIn(staged(), "Prepare reply"));
+    await vi.waitFor(() => {
+      expect(draftRows()).toHaveLength(9);
+    });
+
+    const after = asked.prepares.slice(2);
+    expect({ opened, failedBefore, neverAsked }).toStrictEqual({
+      opened: {
+        offered: true,
+        prepares: [{ itemIds: ids.slice(0, 3), ahead: true }],
+      },
+      failedBefore: { offered: true, prepares: [] },
+      neverAsked: {
+        offered: true,
+        prepares: [{ itemIds: [ids[5]], ahead: true }],
+      },
+    });
+    expect(after[0]).toStrictEqual({ itemIds: [ids[5]], ahead: false });
+    // The rest come a few at a time, each once, without those that failed.
+    expect(
+      after
+        .slice(1)
+        .flatMap(({ itemIds }) => itemIds)
+        .toSorted()
+    ).toStrictEqual([...ids.slice(3, 5), ...ids.slice(6)].toSorted());
+    expect(after).toHaveLength(4);
+  });
+
+  it("asks for no more by itself while a mailbox is out of reach, and goes on with the rest once it answers", async () => {
+    const mails = Array.from({ length: 12 }, (_, index) =>
+      briefReply(String(index + 1), `Mail ${String(index + 1)}`, {
+        priority: index + 1,
+      })
+    );
+    const ids = mails.map(({ id }) => id);
+    const first = ids.slice(0, 3);
+    const { asked } = await openHome({
+      items: mails,
+      brief: canMake,
+      unmade: Object.fromEntries(first.map((id) => [id, ["unavailable"]])),
+      drafts: Object.fromEntries(
+        ids.map((id) => [id, preparedReply({ revision: id })])
+      ),
+    });
+    const opened = {
+      offered: offersToPrepare(),
+      prepares: [...asked.prepares],
+    };
+    // The mailbox answers again.
+    await press(buttonIn(staged(), "Prepare reply"));
+    await vi.waitFor(() => {
+      expect(draftRows()).toHaveLength(10);
+    });
+
+    const [byHand, ...rest] = asked.prepares.slice(1);
+    expect({ opened, byHand, asks: rest.length }).toStrictEqual({
+      opened: { offered: true, prepares: [{ itemIds: first, ahead: true }] },
+      byHand: { itemIds: [ids[0]], ahead: false },
+      asks: 3,
+    });
+    expect(rest.flatMap(({ itemIds }) => itemIds).toSorted()).toStrictEqual(
+      ids.slice(3).toSorted()
+    );
   });
 
   it("does a follow-up only once pressed, showing exactly what it sends", async () => {

@@ -77,7 +77,7 @@ const Privacy = () => {
             {t`Grasp researchers can read your transcript, facts and feedback as you go. For fictional roles, only researchers can see estimates of how the role was played. They never use these estimates to judge you. Nothing goes to your employer or to any company’s Grasp.`}
           </Text>
           <Text>
-            {t`For your latest visit, Grasp also keeps your screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio.`}
+            {t`Across visits, Grasp keeps your first screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio.`}
           </Text>
         </Prose>
       </Section>
@@ -93,13 +93,13 @@ const Privacy = () => {
             {t`Earlier agreements don’t grant training permission unless you explicitly chose it.`}
           </Text>
           <Text>
-            {t`You can withdraw permission for future training without ending your interview. Recording continues for research and quality review.`}
+            {t`To withdraw permission for future training, pause or finish your interview. If you resume, recording continues for research and quality review.`}
           </Text>
           <Text>
             {t`Pause to stop the conversation and recording together. Your saved audio and transcript stay with the interview. Open your private link in the same browser to continue. To remove both, delete the interview.`}
           </Text>
           <Text>
-            {t`If you previously agreed to an interview without recording, that choice still applies. If your earlier agreement lets you delete only the audio, that option is under “Delete my interview”. It ends the interview and keeps the transcript until deletion or expiry.`}
+            {t`If you agreed to an interview without recording, you need a new invitation to start a recorded call. If your earlier agreement lets you delete only the audio, that option is under “Delete my interview”. It ends the interview and keeps the transcript until deletion or expiry.`}
           </Text>
         </Prose>
       </Section>

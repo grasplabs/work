@@ -927,7 +927,7 @@ describe("provisioning a placed client", () => {
       .update(clients)
       .set({ closedFrom: new Date() })
       .where(eq(clients.id, clientId));
-    cloudflare.coreOf(clientId).coreProbe = { beforeStartingClosed: true };
+    cloudflare.coreOf(clientId).coreProbe = { startsOpen: true };
 
     await expect(failing(held)).resolves.toMatchObject({
       code: "probe_starts_open",
@@ -940,8 +940,8 @@ describe("provisioning a placed client", () => {
       once(clientId)
     );
 
-    // Published once, a core from before it changes nothing: its gate is kept.
-    cloudflare.coreOf(clientId).coreProbe = { beforeStartingClosed: true };
+    // Published once, a core that says it starts open changes nothing: its gate is kept.
+    cloudflare.coreOf(clientId).coreProbe = { startsOpen: true };
     const later = await importRelease({ notes: "feat(core): later" });
     await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       releaseId: later.releaseId,

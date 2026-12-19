@@ -403,12 +403,12 @@ describe("events a connector declares", () => {
     await expect(listening()).resolves.toStrictEqual([
       {
         action: "connection.events.started",
-        detail: { type: dealWon },
+        detail: { consumer: "workflows", type: dealWon },
         provenance: [],
       },
       {
         action: "connection.events.read",
-        detail: { type: dealWon, count: 1 },
+        detail: { consumer: "workflows", type: dealWon, count: 1 },
         provenance: [`2@${encodeURIComponent(wonAt)}`],
       },
     ]);
@@ -628,10 +628,13 @@ describe("events a connector declares", () => {
       cursors: ["relay-cursor", "relay-fresh", "relay-fresher"],
       outbox: ["2@b"],
       recorded: [
-        ["connection.events.truncated", { type: relayWon }],
+        [
+          "connection.events.truncated",
+          { consumer: "workflows", type: relayWon },
+        ],
         [
           "connection.events.read",
-          { type: relayWon, count: 1, truncated: true },
+          { consumer: "workflows", type: relayWon, count: 1, truncated: true },
         ],
       ],
     });
@@ -685,6 +688,7 @@ describe("events a connector declares", () => {
         {
           action: "connection.events.read",
           detail: {
+            consumer: "workflows",
             type: dealWon,
             count: 2,
             dropped: 1,
@@ -698,6 +702,7 @@ describe("events a connector declares", () => {
         {
           action: "connection.events.dropped",
           detail: {
+            consumer: "workflows",
             type: dealWon,
             reason: "not_declared",
             count: 1,
@@ -707,12 +712,13 @@ describe("events a connector declares", () => {
         },
         {
           action: "connection.events.read",
-          detail: { type: dealWon, count: 1 },
+          detail: { consumer: "workflows", type: dealWon, count: 1 },
           provenance: [`5@${encodeURIComponent(lastAt)}`],
         },
         {
           action: "connection.events.dropped",
           detail: {
+            consumer: "workflows",
             type: dealWon,
             reason: "not_declared",
             count: 1,
@@ -778,6 +784,7 @@ describe("events a connector declares", () => {
         {
           action: "connection.events.read",
           detail: {
+            consumer: "workflows",
             type: relayWon,
             count: 1,
             dropped: 2,
@@ -787,7 +794,7 @@ describe("events a connector declares", () => {
         },
         {
           action: "connection.events.read",
-          detail: { type: relayWon, count: 1 },
+          detail: { consumer: "workflows", type: relayWon, count: 1 },
           provenance: ["2@b"],
         },
       ],
@@ -834,11 +841,18 @@ describe("events a connector declares", () => {
       recorded: [
         [
           "connection.events.read",
-          { type: relayWon, count: 1, dropped: 2, droppingSince: began },
+          {
+            consumer: "workflows",
+            type: relayWon,
+            count: 1,
+            dropped: 2,
+            droppingSince: began,
+          },
         ],
         [
           "connection.events.dropped",
           {
+            consumer: "workflows",
             type: relayWon,
             reason: "not_declared",
             count: 1,
@@ -1211,10 +1225,14 @@ describe("events a connector declares", () => {
       named: reads.flatMap(({ provenance }) => provenance),
     }).toStrictEqual({
       reads: [
-        ["connection.events.read", { type: relayWon, count: 100 }, 10],
+        [
+          "connection.events.read",
+          { consumer: "workflows", type: relayWon, count: 100 },
+          10,
+        ],
         ...Array.from({ length: 9 }, () => [
           "connection.events.read.provenance",
-          { type: relayWon },
+          { consumer: "workflows", type: relayWon },
           10,
         ]),
       ],
@@ -1312,7 +1330,14 @@ describe("events a connector declares", () => {
       recorded: recorded.map(({ detail }) => detail),
     }).toStrictEqual({
       refused: ["relay-cursor", failedLimit, 24 * 60 * 60_000],
-      recorded: [{ type: relayWon, status: 403, failures: failedLimit }],
+      recorded: [
+        {
+          consumer: "workflows",
+          type: relayWon,
+          status: 403,
+          failures: failedLimit,
+        },
+      ],
     });
   });
 
@@ -1357,6 +1382,7 @@ describe("events a connector declares", () => {
           {
             action: "connection.events.failed",
             detail: {
+              consumer: "workflows",
               type: relayWon,
               failures: failedLimit,
               ...(code === "service_off"

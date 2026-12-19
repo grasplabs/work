@@ -1768,6 +1768,74 @@ describe("a record's history across a migration", () => {
   });
 });
 
+describe("a record's history past a change this release can't read", () => {
+  it("shows the changes after it, and none from it back, rebuilt through no change it skipped", async () => {
+    const { store, ids, schemaHash } = await ticketsStore([
+      { by: "ada", team: "sales" },
+    ]);
+    const [id = ""] = ids;
+    for (const title of ["Second", "Third"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one commit after the other
+      await commitAs(
+        store,
+        schemaHash,
+        [{ op: "patch", table: "tickets", id, fields: { title }, unset: [] }],
+        "ada",
+        ["sales"]
+      );
+    }
+    // The change to "Second" was made by an App's own workflow run, an
+    // actor this release no longer reads.
+    await runInDurableObject(objectOf(store), (_instance, state) => {
+      state.storage.sql.exec(
+        `UPDATE sdk_record_changes SET actor = ?
+         WHERE id = (SELECT id FROM sdk_record_changes
+           WHERE record_id = ? ORDER BY id LIMIT 1 OFFSET 1)`,
+        JSON.stringify({
+          type: "workflow",
+          appId: "tickets-app",
+          workflowId: "triage",
+          runId: crypto.randomUUID(),
+        }),
+        id
+      );
+    });
+
+    const page = await store.history(
+      {
+        schemaHash,
+        principal: "ada",
+        appMember: true,
+        appBuilder: false,
+        teams: ["sales"],
+        consumer: consumer(1),
+      },
+      "tickets",
+      id,
+      null
+    );
+    expect({
+      changes: page.changes.map(({ op, actor, before, after }) => ({
+        op,
+        actor,
+        before,
+        after,
+      })),
+      next: page.next,
+    }).toStrictEqual({
+      changes: [
+        {
+          op: "update",
+          actor: { type: "person", userId: "ada" },
+          before: { title: "Second" },
+          after: { title: "Third" },
+        },
+      ],
+      next: null,
+    });
+  });
+});
+
 describe("a record's history across a rename of the field a row rule reads", () => {
   it("shows a row moved in from another team none of its past, under the field's new name", async () => {
     const { store, ids, schemaHash } = await ticketsStore([

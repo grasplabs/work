@@ -10,7 +10,12 @@ import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { auditedBatch, keepEvent, outboxedEvent } from "./audit-outbox.ts";
+import {
+  auditedBatch,
+  eventOf,
+  keepEvent,
+  outboxedEvent,
+} from "./audit-outbox.ts";
 import type { Swept } from "./cleanup.ts";
 import { chatTurns, modelUsage, providerHealth } from "./db/core/schema.ts";
 import { retriedBatch } from "./db/d1.ts";
@@ -198,12 +203,10 @@ export const recordResponse = async (
   { entry, ...record }: ResponseRecord,
   { awaited = false }: { awaited?: boolean } = {}
 ): Promise<void> => {
-  let event: AuditEvent;
-  try {
-    event = createAuditEvent(entry, "core");
-  } catch (error) {
-    // Never expected: the gateway refuses a call whose event can't fit.
-    log.error("audit.lost", errorFields(error));
+  // Never expected to be lost: the gateway refuses a call whose event
+  // can't fit.
+  const event = eventOf(entry);
+  if (event === undefined) {
     return;
   }
   await keepEvent(env, drizzle(env.DB), event);

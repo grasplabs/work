@@ -24,6 +24,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 
+import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import {
   MANIFEST_VERSION,
   manifestKey,
@@ -103,6 +104,7 @@ const manifests = new Map(
       workers: {},
       assets: {},
       modelFiles: [],
+      coreConfigShape,
     });
     const bytes = new TextEncoder().encode(JSON.stringify(manifest));
     return [

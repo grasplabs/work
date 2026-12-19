@@ -64,6 +64,10 @@ export const interviewerVersions = sqliteTable(
       mode: "boolean",
     }).notNull(),
     providerRetentionDays: integer("provider_retention_days").notNull(),
+    // Unknown on older rows. A local fingerprint is not a provider ID,
+    // and scheduled deletion at zero days is not zero retention mode.
+    providerVersionId: text("provider_version_id"),
+    zeroRetentionMode: integer("zero_retention_mode", { mode: "boolean" }),
     createdAt: integer("created_at").notNull(),
     createdBy: text("created_by").notNull(),
     archivedAt: integer("archived_at"),

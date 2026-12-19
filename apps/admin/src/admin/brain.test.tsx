@@ -295,6 +295,7 @@ describe("investigating an organization's Brain", () => {
       ...report,
       sync: {
         overdueRelists: 0,
+        connectAnswered: true,
         connections: [
           row,
           { ...row, connection: "1b2c3d4e5f60", feed: "drive" },

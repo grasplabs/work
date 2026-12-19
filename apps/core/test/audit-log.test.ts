@@ -4,7 +4,7 @@ import { canonicalJson } from "@grasp-os/shared/json";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { z } from "zod";
+import { z, ZodError } from "zod";
 
 import { chainHash } from "../src/audit-chain.ts";
 import { appendStored, oversizedFields } from "./audit-events.ts";
@@ -214,20 +214,17 @@ describe("AuditLog", () => {
     await expect(log.entries()).resolves.toStrictEqual([]);
   });
 
-  it("stores only the fields the event schema knows", async () => {
+  it("refuses an event with fields the event schema doesn't know, rather than chain it without them", async () => {
     const log = newLog();
-    const event = newEvent();
     // An event that tries to set its own place in the chain.
-    const injected = { ...event, seq: 1, prevHash: "0", hash: "0" };
+    const injected = { ...newEvent(), seq: 1, prevHash: "0", hash: "0" };
 
-    await log.append([injected]);
-
-    await expect(stored(log)).resolves.toStrictEqual([{ seq: 1, event }]);
-    await expect(log.verify()).resolves.toMatchObject({
-      ok: true,
-      through: 1,
-      done: true,
+    await runInDurableObject(log, async (instance) => {
+      await expect(instance.append([newEvent(), injected])).rejects.toThrow(
+        ZodError
+      );
     });
+    await expect(log.entries()).resolves.toStrictEqual([]);
   });
 
   it("keeps one chain when appends arrive at the same time", async () => {
@@ -551,10 +548,10 @@ describe("AuditLog search", () => {
     expect(page?.next).toBeNull();
   });
 
-  it("finds stored signal computations as actions and signal reads as reads", async () => {
+  it("finds stored package builds as actions and upload listings as reads", async () => {
     const log = newLog();
-    const computed = newEvent("improvement.signals.computed");
-    const read = newEvent("improvement.signals.read");
+    const computed = newEvent("dependency.built");
+    const read = newEvent("brain.upload.listed");
     await log.append([computed, read]);
     await evictDurableObject(log);
     const matching = async (type: "action" | "read") => {

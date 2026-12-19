@@ -52,6 +52,7 @@ import {
   recallTimeoutReason,
   secondPassBudget,
   turnRecallBudget,
+  turnRecallDeadlineMs,
 } from "../src/turn-recall.ts";
 import {
   askDeclining,
@@ -1383,6 +1384,68 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
         told: true,
         logged: [{ outcome: "failed", reason: recallTimeoutReason }],
       },
+    });
+  });
+
+  it("searches no store once an accepted offer's analysis spent the recall's time, told why, and leaves nothing unhandled", async () => {
+    const depot = word();
+    const chat = await recallingChat(
+      says(`Shall I check the closing time of depot ${depot}?`),
+      says("I can't say.")
+    );
+    await chat.ask("Hi!");
+    const started = Date.now();
+    // The analysis answers as the recall's whole time has gone.
+    chat.provider.analysisReplies.push(
+      analysed(`closing time of depot ${depot}`, {
+        pause: {
+          at: 0,
+          until: Promise.resolve(),
+          reached: () => {
+            vi.setSystemTime(started + turnRecallDeadlineMs);
+          },
+        },
+      })
+    );
+    let searched = 0;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (event: PromiseRejectionEvent): void => {
+      unhandled.push(event.reason);
+      event.preventDefault();
+    };
+    globalThis.addEventListener("unhandledrejection", onUnhandled);
+    vi.useFakeTimers({ toFake: ["Date"], now: started });
+    try {
+      await withEnv(
+        chat,
+        {
+          // A search begun anyway fails, for no one to hear.
+          BRAIN_STORE: answering(env.BRAIN_STORE, "find", async () => {
+            searched += 1;
+            return await Promise.reject(new Error("The Brain refused it"));
+          }),
+        },
+        async () => await chat.ask("yes please")
+      );
+      await scheduler.wait(100);
+    } finally {
+      vi.useRealTimers();
+      globalThis.removeEventListener("unhandledrejection", onUnhandled);
+    }
+    const run = recallRunIn(chat.provider.requests.at(-1)?.body);
+    const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
+    expect({
+      searched,
+      unhandled,
+      told: recallIn(chat.provider.requests.at(-1)?.body)?.includes(
+        "The recall took too long."
+      ),
+      logged: outcomesOf(events, run),
+    }).toStrictEqual({
+      searched: 0,
+      unhandled: [],
+      told: true,
+      logged: [{ outcome: "failed", reason: recallTimeoutReason }],
     });
   });
 

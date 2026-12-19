@@ -31,7 +31,7 @@ const speechModel = "elevenlabs/eleven_v4";
 const textModel = "mistral/mistral-large-latest";
 
 /** A voice of Grasp's at ElevenLabs, by its ID there. */
-const voice = "cjVigY5qzO86Huf0OWal";
+const voice = "3svOJAOhuPHXwQC2H5eq";
 
 /** What a line of `characters` costs at Eleven v4's $0.08 a thousand: 80 micros each. */
 const lineMicrosOf = (characters: number): number => characters * 80;

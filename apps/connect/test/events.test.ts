@@ -370,14 +370,14 @@ describe("connector events", () => {
         action: "connection.events.started",
         actor: "system",
         target: outlook.id,
-        detail: { type: "m365.mail.received" },
+        detail: { consumer: "workflows", type: "m365.mail.received" },
         provenance: [],
       },
       {
         action: "connection.events.read",
         actor: "system",
         target: outlook.id,
-        detail: { type: "m365.mail.received", count: 1 },
+        detail: { consumer: "workflows", type: "m365.mail.received", count: 1 },
         provenance: [mail.id],
       },
     ]);
@@ -568,8 +568,14 @@ describe("connector events", () => {
     const events = await listening();
 
     expect(events.map(({ action, detail }) => [action, detail])).toStrictEqual([
-      ["connection.events.started", { type: "m365.mail.received" }],
-      ["connection.events.stopped", { type: "m365.mail.received" }],
+      [
+        "connection.events.started",
+        { consumer: "workflows", type: "m365.mail.received" },
+      ],
+      [
+        "connection.events.stopped",
+        { consumer: "workflows", type: "m365.mail.received" },
+      ],
     ]);
   });
 
@@ -913,6 +919,7 @@ describe("connector events", () => {
         {
           type: "m365.file.created",
           resource: financeDrive,
+          consumer: "workflows",
           failures: 6,
           delayMs: Date.now() - started,
         },
@@ -1250,6 +1257,7 @@ describe("connector events", () => {
         {
           action: "connection.events.refused",
           detail: {
+            consumer: "workflows",
             type: "m365.mail.received",
             resource: invoices,
             status: 403,
@@ -1275,6 +1283,7 @@ describe("connector events", () => {
         {
           action: "connection.events.failed",
           detail: {
+            consumer: "workflows",
             type: "m365.mail.received",
             resource: invoices,
             status: 500,

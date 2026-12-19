@@ -369,7 +369,7 @@ describe("an organization's Setup", () => {
     });
   });
 
-  it("reads the AI of a core on an earlier release, whose report says nothing of failing calls, as working", async () => {
+  it("reads the AI of a core on an earlier release, whose report says nothing of failing calls, as unavailable", async () => {
     const now = Date.now();
     const client = await liveClient(emptyAdminSnapshot("Acme"));
     // As that release answers: no `failingClass` or `failingSince`.
@@ -388,7 +388,7 @@ describe("an organization's Setup", () => {
     const html = (await setupPage(client.clientId)) ?? "";
 
     expect(textOf(sectionOf(html, "ai"))).toContain(
-      "Organization providerOpenAI connected · working · last used 5 min ago"
+      "Organization providerUnavailable"
     );
   });
 

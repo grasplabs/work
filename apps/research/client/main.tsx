@@ -9,16 +9,11 @@ import { startI18n } from "../../web/src/i18n.ts";
 import { InterviewVisit, privateLinkOf } from "./interview.tsx";
 import { Pages } from "./pages.tsx";
 import { useAddress } from "./router.ts";
-import { inviteOf, isLegacyOrigin, routeOf } from "./routes.ts";
+import { inviteOf, routeOf } from "./routes.ts";
 
 // A private link always arrives as a page load, never by a move inside the
-// site: read it once, as the interview's screens always have. An issued
-// link keeps its address (`?i=`), since its host serves nothing else.
-const invite = inviteOf(
-  location.pathname,
-  location.search,
-  isLegacyOrigin(location.origin)
-);
+// site: read it once, as the interview's screens always have.
+const invite = inviteOf(location.pathname);
 const link = invite === null ? null : privateLinkOf(invite);
 
 const Site = () => {

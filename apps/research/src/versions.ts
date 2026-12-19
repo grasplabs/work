@@ -8,9 +8,31 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 import { interviewerVersions } from "./db/schema.ts";
 
+// A legacy agent ID alone cannot establish what participants would hear.
+export const verifiable = (version: InterviewerVersion) =>
+  ![
+    version.model,
+    version.voice,
+    version.promptVersion,
+    version.conversationSettings,
+  ].includes("unspecified");
+
+export interface ProviderPin {
+  providerVersionId: string | null;
+  zeroRetentionMode: boolean;
+}
+
+export type StoredVersion = InterviewerVersion &
+  Pick<
+    typeof interviewerVersions.$inferSelect,
+    "providerVersionId" | "zeroRetentionMode"
+  >;
+
 // The table's check holds provider recording off on every row.
 const versionOf = ({
   providerRecordingOff: _off,
+  zeroRetentionMode: _mode,
+  providerVersionId: _id,
   ...version
 }: typeof interviewerVersions.$inferSelect): InterviewerVersion => ({
   ...version,
@@ -46,23 +68,26 @@ export class InterviewerVersions {
   }
 
   /** The version `label` names, archived or not. */
-  get(label: string): InterviewerVersion | undefined {
+  get(label: string): StoredVersion | undefined {
     const row = this.#db
       .select()
       .from(interviewerVersions)
       .where(eq(interviewerVersions.label, label))
       .get();
-    return row && versionOf(row);
+    return (
+      row && {
+        ...versionOf(row),
+        providerVersionId: row.providerVersionId,
+        zeroRetentionMode: row.zeroRetentionMode,
+      }
+    );
   }
 
   /** The labels new invitations and sign-ups may use. */
   current(): Set<string> {
     return new Set(
-      this.#db
-        .select({ label: interviewerVersions.label })
-        .from(interviewerVersions)
-        .where(isNull(interviewerVersions.archivedAt))
-        .all()
+      this.list()
+        .filter((version) => version.archivedAt === null && verifiable(version))
         .map(({ label }) => label)
     );
   }
@@ -72,12 +97,17 @@ export class InterviewerVersions {
    * `input` again, whoever parsed it: a version never runs client
    * interviews' agent or one that isn't an agent ID.
    */
-  add(input: InterviewerVersionInput, staff: string, now: number) {
+  add(
+    input: InterviewerVersionInput,
+    staff: string,
+    now: number,
+    provider: ProviderPin
+  ) {
     const version = interviewerVersionInputSchema.parse(input);
     return (
       this.#db
         .insert(interviewerVersions)
-        .values({ ...version, createdAt: now, createdBy: staff })
+        .values({ ...version, ...provider, createdAt: now, createdBy: staff })
         .onConflictDoNothing()
         .returning({ label: interviewerVersions.label })
         .get() !== undefined

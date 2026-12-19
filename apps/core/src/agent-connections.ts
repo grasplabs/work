@@ -69,7 +69,7 @@ import {
 } from "./chat-connections.ts";
 import type { AskedConnection } from "./chat-connections.ts";
 import { connectionAudienceOf } from "./connection-audiences.ts";
-import { captureRead } from "./connection-capture.ts";
+import { captureConsentOf, captureRead } from "./connection-capture.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { channelConversation, conversation } from "./durable-objects.ts";
 import { endOfCompanyDay } from "./organization.ts";
@@ -1304,6 +1304,16 @@ export class ConnectionsApi extends RunApi {
         ...(shape === undefined ? {} : { app: shape.provider }),
       },
     };
+    // The consent of the connection, for the call's capture
+    // (connection-capture.ts `Read`): read before its admission, so the
+    // admission stays the last check before it is sent, and a read under
+    // way across its item's choice to keep it again is never kept. Never
+    // fails the call.
+    const consent = await captureConsentOf(
+      this.env,
+      grant.connection.connectionId,
+      request.action
+    );
     let sources: string[];
     try {
       // Admitted as it goes to connect, not only as the call began; a
@@ -1385,6 +1395,7 @@ export class ConnectionsApi extends RunApi {
     waitUntil(
       captureRead(this.env, scope, connectionId, request.action, input, {
         result,
+        seen: consent,
         readAt,
       })
     );

@@ -36,6 +36,10 @@ import { Facts } from "../../../admin/setup-parts.tsx";
 import { releaseTitle } from "../../../admin/version.ts";
 import { formatDate, plural } from "../../../admin/words.ts";
 
+/** What a release whose manifest is of a retired format says in place of what it holds. */
+const retiredLine =
+  "Built in a format this deployer no longer reads: it can't be deployed or rolled back to";
+
 /** A list, in words: `none` when it's empty. */
 const listed = (items: readonly string[]): string => items.join(", ") || "none";
 
@@ -45,8 +49,12 @@ const workerLine = (worker: WorkerView): string =>
 
 /** How many changes it holds beyond the release before it, as a figure, and what that leaves out. */
 const changesFigure = ({
-  changes,
+  manifest,
 }: ReleaseDetail): { value: string; change: string } => {
+  if (manifest === null) {
+    return { value: "Unavailable", change: retiredLine };
+  }
+  const { changes } = manifest;
   const count = changes.commits.length;
   if (count === 0) {
     return changes.complete
@@ -167,19 +175,24 @@ const ReleasePage = () => {
       <ReleaseFigures release={release} />
       <PagePart id="holds" title="What changed">
         {/* Its list names its own change too; the note alone when it lists none. */}
-        {release.changes.commits.length > 0 ? null : (
+        {release.manifest !== null &&
+        release.manifest.changes.commits.length > 0 ? null : (
           <Text size="sm">
             {release.notes === "" ? "No release notes." : release.notes}
           </Text>
         )}
-        <ReleaseChangesList
-          changes={release.changes}
-          comparedWith={
-            release.changes.since === null
-              ? "the previous release"
-              : `${release.changes.since}, the previous release`
-          }
-        />
+        {release.manifest === null ? (
+          <Text size="sm">{`${retiredLine}.`}</Text>
+        ) : (
+          <ReleaseChangesList
+            changes={release.manifest.changes}
+            comparedWith={
+              release.manifest.changes.since === null
+                ? "the previous release"
+                : `${release.manifest.changes.since}, the previous release`
+            }
+          />
+        )}
       </PagePart>
       <PagePart
         description="Channel promotions and rollbacks for this release, newest first."
@@ -222,15 +235,19 @@ const ReleasePage = () => {
               value: release.manifestSha256,
               mono: true,
             },
-            {
-              label: "Compatibility date",
-              value: release.compatibilityDate,
-              mono: true,
-            },
-            ...release.workers.map((worker) => ({
-              label: worker.app,
-              value: workerLine(worker),
-            })),
+            ...(release.manifest === null
+              ? []
+              : [
+                  {
+                    label: "Compatibility date",
+                    value: release.manifest.compatibilityDate,
+                    mono: true,
+                  },
+                  ...release.manifest.workers.map((worker) => ({
+                    label: worker.app,
+                    value: workerLine(worker),
+                  })),
+                ]),
           ]}
         />
       </PagePart>

@@ -411,9 +411,8 @@ export const appSteps: PublishSteps = {
     }
     return live.liveLabel;
   },
-  // Its definition stored by an earlier Grasp (versions.ts), or its
-  // release, its whole or its pages, sealed in a format this release
-  // doesn't read: `version.outdated`. It no longer opens, and nothing but
+  // Its definition (versions.ts) or its release (app-releases.ts) stored
+  // in a format this release doesn't read: `version.outdated`. It no longer opens, and nothing but
   // a new version of the same source makes it open again.
   outdated: async (env, id, version) => {
     const app = appIdSchema.parse(id);

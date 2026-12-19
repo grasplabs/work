@@ -1939,6 +1939,50 @@ describe("a mail card on Home", slow, () => {
     });
   });
 
+  it.each([500, 503])(
+    "says the mailbox is out of reach while it answers every read with %i, and prepares its cards once it is back",
+    async (status) => {
+      const model = await homeModel({
+        ...allWait("t1", "t2"),
+        draft: () => ({
+          c1: drafted("Hi,\n\nBy Thursday.\n\nSam"),
+          c2: drafted("Hi,\n\nThat works.\n\nSam"),
+        }),
+      });
+      const { person, gmail, cards } = await someoneWith([contract, quote]);
+      const itemIds = cards.map(({ id }) => id);
+      const ahead = async (ids: string[]) =>
+        Object.values(
+          standings(
+            await person.api.home.prepareCards({ itemIds: ids, ahead: true })
+          )
+        );
+
+      await gmail.down(status);
+      const together = await ahead(itemIds);
+      const alone = await ahead(itemIds.slice(0, 1));
+      const callsWhileDown = model.drafts().length;
+      await gmail.down(null);
+      // It fails one read, and answers the other beside it.
+      await gmail.failRead(contract.thread, status);
+      const back = await ahead(itemIds);
+
+      expect({
+        cards: itemIds.length,
+        together,
+        alone,
+        callsWhileDown,
+        back: back.toSorted(),
+      }).toStrictEqual({
+        cards: 2,
+        together: ["unavailable", "unavailable"],
+        alone: ["unavailable"],
+        callsWhileDown: 0,
+        back: ["ready", "retryable"],
+      });
+    }
+  );
+
   it("stops preparing ahead and refreshing in the background once Home spent its share of the day, and still prepares what someone opens", async () => {
     const model = await homeModel({
       ...allWait("t1"),
@@ -2019,7 +2063,11 @@ describe("a mail card on Home", slow, () => {
     const prompt = { system: "# Home draft", prompt: "Two at once." };
     const modelId = (await activeSmallModel(env)) ?? "";
     const maxTokens = 1800;
-    const projected = projectedSpendOf(modelId, prompt, maxTokens);
+    const anything = z.unknown();
+    const never = z.object({ never: z.string() });
+    const projectedWith = (schema: z.ZodType) =>
+      projectedSpendOf(modelId, prompt, { schema, maxTokens });
+    const projected = projectedWith(anything);
     const call = async (day: string, schema: z.ZodType) => {
       try {
         await homeModelCall(
@@ -2050,12 +2098,12 @@ describe("a mail card on Home", slow, () => {
     );
 
     const sideBySide = await Promise.all([
-      call(full, z.unknown()),
-      call(full, z.unknown()),
+      call(full, anything),
+      call(full, anything),
     ]);
     const calls = model.drafts().length;
     const spent = await own.homeSpendOn(person.userId, full);
-    const failed = await call(failing, z.object({ never: z.string() }));
+    const failed = await call(failing, never);
 
     expect({
       priced: projected > 0,
@@ -2065,7 +2113,8 @@ describe("a mail card on Home", slow, () => {
       settled: spent > homeSpendLimits.background - projected,
       failed,
       keptForFailed:
-        (await own.homeSpendOn(person.userId, failing)) === projected,
+        (await own.homeSpendOn(person.userId, failing)) ===
+        projectedWith(never),
     }).toStrictEqual({
       priced: true,
       sideBySide: ["made", "spent"],

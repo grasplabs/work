@@ -35,6 +35,8 @@ const told = (busy: number, normal: number | null): Told => {
     example: null,
     term: false,
     out: [],
+    stepMinutes: [],
+    caseShares: [],
     gave,
   };
 };

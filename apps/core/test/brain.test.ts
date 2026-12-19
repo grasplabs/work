@@ -42,6 +42,11 @@ import { connectDb } from "./test-env.ts";
 
 const idp = mockIdp();
 
+/** A pool of conversations' id (brain-conversations.ts): a hash, never a conversation's. */
+const poolId: unknown = expect.stringMatching(
+  /^src\.conversations\.[0-9a-f]{32}$/u
+);
+
 const today = (): string => new Date().toISOString().slice(0, 10);
 
 /** Grasp's first conversation with the company. */
@@ -697,13 +702,16 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
           ai: "none",
         },
       ],
-      // A member reads no shared document: the record as it was added.
+      // A member reads no shared document: the record as it was added,
+      // naming the pool of its interview (brain-conversations.ts).
       member: [
         {
           id: record.id,
           name: record.name,
           teamIds: ["ops"],
-          sourceId: record.sourceId,
+          sourceId: poolId,
+          // The week its own interview came in.
+          date: mondayOf(today()),
           ai: "none",
         },
       ],
@@ -1037,14 +1045,15 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
     const answered = await member.api.brain.read();
     const legal = answered.teams.find(({ name }) => name === "Legal");
     // A team the kickoff named has an id: an admin can add what is known
-    // of it.
+    // of it. (A stakeholder from an interview is an admin's alone to read:
+    // brain-conversations.ts.)
     const source = `src-${unique()}`;
     const stakeholder = await admin.api.brain.addRecords([
       {
         type: "source",
         id: source,
-        kind: "interview",
-        title: "Legal interview",
+        kind: "document",
+        title: "Legal org chart",
         date: today(),
       },
       {
@@ -1103,8 +1112,8 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       {
         type: "source",
         id: source,
-        kind: "interview",
-        title: "Legal interview",
+        kind: "document",
+        title: "Legal org chart",
         date: today(),
       },
       {
@@ -1292,6 +1301,63 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
     // The next kickoff names Receivables alone: Payables is gone.
     await bringInKickoff({}, receivablesAlone, transcript);
     const after = await readAll();
+    // One that never spoke for a team, said after: what it said reads in
+    // the same pool as what the one whose only team is gone said, so a
+    // member can't tell a team was replaced.
+    const teamless = `src-${unique()}`;
+    await admin.api.brain.addRecords([
+      {
+        type: "source",
+        id: teamless,
+        kind: "interview",
+        title: "Clerk interview",
+        date: today(),
+        who: "Clerk",
+        teamIds: [],
+      },
+      {
+        type: "statement",
+        id: `${teamless}-st`,
+        kind: "blocker",
+        text: "Said in no team's interview.",
+        sourceId: teamless,
+        teamIds: [receivables],
+        toolIds: [],
+        candidateId: candidate,
+      },
+    ]);
+    const members = await member.api.brain.read();
+    const thinking = await member.api.brain.thinking();
+    const pooled = (source: string | undefined) => {
+      const statement = thinking.statements.find(
+        ({ id }) => id === `${source}-st`
+      );
+      const pool = members.sources.find(({ id }) => id === statement?.sourceId);
+      // A pool with no speaker's team is every such conversation's of its
+      // kind, so it also names the teams other tests' conversations name.
+      return [
+        pool?.teamIds?.filter((id) => id === payables || id === receivables),
+        pool?.speakerTeamMissing,
+        statement?.teamId,
+        pool?.title,
+      ];
+    };
+    const poolOf = (source: string | undefined) =>
+      members.statements.find(({ id }) => id === `${source}-st`)?.sourceId;
+    expect({
+      pools: [sources[0], sources[1], sources[2], teamless].map(pooled),
+      teamlessAlike: poolOf(sources[2]) === poolOf(teamless),
+    }).toStrictEqual({
+      pools: [
+        // Titled by its speaker's team alone: none where theirs is gone,
+        // never one it only names.
+        [[receivables], true, "", "Interviews"],
+        [[receivables], undefined, receivables, "Interviews with Receivables"],
+        [[], undefined, "", "Interviews"],
+        [[], undefined, "", "Interviews"],
+      ],
+      teamlessAlike: true,
+    });
 
     const payablesBy = { team: "Payables", role: null };
     const receivablesBy = { team: "Receivables", role: "Clerk" };
@@ -1374,8 +1440,8 @@ Anna (CEO): Payables pays the bills and Receivables sends the invoices.`;
       {
         type: "source",
         id: source,
-        kind: "interview",
-        title: "Legal interview",
+        kind: "document",
+        title: "Legal org chart",
         date: today(),
       },
       {

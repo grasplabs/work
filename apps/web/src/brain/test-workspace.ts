@@ -587,6 +587,8 @@ const sources: Source[] = [
     how: "OAuth",
     step: 2,
   },
+  // Of step 5, naming no interviewee: a team's interview, whatever its
+  // title says (`isBoardInterview`), as a `Source` can't say it is the board's.
   {
     id: "src-board-checkin",
     kind: "interview",

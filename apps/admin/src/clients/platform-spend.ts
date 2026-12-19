@@ -49,10 +49,8 @@ export const platformSpend = async (
   );
   const thisPeriod = periodOf(now, 0);
   const lastPeriod = periodOf(now, 1);
-  // A core on a release before it reported spend answers its providers
-  // only: not in the sums, and named for it.
   const reported = reports.flatMap(({ client, report }) =>
-    report?.platformSpend === undefined
+    report === null
       ? []
       : [
           {
@@ -93,11 +91,6 @@ export const platformSpend = async (
     organizations: active.length,
     unread: reports
       .filter(({ report }) => report === null)
-      .map(({ client }) => ({ clientId: client.id, name: client.name })),
-    unreported: reports
-      .filter(
-        ({ report }) => report !== null && report.platformSpend === undefined
-      )
       .map(({ client }) => ({ clientId: client.id, name: client.name })),
   };
 };

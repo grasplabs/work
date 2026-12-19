@@ -1,17 +1,19 @@
 /** Reading imported releases from the deployer's database. */
 import type {
   ImportFailure,
+  ReleaseManifestView,
   ReleaseSummary,
   ReleaseView,
 } from "@grasp-os/shared/deployer/releases";
 import { commitsSince } from "@grasp-os/shared/release";
+import type { ReleaseManifest } from "@grasp-os/shared/release";
 import { compareReleaseIds } from "@grasp-os/shared/release-id";
 import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { AdminDatabase } from "../db/act.ts";
 import { alerts, releaseImportFailures, releases } from "../db/schema.ts";
-import { storedManifest } from "../deploy/release.ts";
+import { isRetiredFormat, storedManifest } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import { importRefusals, importRefusalWords } from "./import-refusals.ts";
 
@@ -76,7 +78,43 @@ const releaseBefore = async (
   return row ?? null;
 };
 
-/** Release `id` as its page shows it, or null when it isn't imported. */
+/** What `manifest` says, beside the release built before it (`before`). */
+const manifestViewOf = (
+  manifest: ReleaseManifest,
+  before: { id: string; commitSha: string } | null
+): ReleaseManifestView => ({
+  changes:
+    before === null
+      ? {
+          direction: "adds",
+          since: null,
+          commits: manifest.commits,
+          complete: false,
+        }
+      : {
+          direction: "adds",
+          since: before.id,
+          ...commitsSince(manifest, before.commitSha),
+        },
+  compatibilityDate: manifest.compatibilityDate,
+  workers: Object.entries(manifest.workers).map(([app, worker]) => ({
+    app,
+    modules: worker.modules.length,
+    d1Migrations: worker.d1Databases.reduce(
+      (sum, database) => sum + database.migrations.length,
+      0
+    ),
+    durableObjectMigrations: worker.durableObjectMigrations.map(
+      (migration) => migration.tag
+    ),
+  })),
+});
+
+/**
+ * Release `id` as its page shows it, or null when it isn't imported. One
+ * whose manifest is of a retired format (`release_format_retired`) is
+ * shown without what it says; one changed since its import fails.
+ */
 export const getRelease = async (
   db: AdminDatabase,
   store: ManifestStore,
@@ -89,36 +127,18 @@ export const getRelease = async (
   if (release === undefined) {
     return null;
   }
-  const manifest = await storedManifest(store, release);
-  const before = await releaseBefore(db, release);
-  return {
-    ...release,
-    changes:
-      before === null
-        ? {
-            direction: "adds",
-            since: null,
-            commits: manifest.commits,
-            complete: false,
-          }
-        : {
-            direction: "adds",
-            since: before.id,
-            ...commitsSince(manifest, before.commitSha),
-          },
-    compatibilityDate: manifest.compatibilityDate,
-    workers: Object.entries(manifest.workers).map(([app, worker]) => ({
-      app,
-      modules: worker.modules.length,
-      d1Migrations: worker.d1Databases.reduce(
-        (sum, database) => sum + database.migrations.length,
-        0
-      ),
-      durableObjectMigrations: worker.durableObjectMigrations.map(
-        (migration) => migration.tag
-      ),
-    })),
-  };
+  try {
+    const manifest = await storedManifest(store, release);
+    return {
+      ...release,
+      manifest: manifestViewOf(manifest, await releaseBefore(db, release)),
+    };
+  } catch (error) {
+    if (isRetiredFormat(error)) {
+      return { ...release, manifest: null };
+    }
+    throw error;
+  }
 };
 
 /** What a release's import alert recorded of why it failed. */

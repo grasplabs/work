@@ -135,11 +135,9 @@ const toRequest = async (env: Env, row: Row): Promise<DependencyRequest> => {
   };
 };
 
-/** Every chat whose agent asked for `row`. */
-const chatsOf = (
-  row: Pick<Row, "requestedVia" | "requestedIn">
-): AgentProposer[] =>
-  row.requestedIn ?? (row.requestedVia === null ? [] : [row.requestedVia]);
+/** Every chat whose agent asked for `row`: none for a person's own. */
+const chatsOf = (row: Pick<Row, "requestedIn">): AgentProposer[] =>
+  row.requestedIn ?? [];
 
 /**
  * What the agent that asked for packages is told of how they were
@@ -163,7 +161,7 @@ export const packagesDecidedNote: Readonly<
  */
 const tellChats = async (
   env: Env,
-  row: Pick<Row, "requestedVia" | "requestedIn">,
+  row: Pick<Row, "requestedIn">,
   decided?: "approved" | "denied",
   chats: readonly AgentProposer[] = chatsOf(row)
 ): Promise<void> => {
@@ -285,7 +283,8 @@ export const propose = async (
       findings: findings.length,
       status: "pending",
       requestedBy: by.userId,
-      requestedVia: by.via ?? null,
+      // Not recorded: its chats are `requestedIn`'s.
+      requestedVia: null,
       requestedIn: by.via === undefined ? null : [by.via],
       requestedAt: new Date(),
       decidedBy: null,
@@ -379,7 +378,7 @@ export const chatPackageRequests = async (
         // A workflow's, from before workflows lost their packages, is no
         // one's to decide.
         eq(dependencyRequests.subjectType, "app"),
-        sql`EXISTS (SELECT 1 FROM json_each(coalesce(${dependencyRequests.requestedIn}, json_array(json(${dependencyRequests.requestedVia})))) AS asked
+        sql`EXISTS (SELECT 1 FROM json_each(${dependencyRequests.requestedIn}) AS asked
           WHERE json_extract(asked.value, '$.workspaceId') = ${workspaceId}
             AND json_extract(asked.value, '$.chatId') = ${chatId})`
       )

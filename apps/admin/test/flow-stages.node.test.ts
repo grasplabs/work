@@ -24,11 +24,8 @@ const statuses = (
 });
 
 describe("the steps a company's flow has", () => {
-  it("are all of them for the whole onboarding, and for a Grasp that says no flow", () => {
-    expect({
-      whole: stagesIn(defaultFlow),
-      notSaid: stagesIn(),
-    }).toStrictEqual({ whole: [...STAGES], notSaid: [...STAGES] });
+  it("are all of them for the whole onboarding", () => {
+    expect(stagesIn(defaultFlow)).toStrictEqual([...STAGES]);
   });
 
   it("leave out what the flow switched off: Grasp's own steps, the admin's, or all but the opening", () => {

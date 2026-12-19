@@ -1,3 +1,4 @@
+import type { Workflow } from "@grasp-os/shared/brain";
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import {
   checkThinkingStep,
@@ -7,7 +8,11 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { resolverOf, showThinking } from "../src/agent-thinking.ts";
+import {
+  resolverOf,
+  showThinking,
+  toldOf as toldFor,
+} from "../src/agent-thinking.ts";
 import type { ShownBody } from "../src/chat-messages.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { callTool, personalChatsOf, says, transcript } from "./agent-chat.ts";
@@ -42,7 +47,8 @@ import { conversationTurn } from "./teams-door.ts";
 // - A step with a shape or a move there isn't, or naming nothing.
 // - The rounds spent on steps leaving none for the answer, or an answer
 //   that only showed its thinking ending with no words.
-// - Hours made up for a workflow whose hours the brain doesn't know.
+// - Hours made up for a workflow whose hours the brain doesn't know, or
+//   told as today's where its drawing is old.
 // - Steps lost once the answer is kept, so it can't be played again.
 
 const idp = mockIdp();
@@ -150,6 +156,48 @@ const drawn = (of: "me" | "team", per: "week" | "month") => ({
   ],
 });
 
+/**
+ * A workflow drawn on `date` from what its people agreed to in week
+ * `heard` (none when not known): its team does it 30 to 50 times a week,
+ * 10 to 20 minutes each.
+ */
+const drawnOn = (
+  id: string,
+  name: string,
+  date: string,
+  heard?: string
+): Pick<Workflow, "id" | "name" | "drawings"> => ({
+  id,
+  name,
+  drawings: [
+    {
+      id: `${id}-drawing`,
+      sourceId: "src-1",
+      date,
+      ...(heard === undefined ? {} : { heard }),
+      state: "complete",
+      starts: "",
+      steps: [],
+      waits: [],
+      differently: [],
+      decides: "",
+      own: "",
+      ai: "",
+      right: "",
+      ask: "",
+      next: "",
+      term: null,
+      differs: null,
+      volumes: [
+        { of: "team", per: "week", low: 30, high: 50, basis: "estimated" },
+      ],
+      takes: { unit: "minutes", quickest: 10, longest: 20, basis: "estimated" },
+      wrong: null,
+      open: [],
+    },
+  ],
+});
+
 describe("a step of thinking, checked", () => {
   const brain = {
     teams: [{ id: "1", name: "Mortgage advice" }],
@@ -249,6 +297,42 @@ describe("a step of thinking, checked", () => {
       },
       { refused: 'Name in "notes" what this step looks at.' },
       { refused: 'Say in "step" what you do now, in one short sentence.' },
+    ]);
+  });
+
+  it("tells the model which workflows' hours rest on what was agreed over 180 days ago, whenever it was drawn, never the day", () => {
+    // Week 2026-W25, Monday 15 to Sunday 21 June 2026, is old from 19
+    // December; week 2026-W50 is not.
+    const now = Date.parse("2026-12-19T00:00:00Z");
+    const told = toldFor(
+      {
+        text: "Weighing.",
+        notes: ["wf-old", "wf-new", "wf-unknown", "wf-none"],
+        shape: "hours",
+        move: "hours",
+      },
+      {
+        teams: [],
+        statements: [],
+        workflows: [
+          // Drawn again lately, from what was agreed in June.
+          drawnOn("wf-old", "Paying invoices", "2026-12-14", "2026-W25"),
+          drawnOn("wf-new", "Weekly report", "2025-01-06", "2026-W50"),
+          // Drawn long ago, from agreements not known: no warning.
+          drawnOn("wf-unknown", "Booking travel", "2025-01-06"),
+          { id: "wf-none", name: "Closing the month" },
+        ],
+      },
+      now
+    );
+    expect(told.split("\n")).toStrictEqual([
+      "Shown in the brain.",
+      "Their hours today, from the brain's own numbers (say a workflow's hours are not known yet where they are not):",
+      "- Paying invoices: 10 h a week (told more than 180 days ago: confirm with the person it still holds before relying on it)",
+      "- Weekly report: 10 h a week",
+      "- Booking travel: 10 h a week",
+      "- Closing the month: hours not known yet",
+      'Next in this shape: "most".',
     ]);
   });
 

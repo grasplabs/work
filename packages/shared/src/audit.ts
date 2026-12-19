@@ -3,13 +3,7 @@ import { z } from "zod";
 import { chatPlatformSchema } from "./chat.ts";
 import type { ChatChannel } from "./chat.ts";
 import { defineErrorFamily } from "./errors.ts";
-import {
-  appIdSchema,
-  identifierMaxLength,
-  identifierSchema,
-  runIdSchema,
-  workflowIdSchema,
-} from "./ids.ts";
+import { appIdSchema, identifierMaxLength, identifierSchema } from "./ids.ts";
 import type { Authority } from "./permissions.ts";
 import type { Identity } from "./rpc.ts";
 
@@ -42,21 +36,14 @@ const detailKeyPattern = /^[a-z][a-zA-Z0-9_.]{0,63}$/u;
 const actionPattern = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/u;
 
 /**
- * The Grasp staff member whose work an event was, on events kept before
- * Grasp staff stopped starting work in a client's workspace. Nothing writes
- * it any more; it stays so those events, and an outbox retry of one, read
- * and compare exactly as they were kept (the chain refuses a retry whose
- * JSON differs from the stored event).
- */
-const legacyStaff = identifierSchema.optional();
-
-/**
  * Who did something: a person, an agent acting for one, part of an App (its
- * pages or server code), a workflow run, the platform itself, or Grasp
- * staff (whose access is always logged).
+ * pages or server code), the platform itself (a run of an independent
+ * workflow among it: `delegateActorOf`), or Grasp staff (whose access is
+ * always logged). Strict: an actor with a member this release doesn't
+ * know is refused, never read without it.
  */
 export const auditActorSchema = z.discriminatedUnion("type", [
-  z.object({
+  z.strictObject({
     type: z.literal("person"),
     userId: identifierSchema,
     /**
@@ -65,7 +52,7 @@ export const auditActorSchema = z.discriminatedUnion("type", [
      */
     via: chatPlatformSchema.optional(),
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("agent"),
     agentId: identifierSchema,
     onBehalfOf: identifierSchema,
@@ -74,39 +61,13 @@ export const auditActorSchema = z.discriminatedUnion("type", [
      * by its adapter's name; none in Grasp's own app.
      */
     via: chatPlatformSchema.optional(),
-    staff: legacyStaff,
   }),
-  z.object({
+  z.strictObject({
     type: z.literal("app"),
     appId: appIdSchema,
-    // Events written before an App's pages were file routes name the part
-    // `screen`: the log is history and keeps them readable, as the page
-    // they are now. New events write `page`.
-    part: z
-      .enum(["page", "server", "screen"])
-      .transform((part) => (part === "screen" ? "page" : part)),
-    staff: legacyStaff,
+    part: z.enum(["page", "server"]),
   }),
-  z.object({
-    type: z.literal("workflow"),
-    appId: appIdSchema,
-    workflowId: workflowIdSchema,
-    runId: runIdSchema,
-    /**
-     * The run its lineage started from, for a run started by another run:
-     * read from the engine's record of the run, never from what the run
-     * was given. A run that is its own root has none.
-     */
-    rootRunId: runIdSchema.optional(),
-    /**
-     * The run whose allowances an App's own workflow run's work was
-     * charged to. Nothing makes this actor any more (Apps run no workflows
-     * of their own): kept so past audit events still read.
-     */
-    accountRunId: runIdSchema.optional(),
-    staff: legacyStaff,
-  }),
-  z.object({
+  z.strictObject({
     type: z.literal("staff"),
     userId: identifierSchema,
     /**
@@ -116,7 +77,7 @@ export const auditActorSchema = z.discriminatedUnion("type", [
      */
     via: z.literal("console").optional(),
   }),
-  z.object({ type: z.literal("system"), staff: legacyStaff }),
+  z.strictObject({ type: z.literal("system") }),
 ]);
 export type AuditActor = z.infer<typeof auditActorSchema>;
 
@@ -176,7 +137,7 @@ export type AuditSource = z.infer<typeof auditSourceSchema>;
  * A model call, as metadata only: never the prompt or the response. The
  * resources that fed the prompt go in the event's `provenance`.
  */
-export const auditModelSchema = z.object({
+export const auditModelSchema = z.strictObject({
   provider: identifierSchema,
   model: identifierSchema,
   inputTokens: z.int().nonnegative(),
@@ -185,7 +146,7 @@ export const auditModelSchema = z.object({
 export type AuditModel = z.infer<typeof auditModelSchema>;
 
 /** What an action cost, in an ISO 4217 currency such as `USD`. */
-export const auditCostSchema = z.object({
+export const auditCostSchema = z.strictObject({
   amount: z.number().nonnegative(),
   currency: z.string().regex(/^[A-Z]{3}$/u),
 });
@@ -209,14 +170,24 @@ export type TurnRecallReads = "person" | "company";
 
 /**
  * One audit event, stored by core and connect in an outbox and appended to
- * the hash chain by the AuditLog object. Stored events outlive a release
- * while they wait in an outbox, so this schema only ever expands: add
- * optional fields, never rename or remove, never tighten a bound.
+ * the hash chain by the AuditLog object. Strict at every level: a stored
+ * event in a format this release doesn't know (a member it doesn't name,
+ * an actor or value it no longer takes) is refused as a whole, never read
+ * with that part dropped or changed. A drain moves such an outbox row
+ * aside (`refused`, with an `audit.gap`), and a search or export shows
+ * such an entry of the log as it is stored, unread (`event: null`) and
+ * unverified, its place in the chain verified as any other's.
+ *
+ * So a new member, an actor or a value is written only by a release after
+ * the one whose core reads it. Connect goes live before core (the
+ * deployer's order) and core drains connect's outbox with this schema: an
+ * event connect writes before its core knows what it holds is refused,
+ * not delivered.
  *
  * Events carry identifiers, never secrets or content: the log is
  * append-only, so nothing in it can be purged.
  */
-export const auditEventSchema = z.object({
+export const auditEventSchema = z.strictObject({
   /**
    * Unique per event; an outbox delivers at least once, the log dedupes.
    * Lowercased, so a redelivery can't dodge the dedupe by changing case.
@@ -228,7 +199,9 @@ export const auditEventSchema = z.object({
   /** Dotted verb, e.g. `connection.action.approved` or `model.call`. */
   action: z.string().max(identifierMaxLength).regex(actionPattern),
   /** What was acted on, e.g. `{ type: "connection", id }`. */
-  target: z.object({ type: identifierSchema, id: identifierSchema }).optional(),
+  target: z
+    .strictObject({ type: identifierSchema, id: identifierSchema })
+    .optional(),
   /** Ties the events of one request together. */
   requestId: identifierSchema.optional(),
   /** IDs of the resources the action read from or was built from. */

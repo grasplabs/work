@@ -152,6 +152,8 @@ const chatUpdate = (change: Partial<ChatUpdate>): ChatUpdate => ({
   running: false,
   stopped: null,
   cutOff: false,
+  checking: false,
+  waiting: null,
   ...change,
 });
 

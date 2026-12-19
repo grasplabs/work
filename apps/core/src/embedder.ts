@@ -80,12 +80,16 @@ export const embedderModel = async (): Promise<ModelIdentity> =>
  * a question.
  */
 export const embedInBulk = async (
-  env: Pick<Env, "EMBEDDER" | "DURABLE_OBJECT_JURISDICTION">,
+  env: Pick<
+    Env,
+    "EMBEDDER" | "DURABLE_OBJECT_JURISDICTION" | "RUNTIME_PROFILE"
+  >,
   texts: readonly string[],
   timeoutMs: number
 ): Promise<PoolReply> =>
   await embedWithPool(inJurisdiction(env, env.EMBEDDER), texts, {
     timeoutMs,
+    sharedThread: env.RUNTIME_PROFILE !== "cloudflare",
   });
 
 /**

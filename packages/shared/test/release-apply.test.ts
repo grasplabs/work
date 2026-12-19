@@ -218,30 +218,39 @@ describe("moving a deployment between releases' databases", () => {
 describe("what a deployment answers it runs", () => {
   const to = migrated(["0000_init.sql", "0001_more.sql"]);
 
-  it("takes the release on its last migration, and a core that says nothing", () => {
+  it("takes the release on its last migration", () => {
     expect({
       exact: installMismatch(to, "core", {
         release: to.releaseId,
         schema: { DB: "0001_more.sql" },
       }),
-      // A core from before the probe said either.
-      silent: installMismatch(to, "core", {}),
       // A release that migrates nothing holds no database to a name.
-      none: installMismatch(migrated([]), "core", { schema: { DB: null } }),
-    }).toStrictEqual({ exact: null, silent: null, none: null });
+      none: installMismatch(migrated([]), "core", {
+        release: migrated([]).releaseId,
+        schema: { DB: null },
+      }),
+    }).toStrictEqual({ exact: null, none: null });
   });
 
   it("refuses another release or none, and a database at any migration but the release's last", () => {
     const schemaOff = { reason: "schema", binding: "DB" };
+    const atSchema = (schema: Record<string, string | null>) =>
+      installMismatch(to, "core", { release: to.releaseId, schema });
     expect({
-      other: installMismatch(to, "core", { release: "26.11.0" }),
-      unnamed: installMismatch(to, "core", { release: null }),
-      behind: installMismatch(to, "core", { schema: { DB: "0000_init.sql" } }),
-      empty: installMismatch(to, "core", { schema: { DB: null } }),
+      other: installMismatch(to, "core", {
+        release: "26.11.0",
+        schema: { DB: "0001_more.sql" },
+      }),
+      unnamed: installMismatch(to, "core", {
+        release: null,
+        schema: { DB: "0001_more.sql" },
+      }),
+      behind: atSchema({ DB: "0000_init.sql" }),
+      empty: atSchema({ DB: null }),
       // It answers for its databases, but not this one.
-      unanswered: installMismatch(to, "core", { schema: {} }),
+      unanswered: atSchema({}),
       // Ahead of it: a release since changed it, which this one may not read.
-      ahead: installMismatch(to, "core", { schema: { DB: "0002_later.sql" } }),
+      ahead: atSchema({ DB: "0002_later.sql" }),
     }).toStrictEqual({
       other: { reason: "release" },
       unnamed: { reason: "release" },

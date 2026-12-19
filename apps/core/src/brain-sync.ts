@@ -654,8 +654,14 @@ interface Applying {
   replay: boolean;
 }
 
-/** That a disconnect closed `connectionId` for the sync, as SQL. */
-const closed = (connectionId: SQL | string): SQL =>
+/**
+ * That a disconnect closed `connectionId` for the sync, as SQL: written by
+ * the drain of connect's disconnect event before the connection's captures
+ * are erased (capture-erasures.ts), and kept for good, so a write that
+ * checks it in its own statement never lands after that drain (also
+ * capture-forgetting.ts).
+ */
+export const closed = (connectionId: SQL | string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${brainSyncDisconnects} WHERE ${brainSyncDisconnects.connectionId} = ${connectionId})`;
 
 /**
@@ -2589,6 +2595,8 @@ export const closeSyncOfDisconnect = async (
         });
   const db = drizzle(env.DB);
   await db.batch([
+    // Over the stand-in a disconnect wrote as it answered (`fenceDisconnect`)
+    // alone: a repeat of a disconnect already closed changes nothing.
     db
       .insert(brainSyncDisconnects)
       .values({
@@ -2599,7 +2607,17 @@ export const closeSyncOfDisconnect = async (
         erasing: true,
         erased,
       })
-      .onConflictDoNothing(),
+      .onConflictDoUpdate({
+        target: brainSyncDisconnects.connectionId,
+        set: {
+          request,
+          actor: JSON.stringify(actor),
+          requestedAt: at,
+          erasing: true,
+          erased,
+        },
+        setWhere: sql`${brainSyncDisconnects.request} = ''`,
+      }),
     db
       .delete(brainSyncSources)
       .where(eq(brainSyncSources.connectionId, connectionId)),
@@ -2621,6 +2639,32 @@ export const closeSyncOfDisconnect = async (
         )
       ),
   ]);
+};
+
+/**
+ * Closes a person's own native connection `connectionId` here as its
+ * disconnect answers (connections.ts `disconnect`), before connect's
+ * event of it is drained: a stand-in of the row that drain writes
+ * (`closeSyncOfDisconnect`, which takes its place), naming no disconnect
+ * and owing nothing, so every write fenced by `closed` (sync's, and the
+ * forgetting of single captures: capture-forgetting.ts) stops at once,
+ * while the Brain's erasures still wait for the drain. Safe to repeat.
+ */
+export const fenceDisconnect = async (
+  env: Pick<Env, "DB">,
+  connectionId: string
+): Promise<void> => {
+  await drizzle(env.DB)
+    .insert(brainSyncDisconnects)
+    .values({
+      connectionId,
+      request: "",
+      actor: null,
+      requestedAt: new Date(),
+      erasing: false,
+      erased: 0,
+    })
+    .onConflictDoNothing();
 };
 
 /** The event that ends a disconnect's erasure: by who disconnected, when they did. */
@@ -2939,10 +2983,8 @@ const completeSyncErasures = async (
 //   no records), one given up and started again (its
 //   count starts again with it), or a relist that left out a record it
 //   couldn't name: each leaves the listing open for the next complete
-//   one, whatever pages of changes named meanwhile. The cut-over is that
-//   case: a place the native sync kept, with no source recorded. The
-//   sweep takes only what is stamped with an older listing than its
-//   row's.
+//   one, whatever pages of changes named meanwhile. The sweep takes only
+//   what is stamped with an older listing than its row's.
 // - An item kept past its removal otherwise: a page's deletions are
 //   erased with the page that names them, each item's parts with it
 //   (`unnamedParts`). A message moved
@@ -3600,8 +3642,7 @@ type PageOutcome = "applied" | "waits" | "refused";
 /**
  * Connect sends the last page even if no record changed. Track its
  * schedule independently of permission to sweep. Only a whole listing
- * refreshes the deadline. Older pages already queued at cutover
- * keep the deadline set by the migration.
+ * refreshes the deadline.
  */
 const listingAfter = async (
   { source, db, budget }: Applying,
@@ -3652,8 +3693,8 @@ const listingAfter = async (
  * took (`taken`). A page of the sequence applied last or older is one
  * applied already, of the same source, or of a source connect replaced
  * since, refused. The first page of a source core hasn't applied a page
- * of opens a listing of the place: connect's index of it is new (the
- * cut-over, a place read again from nothing), so its first listing names
+ * of opens a listing of the place: connect's index of it is new (a
+ * place read again from nothing), so its first listing names
  * all the place holds, and the end of a listing connect tells complete
  * takes out what it did not name. An unconfirmed empty listing or
  * a relist cut short leaves the

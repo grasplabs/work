@@ -50,7 +50,7 @@ export interface OrganizationSpend {
   /**
    * Its own AI on Grasp's key this month (`spent`) against what it may
    * use a month (`limit`), in micros; null while it runs its AI on its
-   * own key, or its release doesn't report it.
+   * own key.
    */
   graspAi: { spent: number; limit: number } | null;
 }
@@ -69,11 +69,6 @@ export interface PlatformSpend extends SpendOverview {
   organizations: number;
   /** The active organizations whose core didn't answer: not in the sums. */
   unread: SpendOrganization[];
-  /**
-   * The active organizations whose core answered on a release that
-   * doesn't report what Grasp's features cost: not in the sums either.
-   */
-  unreported: SpendOrganization[];
 }
 
 /** `rows` summed by `keyOf`, the dearest first. */
@@ -113,25 +108,22 @@ export const monthSpendOf = (
   };
 };
 
-/** One organization's, as its core reported its months; null when its release doesn't report them. */
+/** One organization's, as its core reported its months. */
 export const organizationSpendOf = ({
   platformSpend,
-}: AiStatusReport): SpendOverview | null =>
-  platformSpend === undefined
-    ? null
-    : {
-        thisMonth: monthSpendOf(platformSpend.thisMonth.period, [
-          platformSpend.thisMonth,
-        ]),
-        lastMonth: monthSpendOf(platformSpend.lastMonth.period, [
-          platformSpend.lastMonth,
-        ]),
-      };
+}: AiStatusReport): SpendOverview => ({
+  thisMonth: monthSpendOf(platformSpend.thisMonth.period, [
+    platformSpend.thisMonth,
+  ]),
+  lastMonth: monthSpendOf(platformSpend.lastMonth.period, [
+    platformSpend.lastMonth,
+  ]),
+});
 
 /** Its own AI on Grasp's key at or past `nearShare` of its limit. */
 export const nearLimit = (spend: OrganizationSpend | undefined): boolean =>
-  spend?.graspAi !== null &&
-  spend?.graspAi !== undefined &&
+  spend !== undefined &&
+  spend.graspAi !== null &&
   spend.graspAi.limit > 0 &&
   spend.graspAi.spent >= spend.graspAi.limit * nearShare;
 

@@ -1364,12 +1364,17 @@ const queryMethods = new Set(["all", "first", "raw", "run"]);
 const isStatement = (value: unknown): value is D1PreparedStatement =>
   typeof value === "object" && value !== null && "bind" in value;
 
-/** `statement`, adding each query it runs to `counted`. */
+/**
+ * `statement`, adding each query it runs to `counted`, and to `notes`
+ * (with what it binds) when `note` says it notes a hand-over.
+ */
 const countedStatement = (
   statement: D1PreparedStatement,
-  counted: { queries: number }
-): D1PreparedStatement =>
-  new Proxy(statement, {
+  counted: { queries: number },
+  notes: WeakSet<D1PreparedStatement>,
+  note: boolean
+): D1PreparedStatement => {
+  const proxy = new Proxy(statement, {
     get: (target, property) => {
       const value: unknown = Reflect.get(target, property);
       if (typeof value !== "function") {
@@ -1381,30 +1386,44 @@ const countedStatement = (
         }
         const result: unknown = Reflect.apply(value, target, args);
         return property === "bind" && isStatement(result)
-          ? countedStatement(result, counted)
+          ? countedStatement(result, counted, notes, note)
           : result;
       };
     },
   });
+  if (note) {
+    notes.add(proxy);
+  }
+  return proxy;
+};
 
 /**
  * `real`, counting the queries D1 charges an invocation (a statement run
- * on its own, or a batch, as one), and refusing a batch of more than one
- * statement: here, a note too large for D1, as #2237's was, which each
- * note alone fits. Nothing else these tests batch has more than one: a
- * settle with no row moved aside is one delete, a write one insert.
+ * on its own, or a batch, as one), and refusing a note's batch of more
+ * than one statement: here, a note too large for D1, as #2237's was,
+ * which each note alone fits.
  */
 const refusingLargeNotes = (
   real: D1Database
 ): { db: D1Database; counted: { queries: number } } => {
   const counted = { queries: 0 };
+  const notes = new WeakSet<D1PreparedStatement>();
   return {
     counted,
     db: {
-      prepare: (query) => countedStatement(real.prepare(query), counted),
+      prepare: (query) =>
+        countedStatement(
+          real.prepare(query),
+          counted,
+          notes,
+          query.includes("brain_hand_overs")
+        ),
       batch: async <T>(statements: D1PreparedStatement[]) => {
         counted.queries += 1;
-        if (statements.length > 1) {
+        if (
+          statements.length > 1 &&
+          statements.some((statement) => notes.has(statement))
+        ) {
           await Promise.resolve();
           throw new Error("D1 refused a note this large");
         }

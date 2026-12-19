@@ -1107,8 +1107,8 @@ describe("a draft whose check can't run", () => {
 });
 
 /**
- * A builder's workflow with `live` published, and a draft an older Grasp
- * wrote over it: at `revision`.
+ * A builder's workflow with `live` published, and a draft of another
+ * format written over it (`olderDefinition`): at `revision`.
  */
 const olderDraft = async (live: string) => {
   const ada = await signedInApi(idp, "builder");
@@ -1117,55 +1117,67 @@ const olderDraft = async (live: string) => {
     throw new Error("Expected Ada to be a member");
   }
   const { id } = await ada.api.workflowResources.create(`older-${unique()}`);
-  const version = await publishDefinition(env, by, id, live);
+  await publishDefinition(env, by, id, live);
   const { revision } = await ada.api.workflowResources.draft(id);
   await ada.api.workflowResources.edit(id, {
     revision,
     source: olderDefinition,
   });
-  return { ada, id, version, revision: revision + 1 };
+  return { ada, id, revision: revision + 1 };
 };
 
-// A draft an older Grasp wrote: JSON naming another format's `$schema`.
-// It reads as its live version's definition, or as the starter when that
-// is outdated too, saying which; a test run of its revision runs that
-// same definition. Nothing is written until the draft is. The agent's
-// read is agent-workflow-build.test.ts's.
-describe("a draft an older Grasp wrote", () => {
-  it("reads as its live version's definition, saying so, and a test run of its revision runs that", async () => {
+// A draft of another format: JSON naming another `$schema`. It reads as
+// written, refused by the check for its format, never as another
+// definition in its place, its live version's outdated or not; a test run
+// and a publish of it are refused, and writing it again in this format
+// passes. The agent's read is agent-workflow-build.test.ts's.
+describe("a draft of another format", () => {
+  it("reads as written with its format refused, a test run and a publish refused, until it is written again", async () => {
     const live = definitionOf({ status: "live" });
-    const { ada, id, version, revision } = await olderDraft(live);
+    const { ada, id, revision } = await olderDraft(live);
     const read = await ada.api.workflowResources.draft(id);
-    const { runId } = await ada.api.workflowResources.startCandidateRun(id, {
+    const test = await outcome(
+      ada.api.workflowResources.startCandidateRun(id, {
+        revision,
+        args: { who: "Ada" },
+        fixtures: {},
+      })
+    );
+    const published = await outcome(
+      ada.api.drafts.publish({ kind: "workflow", id }, revision)
+    );
+    const fixed = await ada.api.workflowResources.edit(id, {
       revision,
-      args: { who: "Ada" },
-      fixtures: {},
+      source: live,
     });
-    const ran = await env.DB.prepare(
-      "SELECT manifest FROM workflow_candidate_runs WHERE id = ?"
-    )
-      .bind(runId)
-      .first<{ manifest: string }>();
     expect({
-      read: [read.revision, read.source, read.problems, read.outdated],
-      ran: z
-        .object({ definitionHash: z.string() })
-        .parse(JSON.parse(ran?.manifest ?? "{}")).definitionHash,
+      read: [
+        read.revision,
+        read.source === canonicalText(JSON.parse(olderDefinition)),
+        read.problems.some(({ code }) => code === "workflow.version"),
+        read.outdated,
+      ],
+      test,
+      published,
+      fixed: [fixed.revision, fixed.problems],
     }).toStrictEqual({
-      read: [revision, live, [], "live"],
-      ran: version.definitionHash,
+      read: [revision, true, true, undefined],
+      test: "workflow.definition_invalid",
+      published: "workflow.definition_invalid",
+      fixed: [revision + 1, []],
     });
   });
 
-  it("reads as the starter when its live version is outdated too, saying so", async () => {
+  it("reads as written when its live version is outdated too", async () => {
     const { ada, id, revision } = await olderDraft(definitionOf());
     await storedBefore(id);
     const read = await ada.api.workflowResources.draft(id);
-    expect([read.revision, read.source, read.outdated]).toStrictEqual([
-      revision,
-      starterDefinition,
-      "starter",
-    ]);
+    expect([
+      read.revision,
+      read.source === canonicalText(JSON.parse(olderDefinition)),
+      read.problems.some(({ code }) => code === "workflow.version"),
+      read.outdated,
+    ]).toStrictEqual([revision, true, true, undefined]);
   });
 });
 

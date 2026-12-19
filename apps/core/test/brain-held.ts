@@ -13,6 +13,7 @@ export const brainWorkTasks: ReadonlySet<string> = new Set([
   "brain.run_sources",
   "brain.upload_removals",
   "brain.shared_read_erasures",
+  "brain.capture_forgets",
 ]);
 
 /**

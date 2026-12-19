@@ -109,7 +109,7 @@ const Spoken = ({
   onType,
 }: {
   doing: LoopState["doing"];
-  onType: () => void;
+  onType: (() => void) | undefined;
 }) => {
   const muted = useMicMuted();
   const listening = doing === "listening";
@@ -128,6 +128,7 @@ const Spoken = ({
 export const Composer = ({
   placeholder,
   talking,
+  voiceOnly = false,
   micTrouble,
   fellBack = false,
   doing,
@@ -142,6 +143,7 @@ export const Composer = ({
   placeholder: string;
   /** They chose to talk, not to type. */
   talking: boolean;
+  voiceOnly?: boolean;
   /** Why there is no microphone while they type, if there isn't: the top bar says so. */
   micTrouble: MicProblem | null;
   /** Their voice conversation couldn't be had, so it went on typed by itself (loop.ts `fellBack`). */
@@ -168,7 +170,8 @@ export const Composer = ({
   // their cursor, nor hands their focus to the mute as it goes.
   const [inBox, setInBox] = useState(false);
   const typingOn = typing === line || (typing !== null && inBox);
-  const spoken = talking && !typed && !typingOn && doing !== "idle";
+  const spoken =
+    voiceOnly || (talking && !typed && !typingOn && doing !== "idle");
   // How many lines of theirs the transcript holds: one more, and what stands over the card goes there.
   const sent = useProgress().lines.filter(
     ({ from }) => from === "person"
@@ -207,7 +210,7 @@ export const Composer = ({
         maxLength={turnAnswerMax}
         onSubmit={({ text }) => {
           const trimmed = text.trim();
-          if (trimmed !== "") {
+          if (!voiceOnly && trimmed !== "") {
             onSend(trimmed);
           }
         }}
@@ -235,10 +238,14 @@ export const Composer = ({
         {spoken ? (
           <Spoken
             doing={doing}
-            onType={() => {
-              setTyping(line);
-              onType?.();
-            }}
+            onType={
+              voiceOnly
+                ? undefined
+                : () => {
+                    setTyping(line);
+                    onType?.();
+                  }
+            }
           />
         ) : (
           <>

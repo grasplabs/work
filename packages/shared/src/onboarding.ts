@@ -24,20 +24,15 @@ export const interviewLocaleSchema = z.enum(interviewLocales);
 export type InterviewLocale = z.infer<typeof interviewLocaleSchema>;
 
 /**
- * Who an interview names as holding it. Stephen holds every one: core
- * says his text in his voice whoever is named. Claire stays here because
- * the onboarding's pages still offer and send her until they drop the
- * choice, and interviews kept from when she held them still name her.
+ * The page no longer offers a choice. Stephen holds every interview.
+ * Saved progress can still name Claire, including when someone resumes
+ * and saves again. Keeping that name readable lets erasure, deletion
+ * and the admin's record reach those interviews.
  */
-export const interviewers = ["stephen", "claire"] as const;
-export const interviewerSchema = z.enum(interviewers);
-export type Interviewer = z.infer<typeof interviewerSchema>;
+export const interviewerSchema = z.enum(["stephen", "claire"]);
 
-/** What each is called: a name, the same in every language. */
-export const interviewerNames: Record<Interviewer, string> = {
-  stephen: "Stephen",
-  claire: "Claire",
-};
+/** What Stephen, who holds every interview, is called: a name, the same in every language. */
+export const interviewerName = "Stephen";
 
 /**
  * What an interview is about: someone's own piece of work, or, with a team
@@ -271,8 +266,7 @@ export type PlanInput = z.input<typeof planSchema>;
  * The agreements that must be in place before any link opens or goes out:
  * the data processing agreement, the company's risk assessment, and the
  * works council's yes, or that the company has none. Each with the day it
- * was signed, signed off or heard, once it was (`…On`): optional, as
- * agreements kept before they had one have none.
+ * was signed, signed off or heard, once staff gave one (`…On`).
  */
 export const agreementsSchema = z.strictObject({
   processing: z.boolean(),
@@ -569,4 +563,6 @@ export const onboardingErrors = defineErrorFamily({
     "The team is told: what was agreed stays as it was agreed.",
   "onboarding.interviews_kept":
     "The team is told: the interviews stay part of the onboarding.",
+  "onboarding.flow_unreadable":
+    "This company's onboarding flow can't be read. Grasp's staff need to set it again.",
 });

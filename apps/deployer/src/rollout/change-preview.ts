@@ -16,7 +16,7 @@ import { and, count, desc, eq, isNull } from "drizzle-orm";
 
 import type { AdminDatabase } from "../db/act.ts";
 import { auditEvents, clients, rollouts } from "../db/schema.ts";
-import { importedManifest } from "../deploy/release.ts";
+import { deployableManifest } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import { channelsOfReleases } from "./channels.ts";
 import { RolloutError } from "./errors.ts";
@@ -31,7 +31,8 @@ export const freshOnBetaMs = 24 * 60 * 60 * 1000;
  * `from`'s commit is among `to`'s; those of `from` it takes away, when
  * `to`'s commit is among `from`'s (a release older than the one it moves
  * from); and `unknown` when neither lists the other's (too far apart, or
- * built before releases listed changes).
+ * built before releases listed changes). One of a retired format
+ * (`deployableManifest`) lists none: the move itself is refused.
  */
 const changesOfMove = async (
   db: AdminDatabase,
@@ -39,8 +40,8 @@ const changesOfMove = async (
   { to, from }: { to: string; from: string | null }
 ): Promise<ReleaseChanges> => {
   const [target, current] = await Promise.all([
-    importedManifest(db, store, to),
-    from === null ? null : importedManifest(db, store, from),
+    deployableManifest(db, store, to),
+    from === null ? null : deployableManifest(db, store, from),
   ]);
   const targetCommits = target?.commits ?? [];
   if (current === null) {

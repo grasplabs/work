@@ -1,4 +1,5 @@
 import type { Source } from "@grasp-os/shared/brain";
+import { heardOn } from "@grasp-os/shared/brain";
 import type { RestsOn } from "@grasp-os/shared/work-knowledge";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import {
@@ -452,8 +453,8 @@ export const QuestionsList = ({ search, onSearch }: ListProps) => {
   };
   const aboutText = (subjects: string): string =>
     t({ message: `About ${subjects}`, context: "what a question is about" });
-  const sourceDate = new Map(
-    workspace.sources.map((source) => [source.id, source.date])
+  const sources = new Map(
+    workspace.sources.map((source) => [source.id, source])
   );
   const rows = workspace.gaps
     .filter((gap) => byId.has(gap.id))
@@ -470,7 +471,7 @@ export const QuestionsList = ({ search, onSearch }: ListProps) => {
         owner: gap.owner,
         since: formatDay(
           step === "open"
-            ? (sourceDate.get(gap.sourceId) ?? "")
+            ? heardOn(gap, sources.get(gap.sourceId))
             : (gap.closedAt ?? "")
         ),
       };

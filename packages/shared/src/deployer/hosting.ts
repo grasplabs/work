@@ -9,7 +9,9 @@ import { z } from "zod";
 import type { Channel } from "./channel-ids.ts";
 import type {
   InventoryErrorCode,
+  ManifestRefusal,
   ProvisionOperationErrorCode,
+  TargetRefusal,
 } from "./stop-codes.ts";
 
 /** How an organization is hosted: in Grasp's cloud, or on its own premises. */
@@ -29,9 +31,15 @@ export type OrganizationHosting = z.infer<typeof organizationHostingSchema>;
  * Why a client's provisioning hasn't started by itself: it runs on its
  * own premises, which Grasp's cloud doesn't provision (`on_prem`); the
  * deployer's STAGE names no stage, so it has no destination
- * (`no_destination`); or its channel has no release yet (`no_release`).
+ * (`no_destination`); its channel has no release yet (`no_release`); or
+ * the release it should run, its pin or its channel's, can't start it
+ * (`TargetRefusal`), until staff choose another or it's fixed.
  */
-export type NotStarted = "on_prem" | "no_destination" | "no_release";
+export type NotStarted =
+  | "on_prem"
+  | "no_destination"
+  | "no_release"
+  | TargetRefusal;
 
 /**
  * Where a client's current run is: the engine's status, `starting` for a
@@ -154,6 +162,7 @@ export type PlaceRefusal =
   | PlacementErrorCode
   | InventoryErrorCode
   | ProvisionOperationErrorCode
+  | ManifestRefusal
   | Extract<ProvisionErrorCode, "already_running" | "not_provisioning">;
 
 /** Where one line stands. */

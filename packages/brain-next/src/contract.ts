@@ -459,6 +459,9 @@ export const withoutMeaningReasons = [
 ] as const;
 export type WithoutMeaningReason = (typeof withoutMeaningReasons)[number];
 
+/** Most key prefixes one listing of sources, or a recall's `checked`, names. */
+export const listPrefixesMax = 16;
+
 // A map schema reports a failing key in the error path. Keep memory ids
 // out of refusals and validate the ranking map without copying it again.
 const memoryUsesSchema = z.custom<Map<string, number>>((uses) => {
@@ -504,6 +507,13 @@ const memoryUsesSchema = z.custom<Map<string, number>>((uses) => {
  * alike. Kept in no store. The reader's whole use, uncut: it is looked up
  * in memory for each memory a way judged, never read as rows, so a longer
  * list costs recall no more rows.
+ *
+ * `checked`: key prefixes of the sources the host checks after `find`,
+ * and may withhold before it packs (across.ts `findingsWithout`). A store
+ * says a telling term found by one of theirs apart (`checkedTerms`), with
+ * one of them that holds it, so a term only a withheld source past the
+ * lists holds is never counted as found; what it finds and how it ranks
+ * stay the same.
  */
 export const recallRequestSchema = z
   .strictObject({
@@ -533,6 +543,11 @@ export const recallRequestSchema = z
       })
       .optional(),
     withoutMeaning: z.enum(withoutMeaningReasons).optional(),
+    checked: z
+      .array(wellFormedString().min(1).max(sourceIdMaxLength))
+      .min(1)
+      .max(listPrefixesMax)
+      .optional(),
   })
   .refine(
     ({ only, meaning, withoutMeaning }) =>
@@ -727,16 +742,34 @@ export interface Finding {
    * how many of them each holds.
    */
   stopWords: (OrderedPassage & { stops: number })[];
-  /** The telling terms, by index, that any passage the reader may read holds. */
+  /**
+   * The telling terms, by index, that any passage the reader may read
+   * holds, of a source none of the request's `checked` prefixes names.
+   */
   terms: number[];
+  /**
+   * The other telling terms that a passage the reader may read holds,
+   * each with the source of one that does (the newest such passage the
+   * store holds, the likeliest to stand still): of a source a `checked`
+   * prefix names. One source a term, whatever holds it: a term counts as
+   * found while that source stands, or a passage listed that stands
+   * holds it.
+   */
+  checkedTerms: { term: number; source: SourceId }[];
   /**
    * The candidates for the question's exact parts: each passage among the
    * first `exactCandidatesMax` of a part (`parts`, by index), and those of
    * them whose word index holds it as a phrase (`nearParts`).
    */
   exact: (OrderedPassage & { parts: number[]; nearParts: number[] })[];
-  /** The exact parts, by index, more than `exactCandidatesMax` passages may hold. */
-  capped: number[];
+  /**
+   * The exact parts, by index, more than `exactCandidatesMax` passages may
+   * hold, each with the source of the first candidate past them (`past`):
+   * the one that makes it capped. Null where passages of sources no
+   * `checked` prefix names are more than that alone: capped whatever of
+   * the checked ones is withheld.
+   */
+  capped: { part: number; past: SourceId | null }[];
   /**
    * The passages nearest the question's vector, nearest first, with their
    * cosine and when their version was added, which ties are ordered by.
@@ -874,9 +907,6 @@ export const listPageMax = 50;
 
 /** Most characters of a listed source's opening (`ListedSource`). */
 export const openingMaxLength = 200;
-
-/** Most key prefixes one listing of sources is limited to. */
-export const listPrefixesMax = 16;
 
 /**
  * Sources to list, and who reads them: those whose key starts with one of
@@ -1049,6 +1079,15 @@ export interface ModelRequest {
   system: string;
   input: string;
   timeoutMs: number;
+  /**
+   * The work's last word before each provider request is sent, which the
+   * host's gateway awaits with nothing awaited after it: it throws to stop
+   * the request, which is then never sent. Given for work that reads
+   * sources a person may lose meanwhile (a skill's draft, from the runs
+   * it is drawn from): their access decided again, and the work not
+   * stopped meanwhile.
+   */
+  reauthorize?: () => Promise<void>;
 }
 
 /**
@@ -1236,7 +1275,10 @@ export interface WorkOverview {
    * ledger through; otherwise it answers nothing but this overview, each
    * call refused with why, while a replay after a restore is under way
    * (`replaying`: each call applies one more step) or while the ledger
-   * can't be read (`unreadable`: read again at most every 30 s).
+   * can't be read (`unreadable`: read again at most every 30 s). A store
+   * that failed its check as it opened (open-check.ts) is `unreadable`
+   * too, read again by no call, and its calls fail with
+   * `storeUnsupported`.
    */
   ledgerReplay: "through" | "replaying" | "unreadable";
   /**
@@ -1765,7 +1807,8 @@ export type ErasureLookup = z.infer<typeof erasureLookupSchema>;
  * a person's own store deletes what it hid on its own tick: neither is
  * waited for. `erasing` until then; `not_erased` when the record holds no
  * erasure of it, alike whether it ever existed; `unavailable` while the
- * store reads its erasure ledger.
+ * store reads its erasure ledger, or while it fails its check as it opens
+ * (`storeUnsupported`).
  */
 export type ErasureStatus =
   | { state: "erased"; at: Date }
@@ -1786,6 +1829,17 @@ export const refusalPrefix = "The Brain refused it:";
  * failure.
  */
 export const restoringNow = `${refusalPrefix} it is restoring an export, so it adds nothing, nor reads an entity's links, until that is done: ask again shortly`;
+
+/**
+ * What every call but the overview answers from a store that failed its
+ * check as it opened (open-check.ts): it holds a version of a source with
+ * no subject, which an erasure, finding sources by their subject, would
+ * pass over. A fault of its storage, never a refusal of what was asked,
+ * and no later call mends it: Grasp must repair the storage. Exact, so a
+ * host tells it from every other failure.
+ */
+export const storeUnsupported =
+  "The Brain can't use this store: it holds a source with no recorded subject, which erasures can't reach, so it answers nothing and changes nothing until Grasp support repairs its storage";
 
 /**
  * The keys of what is kept whole, never indexed: instruction files

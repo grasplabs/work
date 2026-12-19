@@ -8,6 +8,7 @@ import type {
 import { auditActorSchema } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { canonicalJson } from "@grasp-os/shared/json";
+import { log } from "@grasp-os/shared/log";
 import type { StoreFields } from "@grasp-os/shared/stores";
 import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
@@ -24,8 +25,8 @@ import { recordChanges, store } from "./db/data-store/schema.ts";
 //
 // - A change nobody can attribute: each names the actor core resolved for
 //   the call that made it (`Commit.actor`: the person, the agent acting
-//   for them, the workflow run or the App), never one App
-//   code or a request could name; a cascade job's deletions name its
+//   for them, the App, or Grasp itself for a workflow's run), never one
+//   App code or a request could name; a cascade job's deletions name its
 //   commit's actor, kept with the job; an import names its importer.
 // - Sensitive values copied into a second place that outlives the record:
 //   a table declared sensitive (`defineTable(...).sensitive()`, sticky in
@@ -53,6 +54,11 @@ import { recordChanges, store } from "./db/data-store/schema.ts";
 //   renamed is renamed in its history too, in the same transaction
 //   (`renameHistoryFields`), so a state is never rebuilt from a field's
 //   value now and its old name's then.
+// - A change kept by a release before, its actor in a format this one
+//   refuses: never shown as anyone's, nor stepped over to rebuild a state.
+//   A history ends there, as past a change that kept no values
+//   (`changeOf`): its pages lead no further (`historyOf`), and one by row
+//   rules shows nothing from it back (`admittedHistoryOf`).
 
 const dayMs = 24 * 60 * 60 * 1000;
 
@@ -414,27 +420,56 @@ export const pruneHistory = (
   }
 };
 
-/** A row as the history answers it. */
-const changeOf = (row: typeof recordChanges.$inferSelect): RecordChange => ({
-  id: row.id,
-  at: new Date(row.changedAt).toISOString(),
-  table: row.tableName,
-  record: row.recordId,
-  op: row.op,
-  source: row.source,
-  actor: auditActorSchema.parse(JSON.parse(row.actor)),
-  commit: row.commit,
-  fields: namesSchema.parse(JSON.parse(row.fields)),
-  before:
-    row.beforeJson === null
-      ? null
-      : valuesSchema.parse(JSON.parse(row.beforeJson)),
-  after:
-    row.afterJson === null
-      ? null
-      : valuesSchema.parse(JSON.parse(row.afterJson)),
-  valuesLeftOut: row.valuesLeftOut,
-});
+/**
+ * An actor as the store keeps it (a change's, a cascade job's), or
+ * undefined if it no longer reads as one: kept by a release before, in a
+ * format this one refuses.
+ */
+export const storedActorOf = (stored: string): AuditActor | undefined => {
+  let json: unknown = null;
+  try {
+    json = JSON.parse(stored);
+  } catch {
+    // Not JSON: unreadable, as below.
+  }
+  return auditActorSchema.safeParse(json).data;
+};
+
+/**
+ * A row as the history answers it; undefined for one whose actor this
+ * release doesn't read (`storedActorOf`), where a history ends: what it
+ * says can't be put down to anyone, and no state before it is rebuilt
+ * past it, which would skip a change that may have moved the record.
+ */
+const changeOf = (
+  row: typeof recordChanges.$inferSelect
+): RecordChange | undefined => {
+  const actor = storedActorOf(row.actor);
+  if (actor === undefined) {
+    log.warn("store.history_ended", { change: row.id, table: row.tableId });
+    return undefined;
+  }
+  return {
+    id: row.id,
+    at: new Date(row.changedAt).toISOString(),
+    table: row.tableName,
+    record: row.recordId,
+    op: row.op,
+    source: row.source,
+    actor,
+    commit: row.commit,
+    fields: namesSchema.parse(JSON.parse(row.fields)),
+    before:
+      row.beforeJson === null
+        ? null
+        : valuesSchema.parse(JSON.parse(row.beforeJson)),
+    after:
+      row.afterJson === null
+        ? null
+        : valuesSchema.parse(JSON.parse(row.afterJson)),
+    valuesLeftOut: row.valuesLeftOut,
+  };
+};
 
 /** How many changes a history read by row rules reads at once. */
 const historyChunk = 100;
@@ -479,7 +514,8 @@ const stateBefore = (
  * team it was moved from included. Each state is the record as it stands
  * now (`current`) with the newer changes undone, newest first; once a
  * change kept no values (a sensitive table's, one too large), what came
- * before can't be told, and nothing older shows. Newest first, before
+ * before can't be told, and nothing older shows; nor from a change this
+ * release can't read (`changeOf`), on. Newest first, before
  * change `before` if given, with where the next page starts.
  */
 export const admittedHistoryOf = (
@@ -514,6 +550,10 @@ export const admittedHistoryOf = (
     for (const row of chunk) {
       older = row.id;
       const change = changeOf(row);
+      if (change === undefined) {
+        state = undefined;
+        break;
+      }
       const after: StoreFields = state;
       state = stateBefore(change, after);
       const admitted =
@@ -542,7 +582,15 @@ export const admittedHistoryOf = (
 
 /**
  * A page of the history of record `recordId` of table `tableId`, newest
- * first, before change `before` if given, and where the next page starts.
+ * first, before change `before` if given, and where the next page starts:
+ * none at a change this release can't read (`changeOf`), where it ends,
+ * however the pages fall, the change after a full page included. Read so,
+ * a reader may read every change of the record, and each stands on its
+ * own actor and values, rebuilding no state: a `before` the caller names
+ * past that change reads on from there, as it asked, and finding whether
+ * one lies newer would read every change newer than `before` on every
+ * page. A history by row rules rebuilds each state from now
+ * (`admittedHistoryOf`), so it never reads past it.
  */
 export const historyOf = (
   db: DrizzleSqliteDODatabase,
@@ -563,12 +611,16 @@ export const historyOf = (
     .orderBy(desc(recordChanges.id))
     .limit(recordChangeLimits.pageSize + 1)
     .all();
-  const page = rows.slice(0, recordChangeLimits.pageSize);
-  return {
-    changes: page.map(changeOf),
-    next:
-      rows.length > recordChangeLimits.pageSize
-        ? (page.at(-1)?.id ?? null)
-        : null,
-  };
+  const changes: RecordChange[] = [];
+  for (const row of rows) {
+    const change = changeOf(row);
+    if (change === undefined) {
+      return { changes, next: null };
+    }
+    if (changes.length === recordChangeLimits.pageSize) {
+      return { changes, next: changes.at(-1)?.id ?? null };
+    }
+    changes.push(change);
+  }
+  return { changes, next: null };
 };

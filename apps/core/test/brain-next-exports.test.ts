@@ -3,6 +3,7 @@ import {
   brainExportsPath,
   brainOwnExportPath,
   brainRestorePath,
+  brainStoreErrors,
 } from "@grasp-os/shared/brain-exports";
 import { errorPayloadSchema } from "@grasp-os/shared/errors";
 import { runInDurableObject } from "cloudflare:test";
@@ -128,6 +129,66 @@ const failingSourceFiles = async (): Promise<() => Promise<void>> => {
   return async () => {
     await swap(bucket);
   };
+};
+
+/**
+ * Store `storeName`'s sources left with no subject and its record of its
+ * check as it opens gone, as a store whose subjects were never kept or
+ * were lost opens, and the store started again: it fails its check
+ * (brain-next open-check.ts). Answers how to put them back.
+ */
+const withoutSubjects = async (
+  storeName: string
+): Promise<() => Promise<void>> => {
+  // A stub of its own each time: one a restart broke answers nothing.
+  const store = () => inJurisdiction(env, env.BRAIN_STORE).getByName(storeName);
+  // Started again, as a restart would; the kill ends the call it was made
+  // in, and that error alone is dropped.
+  const restart = async (): Promise<void> => {
+    try {
+      await runInDurableObject(store(), (_instance, state) => {
+        state.abort("Restarted by the test");
+      });
+    } catch (error) {
+      if (!String(error).includes("Restarted by the test")) {
+        throw error;
+      }
+    }
+  };
+  const kept = await runInDurableObject(store(), (_instance, state) =>
+    state.storage.transactionSync(() => {
+      const rows = state.storage.sql
+        .exec("SELECT * FROM source_subjects")
+        .toArray();
+      state.storage.sql.exec("DELETE FROM source_subjects");
+      state.storage.kv.delete("brain.checked");
+      return rows;
+    })
+  );
+  await restart();
+  return async () => {
+    await runInDurableObject(store(), (_instance, state) => {
+      state.storage.transactionSync(() => {
+        for (const row of kept) {
+          const columns = Object.keys(row);
+          state.storage.sql.exec(
+            `INSERT INTO source_subjects (${columns.map((name) => `"${name}"`).join(", ")})
+            VALUES (${columns.map(() => "?").join(", ")})`,
+            ...Object.values(row)
+          );
+        }
+      });
+    });
+    await restart();
+  };
+};
+
+/** How core answered: its status and code. */
+const answeredWith = async (
+  response: Response
+): Promise<{ status: number; code: string; message: string }> => {
+  const { code, message } = errorPayloadSchema.parse(await response.json());
+  return { status: response.status, code, message };
 };
 
 const startedSchema = z.object({ id: z.uuid() });
@@ -469,6 +530,67 @@ describe(
           );
         });
       }
+    });
+
+    it("answers every export and restore of a store that failed its check as it opened as needing Grasp's repair, alike when asked again, never as a restore under way", async () => {
+      const admin = await signedInWithRole(idp, "admin");
+      await sharedSourceUntilDone(`words kept ${crypto.randomUUID()}`);
+      await addSource(env, {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        change: "1",
+        text: "words of mine alone",
+        readers: { kind: "owner", personId: admin.userId },
+      });
+      const exportId = crypto.randomUUID();
+      const healShared = await withoutSubjects("brain");
+      const healOwn = await withoutSubjects(`person:${admin.userId}`);
+      let events: Awaited<ReturnType<typeof auditedDuring>> = [];
+      const answers: Response[] = [];
+      try {
+        events = await auditedDuring(async () => {
+          for (const [path, init] of [
+            [brainExportsPath, { method: "POST" }],
+            // Asked again: answered alike.
+            [brainExportsPath, { method: "POST" }],
+            [queryOfCompany(exportId), {}],
+            [brainRestorePath, { method: "POST", body: { exportId } }],
+            [`${brainRestorePath}?id=${exportId}`, {}],
+            [brainOwnExportPath, { method: "POST" }],
+            [brainOwnExportPath, {}],
+          ] as const) {
+            // oxlint-disable-next-line no-await-in-loop -- one call at a time
+            answers.push(await request(admin.session, path, init));
+          }
+        });
+      } finally {
+        await healOwn();
+        await healShared();
+      }
+      const answered = await Promise.all(answers.map(answeredWith));
+
+      const unsupported = {
+        status: 409,
+        code: "brain.store_unsupported",
+        message: brainStoreErrors.create("brain.store_unsupported").message,
+      };
+      expect({
+        answered,
+        audited: events
+          .filter(({ action }) => /^brain\.(?:export|restore)\./u.test(action))
+          .map(({ action, detail }) => [action, detail?.outcome ?? null]),
+      }).toStrictEqual({
+        answered: answers.map(() => unsupported),
+        audited: [
+          ["brain.export.asked", null],
+          ["brain.export.answered", "failed"],
+          ["brain.export.asked", null],
+          ["brain.export.answered", "failed"],
+          ["brain.restore.asked", null],
+          ["brain.restore.answered", "failed"],
+          ["brain.export.asked", null],
+          ["brain.export.answered", "failed"],
+        ],
+      });
     });
 
     // Grasp's staff are admins here: they start the company's export and

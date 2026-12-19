@@ -269,10 +269,6 @@ msgstr "{app}, compte personnel de {whose}"
 msgid "{app}, shared: {whose}"
 msgstr "{app}, partagé : {whose}"
 
-#: src/activity/audit-entry.ts
-msgid "{app}: run of {workflowId}"
-msgstr "{app} : exécution de {workflowId}"
-
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "{app}'s tools"
 msgstr "Les outils de {app}"
@@ -2698,6 +2694,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Account owner"
 msgstr "Responsable du compte"
 
+#: ../research/client/info.tsx
+msgid "Across visits, Grasp keeps your first screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
+msgstr "Grasp conserve la catégorie de taille d’écran de votre première visite et, pour l’ensemble de vos visites, le temps de parole estimé, les pauses, les chevauchements, les délais de réponse et les éventuels problèmes de micro ou de connexion. Ces mesures ne contiennent aucun enregistrement audio."
+
 #: src/activity/audit-words.ts
 msgid "Acted on the Brain's report"
 msgstr "A donné suite au rapport du Brain"
@@ -3517,10 +3517,6 @@ msgstr "Autoriser l’accès du support"
 msgid "Allow team members to connect their own {app} account."
 msgstr "Autorisez les membres de l’équipe à connecter leur propre compte {app}."
 
-#: src/activity/audit-words.ts
-msgid "Allowed more tools of a connected app"
-msgstr "A autorisé davantage d’outils d’une app connectée"
-
 #: src/connections/connection-tools.tsx
 msgid "Allowed tools"
 msgstr "Outils autorisés"
@@ -4149,10 +4145,6 @@ msgid "Approved"
 msgstr "Approuvé"
 
 #: src/activity/audit-words.ts
-msgid "Approved a page's code"
-msgstr "A approuvé le code d’une page"
-
-#: src/activity/audit-words.ts
 msgid "Approved a plan to change an app"
 msgstr "A approuvé un plan de modification d'une app"
 
@@ -4636,10 +4628,6 @@ msgstr "A demandé une app qui n’est pas encore proposée"
 msgid "asked for by the agent, in their chat"
 msgstr "demandé par l’agent, dans son chat"
 
-#: src/activity/audit-words.ts
-msgid "Asked Grasp which Apps an agent needs"
-msgstr "A demandé à Grasp de quelles applications un agent a besoin"
-
 #: src/home/home-held-write-body.tsx
 msgid "Asked in a chat on {where} at {time}."
 msgstr "Demandé dans une discussion sur {where} à {time}."
@@ -4897,6 +4885,7 @@ msgstr "Retour à la référence {number}-{mark}"
 msgid "Back to sources"
 msgstr "Retour aux sources"
 
+#: src/interview/research.tsx
 #: src/interview/role.tsx
 msgid "Back to the interview"
 msgstr "Retour à l’entretien"
@@ -5011,10 +5000,6 @@ msgstr "Liaisons de la version {named}"
 #: src/connections/connection-tools.tsx
 msgid "Block tools"
 msgstr "Bloquer des outils"
-
-#: src/activity/audit-words.ts
-msgid "Blocked a connector's tool"
-msgstr "A bloqué un outil d’un connecteur"
 
 #: src/connections/app/words.ts
 msgid "Blocked across every connection in your company."
@@ -5349,14 +5334,6 @@ msgstr "Calendrier"
 msgid "Called a model"
 msgstr "A appelé un modèle"
 
-#: src/activity/audit-words.ts
-msgid "Called an App outside Grasp"
-msgstr "A appelé une application depuis l’extérieur de Grasp"
-
-#: src/activity/audit-words.ts
-msgid "Called another App"
-msgstr "A appelé une autre application"
-
 #: src/activity/pending.tsx
 msgid "Calls {path} of {app}. Each run can read or change whatever that function reads or changes in the App, as the person it runs for"
 msgstr "Appelle {path} de {app}. Chaque exécution peut lire ou modifier ce que cette fonction lit ou modifie dans l'app, en tant que la personne pour qui elle s'exécute"
@@ -5630,10 +5607,6 @@ msgid "Changed a chat"
 msgstr "A modifié une discussion"
 
 #: src/activity/audit-words.ts
-msgid "Changed a collection"
-msgstr "A modifié une collection"
-
-#: src/activity/audit-words.ts
 msgid "Changed a connection"
 msgstr "A modifié une connexion"
 
@@ -5684,10 +5657,6 @@ msgstr "A modifié une source de webhook"
 #: src/activity/audit-words.ts
 msgid "Changed a workflow"
 msgstr "A modifié un workflow"
-
-#: src/activity/audit-words.ts
-msgid "Changed a workflow's parameter"
-msgstr "A modifié un paramètre d’un workflow"
 
 #: src/activity/audit-words.ts
 msgid "Changed a workflow's parameters"
@@ -5744,10 +5713,6 @@ msgstr "Modifié dans une autre fenêtre. Rouvrez-les."
 #: src/apps/app-workflows.tsx
 msgid "Changed in the draft: publish the App for it to start the new workflow."
 msgstr "Modifié dans le brouillon : publiez l’application pour qu’elle lance le nouveau workflow."
-
-#: src/activity/audit-words.ts
-msgid "Changed knowledge"
-msgstr "A modifié des connaissances"
 
 #: src/activity/audit-words.ts
 msgid "Changed one of the Brain's questions"
@@ -5844,10 +5809,6 @@ msgstr "A modifié si les membres peuvent créer leurs propres agents"
 #: src/activity/audit-words.ts
 msgid "Changed which connectors are offered"
 msgstr "A modifié les connecteurs proposés"
-
-#: src/activity/audit-words.ts
-msgid "Changed which tools a connected app allows"
-msgstr "A modifié les outils qu’autorise une app connectée"
 
 #: src/activity/audit-words.ts
 msgid "Changed who may ask for a workflow"
@@ -6318,10 +6279,6 @@ msgstr "Choisir…"
 #: src/chat/working-words.tsx
 msgid "Choosing the right wording"
 msgstr "Choix des mots justes"
-
-#: src/activity/audit-words.ts
-msgid "Chose a skill for a task"
-msgstr "A choisi un skill pour une tâche"
 
 #: src/activity/audit-words.ts
 msgid "Chose between Grasp's AI and the organization's own key"
@@ -7538,10 +7495,6 @@ msgid "Created"
 msgstr "Créé"
 
 #: src/activity/audit-words.ts
-msgid "Created a collection"
-msgstr "A créé une collection"
-
-#: src/activity/audit-words.ts
 msgid "Created a data store"
 msgstr "A créé un magasin de données"
 
@@ -7757,10 +7710,6 @@ msgstr "A statué sur une action en attente"
 #: src/activity/audit-words.ts
 msgid "Decided on sharing a skill"
 msgstr "A statué sur le partage d’un skill"
-
-#: src/activity/audit-words.ts
-msgid "Decided whether two records are the same thing"
-msgstr "A décidé si deux enregistrements désignent la même chose"
 
 #: src/workflows/run-panel.tsx
 msgid "Decides"
@@ -8461,10 +8410,6 @@ msgstr "Écarter : vous n’avez rien à faire"
 #: src/home/home-mail-words.ts
 msgid "Dismissed"
 msgstr "Écarté"
-
-#: src/activity/audit-words.ts
-msgid "Dismissed a knowledge signal"
-msgstr "A écarté un signal de connaissances"
 
 #: src/activity/audit-words.ts
 msgid "Dismissed an opportunity"
@@ -10592,10 +10537,6 @@ msgstr "Pour quand le fournisseur du modèle principal est en panne"
 msgid "For whom"
 msgstr "Pour qui"
 
-#: ../research/client/info.tsx
-msgid "For your latest visit, Grasp also keeps your screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
-msgstr "Pour votre dernière visite, Grasp conserve aussi la catégorie de taille de votre écran, votre temps de parole estimé, les pauses, les chevauchements, les délais de réponse et les éventuels problèmes de micro ou de connexion. Ces mesures ne contiennent aucun son."
-
 #: src/brain/memory-document.tsx
 msgid "Forget"
 msgstr "Oublier"
@@ -10766,10 +10707,6 @@ msgstr "Plein écran"
 msgctxt "files of an App"
 msgid "Functions"
 msgstr "Fonctions"
-
-#: src/activity/audit-words.ts
-msgid "Gave consent for a connection"
-msgstr "A donné son consentement pour une connexion"
 
 #: src/activity/audit-words.ts
 msgid "Gave up revoking a disconnected account's access at its provider"
@@ -12385,6 +12322,10 @@ msgstr "Si cela dure, changez de fournisseur."
 msgid "If you agreed to an earlier version of these terms, the original rules for keeping your interview and anonymous statistics still apply."
 msgstr "Si vous avez accepté une version antérieure de ces conditions, les règles initiales de conservation de votre entretien et des statistiques anonymes restent en vigueur."
 
+#: ../research/client/info.tsx
+msgid "If you agreed to an interview without recording, you need a new invitation to start a recorded call. If your earlier agreement lets you delete only the audio, that option is under “Delete my interview”. It ends the interview and keeps the transcript until deletion or expiry."
+msgstr "Si vous avez accepté un entretien sans enregistrement, vous avez besoin d’une nouvelle invitation pour démarrer un appel enregistré. Si votre accord précédent vous permet de supprimer uniquement l’audio, vous trouverez cette option sous « Supprimer mon entretien ». Cela met fin à l’entretien et conserve la transcription jusqu’à sa suppression ou son expiration."
+
 #: src/interview/research.tsx
 msgid "If you allow recording below, Grasp stores it in the EU. We keep your interview until {date} (up to 5 years), with only anonymous statistics kept afterward, and never train AI on it."
 msgstr "Si vous autorisez l’enregistrement ci-dessous, Grasp le stocke dans l’UE. Nous gardons votre entretien jusqu’au {date} (jusqu’à 5 ans), seules des statistiques anonymes restent ensuite, et nous ne l’utilisons jamais pour entraîner une IA."
@@ -12392,10 +12333,6 @@ msgstr "Si vous autorisez l’enregistrement ci-dessous, Grasp le stocke dans l�
 #: ../research/client/info.tsx
 msgid "If you lose access to your link, or want your interview deleted, write to info@joingrasp.com."
 msgstr "Si vous perdez l’accès à votre lien, ou si vous voulez que votre entretien soit supprimé, écrivez à info@joingrasp.com."
-
-#: ../research/client/info.tsx
-msgid "If you previously agreed to an interview without recording, that choice still applies. If your earlier agreement lets you delete only the audio, that option is under “Delete my interview”. It ends the interview and keeps the transcript until deletion or expiry."
-msgstr "Si vous avez déjà accepté un entretien sans enregistrement, ce choix reste valable. Si votre accord initial vous permet de supprimer uniquement l’audio, vous trouverez cette option sous « Supprimer mon entretien ». L’entretien prend alors fin et la transcription est conservée jusqu’à la suppression ou à l’expiration de l’entretien."
 
 #: ../research/client/info.tsx
 msgid "If you talk about your own work, you’ll see what the interviewer captured. For a fictional role, you’ll see which facts the interviewer found or missed. The raw score counts each fact once. Most fictional roles also have a weighted score that counts surface facts 1×, how the work runs 2× and hidden know-how 3×. Both scores measure the interviewer’s performance out of 100."
@@ -12736,10 +12673,6 @@ msgstr "n'est pas"
 msgctxt "business process"
 msgid "Issue-to-Resolution"
 msgstr "Issue-to-Resolution"
-
-#: src/activity/audit-words.ts
-msgid "Issued a token to an App"
-msgstr "A émis un jeton pour une application"
 
 #: src/workflows/output-fields.tsx
 msgid "It answers in no fields yet. Add the first."
@@ -13610,10 +13543,6 @@ msgid "Let a connection's events no run waited for expire"
 msgstr "A laissé expirer des événements d’une connexion qu’aucune exécution n’attendait"
 
 #: src/activity/audit-words.ts
-msgid "Let a connector's blocked tool through again"
-msgstr "A de nouveau laissé passer un outil bloqué d’un connecteur"
-
-#: src/activity/audit-words.ts
 msgid "Let a held release of an App go out"
 msgstr "A laissé partir une version retenue d’une application"
 
@@ -14474,10 +14403,6 @@ msgstr "Marqué comme fait"
 msgid "Marked done: {title}"
 msgstr "Marqué comme fait : {title}"
 
-#: src/activity/audit-words.ts
-msgid "Marked which tools of a connected app only read"
-msgstr "A indiqué les outils d’une application connectée qui ne font que lire"
-
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Marketing"
@@ -14909,10 +14834,6 @@ msgstr "Mûre réflexion"
 msgid "Mutations and actions of {app}"
 msgstr "Mutations et actions de {app}"
 
-#: src/interview/conversation.tsx
-msgid "Mute"
-msgstr "Couper le micro"
-
 #: src/frame/ui-words.tsx
 msgctxt "turn your microphone off for a moment"
 msgid "Mute"
@@ -15043,17 +14964,13 @@ msgstr "Cite {title} sous {under}"
 msgid "Naming the chat"
 msgstr "Nom du chat en cours"
 
-#: src/activity/audit-words.ts
-msgid "Narrowed a kind of tool for one app"
-msgstr "A restreint un type d’outil pour une app"
-
 #: src/interview/guide.tsx
 msgid "Need a break? Click on me."
 msgstr "Une pause ? Cliquez sur moi."
 
 #: src/interview/guide.tsx
-msgid "Need a quick break? Just click on me—and we’ll pick up right where we left off. Click on me again to carry on."
-msgstr "Besoin d'une petite pause ? Cliquez simplement sur moi, et on reprendra là où on s'était arrêtés. Cliquez à nouveau sur moi pour continuer."
+msgid "Need a quick break? Click on me to pause. When you come back, we’ll pick up right where we left off."
+msgstr "Besoin d’une petite pause ? Cliquez sur moi pour faire une pause. À votre retour, on reprendra là où on s’était arrêtés."
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "Needs {connections}"
@@ -17759,8 +17676,8 @@ msgid "Pause Stephen outside Grasp?"
 msgstr "Mettre Stephen en pause en dehors de Grasp ?"
 
 #: src/interview/research.tsx
-msgid "Pause to keep your audio and transcript and return later using your private link in this browser. Deleting the interview removes both and leaves no statistics. You can withdraw training permission separately. See our <0>privacy page</0>."
-msgstr "En cas de pause, l’audio et la transcription sont conservés. Vous pouvez reprendre plus tard avec votre lien privé dans ce navigateur. Si vous supprimez l’entretien, les deux sont effacés et aucune statistique n’est conservée. Vous pouvez retirer séparément votre autorisation pour l’entraînement. Consultez notre <0>page de confidentialité</0>."
+msgid "Pause to keep your audio and transcript and return later using your private link in this browser. Deleting the interview removes both and leaves no statistics. To withdraw training permission, pause or finish the interview. See our <0>privacy page</0>."
+msgstr "Mettez l’entretien en pause pour conserver l’audio et la transcription et revenir plus tard via votre lien privé dans ce navigateur. Si vous supprimez l’entretien, les deux seront effacés et aucune statistique ne sera conservée. Pour retirer votre consentement à l’entraînement, mettez l’entretien en pause ou terminez-le. Consultez notre <0>page de confidentialité</0>."
 
 #: ../research/client/info.tsx
 msgid "Pause to stop the conversation and recording together. Your saved audio and transcript stay with the interview. Open your private link in the same browser to continue. To remove both, delete the interview."
@@ -18191,10 +18108,6 @@ msgid "PNG, JPEG or WebP, up to {most}."
 msgstr "PNG, JPEG ou WebP, jusqu’à {most}."
 
 #: src/activity/audit-words.ts
-msgid "Pointed Stephen at a company app"
-msgstr "A dirigé Stephen vers une app de l’entreprise"
-
-#: src/activity/audit-words.ts
 msgid "Pointed Stephen at a shared mailbox"
 msgstr "A dirigé Stephen vers une boîte aux lettres partagée"
 
@@ -18367,6 +18280,7 @@ msgstr "Imprimer ou enregistrer en PDF"
 #: ../research/client/info.tsx
 #: ../research/client/site.tsx
 #: src/frame/sign-in/sign-in.tsx
+#: src/interview/research.tsx
 msgid "Privacy"
 msgstr "Confidentialité"
 
@@ -18496,10 +18410,6 @@ msgid "Published a file"
 msgstr "A publié un fichier"
 
 #: src/activity/audit-words.ts
-msgid "Published a template"
-msgstr "A publié un modèle"
-
-#: src/activity/audit-words.ts
 msgid "Published a version"
 msgstr "A publié une version"
 
@@ -18514,10 +18424,6 @@ msgstr "A publié le contrat d’un workflow"
 #: src/brain/opportunity-figures.tsx
 msgid "Published workflow"
 msgstr "Workflow publié"
-
-#: src/activity/audit-words.ts
-msgid "Publishing a version of an App failed"
-msgstr "La publication d’une version d’une application a échoué"
 
 #: src/error-words.ts
 msgid "Publishing took too long and didn't finish. Publish again in a moment."
@@ -18717,14 +18623,6 @@ msgctxt "what Grasp may do"
 msgid "Read & ask"
 msgstr "Lire et demander"
 
-#: src/activity/audit-words.ts
-msgid "Read a knowledge document"
-msgstr "A lu un document de connaissances"
-
-#: src/activity/audit-words.ts
-msgid "Read a published template"
-msgstr "A lu un modèle publié"
-
 #: src/chat/thread.tsx
 msgid "Read a skill"
 msgstr "Lu une skill"
@@ -18732,10 +18630,6 @@ msgstr "Lu une skill"
 #: src/activity/audit-words.ts
 msgid "Read a snapshot of the workspace"
 msgstr "A lu un instantané de l’espace de travail"
-
-#: src/activity/audit-words.ts
-msgid "Read an email attachment"
-msgstr "A lu une pièce jointe d’e-mail"
 
 #: src/connections/descriptions.ts
 msgid "Read and post team messages, notes, and tasks"
@@ -18803,10 +18697,6 @@ msgstr "Lu depuis une connexion partagée le {readOn}"
 msgid "Read from a shared connection, version {version}"
 msgstr "Lu depuis une connexion partagée, version {version}"
 
-#: src/activity/audit-words.ts
-msgid "Read how knowledge is used"
-msgstr "A lu comment les connaissances sont utilisées"
-
 #: src/connections/descriptions.ts
 msgid "Read ledgers, bank transactions, and tax returns"
 msgstr "Consulter le grand livre, les transactions bancaires et les déclarations fiscales"
@@ -18832,10 +18722,6 @@ msgstr "Lire les propos des autres"
 #: src/activity/audit-words.ts
 msgid "Read records of a sensitive table"
 msgstr "A lu des enregistrements d’une table sensible"
-
-#: src/activity/audit-words.ts
-msgid "Read restricted sources, and is held to them"
-msgstr "A lu des sources restreintes et y est désormais soumis"
 
 #: src/activity/audit-words.ts
 msgid "Read skills from the Brain"
@@ -18892,10 +18778,6 @@ msgstr "Lire des pages Web et des résultats de recherche, avec les requêtes du
 #: src/activity/audit-words.ts
 msgid "Read what changed at a connection"
 msgstr "A lu ce qui a changé sur une connexion"
-
-#: src/activity/audit-words.ts
-msgid "Read what could be improved"
-msgstr "A lu ce qui pourrait être amélioré"
 
 #: src/error-words.ts
 msgid "Read what this interview is for and agree to take part first."
@@ -20318,10 +20200,6 @@ msgstr "Gérer les campagnes d'e-mailing, les chatbots et le pipeline des ventes
 msgid "Run history"
 msgstr "Historique"
 
-#: src/activity/audit-event.tsx
-msgid "Run ID"
-msgstr "ID de l’exécution"
-
 #: src/workflows/start-run.tsx
 msgid "Run isn't available: {unread}"
 msgstr "Exécuter n’est pas disponible : {unread}"
@@ -21095,10 +20973,6 @@ msgstr "Rechercher, rédiger et organiser la base de connaissances de l’équip
 #: src/chat/thread.tsx
 msgid "Searched connected apps"
 msgstr "Recherché dans les apps connectées"
-
-#: src/activity/audit-words.ts
-msgid "Searched knowledge"
-msgstr "A cherché dans les connaissances"
 
 #: src/brain/sources-page.tsx
 msgid "Searched live, nothing kept."
@@ -22707,10 +22581,6 @@ msgstr "Démarrée par"
 msgid "Started by hand"
 msgstr "Lancé à la main"
 
-#: src/activity/audit-event.tsx
-msgid "Started by run"
-msgstr "Démarré par l’exécution"
-
 #: src/activity/audit-words.ts
 msgid "Started deleting the records a deletion reached"
 msgstr "A commencé à supprimer les enregistrements qu’une suppression a atteints"
@@ -23005,10 +22875,6 @@ msgstr "Arrêtée"
 msgctxt "status of a workflow run"
 msgid "Stopped"
 msgstr "Arrêtée"
-
-#: src/activity/audit-words.ts
-msgid "Stopped a schedule that kept failing"
-msgstr "A arrêté une planification qui échouait sans cesse"
 
 #: src/activity/audit-words.ts
 msgid "Stopped a test run of a workflow"
@@ -24439,6 +24305,10 @@ msgstr "Le responsable a parlé, et Grasp prépare les entretiens de l’équipe
 msgid "The link wasn't opened."
 msgstr "Le lien n’a pas été ouvert."
 
+#: src/workflows/workflow-flow.tsx
+msgid "The live workflow was published with an older version of Grasp, so this draft starts empty. Ask Grasp in the chat to rebuild it."
+msgstr "Le workflow en ligne a été publié avec une ancienne version de Grasp. Ce brouillon est donc vide au départ. Demandez à Grasp dans le chat de recréer le workflow."
+
 #: src/settings/workspace-name.tsx
 msgid "The logo couldn't be put back"
 msgstr "Le logo n’a pas pu être remis"
@@ -25580,14 +25450,6 @@ msgstr "Cela ne fonctionne pas dans un aperçu : il ne peut pas utiliser de conn
 msgid "This draft uses the available results. Adding it saves these instructions as a private skill, even if you lose access to the runs or they are deleted."
 msgstr "Ce brouillon s’appuie sur les résultats disponibles. Si vous l’ajoutez, ces instructions resteront enregistrées comme skill privé, même si vous perdez l’accès aux exécutions ou si elles sont supprimées."
 
-#: src/workflows/workflow-flow.tsx
-msgid "This draft was made by an older version of Grasp, so it now starts from an empty workflow. Ask Grasp in the chat to build it again."
-msgstr "Ce brouillon a été créé par une ancienne version de Grasp : il repart donc d’un workflow vide. Demandez à Grasp dans le chat de le reconstruire."
-
-#: src/workflows/workflow-flow.tsx
-msgid "This draft was made by an older version of Grasp, so it now starts from the live version. Ask Grasp in the chat to make your changes again."
-msgstr "Ce brouillon a été créé par une ancienne version de Grasp : il repart donc de la version en ligne. Demandez à Grasp dans le chat de refaire vos modifications."
-
 #: src/error-words.ts
 msgid "This earlier version is no longer available."
 msgstr "Cette version antérieure n’est plus disponible."
@@ -25710,6 +25572,10 @@ msgstr "Cet entretien ne peut pas être ouvert"
 #: src/interview/page.tsx
 msgid "This interview can’t be resumed. You can still delete it."
 msgstr "Vous ne pouvez pas reprendre cet entretien. Vous pouvez toujours le supprimer."
+
+#: src/interview/research.tsx
+msgid "This interview can’t resume"
+msgstr "Impossible de reprendre cet entretien"
 
 #: src/interview/words.ts
 msgid "This interview is open in another tab. Go on there, or continue here."
@@ -26623,6 +26489,10 @@ msgstr "Pour participer, vous devez accepter l’enregistrement et autoriser Gra
 msgid "To tell this key from others."
 msgstr "Pour distinguer cette clé des autres."
 
+#: ../research/client/info.tsx
+msgid "To withdraw permission for future training, pause or finish your interview. If you resume, recording continues for research and quality review."
+msgstr "Pour retirer votre consentement aux futurs entraînements, mettez l’entretien en pause ou terminez-le. Si vous reprenez, l’enregistrement se poursuivra à des fins de recherche et de contrôle qualité."
+
 #: src/frame/ui-words.tsx
 msgctxt "a date to pick"
 msgid "Today"
@@ -26757,20 +26627,12 @@ msgid "Took back an App's reach of a resource"
 msgstr "A retiré à une application l’accès à une ressource"
 
 #: src/activity/audit-words.ts
-msgid "Took back the approval of a page's code"
-msgstr "A retiré l’approbation du code d’une page"
-
-#: src/activity/audit-words.ts
 msgid "Took on an agent offered to the company"
 msgstr "A repris un agent proposé à l’entreprise"
 
 #: src/activity/audit-words.ts
 msgid "Took someone off a team"
 msgstr "A retiré quelqu’un d’une équipe"
-
-#: src/activity/audit-words.ts
-msgid "Took tools away from a connected app"
-msgstr "A retiré des outils à une app connectée"
 
 #: src/brain/brain.ts
 msgid "Tool"
@@ -27269,10 +27131,6 @@ msgstr "Dissocier le compte {app} {shown}"
 msgid "Unlinked a chat app account"
 msgstr "A dissocié un compte d’application de chat"
 
-#: src/interview/conversation.tsx
-msgid "Unmute"
-msgstr "Rallumer le micro"
-
 #: src/frame/ui-words.tsx
 msgctxt "turn your microphone back on"
 msgid "Unmute"
@@ -27345,10 +27203,6 @@ msgid "Updated {date}"
 msgstr "Mis à jour le {date}"
 
 #: src/activity/audit-words.ts
-msgid "Updated an App's blueprint"
-msgstr "A mis à jour le blueprint d’une application"
-
-#: src/activity/audit-words.ts
 msgid "Updated Grasp"
 msgstr "A mis à jour Grasp"
 
@@ -27405,10 +27259,6 @@ msgstr "A importé un fichier dans le Brain"
 #: src/brain/sources-page.tsx
 msgid "Uploaded by {uploaderName}, {uploaded}"
 msgstr "Importé par {uploaderName}, {uploaded}"
-
-#: src/activity/audit-words.ts
-msgid "Uploaded to knowledge"
-msgstr "A téléversé dans les connaissances"
 
 #: src/frame/ui-words.tsx
 msgid "Uploading {name}"
@@ -28101,10 +27951,6 @@ msgid "Was {people}"
 msgstr "Auparavant : {people}"
 
 #: src/activity/audit-words.ts
-msgid "Was called by another App"
-msgstr "A été appelée par une autre application"
-
-#: src/activity/audit-words.ts
 msgid "Was refused a permission"
 msgstr "S’est vu refuser une autorisation"
 
@@ -28300,10 +28146,6 @@ msgstr "Bon retour. {question}"
 #: src/interview/words.ts
 msgid "Welcome back. Ready to continue?"
 msgstr "Rebonjour. On reprend ?"
-
-#: src/activity/audit-words.ts
-msgid "Went back to an earlier version"
-msgstr "Est revenu à une version antérieure"
 
 #: src/workflows/today-lanes.tsx
 msgid "went to people"
@@ -29381,15 +29223,6 @@ msgstr "A travaillé sur <0><1>{name}</1></0>"
 msgid "Worked out from the run"
 msgstr "Déduit de l’exécution"
 
-#: src/activity/audit-words.ts
-msgid "Worked out how knowledge is used"
-msgstr "A calculé comment les connaissances sont utilisées"
-
-#: src/activity/audit-words.ts
-msgid "Worked out what could be improved"
-msgstr "A déterminé ce qui pourrait être amélioré"
-
-#: src/activity/audit-event.tsx
 #: src/apps/app-workflows.tsx
 #: src/chat/chat-scope.ts
 #: src/connections/app/words.ts
@@ -29404,7 +29237,6 @@ msgid "Workflow"
 msgstr "Workflow"
 
 #: src/activity/pending.tsx
-#: src/apps/app-data.tsx
 msgid "Workflow {workflow}"
 msgstr "Workflow {workflow}"
 
@@ -29427,10 +29259,6 @@ msgstr "Menu du workflow"
 msgid "Workflow not found"
 msgstr "Workflow introuvable"
 
-#: src/activity/audit-event.tsx
-msgid "Workflow run"
-msgstr "Exécution de workflow"
-
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
 msgid "Workflow run"
@@ -29449,10 +29277,6 @@ msgstr "Exécutions de workflow"
 msgctxt "a page's title"
 msgid "Workflow runs"
 msgstr "Exécutions des workflows"
-
-#: src/activity/audit-log.tsx
-msgid "Workflow runs of an App, in older events"
-msgstr "Exécutions des workflows d’une App, dans les événements plus anciens"
 
 #: src/brain/goals-editor.tsx
 #: src/chat/mentions.tsx
@@ -29760,6 +29584,10 @@ msgctxt "who wrote a message"
 msgid "You"
 msgstr "Vous"
 
+#: src/interview/research.tsx
+msgid "You agreed to an interview without recording. New calls require recording. Ask for a new invitation to take part."
+msgstr "Vous avez accepté un entretien sans enregistrement. Les nouveaux appels nécessitent un enregistrement. Demandez une nouvelle invitation pour participer."
+
 #: src/error-words.ts
 msgid "You already have 20 topics to leave out. Remove one in Home preferences first."
 msgstr "Vous avez déjà 20 sujets à écarter. Retirez-en un dans les préférences de l’accueil."
@@ -29851,10 +29679,6 @@ msgstr "Vous pouvez toujours supprimer cet entretien, y compris la transcription
 #: ../research/client/info.tsx
 msgid "You can talk about your own work or play a fictional role. You’ll get a background, work notes and a way to answer — open, reserved or distracted. Draw on the notes in your own words. Stephen gets the basic job profile only. Your background and notes stay private during the conversation."
 msgstr "Vous pouvez parler de votre propre travail ou jouer un rôle fictif. Vous recevez un parcours, des notes de travail et une façon de répondre : ouverte, réservée ou distraite. Appuyez-vous sur les notes, avec vos propres mots. Stephen ne reçoit que le profil de poste de base. Votre parcours et vos notes restent privés pendant la conversation."
-
-#: ../research/client/info.tsx
-msgid "You can withdraw permission for future training without ending your interview. Recording continues for research and quality review."
-msgstr "Vous pouvez retirer votre autorisation pour de futurs entraînements sans mettre fin à l’entretien. L’enregistrement continue à des fins de recherche et de contrôle qualité."
 
 #: src/error-words.ts
 msgid "You can't confirm an answer right now. Reload the page to answer again."

@@ -351,6 +351,7 @@ const nothingFound = {
   words: [],
   stopWords: [],
   terms: [],
+  checkedTerms: [],
   exact: [],
   capped: [],
   meaning: [],

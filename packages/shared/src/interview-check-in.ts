@@ -25,8 +25,7 @@ type Counted = (tag: FactTag) => number;
 /**
  * A fact as a check-in reads it: its kind, and the area of their work it belongs to when Stephen
  * named one with it (the `note` tool's `area`). The area is held by the page alone, never kept
- * with the interview: the release before reads a kept interview strictly
- * (test/interview-rollback.test.ts).
+ * with the interview: a kept interview's facts name no area.
  */
 export interface CheckedFact {
   tag: FactTag;
@@ -36,8 +35,8 @@ export interface CheckedFact {
 /**
  * The parts Stephen moves through, in order, as a check-in reads them: the interview's own
  * (`interviewPhases`), with his pass over the other areas of their work (`others`) before `you`.
- * `others` is his and the page's only: a kept interview stays at the part before it, as the
- * release before reads its parts strictly.
+ * `others` is his and the page's only: a kept interview holds only the interview's own parts,
+ * so it stays at the part before it.
  */
 export const checkInParts = [
   ...interviewPhases.slice(0, interviewPhases.indexOf("you")),

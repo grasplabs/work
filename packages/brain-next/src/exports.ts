@@ -257,7 +257,7 @@ export const exportLineSchema = z.strictObject({
    * When its text was last read, in milliseconds, if its producer said
    * (the latest `read_at` of its changes, `NewSource.readAt`): restored on
    * each of its changes, so no add of an earlier read replaces it after a
-   * restore either. Optional: a bundle made before it restores with none.
+   * restore either. Left out when its producer said none.
    */
   readAt: z.int().nonnegative().optional(),
   access: accessSchema,
@@ -1082,8 +1082,9 @@ export const exportFile = async (
   }
   const object = await bucket.get(exportKeyOf(id, file));
   const text = object === null ? null : await object.text();
-  // Recheck the actual part, including files made before this read rule.
-  // Never edit a part in place: its checksum belongs to the manifest.
+  // Recheck the part as stored against what is withheld now, so a source
+  // withheld after the part was written keeps it from being served. Never
+  // edit a part in place: its checksum belongs to the manifest.
   if (text !== null && file !== manifestFile && withheld !== undefined) {
     const partLine = z.object({ source: z.string().nullish() });
     const sources = text
@@ -1193,15 +1194,14 @@ const retire = (
 
 /**
  * In a person's store, expire live exports holding any version of a
- * removed source, including holdings recorded ahead of the bucket write.
- * Match a real version since the holdings also name group keys and writers.
- * Check just the subjects being recorded or removed, and all on opening
- * the store so an existing export cannot bypass the rule. In the caller's
- * transaction. Company backups keep removed history for restore.
+ * removed source among `subjects`, those being recorded or removed,
+ * including holdings recorded ahead of the bucket write. Match a real
+ * version since the holdings also name group keys and writers. In the
+ * caller's transaction. Company backups keep removed history for restore.
  */
 export const expireRemovedExports = (
   storage: DurableObjectStorage,
-  subjects?: readonly string[]
+  subjects: readonly string[]
 ): void => {
   retire(
     storage,
@@ -1214,10 +1214,20 @@ export const expireRemovedExports = (
       JOIN source_versions AS version
         ON version.source = gone.source AND version.version = held.version
       WHERE held.export = exports.id AND version.row <= exports.up_to
-        ${subjects === undefined ? "" : "AND held.subject IN (SELECT value FROM json_each(?2))"}
+        AND held.subject IN (SELECT value FROM json_each(?2))
     )`,
-    ...(subjects === undefined ? [] : [JSON.stringify(subjects)])
+    JSON.stringify(subjects)
   );
+};
+
+/**
+ * In a person's store, expire every live export (written or done), for
+ * good: as the store is first checked on this release (open-check.ts), of
+ * exports an earlier release may have written without expiring them on a
+ * removal. In the caller's transaction.
+ */
+export const expireLiveExports = (storage: DurableObjectStorage): void => {
+  retire(storage, "expired", "exports.state IN ('writing', 'done')");
 };
 
 /** Of a row of `exports`: written or done, and stale. */

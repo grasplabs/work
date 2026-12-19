@@ -125,11 +125,15 @@ export const allEvents = async (
   return await loggedEvents();
 };
 
-/** The position of the log's latest event, outboxes drained: 0 while empty. */
+/**
+ * The position of the log's latest entry, outboxes drained: 0 while empty.
+ * Read from the log's head, not its entries, so an entry stored in a
+ * format this release doesn't read is no reason to fail.
+ */
 export const logHead = async (): Promise<number> => {
   await drained();
-  const entries = await entriesAfter();
-  return entries.at(-1)?.seq ?? 0;
+  const { seq } = await auditLog(env).head();
+  return seq;
 };
 
 /**

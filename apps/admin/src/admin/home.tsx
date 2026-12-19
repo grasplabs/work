@@ -167,7 +167,7 @@ const AiFigure = ({ rows, spend }: { rows: readonly Row[]; spend: Spend }) => {
     );
   }
   const near = rows.filter((row) => nearLimit(spendOf(spend, row))).length;
-  const unread = spend.unread.length + spend.unreported.length;
+  const unread = spend.unread.length;
   if (spend.byOrganization.length === 0 && unread > 0) {
     return (
       <Stat
@@ -307,7 +307,7 @@ const NeedsGrasp = ({ rows, note }: { rows: readonly Row[]; note: string }) => {
       ) : (
         <ItemGroup aria-label="Open items" separated>
           {all.slice(0, needsShown).map(({ row, need }, at) => (
-            // The same line can stand twice at one older core, for two teams.
+            // Keyed by place too: a line's words needn't be unique.
             <Item asChild key={`${row.id}-${String(at)}`} size="sm">
               <Link
                 params={{ clientId: row.id }}

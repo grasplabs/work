@@ -34,3 +34,15 @@ export const brainExportErrors = defineErrorFamily({
   "brain.restore_refused":
     "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way.",
 });
+
+/**
+ * Why the Brain's exports and restores failed for its storage (core's
+ * src/brain-host/exports.ts): a store that failed its check as it opened
+ * (the Brain's `storeUnsupported`), which no call of a person mends, so
+ * neither retrying nor resetting anything is the way forward. Its own
+ * family: core's English is what a person reads.
+ */
+export const brainStoreErrors = defineErrorFamily({
+  "brain.store_unsupported":
+    "The Brain's storage needs repair by Grasp before it can be exported or restored. Nothing was changed. Contact Grasp support.",
+});

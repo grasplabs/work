@@ -33,6 +33,7 @@ import {
 import type { InstructionFile, SourceRef } from "../src/brain-next.ts";
 import { selectSkillsFor } from "../src/brain-skills.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+import { noChoice } from "../src/capture-generations.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
   captureIdOf,
@@ -41,6 +42,7 @@ import {
 import { captureRead, captureRunRead } from "../src/connection-capture.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { instructionFilesFor } from "../src/instruction-files.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { askIn, says } from "./agent-chat.ts";
 import { published } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
@@ -587,6 +589,7 @@ const plantWorld = async () => {
         provenance: [capturedItem],
         keep: true,
       },
+      seen: noChoice,
       readAt: new Date(readAtNow),
     }
   );
@@ -643,6 +646,7 @@ const plantWorld = async () => {
           provenance: [`orders-${marker}`],
           keep: true,
         },
+        seen: noChoice,
         readAt: new Date(readAtNow),
       }
     );
@@ -700,6 +704,7 @@ const plantWorld = async () => {
           provenance: [message],
           keep: true,
         },
+        seen: noChoice,
         readAt: new Date(readAtNow),
       }
     );
@@ -1035,6 +1040,26 @@ const plantWorld = async () => {
     { kind: "members" },
     { producer: "drawing", id: crypto.randomUUID() }
   );
+  // Both standing in the onboarding, as one it gave the Brain does, of no
+  // known week: a chat's recall hands one over only while it stands
+  // there (brain-search.ts `toldStanding`).
+  await runInDurableObject(onboardingStore(env), (_instance, state) => {
+    state.storage.sql.exec(
+      "INSERT INTO brain_claims (source, record, team, kind, text) VALUES (?, ?, ?, 'tool', ?)",
+      claimId.id,
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      claimText
+    );
+    state.storage.sql.exec(
+      "INSERT INTO brain_drawings (source, record, workflow, team, name, drawing, at) VALUES (?, ?, ?, ?, 'handling tickets', '{}', ?)",
+      drawingId.id,
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      new Date().toISOString()
+    );
+  });
   // An opinion of the company's, from what five or more across it left
   // only counted anonymously (GRA-1987): read as a claim is. Through a
   // real hand-over in brain-next-opinions.test.ts.

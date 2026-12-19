@@ -1,6 +1,9 @@
 import type { Workspace } from "@grasp-os/shared/brain";
+import { companyOpinionsSourceId } from "@grasp-os/shared/brain-records";
 import { describe, expect, it } from "vite-plus/test";
 
+import { kernOf } from "./article-kern.ts";
+import { noteMarkdown } from "./brain-markdown.ts";
 import {
   buildBrain,
   folderTree,
@@ -648,6 +651,20 @@ describe(splitTimeline, () => {
       ["2026-08", 2],
     ]);
   });
+
+  it("folds a week's entry with the import it follows across a month boundary", () => {
+    const interview = { ...day("2026-03-30"), sortedOn: "2026-04-01" };
+    const { earlier } = splitTimeline(
+      [day("2026-04-01"), interview, day("2026-04-10"), day("2026-05-01")],
+      1
+    );
+    expect(
+      earlier.map(({ month, events }) => [
+        month,
+        events.map(({ date }) => date),
+      ])
+    ).toStrictEqual([["2026-04", ["2026-04-01", "2026-03-30", "2026-04-10"]]]);
+  });
 });
 
 describe(mentionParts, () => {
@@ -877,6 +894,978 @@ describe("a brain of the onboarding alone, as core reads it for an admin", () =>
       interviewed: "Yes",
       legal: true,
       dangling: [],
+    });
+  });
+});
+
+// Core gives a member the conversations an admin added pooled
+// (apps/core/src/brain-conversations.ts): one pool of a team's
+// interviews, dated by its first week; what one gave dated by the Monday
+// of its own week; and every value of a history in such a week ordered
+// by that Monday (`week`), in the order their days gave them. An admin
+// reads each conversation as added. The interviews: Friday of week 42,
+// and Wednesday of week 46.
+const monday = "2026-10-12";
+
+/** A directory import on `date`. */
+const directory = (id: string, date: string) => ({
+  id,
+  kind: "import" as const,
+  connection: "directory" as const,
+  title: `Directory of ${date}`,
+  date,
+});
+
+/** `people` clerks, as a directory lists them. */
+const clerks = (people: number) => [{ name: "Clerk", people }];
+
+const pool = "src.conversations.accounts";
+const ids = {
+  member: { friday: pool, later: pool },
+  admin: { friday: "src-talk-friday", later: "src-talk-later" },
+};
+/** The test company with Accounts and Zoning, three directory imports, a manual and the interviews, as `view` reads them. */
+const read = (view: "member" | "admin"): Workspace => {
+  const ws = testWorkspace();
+  const talk = ids[view];
+  const member = view === "member";
+  return {
+    ...ws,
+    sources: [
+      ...ws.sources,
+      directory("src-dir-1", "2026-10-13"),
+      directory("src-dir-2", "2026-10-20"),
+      directory("src-dir-3", "2026-10-27"),
+      {
+        id: "src-manual",
+        kind: "document",
+        title: "Manual",
+        date: "2026-10-13",
+      },
+      ...(member
+        ? [
+            {
+              id: pool,
+              kind: "interview" as const,
+              title: "Interviews with Accounts",
+              date: monday,
+              step: 2 as const,
+              interviewee: "employee" as const,
+              teamIds: ["team-accounts"],
+            },
+          ]
+        : [
+            ["src-talk-friday", "2026-10-16"],
+            ["src-talk-later", "2026-11-11"],
+          ].map(([id = "", date = ""]) => ({
+            id,
+            kind: "interview" as const,
+            title: `Interview ${id}`,
+            date,
+            who: "Clerk",
+            step: 2 as const,
+            interviewee: "employee" as const,
+            teamIds: ["team-accounts"],
+          }))),
+    ],
+    teams: [
+      ...ws.teams,
+      {
+        id: "team-accounts",
+        name: "Accounts",
+        sourceId: "src-dir-1",
+        counts: [
+          {
+            sourceId: "src-dir-1",
+            date: "2026-10-13",
+            ...(member ? { week: monday } : {}),
+            people: 12,
+            roles: clerks(6),
+          },
+          // Friday's interview: as of Monday for a member, after
+          // Tuesday's import all the same.
+          {
+            sourceId: talk.friday,
+            date: member ? monday : "2026-10-16",
+            ...(member ? { week: monday } : {}),
+            people: 15,
+            roles: clerks(9),
+          },
+          // The second import didn't list Accounts: it hadn't changed.
+          {
+            sourceId: "src-dir-3",
+            date: "2026-10-27",
+            people: 20,
+            roles: clerks(10),
+          },
+        ],
+        stakeholders: [],
+      },
+      {
+        id: "team-zoning",
+        name: "Zoning",
+        sourceId: "src-dir-1",
+        counts: [
+          { sourceId: "src-dir-1", date: "2026-10-13", people: 8 },
+          { sourceId: "src-manual", date: "2026-10-14", people: 9 },
+          { sourceId: "src-dir-2", date: "2026-10-20", people: 10 },
+        ],
+        stakeholders: [],
+      },
+    ],
+    goals: [
+      ...ws.goals,
+      {
+        id: "goal-pay",
+        versions: [
+          {
+            sourceId: "src-manual",
+            date: "2026-10-13",
+            ...(member ? { week: monday } : {}),
+            title: "Pay in a month",
+            howWeNotice: "",
+          },
+          {
+            sourceId: talk.friday,
+            date: member ? monday : "2026-10-16",
+            ...(member ? { week: monday } : {}),
+            title: "Pay in a week",
+            howWeNotice: "",
+          },
+        ],
+        workflows: [],
+      },
+    ],
+    candidates: [...ws.candidates, { id: "cand-pay", name: "Paying invoices" }],
+    statements: [
+      ...ws.statements,
+      {
+        id: "st-friday",
+        kind: "blocker",
+        text: "Invoices wait for a stamp.",
+        sourceId: talk.friday,
+        ...(member ? { date: monday } : {}),
+        teamIds: ["team-accounts"],
+        toolIds: [],
+        candidateId: "cand-pay",
+      },
+      {
+        id: "st-later",
+        kind: "blocker",
+        text: "Invoices wait for a signature.",
+        sourceId: talk.later,
+        ...(member ? { date: "2026-11-09" } : {}),
+        teamIds: ["team-accounts"],
+        toolIds: [],
+        candidateId: "cand-pay",
+      },
+    ],
+    gaps: [
+      ...ws.gaps,
+      {
+        id: "gap-late",
+        question: "Who approves a late invoice?",
+        owner: "Controller",
+        sourceId: talk.later,
+        ...(member ? { date: "2026-11-09" } : {}),
+        about: ["team-accounts"],
+      },
+    ],
+  };
+};
+
+/** What each directory import listed of Accounts and Zoning (`sourceContents`). */
+const directoryRowsOf = (ws: Workspace) =>
+  ["src-dir-1", "src-dir-2", "src-dir-3"].map((id) =>
+    sourceContents(ws, id)
+      ?.rows.filter(({ teamId }) =>
+        ["team-accounts", "team-zoning"].includes(teamId)
+      )
+      .map(({ teamId, people, before, roles }) => ({
+        teamId,
+        people,
+        before,
+        clerks: roles[0]?.people,
+      }))
+  );
+
+/**
+ * What the staff list and a later directory import listed of Accounts, as
+ * `view` reads them. The staff list as core gives it
+ * (apps/core/src/brain-rpc.ts): an admin its count of the day it was
+ * saved, with roles; a member the confirmed count, of that day or before a
+ * later save. An admin's record then gives Accounts a count citing the
+ * staff list a week on.
+ */
+const staffListRowsAs = (view: "member" | "admin") => {
+  const member = view === "member";
+  const ws: Workspace = {
+    ...testWorkspace(),
+    sources: [
+      {
+        ...directory("src-roster", member ? "2026-10-15" : "2026-10-13"),
+        title: "Staff list",
+        step: 2,
+      },
+      directory("src-dir-later", "2026-10-27"),
+    ],
+    teams: [
+      {
+        id: "team-accounts",
+        name: "Accounts",
+        sourceId: "src-roster",
+        counts: [
+          {
+            sourceId: "src-roster",
+            date: "2026-10-13",
+            people: 12,
+            ...(member ? {} : { roles: clerks(6) }),
+          },
+          { sourceId: "src-roster", date: "2026-10-20", people: 30 },
+          {
+            sourceId: "src-dir-later",
+            date: "2026-10-27",
+            people: 20,
+            roles: clerks(10),
+          },
+        ],
+        stakeholders: [],
+      },
+    ],
+  };
+  return ["src-roster", "src-dir-later"].map((id) =>
+    sourceContents(ws, id)?.rows.map(({ people, before, roles }) => ({
+      people,
+      before,
+      clerks: roles[0]?.people,
+    }))
+  );
+};
+
+/** How Accounts' sizes and the goal read, oldest first. */
+const historiesOf = (ws: Workspace) => {
+  const team = noteIn(ws, "team-accounts");
+  const goal = noteIn(ws, "goal-pay");
+  return {
+    sizes: team.timeline
+      .filter(
+        ({ title }) =>
+          title.startsWith("Found in") || title.startsWith("Size changed")
+      )
+      .map(({ title }) => title),
+    goal: goal.title,
+    setIn: words(goal, "Set in"),
+    wordings: goal.timeline.map(({ title }) => title),
+  };
+};
+
+/** When what the interviews said and asked reads as heard, as `view` reads them. */
+const heardOf = (ws: Workspace, view: "member" | "admin") => {
+  const work = noteIn(ws, "cand-pay");
+  const gap = noteIn(ws, "gap-late");
+  const sources = new Set(Object.values(ids[view]));
+  const statements = ws.statements.filter(({ id }) =>
+    ["st-friday", "st-later"].includes(id)
+  );
+  return {
+    said: work.timeline
+      .filter(
+        ({ to, quotes }) =>
+          to !== undefined && sources.has(to) && quotes.length > 0
+      )
+      .map(({ date, quotes }) => ({
+        date,
+        quotes: quotes.map(({ statementId }) => statementId),
+      })),
+    openSince: gap.summary,
+    noticed: gap.timeline[0]?.date,
+    lastHeard: kernOf(
+      "team-accounts",
+      statements.flatMap((statement) =>
+        ws.sources
+          .filter(({ id }) => id === statement.sourceId)
+          .map((source) => ({
+            statement,
+            place: { source, context: [], own: 0 },
+          }))
+      )
+    ).lastHeard,
+  };
+};
+
+/** `read(view)` with a stamp both interviews say Accounts waits for, named in Friday's, and the late invoice asked about both. */
+const withStamp = (view: "member" | "admin"): Workspace => {
+  const ws = read(view);
+  return {
+    ...ws,
+    tools: [
+      ...ws.tools,
+      {
+        id: "tool-stamp",
+        name: "Stamp",
+        teamIds: ["team-accounts"],
+        sourceId: ids[view].friday,
+        ...(view === "member" ? { date: monday } : {}),
+      },
+    ],
+    statements: ws.statements.map((statement) =>
+      ["st-friday", "st-later"].includes(statement.id)
+        ? { ...statement, toolIds: ["tool-stamp"] }
+        : statement
+    ),
+    gaps: ws.gaps.map((gap) =>
+      gap.id === "gap-late"
+        ? { ...gap, about: [...gap.about, "st-friday", "st-later"] }
+        : gap
+    ),
+  };
+};
+
+/** Each event of a note's exported timeline: its day and the statements it quotes. */
+const exportedOf = (note: Note) => {
+  const events: { day: string; quotes: string[] }[] = [];
+  const timeline =
+    noteMarkdown(note, {
+      baseUrl: "https://grasp.example",
+      exportedOn: "2026-12-01",
+    })
+      .split("## Timeline\n")[1]
+      ?.split("\n#")[0] ?? "";
+  for (const line of timeline.split("\n")) {
+    const shown = /^- \*\*(?<day>[^*]+)\*\*/u.exec(line)?.groups?.day;
+    const quoted = /^ {2}- \[.*#(?<id>[^)#]+)\)$/u.exec(line)?.groups?.id;
+    if (shown !== undefined) {
+      events.push({ day: shown, quotes: [] });
+    } else if (quoted !== undefined) {
+      events.at(-1)?.quotes.push(quoted);
+    }
+  }
+  return events;
+};
+
+/** Each event of a note's timeline: its day, title and the statements it quotes, on screen and as exported. */
+const quotedOf = (note: Note) => ({
+  timeline: note.timeline.map(({ date, title, quotes }) => ({
+    date,
+    title,
+    quotes: quotes.map(({ statementId }) => statementId),
+  })),
+  exported: exportedOf(note),
+});
+
+/**
+ * `read(view)` with Permits: listed by Tuesday's import, then Thursday's,
+ * then given a size by Friday's interview, and a stakeholder named on
+ * `named` by the manual.
+ */
+const withPermits = (view: "member" | "admin", named: string): Workspace => {
+  const ws = read(view);
+  const member = view === "member";
+  const week = member ? { week: monday } : {};
+  return {
+    ...ws,
+    sources: [...ws.sources, directory("src-dir-thursday", "2026-10-15")],
+    teams: [
+      ...ws.teams,
+      {
+        id: "team-permits",
+        name: "Permits",
+        sourceId: "src-dir-1",
+        counts: [
+          { sourceId: "src-dir-1", date: "2026-10-13", ...week, people: 4 },
+          {
+            sourceId: "src-dir-thursday",
+            date: "2026-10-15",
+            ...week,
+            people: 5,
+          },
+          {
+            sourceId: ids[view].friday,
+            date: member ? monday : "2026-10-16",
+            ...week,
+            people: 6,
+          },
+        ],
+        stakeholders: [
+          { sourceId: "src-manual", date: named, role: "Permit lead" },
+        ],
+      },
+    ],
+  };
+};
+
+/** Permits' sizes and stakeholder, in the order its timeline gives them. */
+const permitsOf = (ws: Workspace) =>
+  noteIn(ws, "team-permits").timeline.map(({ title }) => title);
+
+/** Permits' timeline with its stakeholder named on `named`, as a member and an admin read it. */
+const permitsOn = (named: string) => ({
+  member: permitsOf(withPermits("member", named)),
+  admin: permitsOf(withPermits("admin", named)),
+});
+
+describe("a brain with conversations an admin added, as a member and an admin read it", () => {
+  it("lists each directory import's own teams, the rest as the import before listed them, whatever came in between", () => {
+    const listed = [
+      [
+        {
+          teamId: "team-accounts",
+          people: 12,
+          before: undefined,
+          clerks: 6,
+        },
+        {
+          teamId: "team-zoning",
+          people: 8,
+          before: undefined,
+          clerks: undefined,
+        },
+      ],
+      // Accounts unchanged, as the first listed it, not the interview;
+      // Zoning changed from what the first listed, not the manual.
+      [
+        {
+          teamId: "team-accounts",
+          people: 12,
+          before: undefined,
+          clerks: 6,
+        },
+        { teamId: "team-zoning", people: 10, before: 8, clerks: undefined },
+      ],
+      [
+        { teamId: "team-accounts", people: 20, before: 12, clerks: 10 },
+        {
+          teamId: "team-zoning",
+          people: 10,
+          before: undefined,
+          clerks: undefined,
+        },
+      ],
+    ];
+    expect({
+      member: directoryRowsOf(read("member")),
+      admin: directoryRowsOf(read("admin")),
+    }).toStrictEqual({ member: listed, admin: listed });
+  });
+
+  it("lists no count dated after the import it cites, keeping the staff list's own", () => {
+    expect({
+      member: staffListRowsAs("member"),
+      admin: staffListRowsAs("admin"),
+    }).toStrictEqual({
+      member: [
+        [{ people: 12, before: undefined, clerks: undefined }],
+        [{ people: 20, before: 30, clerks: 10 }],
+      ],
+      admin: [
+        [{ people: 12, before: undefined, clerks: 6 }],
+        [{ people: 20, before: 30, clerks: 10 }],
+      ],
+    });
+  });
+
+  it("keeps a team's sizes and a goal's wordings in the order they came in, each other source on its own day", () => {
+    const same = {
+      sizes: [
+        "Found in Directory of 2026-10-13",
+        "Size changed to 15",
+        "Size changed to 20",
+      ],
+      goal: "Pay in a week",
+      setIn: "Manual, Oct 13, 2026",
+      wordings: ["Set in Manual", "Adjusted: Pay in a week"],
+    };
+    expect({
+      member: historiesOf(read("member")),
+      admin: historiesOf(read("admin")),
+    }).toStrictEqual({ member: same, admin: same });
+  });
+
+  it("dates what a conversation of a pool said and asked by its own week, not the pool's first", () => {
+    expect({
+      member: heardOf(read("member"), "member"),
+      admin: heardOf(read("admin"), "admin"),
+    }).toStrictEqual({
+      member: {
+        said: [
+          { date: monday, quotes: ["st-friday"] },
+          { date: "2026-11-09", quotes: ["st-later"] },
+        ],
+        openSince:
+          "Open since Nov 9, 2026. Until it is answered, this stays unknown, never zero.",
+        noticed: "2026-11-09",
+        lastHeard: "2026-11-09",
+      },
+      admin: {
+        said: [
+          { date: "2026-10-16", quotes: ["st-friday"] },
+          { date: "2026-11-11", quotes: ["st-later"] },
+        ],
+        openSince:
+          "Open since Nov 11, 2026. Until it is answered, this stays unknown, never zero.",
+        noticed: "2026-11-11",
+        lastHeard: "2026-11-11",
+      },
+    });
+  });
+
+  it("dates each quote of a pool by its own week, on a tool, a gap and their source, as exported too", () => {
+    const member = withStamp("member");
+    const admin = withStamp("admin");
+    const noticed = {
+      title: "Question raised: Who approves a late invoice?",
+      quotes: [],
+    };
+    const gapOf = (ws: Workspace) => {
+      const gap = noteIn(ws, "gap-late");
+      return { openSince: gap.summary, ...quotedOf(gap) };
+    };
+    expect({
+      member: {
+        tool: quotedOf(noteIn(member, "tool-stamp")),
+        gap: gapOf(member),
+        source: quotedOf(noteIn(member, pool)),
+      },
+      admin: {
+        tool: quotedOf(noteIn(admin, "tool-stamp")),
+        gap: gapOf(admin),
+        friday: quotedOf(noteIn(admin, "src-talk-friday")),
+        later: quotedOf(noteIn(admin, "src-talk-later")),
+      },
+    }).toStrictEqual({
+      member: {
+        tool: {
+          timeline: [
+            {
+              date: monday,
+              title: "Named in Interviews with Accounts",
+              quotes: ["st-friday"],
+            },
+            {
+              date: "2026-11-09",
+              title: "Talked about in Interviews with Accounts",
+              quotes: ["st-later"],
+            },
+          ],
+          exported: [
+            { day: "Oct 12, 2026", quotes: ["st-friday"] },
+            { day: "Nov 9, 2026", quotes: ["st-later"] },
+          ],
+        },
+        // Dated as noticed, its week's own quote with it; Friday's on its week.
+        gap: {
+          openSince:
+            "Open since Nov 9, 2026. Until it is answered, this stays unknown, never zero.",
+          timeline: [
+            {
+              date: monday,
+              title: "Talked about in Interviews with Accounts",
+              quotes: ["st-friday"],
+            },
+            {
+              date: "2026-11-09",
+              title: "Noticed in Interviews with Accounts",
+              quotes: ["st-later"],
+            },
+          ],
+          exported: [
+            { day: "Oct 12, 2026", quotes: ["st-friday"] },
+            { day: "Nov 9, 2026", quotes: ["st-later"] },
+          ],
+        },
+        source: {
+          timeline: [
+            { date: monday, title: "Came in", quotes: ["st-friday"] },
+            { date: "2026-11-09", title: "Came in", quotes: ["st-later"] },
+            { date: "2026-11-09", ...noticed },
+          ],
+          exported: [
+            { day: "Oct 12, 2026", quotes: ["st-friday"] },
+            { day: "Nov 9, 2026", quotes: ["st-later"] },
+            { day: "Nov 9, 2026", quotes: [] },
+          ],
+        },
+      },
+      admin: {
+        tool: {
+          timeline: [
+            {
+              date: "2026-10-16",
+              title: "Named in Interview src-talk-friday",
+              quotes: ["st-friday"],
+            },
+            {
+              date: "2026-11-11",
+              title: "Talked about in Interview src-talk-later",
+              quotes: ["st-later"],
+            },
+          ],
+          exported: [
+            { day: "Oct 16, 2026", quotes: ["st-friday"] },
+            { day: "Nov 11, 2026", quotes: ["st-later"] },
+          ],
+        },
+        gap: {
+          openSince:
+            "Open since Nov 11, 2026. Until it is answered, this stays unknown, never zero.",
+          timeline: [
+            {
+              date: "2026-10-16",
+              title: "Talked about in Interview src-talk-friday",
+              quotes: ["st-friday"],
+            },
+            {
+              date: "2026-11-11",
+              title: "Noticed in Interview src-talk-later",
+              quotes: ["st-later"],
+            },
+          ],
+          exported: [
+            { day: "Oct 16, 2026", quotes: ["st-friday"] },
+            { day: "Nov 11, 2026", quotes: ["st-later"] },
+          ],
+        },
+        friday: {
+          timeline: [
+            { date: "2026-10-16", title: "Came in", quotes: ["st-friday"] },
+          ],
+          exported: [{ day: "Oct 16, 2026", quotes: ["st-friday"] }],
+        },
+        later: {
+          timeline: [
+            { date: "2026-11-11", title: "Came in", quotes: ["st-later"] },
+            { date: "2026-11-11", ...noticed },
+          ],
+          exported: [
+            { day: "Nov 11, 2026", quotes: ["st-later"] },
+            { day: "Nov 11, 2026", quotes: [] },
+          ],
+        },
+      },
+    });
+  });
+
+  it("keeps a source that came in with nothing said, and a tool named where nothing quotes it, on their own day", () => {
+    const ws = withStamp("member");
+    const quiet = {
+      ...ws,
+      statements: ws.statements.filter(({ id }) => id !== "st-friday"),
+    };
+    expect({
+      tool: quotedOf(noteIn(quiet, "tool-stamp")).timeline,
+      source: quotedOf(noteIn(quiet, pool)).timeline.slice(0, 2),
+    }).toStrictEqual({
+      tool: [
+        {
+          date: monday,
+          title: "Named in Interviews with Accounts",
+          quotes: [],
+        },
+        {
+          date: "2026-11-09",
+          title: "Talked about in Interviews with Accounts",
+          quotes: ["st-later"],
+        },
+      ],
+      source: [
+        { date: monday, title: "Came in", quotes: [] },
+        { date: "2026-11-09", title: "Came in", quotes: ["st-later"] },
+      ],
+    });
+  });
+
+  it("orders a team's sizes among its stakeholders by day, a size an interview gave after what came in before it", () => {
+    const found = "Found in Directory of 2026-10-13";
+    const named = "Stakeholder named: the permit lead";
+    const [five, six] = ["Size changed to 5", "Size changed to 6"];
+    const first = [named, found, five, six];
+    // On Tuesday too: of one day, the sizes first, as the note lists them.
+    const between = [found, named, five, six];
+    const last = [found, five, six, named];
+    expect({
+      monday: permitsOn(monday),
+      tuesday: permitsOn("2026-10-13"),
+      wednesday: permitsOn("2026-10-14"),
+      saturday: permitsOn("2026-10-17"),
+    }).toStrictEqual({
+      monday: { member: first, admin: first },
+      tuesday: { member: between, admin: between },
+      wednesday: { member: between, admin: between },
+      saturday: { member: last, admin: last },
+    });
+  });
+
+  it("orders a size an interview gave by the last day before it in its history, where a stakeholder shares that day", () => {
+    expect(permitsOn("2026-10-15")).toStrictEqual({
+      // A member reads the interview's week, not its day: no earlier than Thursday's import, so on
+      // Thursday with it, the sizes first as the note lists them.
+      member: [
+        "Found in Directory of 2026-10-13",
+        "Size changed to 5",
+        "Size changed to 6",
+        "Stakeholder named: the permit lead",
+      ],
+      admin: [
+        "Found in Directory of 2026-10-13",
+        "Size changed to 5",
+        "Stakeholder named: the permit lead",
+        "Size changed to 6",
+      ],
+    });
+  });
+});
+
+/** A conversation for `teams` (the first the one it was with), as `fields` say. */
+const talk = (
+  id: string,
+  teams: string[],
+  fields: Partial<Workspace["sources"][number]> = {}
+): Workspace["sources"][number] => ({
+  id,
+  kind: "interview",
+  title: `Talk ${id}`,
+  date: "2026-10-14",
+  teamIds: teams,
+  ...fields,
+});
+
+describe("which team an added conversation makes interviewed, and where it is filed, as an admin and a member read it", () => {
+  // As core's `brain.read` gives each the conversations an admin added
+  // (apps/core/src/brain-conversations.ts): an admin each as added; a
+  // member one pool per kind and teams, the board's (step 1, no
+  // interviewee) apart from a team's, which reads as employees'.
+  const names = {
+    "team-payables": "Payables",
+    "team-finance": "Finance",
+    "team-ledger": "Ledger",
+    "team-chats": "Chats",
+    "team-heard": "Heard",
+    "team-docs": "Docs",
+    "team-emps": "Emps",
+    "team-unnamed": "Unnamed",
+    "team-nostep": "Nostep",
+    "team-firstlead": "Firstlead",
+    "team-firstemp": "Firstemp",
+  };
+  const teamIds = Object.keys(names);
+  // What the onboarding gives every reader: the kickoff, the board's, and
+  // the company's opinions, which name no one interviewed and no team; and
+  // a document of step 1, which is no conversation, so the Vision page's.
+  const onboarding: Workspace["sources"] = [
+    talk("src-kickoff", [], { title: "Kickoff", date: "2026-10-13", step: 1 }),
+    talk(companyOpinionsSourceId, [], { step: 2 }),
+    talk("src-strategy", [], { kind: "document", step: 1 }),
+  ];
+  const sources = {
+    // The board, for Payables, naming Finance.
+    admin: [
+      talk("src-board", ["team-payables", "team-finance"], {
+        who: "CFO",
+        step: 1,
+      }),
+      talk("src-lead", ["team-ledger"], {
+        step: 2,
+        interviewee: "stakeholder",
+      }),
+      talk("src-chat", ["team-chats"], {
+        kind: "chat",
+        interviewee: "employee",
+      }),
+      // A replaced kickoff's speaker: Heard is a team it names, not theirs.
+      talk("src-gone", ["team-heard"], {
+        step: 2,
+        interviewee: "stakeholder",
+        speakerTeamMissing: true,
+      }),
+      talk("src-doc", ["team-docs"], { kind: "document", step: 2 }),
+      talk("src-emp", ["team-emps", "team-finance"], {
+        step: 2,
+        interviewee: "employee",
+      }),
+      // Interviews naming no interviewee outside step 1: a team's, never
+      // the board's.
+      talk("src-unnamed", ["team-unnamed"], { step: 2 }),
+      talk("src-nostep", ["team-nostep"]),
+      // Step 1 naming an interviewee: a team's, so no board's milestone.
+      talk("src-firstlead", ["team-firstlead"], {
+        step: 1,
+        interviewee: "stakeholder",
+      }),
+      talk("src-firstemp", ["team-firstemp"], {
+        step: 1,
+        interviewee: "employee",
+      }),
+      // For a team the brain doesn't list (one taken out of the
+      // interviews): no team's employees it counts.
+      talk("src-offteam", ["team-off"], { step: 2, interviewee: "employee" }),
+      ...onboarding,
+    ],
+    member: [
+      talk("src.conversations.board", ["team-payables", "team-finance"], {
+        date: "2026-10-12",
+        step: 1,
+      }),
+      ...[
+        ["src.conversations.ledger", ["team-ledger"]] as const,
+        ["src.conversations.emps", ["team-emps", "team-finance"]] as const,
+        ["src.conversations.unnamed", ["team-unnamed"]] as const,
+        ["src.conversations.nostep", ["team-nostep"]] as const,
+        ["src.conversations.firstlead", ["team-firstlead"]] as const,
+        ["src.conversations.firstemp", ["team-firstemp"]] as const,
+      ].map(([id, teams]) =>
+        talk(id, [...teams], {
+          date: "2026-10-12",
+          step: 2,
+          interviewee: "employee",
+        })
+      ),
+      talk("src.conversations.chats", ["team-chats"], {
+        kind: "chat",
+        date: "2026-10-12",
+      }),
+      talk("src.conversations.heard", ["team-heard"], {
+        date: "2026-10-12",
+        step: 2,
+        interviewee: "employee",
+        speakerTeamMissing: true,
+      }),
+      talk("src-doc", ["team-docs"], { kind: "document", step: 2 }),
+      ...onboarding,
+    ],
+  };
+  const readAs = (view: "admin" | "member"): Workspace => ({
+    ...testWorkspace(),
+    // Core invites teams only for an admin (brain-rpc.ts `visionOf`): a
+    // member reads no onboarding facts.
+    vision: {
+      ...testWorkspace().vision,
+      inviteTeamIds: view === "admin" ? teamIds : [],
+    },
+    goals: [],
+    teams: Object.entries(names).map(([id, name]) => ({
+      id,
+      name,
+      sourceId: "src-doc",
+      counts: [],
+      stakeholders: [],
+    })),
+    tools: [],
+    sources: sources[view],
+    statements: [],
+    candidates: [],
+    gaps: [],
+    workflows: [],
+  });
+  const viewOf = (view: "admin" | "member") => {
+    const ws = readAs(view);
+    const { notes } = buildBrain(ws);
+    const at = (id: string) => notes.find((note) => note.id === id);
+    const company = at("company");
+    return {
+      interviewed: teamIds.filter(
+        (id) => at(id)?.tags.includes("interviewed") === true
+      ),
+      saidInterviewed: teamIds.filter((id) => {
+        const note = at(id);
+        return note !== undefined && words(note, "Interviewed") === "Yes";
+      }),
+      folders: Object.fromEntries(
+        ws.sources.map(({ id }) => [id, at(id)?.path.slice(2)])
+      ),
+      interviews:
+        company === undefined ? undefined : words(company, "Interviews"),
+      milestones: company?.timeline
+        .filter(({ to }) => to !== undefined && to !== "vision")
+        .map(({ date, title, to }) => ({ date, title, to })),
+      // The sources the Vision page dates and lists.
+      vision: {
+        timeline: at("vision")?.timeline.flatMap(({ to }) =>
+          ws.sources.some(({ id }) => id === to) ? [to] : []
+        ),
+        sources: at("vision")?.linked[0]?.refs.map(({ to }) => to),
+      },
+    };
+  };
+
+  it("counts only an interview of the board or a stakeholder, for the team its speaker spoke for, as each of them reads it", () => {
+    expect(viewOf("admin")).toStrictEqual({
+      interviewed: ["team-payables", "team-ledger", "team-firstlead"],
+      saidInterviewed: ["team-payables", "team-ledger", "team-firstlead"],
+      folders: {
+        "src-board": ["With the board"],
+        "src-lead": ["Stakeholder interviews"],
+        "src-chat": ["Chats with Grasp"],
+        "src-gone": ["Stakeholder interviews"],
+        "src-doc": [],
+        "src-emp": ["Employee interviews"],
+        "src-unnamed": ["Employee interviews"],
+        "src-nostep": ["Employee interviews"],
+        "src-firstlead": ["Stakeholder interviews"],
+        "src-firstemp": ["Employee interviews"],
+        "src-offteam": ["Employee interviews"],
+        "src-kickoff": ["With the board"],
+        [companyOpinionsSourceId]: ["Employee interviews"],
+        "src-strategy": [],
+      },
+      interviews:
+        "Stakeholders of 3 of 11 invited teams, Employee interviews from 4 teams",
+      milestones: [
+        { date: "2026-10-13", title: "Kickoff", to: "src-kickoff" },
+        { date: "2026-10-14", title: "Talk src-board", to: "src-board" },
+        {
+          date: "2026-10-14",
+          title: "Payables interviewed",
+          to: "team-payables",
+        },
+        { date: "2026-10-14", title: "Ledger interviewed", to: "team-ledger" },
+        {
+          date: "2026-10-14",
+          title: "Firstlead interviewed",
+          to: "team-firstlead",
+        },
+      ],
+      // The board's and a document of step 1, never a team's interview
+      // of step 1, a stakeholder's or an employee's.
+      vision: {
+        timeline: ["src-kickoff", "src-board", "src-strategy"],
+        sources: ["src-board", "src-kickoff", "src-strategy"],
+      },
+    });
+    // A pool of a team's interviews says nothing of its stakeholder, so
+    // it counts no team as interviewed; the board's pool still does.
+    expect(viewOf("member")).toStrictEqual({
+      interviewed: ["team-payables"],
+      saidInterviewed: ["team-payables"],
+      folders: {
+        "src.conversations.board": ["With the board"],
+        "src.conversations.ledger": ["Employee interviews"],
+        "src.conversations.emps": ["Employee interviews"],
+        "src.conversations.unnamed": ["Employee interviews"],
+        "src.conversations.nostep": ["Employee interviews"],
+        "src.conversations.firstlead": ["Employee interviews"],
+        "src.conversations.firstemp": ["Employee interviews"],
+        "src.conversations.chats": ["Chats with Grasp"],
+        "src.conversations.heard": ["Employee interviews"],
+        "src-doc": [],
+        "src-kickoff": ["With the board"],
+        [companyOpinionsSourceId]: ["Employee interviews"],
+        "src-strategy": [],
+      },
+      // A member is invited no team, so reads no team's milestone.
+      interviews:
+        "Stakeholders of 0 of 0 invited teams, Employee interviews from 6 teams",
+      milestones: [
+        {
+          date: "2026-10-12",
+          title: "Talk src.conversations.board",
+          to: "src.conversations.board",
+        },
+        { date: "2026-10-13", title: "Kickoff", to: "src-kickoff" },
+      ],
+      vision: {
+        timeline: ["src.conversations.board", "src-kickoff", "src-strategy"],
+        sources: ["src.conversations.board", "src-kickoff", "src-strategy"],
+      },
     });
   });
 });
