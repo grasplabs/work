@@ -12,21 +12,27 @@ import { useRef, useState } from "react";
 
 import { copyTextLater } from "../copy.ts";
 import type { Session } from "../core.ts";
-import { formatList } from "../format.ts";
+import { formatList, formatPrice } from "../format.ts";
 import { layout, surface } from "../home/home-mail-styles.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { addedNumbers } from "./added-numbers.ts";
-import { askedFor, beforeOf, useAnew } from "./begun.ts";
+import { askedFor, beforeOf, lastFiles, useAnew } from "./begun.ts";
 import { useCopied } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles } from "./files.ts";
 import { ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import type { Look } from "./look.ts";
 import { Failed, PriceColumns } from "./parts.tsx";
-import { needsOnlyPrices, priceTrouble } from "./price-trouble.ts";
-import type { Trouble } from "./price-trouble.ts";
+import {
+  filesNamed,
+  hasPrices,
+  listsToReplace,
+  needsOtherWords,
+  priceTrouble,
+} from "./price-trouble.ts";
+import type { PriceRow, Trouble } from "./price-trouble.ts";
 import { ReplyField } from "./reply-field.tsx";
 import { Sources } from "./sources.tsx";
 import { tellDesks } from "./sync.ts";
@@ -40,10 +46,14 @@ import type { Words } from "./undo-draft.ts";
 const styles = stylex.create({
   notes: { gap: space["1"], paddingBlockEnd: space["3"] },
   rests: { paddingBlockStart: space["3"], paddingBlockEnd: space["1"] },
-  // What is done with it wraps in its own room; putting it away keeps the end of the first line.
-  foot: { alignItems: "flex-start" },
+  // What is done with it wraps in its own room, and putting it away keeps the
+  // end of the first line; on a phone they are one row that wraps, which that ends.
+  foot: {
+    alignItems: "flex-start",
+    flexWrap: { default: "nowrap", [media.maxSm]: "wrap" },
+  },
   does: {
-    display: "flex",
+    display: { default: "flex", [media.maxSm]: "contents" },
     flexWrap: "wrap",
     alignItems: "center",
     gap: space["2"],
@@ -52,7 +62,10 @@ const styles = stylex.create({
     minWidth: 0,
   },
   wide: { display: { default: "inline", [media.maxSm]: "none" } },
-  narrow: { display: { default: "none", [media.maxSm]: "inline-flex" } },
+  narrow: {
+    display: { default: "none", [media.maxSm]: "inline-flex" },
+    marginInlineStart: "auto",
+  },
   under: { paddingBlockEnd: space["3"] },
   // Said where there is no pointer to rest on the button for it.
   touch: {
@@ -92,6 +105,15 @@ export interface Checked {
 const hasNoPrices = ({ failure, block, body }: DraftCard): boolean =>
   failure === "prices" && block === "" && body !== null;
 
+/** Rows of a price list, each with its price: "Oak desk (€450)". */
+const pricesOf = (rows: readonly PriceRow[]): string =>
+  formatList(
+    rows.map(
+      ({ item, currency, amount }) =>
+        `${item} (${formatPrice(amount, currency)})`
+    )
+  );
+
 /** Why a quote has no total, a line for each thing that would help. */
 const usePriceNotes = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
@@ -99,11 +121,27 @@ const usePriceNotes = (card: DraftCard, name: string): string[] => {
   if (trouble === undefined) {
     return [];
   }
-  const { missing, unclear, unnamed, clash, unreadable, noList } = trouble;
+  const { missing, several, twice, unclear, unnamed, clash, noList } = trouble;
   const notes: string[] = [];
   if (missing.length > 0) {
     const items = formatList(missing);
-    notes.push(t`No price found for: ${items}`);
+    notes.push(
+      noList
+        ? t`No price found for: ${items}`
+        : t`No row in the price list fits: ${items}`
+    );
+  }
+  for (const { asked, rows } of several) {
+    const items = pricesOf(rows);
+    notes.push(
+      t`More than one row fits “${asked}”: ${items}. Name the product as the price list does.`
+    );
+  }
+  for (const rows of twice) {
+    const items = pricesOf(rows);
+    notes.push(
+      t`The same product is in your prices more than once: ${items}. Use a list that has it once.`
+    );
   }
   if (unclear.length > 0) {
     const items = formatList(unclear);
@@ -117,16 +155,24 @@ const usePriceNotes = (card: DraftCard, name: string): string[] => {
     );
   }
   if (clash.length > 0) {
-    const items = formatList(clash);
+    const items = pricesOf(clash);
     notes.push(
       t`These prices don’t go together: ${items}. Keep one price for each product, all in one currency.`
     );
   }
-  if (unreadable.length > 0) {
-    const files = formatList(unreadable);
+  if (trouble.unreadable.length > 0) {
+    const files = formatList(trouble.unreadable);
     notes.push(
-      t`The prices in ${files} aren’t clear. Name the currency once in each line, and write an amount such as 1,234 as 1234 or 1,234.00.`
+      t`The prices in ${files} aren’t clear. Check each line, and write an amount such as 1,234 as 1234 or 1,234.00.`
     );
+  }
+  // Something of the customer's is no reason beside a list that is one.
+  if (
+    trouble.without.length > 0 &&
+    trouble.unreadable.length + missing.length === 0
+  ) {
+    const files = formatList(trouble.without);
+    notes.push(t`No prices could be read from ${files}.`);
   }
   if (missing.length === 0 && noList) {
     notes.push(t`There is no price list to quote from yet.`);
@@ -175,7 +221,9 @@ const useNotes = (card: DraftCard, name: string): string[] => {
     );
   }
   for (const { asked, item, quantity } of lines) {
-    notes.push(t`Read “${asked}” as ${item} × ${quantity}`);
+    // Never broken apart at the end of a line.
+    const times = `×\u00A0${quantity}`;
+    notes.push(t`Read “${asked}” as ${item} ${times}`);
   }
   return notes;
 };
@@ -289,6 +337,7 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
     Pick<DraftCard, "block" | "to"> & { text: string }
   >(ofTeammate(teammateId, `copied ${draftId}`));
   const [clipboard, setClipboard] = useKept<string>(clipboardHolds);
+  const [, setLast] = useKept<File[]>(lastFiles(teammateId));
   /** What should change, while that is asked: none when it isn't. */
   const [asks, setAsks] = useKept<string>(
     ofTeammate(teammateId, `redraft ${draftId}`)
@@ -362,9 +411,12 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
   const redraft = async ({
     instruction,
     files,
+    instead = [],
   }: {
     instruction?: string;
     files?: readonly File[];
+    /** Where the files stand, of those with it, that these take the place of. */
+    instead?: readonly number[];
   }): Promise<boolean> => {
     const next = await ask(
       async (session) =>
@@ -373,7 +425,9 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
           ...(instruction === undefined || instruction === ""
             ? {}
             : { instruction }),
-          ...(files === undefined ? {} : { files: await readFiles(files) }),
+          ...(files === undefined
+            ? {}
+            : { files: await readFiles(files), removeFiles: [...instead] }),
         })
     );
     if (next === undefined) {
@@ -381,6 +435,9 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
     }
     if (own !== undefined) {
       setKept({ text: own, revision, to }, true);
+    }
+    if (files !== undefined) {
+      setLast([...files], true);
     }
     setAsks(undefined);
     put(next);
@@ -520,16 +577,24 @@ const Rests = ({
   );
 };
 
-/** Adds the price list a quote couldn't be written without. */
+/** Has the same request written again with another price list: in place of the ones that are no use, else beside what it has. */
 const AddPrices = ({
-  card: { sources },
+  card,
   doing: { busy, say, redraft },
+  trouble,
 }: {
   card: DraftCard;
   doing: Doing;
+  trouble: Trouble;
 }) => {
   const { t } = useLingui();
   const picker = useRef<HTMLInputElement>(null);
+  const useless = listsToReplace(card, trouble);
+  const another = hasPrices(card) ? (
+    <Trans>Add another price list</Trans>
+  ) : (
+    <Trans>Add a price list</Trans>
+  );
   return (
     <>
       <Button
@@ -540,11 +605,7 @@ const AddPrices = ({
         }}
         size="sm"
       >
-        {sources.some(({ kind }) => kind === "reference") ? (
-          <Trans>Add another price list</Trans>
-        ) : (
-          <Trans>Add a price list</Trans>
-        )}
+        {useless.length > 0 ? <Trans>Use another price list</Trans> : another}
       </Button>
       <input
         accept={fileKinds}
@@ -557,7 +618,15 @@ const AddPrices = ({
           if (problem !== undefined) {
             say(problem);
           } else if (files.length > 0) {
-            void redraft({ files });
+            // A newer one takes the place of its namesake too.
+            const namesakes = filesNamed(
+              card,
+              files.map(({ name }) => name)
+            );
+            void redraft({
+              files,
+              instead: [...new Set([...useless, ...namesakes])],
+            });
           }
         }}
         ref={picker}
@@ -668,7 +737,7 @@ const CopyWords = ({
   return again ? <Trans>Copy again</Trans> : <Trans>Copy</Trans>;
 };
 
-/** Asks it again in better words, or with better prices, in this one's place. */
+/** Asks it again in better words, in this one's place: what was asked of a draft never changes under it. */
 const AskBetter = ({
   card,
   busy,
@@ -685,26 +754,22 @@ const AskBetter = ({
       }}
       size="sm"
     >
-      {card.unreadableFiles.length > 0 ? (
-        <Trans>Use another price list</Trans>
-      ) : (
-        <Trans>Change the request</Trans>
-      )}
+      <Trans>Change the request</Trans>
     </Button>
   );
 };
 
-/** What would give a quote its total: one more price list, or asking it again. */
+/** What would give a quote its total: other prices, or other words. */
 const ForTotal = ({
   card,
   doing,
   onAnew,
   trouble,
 }: Pick<Checked, "card" | "onAnew"> & { doing: Doing; trouble: Trouble }) =>
-  needsOnlyPrices(trouble) ? (
-    <AddPrices card={card} doing={doing} />
-  ) : (
+  needsOtherWords(trouble) ? (
     <AskBetter busy={doing.busy} card={card} onAnew={onAnew} />
+  ) : (
+    <AddPrices card={card} doing={doing} trouble={trouble} />
   );
 
 const Answers = ({
@@ -777,7 +842,7 @@ const Under = ({ card, doing }: { card: DraftCard; doing: Doing }) => {
   const trouble = priceTrouble(card);
   const lists =
     trouble !== undefined &&
-    (trouble.unreadable.length > 0 || needsOnlyPrices(trouble));
+    (trouble.unreadable.length > 0 || !needsOtherWords(trouble));
   return (
     <div {...stylex.props(layout.edge)}>
       {held === undefined || card.body === null ? null : (

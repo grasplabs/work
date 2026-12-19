@@ -162,6 +162,12 @@ export const teammateInputs = {
   redraft: decision.extend({
     instruction: teammateText(1000, true).optional(),
     files: files.optional(),
+    // Zero-based among this revision's references, before appending files.
+    removeFiles: z
+      .array(z.int().nonnegative())
+      .max(chatFilesPerQuestionMax)
+      .refine((indexes) => new Set(indexes).size === indexes.length)
+      .optional(),
   }),
   finishDraft: decision,
   undoDraft: decision,

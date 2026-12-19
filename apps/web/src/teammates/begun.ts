@@ -1,6 +1,7 @@
 import type { Card, Starter } from "@grasp-os/shared/teammates";
 
 import { ofTeammate, useKept } from "./kept.ts";
+import { listsToReplace, priceTrouble } from "./price-trouble.ts";
 import type { Asked } from "./sending.ts";
 
 // A request as it is being written: a new one in the box, or another in
@@ -29,10 +30,7 @@ export const isBlank = ({ to, subject, text, files }: Begun): boolean =>
   to === "" && subject === "" && text === "" && files.length === 0;
 
 /** The request another is written in place of. */
-export type Before = Pick<Asked, "key" | "teammateId"> & {
-  /** The names of the files with it that couldn't be read. */
-  unreadable?: readonly string[];
-};
+export type Before = Pick<Asked, "key" | "teammateId">;
 
 /** The name a request begun for a teammate is kept under. */
 export const requestTo = (teammateId: string): string =>
@@ -41,6 +39,10 @@ export const requestTo = (teammateId: string): string =>
 /** The name the one in place of another is kept under, apart from any new one. */
 export const changeOf = ({ teammateId, key }: Before): string =>
   ofTeammate(teammateId, `change ${key}`);
+
+/** The name the files are kept under that last went to a teammate, to give it again. */
+export const lastFiles = (teammateId: string): string =>
+  ofTeammate(teammateId, "files");
 
 /** Whether another request is being written in place of `before`, the way to begin with what that asked, and to let go of it. */
 export const useAnew = (
@@ -75,34 +77,31 @@ export const useAnew = (
 export const beforeOf = ({
   teammateId,
   draftId,
-  unreadableFiles,
-}: Pick<Card, "draftId" | "teammateId"> &
-  Partial<Pick<Card, "unreadableFiles">>): Before => ({
+}: Pick<Card, "draftId" | "teammateId">): Before => ({
   teammateId,
   key: draftId,
-  unreadable: unreadableFiles,
 });
 
 const isText = /\.(?:csv|md|txt)$/iu;
 
-/** What was asked for a draft, to ask it in better words: with the files that went with it, as they were read, but for those it couldn't be priced from. */
-export const askedFor = ({
-  to,
-  subject,
-  task,
-  sources,
-  unreadableFiles,
-}: Pick<
-  Card,
-  "sources" | "subject" | "task" | "to" | "unreadableFiles"
->): Parameters<ReturnType<typeof useAnew>["begin"]>[0] => ({
-  to: to ?? "",
-  subject,
-  task,
-  files: sources.flatMap(({ kind, name, excerpt }) =>
-    kind === "reference" && name !== null && !unreadableFiles.includes(name)
-      ? [new File([excerpt], isText.test(name) ? name : `${name}.txt`)]
-      : []
-  ),
-  suggestTimes: false,
-});
+/** What was asked for a draft, to ask it in better words: with the files that went with it, as they were read, but for a price list that is no use as it is. */
+export const askedFor = (
+  card: Card
+): Parameters<ReturnType<typeof useAnew>["begin"]>[0] => {
+  const { to, subject, task, sources } = card;
+  const trouble = priceTrouble(card);
+  const useless = trouble === undefined ? [] : listsToReplace(card, trouble);
+  return {
+    to: to ?? "",
+    subject,
+    task,
+    files: sources
+      .filter(({ kind }) => kind === "reference")
+      .flatMap(({ name, excerpt }, at) =>
+        name === null || useless.includes(at)
+          ? []
+          : [new File([excerpt], isText.test(name) ? name : `${name}.txt`)]
+      ),
+    suggestTimes: false,
+  };
+};

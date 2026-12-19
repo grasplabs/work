@@ -14803,6 +14803,10 @@ msgstr "More people are asked about it in the next interviews."
 msgid "More sources say something else. Memories shows them all."
 msgstr "More sources say something else. Memories shows them all."
 
+#: src/teammates/checking.tsx
+msgid "More than one row fits “{asked}”: {items}. Name the product as the price list does."
+msgstr "More than one row fits “{asked}”: {items}. Name the product as the price list does."
+
 #: src/teammates/overview.tsx
 msgid "More wait. They come up as you finish these."
 msgstr "More wait. They come up as you finish these."
@@ -15625,6 +15629,10 @@ msgstr "No pages yet"
 msgid "No price found for: {items}"
 msgstr "No price found for: {items}"
 
+#: src/teammates/checking.tsx
+msgid "No prices could be read from {files}."
+msgstr "No prices could be read from {files}."
+
 #: src/settings/ai-providers.tsx
 msgid "No providers connected yet."
 msgstr "No providers connected yet."
@@ -15657,6 +15665,10 @@ msgstr "No results"
 #: src/frame/ui-words.tsx
 msgid "No room left"
 msgstr "No room left"
+
+#: src/teammates/checking.tsx
+msgid "No row in the price list fits: {items}"
+msgstr "No row in the price list fits: {items}"
 
 #: src/settings/event-sources.tsx
 msgid "No run started from it lately."
@@ -18779,8 +18791,8 @@ msgid "Read"
 msgstr "Read"
 
 #: src/teammates/checking.tsx
-msgid "Read “{asked}” as {item} × {quantity}"
-msgstr "Read “{asked}” as {item} × {quantity}"
+msgid "Read “{asked}” as {item} {times}"
+msgstr "Read “{asked}” as {item} {times}"
 
 #: src/chat/thread.tsx
 msgid "Read {path}"
@@ -24679,8 +24691,8 @@ msgid "The preview started again to stay fast after many changes."
 msgstr "The preview started again to stay fast after many changes."
 
 #: src/teammates/checking.tsx
-msgid "The prices in {files} aren’t clear. Name the currency once in each line, and write an amount such as 1,234 as 1234 or 1,234.00."
-msgstr "The prices in {files} aren’t clear. Name the currency once in each line, and write an amount such as 1,234 as 1234 or 1,234.00."
+msgid "The prices in {files} aren’t clear. Check each line, and write an amount such as 1,234 as 1234 or 1,234.00."
+msgstr "The prices in {files} aren’t clear. Check each line, and write an amount such as 1,234 as 1234 or 1,234.00."
 
 #: src/home/home-item-details.ts
 msgid "The provider refused access, so nothing new from there reaches the Brain. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
@@ -24754,6 +24766,10 @@ msgstr "The same pain in more than one team"
 #: src/brain/brain-article/team-work.tsx
 msgid "The same pain in other teams"
 msgstr "The same pain in other teams"
+
+#: src/teammates/checking.tsx
+msgid "The same product is in your prices more than once: {items}. Use a list that has it once."
+msgstr "The same product is in your prices more than once: {items}. Use a list that has it once."
 
 #: src/workflows/step-inspector.tsx
 msgid "The same wait each time"

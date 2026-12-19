@@ -1,4 +1,4 @@
-import type { Profile as OpenTeammate } from "@grasp-os/shared/teammates";
+import type { Card, Profile as OpenTeammate } from "@grasp-os/shared/teammates";
 import {
   Attachment,
   AttachmentAction,
@@ -48,13 +48,14 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import { formatList } from "../format.ts";
 import { isAddress } from "../home/home-recipients.ts";
 import { useCore } from "../use-core.ts";
-import { blank, changeOf, isBlank, requestTo } from "./begun.ts";
+import { blank, changeOf, isBlank, lastFiles, requestTo } from "./begun.ts";
 import type { Before, Begun } from "./begun.ts";
 import type { Thread } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles, withFiles } from "./files.ts";
 import { keep, keptAs, ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { PriceColumns } from "./parts.tsx";
+import { filesNamed } from "./price-trouble.ts";
 import { addressIn, subjectFrom } from "./request-words.ts";
 import { send, useSending } from "./sending.ts";
 import { tellDesks } from "./sync.ts";
@@ -282,6 +283,7 @@ const Needs = ({
 interface Twin {
   draftId: string;
   revision: number;
+  sources: Card["sources"];
 }
 
 /** Offered above the box where the request stands there already, and these are files for it. */
@@ -354,12 +356,9 @@ const useRequest = ({
   const under =
     instead === undefined ? requestTo(teammateId) : changeOf(instead);
   const [kept, setKept] = useKept<Begun>(under);
-  const [sent, setLast] = useKept<File[]>(ofTeammate(teammateId, "files"));
-  // A list that couldn't be read is no help a second time.
-  const readable = sent?.filter(
-    (file) => instead?.unreadable?.includes(file.name) !== true
-  );
-  const last = readable?.length === 0 ? undefined : readable;
+  const [sent, setLast] = useKept<File[]>(lastFiles(teammateId));
+  // One written again has its own files with it already.
+  const last = instead === undefined ? sent : undefined;
   const [problem, setProblem] = useState<string>();
   const [twin, setTwin] = useState<Twin>();
   const begun = kept ?? blank(starter);
@@ -406,13 +405,13 @@ const useRequest = ({
     }
     const { draftId } = like;
     try {
-      const { task, revision } = await core.withSession(
+      const { task, revision, sources } = await core.withSession(
         async (session) =>
           await session.teammates.draft({ teammateId, generation, draftId }),
         undefined,
         { repeatable: true }
       );
-      return same(task, text) ? { draftId, revision } : undefined;
+      return same(task, text) ? { draftId, revision, sources } : undefined;
     } catch {
       return undefined;
     }
@@ -459,7 +458,7 @@ const useRequest = ({
     if (twin === undefined) {
       return;
     }
-    const { draftId, revision } = twin;
+    const { draftId, revision, sources } = twin;
     try {
       const read = await readFiles(files);
       await core.withSession(
@@ -470,6 +469,11 @@ const useRequest = ({
             draftId,
             revision,
             files: read,
+            // A newer one in place of its namesake, as in the box.
+            removeFiles: filesNamed(
+              { sources },
+              files.map((file) => file.name)
+            ),
           })
       );
     } catch (error) {

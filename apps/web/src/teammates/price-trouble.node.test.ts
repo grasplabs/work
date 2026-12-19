@@ -1,23 +1,47 @@
 import type { Card } from "@grasp-os/shared/teammates";
 import { describe, expect, it } from "vite-plus/test";
 
-import { needsOnlyPrices, priceTrouble } from "./price-trouble.ts";
+import {
+  listsToReplace,
+  needsOtherWords,
+  priceTrouble,
+} from "./price-trouble.ts";
+import type { Trouble } from "./price-trouble.ts";
 
-const list = {
-  name: "prices.csv",
+const file = (name: string, excerpt = ""): Card["sources"][number] => ({
+  name,
   index: 1,
   kind: "reference",
-  excerpt: "",
+  excerpt,
   cited: false,
-} as const;
+});
+const list = file("prices.csv", "Oak desk,EUR,450\nPine desk,EUR,300");
 
 type Told = Partial<
   Pick<Card, "reasons" | "sources" | "unmatched" | "unreadableFiles">
 >;
+type Found = Partial<Trouble> & {
+  /** It has to be asked in other words. */
+  words: boolean;
+  /** The files another list takes the place of. */
+  replaces?: number[];
+};
 
-/** What is wrong with the quote for `task`, as core tells it, and whether one more list helps. */
+const nothing = {
+  missing: [],
+  several: [],
+  twice: [],
+  clash: [],
+  unclear: [],
+  unnamed: false,
+  unreadable: [],
+  without: [],
+  noList: false,
+  replaces: [],
+} satisfies Omit<Trouble & Required<Found>, "words">;
+/** What is wrong with the quote for `task`, as core tells it, and what would help. */
 const troubleWith = (task: string, told: Told) => {
-  const trouble = priceTrouble({
+  const card = {
     failure: "prices",
     reasons: ["missing"],
     sources: [list],
@@ -25,39 +49,27 @@ const troubleWith = (task: string, told: Told) => {
     unreadableFiles: [],
     task,
     ...told,
-  });
-  const { missing, unclear, unnamed, clash, unreadable } = trouble ?? {
-    missing: [],
-    unclear: [],
-    unnamed: false,
-    clash: [],
-    unreadable: [],
-  };
-  return {
-    missing,
-    unclear,
-    unnamed,
-    clash,
-    unreadable,
-    adds: trouble !== undefined && needsOnlyPrices(trouble),
-  };
-};
-const nothing = {
-  missing: [],
-  unclear: [],
-  unnamed: false,
-  clash: [],
-  unreadable: [],
+  } satisfies Parameters<typeof priceTrouble>[0];
+  const trouble = priceTrouble(card);
+  return trouble === undefined
+    ? undefined
+    : {
+        ...trouble,
+        words: needsOtherWords(trouble),
+        replaces: listsToReplace(card, trouble),
+      };
 };
 const bought = "We bought 10 oak desks last year, now 5 oak desks";
+const oak = { item: "Oak desk", currency: "EUR", amount: 450 };
+const pine = { item: "Pine desk", currency: "EUR", amount: 300 };
 
 describe("why a quote has no total", () => {
-  it.each<[string, string, Told, Partial<ReturnType<typeof troubleWith>>]>([
+  it.each<[string, string, Told, Found]>([
     [
       "a product in no list",
       "We need 3 lamps.",
       { unmatched: ["3 lamps"] },
-      { missing: ["3 lamps"], adds: true },
+      { missing: ["3 lamps"], words: false },
     ],
     [
       "two counts of one product",
@@ -66,42 +78,109 @@ describe("why a quote has no total", () => {
         reasons: ["conflict", "missing"],
         unmatched: ["10 oak desks", "5 oak desks"],
       },
-      { unclear: ["10 oak desks", "5 oak desks"], adds: false },
+      { unclear: ["10 oak desks", "5 oak desks"], words: true },
     ],
     [
       "a request with no count in it",
       "Some desks please",
       { reasons: ["conflict"], unmatched: ["Some desks please"] },
-      { unnamed: true, adds: false },
+      { unnamed: true, words: true },
     ],
     [
       "a request that is one such product",
       "3 lamps",
       { unmatched: ["3 lamps"] },
-      { missing: ["3 lamps"], adds: true },
+      { missing: ["3 lamps"], words: false },
     ],
     [
       "a request read without any list",
       "Can you quote desks?",
       { sources: [], unmatched: ["Can you quote desks?"] },
-      { adds: true },
+      { noList: true, words: false },
     ],
     [
-      "two prices for one product",
-      "We need 2 desks.",
+      "two products that fit, beside one that none does",
+      "We need 2 desks and 3 lamps.",
       {
         reasons: ["conflict"],
-        unmatched: ["2 desks", "Oak desk EUR 450", "Pine desk EUR 300"],
+        unmatched: [
+          "2 desks",
+          "Oak desk EUR 450",
+          "Pine desk EUR 300",
+          "3 lamps",
+        ],
       },
-      { clash: ["Oak desk EUR 450", "Pine desk EUR 300"], adds: false },
+      {
+        several: [{ asked: "2 desks", rows: [oak, pine] }],
+        missing: ["3 lamps"],
+        words: true,
+      },
     ],
     [
-      "a list whose amounts aren't clear",
+      "two prices for one product, in one of the lists",
       "We need 2 oak desks.",
-      { unmatched: ["2 oak desks"], unreadableFiles: ["prices.csv"] },
-      { unreadable: ["prices.csv"], adds: false },
+      {
+        reasons: ["conflict"],
+        unmatched: ["2 oak desks", "Oak desk EUR 450", "Oak desk EUR 89.5"],
+        sources: [file("lamps.csv", "Lamp,EUR,40"), list],
+      },
+      {
+        twice: [[oak, { ...oak, amount: 89.5 }]],
+        replaces: [1],
+        words: false,
+      },
+    ],
+    [
+      "a price in another currency",
+      "We need 2 oak desks.",
+      {
+        reasons: ["conflict"],
+        unmatched: ["2 oak desks", "Oak desk EUR 450"],
+      },
+      { clash: [oak], words: true },
+    ],
+    [
+      "a list whose amounts aren't clear, beside the customer's own file",
+      "We need 2 oak desks.",
+      {
+        unmatched: ["2 oak desks"],
+        unreadableFiles: ["drawing.pdf", "prices.csv"],
+        sources: [file("drawing.pdf"), list],
+      },
+      {
+        unreadable: ["prices.csv"],
+        without: ["drawing.pdf"],
+        replaces: [1],
+        words: false,
+      },
+    ],
+    [
+      "a product in no list, beside the customer's own file",
+      "We need 3 lamps.",
+      {
+        unmatched: ["3 lamps"],
+        unreadableFiles: ["drawing.pdf"],
+        sources: [list, file("drawing.pdf")],
+      },
+      { missing: ["3 lamps"], without: ["drawing.pdf"], words: false },
+    ],
+    [
+      "one of two lists with the same name, not known which",
+      "We need 3 lamps.",
+      {
+        unmatched: ["3 lamps"],
+        unreadableFiles: ["prices.csv"],
+        sources: [list, list],
+      },
+      { missing: ["3 lamps"], unreadable: ["prices.csv"], words: false },
     ],
   ])("is %s", (_why, task, told, expected) => {
     expect(troubleWith(task, told)).toStrictEqual({ ...nothing, ...expected });
+  });
+
+  it("is not said of one that has to be written again first", () => {
+    expect(
+      troubleWith("3 lamps", { reasons: ["changed", "missing"] })
+    ).toBeUndefined();
   });
 });

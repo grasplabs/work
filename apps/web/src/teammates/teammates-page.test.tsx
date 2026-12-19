@@ -122,6 +122,10 @@ const fakeCore = () => {
   );
   const asked: Call[] = [];
   const failing = new Set<Call>();
+  const redrafts: Pick<
+    Parameters<TeammatesApi["redraft"]>[0],
+    "draftId" | "files" | "removeFiles"
+  >[] = [];
   const called = async (call: Call) => {
     asked.push(call);
     await Promise.resolve();
@@ -200,12 +204,18 @@ const fakeCore = () => {
       await called("finishDraft");
       return settle(draftId, anna);
     },
+    redraft: async ({ draftId, files, removeFiles }) => {
+      await called("redraft");
+      redrafts.push({ draftId, files, removeFiles });
+      const { revision } = cardOf(draftId);
+      return change(draftId, { state: "writing", revision: revision + 1 });
+    },
     undoDraft: async ({ draftId }) => {
       await called("undoDraft");
       return settle(draftId, null);
     },
   };
-  return { teammates, asked, failing, change, settle, cardOf };
+  return { teammates, asked, failing, redrafts, change, settle, cardOf };
 };
 
 let root: Root | undefined;
@@ -384,6 +394,51 @@ describe("teammates", () => {
     });
     await press("Put my text back");
     expect(field()?.value).toBe("Dear Jess");
+  });
+
+  it("has the same request written again with another price list in place of the unclear one", async () => {
+    const core = fakeCore();
+    const source = { index: 1, excerpt: "", cited: false };
+    core.change(idOf(1), {
+      failure: "prices",
+      reasons: ["missing"],
+      requester: olga,
+      task: "Jess asks for 2 desks",
+      unmatched: ["2 desks"],
+      unreadableFiles: ["drawing.pdf", "prices.csv"],
+      sources: [
+        { ...source, name: "drawing.pdf", kind: "reference" },
+        { ...source, name: "prices.csv", kind: "reference" },
+      ],
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(buttonsNamed("Use another price list")).toHaveLength(1);
+    });
+    const picker = document.querySelector<HTMLInputElement>(
+      'input[type="file"][aria-label="Price list"]'
+    );
+    Object.defineProperty(picker, "files", {
+      value: [new File(["Desk,EUR,450"], "new.csv")],
+    });
+    await act(async () => {
+      picker?.dispatchEvent(new Event("change", { bubbles: true }));
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(pageText()).toContain("Ada is writing…");
+    });
+    expect(core.redrafts).toStrictEqual([
+      {
+        draftId: idOf(1),
+        removeFiles: [1],
+        files: [
+          { name: "new.csv", bytes: new TextEncoder().encode("Desk,EUR,450") },
+        ],
+      },
+    ]);
+    expect(core.asked).not.toContain("assign");
+    expect(core.asked).not.toContain("dismissDraft");
   });
 
   it("reads for a page only what that page shows", async () => {
