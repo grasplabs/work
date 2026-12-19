@@ -262,6 +262,7 @@ const currentRelationSql = `m.learned_at <= ?4 AND ${visibleSql("m")}
  * read.
  */
 const hubCountSql = {
+  relations: false,
   preferred: false,
   anchors:
     "SELECT value AS entity,NULL AS object FROM json_each(?1) WHERE ?20 IS ?20",
@@ -289,7 +290,8 @@ FROM json_each(?1) AS asked`,
  * ends.
  */
 const stepSql = memoriesSql({
-  seeds: "SELECT value,NULL FROM json_each(?1)",
+  relations: true,
+  anchors: hubCountSql.anchors,
   base: `SELECT m.row FROM json_each(?1) AS asked
     CROSS JOIN memories AS m ON m.entity = asked.value AND m.object IS NOT NULL
     UNION SELECT m.row FROM json_each(?1) AS asked
@@ -313,11 +315,12 @@ const stepSql = memoriesSql({
  * left out: that step gave them already.
  */
 const stepReadSql = {
+  relations: false,
   // The graph walk already knows every anchor in this step. Resolve
   // those and the opposite ends of their relations without running the
   // whole ranking query a second time to rediscover the same anchors.
   anchors:
-    "SELECT value AS entity,NULL AS object FROM json_each(?1,'$.reached') WHERE ?20 IS ?20",
+    "SELECT value AS entity,NULL AS object FROM json_each(?1,'$.reached') WHERE ?20 IS ?20 UNION ALL SELECT value ->> 0,NULL FROM json_each(?1,'$.here')",
   preferred: false,
   statement: memoriesSql({
     prelude: `here AS MATERIALIZED (
@@ -491,7 +494,17 @@ const namedSubjects = (
   for (const item of subjects.values()) {
     const entity = identity.canonical(item.entity);
     const held = resolved.get(entity);
-    if (!held || byBytes(item.memory, held.memory) < 0) {
+    if (held && held.linked !== null && item.linked !== null) {
+      resolved.set(entity, {
+        ...held,
+        linked: least(held.linked, item.linked),
+        memory: least(held.memory, item.memory),
+      });
+    } else if (
+      !held ||
+      (held.linked === null &&
+        (item.linked !== null || byBytes(item.memory, held.memory) < 0))
+    ) {
       resolved.set(entity, {
         ...item,
         entity,
@@ -542,7 +555,20 @@ const rankedStep = (
   at: number,
   used: UsedAt
 ): StepCandidate[] =>
-  run<StepCandidate>(sql, stepReadSql, JSON.stringify(step), reader, at, -1)
+  run<StepCandidate>(
+    sql,
+    {
+      ...stepReadSql,
+      relations: step.here.some(([, whole]) => whole === 1),
+      whole: step.here.flatMap(([row, whole]) =>
+        whole === 1 && row !== undefined ? [row] : []
+      ),
+    },
+    JSON.stringify(step),
+    reader,
+    at,
+    -1
+  )
     .map((candidate) => ({ ...orderOf(candidate, used), candidate }))
     .toSorted(byFreshness)
     .map(({ candidate }) => candidate);
@@ -707,6 +733,8 @@ const byEntities = (
  * memories the reader may read, as of `?4`.
  */
 const sidesSql = memoriesSql({
+  seeds:
+    "SELECT subject.row,NULL FROM json_each(?1) asked CROSS JOIN entities subject ON subject.id=asked.value ->> 0",
   base: `SELECT m.row FROM json_each(?1) AS asked
     CROSS JOIN entities AS subject ON subject.id = asked.value ->> 0
     CROSS JOIN memories AS m ON m.entity = subject.row

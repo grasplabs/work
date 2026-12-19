@@ -1,0 +1,109 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { URL } from "node:url";
+
+import { describe, expect, it } from "vite-plus/test";
+
+const directory = new URL("../src/db/migrations/", import.meta.url);
+const migration = (name: string) =>
+  readFileSync(new URL(name, directory), "utf-8");
+
+const store = () => {
+  const db = new DatabaseSync(":memory:");
+  for (const name of readdirSync(directory).toSorted()) {
+    if (name.endsWith(".sql") && name < "0041") {
+      db.exec(migration(name));
+    }
+  }
+  db.exec("INSERT INTO entities(id,kind) VALUES ('customer','customer')");
+  const add = (name: string, correction?: string, marked = false) => {
+    const attribute =
+      correction === undefined || correction === "" ? null : "status";
+    const { lastInsertRowid } = db
+      .prepare(`INSERT INTO memories(id,entity,attribute,value,value_key,one_value,type,statement,writer,lineage,lineage_order,speaker,learned_at,readers,entity_by_evidence)
+    SELECT 'note-'||count(*),1,?, ?, ?,?,'fact',?,'author','writer',count(*),'{}',count(*),'[]',? FROM memories`)
+      .run(
+        attribute,
+        name,
+        name,
+        Number(Boolean(correction)),
+        name,
+        Number(marked)
+      );
+    const mention = db.prepare("INSERT INTO entity_names VALUES(1,?,?,?,?)");
+    mention.run(lastInsertRowid, "name", name, name.toLowerCase());
+    if (correction !== undefined) {
+      const entity = "grasp:shared-entity:customer";
+      mention.run(lastInsertRowid, "ref", entity, entity);
+      if (correction) {
+        const reference = `grasp:shared-memory:customer:${correction}`;
+        mention.run(lastInsertRowid, "ref", reference, reference);
+      }
+    }
+  };
+  const migrate = () => {
+    db.exec(migration("0041_reader_identity.sql"));
+    expect(db.prepare("PRAGMA foreign_key_check").all()).toStrictEqual([]);
+    return db
+      .prepare(`SELECT group_concat(id,',') AS notes FROM
+      (SELECT id,entity FROM memories ORDER BY row) GROUP BY entity ORDER BY entity`)
+      .all()
+      .map((row) => row.notes);
+  };
+  return { add, migrate, db };
+};
+
+describe("reader identity migration", () => {
+  it("keeps single-word mentions together before the first marked memory", () => {
+    const { db, add, migrate } = store();
+    try {
+      add("Acme");
+      add("Acme");
+      add("Acme Trading", undefined, true);
+      expect(migrate()).toStrictEqual(["note-0,note-1", "note-2"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("preserves explicit named references when no add was linked by evidence", () => {
+    const { db, add, migrate } = store();
+    try {
+      add("Acme Trading");
+      add("Trading Company");
+      expect(migrate()).toStrictEqual(["note-0,note-1"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps private notes and each correction lineage together", () => {
+    const { db, add, migrate } = store();
+    try {
+      db.exec(
+        "INSERT INTO entities(id,kind) VALUES ('owner','person'); INSERT INTO own_entity(id,entity) VALUES(1,2)"
+      );
+      add("Note one", "");
+      add("Old value", "first");
+      add("Note two", "");
+      add("New value", "first");
+      add("Other value", "second");
+      expect(migrate()).toStrictEqual([
+        "note-0,note-2",
+        "note-1,note-3",
+        "note-4",
+      ]);
+      const current = db
+        .prepare(`SELECT m.value FROM memories m WHERE m.one_value=1
+    AND NOT EXISTS(SELECT 1 FROM memories later WHERE later.entity=m.entity AND later.lineage=m.lineage
+      AND later.attribute=m.attribute AND later.lineage_order>m.lineage_order) ORDER BY m.row`)
+        .all();
+      expect(current.map((row) => row.value)).toStrictEqual([
+        "New value",
+        "Other value",
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+});

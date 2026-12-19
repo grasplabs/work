@@ -25,7 +25,7 @@ import { countRowsRead } from "./rows-read.ts";
 // where a scan of them would read a row or more for each. And the entities
 // way reads no further step once the nearer steps fill its list: facts
 // added two steps out cost it nothing either. An add links its names by
-// their exact names (linking.ts `linkedByName`): what it reads is the
+// their exact names (identity.ts): what it reads is the
 // same however many names the store holds.
 
 /** The shared store, from empty storage, its SQL's reads counted. */
@@ -136,7 +136,13 @@ const hubRelations = async (
       access: audience(group),
       reader: maker,
       entities: [
-        { key: "h", id: hub.id, kind: hub.kind, names: [] },
+        {
+          key: "h",
+          id: hub.id,
+          kind: hub.kind,
+          names: ["Central office"],
+          identifiers: [{ type: "email", value: "office@hub.test" }],
+        },
         ...keys.map((key) => ({
           key,
           kind:
@@ -178,6 +184,44 @@ const finding = async (stub: Store, reader: Reader, question: string) =>
   await stub.find({ question, reader, budget: { tokens: 20_000 } });
 
 describe("what reading memories costs", () => {
+  it("orders a late alias by its earliest visible mention across browse and search pages", async () => {
+    const { stub } = await countedStore();
+    const group = word();
+    const reader = readerOf("reader", group);
+    const identifier = { type: "email" as const, value: "first@example.test" };
+    const first = await add(
+      stub,
+      group,
+      [{ key: "first", kind: "person", identifiers: [identifier] }],
+      [fact("first", "First contact")]
+    );
+    await unrelated(stub, group, 200);
+    await add(
+      stub,
+      group,
+      [{ key: "alias", kind: "person", identifiers: [identifier] }],
+      [fact("alias", "Unrelated by name")]
+    );
+    const pages = async (search?: string) => {
+      const request = {
+        reader,
+        kind: "person" as const,
+        limit: 100,
+        ...(search === undefined ? {} : { search }),
+      };
+      const one = await stub.findEntities(request);
+      const two = await stub.findEntities({ ...request, after: one.next });
+      const three = await stub.findEntities({ ...request, after: two.next });
+      return [...one.entities, ...two.entities, ...three.entities].map(
+        (entity) => entity.id
+      );
+    };
+    const browse = await pages();
+    expect(browse[0]).toBe(first.entities.first);
+    expect(new Set(browse).size).toBe(201);
+    await expect(pages("unrelated")).resolves.toStrictEqual(browse);
+  });
+
   it("reads an entity's memories without reading other memories or names, readable or hidden", async () => {
     const { stub, rowsReadBy } = await countedStore();
     const group = `seen-${crypto.randomUUID()}`;
