@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a974e834-6e80-411e-8ef6-96c814e039e6",
+  "id": "b66b8f06-0226-41ea-8d27-d4b12442da11",
   "prevId": "4b609ad5-43f9-4a41-94da-e122e0af4c49",
   "tables": {
     "chunk_blocks": {
@@ -492,7 +492,8 @@
           "columns": [
             "entity",
             "type",
-            "folded"
+            "folded",
+            "memory"
           ],
           "isUnique": false
         },

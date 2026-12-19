@@ -733,6 +733,7 @@ const byEntities = (
  * memories the reader may read, as of `?4`.
  */
 const sidesSql = memoriesSql({
+  relations: "one",
   seeds:
     "SELECT subject.row,NULL FROM json_each(?1) asked CROSS JOIN entities subject ON subject.id=asked.value ->> 0",
   base: `SELECT m.row FROM json_each(?1) AS asked

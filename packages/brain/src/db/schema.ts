@@ -1076,8 +1076,14 @@ export const entityNames = sqliteTable(
     }),
     index("entity_names_folded_idx").on(table.type, table.folded, table.entity),
     // An entity's names of one type (its earliest name): without it the
-    // planner seeks by type alone, every name.
-    index("entity_names_entity_idx").on(table.entity, table.type, table.folded),
+    // planner seeks by type alone, every name. Memory order lets identity
+    // stop at the first visible witness for each folded key.
+    index("entity_names_entity_idx").on(
+      table.entity,
+      table.type,
+      table.folded,
+      table.memory
+    ),
     index("entity_names_memory_idx").on(table.memory),
   ]
 );

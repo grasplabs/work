@@ -14,7 +14,11 @@ import type {
   ReadableMemory,
   Reader,
 } from "./contract.ts";
-import { resolveIdentity, identityOfMemories } from "./identity.ts";
+import {
+  resolveIdentity,
+  identityOfMemories,
+  identityBatches,
+} from "./identity.ts";
 import {
   readMoment,
   restingOn,
@@ -350,25 +354,28 @@ export const namedOf = (
     return { entities: [], held: [] };
   }
   const names = new Map(
-    resolveIdentity(
-      sql,
-      reader,
-      at,
+    identityBatches(
       found.map(({ row }) => row),
-      found.length === 1 ? found[0]?.row : undefined
-    )
-      .query<{ entity: number; named: string | null }>(
-        firstNameSql,
-        JSON.stringify(found.map(({ row }) => row)),
-        reader.person,
-        JSON.stringify(reader.groups),
-        at
-      )
-      .toArray()
-      .map(({ entity, named }) => [
-        entity,
-        named === null ? null : namedSchema.parse(JSON.parse(named)),
-      ])
+      (batch) =>
+        resolveIdentity(
+          sql,
+          reader,
+          at,
+          batch,
+          found.length === 1 ? found[0]?.row : undefined
+        )
+          .query<{ entity: number; named: string | null }>(
+            firstNameSql,
+            JSON.stringify(batch),
+            reader.person,
+            JSON.stringify(reader.groups),
+            at
+          )
+          .toArray()
+    ).map(({ entity, named }) => [
+      entity,
+      named === null ? null : namedSchema.parse(JSON.parse(named)),
+    ])
   );
   const held: HeldMemory[] = [];
   const entities = found.map(({ row, id, kind }) => {
@@ -445,27 +452,28 @@ export const heldBy = (
 ): HeldMemory[] =>
   rows.length === 0
     ? []
-    : resolveIdentity(
-        sql,
-        reader,
-        at,
-        rows,
-        rows.length === 1 ? rows[0] : undefined
-      )
-        .query<{
-          source: string | null;
-          version: number | null;
-          memory: string;
-        }>(
-          heldBySql,
-          JSON.stringify(rows),
-          reader.person,
-          JSON.stringify(reader.groups),
+    : identityBatches(rows, (batch) =>
+        resolveIdentity(
+          sql,
+          reader,
           at,
-          JSON.stringify(asked)
+          batch,
+          rows.length === 1 ? rows[0] : undefined
         )
-        .toArray()
-        .map(({ source, version, memory }) => ({ source, version, memory }));
+          .query<{
+            source: string | null;
+            version: number | null;
+            memory: string;
+          }>(
+            heldBySql,
+            JSON.stringify(batch),
+            reader.person,
+            JSON.stringify(reader.groups),
+            at,
+            JSON.stringify(asked)
+          )
+          .toArray()
+      ).map(({ source, version, memory }) => ({ source, version, memory }));
 
 /**
  * `?1` the entity's row, `?4` the moment read at, `?5` 1 to go on after
@@ -620,27 +628,34 @@ const matchingCards = (
     ...searched
   );
   let found: Found[] = [];
+  const browsing = search === undefined && asked.length === 0;
+  const batchSize = browsing ? Math.min(limit + 1, 128) : 128;
   const batch: number[] = [];
   const collect = () => {
     if (batch.length === 0) {
       return;
     }
-    const identity = resolveIdentity(sql, reader, at, batch);
-    const cards = new Set(batch.map(identity.canonical));
+    const matches = identityBatches(batch, (seeds) => {
+      const identity = resolveIdentity(sql, reader, at, seeds);
+      const cards = new Set(seeds.map(identity.canonical));
+      return identity
+        .query<Found>(
+          findSqlOf(forgotten),
+          JSON.stringify([...cards]),
+          reader.person,
+          groups,
+          keys,
+          limit + 1,
+          after === undefined ? 0 : 1,
+          after?.learnedAt.getTime() ?? 0,
+          after?.entity ?? "",
+          at
+        )
+        .toArray();
+    });
     batch.length = 0;
     const best = new Map(found.map((item) => [item.row, item]));
-    for (const item of identity.query<Found>(
-      findSqlOf(forgotten),
-      JSON.stringify([...cards]),
-      reader.person,
-      groups,
-      keys,
-      limit + 1,
-      after === undefined ? 0 : 1,
-      after?.learnedAt.getTime() ?? 0,
-      after?.entity ?? "",
-      at
-    )) {
+    for (const item of matches) {
       best.set(item.row, item);
     }
     found = [...best.values()]
@@ -651,7 +666,7 @@ const matchingCards = (
     if (earliest === null) {
       continue;
     }
-    if (search === undefined && asked.length === 0) {
+    if (browsing) {
       if (earliest < (after?.learnedAt.getTime() ?? 0)) {
         continue;
       }
@@ -661,7 +676,7 @@ const matchingCards = (
       }
     }
     batch.push(row);
-    if (batch.length === 128) {
+    if (batch.length === batchSize) {
       collect();
     }
   }

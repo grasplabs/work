@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  entityAttributes,
   factSidesShown,
   memoryAttributeSchema,
   memoryTypes,
@@ -26,6 +27,7 @@ import type {
 import {
   resolveIdentity,
   identityOfMemories,
+  identityBatches,
   checkIdentitySize,
 } from "./identity.ts";
 import {
@@ -341,7 +343,8 @@ export interface MemoriesQuery {
   outer?: string;
   seeds?: string;
   preferred?: boolean;
-  relations?: boolean;
+  /** All relation ends for a card, or just outgoing one-value objects for comparisons. */
+  relations?: boolean | "one" | "attribute";
   /** Known starting subjects, when the resolver itself discovers the other ends. */
   anchors?: string;
 }
@@ -431,6 +434,39 @@ export type MemoryStatement = ReturnType<typeof memoriesSql> & {
   whole?: number[];
 };
 
+const relationAttributes = Object.values(entityAttributes).flatMap((rules) =>
+  Object.entries(rules).filter(([, rule]) => "relation" in rule)
+);
+const oneValueRelations = {
+  attributes: [
+    ...new Set(
+      relationAttributes
+        .filter(([, rule]) => rule.values === "one")
+        .map(([name]) => name)
+    ),
+  ],
+};
+
+// Attribute queries bind their attribute at ?6. Seek only outgoing
+// objects for that attribute, or both directions for a whole card.
+const relationsOf = (
+  query: MemoryStatement,
+  attribute: SqlStorageValue | undefined
+) => {
+  if (query.relations === "one") {
+    return oneValueRelations;
+  }
+  if (query.relations === "attribute" && typeof attribute === "string") {
+    return relationAttributes.some(([name]) => name === attribute)
+      ? { attributes: [attribute] }
+      : false;
+  }
+  if (query.relations === false) {
+    return false;
+  }
+  return query.whole === undefined ? true : { whole: query.whole };
+};
+
 export const executeMemories = <T extends Record<string, SqlStorageValue>>(
   sql: SqlStorage,
   query: MemoryStatement,
@@ -458,7 +494,7 @@ export const executeMemories = <T extends Record<string, SqlStorageValue>>(
     at,
     [...rows],
     query.preferred === true && typeof first === "number" ? first : undefined,
-    query.relations ? (query.whole ?? true) : false
+    relationsOf(query, bindings[5])
   ).query<T>(query.statement, ...bindings);
 };
 
@@ -641,6 +677,9 @@ export const entityRowOf = (
     .toArray()
     .at(0);
 
+export const subjectAnchorSql =
+  "SELECT ?1 AS entity,NULL AS object WHERE ?20 IS ?20";
+
 /** The order memories about an entity are read in. */
 const aboutOrder = `m.attribute IS NULL, coalesce(m.attribute, ''),
   confirmation IS NULL, m.learned_at DESC, m.id DESC`;
@@ -655,8 +694,8 @@ const aboutOrder = `m.attribute IS NULL, coalesce(m.attribute, ''),
  * its entity's current memories of it.
  */
 const aboutSql = memoriesSql({
-  relations: true,
-  anchors: "SELECT ?1 AS entity,NULL AS object WHERE ?20 IS ?20",
+  relations: "attribute",
+  anchors: subjectAnchorSql,
   preferred: true,
   base: `SELECT row FROM memories
     WHERE entity = ?1 AND (?6 IS NULL OR attribute = ?6)
@@ -677,7 +716,8 @@ const aboutSql = memoriesSql({
  * reader may read.
  */
 export const currentOfAttributeSql = memoriesSql({
-  seeds: "SELECT ?1,NULL",
+  relations: "attribute",
+  anchors: subjectAnchorSql,
   preferred: true,
   base: `SELECT row FROM memories
     WHERE entity = ?1 AND attribute = ?6`,
@@ -813,26 +853,27 @@ export const restingMemoriesOf = (
 ): ErasedMemory[] =>
   ids.length === 0
     ? []
-    : identityOfMemories(sql, reader, at, ids)
-        .query<{
-          memory: string;
-          source: string | null;
-          writer: string | null;
-          learned_at: number;
-          speaker: string;
-          about: string;
-          object: string | null;
-        }>(restingRecordsSql, JSON.stringify([...new Set(ids)]))
-        .toArray()
-        .map((row) => ({
-          memory: row.memory,
-          source: row.source,
-          writer: row.writer,
-          learnedAt: row.learned_at,
-          speaker: speakerSchema.parse(JSON.parse(row.speaker)),
-          about: row.about,
-          object: row.object,
-        }));
+    : identityBatches([...new Set(ids)], (batch) =>
+        identityOfMemories(sql, reader, at, batch)
+          .query<{
+            memory: string;
+            source: string | null;
+            writer: string | null;
+            learned_at: number;
+            speaker: string;
+            about: string;
+            object: string | null;
+          }>(restingRecordsSql, JSON.stringify(batch))
+          .toArray()
+      ).map((row) => ({
+        memory: row.memory,
+        source: row.source,
+        writer: row.writer,
+        learnedAt: row.learned_at,
+        speaker: speakerSchema.parse(JSON.parse(row.speaker)),
+        about: row.about,
+        object: row.object,
+      }));
 
 /**
  * What an answer rests on (contract.ts `Card.restsOn`, `restsOnWords`,
@@ -977,6 +1018,7 @@ export const readMemoriesHeld = (
 // be any of them. Measure before a client's scale; an entity narrows it
 // to that entity's memories.
 const contestedSql = memoriesSql({
+  relations: "one",
   seeds: "SELECT ?1,NULL",
   preferred: true,
   base: `SELECT row FROM memories

@@ -122,3 +122,6 @@ CREATE TRIGGER entity_names_no_update BEFORE UPDATE ON entity_names
 BEGIN
  SELECT RAISE(ABORT, 'a name moves only with the memory that gave it');
 END;
+--> statement-breakpoint
+DROP INDEX `entity_names_entity_idx`;--> statement-breakpoint
+CREATE INDEX `entity_names_entity_idx` ON `entity_names` (`entity`,`type`,`folded`,`memory`);
