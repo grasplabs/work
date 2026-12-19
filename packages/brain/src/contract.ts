@@ -3,7 +3,6 @@ import {
   entityIdSchema,
   entityKinds,
   identifierSchema,
-  isMemoryUseTime,
   isPersonalAttribute,
   memoryIdSchema,
   memoryText,
@@ -465,20 +464,6 @@ export type WithoutMeaningReason = (typeof withoutMeaningReasons)[number];
 /** Most key prefixes one listing of sources, or a recall's `checked`, names. */
 export const listPrefixesMax = 16;
 
-// A map schema reports a failing key in the error path. Keep memory ids
-// out of refusals and validate the ranking map without copying it again.
-const memoryUsesSchema = z.custom<Map<string, number>>((uses) => {
-  if (!(uses instanceof Map)) {
-    return false;
-  }
-  for (const [memory, at] of uses) {
-    if (!memoryIdSchema.safeParse(memory).success || !isMemoryUseTime(at)) {
-      return false;
-    }
-  }
-  return true;
-});
-
 /**
  * A recall: a question, in the reader's words, the reader, how many tokens
  * the pack may hold (`tokensOf`), to read the past, the moment the
@@ -501,16 +486,6 @@ const memoryUsesSchema = z.custom<Map<string, number>>((uses) => {
  * search and surrounding chunks, keeping the memories' own citations.
  * Only the requested lists can count as matches for `notFound`.
  *
- * `used`: memory id to the reader's last use in milliseconds in this store,
- * as the host knows its own person's use (core: when recall last handed
- * it to them in their own chat), at or before the moment asked. Ranks
- * memories by freshness among equals (`FoundMemory.usedAt`), so one they
- * never use fades; it only orders, never finds, drops or reveals: a
- * memory the reader may not read, or that isn't there, is passed over
- * alike. Kept in no store. The reader's whole use, uncut: it is looked up
- * in memory for each memory a way judged, never read as rows, so a longer
- * list costs recall no more rows.
- *
  * `checked`: key prefixes of the sources the host checks after `find`,
  * and may withhold before it packs (across.ts `findingsWithout`). A store
  * says a telling term found by one of theirs apart (`checkedTerms`), with
@@ -525,7 +500,6 @@ export const recallRequestSchema = z
     budget: recallBudgetSchema,
     only: z.enum(["memories", "passages"]).optional(),
     asOf: z.date().optional(),
-    used: memoryUsesSchema.optional(),
     // Only a two-store search needs evidence for links. The shared
     // search supplies the ids, the personal search matches exact refs.
     links: z
@@ -579,6 +553,13 @@ export const recallRequestSchema = z
     }
   );
 export type RecallRequest = z.infer<typeof recallRequestSchema>;
+
+// Only a private search narrowed to groups needs a separate tie-break.
+// The reader alone decides access and which confirmations qualify.
+export const findRequestSchema = recallRequestSchema.safeExtend({
+  rankConfirmationsFor: principalSchema.optional(),
+});
+export type FindRequest = z.infer<typeof findRequestSchema>;
 
 /**
  * The ways recall searches by (`Brain.recall`): words (its stop words
@@ -3283,11 +3264,8 @@ export interface FoundMemory extends Memory {
   words: number;
   exact: number;
   step: number;
-  /**
-   * When the reader last used it, as the request said (`used`), or null:
-   * with `learnedAt`, its freshness for them, which recall ranks by.
-   */
-  usedAt: Date | null;
+  /** The latest confirmation that counts for this reader is their own. */
+  confirmedByReader: boolean;
   context: { position: number; text: string } | null;
 }
 
@@ -3459,7 +3437,7 @@ export interface Brain {
    * stores asks each, with the same request, and packs them together
    * (across.ts `packAcross`): `recall` is that, over this store alone.
    */
-  find: (request: RecallRequest) => Promise<Finding>;
+  find: (request: FindRequest) => Promise<Finding>;
   /** Recheck a batch of name witnesses and read their current scalar facts. */
   counterparts: (request: CounterpartsRequest) => Promise<Counterparts>;
   /**

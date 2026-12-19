@@ -32,12 +32,6 @@ export const wellFormedString = () =>
 export const memoryIdSchema = z.uuid();
 export type MemoryId = z.infer<typeof memoryIdSchema>;
 
-/** Milliseconds a Date can represent exactly when ranking a memory. */
-export const isMemoryUseTime = (at: unknown): at is number =>
-  typeof at === "number" &&
-  Number.isInteger(at) &&
-  Math.abs(at) <= 8_640_000_000_000_000;
-
 /** The kinds of entity. */
 export const entityKinds = [
   "person",

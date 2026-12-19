@@ -537,11 +537,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "workspace.chat_deletes": { erased: "workspace" },
   "workspace.audit_outbox": { erased: "workspace" },
   "workspace.chat_request_keys": { erased: "workspace" },
-  // Its person's alone, erased with their workspace. A memory's pin also
-  // names other people by ID (its writer, the person whose word it is):
-  // their erasure removes neither, and the IDs stay in this person's chat,
-  // as the company's records keep an erased person's ID (D3).
-  "workspace.memory_uses": { erased: "workspace" },
   // What their personal connections reported that their runs may wait
   // for: the payloads alone, by the IDs core's `kept_events` keeps them
   // under, each within a day; erased with their workspace.

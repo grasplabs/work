@@ -67,6 +67,7 @@ import m0064 from './0064_chat_subject.sql';
 import m0065 from './0065_home_card_failed.sql';
 import m0066 from './0066_home_sources.sql';
 import m0067 from './0067_memory_uses_recent.sql';
+import m0068 from './0068_retire_memory_uses.sql';
 
   export default {
     journal,
@@ -138,7 +139,8 @@ m0063,
 m0064,
 m0065,
 m0066,
-m0067
+m0067,
+m0068
     }
   }
   

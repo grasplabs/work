@@ -87,9 +87,6 @@ const recallCounts = async (): Promise<{
   };
 };
 
-/** What core logs when a recall goes without the person's use of memories. */
-const withoutUse = "brain.recall.without_use";
-
 /** What core logged as warnings while `run` ran, and its answer. */
 const warnedOf = async <T>(
   run: () => Promise<T>
@@ -160,16 +157,9 @@ describe("recall by meaning, through core", () => {
   /**
    * What core recalls for `asked`, as the person, and what it logged. On a
    * clock that stands still, core's too (its objects run in the tests'
-   * isolate): the question's vector and the person's use of memories are
-   * each waited for at most `questionVectorMs`, and on a busy runner a
-   * working embedder or Workspace took longer, so the recall went without
-   * them. Once `runsOut` settles (a wait the recall can't end itself has
-   * begun), the clock goes on by that limit and no further, so the recall
-   * answers only if it waits no longer. Its use of memories, waited for
-   * alongside, may have run out with it, as the Workspace's pace decides,
-   * so that warning is left out of what it logged. A recall that must wait
-   * out its limit on the real clock (`waitsOut`, an embedder held until the
-   * test mends it) leaves it out too.
+   * isolate). Once the embedder stalls, advance exactly to the deadline.
+   * A recall that must wait out its limit on the real clock (`waitsOut`)
+   * uses an embedder held until the test mends it.
    */
   const recalled = async (
     asked: string,
@@ -204,21 +194,7 @@ describe("recall by meaning, through core", () => {
         await runsOut;
         await vi.advanceTimersByTimeAsync(questionVectorMs);
       }
-      const { value, warned } = await recall;
-      return {
-        value,
-        warned:
-          waitsOut || runsOut !== undefined
-            ? warned.filter(
-                (each) =>
-                  !(
-                    typeof each === "object" &&
-                    each !== null &&
-                    Reflect.get(each, "event") === withoutUse
-                  )
-              )
-            : warned,
-      };
+      return await recall;
     } finally {
       vi.useRealTimers();
     }
@@ -561,8 +537,6 @@ describe("recall by meaning, through core", () => {
   });
 
   it("asks the question embedder nothing as of a moment, and logs nothing", async () => {
-    // A working embedder, on the clock that stands still: a call would show in
-    // `asked`, and the person's use of memories is read whatever the runner.
     const before = calls.length;
 
     const { value, warned } = await recalled(withWords, { asOf: new Date() });
