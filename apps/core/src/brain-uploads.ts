@@ -494,6 +494,7 @@ const addVersion = async (
       source: uploadSource(row.id),
       change,
       text,
+      title: file.name.toWellFormed(),
       readers: sourceReadersOf(row),
     });
   } catch (error) {

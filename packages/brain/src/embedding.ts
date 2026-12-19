@@ -140,7 +140,7 @@ interface Passage extends Record<string, SqlStorageValue> {
  */
 const lackingSql = `
 SELECT chunks.row AS chunk, source_versions.reader_set AS reader_set,
-  chunks.position AS position, chunks.text AS text, chunks.hash AS hash
+  chunks.position AS position, chunks.context || chunks.text AS text, chunks.hash AS hash
 FROM source_versions
 JOIN current_versions ON current_versions.version_row = source_versions.row
 JOIN chunks ON chunks.version_row = source_versions.row

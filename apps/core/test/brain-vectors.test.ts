@@ -6,7 +6,7 @@ import type {
 } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 // The vector way of the Brain's store (GRA-1766), through the store's
 // contract: codes are put for chunks of current versions, packed in
@@ -26,8 +26,9 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 // their codes are then exact (the 1-bit Hamming distance orders them as
 // their cosine does, and the 8-bit code holds them whole), so brute force
 // over the full vectors is the answer the scan must give, ties to the
-// chunk added first, however many it re-scores. Others are real-valued,
-// with a centre of their own, where the re-scoring is what decides.
+// newest version and then the first position, however many it re-scores.
+// Others are real-valued, with a centre of their own, where the re-scoring
+// is what decides.
 
 const dimensions = 384;
 
@@ -144,8 +145,9 @@ const cosine = (a: readonly number[], b: readonly number[]): number =>
   dot(a, b) / Math.sqrt(dot(a, a) * dot(b, b));
 
 /**
- * The `limit` nearest of `allowed`, given in the order they were added, by
- * their cosine to `vector`: the answer, by brute force.
+ * The `limit` nearest of `allowed` by cosine to `vector`, by brute force.
+ * Each source has one current version. Its chunks come together, with
+ * sources in the order they were added, oldest first.
  */
 const bruteForce = (
   vector: readonly number[],
@@ -157,7 +159,13 @@ const bruteForce = (
       found: { ...chunk, score: cosine(vector, coded) },
       order,
     }))
-    .toSorted((a, b) => b.found.score - a.found.score || a.order - b.order)
+    .toSorted(
+      (a, b) =>
+        b.found.score - a.found.score ||
+        (a.found.source === b.found.source
+          ? a.found.position - b.found.position
+          : b.order - a.order)
+    )
     .slice(0, limit)
     .map(({ found }) => found);
 
@@ -381,11 +389,17 @@ const withRemoved = async () => {
 
 describe("the Brain's vector way", () => {
   beforeAll(async () => {
-    company.shared = [
-      ...(await sourceOf(audience(readers.group), 1100)),
-      ...(await sourceOf(audience(readers.group), 1100)),
-    ];
-    company.own = await sourceOf(readBy(readers.few), 5);
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-01") });
+    try {
+      const first = await sourceOf(audience(readers.group), 1100);
+      vi.setSystemTime(new Date("2026-03-02"));
+      const second = await sourceOf(audience(readers.group), 1100);
+      company.shared = [...first, ...second];
+      vi.setSystemTime(new Date("2026-03-03"));
+      company.own = await sourceOf(readBy(readers.few), 5);
+    } finally {
+      vi.useRealTimers();
+    }
     company.others = await sourceOf(readBy(readers.other), block + 76);
     company.otherGroups = await sourceOf(audience(readers.otherGroup), 40);
     company.nobodys = await sourceOf({ kind: "none" }, 40);
@@ -647,7 +661,7 @@ describe("the Brain's vector way", () => {
     );
   });
 
-  it("scores a vector of unequal components 1 against itself, and one direction alike at every magnitude, ties to the older chunk", async () => {
+  it("scores a vector of unequal components 1 against itself, and one direction alike at every magnitude, ties to the earlier position", async () => {
     const model = newModel();
     const reader = readerOf(readers.few);
     // Components that don't round evenly to 8 bits: 1, 0.5 and the rest.

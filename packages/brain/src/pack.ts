@@ -241,7 +241,7 @@ export const quoteOf = (
 
 /** `found` as an item of the pack, given `text`. */
 const itemOf = (
-  { source, version, position, found: how, readAt }: Found,
+  { source, version, position, found: how, addedAt, readAt }: Found,
   text: string,
   whole: boolean
 ): PackItem => ({
@@ -251,6 +251,7 @@ const itemOf = (
   text,
   whole,
   found: how,
+  addedAt,
   ...(readAt === undefined ? {} : { readAt }),
 });
 
@@ -280,8 +281,30 @@ const memoryItemOf = (
 
 /** What the pack holds of an entry so far. */
 type Held =
-  | { kind: "passage"; found: Found; item: PackItem }
+  | { kind: "passage"; found: Found; item: PackItem | null }
   | { kind: "memory"; found: FoundMemory; item: PackMemory };
+
+/** Two neighbouring chunks can select the same boundary sentence. Pay
+ * for that quote once, but keep both places for the whole-passage pass. */
+const sharesQuote = (held: Held, found: Found, quote: string): boolean => {
+  if (
+    held.kind !== "passage" ||
+    held.item?.text !== quote ||
+    held.found.source !== found.source ||
+    held.found.version !== found.version
+  ) {
+    return false;
+  }
+  const [first, second] =
+    held.found.position < found.position
+      ? [held.found, found]
+      : [found, held.found];
+  return (
+    first.position + 1 === second.position &&
+    first.text.endsWith(quote) &&
+    second.text.startsWith(quote)
+  );
+};
 
 /**
  * The contested facts among `memories`: each entity's attribute for
@@ -365,33 +388,36 @@ export const packOf = (
       held.push({ kind: "memory", found: memory, item });
     }
   };
+  const holdMemory = (entry: Extract<Entry, { kind: "memory" }>) => {
+    if (entry.support) {
+      const { key, memory, rivals } = entry.support;
+      holdGroup([
+        { key, memory, found: "entities" },
+        ...rivals.map((rival) => ({ ...rival, found: "contested" as const })),
+      ]);
+      if (skipped.has(key)) {
+        // A later step may have found another side of this dispute.
+        // It cannot reintroduce the group without its evidence.
+        truncated = true;
+        for (const side of [entry, ...entry.rivals]) {
+          skipped.add(side.key);
+          placed.add(side.key);
+        }
+        return;
+      }
+    }
+    holdGroup([
+      { key: entry.key, memory: entry.memory, found: entry.found },
+      ...entry.rivals.map((rival) => ({
+        key: rival.key,
+        memory: rival.memory,
+        found: "contested" as const,
+      })),
+    ]);
+  };
   for (const entry of fused) {
     if (entry.kind === "memory") {
-      if (entry.support) {
-        const { key, memory, rivals } = entry.support;
-        holdGroup([
-          { key, memory, found: "entities" },
-          ...rivals.map((rival) => ({ ...rival, found: "contested" as const })),
-        ]);
-        if (skipped.has(key)) {
-          // A later step may have found another side of this dispute.
-          // It cannot reintroduce the group without its evidence.
-          truncated = true;
-          for (const side of [entry, ...entry.rivals]) {
-            skipped.add(side.key);
-            placed.add(side.key);
-          }
-          continue;
-        }
-      }
-      holdGroup([
-        { key: entry.key, memory: entry.memory, found: entry.found },
-        ...entry.rivals.map((rival) => ({
-          key: rival.key,
-          memory: rival.memory,
-          found: "contested" as const,
-        })),
-      ]);
+      holdMemory(entry);
       continue;
     }
     const found = entry.passage;
@@ -402,6 +428,10 @@ export const packOf = (
       continue;
     }
     const quote = quoteOf(found.text, entry.asked ?? asked, memo);
+    if (held.some((prior) => sharesQuote(prior, found, quote))) {
+      held.push({ kind: "passage", found, item: null });
+      continue;
+    }
     const item = itemOf(found, quote, quote === found.text);
     const cost = packItemTokens(item);
     if (cost <= left) {
@@ -425,8 +455,11 @@ export const packOf = (
     if (hold.kind === "passage") {
       const whole = itemOf(hold.found, hold.found.text, true);
       if (
-        !hold.item.whole &&
-        fits(packItemTokens(whole) - packItemTokens(hold.item))
+        hold.item?.whole !== true &&
+        fits(
+          packItemTokens(whole) -
+            (hold.item === null ? 0 : packItemTokens(hold.item))
+        )
       ) {
         hold.item = whole;
       }
@@ -450,7 +483,7 @@ export const packOf = (
     }
   }
   const items = held.flatMap((hold) =>
-    hold.kind === "passage" ? [hold.item] : []
+    hold.kind === "passage" && hold.item !== null ? [hold.item] : []
   );
   const memories = held.flatMap((hold) =>
     hold.kind === "memory" ? [hold.item] : []

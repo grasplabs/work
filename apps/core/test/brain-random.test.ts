@@ -10,7 +10,7 @@ import { shippedModel } from "@grasp-os/embed/model-files";
 import { env } from "cloudflare:workers";
 import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { organizationId } from "../src/auth/auth.ts";
@@ -54,8 +54,8 @@ import { testBinding } from "./test-env.ts";
 //   of current versions the reader may read that hold one of its telling
 //   words in any of its forms come first: those holding more of its
 //   distinct telling words, then more of its stop words, then more of its
-//   telling words in the very form asked, then the shorter, then (in one
-//   version) the earlier in it. When they are fewer than `recallLimit`,
+//   telling words in the very form asked, then newer, then shorter,
+//   then earlier within a version. When they are fewer than `recallLimit`,
 //   the readable chunks holding only its stop words follow: more of them
 //   first, then as above. At most `recallLimit`. A version replaced by a
 //   newer one is never in it.
@@ -63,14 +63,14 @@ import { testBinding } from "./test-env.ts";
 //   IDs (those of c and d are letters alone); the words way asks them too. For each, in the
 //   question's order, a list: the chunks of current versions the reader
 //   may read that hold it as written, in the words list's order, then the
-//   shorter; at most `recallLimit`.
+//   newer, then the shorter; at most `recallLimit`.
 //   No question here has a quoted phrase.
 // - Dates (GRA-1798): a passage may mention one of three days, written
 //   "14 maart 2097" or "2097-03-14T09:00:00Z"; a question asks one as
 //   "March 14th", which shares no word with either. For each day asked,
 //   in the question's order, a list after the words list: the chunks of
 //   current versions the reader may read that mention it and that the
-//   words list doesn't hold, the shorter first; at most `recallLimit`.
+//   words list doesn't hold, the newer first, then the shorter; at most `recallLimit`.
 //   Its words ("march", "14th") are telling words, held by no chunk, and
 //   said not found only when no readable chunk mentions a day asked that
 //   they belong to.
@@ -94,9 +94,9 @@ import { testBinding } from "./test-env.ts";
 // - Vectors: every chunk of a current version holds a vector of its own,
 //   put through the store holding it as the queue will; a search of the
 //   shared store returns its chunks of current versions the reader may
-//   read, nearest the question by cosine, ties to the chunk added first,
+//   read, nearest the question by cosine, ties to the newest version, then position,
 //   at most `vectorLimit`, each with its cosine. A recall by meaning
-//   packs both stores, where a tie in cosine goes to the older version
+//   packs both stores, where a tie in cosine goes to the newer version
 //   whichever store holds it: each version is added at a millisecond of
 //   its own, so the order added is the order by time. The vectors are +1
 //   and -1 alone with a centre of
@@ -120,7 +120,7 @@ import { testBinding } from "./test-env.ts";
 // are ASCII, so code units agree. Every paragraph of every version has a
 // length of its own, so no two chunks tie on length and an order keyed on
 // anything shared by a version's chunks shows. What decides between
-// chunks that tie (the newer version, the source's key, the place) is out
+// chunks that tie (the source's key, the place) is out
 // of its reach, and so is a leak that shows only in how those ties fall.
 // Not part of this specification, and so out of its reach: cutting a
 // question short (questions stay under the store's limit of 16 words);
@@ -292,6 +292,7 @@ type Readers =
 
 /** A version as the brute-force answer knows it. */
 interface Version {
+  addedAt: number;
   /** Its number, from 1. */
   version: number;
   /** Each paragraph's words, as planned: each paragraph is one chunk. */
@@ -497,6 +498,11 @@ interface ExpectedChunk {
   exact: number;
 }
 
+const byPassage = (a: ExpectedChunk, b: ExpectedChunk): number =>
+  b.version.addedAt - a.version.addedAt ||
+  a.length - b.length ||
+  a.position - b.position;
+
 /**
  * What `person` may read of the current versions' chunks for `asked`,
  * best first, as the contract states it (above), at most `recallLimit`.
@@ -537,19 +543,13 @@ const expectedOf = (
         b.telling - a.telling ||
         b.stops - a.stops ||
         b.exact - a.exact ||
-        a.length - b.length ||
-        a.position - b.position
+        byPassage(a, b)
     );
   const after =
     first.length < recallLimit
       ? readable
           .filter((chunk) => chunk.telling === 0 && chunk.stops > 0)
-          .toSorted(
-            (a, b) =>
-              b.stops - a.stops ||
-              a.length - b.length ||
-              a.position - b.position
-          )
+          .toSorted((a, b) => b.stops - a.stops || byPassage(a, b))
       : [];
   return [...first, ...after].slice(0, recallLimit);
 };
@@ -565,10 +565,9 @@ interface Packed extends ExpectedChunk {
 /**
  * For each of the question's IDs, a list: the chunks of current versions
  * `person` may read holding it as written, in the order of `byWords` (the
- * words list), then the shorter, at most `recallLimit`; and which IDs any
- * of them holds. The store breaks a tie on length by the newer version,
- * then the source, then the place; no two chunks here share a length, so
- * those never decide. Every part's candidates here are far fewer than the
+ * words list), then newer, then shorter, at most `recallLimit`; and which
+ * IDs any of them holds. No two chunks here share a length, so the source
+ * and place never decide. Every part's candidates here are far fewer than the
  * store's cap, so the cap never cuts one.
  */
 const exactOf = (
@@ -613,9 +612,7 @@ const exactOf = (
       .filter(({ version, position }) =>
         (version.paragraphs[position] ?? []).includes(id)
       )
-      .toSorted(
-        (a, b) => rankOf(a.name) - rankOf(b.name) || a.length - b.length
-      )
+      .toSorted((a, b) => rankOf(a.name) - rankOf(b.name) || byPassage(a, b))
       .slice(0, recallLimit)
   );
   return { lists, held };
@@ -624,7 +621,7 @@ const exactOf = (
 /**
  * For each day the question asks, in its order, a list: the chunks of
  * current versions `person` may read that mention it and that `byWords`
- * (the words list) doesn't hold, the shorter first, at most `recallLimit`;
+ * (the words list) doesn't hold, the newer first, then the shorter, at most `recallLimit`;
  * and which days any readable chunk mentions. No two chunks here share a
  * length, and every day's chunks are far fewer than the store's cap.
  */
@@ -669,7 +666,7 @@ const datesOf = (
         ({ chunk, mentions }) => mentions.has(day) && !listed.has(chunk.name)
       )
       .map(({ chunk }) => chunk)
-      .toSorted((a, b) => a.length - b.length)
+      .toSorted(byPassage)
       .slice(0, recallLimit)
   );
   return { lists, held };
@@ -840,8 +837,7 @@ const scenario = (people: readonly string[], seed: number) => {
     (_, index) => longParagraph + index
   );
   const planned: Planned[] = [];
-  /** The order versions were added in, which the store's chunks keep. */
-  const addOrder = new Map<Version, number>();
+  let addedAt = Date.UTC(2026, 0, 1);
   const nextSign = seededRandom(seed * 7919 + 17);
   const signs = (): number[] =>
     Array.from({ length: vectorDimensions }, () => (nextSign() < 0.5 ? -1 : 1));
@@ -941,21 +937,24 @@ const scenario = (people: readonly string[], seed: number) => {
     source: Planned,
     version: Version
   ): Promise<void> => {
-    const added = await addSource(env, {
-      source: source.source,
-      change: crypto.randomUUID(),
-      text: textOf(version, wordOf),
-      readers: asCore(version.readers),
-    });
-    if (added.version !== version.version) {
-      throw new Error(
-        `s${source.index} was added as v${added.version}, not v${version.version}`
-      );
+    // One millisecond per version, across both stores.
+    vi.useFakeTimers({ toFake: ["Date"], now: version.addedAt });
+    try {
+      const added = await addSource(env, {
+        source: source.source,
+        change: crypto.randomUUID(),
+        text: textOf(version, wordOf),
+        readers: asCore(version.readers),
+      });
+      if (added.version !== version.version) {
+        throw new Error(
+          `s${source.index} was added as v${added.version}, not v${version.version}`
+        );
+      }
+      addedAt += 1;
+    } finally {
+      vi.useRealTimers();
     }
-    addOrder.set(version, addOrder.size);
-    // The next version is added a millisecond later at least, so a tie in
-    // cosine goes by the order added, in a store or across them.
-    await scheduler.wait(2);
   };
 
   /** Each chunk of a current version, as the store names it. */
@@ -1021,6 +1020,7 @@ const scenario = (people: readonly string[], seed: number) => {
       if (before === undefined) {
         version = {
           version: 1,
+          addedAt,
           readers: drawReaders(draws, teamIds.length),
           ...drawText(),
         };
@@ -1028,6 +1028,7 @@ const scenario = (people: readonly string[], seed: number) => {
         const change = draws.below(3);
         version = {
           ...before,
+          addedAt,
           version: before.version + 1,
           ...(change === 1
             ? {}
@@ -1090,7 +1091,7 @@ const scenario = (people: readonly string[], seed: number) => {
 
   /**
    * The current chunks `person` may read nearest `question`, by cosine,
-   * ties to the chunk added first, at most `limit`, each with its cosine.
+   * ties to the newest version, then position, at most `limit`, each with its cosine.
    * With `sharedOnly`, the shared store's alone.
    */
   const nearest = (
@@ -1114,7 +1115,7 @@ const scenario = (people: readonly string[], seed: number) => {
       .toSorted(
         (a, b) =>
           b.score - a.score ||
-          (addOrder.get(a.version) ?? 0) - (addOrder.get(b.version) ?? 0) ||
+          b.version.addedAt - a.version.addedAt ||
           a.chunk.position - b.chunk.position
       )
       .slice(0, limit);
@@ -1235,6 +1236,7 @@ const scenario = (people: readonly string[], seed: number) => {
             text: paragraphOf(version, position, wordOf),
             whole: true,
             found,
+            addedAt: version.addedAt,
           })
         ),
         // No memories in these scenarios: recall through memories, hidden
@@ -1323,8 +1325,8 @@ const scenario = (people: readonly string[], seed: number) => {
 
   /**
    * Searches the shared store by a vector as `person` once; what went
-   * wrong. The answer: the current chunks there they may read, by cosine, ties to the chunk added
-   * first, at most `vectorLimit`, each with its cosine.
+   * wrong. The answer: the current chunks there they may read, by cosine, ties
+   * to the newest version, then position, at most `vectorLimit`, each with its cosine.
    */
   const askVectors = async (
     moment: string,

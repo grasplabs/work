@@ -251,15 +251,18 @@ const findingsLeft = (
 
 /** `items` of a pack, each citing its source as its producer named it. */
 const recalledItems = (items: Pack["items"]): RecalledItem[] =>
-  items.map(({ source, version, position, text, whole, found, readAt }) => ({
-    source: sourceRefOf(source),
-    version,
-    position,
-    text,
-    whole,
-    found,
-    ...(readAt === undefined ? {} : { readAt }),
-  }));
+  items.map(
+    ({ source, version, position, text, whole, found, addedAt, readAt }) => ({
+      source: sourceRefOf(source),
+      version,
+      position,
+      text,
+      whole,
+      found,
+      addedAt,
+      ...(readAt === undefined ? {} : { readAt }),
+    })
+  );
 
 /**
  * The store each memory `findings` found is in (`findingsOf`: the shared

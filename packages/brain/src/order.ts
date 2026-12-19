@@ -46,14 +46,14 @@ export interface NearPassage {
 }
 
 /**
- * The meaning way's order: nearer first; on a tie, the older version, then
+ * The meaning way's order: nearer first; on a tie, the newer version, then
  * by source and place. Of the passage alone, so one store ranks its own
  * and a merge ranks several stores' alike: the nearest of all are among
  * each store's nearest.
  */
 export const byNearness = (a: NearPassage, b: NearPassage): number =>
   b.score - a.score ||
-  a.addedAt - b.addedAt ||
+  b.addedAt - a.addedAt ||
   byBytes(a.source, b.source) ||
   a.position - b.position;
 
