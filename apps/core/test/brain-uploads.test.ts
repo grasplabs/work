@@ -1042,16 +1042,30 @@ describe("uploading a file straight into the Brain", () => {
       ]);
       const teamId = await teamOf(uploader);
       const [inName, inText] = [word(), word()];
+      const file = fileOf(`Merger plan ${inText}`, `Merger ${inName}.vtt`);
+      const readers = teamReaders(teamId);
+      // The upload and event IDs are a fixed pair from before extraction.
+      const id = "f4b73de8-03d4-47f1-bd1f-313cd58052a8";
       const { source } = await uploader.api.brainSources.upload(
-        fileOf(`Merger plan ${inText}`, `Merger ${inName}.vtt`),
-        teamReaders(teamId),
-        crypto.randomUUID()
+        file,
+        readers,
+        id
       );
+      const before = await eventsOf(id);
+      const rejected = await rejectedCount();
+      await uploader.api.brainSources.upload(
+        { ...file, extractMemories: false },
+        readers,
+        id
+      );
+      await expect(eventsOf(id)).resolves.toStrictEqual(before);
+      await expect(rejectedCount()).resolves.toBe(rejected);
       await admin.api.brainSources.deleteUpload(source.id);
       const events = await eventsOf(source.id);
 
       expect({
         actions: events.map(({ action }) => action),
+        addedId: events[0]?.id,
         added: events[0]?.detail,
         deleted: events[1]?.detail,
         leaked: [inName, inText].filter((each) =>
@@ -1059,12 +1073,12 @@ describe("uploading a file straight into the Brain", () => {
         ),
       }).toStrictEqual({
         actions: ["brain.upload.added", "brain.upload.deleted"],
+        addedId: "12087c37-664a-524b-b5ef-0e27cb3f5dd3",
         added: {
           readers: "team",
           teamId,
           mediaType: "text/vtt",
           bytes: captions(`Merger plan ${inText}`).byteLength,
-          extractMemories: false,
           version: 1,
         },
         deleted: { readers: "team" },
@@ -1145,7 +1159,7 @@ describe("uploading a file straight into the Brain", () => {
           "brain.upload.refused",
           "brain.upload.added",
         ],
-        consent: extractMemories,
+        consent: extractMemories ? true : undefined,
       });
     },
     slow.timeout
@@ -1176,7 +1190,7 @@ describe("uploading a file straight into the Brain", () => {
           JSON.stringify(body).includes(name)
         ),
         choices: before.map(({ detail }) => detail?.extractMemories),
-      }).toStrictEqual({ sent: false, choices: [false] });
+      }).toStrictEqual({ sent: false, choices: [undefined] });
 
       const rejected = await rejectedCount();
       const change = crypto.randomUUID();
@@ -1195,7 +1209,7 @@ describe("uploading a file straight into the Brain", () => {
         {
           action: "brain.upload.added",
           at: uploadedAt.toISOString(),
-          detail: { version: 1, extractMemories: false },
+          detail: { version: 1 },
         },
         {
           action: "brain.upload.added",

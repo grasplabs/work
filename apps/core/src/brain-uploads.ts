@@ -356,7 +356,7 @@ const detailOf = (row: UploadRow, file: CheckedFile) => ({
   ...(row.teamId === null ? {} : { teamId: row.teamId }),
   mediaType: uploadTypes[file.type],
   bytes: file.bytes.byteLength,
-  extractMemories: file.extractMemories,
+  ...(file.extractMemories ? { extractMemories: true } : {}),
 });
 
 /**
@@ -526,7 +526,8 @@ const addVersion = async (
   }
   // The same text can be submitted again with consent to extract. The
   // two choices have separate events, each with its own durable time.
-  // Replaying either choice yields the same event again.
+  // Only opt-in extends the ID and detail. Otherwise a retry of an
+  // upload logged before extraction would duplicate or conflict with it.
   const addedEvent = {
     ...createAuditEvent(
       entry("brain.upload.added", { version: added.version }),
@@ -538,7 +539,7 @@ const addVersion = async (
           "brain.upload.added",
           row.id,
           added.version,
-          file.extractMemories,
+          ...(file.extractMemories ? [true] : []),
         ])
       )
     ),
