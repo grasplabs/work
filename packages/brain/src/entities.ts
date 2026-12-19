@@ -10,10 +10,15 @@ import type {
   EntityId,
   EntityKind,
   Identifier,
-  MemoryId,
+  ReadableMemoriesRequest,
   ReadableMemory,
   Reader,
 } from "./contract.ts";
+import {
+  resolveIdentity,
+  identityOfMemories,
+  identityBatches,
+} from "./identity.ts";
 import {
   readMoment,
   restingOn,
@@ -22,6 +27,7 @@ import {
   visibleSql,
 } from "./memories.ts";
 import type { HeldMemory } from "./memories.ts";
+import { byBytes } from "./order.ts";
 import { readableSql } from "./reader-sets.ts";
 import { foldForSearch, sequenceOf } from "./words.ts";
 
@@ -32,10 +38,6 @@ import { foldForSearch, sequenceOf } from "./words.ts";
 // those who may read a memory that mentions it, as its subject or as what
 // a relation relates to. Checked inside every statement, before anything
 // is capped.
-//
-// An add links an entity on its exact identifiers: the first entity of
-// the same kind holding one (`linkedBy`); given none, by an exact name of
-// two words or more (linking.ts `linkedByName`).
 
 /** An entity's kind as stored. */
 const kindSchema = z.enum(entityKinds);
@@ -93,8 +95,7 @@ export const mentionedSql = (
  * and no erasure of its writer since it was learned (memories.ts
  * `unerasedSql`), so nothing links to an entity by what an erasure took.
  * So everyone who may read an add with those readers may read it too.
- * What an add may name by an id (`mayName`) and, with `holdsSql`, what it
- * links on (`evidenceSql`).
+ * What an add may name by an id (`mayName`).
  */
 export const coveredSql = (alias: string): string => `(
   ${alias}.readers = ?3
@@ -112,103 +113,10 @@ export const coveredSql = (alias: string): string => `(
 )`;
 
 /**
- * Whether every reader of the set whose key is `readers` (an expression)
- * is one of the readers set `set` (an expression, its row) names.
- */
-const coversSql = (set: string, readers: string): string => `NOT EXISTS (
-  SELECT 1 FROM reader_sets AS stored
-  JOIN reader_set_members AS needed ON needed.reader_set = stored.id
-  WHERE stored.key = ${readers} AND NOT EXISTS (
-    SELECT 1 FROM reader_set_members AS held
-    WHERE held.reader_set = ${set}
-      AND held.kind = needed.kind AND held.principal = needed.principal
-  )
-)`;
-
-/**
- * Whether what the memory `alias` gave holds a link of a memory of the
- * readers whose set's key is `readers` (an expression): the one rule of
- * evidence, which an add links on (`evidenceSql`) and a recount of links
- * keeps a link on (links.ts). Of exactly those readers, as stored; not
- * retired, so a name or identifier its writer took back joins nothing,
- * whoever made or named the entity (the memory itself stays where it is,
- * as history); hidden by no erasure, not even one under way; resting on
- * a source still in use (removal.ts), whose version it rests on and whose
- * current version every one of those readers may read: so narrowing who
- * may read a source takes away what it joined, widening it never does,
- * and a version they never could read joins nothing, whoever may read
- * the source now.
- */
-export const holdsSql = (alias: string, readers: string): string => `(
-  ${alias}.readers = ${readers}
-  AND ${alias}.retired_at IS NULL
-  AND ${unerasedSql(alias)}
-  AND (${alias}.source IS NULL OR (
-    EXISTS (
-      SELECT 1 FROM source_versions AS based
-      WHERE based.source = ${alias}.source AND based.version = ${alias}.version
-        AND based.row NOT IN (SELECT version_row FROM erasing_versions)
-        AND ${coversSql("based.reader_set", `${alias}.readers`)}
-    )
-    AND EXISTS (
-      SELECT 1 FROM current_versions
-      JOIN source_versions AS current ON current.row = current_versions.version_row
-      WHERE current_versions.source = ${alias}.source
-        AND ${coversSql("current.reader_set", `${alias}.readers`)}
-    )
-  ))
-)`;
-
-/**
- * Whether the memory `alias` is evidence an add with the readers whose
- * set's key is `?3` links on: read by exactly them (`coveredSql`) and
- * holding a link (`holdsSql`), so an add links on what a recount of links
- * keeps a link on.
- */
-export const evidenceSql = (alias: string): string =>
-  `(${coveredSql(alias)} AND ${holdsSql(alias, "?3")})`;
-
-/**
- * The first entity of `kind` holding one of `identifiers` by a memory
- * that is evidence for an add of the readers whose set's key is
- * `readers` (`evidenceSql`): what an add with those readers links to. An
- * identifier only a memory others read gave links nothing, so no add
- * learns that two identifiers are one entity through a memory its readers
- * may not read: it makes a new entity, and joining the two is a person's
- * or the linker's to propose (GRA-1740).
- */
-export const linkedBy = (
-  sql: SqlStorage,
-  kind: EntityKind,
-  identifiers: readonly Identifier[],
-  readers: string
-): number | undefined => {
-  if (identifiers.length === 0) {
-    return undefined;
-  }
-  const [found] = sql
-    .exec<{ row: number | null }>(
-      `SELECT min(entities.row) AS row
-      FROM json_each(?2) AS asked
-      CROSS JOIN entity_names
-        ON entity_names.type = asked.value ->> 0
-        AND entity_names.folded = asked.value ->> 1
-      CROSS JOIN memories AS m ON m.row = entity_names.memory
-      CROSS JOIN entities ON entities.row = entity_names.entity
-      WHERE entities.kind = ?1 AND ${evidenceSql("m")}`,
-      kind,
-      JSON.stringify(identifiers.map((id) => [id.type, foldIdentifier(id)])),
-      readers
-    )
-    .toArray();
-  return found?.row ?? undefined;
-};
-
-/**
  * Whether an add may name the entity at `entity` by its id: `reader` may
  * see it, in a person's own store (`forgotten`) also by a memory of
  * theirs they forgot, so their Undo saves it again on the entity it was
- * on, by its id, never by what it gave (entities.ts `holdsSql`); or, with
+ * on, by its id, never by what it gave; or, with
  * no reader, a memory read by exactly the add's readers (their set's key,
  * `readers`) mentions it.
  */
@@ -283,27 +191,27 @@ const keptSql = (forgotten: boolean): string =>
 
 /**
  * When the first memory the reader may read, not retired (`retiredSql`),
- * that mentions the entity at `entity` was learned: null when there is
+ * that mentions any of the entity’s `anchors` was learned: null when there is
  * none, so they may not see it. What entities are ordered by, so where
  * one stands among those a reader sees depends only on what they may
  * read: an entity linked long ago through a hidden memory stands where its
  * first memory they may read puts it.
  */
 const firstMentionSql = (
-  entity: string,
+  anchors: string,
   forgotten: boolean
 ): string => `(SELECT min(first) FROM (
   SELECT m.learned_at AS first FROM memories AS m
-  WHERE m.entity = ${entity} AND m.learned_at <= ?9
+  WHERE m.entity IN (${anchors}) AND m.learned_at <= ?9
     AND ${keptSql(forgotten)} AND ${visibleSql("m")}
   UNION ALL
   SELECT m.learned_at FROM memories AS m
-  WHERE m.object = ${entity} AND m.learned_at <= ?9
+  WHERE m.object IN (${anchors}) AND m.learned_at <= ?9
     AND ${keptSql(forgotten)} AND ${visibleSql("m")}
 ))`;
 
 /**
- * What a search asks, as `findSqlOf` binds it: the search folded as a
+ * What a search asks, as `candidatesSql` binds it: the search folded as a
  * name is (`?10`), and its words as one FTS5 query (`?11`), when it has
  * any.
  */
@@ -312,33 +220,30 @@ interface Searched {
 }
 
 /**
- * Of the entities `findSqlOf` reads, those a search matches: with a name
+ * Of the entities `candidatesSql` reads, those a search matches: with a name
  * a memory the reader may read gave that holds `?10`, or, with `words`,
  * that a memory they may read is about whose statement holds every word
  * of `?11` (`memory_words`), each memory learned and not retired by `?9`.
  * Each set read once, never per entity.
  */
-const searchedSql = ({ words }: Searched, forgotten: boolean): string => `AND (
-      entities.row IN (
-        SELECT entity_names.entity FROM entity_names
+const searchedSql = ({ words }: Searched, forgotten: boolean): string => `
+        SELECT DISTINCT entity_names.entity FROM entity_names
         CROSS JOIN memories AS m ON m.row = entity_names.memory
         WHERE entity_names.type = 'name'
           AND instr(entity_names.folded, ?10) > 0
           AND m.learned_at <= ?9 AND ${keptSql(forgotten)}
           AND ${visibleSql("m")}
-      )${
+      ${
         words
           ? `
-      OR entities.row IN (
+      UNION
         SELECT m.entity FROM memory_words
         CROSS JOIN memories AS m ON m.row = memory_words.rowid
         WHERE memory_words MATCH ?11
           AND m.learned_at <= ?9 AND ${keptSql(forgotten)}
-          AND ${visibleSql("m")}
-      )`
+          AND ${visibleSql("m")}`
           : ""
-      }
-    )`;
+      }`;
 
 /**
  * `search`'s words as one FTS5 query: each as written or as the start of
@@ -353,52 +258,43 @@ const searchWordsOf = (search: string): string | null => {
     : words.map((word) => `"${word}"*`).join(" AND ");
 };
 
-/**
- * `?1` the kind or null, `?4` the names and identifiers asked (JSON, each
- * `[type, folded]`, every one to be held), `?5` the most to read, `?6` 1
- * to go on after the entity whose place is `?7` (when its first memory
- * the reader may read was learned) and `?8` (its id), `?9` the moment the
- * first page was read: the entities the reader may see by a memory
- * learned by then that hold each, by a memory they may read, in that
- * order, then by id. With a search (`searchedSql`), of those only the
- * ones it matches.
- */
-// Its cost: by kind alone, every entity of that kind is checked for a
-// memory the reader may read (and its first one found) before the limit,
-// so it grows with the entities of the kind; with nothing asked, every
-// entity. A name or an identifier drives it from `entity_names` instead:
-// it reads the entities so named. A search reads every name once and the
-// memories whose words match, each set once. No cheap bound keeps the
-// order exact; measure before a client's scale.
-const findSqlOf = (
+// Stream matching physical anchors once. The first matching mention
+// can be later than a card's first mention, so only an unfiltered
+// browse can stop early, after all ties at the page boundary.
+const candidatesSql = (
   search: Searched | undefined,
-  forgotten: boolean
-): string => `
+  forgotten: boolean,
+  named: boolean
+) => {
+  let from = "entities";
+  if (search) {
+    from = `(${searchedSql(search, forgotten)}) hits CROSS JOIN entities ON entities.row=hits.entity`;
+  } else if (named) {
+    from = `(SELECT DISTINCT entity FROM entity_names
+     WHERE type=?4 ->> '$[0][0]' AND folded=?4 ->> '$[0][1]') names
+     CROSS JOIN entities ON entities.row=names.entity`;
+  }
+  return `WITH ${readableSql}
+ SELECT entities.row,${firstMentionSql("entities.row", forgotten)} AS earliest
+ FROM ${from}
+ WHERE (?1 IS NULL OR entities.kind=?1)
+ ORDER BY earliest`;
+};
+
+// Recheck every requested key on the projected card, then apply the
+// cursor to that card's earliest visible mention.
+const findSqlOf = (forgotten: boolean): string => `
 WITH ${readableSql},
 found AS MATERIALIZED (
   SELECT entities.row AS row, entities.id AS id, entities.kind AS kind,
-    ${firstMentionSql("entities.row", forgotten)} AS first
-  FROM (
-    -- Driven from the index of names when one is asked (the first), each
-    -- entity once, reached by its row: never every entity.
-    SELECT entities.row, entities.id, entities.kind
-    FROM (
-      SELECT DISTINCT entity_names.entity AS entity FROM entity_names
-      WHERE json_array_length(?4) > 0
-        AND entity_names.type = ?4 ->> '$[0][0]'
-        AND entity_names.folded = ?4 ->> '$[0][1]'
-    ) AS named
-    CROSS JOIN entities ON entities.row = named.entity
-    UNION ALL
-    SELECT row, id, kind FROM entities WHERE json_array_length(?4) = 0
-  ) AS entities
-  WHERE (?1 IS NULL OR entities.kind = ?1)
-    AND NOT EXISTS (
+    ${firstMentionSql("SELECT anchor FROM identity_map WHERE card=entities.row", forgotten)} AS first
+  FROM json_each(?1) batch CROSS JOIN entities ON entities.row=batch.value
+  WHERE NOT EXISTS (
       SELECT 1 FROM json_each(?4) AS asked
       WHERE NOT EXISTS (
-        SELECT 1 FROM entity_names
+        SELECT 1 FROM identity_map i CROSS JOIN entity_names ON entity_names.entity=i.anchor
         CROSS JOIN memories AS m ON m.row = entity_names.memory
-        WHERE entity_names.entity = entities.row
+        WHERE i.card = entities.row
           AND entity_names.type = asked.value ->> 0
           AND entity_names.folded = asked.value ->> 1
           AND m.learned_at <= ?9
@@ -406,7 +302,7 @@ found AS MATERIALIZED (
           AND ${visibleSql("m")}
       )
     )
-    ${search === undefined ? "" : searchedSql(search, forgotten)}
+
 )
 SELECT row, id, kind, first FROM found
 WHERE first IS NOT NULL
@@ -426,9 +322,9 @@ const firstNameSql = `
 WITH ${readableSql}
 SELECT asked.value AS entity, (
   SELECT json_array(entity_names.value, m.source, m.version, m.id)
-  FROM entity_names
+  FROM identity_map i CROSS JOIN entity_names ON entity_names.entity=i.anchor
   CROSS JOIN memories AS m ON m.row = entity_names.memory
-  WHERE entity_names.entity = asked.value AND entity_names.type = 'name'
+  WHERE i.card = asked.value AND entity_names.type = 'name'
     AND m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
     AND ${visibleSql("m")}
   ORDER BY m.learned_at, m.id, entity_names.folded
@@ -458,19 +354,28 @@ export const namedOf = (
     return { entities: [], held: [] };
   }
   const names = new Map(
-    sql
-      .exec<{ entity: number; named: string | null }>(
-        firstNameSql,
-        JSON.stringify(found.map(({ row }) => row)),
-        reader.person,
-        JSON.stringify(reader.groups),
-        at
-      )
-      .toArray()
-      .map(({ entity, named }) => [
-        entity,
-        named === null ? null : namedSchema.parse(JSON.parse(named)),
-      ])
+    identityBatches(
+      found.map(({ row }) => row),
+      (batch) =>
+        resolveIdentity(
+          sql,
+          reader,
+          at,
+          batch,
+          found.length === 1 ? found[0]?.row : undefined
+        )
+          .queryAnchors<{ entity: number; named: string | null }>(
+            firstNameSql,
+            JSON.stringify(batch),
+            reader.person,
+            JSON.stringify(reader.groups),
+            at
+          )
+          .toArray()
+    ).map(({ entity, named }) => [
+      entity,
+      named === null ? null : namedSchema.parse(JSON.parse(named)),
+    ])
   );
   const held: HeldMemory[] = [];
   const entities = found.map(({ row, id, kind }) => {
@@ -508,20 +413,20 @@ held AS (
   SELECT (SELECT mention.row FROM (
       SELECT m.row AS row, m.learned_at AS learned, m.id AS id
       FROM memories AS m
-      WHERE m.entity = asked.value AND m.learned_at <= ?4
+      WHERE m.entity IN (SELECT anchor FROM identity_map WHERE card=asked.value) AND m.learned_at <= ?4
         AND NOT ${retiredSql("m", "?4")} AND ${visibleSql("m")}
       UNION ALL
       SELECT m.row, m.learned_at, m.id FROM memories AS m
-      WHERE m.object = asked.value AND m.learned_at <= ?4
+      WHERE m.object IN (SELECT anchor FROM identity_map WHERE card=asked.value) AND m.learned_at <= ?4
         AND NOT ${retiredSql("m", "?4")} AND ${visibleSql("m")}
     ) AS mention
     ORDER BY mention.learned, mention.id
     LIMIT 1) AS row
   FROM json_each(?1) AS asked
   UNION ALL
-  SELECT (SELECT m.row FROM entity_names
+  SELECT (SELECT m.row FROM identity_map i CROSS JOIN entity_names ON entity_names.entity=i.anchor
       CROSS JOIN memories AS m ON m.row = entity_names.memory
-      WHERE entity_names.entity = asked.value
+      WHERE i.card = asked.value
         AND entity_names.type = named.value ->> 0
         AND entity_names.folded = named.value ->> 1
         AND m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
@@ -547,21 +452,28 @@ export const heldBy = (
 ): HeldMemory[] =>
   rows.length === 0
     ? []
-    : sql
-        .exec<{
-          source: string | null;
-          version: number | null;
-          memory: string;
-        }>(
-          heldBySql,
-          JSON.stringify(rows),
-          reader.person,
-          JSON.stringify(reader.groups),
+    : identityBatches(rows, (batch) =>
+        resolveIdentity(
+          sql,
+          reader,
           at,
-          JSON.stringify(asked)
+          batch,
+          rows.length === 1 ? rows[0] : undefined
         )
-        .toArray()
-        .map(({ source, version, memory }) => ({ source, version, memory }));
+          .queryAnchors<{
+            source: string | null;
+            version: number | null;
+            memory: string;
+          }>(
+            heldBySql,
+            JSON.stringify(batch),
+            reader.person,
+            JSON.stringify(reader.groups),
+            at,
+            JSON.stringify(asked)
+          )
+          .toArray()
+      ).map(({ source, version, memory }) => ({ source, version, memory }));
 
 /**
  * `?1` the entity's row, `?4` the moment read at, `?5` 1 to go on after
@@ -581,9 +493,9 @@ given AS (
       PARTITION BY entity_names.type, entity_names.folded
       ORDER BY m.learned_at, m.id
     ) AS copy
-  FROM entity_names
+  FROM identity_map i CROSS JOIN entity_names ON entity_names.entity=i.anchor
   CROSS JOIN memories AS m ON m.row = entity_names.memory
-  WHERE entity_names.entity = ?1 AND m.learned_at <= ?4
+  WHERE i.card = ?1 AND m.learned_at <= ?4
     AND (?11 = 1 OR NOT ${retiredSql("m", "?4")}) AND ${visibleSql("m")}
 )
 SELECT type, value, folded, learned, memory FROM given
@@ -623,8 +535,8 @@ export const readEntityNames = (
   if (found === undefined) {
     return { names: [], more: false };
   }
-  const rows = sql
-    .exec<{
+  const rows = resolveIdentity(sql, reader, at, [found.row], found.row)
+    .queryAnchors<{
       type: string;
       value: string;
       folded: string;
@@ -680,6 +592,98 @@ export interface EntitiesAsked {
   forgotten?: boolean;
 }
 
+const matchingCards = (
+  sql: SqlStorage,
+  { reader, at, search, kind, after, limit, forgotten = false }: EntitiesAsked,
+  asked: readonly (readonly [string, string])[]
+) => {
+  const words = search === undefined ? null : searchWordsOf(search);
+  const searched =
+    search === undefined
+      ? []
+      : [foldName(search), ...(words === null ? [] : [words])];
+  interface Found extends Record<string, SqlStorageValue> {
+    row: number;
+    id: string;
+    kind: string;
+    first: number;
+  }
+  const groups = JSON.stringify(reader.groups);
+  const keys = JSON.stringify(asked);
+  const candidates = sql.exec<{ row: number; earliest: number | null }>(
+    candidatesSql(
+      search === undefined ? undefined : { words: words !== null },
+      forgotten,
+      search === undefined && asked.length > 0
+    ),
+    kind ?? null,
+    reader.person,
+    groups,
+    keys,
+    null,
+    null,
+    null,
+    null,
+    at,
+    ...searched
+  );
+  let found: Found[] = [];
+  const browsing = search === undefined && asked.length === 0;
+  const batchSize = browsing ? Math.min(limit + 1, 128) : 128;
+  const batch: number[] = [];
+  const collect = () => {
+    if (batch.length === 0) {
+      return;
+    }
+    const matches = identityBatches(batch, (seeds) => {
+      const identity = resolveIdentity(sql, reader, at, seeds);
+      const cards = new Set(seeds.map(identity.canonical));
+      return identity
+        .queryAnchors<Found>(
+          findSqlOf(forgotten),
+          JSON.stringify([...cards]),
+          reader.person,
+          groups,
+          keys,
+          limit + 1,
+          after === undefined ? 0 : 1,
+          after?.learnedAt.getTime() ?? 0,
+          after?.entity ?? "",
+          at
+        )
+        .toArray();
+    });
+    batch.length = 0;
+    const best = new Map(found.map((item) => [item.row, item]));
+    for (const item of matches) {
+      best.set(item.row, item);
+    }
+    found = [...best.values()]
+      .toSorted((a, b) => a.first - b.first || byBytes(a.id, b.id))
+      .slice(0, limit + 1);
+  };
+  for (const { row, earliest } of candidates) {
+    if (earliest === null) {
+      continue;
+    }
+    if (browsing) {
+      if (earliest < (after?.learnedAt.getTime() ?? 0)) {
+        continue;
+      }
+      const boundary = found[limit];
+      if (earliest > (boundary?.first ?? Number.POSITIVE_INFINITY)) {
+        break;
+      }
+    }
+    batch.push(row);
+    if (batch.length === batchSize) {
+      collect();
+    }
+  }
+  collect();
+  return found;
+};
+
 /**
  * A page of the entities the reader may see that match (contract.ts
  * `findEntities`): one more is read than asked, to tell whether more
@@ -687,48 +691,16 @@ export interface EntitiesAsked {
  */
 export const findEntities = (
   sql: SqlStorage,
-  {
-    reader,
-    at,
-    cursorAt,
-    kind,
-    identifier,
-    name,
-    search,
-    after,
-    limit,
-    forgotten = false,
-  }: EntitiesAsked
+  request: EntitiesAsked
 ): EntityPage => {
+  const { identifier, name, reader, at, cursorAt, limit } = request;
   const asked: (readonly [string, string])[] = [
     ...(identifier === undefined
       ? []
       : [[identifier.type, foldIdentifier(identifier)] as const]),
     ...(name === undefined ? [] : [["name", foldName(name)] as const]),
   ];
-  const words = search === undefined ? null : searchWordsOf(search);
-  const searched =
-    search === undefined
-      ? []
-      : [foldName(search), ...(words === null ? [] : [words])];
-  const found = sql
-    .exec<{ row: number; id: string; kind: string; first: number }>(
-      findSqlOf(
-        search === undefined ? undefined : { words: words !== null },
-        forgotten
-      ),
-      kind ?? null,
-      reader.person,
-      JSON.stringify(reader.groups),
-      JSON.stringify(asked),
-      limit + 1,
-      after === undefined ? 0 : 1,
-      after?.learnedAt.getTime() ?? 0,
-      after?.entity ?? "",
-      at,
-      ...searched
-    )
-    .toArray();
+  const found = matchingCards(sql, request, asked);
   const { entities, held: names } = namedOf(
     sql,
     found.slice(0, limit),
@@ -736,7 +708,7 @@ export const findEntities = (
     at
   );
   // What makes each found, the one past the page too (`more`).
-  const resting = restingOn(sql, [
+  const resting = restingOn(sql, reader, at, [
     ...names,
     ...heldBy(
       sql,
@@ -789,24 +761,7 @@ export const readEntity = (
   return asSeen(sql, found, reader, readMoment(sql)).at(0) ?? null;
 };
 
-/**
- * `?1` the memory ids asked about (JSON), `?2` and `?3` the reader
- * (`readableSql`), `?4` the moment, `?5` an entity's id or null: the ids
- * of those learned by then that the reader may read (`visibleSql`, as
- * every read decides it) and that their writer had not retired by then,
- * or, with `?5`, those about that entity now, retired or not (a retired
- * memory stays history the reader may read: where it is, not whether it
- * is current), a seek by id each; with the entities each is about and
- * relates to now. One linked by its add's own word only while it holds
- * a link (`holdsSql`): retired, its source removed or narrowed away, it
- * stays where it is for good, so it says nothing of whom the entity is
- * now, while one its add linked on evidence a recount of links still
- * moves (links.ts). Retiring the memory that made Anna's card with Jan's
- * address, or narrowing its source, leaves the card his, the memory on
- * it. Whether a newer memory ended one, or its time is over,
- * is not asked: a memory once recalled stays as readable as a passage of
- * an older version does.
- */
+/** The anchors a host may still read, with a stricter subject check for corrections. */
 const readableMemoriesSql = `
 WITH ${readableSql}
 SELECT m.id AS id, m.source AS source, m.writer AS writer,
@@ -819,31 +774,45 @@ LEFT JOIN entities AS object ON object.row = m.object
 WHERE m.learned_at <= ?4
   AND CASE WHEN ?5 IS NULL THEN m.retired_at IS NULL OR m.retired_at > ?4
     ELSE about.id = ?5
-      AND (m.entity_by_evidence = 1 OR ${holdsSql("m", "m.readers")}) END
+      AND (m.retired_at IS NULL OR m.retired_at>?4
+        OR EXISTS (SELECT 1 FROM json_each(?6) member CROSS JOIN main.memories live
+          WHERE (live.entity=member.value OR live.object=member.value)
+          AND live.learned_at<=?4 AND NOT ${retiredSql("live", "?4")} AND ${visibleSql("live")})) AND
+         (m.source IS NULL OR NOT EXISTS (
+          SELECT 1 FROM current_versions p JOIN source_versions v ON v.row=p.version_row
+          JOIN reader_sets audience ON audience.key=m.readers
+          JOIN reader_set_members required ON required.reader_set=audience.id
+          WHERE p.source=m.source AND NOT EXISTS (
+           SELECT 1 FROM reader_set_members held WHERE held.reader_set=v.reader_set
+           AND held.kind=required.kind AND held.principal=required.principal
+          ))) END
   AND ${visibleSql("m")}`;
 
-/**
- * Of `memories`, those the reader may read now and their writer has not
- * retired (contract.ts `readableMemories`), or, with `about`, those about
- * that entity now, where their add linked them on evidence or they hold
- * a link, in the order asked, each once, with the entities each is on
- * now.
- */
-export const readableMemories = (
+const readableBatch = (
   sql: SqlStorage,
-  {
-    memories,
-    reader,
-    about,
-  }: { memories: readonly MemoryId[]; reader: Reader; about?: EntityId }
+  reader: Reader,
+  at: number,
+  memories: readonly ReadableMemoriesRequest["memories"][number][],
+  about?: string
 ): ReadableMemory[] => {
-  const asked = [...new Set(memories)];
+  const asked = [
+    ...new Set(
+      memories.map((item) => (typeof item === "string" ? item : item.memory))
+    ),
+  ];
   if (asked.length === 0) {
     return [];
   }
+  const preferred =
+    about === undefined
+      ? undefined
+      : sql
+          .exec<{ row: number }>("SELECT row FROM entities WHERE id=?", about)
+          .toArray()[0]?.row;
+  const identity = identityOfMemories(sql, reader, at, asked, preferred);
   const readable = new Map(
-    sql
-      .exec<{
+    identity
+      .query<{
         id: string;
         source: string | null;
         writer: string | null;
@@ -856,26 +825,65 @@ export const readableMemories = (
         JSON.stringify(asked),
         reader.person,
         JSON.stringify(reader.groups),
-        readMoment(sql),
-        about ?? null
+        at,
+        about ?? null,
+        JSON.stringify(
+          preferred === undefined ? [] : identity.membersOf([preferred])
+        )
       )
       .toArray()
       .map((row) => [row.id, row])
   );
-  return asked.flatMap((id) => {
+  const aliases = memories.some((item) => typeof item !== "string")
+    ? identity.aliases()
+    : undefined;
+  const matches = (pinned: string | null, current: string | null) =>
+    pinned === current || (pinned !== null && aliases?.get(pinned) === current);
+  return memories.flatMap((request) => {
+    const id = typeof request === "string" ? request : request.memory;
     const row = readable.get(id);
-    return row === undefined
-      ? []
-      : [
-          {
-            memory: id,
-            source: row.source,
-            writer: row.writer,
-            learnedAt: row.learned_at,
-            speaker: speakerSchema.parse(JSON.parse(row.speaker)),
-            about: row.about,
-            object: row.object,
-          },
-        ];
+    if (!row) {
+      return [];
+    }
+    const placement = typeof request === "string" ? row : request;
+    if (
+      !matches(placement.about, row.about) ||
+      !matches(placement.object, row.object)
+    ) {
+      return [];
+    }
+    return [
+      {
+        memory: id,
+        source: row.source,
+        writer: row.writer,
+        learnedAt: row.learned_at,
+        speaker: speakerSchema.parse(JSON.parse(row.speaker)),
+        about: placement.about,
+        object: placement.object,
+      },
+    ];
   });
+};
+
+/**
+ * Of `memories`, those the reader may read now and their writer has not
+ * retired (contract.ts `readableMemories`), or, with `about`, those about
+ * that entity now, where their add linked them on evidence or they hold
+ * a link, in the order asked, each once, with the entities each is on
+ * now.
+ */
+export const readableMemories = (
+  sql: SqlStorage,
+  { memories, reader, about }: ReadableMemoriesRequest
+): ReadableMemory[] => {
+  const requests = new Map(
+    memories.map((item) => [JSON.stringify(item), item])
+  );
+  const at = readMoment(sql);
+  // Unrelated pins can together exceed one walk. Split only between
+  // requests, always checking both endpoints in the same projection.
+  return identityBatches([...requests.values()], (batch) =>
+    readableBatch(sql, reader, at, batch, about)
+  );
 };

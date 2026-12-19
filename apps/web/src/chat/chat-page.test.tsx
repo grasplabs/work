@@ -159,7 +159,9 @@ const opened = async (
    * How each attaching of a file goes, in turn, before they all go
    * through: a failure throws after core took it, its answer lost.
    */
-  attaches: (Error | undefined)[] = []
+  attaches: (Error | undefined)[] = [],
+  suggestedSkill = async (_id: string): Promise<string | null> =>
+    await Promise.resolve(null)
 ) => {
   const asked: string[] = [];
   /** The key each attaching of a file went with, in turn. */
@@ -253,7 +255,7 @@ const opened = async (
     summary,
   };
   const core = {
-    withSession: withSessionOn({ chats }),
+    withSession: withSessionOn({ chats, skills: { suggestedSkill } }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const shell = createRoute({
@@ -322,7 +324,27 @@ const opened = async (
       });
     });
   };
-  return { asked, attachedWith, named, rename, router, listChanged, markRead };
+  const removed = (id: string) => {
+    act(() => {
+      pushList?.({
+        kind: "changed",
+        chats: [],
+        removed: [id],
+        archived: 0,
+        searchComplete: true,
+      });
+    });
+  };
+  return {
+    asked,
+    attachedWith,
+    named,
+    rename,
+    router,
+    listChanged,
+    markRead,
+    removed,
+  };
 };
 
 /** The box to ask in, if the page has one. */
@@ -759,6 +781,9 @@ const shows = () => ({
   ),
 });
 
+const suggestionLink = () =>
+  document.querySelector('a[href^="/brain/skills"]')?.getAttribute("href");
+
 describe("a chat's own page", () => {
   afterEach(async () => {
     act(() => {
@@ -778,6 +803,108 @@ describe("a chat's own page", () => {
     setActiveChat(undefined, "chat");
     seen.chat = undefined;
     seen.ask = undefined;
+  });
+
+  it("restores an unread suggestion on return, rechecks removed chats and remembers Hide", async () => {
+    let key: string | null = "a".repeat(64);
+    const { removed, listChanged } = await opened(
+      "first",
+      undefined,
+      endedAs({}, false),
+      undefined,
+      [],
+      async () => await Promise.resolve(key)
+    );
+    const visible = vi.spyOn(document, "visibilityState", "get");
+    const switchTab = async (state: DocumentVisibilityState) => {
+      visible.mockReturnValue(state);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await settled();
+    };
+    await switchTab("hidden");
+    await switchTab("visible");
+    expect(suggestionLink()).toBe(`/brain/skills?proposal=${key}`);
+    listChanged({ ...summaryOf("first"), running: true });
+    await settled();
+    listChanged(summaryOf("first"));
+    await settled();
+    expect(suggestionLink()).toBe(`/brain/skills?proposal=${key}`);
+    key = null;
+    removed("another");
+    await settled();
+    expect(suggestionLink()).toBeUndefined();
+    key = "b".repeat(64);
+    removed("other");
+    await settled();
+    await press(buttonLabelled("Hide this suggestion"));
+    expect(document.activeElement).toBe(box());
+    await switchTab("hidden");
+    await switchTab("visible");
+    expect(suggestionLink()).toBeUndefined();
+  });
+
+  it("keeps the composer available without a repeating prompt when storage is blocked", async () => {
+    const storage = localStorage;
+    let blocked = false;
+    const suggest = vi.fn<() => Promise<string>>(
+      async () => await Promise.resolve("a".repeat(64))
+    );
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => {
+        if (key.startsWith("grasp.brain.")) {
+          blocked = true;
+          throw new Error("Blocked");
+        }
+        return storage.getItem(key);
+      },
+      setItem: storage.setItem.bind(storage),
+      removeItem: storage.removeItem.bind(storage),
+    });
+    await opened(
+      "first",
+      undefined,
+      endedAs({}, false),
+      undefined,
+      [],
+      suggest
+    );
+    expect(suggest).not.toHaveBeenCalled();
+    expect({
+      blocked,
+      prompt: suggestionLink(),
+      composer: !!box(),
+    }).toStrictEqual({ blocked: true, prompt: undefined, composer: true });
+  });
+
+  it("links a private procedure once per draft, without sending a question", async () => {
+    let key = "a".repeat(64);
+    const { router, asked } = await opened(
+      "first",
+      undefined,
+      endedAs({}, false),
+      undefined,
+      [],
+      async (id) => await Promise.resolve(id === "unrelated" ? null : key)
+    );
+    const go = async (chatId: string) => {
+      await act(async () => {
+        await router.navigate({ to: "/chats/$chatId", params: { chatId } });
+      });
+      await settled();
+    };
+    expect(suggestionLink()).toBe(`/brain/skills?proposal=${key}`);
+    await go("second");
+    expect(suggestionLink()).toBeUndefined();
+    key = "b".repeat(64);
+    await go("unrelated");
+    expect(suggestionLink()).toBeUndefined();
+    await go("first");
+    expect({ link: suggestionLink(), asked }).toStrictEqual({
+      link: `/brain/skills?proposal=${key}`,
+      asked: [],
+    });
   });
 
   it("opens Rename from the chat menu and waits for core before the new title takes the field's place", async () => {

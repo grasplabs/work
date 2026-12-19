@@ -8,9 +8,12 @@ import type {
   VersionChangePart,
 } from "./contract.ts";
 import { namedOf } from "./entities.ts";
+import { identityBatches, resolveIdentity } from "./identity.ts";
 import {
+  attributeScope,
   endedByVersionSql,
   memoriesSql,
+  subjectAnchorSql,
   memoryOf,
   memoryRows,
   outOnlySql,
@@ -59,7 +62,7 @@ const sinceSql = `since AS MATERIALIZED (
       -- in the same add as this version's memories is credited first.
       AND mark.at <= min(
         coalesce((
-          SELECT min(mine.learned_at) FROM memories AS mine
+          SELECT min(mine.learned_at) FROM main.memories AS mine
           WHERE mine.source = ?1 AND mine.version = ?6
         ), ${afterEverything}),
         coalesce((
@@ -81,7 +84,7 @@ const sinceSql = `since AS MATERIALIZED (
 -- at or after it, so a seek of a lineage's memories starts there.
 since_row AS MATERIALIZED (
   SELECT CASE WHEN (SELECT version FROM since) = 0 THEN 0 ELSE (
-    SELECT coalesce(min(row), 0) FROM memories
+    SELECT coalesce(min(row), 0) FROM main.memories
     WHERE source = ?1 AND version >= (SELECT version FROM since)
   ) END AS row
 )`;
@@ -95,7 +98,7 @@ since_row AS MATERIALIZED (
  * `memories_lineage_value_idx` each); when it is marked fully extracted,
  * every earlier one; and while it is its source's current version, judged,
  * its source's out memories (`memory_outs`). Of the earlier ones, those
- * since `since` alone. None when the reader may not read the version.
+ * since the cutoff version `?11` and row `?12` alone. None when the reader may not read the version.
  * Which of them it changed is decided per reader (`partSql`).
  */
 const touchedSql = `
@@ -106,23 +109,23 @@ SELECT row FROM (
   CROSS JOIN memories AS earlier
     ON earlier.entity = mine.entity AND earlier.attribute = mine.attribute
     AND earlier.lineage = mine.lineage
-    AND earlier.row >= (SELECT row FROM since_row)
+    AND earlier.row >= ?12
   WHERE mine.source = ?1 AND mine.version = ?6 AND mine.one_value = 1
     AND earlier.lineage_order < ?6
-    AND earlier.lineage_order >= (SELECT version FROM since)
+    AND earlier.lineage_order >= ?11
   UNION
   SELECT earlier.row FROM memories AS mine
   CROSS JOIN memories AS earlier
     ON earlier.entity = mine.entity AND earlier.attribute IS mine.attribute
     AND earlier.lineage = mine.lineage AND earlier.value_key = mine.value_key
-    AND earlier.row >= (SELECT row FROM since_row)
+    AND earlier.row >= ?12
   WHERE mine.source = ?1 AND mine.version = ?6 AND mine.one_value = 0
     AND earlier.lineage_order < ?6
-    AND earlier.lineage_order >= (SELECT version FROM since)
+    AND earlier.lineage_order >= ?11
   UNION
   SELECT row FROM memories
   WHERE source = ?1 AND version < ?6
-    AND version >= (SELECT version FROM since)
+    AND version >= ?11
     AND EXISTS (
       SELECT 1 FROM memory_extractions WHERE source = ?1 AND version = ?6
     )
@@ -138,8 +141,8 @@ SELECT row FROM (
   CROSS JOIN memory_outs AS out ON out.memory = gone.row
   WHERE pointer.source = ?1 AND pointer.judged_row = pointer.version_row
     AND current.version = ?6 AND gone.version < ?6
-    AND gone.version >= (SELECT version FROM since)
-    AND (SELECT version FROM since) > 0
+    AND gone.version >= ?11
+    AND ?11 > 0
   UNION ALL
   SELECT gone.row FROM current_versions AS pointer
   CROSS JOIN source_versions AS current ON current.row = pointer.version_row
@@ -147,7 +150,7 @@ SELECT row FROM (
   CROSS JOIN memories AS gone ON gone.row = out.memory
   WHERE pointer.source = ?1 AND pointer.judged_row = pointer.version_row
     AND current.version = ?6 AND gone.version < ?6
-    AND (SELECT version FROM since) = 0
+    AND ?11 = 0
   )
 )
 WHERE ${versionVisibleSql("?1", "?6")}`;
@@ -175,7 +178,53 @@ END`;
  * `?4`, by part, then when each was learned, then id; at most `?5`.
  */
 const changeSql = memoriesSql({
-  prelude: sinceSql,
+  relations: "changed",
+  // Start with the physical rows the version touched. Include reports
+  // of the same value along their lineage on every alias. Relation
+  // targets may themselves have aliases. The projection also brings
+  // in every side of a one-value fact, whatever its source.
+  scope: {
+    wholePairs: true,
+    base: `WITH ${readableSql}, memories AS NOT MATERIALIZED (SELECT * FROM main.memories),
+      touched AS MATERIALIZED (${touchedSql}),
+      reports AS MATERIALIZED (
+        SELECT DISTINCT i.card,m.attribute,m.lineage,
+          CAST(CASE WHEN m.object IS NULL THEN m.value_key END AS TEXT) AS scalar,o.card AS target
+        FROM touched t CROSS JOIN memories m ON m.row=t.row AND m.one_value=0
+        JOIN identity_map i ON i.anchor=m.entity
+        LEFT JOIN identity_map o ON o.anchor=m.object
+      ),
+      -- Only scan a short range per anchor. When keys are far apart
+      -- seek the requested values instead of reading through the gap.
+      scalars AS MATERIALIZED (
+        SELECT card,attribute,lineage,min(scalar) AS first,max(scalar) AS last
+        FROM reports WHERE scalar IS NOT NULL GROUP BY card,attribute,lineage
+      ),
+      ranges AS MATERIALIZED (
+        SELECT s.*,i.anchor, EXISTS (
+          SELECT 1 FROM main.memories m WHERE m.entity=i.anchor AND m.attribute IS s.attribute
+            AND m.lineage=s.lineage AND m.value_key BETWEEN s.first AND s.last LIMIT 1 OFFSET 8
+        ) AS probe FROM scalars s JOIN identity_map i ON i.card=s.card
+      )
+      SELECT row FROM touched
+      UNION SELECT m.row FROM ranges s
+      CROSS JOIN main.memories m ON m.entity=s.anchor AND m.attribute IS s.attribute
+        AND m.lineage=s.lineage AND m.value_key BETWEEN s.first AND s.last
+      JOIN reports r ON r.card=s.card AND r.attribute IS s.attribute
+        AND r.lineage=s.lineage AND r.scalar=m.value_key
+      WHERE NOT s.probe
+      UNION SELECT m.row FROM ranges s JOIN reports r ON r.card=s.card
+        AND r.attribute IS s.attribute AND r.lineage=s.lineage
+      CROSS JOIN main.memories m ON m.entity=s.anchor AND m.attribute IS s.attribute
+        AND m.lineage=s.lineage AND m.value_key=r.scalar
+      WHERE s.probe AND r.scalar IS NOT NULL
+      UNION SELECT m.row FROM reports r JOIN identity_map i ON i.card=r.card
+      JOIN identity_map o ON o.card=r.target
+      CROSS JOIN main.memories m INDEXED BY memories_entity_object_idx
+        ON m.entity=i.anchor AND m.object=o.anchor
+        AND m.attribute IS r.attribute AND m.lineage=r.lineage
+      WHERE r.target IS NOT NULL`,
+  },
   base: touchedSql,
   filter: "1",
   order: "part, learned_at, id",
@@ -195,6 +244,11 @@ LIMIT ?5`,
  * read that say something else, as `readMemories` orders them.
  */
 const rivalsSql = memoriesSql({
+  currentOnly: true,
+  preferred: true,
+  scope: attributeScope,
+  relations: "attribute",
+  anchors: subjectAnchorSql,
   base: `SELECT row FROM memories
     WHERE entity = ?1 AND attribute = ?6 AND value_key IS NOT ?7`,
   filter: "judged.is_current = 1",
@@ -221,10 +275,13 @@ const beforeSql = `(m.learned_at < first.learned
 const firstSeenSql = `
 WITH ${readableSql},
 mentions AS (
-  SELECT asked.value AS entity, m.learned_at AS learned, m.id AS id
-  FROM json_each(?1) AS asked
-  CROSS JOIN memories AS m ON m.source = ?5 AND m.version = ?6
-  WHERE (m.entity = asked.value OR m.object = asked.value) AND ${keptSql}
+  SELECT i.card AS entity, m.learned_at AS learned, m.id AS id
+  FROM memories m CROSS JOIN identity_map i ON i.anchor=m.entity
+  WHERE m.source=?5 AND m.version=?6 AND i.card IN (SELECT value FROM json_each(?1)) AND ${keptSql}
+  UNION ALL
+  SELECT i.card, m.learned_at, m.id
+  FROM memories m CROSS JOIN identity_map i ON i.anchor=m.object
+  WHERE m.source=?5 AND m.version=?6 AND m.object IS NOT NULL AND i.card IN (SELECT value FROM json_each(?1)) AND ${keptSql}
 ),
 first AS (
   SELECT entity, learned, id FROM (
@@ -235,12 +292,12 @@ first AS (
 )
 SELECT first.entity AS entity FROM first
 WHERE NOT EXISTS (
-    SELECT 1 FROM memories AS m
-    WHERE m.entity = first.entity AND ${beforeSql} AND ${keptSql}
+    SELECT 1 FROM identity_map i CROSS JOIN memories m ON m.entity=i.anchor
+    WHERE i.card=first.entity AND ${beforeSql} AND ${keptSql}
   )
   AND NOT EXISTS (
-    SELECT 1 FROM memories AS m
-    WHERE m.object = first.entity AND ${beforeSql} AND ${keptSql}
+    SELECT 1 FROM identity_map i CROSS JOIN memories m ON m.object=i.anchor
+    WHERE i.card=first.entity AND ${beforeSql} AND ${keptSql}
   )`;
 
 /** The part of a row of `changeSql`. */
@@ -316,18 +373,21 @@ const entitiesOf = (
     )
     .toArray();
   const firstSeen = new Set(
-    sql
-      .exec<{ entity: number }>(
-        firstSeenSql,
-        JSON.stringify(found.map(({ row }) => row)),
-        reader.person,
-        JSON.stringify(reader.groups),
-        at,
-        source,
-        version
-      )
-      .toArray()
-      .map(({ entity }) => entity)
+    identityBatches(
+      found.map(({ row }) => row),
+      (batch) =>
+        resolveIdentity(sql, reader, at, batch)
+          .queryAnchors<{ entity: number }>(
+            firstSeenSql,
+            JSON.stringify(batch),
+            reader.person,
+            JSON.stringify(reader.groups),
+            at,
+            source,
+            version
+          )
+          .toArray()
+    ).map(({ entity }) => entity)
   );
   const { entities } = namedOf(sql, found, reader, at);
   return entities.map((entity, index) => ({
@@ -346,16 +406,22 @@ export const readVersionChange = (
   asked: VersionChangeAsked
 ): VersionChange | null => {
   const { source, version, reader, at, after, limit } = asked;
-  const visible = sql
-    .exec(
-      `WITH ${readableSql} SELECT 1 WHERE ${versionVisibleSql("?1", "?4")}`,
+  // Resolve the cutoff once in the same snapshot. Both the anchor
+  // walk and the projected query need the very same lower bounds.
+  const [cutoff] = sql
+    .exec<{ version: number; row: number }>(
+      `WITH ${readableSql}, ${sinceSql}
+       SELECT since.version,since_row.row FROM since CROSS JOIN since_row
+       WHERE ${versionVisibleSql("?1", "?6")}`,
       source,
       reader.person,
       JSON.stringify(reader.groups),
+      at,
+      null,
       version
     )
     .toArray();
-  if (visible.length === 0) {
+  if (cutoff === undefined) {
     return null;
   }
   const rows = memoryRows(
@@ -369,7 +435,9 @@ export const readVersionChange = (
     after === undefined ? 0 : 1,
     after === undefined ? 0 : partOrder[after.part],
     after?.learnedAt.getTime() ?? 0,
-    after?.memory ?? ""
+    after?.memory ?? "",
+    cutoff.version,
+    cutoff.row
   );
   const page = rows.slice(0, limit);
   const named: MemoryRow[] = [...page];

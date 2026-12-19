@@ -148,6 +148,13 @@ export interface RecalledPassages {
 export const memoryKeyOf = ({ store, memory }: StoredMemoryPlace): string =>
   JSON.stringify([store, memory]);
 
+/** One placement a run depends on. A reader can see both a company
+ * card and the same memory linked to a different card by a team. */
+export const pinnedPlacementKey = (
+  ref: StoredMemoryPlace,
+  placement: Pick<PackMemory, "about" | "object">
+) => JSON.stringify([memoryKeyOf(ref), placement.about, placement.object]);
+
 export const memoryRefSchema = z.strictObject({
   store: memoryStoreSchema,
   entity: entityIdSchema,

@@ -4,11 +4,7 @@ import {
   foundNothing,
   packAcross,
 } from "@grasp-os/brain/across";
-import {
-  packItemTokens,
-  packMemoryTokens,
-  recallLimit,
-} from "@grasp-os/brain/contract";
+import { packItemTokens, packMemoryTokens } from "@grasp-os/brain/contract";
 import type {
   Brain,
   EntityId,
@@ -30,18 +26,19 @@ import {
   readableIn,
   readableMemoriesIn,
   memoryPin,
+  recalledMemoryPin,
   versionKeyOf,
 } from "./access.ts";
 import type { PinnedMemory } from "./access.ts";
-import {
-  entityNamesOf,
-  profileFor,
-  sharedEntityRefPrefix,
-} from "./memories.ts";
+import { entityNamesOf, sharedEntityRefPrefix } from "./memories.ts";
 import { standingMemoriesOf } from "./memory-listing.ts";
-import { memberGroupsOf, personReaderFor, readerFor } from "./readers.ts";
+import { memberGroupsOf, readerFor } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
-import { memoryKeyOf, questionSchema, saidOf } from "./recall-contract.ts";
+import {
+  pinnedPlacementKey,
+  questionSchema,
+  saidOf,
+} from "./recall-contract.ts";
 import type {
   MemoryStore,
   Recall,
@@ -154,10 +151,7 @@ const recallRequestAs = async (
       ? readerFor(member, "company")
       : undefined;
   return {
-    ...(company &&
-      reader.groups.some((group) => !company.groups.includes(group)) && {
-        company,
-      }),
+    ...(company && { company }),
     request: {
       question,
       ...(sources === "automatic" && { mode: sources }),
@@ -351,6 +345,30 @@ const differsByOwn = (
 const factKeyOf = ({ about, attribute }: Pick<Memory, "about" | "attribute">) =>
   JSON.stringify([about, attribute]);
 
+const includeCounterparts = (
+  kept: Finding["memories"],
+  counterparts: FoundMemory[]
+) => {
+  // Keep the company's placement for handover. Group disputes by the
+  // subject the person's correction actually links to, even when only
+  // their team knows that two company cards name the same person.
+  const subjects = new Map(counterparts.map(({ id, about }) => [id, about]));
+  const seen = new Set<string>();
+  for (const hit of Object.values(kept).flat()) {
+    seen.add(hit.id);
+    const subject = subjects.get(hit.id);
+    if (subject !== undefined && subject !== hit.about) {
+      hit.linkedAbout = subject;
+    }
+  }
+  for (const hit of counterparts) {
+    if (!seen.has(hit.id)) {
+      kept.rivals.push(hit);
+      seen.add(hit.id);
+    }
+  }
+};
+
 const closeByMeaning = (hit: { score: number }) => hit.score >= 0.5;
 
 interface CompanyFallback {
@@ -358,12 +376,12 @@ interface CompanyFallback {
   find: () => Promise<Finding>;
 }
 
-interface Visibility {
+interface RestrictedHits {
   versions: Set<string>;
   memories: Set<string>;
 }
 
-export type TurnFinding = Finding & { visible?: Visibility };
+export type TurnFinding = Finding & { restricted?: RestrictedHits };
 
 const matchedMemories = ({ memories }: Finding) => [
   ...memories.words,
@@ -371,17 +389,22 @@ const matchedMemories = ({ memories }: Finding) => [
   ...memories.rivals,
 ];
 
-const commonMemories = (
+// Do not present one side of a dispute or revive a status superseded
+// by a team correction. The company may place the same memory on
+// another card, so carry the exclusion across by stable id as well.
+const restrictedFacts = (
   matched: readonly Memory[],
-  allowed: ReadonlySet<string>
+  restricted: ReadonlySet<string>
 ) => {
-  // Never hand over only the company side of a disagreement.
-  const contested = new Set(
+  const keys = new Set(
     matched
-      .filter((hit) => hit.contested && !allowed.has(hit.id))
+      .filter((hit) => hit.attribute !== null && restricted.has(hit.id))
       .map(factKeyOf)
   );
-  return (hit: Memory) => allowed.has(hit.id) && !contested.has(factKeyOf(hit));
+  const ids = new Set(
+    matched.filter((hit) => keys.has(factKeyOf(hit))).map(({ id }) => id)
+  );
+  return (hit: Memory) => ids.has(hit.id) || keys.has(factKeyOf(hit));
 };
 
 const companyFinding = async (
@@ -389,32 +412,26 @@ const companyFinding = async (
   request: RecallRequest,
   reader: Reader,
   shared: Finding,
-  access: Visibility
+  restricted: RestrictedHits
 ): Promise<Finding> => {
-  const { meaning } = shared;
-  const matched = matchedMemories(shared);
-  const restricted = (hit: { source: string; version: number }) =>
-    !access.versions.has(versionKeyOf(hit));
-  // A complete nearest-neighbour list can be filtered. If a team hit
-  // displaced a neighbour at the limit, search again with the same vector.
-  const rescan = meaning.length === recallLimit && meaning.some(restricted);
+  // A short list can still have lost a public neighbour in the
+  // Hamming shortlist, before rescoring and applying the score floor.
   const company = await store.find({
     question: request.question,
     mode: "automatic",
     budget: request.budget,
     reader,
     rankConfirmationsFor: request.reader.person ?? undefined,
-    ...(rescan && { meaning: request.meaning }),
+    ...(request.meaning && { meaning: request.meaning }),
     ...(request.asOf === undefined ? {} : { asOf: request.asOf }),
     ...(request.only === undefined ? {} : { only: request.only }),
     ...(request.checked === undefined ? {} : { checked: request.checked }),
   });
-  // Keep only memories both readers found. The company alone may see an
-  // older fact that a team correction superseded, or a different dispute.
-  const common = commonMemories(
-    [...matched, ...matchedMemories(company)],
-    access.memories
-  );
+  // This search already applied company access. A public hit may have
+  // fallen outside the wider reader's limit without any restricted rival.
+  const matched = matchedMemories(shared);
+  const excluded = restrictedFacts(matched, restricted.memories);
+  const common = (hit: Memory) => !excluded(hit);
   // A team-only alias can find a public fact the company search misses.
   // Keep the person's direct facts available to contest a linked correction,
   // without ranking them or bringing back incidental team hits.
@@ -424,28 +441,15 @@ const companyFinding = async (
     entities: company.memories.entities.filter(common),
     rivals: company.memories.rivals.filter(common),
   };
-  const seen = new Set(
-    Object.values(kept)
-      .flat()
-      .map(({ id }) => id)
-  );
   const counterparts = matched.filter(
     (hit) =>
       hit.object === null && hit.attribute !== null && direct.has(hit.about)
   );
-  for (const hit of counterparts) {
-    if (!seen.has(hit.id)) {
-      kept.rivals.push(hit);
-      seen.add(hit.id);
-    }
-  }
+  includeCounterparts(kept, counterparts);
   return {
     ...company,
     subjects: shared.subjects,
     otherSubjects: shared.otherSubjects,
-    meaning: rescan
-      ? company.meaning
-      : meaning.filter((hit) => !restricted(hit)),
     memories: kept,
   };
 };
@@ -465,6 +469,9 @@ export const sharedForTurn = async (
   reader: Reader,
   shared: Finding
 ): Promise<TurnFinding> => {
+  if (foundNothing(shared)) {
+    return shared;
+  }
   const minimum = Math.min(2, termsOf(request.question).telling.length);
   const strong = (hit: { words: number }) => hit.words >= minimum;
   const { words, stopWords, exact, meaning, memories } = shared;
@@ -480,12 +487,20 @@ export const sharedForTurn = async (
     readableIn(store, reader, [...versions.values()]),
     readableMemoriesIn(store, reader, [...ids]),
   ]);
-  const open = new Set(visible.map(versionKeyOf));
+  // Snapshot exactly the restricted hits returned by this search, before
+  // the personal store can add counterparts for its linked corrections.
+  for (const version of visible) {
+    versions.delete(versionKeyOf(version));
+  }
+  for (const { memory } of readable) {
+    ids.delete(memory);
+  }
+  const access = { versions: new Set(versions.keys()), memories: ids };
   const restricted = (hit: { source: string; version: number }) =>
-    !open.has(versionKeyOf(hit));
-  const allowed = new Set(readable.map(({ memory }) => memory));
-  const access = { versions: open, memories: allowed };
-  const common = commonMemories(matched, allowed);
+    access.versions.has(versionKeyOf(hit));
+  const excluded = restrictedFacts(matched, access.memories);
+  const restrictedMemory = (hit: Memory) =>
+    access.memories.has(hit.id) || excluded(hit);
   // The index finds candidates containing the words in any order.
   const parts = exactsOf(request.question);
   const useTeams =
@@ -494,10 +509,10 @@ export const sharedForTurn = async (
     ) ||
     words.some((hit) => strong(hit) && restricted(hit)) ||
     meaning.some((hit) => closeByMeaning(hit) && restricted(hit)) ||
-    memories.entities.some((hit) => hit.step === 0 && !common(hit)) ||
-    memories.words.some((hit) => strong(hit) && !common(hit));
+    memories.entities.some((hit) => hit.step === 0 && restrictedMemory(hit)) ||
+    memories.words.some((hit) => strong(hit) && restrictedMemory(hit));
   return useTeams
-    ? { ...shared, visible: access }
+    ? { ...shared, restricted: access }
     : await companyFinding(store, request, reader, shared, access);
 };
 
@@ -506,43 +521,20 @@ const fallbackFor = (
   request: RecallRequest,
   reader: Reader,
   shared: Finding,
-  access: Visibility
-): CompanyFallback => {
-  // A strong hit may disappear in fusion, withholding or the budget.
-  // Never count a hit belonging only to the other search or personal store.
-  const versions = new Set(
-    [
-      ...shared.words,
-      ...shared.stopWords,
-      ...shared.meaning,
-      ...shared.exact,
-    ].map(versionKeyOf)
-  );
-  const ids = new Set(matchedMemories(shared).map(({ id }) => id));
-  return {
-    cited: (pack) =>
-      pack.items.some(
-        (item) =>
-          versions.has(versionKeyOf(item)) &&
-          !access.versions.has(versionKeyOf(item))
-      ) ||
-      pack.memories.some(
-        ({ memory }) => ids.has(memory) && !access.memories.has(memory)
-      ),
-    find: async () =>
-      await companyFinding(store, request, reader, shared, access),
-  };
-};
+  restricted: RestrictedHits
+): CompanyFallback => ({
+  cited: (pack) =>
+    pack.items.some((item) => restricted.versions.has(versionKeyOf(item))) ||
+    pack.memories.some(({ memory }) => restricted.memories.has(memory)),
+  find: async () =>
+    await companyFinding(store, request, reader, shared, restricted),
+});
 
 /**
- * Of the subjects the reader's own store `own` linked to a shared one
- * (`Finding.subjects`), those that stand for it no more
- * (memory-listing.ts `standingMemoriesOf`): a memory one of its
- * corrections corrected is about another entity now, or one the reader
- * may no longer read; and of each that does, those shared memories,
- * which the link rests on as it does on the memories naming them. Read
- * per linked subject (its names, then the shared memories corrected), in
- * parallel: a find links few.
+ * Check each private anchor independently. Losing the shared fact behind a
+ * correction must not withhold an explicit note on that person. Keep the
+ * checked fact with its correction for replay (memory-listing.ts
+ * `standingMemoriesOf`).
  */
 interface CheckedLinks {
   withheld: Set<EntityId>;
@@ -596,8 +588,10 @@ const withheldLinks = (
   if (withheld.size === 0) {
     return { ...finding, standing };
   }
-  const kept = ({ about, object }: FoundMemory) =>
+  const stands = ({ about, object }: Pick<FoundMemory, "about" | "object">) =>
     !withheld.has(about) && (object === null || !withheld.has(object));
+  const kept = (memory: FoundMemory) =>
+    stands(memory) && (memory.via?.every(stands) ?? true);
   const unlinked = (memory: FoundMemory): FoundMemory => {
     if (!withheld.has(memory.about)) {
       return memory;
@@ -652,7 +646,8 @@ const findingsOf = async (
   if (!otherSubjects) {
     return [shared, withheldLinks(local, links)];
   }
-  // At most one batch, bounded by the two personal rankings. Only
+  // One batch, bounded by the subjects of words hits and both ends
+  // of ranked relations in the personal store. Only
   // shared ids go back to the shared store, never a personal fact.
   const subjects = new Map<string, string>();
   for (const { linked, entity } of local.subjects) {
@@ -671,7 +666,7 @@ const findingsOf = async (
       subjects: [...subjects],
     });
     shared.subjects.push(...extra.subjects);
-    shared.memories.rivals.push(...extra.rivals);
+    includeCounterparts(shared.memories, extra.rivals);
     if (extra.subjects.length !== subjects.size) {
       // A witness disappeared between reads. Rebuild the walk from
       // verified seeds alone: even a distant hit may have depended on
@@ -867,12 +862,12 @@ const packedAs = async (
     },
     company,
   ];
-  const { visible, ...shared } = await store.find(...search);
-  const fallback =
-    company && visible
-      ? fallbackFor(store, request, company, shared, visible)
-      : undefined;
+  const { restricted, ...shared } = await store.find(...search);
   const findings = await findingsOf(env, request, shared);
+  const fallback =
+    company && restricted
+      ? fallbackFor(store, request, company, findings[0], restricted)
+      : undefined;
   const packed = await checkedPack(
     personId,
     request,
@@ -884,10 +879,13 @@ const packedAs = async (
   return await forHandover(personId, packed);
 };
 
-/** Of `pins`, each first of its memory, none of those in `seen`. */
+const handedPlacements = (pack: RecalledPack) =>
+  new Set(pack.memories.map((memory) => pinnedPlacementKey(memory, memory)));
+
+/** Keep the first pin for each placement outside `seen`. */
 const once = (pins: PinnedMemory[], seen = new Set<string>()) =>
   pins.filter((pin) => {
-    const key = memoryKeyOf(pin);
+    const key = pinnedPlacementKey(pin, pin.basis);
     const fresh = !seen.has(key);
     seen.add(key);
     return fresh;
@@ -905,12 +903,26 @@ const linkPins = (
   if (!own) {
     return { resting: [], standing: [] };
   }
-  const handed = pack.memories.map(memoryKeyOf);
-  const personal = new Set(
-    pack.memories
-      .filter(({ store }) => store === "own")
-      .map(({ about }) => about)
+  const personal = new Set<string>();
+  const ownIds = new Set<string>();
+  const include = ({ about, object }: Pick<Memory, "about" | "object">) => {
+    personal.add(about);
+    if (object !== null) {
+      personal.add(object);
+    }
+  };
+  for (const memory of pack.memories) {
+    if (memory.store === "own") {
+      ownIds.add(memory.memory);
+      include(memory);
+    }
+  }
+  const relations = [...own.memories.entities, ...own.memories.rivals].flatMap(
+    ({ id, via }) => (via && ownIds.has(id) ? via : [])
   );
+  for (const relation of relations) {
+    include(relation);
+  }
   const linkedSubjects = own.subjects.filter(
     ({ entity, linked }) => linked !== null && personal.has(entity)
   );
@@ -918,12 +930,13 @@ const linkPins = (
   return {
     resting: once(
       [
+        ...relations.map((relation) => memoryPin("own", relation)),
         ...linkedSubjects.map(({ evidence }) => memoryPin("own", evidence)),
         ...shared.subjects
           .filter(({ entity }) => sharedIds.has(entity))
           .map(({ evidence }) => memoryPin("shared", evidence)),
       ],
-      new Set(handed)
+      handedPlacements(pack)
     ),
     // Pinned even when handed over too: a memory handed over is rechecked
     // as readable, while one a correction stands on must still be about
@@ -939,8 +952,8 @@ const linkPins = (
 };
 
 /**
- * The pins of `each` (`linkPins`) as one for `pack`: each memory's first,
- * resting ones only where `pack` doesn't hand that memory over, standing
+ * The pins of `each` (`linkPins`) as one for `pack`: each placement's first,
+ * resting ones only where `pack` doesn't hand that placement over, standing
  * ones even where it does.
  */
 const joinedPins = (
@@ -949,7 +962,7 @@ const joinedPins = (
 ): ReturnType<typeof linkPins> => ({
   resting: once(
     each.flatMap(({ resting }) => resting),
-    new Set(pack.memories.map(memoryKeyOf))
+    handedPlacements(pack)
   ),
   standing: once(each.flatMap(({ standing }) => standing)),
 });
@@ -959,10 +972,28 @@ const pinsFor = (
   findings: Findings,
   original?: Original
 ) => {
-  const pins = linkPins(findings, pack);
-  return original
-    ? joinedPins(pack, pins, linkPins(original.findings, pack))
-    : pins;
+  // A company hit can dispute a private correction only via a team
+  // alias. Recheck that grouping even when a different memory supplied
+  // the name and yet another was corrected.
+  const subjects = new Map(
+    pack.contested.flatMap(({ about, memories }) =>
+      memories.map((id) => [id, about] as const)
+    )
+  );
+  const disputed = pack.memories.flatMap((memory) => {
+    const about = subjects.get(memory.memory);
+    return memory.store === "shared" &&
+      about !== undefined &&
+      about !== memory.about
+      ? [recalledMemoryPin({ ...memory, about })]
+      : [];
+  });
+  return joinedPins(
+    pack,
+    linkPins(findings, pack),
+    ...(original ? [linkPins(original.findings, pack)] : []),
+    { resting: disputed, standing: [] }
+  );
 };
 
 /**
@@ -1049,7 +1080,7 @@ const turnPassOf = (packed: Packed, personId: string): TurnPass => {
 };
 
 /**
- * Start a turn's search and profile together, from the same membership.
+ * Start a turn's search with current membership.
  * The follow-up search resolves membership again before reading.
  */
 export const startTurnRecallAs = (
@@ -1062,21 +1093,15 @@ export const startTurnRecallAs = (
     withhold,
   }: Pick<Recall, "question" | "budget" | "personal"> & { withhold?: Withhold }
 ) => {
-  const membership = personal
-    ? memberGroupsOf(env, personId, "person")
-    : undefined;
-  const profile = async (member: Membership) =>
-    await profileFor(env, personReaderFor(await member), budget);
   const scope = { personal, company: !personal };
   const first = packedAs(
     env,
     personId,
     { ...scope, question, budget },
-    { mode: "automatic", membership, withhold }
+    { mode: "automatic", withhold }
   );
   const firstPass = async () => turnPassOf(await first, personId);
   return {
-    profile: membership && profile(membership),
     first: firstPass(),
     // Check access before deciding whether even a failed second search
     // can fall back to the first. A lost group can affect rivals, pins

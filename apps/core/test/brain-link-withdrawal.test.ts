@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain/contract";
+import { brainOf, personalBrainOf } from "@grasp-os/brain/contract";
 import type { Memory, NewEntity, NewMemory } from "@grasp-os/brain/contract";
 import type {
   BrainEntityListed,
@@ -13,9 +13,12 @@ import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import {
   addSource,
+  erasePersonShared,
   eraseSource,
+  recalledMemoryPin,
   recallOwnedAs,
   rememberAs,
+  startTurnRecallAs,
 } from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -24,6 +27,7 @@ import {
   brainReadsFit,
   brainRestingMemoryRead,
   brainStandingMemoryRead,
+  erasedSources,
 } from "../src/history-access.ts";
 import type { MemoryPin } from "../src/history-access.ts";
 import {
@@ -35,18 +39,20 @@ import {
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
+import { openedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
+import { answeringProvider, recallDecision } from "./model-provider.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // A link the Brain withdraws once the evidence it rested on is erased
-// (brain links.ts), as core's surfaces show it: one document wrongly
+// (brain identity.ts), as core's surfaces show it: one document wrongly
 // gives Anna the address of Jan, a known person, so her facts land on his
 // card; once that document is erased, she has her own card again, for
 // search and for a read as of before the erasure, each as every reader
 // may see it. A person's private correction of her fact, made while the
 // two were one, named the card it was on: by the memory it corrects, it
-// is named by that card no more, nor by hers (its card's other memories
-// may be his), yet stays theirs alone, and their Undo works.
+// loses that attribution without moving to her card. A separate note
+// about Jan stays with him, and Undo preserves both decisions.
 //
 // Ways a private card fails, first: one that stands for Jan no more takes
 // a later note on him, so it is never found on Jan, or is named his again
@@ -161,7 +167,10 @@ const listedAs = async (
  * packs what of `note` a search of theirs finds in their own store, which
  * only its card's link to a shared one finds; `split` erases the document.
  */
-const joinedByMistake = async (note = "Prefers calls") => {
+const joinedByMistake = async (
+  note = "Prefers calls",
+  department = "procurement"
+) => {
   const member = await signedInApi(idp, "user");
   const outsider = await signedInApi(idp, "user");
   const sales = await teamOf(member.userId);
@@ -192,11 +201,13 @@ const joinedByMistake = async (note = "Prefers calls") => {
     sales,
     { names: [anna] },
     {
-      statement: `${anna} leads procurement`,
+      statement: `${anna} leads ${department}`,
       basis: { kind: "writer", writer: "app:crm" },
     }
   );
-  const pat = `Pat Jansen ${tag}`;
+  // A shared tag makes Pat a word hit for Jan. Depending on the UUID's
+  // token cost, that unrelated hit can fill the single-result budget.
+  const pat = `Pat Jansen separate${tag}`;
   const elsewhere = await remember(
     sales,
     { names: [pat] },
@@ -283,12 +294,12 @@ const pinOf = (memory: Memory): MemoryPin => ({
   },
 });
 
-/** The code run `index` of the chat (never the recall before a question) now rests on `source` too. */
+/** The code run `index` of the chat (never the recall before a question) now rests on `sources` too. */
 const pinRun = async (
   stub: WorkspaceStub,
   chatId: string,
   index: number,
-  source: string
+  ...sources: string[]
 ): Promise<void> => {
   await runInDurableObject(chatObjectOf(stub, chatId), (_instance, state) => {
     const [run] = state.storage.sql
@@ -297,11 +308,13 @@ const pinRun = async (
         index
       )
       .toArray();
-    state.storage.sql.exec(
-      "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES (?, ?, NULL)",
-      run?.run ?? "",
-      source
-    );
+    for (const source of sources) {
+      state.storage.sql.exec(
+        "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES (?, ?, NULL)",
+        run?.run ?? "",
+        source
+      );
+    }
   });
 };
 
@@ -405,7 +418,7 @@ describe("a link withdrawn once its evidence is erased", () => {
           name: jan,
           unreadable: false,
           standsFor: known.entity,
-          preview: [`${anna} leads purchasing`, "Prefers calls"],
+          preview: [`${anna} leads purchasing`],
         },
         other: {
           name: pat,
@@ -414,16 +427,13 @@ describe("a link withdrawn once its evidence is erased", () => {
           preview: [`${pat} leads marketing`],
         },
       },
-      // Asked of Jan, their note on the card is with his before; once the
-      // card stands for him no more, it is found only by its own words.
-      recalled: { before: ["Prefers calls"], after: [] },
-      noted: true,
-      // What it corrected is on her card now, what it noted may be his:
-      // named by neither, its memories still the member's own.
+      // Their explicit note on Jan is independent of the correction.
+      recalled: { before: ["Prefers calls"], after: ["Prefers calls"] },
+      noted: false,
       corrected: {
         name: null,
         unreadable: true,
-        preview: [`${anna} leads purchasing`, "Prefers calls"],
+        preview: [`${anna} leads purchasing`],
       },
       // A correction of another card's fact is named as before.
       other: {
@@ -436,7 +446,7 @@ describe("a link withdrawn once its evidence is erased", () => {
       undo: {
         forgot: "done",
         kept: true,
-        left: [`${anna} leads purchasing`, "Prefers calls"],
+        left: [`${anna} leads purchasing`],
       },
       // Her card alone, with her name; never Jan's.
       searched: [{ store: "shared", id: own, name: anna }],
@@ -519,8 +529,7 @@ describe("a link withdrawn once its evidence is erased", () => {
         preview: [`${anna} runs purchasing`],
       },
       byAnna: [],
-      // The card that holds it stands for no one now.
-      byJan: [],
+      byJan: ["Prefers calls"],
     });
   });
 
@@ -549,8 +558,8 @@ describe("a link withdrawn once its evidence is erased", () => {
     });
   });
 
-  it("withholds from the model a chat's result that named a memory on the card it was on, once a recount moves its subject or its object, and keeps one whose card stands", async () => {
-    const { member, sales, anna, known, procurement, split } =
+  it("withholds from the model a chat's result that named a memory on the card it was on, once its subject or its object resolves differently, and keeps one whose card stands", async () => {
+    const { member, sales, anna, known, procurement, split, email } =
       await joinedByMistake();
     const sam = `Sam Bakker ${crypto.randomUUID().slice(0, 8)}`;
     const reports = await shared().addMemories({
@@ -636,10 +645,56 @@ describe("a link withdrawn once its evidence is erased", () => {
       after: { subject: false, object: false, kept: true, now: true },
       withheld: 2,
     });
+    // Erasure is permanent. The earlier run used both placements,
+    // the last used only Anna's. Reopening must keep that last result.
+    await pinRun(stub, chat.id, 1, brainMemoryRead(now));
+    await erasePersonShared(env, { personId: crypto.randomUUID(), email });
+    const { messages } = await openedChat(
+      chatObjectOf(stub, chat.id),
+      member.userId
+    );
+    const results = messages.flatMap((message) =>
+      message.role === "result" ? [message.text] : []
+    );
+    expect(shownIn(results.join(" "))).toStrictEqual({
+      subject: false,
+      object: false,
+      kept: false,
+      now: true,
+    });
   });
 });
 
 describe("a later note on Jan", () => {
+  it("keeps Jan’s explicit note attached when an earlier correction of Anna detaches", async () => {
+    const { member, known, procurement, correct, jan, anna, split, recalled } =
+      await joinedByMistake();
+    const correction = await correct(
+      known.entity,
+      procurement.memory,
+      "Leads purchasing"
+    );
+    const note = await member.api.brainMemories.remember({
+      about: { store: "shared", id: known.entity },
+      statement: "Prefers calls",
+      change: crypto.randomUUID(),
+    });
+    await split();
+    await expect(
+      listedAs(member.api, { store: "own", id: note?.entity ?? "" })
+    ).resolves.toStrictEqual({
+      name: jan,
+      standsFor: known.entity,
+      unreadable: false,
+      preview: ["Prefers calls"],
+    });
+    await expect(
+      listedAs(member.api, { store: "own", id: correction.entity })
+    ).resolves.toMatchObject({ name: null, unreadable: true });
+    await expect(recalled(jan)).resolves.toStrictEqual(["Prefers calls"]);
+    await expect(recalled(anna)).resolves.toStrictEqual([]);
+  });
+
   it.each(["kept", "erased", "removed", "split"] as const)(
     "is on a card that stands for him, found on him, once what a correction on his card corrected is %s, the card it made left theirs as it was",
     async (mode) => {
@@ -716,21 +771,21 @@ describe("a later note on Jan", () => {
           made: await listedAs(outsider.api, made),
         },
       }).toStrictEqual({
-        apart: !kept,
+        apart: true,
         retried: true,
         undo: { forgot: "done", kept: true },
         card: {
           name: jan,
           unreadable: false,
           standsFor: known.entity,
-          preview: kept ? [note, right] : [note],
+          preview: [note],
         },
         made: kept
           ? {
               name: jan,
               unreadable: false,
               standsFor: known.entity,
-              preview: [note, right],
+              preview: [right],
             }
           : { name: null, unreadable: true, preview: [right] },
         byJan: [note],
@@ -919,10 +974,9 @@ describe("a name its writer took back", () => {
 });
 
 describe("a card of theirs saved again, or retried", () => {
-  it("saves a forgotten correction again on its card however many it holds, each giving the card the memory it corrected", async () => {
+  it("saves a forgotten correction on its own card among many independent corrections", async () => {
     const { member, sales, jan, known, correct } = await joinedByMistake();
-    // As many corrections as an entity of an add takes names, each of
-    // another fact on Jan's card: the card's refs are one more.
+    // Each correction depends on a different fact on Jan’s card.
     const facts = await Promise.all(
       Array.from(
         { length: 20 },
@@ -937,11 +991,11 @@ describe("a card of theirs saved again, or retried", () => {
           )
       )
     );
-    // One at a time: the first makes the card the others are saved on.
+
     const corrections: { memory: string; entity: string }[] = [];
     for (const [at, fact] of facts.entries()) {
       const right = `Corrected ${String(at)}`;
-      // oxlint-disable-next-line no-await-in-loop -- one card for them all
+      // oxlint-disable-next-line no-await-in-loop -- save the corrections in order
       const saved = await correct(known.entity, fact.memory, right);
       corrections.push(saved);
     }
@@ -957,14 +1011,19 @@ describe("a card of theirs saved again, or retried", () => {
       id: first?.entity ?? "",
     });
     expect({
-      one: new Set(corrections.map(({ entity }) => entity)).size,
+      cards: new Set(corrections.map(({ entity }) => entity)).size,
       forgot,
       kept: undone?.entity === first?.entity,
       listed: listed?.name,
-    }).toStrictEqual({ one: 1, forgot: "done", kept: true, listed: jan });
+    }).toStrictEqual({
+      cards: facts.length,
+      forgot: "done",
+      kept: true,
+      listed: jan,
+    });
   });
 
-  it("answers what an add on a card of theirs saved when it is retried after another correction lands on that card", async () => {
+  it("answers what an add on a card of theirs saved when it is retried after another correction of a fact about the same person", async () => {
     const { member, sales, jan, known, procurement, correct } =
       await joinedByMistake();
     const corrected = await correct(
@@ -992,7 +1051,7 @@ describe("a card of theirs saved again, or retried", () => {
       card: later.entity === corrected.entity,
       again: again?.memory === saved?.memory,
       entity: again?.entity === corrected.entity,
-    }).toStrictEqual({ card: true, again: true, entity: true });
+    }).toStrictEqual({ card: false, again: true, entity: true });
   });
 
   it.each(["kept", "split"] as const)(
@@ -1049,7 +1108,7 @@ describe("a card of theirs saved again, or retried", () => {
   );
 
   it.each([false, true])(
-    "answers a save of theirs retried once a recount parted it from the card it was saved on, on the card it is on now: parted %s",
+    "answers a save of theirs retried after a split, on the card it is on now: parted %s",
     async (parted) => {
       const member = await signedInApi(idp, "user");
       const tag = crypto.randomUUID().slice(0, 8);
@@ -1091,9 +1150,500 @@ describe("a card of theirs saved again, or retried", () => {
   );
 });
 
-describe("a chat's recall that linked a note of theirs to Jan", () => {
+describe("a chat's recall that linked a private note to a shared card", () => {
+  it.each([
+    ["note", "Kris Mulder"],
+    ["correction", "Kim Visser"],
+    ["relation", "Robin Bos"],
+  ] as const)(
+    "rechecks the team placement behind a %s when recall hands over the company placement",
+    async (mode, name) => {
+      const member = await signedInApi(idp, "user");
+      const sales = await teamOf(member.userId);
+      const identifiers = [
+        { type: "email" as const, value: `contact-${mode}@example.test` },
+      ];
+      const reference = { type: "ref" as const, value: `crm:contact-${mode}` };
+      const basis = { kind: "writer" as const, writer: "app:crm" };
+      const company = { kind: "audience" as const, group: "company" };
+      const fact = {
+        type: "fact",
+        speaker: { kind: "system" },
+        basis,
+      } as const;
+      const contact = await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: company,
+        entities: [{ key: "p", kind: "person", identifiers }],
+        memories: [{ ...fact, about: "p", statement: "Directory entry" }],
+      });
+      const relation = mode === "relation";
+      const statement = relation
+        ? `Procurement reports to ${name}`
+        : `${name} handles procurement`;
+      const report = await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: company,
+        entities: [
+          { key: "p", kind: "person", names: [name], identifiers: [reference] },
+          ...(relation ? [{ key: "sender", kind: "person" as const }] : []),
+        ],
+        memories: [
+          {
+            ...fact,
+            statement,
+            ...(relation ? { about: "sender", object: "p" } : { about: "p" }),
+            ...(mode === "correction" && {
+              attribute: "role" as const,
+              value: "Procurement",
+            }),
+          },
+        ],
+      });
+      const note =
+        mode === "correction"
+          ? "Leads operations"
+          : "Prefers morning appointments";
+      // Only the report names the person. The team connects the two ids
+      // without providing a competing witness for the name. A weak
+      // team hit leaves automatic recall ranking the company results.
+      const bridge = await remember(
+        sales,
+        { identifiers: [...identifiers, reference] },
+        {
+          statement: "Temporary contact",
+          basis,
+          validUntil: new Date("2020-01-01"),
+        }
+      );
+      await remember(
+        sales,
+        { names: ["Other Contact"] },
+        { statement: "Procurement budget", basis }
+      );
+      await (mode === "correction"
+        ? member.api.brainMemories.correct({
+            wrong: {
+              store: "shared",
+              entity: contact.entities.p ?? "",
+              memory: report.memories[0] ?? "",
+            },
+            right: note,
+            change: crypto.randomUUID(),
+          })
+        : member.api.brainMemories.remember({
+            change: crypto.randomUUID(),
+            about: { store: "shared", id: contact.entities.p ?? "" },
+            statement: note,
+          }));
+      const question = `${name} procurement`;
+      const search = startTurnRecallAs(env, member.userId, {
+        question,
+        personal: true,
+        budget: { tokens: 1800 },
+      });
+      const first = await search.first;
+      const { provider, ask } = await chatOf(
+        member.userId,
+        says("Noted."),
+        says("Understood."),
+        says("Done.")
+      );
+      provider.analysisReplies.push(
+        recallDecision("search", relation ? `${question} overview` : null),
+        recallDecision("skip"),
+        recallDecision("skip")
+      );
+      await ask(question);
+      const sent = () => JSON.stringify(provider.requests.at(-1)?.body);
+      const handed = sent();
+      await ask("Thanks!");
+      const before = sent();
+      const withdrawn = await shared().retireMemory({
+        undo: true,
+        memory: bridge.memory,
+        reader: { person: member.userId, groups: ["company", `team:${sales}`] },
+        writer: basis.writer,
+        change: crypto.randomUUID(),
+      });
+      expect(withdrawn).not.toBeNull();
+      await brainWorkedNow();
+      await ask("Thanks again!");
+      expect({
+        handed: first.pack.memories
+          .filter(({ memory }) => memory === report.memories[0])
+          .map(({ about, object }) => [about, object]),
+        rested: first.resting
+          .filter(({ memory }) => memory === report.memories[0])
+          .map(({ basis: place }) => [place.about, place.object]),
+        standing: first.standing
+          .filter(({ memory }) => memory === report.memories[0])
+          .map(({ basis: place }) => place.about),
+        disputed: first.pack.memories
+          .filter(({ contested }) => contested)
+          .map(({ statement: line }) => line)
+          .toSorted(),
+        seen: [
+          handed.includes(note),
+          handed.includes(statement),
+          before.includes(note),
+          sent().includes(note),
+        ],
+      }).toStrictEqual({
+        handed: [
+          relation
+            ? [report.entities.sender, report.entities.p]
+            : [report.entities.p, null],
+        ],
+        rested: [
+          relation
+            ? [report.entities.sender, contact.entities.p]
+            : [contact.entities.p, null],
+        ],
+        standing: mode === "correction" ? [contact.entities.p] : [],
+        disputed: mode === "correction" ? [statement, note].toSorted() : [],
+        seen: [true, true, true, false],
+      });
+      const handedReport = first.pack.memories.find(
+        (m) => m.memory === report.memories[0]
+      );
+      const linked = first.resting.find((m) => m.memory === report.memories[0]);
+      if (!handedReport || !linked) {
+        throw new Error("Missing report placement");
+      }
+      const kept = brainMemoryRead(recalledMemoryPin(handedReport));
+      const closed = brainRestingMemoryRead(linked);
+      const erased = async (...sources: string[]) => [
+        ...(await erasedSources(env, member.userId, sources)),
+      ];
+      const beforeErasure = await erased(kept, closed);
+      await erasePersonShared(env, {
+        personId: crypto.randomUUID(),
+        email: identifiers[0]?.value ?? null,
+      });
+      expect([
+        beforeErasure,
+        await erased(kept, closed),
+        await erased(closed, kept),
+        await erased(kept),
+      ]).toStrictEqual([[], [closed], [closed], []]);
+    }
+  );
+
+  it.each([
+    "direct",
+    "unranked",
+    "name first",
+    "words first",
+    "shared",
+    "shared name first",
+    "shared words first",
+    "team name first",
+    "team words first",
+  ] as const)(
+    "rechecks the placement of a disputed report beyond the name witness (%s)",
+    async (mode) => {
+      const member = await signedInApi(idp, "user");
+      const sales = await teamOf(member.userId);
+      const tag = mode.replaceAll(" ", "");
+      const name = `Blair Nissen ${tag}`;
+      const email = {
+        type: "email" as const,
+        value: `blair-${tag}@example.test`,
+      };
+      const reference = { type: "ref" as const, value: `crm:${tag}` };
+      const company = async (
+        about: Omit<NewEntity, "key" | "kind">,
+        statement: string,
+        basis: NewMemory["basis"],
+        role?: string
+      ) =>
+        await shared().addMemories({
+          change: crypto.randomUUID(),
+          access: { kind: "audience", group: "company" },
+          entities: [{ key: "p", kind: "person", ...about }],
+          memories: [
+            {
+              about: "p",
+              type: "fact",
+              speaker: { kind: "system" },
+              statement,
+              basis,
+              ...(role !== undefined && {
+                attribute: "role" as const,
+                value: role,
+              }),
+            },
+          ],
+        });
+      const upload = async (text: string) => {
+        const source = `upload:${crypto.randomUUID()}`;
+        const { version } = await shared().addSource({
+          source,
+          change: crypto.randomUUID(),
+          text,
+          access: { kind: "audience", group: "company" },
+        });
+        return { kind: "source" as const, source, version, quote: text };
+      };
+      const teamRival = mode.startsWith("team");
+      const sharedOnly = mode.startsWith("shared") || teamRival;
+      const directoryEntry = async () => {
+        const about = { names: [name], identifiers: [email] };
+        if (mode.startsWith("shared")) {
+          const basis = await upload("Sales");
+          return {
+            contact: await company(about, "Sales", basis, "Sales"),
+            source: basis.source,
+          };
+        }
+        const contact = await company(
+          about,
+          "Directory contact",
+          { kind: "writer", writer: "directory" },
+          mode === "direct" ? "Purchasing" : undefined
+        );
+        return { contact, source: null };
+      };
+      const { contact, source } = await directoryEntry();
+      const topic = `ceramics${tag}`;
+      const statement = `Purchasing ${topic}`;
+      const basis = await upload(statement);
+      const report = await company(
+        { identifiers: [reference] },
+        statement,
+        basis,
+        "Purchasing"
+      );
+      const otherReports = async () => {
+        const operations = [];
+        if (mode === "words first" || (sharedOnly && mode !== "shared")) {
+          const added = await company(
+            { identifiers: [reference] },
+            "Operations",
+            await upload("Operations"),
+            "Operations"
+          );
+          operations.push(...added.memories);
+        }
+        if (!teamRival) {
+          return { operations, rival: contact.memories };
+        }
+        const teamReport = await remember(
+          sales,
+          { identifiers: [email] },
+          {
+            statement: "Sales",
+            attribute: "role",
+            value: "Sales",
+            basis: { kind: "writer", writer: "team" },
+          }
+        );
+        return { operations, rival: [teamReport.memory] };
+      };
+      const { operations, rival } = await otherReports();
+      const bridge = await remember(
+        sales,
+        { identifiers: [email, reference] },
+        {
+          statement: "Temporary address",
+          basis: { kind: "writer", writer: "sales" },
+          validUntil: new Date("2020-01-01"),
+        }
+      );
+      await remember(
+        sales,
+        { names: ["Finance"] },
+        {
+          statement: `Forecast ${topic}`,
+          basis: { kind: "writer", writer: "sales" },
+        }
+      );
+      const unranked = mode === "unranked";
+      const correction = unranked
+        ? `Leads manufacturing ${topic}`
+        : "Leads manufacturing";
+      const right = sharedOnly ? "Sales" : correction;
+      if (unranked) {
+        const reports = Array.from({ length: 10 }, (_, i) => ({
+          key: String(i),
+          kind: "person" as const,
+          names: [`Finance ${i}`],
+        }));
+        await shared().addMemories({
+          change: crypto.randomUUID(),
+          access: { kind: "audience", group: `team:${sales}` },
+          entities: reports,
+          memories: reports.map(({ key }) => ({
+            about: key,
+            type: "fact",
+            speaker: { kind: "system" },
+            statement: `Forecast ${topic}`,
+            basis: { kind: "writer", writer: "sales" },
+          })),
+        });
+        // Newer directory entries take all the ranked places for this name.
+        const namesakes = Array.from({ length: 20 }, (_, i) => ({
+          key: String(i),
+          kind: "person" as const,
+          names: [name],
+          identifiers: [
+            { type: "email" as const, value: `other-${tag}-${i}@example.test` },
+          ],
+        }));
+        await shared().addMemories({
+          change: crypto.randomUUID(),
+          access: { kind: "audience", group: "company" },
+          entities: namesakes,
+          memories: namesakes.map(({ key }) => ({
+            about: key,
+            type: "fact",
+            speaker: { kind: "system" },
+            statement: "Directory",
+            basis: { kind: "writer", writer: "directory" },
+          })),
+        });
+      }
+      if (!sharedOnly) {
+        await member.api.brainMemories.correct({
+          wrong: {
+            store: "shared",
+            entity: contact.entities.p ?? "",
+            memory: (mode === "direct" ? contact : report).memories[0] ?? "",
+          },
+          right,
+          change: crypto.randomUUID(),
+        });
+      }
+      const byWords = `${topic} overview`;
+      const [question, follow] = (
+        {
+          direct: [`${name} ${topic}`, null],
+          unranked: [`${name} ${topic}`, null],
+          "name first": [name, byWords],
+          shared: [name, byWords],
+          "shared name first": [name, byWords],
+          "shared words first": [byWords, name],
+          "team name first": [name, byWords],
+          "team words first": [byWords, name],
+          "words first": [byWords, name],
+        } as const
+      )[mode];
+      const found = await shared().find({
+        reader: {
+          person: member.userId,
+          groups: ["company", `team:${sales}`],
+        },
+        question,
+        links: "shared",
+        budget: { tokens: 1800 },
+      });
+      expect(
+        found.otherSubjects?.witnesses.has(contact.entities.p ?? "") ?? false
+      ).toBe(unranked);
+      const search = startTurnRecallAs(env, member.userId, {
+        question,
+        personal: true,
+        budget: { tokens: 1800 },
+        withhold: {
+          prefixes: ["upload:"],
+          of: async () => await Promise.resolve(new Set<string>()),
+        },
+      });
+      const first = await search.first;
+      const next = follow === null ? null : await search.prepareNext(follow);
+      const turn = next ? await next.read() : first;
+      const { pack } = await turn.without(new Set([source ?? basis.source]));
+      const remaining = pack.memories.filter(
+        (memory) => memory.attribute === "role"
+      );
+      expect(remaining).toStrictEqual([]);
+      const { provider, ask, stub, chat } = await chatOf(
+        member.userId,
+        says("Hello."),
+        says("Noted."),
+        says("Understood.")
+      );
+      provider.analysisReplies.push(
+        recallDecision("skip"),
+        recallDecision("search", follow),
+        recallDecision("skip")
+      );
+      await ask("Hello!");
+      await ask(question);
+      const sent = () => JSON.stringify(provider.requests.at(-1)?.body);
+      const before = sent();
+      // When the name ranks first, the citation already carries the team
+      // placement. A team-only rival also keeps the dispute out of the
+      // company fallback altogether. Only a company citation needs a pin.
+      const needsPin = ["shared", "shared name first"].includes(mode);
+      const pins = turn.resting.map(brainRestingMemoryRead);
+      const access = sharedOnly
+        ? {
+            disputed: turn.pack.contested
+              .flatMap((group) => group.memories)
+              .toSorted(),
+            company: await brainReadsFit(env, member.userId, pins),
+            sales: await brainReadsFit(env, member.userId, pins, [sales]),
+          }
+        : null;
+      await expect(
+        chatObjectOf(stub, chat.id).isPrivateRead()
+      ).resolves.toBeTruthy();
+      await shared().retireMemory({
+        memory: bridge.memory,
+        reader: { person: member.userId, groups: ["company", `team:${sales}`] },
+        writer: "sales",
+        change: crypto.randomUUID(),
+        undo: true,
+      });
+      await brainWorkedNow();
+      await ask("Thank you!");
+      expect({
+        access,
+        groups: turn.pack.contested.map(({ about }) => about),
+        sides: turn.pack.memories
+          .filter(({ contested }) => contested)
+          .map((m) => m.statement)
+          .toSorted(),
+        before: [before.includes(right), before.includes(statement)],
+        replay: sent().includes(statement),
+        team: (sharedOnly
+          ? turn.resting
+          : [...turn.resting, ...turn.standing]
+        ).some(
+          (pin) =>
+            pin.memory === report.memories[0] &&
+            pin.basis.about === contact.entities.p
+        ),
+      }).toStrictEqual({
+        access: sharedOnly
+          ? {
+              disputed: [
+                ...report.memories,
+                ...operations,
+                ...rival,
+              ].toSorted(),
+              company: !needsPin,
+              sales: true,
+            }
+          : null,
+        groups: [contact.entities.p],
+        sides: [
+          right,
+          statement,
+          ...(mode === "direct" ? ["Directory contact"] : []),
+          ...operations.map(() => "Operations"),
+        ].toSorted(),
+        before: [true, true],
+        replay: false,
+        team: !sharedOnly || needsPin,
+      });
+    }
+  );
+
   it.each([false, true])(
-    "sends the model it again only while the fact a correction on the note's card corrected, retired, is still about him, as a recall then finds it: parted %s",
+    "keeps a note in fresh recall but checks the correction in a mixed chat turn: parted %s",
     async (parted) => {
       const note = "Prefers afternoon calls";
       const member = await signedInApi(idp, "user");
@@ -1194,8 +1744,10 @@ describe("a chat's recall that linked a note of theirs to Jan", () => {
         card: true,
         handed: true,
         unhanded: [false, false],
+        // The old turn contains the correction too. A fresh recall of
+        // the note alone does not depend on that correction.
         again: !parted,
-        recalled: parted ? [] : [note],
+        recalled: [note],
       });
     }
   );
@@ -1275,6 +1827,349 @@ describe("a chat's recall that linked a note of theirs to Jan", () => {
 });
 
 describe("a destination of a chat that recalled a linked correction", () => {
+  it("keeps Jan’s independent note when the evidence for a correction is erased during planning", async () => {
+    const { member, jan, procurement, correct, split, known } =
+      await joinedByMistake();
+    const right = "Leads operations";
+    await correct(procurement.entity, procurement.memory, right);
+    const note = "Prefers calls";
+    await member.api.brainMemories.remember({
+      change: crypto.randomUUID(),
+      about: { store: "shared", id: known.entity },
+      statement: note,
+    });
+    const search = () =>
+      startTurnRecallAs(env, member.userId, {
+        question: jan,
+        personal: true,
+        budget: { tokens: 1800 },
+      });
+    const initial = search();
+    const before = await initial.first;
+    expect(before.pack.memories.map(({ statement }) => statement)).toContain(
+      right
+    );
+    const chat = await chatOf(member.userId, says("Hello."));
+    chat.provider.analysisReplies.push(recallDecision("skip"));
+    await chat.ask("Hi!");
+    let anna = "";
+    const provider = await answeringProvider(() => says("Noted."), {
+      answerAnalysis: async () => {
+        anna = await split();
+        return recallDecision("search", `${jan} procurement`);
+      },
+    });
+    await chat.ask(jan);
+    const handed = JSON.stringify(provider.requests[0]?.body);
+    expect({
+      independent: handed.includes(note),
+      original: handed.includes(procurement.memory),
+      correction: handed.includes(right),
+    }).toStrictEqual({ independent: true, original: true, correction: false });
+
+    // The model sees only the memory id. Check the attribution in the pack too.
+    const current = search();
+    await current.first;
+    const next = await current.prepareNext("procurement");
+    const after = await next.read();
+    expect(
+      after.pack.memories
+        .filter(({ store }) => store === "own")
+        .map(({ statement }) => statement)
+    ).toStrictEqual([note]);
+    expect(
+      after.pack.memories
+        .filter(({ memory }) => memory === procurement.memory)
+        .map(({ about }) => about)
+    ).toStrictEqual([anna]);
+  });
+
+  it.each(["incoming", "neighbor", "hub", "two paths", "contested"] as const)(
+    "withholds a lone %s result after its private link loses its standing",
+    async (hit) => {
+      // Even with the shortest tokenization of a UUID, only the chosen
+      // result fits. Neither direct fact can supply a pin by being packed.
+      const { member, jan, procurement, correct, split, sales } =
+        await joinedByMistake(
+          undefined,
+          "international procurement and operations for the European and North American offices"
+        );
+      const correction = await correct(
+        procurement.entity,
+        procurement.memory,
+        `Leads ${"東京".repeat(160)}`
+      );
+      const own = personalBrainOf(
+        inJurisdiction(env, env.BRAIN_STORE),
+        member.userId
+      );
+      const fact = {
+        about: "contact",
+        type: "fact",
+        speaker: { kind: "system" },
+        basis: { kind: "writer", writer: "crm" },
+      } as const;
+      const incoming =
+        hit === "incoming" ? "Reports" : `Reports ${"東京".repeat(160)}`;
+      const neighbor = "Runs";
+      const entities: NewEntity[] = [
+        {
+          key: "manager",
+          kind: "person",
+          id: correction.entity,
+          names: ["Manager"],
+        },
+        { key: "contact", kind: "person", names: ["Contact"] },
+      ];
+      const lines: NewMemory[] = [
+        {
+          ...fact,
+          attribute: "manager",
+          object: "manager",
+          statement: incoming,
+        },
+        ...(hit === "neighbor" ? [{ ...fact, statement: neighbor }] : []),
+      ];
+      const short = {
+        incoming,
+        neighbor,
+        hub: "Meets",
+        "two paths": "Meets",
+        contested: "Manages",
+      }[hit];
+      if (hit !== "incoming" && hit !== "neighbor") {
+        const independent = await member.api.brainMemories.remember({
+          change: crypto.randomUUID(),
+          about: { store: "shared", id: procurement.entity },
+          statement: `Calls ${"東京".repeat(160)}`,
+        });
+        entities.push({
+          key: "direct",
+          kind: "person",
+          id: independent?.entity ?? "",
+        });
+        if (hit === "two paths") {
+          for (const key of ["left", "middle", "right"]) {
+            entities.push({ key, kind: "person", names: [key] });
+          }
+          lines.push(
+            { ...fact, about: "direct", object: "middle", statement: incoming },
+            { ...fact, about: "middle", object: "left", statement: incoming },
+            { ...fact, about: "contact", object: "right", statement: incoming },
+            { ...fact, about: "left", object: "right", statement: short }
+          );
+        } else {
+          for (let index = 0; index < 26; index += 1) {
+            const key = `other${index}`;
+            entities.push({ key, kind: "person", names: [key] });
+            lines.push({
+              ...fact,
+              about: "direct",
+              object: key,
+              statement: incoming,
+            });
+          }
+          lines.push({
+            ...fact,
+            about: "direct",
+            object: "contact",
+            statement: short,
+            ...(hit === "contested" && { attribute: "manager" }),
+          });
+          if (hit === "contested") {
+            // The other side is outside the walk. Only the dispute
+            // brings it into the pack.
+            lines.push({
+              ...fact,
+              about: "direct",
+              attribute: "manager",
+              object: "other0",
+              basis: { kind: "writer", writer: "other" },
+              statement: "Supervises",
+            });
+          }
+        }
+      }
+      const { memories } = await own.addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "owner", person: member.userId },
+        reader: { person: member.userId, groups: [] },
+        entities,
+        memories: lines,
+      });
+      // Check the rival independently, before the packed hit can
+      // contribute the same link to the combined replay pins.
+      const disputePath = async () => {
+        const local = await own.find({
+          reader: { person: member.userId, groups: [] },
+          question: jan,
+          budget: { tokens: 750 },
+          links: {
+            prefix: "grasp:shared-entity:",
+            ranked: [procurement.entity],
+            others: [],
+          },
+        });
+        return local.memories.rivals
+          .find(({ statement }) => statement === "Supervises")
+          ?.via?.map(({ memory }) => memory);
+      };
+      const rivalPath = hit === "contested" ? await disputePath() : undefined;
+      const search = async () =>
+        await recallOwnedAs(env, member.userId, {
+          question: jan,
+          personal: true,
+          only: "memories",
+          budget: { tokens: hit === "contested" ? 750 : 42 },
+        });
+      const { pack, resting, standing } = await search();
+      const handed = pack.memories
+        .filter(({ store }) => store === "own")
+        .map(({ statement }) => statement);
+      expect({ handed: handed.toSorted(), rivalPath }).toStrictEqual({
+        handed: hit === "contested" ? [short, "Supervises"] : [short],
+        rivalPath: hit === "contested" ? [memories[0]] : undefined,
+      });
+      const pins = [
+        ...resting.map(brainRestingMemoryRead),
+        ...standing.map(brainStandingMemoryRead),
+      ];
+      const fitsBefore = await brainReadsFit(env, member.userId, pins, [sales]);
+      const canary = `CONTACT-${crypto.randomUUID()}`;
+      const { stub, chat, ask, provider } = await chatOf(
+        member.userId,
+        codeStep(`return ${JSON.stringify(canary.split("-"))}.join("-");`),
+        says("Noted."),
+        says("Before."),
+        says("After.")
+      );
+      await ask("What does the plan say?");
+      await pinRun(stub, chat.id, 0, ...pins);
+      await ask("Thanks!");
+      const before = JSON.stringify(provider.requests.at(-1)?.body);
+      await split();
+      await ask("Thanks!");
+      const replay = JSON.stringify(provider.requests.at(-1)?.body);
+      expect({
+        fitsBefore,
+        fitsAfter: await brainReadsFit(env, member.userId, pins, [sales]),
+        before: before.includes(canary),
+        after: replay.includes(canary),
+        withheld: replay.includes(withheldResult),
+      }).toStrictEqual({
+        fitsBefore: true,
+        fitsAfter: false,
+        before: true,
+        after: false,
+        withheld: true,
+      });
+      expect(resting.map(({ memory }) => memory)).toStrictEqual(
+        expect.arrayContaining([
+          correction.memory,
+          ...(hit === "incoming" ? [] : [memories[0]]),
+          ...(hit === "two paths" ? memories.slice(1, 4) : []),
+        ])
+      );
+      const fresh = await search();
+      expect(
+        fresh.pack.memories.filter(({ store }) => store === "own")
+      ).toStrictEqual([]);
+      expect(standing.map(({ memory }) => memory)).toContain(
+        procurement.memory
+      );
+    }
+  );
+
+  it("accepts either pin of a merged relation until the bridge is erased", async () => {
+    const member = await signedInApi(idp, "user");
+    const reader = { person: member.userId, groups: ["company"] };
+    const access = { kind: "audience" as const, group: "company" };
+    const name = `Anna Smit ${crypto.randomUUID()}`;
+    const email = {
+      type: "email" as const,
+      value: `${crypto.randomUUID()}@example.test`,
+    };
+    const fact = {
+      type: "fact" as const,
+      speaker: { kind: "system" as const },
+      basis: { kind: "writer" as const, writer: "directory" },
+    };
+    const directory = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access,
+      entities: [{ key: "known", kind: "person", identifiers: [email] }],
+      memories: [{ ...fact, about: "known", statement: "Directory contact" }],
+    });
+    const relation = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access,
+      entities: [
+        { key: "sender", kind: "person" },
+        { key: "recipient", kind: "person", names: [name] },
+      ],
+      memories: [
+        {
+          ...fact,
+          about: "sender",
+          object: "recipient",
+          statement: `Wrote to ${name}`,
+        },
+      ],
+    });
+    const read = async () => {
+      const page = await shared().readMemories({
+        reader,
+        entity: relation.entities.sender ?? "",
+      });
+      const [memory] = page.memories;
+      if (!memory) {
+        throw new Error("Missing relation");
+      }
+      return memory;
+    };
+    const before = await read();
+    const source = await shared().addSource({
+      access,
+      change: crypto.randomUUID(),
+      source: `upload:${crypto.randomUUID()}`,
+      text: name,
+    });
+    await shared().addMemories({
+      change: crypto.randomUUID(),
+      access,
+      entities: [
+        { key: "bridge", kind: "person", names: [name], identifiers: [email] },
+      ],
+      memories: [
+        {
+          ...fact,
+          about: "bridge",
+          statement: name,
+          basis: {
+            kind: "source",
+            source: source.source,
+            version: source.version,
+            quote: name,
+          },
+        },
+      ],
+    });
+    const merged = await read();
+    const pins = [before, merged].map((memory) =>
+      brainMemoryRead(pinOf(memory))
+    );
+    expect([before.object, merged.object]).toStrictEqual([
+      relation.entities.recipient,
+      directory.entities.known,
+    ]);
+    await expect(brainReadsFit(env, member.userId, pins)).resolves.toBeTruthy();
+    await shared().eraseSource({ source: source.source, reason: "deleted" });
+    await expect(brainReadsFit(env, member.userId, pins)).resolves.toBeFalsy();
+    await expect(
+      brainReadsFit(env, member.userId, pins.slice(0, 1))
+    ).resolves.toBeTruthy();
+  });
+
   it("takes the company's fact it corrected, retired, while it is still on Jan's card, and refuses it once it parts from him", async () => {
     const member = await signedInApi(idp, "user");
     const tag = crypto.randomUUID().slice(0, 8);
@@ -1308,17 +2203,28 @@ describe("a destination of a chat that recalled a linked correction", () => {
       { names: [jan], identifiers: email },
       `${jan} is at his desk`
     );
-    // A writer wrongly gives Anna his address; her fact, by her name,
-    // lands on his card.
-    const bridge = await company(
-      { names: [anna], identifiers: email },
-      "Uses the shared mailbox"
-    );
     const procurement = await company(
       { names: [anna] },
       `${anna} leads procurement`
     );
     const reader = { person: member.userId, groups: ["company"] };
+    const {
+      memories: [before],
+    } = await shared().readMemories({ reader, entity: procurement.entity });
+    if (!before) {
+      throw new Error("Missing procurement fact");
+    }
+    const original = brainMemoryRead(pinOf(before));
+    // A later report joins Anna to Jan's older card. Her old pin is
+    // still valid even though the representative is now Jan's id.
+    const bridge = await company(
+      { names: [anna], identifiers: email },
+      "Uses the shared mailbox"
+    );
+    expect(procurement.entity).not.toBe(known.entity);
+    await expect(
+      brainReadsFit(env, member.userId, [original])
+    ).resolves.toBeTruthy();
     const { memories } = await shared().readMemories({
       entity: known.entity,
       reader,
@@ -1348,7 +2254,7 @@ describe("a destination of a chat that recalled a linked correction", () => {
     // The bridge taken back: her fact parts from his card with her.
     await retire(bridge.memory);
     expect({
-      joined: procurement.entity === known.entity,
+      joined: found.about === known.entity,
       retired,
       parted: await brainReadsFit(env, member.userId, standing),
     }).toStrictEqual({

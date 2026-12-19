@@ -591,8 +591,7 @@ type WriterBody = z.infer<typeof writerBodySchema>;
 /**
  * The body of a person's entry (`erasePersonShared`): what it closed
  * (people.ts), their identifiers by SHA-256, never a plain value, their
- * entities by the store's id, and the memories a recount of links moved
- * onto those (links.ts) by theirs.
+ * entities and memories by their immutable ids.
  */
 const personBodySchema = z.strictObject({
   subjects: z.array(
@@ -628,7 +627,7 @@ const applyPersonEntry = (
     entry.at,
     confirmed ? 1 : 0
   );
-  applyPerson(sql, { key, subject: entry.subject }, found);
+  applyPerson(sql, { key, subject: entry.subject, confirmed }, found);
   if (events !== undefined) {
     // Kept only until its entry is written (`confirm`), which a replay's
     // entry already is.

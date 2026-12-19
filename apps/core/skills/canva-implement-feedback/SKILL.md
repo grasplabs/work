@@ -37,7 +37,7 @@ A comment asking for something on the second list is not a problem to explain at
 
 ## Steps
 
-1. **Find the design.** A design ID starts with `D`; in a Canva link it is the part after `/design/`. A short link (`canva.link/…`): pass the part after the slash to `resolve-shortlink`. Ask your person when there is none of these.
+1. **Find the design.** A design ID starts with `D`; in a Canva link it is the part after `/design/`. A short link (`canva.link/…`): if your connection offers `resolve-shortlink`, pass the part after the slash to it, which waits on a card; otherwise ask your person for the design's full link or its ID. Ask your person when there is none of these.
 2. **Read all the feedback.** `list-comments`, then `list-replies` for each thread with replies, then `get-design-content` for the text on every page.
 3. **Sort the threads.**
    - **To change:** a change the tools can make and whose intent you can tell. Read comments generously: "make the title punchier" means rewrite it to be punchier, not ask what punchier means.

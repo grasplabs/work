@@ -285,6 +285,106 @@ const factKey = ({ store, about, attribute }: MemoryOf, linkedAbout?: string) =>
     attribute,
   ]);
 
+const linkKey = (memory: MemoryOf) =>
+  memory.store === 0 ? memoryKeyOf(memory) : factKey(memory);
+
+interface SharedFact {
+  key: string;
+  about: string;
+  corrected: boolean;
+  contested: boolean;
+  ids: Set<string>;
+}
+
+const byPlacement = (a: SharedFact, b: SharedFact): number =>
+  Number(b.corrected) - Number(a.corrected) ||
+  b.ids.size - a.ids.size ||
+  (a.corrected ? 0 : Number(b.contested) - Number(a.contested)) ||
+  byBytes(a.about, b.about);
+
+/**
+ * Two searches can place the same report on different cards. Starting
+ * only at disputes and corrections, follow shared reports and personal
+ * corrections to collect every side found by either search. Prefer the
+ * corrected card, then the one that saw the most distinct reports.
+ */
+const joinDisputes = (
+  all: MemoryOf[],
+  links: Map<string, string>,
+  corrections: ReadonlyMap<string, ReadonlySet<string>>
+) => {
+  const facts = new Map<string, SharedFact>();
+  const placements = new Map<string, Set<SharedFact>>();
+  for (const memory of all) {
+    if (
+      memory.attribute === null ||
+      (memory.store !== 0 && memory.linkedAbout === undefined)
+    ) {
+      continue;
+    }
+    const id = linkKey(memory);
+    // Keep each search's placement until we know which cards it connects.
+    const about = memory.linkedAbout ?? memory.about;
+    const key = factKey(memory, about);
+    let fact = facts.get(key);
+    if (!fact) {
+      fact = {
+        key,
+        about,
+        corrected: corrections.has(key),
+        contested: false,
+        ids: new Set(),
+      };
+      facts.set(key, fact);
+    }
+    // A correction connects cards even where no shared report was found.
+    // Only shared reports count toward the choice of card.
+    if (memory.store === 0) {
+      fact.contested ||= memory.contested;
+      fact.ids.add(id);
+    }
+    const cards = placements.get(id) ?? new Set<SharedFact>();
+    cards.add(fact);
+    placements.set(id, cards);
+  }
+  const placementKeys = (fact: SharedFact) => [
+    ...fact.ids,
+    ...(corrections.get(fact.key) ?? []),
+  ];
+  const connected = (start: SharedFact) => {
+    const component = new Set([start]);
+    for (const fact of component) {
+      for (const id of placementKeys(fact)) {
+        for (const other of placements.get(id) ?? []) {
+          component.add(other);
+        }
+      }
+    }
+    return component;
+  };
+  const seen = new Set<SharedFact>();
+  for (const start of facts.values()) {
+    if (seen.has(start) || !(start.contested || start.corrected)) {
+      continue;
+    }
+    const component = connected(start);
+    let winner = start;
+    for (const fact of component) {
+      seen.add(fact);
+      if (byPlacement(fact, winner) < 0) {
+        winner = fact;
+      }
+    }
+    if (component.size > 1) {
+      for (const fact of component) {
+        for (const id of placementKeys(fact)) {
+          links.set(id, winner.about);
+        }
+      }
+    }
+  }
+};
+
 /**
  * Every memory `findings` found, tagged with its store, as one fact per
  * side a link joins (a link found along entities also applies to the
@@ -321,17 +421,36 @@ const factsOf = (
     ...entities,
     ...tagged((list) => list.rivals),
   ];
+  // The company and personal views can place the same shared hit on
+  // different cards. Carry its reader placement by id only, never to
+  // a namesake the company happened to place on that card too.
   const links = new Map<string, string>();
+  const corrections = new Map<string, Set<string>>();
+  const contestedIds = new Set<string>();
   for (const memory of all) {
+    if (memory.contested) {
+      contestedIds.add(memoryKeyOf(memory));
+    }
     if (memory.linkedAbout !== undefined) {
-      links.set(factKey(memory), memory.linkedAbout);
+      const key = linkKey(memory);
+      links.set(key, memory.linkedAbout);
+      if (memory.store !== 0 && memory.attribute !== null) {
+        const shared = factKey(memory, memory.linkedAbout);
+        const personal = corrections.get(shared) ?? new Set<string>();
+        personal.add(key);
+        corrections.set(shared, personal);
+      }
     }
   }
+  if (sides.length > 0 && (contestedIds.size > 0 || corrections.size > 0)) {
+    joinDisputes(all, links, corrections);
+  }
   for (const memory of all) {
-    const linked = links.get(factKey(memory));
+    const linked = links.get(linkKey(memory));
     if (linked !== undefined) {
       memory.linkedAbout = linked;
     }
+    memory.contested ||= contestedIds.has(memoryKeyOf(memory));
   }
   const distinct = new Map(all.map((memory) => [memoryKeyOf(memory), memory]));
   const facts = Map.groupBy(distinct.values(), (memory) =>
@@ -340,14 +459,20 @@ const factsOf = (
   return { words, entities, facts };
 };
 
-/** Whether `memory`, one of the fact `sides`, is contested: as it says, or by another store's side of another value. */
-const contestedIn = (memory: MemoryOf, sides: readonly MemoryOf[]): boolean =>
-  memory.contested ||
-  sides.some(
-    (other) =>
-      other.store !== memory.store &&
-      foldName(other.value ?? "") !== foldName(memory.value ?? "")
-  );
+/** Any side can report a dispute, or different stores can disagree on the value. */
+const contestedIn = (sides: readonly MemoryOf[]): boolean => {
+  const [first] = sides;
+  if (sides.some((side) => side.contested)) {
+    return true;
+  }
+  // With two stores, any two distinct values imply a cross-store disagreement,
+  // even when one report agrees with the correction linking them.
+  if (!first || !sides.some((side) => side.store !== first.store)) {
+    return false;
+  }
+  const value = foldName(first.value ?? "");
+  return sides.some((side) => foldName(side.value ?? "") !== value);
+};
 
 /**
  * The memory ways' lists, merged over the stores as one store's
@@ -368,7 +493,7 @@ const memoriesOf = (
   const entryOf = (memory: MemoryOf, found: "words" | "entities"): Entry => {
     const key = memoryKeyOf(memory);
     const sides = facts.get(factKey(memory, memory.linkedAbout)) ?? [];
-    const contested = contestedIn(memory, sides);
+    const contested = contestedIn(sides);
     return {
       kind: "memory",
       key,
@@ -610,7 +735,7 @@ export const findingsWithout = (
   for (const sides of factsOf(findings, other).facts.values()) {
     const falling = sides.filter(memoryGoes);
     if (falling.length > 0) {
-      const whole = sides.some((memory) => contestedIn(memory, sides));
+      const whole = contestedIn(sides);
       for (const memory of whole ? sides : falling) {
         out.add(memoryKeyOf(memory));
       }

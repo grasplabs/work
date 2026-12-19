@@ -16,6 +16,7 @@ import type {
 import { monthDayOf } from "./dates.ts";
 import { exactsOf } from "./exact.ts";
 import type { Exact } from "./exact.ts";
+import { forIdentityRead } from "./identity.ts";
 import { readMoment } from "./memories.ts";
 import { charactersPerStop } from "./order.ts";
 import { readAtOf } from "./read-at.ts";
@@ -197,7 +198,8 @@ const checkedTermsSql = `(SELECT json_group_array(json_object('term', held.term,
  * Count readable chunks before cutting. Keep alternatives for cross-store
  * ranking, preferring rarer combinations within a coverage tie. A term
  * found only in checked sources has no frequency row. Treat it as a
- * single hit without counting sources the host may withhold.
+ * single hit without counting sources the host may withhold. SQLite's log()
+ * is base ten like termWeights. workerd does not allow the log10 alias.
  */
 const automaticWordsSql = (checked: string | undefined): string => `,
 frequency AS MATERIALIZED (
@@ -205,6 +207,12 @@ frequency AS MATERIALIZED (
   FROM found
   ${checked === undefined ? "" : "WHERE NOT checked"}
   GROUP BY term
+),
+weights AS MATERIALIZED (
+  SELECT asked.key AS term, log(1.0 + CAST(scale AS REAL) / coalesce(hits, 1)) AS weight
+  FROM json_each(?1) AS asked
+  CROSS JOIN (SELECT max(1, coalesce(max(hits), 1)) AS scale FROM frequency)
+  LEFT JOIN frequency ON term = asked.key
 ),
 ranked AS (
   SELECT scored.*, rank() OVER (ORDER BY words DESC, scored.exact DESC) AS coverage,
@@ -221,8 +229,8 @@ ranked AS (
 candidates AS (
   SELECT ranked.*,
     (SELECT sum(CASE WHEN value IN (SELECT value FROM json_each(verbatim))
-      THEN 1.0 ELSE 0.5 END / coalesce(hits, 1))
-      FROM json_each(matches) LEFT JOIN frequency ON term = value) AS rarity
+      THEN 1.0 ELSE 0.5 END * weight)
+      FROM json_each(matches) JOIN weights ON term = value) AS rarity
   FROM ranked WHERE coverage <= ?4 AND place <= ?4
   ORDER BY coverage, rarity DESC, place, matches, verbatim
   LIMIT ?4 * 4
@@ -715,7 +723,7 @@ export const find = (
   {
     question,
     mode,
-    reader,
+    reader: askedReader,
     asOf,
     meaning,
     only,
@@ -726,6 +734,7 @@ export const find = (
   way: WayRunner,
   withheld?: ReadonlySet<string>
 ): Finding => {
+  const reader = forIdentityRead(askedReader);
   const withMemories = only !== "passages";
   const withPassages = only !== "memories";
   const exacts = withPassages ? exactsOf(question) : [];

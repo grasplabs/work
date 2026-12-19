@@ -3022,7 +3022,11 @@ describe("what an erasure took for good, asked of a person's own store", () => {
 
     const expected = {
       sources: [erased.source, `${group}/1`, `${group}/2`],
-      memories: [onErased.memory, onTurn.memory],
+      memories: [onErased, onTurn].map(({ memory, about, object }) => ({
+        memory,
+        about,
+        object,
+      })),
     };
     expect({ now, restored: await own().erasedOf(asked) }).toStrictEqual({
       now: expected,
@@ -3041,7 +3045,12 @@ describe("what an erasure took for good, asked of a person's own store", () => {
     });
     await restore(own(), copy);
 
-    const all = { sources: [source], memories: [memory.memory] };
+    const all = {
+      sources: [source],
+      memories: [
+        { memory: memory.memory, about: memory.about, object: memory.object },
+      ],
+    };
     expect({
       erased,
       restored: await own().erasedOf({ sources: [source], memories: [memory] }),

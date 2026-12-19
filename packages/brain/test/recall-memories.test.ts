@@ -9,7 +9,12 @@
 // the pack is taken again: the pack of a store without them, then with
 // them. They must be byte for byte the same.
 import { packMemoryTokens, recallLimit } from "@grasp-os/brain/contract";
-import type { Pack, Reader } from "@grasp-os/brain/contract";
+import type {
+  Finding,
+  FoundMemory,
+  Pack,
+  Reader,
+} from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -55,6 +60,193 @@ const byEntitiesOf = async (
 /** The statements of a pack's memories, in its order. */
 const statementsOf = (pack: Pack): string[] =>
   pack.memories.map(({ statement }) => statement);
+
+const foundReport = (
+  id: string,
+  about: string,
+  value: string
+): FoundMemory => ({
+  id,
+  about,
+  attribute: "role",
+  object: null,
+  value,
+  type: "fact",
+  statement: value,
+  quote: null,
+  source: { source: `drawing:${id}`, version: 1 },
+  writer: null,
+  speaker: { kind: "system" },
+  validFrom: null,
+  validUntil: null,
+  learnedAt: new Date(0),
+  endedAt: null,
+  confirmed: null,
+  contested: false,
+  words: 1,
+  exact: 1,
+  step: 0,
+  confirmedByReader: false,
+  context: null,
+});
+
+const memoryFinding = (...words: FoundMemory[]): Finding => ({
+  subjects: [],
+  words: [],
+  stopWords: [],
+  terms: [],
+  checkedTerms: [],
+  exact: [],
+  capped: [],
+  meaning: [],
+  memories: { words, entities: [], rivals: [] },
+});
+
+const managerReport = (
+  id: string,
+  about: string,
+  object: string
+): FoundMemory => ({
+  ...foundReport(id, about, object),
+  attribute: "manager",
+  object,
+  value: null,
+});
+
+describe("disputes across searches", () => {
+  const alice = managerReport("m0", "E_contact", "alice");
+  const bob = managerReport("m1", "E_ref", "bob");
+  const sales = foundReport("m1", "E_ref", "Sales");
+  const support = foundReport("m2", "E_ref", "Support");
+  const correction = (linkedAbout: string, value = "Finance") =>
+    memoryFinding({ ...foundReport("p1", "private", value), linkedAbout });
+
+  it.each([
+    {
+      scenario: "both managers when only the team sees the dispute",
+      left: [memoryFinding(alice, bob)],
+      right: [
+        memoryFinding(
+          { ...alice, contested: true },
+          { ...bob, about: "E_contact", contested: true }
+        ),
+      ],
+      about: "E_contact",
+      attribute: "manager",
+      ids: ["m0", "m1"],
+    },
+    {
+      scenario: "a linked report and the rival found on its original card",
+      left: [memoryFinding({ ...sales, linkedAbout: "E_contact" })],
+      right: [
+        memoryFinding(
+          { ...sales, contested: true },
+          { ...support, contested: true }
+        ),
+      ],
+      about: "E_ref",
+      attribute: "role",
+      ids: ["m1", "m2"],
+    },
+    {
+      scenario: "a shared report and personal corrections on two cards",
+      left: [
+        memoryFinding({ ...sales, about: "A" }),
+        memoryFinding({
+          ...foundReport("p1", "privateA", "Support"),
+          linkedAbout: "A",
+        }),
+      ],
+      right: [
+        memoryFinding({ ...sales, about: "B" }),
+        memoryFinding({
+          ...foundReport("p2", "privateB", "Finance"),
+          linkedAbout: "B",
+        }),
+      ],
+      about: "A",
+      attribute: "role",
+      ids: ["m1", "p1", "p2"],
+    },
+    {
+      scenario: "distinct reports linked by the same personal correction",
+      left: [memoryFinding({ ...sales, about: "A" }), correction("A")],
+      right: [memoryFinding({ ...support, about: "B" }), correction("B")],
+      about: "A",
+      attribute: "role",
+      ids: ["m1", "m2", "p1"],
+    },
+    {
+      scenario: "two reports when the personal correction agrees with one",
+      left: [
+        memoryFinding({ ...sales, about: "A", words: 2 }),
+        correction("A", "Sales"),
+      ],
+      right: [
+        memoryFinding({ ...support, about: "B" }),
+        correction("B", "Sales"),
+      ],
+      about: "A",
+      attribute: "role",
+      ids: ["m1", "m2", "p1"],
+    },
+    {
+      scenario:
+        "a report and its correction when only one search finds the report",
+      left: [memoryFinding({ ...sales, about: "B" }), correction("B")],
+      right: [memoryFinding(), correction("A")],
+      about: "B",
+      attribute: "role",
+      ids: ["m1", "p1"],
+    },
+    {
+      scenario: "two reports that each move cards and share a correction",
+      left: [
+        memoryFinding({ ...sales, about: "A" }, { ...support, about: "C" }),
+        correction("A"),
+      ],
+      right: [
+        memoryFinding({ ...sales, about: "D" }, { ...support, about: "B" }),
+        correction("B"),
+      ],
+      about: "A",
+      attribute: "role",
+      ids: ["m1", "m2", "p1"],
+    },
+  ])(
+    "packs and withholds $scenario together in either order",
+    ({ left, right, about, attribute, ids }) => {
+      for (const [findings, other] of [
+        [left, right],
+        [right, left],
+      ] as const) {
+        const pack = (tokens: number) =>
+          packAcross(attribute, tokens, findings, {
+            question: attribute,
+            findings: other,
+          });
+        const whole = pack(1800);
+        const memories = whole.memories.map((memory) => memory.memory);
+        expect(memories.toSorted()).toStrictEqual(ids.toSorted());
+        expect(whole.contested).toStrictEqual([{ about, attribute, memories }]);
+        const cost = whole.memories.reduce(
+          (sum, memory) => sum + packMemoryTokens(memory),
+          0
+        );
+        expect(pack(cost - 1).memories).toStrictEqual([]);
+        const kept = findingsWithout(
+          { question: attribute, checked: ["drawing:"] },
+          findings,
+          (source) => source === "drawing:m1",
+          other
+        );
+        expect(
+          kept.flatMap((item) => Object.values(item.memories).flat())
+        ).toStrictEqual([]);
+      }
+    }
+  );
+});
 
 describe("recall through memories", () => {
   // GRA-1742's first criterion: the supplier, without the word.
@@ -420,6 +612,142 @@ describe("recall through memories", () => {
     );
   });
 
+  it.each([
+    ["shared", false],
+    ["personal", false],
+    ["shared", true],
+    ["personal", true],
+    ["team", true],
+  ] as const)(
+    "packs the %s rival with every report in either search order (company dispute %s)",
+    async (rival, disputed) => {
+      const company = unique("company");
+      const team = unique("team");
+      const person = unique("reader");
+      const name = `${word()} ${word()}`;
+      const topic = word();
+      const email = { type: "email" as const, value: `${word()}@example.test` };
+      const ref = { type: "ref" as const, value: unique("crm:report") };
+      const sales = fact("p", "Sales", { attribute: "role", value: "Sales" });
+      const contact = await remember(
+        audience(company),
+        [{ key: "p", kind: "person", names: [name], identifiers: [email] }],
+        [rival === "shared" ? sales : fact("p", "Contact")]
+      );
+      const report = await remember(
+        audience(company),
+        [{ key: "p", kind: "person", identifiers: [ref] }],
+        [
+          fact(
+            "p",
+            `Purchasing ${topic}`,
+            { attribute: "role", value: "Purchasing" },
+            "crm"
+          ),
+        ]
+      );
+      if (disputed) {
+        await remember(
+          audience(company),
+          [{ key: "p", kind: "person", identifiers: [ref] }],
+          [
+            fact(
+              "p",
+              "Operations",
+              { attribute: "role", value: "Operations" },
+              "operations"
+            ),
+          ]
+        );
+      }
+      if (rival === "team") {
+        await remember(
+          audience(team),
+          [{ key: "p", kind: "person", identifiers: [email] }],
+          [sales]
+        );
+      }
+      await remember(
+        audience(team),
+        [{ key: "p", kind: "person", identifiers: [email, ref] }],
+        [fact("p", "Directory")]
+      );
+      const budget = { tokens: 1800 };
+      const findings = [
+        await shared().find({
+          reader: readerOf(person, company, team),
+          question: name,
+          budget,
+        }),
+      ];
+      if (rival === "personal") {
+        const own = env.BRAIN_STORE.getByName(`person:${person}`);
+        const prefix = "shared:";
+        const linked = contact.entities.p ?? "";
+        await own.addMemories({
+          change: crypto.randomUUID(),
+          access: { kind: "owner", person },
+          entities: [
+            {
+              key: "p",
+              kind: "person",
+              identifiers: [{ type: "ref", value: prefix + linked }],
+            },
+          ],
+          memories: [sales],
+        });
+        findings.push(
+          await own.find({
+            reader: readerOf(person),
+            question: name,
+            budget,
+            links: { prefix, ranked: [linked], others: [] },
+          })
+        );
+      }
+      const second = await shared().find({
+        reader: readerOf(person, company),
+        question: topic,
+        budget,
+      });
+      const byName = { question: name, findings };
+      const byWords = { question: topic, findings: [second] };
+      for (const [first, next] of [
+        [byName, byWords],
+        [byWords, byName],
+      ] as const) {
+        const pack = (tokens: number) =>
+          packAcross(next.question, tokens, next.findings, first);
+        const whole = pack(budget.tokens);
+        const hit = whole.memories.find((m) => m.memory === report.memories[0]);
+        if (!hit) {
+          throw new Error("Missing purchasing report");
+        }
+        expect(hit.about).toBe(
+          next === byWords ? report.entities.p : contact.entities.p
+        );
+        const roles = whole.memories.filter((m) => m.attribute === "role");
+        expect(roles.map((m) => m.statement).toSorted()).toStrictEqual([
+          ...(disputed ? ["Operations"] : []),
+          hit.statement,
+          "Sales",
+        ]);
+        expect(whole.contested).toStrictEqual([
+          {
+            about: contact.entities.p,
+            attribute: "role",
+            memories: roles.map((m) => m.memory),
+          },
+        ]);
+        const tight =
+          roles.reduce((sum, role) => sum + packMemoryTokens(role), 0) - 1;
+        expect(
+          pack(tight).memories.filter((m) => m.attribute === "role")
+        ).toStrictEqual([]);
+      }
+    }
+  );
+
   // A contested fact is packed with every side or none: never some of its
   // sides listed as the whole fact. At every budget, alone and with
   // another memory competing for the room.
@@ -538,6 +866,59 @@ describe("recall through memories", () => {
       notFound: [absent],
     });
   });
+
+  it.each(["incoming", "outgoing"])(
+    "counts repeated %s reports on one visible card once and stops at a genuine hub",
+    async (direction) => {
+      const group = unique("team");
+      const extra = unique("team");
+      const reader = readerOf(unique("member"), group);
+      const both = readerOf(unique("member"), group, extra);
+      const name = word();
+      const { entities } = await remember(
+        audience(group),
+        [{ key: "card", kind: "person", names: [name] }],
+        [fact("card", "Works in sales")]
+      );
+      const card = {
+        key: "card",
+        kind: "person" as const,
+        id: entities.card ?? "",
+      };
+      const report = (key: string) =>
+        direction === "incoming"
+          ? fact(key, "Reports to", { object: "card" })
+          : fact("card", "Reports to", { object: key });
+      const anna = `Anna Smit ${word()}`;
+      for (let index = 0; index <= hubRelationsMax; index += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- successive reports from one writer
+        await remember(
+          audience(group),
+          [card, { key: "other", kind: "person", names: [anna] }],
+          [report("other")],
+          reader
+        );
+      }
+      const others = Array.from({ length: hubRelationsMax }, (_, index) => ({
+        key: `other${index}`,
+        kind: "person" as const,
+        names: [word()],
+      }));
+      await remember(
+        audience(extra),
+        [card, ...others],
+        others.map(({ key }) => report(key)),
+        both
+      );
+      await expect(byEntitiesOf(reader, name)).resolves.toStrictEqual([
+        "Reports to",
+        "Works in sales",
+      ]);
+      await expect(byEntitiesOf(both, name)).resolves.toStrictEqual([
+        "Works in sales",
+      ]);
+    }
+  );
 
   // GRA-1742's third criterion: a hub counts current relations only.
   it("counts a hub by its current relations alone, not those ended or out of use", async () => {

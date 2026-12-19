@@ -9,15 +9,17 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { mayReadWorkflowData } from "./app-provenance.ts";
-import { runSource } from "./brain-origins.ts";
+import { chatSource, runSource } from "./brain-origins.ts";
 import { holdsWorkflowSql, withheldRunsOf } from "./brain-run-access.ts";
 import {
   addOwnSkill,
+  ownSkillProposalPages,
   ownSkillProposalsAs,
   ownSkillTextOf,
   proposeOwnSkill,
   readCurrentSkillAs,
   settleOwnSkillProposal,
+  sourceKeyOf,
 } from "./brain.ts";
 import type { OwnSkillProposal, SourceRef } from "./brain.ts";
 import {
@@ -371,9 +373,9 @@ const addableText = (text: string): boolean => {
 /** Open proposals with evidence the owner may still read. */
 const proposalsOf = async (
   env: Env,
-  by: Identity
+  by: Identity,
+  listed: OwnSkillProposal[]
 ): Promise<{ draft: OwnSkillProposal["draft"]; proposal: SkillProposal }[]> => {
-  const listed = await ownSkillProposalsAs(env, by.userId);
   const shown = await Promise.all(
     listed
       .filter(({ draft }) => addableText(draft.text))
@@ -417,11 +419,12 @@ const proposalsOf = async (
  * Hide a new skill whose name is taken. Only an explicit refinement
  * may replace an existing skill, and only at its reviewed version.
  */
-export const skillProposalsFor = async (
+const availableProposals = async (
   env: Env,
-  by: Identity
+  by: Identity,
+  listed: OwnSkillProposal[]
 ): Promise<SkillProposal[]> => {
-  const proposals = await proposalsOf(env, by);
+  const proposals = await proposalsOf(env, by, listed);
   const shown = await Promise.all(
     proposals.map(async ({ proposal }) => {
       if (proposal.basis.kind === "edits") {
@@ -437,13 +440,47 @@ export const skillProposalsFor = async (
   return shown.flat();
 };
 
+export const skillProposalsFor = async (env: Env, by: Identity) =>
+  await availableProposals(env, by, await ownSkillProposalsAs(env, by.userId));
+
+/** Only an opaque review key leaves core. The chat comes from the owner's
+ * group index, subject to the same live Workspace checks as review. For a
+ * Library indicator, stop as soon as one proposal passes all checks. */
+export const suggestedSkill = async (
+  env: Env,
+  by: Identity,
+  chatId?: string
+): Promise<string | null> => {
+  if (by.staff) {
+    return null;
+  }
+  const chat =
+    chatId === undefined
+      ? undefined
+      : sourceKeyOf(chatSource(by.userId, chatId));
+  for await (const page of ownSkillProposalPages(env, by.userId, chat)) {
+    const available = await availableProposals(env, by, page);
+    const proposal = available.find(
+      ({ basis }) => chat === undefined || basis.kind === "chats"
+    );
+    if (proposal) {
+      return proposal.key;
+    }
+  }
+  return null;
+};
+
 /** The key of the draft the person saw. */
 const proposalKeySchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /** Recheck access and match the exact draft for either decision. */
 const proposalForDecision = async (env: Env, by: Identity, key: unknown) => {
   const wanted = skillErrors.parse("skills.invalid", proposalKeySchema, key);
-  const shown = await proposalsOf(env, by);
+  const shown = await proposalsOf(
+    env,
+    by,
+    await ownSkillProposalsAs(env, by.userId)
+  );
   const match = shown.find(({ proposal }) => proposal.key === wanted);
   if (match === undefined) {
     throw skillErrors.create("skills.not_found");

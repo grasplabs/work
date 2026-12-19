@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   brainCompanyMemoryRead,
   brainMemoryRead,
-  brainProfileMemoryRead,
   brainRestingMemoryRead,
   brainVersionRead,
   outsideReadOf,
@@ -50,7 +49,6 @@ describe("what a run's Brain read names as read from outside", () => {
 
     expect({
       handedOver: outsideReadOf(brainMemoryRead(fromRecord)),
-      profile: outsideReadOf(brainProfileMemoryRead(fromRecord)),
       company: outsideReadOf(brainCompanyMemoryRead(fromRecord)),
       resting: outsideReadOf(brainRestingMemoryRead(fromRecord)),
       upload: outsideReadOf(brainMemoryRead(fromUpload)),
@@ -58,7 +56,6 @@ describe("what a run's Brain read names as read from outside", () => {
       version: outsideReadOf(brainVersionRead({ source: record, version: 1 })),
     }).toStrictEqual({
       handedOver: told,
-      profile: told,
       company: told,
       resting: undefined,
       upload: undefined,

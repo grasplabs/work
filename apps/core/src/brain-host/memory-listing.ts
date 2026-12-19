@@ -27,7 +27,6 @@ import { memoryText } from "@grasp-os/runtime/brain";
 import { brainShelfSearchMinLength } from "@grasp-os/shared/brain-memories";
 import { z } from "zod";
 
-import { checkedInParts } from "./access.ts";
 import {
   entityNamesOf,
   isSharedEntityRef,
@@ -145,25 +144,10 @@ export interface StoredEntity {
 }
 
 /**
- * Whether the person's own entity whose identifiers are `identifiers`,
- * standing for the shared entity `shared`, is that entity's still, as
- * `reader` may see it: every shared memory a correction of it corrected
- * (memories.ts `sharedMemoryRefOf`), forgotten since or not, corrected
- * while it was about that entity, one they may read, about it now,
- * whether its writer retired it since or not, unless it was the
- * entity's by its add's own word: retired, that one stays where it is
- * whomever the entity is now (brain `readableMemories`), so the
- * memory that made Anna's card with Jan's address, retired, names her
- * correction of it by Jan's never.
- * Once a recount of links parted one from it (brain links.ts), or
- * they may no longer read one, its own memories may be of two entities,
- * which nothing of them tells apart: it is named by neither, nor linked
- * to either (`liveNamed`, recall.ts), its memories still theirs. One read
- * of the shared store per `readableCheckMax` corrected memories; none for
- * one no correction made. While it stands, those shared memories, as the
- * shared store answers them (`ReadableMemory`): what a chat that linked
- * it pins, to check again as here (recall.ts `linkPins`); undefined once
- * it stands no more.
+ * An explicit note stands on its shared entity alone. A correction
+ * also needs the exact shared memory, still readable on that entity.
+ * Forgotten refs preserve that dependency through Undo. A chat pins
+ * the same evidence when handing the correction to the model.
  */
 export const standingMemoriesOf = async (
   env: BrainEnv,
@@ -171,24 +155,20 @@ export const standingMemoriesOf = async (
   shared: EntityId,
   identifiers: readonly Identifier[]
 ): Promise<ReadableMemory[] | undefined> => {
-  const refs = identifiers.flatMap((each) => sharedMemoryOfRef(each) ?? []);
-  if (refs.some(({ entity }) => entity !== shared)) {
-    return undefined;
-  }
-  const corrected = [...new Set(refs.map(({ memory }) => memory))];
-  if (corrected.length === 0) {
+  const targets = identifiers.flatMap((each) => sharedMemoryOfRef(each) ?? []);
+  const [target] = targets;
+  if (target === undefined) {
     return [];
   }
-  const kept = await checkedInParts(
-    corrected,
-    async (part) =>
-      await brain(env).readableMemories({
-        memories: part,
-        reader,
-        about: shared,
-      })
-  );
-  return kept.length === corrected.length ? kept : undefined;
+  if (target.entity !== shared || targets.length !== 1) {
+    return undefined;
+  }
+  const kept = await brain(env).readableMemories({
+    reader,
+    about: shared,
+    memories: [target.memory],
+  });
+  return kept.length === 1 ? kept : undefined;
 };
 
 /** Whether the card is that shared entity's still (`standingMemoriesOf`). */

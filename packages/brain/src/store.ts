@@ -250,7 +250,7 @@ import {
   sweepFiles,
 } from "./files.ts";
 import { enqueueHandOvers } from "./handover.ts";
-import { linksPending, relinkLost } from "./links.ts";
+import { forIdentityRead } from "./identity.ts";
 import { listAbout, listSources, listVersions } from "./listing.ts";
 import {
   confirmMemory,
@@ -290,6 +290,8 @@ import {
 } from "./skill-index.ts";
 import {
   enqueueProposal,
+  hasCurrentBasis,
+  isOpenProposal,
   listProposals,
   queueProcedures,
   queueRefinement,
@@ -361,6 +363,12 @@ export interface BrainStoreEnv {
   /** Where the original files of source versions are kept (files.ts). */
   readonly BRAIN_OBJECTS: R2Bucket;
 }
+
+const placementOf = ({ memory, about, object }: ErasedMemory) => ({
+  memory,
+  about,
+  object,
+});
 
 /**
  * `input` as `schema` reads it, or an error that says why not: its paths
@@ -874,7 +882,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         now === "replaying" ? ledgerCatchingUp : ledgerUnreadable
       );
     }
-    this.#relink();
   }
 
   /**
@@ -1094,11 +1101,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     } catch (error) {
       outcome = { done: false, error };
     }
-    try {
-      this.#relink();
-    } catch {
-      // Kept for the next call, which recounts before it reads (`#ready`).
-    }
     // The call's own answer stands: a failure to arm never replaces it,
     // and never reaches the caller in its own words.
     const armed = await this.#armQuietly();
@@ -1111,44 +1113,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return outcome.value;
   }
 
-  /**
-   * The links what was taken the evidence of held, recounted (links.ts
-   * `relinkLost`): a retirement, a writer's erasure, a source removed or
-   * given other readers keep what they took (migration 0038's triggers),
-   * recounted in a transaction of its own once a call that may change the
-   * store is through, done or failed, and before any call reads or writes
-   * (`#ready`), so none is served a link whatever cut the recount off
-   * since. A delete of memories recounts in its own (forget.ts, people.ts);
-   * while a restore runs, nothing, until it ends. A seek of the seeds
-   * alone when there are none.
-   */
-  #relink(): void {
-    if (!this.#linksPending()) {
-      return;
-    }
-    this.ctx.storage.transactionSync(() => {
-      relinkLost(this.ctx.storage.sql);
-    });
-  }
-
-  /** Whether links are left to recount (`#relink`): a seek of the seeds. */
-  #linksPending(): boolean {
-    return this.#schema && !this.#erased && linksPending(this.ctx.storage.sql);
-  }
-
-  /**
-   * `read`, of which entity a memory is on or what names an entity, on
-   * links recounted first, at the point of use: a read that passed
-   * `#ready` may resume after an await, past an erasure that hid what a
-   * link held since (its own wait on the bucket comes before the call's
-   * recount). While a restore runs, which recounts once it ends, a store
-   * with links left to recount refuses it as an add (`restoringNow`):
-   * never an association the restore's passed-over lines took away. A
-   * read of what names no entity (a version) answers all along.
-   */
+  /** A partial restore may still be missing evidence of ambiguity. */
   #linked<T>(read: () => T): T {
-    this.#relink();
-    if (this.#linksPending()) {
+    if (isRestoring(this.ctx.storage.sql)) {
       throw new Error(restoringNow);
     }
     return read();
@@ -1499,15 +1466,16 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const asked = checked(erasedRequestSchema, request);
     const sources = [...new Set(asked.sources)];
     const seen = new Set<string>();
-    const memories = asked.memories.filter(({ memory }) => {
-      if (seen.has(memory)) {
+    const memories = asked.memories.filter(({ memory, about, object }) => {
+      const placement = JSON.stringify([memory, about, object]);
+      if (seen.has(placement)) {
         return false;
       }
-      seen.add(memory);
+      seen.add(placement);
       return true;
     });
     if (await this.#erasedWhole()) {
-      return { sources, memories: memories.map(({ memory }) => memory) };
+      return { sources, memories: memories.map(placementOf) };
     }
     await this.#ready();
     if (!this.#schema) {
@@ -1580,8 +1548,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         )
       )
     );
-    // And one a recount of links moved onto such an entity since the host
-    // read it on another (links.ts), by its id.
+    // A pin can name another card under a different reader's evidence.
     const closedMemories = closedOf(
       sql,
       memories.map(({ memory }) => memoryClosureOf(memory))
@@ -1606,7 +1573,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
               writerErased(memory.writer, memory.learnedAt)) ||
             takenByPerson(memory)
         )
-        .map(({ memory }) => memory),
+        .map(placementOf),
     };
   }
 
@@ -2853,27 +2820,50 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * from the shared store, and none once the store was erased whole.
    */
   async skillProposals(request: ProposalsRequest): Promise<SkillProposal[]> {
-    const { reader } = checked(proposalsRequestSchema, request);
+    const { reader, discovery } = checked(proposalsRequestSchema, request);
     this.#mayRead(reader);
     if (this.#kind.kind !== "person" || !(await this.#readable())) {
       return [];
     }
-    const drafts = listProposals(this.ctx.storage.sql, reader);
-    const visible = await Promise.all(
-      drafts.map(async (draft) => {
-        const keys = draft.restsOn.map(({ source }) => source);
-        if (!keys.some(needsProposalAccess)) {
-          return [draft];
-        }
-        const withheld = await this.personalAccess?.withheld(
-          reader.person,
-          keys,
-          "proposal"
-        );
-        return withheld?.size === 0 ? [draft] : [];
-      })
-    );
-    return visible.flat();
+    const { sql } = this.ctx.storage;
+    const visible = async (draft: SkillProposal) => {
+      if (!hasCurrentBasis(sql, reader, draft)) {
+        return false;
+      }
+      const keys = draft.restsOn.map(({ source }) => source);
+      if (!keys.some(needsProposalAccess)) {
+        return true;
+      }
+      const withheld = await this.personalAccess?.withheld(
+        reader.person,
+        keys,
+        "proposal"
+      );
+      return withheld?.size === 0;
+    };
+    let page = discovery;
+    for (;;) {
+      const drafts = listProposals(sql, page);
+      const last = drafts.at(-1);
+      if (!last) {
+        return [];
+      }
+      // Access is checked per draft. An erased store has no tables to
+      // consult on resumption, even to advance past a withheld page.
+      // oxlint-disable-next-line no-await-in-loop -- one page of access checks at a time
+      const allowed = await Promise.all(drafts.map(visible));
+      if (this.#erased) {
+        return [];
+      }
+      const open = drafts.filter(
+        (draft, index) =>
+          allowed[index] === true && isOpenProposal(sql, reader.person, draft)
+      );
+      if (open.length > 0 || discovery === undefined) {
+        return open;
+      }
+      page = { chat: discovery.chat, after: last.key };
+    }
   }
 
   /**
@@ -3033,6 +3023,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const asked = checked(memoriesRequestSchema, request);
     this.#mayRead(asked.reader);
     const { attribute } = asked;
+    const reader = forIdentityRead(asked.reader);
     if (
       attribute !== undefined &&
       !memoryAttributeSchema.safeParse(attribute).success
@@ -3047,7 +3038,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       if (attribute !== undefined) {
         const seen = readEntity(sql, {
           entity: asked.entity,
-          reader: asked.reader,
+          reader,
         });
         if (
           seen !== null &&
@@ -3058,7 +3049,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       }
       return readMemories(sql, {
         entity: asked.entity,
-        reader: asked.reader,
+        reader,
         ...(attribute === undefined ? {} : { attribute }),
         ...this.#pageMoments(asked.after, asked.asOf),
         history: asked.history ?? false,
@@ -3102,7 +3093,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       readVersionChange(this.ctx.storage.sql, {
         source: asked.source,
         version: asked.version,
-        reader: asked.reader,
+        reader: forIdentityRead(asked.reader),
         at: this.#pageMoments(asked.after).at,
         ...(asked.after === undefined ? {} : { after: asked.after }),
         limit: asked.limit,
@@ -3114,7 +3105,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * Of some memories, by id, those the reader may read now and their
    * writer has not retired (memories.ts), replaced and expired ones
    * included: never a way to tell which are current. Each with the
-   * entities it is on now, so links are recounted first (`#linked`). None
+   * entities it resolves to now for this reader. None
    * in a store that holds nothing.
    */
   async readableMemories(
@@ -3161,7 +3152,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   /** A page of what a writer wrote and hasn't retired, for a reader (written.ts). */
   async listWritten(request: WrittenRequest): Promise<WrittenPage> {
-    const { writer, reader, after, limit } = checked(
+    const { writer, reader, after, limit, commonGroup } = checked(
       writtenRequestSchema,
       request
     );
@@ -3172,6 +3163,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const subject = await writerSubjectOf(writer);
     return this.#linked(() =>
       listWritten(this.ctx.storage.sql, {
+        commonGroup,
         writer,
         subject,
         reader,
@@ -3185,7 +3177,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async retireWritten(
     request: RetireWrittenRequest
   ): Promise<RetiredMemory | null> {
-    const { memory, writer, change } = checked(
+    const { memory, writer, change, commonGroup } = checked(
       retireWrittenRequestSchema,
       request
     );
@@ -3199,6 +3191,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
           throw new Error(restoringNow);
         }
         return retireWritten(this.ctx.storage.sql, {
+          commonGroup,
           id: memory,
           writer,
           change,
@@ -3250,7 +3243,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
     return this.#linked(() =>
       findEntities(this.ctx.storage.sql, {
-        reader: asked.reader,
+        reader: forIdentityRead(asked.reader),
         ...this.#pageMoments(asked.after),
         ...(asked.kind === undefined ? {} : { kind: asked.kind }),
         ...(asked.identifier === undefined
@@ -3335,7 +3328,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       ? this.#linked(() =>
           readCard(this.ctx.storage.sql, {
             entity: asked.entity,
-            reader: asked.reader,
+            reader: forIdentityRead(asked.reader),
             ...this.#pageMoments(asked.after, asked.asOf),
             ...(asked.after === undefined ? {} : { after: asked.after }),
             limit: asked.limit,

@@ -8,7 +8,7 @@ import type {
   Profile,
   Reader,
 } from "@grasp-os/brain/contract";
-import { packMemoryTokens } from "@grasp-os/brain/contract";
+import { tokensOf } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -71,8 +71,18 @@ describe("a person's profile", () => {
   // T1: their own word alone, whatever else is filed under them.
   it("holds only what they said themselves about themselves", async () => {
     const person = unique("p");
+    const quote = "I approve payroll";
+    const version = await own(person).addSource({
+      source: `test:${crypto.randomUUID()}`,
+      change: "1",
+      text: quote,
+      access: { kind: "owner", person },
+    });
     await remember(
       person,
+      aboutThem(person, "Approves payroll", {
+        basis: { kind: "source", ...version, quote },
+      }),
       aboutThem(person, "Prefers short answers", { type: "preference" }),
       // An instruction can't be anyone else's word (the contract refuses
       // it at add); a fact an outside party states of them can.
@@ -83,6 +93,15 @@ describe("a person's profile", () => {
         speaker: { kind: "agent", agent: "agent:helper" },
       }),
       aboutThem(person, "Sits in Utrecht", { speaker: { kind: "system" } }),
+      aboutThem(person, "Works weekends", {
+        basis: { kind: "writer", writer: unique("someone") },
+      }),
+      aboutThem(person, "Will book the train", { type: "decision" }),
+      aboutThem(person, "Send every report", { type: "instruction" }),
+      aboutThem(person, "Send the invoices", {
+        attribute: "instruction",
+        value: "Send the invoices",
+      }),
       aboutThem(person, "Is the CEO", {
         speaker: { kind: "internal", person: unique("someone") },
       })
@@ -90,6 +109,36 @@ describe("a person's profile", () => {
 
     await expect(statementsOf(person)).resolves.toStrictEqual([
       "Prefers short answers",
+    ]);
+  });
+
+  it("keeps self facts but excludes relations in either direction", async () => {
+    const person = unique("p");
+    await own(person).addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "owner", person },
+      reader: readerOf(person),
+      entities: [
+        me,
+        { key: "pat", kind: "person", names: ["Pat"] },
+        { key: "sam", kind: "person", names: ["Sam"] },
+      ],
+      memories: [
+        aboutThem(person, "Works in finance"),
+        aboutThem(person, "Pat reports to me", {
+          about: "pat",
+          attribute: "manager",
+          object: "me",
+        }),
+        aboutThem(person, "I report to Sam", {
+          attribute: "manager",
+          object: "sam",
+        }),
+      ],
+    });
+
+    await expect(statementsOf(person)).resolves.toStrictEqual([
+      "Works in finance",
     ]);
   });
 
@@ -126,18 +175,9 @@ describe("a person's profile", () => {
       reader: readerOf(person),
       budget: whole,
     });
-    const tokens = all.memories.slice(0, 2).reduce(
-      (sum, memory) =>
-        sum +
-        packMemoryTokens({
-          ...memory,
-          memory: memory.id,
-          context: null,
-          confirmed: false,
-          found: "entities",
-        }),
-      0
-    );
+    const tokens = said
+      .slice(-2)
+      .reduce((sum, statement) => sum + tokensOf(statement), 0);
     const again = await statementsOf(person);
     const cut = await statementsOf(person, { tokens });
 

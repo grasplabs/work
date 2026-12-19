@@ -1,4 +1,4 @@
-// Entities as readers see them (cards.ts, linking.ts), through the
+// Entities as readers see them (cards.ts, identity.ts), through the
 // store's own methods. The threat model is on GRA-1740;
 // each test says what it holds. Every test has its own people, groups and
 // words, so what earlier tests left in the shared store is hidden from it.

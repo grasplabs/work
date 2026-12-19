@@ -24,13 +24,12 @@ import { appendAuditEvent } from "./audit-outbox.ts";
 import { recordAccess, recordPrefix } from "./brain-record-access.ts";
 import {
   asQuestion,
-  memoryKeyOf,
   memoryTypes,
+  recalledMemoryPin,
   recallOwnedAs,
 } from "./brain.ts";
 import type {
   PinnedMemory,
-  RecalledMemory,
   RecalledPack,
   SourceRef,
   Withhold,
@@ -39,12 +38,10 @@ import {
   brainCompanyMemoryRead,
   brainCompanyVersionRead,
   brainMemoryRead,
-  brainProfileMemoryRead,
   brainReadsFit,
   brainRestingMemoryRead,
   brainStandingMemoryRead,
   brainVersionRead,
-  recalledMemoryPin,
 } from "./history-access.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import { markPrivateRead } from "./private-reads.ts";
@@ -96,8 +93,7 @@ const toldOf = (
  * from it, at `now` (ms): which it withholds (`withhold`, `Withhold`:
  * those the onboarding no longer holds standing, in one read of its store
  * for them alone, and none for a search that found none; again for a
- * pass of the recall before a question before it is handed over;
- * `standingOf` for a profile, packed apart), and which of
+ * pass of the recall before a question before it is handed over), and which of
  * them, as a pack hands them over, rest on old evidence (`old`, as cited:
  * `citedAs`), by the week that same read gave. Each was read already as
  * the person may read it; only whether it stands, and its week, come
@@ -147,20 +143,7 @@ export const toldStanding = (env: Env, now: number) => {
           );
         })
     );
-  /** Of `memories` (a person's profile, packed apart), those that stand. */
-  const standingOf = async (
-    memories: readonly RecalledMemory[]
-  ): Promise<RecalledMemory[]> => {
-    const withheld = await of(
-      memories.flatMap(({ source }) =>
-        source === null ? [] : [citedAs(source.source)]
-      )
-    );
-    return memories.filter(
-      ({ source }) => source === null || !withheld.has(citedAs(source.source))
-    );
-  };
-  return { withhold, standingOf, old };
+  return { withhold, old };
 };
 
 /** What a pack holding `old` evidence says of it, once. */
@@ -309,12 +292,10 @@ export const recordBrainReads = async (
  * (`recordBrainReads`), for good, so what it writes for others then waits
  * for them (private-reads.ts); pins every version and memory it holds
  * with the run, so a later request withholds it once it may no longer be
- * read, including memories from the person's profile, and records the
- * call in the audit log (`brain.recall`, how many versions and memories,
- * the run and what it read as: never who nor what they say). All before
- * the model gets any of it: a run revoked or ended meanwhile records
- * nothing, and a log that doesn't take the event fails the hand-over. The
- * call, as the chat's line of it shows it.
+ * read, and records the call in the audit log (`brain.recall`, how many
+ * versions and memories, the run and what it read as: never who nor
+ * what they say). A run revoked or ended meanwhile records nothing.
+ * A log that doesn't take the event fails the hand-over.
  */
 export const handOver = async (
   env: Env,
@@ -323,7 +304,6 @@ export const handOver = async (
   {
     pack,
     fromOwn,
-    profile,
     resting,
     standing,
   }: {
@@ -331,7 +311,6 @@ export const handOver = async (
     fromOwn: boolean;
     resting: PinnedMemory[];
     standing: PinnedMemory[];
-    profile: ReadonlySet<string>;
   }
 ) => {
   const versions = [
@@ -343,9 +322,6 @@ export const handOver = async (
   ];
   const memories = pack.memories.map((memory) => {
     const pin = recalledMemoryPin(memory);
-    if (profile.has(memoryKeyOf(memory))) {
-      return brainProfileMemoryRead(pin);
-    }
     return reads.personal ? brainMemoryRead(pin) : brainCompanyMemoryRead(pin);
   });
   const call = {
@@ -409,7 +385,6 @@ export const searchBrainFor = async (
       fromOwn,
       resting,
       standing,
-      profile: new Set(),
     });
     await recordToolCall(env, scope, call);
     return forModel(pack, told.old(pack));

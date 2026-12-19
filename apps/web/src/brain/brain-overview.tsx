@@ -43,6 +43,8 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 
 import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
+import { useCoreRead } from "../apps/use-core-read.ts";
+import { useChatRemovalRevision } from "../chat/chat-list.ts";
 import { formatDay } from "../format.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { Atlas } from "./brain-atlas.ts";
@@ -353,9 +355,33 @@ const ShelfSection = ({
  * The Library, under the shelf: the Brain's sources, memories and skills, and for an admin its
  * opportunities, each a folder that opens its own page.
  */
-const Library = ({ sources, admin }: { sources: number; admin: boolean }) => {
+const Library = ({
+  sources,
+  admin,
+  member,
+}: {
+  sources: number;
+  admin: boolean;
+  member: string | undefined;
+}) => {
+  const removals = useChatRemovalRevision();
   const { t } = useLingui();
   const id = useId();
+  const skills = useCoreRead(
+    JSON.stringify([member, removals]),
+    async (session) =>
+      member !== undefined && (await session.skills.suggestedSkill()) !== null
+  );
+  const opportunities = useCoreRead(
+    JSON.stringify([member, admin]),
+    async (session) => {
+      if (!admin || member === undefined) {
+        return false;
+      }
+      const { pending } = await session.opportunities.discovery("pending");
+      return pending;
+    }
+  );
   return (
     <nav aria-labelledby={id} {...stylex.props(styles.library)}>
       <SectionHeader id={id} size="sm" title={t`Library`} />
@@ -385,14 +411,22 @@ const Library = ({ sources, admin }: { sources: number; admin: boolean }) => {
           />
           <FolderCard
             icon={ZapIcon}
-            line={t`How things are done here`}
+            line={
+              skills?.state === "ready" && skills.data
+                ? t`Suggested skills to review`
+                : t`How things are done here`
+            }
             title={t({ message: "Skills", context: "the Brain's skills page" })}
             to="/brain/skills"
           />
           {admin ? (
             <FolderCard
               icon={SparklesIcon}
-              line={t`What Grasp could take on`}
+              line={
+                opportunities?.state === "ready" && opportunities.data
+                  ? t`Suggestions to review`
+                  : t`What Grasp could take on`
+              }
               title={t({
                 message: "Opportunities",
                 context: "the Brain's opportunities page",
@@ -463,6 +497,7 @@ export const BrainOverview = ({
   brain,
   workspace,
   admin,
+  member,
   onOpenMap,
 }: {
   atlas: Atlas;
@@ -470,6 +505,8 @@ export const BrainOverview = ({
   workspace: Workspace;
   /** The person is an admin of the organization, who alone sees its opportunities. */
   admin: boolean;
+  /** Staff can navigate the Library, but have no personal suggestions. */
+  member: string | undefined;
   onOpenMap: () => void;
 }) => {
   const { t } = useLingui();
@@ -599,7 +636,7 @@ export const BrainOverview = ({
         shelf
       )}
 
-      <Library admin={admin} sources={sources} />
+      <Library admin={admin} sources={sources} member={member} />
     </Container>
   );
 };

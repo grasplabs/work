@@ -328,8 +328,8 @@ describe("the Brain evaluation", () => {
       })}`
     );
     // All three passes search by meaning exactly where the store's parser
-    // finds signal. Automatic recall may need one more scan when a
-    // restricted passage displaced a neighbour at the meaning limit.
+    // finds signal. A company fallback searches with the same vector
+    // because team hits can displace neighbours even before rescoring.
     // Check each question so a second scan cannot hide a missing one.
     const eligible = questions.filter(
       ({ question }) =>

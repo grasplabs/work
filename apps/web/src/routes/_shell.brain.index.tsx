@@ -467,6 +467,7 @@ const BrainIndexPage = () => {
   return (
     <BrainOverview
       admin={isAdmin(identity.role)}
+      member={identity.staff ? undefined : identity.userId}
       atlas={atlas}
       brain={brain}
       onOpenMap={() => {

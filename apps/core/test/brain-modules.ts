@@ -128,6 +128,8 @@ export const brainModules = {
   // alone, the names of the connections their agent may use (GRA-1873):
   // its grants, nothing of the Brain's, probed in turn-recall.test.ts.
   "apps/core/src/turn-recall.ts": "core",
+  // Only profileAs's bounded text in a personal prompt (turn-profile.test.ts).
+  "apps/core/src/chat-turn.ts": "core",
   // A chat's one search of the Brain (GRA-2203), which the recall before
   // a question and the model's own search (`searchBrain`) both make: hands
   // the model what core's recallOwnedAs gave the chat's own person, read

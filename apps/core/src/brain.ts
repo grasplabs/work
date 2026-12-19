@@ -89,7 +89,11 @@ export type {
 } from "./brain-host/source-listing.ts";
 
 // Recall and access to previously returned evidence
-export { codeRecallOf, memoryKeyOf } from "./brain-host/recall-contract.ts";
+export {
+  codeRecallOf,
+  memoryKeyOf,
+  pinnedPlacementKey,
+} from "./brain-host/recall-contract.ts";
 export type {
   MemorySaid,
   Recall,
@@ -111,6 +115,7 @@ export {
 export type { TurnPass, Withhold, TurnFinding } from "./brain-host/recall.ts";
 export {
   coversBrainReads,
+  recalledMemoryPin,
   erasedForGoodAs,
   erasedHomeSources,
   personalSourceAccess,
@@ -127,6 +132,7 @@ export {
   ownEntityAs,
   ownEntityIdAs,
   ownWordAs,
+  profileAs,
   rememberAs,
 } from "./brain-host/memories.ts";
 export type {
@@ -223,6 +229,7 @@ export {
   audienceKeyOf,
   audienceOf,
   eraseOwnSkill,
+  ownSkillProposalPages,
   ownSkillProposalsAs,
   ownSkillTextOf,
   proposeOwnSkill,

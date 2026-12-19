@@ -20,6 +20,7 @@ import {
 import type {
   PersonReader,
   ProposalRequest,
+  ProposalsRequest,
   SkillProposal,
   SourceVersionRef,
 } from "./contract.ts";
@@ -619,34 +620,59 @@ export const enqueueProposal = (
   });
 };
 
-/** The open proposals the owner can still read, oldest first. */
+/** Candidates for the live access check, oldest first for the full listing. */
 export const listProposals = (
   sql: SqlStorage,
-  reader: PersonReader
-): SkillProposal[] =>
-  sql
+  discovery?: ProposalsRequest["discovery"]
+): SkillProposal[] => {
+  // The range covers exactly the group's slash-separated turns, using
+  // proposal_sources' primary key. No other chat's text is read.
+  const chat = discovery?.chat;
+  const filter =
+    chat === undefined
+      ? ""
+      : `AND key IN (
+    SELECT proposal FROM proposal_sources WHERE source >= ? AND source < ?
+  )`;
+  const query =
+    discovery === undefined
+      ? "ORDER BY drafted_at, key"
+      : `AND key > ? ${filter} ORDER BY key LIMIT 4`;
+  const args = discovery === undefined ? [] : [discovery.after ?? ""];
+  if (chat !== undefined) {
+    args.push(`${chat}/`, `${chat}0`);
+  }
+  return sql
     .exec<{
       key: string;
       text: string;
       rests_on: string;
       drafted_at: number;
-    }>(`SELECT key, text, rests_on, drafted_at FROM skill_proposals
-        WHERE state = 'open' ORDER BY drafted_at, key`)
+    }>(
+      `SELECT key, text, rests_on, drafted_at FROM skill_proposals
+        WHERE state = 'open' ${query}`,
+      ...args
+    )
     .toArray()
     .map((row) => ({
       key: row.key,
       text: row.text,
       restsOn: basisOf(row.rests_on),
       draftedAt: new Date(row.drafted_at),
-    }))
-    .filter(({ restsOn }) => currentBasis(sql, reader.person, restsOn));
+    }));
+};
 
-/** Refuse stale text before staging a file, and again in the commit. */
-export const requireOpenProposal = (
+export const hasCurrentBasis = (
+  sql: SqlStorage,
+  reader: PersonReader,
+  draft: SkillProposal
+) => currentBasis(sql, reader.person, draft.restsOn);
+
+export const isOpenProposal = (
   sql: SqlStorage,
   person: string,
   { key, text, restsOn, draftedAt }: SkillProposal
-): void => {
+): boolean => {
   const match = sql
     .exec(
       `SELECT 1 FROM skill_proposals WHERE key = ? AND state = 'open'
@@ -657,7 +683,16 @@ export const requireOpenProposal = (
       draftedAt.getTime()
     )
     .toArray();
-  if (match.length === 0 || !currentBasis(sql, person, restsOn)) {
+  return match.length !== 0 && currentBasis(sql, person, restsOn);
+};
+
+/** Refuse stale text before staging a file, and again in the commit. */
+export const requireOpenProposal = (
+  sql: SqlStorage,
+  person: string,
+  draft: SkillProposal
+): void => {
+  if (!isOpenProposal(sql, person, draft)) {
     throw new Error(staleProposal);
   }
 };

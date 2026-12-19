@@ -3,9 +3,11 @@ import { useSidebar } from "@grasp-os/ui/components/sidebar";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useRouteContext } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { ChatSkillSuggestion } from "../brain/brain-suggestion.tsx";
 import {
   LoadingLines,
   NotFound,
@@ -122,6 +124,7 @@ export const ChatPage = ({
   chatId: string;
   title: string | undefined;
 }) => {
+  const { identity } = useRouteContext({ from: "/_shell" });
   const page = useRef<HTMLDivElement>(null);
   const chat = useGlobalChat();
   const { words, sourceNames, retitle } = chat;
@@ -229,6 +232,24 @@ export const ChatPage = ({
               seen
             />
             <div {...stylex.props(chatColumn.foot, readingStyles.column)}>
+              {identity.staff ? null : (
+                <ChatSkillSuggestion
+                  key={JSON.stringify([identity.userId, chatId])}
+                  userId={identity.userId}
+                  chatId={chatId}
+                  idle={
+                    !!summary &&
+                    chat.view.loaded &&
+                    !chat.view.running &&
+                    !summary.running &&
+                    !summary.waiting &&
+                    !arriving
+                  }
+                  onHide={() => {
+                    boxOf(page.current)?.focus();
+                  }}
+                />
+              )}
               <ChatFooter chat={chat} inColumn listening />
             </div>
           </>

@@ -158,6 +158,32 @@ describe("automatic passage recall", () => {
     ).toHaveLength(recallLimit);
   });
 
+  it("keeps the best combined log weight before cutting tied candidates", async () => {
+    // Each of four pairs has counts (10, 40). Together they fill all 40
+    // places under reciprocal scoring. The pair with counts (17, 17)
+    // wins on log weight: (1 + 40/17)² > (1 + 40/10)(1 + 40/40).
+    const rare = ["harbor", "ferry", "cargo", "bridge"];
+    await Promise.all([
+      ...rare.flatMap((term) =>
+        Array.from(
+          { length: 10 },
+          async (_, i) => await add(`${term}-${i}`, `${term} dock`)
+        )
+      ),
+      ...Array.from(
+        { length: 17 },
+        async (_, i) => await add(`pair-${i}`, "railway crane")
+      ),
+    ]);
+    const asked = request(`${rare.join(" ")} dock railway crane`);
+    const finding = await shared().find(asked);
+    expect(finding.words).toHaveLength(4 * recallLimit);
+    expect(finding.words[0]?.text).toBe("railway crane");
+    expect(packAcross(asked.question, 3000, [finding]).items[0]?.text).toBe(
+      "railway crane"
+    );
+  });
+
   it("bounds combinations and carries only one copy of the term metadata for checked records", async () => {
     const terms =
       "dock crane harbor lighthouse cargo ferry bridge tunnel railway velvet depot river orchard compass lantern anchor".split(

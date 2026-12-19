@@ -1295,6 +1295,7 @@ type CorePersonMember =
   | "ownEntityAs"
   | "ownEntityIdAs"
   | "ownWordAs"
+  | "profileAs"
   | "startTurnRecallAs"
   | "shelfAs"
   | "memoriesAs"
@@ -3245,8 +3246,9 @@ export const coreProbes = {
           ),
           memories: memories.map((asked) =>
             erased.memories.some(
-              ({ store: kind, memory }) =>
-                kind === asked.store && memory === asked.memory
+              (place) =>
+                coreBrain.pinnedPlacementKey(place, place) ===
+                coreBrain.pinnedPlacementKey(asked, asked.basis)
             )
           ),
         };
@@ -4822,6 +4824,23 @@ export const coreProbes = {
       ),
     ];
   },
+  ownSkillProposalPages: async (probing) => {
+    const { person } = await strangersProposal(probing);
+    const read = async (reader = probing.personId) => {
+      const cards = [];
+      for await (const page of coreBrain.ownSkillProposalPages(env, reader)) {
+        cards.push(...page);
+      }
+      return cards;
+    };
+    return [
+      await answer("the reader's own suggestions", async () => await read()),
+      await answer(
+        "the marked draft as its non-member owner",
+        async () => await read(person)
+      ),
+    ];
+  },
   // Settles in the reader's own store alone: someone else's key answers as
   // one nobody proposed, and their proposal stays open.
   settleOwnSkillProposal: async (probing) => {
@@ -5080,6 +5099,27 @@ export const coreProbes = {
         store: "shared",
         memory: crypto.randomUUID(),
       });
+    }),
+  ],
+  recalledMemoryPin: async ({ personId, sharedWord, personal, company }) => [
+    await answer("pins on the shared word", async () => {
+      const pack = await coreBrain.recallAs(env, personId, {
+        question: sharedWord,
+        personal,
+        ...(company ? { company: true } : {}),
+        only: "memories",
+        budget: { tokens: 1800 },
+      });
+      return pack.memories.map(coreBrain.recalledMemoryPin);
+    }),
+  ],
+  pinnedPlacementKey: async () => [
+    await answer("a memory and its two endpoints", async () => {
+      await Promise.resolve();
+      return coreBrain.pinnedPlacementKey(
+        { store: "shared", memory: crypto.randomUUID() },
+        { about: crypto.randomUUID(), object: crypto.randomUUID() }
+      );
     }),
   ],
   // Pure: whether an error is the Brain's refusal while it restores; a
@@ -8824,6 +8864,19 @@ const corePersonMemories = {
   },
   // The reader's profile (GRA-1745): theirs alone, whatever someone
   // else's holds; refused for someone who isn't a member.
+  profileAs: async ({ personId, markers }) => {
+    await othersOwnEntity(markers);
+    return [
+      await answer(
+        "the reader's own",
+        async () => await coreBrain.profileAs(env, personId)
+      ),
+      await answer(
+        "as someone who isn't a member",
+        async () => await coreBrain.profileAs(env, stranger())
+      ),
+    ];
+  },
   startTurnRecallAs: async ({ personId, markers }) => {
     await othersOwnEntity(markers);
     const budget = { tokens: recallBudgetMax };
@@ -8833,13 +8886,8 @@ const corePersonMemories = {
         budget,
         personal: true,
       });
-      // Keep each answer visible even when another read fails.
-      const initial = await Promise.all([
-        answer(`${name}, profile`, async () => await turn.profile),
-        answer(`${name}, first search`, async () => await turn.first),
-      ]);
       return [
-        ...initial,
+        await answer(`${name}, first search`, async () => await turn.first),
         await answer(`${name}, resolved follow-up`, async () => {
           const next = await turn.prepareNext("When?");
           return await next.read();
@@ -9866,8 +9914,13 @@ const erasedOfAs = async (
     const erased = await store().erasedOf(unchecked(request));
     return {
       sources: request.sources.map((key) => erased.sources.includes(key)),
-      memories: request.memories.map(({ memory }) =>
-        erased.memories.includes(memory)
+      memories: request.memories.map((asked) =>
+        erased.memories.some(
+          ({ memory, about, object }) =>
+            memory === asked.memory &&
+            about === asked.about &&
+            object === asked.object
+        )
       ),
     };
   });

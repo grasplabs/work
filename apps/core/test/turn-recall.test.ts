@@ -1055,7 +1055,18 @@ describe("the recall before a chat's question", setUpTime, () => {
   it("rebuilds the literal search when its last team citation falls after a follow-up", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const { readers } = await teamOf(userId);
-    const question = word();
+    const alpha = word();
+    const beta = word();
+    const question = `${alpha} ${beta}`;
+    // Public counts tie, so the shorter beta hits win. Extra team hits
+    // make beta common enough for alpha to win until we rebuild.
+    await Promise.all(
+      Array.from({ length: recallLimit }, () => [
+        forEveryone(`${alpha} ${word()}.`),
+        forEveryone(`${beta}.`),
+        added(`${beta} ${word()} ${word()}.`, readers),
+      ]).flat()
+    );
     const followUp = word();
     const source = await added(question, readers);
     const key = `upload:${source.id}`;
@@ -1064,14 +1075,15 @@ describe("the recall before a chat's question", setUpTime, () => {
       personal: true,
       budget: turnRecallBudget,
       withhold: {
-        prefixes: ["upload:"],
+        prefixes: [key],
         of: async () => await Promise.resolve(new Set<string>()),
       },
     });
-    await Promise.all([search.first, search.profile]);
+    await search.first;
     const next = await search.prepareNext(followUp);
     const combined = await next.read();
-    expect(combined.pack.items).toMatchObject([{ source }]);
+    expect(combined.pack.items[0]?.source).toStrictEqual(source);
+    expect(combined.pack.items[1]?.text).toContain(alpha);
     const company = startTurnRecallAs(env, userId, {
       question,
       personal: false,
@@ -1080,6 +1092,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     await company.first;
     const publicNext = await company.prepareNext(followUp);
     const expected = await publicNext.read();
+    expect(expected.pack.items[0]?.text).toContain(beta);
     const rebuilt = await combined.without(new Set([key]));
     expect(rebuilt.pack).toStrictEqual(expected.pack);
   });
@@ -1383,7 +1396,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     );
 
     expect({
-      // Every turn reads instruction files and checks the skill cards it offers.
+      // A skip still refreshes the personal prompt once per turn.
       calls: calls.filter(
         (method) => method !== "listSkillCards" && method !== "readCurrent"
       ),
@@ -1396,7 +1409,7 @@ describe("the recall before a chat's question", setUpTime, () => {
             stringsIn(body).filter((text) => recallPart.test(text)).length
         ),
     }).toStrictEqual({
-      calls: [],
+      calls: Array.from({ length: 4 }, () => "readProfile"),
       analyses: 4,
       recalls: [1, 1, 1, 1],
     });
@@ -3114,7 +3127,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       budget,
       personal: true,
     });
-    await Promise.all([search.first, search.profile]);
+    await search.first;
     const next = await search.prepareNext(subject);
     const { pack, fromOwn } = await next.read();
     expect(pack.items.map(({ text }) => text)).toStrictEqual([
@@ -3166,7 +3179,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
           of: async () => await Promise.resolve(new Set<string>()),
         },
       });
-      await Promise.all([search.first, search.profile]);
+      await search.first;
       const next = await search.prepareNext(byName ? right : name);
       const combined = await next.read();
       expect(combined.pack.contested).toHaveLength(1);
@@ -3643,6 +3656,69 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     expect(first).toContain(personal);
     expect(first).not.toContain(team);
     expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(team);
+  });
+
+  it("keeps a company memory displaced by incidental team matches", async () => {
+    const chat = await recallingChat(says("Understood."));
+    const { group } = await teamOf(chat.personId);
+    const topic = word();
+    const question = `${topic} ${word()}`;
+    const statement = `${topic} is delivered every Friday.`;
+    const ids = await remembered("company", statement);
+    const team = await rememberedAbout(
+      group,
+      word(),
+      Array.from({ length: recallLimit }, () => ({
+        statement: `${topic} ${word()}`,
+      }))
+    );
+    const wider = await shared().find({
+      reader: { person: chat.personId, groups: ["company", group] },
+      question,
+      mode: "automatic",
+      budget: turnRecallBudget,
+    });
+    expect(wider.memories.words.map(({ id }) => id).toSorted()).toStrictEqual(
+      team.toSorted()
+    );
+    await chat.ask(question);
+    expect(
+      handedIn(chat.provider.requests[0]?.body).memories.map(
+        ({ memory }) => memory
+      )
+    ).toStrictEqual(ids);
+    await expect(
+      chatObjectOf(chat.stub, chat.chat.id).isPrivateRead()
+    ).resolves.toBeFalsy();
+  });
+
+  it("withholds both sides of an incidental dispute when the company knows a different card id", async () => {
+    const question = "Check my mail";
+    const chat = await recallingChat(
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    const { group, readers } = await teamOf(chat.personId);
+    const name = `Depot ${word()}`;
+    const open = `Mail delivery starts on ${word()}`;
+    const closed = `Delivery stops on ${word()}`;
+    await rememberedAbout(group, name, [
+      {
+        statement: closed,
+        status: "closed",
+        source: await added(closed, readers),
+      },
+    ]);
+    await rememberedAbout("company", name, [
+      { statement: open, status: "open" },
+    ]);
+    await chat.ask(question);
+    const automatic = JSON.stringify(chat.provider.requests[0]?.body);
+    const searched = JSON.stringify(chat.provider.requests.at(-1)?.body);
+    expect(automatic).not.toContain(open);
+    expect(automatic).not.toContain(closed);
+    expect(searched).toContain(open);
+    expect(searched).toContain(closed);
   });
 
   it.each(["related", "contested", "superseded"] as const)(
@@ -4200,7 +4276,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
       personal: true,
       budget: turnRecallBudget,
     });
-    const [intact] = await Promise.all([before.first, before.profile]);
+    const intact = await before.first;
     expect(
       intact.pack.memories.map(({ statement }) => statement)
     ).toStrictEqual(expect.arrayContaining([right, incoming, neighbor]));
@@ -4694,7 +4770,7 @@ const resolvedPack = async (
     question,
     budget: turnRecallBudget,
   });
-  await Promise.all([turn.first, turn.profile]);
+  await turn.first;
   const next = await turn.prepareNext(resolved);
   const { pack } = await next.read();
   return pack;
@@ -5084,6 +5160,62 @@ describe("personal familiarity in recall", setUpTime, () => {
       [recent, false],
     ]);
   });
+
+  it.each(["resolved", "literal", "failed"] as const)(
+    "uses current access when team membership ends during planning (%s)",
+    async (outcome) => {
+      const chat = await recallingChat(says("Hello."));
+      chat.provider.analysisReplies.push(recallDecision("skip"));
+      await chat.ask("Hi!");
+      const { teamId, group } = await teamOf(chat.personId);
+      const topic = word();
+      const question = `What about ${topic}?`;
+      const resolved = word();
+      const restricted = word();
+      const publicFact = word();
+      await rememberedAbout(group, topic, [{ statement: restricted }]);
+      const [kept] = await rememberedAbout("company", topic, [
+        { statement: publicFact },
+      ]);
+      const [extra] = await rememberedAbout("company", resolved, [
+        { statement: word() },
+      ]);
+      const provider = await answeringProvider(
+        (requests) =>
+          outcome === "failed" && requests.length === 1
+            ? toolStep("searchBrain", { question })
+            : says("Noted."),
+        {
+          answerAnalysis: async () => {
+            await drizzle(env.DB)
+              .delete(teamMembers)
+              .where(eq(teamMembers.teamId, teamId));
+            if (outcome === "failed") {
+              return { status: 500, errorType: "api_error" };
+            }
+            return analysed(outcome === "resolved" ? resolved : null);
+          },
+        }
+      );
+      await chat.ask(question);
+      expect(provider.analyses).toHaveLength(1);
+      expect(JSON.stringify(provider.requests)).not.toContain(restricted);
+      const body = provider.requests[0]?.body;
+      const recalled =
+        recallIn(body) === undefined
+          ? undefined
+          : handedIn(body).memories.map(({ memory }) => memory);
+      const expected = {
+        resolved: [extra, kept],
+        literal: [kept],
+        failed: undefined,
+      };
+      expect(recalled).toStrictEqual(expected[outcome]);
+      expect(JSON.stringify(provider.requests.at(-1)?.body)).toContain(
+        publicFact
+      );
+    }
+  );
 
   it("checks team membership again before searching with a rewritten question", async () => {
     const chat = await recallingChat();

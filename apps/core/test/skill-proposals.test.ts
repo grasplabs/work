@@ -238,7 +238,7 @@ const drafts = (request: SentRequest): boolean =>
  * nothing for the Brain's extraction of the runs. Records draft requests.
  */
 const draftingProvider = async (
-  name: string,
+  name: string | (() => string),
   {
     numbered = false,
     decline = false,
@@ -254,7 +254,7 @@ const draftingProvider = async (
       return {
         text: decline
           ? "NO_SKILL"
-          : `---\nname: ${name}\ndescription: When you ask for the weekly report.\n---\nAsk which week, then send it.${draft}`,
+          : `---\nname: ${typeof name === "string" ? name : name()}\ndescription: When you ask for the weekly report.\n---\nAsk which week, then send it.${draft}`,
         inputTokens: 50,
         outputTokens: 20,
       };
@@ -420,14 +420,41 @@ describe("skill proposals", setUpTime, () => {
       other: [],
       active: [],
     });
+    const unrelated = await startedChat(ada, "Unrelated");
+    expect({
+      library: await api.skills.suggestedSkill(),
+      here: await api.skills.suggestedSkill(first.id),
+      also: await api.skills.suggestedSkill(third.id),
+      unrelated: await api.skills.suggestedSkill(unrelated.id),
+      malformed: await api.skills.suggestedSkill(`${first.id}/1`),
+      tooLong: await api.skills.suggestedSkill("a".repeat(256)),
+      malformedText: await api.skills.suggestedSkill("\uD800"),
+      stranger: await other.api.skills.suggestedSkill(first.id),
+    }).toStrictEqual({
+      library: proposal?.key,
+      here: proposal?.key,
+      also: proposal?.key,
+      unrelated: null,
+      malformed: null,
+      tooLong: null,
+      malformedText: null,
+      stranger: null,
+    });
     await add(first.id, 3);
     await handedOver(userId);
     expect(drafted()).toHaveLength(1);
     await api.chats.remove(second.id);
-    await expect(api.skills.proposals()).resolves.toStrictEqual([]);
-    await expect(
-      outcome(api.skills.acceptProposal(proposal?.key ?? ""))
-    ).resolves.toBe("skills.not_found");
+    expect({
+      here: await api.skills.suggestedSkill(first.id),
+      library: await api.skills.suggestedSkill(),
+      proposals: await api.skills.proposals(),
+      accept: await outcome(api.skills.acceptProposal(proposal?.key ?? "")),
+    }).toStrictEqual({
+      here: null,
+      library: null,
+      proposals: [],
+      accept: "skills.not_found",
+    });
   });
 
   it("refines only the reviewed private version after two distinct edits and resets after dismissal or approval", async () => {
@@ -444,16 +471,21 @@ describe("skill proposals", setUpTime, () => {
     await handedOver(userId);
     const [first] = await api.skills.proposals();
     const before = await api.skills.read("own", name);
+    const suggested = await api.skills.suggestedSkill();
     await api.skills.dismissProposal(first?.key ?? "");
     await save("Check the date. Check the date.");
     await handedOver(userId);
     expect({
       basis: first?.basis,
+      suggested,
+      dismissed: await api.skills.suggestedSkill(),
       before,
       calls: drafted().length,
       after: await api.skills.proposals(),
     }).toMatchObject({
       basis: { kind: "edits", version: 3, current: before.text },
+      suggested: first?.key,
+      dismissed: null,
       before: { version: 3 },
       calls: 1,
       after: [],
@@ -470,10 +502,12 @@ describe("skill proposals", setUpTime, () => {
     const accepted = await api.skills.acceptProposal(current?.key ?? "");
     expect({
       basis: current?.basis,
+      suggested: await api.skills.suggestedSkill(),
       accepted,
       saved: await api.skills.read("own", name),
     }).toMatchObject({
       basis: { kind: "edits", version: 5 },
+      suggested: null,
       accepted: {
         name,
         version: 6,
@@ -889,6 +923,37 @@ describe("skill proposals", setUpTime, () => {
     });
   });
 
+  it("finds a later actionable draft past a page of skills already in use", async () => {
+    const taken = `weekly-report-${unique()}`;
+    const available = `monthly-report-${unique()}`;
+    let name = taken;
+    await draftingProvider(() => name);
+    const builder = await person("builder");
+    const ada = await person("user");
+    const workflow = await workflowOf(builder.by, [ada.userId]);
+    await runs(ada.by, workflow.id, 5);
+    const store = ownStore(ada.userId);
+    const queue = async (prefix: string) => {
+      await store.proposeSkill({
+        person: ada.userId,
+        key: prefix.repeat(64),
+        about: workflow.name,
+        subject: `${workflow.id}@1`,
+      });
+    };
+    await Promise.all(["1", "2", "3", "4"].map(queue));
+    await handedOver(ada.userId);
+    const early = await ada.api.skills.proposals();
+    expect(early.length).toBeGreaterThanOrEqual(4);
+    await saveReport(ada.api, taken)("My way.");
+    name = available;
+    await queue("f");
+    await handedOver(ada.userId);
+    const later = await ada.api.skills.proposals();
+    expect(later).toMatchObject([{ name: available }]);
+    await expect(ada.api.skills.suggestedSkill()).resolves.toBe(later[0]?.key);
+  });
+
   it("never shows or adds a proposal named as a skill of the person's own, which keeps its text", async () => {
     const name = `weekly-report-${unique()}`;
     const { drafted } = await draftingProvider(name);
@@ -910,6 +975,7 @@ describe("skill proposals", setUpTime, () => {
     expect({
       draftsAsked: drafted().length,
       proposed: await proposedFrom(ada.api, workflow.id),
+      suggested: await ada.api.skills.suggestedSkill(),
       adds,
       own: own
         .filter((skill) => skill.name === name)
@@ -918,6 +984,7 @@ describe("skill proposals", setUpTime, () => {
     }).toStrictEqual({
       draftsAsked: 1,
       proposed: [],
+      suggested: null,
       adds: "skills.name_taken",
       own: [1],
       text: mine,

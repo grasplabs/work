@@ -14,6 +14,7 @@ import type {
   OriginalEmail,
   PreparedCard,
 } from "@grasp-os/shared/home-preferences";
+import type { OpportunityDiscovery } from "@grasp-os/shared/opportunities";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   HomeItemStateEntry,
@@ -122,6 +123,7 @@ export const openHome = async ({
   requests = [],
   providers = ["google", "microsoft"],
   who = person,
+  discovery,
   refuse,
   item,
   setAside = {},
@@ -151,6 +153,7 @@ export const openHome = async ({
   beforePrepare,
 }: {
   items: WaitingItem[];
+  discovery?: () => Promise<OpportunityDiscovery>;
   filtered?: FilteredMail[];
   /** What core waits for before it marks an item done, by its ID. */
   beforeDismiss?: (itemId: string) => Promise<null>;
@@ -344,6 +347,7 @@ export const openHome = async ({
     return await Promise.resolve(state);
   };
   const core = tabOn({
+    opportunities: { discovery },
     whoami: async () => await Promise.resolve(current),
     connections: {
       list: async () => {
