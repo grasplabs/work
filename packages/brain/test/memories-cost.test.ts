@@ -10,7 +10,14 @@ import {
 } from "../src/contract.ts";
 import { foldName } from "../src/entities.ts";
 import { memoryProjection } from "../src/identity.ts";
-import { audience, fact, readerOf, word } from "./entity-helpers.ts";
+import {
+  audience,
+  fact,
+  readerOf,
+  word,
+  remember,
+  readableIds,
+} from "./entity-helpers.ts";
 import { countSqlReads } from "./rows-read.ts";
 
 // What reading memories costs the store, against what the question is not
@@ -2334,6 +2341,217 @@ describe("what reading memories costs", () => {
       }
     }
   );
+
+  it.each(["partial", "split", "complete", "identified"])(
+    "keeps roles distinct for an audience seeing an ambiguous alias (%s)",
+    async (mode) => {
+      const { stub: store } = await countedStore();
+      const commonGroup = "company";
+      const writer = "writer";
+      const member = readerOf(writer, commonGroup, "sales");
+      const all = readerOf(writer, commonGroup, "sales", "finance");
+      const company = readerOf(writer, commonGroup);
+      const names = ["Name One", "Shared Nick", "Name Two"];
+      const entity = (labels: string[] = names): NewEntity => ({
+        key: "p",
+        kind: "person",
+        names: labels,
+      });
+      const team = await remember(
+        audience("sales"),
+        [entity(mode === "complete" ? names : names.slice(0, 2))],
+        [fact("p", "Team entry", {}, "directory")]
+      );
+      if (mode === "split") {
+        await remember(
+          audience("finance"),
+          [{ ...entity(["Name Two"]), id: team.entities.p }],
+          [fact("p", "Extra label", {}, "directory")],
+          all
+        );
+      }
+      for (const name of ["One", "Two", "Three"]) {
+        // oxlint-disable-next-line no-await-in-loop -- independent directory entries in order
+        await remember(
+          audience(commonGroup),
+          [
+            {
+              ...entity(
+                mode === "identified" && name === "One"
+                  ? names
+                  : [`Name ${name}`]
+              ),
+              identifiers: [
+                { type: "email", value: `${name.toLowerCase()}@example.test` },
+              ],
+            },
+          ],
+          [fact("p", `Holder ${name}`, {}, "directory")]
+        );
+      }
+      if (mode !== "identified") {
+        await remember(
+          audience(commonGroup),
+          [entity()],
+          [fact("p", "Company entry", {}, "directory")]
+        );
+      }
+      const role = async (labels: string[], value: string) =>
+        await remember(
+          audience(commonGroup),
+          [entity(labels)],
+          [fact("p", value, { attribute: "role", value })]
+        );
+      const first = await role(["Shared Nick"], "Sales");
+      const next = await role(
+        mode === "identified" ? ["Name One"] : ["Name Three", "Shared Nick"],
+        "Operations"
+      );
+
+      const view = async (reader: typeof member) => {
+        const [mention] = await store.readableMemories({
+          reader,
+          memories: first.memories,
+        });
+        const result = await store.readMemories({
+          reader,
+          entity: mention?.about ?? "",
+          attribute: "role",
+        });
+        return result.memories.map((m) => m.statement);
+      };
+      const views = await Promise.all([company, member, all].map(view));
+      const before = await store.listWritten({
+        writer,
+        reader: member,
+        commonGroup,
+      });
+      await store.retireWritten({
+        writer,
+        memory: next.memories[0] ?? "",
+        change: "withdraw",
+        commonGroup,
+      });
+      const after = await readableIds(store, {
+        reader: member,
+        memories: [...first.memories, ...next.memories],
+      });
+      const survives = mode === "partial" || mode === "split";
+      expect({
+        views,
+        listed: before.memories.map(({ id }) => id),
+        after,
+      }).toStrictEqual({
+        views: [
+          ["Operations"],
+          [survives ? "Sales" : "Operations"],
+          [mode === "partial" ? "Sales" : "Operations"],
+        ],
+        listed: survives
+          ? [...first.memories, ...next.memories]
+          : next.memories,
+        after: survives ? first.memories : [],
+      });
+    }
+  );
+
+  it("pages from a relationship through independent reports with large team directories", async () => {
+    const { stub, measureSql } = await countedStore();
+    const commonGroup = "company";
+    const writer = "writer";
+    const reader = readerOf(writer, commonGroup);
+    const entries = Array.from({ length: 3 }, (_, i): NewEntity => ({
+      key: `p${i}`,
+      kind: i === 1 ? "customer" : "person",
+      names: Array.from(
+        { length: 20 },
+        (_label, j) => `Directory ${i} label ${j}`
+      ),
+    }));
+    const first = fact("p0", "Manages the customer", {
+      attribute: "owns",
+      object: "p1",
+    });
+    const old = await add(stub, commonGroup, entries, [
+      first,
+      fact("p2", "Directory", {}, "directory"),
+    ]);
+    const latest = await add(stub, commonGroup, entries.slice(0, 2), [first]);
+    const expected = [...latest.memories];
+    // Each group of three comes after the last in cursor order.
+    for (let i = 0; i < 8; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- successive writer reports
+      const current = await add(
+        stub,
+        commonGroup,
+        entries,
+        entries.map(({ key }) => fact(key, `Report ${key} ${i}`))
+      );
+      expected.push(...current.memories.toSorted());
+    }
+    const grow = async (sizes: number[]) => {
+      for (const entry of entries) {
+        for (const size of sizes) {
+          const directory = Array.from({ length: size }, (_, i) => ({
+            ...entry,
+            key: `d${i}`,
+          }));
+          // oxlint-disable-next-line no-await-in-loop -- independent team directories
+          await add(
+            stub,
+            `team-${size}`,
+            directory,
+            directory.map(({ key }) => fact(key, "Directory", {}, "directory"))
+          );
+        }
+      }
+    };
+    await grow([100, 100, 10]);
+    const page = async (after?: { memory: string; learnedAt: Date }) =>
+      await stub.listWritten({ writer, reader, commonGroup, after });
+    const listing = async (rows: number, statements: number) => {
+      let result: Awaited<ReturnType<typeof page>> | undefined;
+      const cost = await measureSql(async () => {
+        result = await page();
+      });
+      if (!result) {
+        throw new Error("Missing first page");
+      }
+      const ids = result.memories.map(({ id }) => id);
+      let cursor = result.next;
+      const firstCursor = cursor;
+      let pages = 1;
+      while (cursor) {
+        // oxlint-disable-next-line no-await-in-loop -- follow the returned cursor
+        const next = await page(cursor);
+        expect(next.next).not.toStrictEqual(cursor);
+        ids.push(...next.memories.map(({ id }) => id));
+        cursor = next.next;
+        pages += 1;
+        if (pages > expected.length + 1) {
+          throw new Error("Writer page stalled");
+        }
+      }
+      expect(ids).toStrictEqual(expected);
+      expect(cost.rows).toBeLessThan(rows);
+      expect(cost.statements).toBeLessThan(statements);
+      return firstCursor;
+    };
+    // Three proofs of 4,200 keys fit together. At 5,600 each the
+    // first attempt must split, even though each relation still fits.
+    await expect(listing(800_000, 40)).resolves.toBeUndefined();
+    await grow([70]);
+    await expect(listing(5_000_000, 140)).resolves.toBeDefined();
+    await stub.retireWritten({
+      writer,
+      commonGroup,
+      memory: latest.memories[0] ?? "",
+      change: "withdraw",
+    });
+    await expect(
+      readableIds(stub, { reader, memories: old.memories.slice(0, 1) })
+    ).resolves.toStrictEqual([]);
+  }, 120_000);
 
   it("keeps an unproved copy without splitting another writer match on the page", async () => {
     const { stub } = await countedStore();

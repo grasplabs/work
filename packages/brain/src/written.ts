@@ -11,6 +11,7 @@ import {
   forIdentityRead,
   identityMapping,
   maxIdentityRows,
+  maxWriterWalk,
   projection,
 } from "./identity.ts";
 import {
@@ -68,12 +69,20 @@ const writerBudget = (paging = false) => {
   const page: IdentityPage | undefined = paging
     ? {
         accepted: 0,
-        canStart: () => !page?.failure && resolved <= limit - maxIdentityRows,
+        canStart: () => !page?.failure && resolved <= limit - maxWriterWalk,
       }
     : undefined;
   return {
     seeks: 0,
     page,
+    // Charge a failed attempt too. On a fresh page isolate the first
+    // report (at most two seeds) before splitting the rest. Even if its
+    // endpoints need separate walks, the page can then make progress.
+    onSplit: () => {
+      resolved += maxWriterWalk;
+      checkIdentitySize(resolved, limit);
+      return page?.accepted === 0 ? 2 : undefined;
+    },
     onBatch: ({
       mapping,
       evidenceRows,

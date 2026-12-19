@@ -72,6 +72,8 @@ const visibleTo = (audience: Audience): string => {
 // Never return a partial cluster. In particular a partial walk could
 // turn an ambiguous name into a unique match or miss a person's data.
 export const maxIdentityRows = 8192;
+// Each end of a writer's relation may need a full repeat check.
+export const maxWriterWalk = 2 * maxIdentityRows;
 // Allow an initial seek and gaps between actual edges. Count misses
 // too, so interleaved unrelated targets cannot cause quadratic work.
 const maxRelationProbes = 4 * maxIdentityRows;
@@ -99,7 +101,8 @@ export const checkIdentitySize = (size: number, limit = maxIdentityRows) => {
 // anchor, so a single cluster that is too large is never partially read.
 export const identityBatches = <K, T>(
   rows: readonly K[],
-  read: (batch: readonly K[]) => T[]
+  read: (batch: readonly K[]) => T[],
+  onSplit?: () => number | undefined
 ): T[] => {
   try {
     return read(rows);
@@ -112,10 +115,14 @@ export const identityBatches = <K, T>(
     ) {
       throw error;
     }
-    const middle = Math.floor(rows.length / 2);
+    const prefix = onSplit?.();
+    const middle =
+      prefix !== undefined && rows.length > prefix
+        ? prefix
+        : Math.floor(rows.length / 2);
     return [
-      ...identityBatches(rows.slice(0, middle), read),
-      ...identityBatches(rows.slice(middle), read),
+      ...identityBatches(rows.slice(0, middle), read, onSplit),
+      ...identityBatches(rows.slice(middle), read, onSplit),
     ];
   }
 };
@@ -752,13 +759,10 @@ const distinguishes = `(
 // otherwise identical anchors. A still wider view might hide that
 // disagreement again. Test the boundary of each common component for
 // extra evidence, without walking a private card or enumerating views.
-const uncertainMatches = (
-  sql: SqlStorage,
-  audience: Audience,
-  bindings: ReturnType<typeof evidenceBindings>["bindings"],
+const repeatWitnesses = (
   evidence: Evidence[],
-  pairs: (readonly [number, number])[],
-  card: (row: number) => number
+  card: (row: number) => number,
+  identified: ReadonlySet<number>
 ) => {
   const components = new Map<number, number>();
   const root = rootOf(components);
@@ -766,6 +770,7 @@ const uncertainMatches = (
   // Intersecting these sets proves a single holder witnessed every key,
   // even when different team mentions have different common witnesses.
   const anchors = new Map<number, number>();
+  const sizes = new Map<number, number>();
   const keys = new Map<
     string,
     IdentityKey & { row: number; holders: bigint }
@@ -773,6 +778,7 @@ const uncertainMatches = (
   for (const { row, type, folded, kind } of evidence) {
     const index = anchors.get(row) ?? anchors.size;
     anchors.set(row, index);
+    sizes.set(row, (sizes.get(row) ?? 0) + 1);
     // oxlint-disable-next-line no-bitwise -- one bit per anchor
     const bit = 1n << BigInt(index);
     const key = JSON.stringify([type, folded, kind]);
@@ -798,15 +804,78 @@ const uncertainMatches = (
   const consistent = new Set(
     [...anchors.keys()].filter((row) => card(row) !== row).map(root)
   );
-  const multiple = consistent.size > 1;
+  // An identified witness already supplies a holder for each of its
+  // names. A name-only witness can instead have been held back by a tie
+  // in attachNames. Dropping one name can break that tie and change who
+  // joins in the second pass. In a divided component require an exact
+  // repeat, with all its keys visible together.
+  const divided = new Set(
+    [...anchors.keys()].filter((row) => card(row) !== card(root(row))).map(root)
+  );
+  const strict = new Set<number>();
+  let stable = 0n;
+  const exact = new Map<number, bigint>();
+  for (const [row, index] of anchors) {
+    // oxlint-disable-next-line no-bitwise -- one bit per anchor
+    const bit = 1n << BigInt(index);
+    if (identified.has(row) || !divided.has(root(row))) {
+      // oxlint-disable-next-line no-bitwise -- any subset is safe here
+      stable |= bit;
+    } else {
+      const size = sizes.get(row) ?? 0;
+      if (size > 1) {
+        strict.add(root(row));
+      }
+      // oxlint-disable-next-line no-bitwise -- only a complete repeat is safe
+      exact.set(size, (exact.get(size) ?? 0n) | bit);
+    }
+  }
+  const repeats = (values: unknown[], together: number | null) => {
+    const complete =
+      together === values.length || values.length === 1
+        ? (exact.get(values.length) ?? 0n)
+        : 0n;
+    // oxlint-disable-next-line no-bitwise -- require one common witness
+    let holders = stable | complete;
+    for (const value of values) {
+      // oxlint-disable-next-line no-bitwise -- intersect common holder sets
+      holders &= keys.get(JSON.stringify(value))?.holders ?? 0n;
+    }
+    return holders !== 0n;
+  };
+  return { anchors, keys, root, consistent, strict, repeats };
+};
+
+const repeatCoverage = (together: string | null) => {
+  if (together === null) {
+    return { mentions: 0, width: null };
+  }
+  const counts: unknown = JSON.parse(together);
+  if (
+    !Array.isArray(counts) ||
+    typeof counts[0] !== "number" ||
+    typeof counts[1] !== "number"
+  ) {
+    throw new TypeError("Missing identity coverage");
+  }
+  return { mentions: counts[0], width: counts[1] };
+};
+
+const uncertainMatches = (
+  sql: SqlStorage,
+  audience: Audience,
+  bindings: ReturnType<typeof evidenceBindings>["bindings"],
+  evidence: Evidence[],
+  pairs: (readonly [number, number])[],
+  card: (row: number) => number,
+  identified: ReadonlySet<number>
+) => {
+  const { anchors, keys, root, consistent, strict, repeats } = repeatWitnesses(
+    evidence,
+    card,
+    identified
+  );
   const active = (row: number) => consistent.has(root(row));
-  const boundary = [
-    ...[...keys.values()]
-      .filter(({ row }) => active(row))
-      .map(({ row, type, folded, kind }) => [type, folded, kind, root(row)]),
-    ...[...anchors.keys()].filter(active).map((row) => [row]),
-    ...pairs.filter(([a, b]) => active(a) && root(a) === root(b)),
-  ];
   // A nonempty group audience on the memory and both versions can
   // be read by some combination of teams. A hidden or owner-only
   // source cannot veto a shared copy. Return only common anchor ids
@@ -814,54 +883,51 @@ const uncertainMatches = (
   const extra = `(m.source IS NOT NULL OR m.readers<>?5)
     AND ${liveGroupEvidence} AND NOT (${visibleTo(audience)})`;
   const newKey = `json_array(n.entity,n.type,n.folded) NOT IN (SELECT json_array(anchor,type,folded) FROM known)`;
-  let checked = 0;
-  const checkRepeat = (matches: string, veto: number) => {
-    const values: unknown = JSON.parse(matches);
-    if (!Array.isArray(values) || !values.length) {
-      throw new TypeError("Missing identity keys");
-    }
-    checked += values.length;
-    if (checked > maxIdentityRows) {
-      if (multiple) {
-        throw new IdentityLimitError(maxIdentityRows);
-      }
-      consistent.clear();
-      return;
-    }
-    let holders = veto ? 0n : -1n;
-    const touched = new Set<number>();
-    for (const value of values) {
-      const key = keys.get(JSON.stringify(value));
-      if (key) {
-        touched.add(root(key.row));
-      }
-      // oxlint-disable-next-line no-bitwise -- intersect the common holder sets
-      holders &= key?.holders ?? 0n;
-    }
-    if (!holders) {
-      for (const component of touched) {
-        consistent.delete(component);
-      }
-    }
-  };
-  // Stream distinct extra anchors. Bound the total number of live keys
-  // checked, including harmless repeats. Split independent components as
-  // usual. A single unfinished proof cannot end an earlier copy.
-  for (const { row, matches, veto } of sql.exec<{
-    row: number | null;
-    matches: string;
-    veto: number;
-  }>(
-    `WITH RECURSIVE known AS MATERIALIZED(SELECT CAST(value ->> 0 AS INTEGER) AS anchor,value ->> 1 AS type,value ->> 2 AS folded,
-      value ->> 3 AS kind FROM json_each(?7)),
-    ${reverseKeys("WHERE json_array_length(asked.value)=4")}
-    SELECT k.value ->> 0 AS row,'[]' AS matches,1 AS veto FROM json_each(?1) k WHERE CASE json_array_length(k.value)
+  // Remove vetoed components before walking other teams' repeats.
+  const known = `known AS MATERIALIZED(SELECT CAST(value ->> 0 AS INTEGER) AS anchor,value ->> 1 AS type,value ->> 2 AS folded,
+      value ->> 3 AS kind FROM json_each(?7))`;
+  const held = JSON.stringify(
+    evidence.map(({ row, type, folded, kind }) => [row, type, folded, kind])
+  );
+  const boundary = [
+    ...[...anchors.keys()].filter(active).map((row) => [row]),
+    ...pairs.filter(([a, b]) => active(a) && root(a) === root(b)),
+  ];
+  for (const { row } of sql.exec<{ row: number }>(
+    `WITH ${known}
+    SELECT k.value ->> 0 AS row FROM json_each(?1) k WHERE CASE json_array_length(k.value)
        WHEN 1 THEN EXISTS(SELECT 1 FROM entity_names n CROSS JOIN memories m ON m.row=n.memory
          WHERE n.entity=k.value ->> 0 AND (n.type<>'name' OR instr(n.folded,' ')>0) AND ${extra} AND ${newKey})
        WHEN 2 THEN EXISTS(SELECT 1 FROM memories m WHERE m.entity=k.value ->> 0 AND m.object=k.value ->> 1 AND ${extra})
        ELSE 0
-      END
-    UNION ALL SELECT NULL,(
+      END`,
+    ...bindings(boundary),
+    held
+  )) {
+    consistent.delete(root(row));
+    if (!consistent.size) {
+      return { active, checked: 0 };
+    }
+  }
+  // Both ends of a relation may each need a full proof. Keep those
+  // walks together without letting one borrow the other's allowance.
+
+  const counts = new Map<number, number>();
+  let checked = 0;
+  // For a divided component, group live mentions by everything that
+  // controls visibility. A reader can see only some groups, so each
+  // must repeat all the keys. Count the extra mentions in this proof.
+  // Stream distinct extra anchors. Bound the total number of live keys
+  // checked, including harmless repeats. Split independent components as
+  // usual. A single unfinished proof cannot end an earlier copy.
+  for (const { component, matches, veto, together } of sql.exec<{
+    component: number;
+    matches: string;
+    veto: number;
+    together: string | null;
+  }>(
+    `WITH RECURSIVE ${known}, ${reverseKeys()}
+    SELECT n.seed AS component,(
       WITH RECURSIVE ${anchorKeys("json_array(n.entity)")}
       SELECT json_group_array(CASE WHEN json_array(l.type,l.folded,n.kind) IN (SELECT json_array(type,folded,kind) FROM known)
         THEN json_array(l.type,l.folded,n.kind) END)
@@ -870,33 +936,57 @@ const uncertainMatches = (
           AND EXISTS(SELECT 1 FROM entity_names x CROSS JOIN memories m ON m.row=x.memory
             WHERE x.entity=k.entity AND x.type=k.type AND x.folded=k.folded AND ${liveGroupEvidence})
         LIMIT ${maxIdentityRows + 1}) l
-    ),${distinguishes} FROM (
-      SELECT DISTINCT c.entity,c.kind FROM keys c CROSS JOIN entities e ON e.row=c.entity
+    ) AS matches,${distinguishes} AS veto,CASE WHEN n.seed IN (SELECT value FROM json_each(?8)) THEN (
+      SELECT json_array(sum(mentions),min(width)) FROM (
+        SELECT count(*) AS mentions,count(DISTINCT key) AS width FROM (
+          SELECT json_array(x.type,x.folded) AS key,m.readers,m.source,m.version
+          FROM entity_names x CROSS JOIN memories m ON m.row=x.memory
+          WHERE x.entity=n.entity AND (x.type<>'name' OR instr(x.folded,' ')>0) AND ${liveGroupEvidence}
+          LIMIT ${maxIdentityRows + 1}
+        ) GROUP BY readers,source,version
+      )
+    ) END AS together FROM (
+      SELECT DISTINCT c.entity,c.kind,c.seed FROM keys c CROSS JOIN entities e ON e.row=c.entity
       WHERE e.apart=0 AND e.kind=c.kind
         AND json_array(c.entity,c.type,c.folded) NOT IN (SELECT json_array(anchor,type,folded) FROM known)
         AND EXISTS(SELECT 1 FROM entity_names x CROSS JOIN memories m ON m.row=x.memory
           WHERE x.entity=c.entity AND x.type=c.type AND x.folded=c.folded AND ${extra})
     ) n`,
-    ...bindings(boundary),
-    JSON.stringify(
-      evidence.map(({ row: anchor, type, folded, kind }) => [
-        anchor,
-        type,
-        folded,
-        kind,
-      ])
-    )
+    ...bindings(
+      [...keys.values()]
+        .filter(({ row }) => active(row))
+        .map(({ row, type, folded, kind }) => [type, folded, kind, root(row)])
+    ),
+    held,
+    JSON.stringify([...strict])
   )) {
-    if (row === null) {
-      checkRepeat(matches, veto);
-    } else {
-      consistent.delete(root(row));
+    // Finish the last anchor, including the key that proves overflow.
+    // Split only if there is another anchor left to decide.
+    if (checked > maxWriterWalk) {
+      throw new IdentityLimitError(maxIdentityRows);
     }
-    if (!consistent.size) {
-      break;
+    const values: unknown = JSON.parse(matches);
+    if (!Array.isArray(values) || !values.length) {
+      throw new TypeError("Missing identity keys");
+    }
+    // A repeat may itself rule out a component. Still bound the SQL
+    // stream if another component remains to be checked.
+    const { mentions, width } = repeatCoverage(together);
+    const work = Math.max(mentions, values.length);
+    checked += work;
+    if (!consistent.has(component)) {
+      continue;
+    }
+    const count = (counts.get(component) ?? 0) + work;
+    counts.set(component, count);
+    if (veto || count > maxIdentityRows || !repeats(values, width)) {
+      consistent.delete(component);
+      if (!consistent.size) {
+        break;
+      }
     }
   }
-  return { active, checked: Math.min(checked, maxIdentityRows) };
+  return { active, checked: Math.min(checked, maxWriterWalk) };
 };
 
 export interface IdentityPage {
@@ -1366,7 +1456,8 @@ const resolveEvidence = (
       bindings,
       evidence,
       pairs,
-      root
+      root,
+      identified
     );
     evidenceRows = Math.max(evidenceRows, checked);
     for (const [index, [row, to]] of mapping.entries()) {
@@ -1437,6 +1528,7 @@ export const identityMapping = (
   relations: Relations,
   options?: {
     copies?: number[];
+    onSplit?: () => number | undefined;
     onBatch: (identity: ReturnType<typeof resolveIdentity>) => void;
     // A writer page can stop between complete walks and resume at the
     // first report for which it has not checked both endpoints.
@@ -1488,7 +1580,7 @@ export const identityMapping = (
     return [];
   };
   try {
-    identityBatches(seeds, walk);
+    identityBatches(seeds, walk, options?.onSplit);
   } catch (error) {
     // All earlier batches completed. Only a paged writer can stop
     // before this seed, and only at a complete report boundary.
