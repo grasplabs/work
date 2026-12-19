@@ -318,14 +318,18 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     );
   }
 
-  async finishDraft(input: Input<"finishDraft">) {
+  async finishDraft(
+    input: Input<"finishDraft">
+  ): ReturnType<TeammatesApi["finishDraft"]> {
     return await this.#run(
       teammateInputs.finishDraft,
       input,
       async (by, key) => await this.#desk(key).decide(by, key, "finish")
     );
   }
-  async undoDraft(input: Input<"undoDraft">) {
+  async undoDraft(
+    input: Input<"undoDraft">
+  ): ReturnType<TeammatesApi["undoDraft"]> {
     return await this.#run(
       teammateInputs.undoDraft,
       input,
