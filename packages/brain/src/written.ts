@@ -8,9 +8,12 @@ import type {
 import {
   checkIdentitySize,
   forIdentityRead,
-  memoryProjection,
-  resolveIdentity,
+  identityMapping,
+  maxIdentityRows,
+  possibleSubjects,
+  projection,
 } from "./identity.ts";
+import type { resolveIdentity } from "./identity.ts";
 import {
   lineageOfWriter,
   memoriesSql,
@@ -33,6 +36,89 @@ import { accessOfKey } from "./reader-sets.ts";
 // or taken back as such: one a newer memory of the writer's ended, or
 // whose time is over, is history.
 
+// A newer report only ends a copy for good if it reaches everyone
+// that copy reached. Personal copies always require the exact owner.
+const covers = (earlier: string, later: string, company: string) =>
+  `(${earlier}=${later} OR (${earlier}<>'[]' AND NOT EXISTS (
+    SELECT 1 FROM json_each(${earlier}) required WHERE required.value ->> 0 <> 'group'
+      OR NOT EXISTS (SELECT 1 FROM reader_set_members held
+        WHERE held.reader_set=(SELECT id FROM reader_sets WHERE key=${later})
+        AND held.kind='group' AND held.principal IN (required.value ->> 1,${company}))
+  )))`;
+
+// A withdrawal or writer page can compare several audiences. Bound
+// their combined work as well as each complete walk, as in erasure.
+const writerBudget = () => {
+  let resolved = 0;
+  return {
+    seeks: 0,
+    onBatch: ({
+      mapping,
+      evidenceRows,
+    }: ReturnType<typeof resolveIdentity>) => {
+      resolved += Math.max(mapping.length, evidenceRows);
+      checkIdentitySize(resolved, 16 * maxIdentityRows);
+    },
+  };
+};
+
+// Both ends must agree on common evidence. A private bridge cannot
+// supply a match. A private namesake can veto one, even when a bridge
+// from another group would hide the ambiguity in the combined view.
+const sharedMapping = (
+  sql: SqlStorage,
+  at: number,
+  seeds: number[],
+  readers: string,
+  commonGroup: string | undefined,
+  budget: ReturnType<typeof writerBudget>
+) => {
+  const access = accessOfKey(readers);
+  const groups = access?.kind === "readers" ? access.groups : [];
+  const mapping = identityMapping(
+    sql,
+    access?.kind === "readers" || access?.kind === "audience"
+      ? { required: readers, commonGroup }
+      : readers,
+    at,
+    seeds,
+    undefined,
+    false,
+    budget
+  );
+  if (groups.length < 2) {
+    return mapping;
+  }
+  checkIdentitySize(groups.length);
+  for (const view of [...groups.map((group) => [group]), groups]) {
+    if (![...mapping].some(([row, card]) => row !== card)) {
+      break;
+    }
+    const reader = {
+      person: null,
+      groups: commonGroup === undefined ? view : [...view, commonGroup],
+    };
+    const actual = identityMapping(
+      sql,
+      reader,
+      at,
+      seeds,
+      undefined,
+      false,
+      budget
+    );
+    // Intersect equivalence classes, not the chosen representative ids.
+    const representatives = new Map<string, number>();
+    for (const [row, card] of mapping) {
+      const key = JSON.stringify([card, actual.get(row) ?? row]);
+      const first = representatives.get(key) ?? row;
+      representatives.set(key, first);
+      mapping.set(row, first);
+    }
+  }
+  return mapping;
+};
+
 // Seek by writer and time. Only ties at the cursor's stamp need id
 // ordering. A writer's lineage order is always zero, so seek by row.
 // Projecting can add matches, but cannot undo a physical match or a
@@ -52,13 +138,13 @@ const writtenSql = `SELECT m.row, m.id, m.readers, m.learned_at,m.entity,m.objec
     AND (m.learned_at,m.id) > (?3,?4) AND m.learned_at <= ?6
     AND (m.valid_until IS NULL OR m.valid_until > ?6)
     AND ${unerasedSql("m")}
-    AND NOT EXISTS (${newerSql("m", "?6", "?6", false, "AND newer.row > m.row")})
+    AND NOT EXISTS (${newerSql("m", "?6", "?6", false, `AND newer.row > m.row AND ${covers("m.readers", "newer.readers", "?7")}`)})
   ORDER BY m.learned_at, m.id
   LIMIT ?5`;
 
 const currentWrittenSql = `SELECT m.row FROM json_each(?1) asked
   CROSS JOIN memories m ON m.row=asked.value
-  WHERE NOT EXISTS (${newerSql("m", "?4", "?4", false)})`;
+  WHERE NOT EXISTS (${newerSql("m", "?4", "?4", false, `AND ${covers("m.readers", "newer.readers", "?2")}`)})`;
 
 /** `?1` rows (JSON): those of them the reader may read, current or not, as `memoriesSql` judges them. */
 const readableRowsSql = memoriesSql({
@@ -82,12 +168,14 @@ export const listWritten = (
     writer,
     subject,
     reader: requester,
+    commonGroup,
     after,
     limit,
   }: {
     writer: string;
     subject: string;
     reader: Reader;
+    commonGroup: string | undefined;
     after: WrittenCursor | undefined;
     limit: number;
   }
@@ -98,6 +186,7 @@ export const listWritten = (
   let batchSize = limit + 1;
   const rows: WrittenRow[] = [];
   const superseded = new Set<number>();
+  const budget = writerBudget();
   let stamp = after?.learnedAt.getTime() ?? Number.MIN_SAFE_INTEGER;
   let cursorId = after?.memory ?? "";
   while (rows.length <= limit) {
@@ -109,7 +198,8 @@ export const listWritten = (
         stamp,
         cursorId,
         batchSize,
-        at
+        at,
+        commonGroup ?? null
       )
       .toArray();
     const last = batch.at(-1);
@@ -117,35 +207,38 @@ export const listWritten = (
       break;
     }
     const pending = batch.filter(({ row }) => !superseded.has(row));
-    if (pending.length) {
-      const requested = pending.map(({ row }) => row);
-      // A writer's reports have no source. As in newerSql(..., false),
-      // every started, unretired report of theirs counts across audiences.
-      const current = memoryProjection(
+    const kept = new Set<number>();
+    for (const [readers, group] of Map.groupBy(pending, (row) => row.readers)) {
+      const requested = group.map(({ row }) => row);
+      const mapping = sharedMapping(
         sql,
-        reader,
         at,
-        pending.flatMap(({ entity, object }) =>
+        group.flatMap(({ entity, object }) =>
           object === null ? [entity] : [entity, object]
         ),
-        undefined,
-        false,
-        {
-          wholePairs: false,
-          eligible: `m.lineage=?2 AND m.learned_at<=?4 AND (m.valid_from IS NULL OR m.valid_from<=?4) AND m.retired_at IS NULL AND ${unerasedSql("m")}`,
-          superseded,
-          includeRequested: requested,
-        }
-      )<{ row: number }>(
+        readers,
+        commonGroup,
+        budget
+      );
+      const current = projection(sql, [...mapping], {
+        wholePairs: false,
+        eligible: `m.lineage=(SELECT lineage FROM main.memories WHERE row=?1 ->> 0)
+          AND ${covers("?3", "m.readers", "?2")} AND m.learned_at<=?4
+          AND (m.valid_from IS NULL OR m.valid_from<=?4) AND m.retired_at IS NULL AND ${unerasedSql("m")}`,
+        superseded,
+        written: { requested, budget },
+      })<{ row: number }>(
         currentWrittenSql,
         JSON.stringify(requested),
-        lineageOfWriter(writer),
-        null,
+        commonGroup ?? null,
+        readers,
         at
       );
-      const kept = new Set(current.toArray().map(({ row }) => row));
-      rows.push(...pending.filter(({ row }) => kept.has(row)));
+      for (const { row } of current) {
+        kept.add(row);
+      }
     }
+    rows.push(...pending.filter(({ row }) => kept.has(row)));
     if (batch.length < batchSize) {
       break;
     }
@@ -213,46 +306,66 @@ export const retireWritten = (
   // Compute the projected subjects before retiring anything, in this
   // same transaction. Losing membership does not forfeit authorship.
   const [target] = sql
-    .exec<{ entity: number; object: number | null }>(
-      `SELECT entity,object FROM memories m WHERE id=? AND lineage=? AND retired_at IS NULL AND ${unerasedSql("m")}`,
+    .exec<{
+      entity: number;
+      object: number | null;
+      readers: string;
+      one_value: number;
+    }>(
+      `SELECT entity,object,readers,one_value FROM memories m
+       WHERE id=? AND lineage=? AND retired_at IS NULL
+       AND (valid_from IS NULL OR valid_from<=?) AND ${unerasedSql("m")}`,
       id,
-      lineageOfWriter(writer)
+      lineageOfWriter(writer),
+      stamp
     )
     .toArray();
+  // For a scalar of many values seek its key, even among thousands
+  // of unrelated notes by the same writer on this very card.
+  const scalar =
+    target?.one_value === 0 && target.object === null
+      ? "AND m.value_key=taken.value_key"
+      : "";
   // Judge a copy in its own audience. A wider share can supersede
   // it, but a narrower one cannot withdraw it for the other readers.
   // Keep the two ends of each relation in the very same view.
   const views = [];
+  const budget = writerBudget();
   let size = 0;
   if (target) {
-    const audiences = sql.exec<{ readers: string }>(
-      `SELECT DISTINCT m.readers FROM memories taken CROSS JOIN memories m
-        WHERE taken.id=?1 AND m.writer_subject=taken.writer_subject AND m.lineage=taken.lineage AND m.row<taken.row
-          AND m.attribute IS taken.attribute AND m.retired_at IS NULL AND ${unerasedSql("m")}
-          AND (m.readers=taken.readers OR (m.readers<>'[]' AND NOT EXISTS (
-            SELECT 1 FROM json_each(m.readers) required WHERE required.value ->> 0 <> 'group'
-              OR NOT EXISTS (SELECT 1 FROM reader_set_members held
-                WHERE held.reader_set=(SELECT id FROM reader_sets WHERE key=taken.readers)
-                AND held.kind='group' AND held.principal IN (required.value ->> 1,?2))
-          )))`,
-      id,
-      commonGroup ?? null
-    );
+    const access = accessOfKey(target.readers);
+    // A single team share can only end copies for that very team.
+    const wider =
+      access?.kind === "readers" ||
+      (access?.kind === "audience" && access.group === commonGroup);
+    const audiences = wider
+      ? sql.exec<{ readers: string }>(
+          `SELECT DISTINCT m.readers FROM memories taken CROSS JOIN json_each(?3) candidate
+        CROSS JOIN memories m ON m.entity=candidate.value AND m.attribute IS taken.attribute AND m.lineage=taken.lineage ${scalar}
+        WHERE taken.id=?1 AND m.row<taken.row AND m.retired_at IS NULL AND ${unerasedSql("m")}
+          AND ${covers("m.readers", "taken.readers", "?2")}`,
+          id,
+          commonGroup ?? null,
+          JSON.stringify(possibleSubjects(sql, stamp, target.entity))
+        )
+      : [target];
     for (const { readers } of audiences) {
-      const access = accessOfKey(readers);
-      const identity = resolveIdentity(
+      const mapping = sharedMapping(
         sql,
-        access?.kind === "audience" || access?.kind === "readers"
-          ? { required: readers, commonGroup }
-          : readers,
         stamp,
         target.object === null
           ? [target.entity]
-          : [target.entity, target.object]
+          : [target.entity, target.object],
+        readers,
+        commonGroup,
+        budget
       );
-      const anchors = identity.membersOf([target.entity]);
-      const objects =
-        target.object === null ? [] : identity.membersOf([target.object]);
+      const members = (seed: number) =>
+        [...mapping].flatMap(([row, card]) =>
+          card === mapping.get(seed) ? [row] : []
+        );
+      const anchors = members(target.entity);
+      const objects = target.object === null ? [] : members(target.object);
       size += anchors.length + objects.length;
       checkIdentitySize(size);
       views.push([readers, anchors, objects]);
@@ -271,7 +384,7 @@ export const retireWritten = (
         UNION ALL
         SELECT m.row FROM taken CROSS JOIN json_each(?5) view
         CROSS JOIN json_each(view.value,'$[1]') anchor
-        CROSS JOIN memories m ON m.entity=anchor.value AND m.attribute IS taken.attribute AND m.lineage=taken.lineage
+        CROSS JOIN memories m ON m.entity=anchor.value AND m.attribute IS taken.attribute AND m.lineage=taken.lineage ${scalar}
         WHERE m.readers=view.value ->> 0 AND m.row<taken.row AND m.retired_at IS NULL
           AND ${unerasedSql("m")}
           AND (m.one_value=1 OR (taken.object IS NULL AND m.value_key=taken.value_key)

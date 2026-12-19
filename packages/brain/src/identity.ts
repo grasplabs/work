@@ -22,6 +22,8 @@ type Audience =
   | string
   | { required: string; commonGroup: string | undefined };
 
+type EvidenceAudience = Audience | { candidates: true };
+
 interface Evidence extends Record<string, SqlStorageValue> {
   row: number;
   id: string;
@@ -41,9 +43,13 @@ const coversSql = (set: string) => `NOT EXISTS (
  SELECT 1 FROM reader_set_members held WHERE held.reader_set=${set}
  AND held.kind=required.value ->> 0 AND held.principal=required.value ->> 1))`;
 
-const visibleTo = (audience: Audience): string => {
+const visibleTo = (audience: EvidenceAudience): string => {
   if (typeof audience !== "string" && "groups" in audience) {
     return visibleSql("m");
+  }
+  if (typeof audience !== "string" && "candidates" in audience) {
+    // Candidate discovery only. Never used to resolve or return a card.
+    return `m.retired_at IS NULL AND ${unerasedSql("m")}`;
   }
   // Withdrawing an earlier copy needs evidence available to every one
   // of its readers, including a directory shared by the whole company.
@@ -124,7 +130,7 @@ type Relations =
 
 type IdentityKey = Pick<Evidence, "kind" | "type" | "folded">;
 
-const evidenceBindings = (audience: Audience, at: number) => {
+const evidenceBindings = (audience: EvidenceAudience, at: number) => {
   const reader =
     typeof audience !== "string" && "groups" in audience ? audience : null;
   const required: SqlStorageValue[] = [];
@@ -167,7 +173,7 @@ const orderedEvidence = (evidence: Evidence[], standing: boolean) => ({
 // just those attributes. An object range would scan the whole hub.
 const relationEnds = (
   sql: SqlStorage,
-  audience: Audience,
+  audience: EvidenceAudience,
   bindings: ReturnType<typeof evidenceBindings>["bindings"],
   anchors: number[],
   attributes?: readonly string[]
@@ -190,7 +196,7 @@ const relationEnds = (
  * typed, folded key once, never following an unreadable edge. */
 const evidenceOf = (
   sql: SqlStorage,
-  audience: Audience,
+  audience: EvidenceAudience,
   at: number,
   seeds: readonly number[],
   relations: Relations,
@@ -349,6 +355,25 @@ const evidenceOf = (
   };
 };
 
+// A company share may cover a smaller team whose directory we don't
+// know yet. Find possible subjects through the name indexes, without
+// deciding any links. The earlier audiences must each prove them.
+export const possibleSubjects = (
+  sql: SqlStorage,
+  at: number,
+  subject: number
+) => {
+  const { evidence } = evidenceOf(
+    sql,
+    { candidates: true },
+    at,
+    [subject],
+    false,
+    []
+  );
+  return [...new Set([subject, ...evidence.map(({ row }) => row)])];
+};
+
 const addTo = <K, V>(map: Map<K, Set<V>>, key: K, value: V) => {
   const values = map.get(key) ?? new Set<V>();
   values.add(value);
@@ -472,6 +497,25 @@ const soleHolder = (
   return target;
 };
 
+const matchingLabel = (
+  labels: Evidence[] | undefined,
+  root: (row: number) => number
+) => {
+  const liveLabels = new Map<number, Set<string>>();
+  const withdrawnLabels = new Map<number, Set<string>>();
+  for (const { row, retired, folded } of labels ?? []) {
+    if (retired) {
+      addTo(withdrawnLabels, row, folded);
+    } else {
+      addTo(liveLabels, root(row), folded);
+    }
+  }
+  return (row: number, target: number) =>
+    [...(withdrawnLabels.get(row) ?? [])].some(
+      (label) => liveLabels.get(target)?.has(label) === true
+    );
+};
+
 /** A retired mention may still appear as history of a live card. It
  * never lends a name or an identifier, or joins two live cards. */
 const historyOf = (
@@ -485,15 +529,7 @@ const historyOf = (
   erasing: boolean
 ) => {
   const standing = labels !== undefined;
-  const liveLabels = new Map<number, Set<string>>();
-  const withdrawnLabels = new Map<number, Set<string>>();
-  for (const { row, retired, folded } of labels ?? []) {
-    if (retired) {
-      addTo(withdrawnLabels, row, folded);
-    } else {
-      addTo(liveLabels, root(row), folded);
-    }
-  }
+  const sharesLabel = matchingLabel(labels, root);
   const history = new Map<number, number>();
   const unchecked: (string | number)[][] = [];
   for (const [row, items] of Map.groupBy(
@@ -504,9 +540,10 @@ const historyOf = (
     if (target === undefined || (!erasing && !standing && target >= row)) {
       continue;
     }
-    // A historical spelling can follow an address when no live name
-    // contradicts it. To attribute a correction now, an address that
-    // was withdrawn is insufficient. Require a live, unambiguous name.
+    // A mailbox can change hands. For a person require a live,
+    // unambiguous full name as well, for both history and standing.
+    // A short organization name can corroborate an identifier, but
+    // must never overrule a different full name.
     const indexed = items.filter(({ type }) => type === "name");
     const hasHolder = indexed.some(({ kind, type, folded }) =>
       names.has(JSON.stringify([kind, type, folded]))
@@ -515,11 +552,9 @@ const historyOf = (
       continue;
     }
     if (
-      standing &&
       !hasHolder &&
-      ![...(withdrawnLabels.get(row) ?? [])].some(
-        (label) => liveLabels.get(target)?.has(label) === true
-      )
+      (items[0]?.kind === "person" ||
+        (standing && (indexed.length > 0 || !sharesLabel(row, target))))
     ) {
       continue;
     }
@@ -555,15 +590,22 @@ const historyOf = (
 const relationPairs = (
   sql: SqlStorage,
   subjects: readonly number[],
-  objects: readonly number[]
+  objects: readonly number[],
+  budget: { seeks: number }
 ) => {
+  const count = (size: number) => {
+    budget.seeks += size;
+    checkIdentitySize(budget.seeks, maxRelationProbes);
+  };
   // A single endpoint already takes only one direct seek per alias.
   const [from] = subjects;
   const [to] = objects;
   if (subjects.length === 1 && from !== undefined) {
+    count(objects.length);
     return objects.map((object) => [from, object] as const);
   }
   if (objects.length === 1 && to !== undefined) {
+    count(subjects.length);
     return subjects.map((subject) => [subject, to] as const);
   }
   // Intersect two ordered sets by seeking past gaps. An IN lookup per
@@ -585,11 +627,9 @@ const relationPairs = (
   };
   const pairs: (readonly [number, number])[] = [];
   let pending = subjects.map((subject) => [subject, sorted[0]]);
-  let seeks = 0;
   while (pending.length) {
     const next = [];
-    seeks += pending.length;
-    checkIdentitySize(seeks, maxRelationProbes);
+    count(pending.length);
     for (const { subject, object } of sql.exec<{
       subject: number;
       object: number | null;
@@ -624,7 +664,7 @@ const distinctEnds = (
   bindings: (values: unknown[]) => SqlStorageValue[],
   apart: Map<number, Set<number>>
 ) => {
-  const pairs = relationPairs(sql, anchors, anchors).filter(
+  const pairs = relationPairs(sql, anchors, anchors, { seeks: 0 }).filter(
     ([a, b]) => a !== b
   );
   let edges = 0;
@@ -662,7 +702,10 @@ export type ProjectionScope =
       wholePairs: false;
       eligible: string;
       superseded?: Set<number>;
-      includeRequested?: readonly number[];
+      written?: {
+        requested: readonly number[];
+        budget: { seeks: number };
+      };
     };
 
 const allRows = `SELECT m.row FROM identity_map i CROSS JOIN main.memories m ON m.entity=i.anchor
@@ -719,14 +762,16 @@ const reportPairs = (
     JSON.stringify([...to].toSorted((a, b) => a - b))
   );
   const pairs: (readonly [number, number])[] = [];
+  const budget = (scope === "rows" ? undefined : scope.written?.budget) ?? {
+    seeks: 0,
+  };
   for (const group of groups.values()) {
     const subjects = group.flatMap(([from]) => members.get(from) ?? []);
     const objects = [...(group[0]?.[1] ?? [])].flatMap(
       (to) => members.get(to) ?? []
     );
-    for (const pair of relationPairs(sql, subjects, objects)) {
+    for (const pair of relationPairs(sql, subjects, objects, budget)) {
       pairs.push(pair);
-      checkIdentitySize(pairs.length, maxRelationProbes);
     }
   }
   return [JSON.stringify(pairs)];
@@ -784,8 +829,10 @@ const latestReports = (
   const cards = new Map(mapping);
   const seen = new Set<string>();
   const superseded = scope.wholePairs ? undefined : scope.superseded;
+  const written = scope.wholePairs ? undefined : scope.written;
   const rows = [];
   for (const m of sql.exec<{
+    cacheable: number;
     row: number;
     entity: number;
     object: number | null;
@@ -795,7 +842,8 @@ const latestReports = (
     value_key: string;
   }>(
     `WITH ${readableSql}, ${identityMapSql(5)}
-    SELECT m.row,m.entity,m.object,m.attribute,m.lineage,m.one_value,m.value_key
+    SELECT m.row,m.entity,m.object,m.attribute,m.lineage,m.one_value,m.value_key,
+      ${written ? "m.readers=?3" : "1"} AS cacheable
     FROM (${projectionRows(scope, 6)}) requested CROSS JOIN main.memories m ON m.row=requested.row
     WHERE ${superseded ? "" : "m.one_value=1 OR "}(${eligible})
     ORDER BY m.lineage_order DESC,m.row DESC`,
@@ -818,9 +866,15 @@ const latestReports = (
         m.one_value ? null : value,
       ]);
       if (seen.has(key)) {
+        // Writer pages bind the earlier audience at ?3. A wider
+        // report needs its own judgement before it can be discarded.
         // This is a read-local shortcut. Beyond one walk's worth of
         // discarded ids, later batches simply judge those rows again.
-        if (superseded && superseded.size < maxIdentityRows) {
+        if (
+          superseded &&
+          superseded.size < maxIdentityRows &&
+          m.cacheable === 1
+        ) {
           superseded.add(m.row);
         }
         continue;
@@ -831,15 +885,15 @@ const latestReports = (
   }
   // A writer can still list a future report. It cannot yet supersede
   // an older one, but must be judged against the latest started report.
-  if (!scope.wholePairs && scope.includeRequested) {
-    return [...new Set([...rows, ...scope.includeRequested])];
+  if (written) {
+    return [...new Set([...rows, ...written.requested])];
   }
   return rows;
 };
 
 /** Project both relation ends before SQLite judges lineage, rivals,
  * confirmations, ranking and pagination. Never write the projection. */
-const projection =
+export const projection =
   (
     sql: SqlStorage,
     mapping: readonly (readonly [number, number])[],
@@ -1057,13 +1111,13 @@ export const resolveIdentity = (
 // A bystander match in another batch cannot decide its card.
 export const identityMapping = (
   sql: SqlStorage,
-  reader: Reader,
+  reader: Audience,
   at: number,
   seeds: readonly number[],
   preferred: number | undefined,
   relations: Relations,
-  erasure?: {
-    copies: number[];
+  options?: {
+    copies?: number[];
     onBatch: (identity: ReturnType<typeof resolveIdentity>) => void;
   }
 ) => {
@@ -1078,16 +1132,19 @@ export const identityMapping = (
     const expansion =
       whole === undefined
         ? relations
-        : { whole: batch.filter((row) => whole.has(row)) };
+        : {
+            ...(typeof relations === "object" ? relations : {}),
+            whole: batch.filter((row) => whole.has(row)),
+          };
     const identity = resolveEvidence(
       sql,
       reader,
       batch,
       evidenceOf(sql, reader, at, batch, expansion, []),
       preferred,
-      erasure?.copies
+      options?.copies
     );
-    erasure?.onBatch(identity);
+    options?.onBatch(identity);
     for (const [row, card] of identity.mapping) {
       if (
         batchSet.has(row) ||

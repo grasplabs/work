@@ -367,7 +367,7 @@ export interface MemoriesQuery {
   seeds?: string;
   preferred?: boolean;
   /** All relation ends for a card, or just outgoing one-value objects for comparisons. */
-  relations?: boolean | "one" | "attribute";
+  relations?: boolean | "one" | "attribute" | "changed";
   /** Known starting subjects, when the resolver itself discovers the other ends. */
   anchors?: string;
 }
@@ -451,7 +451,8 @@ WHERE judged.row IN (SELECT row FROM base) AND ${filter}`;
       : `${tables},\nrows AS (${select}\n)\n${outer}`;
   const anchors = `WITH ${readableSql},${prelude === undefined ? "" : `${prelude},`}
  initial AS MATERIALIZED (${base})
- SELECT m.entity,m.object FROM initial CROSS JOIN memories m ON m.row=initial.row
+ SELECT m.entity,m.object ${relations === "changed" ? ", m.one_value AND m.object IS NOT NULL AS expand" : ""}
+ FROM initial CROSS JOIN memories m ON m.row=initial.row
  WHERE m.learned_at<=?4 AND ${visibleSql("m")} AND ?20 IS ?20
  ${seeds === undefined ? "" : ` UNION ALL ${seeds}`}`;
   return {
@@ -485,10 +486,17 @@ const oneValueRelations = {
 // objects for that attribute, or both directions for a whole card.
 const relationsOf = (
   query: MemoryStatement,
-  attribute: SqlStorageValue | undefined
+  attribute: SqlStorageValue | undefined,
+  subjects: Set<number>
 ) => {
   if (query.relations === "one") {
     return oneValueRelations;
+  }
+  // Only a changed relation subject can have competing targets.
+  if (query.relations === "changed") {
+    return subjects.size
+      ? { ...oneValueRelations, whole: [...subjects] }
+      : false;
   }
   if (query.relations === "attribute" && typeof attribute === "string") {
     return relationAttributes.some(([name]) => name === attribute)
@@ -509,12 +517,17 @@ export const executeMemories = <T extends Record<string, SqlStorageValue>>(
   ...bindings: SqlStorageValue[]
 ) => {
   const rows = new Set<number>();
-  for (const { entity, object } of sql.exec<{
+  const subjects = new Set<number>();
+  for (const { entity, object, expand } of sql.exec<{
+    expand: number | null;
     entity: number | null;
     object: number | null;
   }>(query.anchors, ...bindings)) {
     if (entity !== null) {
       rows.add(entity);
+      if (expand === 1) {
+        subjects.add(entity);
+      }
     }
     if (object !== null) {
       rows.add(object);
@@ -530,7 +543,7 @@ export const executeMemories = <T extends Record<string, SqlStorageValue>>(
       (query.preferred === true && typeof first === "number"
         ? first
         : undefined),
-    relationsOf(query, bindings[5]),
+    relationsOf(query, bindings[5], subjects),
     query.scope
   )<T>(query.statement, ...bindings);
 };

@@ -376,6 +376,7 @@ export const sharedAs = async (
   const reader = await personReaderOf(env, personId);
   const store = brain(env);
   const page = await store.listWritten({
+    commonGroup: companyGroup,
     writer: reader.person,
     reader,
     ...(cursor === undefined ? {} : { after: cursor }),

@@ -2856,6 +2856,8 @@ export type WrittenCursor = z.infer<typeof writtenCursorSchema>;
  * after `after`.
  */
 export const writtenRequestSchema = z.strictObject({
+  /** Evidence available to every audience, as guaranteed by the host. */
+  commonGroup: principalSchema.optional(),
   writer: principalSchema,
   reader: readerSchema,
   after: writtenCursorSchema.optional(),

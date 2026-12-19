@@ -3117,7 +3117,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   /** A page of what a writer wrote and hasn't retired, for a reader (written.ts). */
   async listWritten(request: WrittenRequest): Promise<WrittenPage> {
-    const { writer, reader, after, limit } = checked(
+    const { writer, reader, after, limit, commonGroup } = checked(
       writtenRequestSchema,
       request
     );
@@ -3128,6 +3128,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const subject = await writerSubjectOf(writer);
     return this.#linked(() =>
       listWritten(this.ctx.storage.sql, {
+        commonGroup,
         writer,
         subject,
         reader,
