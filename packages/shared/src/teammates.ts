@@ -6,17 +6,19 @@ import { connectionIdSchema, identifierSchema } from "./ids.ts";
 
 export const teammateErrors = defineErrorFamily({
   "teammate.file_limit":
-    "Reduce the extracted text to 256 KiB across all files.",
+    "These files are too long together. Use fewer or shorter ones.",
   "teammate.excluded":
-    "This address was erased from this teammate. Use another teammate.",
-  "teammate.invalid": "Check the highlighted details and try again.",
-  "teammate.not_found": "This item is unavailable. Go back to Teammates.",
+    "This customer’s data was removed here. Ask another teammate.",
+  "teammate.invalid": "Something in this isn’t right. Check it and try again.",
+  "teammate.not_found": "This isn’t here any more. Go back to Teammates.",
   "teammate.forbidden": "You can’t do that with this teammate.",
-  "teammate.conflict": "This changed. Refresh before continuing.",
-  "teammate.paused": "Resume this teammate first.",
-  "teammate.outside_off": "Outside email is turned off.",
-  "teammate.changed": "The details changed. Redraft before continuing.",
-  "teammate.unavailable": "We couldn’t check this. Try again.",
+  "teammate.conflict": "This changed in the meantime. Load the page again.",
+  "teammate.paused": "This teammate is paused. Wake it up first.",
+  "teammate.outside_off":
+    "This teammate may not write to people outside the company.",
+  "teammate.changed":
+    "Something changed since this was written. Redraft it first.",
+  "teammate.unavailable": "This didn’t work just now. Try again.",
 });
 export const teammateText = (max: number, body = false) =>
   z
