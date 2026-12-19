@@ -120,6 +120,7 @@ export const ownedRecall = surfaces.filter(
  */
 export const meaningSurfaces = new Set([
   "core recallAs",
+  "core sharedForTurn",
   "core recallOwnedAs",
   "core recallPassagesAs",
   "core recalledTokens",
@@ -267,6 +268,7 @@ export const findingsIn = (
  */
 export const readingSurfaces = new Set([
   "core recallAs",
+  "core sharedForTurn",
   "core recallOwnedAs",
   "core readSourceVersionAs",
   "core readInstructionFilesAs",
@@ -332,6 +334,7 @@ export const reading = surfaces.filter(([name]) => readingSurfaces.has(name));
 /** The surfaces that recall, where no instruction file may ever show. */
 export const recallSurfaces = new Set([
   "core recallAs",
+  "core sharedForTurn",
   "core recallOwnedAs",
   "core recallPassagesAs",
   "store recall",

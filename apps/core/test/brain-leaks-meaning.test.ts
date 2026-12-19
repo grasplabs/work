@@ -487,6 +487,7 @@ describe(
         "core recallOwnedAs",
         "core recallPassagesAs",
         "core recalledTokens",
+        "core sharedForTurn",
         "sources search",
       ];
       expect({

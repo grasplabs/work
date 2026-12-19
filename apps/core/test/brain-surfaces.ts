@@ -3379,15 +3379,49 @@ export const coreProbes = {
     const { pack, fromOwn } = await coreBrain.recallOwnedAs(...args);
     return { ...pack, fromOwn };
   }),
-  // Exercise the shared store's turn policy through a real automatic
-  // recall, including what the final budget leaves out.
-  sharedForTurn: recallProbe(async (...args) => {
-    const { pack, fromOwn } = await coreBrain.recallOwnedAs(
-      ...args,
-      "automatic"
+  // Marker and twin questions have different vectors. Compare the
+  // shared candidates before fusion without meaning, then hold a fixed
+  // automatic question with meaning to its answer before planting.
+  sharedForTurn: async (probing) => {
+    await recallFixture(probing);
+    const { reader, personId, personal, company, markers } = probing;
+    const shared = store();
+    const publicReader = {
+      person: null,
+      groups: reader.groups.filter((group) => group === "company"),
+    };
+    const candidates = await askedOfMarkers(
+      probing,
+      momentsOf(probing),
+      async (asking) => {
+        const request = { ...asking, reader, mode: "automatic" as const };
+        return await coreBrain.sharedForTurn(
+          shared,
+          request,
+          publicReader,
+          await shared.find(request)
+        );
+      }
     );
-    return { ...pack, fromOwn };
-  }),
+    const automatic = await answer("automatic recall by meaning", async () => {
+      const { pack, fromOwn } = await coreBrain.recallOwnedAs(
+        env,
+        personId,
+        {
+          personal,
+          ...(company && { company }),
+          question: markers.join(" "),
+          budget: { tokens: recallBudgetMax },
+        },
+        "automatic"
+      );
+      return { ...pack, fromOwn };
+    });
+    return [
+      ...candidates,
+      echoesHidden({ ...automatic, byMeaning: true }, markers),
+    ];
+  },
   recallPassagesAs: recallProbe(coreBrain.recallPassagesAs),
   // Adds without a check of who writes (instruction-files.ts checks
   // first): only to files no reader is, and its refusals.
