@@ -190,6 +190,8 @@ const update = (overrides: Partial<ChatUpdate> = {}): ChatUpdate => ({
   running: false,
   stopped: null,
   cutOff: false,
+  checking: false,
+  waiting: null,
   worked: [],
   ...overrides,
 });
@@ -201,6 +203,8 @@ const afterwards = (overrides: Partial<ChatUpdate> = {}): ChatUpdate => ({
   running: false,
   stopped: null,
   cutOff: false,
+  checking: false,
+  waiting: null,
   ...overrides,
 });
 

@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
-import { addSource, eraseSource } from "../src/brain-next.ts";
+import { addSource, eraseSource } from "../src/brain.ts";
 import {
   cancelAction,
   confirmAction,

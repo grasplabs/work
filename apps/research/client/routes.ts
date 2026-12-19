@@ -1,8 +1,3 @@
-import {
-  interviewLabHost,
-  legacyInterviewHost,
-  stages,
-} from "@grasp-os/shared/names";
 import { z } from "zod";
 
 // The site's addresses, as plain paths the Worker serves the page on: the
@@ -47,53 +42,8 @@ export const routeOf = (pathname: string): Route => {
   return { page: "missing" };
 };
 
-// Links mailed before /interviews/<id> carried the invitation as `?i=<id>`
-// at the root or the old experiment page, on the old host
-// (@grasp-os/shared/names' `legacyInterviewHost`), which serves those
-// alone, as long as their interviews are kept.
-const issuedPaths: ReadonlySet<string> = new Set([
-  "/",
-  "/experiments/interview",
-]);
-
-/** Whether `origin` is a stage's old host. */
-export const isLegacyOrigin = (origin: string): boolean =>
-  stages.some((stage) => origin === `https://${legacyInterviewHost(stage)}`);
-
-/** Whether a visit is a link mailed before /interviews/<id>. */
-export const isIssuedLink = (pathname: string, search: string): boolean => {
-  const id = new URLSearchParams(search).get("i");
-  return issuedPaths.has(pathname) && id !== null && isInvitation(id);
-};
-
-/**
- * The invitation a visit opens: on the site, the id in its path; on the
- * old host, an issued link's `?i=`. Null for anything else.
- */
-export const inviteOf = (
-  pathname: string,
-  search: string,
-  legacy: boolean
-): string | null => {
-  if (legacy) {
-    return isIssuedLink(pathname, search)
-      ? new URLSearchParams(search).get("i")
-      : null;
-  }
+/** The invitation a visit opens: the id in its path, or null. */
+export const inviteOf = (pathname: string): string | null => {
   const route = routeOf(pathname);
   return route.page === "interview" ? route.id : null;
-};
-
-/**
- * Where to sign up for another interview. The old host takes no sign-ups:
- * a link there leads to its stage's own site, without the private link's
- * query or fragment.
- */
-export const anotherInterview = (origin: string): string => {
-  const stage = stages.find(
-    (each) => origin === `https://${legacyInterviewHost(each)}`
-  );
-  return stage === undefined
-    ? interviewPath
-    : `https://${interviewLabHost(stage)}${interviewPath}`;
 };

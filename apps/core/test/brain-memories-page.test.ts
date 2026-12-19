@@ -4,12 +4,8 @@ import {
   personalBrainOf,
   recallLimit,
   valueMaxLength,
-} from "@grasp-os/brain-next/contract";
-import type {
-  NewEntity,
-  NewMemory,
-  Reader,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
+import type { NewEntity, NewMemory, Reader } from "@grasp-os/brain/contract";
 import type {
   BrainEntityListed,
   BrainMemoryPageNext,
@@ -30,7 +26,7 @@ import {
   recallOwnedAs,
   recalledTokens,
   rememberAs,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
@@ -54,7 +50,7 @@ type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 // contested fact shows its sides to someone who can read them, who can
 // confirm one; marking a memory wrong saves their own word, theirs alone,
 // confirmed, and audited. The permission harness
-// (brain-next-surfaces.ts) probes every method with markers.
+// (brain-surfaces.ts) probes every method with markers.
 
 const idp = mockIdp();
 
@@ -744,9 +740,9 @@ describe("the Brain's memories, as a person reads them", () => {
     });
 
     // One of her own whose last memory she forgot is hidden from every
-    // read, so its id finds nothing; named as the page showed it, it is
-    // saved again: on the same entity by a name of two words or more, on
-    // a new one of hers by a one-word name, which links nothing.
+    // read, yet Undo saves it again on it by its id, with the name the
+    // page showed it by when it says one, a one-word name too (which
+    // would link nothing): a forgotten memory names nothing.
     const ownOf = async (name: string) => {
       const paying = await rememberAs(env, anna.userId, {
         change: crypto.randomUUID(),
@@ -774,17 +770,17 @@ describe("the Brain's memories, as a person reads them", () => {
     const hooliNow = { store: "own" as const, id: hooliAgain?.entity ?? "" };
     const hooliListed = await listedAs(anna.api, hooliNow);
     expect({
-      byId,
+      byId: byId?.entity,
       acme: acmeAgain?.entity,
       acmeNow: await currentOf(acme),
-      hooliNew: hooliAgain?.entity !== hooli.id,
+      hooli: hooliAgain?.entity,
       hooliNow: await currentOf(hooliNow),
       hooliListed: hooliListed?.name,
     }).toStrictEqual({
-      byId: null,
+      byId: acme.id,
       acme: acme.id,
       acmeNow: ["Acme Holding pays by card"],
-      hooliNew: true,
+      hooli: hooli.id,
       hooliNow: ["Hooli pays by card"],
       hooliListed: "Hooli",
     });
@@ -820,9 +816,9 @@ describe("the Brain's memories, as a person reads them", () => {
     );
 
     // The only memory of hers on one that stands for a shared entity,
-    // forgotten: its own id finds nothing, and Undo saves it again about
-    // the shared entity it stands for (`standsFor`), by its exact
-    // identifier, on the same entity of hers, which keeps no name of it.
+    // forgotten: Undo saves it again by its own id, or about the shared
+    // entity it stands for (`standsFor`), on the same entity of hers
+    // either way, which keeps no name of it.
     const { cited } = await sourceOf(sales, "Umbrella is active");
     const added = await remember(
       sales,
@@ -838,16 +834,16 @@ describe("the Brain's memories, as a person reads them", () => {
     const own = { store: "own" as const, id: lone?.entity ?? "" };
     const standing = await listedAs(anna.api, own);
     await anna.api.brainMemories.forget(lone?.memory ?? "");
-    const again = {
-      statement: "Umbrella pays late",
-      change: crypto.randomUUID(),
-    };
+    const again = { statement: "Umbrella pays late" };
     const byId = await anna.api.brainMemories.remember({
       ...again,
+      change: crypto.randomUUID(),
       about: own,
     });
+    await anna.api.brainMemories.forget(byId?.memory ?? "");
     const restored = await anna.api.brainMemories.remember({
       ...again,
+      change: crypto.randomUUID(),
       about: { store: "shared", id: standing?.standsFor ?? "" },
     });
     const memories = await memoriesAbout(anna.api, own);
@@ -857,7 +853,7 @@ describe("the Brain's memories, as a person reads them", () => {
       replayed,
       reworded,
       standsFor: standing?.standsFor,
-      byId,
+      byId: byId?.entity,
       restored: restored?.entity,
       listed: await listedAs(anna.api, own),
       current: current.map(({ statement }) => statement),
@@ -866,7 +862,7 @@ describe("the Brain's memories, as a person reads them", () => {
       replayed: first,
       reworded: "brain.memory_reused",
       standsFor: umbrella.id,
-      byId: null,
+      byId: own.id,
       restored: own.id,
       listed: {
         entity: own,
@@ -1839,7 +1835,14 @@ describe("the Brain's memories, as a person reads them", () => {
       gone: { name: null, unreadable: true, standsFor: undefined },
       byName: [],
       byValue: ["Rotterdam"],
-      held: [{ type: "ref", value: `grasp:shared-entity:${entity}` }],
+      // The shared entity and the memory it corrected, by their ids alone.
+      held: [
+        { type: "ref", value: `grasp:shared-entity:${entity}` },
+        {
+          type: "ref",
+          value: `grasp:shared-memory:${entity}:${wrong.memory}`,
+        },
+      ],
     });
   });
 
@@ -1896,6 +1899,46 @@ describe("the Brain's memories, as a person reads them", () => {
       standsFor: hiddenOne.standsFor,
     }).toStrictEqual({
       hiddenOne: await standingFor(crypto.randomUUID()),
+      standsFor: undefined,
+    });
+  });
+
+  it("lists an own entity whose ref only starts as a shared entity's does as one that stands for none", async () => {
+    const anna = await signedInApi(idp, "user");
+    const added = await personalBrainOf(
+      inJurisdiction(env, env.BRAIN_STORE),
+      anna.userId
+    ).addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "owner", person: anna.userId },
+      entities: [
+        {
+          key: "c",
+          kind: "customer",
+          identifiers: [{ type: "ref", value: "grasp:shared-entity:initech" }],
+        },
+      ],
+      memories: [
+        {
+          about: "c",
+          type: "fact",
+          statement: "Initech is paused",
+          speaker: { kind: "internal", person: anna.userId },
+          basis: { kind: "writer", writer: anna.userId },
+        },
+      ],
+    });
+    const read = await listedAs(anna.api, {
+      store: "own",
+      id: added.entities.c ?? "",
+    });
+    expect({
+      name: read?.name,
+      unreadable: read?.unreadable,
+      standsFor: read?.standsFor,
+    }).toStrictEqual({
+      name: null,
+      unreadable: false,
       standsFor: undefined,
     });
   });

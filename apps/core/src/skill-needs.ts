@@ -1,4 +1,4 @@
-import { skillFrontmatterOf } from "@grasp-os/brain-next/skills";
+import { skillFrontmatterOf } from "@grasp-os/brain/skills";
 import {
   appProviderSchema,
   clientConnectorIdSchema,
@@ -18,7 +18,7 @@ import { z } from "zod";
 // A skill whose needs the caller lacks is never listed, selected or read
 // for them (brain-skills.ts): it is as if it weren't there. A need is
 // never a grant: nothing about a skill is checked when a call is made.
-// Checked when a skill is written (brain-next.ts), so a malformed
+// Checked when a skill is written (brain.ts), so a malformed
 // declaration is refused there, never read as "needs nothing".
 
 /**
@@ -129,7 +129,7 @@ export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean => {
 //
 // Like a need, it grants nothing: each tool is still the caller's own to
 // call, checked when it is called. Checked when a skill is written
-// (brain-next.ts), so a malformed one is refused there; read here, a
+// (brain.ts), so a malformed one is refused there; read here, a
 // malformed one is null, and Home leaves that skill out.
 
 const homeMetaSchema = z

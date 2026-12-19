@@ -25,7 +25,7 @@ import { sayForAdmin, stillKept } from "./spoken.ts";
 // - Its words in the audit log.
 //
 // Its source in the new Brain, and an erasure of it that fails, are
-// brain-next-kickoff.test.ts'.
+// brain-kickoff.test.ts'.
 
 const idp = mockIdp();
 
@@ -129,14 +129,14 @@ describe("deleting the kickoff", { timeout: 60_000 }, () => {
     // What /setup said of it, in the voice: the company as the kickoff read it.
     const spoken = `You run ${marker} bakeries.`;
     await sayForAdmin(admin.session, spoken);
-    const voicedBefore = await stillKept(spoken, "onboarding");
+    const voicedBefore = await stillKept(spoken);
     const before = await reads(admin);
     const keptBefore = await keptWhere(marker);
     const events = await auditedDuring(async () => {
       await admin.api.onboarding.deleteKickoff();
     });
     const after = await reads(admin);
-    const voicedAfter = await stillKept(spoken, "onboarding");
+    const voicedAfter = await stillKept(spoken);
     const kept = await onboardingStore(env).kickoff();
     const view = await admin.api.onboarding.view();
 

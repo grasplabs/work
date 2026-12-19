@@ -436,11 +436,9 @@ export interface RefusedCall {
  *
  * A provider not asked by class, whose consent asks for every scope it
  * declares, is held to them all (`scopesLacking`), on a write only: what
- * a read is refused says nothing of its grant there. One whose grant
- * connect doesn't know (tokens stored before it kept them) stays too,
- * until a refresh tells it. Whether it is marked now: by this call, or by
- * another refused while this one was on its way, which took its tokens
- * with it.
+ * a read is refused says nothing of its grant there. A connection whose
+ * grant is unknown stays active until a refresh reports the scopes.
+ * Returns whether this call or another concurrent refusal marked it.
  */
 export const markIfGrantLacks = async (
   env: Env,

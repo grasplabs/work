@@ -2,7 +2,10 @@
 // (scripts/make-fixture.py): its vectors and token IDs against Hugging
 // Face's, the same bits from every integer kernel, a model of another depth
 // and shape run from its file alone, a model with a trimmed token table,
-// its model files checked before use, and a reload after an eviction.
+// its model files checked before use, a reload after an eviction part by
+// part, a damaged copy refused and copied again, a model the module
+// refuses kept and refused from its copy, a caller's deadline, and calls
+// that give way to their process before each text.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -44,6 +47,7 @@ import {
 import type {
   CustomEmbedder,
   Int8Embedder,
+  SmallPartsEmbedder,
   TrappingEmbedder,
 } from "./worker.ts";
 
@@ -178,6 +182,47 @@ const customEmbedder = async (
   const stub = env.CUSTOM.getByName(name);
   await stub.use(model, kernel);
   return stub;
+};
+
+/** Ends the object behind `stub`, as an eviction does: its next call starts a new one. */
+const evict = async (
+  stub:
+    | DurableObjectStub<Int8Embedder>
+    | DurableObjectStub<CustomEmbedder>
+    | DurableObjectStub<SmallPartsEmbedder>
+): Promise<void> => {
+  try {
+    await runInDurableObject(stub, (_, state) => {
+      state.abort("evicted by the test");
+    });
+  } catch {
+    // The abort breaks the call that made it.
+  }
+};
+
+/**
+ * What `twoEmbeds` ends with on a model made of `files`, then again once
+ * its files are gone from the bucket and its object evicted: a model the
+ * module refuses, whose copy is what the model names, stays copied, so
+ * each call refuses as the first did and none reads the bucket again.
+ */
+const refusedFromCopy = async (
+  name: string,
+  files: Record<Which, Uint8Array>
+): Promise<string[]> => {
+  const model = await uploadedModel(name, files);
+  const stub = env.CUSTOM.getByName(name);
+  await stub.use(model);
+  const fresh = await twoEmbeds(stub);
+  await Promise.all(
+    everyFile.map(async (which) => {
+      await env.MODEL_FILES.delete(modelFileKey(model[which]));
+    })
+  );
+  await evict(stub);
+  const woken = env.CUSTOM.getByName(name);
+  await woken.use(model);
+  return [...fresh, ...(await twoEmbeds(woken))];
 };
 
 /**
@@ -694,21 +739,19 @@ describe("embedder", () => {
     }
   });
 
-  it("refuses a tokenizer file whose added-token count the file can't hold, at load", async () => {
+  it("refuses a tokenizer file whose added-token count the file can't hold, at load, from its copy once the bucket has it no more", async () => {
     // Header word 6: the added tokens. 2^28 of them would need 4 GiB.
     const counted = Uint8Array.from(new Uint8Array(tokenizer));
     new DataView(counted.buffer).setUint32(6 * 4, 2 ** 28, true);
-    const embedder = await customEmbedder("added-count", {
-      tokenizer: counted,
-      encoder: new Uint8Array(encoderInt8),
-      tokens: new Uint8Array(tokensInt8),
-    });
     const refused =
       "The tokenizer file isn't a consistent tokenizer file of this version.";
-    await expect(twoEmbeds(embedder)).resolves.toStrictEqual([
-      refused,
-      refused,
-    ]);
+    await expect(
+      refusedFromCopy("added-count", {
+        tokenizer: counted,
+        encoder: new Uint8Array(encoderInt8),
+        tokens: new Uint8Array(tokensInt8),
+      })
+    ).resolves.toStrictEqual([refused, refused, refused, refused]);
   });
 
   it("fails closed while a model file is missing, and loads once it is there", async () => {
@@ -769,6 +812,7 @@ describe("embedder", () => {
 const inObject = async <T>(
   stub:
     | DurableObjectStub<Int8Embedder>
+    | DurableObjectStub<SmallPartsEmbedder>
     | DurableObjectStub<CustomEmbedder>
     | DurableObjectStub<TrappingEmbedder>,
   call: (embedder: Embedder) => Promise<T>
@@ -784,22 +828,12 @@ const inObject = async <T>(
     }
   });
 
-/** Ends the object behind `stub`, as an eviction does: its next call starts a new one. */
-const evict = async (
-  stub: DurableObjectStub<Int8Embedder> | DurableObjectStub<CustomEmbedder>
-): Promise<void> => {
-  try {
-    await runInDurableObject(stub, (_, state) => {
-      state.abort("evicted by the test");
-    });
-  } catch {
-    // The abort breaks the call that made it.
-  }
-};
-
 /** Runs `query` on the storage of the object behind `stub`: to damage what it keeps. */
 const damage = async (
-  stub: DurableObjectStub<Int8Embedder> | DurableObjectStub<CustomEmbedder>,
+  stub:
+    | DurableObjectStub<Int8Embedder>
+    | DurableObjectStub<CustomEmbedder>
+    | DurableObjectStub<SmallPartsEmbedder>,
   query: string,
   ...bindings: number[]
 ): Promise<void> => {
@@ -1065,6 +1099,90 @@ const copyWithoutRowsAndWidth = async (
   });
 };
 
+describe("embedder, giving way", () => {
+  /** One call's most texts, and the bits the int8 path gives each. */
+  const texts = reference.embeddings.slice(0, 16).map(({ text }) => text);
+  const bits = int8Bits.slice(0, 16);
+
+  it("lets its process run other work before each text of a call that gives way, with the same bits, and not otherwise", async () => {
+    await upload(int8Model, int8Files);
+    const stub = env.INT8.getByName("giving-way");
+    await stub.warm();
+    const ended = { together: false, givingWay: false };
+
+    const together = stub.embedMany(texts).then((results) => {
+      ended.together = true;
+      return results;
+    });
+    // A timer of this test's own: due only once the process looks at its
+    // clock and sockets, which it does when nothing else is ready to run.
+    await scheduler.wait(1);
+    const togetherEndedBefore = ended.together;
+    const givingWay = stub
+      .embedMany(texts, undefined, { giveWay: true })
+      .then((results) => {
+        ended.givingWay = true;
+        return results;
+      });
+    await scheduler.wait(1);
+    // A single initial wait would already have let the first timer run.
+    // The process must keep getting turns while the batch is in progress.
+    await scheduler.wait(1);
+    const givingWayEndedBefore = ended.givingWay;
+
+    expect({
+      togetherEndedBefore,
+      givingWayEndedBefore,
+      together: outcomes(await together),
+      givingWay: outcomes(await givingWay),
+    }).toStrictEqual({
+      togetherEndedBefore: true,
+      givingWayEndedBefore: false,
+      together: bits,
+      givingWay: bits,
+    });
+  });
+
+  it("takes the calls that give way one after the other, a call that doesn't at once, and defers one whose caller gave up while it waited", async () => {
+    await upload(int8Model, int8Files);
+    const stub = env.INT8.getByName("giving-way-turns");
+    await stub.warm();
+    const order: string[] = [];
+    const ended =
+      (name: string) =>
+      (results: EmbedResult[]): EmbedResult[] => {
+        order.push(name);
+        return results;
+      };
+
+    const [first, after, late, question] = await Promise.all([
+      stub.embedMany(texts, undefined, { giveWay: true }).then(ended("first")),
+      stub
+        .embedMany(texts.slice(0, 1), undefined, { giveWay: true })
+        .then(ended("after")),
+      // Given up on long before the first call's 16 timers are through.
+      stub
+        .embedMany(texts.slice(0, 2), Date.now() + 5, { giveWay: true })
+        .then(ended("late")),
+      stub.embedMany(texts.slice(0, 1)).then(ended("question")),
+    ]);
+
+    expect({
+      order,
+      first: outcomes(first),
+      after: outcomes(after),
+      late: outcomes(late),
+      question: outcomes(question),
+    }).toStrictEqual({
+      order: ["question", "first", "after", "late"],
+      first: bits,
+      after: bits.slice(0, 1),
+      late: ["deferred", "deferred"],
+      question: bits.slice(0, 1),
+    });
+  });
+});
+
 describe("embedder, waking", () => {
   const damaged =
     "fixture-int8's token table in storage is damaged: the next call copies it from the model files bucket again.";
@@ -1085,6 +1203,135 @@ describe("embedder, waking", () => {
     const [, after] = await Promise.all([woken.warm(), woken.embed(text)]);
     expect(bitsOf(after.vector)).toBe(bitsOf(before.vector));
     expect(after.model).toStrictEqual(before.model);
+  });
+
+  it("reloads files stored in several parts, the last one shorter, with the same bits after eviction, warmed and asked at once", async () => {
+    await upload(int8Model, int8Files);
+    const text = reference.embeddings[0]?.text ?? "";
+    const stub = env.SMALL_PARTS.getByName("parts");
+    const before = await stub.embed(text);
+    await evict(stub);
+    const woken = env.SMALL_PARTS.getByName("parts");
+    const [, after] = await Promise.all([woken.warm(), woken.embed(text)]);
+    expect([bitsOf(before.vector), bitsOf(after.vector)]).toStrictEqual([
+      int8Bits[0],
+      int8Bits[0],
+    ]);
+  });
+
+  it.each([
+    [
+      "missing",
+      "DELETE FROM model_part WHERE file = 'encoder' AND part = 1",
+      "fixture-int8's encoder file in storage is damaged: the next call copies it from the model files bucket again.",
+    ],
+    [
+      "extra",
+      "INSERT INTO model_part SELECT file, MAX(part) + 1, zeroblob(1) FROM model_part WHERE file = 'tokenizer'",
+      "fixture-int8's tokenizer file in storage is damaged: the next call copies it from the model files bucket again.",
+    ],
+    [
+      "truncated",
+      "UPDATE model_part SET bytes = substr(bytes, 2) WHERE file = 'encoder' AND part = (SELECT MAX(part) FROM model_part WHERE file = 'encoder')",
+      "fixture-int8's encoder file in storage is damaged: the next call copies it from the model files bucket again.",
+    ],
+    [
+      "oversized",
+      "UPDATE model_part SET bytes = zeroblob(length(bytes) + 1) WHERE file = 'tokenizer' AND part = 0",
+      "fixture-int8's tokenizer file in storage is damaged: the next call copies it from the model files bucket again.",
+    ],
+    [
+      "last-missing",
+      "DELETE FROM model_part WHERE file = 'encoder' AND part = (SELECT MAX(part) FROM model_part WHERE file = 'encoder')",
+      "fixture-int8's encoder file in storage is damaged: the next call copies it from the model files bucket again.",
+    ],
+    [
+      "encoder-replaced",
+      "UPDATE model_part SET bytes = zeroblob(length(bytes)) WHERE file = 'encoder' AND part = 0",
+      "fixture-int8's encoder file in storage is damaged: the next call copies it from the model files bucket again.",
+    ],
+    [
+      "tokenizer-replaced",
+      "UPDATE model_part SET bytes = zeroblob(length(bytes)) WHERE file = 'tokenizer' AND part = 0",
+      "fixture-int8's tokenizer file in storage is damaged: the next call copies it from the model files bucket again.",
+    ],
+  ] as const)(
+    "refuses to embed from a stored file with a part %s, then copies it again and embeds the same bits",
+    async (name, query, refusal) => {
+      await upload(int8Model, int8Files);
+      const stub = env.SMALL_PARTS.getByName(`damaged-${name}`);
+      const before = await stub.embed("Hallo");
+      await damage(stub, query);
+      await evict(stub);
+      const woken = env.SMALL_PARTS.getByName(`damaged-${name}`);
+      const refused = await inObject(
+        woken,
+        async (embedder) => await embedder.embedMany(["Hallo"])
+      );
+      const after = await woken.embed("Hallo");
+      expect([refused, bitsOf(after.vector)]).toStrictEqual([
+        refusal,
+        bitsOf(before.vector),
+      ]);
+    }
+  );
+
+  it("keeps refusing while copying again fails, and embeds the same bits once the bucket has the file", async () => {
+    await upload(int8Model, int8Files);
+    const stub = env.SMALL_PARTS.getByName("recopy-fails");
+    const before = await stub.embed("Hallo");
+    await damage(
+      stub,
+      "DELETE FROM model_part WHERE file = 'tokenizer' AND part = 1"
+    );
+    await env.MODEL_FILES.delete(modelFileKey(int8Model.encoder));
+    await evict(stub);
+    const woken = env.SMALL_PARTS.getByName("recopy-fails");
+    const attempt = async (): Promise<string> =>
+      await inObject(woken, async (embedder) => {
+        await embedder.embed("Hallo");
+        return "embedded";
+      });
+    const failed = [await attempt(), await attempt()];
+    await upload(int8Model, int8Files, ["encoder"]);
+    const after = await woken.embed("Hallo");
+    expect([...failed, bitsOf(after.vector)]).toStrictEqual([
+      "fixture-int8's tokenizer file in storage is damaged: the next call copies it from the model files bucket again.",
+      `fixture-int8's encoder file is missing: no ${modelFileKey(int8Model.encoder)} in the model files bucket.`,
+      bitsOf(before.vector),
+    ]);
+  });
+
+  it("starts no load for a call whose caller already gave up, and leaves another caller's load to run", async () => {
+    await upload(int8Model, int8Files);
+    const absent: EmbedModel = {
+      ...int8Model,
+      name: "fixture-absent",
+      tokenizer: { sha256: "0".repeat(64), size: 1 },
+    };
+    const unloadable = env.CUSTOM.getByName("given-up-absent");
+    await unloadable.use(absent);
+    const skipped = await unloadable.embedMany(["Hallo"], Date.now() - 1);
+    const tried = await inObject(unloadable, async (embedder) => {
+      await embedder.embedMany(["Hallo"]);
+      return "embedded";
+    });
+    const cold = env.INT8.getByName("given-up-shared");
+    const [expired, needed] = await Promise.all([
+      cold.embedMany([reference.embeddings[0]?.text ?? ""], Date.now() - 1),
+      cold.embedMany([reference.embeddings[0]?.text ?? ""]),
+    ]);
+    expect({
+      skipped,
+      tried,
+      expired,
+      needed: outcomes(needed),
+    }).toStrictEqual({
+      skipped: [{ kind: "deferred" }],
+      tried: `fixture-absent's tokenizer file is missing: no ${modelFileKey(absent.tokenizer)} in the model files bucket.`,
+      expired: [{ kind: "deferred" }],
+      needed: [int8Bits[0]],
+    });
   });
 
   it("wakes without reading every token row, and refuses a text whose row is missing or the wrong width, then copies the table again", async () => {
@@ -1353,7 +1600,7 @@ describe("embedder, trimmed token table", () => {
     expect(dot(vector, vector)).toBeCloseTo(1, 5);
   });
 
-  it("refuses a map that can't be applied when the model loads, before any text", async () => {
+  it("refuses a map that can't be applied when the model loads, before any text, from its copy once the bucket has it no more", async () => {
     const { rows, sequences } = mapOf(trimmedTokenizer);
     const files = {
       encoder: new Uint8Array(trimmedEncoderInt8),
@@ -1382,17 +1629,23 @@ describe("embedder, trimmed token table", () => {
         `trimmed-rows-past-table's token table doesn't fit its tokenizer and encoder: ${String(rows + 1)} rows of 132 bytes wanted.`,
       ],
     ];
-    const outcome = await Promise.all(
-      cases.map(async ([name, tokenizerBytes]) => {
-        const embedder = await customEmbedder(`trimmed-${name}`, {
+    const outcome: [string, string[]][] = [];
+    for (const [name, tokenizerBytes] of cases) {
+      // One at a time: each removes its files, which share the encoder and table, from the bucket.
+      outcome.push([
+        name,
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await refusedFromCopy(`trimmed-${name}`, {
           ...files,
           tokenizer: tokenizerBytes,
-        });
-        return [name, await twoEmbeds(embedder)];
-      })
-    );
+        }),
+      ]);
+    }
     expect(outcome).toStrictEqual(
-      cases.map(([name, , message]) => [name, [message, message]])
+      cases.map(([name, , message]) => [
+        name,
+        [message, message, message, message],
+      ])
     );
   });
 });

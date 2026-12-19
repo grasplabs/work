@@ -2,9 +2,9 @@ import {
   recallBudgetMax,
   recallLimit,
   vectorModelNameOf,
-} from "@grasp-os/brain-next/contract";
-import { exactsOf } from "@grasp-os/brain-next/exact";
-import { termsOf } from "@grasp-os/brain-next/words";
+} from "@grasp-os/brain/contract";
+import { exactsOf } from "@grasp-os/brain/exact";
+import { termsOf } from "@grasp-os/brain/words";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -14,8 +14,8 @@ import {
   recallAs,
   recallOwnedAs,
   recalledTokens,
-} from "../src/brain-next.ts";
-import type { RecalledPack } from "../src/brain-next.ts";
+} from "../src/brain.ts";
+import type { RecalledPack } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { embedderModel } from "../src/embedder.ts";
 import {

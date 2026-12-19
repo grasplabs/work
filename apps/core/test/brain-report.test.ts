@@ -1,10 +1,6 @@
-import { brainOf, vectorModelNameOf } from "@grasp-os/brain-next/contract";
-import type { Embedders, HandOvers } from "@grasp-os/brain-next/contract";
-import {
-  defineWork,
-  enqueueWork,
-  workAttemptsMax,
-} from "@grasp-os/brain-next/work";
+import { brainOf, vectorModelNameOf } from "@grasp-os/brain/contract";
+import type { Embedders, HandOvers } from "@grasp-os/brain/contract";
+import { defineWork, enqueueWork, workAttemptsMax } from "@grasp-os/brain/work";
 import { adminSnapshotPurpose } from "@grasp-os/shared/admin-snapshot";
 import {
   brainActionPath,
@@ -29,15 +25,11 @@ import {
   eraseSource,
   recallAs,
   workBrain,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { embedderModel } from "../src/embedder.ts";
 import { models } from "../src/models.ts";
-import {
-  copyOfStore,
-  killStore,
-  restoreStore,
-} from "./brain-next-store-copy.ts";
+import { copyOfStore, killStore, restoreStore } from "./brain-store-copy.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProviderFor, testModel } from "./model-provider.ts";

@@ -1,11 +1,11 @@
 /**
  * Core's env with a question embedder that never answers: core's recall
  * then goes by words and exact parts alone, as it does whenever its
- * embedder fails (brain-next-meaning.test.ts tries that against a broken
+ * embedder fails (brain-meaning.test.ts tries that against a broken
  * embedder of the test model). For a test or a measurement whose recall
  * must not search by meaning: core's tests ship the embed package's
  * untrained test model, and a recall naming it also wakes the asker's own
- * store (packages/brain-next `#wakeForModel`), which then embeds its
+ * store (packages/brain `#wakeForModel`), which then embeds its
  * passages with that model on its own alarm.
  */
 

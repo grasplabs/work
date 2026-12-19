@@ -1,7 +1,7 @@
 import type { voiceTags } from "@grasp-os/shared/interview-links";
 import { interviewLocaleSchema } from "@grasp-os/shared/onboarding";
 import { speechPath } from "@grasp-os/shared/voice";
-import type { Speaker, SpeechRequestBody } from "@grasp-os/shared/voice";
+import type { SpeechRequestBody } from "@grasp-os/shared/voice";
 import { i18n } from "@lingui/core";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
@@ -22,11 +22,9 @@ import type { Timing } from "./timing.ts";
 /** How Stephen says a line: one of the tones he may use, none of them sad. */
 export type Tone = (typeof voiceTags)[number];
 
-/** How a line is said, apart from its words: whose voice, in what tone, and `quick` for a line only known as it is said. */
+/** The tone Stephen uses for a line. */
 export interface Voicing {
-  speaker?: Speaker;
   tone?: Tone;
-  quick?: boolean;
 }
 
 /** The line being said: its words, how, when each character is said, and whether it is heard. */
@@ -199,14 +197,14 @@ const bytesOf = (base64: string): Uint8Array<ArrayBuffer> =>
 const fetchLine = async (
   text: string,
   language: SpeechRequestBody["language"],
-  { speaker, tone, quick }: Voicing
+  { tone }: Voicing
 ): Promise<Clip> => {
   const reading: Clip = { audio: null, timing: readingTiming(text) };
   if (resting) {
     return reading;
   }
   try {
-    const body: SpeechRequestBody = { text, language, speaker, tone, quick };
+    const body: SpeechRequestBody = { text, language, tone };
     const response = await fetch(speechPath, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -283,17 +281,11 @@ const clips = new Map<string, Promise<Clip>>();
 /** The lines fetched, by key: each starts the moment it is said. */
 const fetched = new Set<string>();
 
-/** A line's key: its language, voice and way of saying it, and its words. */
+/** A line's key: its language, the way it is said, and its words. */
 const keyOf = (text: string, voicing: Voicing): string =>
-  [
-    languageNow(),
-    voicing.speaker ?? "stephen",
-    voicing.tone ?? "",
-    voicing.quick === true ? "quick" : "",
-    text,
-  ].join("|");
+  [languageNow(), voicing.tone ?? "", text].join("|");
 
-/** A line fetched once per language, voice and way of saying it; one that could not be heard is asked for again next time. */
+/** A line fetched once per language and way of saying it; one that could not be heard is asked for again next time. */
 const clip = async (
   text: string,
   voicing: Voicing,

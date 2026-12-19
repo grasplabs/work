@@ -1,5 +1,5 @@
 import type { InterviewLine } from "@grasp-os/shared/interview-links";
-import { interviewerNames } from "@grasp-os/shared/onboarding";
+import { interviewerName } from "@grasp-os/shared/onboarding";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,7 +25,6 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
 import { useGuideSaid } from "./guide-said.ts";
-import { useInterviewer } from "./kept.ts";
 import { useLoop } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
 import { soundIsOn } from "./speech.ts";
@@ -204,7 +203,7 @@ const Rows = ({
   onRemove: (place: number) => void;
   onEdit: (place: number, text: string) => void;
 }) => {
-  const who = interviewerNames[useInterviewer()];
+  const who = interviewerName;
   const placed = placedOf(lines, saying, guided);
   return placed.map((one) => (
     // The conversation only grows: a line's place is what it is, and core removes it by it.

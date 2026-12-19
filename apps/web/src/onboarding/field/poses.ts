@@ -109,19 +109,4 @@ export const poses: Record<SetupStep, Pose> = {
     tempo: 0.95,
     strength: 0.46,
   },
-  listening: fromTheTop,
-  review: {
-    at: [0.5, 0],
-    reach: [0.7, 0.4],
-    seed: 28.8,
-    tempo: 0.75,
-    strength: 0.42,
-  },
-  open: {
-    at: [0.5, 0.46],
-    reach: [0.62, 0.62],
-    seed: 32.5,
-    tempo: 0.7,
-    strength: 0.5,
-  },
 };

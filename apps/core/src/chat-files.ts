@@ -19,7 +19,7 @@ import type { LocalExtractorEnv } from "./files/extract.ts";
 import { hasText, signatures } from "./files/upload-checks.ts";
 
 // Reading a file attached to a chat's question (`chats.attachFile`): its
-// text, as the agent reads it. Checked as a Knowledge upload is, by what
+// text, as the agent reads it. Checked as a Brain upload is, by what
 // arrived (its size, and that a PDF or Office file starts as its type
 // does), and read with core's local extractor, in a sandbox of its
 // own (files/extract.ts). Never Workers AI's conversion: a chat file

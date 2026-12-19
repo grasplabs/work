@@ -345,7 +345,7 @@ describe(LogRecords, () => {
     await shown(
       {
         records: [
-          record(3, { action: "connector.tool.blocked" }),
+          record(3, { action: "connector.tools.changed" }),
           record(2, { action: "ai_provider.source_set" }),
           record(1),
         ],
@@ -354,11 +354,11 @@ describe(LogRecords, () => {
       () => ({ records: [], next: null })
     );
     const before = headers();
-    await pressRow("Blocked a connector's tool");
+    await pressRow("A connector's server changed its tools");
 
     expect({
       open: sheet() !== null,
-      title: panel().includes("Blocked a connector's tool"),
+      title: panel().includes("A connector's server changed its tools"),
       // No column gives way to the details: they stand over the trail.
       columns: headers(),
       same: headers().join(",") === before.join(","),
@@ -657,14 +657,9 @@ const askedBy = (by: string) => {
 };
 
 describe(auditFilterOf, () => {
-  it("finds workflow runs as core records them, Grasp itself on a run, apart from an App's runs in older events", () => {
-    expect([
-      askedBy("run"),
-      askedBy("workflow"),
-      askedBy("system"),
-    ]).toStrictEqual([
+  it("finds workflow runs as core records them, Grasp itself on a run", () => {
+    expect([askedBy("run"), askedBy("system")]).toStrictEqual([
       ["system", "workflow_run"],
-      ["workflow", undefined],
       ["system", undefined],
     ]);
   });

@@ -1,6 +1,6 @@
 import { coreProject } from "./vite.config.ts";
 
-// The Brain's random permission test (test/brain-next-random.test.ts) over
+// The Brain's random permission test (test/brain-random.test.ts) over
 // more seeds than CI runs, on request only. From the repository root:
 //
 //   BRAIN_RANDOM_SEEDS=2000 vp -C apps/core test -c vite.brain-random.config.ts
@@ -20,7 +20,7 @@ const count = Number(process.env.BRAIN_RANDOM_SEEDS ?? "500");
 export default coreProject(
   {
     name: "@grasp-os/core:brain-random",
-    include: ["test/brain-next-random.test.ts"],
+    include: ["test/brain-random.test.ts"],
   },
   { bindings: { BRAIN_RANDOM: { from, count } } }
 );

@@ -74,11 +74,11 @@ import {
 } from "./agent-connections.ts";
 import type { TurnGuard } from "./agent-conversation.ts";
 import { isMessage, showThinkingName } from "./agent-messages.ts";
-import { lastWordsOf, rememberTool } from "./agent-remember.ts";
+import { rememberTool } from "./agent-remember.ts";
 import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { showThinking } from "./agent-thinking.ts";
-import { textOf } from "./agent.ts";
+import { lastWordsOf, textOf } from "./agent.ts";
 import type {
   CodeRunEnd,
   CodeTurn,
@@ -354,10 +354,10 @@ export interface TurnRequest {
    * Set for a continue (`ChatSession.continueTurn`): the turn picks up the
    * chat's last, which was cut off (`cutOffIn`), from what pi kept of it,
    * with pi's own continue, so nothing is asked again and no finished step
-   * runs again. `question` is then the one it goes on from: its words, for
-   * what the person said (`#saidIn`), and the model and effort it goes on
-   * with. `after` is the chat's newest entry as the continue is claimed
-   * (`#submit`), which its record reads its entries after (`#factsRead`).
+   * runs again. `question` is then the one it goes on from: its words and
+   * the model and effort it goes on with. `after` is the chat's newest
+   * entry as the continue is claimed (`#submit`), which its record reads
+   * its entries after (`#factsRead`).
    */
   continues?: {
     after?: EntryId;
@@ -626,8 +626,8 @@ interface TurnRecord extends JsonObject {
   ended: boolean;
   answerId: number | null;
   captureOwed: boolean;
-  /** When the turn was claimed: none in a record an earlier release wrote. */
-  startedAt: number | null;
+  /** When the turn was claimed: 0 while the record holds none. */
+  startedAt: number;
   /**
    * How long its run waited on its person's decision on a write its code
    * held (held-steps.ts `heldWaits`), in ms: no time it worked.
@@ -766,7 +766,7 @@ const TurnDoc = defineDoc<TurnRecord>({
     ended: true,
     answerId: null,
     captureOwed: false,
-    startedAt: null,
+    startedAt: 0,
     waitedMs: 0,
     previous: null,
   }),
@@ -1809,14 +1809,6 @@ export class ChatHarness {
    * claimed in memory at once by `run`: the chat takes no other meanwhile.
    */
   #active: string | undefined;
-  /**
-   * The agent's last words before the turn's question, from its context
-   * once that withholds what it must (`#submit`): what its `remember`
-   * checks a short
-   * answer against (agent-remember.ts), never what the chat may no longer
-   * read. None for a turn a restart set up again.
-   */
-  #answering: string | undefined;
   /** Whether pi runs the agent now (`pi.live.run`). */
   #running = false;
   /**
@@ -2545,14 +2537,10 @@ export class ChatHarness {
    * for the host to write (turn-records.ts): its times from when its question reached the
    * Workspace (`sentAt`), as this object saw them (`Pace`), none for one a
    * restart cut short; what its requests used, as the gateway charged
-   * them; and what its entries say (`#factsOf`). A turn an earlier release
-   * claimed, which says nothing of when it was sent, keeps none.
+   * them; and what its entries say (`#factsOf`).
    */
   #record({ request, end, upTo, pace: seen, waitedMs }: SettledTurn): void {
     const { turnId, sentAt } = request;
-    if (typeof sentAt !== "number") {
-      return;
-    }
     const doneAt = Date.now();
     this.#host.waitUntil(
       (async () => {
@@ -2873,7 +2861,7 @@ export class ChatHarness {
           ended: true,
           answerId: null,
           captureOwed: false,
-          startedAt: null,
+          startedAt: 0,
           waitedMs: 0,
           previous: null,
         }
@@ -2906,7 +2894,6 @@ export class ChatHarness {
     const continues = request.continues !== undefined;
     this.#pace = paceOf(request.turnId, false);
     this.#runningSince = undefined;
-    this.#answering = undefined;
     // One guard for the turn's setup and what it withholds: every request
     // asks it again (`withheld`).
     const { withheld } = await this.#setUpGuard(request.scope);
@@ -2915,7 +2902,6 @@ export class ChatHarness {
     const { messages, entries, contributions } =
       await this.#conversation.context(context);
     const settingUp = this.#setUp(request, turn, messages, admitted);
-    this.#answering = lastWordsOf(messages);
     // At least once: should the object reset before the submit below, the
     // turn asked again sets up and recalls again, a second recall run
     // audited as the first was. Who reads the answer decides what it may
@@ -3702,10 +3688,6 @@ export class ChatHarness {
     try {
       const turn = await this.#harness.snapshot(TurnDoc, context);
       const turnId = turn === undefined ? undefined : requestOf(turn)?.turnId;
-      const since =
-        typeof turn?.startedAt === "number"
-          ? Math.max(turn.startedAt, this.#runningSince ?? 0)
-          : undefined;
       // Only while pi runs it: a turn that answered and waits only for the
       // chat to show it is never stopped.
       if (
@@ -3714,18 +3696,21 @@ export class ChatHarness {
         turn.ended ||
         !this.#running ||
         this.#parked() ||
-        turnId !== this.#active ||
-        (Date.now() - this.#progressAt < turnIdleOf(this.#env) &&
-          // A turn an earlier release claimed says nothing of its start:
-          // only the idle limit holds for it.
-          (since === undefined || Date.now() - since < turnMostMs))
+        turnId !== this.#active
+      ) {
+        return;
+      }
+      const since = Math.max(turn.startedAt, this.#runningSince ?? 0);
+      if (
+        Date.now() - this.#progressAt < turnIdleOf(this.#env) &&
+        Date.now() - since < turnMostMs
       ) {
         return;
       }
       log.warn("chat.turn_overdue", {
         chatSession: this.#name,
         turnId,
-        ms: since === undefined ? undefined : Date.now() - since,
+        ms: Date.now() - since,
         idleMs: Date.now() - this.#progressAt,
       });
       this.#stop(turnId, "overdue");
@@ -4390,8 +4375,7 @@ export class ChatHarness {
               remember: rememberTool(
                 env,
                 scope,
-                async () => await this.#saidIn(request),
-                () => this.#answering,
+                async () => await this.#recentQuestions(),
                 // The turn's guard, read as each request's is: one that
                 // stops the turn asks no check.
                 async () => {
@@ -4436,66 +4420,44 @@ export class ChatHarness {
   }
 
   /**
-   * What the person said in turn `request`, for `remember` to check a
-   * memory against, one question's words each: its question's, then those
-   * of each question queued into it (`queueQuestion`) that pi placed so
-   * far. A continue's
-   * are those of the turn it continues, from the question that asked it
-   * (`#askedLast`), and of the questions queued into either since. The
-   * agent's last words before the newest queued question become what it
-   * answers (`#answering`), as they were before the question for the
-   * turn's own.
+   * Only placed questions count, including queued ones. A user role alone
+   * can be a host note or a summary. Even for a question only the first
+   * part is theirs: files, connection notes and recall follow it.
    */
-  async #saidIn(request: TurnRequest): Promise<string[]> {
-    const placed = await this.#conversation.commit(
-      async (tx) =>
-        await tx.submissionByRequest(this.#conversation.id, request.turnId),
-      context
-    );
-    const continues = placed?.type === "continue";
-    let from = placed?.type === "input" ? placed.entry : undefined;
-    if (continues) {
-      from = await this.#askedLast();
-    }
-    const words = isSecretAnswer(request.question.key)
-      ? []
-      : [request.question.text];
-    if (from === undefined) {
-      return words;
-    }
-    // A continue's question is read from its entry, as the queued ones are.
-    const said = continues ? [] : words;
-    let queuedLast: EntryId | undefined;
+  async #recentQuestions() {
+    const limit = 3;
+    const messages: string[] = [];
+    let latest: EntryId | undefined;
     let cursor: Cursor | undefined;
     do {
-      // oxlint-disable-next-line no-await-in-loop -- page after page
+      // oxlint-disable-next-line no-await-in-loop -- newest first, until three questions
       const page = await this.#conversation.entries(
-        { order: "ascending", minEntryId: from },
-        100,
+        { order: "descending" },
+        50,
         cursor,
         context
       );
       for (const { id, kind, data, model } of page.items) {
         const [message] = model ?? [];
-        const { key, queued } = questionDataOf(data);
         if (
           kind === questionKind &&
-          !isSecretAnswer(key) &&
           message?.role === "user" &&
-          (queued === true || (continues && id === from))
+          !isSecretAnswer(questionDataOf(data).key)
         ) {
-          said.push(questionText(message));
-          if (queued === true) {
-            queuedLast = id;
+          latest ??= id;
+          messages.unshift(questionText(message));
+          if (messages.length === limit) {
+            break;
           }
         }
       }
       cursor = page.next;
-    } while (cursor !== undefined);
-    if (queuedLast !== undefined) {
-      this.#answering = await this.#answeringBefore(queuedLast);
-    }
-    return said;
+    } while (cursor !== undefined && messages.length < limit);
+    return {
+      messages,
+      answering:
+        latest === undefined ? undefined : await this.#answeringBefore(latest),
+    };
   }
 
   /**
@@ -4510,32 +4472,6 @@ export class ChatHarness {
     return at === -1
       ? undefined
       : lastWordsOf(view.contributions.slice(0, at).flat());
-  }
-
-  /**
-   * The entry of the chat's last question asked as a turn of its own, not
-   * queued into one: the question a continue goes on from (`#saidIn`).
-   */
-  async #askedLast(): Promise<EntryId | undefined> {
-    let cursor: Cursor | undefined;
-    do {
-      // oxlint-disable-next-line no-await-in-loop -- newest first, back to it
-      const page = await this.#conversation.entries(
-        { order: "descending" },
-        50,
-        cursor,
-        context
-      );
-      const asked = page.items.find(
-        ({ kind, data }) =>
-          kind === questionKind && questionDataOf(data).queued !== true
-      );
-      if (asked !== undefined) {
-        return asked.id;
-      }
-      cursor = page.next;
-    } while (cursor !== undefined);
-    return undefined;
   }
 
   /** What this object saw of turn `turnId`, if it is the one under way. */

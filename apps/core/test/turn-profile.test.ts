@@ -1,4 +1,4 @@
-import { personalBrainOf } from "@grasp-os/brain-next/contract";
+import { personalBrainOf } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -14,7 +14,7 @@ import {
   requiredDocuments,
   responseTimes,
 } from "../../../scripts/seed/documents.ts";
-import { addSource, forgetAs, rememberAs } from "../src/brain-next.ts";
+import { addSource, forgetAs, rememberAs } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   chatObjectOf,

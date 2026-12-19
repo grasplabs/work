@@ -20,7 +20,7 @@ import type {
   InterviewWants,
   StephenTurn,
 } from "@grasp-os/shared/interview-turn";
-import type { InterviewKind, Interviewer } from "@grasp-os/shared/onboarding";
+import type { InterviewKind } from "@grasp-os/shared/onboarding";
 
 // Where someone's interview stands, as their page keeps it and sends it to
 // core to be kept (`InterviewProgress`), and how each thing that happens
@@ -51,15 +51,6 @@ export const isTalking = ({ person }: InterviewProgress): boolean =>
 /** Whether what is on screen is the read-back. */
 export const isReading = ({ wants }: InterviewProgress): boolean =>
   wants === "readback" || wants === "end";
-
-/** They chose who they talk with: that one's text and voice every turn uses. */
-export const chose = (
-  progress: InterviewProgress,
-  interviewer: Interviewer
-): InterviewProgress =>
-  progress.interviewer === interviewer
-    ? progress
-    : { ...progress, interviewer };
 
 /**
  * They pressed start, to talk or by typing: they have read what this is.

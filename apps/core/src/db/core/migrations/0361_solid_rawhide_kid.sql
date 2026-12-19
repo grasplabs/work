@@ -1,1 +1,0 @@
-CREATE UNIQUE INDEX `teammate_principals_active_handle_idx` ON `teammate_principals` (`handle`) WHERE "teammate_principals"."status" <> 'erased';

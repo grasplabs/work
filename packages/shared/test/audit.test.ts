@@ -147,17 +147,6 @@ describe("audit event bounds", () => {
       { actor: { type: "agent", agentId: "a", onBehalfOf: overLimit } },
     ],
     ["an App ID", { actor: { type: "app", appId: overLimit, part: "server" } }],
-    [
-      "a workflow run ID",
-      {
-        actor: {
-          type: "workflow",
-          appId: "a",
-          workflowId: "w",
-          runId: overLimit,
-        },
-      },
-    ],
     ["the action", { action: `a.${overLimit}` }],
     ["the target type", { target: { type: overLimit, id: "t" } }],
     ["the target ID", { target: { type: "t", id: overLimit } }],
@@ -232,6 +221,53 @@ describe("audit event bounds", () => {
   ])("refuses an action that isn't a dotted verb: %s", (_case, action) => {
     expect(valid({ action })).toBeFalsy();
   });
+
+  it.each([
+    [
+      "a staff marking on an agent",
+      { type: "agent", agentId: "a", onBehalfOf: "u", staff: "s" },
+    ],
+    [
+      "a staff marking on an App",
+      { type: "app", appId: "a", part: "server", staff: "s" },
+    ],
+    ["a staff marking on the platform", { type: "system", staff: "s" }],
+    [
+      "an App's part named as a screen",
+      { type: "app", appId: "a", part: "screen" },
+    ],
+    [
+      "an App's own workflow run",
+      {
+        type: "workflow",
+        appId: "a",
+        workflowId: "w",
+        runId: "r",
+        accountRunId: "r",
+      },
+    ],
+    [
+      "a member a person has none of",
+      { type: "person", userId: "u", name: "Ada" },
+    ],
+  ])(
+    "refuses an actor in a format it no longer takes, rather than read it in part: %s",
+    (_case, actor) => {
+      expect(valid({ actor })).toBeFalsy();
+    }
+  );
+
+  it.each([
+    ["the event", { note: "x" }],
+    ["its target", { target: { type: "chat", id: "chat-1", name: "x" } }],
+    ["its model call", { model: { ...event.model, prompt: "x" } }],
+    ["its cost", { cost: { amount: 1, currency: "USD", rate: 1 } }],
+  ])(
+    "refuses a member %s doesn't have, rather than drop it",
+    (_case, patch) => {
+      expect(valid(patch)).toBeFalsy();
+    }
+  );
 
   it("lowercases the event ID, so case can't make a duplicate look new", () => {
     expect(

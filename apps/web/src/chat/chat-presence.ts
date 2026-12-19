@@ -1,15 +1,17 @@
 import { useMatches } from "@tanstack/react-router";
 
-import { useShownSlot } from "./active-chat.ts";
+import { useShownPage } from "./active-chat.ts";
+import type { ShownPage } from "./active-chat.ts";
 import { chatPlacement, openChat } from "./chat-layout.ts";
 import type { ChatPlacement } from "./chat-layout.ts";
-import { subjectOf } from "./chat-subject.ts";
 
 // Where Grasp's one chat may show on a page (global-chat.tsx): a page
 // says so on its route, in TanStack Router's own static data, and the
 // deepest route that says it is the one that holds, so a page's own pages
-// follow it; every other page has the chat everywhere. A page about a
-// subject (chat-subject.ts) has it docked, whatever its route says. A route the router
+// follow it; every other page has the chat everywhere. A page that says
+// which App or workflow it is about (chat-subject.ts) has it docked where
+// its route has no place for it (`presenceOn`): the route alone can't tell
+// an App from one that is archived or not found. A route the router
 // doesn't nest (an escaped one, `$app_`) says it for itself.
 //
 //   export const Route = createFileRoute("/_shell/")({
@@ -37,8 +39,9 @@ export const chatPresence = {
    */
   docked: { placements: ["docked"] },
   /**
-   * A page where Grasp's chat has no place. Chat's start and a chat's own
-   * page, which are where to ask already.
+   * A page where Grasp's chat has no place: Chat's start and a chat's own
+   * page, which are where to ask already. An App's and a workflow's page
+   * too, until they say what they are about.
    */
   hidden: { placements: [] },
 } as const satisfies Record<string, ChatPresence>;
@@ -54,6 +57,20 @@ declare module "@tanstack/react-router" {
 export const useChatPresence = (): ChatPresence =>
   useMatches().findLast(({ staticData }) => staticData.chat !== undefined)
     ?.staticData.chat ?? chatPresence.everywhere;
+
+/**
+ * Where the chat may show on a page whose route says `routed`, about
+ * `page`: docked beside where its subject is built, as part of the page,
+ * and where the route gives it no place.
+ */
+export const presenceOn = (
+  routed: ChatPresence,
+  page: ShownPage | undefined
+): ChatPresence =>
+  page !== undefined &&
+  (page.at === "building" || routed.placements.length === 0)
+    ? chatPresence.docked
+    : routed;
 
 /** Whether the chat may show `placement` on a page with `presence`. */
 export const allows = (
@@ -77,10 +94,7 @@ export const placementOn = (
  * page that allows it nowhere.
  */
 export const useOpenChat = (): ((wanted?: ChatPlacement) => void) => {
-  const routed = useChatPresence();
-  // A page about a subject has it docked, whatever its route says.
-  const presence =
-    subjectOf(useShownSlot()) === undefined ? routed : chatPresence.docked;
+  const presence = presenceOn(useChatPresence(), useShownPage());
   return (wanted) => {
     const placement = placementOn(presence, wanted ?? chatPlacement());
     if (placement !== undefined) {

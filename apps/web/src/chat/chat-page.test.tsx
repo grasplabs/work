@@ -43,6 +43,7 @@ import { ChatPanel } from "./chat-panel.tsx";
 import { openedStarting, starting } from "./chat-starts.ts";
 import { slotOf } from "./chat-subject.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
+import { forgetDrafts } from "./drafts.ts";
 import {
   askOfferOf,
   GlobalChatProvider,
@@ -402,6 +403,8 @@ const answering = (queued: { id: string; text: string }[]): ChatUpdate => ({
   queued,
   stopped: null,
   cutOff: false,
+  checking: false,
+  waiting: null,
   worked: [],
   provenance: { sources: [] },
 });
@@ -432,6 +435,8 @@ const answeringWithQueued = async (
     queued: [{ id: "7", text: "Germany?" }],
     stopped: null,
     cutOff: false,
+    checking: false,
+    waiting: null,
     worked: [],
     provenance: { sources: [] },
   });
@@ -606,6 +611,8 @@ const followedThread = async (
     running: false,
     stopped: null,
     cutOff: false,
+    checking: false,
+    waiting: null,
   };
   const first = [
     message(1, "user"),
@@ -711,6 +718,8 @@ const endedAs =
       running: false,
       stopped,
       cutOff,
+      checking: false,
+      waiting: null,
       worked: [],
       // What waits, read: nothing.
       waits: { at: 1, waiting: [], more: {}, refused: [] },
@@ -758,6 +767,7 @@ describe("a chat's own page", () => {
     vi.unstubAllGlobals();
     document.body.replaceChildren();
     localStorage.clear();
+    forgetDrafts();
     sessionStorage.clear();
     // What the tab kept of chats is the person's: none for the next test.
     forgetActiveChats();
@@ -1018,6 +1028,8 @@ describe("a chat's own page", () => {
             running: false,
             stopped: null,
             cutOff: false,
+            checking: false,
+            waiting: null,
             worked: [],
           });
           return await Promise.withResolvers<never>().promise;
@@ -1089,6 +1101,8 @@ describe("a chat's own page", () => {
           running: false,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
         });
         return await Promise.withResolvers<never>().promise;
@@ -1229,6 +1243,7 @@ describe("a chat's own page", () => {
       queues: false,
       alreadyQueued: 0,
       key: "key-b",
+      asked: "",
       owner: "a box no longer here",
       restoreInBox: true,
       state: { failed: "Refused." },
@@ -1304,6 +1319,8 @@ describe("a chat's own page", () => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         seenUpTo: 4,
       };
       const again = Promise.withResolvers<(update: ChatUpdate) => void>();
@@ -1460,6 +1477,8 @@ describe("a chat's own page", () => {
             running: false,
             stopped: null,
             cutOff: false,
+            checking: false,
+            waiting: null,
             worked: [],
             seenUpTo: 2,
           });
@@ -1589,6 +1608,8 @@ describe("a chat's own page", () => {
           running: false,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
           binding: {
             about,
@@ -1675,6 +1696,8 @@ describe("a chat's own page", () => {
             running: false,
             stopped: { code: "agent.failed", message: "Core's English." },
             cutOff: false,
+            checking: false,
+            waiting: null,
             worked: [],
             binding: { about, mode: "default", plan: null },
             // What waits, read: nothing.

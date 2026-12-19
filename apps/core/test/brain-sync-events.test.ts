@@ -9,8 +9,8 @@ import {
 } from "vite-plus/test";
 
 import { runSync } from "../src/brain-sync.ts";
-import { newTeam } from "./brain-next-leaks-harness.ts";
-import { inStoreOf } from "./brain-next-out-reads.ts";
+import { newTeam } from "./brain-leaks-harness.ts";
+import { inStoreOf } from "./brain-out-reads.ts";
 import { oneDrivePages, outbox, run } from "./brain-sync-outbox.ts";
 import {
   idp,

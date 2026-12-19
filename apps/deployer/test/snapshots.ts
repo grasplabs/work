@@ -13,6 +13,7 @@ import type {
   PlatformSpendRow,
 } from "@grasp-os/shared/ai-status-report";
 import type { BrainReport } from "@grasp-os/shared/brain-report";
+import { defaultFlow } from "@grasp-os/shared/onboarding-flow";
 
 /** The moment `ago` days before now. */
 export const daysAgo = (ago: number) =>
@@ -29,25 +30,18 @@ export const monthBack = (monthsBack: number): string => {
 
 /**
  * A core's AI status report: `providers`, and what Grasp's own features
- * cost on its keys this month and last (none unless given), or no spend
- * at all (`unreported`), as a core on a release before it was reported
- * answers.
+ * cost on its keys this month and last (none unless given).
  */
 export const aiStatusOf = (
   providers: AiStatusReport["providers"] = [],
-  spend:
-    | { thisMonth?: PlatformSpendRow[]; lastMonth?: PlatformSpendRow[] }
-    | "unreported" = {}
-): AiStatusReport =>
-  spend === "unreported"
-    ? { providers }
-    : {
-        providers,
-        platformSpend: {
-          thisMonth: { period: monthBack(0), rows: spend.thisMonth ?? [] },
-          lastMonth: { period: monthBack(1), rows: spend.lastMonth ?? [] },
-        },
-      };
+  spend: { thisMonth?: PlatformSpendRow[]; lastMonth?: PlatformSpendRow[] } = {}
+): AiStatusReport => ({
+  providers,
+  platformSpend: {
+    thisMonth: { period: monthBack(0), rows: spend.thisMonth ?? [] },
+    lastMonth: { period: monthBack(1), rows: spend.lastMonth ?? [] },
+  },
+});
 
 /**
  * A company's summary with nothing begun and nothing run, `needs` as
@@ -118,11 +112,16 @@ export const emptyAdminSnapshot = (name: string): AdminSnapshot => ({
     over: false,
     openedAt: null,
   },
+  flow: { flow: defaultFlow, changed: false },
+  place: { done: [] },
   contract: null,
   members: [],
   integrations: null,
   asked: [],
   usage: [],
+  stephen: null,
+  reviews: null,
+  graspAi: null,
 });
 
 /** A kickoff with nothing brought in yet, as core answers it. */
@@ -214,7 +213,9 @@ export const toldSnapshot = (
             facts: 4,
             out: 0,
             confirmed: 4,
+            shared: 0,
             rating: 5,
+            feedback: null,
             typed: false,
             interviewer: "stephen",
           },
@@ -299,6 +300,7 @@ export const brainReport = (bytes: number): BrainReport => ({
   },
   ownStores: noOwnStores,
   modelSpend: { month: "2026-11", purposes: [] },
+  sync: { overdueRelists: 0, connections: [], connectAnswered: true },
 });
 
 /** An interview `person` agreed to, with `facts` kept and none taken out. */
@@ -320,7 +322,9 @@ const agreedInterview = (
   facts,
   out: 0,
   confirmed: facts,
+  shared: 0,
   rating: null,
+  feedback: null,
   typed: false,
   interviewer: null,
 });
@@ -445,7 +449,9 @@ export const interviewingSnapshot = (): AdminSnapshot => {
     facts: 4,
     out: 1,
     confirmed: 4,
+    shared: 0,
     rating: 5,
+    feedback: null,
     typed: false,
     interviewer: "claire" as const,
     lines: [{ who: "person", text: said }],
@@ -465,7 +471,9 @@ export const interviewingSnapshot = (): AdminSnapshot => {
     facts: 2,
     out: 0,
     confirmed: 0,
+    shared: 0,
     rating: null,
+    feedback: null,
     typed: true,
     interviewer: "stephen" as const,
     transcript: said,

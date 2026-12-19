@@ -33,8 +33,8 @@ import {
   recallAs,
   recallQuestionMaxLength,
   versionRefSchema,
-} from "../brain-next.ts";
-import type { PinnedVersionRef, SourceRef } from "../brain-next.ts";
+} from "../brain.ts";
+import type { PinnedVersionRef, SourceRef } from "../brain.ts";
 import { organizationTimeZone } from "../company-day.ts";
 import { connectionOwnersOf } from "../connection-owners.ts";
 import { permissions } from "../db/core/schema.ts";

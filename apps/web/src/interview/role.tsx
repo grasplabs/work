@@ -3,7 +3,7 @@ import type {
   PersonaTopic,
   PersonaVariant,
 } from "@grasp-os/shared/interview-lab";
-import { interviewerNames } from "@grasp-os/shared/onboarding";
+import { interviewerName } from "@grasp-os/shared/onboarding";
 import {
   Accordion,
   AccordionContent,
@@ -33,7 +33,7 @@ import { useState } from "react";
 
 import { Actions, Page, Words } from "./calm.tsx";
 import { tool } from "./frame.tsx";
-import { useInterviewer, useProgress } from "./kept.ts";
+import { useProgress } from "./kept.ts";
 import { byTopic, factsFor, roleFacts } from "./role-match.ts";
 import type { RoleFact } from "./role-match.ts";
 
@@ -268,7 +268,7 @@ const ForTheQuestion = ({
   facts: RoleFact[];
 }) => {
   const { t } = useLingui();
-  const who = interviewerNames[useInterviewer()];
+  const who = interviewerName;
   const fitting = factsFor(question, facts);
   return (
     <section {...stylex.props(styles.part)}>

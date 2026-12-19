@@ -1,8 +1,8 @@
-import type { WorkOverview } from "@grasp-os/brain-next/contract";
+import type { WorkOverview } from "@grasp-os/brain/contract";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { brainWorkOverview } from "../src/brain-next.ts";
+import { brainWorkOverview } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { warmQuestionEmbedder } from "../src/embedder.ts";
 import {
@@ -38,7 +38,7 @@ let tickAt = 0;
  * leave ahead. A store disarmed doesn't wake later, mid-test, to be made
  * again and counted as one of the next test's stores. As each file starts
  * from empty storage (start-each-file.ts), or a test starts from the Brain
- * as it was before its file (brain-next-leaks-meaning.test.ts).
+ * as it was before its file (brain-leaks-meaning.test.ts).
  */
 export const brainWorkForgotten = async (): Promise<void> => {
   const forgotten = [...ownStoresMade];

@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import { v } from "@grasp-os/runtime/app";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { authoritySchema } from "@grasp-os/shared/permissions";
@@ -15,8 +15,8 @@ import { addMember } from "../src/app-members.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
-import { addOwnSkill } from "../src/brain-next.ts";
 import { installShippedSkills, selectSkillsFor } from "../src/brain-skills.ts";
+import { addOwnSkill } from "../src/brain.ts";
 import {
   answerDecision,
   confirmDecision,
@@ -76,7 +76,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 //    carries the task or a skill's text: each is refused in the host's
 //    fixed words, and the audit event says who, for whom and how many or
 //    which version, never what.
-// The leak harness (brain-next-leaks.test.ts) probes the same calls with
+// The leak harness (brain-leaks.test.ts) probes the same calls with
 // marked sources, every way they answer, for someone who isn't a member
 // too.
 

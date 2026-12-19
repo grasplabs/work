@@ -5,7 +5,7 @@
 
 /** The producers whose sources are keyed under the connection they were read through. */
 const readThroughConnection: ReadonlySet<string> = new Set([
-  // A person's own read, kept whole (brain-next-origins.ts `captureGroupOf`, connection-capture-key.ts).
+  // A person's own read, kept whole (brain-origins.ts `captureGroupOf`, connection-capture-key.ts).
   "capture",
   // A shared connection's read, kept for its audience (shared-reads.ts `claimSharedRead`).
   "connected",
@@ -17,7 +17,7 @@ const readThroughConnection: ReadonlySet<string> = new Set([
  * The connection `source` was read through, if its producer keeps what a
  * connection gave (a capture, a shared connection's read, Brain sync's
  * copy): each keys it under the connection's ID, then "/", which the
- * Brain holds a shared connection's to (brain-next.ts
+ * Brain holds a shared connection's to (brain.ts
  * `refuseOtherConnectionReaders`). What a third party wrote, never the
  * company's own words: `null` for such a source keyed otherwise, still
  * outside data though it names no connection; undefined for any other

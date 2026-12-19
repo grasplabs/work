@@ -1,0 +1,3257 @@
+// Recounting the links an add made on evidence (links.ts): an add links
+// an entity on exact evidence, an identifier or an exact name earlier
+// memories gave (remember.ts), and once no memory that stays gives that
+// evidence and holds a link (erased, retired, removed, narrowed, hidden),
+// the memories linked by it part from the entity again, whichever order
+// the evidence came in; a restore that fails parts them too, and started
+// again ends as one that never failed. A link by the entity's id is its
+// add's own word and stays. Each test has its own groups, names and
+// addresses, so what others left in the shared store is hidden from it.
+import { recallBudgetMax, restoringNow } from "@grasp-os/brain/contract";
+import type {
+  Access,
+  NewEntity,
+  NewMemory,
+  Reader,
+} from "@grasp-os/brain/contract";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
+
+import { eraseMemoriesPerBatch } from "../src/erasure.ts";
+import { deleteMemories } from "../src/forget.ts";
+import type { Store } from "./entity-helpers.ts";
+import {
+  audience,
+  readableIds,
+  readerOf,
+  shared,
+  unique,
+} from "./entity-helpers.ts";
+import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
+import { countRowsRead } from "./rows-read.ts";
+import { copyOf, restore } from "./store-copy.ts";
+import type { Copy } from "./store-copy.ts";
+
+/** A source of its own in `store`, holding `text`. */
+const addSource = async (store: Store, text: string, access: Access) =>
+  await store.addSource({
+    source: unique("doc"),
+    change: crypto.randomUUID(),
+    text,
+    access,
+  });
+
+/** A memory about `p`, drawn from `version`, quoting itself. */
+const fromSource = (
+  version: { source: string; version: number },
+  statement: string,
+  extra: Partial<NewMemory> = {}
+): NewMemory => ({
+  about: "p",
+  type: "fact",
+  statement,
+  speaker: { kind: "system" },
+  basis: { kind: "source", ...version, quote: statement },
+  ...extra,
+});
+
+/** A memory about `p` in a writer's own word. */
+const byWriter = (
+  statement: string,
+  extra: Partial<NewMemory> = {}
+): NewMemory => ({
+  about: "p",
+  type: "fact",
+  statement,
+  speaker: { kind: "system" },
+  basis: { kind: "writer", writer: "writer" },
+  ...extra,
+});
+
+/** Runs the store's work once, with no model to ask. */
+const tick = async (store: Store = shared()): Promise<void> => {
+  await store.work({
+    ask: async () => {
+      await Promise.resolve();
+      return { kind: "answer", text: "", model: "test/model" };
+    },
+    at: new Date(),
+    embedders: {
+      model: null,
+      embed: async () => {
+        await Promise.resolve();
+        return { kind: "unavailable" };
+      },
+    },
+    handOvers: {
+      handOver: async (sources) => {
+        await Promise.resolve();
+        return sources.map(() => ({ kind: "nothing" as const }));
+      },
+    },
+    contextTokens: null,
+  });
+};
+
+/** Erases `source` from `store` and runs the work that deletes it. */
+const erase = async (
+  source: { source: string },
+  store: Store = shared()
+): Promise<void> => {
+  await store.eraseSource({ source: source.source, reason: "deleted" });
+  await tick(store);
+};
+
+/** Adds `memories` about `entities`, of `access`, to `store`: the entities' ids by key, and the memories'. */
+const add = async (
+  access: Access,
+  entities: NewEntity[],
+  memories: NewMemory[],
+  { store = shared(), reader }: { store?: Store; reader?: Reader } = {}
+) =>
+  await store.addMemories({
+    change: crypto.randomUUID(),
+    access,
+    entities,
+    memories,
+    ...(reader === undefined ? {} : { reader }),
+  });
+
+/** A customer named `name`, with `address` if given. */
+const customerOf = (name: string, address?: string): NewEntity => ({
+  key: "p",
+  kind: "customer",
+  names: [name],
+  identifiers: address === undefined ? [] : [{ type: "email", value: address }],
+});
+
+/** A person `names` gives, with `email` if given. */
+const person = (name: string, email?: string, id?: string): NewEntity => ({
+  key: "p",
+  kind: "person",
+  names: [name],
+  identifiers: email === undefined ? [] : [{ type: "email", value: email }],
+  ...(id === undefined ? {} : { id }),
+});
+
+/**
+ * Jan is known with an address (document D1); document D2 wrongly gives
+ * Anna that address, so her card is his; then a writer names Anna alone,
+ * by her name, or by Jan's entity's id with her name when `explicit` (an
+ * App may write both: runtime `memoryAboutSchema`).
+ */
+const setUp = async ({
+  explicit = false,
+  independent,
+  store = shared(),
+}: {
+  explicit?: boolean;
+  /** Whether a second document gives Anna the address too, and whether before or after the writer names her. */
+  independent?: "before" | "after";
+  store?: Store;
+} = {}) => {
+  const group = unique("team");
+  const access = audience(group);
+  const jan = unique("Jan de Vries");
+  const anna = unique("Anna Smit");
+  const email = `${unique("jan")}@example.test`;
+  const janDoc = await addSource(store, `${jan} is at ${email}`, access);
+  const known = await add(
+    access,
+    [person(jan, email)],
+    [fromSource(janDoc, `${jan} is at ${email}`)],
+    { store }
+  );
+  const entity = known.entities.p ?? "";
+  const mistaken = await addSource(store, `${anna} is at ${email}`, access);
+  const mistake = await add(
+    access,
+    [person(anna, email)],
+    [fromSource(mistaken, `${anna} is at ${email}`)],
+    { store }
+  );
+  let confirming: { source: string; version: number } | undefined;
+  const confirm = async (): Promise<void> => {
+    const again = await addSource(store, `${anna} is at ${email}`, access);
+    confirming = again;
+    await add(
+      access,
+      [person(anna, email)],
+      [fromSource(again, `${anna} can be reached at ${email}`)],
+      { store }
+    );
+  };
+  if (independent === "before") {
+    await confirm();
+  }
+  const separate = await add(
+    access,
+    [person(anna, undefined, explicit ? entity : undefined)],
+    [byWriter(`${anna} leads procurement`)],
+    { store }
+  );
+  if (independent === "after") {
+    await confirm();
+  }
+  return {
+    group,
+    access,
+    reader: readerOf(unique("reader"), group),
+    jan,
+    anna,
+    email,
+    entity,
+    janDoc,
+    mistaken,
+    linked: mistake.entities.p,
+    mistake: mistake.memories[0] ?? "",
+    confirming,
+    separate: separate.entities.p,
+    procurement: separate.memories[0] ?? "",
+  };
+};
+
+/** Every statement about `entity` the reader may read, history too, sorted. */
+const statementsOf = async (
+  entity: string | undefined,
+  reader: Reader,
+  store: Store = shared()
+): Promise<string[]> => {
+  if (entity === undefined) {
+    return [];
+  }
+  const { memories } = await store.readMemories({
+    entity,
+    reader,
+    history: true,
+  });
+  return memories.map(({ statement }) => statement).toSorted();
+};
+
+/** The ids of the entities a find by `name` gives the reader. */
+const foundBy = async (name: string, reader: Reader): Promise<string[]> => {
+  const { entities } = await shared().findEntities({ reader, name });
+  return entities.map(({ id }) => id);
+};
+
+/** Rows read erasing the mistaken document when Jan has `known` memories before it. */
+const rowsRead = async (known: number): Promise<number> => {
+  const owner = unique("person");
+  const store = env.BRAIN_STORE.getByName(`person:${owner}`);
+  const access: Access = { kind: "owner", person: owner };
+  const janDoc = await addSource(
+    store,
+    "Jan de Vries is at jan@x.test",
+    access
+  );
+  const { entities } = await add(
+    access,
+    [person("Jan de Vries", "jan@x.test")],
+    [fromSource(janDoc, "Jan de Vries is at jan@x.test")],
+    { store }
+  );
+  for (let at = 0; at < known; at += 100) {
+    // oxlint-disable-next-line no-await-in-loop -- an add's most at a time
+    await add(
+      access,
+      [person("Jan de Vries", undefined, entities.p)],
+      Array.from({ length: Math.min(100, known - at) }, (_, index) =>
+        byWriter(`Jan fact ${at + index}`)
+      ),
+      { store }
+    );
+  }
+  const mistaken = await addSource(store, "Anna Smit is at jan@x.test", access);
+  await add(
+    access,
+    [person("Anna Smit", "jan@x.test")],
+    [fromSource(mistaken, "Anna Smit is at jan@x.test")],
+    { store }
+  );
+  await add(
+    access,
+    [person("Anna Smit")],
+    [byWriter("Anna Smit leads procurement")],
+    { store }
+  );
+  // What adding left for the work done first, so only the erasure's
+  // is measured.
+  await tick(store);
+  await tick(store);
+  const rowsReadBy = await countRowsRead(store);
+  return await rowsReadBy(async () => {
+    await store.eraseSource({ source: mistaken.source, reason: "deleted" });
+    await tick(store);
+  });
+};
+
+/**
+ * Rows read erasing a document that gave `count` people Jan's address,
+ * each named alone by a writer after it, so each parts to a card of
+ * their own.
+ */
+const aliasesRowsRead = async (count: number): Promise<number> => {
+  const owner = unique("person");
+  const store = env.BRAIN_STORE.getByName(`person:${owner}`);
+  const access: Access = { kind: "owner", person: owner };
+  const janDoc = await addSource(
+    store,
+    "Jan de Vries is at jan@x.test",
+    access
+  );
+  await add(
+    access,
+    [person("Jan de Vries", "jan@x.test")],
+    [fromSource(janDoc, "Jan de Vries is at jan@x.test")],
+    { store }
+  );
+  const aliases = Array.from(
+    { length: count },
+    (_, at) => `Alias${String(at)} Smit`
+  );
+  const mistaken = await addSource(
+    store,
+    aliases.map((name) => `${name} is at jan@x.test`).join("\n"),
+    access
+  );
+  await add(
+    access,
+    aliases.map((name, at) => ({
+      ...person(name, "jan@x.test"),
+      key: `p${String(at)}`,
+    })),
+    aliases.map((name, at) => ({
+      ...fromSource(mistaken, `${name} is at jan@x.test`),
+      about: `p${String(at)}`,
+    })),
+    { store }
+  );
+  await add(
+    access,
+    aliases.map((name, at) => ({ ...person(name), key: `p${String(at)}` })),
+    aliases.map((name, at) => ({
+      ...byWriter(`${name} leads team ${String(at)}`),
+      about: `p${String(at)}`,
+    })),
+    { store }
+  );
+  await tick(store);
+  await tick(store);
+  const rowsReadBy = await countRowsRead(store);
+  return await rowsReadBy(async () => {
+    await store.eraseSource({ source: mistaken.source, reason: "deleted" });
+    await tick(store);
+  });
+};
+
+/** The shared store before any test added to it: empty. */
+let empty: Copy = { tables: [], others: [] };
+
+/** Anna's card as a reader of her team finds her, and what Jan's card holds of hers and his. */
+const joinOf = async (at: Awaited<ReturnType<typeof setUp>>) => {
+  const found = await foundBy(at.anna, at.reader);
+  const jan = await statementsOf(at.entity, at.reader);
+  return {
+    found: found.map((entity) => (entity === at.entity ? entity : "her own")),
+    factOnJan: jan.includes(`${at.anna} leads procurement`),
+    janIntact: jan.includes(`${at.jan} is at ${at.email}`),
+  };
+};
+
+/** Anna parted from Jan's card, as `joinOf` sees it. */
+const partedFromJan = { found: ["her own"], factOnJan: false, janIntact: true };
+
+/** Ticks the shared store until its restore of `id` no longer runs: its state. */
+const settled = async (id: string): Promise<string | undefined> => {
+  for (let step = 0; step < 40; step += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one tick at a time
+    const status = await shared().restoreStatus(id);
+    if (status?.state !== "running") {
+      return status?.state;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one tick at a time
+    await tick();
+  }
+  const status = await shared().restoreStatus(id);
+  return status?.state;
+};
+
+/** The parts the manifest of the export `id` names, in order. */
+const partsOf = async (id: string): Promise<string[]> => {
+  const object = await env.BRAIN_OBJECTS.get(`exports/${id}/manifest.json`);
+  const manifest = z
+    .object({ parts: z.array(z.object({ file: z.string() })) })
+    .parse(await object?.json());
+  return manifest.parts.map(({ file }) => file);
+};
+
+/** The file of the export `id`'s part holding `memory`. */
+const partHolding = async (id: string, memory: string): Promise<string> => {
+  for (const file of await partsOf(id)) {
+    // oxlint-disable-next-line no-await-in-loop -- a part at a time
+    const part = await env.BRAIN_OBJECTS.get(`exports/${id}/${file}`);
+    // oxlint-disable-next-line no-await-in-loop -- a part at a time
+    const text = await part?.text();
+    if (text?.includes(memory) === true) {
+      return file;
+    }
+  }
+  return "";
+};
+
+/** Whether a file the store serves of the export `id` holds `text`. */
+const servedHolding = async (id: string, text: string): Promise<boolean> => {
+  const manifest = await shared().exportFile({ id, file: "manifest.json" });
+  if (manifest === null) {
+    return false;
+  }
+  const { parts } = z
+    .object({ parts: z.array(z.object({ file: z.string() })) })
+    .parse(JSON.parse(manifest));
+  for (const { file } of parts) {
+    // oxlint-disable-next-line no-await-in-loop -- a file at a time
+    const served = await shared().exportFile({ id, file });
+    if (served?.includes(text) === true) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** The state a restore of `id` started again answers, or "refused". */
+const startedAgain = async (id: string): Promise<string> => {
+  try {
+    const { state } = await shared().startRestore(id, "test");
+    return state;
+  } catch {
+    return "refused";
+  }
+};
+
+/**
+ * Restores the export `id` into the emptied shared store, its last part
+ * (or the file `part`) gone from the second read on (`missing`), or cut
+ * off with the restore's item of the queue lost (`interrupted`): the
+ * restore's state once it stops.
+ */
+const failedAtLastPart = async (
+  id: string,
+  mode: "missing" | "interrupted",
+  part?: string
+): Promise<string | undefined> => {
+  const bucket = env.BRAIN_OBJECTS;
+  const parts = await partsOf(id);
+  const last = `exports/${id}/${part ?? parts.at(-1) ?? ""}`;
+  const reads = { last: 0 };
+  await restore(shared(), empty);
+  Reflect.set(env, "BRAIN_OBJECTS", {
+    head: async (key: string) => await bucket.head(key),
+    list: async (options?: R2ListOptions) => await bucket.list(options),
+    put: async (key: string, value: ArrayBuffer | string) =>
+      await bucket.put(key, value),
+    delete: async (keys: string | string[]) => {
+      await bucket.delete(keys);
+    },
+    get: async (key: string) => {
+      if (key === last) {
+        reads.last += 1;
+      }
+      if (key === last && reads.last >= 2 && mode === "interrupted") {
+        throw new Error("reading the last part was cut off");
+      }
+      return key === last && reads.last >= 2 ? null : await bucket.get(key);
+    },
+  });
+  try {
+    await shared().startRestore(id, "test");
+    for (let step = 0; step < 40 && reads.last < 2; step += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one tick at a time
+      await tick();
+    }
+    if (mode === "interrupted") {
+      await runInDurableObject(shared(), (_instance, state) => {
+        state.storage.sql.exec(
+          "DELETE FROM work_items WHERE kind = 'brain.restore'"
+        );
+      });
+      await tick();
+    }
+  } finally {
+    Reflect.set(env, "BRAIN_OBJECTS", bucket);
+  }
+  const status = await shared().restoreStatus(id);
+  return status?.state;
+};
+
+/** Whether `read` is refused as a store restoring an export refuses, or answers. */
+const whileRestoring = async (
+  read: () => Promise<unknown>
+): Promise<"refused" | "answered"> => {
+  try {
+    await read();
+    return "answered";
+  } catch (error) {
+    if (error instanceof Error && error.message === restoringNow) {
+      return "refused";
+    }
+    throw error;
+  }
+};
+
+/** Whether the shared store holds links still to recount (`link_seeds`). */
+const linksToRecount = async (): Promise<boolean> =>
+  await runInDurableObject(
+    shared(),
+    (_instance, state) =>
+      state.storage.sql.exec("SELECT 1 FROM link_seeds LIMIT 1").toArray()
+        .length > 0
+  );
+
+/**
+ * How each read of `at`'s cards answers while the running restore of `id`
+ * reads its last part to write it, the parts before it written: those
+ * naming which entity a memory is on, and those that don't (a version);
+ * and whether links were left to recount then. Read from within that
+ * read, so nothing waits on a promise of another request. Then the
+ * restore's state once it ends.
+ */
+const readsBetweenParts = async (
+  id: string,
+  at: Awaited<ReturnType<typeof setUp>>
+) => {
+  const bucket = env.BRAIN_OBJECTS;
+  const parts = await partsOf(id);
+  const last = `exports/${id}/${parts.at(-1) ?? ""}`;
+  const reads = { last: 0 };
+  const { reader } = at;
+  const entity = { entity: at.entity, reader };
+  const observe = async () => {
+    const pending = await linksToRecount();
+    const [linked, unlinked] = await Promise.all([
+      Promise.all(
+        [
+          async () => await shared().findEntities({ reader, name: at.anna }),
+          async () => await shared().readMemories(entity),
+          async () => await shared().readEntity(entity),
+          async () => await shared().readEntityNames(entity),
+          async () => await shared().readCard(entity),
+          async () => await shared().listContested({ reader }),
+          async () =>
+            await shared().readableMemories({
+              memories: [at.procurement],
+              reader,
+            }),
+          async () =>
+            await shared().recall({
+              question: at.anna,
+              reader,
+              budget: { tokens: recallBudgetMax },
+            }),
+          async () =>
+            await shared().readVersionChange({ ...at.janDoc, reader }),
+        ].map(whileRestoring)
+      ),
+      Promise.all(
+        [
+          async () => await shared().readVersion({ ...at.janDoc, reader }),
+          async () =>
+            await shared().readableVersions({
+              versions: [at.janDoc],
+              reader,
+            }),
+        ].map(whileRestoring)
+      ),
+    ]);
+    return { pending, linked, unlinked };
+  };
+  let between: Awaited<ReturnType<typeof observe>> | undefined;
+  Reflect.set(env, "BRAIN_OBJECTS", {
+    head: async (key: string) => await bucket.head(key),
+    list: async (options?: R2ListOptions) => await bucket.list(options),
+    put: async (key: string, value: ArrayBuffer | string) =>
+      await bucket.put(key, value),
+    delete: async (keys: string | string[]) => {
+      await bucket.delete(keys);
+    },
+    get: async (key: string) => {
+      if (key === last) {
+        reads.last += 1;
+      }
+      // Checked first, then read to write it.
+      if (key === last && reads.last === 2) {
+        between = await observe();
+      }
+      return await bucket.get(key);
+    },
+  });
+  try {
+    await shared().startRestore(id, "test");
+    for (let step = 0; step < 40 && reads.last < 2; step += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one tick at a time
+      await tick();
+    }
+  } finally {
+    Reflect.set(env, "BRAIN_OBJECTS", bucket);
+  }
+  return { between, ended: await settled(id) };
+};
+
+/** Every read of `readsBetweenParts` refused that names a link, none other. */
+const heldBetweenParts = {
+  pending: true,
+  linked: Array.from({ length: 9 }, () => "refused"),
+  unlinked: ["answered", "answered"],
+};
+
+/**
+ * Rows read erasing a document that joined `count` people named alike to
+ * Jan, each by her own address, with as many named alone (below).
+ */
+const rowsWhenAlike = async (count: number): Promise<number> => {
+  const owner = unique("person");
+  const store = env.BRAIN_STORE.getByName(`person:${owner}`);
+  const access: Access = { kind: "owner", person: owner };
+  const addresses = Array.from(
+    { length: count },
+    (_, at) => `kim${String(at)}@x.test`
+  );
+  const jan = await add(
+    access,
+    [person("Jan de Vries", "jan@x.test")],
+    [byWriter("Jan de Vries is at jan@x.test")],
+    { store }
+  );
+  const lines = addresses.map((address) => `Jan de Vries: ${address}`);
+  const bridge = await addSource(store, lines.join("\n"), access);
+  await add(
+    access,
+    addresses.map((address, at) => ({
+      ...person("Jan de Vries"),
+      key: `j${String(at)}`,
+      identifiers: ["jan@x.test", address].map((value) => ({
+        type: "email" as const,
+        value,
+      })),
+    })),
+    lines.map((line, at) => ({
+      ...fromSource(bridge, line),
+      about: `j${String(at)}`,
+    })),
+    { store }
+  );
+  await add(
+    access,
+    addresses.map((address, at) => ({
+      ...person("Kim Lee", address),
+      key: `k${String(at)}`,
+    })),
+    addresses.map((address, at) => ({
+      ...byWriter(`Kim Lee uses ${address}`),
+      about: `k${String(at)}`,
+    })),
+    { store }
+  );
+  for (let at = 0; at < count; at += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one by her name alone each
+    await add(
+      access,
+      [person("Kim Lee")],
+      [byWriter(`Kim Lee leads team ${String(at)}`)],
+      { store }
+    );
+  }
+  await tick(store);
+  await tick(store);
+  const reader = { person: owner, groups: [] };
+  const joined = await statementsOf(jan.entities.p, reader, store);
+  const rowsReadBy = await countRowsRead(store);
+  const rows = await rowsReadBy(async () => {
+    await store.eraseSource({ source: bridge.source, reason: "deleted" });
+    await tick(store);
+  });
+  // They were on his card (a page of them), and none is now.
+  expect({
+    joined: joined.length > count,
+    left: await statementsOf(jan.entities.p, reader, store),
+  }).toStrictEqual({
+    joined: true,
+    left: ["Jan de Vries is at jan@x.test"],
+  });
+  return rows;
+};
+
+/** A person `name` gives, with every one of `emails`. */
+const mailed = (name: string, ...emails: string[]): NewEntity => ({
+  ...person(name),
+  identifiers: emails.map((value) => ({ type: "email" as const, value })),
+});
+
+/** A team of its own, a reader of it, and Jan and Anna named uniquely, with an address of Jan's. */
+const people = () => {
+  const group = unique("team");
+  return {
+    access: audience(group),
+    reader: readerOf(unique("reader"), group),
+    jan: unique("Jan de Vries"),
+    anna: unique("Anna Smit"),
+    email: `${unique("jan")}@example.test`,
+  };
+};
+
+/** Erases the person whose address `value` is. */
+const erasePerson = async (value: string): Promise<void> => {
+  await shared().erasePersonShared({
+    person: unique("person"),
+    identifiers: [{ type: "email", value }],
+    reason: "person_erased",
+  });
+};
+
+/** Retires `memory`, the writer's, as `reader` may read it. */
+const retire = async (memory: string, reader: Reader): Promise<void> => {
+  await shared().retireMemory({
+    memory,
+    reader,
+    writer: "writer",
+    change: crypto.randomUUID(),
+  });
+};
+
+describe("a link whose evidence is erased", () => {
+  beforeAll(async () => {
+    empty = await copyOf(shared());
+  });
+
+  it("parts Anna from Jan once the document that joined them is erased", async () => {
+    const at = await setUp();
+    // As reported (GRA-1858): her separate fact is on Jan's card.
+    expect([at.linked, at.separate]).toStrictEqual([at.entity, at.entity]);
+
+    await erase(at.mistaken);
+    const [own] = await foundBy(at.anna, at.reader);
+    const later = await add(
+      at.access,
+      [person(at.anna)],
+      [byWriter(`${at.anna} joined in May`)]
+    );
+
+    expect({
+      jan: await statementsOf(at.entity, at.reader),
+      found: await foundBy(at.anna, at.reader),
+      anna: await statementsOf(own, at.reader),
+      later: later.entities.p,
+    }).toStrictEqual({
+      jan: [`${at.jan} is at ${at.email}`],
+      found: [own],
+      anna: [`${at.anna} joined in May`, `${at.anna} leads procurement`],
+      // Her name now links to her own card, never to Jan's.
+      later: own,
+    });
+    expect(own).not.toBe(at.entity);
+    // Her card is a person's, named as she was.
+    await expect(
+      shared().readEntity({ entity: own ?? "", reader: at.reader })
+    ).resolves.toStrictEqual({ id: own, kind: "person", name: at.anna });
+  });
+
+  it("keeps a memory its add linked by the entity's id", async () => {
+    const at = await setUp({ explicit: true });
+
+    await erase(at.mistaken);
+
+    expect({
+      jan: await statementsOf(at.entity, at.reader),
+      found: await foundBy(at.anna, at.reader),
+    }).toStrictEqual({
+      jan: [`${at.anna} leads procurement`, `${at.jan} is at ${at.email}`],
+      found: [at.entity],
+    });
+  });
+
+  it.each(["before", "after"] as const)(
+    "keeps a link another document still gives the evidence for, given %s the memory it links",
+    async (independent) => {
+      const at = await setUp({ independent });
+
+      await erase(at.mistaken);
+
+      expect({
+        jan: await statementsOf(at.entity, at.reader),
+        found: await foundBy(at.anna, at.reader),
+      }).toStrictEqual({
+        jan: [
+          `${at.anna} can be reached at ${at.email}`,
+          `${at.anna} leads procurement`,
+          `${at.jan} is at ${at.email}`,
+        ].toSorted(),
+        found: [at.entity],
+      });
+    }
+  );
+
+  it("keeps no one joined by evidence its writer took back, or whose source was taken out of use", async () => {
+    const at = await setUp();
+    // Each gives Anna Jan's address again, after the writer named her:
+    // one its writer retires, one whose source is then removed.
+    const { memories } = await add(
+      at.access,
+      [person(at.anna, at.email)],
+      [byWriter(`${at.anna} uses ${at.email}`)]
+    );
+    await shared().retireMemory({
+      memory: memories[0] ?? "",
+      reader: at.reader,
+      writer: "writer",
+      change: crypto.randomUUID(),
+    });
+    const removed = await addSource(
+      shared(),
+      `${at.anna} is at ${at.email}`,
+      at.access
+    );
+    await add(
+      at.access,
+      [person(at.anna, at.email)],
+      [fromSource(removed, `${at.anna} is at ${at.email}`)]
+    );
+    await shared().removeSources({ sources: [removed.source] });
+
+    await erase(at.mistaken);
+    const [own] = await foundBy(at.anna, at.reader);
+
+    expect({
+      found: await foundBy(at.anna, at.reader),
+      anna: await statementsOf(own, at.reader),
+    }).toStrictEqual({
+      found: [own],
+      anna: [`${at.anna} leads procurement`],
+    });
+    expect(own).not.toBe(at.entity);
+  });
+
+  it("keeps a join a document gives that more readers may read now, or fewer that still hold hers", async () => {
+    const at = await setUp({ independent: "after" });
+    const readersOf = async (access: Access) =>
+      await shared().addSource({
+        source: at.confirming?.source ?? "",
+        change: crypto.randomUUID(),
+        text: `${at.anna} is at ${at.email}`,
+        access,
+      });
+    await readersOf({ kind: "readers", groups: [at.group, unique("others")] });
+
+    await erase(at.mistaken);
+    const widened = await foundBy(at.anna, at.reader);
+    await readersOf(at.access);
+    const retained = await foundBy(at.anna, at.reader);
+    await readersOf(audience(unique("others")));
+    const lost = await foundBy(at.anna, at.reader);
+
+    expect({
+      widened,
+      retained,
+      lost: lost.length === 1 && lost[0] !== at.entity,
+    }).toStrictEqual({
+      widened: [at.entity],
+      retained: [at.entity],
+      lost: true,
+    });
+  });
+
+  it("relates a card of Anna's to Jan's, so parting her keeps one card of his", async () => {
+    const at = await setUp();
+    // Both names link to Jan's card: a relation never relates an entity
+    // to itself on evidence, so the side whose name only the mistake
+    // gave, hers, is a card of its own.
+    const related = await add(
+      at.access,
+      [
+        { ...person(at.anna), key: "a" },
+        { ...person(at.jan), key: "b" },
+      ],
+      [
+        {
+          ...byWriter(`${at.anna} reports to ${at.jan}`),
+          about: "a",
+          object: "b",
+        },
+      ]
+    );
+
+    await erase(at.mistaken);
+    const found = await foundBy(at.anna, at.reader);
+    const [own] = found;
+    const card = await shared().readCard({
+      entity: own ?? "",
+      reader: at.reader,
+    });
+    const jans = await foundBy(at.jan, at.reader);
+    const later = await add(
+      at.access,
+      [person(at.jan)],
+      [byWriter(`${at.jan} oversees the orders`)]
+    );
+
+    expect({
+      added: [related.entities.a === at.entity, related.entities.b],
+      found,
+      related: card?.relations.map(({ other }) => other.id),
+      jan: await statementsOf(at.entity, at.reader),
+      anna: await statementsOf(own, at.reader),
+      jans,
+      later: later.entities.p,
+    }).toStrictEqual({
+      added: [false, at.entity],
+      // Her separate fact joins the card her name is on.
+      found: [related.entities.a],
+      related: [at.entity],
+      jan: [
+        `${at.anna} reports to ${at.jan}`,
+        `${at.jan} is at ${at.email}`,
+        `${at.jan} oversees the orders`,
+      ],
+      anna: [`${at.anna} leads procurement`, `${at.anna} reports to ${at.jan}`],
+      // One card of his, which his name still links to.
+      jans: [at.entity],
+      later: at.entity,
+    });
+  });
+
+  it("parts a name two people's addresses give to neither of them", async () => {
+    const group = unique("team");
+    const access = audience(group);
+    const reader = readerOf(unique("reader"), group);
+    const jan = unique("Jan de Vries");
+    const anna = unique("Anna Smit");
+    const janAt = `${unique("jan")}@example.test`;
+    const first = `${unique("first")}@example.test`;
+    const second = `${unique("second")}@example.test`;
+    await add(
+      access,
+      [person(jan, janAt)],
+      [byWriter(`${jan} is at ${janAt}`)]
+    );
+    // A document wrongly gives Jan both Annas' addresses.
+    const bridge = await addSource(
+      shared(),
+      `${jan}: ${first}, ${second}`,
+      access
+    );
+    await add(
+      access,
+      [
+        {
+          ...person(jan, janAt),
+          identifiers: [janAt, first, second].map((value) => ({
+            type: "email" as const,
+            value,
+          })),
+        },
+      ],
+      [fromSource(bridge, `${jan}: ${first}, ${second}`)]
+    );
+    // Two Annas, each by her own address, then one by the name alone.
+    await add(
+      access,
+      [person(anna, first)],
+      [byWriter(`${anna} uses ${first}`)]
+    );
+    await add(
+      access,
+      [person(anna, second)],
+      [byWriter(`${anna} uses ${second}`)]
+    );
+    await add(access, [person(anna)], [byWriter(`${anna} joined in May`)]);
+    await add(access, [person(anna)], [byWriter(`${anna} likes tea`)]);
+
+    await erase(bridge);
+    const found = await foundBy(anna, reader);
+    const parted = await Promise.all(
+      found.map(async (entity) => await statementsOf(entity, reader))
+    );
+
+    // Two Annas hold the name: whom each one named alone is, none can
+    // tell, so neither is either Anna's, nor the other's.
+    expect(new Set(parted.map((each) => each.join("; ")))).toStrictEqual(
+      new Set([
+        `${anna} joined in May`,
+        `${anna} likes tea`,
+        `${anna} uses ${first}`,
+        `${anna} uses ${second}`,
+      ])
+    );
+  });
+
+  it("keeps a memory and every one it replaces on one entity", async () => {
+    const at = await setUp();
+    const sales = await add(
+      at.access,
+      [person(at.jan, undefined, at.entity)],
+      [byWriter(`${at.jan} leads sales`)]
+    );
+    // The writer says, of Jan's card by its id, that one memory replaces
+    // both: Anna's (linked by her name) and Jan's own.
+    await add(
+      at.access,
+      [person(at.jan, undefined, at.entity)],
+      [
+        byWriter(`${at.jan} leads sales and procurement`, {
+          replaces: [at.procurement, sales.memories[0] ?? ""],
+        }),
+      ],
+      { reader: at.reader }
+    );
+
+    await erase(at.mistaken);
+
+    expect({
+      jan: await statementsOf(at.entity, at.reader),
+      found: await foundBy(at.anna, at.reader),
+    }).toStrictEqual({
+      jan: [
+        `${at.anna} leads procurement`,
+        `${at.jan} is at ${at.email}`,
+        `${at.jan} leads sales`,
+        `${at.jan} leads sales and procurement`,
+      ].toSorted(),
+      found: [at.entity],
+    });
+  });
+
+  it("confirms Jan's fact over Anna's no more once they part", async () => {
+    const at = await setUp();
+    const roleOf = async (
+      name: string,
+      role: string,
+      writer: string,
+      id?: string
+    ) =>
+      await add(
+        at.access,
+        [person(name, undefined, id)],
+        [
+          {
+            ...byWriter(`${name} is our ${role}`, {
+              attribute: "role",
+              value: role,
+            }),
+            basis: { kind: "writer", writer },
+          },
+        ]
+      );
+    const janRole = await roleOf(at.jan, "buyer", "app:hr", at.entity);
+    const annaRole = await roleOf(at.anna, "planner", "app:crm");
+    await shared().confirmMemory({
+      memory: janRole.memories[0] ?? "",
+      reader: { person: unique("confirmer"), groups: [at.group] },
+    });
+
+    await erase(at.mistaken);
+    const [own] = await foundBy(at.anna, at.reader);
+    const jan = await shared().readMemories({
+      entity: at.entity,
+      reader: at.reader,
+    });
+    const anna = await shared().readMemories({
+      entity: own ?? "",
+      reader: at.reader,
+    });
+    const card = await shared().readCard({
+      entity: at.entity,
+      reader: at.reader,
+    });
+
+    /** The role `read` holds: whether it is contested, and confirmed. */
+    const role = ({ memories: read }: typeof jan) =>
+      read
+        .filter(({ attribute }) => attribute === "role")
+        .map(({ statement, contested, confirmed }) => ({
+          statement,
+          contested,
+          confirmed: confirmed !== null,
+        }));
+
+    expect({
+      jan: role(jan),
+      cites: card?.restsOnWords.includes(annaRole.memories[0] ?? ""),
+      anna: role(anna),
+    }).toStrictEqual({
+      // Made over what then said otherwise of one card, it goes whole, as
+      // an erasure's does: what is left of it would show to readers it was
+      // hidden from.
+      jan: [
+        {
+          statement: `${at.jan} is our buyer`,
+          contested: false,
+          confirmed: false,
+        },
+      ],
+      cites: false,
+      anna: [
+        {
+          statement: `${at.anna} is our planner`,
+          contested: false,
+          confirmed: false,
+        },
+      ],
+    });
+  });
+
+  it("keeps a person's erasure taking what her other addresses joined", async () => {
+    const group = unique("team");
+    const access = audience(group);
+    const reader = readerOf(unique("reader"), group);
+    const anna = unique("Anna Smit");
+    const email = `${unique("anna")}@example.test`;
+    const first = await addSource(shared(), `${anna} is at ${email}`, access);
+    await add(
+      access,
+      [person(anna, email)],
+      [fromSource(first, `${anna} is at ${email}`)]
+    );
+    await add(access, [person(anna)], [byWriter(`${anna} leads procurement`)]);
+    await add(
+      access,
+      [person(anna, email)],
+      [byWriter(`${anna} can be reached at ${email}`)]
+    );
+
+    await erase(first);
+    await shared().erasePersonShared({
+      person: unique("person"),
+      identifiers: [{ type: "email", value: email }],
+      reason: "person_erased",
+    });
+    await tick();
+
+    await expect(foundBy(anna, reader)).resolves.toStrictEqual([]);
+  });
+
+  it("refuses any other move of a memory off its entity", async () => {
+    const at = await setUp({ explicit: true });
+    const refusals = await runInDurableObject(shared(), (_instance, state) => {
+      const { sql } = state.storage;
+      const tried: Record<string, string> = {};
+      const made = (kind: string): number =>
+        sql
+          .exec<{ row: number }>(
+            "INSERT INTO entities (id, kind) VALUES (?, ?) RETURNING row",
+            crypto.randomUUID(),
+            kind
+          )
+          .one().row;
+      const attempt = (
+        name: string,
+        statement: string,
+        ...bindings: SqlStorageValue[]
+      ) => {
+        try {
+          sql.exec(statement, ...bindings);
+          tried[name] = "moved";
+        } catch (error) {
+          tried[name] = error instanceof Error ? error.message : "";
+        }
+      };
+      try {
+        state.storage.transactionSync(() => {
+          const [other, project] = [made("person"), made("project")];
+          attempt(
+            "linkedById",
+            "UPDATE memories SET entity = ? WHERE id = ?",
+            other,
+            at.procurement
+          );
+          attempt(
+            "toAnotherKind",
+            "UPDATE memories SET entity = ? WHERE id = ?",
+            project,
+            at.mistake
+          );
+          attempt(
+            "itsText",
+            "UPDATE memories SET statement = 'something else' WHERE id = ?",
+            at.mistake
+          );
+          attempt(
+            "itsWriterSubject",
+            "UPDATE memories SET writer_subject = 'someone else' WHERE id = ?",
+            at.mistake
+          );
+          attempt(
+            "aRetirementChangeAlone",
+            "UPDATE memories SET retired_change = 'another' WHERE id = ?",
+            at.mistake
+          );
+          attempt(
+            "aNameAlone",
+            "UPDATE entity_names SET entity = ? WHERE memory = (SELECT row FROM memories WHERE id = ?)",
+            other,
+            at.mistake
+          );
+          throw new Error("rolled back");
+        });
+      } catch {
+        // Nothing of it is kept.
+      }
+      return tried;
+    });
+
+    const memory = "memories are added, never written over";
+    const name = "a name moves only with the memory that gave it";
+    expect({
+      linkedById: refusals.linkedById?.includes(memory),
+      toAnotherKind: refusals.toAnotherKind?.includes(memory),
+      itsText: refusals.itsText?.includes(memory),
+      itsWriterSubject: refusals.itsWriterSubject?.includes(memory),
+      aRetirementChangeAlone: refusals.aRetirementChangeAlone?.includes(memory),
+      aNameAlone: refusals.aNameAlone?.includes(name),
+    }).toStrictEqual({
+      linkedById: true,
+      toAnotherKind: true,
+      itsText: true,
+      itsWriterSubject: true,
+      aRetirementChangeAlone: true,
+      aNameAlone: true,
+    });
+  });
+
+  it("keeps Anna on the entity when Jan's document is erased instead", async () => {
+    const at = await setUp();
+
+    await erase(at.janDoc);
+
+    // Nothing is left that was linked before the mistake: the earliest
+    // memory left keeps the entity's id, so it isn't changed for nothing.
+    expect({
+      kept: await statementsOf(at.entity, at.reader),
+      found: await foundBy(at.anna, at.reader),
+      jan: await foundBy(at.jan, at.reader),
+    }).toStrictEqual({
+      kept: [
+        `${at.anna} is at ${at.email}`,
+        `${at.anna} leads procurement`,
+      ].toSorted(),
+      found: [at.entity],
+      jan: [],
+    });
+  });
+
+  it("moves a relation to Anna, so a newer one of its lineage ends it", async () => {
+    const at = await setUp();
+    const acme = unique("Acme Trading");
+    // A customer's contacts are many: a newer memory ends one before only
+    // when it relates to the same entity (remember.ts `valueKeyFor`).
+    const relation = async (
+      statement: string,
+      anna: NewEntity
+    ): Promise<unknown> =>
+      await add(
+        at.access,
+        [
+          { key: "b", kind: "customer", names: [acme] },
+          { ...anna, key: "a" },
+        ],
+        [
+          {
+            ...byWriter(statement),
+            about: "b",
+            attribute: "contact",
+            object: "a",
+          },
+        ]
+      );
+    await relation(`${at.anna} is our contact at ${acme}`, person(at.anna));
+    const [customer] = await foundBy(acme, at.reader);
+
+    await erase(at.mistaken);
+    const [own] = await foundBy(at.anna, at.reader);
+    const card = await shared().readCard({
+      entity: customer ?? "",
+      reader: at.reader,
+    });
+    // The writer says it again of her card by its id: a newer memory of
+    // the same lineage, attribute and related entity, which ends the one
+    // before only if that one's key names her card too.
+    await relation(
+      `${at.anna} is still our contact at ${acme}`,
+      person(at.anna, undefined, own)
+    );
+    const after = await shared().readMemories({
+      entity: customer ?? "",
+      reader: at.reader,
+    });
+
+    expect({
+      related: card?.relations.map(({ other }) => other.id),
+      current: after.memories.map(({ statement, object }) => [
+        statement,
+        object,
+      ]),
+      jan: await statementsOf(at.entity, at.reader),
+    }).toStrictEqual({
+      related: [own],
+      current: [[`${at.anna} is still our contact at ${acme}`, own]],
+      jan: [`${at.jan} is at ${at.email}`],
+    });
+  });
+
+  it("moves a correction, and a correction of it, with the memory they replace", async () => {
+    const at = await setUp();
+    const correct = async (replaced: string, statement: string) => {
+      const { memories } = await add(
+        at.access,
+        [person(at.anna, undefined, at.entity)],
+        [byWriter(statement, { replaces: [replaced] })],
+        { reader: at.reader }
+      );
+      return memories[0] ?? "";
+    };
+    const first = await correct(at.procurement, `${at.anna} leads purchasing`);
+    await correct(first, `${at.anna} leads purchasing in Europe`);
+
+    await erase(at.mistaken);
+    const [own] = await foundBy(at.anna, at.reader);
+
+    expect({
+      jan: await statementsOf(at.entity, at.reader),
+      anna: await statementsOf(own, at.reader),
+    }).toStrictEqual({
+      jan: [`${at.jan} is at ${at.email}`],
+      anna: [
+        `${at.anna} leads procurement`,
+        `${at.anna} leads purchasing`,
+        `${at.anna} leads purchasing in Europe`,
+      ],
+    });
+  });
+
+  it("counts no memory an erasure hides as evidence", async () => {
+    const group = unique("team");
+    const access = audience(group);
+    const reader = readerOf(unique("reader"), group);
+    const jan = unique("Jan de Vries");
+    const anna = unique("Anna Smit");
+    const email = `${unique("jan")}@example.test`;
+    const writer = `app:${crypto.randomUUID()}`;
+    const byApp = (statement: string): NewMemory => ({
+      ...byWriter(statement),
+      basis: { kind: "writer", writer },
+    });
+    const { entities } = await add(
+      access,
+      [person(jan, email)],
+      [byWriter(`${jan} is at ${email}`)]
+    );
+    // The App wrongly gives Anna his address, then, after a batch's worth
+    // of its other memories, again.
+    await add(access, [person(anna, email)], [byApp(`${anna} is at ${email}`)]);
+    await add(access, [person(anna)], [byWriter(`${anna} leads procurement`)]);
+    for (let at = 0; at < eraseMemoriesPerBatch; at += 100) {
+      // oxlint-disable-next-line no-await-in-loop -- an add's most at a time
+      await add(
+        access,
+        [{ key: "p", kind: "project", names: [unique("Orion")] }],
+        Array.from({ length: 100 }, (_, index) => byApp(`step ${at + index}`))
+      );
+    }
+    await add(access, [person(anna, email)], [byApp(`${anna} uses ${email}`)]);
+    const later = await add(
+      access,
+      [person(anna)],
+      [byWriter(`${anna} works on Tuesdays`)]
+    );
+    expect(later.entities.p).toBe(entities.p);
+
+    // Its erasure deletes a batch in the call, the first address with it;
+    // the second waits, hidden, for the tick.
+    await shared().eraseWriter({ writer, reason: "deleted", change: "1" });
+    await tick();
+    const [own] = await foundBy(anna, reader);
+
+    expect({
+      jan: await statementsOf(entities.p, reader),
+      found: await foundBy(anna, reader),
+      anna: await statementsOf(own, reader),
+    }).toStrictEqual({
+      jan: [`${jan} is at ${email}`],
+      found: [own],
+      anna: [`${anna} leads procurement`, `${anna} works on Tuesdays`],
+    });
+  });
+
+  it("changes nothing more when it is erased again, or a later memory is", async () => {
+    const at = await setUp();
+    const tail = await addSource(shared(), `${at.jan} likes tea`, at.access);
+    await add(
+      at.access,
+      [person(at.jan, undefined, at.entity)],
+      [fromSource(tail, `${at.jan} likes tea`)]
+    );
+    await erase(at.mistaken);
+    const [own] = await foundBy(at.anna, at.reader);
+    const before = {
+      jan: await statementsOf(at.entity, at.reader),
+      anna: await statementsOf(own, at.reader),
+    };
+
+    await erase(at.mistaken);
+    await erase(tail);
+
+    expect({
+      jan: await statementsOf(at.entity, at.reader),
+      anna: await statementsOf(own, at.reader),
+      found: await foundBy(at.anna, at.reader),
+    }).toStrictEqual({
+      jan: before.jan.filter((statement) => !statement.endsWith("tea")),
+      anna: before.anna,
+      found: [own],
+    });
+  });
+
+  it("withdraws nothing when the delete it runs in fails, and all of it on the retry", async () => {
+    const at = await setUp();
+    const rowsOf = (sql: SqlStorage) =>
+      sql
+        .exec<{ row: number }>(
+          "SELECT row FROM memories WHERE source = ?",
+          at.mistaken.source
+        )
+        .toArray()
+        .map(({ row }) => row);
+
+    const failed = await runInDurableObject(shared(), (_instance, state) => {
+      try {
+        state.storage.transactionSync(() => {
+          deleteMemories(state.storage.sql, rowsOf(state.storage.sql));
+          throw new Error("cut off");
+        });
+      } catch (error) {
+        return error instanceof Error ? error.message : "";
+      }
+      return "";
+    });
+    const between = {
+      jan: await statementsOf(at.entity, at.reader),
+      found: await foundBy(at.anna, at.reader),
+    };
+    await erase(at.mistaken);
+    const [own] = await foundBy(at.anna, at.reader);
+
+    expect({
+      failed,
+      between,
+      jan: await statementsOf(at.entity, at.reader),
+      anna: await statementsOf(own, at.reader),
+    }).toStrictEqual({
+      failed: "cut off",
+      between: {
+        jan: [
+          `${at.anna} is at ${at.email}`,
+          `${at.anna} leads procurement`,
+          `${at.jan} is at ${at.email}`,
+        ].toSorted(),
+        found: [at.entity],
+      },
+      jan: [`${at.jan} is at ${at.email}`],
+      anna: [`${at.anna} leads procurement`],
+    });
+  });
+
+  it("shows a reader outside the team Anna's new card as no card at all", async () => {
+    const at = await setUp();
+    await erase(at.mistaken);
+    const [own] = await foundBy(at.anna, at.reader);
+    expect(own).toBeDefined();
+    expect(own).not.toBe(at.entity);
+    const outsider = readerOf(unique("outsider"), unique("other"));
+    const seen = async (entity: string) => {
+      const read = await shared().readMemories({
+        entity,
+        reader: outsider,
+        history: true,
+      });
+      const named = await shared().readEntityNames({
+        entity,
+        reader: outsider,
+      });
+      return {
+        entity: await shared().readEntity({ entity, reader: outsider }),
+        card: await shared().readCard({ entity, reader: outsider }),
+        memories: read.memories,
+        names: named.names,
+      };
+    };
+
+    await expect(seen(own ?? "")).resolves.toStrictEqual(
+      await seen(crypto.randomUUID())
+    );
+    await expect(seen(at.entity)).resolves.toStrictEqual(
+      await seen(crypto.randomUUID())
+    );
+    await expect(
+      shared().findEntities({ reader: outsider, name: at.anna })
+    ).resolves.toMatchObject({ entities: [] });
+  });
+
+  it("reads only the entity's memories after the first one erased", async () => {
+    // Jan's memories before the cut are never read: the walk seeks the
+    // entity's memories from the cut on, and what gives each name by the
+    // name. Reading them would cost a row each, 190 more; the rest of the
+    // erasure differs by a few rows between the two stores.
+    const few = await rowsRead(10);
+    const many = await rowsRead(200);
+    expect(Math.abs(many - few)).toBeLessThan(10);
+  });
+
+  it("costs each person it parts off alike, however many it parts", async () => {
+    // Each of them is weighed once, by its own evidence: never against
+    // every card the walk made before it (a seek each, so rows read per
+    // person would grow with how many there are).
+    const few = await aliasesRowsRead(10);
+    const many = await aliasesRowsRead(80);
+    expect(many / 80).toBeLessThan((few / 10) * 1.25);
+  });
+
+  it("withdraws on a restore the links an erasure since the export took the evidence of", async () => {
+    await restore(shared(), empty);
+    const byName = await setUp();
+    const byId = await setUp({ explicit: true });
+    const { id } = await shared().startExport("test");
+    const exported = await exportSettled(shared, id);
+    // Erased after the export, before its restore: the restore passes
+    // over the memories, by the ledger.
+    await shared().eraseSource({
+      source: byName.mistaken.source,
+      reason: "deleted",
+    });
+    await shared().eraseSource({
+      source: byId.mistaken.source,
+      reason: "deleted",
+    });
+    const restored = await restoredAfterLoss(shared, id, empty);
+    const [own] = await foundBy(byName.anna, byName.reader);
+
+    expect({
+      exported,
+      restored,
+      parted: await statementsOf(own, byName.reader),
+      jan: await statementsOf(byName.entity, byName.reader),
+      kept: await foundBy(byId.anna, byId.reader),
+    }).toStrictEqual({
+      exported: "done",
+      restored: "done",
+      parted: [`${byName.anna} leads procurement`],
+      jan: [`${byName.jan} is at ${byName.email}`],
+      kept: [byId.entity],
+    });
+  });
+
+  it("fails an export a retirement parts Anna between the parts of, and one started after restores her apart, the memory joining them retired", async () => {
+    await restore(shared(), empty);
+    const { access, reader, jan, anna, email } = people();
+    const known = await add(
+      access,
+      [person(jan, email)],
+      [byWriter(`${jan} is at ${email}`)]
+    );
+    const bridge = await add(
+      access,
+      [person(anna, email)],
+      [byWriter(`${anna} is at ${email}`)]
+    );
+    await add(access, [person(anna)], [byWriter(`${anna} leads procurement`)]);
+    const bucket = env.BRAIN_OBJECTS;
+    const { id } = await shared().startExport("test");
+    // Retired once its first file is put: the store had learned it
+    // joined them as the export started, and parts her as it writes. An
+    // export asked for then is a new one, never the one that took no
+    // snapshot of the store.
+    let retired = false;
+    let asked = "";
+    Reflect.set(env, "BRAIN_OBJECTS", {
+      head: async (key: string) => await bucket.head(key),
+      list: async (options?: R2ListOptions) => await bucket.list(options),
+      get: async (key: string) => await bucket.get(key),
+      delete: async (keys: string | string[]) => {
+        await bucket.delete(keys);
+      },
+      put: async (
+        key: string,
+        value: ArrayBuffer | string | Uint8Array,
+        options?: R2PutOptions
+      ) => {
+        const put = await bucket.put(key, value, options);
+        if (!retired && key.startsWith(`exports/${id}/`)) {
+          retired = true;
+          await retire(bridge.memories[0] ?? "", reader);
+          ({ id: asked } = await shared().startExport("test"));
+        }
+        return put;
+      },
+    });
+    let first: string | undefined;
+    try {
+      first = await exportSettled(shared, id);
+    } finally {
+      Reflect.set(env, "BRAIN_OBJECTS", bucket);
+    }
+    const second = await exportSettled(shared, asked);
+    const restored = await restoredAfterLoss(shared, asked, empty);
+    const [own] = await foundBy(anna, reader);
+
+    expect({
+      retired,
+      anew: asked !== id,
+      first,
+      second,
+      restored,
+      apart: own !== known.entities.p,
+      anna: await statementsOf(own, reader),
+      bridge: await readableIds(shared(), {
+        memories: [bridge.memories[0] ?? ""],
+        reader,
+      }),
+    }).toStrictEqual({
+      retired: true,
+      anew: true,
+      first: "failed",
+      second: "done",
+      restored: "done",
+      apart: true,
+      anna: [`${anna} leads procurement`],
+      bridge: [],
+    });
+  });
+
+  it.each(["live", "restored"] as const)(
+    "parts a customer joined by an address a person's erasure closes, %s",
+    async (when) => {
+      await restore(shared(), empty);
+      const group = unique("team");
+      const access = audience(group);
+      const reader = readerOf(unique("reader"), group);
+      const [acme, globex] = [unique("Acme Trading"), unique("Globex Ltd")];
+      const email = `${unique("info")}@example.test`;
+      const first = await add(
+        access,
+        [customerOf(acme, email)],
+        [byWriter(`${acme} is at ${email}`)]
+      );
+      // The address is a person's own, which an import gave Globex too.
+      await add(
+        access,
+        [customerOf(globex, email)],
+        [byWriter(`${globex} is at ${email}`)]
+      );
+      await add(
+        access,
+        [customerOf(globex)],
+        [byWriter(`${globex} orders monthly`)]
+      );
+      const { id } = await shared().startExport("test");
+      await exportSettled(shared, id);
+      await shared().erasePersonShared({
+        person: unique("person"),
+        identifiers: [{ type: "email", value: email }],
+        reason: "person_erased",
+      });
+      if (when === "restored") {
+        await restoredAfterLoss(shared, id, empty);
+      }
+      await tick();
+      const [own] = await foundBy(globex, reader);
+
+      expect({
+        acme: await statementsOf(first.entities.p, reader),
+        globex: await statementsOf(own, reader),
+      }).toStrictEqual({
+        acme: [`${acme} is at ${email}`],
+        globex: [
+          `${globex} is at ${email}`,
+          `${globex} orders monthly`,
+        ].toSorted(),
+      });
+      expect(own).not.toBe(first.entities.p);
+    }
+  );
+
+  it.each(["before", "after"] as const)(
+    "parts Anna once the last document giving the evidence is erased, the second given %s the memory it links",
+    async (independent) => {
+      const at = await setUp({ independent });
+
+      await erase(at.mistaken);
+      const between = await foundBy(at.anna, at.reader);
+      await erase(at.confirming ?? { source: "" });
+      const found = await foundBy(at.anna, at.reader);
+      const [own] = found;
+
+      expect({
+        between,
+        parted: found.length === 1 && own !== at.entity,
+        jan: await statementsOf(at.entity, at.reader),
+        anna: await statementsOf(own, at.reader),
+      }).toStrictEqual({
+        between: [at.entity],
+        parted: true,
+        jan: [`${at.jan} is at ${at.email}`],
+        anna: [`${at.anna} leads procurement`],
+      });
+    }
+  );
+
+  it.each(["removed", "narrowed"] as const)(
+    "parts Anna once the document that joined them is %s, as her readers see it",
+    async (change) => {
+      const at = await setUp();
+      const outsider = unique("others");
+      await (change === "removed"
+        ? shared().removeSources({ sources: [at.mistaken.source] })
+        : shared().addSource({
+            source: at.mistaken.source,
+            change: crypto.randomUUID(),
+            text: `${at.anna} is at ${at.email}`,
+            access: audience(outsider),
+          }));
+      const found = await foundBy(at.anna, at.reader);
+      const [own] = found;
+
+      expect({
+        parted: found.length === 1 && own !== at.entity,
+        jan: await statementsOf(at.entity, at.reader),
+        anna: await statementsOf(own, at.reader),
+      }).toStrictEqual({
+        parted: true,
+        jan: [`${at.jan} is at ${at.email}`],
+        anna: [`${at.anna} leads procurement`],
+      });
+    }
+  );
+
+  it("keeps a confirmation hidden from those it was hidden from once its rival parts", async () => {
+    const at = await setUp();
+    const everyone = unique("employees");
+    const witness = { person: unique("witness"), groups: [everyone, at.group] };
+    const outsider = readerOf(unique("outsider"), everyone);
+    // Jan's role is everyone's; Anna's, which it was confirmed over, her
+    // team's alone: the confirmation shows to a reader of both.
+    const janRole = await add(
+      audience(everyone),
+      [person(at.jan, undefined, at.entity)],
+      [
+        byWriter(`${at.jan} is a buyer`, {
+          attribute: "role",
+          value: "buyer",
+          basis: { kind: "writer", writer: "app:hr" },
+        }),
+      ],
+      { reader: witness }
+    );
+    await add(
+      at.access,
+      [person(at.anna)],
+      [
+        byWriter(`${at.anna} is a planner`, {
+          attribute: "role",
+          value: "planner",
+          basis: { kind: "writer", writer: "app:crm" },
+        }),
+      ]
+    );
+    await shared().confirmMemory({
+      memory: janRole.memories[0] ?? "",
+      reader: witness,
+    });
+    const seen = async (reader: Reader) => {
+      const { memories } = await shared().readMemories({
+        reader,
+        entity: at.entity,
+      });
+      const role = memories.find(({ id }) => id === janRole.memories[0]);
+      return {
+        confirmed: role?.confirmed !== null,
+        contested: role?.contested,
+      };
+    };
+    const before = {
+      inside: await seen(witness),
+      outside: await seen(outsider),
+    };
+
+    await erase(at.mistaken);
+
+    expect({
+      before,
+      after: { inside: await seen(witness), outside: await seen(outsider) },
+    }).toStrictEqual({
+      before: {
+        inside: { confirmed: true, contested: true },
+        outside: { confirmed: false, contested: false },
+      },
+      after: {
+        inside: { confirmed: false, contested: false },
+        outside: { confirmed: false, contested: false },
+      },
+    });
+  });
+
+  it("moves a relation of Jan's card to itself that replaces Anna's fact with it", async () => {
+    const at = await setUp();
+    // The writer's word of Jan's card by its id, on both sides, replacing
+    // the fact her name put there.
+    const { memories } = await add(
+      at.access,
+      [person(at.anna, undefined, at.entity)],
+      [
+        {
+          ...byWriter(`${at.anna} manages herself`, {
+            replaces: [at.procurement],
+          }),
+          object: "p",
+        },
+      ],
+      { reader: at.reader }
+    );
+
+    await erase(at.mistaken);
+    const [own] = await foundBy(at.anna, at.reader);
+    const card = await shared().readCard({
+      entity: own ?? "",
+      reader: at.reader,
+    });
+
+    expect({
+      jan: await statementsOf(at.entity, at.reader),
+      anna: await statementsOf(own, at.reader),
+      related: card?.relations.map(({ other, memory }) => [
+        other.id,
+        memory.id,
+      ]),
+    }).toStrictEqual({
+      jan: [`${at.jan} is at ${at.email}`],
+      anna: [`${at.anna} leads procurement`, `${at.anna} manages herself`],
+      related: [[own, memories[0]]],
+    });
+  });
+
+  it("costs each person named alike it parts off alike, however many share the name", async () => {
+    // Each by her own address, all named the same, joined to Jan by a
+    // document giving him their addresses; then as many named alone. Two
+    // holders of a name are enough to tell it is no one's: never every
+    // one of them against every other.
+    const few = await rowsWhenAlike(10);
+    const many = await rowsWhenAlike(80);
+    expect(many / 80).toBeLessThan((few / 10) * 1.25);
+  });
+
+  it("closes a memory parted onto a person's card by its id when she is erased, for earlier reads and an older export", async () => {
+    await restore(shared(), empty);
+    const at = await setUp();
+    const { memories } = await shared().readMemories({
+      entity: at.entity,
+      reader: at.reader,
+    });
+    const fact = memories.find(({ id }) => id === at.procurement);
+    // As a chat recorded it, on Jan's card.
+    const asked = {
+      sources: [],
+      memories: [
+        {
+          memory: at.procurement,
+          source: null,
+          writer: fact?.writer ?? null,
+          learnedAt: fact?.learnedAt.getTime() ?? 0,
+          speaker: fact?.speaker ?? { kind: "system" as const },
+          about: at.entity,
+          object: null,
+        },
+      ],
+    };
+    const erasedOf = async (): Promise<boolean> => {
+      const { memories: erased } = await shared().erasedOf(asked);
+      return erased.includes(at.procurement);
+    };
+    const cardsOfAnna = async (): Promise<number> => {
+      const found = await foundBy(at.anna, at.reader);
+      return found.length;
+    };
+    const { id } = await shared().startExport("test");
+    const exported = await exportSettled(shared, id);
+    await shared().eraseSource({
+      source: at.mistaken.source,
+      reason: "deleted",
+    });
+    const [anna] = await foundBy(at.anna, at.reader);
+    const address = `${unique("anna")}@example.test`;
+    await add(
+      at.access,
+      [person(at.anna, address, anna)],
+      [byWriter(`${at.anna} uses ${address}`)]
+    );
+    const before = await erasedOf();
+
+    await shared().erasePersonShared({
+      person: unique("person"),
+      identifiers: [{ type: "email", value: address }],
+      reason: "person_erased",
+    });
+    const line = `${at.anna} leads procurement`;
+    const live = {
+      erased: await erasedOf(),
+      cards: await cardsOfAnna(),
+      served: await servedHolding(id, line),
+    };
+    const restored = await restoredAfterLoss(shared, id, empty);
+
+    expect({
+      exported,
+      separate: anna !== at.entity,
+      before,
+      live,
+      restored,
+      after: {
+        erased: await erasedOf(),
+        cards: await cardsOfAnna(),
+        jan: await statementsOf(at.entity, at.reader),
+        // Its line passed over, its files hold it still: none is served.
+        served: await servedHolding(id, line),
+      },
+    }).toStrictEqual({
+      exported: "done",
+      separate: true,
+      before: false,
+      live: { erased: true, cards: 0, served: false },
+      restored: "done",
+      after: {
+        erased: true,
+        cards: 0,
+        jan: [`${at.jan} is at ${at.email}`],
+        served: false,
+      },
+    });
+  });
+
+  it.each(["before", "after"] as const)(
+    "closes, by its id, a memory a host recorded on the card a recount parted it onto, for an export from before, the person erased %s it is restored",
+    async (order) => {
+      await restore(shared(), empty);
+      const { access, reader, jan, anna, email } = people();
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} uses ${email}`)]
+      );
+      const bridge = await add(
+        access,
+        [person(anna, email)],
+        [byWriter(`${anna} uses ${email}`)]
+      );
+      const line = `${anna} leads procurement`;
+      const separate = await add(access, [person(anna)], [byWriter(line)]);
+      const { id } = await shared().startExport("test");
+      const exported = await exportSettled(shared, id);
+      await retire(bridge.memories[0] ?? "", reader);
+      const [card = ""] = await foundBy(anna, reader);
+      const { memories } = await shared().readMemories({
+        entity: card,
+        reader,
+      });
+      const fact = memories.find(({ id: one }) => one === separate.memories[0]);
+      // As a chat recorded it, on her card.
+      const asked = {
+        sources: [],
+        memories: [
+          {
+            memory: fact?.id ?? "",
+            source: null,
+            writer: fact?.writer ?? null,
+            learnedAt: fact?.learnedAt.getTime() ?? 0,
+            speaker: fact?.speaker ?? { kind: "system" as const },
+            about: card,
+            object: null,
+          },
+        ],
+      };
+      if (order === "before") {
+        // Her card alone, by an address of hers.
+        const address = `${unique("anna")}@example.test`;
+        await add(
+          access,
+          [person(anna, address, card)],
+          [byWriter(`${anna} uses ${address}`)]
+        );
+        await erasePerson(address);
+      }
+      const restored = await restoredAfterLoss(shared, id, empty);
+      if (order === "after") {
+        // Jan's card, which holds her fact again.
+        await erasePerson(email);
+      }
+      const { memories: erased } = await shared().erasedOf(asked);
+      const onJan = await statementsOf(known.entities.p, reader);
+      expect({
+        exported,
+        parted: card !== known.entities.p,
+        restored,
+        erased: erased.includes(fact?.id ?? ""),
+        onJan: onJan.includes(line),
+        served: await servedHolding(id, line),
+      }).toStrictEqual({
+        exported: "done",
+        parted: true,
+        restored: "done",
+        erased: true,
+        onJan: false,
+        served: false,
+      });
+    }
+  );
+
+  it.each([0, eraseMemoriesPerBatch])(
+    "parts Anna from Jan as soon as the writer whose word joined them is erased, behind %i memories of theirs",
+    async (before) => {
+      const { access, reader, jan, anna, email } = people();
+      const writer = `app:${crypto.randomUUID()}`;
+      const byApp = (text: string) =>
+        byWriter(text, { basis: { kind: "writer", writer } });
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} uses ${email}`)]
+      );
+      for (let at = 0; at < before; at += 100) {
+        // oxlint-disable-next-line no-await-in-loop -- an add's most at a time
+        await add(
+          access,
+          [{ key: "p", kind: "project", names: [unique("Orion")] }],
+          Array.from({ length: 100 }, (_, index) =>
+            byApp(`step ${String(at + index)}`)
+          )
+        );
+      }
+      await add(
+        access,
+        [person(anna, email)],
+        [byApp(`${anna} uses ${email}`)]
+      );
+      const joined = await add(
+        access,
+        [person(anna)],
+        [byWriter(`${anna} leads procurement`)]
+      );
+      await shared().eraseWriter({
+        writer,
+        reason: "deleted",
+        change: crypto.randomUUID(),
+      });
+      // Before any tick deletes what the erasure hid.
+      const onJan = await statementsOf(known.entities.p, reader);
+      expect({
+        joined: joined.entities.p === known.entities.p,
+        onJan: onJan.includes(`${anna} leads procurement`),
+      }).toStrictEqual({ joined: true, onJan: false });
+    }
+  );
+
+  it.each(["missing", "interrupted"] as const)(
+    "parts Anna while a restore whose last part is %s stays failed, and keeps her so once the store is written to",
+    async (mode) => {
+      await restore(shared(), empty);
+      const at = await setUp();
+      const { id } = await shared().startExport("test");
+      await exportSettled(shared, id);
+      await shared().eraseSource({
+        source: at.mistaken.source,
+        reason: "deleted",
+      });
+      const status = await failedAtLastPart(id, mode);
+      const failed = await joinOf(at);
+      await add(
+        at.access,
+        [person(unique("Pat Doe"))],
+        [byWriter("Pat joined")]
+      );
+      await tick();
+      const written = await joinOf(at);
+      const again = await startedAgain(id);
+
+      expect({ status, failed, written, again }).toStrictEqual({
+        status: "failed",
+        failed: partedFromJan,
+        written: partedFromJan,
+        again: "refused",
+      });
+    }
+  );
+
+  it.each(["missing", "interrupted"] as const)(
+    "ends a restore whose last part was %s, started again, as one that never failed",
+    async (mode) => {
+      await restore(shared(), empty);
+      const at = await setUp();
+      const { id } = await shared().startExport("test");
+      await exportSettled(shared, id);
+      await shared().eraseSource({
+        source: at.mistaken.source,
+        reason: "deleted",
+      });
+      const status = await failedAtLastPart(id, mode);
+      const failed = await joinOf(at);
+      await shared().startRestore(id, "test");
+      const again = await settled(id);
+
+      expect({ status, failed, again, ended: await joinOf(at) }).toStrictEqual({
+        status: "failed",
+        failed: partedFromJan,
+        again: "done",
+        ended: partedFromJan,
+      });
+    }
+  );
+
+  it.each(["first", "started again after it failed"] as const)(
+    "refuses every read naming a link between the parts of a restore that leaves links to recount, answers a version's, and parts Anna once it ends, run %s",
+    async (run) => {
+      await restore(shared(), empty);
+      const at = await setUp();
+      // Enough memories after hers that a later part follows the one
+      // that passes over what the erased document gave.
+      for (let batch = 0; batch < 6; batch += 1) {
+        const name = unique("Filler Name");
+        // oxlint-disable-next-line no-await-in-loop -- an add's most at a time
+        await add(
+          at.access,
+          [person(name)],
+          Array.from({ length: 90 }, (_, step) =>
+            byWriter(`${name} step ${step}`)
+          )
+        );
+      }
+      const { id } = await shared().startExport("test");
+      await exportSettled(shared, id);
+      await shared().eraseSource({
+        source: at.mistaken.source,
+        reason: "deleted",
+      });
+      await (run === "first"
+        ? restore(shared(), empty)
+        : failedAtLastPart(id, "missing"));
+      // Failed, it holds nothing to recount and reads answer.
+      const before = await joinOf(at);
+      const { between, ended } = await readsBetweenParts(id, at);
+
+      expect({ before, between, ended, after: await joinOf(at) }).toStrictEqual(
+        {
+          before:
+            run === "first"
+              ? { found: [], factOnJan: false, janIntact: false }
+              : partedFromJan,
+          between: heldBetweenParts,
+          ended: "done",
+          after: partedFromJan,
+        }
+      );
+    }
+  );
+
+  it.each(["missing", "interrupted"] as const)(
+    "keeps a writer's newer word newer on Anna's card once a restore whose last part was %s, which parted her onto it, starts again",
+    async (mode) => {
+      await restore(shared(), empty);
+      const at = await setUp();
+      const address = `${unique("anna")}@example.test`;
+      // Her role by her name alone, on Jan's card; then a newer one on a
+      // card of hers, by an address of hers, which a recount parts the
+      // first onto.
+      await add(
+        at.access,
+        [person(at.anna)],
+        [
+          byWriter(`${at.anna} heads buying`, {
+            attribute: "role",
+            value: "Head of buying",
+          }),
+        ]
+      );
+      const newer = await add(
+        at.access,
+        [person(at.anna, address)],
+        [
+          byWriter(`${at.anna} is chief buyer`, {
+            attribute: "role",
+            value: "Chief buyer",
+          }),
+        ]
+      );
+      const card = newer.entities.p ?? "";
+      const roleOn = async (): Promise<string | null | undefined> => {
+        const { memories } = await shared().readMemories({
+          entity: card,
+          reader: at.reader,
+        });
+        return memories.find(({ attribute }) => attribute === "role")?.value;
+      };
+      const { id } = await shared().startExport("test");
+      await exportSettled(shared, id);
+      await shared().eraseSource({
+        source: at.mistaken.source,
+        reason: "deleted",
+      });
+      const status = await failedAtLastPart(id, mode);
+      const failed = await roleOn();
+      await shared().startRestore(id, "test");
+      const again = await settled(id);
+      expect({ status, failed, again, ended: await roleOn() }).toStrictEqual({
+        status: "failed",
+        failed: "Chief buyer",
+        again: "done",
+        ended: "Chief buyer",
+      });
+    }
+  );
+
+  it.each(["missing", "interrupted"] as const)(
+    "keeps Anna joined by a document in a later part of a restore whose last part was %s, once started again",
+    async (mode) => {
+      await restore(shared(), empty);
+      const at = await setUp();
+      // Enough memories after hers that the document giving her Jan's
+      // address again is in a later part than her fact.
+      for (let batch = 0; batch < 6; batch += 1) {
+        const name = unique("Filler Name");
+        // oxlint-disable-next-line no-await-in-loop -- an add's most at a time
+        await add(
+          at.access,
+          [person(name)],
+          Array.from({ length: 90 }, (_, step) =>
+            byWriter(`${name} step ${step}`)
+          )
+        );
+      }
+      const doc = await addSource(
+        shared(),
+        `${at.anna} also uses ${at.email}`,
+        at.access
+      );
+      const confirmed = await add(
+        at.access,
+        [person(at.anna, at.email)],
+        [fromSource(doc, `${at.anna} also uses ${at.email}`)]
+      );
+      const { id } = await shared().startExport("test");
+      await exportSettled(shared, id);
+      const [early, late] = await Promise.all(
+        [at.procurement, confirmed.memories[0] ?? ""].map(
+          async (memory) => await partHolding(id, memory)
+        )
+      );
+      await shared().eraseSource({
+        source: at.mistaken.source,
+        reason: "deleted",
+      });
+      const status = await failedAtLastPart(id, mode, late);
+      const failed = await joinOf(at);
+      await shared().startRestore(id, "test");
+      const again = await settled(id);
+
+      expect({
+        apart: early !== "" && late !== "" && early !== late,
+        status,
+        failed,
+        again,
+        ended: await joinOf(at),
+      }).toStrictEqual({
+        apart: true,
+        status: "failed",
+        failed: partedFromJan,
+        again: "done",
+        // As a restore that never failed ends: the later document still
+        // gives her Jan's address.
+        ended: { found: [at.entity], factOnJan: true, janIntact: true },
+      });
+    }
+  );
+
+  // Last: it puts the shared store back as it was before every test.
+  it("keeps which links rest on evidence through an export", async () => {
+    await restore(shared(), empty);
+    const byName = await setUp();
+    const byId = await setUp({ explicit: true });
+    const { id } = await shared().startExport("test");
+    const exported = await exportSettled(shared, id);
+    const restored = await restoredAfterLoss(shared, id, empty);
+
+    await erase(byName.mistaken);
+    await erase(byId.mistaken);
+    const [own] = await foundBy(byName.anna, byName.reader);
+
+    expect({
+      exported,
+      restored,
+      parted: await statementsOf(own, byName.reader),
+      jan: await statementsOf(byName.entity, byName.reader),
+      kept: await foundBy(byId.anna, byId.reader),
+    }).toStrictEqual({
+      exported: "done",
+      restored: "done",
+      parted: [`${byName.anna} leads procurement`],
+      jan: [`${byName.jan} is at ${byName.email}`],
+      kept: [byId.entity],
+    });
+  });
+});
+
+describe("what joins no one: a name its writer took back, or a version its readers could never read", () => {
+  it.each(["kept", "retired before", "retired after"] as const)(
+    "puts a document about Anna on Jan's card by an alias given his card's id only while that alias stands, %s",
+    async (mode) => {
+      const { access, reader, jan, anna, email } = people();
+      const text = `${jan} is at ${email}`;
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [fromSource(await addSource(shared(), text, access), text)]
+      );
+      const id = known.entities.p ?? "";
+      const alias = await add(
+        access,
+        [person(anna, undefined, id)],
+        [byWriter(`${anna} is another name for ${jan}`)]
+      );
+      if (mode === "retired before") {
+        await retire(alias.memories[0] ?? "", reader);
+      }
+      const line = `${anna} leads procurement`;
+      await add(
+        access,
+        [person(anna)],
+        [fromSource(await addSource(shared(), line, access), line)]
+      );
+      if (mode === "retired after") {
+        await retire(alias.memories[0] ?? "", reader);
+      }
+      const again = await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} works in support`)]
+      );
+      const [onJan, found] = [
+        await statementsOf(id, reader),
+        await foundBy(anna, reader),
+      ];
+      expect({
+        jan: again.entities.p === id,
+        onJan: onJan.includes(line),
+        found: found.includes(id),
+      }).toStrictEqual({
+        jan: true,
+        onJan: mode === "kept",
+        found: mode === "kept",
+      });
+    }
+  );
+
+  it.each(["kept", "retired before", "retired after"] as const)(
+    "keeps Jan and Anna apart once the only memory giving her his address is retired, though it made her card, %s",
+    async (mode) => {
+      const { access, reader, jan, anna, email } = people();
+      const mistaken = await add(
+        access,
+        [person(anna, email)],
+        [byWriter(`${anna} is at ${email}`)]
+      );
+      if (mode === "retired before") {
+        await retire(mistaken.memories[0] ?? "", reader);
+      }
+      for (const [who, address, role] of [
+        [jan, email, "finance"],
+        [anna, undefined, "sales"],
+      ] as const) {
+        const line = `${who} handles ${role}`;
+        // oxlint-disable-next-line no-await-in-loop -- in their order
+        const doc = await addSource(shared(), line, access);
+        // oxlint-disable-next-line no-await-in-loop -- in their order
+        await add(access, [person(who, address)], [fromSource(doc, line)]);
+      }
+      if (mode === "retired after") {
+        await retire(mistaken.memories[0] ?? "", reader);
+      }
+      const [janIds, annaIds] = [
+        await foundBy(jan, reader),
+        await foundBy(anna, reader),
+      ];
+      const onJan = await statementsOf(janIds[0], reader);
+      expect({
+        shared: janIds.some((one) => annaIds.includes(one)),
+        hers: onJan.includes(`${anna} handles sales`),
+        his: onJan.includes(`${jan} handles finance`),
+      }).toStrictEqual({
+        shared: mode === "kept",
+        hers: mode === "kept",
+        his: true,
+      });
+    }
+  );
+
+  it.each([false, true])(
+    "joins Anna to Jan on a version of her document its readers could read only, could they then: %s",
+    async (readable) => {
+      const at = await setUp();
+      const text = `${at.anna} uses ${at.email}`;
+      const others = unique("other");
+      const other = audience(others);
+      const doc = await addSource(shared(), text, readable ? at.access : other);
+      await add(
+        at.access,
+        [person(at.anna, at.email)],
+        [fromSource(doc, text)]
+      );
+      // Its next version every one of them may read.
+      await shared().addSource({
+        source: doc.source,
+        change: crypto.randomUUID(),
+        text: "Updated listing",
+        access: { kind: "readers", groups: [at.group, others] },
+      });
+      await erase(at.mistaken);
+      const jan = await statementsOf(at.entity, at.reader);
+      expect({
+        shown: jan.includes(text),
+        joined: jan.includes(`${at.anna} leads procurement`),
+      }).toStrictEqual({ shown: readable, joined: readable });
+    }
+  );
+});
+
+describe("which memories part together", () => {
+  it.each(["kept", "removed", "narrowed", "retired"] as const)(
+    "never joins two people through a memory that gives nothing, once the bridge to a third is erased: its other source %s",
+    async (mode) => {
+      const { access, reader } = people();
+      const [jan, anna, rik] = [
+        unique("Jan Bakker"),
+        unique("Anna Visser"),
+        unique("Rik Smit"),
+      ];
+      const [janMail, annaMail, rikMail] = [jan, anna, rik].map(
+        (name) => `${name.replaceAll(" ", "")}@example.test`
+      );
+      const write = async (name: string, ...emails: (string | undefined)[]) => {
+        const text = `${name} uses ${emails.join(" and ")}`;
+        const doc = await addSource(shared(), text, access);
+        const given = emails.flatMap((email) => email ?? []);
+        await add(access, [mailed(name, ...given)], [fromSource(doc, text)]);
+        return doc;
+      };
+      await write(jan, janMail);
+      const bridge = await write(
+        unique("Initial Team"),
+        janMail,
+        annaMail,
+        rikMail
+      );
+      // Anna's and Rik's addresses together once more, by a document or
+      // a writer, which then gives nothing, but when kept.
+      const bridgeOf = {
+        kept: async () => {
+          await write(unique("Later Team"), annaMail, rikMail);
+          return async () => {
+            await Promise.resolve();
+          };
+        },
+        removed: async () => {
+          const doc = await write(unique("Later Team"), annaMail, rikMail);
+          return async () => {
+            await shared().removeSources({ sources: [doc.source] });
+          };
+        },
+        narrowed: async () => {
+          const doc = await write(unique("Later Team"), annaMail, rikMail);
+          return async () => {
+            await shared().addSource({
+              source: doc.source,
+              change: crypto.randomUUID(),
+              text: "Now narrower",
+              access: audience(unique("other")),
+            });
+          };
+        },
+        retired: async () => {
+          const { memories } = await add(
+            access,
+            [mailed(unique("Shared Box"), annaMail ?? "", rikMail ?? "")],
+            [byWriter("A mailbox these people share")]
+          );
+          return async () => {
+            await retire(memories[0] ?? "", reader);
+          };
+        },
+      };
+      const lose = await bridgeOf[mode]();
+      await write(anna, annaMail);
+      await write(rik, rikMail);
+      await lose();
+      await erase(bridge);
+      const [one, two, three] = [
+        await foundBy(jan, reader),
+        await foundBy(anna, reader),
+        await foundBy(rik, reader),
+      ];
+      expect({
+        janWithAnna: one.some((id) => two.includes(id)),
+        annaWithRik: two.some((id) => three.includes(id)),
+        cards: [one.length, two.length, three.length],
+      }).toStrictEqual({
+        janWithAnna: false,
+        annaWithRik: mode === "kept",
+        cards: [1, 1, 1],
+      });
+    }
+  );
+
+  it.each([false, true])(
+    "moves who Sam reports to off Jan's card with Anna, whether it replaces what he said of Jan: %s",
+    async (replaces) => {
+      const at = await setUp();
+      const sam = unique("Sam Samuel");
+      const first = await add(
+        at.access,
+        [
+          person(sam),
+          { ...person(at.jan, undefined, at.entity), key: "manager" },
+        ],
+        [byWriter(`${sam} reports to ${at.jan}`, { object: "manager" })]
+      );
+      const second = await add(
+        at.access,
+        [
+          person(sam, undefined, first.entities.p),
+          { ...person(at.anna), key: "manager" },
+        ],
+        [
+          byWriter(`${sam} reports to ${at.anna}`, {
+            object: "manager",
+            ...(replaces ? { replaces: [first.memories[0] ?? ""] } : {}),
+          }),
+        ],
+        { reader: at.reader }
+      );
+      expect(second.entities.manager).toBe(at.entity);
+      await erase(at.mistaken);
+      const { memories } = await shared().readMemories({
+        reader: at.reader,
+        entity: first.entities.p ?? "",
+      });
+      const manager = memories.find(
+        ({ id }) => id === second.memories[0]
+      )?.object;
+      expect({
+        jan: manager === at.entity,
+        anna: await foundBy(at.anna, at.reader),
+      }).toStrictEqual({ jan: false, anna: [manager] });
+    }
+  );
+
+  it.each(["erased", "removed", "narrowed"] as const)(
+    "keeps Jan's card, by its id, for what later documents give of his address once the document that made it is %s",
+    async (mode) => {
+      const { access, reader, jan, email } = people();
+      const write = async (line: string) => {
+        const doc = await addSource(shared(), line, access);
+        const { entities } = await add(
+          access,
+          [person(jan, email)],
+          [fromSource(doc, line)]
+        );
+        return { doc, entity: entities.p ?? "" };
+      };
+      const made = await write(`${jan} is at ${email}`);
+      await write(`${jan} handles finance`);
+      await write(`${jan} handles payroll`);
+      if (mode === "erased") {
+        await erase(made.doc);
+      }
+      if (mode === "removed") {
+        await shared().removeSources({ sources: [made.doc.source] });
+      }
+      if (mode === "narrowed") {
+        await shared().addSource({
+          source: made.doc.source,
+          change: crypto.randomUUID(),
+          text: "Now narrower",
+          access: audience(unique("other")),
+        });
+      }
+      expect({
+        found: await foundBy(jan, reader),
+        his: await statementsOf(made.entity, reader),
+      }).toStrictEqual({
+        found: [made.entity],
+        his: [`${jan} handles finance`, `${jan} handles payroll`],
+      });
+    }
+  );
+
+  it("never joins two parted by a name of one word they share", async () => {
+    const { access, reader, email } = people();
+    const [lee, park] = [unique("Kim Lee"), unique("Kim Park")];
+    const kim = unique("Kim");
+    const jan = await add(
+      access,
+      [person(unique("Jan de Vries"), email)],
+      [byWriter("Jan's address")]
+    );
+    const bridge = await addSource(
+      shared(),
+      `${lee}, ${park}: ${email}`,
+      access
+    );
+    await add(
+      access,
+      [{ ...mailed(lee, email), names: [lee, park] }],
+      [fromSource(bridge, `${lee}, ${park}: ${email}`)]
+    );
+    for (const name of [lee, park]) {
+      // oxlint-disable-next-line no-await-in-loop -- in their order
+      await add(
+        access,
+        [{ ...person(name), names: [kim, name] }],
+        [byWriter(`${name} leads a team`)]
+      );
+    }
+    const joined = await statementsOf(jan.entities.p, reader);
+    await erase(bridge);
+    const [one, two] = [
+      await foundBy(lee, reader),
+      await foundBy(park, reader),
+    ];
+    expect({
+      joined: joined.length,
+      apart: one.length === 1 && two.length === 1 && one[0] !== two[0],
+    }).toStrictEqual({ joined: 4, apart: true });
+  });
+});
+
+/**
+ * Rows read erasing a document that gave Kim Lee Jan's address, after
+ * `count` memories named her alone, on his card by that name, were all
+ * retired: none holds a link, each parts alone, and no entity holds her
+ * name.
+ */
+const retiredAlikeRowsRead = async (count: number): Promise<number> => {
+  const owner = unique("person");
+  const store = env.BRAIN_STORE.getByName(`person:${owner}`);
+  const access: Access = { kind: "owner", person: owner };
+  const reader = { person: owner, groups: [] };
+  const jan = await add(
+    access,
+    [person("Jan de Vries", "jan@x.test")],
+    [byWriter("Jan de Vries is at jan@x.test")],
+    { store }
+  );
+  const bridge = await addSource(store, "Kim Lee is at jan@x.test", access);
+  await add(
+    access,
+    [person("Kim Lee", "jan@x.test")],
+    [fromSource(bridge, "Kim Lee is at jan@x.test")],
+    { store }
+  );
+  const named: string[] = [];
+  for (let at = 0; at < count; at += 100) {
+    // oxlint-disable-next-line no-await-in-loop -- an add's most at a time
+    const { memories } = await add(
+      access,
+      Array.from({ length: Math.min(100, count - at) }, (_, index) => ({
+        ...person("Kim Lee"),
+        key: `k${String(index)}`,
+      })),
+      Array.from({ length: Math.min(100, count - at) }, (_, index) => ({
+        ...byWriter(`Kim Lee leads team ${String(at + index)}`),
+        about: `k${String(index)}`,
+      })),
+      { store }
+    );
+    named.push(...memories);
+  }
+  for (const memory of named) {
+    // oxlint-disable-next-line no-await-in-loop -- one retirement each
+    await store.retireMemory({
+      memory,
+      reader,
+      writer: "writer",
+      change: crypto.randomUUID(),
+    });
+  }
+  await tick(store);
+  await tick(store);
+  const joined = await statementsOf(jan.entities.p, reader, store);
+  const rowsReadBy = await countRowsRead(store);
+  const rows = await rowsReadBy(async () => {
+    await store.eraseSource({ source: bridge.source, reason: "deleted" });
+    await tick(store);
+  });
+  expect({
+    joined: joined.length > count,
+    left: await statementsOf(jan.entities.p, reader, store),
+  }).toStrictEqual({
+    joined: true,
+    left: ["Jan de Vries is at jan@x.test"],
+  });
+  return rows;
+};
+
+/** A team of its own, a reader of it, Jan with an address, and Anna and Beth, each with an address of her own. */
+const three = () => {
+  const at = people();
+  const [anna, beth] = [unique("Anna Smit"), unique("Beth Vos")];
+  return {
+    ...at,
+    anna,
+    beth,
+    annaMail: `${unique("anna")}@example.test`,
+    bethMail: `${unique("beth")}@example.test`,
+  };
+};
+
+/** The ids of the cards a find gives by `name`, and the statements on each, sorted. */
+const cardsOf = async (name: string, reader: Reader) => {
+  const found = await foundBy(name, reader);
+  return await Promise.all(
+    found.map(async (id) => ({ id, holds: await statementsOf(id, reader) }))
+  );
+};
+
+describe("which sets a name or a replacement joins once they part", () => {
+  it.each([
+    "kept",
+    "the first retired",
+    "the second retired",
+    "both retired",
+  ] as const)(
+    "never joins Anna and Beth through a memory replacing another, each giving one's address, unless both stand: %s",
+    async (mode) => {
+      const { access, reader, jan, email, anna, beth, annaMail, bethMail } =
+        three();
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      // A document wrongly gives Jan both their addresses.
+      const text = `${jan}: ${annaMail}, ${bethMail}`;
+      const bridge = await addSource(shared(), text, access);
+      await add(
+        access,
+        [mailed(jan, email, annaMail, bethMail)],
+        [fromSource(bridge, text)]
+      );
+      for (const [who, address] of [
+        [anna, annaMail],
+        [beth, bethMail],
+      ] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- in their order
+        await add(
+          access,
+          [mailed(who, address)],
+          [byWriter(`${who} uses ${address}`)]
+        );
+      }
+      // A writer notes a mailbox at Anna's address, on Jan's card by it,
+      // then, of his card by its id, that it moved to Beth's: the second
+      // replaces the first.
+      const box = unique("Team Box");
+      const first = await add(
+        access,
+        [mailed(box, annaMail)],
+        [byWriter(`${box} is at ${annaMail}`)]
+      );
+      const second = await add(
+        access,
+        [{ ...mailed(box, bethMail), id: known.entities.p ?? "" }],
+        [
+          byWriter(`${box} moved to ${bethMail}`, {
+            replaces: [first.memories[0] ?? ""],
+          }),
+        ],
+        { reader }
+      );
+      if (mode === "the first retired" || mode === "both retired") {
+        await retire(first.memories[0] ?? "", reader);
+      }
+      if (mode === "the second retired" || mode === "both retired") {
+        await retire(second.memories[0] ?? "", reader);
+      }
+      await erase(bridge);
+      const [annas, beths] = [
+        await foundBy(anna, reader),
+        await foundBy(beth, reader),
+      ];
+      expect({
+        cards: [annas.length, beths.length],
+        joined: annas.some((id) => beths.includes(id)),
+      }).toStrictEqual({ cards: [1, 1], joined: mode === "kept" });
+    }
+  );
+
+  it.each([false, true])(
+    "joins a name to the one set whose address still stands, never one whose address was retired, though a memory it replaced gave it: retired %s",
+    async (retired) => {
+      const { access, reader, jan, email, anna, annaMail } = three();
+      const boxMail = `${unique("box")}@example.test`;
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      const text = `${jan}: ${annaMail}, ${boxMail}`;
+      const bridge = await addSource(shared(), text, access);
+      await add(
+        access,
+        [mailed(jan, email, annaMail, boxMail)],
+        [fromSource(bridge, text)]
+      );
+      await add(
+        access,
+        [mailed(anna, annaMail)],
+        [byWriter(`${anna} uses ${annaMail}`)]
+      );
+      // A note at another address, on Jan's card by it, replaced, of his
+      // card by its id, by one naming Anna.
+      const old = await add(
+        access,
+        [mailed(unique("Team Box"), boxMail)],
+        [byWriter(`A note at ${boxMail}`)]
+      );
+      await add(
+        access,
+        [{ ...person(anna), id: known.entities.p ?? "" }],
+        [
+          byWriter(`${anna} wrote the note`, {
+            replaces: [old.memories[0] ?? ""],
+          }),
+        ],
+        { reader }
+      );
+      await add(access, [person(anna)], [byWriter(`${anna} likes tea`)]);
+      if (retired) {
+        await retire(old.memories[0] ?? "", reader);
+      }
+      await erase(bridge);
+      const cards = await cardsOf(anna, reader);
+      const tea = cards.find(({ holds }) =>
+        holds.includes(`${anna} likes tea`)
+      );
+      // Standing, the note's address is a second holder of her name, so
+      // whom she is named alone no one can tell; retired, it holds none.
+      expect(tea?.holds.includes(`${anna} uses ${annaMail}`)).toBe(retired);
+    }
+  );
+
+  it.each([0, 2])(
+    "joins one named by two names to none when two addresses hold one of them: Annas with an address %s",
+    async (annas) => {
+      const { access, reader, jan, email, anna, beth, bethMail } = three();
+      const annaMails = Array.from(
+        { length: annas },
+        () => `${unique("anna")}@example.test`
+      );
+      await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      const text = `${jan}: ${[...annaMails, bethMail].join(", ")}`;
+      const bridge = await addSource(shared(), text, access);
+      await add(
+        access,
+        [mailed(jan, email, ...annaMails, bethMail)],
+        [fromSource(bridge, text)]
+      );
+      for (const address of annaMails) {
+        // oxlint-disable-next-line no-await-in-loop -- in their order
+        await add(
+          access,
+          [mailed(anna, address)],
+          [byWriter(`${anna} uses ${address}`)]
+        );
+      }
+      await add(
+        access,
+        [mailed(beth, bethMail)],
+        [byWriter(`${beth} uses ${bethMail}`)]
+      );
+      const both = `${anna} and ${beth} share a desk`;
+      await add(
+        access,
+        [{ ...person(anna), names: [anna, beth] }],
+        [byWriter(both)]
+      );
+      await erase(bridge);
+      const cards = await cardsOf(beth, reader);
+      const hers = cards.find(({ holds }) =>
+        holds.includes(`${beth} uses ${bethMail}`)
+      );
+      expect(hers?.holds.includes(both)).toBe(annas === 0);
+    }
+  );
+
+  it.each([false, true])(
+    "joins Beth named alone to Anna through an alias of hers that still stands, but no two addresses: Beth with an address of her own %s",
+    async (addressed) => {
+      const { access, reader, jan, email, anna, beth, annaMail, bethMail } =
+        three();
+      await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      const mails = addressed ? [annaMail, bethMail] : [annaMail];
+      const text = `${jan}: ${mails.join(", ")}`;
+      const bridge = await addSource(shared(), text, access);
+      await add(
+        access,
+        [mailed(jan, email, ...mails)],
+        [fromSource(bridge, text)]
+      );
+      await add(
+        access,
+        [mailed(anna, annaMail)],
+        [byWriter(`${anna} uses ${annaMail}`)]
+      );
+      if (addressed) {
+        await add(
+          access,
+          [mailed(beth, bethMail)],
+          [byWriter(`${beth} uses ${bethMail}`)]
+        );
+      }
+      const alias = `${anna} is also known as ${beth}`;
+      await add(
+        access,
+        [{ ...person(anna), names: [anna, beth] }],
+        [byWriter(alias)]
+      );
+      await add(access, [person(beth)], [byWriter(`${beth} likes tea`)]);
+      await erase(bridge);
+      const [annas, beths] = [
+        await cardsOf(anna, reader),
+        await cardsOf(beth, reader),
+      ];
+      const tea = beths.find(({ holds }) =>
+        holds.includes(`${beth} likes tea`)
+      );
+      const addressOf = (cards: typeof annas, line: string) =>
+        cards.find(({ holds }) => holds.includes(line))?.id;
+      expect({
+        withAnna: tea?.holds.includes(`${anna} uses ${annaMail}`),
+        withAlias: tea?.holds.includes(alias),
+        withBeth: addressed
+          ? tea?.holds.includes(`${beth} uses ${bethMail}`)
+          : undefined,
+        apart:
+          addressOf(annas, `${anna} uses ${annaMail}`) !==
+          addressOf(beths, `${beth} uses ${bethMail}`),
+      }).toStrictEqual(
+        addressed
+          ? { withAnna: false, withAlias: false, withBeth: true, apart: true }
+          : {
+              withAnna: true,
+              withAlias: true,
+              withBeth: undefined,
+              apart: true,
+            }
+      );
+    }
+  );
+
+  it.each([0, 2])(
+    "joins Beth named alone to no alias of hers that names Anna, held by two addresses: Annas with an address %s",
+    async (annas) => {
+      const { access, reader, jan, email, anna, beth } = three();
+      const annaMails = Array.from(
+        { length: annas },
+        () => `${unique("anna")}@example.test`
+      );
+      await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      const text = `${jan}: ${annaMails.join(", ")}`;
+      const bridge = await addSource(shared(), text, access);
+      await add(
+        access,
+        [{ ...mailed(jan, email, ...annaMails), names: [jan, anna] }],
+        [fromSource(bridge, text)]
+      );
+      for (const address of annaMails) {
+        // oxlint-disable-next-line no-await-in-loop -- in their order
+        await add(
+          access,
+          [mailed(anna, address)],
+          [byWriter(`${anna} uses ${address}`)]
+        );
+      }
+      const alias = `${anna} is also known as ${beth}`;
+      await add(
+        access,
+        [{ ...person(anna), names: [anna, beth] }],
+        [byWriter(alias)]
+      );
+      const tea = `${beth} likes tea`;
+      await add(access, [person(beth)], [byWriter(tea)]);
+      await erase(bridge);
+      const beths = await cardsOf(beth, reader);
+      const hers = beths.find(({ holds }) => holds.includes(tea));
+      // Which Anna the alias names no one can tell, so it joins no one,
+      // not even Beth by its other name; with no Anna held, both join.
+      expect(hers?.holds.includes(alias)).toBe(annas === 0);
+    }
+  );
+
+  it.each([false, true])(
+    "joins Beth named alone to no memory replacing one that gave an address, both retired, by the name it gave: retired %s",
+    async (retired) => {
+      const { access, reader, jan, email, beth } = three();
+      const boxMail = `${unique("box")}@example.test`;
+      const box = unique("Team Box");
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      // A document wrongly gives Jan a mailbox's address, and Beth's name.
+      const text = `${jan}, ${beth}: ${boxMail}`;
+      const bridge = await addSource(shared(), text, access);
+      await add(
+        access,
+        [{ ...mailed(jan, email, boxMail), names: [jan, beth] }],
+        [fromSource(bridge, text)]
+      );
+      // A note at the mailbox's address, on Jan's card by it, replaced, of
+      // his card by its id, by one naming Beth alone.
+      const old = await add(
+        access,
+        [mailed(box, boxMail)],
+        [byWriter(`A note at ${boxMail}`)]
+      );
+      const moved = `${beth} took over the note`;
+      const replacing = await add(
+        access,
+        [person(beth, undefined, known.entities.p ?? "")],
+        [byWriter(moved, { replaces: [old.memories[0] ?? ""] })],
+        { reader }
+      );
+      const tea = `${beth} likes tea`;
+      await add(access, [person(beth)], [byWriter(tea)]);
+      if (retired) {
+        await retire(old.memories[0] ?? "", reader);
+        await retire(replacing.memories[0] ?? "", reader);
+      }
+      await erase(bridge);
+      const beths = await cardsOf(beth, reader);
+      const hers = beths.find(({ holds }) => holds.includes(tea));
+      // Standing, the note names her; taken back, the address its pair
+      // gave places them, never the name: they join no one.
+      expect(hers?.holds.includes(moved)).toBe(!retired);
+    }
+  );
+
+  it("joins none named by two names two sets hold, one each, by a third name no set holds", async () => {
+    const { access, reader, jan, email, anna, beth, annaMail, bethMail } =
+      three();
+    const clara = unique("Clara Dijk");
+    await add(
+      access,
+      [person(jan, email)],
+      [byWriter(`${jan} is at ${email}`)]
+    );
+    const text = `${jan}: ${annaMail}, ${bethMail}`;
+    const bridge = await addSource(shared(), text, access);
+    await add(
+      access,
+      [mailed(jan, email, annaMail, bethMail)],
+      [fromSource(bridge, text)]
+    );
+    for (const [who, address] of [
+      [anna, annaMail],
+      [beth, bethMail],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- in their order
+      await add(
+        access,
+        [mailed(who, address)],
+        [byWriter(`${who} uses ${address}`)]
+      );
+    }
+    const alias = `${anna}, ${beth} and ${clara} share a desk`;
+    await add(
+      access,
+      [{ ...person(anna), names: [anna, beth, clara] }],
+      [byWriter(alias)]
+    );
+    const tea = `${clara} likes tea`;
+    await add(access, [person(clara)], [byWriter(tea)]);
+    await erase(bridge);
+    const claras = await cardsOf(clara, reader);
+    const hers = claras.find(({ holds }) => holds.includes(tea));
+    // Whom it names an add could not tell, Anna's set and Beth's each
+    // holding one of its names: it joins no one by the third either.
+    expect({
+      found: hers !== undefined,
+      withAlias: hers?.holds.includes(alias),
+    }).toStrictEqual({ found: true, withAlias: false });
+  });
+
+  it("costs each retired memory named alike it parts off alike, however many there are", async () => {
+    // None of them holds a link, nor does any entity her name: which
+    // holds it is read once, never once for each of them.
+    const few = await retiredAlikeRowsRead(10);
+    const many = await retiredAlikeRowsRead(80);
+    expect(many / 80).toBeLessThan((few / 10) * 1.25);
+  });
+});
+
+describe("an add that relates one of its entities to another it links to by an address", () => {
+  it("puts one named by the address only the related side gave on that side's card, never on the card the relation split it from", async () => {
+    const { access, reader, anna, beth, annaMail, bethMail } = three();
+    const both = unique("Beth Vos");
+    const added = await add(
+      access,
+      [
+        { ...mailed(anna, annaMail), key: "a" },
+        { ...mailed(beth, annaMail, bethMail), key: "b" },
+        { ...mailed(both, bethMail), key: "c" },
+      ],
+      [
+        {
+          ...byWriter(`${anna} reports to ${beth}`),
+          about: "a",
+          object: "b",
+        },
+        { ...byWriter(`${both} likes tea`), about: "c" },
+      ],
+      { reader }
+    );
+    const { a, b, c } = added.entities;
+    // The relation keeps Beth off Anna's card, and with her what only her
+    // address joined to it.
+    expect({ apart: a !== b, withBeth: c === b }).toStrictEqual({
+      apart: true,
+      withBeth: true,
+    });
+  });
+
+  it.each(["related first", "related last"] as const)(
+    "keeps the relating side on the card it shares an address of, and one named by what only the related side gave with that side: %s",
+    async (order) => {
+      const { access, reader, jan, email, anna, beth, bethMail } = three();
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      const both = unique("Beth Vos");
+      const [a, b, c] = [
+        { ...mailed(anna, email), key: "a" },
+        { ...mailed(beth, email, bethMail), key: "b" },
+        { ...mailed(both, bethMail), key: "c" },
+      ];
+      const added = await add(
+        access,
+        order === "related first" ? [b, a, c] : [a, b, c],
+        [
+          {
+            ...byWriter(`${anna} reports to ${beth}`),
+            about: "a",
+            object: "b",
+          },
+          { ...byWriter(`${both} likes tea`), about: "c" },
+        ],
+        { reader }
+      );
+      const { entities } = added;
+      // The related side alone is made new, whatever the add's order:
+      // the side relating it never leaves the card for it.
+      expect({
+        onJan: entities.a === known.entities.p,
+        apart: entities.b !== known.entities.p,
+        withBeth: entities.c === entities.b,
+      }).toStrictEqual({ onJan: true, apart: true, withBeth: true });
+    }
+  );
+
+  it("keeps the related side on the card it holds by its own word, and parts only the side a document joined to it", async () => {
+    const { access, reader, jan, email, anna, annaMail } = three();
+    const known = await add(
+      access,
+      [person(jan, email)],
+      [byWriter(`${jan} is at ${email}`)]
+    );
+    // A document wrongly gives Jan Anna's address.
+    const text = `${jan}: ${annaMail}`;
+    const bridge = await addSource(shared(), text, access);
+    await add(
+      access,
+      [mailed(jan, email, annaMail)],
+      [fromSource(bridge, text)]
+    );
+    const added = await add(
+      access,
+      [
+        { ...mailed(anna, annaMail), key: "a" },
+        { ...mailed(jan, annaMail, email), key: "b" },
+      ],
+      [{ ...byWriter(`${anna} reports to ${jan}`), about: "a", object: "b" }],
+      { reader }
+    );
+    const { a, b } = added.entities;
+    // Her side, on Jan's card by the document alone, is made new; his,
+    // there by his own address, stays, never drawn after hers.
+    expect({ jan: b === known.entities.p, apart: a !== b }).toStrictEqual({
+      jan: true,
+      apart: true,
+    });
+  });
+
+  it.each(["the address's side first", "the address's side last"] as const)(
+    "places a side made new with the one that gave it the address, whichever relation comes first: %s",
+    async (order) => {
+      const { access, reader, jan, email, anna, beth, bethMail } = three();
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      const both = unique("Beth Vos");
+      const toB = {
+        ...byWriter(`${anna} reports to ${beth}`),
+        about: "a",
+        object: "b",
+      };
+      const toC = {
+        ...byWriter(`${anna} works with ${both}`),
+        about: "a",
+        object: "c",
+      };
+      const added = await add(
+        access,
+        [
+          { ...mailed(anna, email), key: "a" },
+          { ...mailed(beth, email, bethMail), key: "b" },
+          { ...mailed(both, bethMail), key: "c" },
+        ],
+        order === "the address's side first" ? [toB, toC] : [toC, toB],
+        { reader }
+      );
+      const { a, b, c } = added.entities;
+      expect({
+        onJan: a === known.entities.p,
+        apart: b !== known.entities.p,
+        withBeth: c === b,
+      }).toStrictEqual({ onJan: true, apart: true, withBeth: true });
+    }
+  );
+});

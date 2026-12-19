@@ -6,6 +6,7 @@ import { forgetThinking } from "../brain/thinking/log.ts";
 import { forgetPlans } from "./app-plan.ts";
 import { resetChatLayout } from "./chat-layout.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
+import { forgetChatDraft } from "./drafts.ts";
 
 // The person's open chats in this tab: `chat`, the one Grasp's chat
 // carries on from page to page (global-chat.tsx), so what is asked there
@@ -51,15 +52,48 @@ const notify = (): void => {
 };
 
 /**
- * The slot Grasp's chat shows: a subject's while its page is open, with its
- * name, or that of a page which makes something, with what a chat started
- * there makes.
+ * How the open page stands to the App or workflow it is about: `building`,
+ * where its builders change it, beside its own chat; `live`, where one of
+ * them only looks at it (what its team sees, its runs, its settings);
+ * `reading`, where someone who doesn't build it uses it.
  */
-let shown: {
+export type PageStance = "building" | "live" | "reading";
+
+/** What the open page tells Grasp's chat of the App or workflow it is about. */
+export interface ShownPage {
+  /** The slot of that subject's own chat (chat-subject.ts `slotOf`). */
   slot: ChatSlot;
-  name?: string | undefined;
+  /** What the page calls it. */
+  name: string;
+  at: PageStance;
+  /**
+   * Whether the address handed the page a chat still being checked
+   * (chat-subject.ts `useHandedOver`): no other is looked for meanwhile.
+   */
+  handing: boolean;
+}
+
+interface Shown {
+  /** The slot Grasp's chat shows. */
+  slot: ChatSlot;
+  /** What a chat started there makes, on a page that makes something. */
   make?: ChatMake | undefined;
-} = { slot: "chat" };
+  /** What the open page is about, if it is about an App or a workflow. */
+  page?: ShownPage | undefined;
+  /**
+   * Whether a question asked in the person's own chat says they have the
+   * page's subject open: until they say not to, and then not again before
+   * they open something else, whichever chat the dock turns to meanwhile.
+   */
+  viewing: boolean;
+}
+
+let shown: Shown = { slot: "chat", viewing: true };
+
+const show = (next: Shown): void => {
+  shown = next;
+  notify();
+};
 
 /**
  * What a slot holds after `startAfresh`: no chat, and none to find, so the
@@ -79,10 +113,21 @@ const read = (slot: ChatSlot): string | undefined => {
 /** Each slot's open chat, read from the tab's storage when first asked. */
 const active = new Map<ChatSlot, string | undefined>();
 
+/**
+ * The slots whose chat is the one storage held as this page loaded: nobody
+ * here said what it is about, so a subject's is no chat to show or ask in
+ * until core has (global-chat.tsx `useHomeChat`).
+ */
+const restored = new Set<ChatSlot>();
+
 /** What `slot` holds: a chat's ID, `afresh`, or nothing. */
 const heldIn = (slot: ChatSlot): string | undefined => {
   if (!active.has(slot)) {
-    active.set(slot, read(slot));
+    const kept = read(slot);
+    active.set(slot, kept);
+    if (kept !== undefined) {
+      restored.add(slot);
+    }
   }
   return active.get(slot);
 };
@@ -93,16 +138,21 @@ const activeIn = (slot: ChatSlot): string | undefined => {
 };
 
 /**
- * Makes `chatId` the open chat of `slot` (the one Grasp's chat shows, by
- * default), or none, so the next question there starts one.
+ * Makes `chatId` the open chat of `slot`, or none, so the next question
+ * there starts one. A subject's slot takes only a chat about it: its
+ * caller knows it is, from the chat's own binding (`ChatBinding.about`).
  */
 export const setActiveChat = (
   chatId: string | undefined,
-  slot: ChatSlot = shown.slot
+  slot: ChatSlot
 ): void => {
   if (chatId === heldIn(slot)) {
+    if (restored.delete(slot)) {
+      notify();
+    }
     return;
   }
+  restored.delete(slot);
   active.set(slot, chatId);
   try {
     if (chatId === undefined) {
@@ -119,9 +169,11 @@ export const setActiveChat = (
 /**
  * Forgets chat `chatId` wherever the tab holds it open: in the person's
  * slot or a subject's, as after it was deleted, so the next question
- * there starts afresh (a subject's slot asks core for its chat again).
+ * there starts afresh (a subject's slot asks core for its chat again),
+ * and what was typed and picked for it (drafts.ts).
  */
 export const forgetChat = (chatId: string): void => {
+  forgetChatDraft(chatId);
   for (const slot of new Set<ChatSlot>([
     "chat",
     ...active.keys(),
@@ -186,29 +238,80 @@ export const useAfresh = (slot: ChatSlot): boolean =>
 export const useActiveChat = (slot?: ChatSlot): string | undefined =>
   useSyncExternalStore(subscribe, () => activeIn(slot ?? shown.slot));
 
+/** Whether `slot` holds the chat it held as this page loaded (`restored`). */
+export const useRestored = (slot: ChatSlot): boolean =>
+  useSyncExternalStore(
+    subscribe,
+    () => heldIn(slot) !== undefined && restored.has(slot)
+  );
+
 /** The slot Grasp's chat shows. */
 export const useShownSlot = (): ChatSlot =>
   useSyncExternalStore(subscribe, () => shown.slot);
-
-/** The name of what the shown slot is about; none for the person's own. */
-export const useShownName = (): string | undefined =>
-  useSyncExternalStore(subscribe, () => shown.name);
 
 /** What a chat started in the shown slot makes; none but where a page makes something. */
 export const useShownMake = (): ChatMake | undefined =>
   useSyncExternalStore(subscribe, () => shown.make);
 
+/** What the open page is about; none for a page about no App or workflow. */
+export const useShownPage = (): ShownPage | undefined =>
+  useSyncExternalStore(subscribe, () => shown.page);
+
+/** Whether the person's own chat is told what the page is about (`stopViewing`). */
+export const useTellsViewing = (): boolean =>
+  useSyncExternalStore(subscribe, () => shown.viewing);
+
 /**
- * Has Grasp's chat show `slot`, about `name` (chat-subject.ts says which),
- * where a chat it starts makes `make`.
+ * Has Grasp's chat show `slot`, on a page about no App or workflow, where
+ * a chat it starts makes `make`.
  */
-export const showSlot = (
-  slot: ChatSlot,
-  name?: string,
-  make?: ChatMake
-): void => {
-  if (slot !== shown.slot || name !== shown.name || make !== shown.make) {
-    shown = { slot, name, make };
-    notify();
+export const showSlot = (slot: ChatSlot, make?: ChatMake): void => {
+  if (
+    slot !== shown.slot ||
+    make !== shown.make ||
+    shown.page !== undefined ||
+    !shown.viewing
+  ) {
+    show({ slot, make, viewing: true });
+  }
+};
+
+/**
+ * The open page is about `page`: where its builders change it, Grasp's
+ * chat turns to its own chat; anywhere else the person's stays. What they
+ * chose since on the same page (`showPageChat`, `showOwnChat`,
+ * `stopViewing`) stands.
+ */
+export const showPage = (page: ShownPage): void => {
+  const before = shown.page;
+  if (before?.slot === page.slot && before.at === page.at) {
+    show({ ...shown, page });
+    return;
+  }
+  show({
+    slot: page.at === "building" ? page.slot : "chat",
+    page,
+    viewing: before?.slot === page.slot ? shown.viewing : true,
+  });
+};
+
+/** Turns Grasp's chat to the own chat of what the page is about, `slot`; nothing on any other page. */
+export const showPageChat = (slot: ChatSlot): void => {
+  if (shown.page?.slot === slot && shown.slot !== slot) {
+    show({ ...shown, slot });
+  }
+};
+
+/** Turns Grasp's chat back to the person's own, beside a page about something. */
+export const showOwnChat = (): void => {
+  if (shown.page !== undefined && shown.slot !== "chat") {
+    show({ ...shown, slot: "chat" });
+  }
+};
+
+/** Questions in the person's own chat no longer say what they have open, until they open something else. */
+export const stopViewing = (): void => {
+  if (shown.viewing) {
+    show({ ...shown, viewing: false });
   }
 };

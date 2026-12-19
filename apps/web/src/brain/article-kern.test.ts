@@ -1,3 +1,4 @@
+import type { Source } from "@grasp-os/shared/brain";
 import { describe, expect, it } from "vite-plus/test";
 
 import { kernOf, summaryFacts } from "./article-kern.ts";
@@ -8,6 +9,32 @@ import { placeOf } from "./transcript.ts";
 
 // The prototype's tests of a note's kern, on the brain's test company: the
 // same assertions, with its counts where the company differs.
+
+/** A statement about Finance, as `source` heard it. */
+const rowOf = (source: Source): StatementRow => ({
+  statement: {
+    id: `st-${source.id}`,
+    kind: "blocker",
+    text: "Invoices wait.",
+    sourceId: source.id,
+    teamIds: ["team-finance"],
+    toolIds: [],
+  },
+  place: { source, context: [], own: 0 },
+});
+
+/** A statement heard in `id`, an employee's interview for Finance but as `fields` say. */
+const heard = (id: string, fields: Partial<Source>): StatementRow =>
+  rowOf({
+    id,
+    kind: "interview",
+    title: `Interview: Clerk ${id}`,
+    date: "2026-10-14",
+    who: "Clerk",
+    interviewee: "employee",
+    teamIds: ["team-finance"],
+    ...fields,
+  });
 
 describe(kernOf, () => {
   const ws = testWorkspace();
@@ -72,6 +99,30 @@ describe(kernOf, () => {
             ?.teamIds?.includes("team-mortgage") === true
       )
     ).toBeTruthy();
+  });
+
+  it("names no one heard in a chat, the board's interview, or an interview for another team or whose team is gone", () => {
+    // Naming no interviewee, nor who: the board's in step 1, a team's
+    // otherwise, named by its title as any of the team's people.
+    const {
+      interviewee: _employee,
+      who: _who,
+      ...unnamed
+    } = heard("unnamed", {}).place.source;
+    const people = kernOf("team-finance", [
+      heard("own", {}),
+      heard("chat", { kind: "chat" }),
+      heard("other", { teamIds: ["team-legal", "team-finance"] }),
+      heard("gone", { speakerTeamMissing: true }),
+      rowOf({ ...unnamed, step: 2 }),
+      rowOf({ ...unnamed, id: "board", step: 1 }),
+    ]).interviewed;
+    expect(
+      people.map(({ sourceId, label }) => [sourceId, label])
+    ).toStrictEqual([
+      ["own", "Clerk own"],
+      ["unnamed", "Clerk unnamed"],
+    ]);
   });
 
   it("counts the rules a team works by as a kind of their own", () => {

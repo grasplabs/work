@@ -79,15 +79,6 @@ import { useCore } from "../use-core.ts";
 /** The suites whose directory the company step offers, in order. */
 const directorySuites = directorySuiteSchema.options;
 
-/**
- * Whether `step` is a screen no flow has any more, named only so places
- * kept with it still read.
- */
-const retired = (
-  step: SetupStep | undefined
-): step is "listening" | "review" | "open" =>
-  step === "listening" || step === "review" || step === "open";
-
 /** Which list of steps a kept place counts in: core keeps the place by the screens' names, this browser only the message and what was settled. */
 const keptSteps = 3;
 
@@ -368,10 +359,6 @@ const Setup = () => {
   if (path.length === 0) {
     return <Navigate replace to="/" />;
   }
-  // Never on the path: narrows the step to a screen that is shown.
-  if (retired(step)) {
-    return <Navigate replace to="/" />;
-  }
   if (end.waiting) {
     return (
       <WaitingForGo
@@ -512,7 +499,7 @@ export const Route = createFileRoute("/setup")({
       connectionError: search.connectionError,
     }),
   }),
-  beforeLoad: async ({ context: { core }, location, search }) => {
+  beforeLoad: async ({ context: { core }, location }) => {
     const { connected, identity, signInOptions } = await loadCoreStatus(core);
     if (!connected) {
       // Core out of reach or failing: the page's error says it can't be
@@ -530,8 +517,7 @@ export const Route = createFileRoute("/setup")({
         },
       });
     }
-    // An address naming a screen no flow has any more goes home.
-    if (!isAdmin(identity.role) || retired(search.step)) {
+    if (!isAdmin(identity.role)) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ to: "/", replace: true });
     }

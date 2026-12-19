@@ -356,7 +356,7 @@ describe("the chats window", () => {
     act(() => {
       root?.unmount();
     });
-    setActiveChat(undefined);
+    setActiveChat(undefined, "chat");
     root = undefined;
     document.body.replaceChildren();
   });
@@ -423,7 +423,7 @@ describe("the chats window", () => {
   });
 
   it("tells a screen reader which chat is open on the page, and no other", async () => {
-    setActiveChat("lease");
+    setActiveChat("lease", "chat");
     await shown();
     await openWindow({ key: "k", ctrlKey: true });
 

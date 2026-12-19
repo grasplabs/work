@@ -1,5 +1,5 @@
-import type { SourceId } from "@grasp-os/brain-next/contract";
-import { skillNameSchema } from "@grasp-os/brain-next/skills";
+import type { SourceId } from "@grasp-os/brain/contract";
+import { skillNameSchema } from "@grasp-os/brain/skills";
 import { z } from "zod";
 
 import type { HomeSkillMeta, SkillNeeds } from "../skill-needs.ts";

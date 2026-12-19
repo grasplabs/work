@@ -1,12 +1,5 @@
-import {
-  principalMaxLength,
-  readerGroupsMax,
-} from "@grasp-os/brain-next/contract";
-import type {
-  Access,
-  PersonReader,
-  Reader,
-} from "@grasp-os/brain-next/contract";
+import { principalMaxLength, readerGroupsMax } from "@grasp-os/brain/contract";
+import type { Access, PersonReader, Reader } from "@grasp-os/brain/contract";
 import { brainConnectionIdSchema } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { permissionErrors } from "@grasp-os/shared/permissions";

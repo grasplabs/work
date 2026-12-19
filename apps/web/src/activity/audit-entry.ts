@@ -5,11 +5,10 @@ import {
   CircleUserIcon,
   ServerIcon,
   WandSparklesIcon,
-  WorkflowIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { i18n } from "@lingui/core";
-import { msg, ph } from "@lingui/core/macro";
+import { msg } from "@lingui/core/macro";
 
 import { agentName, appName, personName } from "../directory.ts";
 import type { Directory } from "../directory.ts";
@@ -62,14 +61,6 @@ export const actorOf = (
       id: actor.appId,
     };
   }
-  if (actor.type === "workflow") {
-    const app = appName(directory, actor.appId);
-    const { workflowId } = actor;
-    return {
-      label: i18n._(msg`${ph({ app })}: run of ${workflowId}`),
-      id: actor.runId,
-    };
-  }
   // The platform itself: a name, the same in every language.
   return { label: "Grasp" };
 };
@@ -87,7 +78,7 @@ export const entryWords = (
   );
 };
 
-/** The icon for who did it, where they have no face: an agent, an App, a run, Grasp. */
+/** The icon for who did it, where they have no face: an agent, an App, Grasp. */
 export const actorIcon = (actor: AuditActor): IconData => {
   switch (actor.type) {
     case "agent":
@@ -96,9 +87,6 @@ export const actorIcon = (actor: AuditActor): IconData => {
     }
     case "app": {
       return AppWindowIcon;
-    }
-    case "workflow": {
-      return WorkflowIcon;
     }
     case "system": {
       return ServerIcon;

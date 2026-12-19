@@ -12,6 +12,8 @@ import { Onboarding } from "../src/onboarding/store.ts";
 // - The object making an interview, or a list, anywhere but a local stack.
 // - A stack with no list, plan or agreements yet having nothing to open.
 // - Another account signed in being told it has no interview.
+// - A stack whose onboarding starts without the interviews (`none`,
+//   `setup`) having none to open.
 
 describe("the local stack's interview", () => {
   it("is nothing anywhere but a local stack", async () => {
@@ -89,4 +91,30 @@ describe("the local stack's interview", () => {
       }).toStrictEqual({ noor: "Noor", own: "Tim" });
     });
   });
+
+  it.each(["none", "setup"])(
+    "opens Noor's interview on a fresh stack whose onboarding starts as %s, without the interviews",
+    async (preset) => {
+      const stub = onboardingStore(env);
+      await runInDurableObject(stub, (_store, state) => {
+        // A fresh stack: nothing set of the onboarding yet.
+        state.storage.sql.exec("DELETE FROM onboarding");
+        const local = new Onboarding(state, {
+          ...env,
+          DEV_SKIP_ROUTER_SECRET: "true",
+          ONBOARDING_START: preset,
+        });
+        const noor = {
+          account: `account-${preset}`,
+          address: "noor@acme.test",
+        };
+        expect(local.devInterviewFor(noor)).toBeTruthy();
+        const opened = local.openInterview(noor);
+        expect({
+          opened: opened.ok ? opened.value.name : opened.code,
+          open: local.isOpen(),
+        }).toStrictEqual({ opened: "Noor", open: true });
+      });
+    }
+  );
 });

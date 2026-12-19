@@ -876,8 +876,8 @@ export interface PromptInputVoiceProps {
   muted?: boolean;
   /** Runs as the microphone button turns it off or on again. */
   onMutedChange?: (muted: boolean) => void;
-  /** Runs as the close button is pressed, or Escape: the product draws the text again. */
-  onClose: () => void;
+  /** Returns to text on close or Escape. Omit for a voice-only conversation. */
+  onClose?: (() => void) | undefined;
   /** Its name, in place of `promptInput.voice.label` ("Voice conversation"). */
   "aria-label"?: string;
   /** Layout only. */
@@ -4872,11 +4872,11 @@ const useFocusBack = (
 const useEscape = (
   form: PromptInputContextValue | null,
   on: boolean,
-  cancel: () => void
+  cancel: (() => void) | undefined
 ) => {
   const setCancel = form?.setCancelDictation;
   useEffect(() => {
-    if (!on || setCancel === undefined) {
+    if (!on || !cancel || setCancel === undefined) {
       return nothing;
     }
     setCancel(cancel);
@@ -5255,13 +5255,14 @@ export const PromptInputVoice = ({
             },
             children: <Icon icon={off ? MicOffIcon : MicIcon} />,
           })}
-          {toolButton({
-            off: false,
-            slot: "prompt-input-voice-close",
-            onClick: onClose,
-            // Closing gives the text back: said so in words.
-            children: words.voice.close,
-          })}
+          {onClose &&
+            toolButton({
+              off: false,
+              slot: "prompt-input-voice-close",
+              onClick: onClose,
+              // Closing gives the text back: said so in words.
+              children: words.voice.close,
+            })}
         </div>
       </div>
     </div>

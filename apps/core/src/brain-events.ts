@@ -2,14 +2,14 @@ import type { AuditEvent } from "@grasp-os/shared/audit";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { isTeammatePrincipalId } from "@grasp-os/shared/teammates";
 
-import { recordEvents } from "./brain-next.ts";
-import type { ObservedStep } from "./brain-next.ts";
+import { recordEvents } from "./brain.ts";
+import type { ObservedStep } from "./brain.ts";
 
 // The tool calls made through Grasp, as the Brain's events (GRA-1763):
 // every call connect carries out is in its audit outbox as a
 // `connection.call` event, which core drains (audit-drains.ts), so each
 // call a person's agent or App made for them becomes a step of theirs,
-// which core keeps for their teams (brain-next.ts `recordEvents`). What
+// which core keeps for their teams (brain.ts `recordEvents`). What
 // is kept of a call, and what not:
 //
 // - Only a call that went through (`ok`), made for a person: never one

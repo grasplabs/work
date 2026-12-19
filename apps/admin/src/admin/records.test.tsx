@@ -59,7 +59,9 @@ const interview = (
   facts: 8,
   out: 0,
   confirmed: agreed ? 8 : 0,
+  shared: 0,
   rating: null,
+  feedback: null,
   typed: false,
   interviewer: "stephen",
 });

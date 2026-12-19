@@ -27,11 +27,14 @@ export type AuditEventType = z.infer<typeof auditEventTypeSchema>;
 
 /**
  * The type of each action. The first rule whose `action` is the event's
- * action, or a dotted prefix of it, gives the type (`knowledge` covers
- * `knowledge.document.saved`); a rule with `sideEffect` or `access` applies
- * only to an event whose `detail.sideEffect` or `detail.access` is that
- * value. An action no rule names has no type: it is still found by every
- * other filter. New actions add a rule.
+ * action, or a dotted prefix of it, gives the type (`chat` covers
+ * `chat.renamed`); a rule with `sideEffect` applies only to an event whose
+ * `detail.sideEffect` is that value. An action no rule names has no type:
+ * it is still found by every other filter. New actions add a rule. A
+ * prefix stands for a family only where every action under it but those
+ * of the closer rules before it is of that type, whenever it was recorded;
+ * elsewhere each action Grasp records is named, so one nothing records
+ * any more has no type rather than the type of a family it never had.
  *
  * Actions are stored in the hash-chained log, so they are a data contract:
  * never rename one, add a rule instead. A new action is `noun.verbed`, in
@@ -44,7 +47,6 @@ const typeRules: readonly {
   action: string;
   type: AuditEventType;
   sideEffect?: boolean;
-  access?: "read" | "write";
 }[] = [
   // A person saying what became of a call of unknown outcome (or being
   // refused that): their word, never a send.
@@ -90,12 +92,9 @@ const typeRules: readonly {
   // A connector's server changing a connection's tool list (counts of
   // tools added, removed and changed), and an admin blocking some of a
   // connector's or a suite's tools or letting them through again, at once
-  // (counts of each). The log keeps the one-tool events written before
-  // blocks were made at once (GRA-2347).
+  // (counts of each).
   { action: "connector.tools.changed", type: "config" },
   { action: "connector.tool_blocks.changed", type: "config" },
-  { action: "connector.tool.blocked", type: "config" },
-  { action: "connector.tool.unblocked", type: "config" },
   // A client connector's version proposed, approved (and so live) or
   // withdrawn (GRA-2455).
   { action: "connector.version.proposed", type: "config" },
@@ -105,9 +104,6 @@ const typeRules: readonly {
   // tools may do in chats: Never, Read or Write (GRA-2383).
   { action: "connection.tool.chosen", type: "config" },
   { action: "connector.moved", type: "config" },
-  // An admin changing which tools a connected app allows (GRA-993): no
-  // longer recorded, kept for the events already in the log.
-  { action: "connection.tools", type: "config" },
   // An admin picking which places of a shared connection sync into the
   // Brain (shared drives, document libraries).
   { action: "connection.sync_places", type: "config" },
@@ -117,18 +113,12 @@ const typeRules: readonly {
   // A connection whose grant ran out given a new one, by signing in again.
   { action: "connection.reconnected", type: "config" },
   { action: "connection.disconnect", type: "config" },
-  // An admin consenting to a third party holding a connection's tokens,
-  // and the tools they marked as reads, which run unheld
-  // (`connection.consent.read_tools`): no longer recorded, kept for the
-  // events already in the log.
-  { action: "connection.consent", type: "config" },
   // An admin changing which connectors are offered.
   { action: "connection.offer_changed", type: "config" },
-  // An admin turning a class of tools on or off, and for whom.
+  // An admin turning a class of tools on or off, and for whom, and
+  // changing who reaches Stephen, in every chat app or one place
+  // (Settings › Stephen).
   { action: "connection.class.changed", type: "config" },
-  // An admin narrowing a class for one app, and changing who reaches
-  // Stephen, in every chat app or one place (Settings › Stephen).
-  { action: "connection.app_class.changed", type: "config" },
   { action: "stephen.reach.changed", type: "config" },
   { action: "stephen.place.changed", type: "config" },
   // An admin making or changing one of the company's agents, pausing it
@@ -143,10 +133,9 @@ const typeRules: readonly {
   { action: "agent.offered", type: "config" },
   { action: "agent.adopted", type: "config" },
   { action: "agent.declined", type: "config" },
-  // An agent's apps: one added or taken off by hand, and those worked out
-  // from its instructions (core's src/agent-apps.ts).
+  // An agent's apps: one added or taken off by hand (core's
+  // src/agent-apps.ts).
   { action: "agent.app.changed", type: "config" },
-  { action: "agent.apps.worked_out", type: "config" },
   { action: "agent.reach.changed", type: "config" },
   { action: "agent.class.changed", type: "config" },
   // An admin giving an agent a document to answer from, or taking one
@@ -160,8 +149,6 @@ const typeRules: readonly {
   { action: "agent.wake.deleted", type: "config" },
   // An admin pointing Stephen at a shared mailbox, and for whom.
   { action: "connection.mailbox.pointed", type: "config" },
-  // An admin pointing Stephen at a company app, and for whom.
-  { action: "connection.app.pointed", type: "config" },
   // A connection's tokens stopped working: it needs signing in again.
   { action: "connection.needs_reauth", type: "config" },
   // Connect logging a session login's connection in again, because its
@@ -277,9 +264,6 @@ const typeRules: readonly {
   // An erased person forgotten as who answered gaps.
   { action: "brain.gap.answerer_erased", type: "action" },
   { action: "brain.gap", type: "decision" },
-  // Two entities of different collections decided to be one, or not
-  // (GRA-1080): their IDs and evidence, never a name.
-  { action: "brain.entity_match", type: "decision" },
   // The new Brain's memories (core's src/brain-memories.ts): one saved
   // for a person, or retired by them, its attempt and then its outcome.
   // Ids and codes only, never what a memory says.
@@ -314,7 +298,6 @@ const typeRules: readonly {
   { action: "admin.snapshot.read", type: "read" },
   { action: "admin.kickoff.read", type: "read" },
   { action: "admin.opportunity_deck.read", type: "read" },
-  { action: "knowledge.search", type: "read" },
   // Sharing a skill with the company (GRA-1754), by the share's ID or the
   // skill's name, never its text. A person asking; an admin's decision
   // (approving or declining a share, retiring a company skill); and each
@@ -329,16 +312,6 @@ const typeRules: readonly {
   { action: "skill.retired", type: "config" },
   { action: "skill.retire_done", type: "config" },
   { action: "skill.retire_superseded", type: "action" },
-  // A skill selected for a task, or none (GRA-310): which, never its text.
-  { action: "knowledge.skill", type: "read" },
-  { action: "knowledge.read", type: "read" },
-  // Knowledge usage signals: the daily computation, an owner reading those
-  // of their collections, and dismissing one.
-  { action: "knowledge.signals.computed", type: "action" },
-  { action: "knowledge.signals.read", type: "read" },
-  { action: "knowledge.signal.dismissed", type: "decision" },
-  { action: "knowledge.collection", type: "config" },
-  { action: "knowledge", type: "action" },
   // A person making, renaming or deleting one of their chats; and a
   // question of their own chat noted to keep in their own Brain
   // (`chat.turn_noted`, GRA-1805), whose hand-over records how it ended
@@ -367,18 +340,10 @@ const typeRules: readonly {
   { action: "web.search_failed", type: "read" },
   { action: "model", type: "model_call" },
   { action: "permission", type: "permission" },
-  // A chat or App that entered the retired restricted mode (GRA-1940):
-  // no longer recorded, but past records stay. And a staff member signing
-  // in to the deployment.
-  { action: "context.restricted", type: "permission" },
+  // A staff member signing in to the deployment.
   { action: "staff.session", type: "permission" },
   // A person signing out one of their devices: who can get in.
   { action: "session", type: "permission" },
-  // A call of another App's function, by the calling App (`app.call`)
-  // and by the called App (`app.called`), both read from older entries
-  // only, since Apps no longer call each other: a read for one that only
-  // read, and an action for one that wrote, or one refused before its
-  // access was known.
   // An App's server code refused a use its sealed manifest doesn't allow
   // (core's src/function-host.ts): a function, resource or workflow it
   // doesn't list, or a request its declaration doesn't allow.
@@ -389,19 +354,10 @@ const typeRules: readonly {
   // declare it reads them.
   { action: "app.people.read", type: "read" },
   { action: "app.people.refused", type: "permission" },
-  { action: "app.call", access: "read", type: "read" },
-  { action: "app.call", type: "action" },
-  { action: "app.called", access: "read", type: "read" },
-  { action: "app.called", type: "action" },
   // Code refused an App's data (core's src/page-delivery.ts): a page
   // of a revoked release, or a call with no build mark while the App's data
-  // isn't `ordinary`. An admin approving a page's build or taking that back
-  // is no longer recorded, but past records stay decisions.
+  // isn't `ordinary`.
   { action: "app.artifact.refused", type: "action" },
-  { action: "app.artifact", type: "decision" },
-  // Events already in the log from the removed portable host; nothing writes them now.
-  { action: "app.token.issued", type: "permission" },
-  { action: "app.portable.called", type: "action" },
   // An App's webhooks (core's src/app-webhooks.ts): an admin letting its
   // data go to one's URL, a delivery given up, and connect sending one
   // (`webhook.call`); adding and removing one are the App's configuration.
@@ -443,7 +399,48 @@ const typeRules: readonly {
   { action: "app.webhook.approved", type: "decision" },
   { action: "app.webhook.undeliverable", type: "action" },
   { action: "webhook.call", type: "action" },
-  { action: "app", type: "config" },
+  // The rest of what an App records, each a change to it: made, saved,
+  // its settings, archived, removed or restored; its preview reset; a
+  // version built or given its picture; marked a blueprint or not; its
+  // members, integrations and own links; its releases sealed, held,
+  // revoked or deleted; its definition exported; a notification it sent,
+  // was refused or gave up, or one it asked for that couldn't be read;
+  // whether its data goes to code outside Grasp; its webhooks added or
+  // removed; and an admin approving or revoking its bindings.
+  { action: "app.created", type: "config" },
+  { action: "app.committed", type: "config" },
+  { action: "app.updated", type: "config" },
+  { action: "app.archived", type: "config" },
+  { action: "app.removed", type: "config" },
+  { action: "app.restored", type: "config" },
+  { action: "app.preview.reset", type: "config" },
+  { action: "app.version.built", type: "config" },
+  { action: "app.version.picture_set", type: "config" },
+  { action: "app.blueprint.marked", type: "config" },
+  { action: "app.blueprint.unmarked", type: "config" },
+  { action: "app.member.added", type: "config" },
+  { action: "app.member.refused", type: "config" },
+  { action: "app.member.removed", type: "config" },
+  { action: "app.integration.added", type: "config" },
+  { action: "app.integration.removed", type: "config" },
+  { action: "app.link_opened", type: "config" },
+  { action: "app.link_set", type: "config" },
+  { action: "app.link_removed", type: "config" },
+  { action: "app.release.sealed", type: "config" },
+  { action: "app.release.held", type: "config" },
+  { action: "app.release.hold_released", type: "config" },
+  { action: "app.release.revoked", type: "config" },
+  { action: "app.release.deleted", type: "config" },
+  { action: "app.definition.exported", type: "config" },
+  { action: "app.notification.sent", type: "config" },
+  { action: "app.notification.refused", type: "config" },
+  { action: "app.notification.abandoned", type: "config" },
+  { action: "app.notify_intent.unreadable", type: "config" },
+  { action: "app.output.classified", type: "config" },
+  { action: "app.webhook.added", type: "config" },
+  { action: "app.webhook.removed", type: "config" },
+  { action: "app.resource_binding.approved", type: "config" },
+  { action: "app.resource_binding.revoked", type: "config" },
   // A person linking a chat platform account to themselves, so the agent
   // knows them there, or unlinking it: who they are on that door.
   { action: "channel_account", type: "permission" },
@@ -490,17 +487,10 @@ const typeRules: readonly {
   // workflow is gone or no kept release runs on it.
   { action: "dependency.retired", type: "action" },
   { action: "dependency.withdrawn", type: "action" },
-  // What releases before GRA-1636 wrote, read as they were filed: a build
-  // refused packages nobody approved, a build's pin of an approved
-  // graph's artifact dropping, and a resolve changing what a lock's
-  // target is built for.
-  { action: "dependency.admission_refused", type: "action" },
-  { action: "dependency.pin_dropped", type: "action" },
-  { action: "dependency.lock_targets_changed", type: "action" },
   // A builder approving or denying a request, and core revoking one.
-  { action: "dependency", type: "decision" },
-  // A run reading an attachment of a message its email trigger kept.
-  { action: "workflow.email.read", type: "read" },
+  { action: "dependency.approved", type: "decision" },
+  { action: "dependency.denied", type: "decision" },
+  { action: "dependency.revoked", type: "decision" },
   // Someone with a role in a workflow reading the organization's people
   // and teams, to name one in its start form (core's
   // src/workflow-start-form.ts): how many it answered, never whom.
@@ -520,12 +510,9 @@ const typeRules: readonly {
   // platform's repair (core's src/workflows/wakes.ts).
   { action: "workflow.wake.repaired", type: "action" },
   { action: "workflow.step", type: "action" },
-  { action: "workflow.param", type: "config" },
   // What a workflow keeps between its runs: a step writing it, a builder
   // resetting it (core's src/workflow-state.ts).
   { action: "workflow.state", type: "action" },
-  // A schedule stopped after its run kept failing to start.
-  { action: "workflow.schedule", type: "action" },
   // An independent workflow's own settings (core's workflow-resources.ts,
   // workflow-params.ts, workflow-pause.ts): made, named, described, who may
   // ask for it, its parameters, paused or resumed, its name released, its
@@ -563,9 +550,15 @@ const typeRules: readonly {
   { action: "workflow.item_test", type: "action" },
   { action: "workflow.file.downloaded", type: "read" },
   { action: "workflow.send_event", type: "action" },
-  // An email trigger's message refused or dropped, after its reads and
-  // attachments above.
-  { action: "workflow.email", type: "action" },
+  // An email trigger's message refused or dropped.
+  { action: "workflow.email.refused", type: "action" },
+  { action: "workflow.email.dropped", type: "action" },
+  // A schedule trigger's start refused for good, and its schedule stopped
+  // after its starts kept failing (core's workflows/schedule-triggers.ts);
+  // and a person starting a stopped schedule again (trigger-resources.ts).
+  { action: "trigger.schedule.refused", type: "action" },
+  { action: "trigger.schedule.stopped", type: "action" },
+  { action: "trigger.schedule.restarted", type: "config" },
   // The draft of an App or a workflow saved, restored or discarded, and a
   // version of one published (core's drafts.ts and
   // publish.ts), each naming its App or workflow as the target.
@@ -575,14 +568,6 @@ const typeRules: readonly {
   // client-connectors.ts).
   { action: "client_connector", type: "config" },
   { action: "platform", type: "platform_update" },
-  // Keep events from the retired weekly report searchable by type.
-  { action: "improvement.signals.computed", type: "action" },
-  { action: "improvement.signals.read", type: "read" },
-  // Events already in the log from the removed published templates: a
-  // read of the version a binding pinned, and an admin publishing a
-  // version. Nothing writes them now.
-  { action: "resource.template.read", type: "read" },
-  { action: "resource.template", type: "config" },
   // A store's cascade job deleting, after their commit, the records a
   // deletion reached past one commit's bound (core's src/store-host.ts):
   // started with the commit, each batch, its end, and a job set aside
@@ -602,12 +587,16 @@ const typeRules: readonly {
   { action: "file.downloaded", type: "read" },
   { action: "file.previewed", type: "read" },
   { action: "file", type: "action" },
-  // Any other action of a connector, a connection or a workflow, as the
-  // trail's words for the family say it: a change to it. After every rule
-  // above that names one more closely.
+  // Any other action of a connector or a connection, as the trail's words
+  // for the family say it: a change to it. After every rule above that
+  // names one more closely. And the rest of what a workflow records, each
+  // a change to it: its members added, removed or refused, a start an App
+  // asked for given up, refused or unreadable, and a deletion refused.
   { action: "connector", type: "config" },
   { action: "connection", type: "config" },
-  { action: "workflow", type: "config" },
+  { action: "workflow.member", type: "config" },
+  { action: "workflow.start_intent", type: "config" },
+  { action: "workflow.delete_refused", type: "config" },
   // The log's own events, each named, so an `audit` action added later has
   // no type until it gets a rule: retention moving events out and purging
   // them, gaps (outbox rows the log can't take, moved aside), then reading
@@ -629,10 +618,9 @@ export const auditEventTypeOf = (
   event: Pick<AuditEvent, "action" | "detail">
 ): AuditEventType | null =>
   typeRules.find(
-    ({ action, sideEffect, access }) =>
+    ({ action, sideEffect }) =>
       actionHasPrefix(event.action, action) &&
-      (sideEffect === undefined || event.detail.sideEffect === sideEffect) &&
-      (access === undefined || event.detail.access === access)
+      (sideEffect === undefined || event.detail.sideEffect === sideEffect)
   )?.type ?? null;
 
 /** A dotted action or the start of one: `connection` or `connection.call`. */
@@ -651,7 +639,6 @@ const actorTypes = [
   "agent",
   "teammate",
   "app",
-  "workflow",
   "staff",
   "system",
 ] as const satisfies readonly AuditActor["type"][];
@@ -666,8 +653,8 @@ export const auditFilterSchema = z
     to: timeSchema.optional(),
     actorType: z.enum(actorTypes).optional(),
     /**
-     * A person's or staff member's user ID, an agent's ID, an App's ID (its
-     * pages, server code and workflow runs) or a workflow run's ID.
+     * A person's or staff member's user ID, an agent's ID, or an App's ID
+     * (its pages and server code).
      */
     actorId: identifierSchema.optional(),
     type: auditEventTypeSchema.optional(),

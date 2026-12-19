@@ -2,21 +2,21 @@ import {
   brainOf,
   erasedSource,
   personalBrainOf,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   Access,
   Brain,
   KeyState,
   Reader,
   SourceId,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { log } from "@grasp-os/shared/log";
 
 import { inJurisdiction } from "../durable-objects.ts";
 
 export type BrainEnv = Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">;
 
-// Two kinds of store (@grasp-os/brain-next `BrainStore`), both in core's
+// Two kinds of store (@grasp-os/brain `BrainStore`), both in core's
 // jurisdiction: the shared one, holding what more than one person may
 // read, and each person's own, holding what only they may read (`owner`).
 // A source's store follows from its readers (`keptIn`), so a source

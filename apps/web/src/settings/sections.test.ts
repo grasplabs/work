@@ -2,7 +2,6 @@ import { isRedirect } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 
 import { Route as settingsIndex } from "../routes/_shell.settings.index.tsx";
-import { Route as settingsWebhooks } from "../routes/_shell.settings.webhooks.tsx";
 import { Route as webhooks } from "../routes/_shell.workflows.webhooks.tsx";
 import { groupedSectionsFor, sectionsFor } from "./sections.ts";
 
@@ -14,7 +13,7 @@ const ids = (viewer: Parameters<typeof sectionsFor>[0]): string[] =>
 
 /** Where `route` sends someone of `role` who opens it, if anywhere. */
 const opens = (
-  route: typeof settingsIndex | typeof settingsWebhooks | typeof webhooks,
+  route: typeof settingsIndex | typeof webhooks,
   role: "admin" | "builder" | "user"
 ): unknown => {
   try {
@@ -56,16 +55,6 @@ describe("Settings sections", () => {
       member: opens(settingsIndex, "user"),
     }).toStrictEqual({
       admin: "/settings/workspace",
-      member: "/settings/profile",
-    });
-  });
-
-  it("sends an old link to the webhooks on to the Workflows' for an admin, and to their own profile for anyone else", () => {
-    expect({
-      admin: opens(settingsWebhooks, "admin"),
-      member: opens(settingsWebhooks, "user"),
-    }).toStrictEqual({
-      admin: "/workflows/webhooks",
       member: "/settings/profile",
     });
   });

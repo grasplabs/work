@@ -25,7 +25,7 @@ import {
   outboxedEventWithDetailWhere,
   uuidFromHash,
 } from "./audit-outbox.ts";
-import { erasingAtOnce, eraseSources } from "./brain-next-origins.ts";
+import { erasingAtOnce, eraseSources } from "./brain-origins.ts";
 import { audienceRevocations } from "./connection-audiences.ts";
 import {
   brainSyncItems,
@@ -49,7 +49,7 @@ import { insertWhere } from "./db/insert-where.ts";
 // `connection.disconnect`, capture-erasures.ts). Hiding and keeping is
 // the audience's nobody (connection-audiences.ts). An erasure starts in
 // one batch: the connection's audience goes, so nobody's reader holds its
-// group from then on (brain-next.ts `withConnections`), its generation
+// group from then on (brain.ts `withConnections`), its generation
 // goes up, so what it keeps after an erasure that ended is under keys
 // never erased, and it is marked under way. From then on nothing is
 // claimed, and no audience can be chosen, until it ends. Then each key of
@@ -170,7 +170,7 @@ export interface KeptOf {
  * closed, decided in this statement as the reader's own audience read
  * decides it (connection-audiences.ts `audiencesRead`): an erasure that
  * starts after the reader's groups were read, and before this, shows
- * nothing of what it erases. For connections a reader holds (brain-next.ts
+ * nothing of what it erases. For connections a reader holds (brain.ts
  * `readableConnectionsOf`). The team is not checked here: a member moved
  * out of a team audience meanwhile may once see a count and a date, never content.
  */

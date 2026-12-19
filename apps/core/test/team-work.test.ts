@@ -4,8 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
-import { recallAs, recallPassagesAs, workBrain } from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+import { recallAs, recallPassagesAs, workBrain } from "../src/brain.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { claimsAbout } from "../src/onboarding/team-claims.ts";
 import { adminCommands } from "./admin-command.ts";

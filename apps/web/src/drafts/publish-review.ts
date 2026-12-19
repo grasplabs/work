@@ -171,7 +171,8 @@ export const usePublishable = (
   const review = read?.state === "ready" ? read.review : undefined;
   const current = review !== undefined && review.revision === draft?.revision;
   const fix = (problems: readonly DraftProblem[]): void => {
-    void chat.ask(
+    chat.askAbout(
+      subject,
       fixQuestion(
         t`Fix these problems the check found, so it can be published:`,
         problems

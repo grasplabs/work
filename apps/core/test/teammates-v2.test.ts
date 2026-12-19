@@ -18,7 +18,7 @@ import {
   observedRoutinesOf,
   readCurrentSkillAs,
   recordEvents,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import {
   permissions,
   teammateErasures,

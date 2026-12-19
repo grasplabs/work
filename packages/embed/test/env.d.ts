@@ -5,6 +5,7 @@ import type {
   FloatEmbedder,
   Int8Embedder,
   PairsEmbedder,
+  SmallPartsEmbedder,
   TrappingEmbedder,
 } from "./worker.ts";
 
@@ -19,6 +20,7 @@ declare global {
       CUSTOM: DurableObjectNamespace<CustomEmbedder>;
       TRAPPING: DurableObjectNamespace<TrappingEmbedder>;
       BREAKABLE: DurableObjectNamespace<BreakableEmbedder>;
+      SMALL_PARTS: DurableObjectNamespace<SmallPartsEmbedder>;
     }
   }
 }

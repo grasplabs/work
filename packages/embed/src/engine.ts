@@ -8,6 +8,8 @@
  */
 import { z } from "zod";
 
+import { ModelFilesError } from "./model-files.ts";
+
 /** How the token table's rows are stored: float32, or int8 behind a float32 scale. */
 export type RowFormat = "float" | "int8";
 
@@ -143,7 +145,7 @@ export class Engine {
       this.exports.model_init(this.copyIn(files.encoder), files.encoder.size)
     );
     if (encoderStatus !== 0) {
-      throw new Error(
+      throw new ModelFilesError(
         `The encoder file ${encoderErrors[encoderStatus] ?? `was refused (${encoderStatus})`}.`
       );
     }
@@ -151,7 +153,7 @@ export class Engine {
       this.exports.tok_init(this.copyIn(files.tokenizer), files.tokenizer.size)
     );
     if (tokenizerStatus !== 0) {
-      throw new Error(
+      throw new ModelFilesError(
         `The tokenizer file ${tokenizerErrors[tokenizerStatus] ?? `was refused (${tokenizerStatus})`}.`
       );
     }
@@ -178,13 +180,13 @@ export class Engine {
     let offset = 0;
     for (const part of file.parts) {
       if (offset + part.byteLength > file.size) {
-        throw new Error("A model file is longer than its size.");
+        throw new ModelFilesError("A model file is longer than its size.");
       }
       this.bytes().set(part, base + offset);
       offset += part.byteLength;
     }
     if (offset !== file.size) {
-      throw new Error("A model file is shorter than its size.");
+      throw new ModelFilesError("A model file is shorter than its size.");
     }
     return base;
   }

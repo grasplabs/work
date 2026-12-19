@@ -1,9 +1,5 @@
-import { modelWaitMaxSeconds } from "@grasp-os/brain-next/contract";
-import type {
-  AskModel,
-  Embedders,
-  ModelReply,
-} from "@grasp-os/brain-next/contract";
+import { modelWaitMaxSeconds } from "@grasp-os/brain/contract";
+import type { AskModel, Embedders, ModelReply } from "@grasp-os/brain/contract";
 import { deadline } from "@grasp-os/shared/deadline";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -81,14 +77,16 @@ const waitOf = (error: unknown): ModelReply => {
  * request: when the provider limits calls or the way to a model fails, the
  * gateway doesn't wait and retry; the whole queue pauses instead (`busy`).
  * The gateway's refusal of the call as it is fails the item (`refused`):
- * no provider's or gateway's words reach the Brain. Its time ends with the
- * call however it ends, as the gateway's own does (`deadline`): a timer
- * left running holds open the invocation that asked (core's clock's alarm,
- * a store's own) until it fires.
+ * no provider's or gateway's words reach the Brain. A request the work
+ * stops as it is sent (`ModelRequest.reauthorize`) is never sent, and the
+ * work keeps why. Its time ends with the call however it ends, as the
+ * gateway's own does (`deadline`): a timer left running holds open the
+ * invocation that asked (core's clock's alarm, a store's own) until it
+ * fires.
  */
 export const askModel =
   (env: Env): AskModel =>
-  async ({ purpose, role, system, input, timeoutMs }) => {
+  async ({ purpose, role, system, input, timeoutMs, reauthorize }) => {
     const limit = deadline(timeoutMs);
     const { signal } = limit;
     try {
@@ -104,6 +102,8 @@ export const askModel =
         providerRetries: false,
         timeoutMs: timeoutMs + gatewayGraceMs,
         signal,
+        // The work's own last word, as the gateway sends each request.
+        ...(reauthorize === undefined ? {} : { reauthorize }),
       });
       return { kind: "answer", text, model };
     } catch (error) {

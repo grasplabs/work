@@ -65,7 +65,7 @@ const begin = async (record = true) => {
   }
   return {
     ...browser,
-    pass: await join(browser),
+    pass: record ? await join(browser) : randomToken(),
     clip: crypto.randomUUID(),
     at: Date.now(),
   };
@@ -746,9 +746,23 @@ describe("Research recordings", () => {
     await join(browser);
   });
 
-  it("lets a call without recording renew and releases it after a silent exit", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+  it("prevents a new call under an earlier agreement without recording", async () => {
     const browser = await begin(false);
+    const response = await post(browser, "interview", openVoice);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "interview.voice_not_started",
+    });
+    await expect(
+      success(await post(browser, "session", {}))
+    ).resolves.toMatchObject({
+      voiceLimitReached: true,
+      recordingConsent: false,
+    });
+  });
+
+  it("renews a call and releases it after a silent exit", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const browser = await begin();
     vi.setSystemTime(browser.at + 130_000);
     await success(
       await post(browser, "interview", {

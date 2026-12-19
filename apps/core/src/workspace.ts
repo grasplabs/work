@@ -78,8 +78,8 @@ import { deleteOutside, storageFull } from "./agent-conversation.ts";
 import { drainObjectOutbox } from "./audit-outbox.ts";
 import { doublingMs } from "./backoff.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
-import { turnNotedEvent } from "./brain-next-origins.ts";
-import { repeatedChatRequestsAs } from "./brain-next.ts";
+import { turnNotedEvent } from "./brain-origins.ts";
+import { repeatedChatRequestsAs } from "./brain.ts";
 import type { MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
@@ -1435,7 +1435,7 @@ export class Workspace extends CoreObject {
    * When this person last used each memory they used, at or before
    * `until` (milliseconds): a memory a recall as them last handed over
    * then (`memory_uses`), which their own recall ranks memories by
-   * (brain-next.ts `recallAs`). Theirs alone, so one person's use never
+   * (brain.ts `recallAs`). Theirs alone, so one person's use never
    * reaches another's recall. One scan of their uses, a row a memory; a
    * row that isn't a memory's place is passed over, never failing recall.
    */
@@ -2708,6 +2708,8 @@ export class Workspace extends CoreObject {
       id: string;
       entry: HomeBriefEntry;
       prepared: HomePrepared | null;
+      /** When a run last failed to prepare it by itself. */
+      failedAt: Date | null;
       /** Which state of a mail card this is (`homeCardStateOf`); null for a meeting. */
       state: string | null;
     }[];
@@ -2720,14 +2722,16 @@ export class Workspace extends CoreObject {
       kept.brief.entries.map(async (entry) => {
         const state =
           entry.kind === "reply" ? await homeCardStateOf(entry) : null;
+        const { prepared, failedAt } =
+          state === null
+            ? { prepared: null, failedAt: null }
+            : this.#preparedFor(entry.key, state);
         return {
           id: await this.#briefItemId(entry.key),
           entry,
           state,
-          prepared:
-            state === null
-              ? null
-              : this.#preparedFor(entry.key, state).prepared,
+          prepared,
+          failedAt,
         };
       })
     );
@@ -2814,18 +2818,21 @@ export class Workspace extends CoreObject {
     });
   }
 
-  /** What is prepared for the card `key` in `state`, whether a run prepares it now, and its failed sends. */
+  /**
+   * What is prepared for the card `key` in `state`, whether a run prepares
+   * it now, when one last failed to, and its failed sends.
+   */
   #preparedFor(
     key: string,
     state: string
-  ): { prepared: HomePrepared | null; claimed: boolean; attempt: number } {
+  ): Pick<HomeCard, "prepared" | "claimed" | "failedAt" | "attempt"> {
     const row = this.#db
       .select()
       .from(homeCards)
       .where(and(eq(homeCards.cardKey, key), eq(homeCards.state, state)))
       .get();
     if (row === undefined) {
-      return { prepared: null, claimed: false, attempt: 0 };
+      return { prepared: null, claimed: false, failedAt: null, attempt: 0 };
     }
     let prepared: HomePrepared | null = null;
     try {
@@ -2835,12 +2842,14 @@ export class Workspace extends CoreObject {
     } catch {
       // One that can't be read is none: the card is prepared again.
     }
+    const claimed =
+      row.claimedAt !== null &&
+      row.claimedAt.getTime() > Date.now() - homeCardClaimMs;
     return {
       prepared,
-      claimed:
-        row.claim !== null &&
-        row.claimedAt !== null &&
-        row.claimedAt.getTime() > Date.now() - homeCardClaimMs,
+      claimed,
+      // A run that died let go of nothing: its claim lapsed, and it failed.
+      failedAt: claimed ? row.failedAt : (row.claimedAt ?? row.failedAt),
       attempt: row.attempt,
     };
   }
@@ -2904,9 +2913,10 @@ export class Workspace extends CoreObject {
           .values({ cardKey: key, state, ...taken })
           .onConflictDoUpdate({
             target: homeCards.cardKey,
-            // A card in another state is another message: its sends start over.
+            // A card in another state is another message: its tries and sends start over.
             set: {
               state,
+              failedAt: sql`iif(${homeCards.state} = ${state}, ${homeCards.failedAt}, NULL)`,
               attempt: sql`iif(${homeCards.state} = ${state}, ${homeCards.attempt}, 0)`,
               ...taken,
             },
@@ -2927,13 +2937,15 @@ export class Workspace extends CoreObject {
 
   /**
    * Keeps what the run that holds `claim` prepared, by card key, and lets
-   * go of the rest of its claim. Only rows still claimed by it change, so
-   * a run whose claim lapsed, or whose person was erased, keeps nothing.
+   * go of the rest of its claim: those it failed to prepare, at `failedAt`,
+   * when it ran by itself. Only rows still claimed by it change, so a run
+   * whose claim lapsed, or whose person was erased, keeps nothing.
    */
   keepHomeCards(
     personId: string,
     claim: string,
-    prepared: Readonly<Record<string, unknown>>
+    prepared: Readonly<Record<string, unknown>>,
+    failedAt?: Date
   ): void {
     this.#ownPersonal(personId);
     const kept = Object.entries(prepared).map(
@@ -2947,13 +2959,18 @@ export class Workspace extends CoreObject {
             prepared: JSON.stringify(each),
             claim: null,
             claimedAt: null,
+            failedAt: null,
           })
           .where(and(eq(homeCards.cardKey, key), eq(homeCards.claim, claim)))
           .run();
       }
       this.#db
         .update(homeCards)
-        .set({ claim: null, claimedAt: null })
+        .set({
+          claim: null,
+          claimedAt: null,
+          ...(failedAt === undefined ? {} : { failedAt }),
+        })
         .where(eq(homeCards.claim, claim))
         .run();
     });
@@ -3025,18 +3042,18 @@ export class Workspace extends CoreObject {
   /**
    * Counts `microDollars`, the most a model call of `personId`'s Home can
    * cost, on `day` before it is made, and forgets the days before it:
-   * false, counting nothing, once the day's spend isn't `under` its limit
-   * any more, or when this takes it past `within`. Null for a call the
-   * person asked for, which no limit stops. The check and the
-   * count are one transaction, so calls side by side never pass the limit
-   * together. Counts nothing while there is no row of their brief: a run
-   * holds one until it ends, and an object that was emptied has none.
+   * false, counting nothing, once the day's spend reached `limit`, or when
+   * this would take it past. Null for a call the person asked for, which no
+   * limit stops. The check and the count are one transaction, so calls side
+   * by side never pass the limit together. Counts nothing while there is no
+   * row of their brief: a run holds one until it ends, and an object that was
+   * emptied has none.
    */
   reserveHomeSpend(
     personId: string,
     day: string,
     microDollars: number,
-    limit: { under: number; within: number } | null,
+    limit: number | null,
     decision = 0
   ): false | { decision: number } {
     this.#ownPersonal(personId);
@@ -3051,12 +3068,13 @@ export class Workspace extends CoreObject {
           return limit === null ? { decision: 0 } : false;
         }
         const spent = this.homeSpendOn(personId, day);
-        if (limit && (spent >= limit.under || spent + triage > limit.within)) {
+        // A model with no list price reserves nothing, and stops there too.
+        if (limit !== null && (spent >= limit || spent + triage > limit)) {
           return false;
         }
         // Leave the entire ordinary call covered even if every decision fails.
         const admitted =
-          limit && spent + triage + optional <= limit.within ? optional : 0;
+          limit !== null && spent + triage + optional <= limit ? optional : 0;
         const reserved = triage + admitted;
         // An observation uses YYYY-MM-DD:shadow. Only ordinary reservations
         // advance the day, clearing both lanes for earlier dates together.

@@ -26,7 +26,7 @@ import { eq } from "drizzle-orm";
 import { actIfChanged, adminDatabase } from "../db/act.ts";
 import type { Actor, AdminDatabase } from "../db/act.ts";
 import { clients, hostingDestinations } from "../db/schema.ts";
-import { isImported } from "../deploy/release.ts";
+import { isManifestRefusal } from "../deploy/release.ts";
 import { ProvisionError } from "../provision/errors.ts";
 import { targetReleaseOf } from "../rollout/targets.ts";
 import { currentRun, hasEnded } from "../runners.ts";
@@ -35,6 +35,8 @@ import {
   ProvisionOperationError,
   operationStateOf,
   provisionOf,
+  targetManifest,
+  targetRefusalOf,
 } from "./operation.ts";
 import { clientHostingOf } from "./organization.ts";
 import { provisionPlacedClient } from "./workflow.ts";
@@ -115,19 +117,30 @@ const attemptOf = (
   return current.kind === "provision_placed" ? current.status : null;
 };
 
-/** What keeps client `clientId`'s provisioning from starting, given what it would start with. */
-export const notStartedOf = (
+/**
+ * What keeps client `clientId`'s provisioning from starting, given what it
+ * would start with: the release it should run too, when it can't start
+ * it (`targetRefusalOf`).
+ */
+export const notStartedOf = async (
+  env: Pick<Env, "DB" | "RELEASES">,
   hosting: OrganizationHosting,
   destinationId: string | null,
   suggestedReleaseId: string | null
-): NotStarted | null => {
+): Promise<NotStarted | null> => {
   if (hosting.hosting !== "grasp_cloud") {
     return "on_prem";
   }
   if (destinationId === null) {
     return "no_destination";
   }
-  return suggestedReleaseId === null ? "no_release" : null;
+  return suggestedReleaseId === null
+    ? "no_release"
+    : await targetRefusalOf(
+        adminDatabase(env.DB),
+        env.RELEASES,
+        suggestedReleaseId
+      );
 };
 
 /** Client `clientId`'s hosting, or null when there's no such client. */
@@ -187,7 +200,7 @@ export const getClientHosting = async (
     suggestedReleaseId,
     notStarted:
       state.setup !== null && state.last === null
-        ? notStartedOf(hosting, destinationId, suggestedReleaseId)
+        ? await notStartedOf(env, hosting, destinationId, suggestedReleaseId)
         : null,
     run: attempt,
     going: attempt !== null && !hasEnded(attempt),
@@ -213,8 +226,10 @@ export class PlacementError extends Error {
  * its stage's destination; a placed one stays where it is. Everything is
  * checked before the client is placed, since a placement is for good:
  * that it runs in Grasp's cloud, is still being provisioned and isn't
- * being worked on, and that the release is imported. Returns the
- * attempt's id.
+ * being worked on, and that an operation may go to the release
+ * (`targetManifest`), before the client is claimed or anything recorded:
+ * a release that can't start it changes nothing. Returns the attempt's
+ * id.
  */
 export const placeAndProvision = async (
   env: Env,
@@ -272,12 +287,7 @@ export const placeAndProvision = async (
       `Promote a release to ${target?.channel ?? "its channel"} first`
     );
   }
-  if (!(await isImported(db, releaseId))) {
-    throw new ProvisionOperationError(
-      "release_not_imported",
-      `Release ${releaseId} isn't imported`
-    );
-  }
+  await targetManifest(db, env.RELEASES, releaseId);
   if ((await placementOf(db, clientId)) === undefined) {
     const destinationId = stageDestinationOf(env);
     if (destinationId === null) {
@@ -306,7 +316,9 @@ const notStartedCodes: Readonly<Record<PlacementErrorCode, string>> = {
  * (`placeAndProvision`). What adding a client does at once, so a client
  * with somewhere to go and a release to go with is never left waiting
  * for a click. Answers the attempt's id, or why it didn't start: no
- * destination or release (`NotStarted`), or the refusal's code.
+ * destination or release (`NotStarted`), or the refusal's code, a
+ * release's manifest refused (`release_format_retired`,
+ * `release_blob_mismatch`) among them.
  */
 export const provisionIfReady = async (
   env: Env,
@@ -325,7 +337,8 @@ export const provisionIfReady = async (
     if (
       error instanceof InventoryError ||
       error instanceof ProvisionOperationError ||
-      error instanceof ProvisionError
+      error instanceof ProvisionError ||
+      isManifestRefusal(error)
     ) {
       return { runId: null, notStarted: error.code };
     }

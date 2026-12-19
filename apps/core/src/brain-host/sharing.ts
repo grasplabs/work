@@ -4,7 +4,7 @@ import {
   memoryIdSchema,
   memoryTypes,
   writtenCursorSchema,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   Access,
   Brain,
@@ -17,14 +17,14 @@ import type {
   PersonReader,
   RetiredMemory,
   WrittenCursor,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { z } from "zod";
 
 import { memberOf } from "../auth/identity.ts";
 import { largeEnoughAudiences } from "../brain-share-audiences.ts";
-import { erasedAs, keptMemory } from "./memories.ts";
+import { erasedAs, keptMemory, placedMemory } from "./memories.ts";
 import { storedMemories } from "./memory-listing.ts";
 import type { StoredMemory } from "./memory-listing.ts";
 import { companyGroup, personReaderOf, teamGroup } from "./readers.ts";
@@ -281,18 +281,23 @@ export const publishAs = async (
   // A replay of a share taken back since answers the copy the change
   // made, which they retired: said so, never answered as shared. One
   // another share of theirs ended since (two at once, or a newer one) is
-  // still theirs, and answered as shared: it was.
-  const [copy, readable] = await Promise.all([
-    keptMemory(store, reader, about, saved),
+  // still theirs, and answered as shared: it was. On the entity it is on
+  // now: a recount of links may have parted it from the one it was
+  // linked to by its name (`placedMemory`).
+  const [placed, readable] = await Promise.all([
+    placedMemory(store, reader, about, saved),
     store.readableMemories({ memories: [saved], reader }),
   ]);
-  if (copy === undefined || !readable.includes(saved)) {
+  if (
+    placed === undefined ||
+    !readable.some((found) => found.memory === saved)
+  ) {
     throw brainMemoryErrors.create("brain.share_taken_back");
   }
   return {
     memory: saved,
-    entity: about,
-    once: { change: `publish:${person}:${change}`, at: copy.learnedAt },
+    entity: placed.entity,
+    once: { change: `publish:${person}:${change}`, at: placed.kept.learnedAt },
   };
 };
 

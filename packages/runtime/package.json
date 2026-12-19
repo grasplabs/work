@@ -62,7 +62,7 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "catalog:",
-    "@grasp-os/brain-next": "workspace:*",
+    "@grasp-os/brain": "workspace:*",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "react": "catalog:",

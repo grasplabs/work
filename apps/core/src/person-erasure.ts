@@ -36,13 +36,14 @@ import { directoryProviderId } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { isStaffUser } from "./auth/identity.ts";
 import { eraseGapAnswerer } from "./brain-gaps.ts";
+import { endHandOversOf } from "./brain-sources.ts";
 import {
   erasePerson as eraseFromBrain,
   erasePersonShared,
   isBrainRestoring,
   stillDeletingTooLong,
-} from "./brain-next.ts";
-import { endHandOversOf } from "./brain-sources.ts";
+} from "./brain.ts";
+import { finishOwedForgetsOf } from "./capture-forgetting.ts";
 import { channelThreadsOf } from "./channel-threads.ts";
 import { personalWorkspaceId } from "./chats-rpc.ts";
 import {
@@ -83,6 +84,8 @@ import {
   brainSyncPicks,
   brainSyncSequences,
   brainSyncSources,
+  captureConsents,
+  captureGenerations,
   runChatSources,
   runStateWriters,
   verifications,
@@ -110,7 +113,7 @@ import {
 } from "./erased-people.ts";
 import { dropHeldStarts } from "./held-starts.ts";
 import { identityChanged } from "./identity-changes.ts";
-import { eraseOnboardingAccount } from "./onboarding/new-brain.ts";
+import { eraseOnboardingAccount } from "./onboarding/brain-bridge.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
 import { channelWorkspaceId } from "./personal-workspace.ts";
@@ -406,7 +409,7 @@ const brain: ErasureStep = {
 
 /**
  * What the Brain derived about them where others may read it, and what is
- * in their own word there (brain-next.ts `erasePersonShared`), for Nick's
+ * in their own word there (brain.ts `erasePersonShared`), for Nick's
  * decision of 16 November (GRA-1747): erasing a member removes what the
  * Brain derived about them and keeps the company's documents, even where
  * their text names them. The entity that is them is the one holding the
@@ -1009,12 +1012,18 @@ const connect: ErasureStep = {
     // What sync read through their connections from (brain-sync.ts): whose
     // they were and the account's address; and with them, in the same
     // batch, the last page applied at each of their places, the places
-    // their own accounts list (a mailbox's folders) and the rows of what
-    // their own store held, which is erased whole: nothing kept of their
-    // own outlives them. Rows of what a connection of theirs put in
-    // the shared store stay for its disconnect's drain, which erases those
-    // keys by them and then deletes every row of the connection.
+    // their own accounts list (a mailbox's folders), the rows of what
+    // their own store held, which is erased whole, and the captures they
+    // forgot with their choices to keep them again: nothing kept of their own outlives them. Rows of what a
+    // connection of theirs put in the shared store stay for its
+    // disconnect's drain, which erases those keys by them and then
+    // deletes every row of the connection.
     const theirs = sql`SELECT ${brainSyncSources.connectionId} FROM ${brainSyncSources} WHERE ${brainSyncSources.personId} = ${userId}`;
+    // A forget's erasure still owed, finished in both of the Brain's
+    // stores first, so their rows never go while the shared ledger may
+    // lack one; none is recorded from when their erasure began
+    // (capture-forgetting.ts).
+    await finishOwedForgetsOf(env, userId);
     await db.batch([
       db.delete(brainSyncSequences).where(
         sql`EXISTS (SELECT 1 FROM ${brainSyncSources} WHERE ${brainSyncSources.personId} = ${userId}
@@ -1029,6 +1038,10 @@ const connect: ErasureStep = {
       ),
       db.delete(brainSyncPicks).where(eq(brainSyncPicks.personId, userId)),
       db.delete(brainSyncSources).where(eq(brainSyncSources.personId, userId)),
+      db
+        .delete(captureGenerations)
+        .where(eq(captureGenerations.personId, userId)),
+      db.delete(captureConsents).where(eq(captureConsents.personId, userId)),
       completed(db, userId, "connect", noneKeptOf(userId)),
     ]);
   },
@@ -1122,7 +1135,7 @@ const apps: ErasureStep = {
 };
 
 /**
- * What the Brain keeps that only they may read (brain-next.ts
+ * What the Brain keeps that only they may read (brain.ts
  * `erasePerson`): whatever was added for them alone, their own
  * instruction file included, every version; then core's record of
  * their uploads for themselves alone. Its place among the areas doesn't matter, and nothing
@@ -1360,7 +1373,7 @@ const runErasure = async (env: Env, userId: string): Promise<void> => {
     } catch (error) {
       unfinished.add(area);
       // The Brain restores an export: its part waits for it, as it should
-      // (brain-next.ts `erasePersonShared`), and the clock asks again.
+      // (brain.ts `erasePersonShared`), and the clock asks again.
       if (isBrainRestoring(error)) {
         log.info("member.erasure_waiting", { area, until: "brain_restored" });
         continue;

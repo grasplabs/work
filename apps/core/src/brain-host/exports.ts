@@ -2,21 +2,22 @@ import {
   exportFileNameSchema,
   exportIdSchema,
   refusalPrefix,
-} from "@grasp-os/brain-next/contract";
-import type {
-  ExportStatus,
-  RestoreStatus,
-} from "@grasp-os/brain-next/contract";
-import { brainExportErrors } from "@grasp-os/shared/brain-exports";
+  storeUnsupported,
+} from "@grasp-os/brain/contract";
+import type { ExportStatus, RestoreStatus } from "@grasp-os/brain/contract";
+import {
+  brainExportErrors,
+  brainStoreErrors,
+} from "@grasp-os/shared/brain-exports";
 import { z } from "zod";
 
 import { brain, ownBrain } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
 import { checked } from "./validation.ts";
 
-// Exports and restores (@grasp-os/brain-next exports.ts, restore.ts): the
+// Exports and restores (@grasp-os/brain exports.ts, restore.ts): the
 // company's Brain, for an admin; core's route checks who asks
-// (brain-next-exports.ts). A person's own export (GRA-1839) is written in
+// (brain-exports.ts). A person's own export (GRA-1839) is written in
 // their own store, of what only they may read, and only they start and
 // read it: the person is the one core's route verified, never one a
 // request names.
@@ -48,6 +49,23 @@ const deploymentOf = (env: Pick<Env, "CLIENT_ID">): string =>
   env.CLIENT_ID ?? "local";
 
 /**
+ * `call` to a store, a store that failed its check as it opened
+ * (`storeUnsupported`) failing it as `brain.store_unsupported`: no retry
+ * or reset mends it, only Grasp repairing its storage. Its words name
+ * nothing the store holds.
+ */
+const usable = async <T>(call: () => Promise<T>): Promise<T> => {
+  try {
+    return await call();
+  } catch (error) {
+    if (error instanceof Error && error.message === storeUnsupported) {
+      throw brainStoreErrors.create("brain.store_unsupported");
+    }
+    throw error;
+  }
+};
+
+/**
  * Starts an export of the company's Brain, or answers with the one being
  * written. Refused as `brain.export_refused` while a restore runs.
  */
@@ -55,7 +73,9 @@ export const startBrainExport = async (
   env: ExportEnv
 ): Promise<{ id: string }> => {
   try {
-    return await brain(env).startExport(deploymentOf(env));
+    return await usable(
+      async () => await brain(env).startExport(deploymentOf(env))
+    );
   } catch (error) {
     // Refused for the state the Brain is in (a restore runs).
     if (error instanceof Error && error.message.startsWith(refusalPrefix)) {
@@ -70,7 +90,9 @@ export const brainExportStatus = async (
   env: ExportEnv,
   ref: ExportRef
 ): Promise<ExportStatus | null> =>
-  await brain(env).exportStatus(checked(exportRefSchema, ref));
+  await usable(
+    async () => await brain(env).exportStatus(checked(exportRefSchema, ref))
+  );
 
 /**
  * A file of done export `ref`: null for any other, alike, and for one the
@@ -83,7 +105,9 @@ export const brainExportFile = async (
   // A name the Brain's one rule of an export's files doesn't take names
   // no file: answered as such.
   const asked = exportFileRefSchema.safeParse(ref);
-  return asked.success ? await brain(env).exportFile(asked.data) : null;
+  return asked.success
+    ? await usable(async () => await brain(env).exportFile(asked.data))
+    : null;
 };
 
 /**
@@ -105,11 +129,15 @@ export const startBrainRestore = async (
   const id = checked(exportIdSchema, exportId);
   try {
     // Checked first, so `prepare` runs only for a restore that may start.
-    await brain(env).checkRestore(id, deploymentOf(env));
+    await usable(async () => {
+      await brain(env).checkRestore(id, deploymentOf(env));
+    });
     if (prepare !== undefined && !(await prepare())) {
       throw brainExportErrors.create("brain.restore_unprepared");
     }
-    return await brain(env).startRestore(id, deploymentOf(env));
+    return await usable(
+      async () => await brain(env).startRestore(id, deploymentOf(env))
+    );
   } catch (error) {
     if (error instanceof Error && error.message.startsWith(refusalPrefix)) {
       throw brainExportErrors.create("brain.restore_refused");
@@ -126,10 +154,13 @@ export const startOwnBrainExport = async (
   env: ExportEnv,
   person: string
 ): Promise<{ id: string }> =>
-  await ownBrain(env, person).startOwnExport({
-    person,
-    deployment: deploymentOf(env),
-  });
+  await usable(
+    async () =>
+      await ownBrain(env, person).startOwnExport({
+        person,
+        deployment: deploymentOf(env),
+      })
+  );
 
 /**
  * The export `person`'s own store shows them: their most recent one,
@@ -140,7 +171,7 @@ export const ownBrainExport = async (
   env: ExportEnv,
   person: string
 ): Promise<ExportStatus | null> =>
-  await ownBrain(env, person).ownExport({ person });
+  await usable(async () => await ownBrain(env, person).ownExport({ person }));
 
 /**
  * A file of `person`'s own done export `ref`: null for any other, alike,
@@ -153,7 +184,10 @@ export const ownBrainExportFile = async (
 ): Promise<string | null> => {
   const asked = exportFileRefSchema.safeParse(ref);
   return asked.success
-    ? await ownBrain(env, person).ownExportFile({ person, ...asked.data })
+    ? await usable(
+        async () =>
+          await ownBrain(env, person).ownExportFile({ person, ...asked.data })
+      )
     : null;
 };
 
@@ -162,4 +196,7 @@ export const brainRestoreStatus = async (
   env: BrainEnv,
   exportId: string
 ): Promise<RestoreStatus | null> =>
-  await brain(env).restoreStatus(checked(exportIdSchema, exportId));
+  await usable(
+    async () =>
+      await brain(env).restoreStatus(checked(exportIdSchema, exportId))
+  );

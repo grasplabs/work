@@ -1,9 +1,12 @@
 import type { RolloutErrorCode } from "@grasp-os/shared/deployer/rollout";
+import type { ManifestRefusal } from "@grasp-os/shared/deployer/stop-codes";
+import { manifestWords } from "@grasp-os/shared/deployer/stop-words";
 
 import { useAction } from "../use-action.ts";
 
 /** What staff read when the admin refuses a channel or release action, by its code. */
-const refusals: Readonly<Record<RolloutErrorCode, string>> = {
+const refusals: Readonly<Record<RolloutErrorCode | ManifestRefusal, string>> = {
+  ...manifestWords,
   release_not_imported: "That release isn't imported.",
   promotion_not_allowed:
     "A release goes Edge, then Beta, then Stable, and a channel goes back only to a release it had.",

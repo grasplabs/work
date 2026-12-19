@@ -2,7 +2,7 @@ import type {
   InterviewProgress,
   InterviewSession,
 } from "@grasp-os/shared/interview-links";
-import { interviewerNames } from "@grasp-os/shared/onboarding";
+import { interviewerName } from "@grasp-os/shared/onboarding";
 import { Button } from "@grasp-os/ui/components/button";
 import { Icon, MessageSquareIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
@@ -42,7 +42,12 @@ import {
 } from "./countdown.tsx";
 import { DevJump } from "./dev-jump.tsx";
 import { Frame, tool } from "./frame.tsx";
-import { guideVoicing, useGuided, useGuideOpening } from "./guide.tsx";
+import {
+  guideVoicing,
+  resetLabGuide,
+  useGuided,
+  useGuideOpening,
+} from "./guide.tsx";
 import {
   forgetInterview,
   keepNow,
@@ -51,7 +56,6 @@ import {
   onTaken,
   progressNow,
   update,
-  useInterviewer,
   useProgress,
   useSaveState,
 } from "./kept.ts";
@@ -92,7 +96,7 @@ import {
   recordingHold,
   RecordingSign,
   ResearchConsent,
-  TrainingWithdrawal,
+  ResearchPrivacy,
   useNextCall,
   useResearch,
 } from "./research.tsx";
@@ -456,6 +460,7 @@ export const enterResearchVisit = (
 ): void => {
   if (visit !== currentVisit) {
     currentVisit = visit;
+    resetLabGuide();
     languagePicked = languageChosen;
     readying = null;
   }
@@ -476,8 +481,7 @@ const BeforeTalk = ({
   onAgreed: () => void;
 }) => {
   const research = useResearch();
-  const speaker = useInterviewer();
-  const who = interviewerNames[speaker];
+  const who = interviewerName;
   // Once consent is stored, a reload before the first turn must not
   // present a fresh (and possibly contradictory) recording choice.
   const firstStep = research?.persona === undefined ? "check" : "role";
@@ -501,10 +505,10 @@ const BeforeTalk = ({
   const atStart = before.at === "start";
   useEffect(() => {
     if (research === null && atStart && willGuide && soundIsOn()) {
-      prepareSentences(opening, guideVoicing(speaker));
+      prepareSentences(opening, guideVoicing);
       warmAgent();
     }
-  }, [research, atStart, willGuide, opening, speaker]);
+  }, [research, atStart, willGuide, opening]);
   const [refusal, setRefusal] = useState<string | null>(null);
   // A second press while core is asked does nothing.
   const [asking, setAsking] = useState(false);
@@ -1131,11 +1135,11 @@ const useHeldForRecording = (
 ): { held: ReactNode; talking: boolean } => {
   const research = useResearch();
   const recording = research?.recording;
-  // A full store on return can still hold every clip. Allow finishing the
-  // readback or addition without another call. A rejected upload stays blocked.
+  // A saved readback or addition can be confirmed without another call.
+  // Never bypass an upload failure for a clip we still need to save.
   const finishOnly =
-    pendingHold === "full" &&
-    research?.recordingFull === true &&
+    (pendingHold === "unrecorded" ||
+      (pendingHold === "full" && research?.recordingFull === true)) &&
     ((stopped && progress.adding) ||
       (atEnd(progress) && progress.facts.some(({ out }) => out !== true)));
   const hold =
@@ -1294,7 +1298,7 @@ const InterviewActions = ({
         <TalkActions onTranscript={onTranscript} transcript={transcript} />
       ) : null}
       {active ? <PauseInterview onPause={onPause} /> : null}
-      {canDelete ? <TrainingWithdrawal /> : null}
+      {canDelete && !active ? <ResearchPrivacy /> : null}
       {!active && canDelete && !paused ? (
         <DeleteInterview onDelete={onDelete} onWithdraw={onWithdraw} />
       ) : null}

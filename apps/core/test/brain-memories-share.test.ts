@@ -1,4 +1,4 @@
-import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
+import { brainOf, personalBrainOf } from "@grasp-os/brain/contract";
 import type {
   BrainEntityListed,
   BrainMemoryPageNext,
@@ -13,8 +13,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/auth.ts";
-import { recallAs, rememberAs } from "../src/brain-next.ts";
-import type { Remembered } from "../src/brain-next.ts";
+import { recallAs, rememberAs } from "../src/brain.ts";
+import type { Remembered } from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { mockIdp } from "./idp.ts";
@@ -33,7 +33,7 @@ type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 // it ends for them; a share is audited with ids alone, and its writer can
 // list it and take it back, also once out of its team, which keeps it as
 // history for those who may read it. The permission harness
-// (brain-next-surfaces.ts, brain-next-leaks.test.ts) probes every method
+// (brain-surfaces.ts, brain-leaks.test.ts) probes every method
 // with markers.
 
 const idp = mockIdp();

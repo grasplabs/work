@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
+import { syncForStaff } from "../src/brain-sync.ts";
 import {
   addSource,
   codeCardAs,
@@ -20,17 +21,16 @@ import {
   memoriesAs,
   recallAs,
   recallPassagesAs,
-} from "../src/brain-next.ts";
-import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
-import { syncForStaff } from "../src/brain-sync.ts";
+} from "../src/brain.ts";
+import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import { personOf } from "../src/connections.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { completeOwedErasures } from "../src/shared-reads.ts";
 import { pickSyncPlaces } from "../src/sync-picks.ts";
 import { allEvents } from "./audit-events.ts";
 import { audienceNow, chooseAudience } from "./brain-audiences.ts";
-import { leave, newTeam } from "./brain-next-leaks-harness.ts";
-import { inStoreOf } from "./brain-next-out-reads.ts";
+import { leave, newTeam } from "./brain-leaks-harness.ts";
+import { inStoreOf } from "./brain-out-reads.ts";
 import {
   asNativeKeptIt,
   cutOver,

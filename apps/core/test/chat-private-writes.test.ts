@@ -1,4 +1,4 @@
-import { personalBrainOf, recallLimit } from "@grasp-os/brain-next/contract";
+import { personalBrainOf, recallLimit } from "@grasp-os/brain/contract";
 import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatWaits } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -12,7 +12,7 @@ import { z } from "zod";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
-import type { RecalledItem } from "../src/brain-next.ts";
+import type { RecalledItem } from "../src/brain.ts";
 import {
   addSource,
   eraseSource,
@@ -20,7 +20,7 @@ import {
   recallOwnedAs,
   recalledTokens,
   rememberAs,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import { heldAppCallsPage } from "../src/chat-held-calls.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";

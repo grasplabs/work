@@ -1,3 +1,4 @@
+import type { Told } from "@grasp-os/shared/admin/org-record";
 import type {
   InterviewFact,
   InterviewProgress,
@@ -9,9 +10,11 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { emailHashOf } from "../src/erased-people.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { drawnOf, knownOf } from "../src/onboarding/work-drawing.ts";
 import type { RawDrawing } from "../src/onboarding/work-drawing.ts";
+import { adminSnapshot } from "./admin-command.ts";
 import {
   accountOf,
   answering,
@@ -41,20 +44,28 @@ import { unique } from "./sign-in.ts";
 // - What earlier interviews left open never reaching the next interview,
 //   or the drawing as its model wrote it reaching it.
 // - A drawing that keeps failing being tried for good, or never again.
+// - Someone's erasure taking drawings they were never in, because their
+//   id is a name every object has from its prototype.
+// - A teller whose id is `__proto__` losing their own numbers, or what is
+//   kept for them not being checked, as a record is read back: in the
+//   store, over RPC and in the staff's snapshot.
 
 const dayMs = 24 * 60 * 60 * 1000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** A team led by Lea, with Max, Mia, Mo and Noor, in a fresh onboarding that started yesterday. */
-const team = async () => {
+/**
+ * A team led by Lea, with Max, Mia, Mo and Noor, in a fresh onboarding
+ * that started yesterday; Mo by the id given, where one is.
+ */
+const team = async ({ max, mo }: { max?: string; mo?: string } = {}) => {
   const store = onboardingStore(env);
   const id = unique();
   const ids = {
     team: `ops-${id}`,
     lea: `lea-${id}`,
-    max: `max-${id}`,
+    max: max ?? `max-${id}`,
     mia: `mia-${id}`,
-    mo: `mo-${id}`,
+    mo: mo ?? `mo-${id}`,
     noor: `noor-${id}`,
   };
   const person = (
@@ -84,6 +95,16 @@ const team = async () => {
   };
   const by = { type: "system" } as const;
   await store.setPaused(false, by);
+  // An id given is the same in every test that gives it: off the list
+  // first, so it comes onto this one new, with nothing of the test before.
+  const given = new Set([max, mo]);
+  await store.saveRoster(
+    {
+      ...roster,
+      people: roster.people.filter(({ id: one }) => !given.has(one)),
+    },
+    by
+  );
   await store.saveRoster(roster, by);
   await store.savePlan({ start: isoDay(Date.now() - dayMs), days: 14 }, by);
   await store.setAgreements(
@@ -265,6 +286,13 @@ const mapped = async (ids: Ids) => {
   return { lea, tickets: tickets?.id ?? "", rota: rota?.id ?? "" };
 };
 
+/** What the model answers for a drawing with no steps: only each person's `numbers`. */
+const countsReply = (numbers: unknown[]): ProviderReply => ({
+  text: JSON.stringify({ steps: [], open: [], numbers }),
+  inputTokens: 100,
+  outputTokens: 10,
+});
+
 /** The text of every message a request sent, in one string. */
 const sentOf = (body: unknown): string => JSON.stringify(body);
 
@@ -422,6 +450,222 @@ describe("a piece of work, drawn", { timeout: 60_000 }, () => {
       counted: true,
     });
   });
+
+  it.each([
+    { max: "__proto__", mo: "constructor" },
+    { max: "constructor", mo: "__proto__" },
+  ])(
+    "keeps a person's numbers from the drawing before where it is drawn again without them, and draws in whoever is new to it, whatever their id (Max $max, Mo $mo)",
+    async ({ max, mo }) => {
+      const store = onboardingStore(env);
+      // Max's and Mo's ids are names every object has from its prototype.
+      const ids = await team({ max, mo });
+      const { tickets } = await mapped(ids);
+      await agree(await openLink(ids.max), 0, [
+        fact("m1", "number", "Max does 30 to 50 a week, ten minutes each."),
+      ]);
+      await agree(await openLink(ids.mia), 0, [
+        fact("i1", "number", "Mia does about 45 in a busy week."),
+      ]);
+      const mia = {
+        person: ids.mia,
+        quiet: -1,
+        busy: 45,
+        of: "unknown",
+        per: "week",
+        minutes: [-1, 12, -1],
+        wrong: -1,
+      };
+      await answering(
+        [
+          countsReply([]),
+          countsReply([
+            {
+              person: ids.max,
+              quiet: 30,
+              busy: 50,
+              of: "me",
+              per: "week",
+              minutes: [3, 10, 45],
+              wrong: -1,
+            },
+            mia,
+          ]),
+        ],
+        async () => [await store.drawNext(), await store.drawNext()]
+      );
+      // Mo, new to it, agrees: drawn again, and this time the model leaves
+      // out Max's count.
+      await agree(await openLink(ids.mo), 0, [
+        fact("o1", "number", "Mo does 20 a week, five minutes each."),
+      ]);
+      const { result: drew } = await answering(
+        [
+          countsReply([
+            mia,
+            {
+              person: ids.mo,
+              quiet: 20,
+              busy: 20,
+              of: "me",
+              per: "week",
+              minutes: [-1, 5, -1],
+              wrong: -1,
+            },
+          ]),
+        ],
+        async () => await store.drawNext()
+      );
+      const drawnWorks = await store.teamWorks(ids.team);
+      const { works: staffWorks } = await adminSnapshot();
+      // Each teller's numbers, by who they are, not their id: an object with
+      // its own `constructor` is never strictly equal to another.
+      const numbersIn = (
+        works: readonly {
+          id: string;
+          drawn: {
+            told: Record<
+              string,
+              Pick<Told, "volumeOf"> & Record<"volume" | "takes", unknown>
+            >;
+          } | null;
+        }[]
+      ) => {
+        const told = works.find(({ id }) => id === tickets)?.drawn?.told ?? {};
+        const numbersOf = (person: string) => {
+          const each = Object.hasOwn(told, person) ? told[person] : undefined;
+          return each === undefined
+            ? null
+            : {
+                volume: each.volume,
+                of: each.volumeOf ?? null,
+                takes: each.takes,
+              };
+        };
+        return {
+          tellers: Object.keys(told).toSorted(),
+          max: numbersOf(ids.max),
+          mia: numbersOf(ids.mia),
+          mo: numbersOf(ids.mo),
+        };
+      };
+      const numbers = {
+        tellers: [ids.max, ids.mia, ids.mo].toSorted(),
+        // Kept from the drawing before: what he said is still what he said.
+        max: { volume: [30, 50], of: "me", takes: [3, 10, 45] },
+        mia: { volume: [45, 45], of: "unknown", takes: [12, 12, 12] },
+        mo: { volume: [20, 20], of: "me", takes: [5, 5, 5] },
+      };
+      expect({
+        drew,
+        // Over the store's RPC, and in the staff's snapshot.
+        store: numbersIn(drawnWorks),
+        staff: numbersIn(staffWorks.works),
+      }).toStrictEqual({
+        drew: `work:${tickets}`,
+        store: numbers,
+        staff: numbers,
+      });
+    }
+  );
+
+  it("draws a piece of work once from what its people agreed, whatever their id, and reads one whose entry for them isn't one as not drawn", async () => {
+    const store = onboardingStore(env);
+    // Mo's id is the one name a parsed record leaves out unless kept.
+    const ids = await team({ mo: "__proto__" });
+    const { tickets, rota } = await mapped(ids);
+    await agree(await openLink(ids.mo), 0, [
+      fact("o1", "number", "Mo does 20 a week, five minutes each."),
+    ]);
+    const { result } = await answering(
+      [countsReply([]), countsReply([])],
+      async () => [
+        await store.drawNext(),
+        await store.drawNext(),
+        await store.drawNext(),
+      ]
+    );
+    const ticketsTold = async () => {
+      const drawnWorks = await store.teamWorks(ids.team);
+      const drawn = drawnWorks.find(({ id }) => id === tickets)?.drawn ?? null;
+      return drawn === null ? null : Object.keys(drawn.told);
+    };
+    const kept = await ticketsTold();
+    // What is kept for Mo no longer is what a telling holds.
+    await runInDurableObject(store, (_instance, state) => {
+      state.storage.sql.exec(
+        `UPDATE drawn_works SET drawn = json_set(drawn, '$.told.__proto__.start', 'yes') WHERE work = ?`,
+        tickets
+      );
+    });
+    expect({ result, kept, broken: await ticketsTold() }).toStrictEqual({
+      // Lea's rota, then the tickets once, and then nothing is due.
+      result: [`work:${rota}`, `work:${tickets}`, null],
+      kept: [ids.mo],
+      broken: null,
+    });
+  });
+
+  it.each(["constructor", "__proto__"])(
+    "forgets only the drawings an erased person was in, whatever their id (Mo %s)",
+    async (mo) => {
+      const store = onboardingStore(env);
+      // Mo's id is one every object has from its prototype.
+      const ids = await team({ mo });
+      const { rota, tickets } = await mapped(ids);
+      await agree(await openLink(ids.mo), 0, [
+        fact("o1", "number", "Mo does 20 a week, five minutes each."),
+      ]);
+      const reply: ProviderReply = {
+        text: JSON.stringify({
+          steps: [{ text: "Plan next week's rota.", by: [ids.lea] }],
+          open: [],
+        }),
+        inputTokens: 100,
+        outputTokens: 10,
+      };
+      await answering([reply, countsReply([])], async () => [
+        await store.drawNext(),
+        await store.drawNext(),
+      ]);
+      const drawings = async () => {
+        const drawnWorks = await store.teamWorks(ids.team);
+        const drawingFor = (work: string) =>
+          drawnWorks.find(({ id }) => id === work)?.drawn ?? null;
+        const told = drawingFor(tickets)?.told;
+        return {
+          rota: drawingFor(rota)?.steps.map(({ text }) => text) ?? null,
+          tickets: told === undefined ? null : Object.keys(told),
+        };
+      };
+      const before = await drawings();
+      // Mo is erased, the account that opened his link: he told of the
+      // tickets alone, and never of the rota, which Lea drew alone.
+      const account = await runInDurableObject(
+        store,
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ account: string }>(
+              "SELECT user_id AS account FROM links WHERE person = ?",
+              ids.mo
+            )
+            .one().account
+      );
+      const erased = await store.eraseEntries(
+        account,
+        await emailHashOf(env, `${ids.mo}@acme.test`)
+      );
+      expect({
+        before,
+        erased: erased > 0,
+        after: await drawings(),
+      }).toStrictEqual({
+        before: { rota: ["Plan next week's rota."], tickets: [ids.mo] },
+        erased: true,
+        after: { rota: ["Plan next week's rota."], tickets: null },
+      });
+    }
+  );
 
   it("is the lead's own work drawn from the lead alone, while work others do waits for them", async () => {
     const store = onboardingStore(env);

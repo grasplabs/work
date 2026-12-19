@@ -125,10 +125,15 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
     return await withPerson(this.#check, async (person) => {
       const store = onboardingStore(this.#env);
       const [{ flow }, place, open] = await Promise.all([
-        store.flow(),
+        store.keptFlow(),
         store.place(),
         gateOpen(this.#env),
       ]);
+      // A flow kept that can't be read: the gate alone says, until staff
+      // set the flow again. Nothing is finished or opened for it.
+      if (flow === null) {
+        return open;
+      }
       const admin = isAdmin(person.role);
       // Every screen finished and the gate still closed: the opening the
       // last screen made (`finishSteps`) may have failed. Made again here,
@@ -185,7 +190,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
     return await withPerson(this.#check, async (person) => {
       requireAdmin(person);
       const { readDirectoriesNow } = await import("../directory-people.ts");
-      const { eraseOwedClaimsQuietly } = await import("./new-brain.ts");
+      const { eraseOwedClaimsQuietly } = await import("./brain-bridge.ts");
       const parsed = onboardingErrors.parse(
         "onboarding.invalid",
         rosterSchema,
@@ -211,7 +216,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
         waitUntil(readDirectoriesNow(this.#env));
       }
       // A team the save took under seven loses its claims in the Brain now,
-      // not only by core's clock (onboarding/new-brain.ts).
+      // not only by core's clock (onboarding/brain-bridge.ts).
       await eraseOwedClaimsQuietly(this.#env);
       return view;
     });
@@ -499,7 +504,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
   async deleteKickoff(): Promise<void> {
     await withPerson(this.#check, async (person) => {
       requireAdmin(person);
-      const { eraseOwedKickoffs } = await import("./new-brain.ts");
+      const { eraseOwedKickoffs } = await import("./brain-bridge.ts");
       await onboardingStore(this.#env).deleteKickoff(actorOf(person));
       // Its source in the new Brain goes now; whatever fails is core's
       // clock's, and the admin may ask again.
@@ -512,7 +517,7 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
   async eraseTeamsFromBrain(): Promise<void> {
     await withPerson(this.#check, async (person) => {
       requireAdmin(person);
-      const { eraseOwedRosters } = await import("./new-brain.ts");
+      const { eraseOwedRosters } = await import("./brain-bridge.ts");
       await onboardingStore(this.#env).eraseTeamsFromBrain(actorOf(person));
       // What the Brain kept goes now; whatever fails is core's clock's, and
       // the admin may ask again.

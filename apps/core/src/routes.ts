@@ -49,7 +49,7 @@ import {
   brainExportsResponse,
   brainOwnExportResponse,
   brainRestoreResponse,
-} from "./brain-next-exports.ts";
+} from "./brain-exports.ts";
 import {
   brainActionResponse,
   brainErasureResponse,

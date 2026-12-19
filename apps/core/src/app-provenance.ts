@@ -12,9 +12,13 @@ import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { union } from "drizzle-orm/sqlite-core";
 
-import { teamsOf } from "./auth/identity.ts";
+import { memberReads, teamsOf } from "./auth/identity.ts";
 import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
-import { audienceOf, audiencesRead } from "./connection-audiences.ts";
+import {
+  audienceOf,
+  audiencesRead,
+  sameAudience,
+} from "./connection-audiences.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import {
   apps as appsTable,
@@ -797,20 +801,35 @@ export const workflowsWithoutSources = async (
   );
 };
 
+/** What `sourceGrantsOf` found one node granted: connections and Brain teams. */
+interface Grants {
+  connected: Set<string>;
+  teams: string[];
+}
+
 /**
- * The current sources of each starting App or workflow, including those
- * of the Apps, workflows and triggers whose data they may hold
- * (`reachedThroughCalls`), in a few queries whatever their number: those
- * that follow the calls, one for all their permissions, and one series of
- * pages to connect for all their connections.
+ * What connect and core said of the connections the grants name, asked
+ * beside each other: their owners and states (none for one connect
+ * couldn't name), and the shared ones' audiences.
  */
-const sourcesOfNodes = async <Node extends string>(
+interface Asked {
+  ownerOf: Map<string, ConnectionOwner>;
+  audienceIn: Map<string, string | null>;
+}
+
+/**
+ * The grants of `apps` (`sourceGrantsOf`) and what connect and core said
+ * of their connections (`Asked`), in a few queries whatever their number:
+ * those that follow the calls, one for all their permissions, and one
+ * series of pages to connect for all their connections.
+ */
+const sourcesAsked = async <Node extends string>(
   env: ProvenanceEnv,
   apps: readonly Node[],
   /** The walk of `apps`, when the caller made it already (`holdingsOf`). */
   walked?: ReadonlyMap<Node, Reach>,
   onFailure: OnSourceFailure | ((node: Node) => void) = "deny"
-): Promise<Map<Node, AppSources>> => {
+) => {
   const { granted, reach, outsideOf } = await sourceGrantsOf(env, apps, walked);
   const connectionIds = [
     ...new Set(
@@ -841,11 +860,28 @@ const sourcesOfNodes = async <Node extends string>(
           }),
           audiencesRead(drizzle(env.DB)),
         ]);
-  const ownerOf = new Map(owners.map((owner) => [owner.id, owner]));
-  const audienceIn = new Map(
-    audiences.map(({ connectionId, teamId }) => [connectionId, teamId])
-  );
-  return new Map(
+  const asked: Asked = {
+    ownerOf: new Map(owners.map((owner) => [owner.id, owner])),
+    audienceIn: new Map(
+      audiences.map(({ connectionId, teamId }) => [connectionId, teamId])
+    ),
+  };
+  return { granted, reach, outsideOf, asked };
+};
+
+/**
+ * The sources of each node of `granted`, as `asked` names their
+ * connections: one it doesn't name is unresolved.
+ */
+const sourcesFrom = <Node extends string>(
+  granted: ReadonlyMap<Node, Grants>,
+  {
+    reach,
+    outsideOf,
+    asked: { ownerOf, audienceIn },
+  }: Omit<Awaited<ReturnType<typeof sourcesAsked<Node>>>, "granted">
+): Map<Node, AppSources> =>
+  new Map(
     [...granted].map(([app, { connected, teams }]) => {
       const sources: AppSources = {
         connections: [],
@@ -872,6 +908,20 @@ const sourcesOfNodes = async <Node extends string>(
       return [app, sources];
     })
   );
+
+/**
+ * The current sources of each starting App or workflow, including those
+ * of the Apps, workflows and triggers whose data they may hold
+ * (`reachedThroughCalls`), as `sourcesAsked` reads them.
+ */
+const sourcesOfNodes = async <Node extends string>(
+  env: ProvenanceEnv,
+  apps: readonly Node[],
+  walked?: ReadonlyMap<Node, Reach>,
+  onFailure: OnSourceFailure | ((node: Node) => void) = "deny"
+): Promise<Map<Node, AppSources>> => {
+  const asked = await sourcesAsked(env, apps, walked, onFailure);
+  return sourcesFrom(asked.granted, asked);
 };
 
 export const sourcesOfApps = sourcesOfNodes<AppId>;
@@ -1202,7 +1252,7 @@ const readsConnection = (
  * The sources in `sources` that `reader` can't read, as
  * `connection:<id>` and `brain:<team id>`, and those unresolved; none when
  * they may read all. A team's content in the Brain is its members' alone,
- * admins' too (brain-next.ts reads as a person's teams); a shared
+ * admins' too (brain.ts reads as a person's teams); a shared
  * connection is its audience's alone.
  */
 export const unreadableBy = (sources: AppSources, reader: Reader): string[] => [
@@ -1237,7 +1287,25 @@ const readableSources = async (
   );
 };
 
-/** A run's workflow and the App that started it, checked in one walk. */
+/**
+ * A run's workflow and the App that started it, checked in one walk, for
+ * a person's own store (brain-run-access.ts `withheldRunsOf`), which reads
+ * the runs' roles before the walk and again after it. The walk waits on
+ * connect, and what it reads is of other moments: the grants before
+ * connect is asked, the connections' states as connect answers, the
+ * audiences beside it. Once a shared connection is among them, what can
+ * have widened meanwhile is read again after connect answers: the
+ * person's teams (read beside the walk too) with the audiences, and the
+ * grants of every node the walk reached with the edges out of them. A
+ * team counts only if they were in it both times; a node with a shared
+ * connection whose audience changed meanwhile (narrowed, widened, set or
+ * taken away) is withheld; and so is one granted a connection connect
+ * wasn't asked about, or an edge to a node the walk didn't reach. So
+ * what opened while connect was asked (an audience, a team, a connection
+ * signed into again) never meets a source granted meanwhile, which the
+ * walk didn't see, and what closed meanwhile holds. What the grants and
+ * edges held before connect was asked counts beside what they hold after.
+ */
 export const runsWithReadableSources = async <
   Run extends { workflowId: string; app: string | null },
 >(
@@ -1252,10 +1320,77 @@ export const runsWithReadableSources = async <
       nodes.add(appNode(app));
     }
   }
-  const readable = await readableSources(
-    env,
+  const [asked, teamsBefore] = await Promise.all([
+    sourcesAsked(env, [...nodes]),
+    teamsOf(env, person),
+  ]);
+  const before = sourcesFrom(asked.granted, asked);
+  const shared = [...before.values()].some(({ connections }) =>
+    connections.some(({ ownerUserId }) => ownerUserId === null)
+  );
+  const reached = [
+    ...new Set([...asked.reach.values()].flatMap(({ nodes: of }) => [...of])),
+  ];
+  const db = drizzle(env.DB);
+  const [[teamsAfter, audiences], grantsNow, edgesNow] = await Promise.all([
+    shared || [...before.values()].some(({ brainTeams }) => brainTeams.length)
+      ? db.batch([memberReads(env, db, person)[1], audiencesRead(db)])
+      : [[], []],
+    shared ? sourceGrantsOf(env, [...nodes], asked.reach) : undefined,
+    shared
+      ? edgesOf(env, {
+          apps: appsAmong(reached),
+          workflows: idsAfter(workflowPrefix, reached),
+        })
+      : undefined,
+  ]);
+  const sources =
+    grantsNow === undefined
+      ? before
+      : sourcesFrom(
+          new Map(
+            [...asked.granted].map(([node, { connected, teams }]) => {
+              const now = grantsNow.granted.get(node);
+              return [
+                node,
+                {
+                  connected: new Set([...connected, ...(now?.connected ?? [])]),
+                  teams: [...new Set([...teams, ...(now?.teams ?? [])])],
+                },
+              ];
+            })
+          ),
+          asked
+        );
+  /** Whether a node `node`'s walk reached now holds one it didn't reach. */
+  const grew = (node: string): boolean => {
+    const held = asked.reach.get(node)?.nodes ?? new Set();
+    return [...held].some((at) =>
+      (edgesNow?.get(at) ?? []).some(
+        ({ from, to }) => from === at && !held.has(to)
+      )
+    );
+  };
+  const stillIn = new Set(teamsAfter.map(({ id }) => id));
+  const reader = readerOf(
     person,
-    await sourcesOfNodes(env, [...nodes])
+    teamsBefore.flatMap(({ id }) => (stillIn.has(id) ? [id] : []))
+  );
+  const heldNow = new Map(
+    audiences.map(({ connectionId, teamId }) => [connectionId, teamId])
+  );
+  const readable = new Set(
+    [...sources].flatMap(([node, held]) =>
+      unreadableBy(held, reader).length === 0 &&
+      !grew(node) &&
+      held.connections.every(
+        ({ id, ownerUserId, audience }) =>
+          ownerUserId !== null ||
+          sameAudience(audience, audienceOf(heldNow.get(id)))
+      )
+        ? [node]
+        : []
+    )
   );
   return runs.filter(
     ({ workflowId, app }) =>

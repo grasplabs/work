@@ -5,7 +5,7 @@ import { expect, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { audienceNow, chooseAudience } from "./brain-audiences.ts";
-import { newTeam } from "./brain-next-leaks-harness.ts";
+import { newTeam } from "./brain-leaks-harness.ts";
 import {
   connectSharedLibraries,
   finds,

@@ -214,8 +214,6 @@ const kindWords: Record<ByChoice, MessageDescriptor> = {
   app: msg`Apps`,
   // What core records for a run: Grasp itself, acting on the run.
   run: msg`Workflow runs`,
-  // An App's own runs, which Apps no longer have: only older events.
-  workflow: msg`Workflow runs of an App, in older events`,
   staff: msg`Grasp staff`,
   // The platform, acting on its own: retention, releases, repairs, and
   // what it does for a workflow run.

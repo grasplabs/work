@@ -11,6 +11,7 @@ import { adminViewOf } from "../../src/admin/admin-view.ts";
 import { recordOf } from "../../src/admin/onboarding-admin-record.ts";
 import { STARTING_ORG_RULES } from "../../src/admin/onboarding-admin.ts";
 import { orgOfSnapshot } from "../../src/admin/org-adapter.ts";
+import { setupSteps } from "../../src/onboarding-flow.ts";
 import {
   answer,
   bothTalked,
@@ -92,9 +93,6 @@ describe("an organization from core's admin snapshot", () => {
         "documents",
         "leads",
         "team",
-        "listening",
-        "review",
-        "open",
       ]),
     }).toStrictEqual({
       notSaid: undefined,
@@ -103,6 +101,10 @@ describe("an organization from core's admin snapshot", () => {
       apart: "ai",
       all: "done",
     });
+    expect(
+      staffSnapshotOf({ ...snapshot, place: { done: [...setupSteps] } }, client)
+        .client.step
+    ).toBe("done");
   });
 
   it("shows where everyone stands, who is talking now, and who has no link yet", () => {
@@ -713,7 +715,7 @@ describe("an organization from core's admin snapshot", () => {
     ]);
   });
 
-  it("reads an answer from a newer core the same, and keeps out what it added", () => {
+  it("reads an answer with fields this schema doesn't name the same, and keeps them out", () => {
     const newer = adminSnapshotSchema.parse({
       ...answer,
       company: { ...answer.company, logo: "https://bakkerij.test/logo.png" },
@@ -725,21 +727,13 @@ describe("an organization from core's admin snapshot", () => {
         ...interview,
         summary: "The orders come in by phone and get lost",
       })),
-      contract: { plan: "Grasp", fee: 4000 },
       gate: { ...answer.gate, parts: [{ source: "kickoff", known: 0.6 }] },
-      usage: answer.usage.map((day) => ({
-        ...day,
-        use: {
-          ...day.use,
-          chat: { "claude-haiku-4-5": { ...metered, calls: 1 } },
-        },
-      })),
     });
 
     const adapted = staffSnapshotOf(newer, client);
     expect(adapted).toStrictEqual(staffSnapshotOf(snapshot, client));
     expect(text(orgOfSnapshot(adapted))).not.toMatch(
-      /secret|lost|Taking orders|"fee":4000|"plan":"Grasp"|logo/u
+      /secret|lost|Taking orders|logo/u
     );
   });
 

@@ -26,21 +26,6 @@ import {
   entityOut,
   memoryOut,
 } from "./brain-memories-rpc.ts";
-import {
-  listSourcesAs,
-  runBookmarkAs,
-  listVersionsAs,
-  readSourceVersionAs,
-  readableConnectionsOf,
-  recallAs,
-  versionChangeAs,
-} from "./brain-next.ts";
-import type {
-  ListedSource,
-  RecalledMemory,
-  SourceRef,
-  StoredMemory,
-} from "./brain-next.ts";
 import { resultForBookmark } from "./brain-sources.ts";
 import {
   brainUploadOf,
@@ -49,6 +34,22 @@ import {
   uploadToBrain,
   uploadVersionToBrain,
 } from "./brain-uploads.ts";
+import {
+  listSourcesAs,
+  runBookmarkAs,
+  listVersionsAs,
+  readSourceVersionAs,
+  readableConnectionsOf,
+  recallAs,
+  versionChangeAs,
+} from "./brain.ts";
+import type {
+  ListedSource,
+  RecalledMemory,
+  SourceRef,
+  StoredMemory,
+} from "./brain.ts";
+import { allowCapture, forgetCapture } from "./capture-forgetting.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -57,24 +58,26 @@ import { keptOf } from "./shared-reads.ts";
 
 // The Brain's sources over `/rpc` (`session.brainSources`), for anyone
 // signed in who is a member: each call is the Brain's own as that person
-// (brain-next.ts), which reads them with the teams core counts them in
+// (brain.ts), which reads them with the teams core counts them in
 // now and answers only from what they may read. Search is `recallAs`
 // with a fixed budget, its pack of passages and memories handed on as it
 // is, and shown whole (sources-page.tsx): the page ranks nothing of its
 // own, and nothing the budget was spent on is left out. Nothing here is
 // audited per read, as `recallAs` isn't: what a source is and who may
-// read it are the Brain's, and brain-next.ts checks every source and
+// read it are the Brain's, and brain.ts checks every source and
 // version it is given with its own rules. Uploads
 // are brain-uploads.ts's, which checks the file, who may act on an upload
-// and its readers, and audits each.
+// and its readers, and audits each; forgetting one of their own captures,
+// and letting its item be kept again, capture-forgetting.ts's, which
+// checks the connection is theirs and audits each.
 
 /**
  * `source` as core's Brain takes it: its own rules check the producer and
- * the id (brain-next.ts), so a value the page shouldn't send is refused
+ * the id (brain.ts), so a value the page shouldn't send is refused
  * there.
  */
 const refOf = (source: unknown): SourceRef =>
-  // SAFETY: brain-next.ts checks every source it is given against its
+  // SAFETY: brain.ts checks every source it is given against its
   // own schema before naming anything for the Brain.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   source as SourceRef;
@@ -154,7 +157,7 @@ export class BrainSourcesRpc extends CoreRpcTarget implements BrainSourcesApi {
     savedOnly = false
   ): Promise<BrainSourcePage> {
     return await withPerson(this.#check, async (person) => {
-      // Where the page starts, as `list` answered it: brain-next.ts checks
+      // Where the page starts, as `list` answered it: brain.ts checks
       // it strictly (a time that is one, a source as its rules name one).
       const { sources, next } = await listSourcesAs(
         this.#env,
@@ -348,6 +351,18 @@ export class BrainSourcesRpc extends CoreRpcTarget implements BrainSourcesApi {
   async deleteUpload(uploadId: string): Promise<void> {
     await withPerson(this.#check, async (person) => {
       await deleteBrainUpload(this.#env, person, uploadId);
+    });
+  }
+
+  async forgetCapture(source: BrainSourceRef): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      await forgetCapture(this.#env, person.userId, source);
+    });
+  }
+
+  async allowCapture(source: BrainSourceRef): Promise<void> {
+    await withPerson(this.#check, async (person) => {
+      await allowCapture(this.#env, person.userId, source);
     });
   }
 

@@ -10,7 +10,7 @@ import vitest from "ultracite/oxlint/vitest";
 import { defineConfig } from "vite-plus";
 import { z } from "zod";
 
-import { brainModules } from "./apps/core/test/brain-next-modules.ts";
+import { brainModules } from "./apps/core/test/brain-modules.ts";
 import DurationSequencer from "./scripts/test-sequencer.ts";
 
 /**
@@ -64,7 +64,7 @@ const generated = [
   "apps/schemas/public/schemas/**",
   // The Snowball project's own stemmers, as its release ships them
   // (scripts/brain-snowball.ts).
-  "packages/brain-next/src/snowball/**",
+  "packages/brain/src/snowball/**",
   // What Damsko's token generator writes, which Damsko keeps from its own
   // formatter too: packages/ui holds them byte for byte (scripts/ui-sync.ts).
   "packages/ui/src/styles/**",
@@ -101,46 +101,42 @@ const unboundedTargetPaths = [
 
 /**
  * The Brain's store and its files: reached only through its contract
- * (`@grasp-os/brain-next/contract`). Core's src/brain-store.ts alone
+ * (`@grasp-os/brain/contract`). Core's src/brain-store.ts alone
  * imports the store, to subclass it for its alarm. Its work queue (`/work`) is the store's
  * own too: its handlers run inside the store.
  */
 const brainStoreImports = {
-  group: [
-    "@grasp-os/brain-next/store",
-    "@grasp-os/brain-next/work",
-    "**/brain-next/src/**",
-  ],
+  group: ["@grasp-os/brain/store", "@grasp-os/brain/work", "**/brain/src/**"],
   message:
-    "Reach the Brain through @grasp-os/brain-next/contract (core's src/brain-next.ts), never its store.",
+    "Reach the Brain through @grasp-os/brain/contract (core's src/brain.ts), never its store.",
 };
 
 // Callers, including the modules the permission harness probes, use
-// brain-next.ts. Only the host itself can import its implementation.
+// brain.ts. Only the host itself can import its implementation.
 const brainHostImports = {
   group: ["**/brain-host/**"],
-  message: "Reach the Brain through core's src/brain-next.ts.",
+  message: "Reach the Brain through core's src/brain.ts.",
 };
 const brainInternals = [brainStoreImports, brainHostImports];
 
 const brainContractImports = {
-  group: ["@grasp-os/brain-next", "@grasp-os/brain-next/contract"],
+  group: ["@grasp-os/brain", "@grasp-os/brain/contract"],
   message:
-    "In core, only the Brain host and its public module use the contract. Call src/brain-next.ts instead.",
+    "In core, only the Brain host and its public module use the contract. Call src/brain.ts instead.",
 };
 
 /**
- * Core's module for the Brain (src/brain-next.ts): only the modules the
- * Brain's permission harness lists (apps/core/test/brain-next-modules.ts)
+ * Core's module for the Brain (src/brain.ts): only the modules the
+ * Brain's permission harness lists (apps/core/test/brain-modules.ts)
  * import it, each with the surface that probes it
- * (test/brain-next-surfaces.ts), so no module reaches the Brain without
+ * (test/brain-surfaces.ts), so no module reaches the Brain without
  * them.
  */
 const brainModuleImports = {
-  // Every spelling that resolves to it: bare, .ts and .js.
-  group: ["**/brain-next", "**/brain-next.ts", "**/brain-next.js"],
+  // Match paths to the module, not the shared and runtime /brain exports.
+  regex: "^(?:[^@].*/)?brain(?:\\.[jt]s)?$",
   message:
-    "Only the modules the Brain's permission harness probes import src/brain-next.ts: add this one to apps/core/test/brain-next-modules.ts, with its surface in brainSurfaces (test/brain-next-surfaces.ts).",
+    "Only the modules the Brain's permission harness probes import src/brain.ts: add this one to apps/core/test/brain-modules.ts, with its surface in brainSurfaces (test/brain-surfaces.ts).",
 };
 
 // apps/web and apps/admin draw with Damsko alone (AGENTS.md, Design):
@@ -295,13 +291,13 @@ export default defineConfig({
         // Nothing outside the Brain reaches its store (GRA-1720); the
         // overrides below that set their own restricted imports repeat it.
         files: ["apps/**", "packages/**", "scripts/**", "e2e/**"],
-        excludeFiles: ["packages/brain-next/**"],
+        excludeFiles: ["packages/brain/**"],
         rules: {
           "no-restricted-imports": ["error", { patterns: brainInternals }],
         },
       },
       {
-        files: ["packages/brain-next/**"],
+        files: ["packages/brain/**"],
         rules: {
           "no-restricted-imports": ["error", { patterns: [brainHostImports] }],
         },
@@ -311,12 +307,12 @@ export default defineConfig({
         // erasure's, which erases queued work) define kinds of work whose
         // handlers they control, and add items.
         files: [
-          "apps/core/test/brain-next-work.test.ts",
-          "apps/core/test/brain-next-surfaces.ts",
-          "apps/core/test/brain-next-vectors.test.ts",
-          "apps/core/test/brain-next-erasure.test.ts",
+          "apps/core/test/brain-work.test.ts",
+          "apps/core/test/brain-surfaces.ts",
+          "apps/core/test/brain-vectors-clock.test.ts",
+          "apps/core/test/brain-erasure.test.ts",
           "apps/core/test/brain-report.test.ts",
-          "apps/core/test/brain-next-own-work.test.ts",
+          "apps/core/test/brain-own-work.test.ts",
         ],
         rules: {
           "no-restricted-imports": [
@@ -326,7 +322,7 @@ export default defineConfig({
                 brainHostImports,
                 {
                   ...brainStoreImports,
-                  group: ["@grasp-os/brain-next/store", "**/brain-next/src/**"],
+                  group: ["@grasp-os/brain/store", "**/brain/src/**"],
                 },
               ],
             },
@@ -452,7 +448,7 @@ export default defineConfig({
           "apps/connect/src/**",
           "apps/gateway/src/**",
           "apps/router/src/**",
-          "packages/brain-next/src/**",
+          "packages/brain/src/**",
           "packages/chat/src/**",
           "packages/embed/src/**",
           "packages/shared/src/**",
@@ -502,7 +498,11 @@ export default defineConfig({
               patterns: [
                 ...brainInternals,
                 brainContractImports,
-                brainModuleImports,
+                // Web has its own brain/brain.ts.
+                {
+                  ...brainModuleImports,
+                  regex: "(?:^|/)core/.*/brain(?:\\.[jt]s)?$",
+                },
                 oldDesignImports,
               ],
             },
@@ -531,7 +531,7 @@ export default defineConfig({
       {
         // The modules that reach the Brain through core's module, each
         // probed by the permission harness (its list,
-        // apps/core/test/brain-next-modules.ts).
+        // apps/core/test/brain-modules.ts).
         files: Object.keys(brainModules),
         rules: {
           "no-restricted-imports": [
@@ -558,13 +558,12 @@ export default defineConfig({
             {
               property: "BRAIN_STORE",
               message:
-                "Reach the Brain through src/brain-next.ts, never its store binding.",
+                "Reach the Brain through src/brain.ts, never its store binding.",
             },
             {
               // The same namespace, as the Worker's own exports give it.
               property: "BrainStore",
-              message:
-                "Reach the Brain through src/brain-next.ts, never its store.",
+              message: "Reach the Brain through src/brain.ts, never its store.",
             },
           ],
         },
@@ -586,7 +585,7 @@ export default defineConfig({
       {
         // The public module and its implementation share the contract.
         // Host modules import one another directly, never the public module.
-        files: ["apps/core/src/brain-next.ts", "apps/core/src/brain-host/**"],
+        files: ["apps/core/src/brain.ts", "apps/core/src/brain-host/**"],
         excludeFiles: ["apps/core/src/brain-host/stores.ts"],
         rules: {
           "no-restricted-imports": [
@@ -595,7 +594,7 @@ export default defineConfig({
               paths: [
                 ...unboundedTargetPaths,
                 {
-                  name: "@grasp-os/brain-next/contract",
+                  name: "@grasp-os/brain/contract",
                   importNames: ["brainOf", "personalBrainOf"],
                   message: "Only brain-host/stores.ts opens Brain stores.",
                 },
@@ -791,7 +790,7 @@ export default defineConfig({
           include: [
             "scripts/**/*.test.ts",
             "e2e/**/*.test.ts",
-            "{apps/{core,admin,research,deployer,router,gateway,web},packages/{brain-next,chat,embed,runtime,workerflow,workflow-schema}}/**/*.node.test.ts",
+            "{apps/{core,admin,research,deployer,router,gateway,web},packages/{brain,chat,embed,runtime,workerflow,workflow-schema}}/**/*.node.test.ts",
             "apps/connect/build.test.ts",
           ],
           environment: "node",

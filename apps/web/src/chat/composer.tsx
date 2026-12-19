@@ -817,12 +817,23 @@ const modelPicker = ({
 
 /**
  * What the question is about, on the tray over the box (subject-bar.tsx):
- * the kind's mark, the line (its name), and what else at its end ("+N").
+ * the kind's mark (none where the line has its own), the line, and what
+ * else at its end ("+N").
  */
 export interface SubjectBar {
-  icon: IconData;
+  /** Whether it says what the chat is about or is told of: shown without the box too (`ScopeLine`). */
+  scoped: boolean;
+  icon: IconData | false;
   line: ReactNode;
   more: ReactNode;
+}
+
+/**
+ * Which chat the box's questions go to is still being found (`failure`
+ * undefined), or core couldn't say, and why.
+ */
+export interface FindingChat {
+  failure: string | undefined;
 }
 
 /** Where nobody picks a model. */
@@ -1050,11 +1061,11 @@ const noInlineFiles: readonly PendingFile[] = [];
 
 /**
  * Sending from the box: at once where it can; asked before core has said
- * which models there are (`offered` undefined, no `model` yet), held, the
- * box saying it goes, and sent once core has, with no second press. Stop
- * lets a held question go unsent; when core can't say which models there
- * are (`unavailable`, why), it goes unsent too, and the box says why, its
- * words kept. Never while a question is on its way, nor with nothing
+ * which models there are (`offered` undefined, no `model` yet), or which
+ * chat it goes to (`finding`), held, the box saying it goes, and sent once
+ * core has, with no second press. Stop lets a held question go unsent; when
+ * core can't say (`unavailable`, or `finding`'s own, why), it goes unsent
+ * too, and the box says why, its words kept. Never while a question is on its way, nor with nothing
  * typed; while Grasp answers too, as core queues it (`ChatsApi.send`).
  */
 const useSend = ({
@@ -1062,7 +1073,8 @@ const useSend = ({
   busy,
   offered,
   model,
-  unavailable,
+  unavailable: modelsUnavailable,
+  finding,
   onSend,
 }: {
   text: string;
@@ -1070,6 +1082,7 @@ const useSend = ({
   offered: readonly string[] | undefined;
   model: string | undefined;
   unavailable: string | undefined;
+  finding: FindingChat | undefined;
   onSend: () => void;
 }): {
   held: boolean;
@@ -1080,8 +1093,10 @@ const useSend = ({
   letGo: () => void;
 } => {
   const asked = text.trim() !== "";
-  const canSend = asked && !busy && !lacksModel(model);
-  const loadingModels = offered === undefined && lacksModel(model);
+  const unavailable = modelsUnavailable ?? finding?.failure;
+  const canSend = asked && !busy && !lacksModel(model) && finding === undefined;
+  const loading =
+    finding !== undefined || (offered === undefined && lacksModel(model));
   const [held, setHeld] = useState(false);
   const [heldFailure, setHeldFailure] = useState<string>();
   // How many held questions were let go: each sends once, after the render.
@@ -1089,7 +1104,7 @@ const useSend = ({
   if (held && unavailable !== undefined) {
     setHeld(false);
     setHeldFailure(unavailable);
-  } else if (held && !loadingModels) {
+  } else if (held && !loading) {
     setHeld(false);
     setReleased(released + 1);
   }
@@ -1119,10 +1134,10 @@ const useSend = ({
       setHeldFailure(undefined);
       if (canSend) {
         onSend();
-      } else if (asked && loadingModels && unavailable !== undefined) {
+      } else if (asked && loading && unavailable !== undefined) {
         setFailedOn(text);
         setHeldFailure(unavailable);
-      } else if (asked && loadingModels) {
+      } else if (asked && loading) {
         setFailedOn(text);
         setHeld(true);
       }
@@ -1271,6 +1286,7 @@ export const Composer = ({
   onEffort,
   unavailable,
   onRetry,
+  finding,
   answer,
   busy,
   failure,
@@ -1326,6 +1342,8 @@ export const Composer = ({
   unavailable?: string;
   /** Reads the models once more, beside why they can't be read. */
   onRetry?: () => void;
+  /** While the chat its questions go to is being found: a question is held for it. */
+  finding?: FindingChat | undefined;
   /** Grasp's answer in this chat while it hasn't ended: none otherwise. */
   answer?: AnswerUnderWay;
   /** Whether a question or a stop is on its way to core. */
@@ -1405,6 +1423,7 @@ export const Composer = ({
     offered,
     model,
     unavailable,
+    finding,
     onSend: () => {
       onSend(withQuote(question, quote));
     },

@@ -1,4 +1,4 @@
-import { recallBudgetMax } from "@grasp-os/brain-next/contract";
+import { recallBudgetMax } from "@grasp-os/brain/contract";
 import type { ConnectionAudience } from "@grasp-os/shared/connect";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -10,12 +10,12 @@ import {
   listSourcesAs,
   readSourceVersionAs,
   recallAs,
-} from "../src/brain-next.ts";
-import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
+} from "../src/brain.ts";
+import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { teams } from "../src/db/core/schema.ts";
 import { chooseAudience } from "./brain-audiences.ts";
-import { join, leave, newTeam } from "./brain-next-leaks-harness.ts";
+import { join, leave, newTeam } from "./brain-leaks-harness.ts";
 import { afterFirstRead } from "./d1-after-first-read.ts";
 import { mockIdp } from "./idp.ts";
 import {

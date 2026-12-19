@@ -11,7 +11,7 @@ export interface SkillCardText {
 }
 
 /**
- * Each skill version's card, by its key and version (brain-next.ts), which
+ * Each skill version's card, by its key and version (brain.ts), which
  * never change (the store never writes a version over); null for one
  * whose text declares no card of its own name. Read once per isolate. A
  * card is only ever used for a version the store answered its reader just

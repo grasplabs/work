@@ -9,7 +9,7 @@ import { mayAct } from "./auth/membership-sql.ts";
 import { accounts, members, teamMembers } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
-// Whom a person may share a memory with (GRA-1815, brain-next.ts
+// Whom a person may share a memory with (GRA-1815, brain.ts
 // `publishAs`): their teams and the company, each only with enough people
 // in it that a reader can't tell who shared it. With the sharer and one
 // other, that other knows; the copy would not read as someone's own word,

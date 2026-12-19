@@ -4,11 +4,14 @@
  * alerts say (apps/deployer/src/alerts/message.ts) and the admin's screens
  * show beside the code, as staff search the audit log and the code by it.
  */
+import { targetRefusalCodes } from "./stop-codes.ts";
 import type {
   DeployErrorCode,
   InventoryErrorCode,
+  ManifestRefusal,
   ProvisionOperationErrorCode,
   RunStopCode,
+  TargetRefusal,
 } from "./stop-codes.ts";
 
 /** Why an operation stopped, by the inventory's code. */
@@ -142,10 +145,17 @@ const startWords: Readonly<Record<RunStopCode, string>> = {
   not_active: "The organization isn't active any more, so nothing was changed.",
 };
 
-/** Why a deploy stopped, for the deploy's codes the operation's words don't name. */
-const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
+/** Why a release's manifest wasn't read, as a run stops with it and as staff are refused with it. */
+export const manifestWords: Readonly<Record<ManifestRefusal, string>> = {
   release_blob_mismatch:
     "A file of the release in R2 is missing, or isn't what its manifest says: build and import the release again.",
+  release_format_retired:
+    "A release this needs was built in a format this deployer no longer reads, so nothing can be deployed onto it or checked against it. Choose a current release. If the organization already runs that release, it stays as it is: an engineer has to move it.",
+};
+
+/** Why a deploy stopped, for the deploy's codes the operation's words don't name. */
+const deployWords: Readonly<Partial<Record<DeployErrorCode, string>>> = {
+  ...manifestWords,
   migration_lists_differ:
     "Two of the release's Workers give one database different migrations: release a fix.",
   database_outside_eu:
@@ -256,8 +266,30 @@ export const operationErrorWords = (
     : "The deploy stopped with a code the admin has no words for yet: the admin Worker's logs in Cloudflare from then say more.";
 };
 
+/**
+ * Why the release it should run, its pin or its channel's, can't start
+ * setting it up, and the next step: it starts by itself once staff choose
+ * another or it's fixed.
+ */
+export const targetRefusalWords: Readonly<Record<TargetRefusal, string>> = {
+  release_not_imported:
+    "Not started: the release it should run isn't imported. Promote another release to its channel, or pin one, from Platform.",
+  release_blob_mismatch:
+    "Not started: a file of the release it should run is missing in R2, or isn't what its manifest says. Build and import the release again, or promote another release to its channel.",
+  release_format_retired:
+    "Not started: the release it should run was built in a format this deployer no longer reads. Promote a current release to its channel, or pin one, from Platform.",
+  release_older_than_config:
+    "Not started: the release it should run reads an older config than this deployer writes. Promote a current release to its channel, or pin one, from Platform.",
+  admin_older_than_release:
+    "Not started: the release it should run needs a newer admin. It starts once the admin is updated.",
+};
+
 /** Why setting it up hasn't started, and the next step, in a sentence. */
 export const notStartedWords = (why: string | null): string => {
+  const target = targetRefusalCodes.find((code) => code === why);
+  if (target !== undefined) {
+    return targetRefusalWords[target];
+  }
   if (why === "on_prem") {
     return "On-premises: Grasp's cloud sets nothing up for it. On-prem setup arrives with GRA-1291.";
   }

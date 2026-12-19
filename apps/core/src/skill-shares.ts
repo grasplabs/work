@@ -1,4 +1,4 @@
-import { skillCardOf } from "@grasp-os/brain-next/skills";
+import { skillCardOf } from "@grasp-os/brain/skills";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import { identifierSchema } from "@grasp-os/shared/ids";
@@ -48,8 +48,8 @@ import {
   sharedChangeVersion,
   sharedSkillVersion,
   writeSharedSkill,
-} from "./brain-next.ts";
-import type { SkillAudience, SkillCardAt } from "./brain-next.ts";
+} from "./brain.ts";
+import type { SkillAudience, SkillCardAt } from "./brain.ts";
 import {
   personErasures,
   skillDecisions,
@@ -67,7 +67,7 @@ import { shippedSkills } from "./shipped-skills.ts";
 // wrong, and what stops it:
 //
 // - Someone else's own skill read, listed or used: a person's own skills
-//   are in their own store (brain-next.ts), and every call here names the
+//   are in their own store (brain.ts), and every call here names the
 //   person from their session (`Identity`), never from what they send.
 // - Instructions planted company-wide or in a team (a shared skill steers
 //   its audience's agents): a shared skill is written only as an admin's

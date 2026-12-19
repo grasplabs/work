@@ -65,6 +65,15 @@ const askedOf = async (person: Signed) => {
   );
 };
 
+/**
+ * The source a member reads a gap's interview by: the pool of its kind
+ * (brain-conversations.ts), never the conversation's own id. An admin
+ * reads its own.
+ */
+const pooled: unknown = expect.stringMatching(
+  /^src\.conversations\.[0-9a-f]{32}$/u
+);
+
 /** A source, and a gap noticed in it, about a candidate. */
 const gapRecords = (tag: string) => {
   const ids = {
@@ -426,7 +435,15 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
       before,
       withGap,
       counts: sales?.counts.map(({ date, people }) => ({ date, people })),
-      stakeholders: sales?.stakeholders.map(({ role }) => role),
+      countsToAdmin: asAdmin.teams
+        .find(({ id }) => id === team)
+        ?.counts.map(({ date, people }) => ({ date, people })),
+      stakeholders: asAdmin.teams
+        .find(({ id }) => id === team)
+        ?.stakeholders.map(({ role }) => role),
+      // Each names the one person interviewed: an admin's to read alone
+      // (brain-conversations.ts).
+      stakeholdersToMember: sales?.stakeholders,
       finance: asAdmin.teams
         .find(({ id }) => id === "finance")
         ?.counts.map(({ sourceId }) => sourceId)
@@ -436,12 +453,20 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
       // (GRA-1748).
       before: ["src-roster"],
       withGap: ["src-roster"],
+      // An interview's, dated by its week for a member
+      // (brain-conversations.ts), in the same order.
       counts: [
+        { date: "2026-10-19", people: 4 },
+        { date: "2026-10-19", people: 5 },
+        { date: "2026-10-19", people: 6 },
+      ],
+      countsToAdmin: [
         { date: "2026-10-20", people: 4 },
         { date: "2026-10-20", people: 5 },
         { date: "2026-10-21", people: 6 },
       ],
       stakeholders: ["Sales lead", "Head of sales"],
+      stakeholdersToMember: [],
       finance: [source, "src-roster"],
     });
   });
@@ -519,7 +544,9 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         id: ids.gap,
         question: "How many invoices come in a month?",
         owner: "Head of finance",
-        sourceId: ids.source,
+        sourceId: pooled,
+        // Noticed in the week of its own conversation.
+        date: "2026-10-19",
         about: [ids.candidate],
         askedAt: today,
         closedAt: today,
@@ -551,7 +578,9 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         id: ids.gap,
         question: "How many invoices come in a month?",
         owner: "Head of finance",
-        sourceId: ids.source,
+        sourceId: pooled,
+        // Noticed in the week of its own conversation.
+        date: "2026-10-19",
         about: [ids.candidate],
         askedAt: today,
         closedAt: today,
@@ -868,6 +897,14 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
       empty: await outcome(member.api.brain.answerGap(ids.gap, "   ")),
       unknown: await outcome(member.api.brain.answerGap("gap-nowhere", "Yes.")),
       notAGap: await outcome(member.api.brain.answerGap(ids.candidate, "Yes.")),
+      // An empty answer to no gap: refused for its answer first, by a
+      // member as by an admin.
+      emptyToNone: await outcome(
+        member.api.brain.answerGap("gap-nowhere", "   ")
+      ),
+      emptyToNoneByAdmin: await outcome(
+        admin.api.brain.answerGap("gap-nowhere", "   ")
+      ),
     };
     const closed = await admin.api.brain.closeGap(ids.gap);
     const answerAfter = await outcome(
@@ -886,6 +923,8 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         empty: "brain.gap_invalid",
         unknown: "brain.gap_not_found",
         notAGap: "brain.gap_not_found",
+        emptyToNone: "brain.gap_invalid",
+        emptyToNoneByAdmin: "brain.gap_invalid",
       },
       closed: { answer: undefined, closedAt: true },
       answerAfter: "brain.gap_closed",
@@ -935,12 +974,22 @@ describe("the brain's gap answers", { timeout: 120_000 }, () => {
         .map(({ action, target }) => ({ action, target })),
     }).toStrictEqual({
       byMember: "role.forbidden",
-      redacted: gap,
-      gap: {
+      // An admin reads it as added, by its own source.
+      redacted: {
         id: ids.gap,
         question: "How many invoices come in a month?",
         owner: "Head of finance",
         sourceId: ids.source,
+        about: [ids.candidate],
+        closedAt: new Date().toISOString().slice(0, 10),
+      },
+      gap: {
+        id: ids.gap,
+        question: "How many invoices come in a month?",
+        owner: "Head of finance",
+        sourceId: pooled,
+        // Noticed in the week of its own conversation.
+        date: "2026-10-19",
         about: [ids.candidate],
         closedAt: new Date().toISOString().slice(0, 10),
       },

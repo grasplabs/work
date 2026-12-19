@@ -76,6 +76,9 @@ export const restoredPrefix = `${homeThreadPrefix}restored:`;
 /** How long a run's claim to prepare cards holds: longer than one takes (home-drafts.ts). */
 export const homeCardClaimMs = 3 * 60 * 1000;
 
+/** How long a card a run failed to prepare waits for the next that runs by itself. */
+export const homeCardRetryMs = 2 * 60 * 60 * 1000;
+
 /** Version of the prompt and shape of what is prepared: bump to prepare every card again. */
 const preparedVersion = 3;
 
@@ -143,6 +146,8 @@ export interface HomeCard {
   prepared: HomePrepared | null;
   /** Whether a run prepares it now. */
   claimed: boolean;
+  /** When a run last failed to prepare it by itself. */
+  failedAt: Date | null;
   attempt: number;
 }
 

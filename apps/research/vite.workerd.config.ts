@@ -12,6 +12,7 @@ const agentPrivacy: Record<string, object | number> = {
   agent_archived: scheduledDeletion(0),
   agent_saved: scheduledDeletion(0),
   agent_test: scheduledDeletion(30),
+  agent_unversioned: scheduledDeletion(7),
   agent_week: scheduledDeletion(7),
   agent_zero: { record_voice: true, zero_retention_mode: true },
   agent_recorded: { ...scheduledDeletion(0), record_voice: true },
@@ -35,7 +36,7 @@ const agentAnswer = (agentId: string) => {
     ? Response.json({ detail: { status: "refused" } }, { status: privacy })
     : Response.json({
         agent_id: agentId,
-        version_id: "agtvrsn_saved",
+        version_id: agentId === "agent_unversioned" ? null : "agtvrsn_saved",
         name: "Private agent name",
         conversation_config: {
           agent: { prompt: { prompt: "Private prompt", llm: "gpt-4o-mini" } },

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { intoMembersTeams, syncTeams } from "../src/staff-list-teams.ts";
 import { adminCommands } from "./admin-command.ts";
-import { add, markerWord, textsFor } from "./brain-next-leaks-harness.ts";
+import { add, markerWord, textsFor } from "./brain-leaks-harness.ts";
 import { landingAt } from "./d1-landing.ts";
 import { mockIdp } from "./idp.ts";
 import { aloneInTheStore } from "./interview-link.ts";

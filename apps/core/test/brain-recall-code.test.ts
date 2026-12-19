@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import { v } from "@grasp-os/runtime/app";
 import { brainCatalog } from "@grasp-os/runtime/brain";
 import { readDefinition } from "@grasp-os/runtime/definition";
@@ -19,6 +19,7 @@ import type {
   WorkflowResourceRun,
 } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -37,16 +38,6 @@ import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
 import {
-  addSource,
-  eraseSource,
-  recallAs,
-  recallPassagesAs,
-  recalledTokens,
-  rememberAs,
-  workBrain,
-} from "../src/brain-next.ts";
-import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
-import {
   entitiesCallFor,
   recallFor,
   skillsCallFor,
@@ -54,7 +45,18 @@ import {
 } from "../src/brain-recall.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import { uploadToBrain } from "../src/brain-uploads.ts";
+import {
+  addSource,
+  eraseSource,
+  recallAs,
+  recallPassagesAs,
+  recalledTokens,
+  rememberAs,
+  workBrain,
+} from "../src/brain.ts";
+import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { permissionsOpenTo } from "../src/permissions-open.ts";
 import {
@@ -118,7 +120,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // 5. Untrusted input reaches the Brain, or a refusal or the audit log
 //    carries the question: each is refused in the same fixed words, and
 //    the audit event says who, for whom and how many, never what.
-// The leak harness (brain-next-leaks.test.ts) probes the same recall
+// The leak harness (brain-leaks.test.ts) probes the same recall
 // with marked sources, every way it answers.
 
 /** Signing people in, sealing and granting can be slow on CI. */
@@ -260,16 +262,33 @@ const forEveryone = async (
 
 /**
  * A team's claim from the onboarding's interviews, as core hands one over
- * (onboarding/new-brain.ts): for every member reading as themselves, until
- * the test ends.
+ * (onboarding/brain-bridge.ts): for every member reading as themselves, until
+ * the test ends. Standing in the onboarding, as one it gave the Brain
+ * does, of no known week: a chat's search hands one over only while it
+ * stands there (brain-search.ts `toldStanding`).
  */
 const claimed = async (text: string): Promise<SourceRef> => {
   const source = await added(text, { kind: "members" }, "claim");
+  await runInDurableObject(onboardingStore(env), (_instance, state) => {
+    state.storage.sql.exec(
+      "INSERT INTO brain_claims (source, record, team, kind, text) VALUES (?, ?, ?, 'tool', ?)",
+      source.id,
+      crypto.randomUUID(),
+      crypto.randomUUID(),
+      text
+    );
+  });
   onTestFinished(async () => {
     await eraseSourceNoLongerEveryones(env, {
       source,
       readers: { kind: "members" },
       reason: "deleted",
+    });
+    await runInDurableObject(onboardingStore(env), (_instance, state) => {
+      state.storage.sql.exec(
+        "DELETE FROM brain_claims WHERE source = ?",
+        source.id
+      );
     });
   });
   return source;

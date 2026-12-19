@@ -230,6 +230,20 @@
       "store_id": "account-secrets-store",
       "secret_name": "LOGO_DEV_SECRET_KEY",
     },
+    // Both optional. Only after EU zero-data-retention approval, set
+    // LINKUP_EU_ZDR_APPROVED_KEY_SHA256 to the lowercase SHA-256 hex of
+    // this stage's exact API key. Set it to "revoked" to withdraw approval.
+    // Omitting it from 1Password leaves the previous value in the store.
+    {
+      "binding": "LINKUP_API_KEY",
+      "store_id": "account-secrets-store",
+      "secret_name": "LINKUP_API_KEY",
+    },
+    {
+      "binding": "LINKUP_EU_ZDR_APPROVED_KEY_SHA256",
+      "store_id": "account-secrets-store",
+      "secret_name": "LINKUP_EU_ZDR_APPROVED_KEY_SHA256",
+    },
     // The onboarding's own OAuth apps at Google and Microsoft, the
     // directory's for its staff import and the documents' for picking
     // files in Drive and SharePoint (connect's src/providers.ts), which
@@ -430,6 +444,16 @@
           "binding": "LOGO_DEV_SECRET_KEY",
           "store_id": "account-secrets-store",
           "secret_name": "LOGO_DEV_SECRET_KEY_STAGING",
+        },
+        {
+          "binding": "LINKUP_API_KEY",
+          "store_id": "account-secrets-store",
+          "secret_name": "LINKUP_API_KEY_STAGING",
+        },
+        {
+          "binding": "LINKUP_EU_ZDR_APPROVED_KEY_SHA256",
+          "store_id": "account-secrets-store",
+          "secret_name": "LINKUP_EU_ZDR_APPROVED_KEY_SHA256_STAGING",
         },
         {
           "binding": "GOOGLE_DIRECTORY_CLIENT_ID",

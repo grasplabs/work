@@ -2,7 +2,7 @@ import {
   fitsSourceText,
   handOversMax,
   isSourceText,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   HandOverAnswer,
   HandOverPriority,
@@ -12,7 +12,7 @@ import type {
   MemoryType,
   NewEntity,
   SourceId,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";

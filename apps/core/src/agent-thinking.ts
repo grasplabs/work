@@ -11,6 +11,7 @@ import {
   thinkingShapes,
 } from "@grasp-os/shared/thinking";
 import type { ThinkingNoteKind, ThinkingStep } from "@grasp-os/shared/thinking";
+import { freshnessOf, oldEvidenceNote } from "@grasp-os/shared/work-knowledge";
 
 import { showThinkingName } from "./agent-messages.ts";
 import { resultLimits } from "./code-mode.ts";
@@ -27,7 +28,12 @@ import { resultLimits } from "./code-mode.ts";
 // the model can act on. An accepted step is kept with the answer, as the
 // call's result (`details`), so the page plays it as it comes and again
 // later; the model is told at once, so the answer never waits on the
-// picture. Only in a person's own chat (chat-harness.ts).
+// picture. Only in a person's own chat (chat-harness.ts). A workflow's
+// hours rest on its newest drawing: where the week of what that drawing
+// rests on (`heard`) ended more than 180 days ago, the model is told so,
+// never the day, to confirm them before relying on them (`freshnessOf`,
+// as its Knowledge tab). The same-pain shape tells it nothing of what
+// was said, so nothing there to age.
 
 /** The brain as a step may name it: what the asker may read of it. */
 export interface ThinkingBrain {
@@ -82,17 +88,28 @@ export const resolverOf =
 const hoursText = (hours: number): string => `${hours} h a week`;
 
 /**
- * What the model is told of an accepted step: that the brain shows it,
- * the workflows' hours where it weighs them, and what comes next.
+ * What the model is told of an accepted step at `now` (ms): that the
+ * brain shows it, the workflows' hours where it weighs them, with those
+ * that rest on old evidence said so, and what comes next.
  */
-export const toldOf = (step: ThinkingStep, brain: ThinkingBrain): string => {
+export const toldOf = (
+  step: ThinkingStep,
+  brain: ThinkingBrain,
+  now: number
+): string => {
   const lines = ["Shown in the brain."];
   if (step.shape === "hours" && step.move !== "work") {
     const hours = brain.workflows
       .filter(({ id }) => step.notes.includes(id))
       .map((workflow) => {
         const weekly = hoursPerWeek(workflow);
-        return `- ${workflow.name}: ${weekly === null ? "hours not known yet" : hoursText(weekly)}`;
+        if (weekly === null) {
+          return `- ${workflow.name}: hours not known yet`;
+        }
+        // By the week its newest drawing rests on, never when it was drawn.
+        const old =
+          freshnessOf([workflow.drawings?.at(-1)?.heard], now) === "old";
+        return `- ${workflow.name}: ${hoursText(weekly)}${old ? ` (${oldEvidenceNote})` : ""}`;
       });
     lines.push(
       "Their hours today, from the brain's own numbers (say a workflow's hours are not known yet where they are not):",
@@ -145,7 +162,12 @@ export const showThinking = (readBrain: () => Promise<ThinkingBrain>) => {
       }
       const details: JsonRepresentation<ThinkingStep> = checked.step;
       return {
-        output: [{ type: "text" as const, text: toldOf(checked.step, read) }],
+        output: [
+          {
+            type: "text" as const,
+            text: toldOf(checked.step, read, Date.now()),
+          },
+        ],
         details,
       };
     },

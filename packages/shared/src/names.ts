@@ -33,7 +33,7 @@
  * | A client's                   | Name                                    |
  * | ---------------------------- | --------------------------------------- |
  * | core and connect Workers     | `grasp-{id}-core`, `grasp-{id}-connect` |
- * | core's databases (D1)        | `grasp-{id}-core-db`, `-core-knowledge` |
+ * | core's database (D1)         | `grasp-{id}-core-db`                    |
  * | core's buckets (R2)          | `grasp-{id}-core-files`, `-core-audit`, `-core-brain`, `-core-models` |
  * | connect's database (D1)      | `grasp-{id}-connect-db`                 |
  * | Durable Object classes       | `<its script>:<class>`                  |
@@ -150,18 +150,6 @@ export const clientDomain = (stage: Stage): string =>
 /** The public interview host, separate from the staff pages. */
 export const interviewLabHost = (stage: Stage): string =>
   `research.${clientDomain(stage)}`;
-
-/**
- * The interview lab's first host, which serves only the private links
- * mailed before interviews moved to `interviewLabHost` (2026-12-14): their
- * session cookie is host-only, so each must go on where it began. Retire
- * its route once the last of those interviews reached its `retainUntil`
- * (labRetentionDays, five years, after it was issued). Its name stays
- * reserved for good (@grasp-os/shared/router's `reservedClientIds`), so no
- * client can ever answer at an address an old link points to.
- */
-export const legacyInterviewHost = (stage: Stage): string =>
-  `interviews.${clientDomain(stage)}`;
 
 /** The admin's own hostname in `stage`. */
 export const adminHost = (stage: Stage): string =>
@@ -286,8 +274,6 @@ export const platformRoutes = (
   if (worker === "interview-lab") {
     return [
       { pattern: `${interviewLabHost(stage)}/*`, zone_name: platformZone },
-      // Old private links, until their interviews' retention ends.
-      { pattern: `${legacyInterviewHost(stage)}/*`, zone_name: platformZone },
     ];
   }
   if (worker === "admin") {
@@ -395,9 +381,6 @@ export const clientRoleNames: Readonly<Record<string, string>> = {
   "worker:grasp-os-core": "core",
   "worker:grasp-os-connect": "connect",
   "d1:grasp-os-core": "core-db",
-  // Knowledge's database, which releases since GRA-1941 no longer bind:
-  // named while a channel may still deploy a release from before then.
-  "d1:grasp-os-knowledge": "core-knowledge",
   "r2:grasp-os-files": "core-files",
   "r2:grasp-os-audit-archive": "core-audit",
   "r2:grasp-os-brain-objects": "core-brain",

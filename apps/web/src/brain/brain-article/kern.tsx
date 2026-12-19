@@ -1,4 +1,5 @@
 import type { Statement } from "@grasp-os/shared/brain";
+import { heardOn } from "@grasp-os/shared/brain";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
@@ -208,7 +209,7 @@ export const StatementLine = ({
 }) => {
   const { t } = useLingui();
   const { statement, place, who } = row;
-  const week = isoWeek(place.source.date);
+  const week = isoWeek(heardOn(statement, place.source));
   return (
     <li
       data-statement={statement.id}

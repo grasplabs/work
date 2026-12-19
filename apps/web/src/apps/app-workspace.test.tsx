@@ -373,7 +373,8 @@ const Docked = (): ReactNode => {
 const opened = async (
   apps: ReturnType<typeof fakeApps>["apps"],
   identity: Identity = builder,
-  handedOver?: string,
+  /** The App's own chat, as this tab holds it; none: core is asked for it. */
+  appChat?: string,
   /** How core answers watching a chat; by default it sends nothing yet. */
   watch: Watch = async () => await Promise.withResolvers<never>().promise,
   /** How core answers asking for the App's chat; by default not yet. */
@@ -396,8 +397,13 @@ const opened = async (
   /** A checkpoint or a version History opened read-only, if any. */
   shown?: ReadOnlyShown,
   /** How wide the preview is drawn, as the address says (`?width=`); by default as wide as there is room. */
-  width?: PreviewWidth
+  width?: PreviewWidth,
+  /** The chat the address hands over (`?chat=`), if any. */
+  handedOver?: string
 ) => {
+  if (appChat !== undefined) {
+    setActiveChat(appChat, deskSlot);
+  }
   // The App's chat: core never answers `listForSubject` here. A chat that is
   // followed sends nothing yet and worked on nothing.
   const askedForApp: string[] = [];
@@ -881,6 +887,8 @@ const onlyBinding = (binding: ChatBinding): ChatUpdate => ({
   running: false,
   stopped: null,
   cutOff: false,
+  checking: false,
+  waiting: null,
   worked: [],
   binding,
 });
@@ -930,6 +938,8 @@ const plannedUpdate = (
   running: false,
   stopped: null,
   cutOff: false,
+  checking: false,
+  waiting: null,
   worked: [],
   binding,
 });
@@ -1042,6 +1052,10 @@ const typeAndSend = async (text: string): Promise<void> => {
   await press(button("Send"));
 };
 
+/** What the band above the box says, if it shows. */
+const bandText = (): string | undefined =>
+  document.querySelector('[data-slot="prompt-input-banner"]')?.textContent;
+
 /** Core returns the question with its key on the watch before the next send. */
 const askingInApp = async (chat: string) => {
   let update: ((value: ChatUpdate) => void) | undefined;
@@ -1092,6 +1106,8 @@ const askingInApp = async (chat: string) => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: [],
         binding: boundTo(kept),
       });
@@ -1443,6 +1459,41 @@ const moreMenus = async (): Promise<string[][]> => {
   return seen;
 };
 
+/** Which chat each place holds, opening the App from an address that hands over `handed`, bound as `binding`. */
+const handedOn = async (handed: string, binding: ChatBinding) => {
+  const { askedForApp, router } = await opened(
+    fakeApps().apps,
+    builder,
+    undefined,
+    async (_chatId, _after, onUpdate) => {
+      onUpdate(onlyBinding(binding));
+      return await Promise.resolve(watching());
+    },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    handed
+  );
+  await settled();
+  const now = {
+    askedForApp,
+    app: activeChat(deskSlot),
+    own: activeChat("chat"),
+    address: router.state.location.searchStr,
+  };
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  setActiveChat(undefined, deskSlot);
+  setActiveChat(undefined, "chat");
+  return now;
+};
+
 describe(AppWorkspace, () => {
   // The person left the chat open, as its saved layout keeps it.
   beforeEach(() => {
@@ -1458,6 +1509,7 @@ describe(AppWorkspace, () => {
     root = undefined;
     document.body.replaceChildren();
     setActiveChat(undefined, deskSlot);
+    setActiveChat(undefined, "chat");
     forgetPlans();
   });
 
@@ -1619,6 +1671,8 @@ describe(AppWorkspace, () => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -2090,6 +2144,8 @@ describe(AppWorkspace, () => {
           running: false,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           ...(worked === undefined ? {} : { worked }),
         });
         await Promise.resolve();
@@ -2141,6 +2197,8 @@ describe(AppWorkspace, () => {
         running: true,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -2356,16 +2414,16 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("asks about the App: its first question makes the chat about it, the rest say it is open, and the band above the box names it", async () => {
+  it("asks about the App: its first question makes the chat about it, which the band above the box says once core does, and the rest say it is open", async () => {
     const { ask, sent } = await askingInApp("chat-about-app");
-    const bar = document.querySelector(
-      '[data-slot="prompt-input-banner"]'
-    )?.textContent;
+    const before = bandText();
     await ask("Add a due date column");
+    const after = bandText();
     await ask("What's a good name for it?");
 
     expect({
-      bar,
+      before,
+      after,
       sent: sent.map(({ chatId, question }) => ({
         chatId,
         text: question.text,
@@ -2373,7 +2431,8 @@ describe(AppWorkspace, () => {
         viewing: question.viewing,
       })),
     }).toStrictEqual({
-      bar: "Invoices",
+      before: undefined,
+      after: "Invoices",
       sent: [
         {
           chatId: "chat-about-app",
@@ -2391,17 +2450,27 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("makes the chat the person came from, building the App, the App's chat, rather than asking core for one", async () => {
-    const { askedForApp } = await opened(
-      fakeApps().apps,
-      builder,
-      "chat-built-in"
-    );
-    await settled();
-
-    expect({ askedForApp, kept: activeChat(deskSlot) }).toStrictEqual({
-      askedForApp: [],
-      kept: "chat-built-in",
+  it("carries the chat the address hands over on as the App's only where it is about the App: one about nothing goes to the person's own place, and the App keeps its own", async () => {
+    expect({
+      bound: await handedOn("chat-built-in", boundTo("default")),
+      unbound: await handedOn("chat-about-nothing", {
+        about: null,
+        mode: "default",
+        plan: null,
+      }),
+    }).toStrictEqual({
+      bound: {
+        askedForApp: [],
+        app: "chat-built-in",
+        own: undefined,
+        address: "",
+      },
+      unbound: {
+        askedForApp: ["invoice-desk"],
+        app: undefined,
+        own: "chat-about-nothing",
+        address: "",
+      },
     });
   });
 
@@ -2595,6 +2664,8 @@ describe(AppWorkspace, () => {
       partial: null,
       stopped: null,
       cutOff: false,
+      checking: false,
+      waiting: null,
     };
     await opened(
       fake.apps,
@@ -2845,6 +2916,8 @@ describe(AppWorkspace, () => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -2902,6 +2975,8 @@ describe(AppWorkspace, () => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: [],
       });
       await Promise.resolve();
@@ -3360,29 +3435,37 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("opens the App's own chat when the chat handed over can't be followed", async () => {
+  it("asks core for the App's own chat when the one the address hands over is gone", async () => {
     const { askedForApp } = await opened(
       fakeApps().apps,
       builder,
-      "chat-deleted",
+      undefined,
       async () => {
         await Promise.resolve();
         // Core's answer for a chat that is gone, or not the person's.
         throw Object.assign(new Error("This chat no longer exists."), {
           code: "agent.chat_not_found",
         });
-      }
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "chat-deleted"
     );
     await settled();
 
     expect(askedForApp).toStrictEqual(["invoice-desk"]);
   });
 
-  it("keeps the chat handed over when core won't follow it for now, saying why, rather than opening another", async () => {
+  it("keeps the App's chat this tab held when core won't follow it for now, saying why, rather than opening another", async () => {
     const { askedForApp } = await opened(
       fakeApps().apps,
       builder,
-      "chat-handed-over",
+      "chat-held",
       async () => {
         await Promise.resolve();
         // The chat is the person's, but too many of their pages follow
@@ -3415,7 +3498,7 @@ describe(AppWorkspace, () => {
     }).toStrictEqual({
       askedForApp: [],
       says: true,
-      kept: "chat-handed-over",
+      kept: "chat-held",
     });
   });
 
@@ -3658,6 +3741,8 @@ describe(AppWorkspace, () => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -4460,6 +4545,8 @@ describe(AppWorkspace, () => {
         running: true,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -4701,6 +4788,8 @@ describe(AppWorkspace, () => {
           running: true,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
         });
         return await Promise.resolve(watching());
@@ -4763,6 +4852,8 @@ describe(AppWorkspace, () => {
         partial: null,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
       };
       await opened(
         fakeApps({ currentVersion: null }).apps,
@@ -4854,6 +4945,8 @@ describe(AppWorkspace, () => {
       partial: null,
       stopped: null,
       cutOff: false,
+      checking: false,
+      waiting: null,
     };
     await opened(
       fakeApps({ currentVersion: null }).apps,
@@ -4999,6 +5092,8 @@ describe(AppWorkspace, () => {
       partial: null,
       stopped: null,
       cutOff: false,
+      checking: false,
+      waiting: null,
       worked: [],
     };
     const waitingPackages: ChatWaits = {
@@ -5162,6 +5257,8 @@ describe(AppWorkspace, () => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         worked: wrote(1),
       });
       await Promise.resolve();
@@ -5204,6 +5301,8 @@ describe(AppWorkspace, () => {
       partial: null,
       stopped: null,
       cutOff: false,
+      checking: false,
+      waiting: null,
       worked: wrote(1),
     };
     await opened(
@@ -5319,6 +5418,8 @@ describe(AppWorkspace, () => {
           running: false,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
           waits: {
             at: 1,

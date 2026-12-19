@@ -2,6 +2,7 @@ import { adminSnapshotSchema } from "../../../src/admin-snapshot.ts";
 import type { AdminSnapshot } from "../../../src/admin-snapshot.ts";
 import { STARTING_ORG_RULES } from "../../../src/admin/onboarding-admin.ts";
 import type { Told, WorkRecord } from "../../../src/admin/org-record.ts";
+import { defaultFlow } from "../../../src/onboarding-flow.ts";
 
 export const client = {
   id: "bakkerij",
@@ -139,7 +140,9 @@ export const answer = {
       facts: 12,
       out: 2,
       confirmed: 12,
+      shared: 0,
       rating: 5,
+      feedback: null,
       typed: false,
       interviewer: "stephen",
     },
@@ -156,7 +159,9 @@ export const answer = {
       facts: 3,
       out: 0,
       confirmed: 0,
+      shared: 0,
       rating: null,
+      feedback: null,
       typed: true,
       interviewer: "stephen",
     },
@@ -167,6 +172,8 @@ export const answer = {
     changed: false,
     suggested: { languages: [], limits: [], terms: [] },
   },
+  flow: { flow: defaultFlow, changed: false },
+  place: { done: [] },
   kickoff: { at: "2026-09-24T10:00:00.000Z", known: 0.6 },
   gate: {
     open: false,
@@ -195,6 +202,7 @@ export const answer = {
     },
   ],
   integrations: null,
+  asked: [],
   usage: [
     {
       day: "2026-10-05",
@@ -241,6 +249,9 @@ export const answer = {
       },
     },
   ],
+  stephen: null,
+  reviews: null,
+  graspAi: null,
 };
 
 export const snapshot: AdminSnapshot = adminSnapshotSchema.parse(answer);
@@ -265,6 +276,9 @@ export const told = (numbers: Partial<Told>): Told => ({
   example: null,
   term: false,
   out: [],
+  stepMinutes: [],
+  caseShares: [],
+  gave: { quiet: null, busy: null, per: null, takes: [null, null, null] },
   ...numbers,
 });
 
@@ -334,5 +348,6 @@ export const orders: WorkRecord = {
       tom: told({ volume: [60, 80], wrong: 2 }),
     },
     open: ["Who takes an order when Sales is out?"],
+    heard: {},
   },
 };

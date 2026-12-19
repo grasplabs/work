@@ -35,7 +35,7 @@ import {
 // By relative path, as the set's own checks read the Brain's chunker
 // (fixtures/brain-eval/set.ts): the repository's root depends on no package.
 // oxlint-disable-next-line no-restricted-imports -- see above
-import { tokensOf } from "../packages/brain-next/src/contract.ts";
+import { tokensOf } from "../packages/brain/src/contract.ts";
 import {
   keptAs,
   modelReport,

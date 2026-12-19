@@ -36,7 +36,8 @@ import { detailsRemoved } from "./workflows/run-retention.ts";
 // So every read of a person's own store decides each run source it would
 // serve by core's records now, as those pages do, and serves only those
 // that pass (brain-host/access.ts `personalSourceAccess`): one statement for the runs'
-// roles, retention and sealed App bindings, then one walk of their sources.
+// roles, retention and sealed App bindings, then one walk of their sources,
+// then that statement again for those whose sources passed.
 // A copy whose retention ended is withheld even before the sweep erases it.
 // What can't be decided (a run gone, a connection's owner connect can't
 // tell now) is withheld, never served. The clock still takes what was
@@ -158,7 +159,19 @@ export const withheldRunsOf = async (
   if (rows.length === 0) {
     return asked;
   }
-  for (const { id } of await runsWithReadableSources(env, personId, rows)) {
+  const readable = await runsWithReadableSources(env, personId, rows);
+  if (readable.length === 0) {
+    return asked;
+  }
+  // The walk of the sources waits on connect (its teams and audiences are
+  // read beside it and again after it): a role or retention lost meanwhile
+  // would otherwise pass. Their statement, again, decides last.
+  const held = await candidatesFor(
+    env,
+    personId,
+    readable.map(({ id }) => id)
+  );
+  for (const { id } of held) {
     asked.delete(id);
   }
   return asked;

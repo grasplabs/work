@@ -193,7 +193,7 @@ const useAskGrasp = () => {
     if (chatId === undefined) {
       return false;
     }
-    setActiveChat(chatId);
+    setActiveChat(chatId, "chat");
     openChat();
     return true;
   };

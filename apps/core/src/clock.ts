@@ -1,5 +1,9 @@
 import { errorFields, log } from "@grasp-os/shared/log";
-import { ClockObject, clockPeriods } from "@grasp-os/workerflow/clock";
+import {
+  ClockObject,
+  clockPeriods,
+  nextSlotAfter,
+} from "@grasp-os/workerflow/clock";
 import type {
   ClockRegistration,
   ClockTask,
@@ -12,12 +16,14 @@ import { cancelArchivedRuns } from "./app-status.ts";
 import { sweepTestFixtures } from "./app-tests.ts";
 import { drainWebhookDeliveries } from "./app-webhooks.ts";
 import { drainAuditOutboxes } from "./audit-drains.ts";
-import { expireEvents, workBrain } from "./brain-next.ts";
+import { sweepForgottenBrainStatements } from "./brain-forget.ts";
 import { removeLostRunSources } from "./brain-run-sources.ts";
 import { producersOf, relayHandOvers } from "./brain-sources.ts";
 import { runSync } from "./brain-sync.ts";
 import { completeOwedRemovals } from "./brain-uploads.ts";
+import { expireEvents, workBrain } from "./brain.ts";
 import { sweepBuilds } from "./builds.ts";
+import { completeOwedForgets } from "./capture-forgetting.ts";
 import { sweepChannelLinks } from "./channels/accounts.ts";
 import { sweepChannelSignals } from "./channels/signals.ts";
 import { sweepStephenRequests } from "./channels/stephen-requests.ts";
@@ -35,7 +41,7 @@ import { sweepHeldStartInputs } from "./held-starts.ts";
 import { drainDueHomeBriefs } from "./home-auto-refresh.ts";
 import { retryDisconnects } from "./members.ts";
 import { sweepModelUsage } from "./model-usage.ts";
-import { settleOnboardingBrain } from "./onboarding/new-brain.ts";
+import { settleOnboardingBrain } from "./onboarding/brain-bridge.ts";
 import { rescanPackages } from "./packages/rescan.ts";
 import { sweepPageFrames } from "./page-frame.ts";
 import { retryErasures } from "./person-erasure.ts";
@@ -64,7 +70,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   // out (src/connector-source-notices.ts).
   { name: "audit.drain", period: "minute", run: drainAuditOutboxes },
   // The new Brain's work queue: what is due, a few at a time
-  // (src/brain-next.ts, @grasp-os/brain-next's work.ts), its hand-overs
+  // (src/brain.ts, @grasp-os/brain's work.ts), its hand-overs
   // read from core's producers (src/brain-sources.ts).
   {
     name: "brain.work",
@@ -74,7 +80,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     },
   },
   // Events past their time, deleted from the new Brain (GRA-1763,
-  // src/brain-next.ts `expireEvents`).
+  // src/brain.ts `expireEvents`).
   {
     name: "brain.events",
     period: "minute",
@@ -87,7 +93,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   { name: "brain.hand_overs", period: "minute", run: relayHandOvers },
   // What the onboarding still owes the new Brain: interviews and team
   // claims that no longer stand, each erased until it is, then each
-  // interview to add, added until it is (src/onboarding/new-brain.ts).
+  // interview to add, added until it is (src/onboarding/brain-bridge.ts).
   // A team claim is added by the hand-over.
   {
     name: "onboarding.brain_erasures",
@@ -122,6 +128,13 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     run: async (env) => {
       await completeOwedErasures(env);
     },
+  },
+  // Erasures of single captures their people forgot that failed or were
+  // cut off, finished in both of the Brain's stores (src/capture-forgetting.ts).
+  {
+    name: "brain.capture_forgets",
+    period: "minute",
+    run: completeOwedForgets,
   },
   // Brain sync (src/brain-sync.ts, GRA-1758): what disconnects owe the
   // shared store erased, then pages of each connected system's changes
@@ -192,6 +205,17 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     run: async (env) => {
       await env.CONNECT.ensureClock();
     },
+  },
+  // Check for interrupted source removals once a quarter hour. The scan
+  // covers the capped records table, looking up each live statement's
+  // source by indexed id. After a full batch, continue next minute.
+  {
+    name: "brain.record_forgets",
+    period: "quarterHour",
+    run: async (env, at) =>
+      (await sweepForgottenBrainStatements(env))
+        ? new Date(nextSlotAfter("minute", at.getTime()))
+        : undefined,
   },
   // Test runs still starting, or going, past their time, settled or
   // ended, then those long ended removed (src/workflows/candidate-runs.ts).

@@ -2,7 +2,7 @@ import {
   brainOf,
   personalBrainOf,
   recallLimit,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
@@ -21,7 +21,8 @@ import {
 import { chatAgentId, recordRunReads } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
-import { captureGroupOf } from "../src/brain-next-origins.ts";
+import { captureGroupOf } from "../src/brain-origins.ts";
+import { turnRecallMethod } from "../src/brain-search.ts";
 import {
   addSource,
   correctAs,
@@ -31,15 +32,14 @@ import {
   recallAs,
   recalledTokens,
   rememberAs,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import type {
   RecalledItem,
   RecalledMemory,
   RecalledPack,
   SourceReaders,
   SourceRef,
-} from "../src/brain-next.ts";
-import { turnRecallMethod } from "../src/brain-search.ts";
+} from "../src/brain.ts";
 import type { ChannelPlace } from "../src/channels/door.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatAudiences, teamMembers, teams } from "../src/db/core/schema.ts";
@@ -52,6 +52,7 @@ import {
   recallTimeoutReason,
   secondPassBudget,
   turnRecallBudget,
+  turnRecallDeadlineMs,
 } from "../src/turn-recall.ts";
 import {
   askDeclining,
@@ -807,6 +808,68 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ accepted: true, offer: true });
   });
 
+  it(
+    "resolves only affirmative replies to the last question in all five languages",
+    setUpTime,
+    async () => {
+      const offer = "Shall I look up the renewal date?";
+      const accepted = [
+        "Yes",
+        "Ok!",
+        "Okay",
+        "Sure.",
+        "Please",
+        "Go ahead!",
+        "Ja",
+        "Graag!",
+        "Ja, bitte.",
+        "Gerne",
+        "Oui",
+        "Oui, merci !",
+        "D'accord",
+        "D’accord.",
+        "Sí",
+        "Si!",
+        "Vale",
+        "Por favor.",
+        "¡Claro!",
+      ];
+      const declined = [
+        "Thanks",
+        "Bye!",
+        "No",
+        "No, thanks",
+        "Nee",
+        "Nein, danke",
+        "Non merci",
+        "No, gracias",
+      ];
+      const chat = await recallingChat(
+        ...[...accepted, ...declined].map(() => says(offer)),
+        says("That was the last renewal."),
+        says("OK.")
+      );
+      await chat.ask("Hi");
+      for (const answer of [...accepted, ...declined, "Yes"]) {
+        // oxlint-disable-next-line no-await-in-loop -- consecutive replies to the assistant
+        await chat.ask(answer);
+      }
+      // The provider returns null for every rewrite. No reply is searched verbatim.
+      const input = z.object({ latest: z.string() });
+      expect(
+        chat.provider.analyses.map(({ body }) => {
+          const text = stringsIn(body).find((part) =>
+            part.includes('"latest"')
+          );
+          return input.parse(JSON.parse(text ?? "null")).latest;
+        })
+      ).toStrictEqual(accepted);
+      expect(
+        chat.provider.requests.every(({ body }) => recallIn(body) === undefined)
+      ).toBeTruthy();
+    }
+  );
+
   it("searches only the offered subject and leaves private acknowledgements unread", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const depot = word();
@@ -1383,6 +1446,68 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
         told: true,
         logged: [{ outcome: "failed", reason: recallTimeoutReason }],
       },
+    });
+  });
+
+  it("searches no store once an accepted offer's analysis spent the recall's time, told why, and leaves nothing unhandled", async () => {
+    const depot = word();
+    const chat = await recallingChat(
+      says(`Shall I check the closing time of depot ${depot}?`),
+      says("I can't say.")
+    );
+    await chat.ask("Hi!");
+    const started = Date.now();
+    // The analysis answers as the recall's whole time has gone.
+    chat.provider.analysisReplies.push(
+      analysed(`closing time of depot ${depot}`, {
+        pause: {
+          at: 0,
+          until: Promise.resolve(),
+          reached: () => {
+            vi.setSystemTime(started + turnRecallDeadlineMs);
+          },
+        },
+      })
+    );
+    let searched = 0;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (event: PromiseRejectionEvent): void => {
+      unhandled.push(event.reason);
+      event.preventDefault();
+    };
+    globalThis.addEventListener("unhandledrejection", onUnhandled);
+    vi.useFakeTimers({ toFake: ["Date"], now: started });
+    try {
+      await withEnv(
+        chat,
+        {
+          // A search begun anyway fails, for no one to hear.
+          BRAIN_STORE: answering(env.BRAIN_STORE, "find", async () => {
+            searched += 1;
+            return await Promise.reject(new Error("The Brain refused it"));
+          }),
+        },
+        async () => await chat.ask("yes please")
+      );
+      await scheduler.wait(100);
+    } finally {
+      vi.useRealTimers();
+      globalThis.removeEventListener("unhandledrejection", onUnhandled);
+    }
+    const run = recallRunIn(chat.provider.requests.at(-1)?.body);
+    const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
+    expect({
+      searched,
+      unhandled,
+      told: recallIn(chat.provider.requests.at(-1)?.body)?.includes(
+        "The recall took too long."
+      ),
+      logged: outcomesOf(events, run),
+    }).toStrictEqual({
+      searched: 0,
+      unhandled: [],
+      told: true,
+      logged: [{ outcome: "failed", reason: recallTimeoutReason }],
     });
   });
 
@@ -4469,7 +4594,18 @@ describe("memories a person never uses fade for them", setUpTime, () => {
         runId,
       },
       memories.map((memory) =>
-        brainMemoryRead({ store: "shared", memory, basis: null })
+        brainMemoryRead({
+          store: "shared",
+          memory,
+          basis: {
+            source: null,
+            writer: "app:crm",
+            learnedAt: 0,
+            speaker: { kind: "system" },
+            about: crypto.randomUUID(),
+            object: null,
+          },
+        })
       )
     );
 

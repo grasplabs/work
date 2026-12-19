@@ -1,4 +1,4 @@
-import { brainOf, recallBudgetMax } from "@grasp-os/brain-next/contract";
+import { brainOf, recallBudgetMax } from "@grasp-os/brain/contract";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import type { SourceReader } from "@grasp-os/shared/source-readers";
 import {
@@ -16,8 +16,8 @@ import {
   readSourceVersionAs,
   recallAs,
   workBrain,
-} from "../src/brain-next.ts";
-import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
+} from "../src/brain.ts";
+import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import worker from "../src/index.ts";
 import {
@@ -28,7 +28,7 @@ import {
   readerGroupRequestsPerTick,
 } from "../src/source-readers.ts";
 import { says } from "./agent-chat.ts";
-import { objectsHolding, tablesHolding } from "./brain-next-traces.ts";
+import { objectsHolding, tablesHolding } from "./brain-traces.ts";
 import {
   consentCode,
   googleAddressUrl,

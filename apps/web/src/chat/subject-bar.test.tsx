@@ -18,11 +18,12 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { workOf } from "./builds.tsx";
 import type { NamedWork } from "./builds.tsx";
+import type { ChatScope } from "./chat-scope.ts";
 import { useSubjectBar } from "./subject-bar.tsx";
 
 // What the chat is about and what it worked on, on the band above its box:
-// the page's subject, or else the App it changed last, a way into its
-// workspace; the rest behind "+N", the latest first, each a way into its
+// what it is bound to, or else the App it changed last, a way into its
+// workspace, which a chat about something else never follows; the rest behind "+N", the latest first, each a way into its
 // own; building only where the running turn wrote its draft.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -93,14 +94,20 @@ const Bar = (props: Parameters<typeof useSubjectBar>[0]) => {
 };
 
 const shown = async (
-  subject: { kind: "app"; id: string; name: string } | undefined,
+  bound: ChatScope["bound"],
   worked: NamedWork[],
   since?: string
 ) => {
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
-        <Bar chatId="chat-1" since={since} subject={subject} work={worked} />
+        <Bar
+          chatId="chat-1"
+          since={since}
+          bound={bound}
+          viewing={undefined}
+          work={worked}
+        />
       ),
     }),
     history: createMemoryHistory(),
@@ -175,12 +182,12 @@ describe(useSubjectBar, () => {
       first: {
         lead: "Intake",
         building: true,
-        href: "/apps/app-intake?chat=chat-1",
+        href: "/apps/app-intake",
         more: "+2",
       },
       rest: [
-        { name: "Desk", href: "/apps/app-desk?chat=chat-1" },
-        { name: "Ledger", href: "/apps/app-ledger?chat=chat-1" },
+        { name: "Desk", href: "/apps/app-desk" },
+        { name: "Ledger", href: "/apps/app-ledger" },
       ],
     });
   });
@@ -191,20 +198,23 @@ describe(useSubjectBar, () => {
     expect(line()).toStrictEqual({
       lead: "Intake",
       building: false,
-      href: "/apps/app-intake?chat=chat-1",
+      href: "/apps/app-intake",
       more: "+2",
     });
   });
 
-  it("leads with the page's subject, not a link, and lists the rest of what the chat worked on", async () => {
-    await shown({ kind: "app", id: "app-desk", name: "Desk" }, drafts);
+  it("leads with what the chat is about, not a link where it is built, and lists the rest of what the chat worked on", async () => {
+    await shown(
+      { kind: "app", id: "app-desk", name: "Desk", here: true },
+      drafts
+    );
     const first = line();
 
     expect({ first, rest: await listed() }).toStrictEqual({
       first: { lead: "Desk", building: false, href: null, more: "+2" },
       rest: [
-        { name: "Intake", href: "/apps/app-intake?chat=chat-1" },
-        { name: "Ledger", href: "/apps/app-ledger?chat=chat-1" },
+        { name: "Intake", href: "/apps/app-intake" },
+        { name: "Ledger", href: "/apps/app-ledger" },
       ],
     });
   });
@@ -234,20 +244,20 @@ describe(useSubjectBar, () => {
       first: {
         lead: "Desk",
         building: false,
-        href: "/apps/app-desk?chat=chat-1",
+        href: "/apps/app-desk",
         more: "+1",
       },
       rest: [
         {
           name: "Intake",
-          href: "/workflows/flow-intake?chat=chat-1",
+          href: "/workflows/flow-intake",
         },
       ],
     });
   });
 
   it("shows the subject alone where the chat worked on nothing else", async () => {
-    await shown({ kind: "app", id: "app-desk", name: "Desk" }, []);
+    await shown({ kind: "app", id: "app-desk", name: "Desk", here: true }, []);
 
     expect(line()).toStrictEqual({
       lead: "Desk",

@@ -2,7 +2,7 @@ import {
   principalMaxLength,
   restoringNow,
   wellFormedString,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { brainExportErrors } from "@grasp-os/shared/brain-exports";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import type { z } from "zod";

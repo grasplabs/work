@@ -8,8 +8,8 @@
  * a look (src/admin/connector-find.tsx). Only what its core's snapshot sends
  * (`integrations`): names only where the company's connections name who
  * connected them, people's own as counts. A company that hasn't signed
- * in has nothing connected; a core on an older release, or one whose
- * connect didn't answer, sends none, and the page says so. The apps it
+ * in has nothing connected; a core whose connect didn't answer sends
+ * none, and the page says so. The apps it
  * asked Grasp to add are the admin's own record, shown either way.
  */
 import type {
@@ -95,16 +95,11 @@ const styles = stylex.create({
 const stateTones: Readonly<Record<AdminConnection["state"], BadgeVariant>> = {
   works: "success",
   again: "warning",
-  stopped: "warning",
-  unread: "default",
 };
 
 /** Who carries a connection's actions out, in a word. */
 const throughWords: Readonly<Record<AdminConnection["source"], string>> = {
-  // A core of a release before Composio was removed still reports it.
-  composio: "Composio",
   native: "Grasp",
-  http: "HTTP",
   connector: "Connector",
 };
 
@@ -142,9 +137,7 @@ const showItems: readonly { value: Show; label: string }[] = [
 /** The order connections are listed in: what needs a look first, what works last. */
 const stateOrder: Readonly<Record<AdminConnection["state"], number>> = {
   again: 0,
-  stopped: 1,
-  unread: 2,
-  works: 3,
+  works: 1,
 };
 
 /** The company's connections, what needs a look first, each state in the order core sent it. */

@@ -272,7 +272,6 @@ export const releaseManifestSchema = z.object({
   /**
    * The commits on main up to its own, newest first, at most
    * `MAX_RELEASE_COMMITS`, each with its subject (see the header comment).
-   * A release built before they were named names none.
    */
   commits: z
     .array(
@@ -281,8 +280,7 @@ export const releaseManifestSchema = z.object({
         subject: z.string().max(MAX_COMMIT_SUBJECT_LENGTH),
       })
     )
-    .max(MAX_RELEASE_COMMITS)
-    .default([]),
+    .max(MAX_RELEASE_COMMITS),
   wranglerVersion: z.string(),
   /** One compatibility date for the whole platform. */
   compatibilityDate: z.iso.date(),
@@ -294,16 +292,15 @@ export const releaseManifestSchema = z.object({
   assets: z.record(assetHash, z.strictObject({ size, r2Key: z.string() })),
   /**
    * The model files core's embedder runs, in the releases bucket but not
-   * in the build (see the header comment). A release from before they were
-   * named names none.
+   * in the build (see the header comment).
    */
-  modelFiles: z.array(modelFileSchema).default([]),
+  modelFiles: z.array(modelFileSchema),
   /**
    * The shape of the config its core parses to let people in
-   * (deployment-config.ts `coreConfigShape`), from the build. A release
-   * from before shapes were named reads shape 0: older than any named one.
+   * (deployment-config.ts `coreConfigShape`), from the build. A manifest
+   * that names none is refused, as any other that doesn't parse.
    */
-  coreConfigShape: z.int().nonnegative().default(0),
+  coreConfigShape: z.int().nonnegative(),
 });
 
 export type ReleaseManifest = z.infer<typeof releaseManifestSchema>;
@@ -315,8 +312,7 @@ export type ReleaseCommit = ReleaseManifest["commits"][number];
  * The commits `manifest` holds that came after `since`, newest first: all
  * it names up to that commit, which isn't among them. `complete` once
  * `since` was found among them; when it isn't (a release from further
- * back than they reach, or one built before releases named their
- * commits), all it names, and older ones may be missing.
+ * back than they reach), all it names, and older ones may be missing.
  */
 export const commitsSince = (
   manifest: Pick<ReleaseManifest, "commits">,

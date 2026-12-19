@@ -1,4 +1,4 @@
-import { skillBodyOf } from "@grasp-os/brain-next/skills";
+import { skillBodyOf } from "@grasp-os/brain/skills";
 import { homeSkillLimits } from "@grasp-os/shared/home-skills";
 import type {
   HomeFollowUpAction,

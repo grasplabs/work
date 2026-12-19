@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import { readDefinition } from "@grasp-os/runtime/definition";
 import { env } from "cloudflare:workers";
 import { onTestFinished } from "vite-plus/test";
@@ -7,7 +7,7 @@ import { z } from "zod";
 import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
-import { addSource, eraseSource } from "../src/brain-next.ts";
+import { addSource, eraseSource } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { codeStep } from "./agent-chat.ts";
 import { testApp } from "./app-definitions.ts";

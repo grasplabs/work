@@ -10,9 +10,11 @@ import { z } from "zod";
 import { chatAuthority } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
-import { captureGroupOf } from "./brain-next-origins.ts";
-import { addSource } from "./brain-next.ts";
-import type { SourceReaders, SourceRef } from "./brain-next.ts";
+import { captureGroupOf } from "./brain-origins.ts";
+import { addSource } from "./brain.ts";
+import type { SourceReaders, SourceRef } from "./brain.ts";
+import { captureIdAt, consentOf } from "./capture-generations.ts";
+import type { Consent } from "./capture-generations.ts";
 import { captureIdOf, sharedReadHashOf } from "./connection-capture-key.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { nativeItemReads } from "./native-tool-classes.gen.ts";
@@ -86,13 +88,14 @@ import { markCaptured } from "./workflows/run-evidence.ts";
 //   the Brain is counted as failed even when the add landed.
 // - A capture is the item's copy, not the chat's text: deleting the chat
 //   it was read in leaves it, and so does deleting the item at its source
-//   (nothing tells core). A person removes them by disconnecting the
-//   connection, which erases all of its captures (below), or by their own
-//   erasure, which removes all of theirs.
+//   (nothing tells core). A person removes them by forgetting one
+//   (capture-forgetting.ts), by disconnecting the connection, which erases
+//   all of its captures (below), or by their own erasure, which removes
+//   all of theirs.
 //
 // Disconnecting (GRA-1827; the threat model and the decisions are on the
 // issue): every capture through a connection is added in its group
-// (brain-next-origins.ts `captureGroupOf`), in its owner's own store, the
+// (brain-origins.ts `captureGroupOf`), in its owner's own store, the
 // only store that ever holds one. A disconnect is never held up by the
 // Brain: connect stops the connection first, then core erases the group,
 // in one call that closes it (connections.ts `eraseCapturesSoon`). The
@@ -223,14 +226,52 @@ const asksText = (input: unknown): boolean =>
   input.as === "text";
 
 /**
- * A tool's answer, and when it answered (taken before anything else is
+ * A tool's answer; the consent of its connection seen just before core
+ * sent the call (`seen`, `captureConsentOf`): a read of a forgotten item
+ * kept again is kept only if the choice that let it be kept came before
+ * its call, and the choice its call saw is still core's
+ * (capture-generations.ts `captureIdAt`), as what a call under way across
+ * that choice, or across a restore of core's database, read may predate
+ * it; and when it answered (`readAt`, taken before anything else is
  * awaited): captures of one item run independently and may land in any
- * order, and the Brain keeps the one read last (`readAt`).
+ * order, and the Brain keeps the one read last.
  */
 export interface Read {
   result: ConnectResult;
+  seen: Consent | undefined;
   readAt: Date;
 }
+
+/** Whether `action` answers one item's content, of any provider. */
+const readsAnItem = (action: string): boolean =>
+  Object.values(nativeItemReads).some((tools) => Object.hasOwn(tools, action));
+
+/**
+ * The consent of `connectionId` (capture-generations.ts `consentOf`), read
+ * just before a call of `action` through it is sent, for its capture
+ * (`Read.seen`): only for a tool that answers an item, the one kind a
+ * capture keeps, by the release's generated table. Never throws, so the
+ * call goes on whatever: undefined when it isn't read, and then its read
+ * is kept nowhere.
+ */
+export const captureConsentOf = async (
+  env: Pick<Env, "DB">,
+  connectionId: string,
+  action: string
+): Promise<Consent | undefined> => {
+  if (!readsAnItem(action)) {
+    return undefined;
+  }
+  try {
+    return await consentOf(env, connectionId);
+  } catch (error) {
+    log.warn("connection_capture.consent_unread", {
+      connectionId,
+      ...errorFields(error),
+    });
+    return undefined;
+  }
+};
 
 /** What a call's capture ended in: its event and the event's detail. */
 type Ended = [CaptureEvent, Record<string, string | number>];
@@ -257,8 +298,12 @@ interface Place {
 /**
  * Where the item `itemId` read by `action` through `connectionId` is kept:
  * for the capturer alone, in their own store, erased with the connection's
- * group; or, through a shared connection, in the shared store for its
- * audience, named first (`claimSharedRead`): nowhere while it has none.
+ * group, under its generation's key (`captureIdAt`); or, through a shared
+ * connection, in the shared store for its audience, named first
+ * (`claimSharedRead`). Nowhere, with why, while a shared connection has no
+ * audience (`no_audience`), or while its person has the item forgotten, or
+ * for a read whose call crossed the choice to keep its item again, or a
+ * restore of core's database that lost the choice it saw (`erased`).
  */
 const placeOf = async (
   env: Env,
@@ -266,8 +311,8 @@ const placeOf = async (
   connectionId: string,
   action: string,
   itemId: string,
-  readAt: Date
-): Promise<Place | undefined> => {
+  { seen, readAt }: { seen: Consent | undefined; readAt: Date }
+): Promise<Place | "no_audience" | "erased"> => {
   if (lane.kind === "shared") {
     const source = await claimSharedRead(
       env,
@@ -276,15 +321,23 @@ const placeOf = async (
       readAt
     );
     return source === undefined
-      ? undefined
+      ? "no_audience"
       : { source, readers: { kind: "connection", connectionId } };
   }
   const { personId } = lane;
-  return {
-    source: {
-      producer: "capture",
-      id: await captureIdOf(connectionId, personId, action, itemId),
+  const id = await captureIdAt(
+    env,
+    {
+      connectionId,
+      first: await captureIdOf(connectionId, personId, action, itemId),
     },
+    seen
+  );
+  if (id === undefined) {
+    return "erased";
+  }
+  return {
+    source: { producer: "capture", id },
     readers: { kind: "owner", personId },
     // Erased with it when the connection is disconnected, and refused
     // from then on.
@@ -296,8 +349,9 @@ const placeOf = async (
  * Keeps `text` (redacted), what `action` answered of the item `itemId`
  * through `connectionId` at `readAt`, where its lane keeps it (`placeOf`):
  * what it ended in, kept, or skipped as `no_audience`, `stale` or
- * `erased`. Throws when the Brain refused it otherwise (a text past its
- * limit) or couldn't be reached.
+ * `erased` (its key closed, its item forgotten, or its call under way
+ * across its item's choice or a restore: `placeOf`). Throws when the Brain
+ * refused it otherwise (a text past its limit) or couldn't be reached.
  */
 const keptAs = async (
   env: Env,
@@ -305,11 +359,18 @@ const keptAs = async (
   { connectionId, lane }: { connectionId: string; lane: Lane },
   action: string,
   itemId: string,
-  { text, readAt }: { text: string; readAt: Date }
+  {
+    text,
+    seen,
+    readAt,
+  }: { text: string; seen: Consent | undefined; readAt: Date }
 ): Promise<Ended> => {
-  const place = await placeOf(env, lane, connectionId, action, itemId, readAt);
-  if (place === undefined) {
-    return skippedAll("no_audience", 1);
+  const place = await placeOf(env, lane, connectionId, action, itemId, {
+    seen,
+    readAt,
+  });
+  if (typeof place === "string") {
+    return skippedAll(place, 1);
   }
   await capturer.beforeKeep?.();
   try {
@@ -349,7 +410,7 @@ const captured = async (
   connectionId: string,
   action: string,
   input: unknown,
-  { result, readAt }: Read
+  { result, seen, readAt }: Read
 ): Promise<Ended | undefined> => {
   const [owner] = await connectionOwnersOf(env, [connectionId]);
   const named = new Set(result.provenance).size;
@@ -384,6 +445,7 @@ const captured = async (
   }
   return await keptAs(env, capturer, { connectionId, lane }, action, itemId, {
     text: redact(result.output),
+    seen,
     readAt,
   });
 };

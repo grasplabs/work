@@ -38,7 +38,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { brainRecords, workflowResources } from "./db/core/schema.ts";
-import { inList, statementsWithin } from "./db/d1.ts";
+import { inList, notNullFailed, statementsWithin } from "./db/d1.ts";
 
 // The brain's records, as core keeps them (`brain_records`), and adding
 // them (`brain.addRecords`). Threat model, and how each is closed (the
@@ -56,7 +56,10 @@ import { inList, statementsWithin } from "./db/d1.ts";
 // - References to nothing: a record's source, tools, candidate and the
 //   statement it follows up must be the brain's, already kept or added
 //   earlier in the same call, so the brain never shows a fact without its
-//   source. The onboarding's sources count only once they exist.
+//   source. Only fresh records enter the call's list of additions. The
+//   insert checks again for removals since validation, including statements
+//   whose source was taken out while their cleanup is still pending.
+//   The onboarding's sources count only once they exist.
 // - A flood: at most `brainRecordsMaxPerCall` records a call, and
 //   `brainRecordsMaxPerType` of each type in all, so `brain.read` stays
 //   bounded.
@@ -349,7 +352,9 @@ const freshOf = (
         });
       }
     }
-    before.set(record.id, record.type);
+    if (stored === undefined) {
+      before.set(record.id, record.type);
+    }
   }
   return fresh;
 };
@@ -388,7 +393,7 @@ const maxWriteAttempts = 3;
 
 /**
  * Writes `fresh` as `actor`, with its audit event, in one batch: none of
- * it when the unique index finds an id taken since it was read.
+ * it when an id was taken or a reference was forgotten since the read.
  */
 const writeRecords = async (
   env: Env,
@@ -398,9 +403,24 @@ const writeRecords = async (
   await requireRoom(env, fresh);
   const db = drizzle(env.DB);
   const addedAt = new Date();
+  // Records never disappear. Guard the first insert against any referenced
+  // tombstone, so a NULL id rolls back all inserts and their audit event.
+  // A statement goes as soon as its source does, even between cleanup batches.
+  const references = [
+    ...new Set(fresh.flatMap(referencesOf).map(({ id }) => id)),
+  ];
   const row = (record: BrainRecord) => ({
     type: record.type,
-    id: record.id,
+    id:
+      record === fresh[0] && references.length > 0
+        ? sql`CASE WHEN NOT EXISTS (
+          SELECT 1 FROM ${brainRecords} AS ref
+          LEFT JOIN ${brainRecords} AS source
+            ON ref.type = 'statement' AND source.id = json_extract(ref.body, '$.sourceId')
+          WHERE ${inList(sql`ref.id`, references)}
+            AND (ref.forgotten_at IS NOT NULL OR source.forgotten_at IS NOT NULL)
+        ) THEN ${record.id} END`
+        : record.id,
     body: bodyOf(record),
     addedAt,
   });
@@ -449,6 +469,9 @@ const keepRecords = async (
       await writeRecords(env, actor, fresh);
       return { added: fresh.length, unchanged };
     } catch (error) {
+      if (notNullFailed(error, "brain_records.id")) {
+        throw brainRecordErrors.create("brain.record_missing");
+      }
       if (!isTakenId(error) || attempt === maxWriteAttempts) {
         throw isTakenId(error)
           ? brainRecordErrors.create("brain.record_conflict")
@@ -532,9 +555,15 @@ const parsedBody = (body: string): unknown => {
   }
 };
 
-/** A dated value of a team, by the team it is for. */
-interface ForTeam<T> {
+/**
+ * A dated value of a team, by the team it is for, with when it came in
+ * (ISO 8601): a record's `addedAt`, the roster's save, the kickoff's
+ * transcript. Read only to order a team's values (`historiesByTeam`), never
+ * served.
+ */
+export interface ForTeam<T> {
   teamId: string;
+  at: string;
   value: T;
 }
 
@@ -544,11 +573,15 @@ export interface HeldRecords {
   tools: Tool[];
   candidates: Candidate[];
   statements: Statement[];
-  /** Its team records, each with the counts and stakeholders added for it. */
+  /**
+   * Its team records, before they take their counts and stakeholders:
+   * brain-rpc.ts gives every team its own (`teamsOf`), once a kickoff
+   * team that joins one reads as it.
+   */
   teams: Team[];
-  /** Counts added for teams that aren't records: the onboarding's. */
+  /** Counts added for any team, the records' and the onboarding's. */
   teamCounts: ForTeam<TeamCount>[];
-  /** Stakeholders added for teams that aren't records: the onboarding's. */
+  /** Stakeholders added for any team, the records' and the onboarding's. */
   stakeholders: ForTeam<Stakeholder>[];
   gaps: GapRecord[];
   /** Its workflows, each with its drawings, the newest its baseline. */
@@ -579,8 +612,11 @@ export type GapRecord = Omit<
   "askedAt" | "closedAt" | "answer" | "answeredBy"
 >;
 
-/** Puts `record` where the brain reads it, as the brain's own type. */
-const collect = (held: HeldRecords, record: BrainRecord): void => {
+/**
+ * Puts `record`, added `at`, where the brain reads it, as the brain's own
+ * type.
+ */
+const collect = (held: HeldRecords, record: BrainRecord, at: string): void => {
   switch (record.type) {
     case "source": {
       const { type: _source, ...source } = record;
@@ -611,6 +647,7 @@ const collect = (held: HeldRecords, record: BrainRecord): void => {
       const { teamId, sourceId, date, people, roles } = record;
       held.teamCounts.push({
         teamId,
+        at,
         value: {
           sourceId,
           date,
@@ -622,7 +659,11 @@ const collect = (held: HeldRecords, record: BrainRecord): void => {
     }
     case "stakeholder": {
       const { teamId, sourceId, date, role } = record;
-      held.stakeholders.push({ teamId, value: { sourceId, date, role } });
+      held.stakeholders.push({
+        teamId,
+        at,
+        value: { sourceId, date, role },
+      });
       break;
     }
     case "gap": {
@@ -675,12 +716,33 @@ const byDate = <T extends { date: string }>(values: T[]): T[] =>
   values.toSorted((a, b) => a.date.localeCompare(b.date));
 
 /**
- * Puts `team`'s counts and stakeholders in date order, which is how the
- * brain reads them (the last one counts), whatever order they came in.
+ * D1 position settles the order of records from the same day. Worker
+ * clocks can run ahead of one another, so use them only to place the
+ * roster and kickoff among the records, never to reorder two records.
+ * Once a record starts after an onboarding update, it and every record
+ * committed after it follow that update, even if a later commit started
+ * earlier. On a tie the onboarding value comes last. The stable date
+ * sort keeps this order within each day.
  */
-export const datedInOrder = (team: Team): void => {
-  team.counts = byDate(team.counts);
-  team.stakeholders = byDate(team.stakeholders);
+export const historiesByTeam = <T extends { date: string }>(
+  records: readonly ForTeam<T>[],
+  onboarding: readonly ForTeam<T>[]
+): Map<string, T[]> => {
+  const groups = Map.groupBy(records, (item) => item.teamId);
+  for (const item of onboarding) {
+    const group = groups.get(item.teamId) ?? [];
+    const later = group.findIndex(
+      (other) => other.value.date === item.value.date && other.at > item.at
+    );
+    group.splice(later === -1 ? group.length : later, 0, item);
+    groups.set(item.teamId, group);
+  }
+  return new Map(
+    [...groups].map(([id, group]) => [
+      id,
+      byDate(group.map(({ value }) => value)),
+    ])
+  );
 };
 
 /** The steps of a drawing, as a workflow's baseline. */
@@ -839,13 +901,18 @@ export const readBrainRecords = async (env: Env): Promise<HeldRecords> => {
       id: brainRecords.id,
       body: brainRecords.body,
       forgottenAt: brainRecords.forgottenAt,
+      addedAt: brainRecords.addedAt,
     })
     .from(brainRecords)
     .orderBy(asc(brainRecords.position));
   const forgotten = new Set<string>();
-  for (const { id, body, forgottenAt } of rows) {
+  for (const { id, forgottenAt } of rows) {
     if (forgottenAt !== null) {
       forgotten.add(id);
+    }
+  }
+  for (const { id, body, forgottenAt, addedAt } of rows) {
+    if (forgottenAt !== null) {
       const removed = removedSourceOf(body, forgottenAt);
       if (removed !== undefined) {
         held.sources.push(removed);
@@ -861,21 +928,13 @@ export const readBrainRecords = async (env: Env): Promise<HeldRecords> => {
       log.error("brain.record_unreadable", errorFields(error));
       continue;
     }
-    collect(held, record);
-  }
-  // A team's counts and stakeholders go with it when it is a record; the
-  // rest are for the onboarding's teams, which brain-rpc.ts gives them to.
-  const teams = new Map(held.teams.map((team) => [team.id, team]));
-  held.teamCounts = held.teamCounts.filter(({ teamId, value }) => {
-    teams.get(teamId)?.counts.push(value);
-    return !teams.has(teamId);
-  });
-  held.stakeholders = held.stakeholders.filter(({ teamId, value }) => {
-    teams.get(teamId)?.stakeholders.push(value);
-    return !teams.has(teamId);
-  });
-  for (const team of held.teams) {
-    datedInOrder(team);
+    // Hide statements awaiting cleanup and drop links to them as for
+    // statements already erased.
+    if (record.type === "statement" && forgotten.has(record.sourceId)) {
+      forgotten.add(id);
+      continue;
+    }
+    collect(held, record, addedAt.toISOString());
   }
   withoutForgotten(held, forgotten);
   withDrawings(held);

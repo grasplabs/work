@@ -232,14 +232,8 @@ const About = ({ data, onward, path }: StepProps) => (
   <PlanStory data={data} onward={onward} path={path} />
 );
 
-/**
- * The screens that are steps on the way: the page the interviews were
- * watched on, the review and the way in are no longer shown.
- */
-export type ShownStep = Exclude<SetupStep, "listening" | "review" | "open">;
-
 /** One screen per step. */
-const bodies: Record<ShownStep, ComponentType<StepProps>> = {
+const bodies: Record<SetupStep, ComponentType<StepProps>> = {
   welcome: Welcome,
   ai: Ai,
   about: About,
@@ -253,7 +247,7 @@ const bodies: Record<ShownStep, ComponentType<StepProps>> = {
 export const SetupStepBody = ({
   step,
   ...props
-}: StepProps & { step: ShownStep }) => {
+}: StepProps & { step: SetupStep }) => {
   const Body = bodies[step];
   return <Body {...props} />;
 };

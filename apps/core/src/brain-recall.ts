@@ -21,6 +21,9 @@ import type { z } from "zod";
 import { appendAuditEvent, auditedIdOf } from "./audit-outbox.ts";
 import { inHostBrainWords, inHostWords } from "./brain-audited.ts";
 import { storedTeamsOf } from "./brain-grant-teams.ts";
+import { readSkillFor, selectSkillsFor } from "./brain-skills.ts";
+import type { HeldNow, SkillsReach } from "./brain-skills.ts";
+import { uploadersOf } from "./brain-uploads.ts";
 import {
   codeCardAs,
   codeEntitiesAs,
@@ -28,7 +31,7 @@ import {
   isCodeEntitiesRequest,
   recallPassagesAs,
   skillVersionRefOf,
-} from "./brain-next.ts";
+} from "./brain.ts";
 import type {
   CardMemory,
   CodeCard,
@@ -38,10 +41,7 @@ import type {
   SkillAt,
   SkillVersionRef,
   SourceRef,
-} from "./brain-next.ts";
-import { readSkillFor, selectSkillsFor } from "./brain-skills.ts";
-import type { HeldNow, SkillsReach } from "./brain-skills.ts";
-import { uploadersOf } from "./brain-uploads.ts";
+} from "./brain.ts";
 import { permissions } from "./db/core/schema.ts";
 import { authorize } from "./permissions.ts";
 import { heldNothing } from "./skill-needs.ts";
@@ -140,7 +140,7 @@ export interface RecallCaller {
  * the Brain, as far as where its turn reads lets it (`reach`; Nick's
  * decision on GRA-2203). Nor does an App's or a run's default read
  * (`byDefault`), as the company alone. Its person is checked by each read itself, as
- * every reader of the Brain is (brain-next.ts reads them through
+ * every reader of the Brain is (brain.ts reads them through
  * `currentMembership`): one suspended or removed reads nothing.
  */
 const requireBrainReader = async (
@@ -631,7 +631,7 @@ export const skillsCallFor = async (
 // - The request first, strictly (`isCodeEntitiesRequest`): it can't name
 //   a reader.
 // - The caller's grant to read the Brain, now (`requireBrainReader`).
-// - Whom it reads as (brain-next.ts `CodeReach`), as a recall's: an App
+// - Whom it reads as (brain.ts `CodeReach`), as a recall's: an App
 //   and a workflow as the company alone, whatever teams their grant names,
 //   and an App's code, in a person's call on its page while they use it
 //   now, what that App's code remembered too (brain-app-writes.ts);
@@ -649,7 +649,7 @@ export const skillsCallFor = async (
 //   what it rests on (`CodeRestsOn`), before it gets the answer (a run's
 //   pins, a chat's reads), and code never sees them.
 
-export type { CodeEntitiesOperation, SourceVersionRef } from "./brain-next.ts";
+export type { CodeEntitiesOperation, SourceVersionRef } from "./brain.ts";
 
 /**
  * Who reads the Brain's entities: a recall's caller, at its reach

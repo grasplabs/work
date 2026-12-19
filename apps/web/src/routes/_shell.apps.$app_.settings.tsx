@@ -1,4 +1,6 @@
+import type { ViewedApp } from "@grasp-os/shared/apps";
 import { canBuild, isAdmin } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { AppWindowIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -9,6 +11,7 @@ import { buildsApp } from "../apps/app-role.ts";
 import { AppManagement, AppSettings } from "../apps/app-settings.tsx";
 import { settingsSectionOf } from "../apps/settings-sections.ts";
 import type { AppSettingsSection } from "../apps/settings-sections.ts";
+import { useChatPage } from "../chat/global-chat.tsx";
 import { codeOf } from "../error-words.ts";
 import { BackPill } from "../frame/back-pill.tsx";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
@@ -24,23 +27,27 @@ import { loadFromCore } from "../load-from-core.tsx";
 // versions and its connections. The sidebar keeps its main list here, so
 // the way back to the App is always the page's own.
 
-const AppSettingsPage = () => {
-  const { page } = Route.useLoaderData();
-  const { section } = Route.useSearch();
-  const { identity } = Route.useRouteContext();
+/** The settings of `app`, or what an admin may manage of one they can't open. */
+const SettingsOfApp = ({
+  app,
+  managementOnly,
+  identity,
+  section,
+}: {
+  app: ViewedApp;
+  managementOnly: boolean;
+  identity: Identity;
+  section: AppSettingsSection | undefined;
+}) => {
   const { t } = useLingui();
-  if (page.state !== "ready") {
-    return (
-      <PageNotLoaded
-        crumbs={[{ label: t`Apps`, to: "/apps" }, { label: t`App` }]}
-        icon={AppWindowIcon}
-        notFound={t`App not found`}
-        page={page}
-      />
-    );
-  }
-  const { app, managementOnly } = page.data;
-  const { name } = app;
+  const { id, name } = app;
+  // The person's own chat is told which App they have open, if they may
+  // open it.
+  useChatPage(
+    managementOnly || app.archived ? undefined : { kind: "app", id },
+    name,
+    "reading"
+  );
   const back = managementOnly ? t`Back to Apps` : t`Back to ${name}`;
   return (
     <>
@@ -77,6 +84,23 @@ const AppSettingsPage = () => {
   );
 };
 
+const AppSettingsPage = () => {
+  const { page } = Route.useLoaderData();
+  const { section } = Route.useSearch();
+  const { identity } = Route.useRouteContext();
+  const { t } = useLingui();
+  if (page.state !== "ready") {
+    return (
+      <PageNotLoaded
+        crumbs={[{ label: t`Apps`, to: "/apps" }, { label: t`App` }]}
+        icon={AppWindowIcon}
+        notFound={t`App not found`}
+        page={page}
+      />
+    );
+  }
+  return <SettingsOfApp {...page.data} identity={identity} section={section} />;
+};
 export const Route = createFileRoute("/_shell/apps/$app_/settings")({
   pendingComponent: PageLoading,
   component: AppSettingsPage,

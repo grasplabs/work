@@ -285,7 +285,7 @@ export const snapshotOf = async (
     stephenOf(env, now),
     store.staffWorks(),
     store.stephen(),
-    store.flow(),
+    store.keptFlow(),
     store.place(),
     store.failedMails(),
     // With what each team does as its lead's map drew it: staff's to read

@@ -802,7 +802,7 @@ export const mailOutbox = sqliteTable(
  * Each interview the Brain is to take as a source (GRA-1790), under an id
  * minted here for one decision of it: the facts the person approved,
  * readable by the account the interview belongs to alone, added by core
- * (onboarding/new-brain.ts) as they are then. A decision that
+ * (onboarding/brain-bridge.ts) as they are then. A decision that
  * moves is a new source, and the old one is owed an erasure; a row stays
  * until the Brain's erasure of it returned (`erase`), so no source is ever
  * there without a row naming it.
@@ -824,7 +824,7 @@ export const brainInterviews = sqliteTable(
     /** Whether it is to be erased: set once, never cleared. */
     erase: integer({ mode: "boolean" }).notNull().default(false),
     /**
-     * Whether core added it to the new Brain (onboarding/new-brain.ts):
+     * Whether core added it to the new Brain (onboarding/brain-bridge.ts):
      * until then core adds it, right after the person's request and on its
      * clock. Core adds it itself, not through the hand-over, whose audit
      * events the company reads.
@@ -864,6 +864,12 @@ export const brainClaims = sqliteTable(
      */
     kind: text().$type<StatementKind>(),
     text: text().notNull(),
+    /**
+     * The ISO week (`2026-W42`) of the newest approval of the facts it was
+     * checked to rest on, as noted (brain-intake.ts `intakeOf`): how old it
+     * is, never a day or whose. None where that is not known.
+     */
+    heard: text(),
     /** Whether it is to be erased: set once, never cleared. */
     erase: integer({ mode: "boolean" }).notNull().default(false),
   },
@@ -899,6 +905,14 @@ export const brainDrawings = sqliteTable(
     local: text(),
     /** The drawing, as a brain record (`workflowVersion`), as JSON. */
     drawing: text().notNull(),
+    /**
+     * The ISO week (`2026-W42`) of the newest approval of the lines checked
+     * to back what it keeps, each as its giver had approved it when it was
+     * drawn, never its lead's context, as noted (brain-intake.ts
+     * `versionOf`): how old it is, never when it was drawn, a day or whose.
+     * None where that is not known.
+     */
+    heard: text(),
     /** When it was noted (ISO 8601): a document's removal takes what came since. */
     at: text().notNull(),
     /** Whether it is to be erased: set once, never cleared. */

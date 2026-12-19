@@ -166,7 +166,7 @@ export const SetupChat = ({
             }}
           />
         ) : null}
-        <ChatFooter chat={chat} inColumn listening />
+        <ChatFooter agentName={name} chat={chat} inColumn listening />
       </section>
     </div>
   );

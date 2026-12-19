@@ -343,7 +343,7 @@ describe("the agent building an independent workflow", () => {
     });
   });
 
-  it("reads a draft an older Grasp wrote as its live version's definition, told so", async () => {
+  it("reads a draft of another format as written, with its format refused, never its live version in its place", async () => {
     const { person, chat } = await setUp([]);
     const made = await person.api.workflowResources.create(`older-${unique()}`);
     const live = definitionOf("live");
@@ -357,17 +357,30 @@ describe("the agent building an independent workflow", () => {
       codeStep(
         `return await tools.workflowBuildDraft({ workflow: ${JSON.stringify(made.id)} });`
       ),
-      says("It starts from the live version.")
+      says("It needs writing again.")
     );
 
     await chat.ask("Read the workflow");
 
     const [result] = await codeResults(chat.stub, chat.chat.id);
-    expect(returned(result?.text)).toStrictEqual({
+    const read = z
+      .object({
+        revision: z.number(),
+        source: z.string(),
+        problems: z.array(z.object({ code: z.string() })),
+        outdated: z.string().optional(),
+      })
+      .parse(returned(result?.text));
+    expect({
+      revision: read.revision,
+      source: read.source === canonicalText(JSON.parse(olderDefinition)),
+      refused: read.problems.some(({ code }) => code === "workflow.version"),
+      outdated: read.outdated,
+    }).toStrictEqual({
       revision: revision + 1,
-      source: live,
-      problems: [],
-      outdated: "live",
+      source: true,
+      refused: true,
+      outdated: undefined,
     });
   });
 

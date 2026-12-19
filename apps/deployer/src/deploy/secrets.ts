@@ -54,6 +54,8 @@ export interface DeploySecrets {
   clientKey: string;
   /** `ADMIN_KEY`: each client's admin call secret is derived from it. */
   adminKey: string;
+  /** Explicit approval for the stage's Linkup account. Never inferred from a key. */
+  linkupEuZdrApproved?: boolean;
   /**
    * The secrets shared by every client, by app (`connect`; core has
    * none), then by name. Never a reserved name (`reservedSecretNames`).
@@ -223,15 +225,15 @@ export const reservedSecretNames: ReadonlySet<string> = new Set([
   ...sealedSecretNames,
 ]);
 
-/**
- * The fingerprint of each shared secret `secrets` gives the Worker `app`,
- * by name (`secretsFingerprint` of that secret alone): the same for every
- * client, and for a version that runs it and for Secrets Store as it is
- * now, so comparing the two says, secret by secret, whether a client runs
- * the value in the store (src/rollout/shared-secrets.ts).
- */
+/** Everything the rollout compares between Secrets Store and a deployed version. */
+export type SharedSecretSource = Pick<
+  DeploySecrets,
+  "clientKey" | "shared" | "linkupEuZdrApproved"
+>;
+
+/** One fingerprint per shared secret, the same for every client in a stage. */
 export const sharedSecretPrints = async (
-  secrets: Pick<DeploySecrets, "clientKey" | "shared">,
+  secrets: SharedSecretSource,
   app: string
 ): Promise<Record<string, string>> =>
   Object.fromEntries(
@@ -239,7 +241,15 @@ export const sharedSecretPrints = async (
       Object.entries(secrets.shared[app] ?? {}).map(
         async ([name, value]): Promise<[string, string]> => [
           name,
-          await secretsFingerprint(secrets.clientKey, [{ name, value }]),
+          // Granting or withdrawing EU approval must roll out even when
+          // the key stays the same. Only the derived policy reaches Connect.
+          await secretsFingerprint(secrets.clientKey, [
+            { name, value },
+            ...(name === "LINKUP_API_KEY" &&
+            secrets.linkupEuZdrApproved === true
+              ? [{ name: "LINKUP_EU_ZDR_APPROVED", value: "true" }]
+              : []),
+          ]),
         ]
       )
     )

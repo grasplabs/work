@@ -5,8 +5,6 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import {
   appIdSchema,
   chatIdSchema,
-  runIdSchema,
-  workflowIdSchema,
   workspaceIdSchema,
 } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
@@ -237,6 +235,15 @@ const historyOf = async (
   } while (before !== null);
   return changes;
 };
+
+/** What a history's changes say: what was done, by whom, from what to what. */
+const shown = (changes: readonly RecordChange[]) =>
+  changes.map(({ op, actor, before, after }) => ({
+    op,
+    actor,
+    before,
+    after,
+  }));
 
 /** Every record of `table`, as the data browser pages through it. */
 const everyRecord = async ({ builder, app, version }: Notes, table: string) => {
@@ -709,13 +716,9 @@ describe("an App's data, from its page", { timeout: 120_000 }, () => {
       });
       return id;
     };
-    // A workflow run of the App's, for them; and a note of someone else's.
-    const byRun = await insertAs(builder.userId, {
-      type: "workflow",
-      appId: appIdSchema.parse(notes.app),
-      workflowId: workflowIdSchema.parse(crypto.randomUUID()),
-      runId: runIdSchema.parse(crypto.randomUUID()),
-    });
+    // A workflow's run for them, which acts as Grasp itself
+    // (`delegateActorOf`); and a note of someone else's.
+    const byRun = await insertAs(builder.userId, { type: "system" });
     const others = await insertAs("someone-else", {
       type: "person",
       userId: "someone-else",
@@ -738,7 +741,7 @@ describe("an App's data, from its page", { timeout: 120_000 }, () => {
         named: fields.length > 0,
       }))
     ).toStrictEqual(
-      ["agent", "person", "workflow"].map((actor) => ({
+      ["agent", "person", "system"].map((actor) => ({
         actor,
         before: null,
         after: null,
@@ -750,6 +753,118 @@ describe("an App's data, from its page", { timeout: 120_000 }, () => {
     expect(kept).toMatchObject({
       after: { title: "Kept" },
       valuesLeftOut: null,
+    });
+  });
+
+  it("ends a record's history at a change whose actor this release can't read, keeping the newer ones and none older, however its pages fall", async () => {
+    const notes = await notesApp();
+    const { builder } = notes;
+    const id = await call(notes, builder, "notes.create", { title: "Plan" });
+    if (typeof id !== "string") {
+      throw new TypeError("Expected the note's ID");
+    }
+    for (const title of ["Plan B", "Plan C"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one save after the other
+      await call(notes, builder, "notes.rename", { id, title });
+    }
+    const current = await loadRelease(
+      env,
+      appIdSchema.parse(notes.app),
+      notes.version
+    );
+    if (current.store === null) {
+      throw new Error("Expected the App's store");
+    }
+    const object = inJurisdiction(env, env.DATA_STORES).getByName(
+      current.store.storeId
+    );
+    // The rename to "Plan B" was made from a page whose part was kept by
+    // its name before pages, which this release no longer reads.
+    const unreadable = await runInDurableObject(
+      object,
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ id: number }>(
+            `UPDATE sdk_record_changes SET actor = ?
+           WHERE id = (SELECT id FROM sdk_record_changes
+             WHERE record_id = ? ORDER BY id LIMIT 1 OFFSET 1)
+           RETURNING id`,
+            JSON.stringify({ type: "app", appId: notes.app, part: "screen" }),
+            id
+          )
+          .one().id
+    );
+    const byBuilder = { type: "person", userId: builder.userId };
+    const lastRename = {
+      op: "update",
+      actor: byBuilder,
+      before: { title: "Plan B" },
+      after: { title: "Plan C" },
+    };
+    const history = shown(await historyOf(notes, "notes", id));
+
+    // Now a full page of changes newer than it: the unreadable change is
+    // the one right after the page, which leads no further either.
+    await runInDurableObject(object, (_instance, state) => {
+      for (let copy = 1; copy < recordChangeLimits.pageSize; copy += 1) {
+        state.storage.sql.exec(
+          `INSERT INTO sdk_record_changes (changed_at, "commit", table_id,
+             table_name, record_id, op, source, actor, principal, bytes,
+             fields, before_json, after_json, values_left_out)
+           SELECT changed_at, "commit", table_id, table_name, record_id, op,
+             source, actor, principal, bytes, fields, before_json,
+             after_json, values_left_out
+           FROM sdk_record_changes WHERE record_id = ?
+           ORDER BY id DESC LIMIT 1`,
+          id
+        );
+      }
+    });
+    const { api } = builder;
+    const fullPage = await api.apps.data.history(
+      notes.app,
+      "notes",
+      notes.version,
+      id,
+      null
+    );
+    // A reader who may read every change of the record, naming a `before`
+    // past it, reads on from there: each change stands on its own actor
+    // and values, and no state is rebuilt through the one it can't read.
+    const named = await api.apps.data.history(
+      notes.app,
+      "notes",
+      notes.version,
+      id,
+      unreadable
+    );
+    expect({
+      history,
+      fullPage: {
+        changes: shown(fullPage.changes),
+        next: fullPage.next,
+      },
+      named: { changes: shown(named.changes), next: named.next },
+    }).toStrictEqual({
+      history: [lastRename],
+      fullPage: {
+        changes: Array.from(
+          { length: recordChangeLimits.pageSize },
+          () => lastRename
+        ),
+        next: null,
+      },
+      named: {
+        changes: [
+          {
+            op: "insert",
+            actor: byBuilder,
+            before: {},
+            after: { title: "Plan", done: false, tags: [] },
+          },
+        ],
+        next: null,
+      },
     });
   });
 

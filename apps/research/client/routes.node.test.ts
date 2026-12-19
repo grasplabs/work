@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  anotherInterview,
-  interviewPath,
-  inviteOf,
-  isLegacyOrigin,
-  routeOf,
-} from "./routes.ts";
+import { interviewPath, inviteOf, routeOf } from "./routes.ts";
 
 const id = "155131fc-435a-436b-a029-f3b218bcb5ac";
 
@@ -44,52 +38,14 @@ describe("Research site routes", () => {
   });
 
   it("opens an invitation from its own path on the site, and nothing else", () => {
-    expect(inviteOf(`/interviews/${id}`, "", false)).toBe(id);
-    expect(inviteOf(`/interviews/${id}`, "?i=other", false)).toBe(id);
-    for (const [path, search] of [
-      ["/", `?i=${id}`],
-      ["/experiments/interview", `?i=${id}`],
-      ["/", ""],
-      [interviewPath, `?i=${id}`],
-      ["/interviews/not-an-id", ""],
-    ] as const) {
-      expect(inviteOf(path, search, false)).toBeNull();
+    expect(inviteOf(`/interviews/${id}`)).toBe(id);
+    for (const path of [
+      "/",
+      "/experiments/interview",
+      interviewPath,
+      "/interviews/not-an-id",
+    ]) {
+      expect(inviteOf(path)).toBeNull();
     }
-  });
-
-  it("opens only an issued link on the old host", () => {
-    expect(inviteOf("/", `?i=${id}`, true)).toBe(id);
-    expect(inviteOf("/experiments/interview", `?i=${id}`, true)).toBe(id);
-    for (const [path, search] of [
-      ["/", "?i="],
-      ["/", "?i=private"],
-      ["/", ""],
-      [interviewPath, `?i=${id}`],
-      ["/privacy", `?i=${id}`],
-      [`/interviews/${id}`, ""],
-    ] as const) {
-      expect(inviteOf(path, search, true)).toBeNull();
-    }
-  });
-
-  it("knows the old host of every stage and nothing else", () => {
-    expect(isLegacyOrigin("https://interviews.joingrasp.app")).toBeTruthy();
-    expect(
-      isLegacyOrigin("https://interviews.staging.joingrasp.app")
-    ).toBeTruthy();
-    expect(isLegacyOrigin("https://research.joingrasp.app")).toBeFalsy();
-    expect(isLegacyOrigin("http://interviews.joingrasp.app")).toBeFalsy();
-  });
-
-  it("leads an issued link to its stage’s own sign-up for another interview", () => {
-    expect(anotherInterview("https://interviews.staging.joingrasp.app")).toBe(
-      "https://research.staging.joingrasp.app/interviews"
-    );
-    expect(anotherInterview("https://interviews.joingrasp.app")).toBe(
-      "https://research.joingrasp.app/interviews"
-    );
-    expect(anotherInterview("https://research.joingrasp.app")).toBe(
-      interviewPath
-    );
   });
 });

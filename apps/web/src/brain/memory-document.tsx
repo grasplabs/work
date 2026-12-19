@@ -360,12 +360,6 @@ export interface Forgotten {
    * so Undo still finds it by its name once nothing of it is left to read.
    */
   shown?: BrainRemembering["shown"];
-  /**
-   * The shared entity one of theirs stands for (`standsFor`), which Undo
-   * saves it again about: its own id finds nothing once this was the last
-   * of it, and the name it was shown by is not theirs to keep.
-   */
-  again?: BrainEntityRef;
 }
 
 /**
@@ -384,14 +378,6 @@ const shownOf = (
   entity.name === null
     ? undefined
     : { kind: entity.kind, name: entity.name };
-
-/** The shared entity Undo saves a forgotten memory again about, for one of theirs that stands for it. */
-const againOf = (
-  entity: BrainEntityListed | null | undefined
-): BrainEntityRef | undefined =>
-  entity?.borrowed === true && entity.standsFor !== undefined
-    ? { store: "shared", id: entity.standsFor }
-    : undefined;
 
 /**
  * Forgets `memory`, one of the person's own word: it stops being current
@@ -449,13 +435,15 @@ const ForgetButton = ({
 
 /**
  * One forgotten memory, and Undo: saved again as it was, in the person's
- * own word, about the entity of the page, or the one of theirs by the
- * name the page showed once nothing of it is left to read, or, for one
- * that stands for a shared entity, about that one (`onUndone` with the
- * entity it is on). Refused, its words stay, to add again.
+ * own word, about the entity of the page, by its id, also one of theirs
+ * that stands for a shared entity, as core finds it once nothing of it is
+ * left to read, or by the name the page showed once an erasure took it
+ * (`onUndone` with the entity it is on). Never about the shared entity
+ * one of theirs stood for: by then it may stand for it no more, and what
+ * it held is not that entity's. Refused, its words stay, to add again.
  */
 const ForgottenLine = ({
-  forgotten: { memory, change, shown, again },
+  forgotten: { memory, change, shown },
   about,
   onUndone,
 }: {
@@ -478,7 +466,7 @@ const ForgottenLine = ({
           void ask(
             async (memories) =>
               await memories.remember({
-                about: again ?? about,
+                about,
                 statement: memory.statement,
                 type: memory.type,
                 change,
@@ -1205,11 +1193,7 @@ export const MemoryDocument = ({
         onForgotten={(gone) => {
           setForgotten((now) => [
             ...now,
-            {
-              ...gone,
-              shown: shownOf(ref, entity),
-              again: againOf(entity),
-            },
+            { ...gone, shown: shownOf(ref, entity) },
           ]);
           setOpenLine(undefined);
           onChanged();

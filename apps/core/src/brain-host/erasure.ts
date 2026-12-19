@@ -3,12 +3,13 @@ import {
   isStillDeleting,
   removalsMax,
   stillDeletingAtMostMs,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   Brain,
   ErasureReason,
+  KeyState,
   SourceErasure,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { z } from "zod";
 
 import { forgetOwnStoreHealth } from "../brain-own-stores.ts";
@@ -177,6 +178,29 @@ export const removeOwnSources = async (
   await ownBrain(env, personId).removeSources({
     sources: sources.map((source) => sourceKeyOf(source)),
   });
+};
+
+const ownCaptureKeySchema = z.strictObject({
+  personId: idSchema,
+  source: sourceRefSchema.extend({ producer: z.literal("capture") }),
+});
+
+/**
+ * What `personId`'s own store has of the capture `source` (the Brain's
+ * `keyState`): `erased` once an erasure closed it, its own or its
+ * connection's group's (a disconnect), whether or not it ever held it;
+ * `held` while a version of it is kept; `free` when it was never given
+ * it, and for a store erased whole. A capture alone, the one kind core lets a person forget
+ * by its key, in their own store alone, the only one that holds any: for
+ * core's server code, to tell a capture of theirs from a key nothing ever
+ * kept (capture-forgetting.ts), once they asked.
+ */
+export const ownCaptureKeyState = async (
+  env: BrainEnv,
+  asked: { personId: string; source: SourceRef }
+): Promise<KeyState> => {
+  const { personId, source } = checked(ownCaptureKeySchema, asked);
+  return await ownBrain(env, personId).keyState(sourceKeyOf(source));
 };
 
 const ownGroupErasureSchema = z.strictObject({

@@ -244,10 +244,10 @@ const Caption = ({
 };
 
 /**
- * Why the draft isn't the one its builders last saw: an older Grasp wrote
- * it, in a format this one no longer reads, so it starts from the live
- * version or an empty workflow (`outdated`). Shown whether it passes or
- * not, apart from `Caption`; nothing for a draft this Grasp wrote.
+ * Why the draft isn't the one its builders last saw: its live version is
+ * in a format this Grasp no longer reads, so it starts from an empty
+ * workflow (`outdated`). Shown whether it passes or not, apart from
+ * `Caption`; nothing otherwise.
  */
 const OutdatedNote = ({
   outdated,
@@ -260,9 +260,7 @@ const OutdatedNote = ({
   }
   return (
     <p {...stylex.props(styles.caption)}>
-      {outdated === "live"
-        ? t`This draft was made by an older version of Grasp, so it now starts from the live version. Ask Grasp in the chat to make your changes again.`
-        : t`This draft was made by an older version of Grasp, so it now starts from an empty workflow. Ask Grasp in the chat to build it again.`}
+      {t`The live workflow was published with an older version of Grasp, so this draft starts empty. Ask Grasp in the chat to rebuild it.`}
     </p>
   );
 };

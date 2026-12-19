@@ -1,4 +1,4 @@
-import { personalBrainOf } from "@grasp-os/brain-next/contract";
+import { personalBrainOf } from "@grasp-os/brain/contract";
 import { durableObjectState } from "@grasp-os/chat/state";
 import {
   createExecutionContext,
@@ -12,7 +12,7 @@ import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { addSource, rememberAs } from "../src/brain-next.ts";
+import { addSource, rememberAs } from "../src/brain.ts";
 import { personOnChannel } from "../src/channels/accounts.ts";
 import {
   confirmAction,

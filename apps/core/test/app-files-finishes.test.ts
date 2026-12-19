@@ -20,6 +20,7 @@ import {
   statusOf,
   utf8,
 } from "./app-files.ts";
+import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 
 // An App's files (spec 9.6, 10.7.5, 32.5): an upload's finish, checked
@@ -207,6 +208,105 @@ describe("an App's files", { timeout: 120_000 }, () => {
       }
     );
     expect(left).toStrictEqual({ before: 1, failed: true, events: 0 });
+  });
+
+  it("hands every audit event the store kept to core as it was kept, so one core can't take is moved aside and holds no other back, and a hand-over tried again records nothing twice", async () => {
+    const { release } = await openedApp();
+    const storeId = storeIdSchema.parse(release.store?.storeId);
+    const event = (id: string, actor: Record<string, unknown>) =>
+      JSON.stringify({
+        id,
+        at: new Date().toISOString(),
+        source: "core",
+        actor,
+        action: "file.deleted",
+        target: { type: "file", id: crypto.randomUUID() },
+        provenance: [],
+        detail: { store: storeId },
+      });
+    const [older = "", broken = "", kept = "", named = "", other = ""] =
+      Array.from({ length: 5 }, () => crypto.randomUUID());
+    // Oldest first: one kept with a staff marking this release refuses, one
+    // that isn't JSON, one as this release keeps them, and one whose event
+    // names an ID other than its row's.
+    const rows = [
+      { id: older, event: event(older, { type: "system", staff: "grace" }) },
+      { id: broken, event: "{not an event" },
+      { id: kept, event: event(kept, { type: "system" }) },
+      { id: named, event: event(other, { type: "system" }) },
+    ];
+    // One already handed over, its answer lost before the store removed it.
+    await env.DB.prepare(
+      "INSERT INTO audit_outbox (id, event, created_at) VALUES (?, ?, ?)"
+    )
+      .bind(kept, rows[2]?.event, Date.now())
+      .run();
+    /** Keeps `waiting` in the store and hands its events over: what's left. */
+    const handOver = async (
+      waiting: readonly { id: string; event: string; createdAt: number }[]
+    ) =>
+      await runInDurableObject(
+        env.DATA_STORES.getByName(storeId),
+        async (_instance, state) => {
+          for (const { id, event: text, createdAt } of waiting) {
+            state.storage.sql.exec(
+              "INSERT INTO sdk_file_events (id, event, created_at) VALUES (?, ?, ?)",
+              id,
+              text,
+              createdAt
+            );
+          }
+          await new StoreHost(state, env).files.flushEvents();
+          return state.storage.sql
+            .exec<{ n: number }>("SELECT count(*) AS n FROM sdk_file_events")
+            .one().n;
+        }
+      );
+    const stored = rows.map((row, at) => ({ ...row, createdAt: at + 1 }));
+    const left = await handOver(stored);
+    // Drained: the two core can't take moved aside, the rest in the log.
+    await allEvents();
+    // Then the store holds them again, as a hand-over cut short after its
+    // batch landed and before its removals leaves them: all but the broken
+    // row, which holds other bytes under its ID, evidence of its own.
+    const changed = { id: broken, event: "{still not an event", createdAt: 5 };
+    const leftAgain = await handOver(
+      stored.map((row) => (row.id === broken ? changed : row))
+    );
+    const logged = await allEvents();
+    const { results: rejected } = await env.DB.prepare(
+      "SELECT id, event, reason, created_at AS createdAt FROM audit_outbox_rejected WHERE id IN (?, ?, ?, ?) ORDER BY rowid"
+    )
+      .bind(older, broken, kept, named)
+      .all<{ id: string; event: string; reason: string; createdAt: number }>();
+    const gaps = logged.filter(
+      ({ action, provenance }) =>
+        action === "audit.gap" &&
+        provenance.some((id) => id === older || id === broken)
+    );
+    expect({
+      left,
+      leftAgain,
+      rejected,
+      // Each rejected row has its own gap, even if its ID was reused.
+      gapped: gaps.flatMap(({ provenance }) => provenance).toSorted(),
+      gapReasons: gaps.map(({ detail }) => detail.reason),
+      kept: logged.filter(({ id }) => id === kept).length,
+      named: logged.filter(({ id }) => id === other).length,
+    }).toStrictEqual({
+      left: 0,
+      leftAgain: 0,
+      // Each as the store kept it, when it kept it, once.
+      rejected: [
+        { id: older, event: rows[0]?.event, reason: "refused", createdAt: 1 },
+        { id: broken, event: "{not an event", reason: "refused", createdAt: 2 },
+        { id: broken, event: changed.event, reason: "refused", createdAt: 5 },
+      ],
+      gapped: [older, broken, broken].toSorted(),
+      gapReasons: ["refused", "refused", "refused"],
+      kept: 1,
+      named: 1,
+    });
   });
 
   it("lets the next finish check an upload at once when a check failed before it could say", async () => {

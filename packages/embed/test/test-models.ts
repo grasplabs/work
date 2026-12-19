@@ -67,6 +67,9 @@ export const isTestModel = (model: EmbedModel): boolean =>
  * of a call's tokens after its first
  * `budgetTexts` texts, deferring the rest (`budget`), or holds every call
  * until the test mends it (`held`: a gate, so nothing hangs on a clock),
+ * or answers a call with a text holding `poisonWord` as any embedder
+ * does once its caller has given up (`late`: as a call that waited behind
+ * a long load, told the deadline has passed instead of waiting for it),
  * or embeds every text as a vector the Brain can't use: all not a number
  * (`nan`) or all zero (`zeros`), as a module gone wrong might. A call of
  * several texts breaks whole, as an object ending or hanging does.
@@ -75,6 +78,7 @@ export type Breakage =
   | "crash"
   | "slow"
   | "held"
+  | "late"
   | "nan"
   | "zeros"
   | "poison"
@@ -85,8 +89,13 @@ export type Breakage =
 /** The word a `poison` embedder ends on. */
 export const poisonWord = "poisonpassage";
 
-/** Each call of a `BreakableEmbedder` in the isolate: which object took it, and its texts. */
-export const calls: { object: string; texts: string[] }[] = [];
+/** Each call of a `BreakableEmbedder` in the isolate: which object took it, its texts, and when its caller gives up. */
+export const calls: {
+  object: string;
+  texts: string[];
+  giveUpAt: number | undefined;
+  giveWay: boolean;
+}[] = [];
 
 /** The texts a `trap-once` embedder failed on already, in any object of the isolate. */
 const trappedOnce = new Set<string>();
@@ -126,9 +135,15 @@ export class BreakableEmbedder extends Embedder {
 
   override async embedMany(
     texts: readonly string[],
-    giveUpAt?: number
+    giveUpAt?: number,
+    options?: Parameters<Embedder["embedMany"]>[2]
   ): ReturnType<Embedder["embedMany"]> {
-    calls.push({ object: this.ctx.id.toString(), texts: [...texts] });
+    calls.push({
+      object: this.ctx.id.toString(),
+      texts: [...texts],
+      giveUpAt,
+      giveWay: options?.giveWay === true,
+    });
     let breakage = await this.ctx.storage.get<Breakage>("breakage");
     const heldUntil = Date.now() + heldMostMs;
     while (breakage === "held") {
@@ -160,7 +175,8 @@ export class BreakableEmbedder extends Embedder {
       }
       const embedded = await super.embedMany(
         texts.filter((_, at) => trapping[at] !== true),
-        giveUpAt
+        giveUpAt,
+        options
       );
       const { identity } = await this.loaded();
       return texts.map((_, at) =>
@@ -176,14 +192,19 @@ export class BreakableEmbedder extends Embedder {
     if (breakage === "budget") {
       const embedded = await super.embedMany(
         texts.slice(0, budgetTexts),
-        giveUpAt
+        giveUpAt,
+        options
       );
       return [
         ...embedded,
         ...texts.slice(budgetTexts).map(() => ({ kind: "deferred" as const })),
       ];
     }
-    const embedded = await super.embedMany(texts, giveUpAt);
+    const embedded = await super.embedMany(
+      texts,
+      breakage === "late" && poisoned ? Date.now() : giveUpAt,
+      options
+    );
     if (breakage === "nan" || breakage === "zeros") {
       const value = breakage === "nan" ? Number.NaN : 0;
       return embedded.map((result) =>

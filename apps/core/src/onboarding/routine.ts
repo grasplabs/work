@@ -41,7 +41,7 @@ export interface RoutineFact {
  * A drawing as its routine is drawn from it: its words as noted, never
  * its team's name, which the staff list may change while a hand-over is
  * tried again: its text and its routine are the same on every attempt,
- * and the team is named by its identifier alone (new-brain.ts).
+ * and the team is named by its identifier alone (brain-bridge.ts).
  */
 export type RoutineDrawing = Pick<
   StandingDrawing,

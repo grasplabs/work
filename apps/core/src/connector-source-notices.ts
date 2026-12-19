@@ -114,8 +114,7 @@ const dropActions = new Set([
  * (`service_off`), the company's own settings not allowing Grasp
  * (`org_blocked`), the source itself failing (`source_failed`), or the
  * vendor having had a sync wait on every read for more than a day
- * (`rate_limited`); one without a mark, as every failure recorded before connect marked them,
- * `failed`.
+ * (`rate_limited`). An unmarked failure is `failed`.
  */
 const stopReasonOf = (
   event: AuditEvent,

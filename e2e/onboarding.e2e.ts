@@ -237,11 +237,6 @@ test("while Stephen talks to the team, the admin sees the numbers of every team,
       json: { code: "speech.failed", message: "Not here" },
     });
   });
-  // The page the interviews were once watched on is gone: its old
-  // address goes home.
-  await page.goto("/setup?step=listening");
-  await expect(page).toHaveURL(/\/$/u);
-
   // The interviews stand in the Brain, for its admins alone.
   await page.goto("/brain/interviews");
   // Colleagues and leads apart: 8 of the 14 asked, and Lea and Ona of

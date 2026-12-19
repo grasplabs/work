@@ -78,6 +78,15 @@ export class CustomEmbedder extends Int8Embedder {
   }
 }
 
+/**
+ * The int8 model with its tokenizer and encoder stored in parts of 4,000
+ * bytes: each file in several, the last one shorter, as the real model's
+ * files are in parts of 1 MiB.
+ */
+export class SmallPartsEmbedder extends Int8Embedder {
+  protected override readonly partBytes = 4000;
+}
+
 export class DotEmbedder extends Embedder {
   protected override readonly model: EmbedModel = int8Model;
   protected override readonly kernel: Kernel = "dot";

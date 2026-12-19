@@ -182,14 +182,15 @@ describe("comparing interviewer versions", () => {
       [
         "Interruptions",
         "Connection or mic issues",
-        "Facts corrected by participant",
+        "Interviews with revised notes",
       ].map((label) => cellsOf(rows, label)?.[0])
     ).toStrictEqual([
       { value: "3.0 per 10 min", basis: "2 measured" },
       { value: "1 of 2", basis: "measured" },
-      { value: "1 of 2", basis: "2 corrections" },
+      { value: "1 of 2", basis: "2 revisions" },
     ]);
     expect(limitsOf(compare(rows, added), all, true)).toStrictEqual([
+      expect.stringContaining("Differences between groups"),
       "Timing figures exclude 1 interview without voice timing.",
     ]);
   });

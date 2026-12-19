@@ -313,7 +313,7 @@ const serve = async (
       headers: { "content-type": "text/plain; charset=utf-8" },
     });
   }
-  if (url.pathname === "/" && !route.privateLink) {
+  if (url.pathname === "/") {
     return Response.redirect(new URL(interviewPath, url).href, 302);
   }
   const asset = await env.ASSETS.fetch(
