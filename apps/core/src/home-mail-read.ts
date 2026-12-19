@@ -16,12 +16,14 @@ import { visibleCards } from "./home-drafts.ts";
 import { mailBodyMax } from "./home-mail-text.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
-// What a person opens on a mail card of their Home: the mail it answers,
-// and the signature its mailbox adds. Read only when they ask, so neither
-// is in the feed or near a model. Both start from a card of their own
-// brief, never from a key the page names, and only while Home may use the
-// mailbox it came to. The mail is read from their own store, as the
-// version the card weighed, with sign-in codes left out as on the card.
+// What a mail card of a person's Home shows beside the feed: the whole of a
+// mail longer than the card's snippet, as they open the card, and the
+// signature its mailbox adds, as they copy the reply. So neither is in the
+// feed or near a model. Both start from a card of their own brief, never
+// from a key the page names, and only while Home may use the mailbox it
+// came to. The mail is read from their own store, so nothing is asked of
+// the mailbox and nothing there is marked read, as the version the card
+// weighed, with sign-in codes left out as on the card.
 
 /** The card `itemId` of `person`'s own brief, while its mailbox is on for Home. */
 export const ownCard = async (

@@ -9,18 +9,19 @@ import { useSkeletonReveal } from "../frame/delayed-skeleton.ts";
 import { cardStyles } from "./home-card-styles.ts";
 import { HomeHello } from "./home-hello.tsx";
 import { listStyles } from "./home-list-styles.ts";
-import { layout, surface } from "./home-mail-styles.ts";
+import { chat, layout, surface } from "./home-mail-styles.ts";
 import { homeStyles } from "./home-styles.ts";
 
 // Home before what waits is read, in the room the read page takes
 // (home-styles.ts), so nothing moves once it comes: the greeting as it will
 // stand, the line under it, the list's rows on the list's own inset, and
-// beside them one card in its tray: who, why, and what goes out.
+// beside them one card in its tray: who, what they wrote, and the reply.
 
 const styles = stylex.create({
   // A row's source, on the tile the row's mark takes.
   tile: { width: size.controlSm, height: size.controlSm },
   said: { width: "62%" },
+  wrote: { display: "grid", gap: space["2"], width: "58%" },
   lines: {
     display: "grid",
     gap: space["2"],
@@ -86,22 +87,27 @@ export const HomePending = () => {
                       <Skeleton size="sm" style={styles.short} />
                     </div>
                   </div>
-                  <div
-                    {...stylex.props(layout.section, layout.ruled, layout.edge)}
-                  >
-                    <Skeleton size="sm" style={styles.long} />
-                  </div>
-                  <div
-                    {...stylex.props(
-                      surface.block,
-                      surface.outgoing,
-                      surface.inset,
-                      styles.lines
-                    )}
-                  >
-                    <Skeleton size="default" />
-                    <Skeleton size="default" />
-                    <Skeleton size="default" style={styles.middle} />
+                  <div {...stylex.props(layout.ruled, chat.thread)}>
+                    <div
+                      {...stylex.props(chat.bubble, chat.theirs, styles.wrote)}
+                    >
+                      <Skeleton size="default" />
+                      <Skeleton size="default" style={styles.middle} />
+                    </div>
+                    <div {...stylex.props(chat.side)}>
+                      <div
+                        {...stylex.props(
+                          chat.bubble,
+                          chat.mine,
+                          chat.written,
+                          styles.lines
+                        )}
+                      >
+                        <Skeleton size="default" />
+                        <Skeleton size="default" />
+                        <Skeleton size="default" style={styles.middle} />
+                      </div>
+                    </div>
                   </div>
                   <div {...stylex.props(layout.foot)}>
                     <Skeleton style={styles.foot} variant="rectangular" />

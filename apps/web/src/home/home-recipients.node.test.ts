@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   endsAddress,
   firstProblem,
+  movedTo,
   problemOf,
   readAddresses,
   withAddresses,
@@ -43,6 +44,24 @@ describe("the people on a line", () => {
         1
       )
     ).toStrictEqual(["a@x.example", "c@x.example", "b@x.example"]);
+  });
+
+  it("puts someone on one line alone, whatever lines had them", () => {
+    expect(
+      movedTo(
+        {
+          to: ["ann@acme.example", "ben@acme.example"],
+          cc: ["Ben@acme.example"],
+          bcc: ["cas@acme.example"],
+        },
+        "ben@acme.example",
+        "bcc"
+      )
+    ).toStrictEqual({
+      to: ["ann@acme.example"],
+      cc: [],
+      bcc: ["cas@acme.example", "ben@acme.example"],
+    });
   });
 
   it("finds an address that isn't whole, and one on two lines at the later one", () => {

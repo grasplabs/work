@@ -6,7 +6,7 @@ import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
 import { toast } from "@grasp-os/ui/components/toast";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState } from "react";
@@ -24,17 +24,18 @@ import { QuietActions } from "./home-mail-actions.tsx";
 import type { MailSettle } from "./home-mail-actions.tsx";
 import { Compose } from "./home-mail-compose.tsx";
 import { useFileHold } from "./home-mail-files.tsx";
-import { About } from "./home-mail-parts.tsx";
 import { isMail, pickedOf } from "./home-mail-stack.ts";
 import type { MailItem, MailReply } from "./home-mail-stack.ts";
-import { layout, surface } from "./home-mail-styles.ts";
+import { chat, layout, prose } from "./home-mail-styles.ts";
+import { Theirs } from "./home-mail-theirs.tsx";
 import { whoGets } from "./home-mail-words.ts";
 import { firstProblem } from "./home-recipients.ts";
 import type { SentReply } from "./home-send-grace.ts";
 
-// The body of a mail that needs the person: why it is here with the mail
-// itself a press away, the reply prepared for it, to read, change and send
-// without leaving Home, and under it what else can be done with the mail.
+// The body of a mail that needs the person, as a chat: what they wrote at
+// the start (home-mail-theirs.tsx), what there is to know before answering,
+// and at the end the reply prepared for it, to read, change and send
+// without leaving Home; under both what else can be done with the mail.
 // Nothing goes out but by their press: Send waits, saying why, while an
 // address isn't whole, a gap in [brackets] is left or nothing is written
 // yet; what Grasp could do beside it in another app is shown with exactly
@@ -42,6 +43,13 @@ import type { SentReply } from "./home-send-grace.ts";
 // home-send.ts).
 
 const styles = stylex.create({
+  // Nothing to say, no room taken.
+  notes: { display: { default: "flex", ":empty": "none" } },
+  preparing: {
+    paddingBlock: space["3"],
+    paddingInline: space["4"],
+    color: colors.mutedForeground,
+  },
   // What follows the reply stands on the card's edge, a step apart.
   parts: {
     display: "flex",
@@ -269,27 +277,35 @@ const canSendAnyway = (refused: CardAct["refused"]) =>
   refused === "home.calendar_unread" ||
   refused === "home.times_changed";
 
-/** What there is to know before answering: what Grasp recommends or asks, that the conversation went on, and who joined it. */
+/** What there is to know before answering: the other mails it answers too, what Grasp recommends or asks, that the conversation went on, and who joined it. */
 const Notes = ({
-  prepared,
-  reply: { preparing, canPrepare, work, joined },
+  item,
+  reply: { prepared, work, joined },
 }: {
-  prepared: HomePrepared | null;
+  item: MailItem;
   reply: MailReply;
 }) => {
   const { t } = useLingui();
-  if (prepared === null) {
-    return canPrepare && preparing.state === "busy" ? (
+  const related = formatList(
+    item.subject.entry.related.flatMap(
+      ({ from, subject }) => subject ?? from ?? []
+    )
+  );
+  const covers =
+    related === "" ? null : (
       <Text color="muted" size="sm">
-        <Shimmer>{t`Preparing your reply…`}</Shimmer>
+        <Trans>Also covers {related}</Trans>
       </Text>
-    ) : null;
+    );
+  if (prepared === null) {
+    return covers;
   }
   const changed =
     Object.keys(work.texts).length > 0 || work.people !== undefined;
   const people = formatList(joined);
   return (
     <>
+      {covers}
       {prepared.recommendation === null ? null : (
         <Text size="sm">{prepared.recommendation}</Text>
       )}
@@ -308,6 +324,18 @@ const Notes = ({
         </Text>
       ) : null}
     </>
+  );
+};
+
+/** The reply on its way: where it will stand, as someone writing shows in a chat. */
+const Preparing = () => {
+  const { t } = useLingui();
+  return (
+    <div
+      {...stylex.props(chat.bubble, chat.mine, styles.preparing, prose.text)}
+    >
+      <Shimmer>{t`Preparing your reply…`}</Shimmer>
+    </div>
   );
 };
 
@@ -424,7 +452,7 @@ export const HomeMailBody = ({
 }) => {
   const ask = useAskInChat();
   const { entry } = item.subject;
-  const { files, people, prepared, work } = reply;
+  const { canPrepare, files, people, prepared, preparing, work } = reply;
   const { text, declines } = pickedOf(prepared, work);
   const draft = prepared !== null && hasDraft(prepared) ? prepared : undefined;
   const held = useHeld(item, reply, act.refused);
@@ -467,14 +495,15 @@ export const HomeMailBody = ({
   const problem = problemOf(act, reply);
   return (
     <>
-      <About
-        item={item}
-        why={prepared?.whyContext ?? entry.summary ?? item.title}
-      >
-        <Notes prepared={prepared} reply={reply} />
-      </About>
-      {draft === undefined ? null : (
-        <div {...stylex.props(layout.stack, surface.inset)}>
+      <div {...stylex.props(layout.ruled, chat.thread)}>
+        <Theirs item={item} why={prepared?.whyContext ?? null} />
+        <div {...stylex.props(chat.beside, styles.notes)}>
+          <Notes item={item} reply={reply} />
+        </div>
+        {prepared === null && canPrepare && preparing.state === "busy" ? (
+          <Preparing />
+        ) : null}
+        {draft === undefined ? null : (
           <Compose
             disabled={act.busy}
             item={item}
@@ -484,14 +513,14 @@ export const HomeMailBody = ({
             prepared={draft}
             reply={reply}
           />
-        </div>
-      )}
+        )}
+      </div>
       {prepared === null || prepared.followUps.length === 0 ? null : (
         <div {...stylex.props(styles.parts, layout.edge)}>
           <FollowUps act={act} item={item} prepared={prepared} />
         </div>
       )}
-      <div {...stylex.props(layout.foot, draft === undefined && layout.ruled)}>
+      <div {...stylex.props(layout.foot)}>
         <Answer
           anyway={canSendAnyway(act.refused)}
           busy={act.busy}

@@ -24,6 +24,7 @@ import {
   withTimeout,
 } from "./core.ts";
 import type { Session } from "./core.ts";
+import { forgetOriginals } from "./home/home-originals.ts";
 import { liveBuild, onItsWay } from "./newer-build.ts";
 import { forgetKeptSetups } from "./onboarding/kept.ts";
 import { forgetAppAddresses } from "./pages/app-addresses.ts";
@@ -54,7 +55,7 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 //   interview's page forgets everyone's as it leaves to sign in: interview/route.tsx `SignIn`, and so does the
 //   sign-in page for a session that is no member's: routes/sign-in.tsx).
 // - The rest (open chats, a chat link this tab kept for a sign-in, which
-//   Apps they made or closed a notice of): gone
+//   Apps they made or closed a notice of, the mails Home read): gone
 //   however the session ends, ran out too.
 //
 // A page whose session ended (`end`) forgets at once, before anything it
@@ -71,7 +72,8 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 
 /**
  * Forgets what a page left signed out forgets of whoever was signed in:
- * their open chats, their pinned chats and Apps, and which Apps they made or closed a notice of. Not
+ * their open chats, their pinned chats and Apps, which Apps they made or closed a notice of, and the
+ * mails Home read. Not
  * what they typed and didn't send (`forgetTyped`), nor what the tab
  * keeps for a sign-in under way (a chat link), which the next sign-in
  * needs.
@@ -82,6 +84,7 @@ const forgetSignedOut = (): void => {
   forgetAppPins();
   forgetMadeTips();
   forgetClosedNotices();
+  forgetOriginals();
 };
 
 /**

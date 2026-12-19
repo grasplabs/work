@@ -915,6 +915,10 @@ msgstr "{found} a été signalé comme logiciel malveillant, Grasp a donc révoq
 msgid "{found}, approved for {name}, now has a known security issue. It stays approved until you update or remove it."
 msgstr "{found}, approuvé pour {name}, présente maintenant un problème de sécurité connu. Il reste approuvé jusqu’à ce que vous le mettiez à jour ou le retiriez."
 
+#: src/home/home-mail-theirs.tsx
+msgid "{from} wrote:"
+msgstr "{from} a écrit :"
+
 #: src/onboarding/team-step.tsx
 msgid "{going, plural, one {Everyone taking part in # team gets their link {when}.} other {Everyone taking part in # teams gets their link {when}.}}"
 msgstr "{going, plural, one {Toutes les personnes qui participent dans # équipe reçoivent leur lien {when}.} other {Toutes les personnes qui participent dans # équipes reçoivent leur lien {when}.}}"
@@ -3551,7 +3555,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Also called"
 msgstr "Aussi appelé"
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-body.tsx
 msgid "Also covers {related}"
 msgstr "Concerne aussi {related}"
 
@@ -14871,6 +14875,11 @@ msgstr "Monter l’espace {position}, {name}"
 msgid "Move the panel"
 msgstr "Déplacer le panneau"
 
+#: src/home/home-mail-envelope.tsx
+msgctxt "puts someone on an email's To, Cc or Bcc line"
+msgid "Move to {name}"
+msgstr "Déplacer vers « {name} »"
+
 #: src/home/home-filtered.tsx
 msgid "Move to Home"
 msgstr "Déplacer vers l’accueil"
@@ -16985,7 +16994,7 @@ msgstr "Seule la personne qui a importé ce fichier peut le faire. Un administra
 msgid "Only the published version of a workflow can be started."
 msgstr "Seule la version publiée d’un workflow peut être démarrée."
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "Only the start of this email can be shown here."
 msgstr "Seul le début de cet e-mail peut être affiché ici."
 
@@ -17161,7 +17170,7 @@ msgstr "Ouvrir dans {name}"
 msgid "Open in a new tab"
 msgstr "Ouvrir dans un nouvel onglet"
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "Open in Gmail"
 msgstr "Ouvrir dans Gmail"
 
@@ -17169,7 +17178,7 @@ msgstr "Ouvrir dans Gmail"
 msgid "Open in Memories"
 msgstr "Ouvrir dans Souvenirs"
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "Open in Outlook"
 msgstr "Ouvrir dans Outlook"
 
@@ -17311,7 +17320,7 @@ msgstr "A ouvert Grasp à toute l’entreprise"
 msgid "Opening {provider}"
 msgstr "Ouverture de {provider}"
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "Opening the email…"
 msgstr "Ouverture de l’e-mail…"
 
@@ -17432,7 +17441,7 @@ msgctxt "who organized a calendar meeting"
 msgid "Organizer"
 msgstr "Organisateur"
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "Original email"
 msgstr "E-mail d’origine"
 
@@ -19333,6 +19342,7 @@ msgstr "Relancée aujourd’hui"
 #: src/apps/field-editor.tsx
 #: src/drafts/share-access.tsx
 #: src/drafts/sharing.tsx
+#: src/home/home-mail-envelope.tsx
 #: src/interview/transcript-looks.tsx
 #: src/interview/transcript.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -21792,6 +21802,7 @@ msgstr "Afficher à nouveau : « {title} »"
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
+#: src/home/home-mail-theirs.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show all"
 msgstr "Tout afficher"
@@ -21854,6 +21865,7 @@ msgstr "Afficher la clé"
 #: src/frame/ui-words.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
+#: src/home/home-mail-theirs.tsx
 #: src/home/home-meeting-body.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show less"
@@ -22099,6 +22111,10 @@ msgstr "La connexion a été annulée ou refusée. Connectez-vous à nouveau, ou
 #: ../research/client/enroll.tsx
 msgid "Sign-ups are paused right now. Try again later."
 msgstr "Les inscriptions sont suspendues pour le moment. Réessayez plus tard."
+
+#: src/home/home-mail-compose.tsx
+msgid "Signature"
+msgstr "Signature"
 
 #: src/home/home-mail-compose.tsx
 msgid "Signature included"
@@ -25651,11 +25667,11 @@ msgstr "Cette version antérieure n’est plus disponible."
 msgid "This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin."
 msgstr "Cette adresse e-mail appartient déjà à un compte qui se connecte d’une autre façon. Connectez-vous de cette façon, ou demandez à un administrateur."
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "This email can't be opened here. Open it in your mailbox."
 msgstr "Cet e-mail ne peut pas être ouvert ici. Ouvrez-le dans votre boîte mail."
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "This email goes on. Open it in your mailbox to read the rest."
 msgstr "Cet e-mail continue. Ouvrez-le dans votre boîte mail pour lire la suite."
 

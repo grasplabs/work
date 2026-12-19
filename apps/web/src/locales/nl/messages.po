@@ -915,6 +915,10 @@ msgstr "{found} is gemeld als malware, dus Grasp heeft de pakketten die ermee zi
 msgid "{found}, approved for {name}, now has a known security issue. It stays approved until you update or remove it."
 msgstr "{found}, goedgekeurd voor {name}, heeft nu een bekend beveiligingsprobleem. Het blijft goedgekeurd tot je het bijwerkt of verwijdert."
 
+#: src/home/home-mail-theirs.tsx
+msgid "{from} wrote:"
+msgstr "{from} schreef:"
+
 #: src/onboarding/team-step.tsx
 msgid "{going, plural, one {Everyone taking part in # team gets their link {when}.} other {Everyone taking part in # teams gets their link {when}.}}"
 msgstr "{going, plural, one {Iedereen die meedoet in # team krijgt de link {when}.} other {Iedereen die meedoet in # teams krijgt de link {when}.}}"
@@ -3551,7 +3555,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Also called"
 msgstr "Ook wel"
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-body.tsx
 msgid "Also covers {related}"
 msgstr "Geldt ook voor {related}"
 
@@ -14871,6 +14875,11 @@ msgstr "Ruimte {position}, {name}, omhoog verplaatsen"
 msgid "Move the panel"
 msgstr "Paneel verplaatsen"
 
+#: src/home/home-mail-envelope.tsx
+msgctxt "puts someone on an email's To, Cc or Bcc line"
+msgid "Move to {name}"
+msgstr "Naar {name} verplaatsen"
+
 #: src/home/home-filtered.tsx
 msgid "Move to Home"
 msgstr "Naar Home verplaatsen"
@@ -16985,7 +16994,7 @@ msgstr "Alleen degene die dit bestand heeft geüpload kan dat doen. Een beheerde
 msgid "Only the published version of a workflow can be started."
 msgstr "Alleen de gepubliceerde versie van een workflow kan gestart worden."
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "Only the start of this email can be shown here."
 msgstr "Hier kan alleen het begin van deze e-mail worden getoond."
 
@@ -17161,7 +17170,7 @@ msgstr "Openen in {name}"
 msgid "Open in a new tab"
 msgstr "Openen in een nieuw tabblad"
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "Open in Gmail"
 msgstr "Openen in Gmail"
 
@@ -17169,7 +17178,7 @@ msgstr "Openen in Gmail"
 msgid "Open in Memories"
 msgstr "Openen in Herinneringen"
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "Open in Outlook"
 msgstr "Openen in Outlook"
 
@@ -17311,7 +17320,7 @@ msgstr "Grasp voor het hele bedrijf geopend"
 msgid "Opening {provider}"
 msgstr "{provider} wordt geopend"
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "Opening the email…"
 msgstr "E-mail openen…"
 
@@ -17432,7 +17441,7 @@ msgctxt "who organized a calendar meeting"
 msgid "Organizer"
 msgstr "Organisator"
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "Original email"
 msgstr "Oorspronkelijke e-mail"
 
@@ -19333,6 +19342,7 @@ msgstr "Vandaag herinnerd"
 #: src/apps/field-editor.tsx
 #: src/drafts/share-access.tsx
 #: src/drafts/sharing.tsx
+#: src/home/home-mail-envelope.tsx
 #: src/interview/transcript-looks.tsx
 #: src/interview/transcript.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -21792,6 +21802,7 @@ msgstr "Weer tonen: “{title}”"
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
+#: src/home/home-mail-theirs.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show all"
 msgstr "Alles tonen"
@@ -21854,6 +21865,7 @@ msgstr "Sleutel tonen"
 #: src/frame/ui-words.tsx
 #: src/home/home-held-write-body.tsx
 #: src/home/home-list-foot.tsx
+#: src/home/home-mail-theirs.tsx
 #: src/home/home-meeting-body.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show less"
@@ -22099,6 +22111,10 @@ msgstr "Inloggen is geannuleerd of geweigerd. Log opnieuw in, of vraag het een b
 #: ../research/client/enroll.tsx
 msgid "Sign-ups are paused right now. Try again later."
 msgstr "Aanmelden is op dit moment gepauzeerd. Probeer het later opnieuw."
+
+#: src/home/home-mail-compose.tsx
+msgid "Signature"
+msgstr "Handtekening"
 
 #: src/home/home-mail-compose.tsx
 msgid "Signature included"
@@ -25651,11 +25667,11 @@ msgstr "Deze eerdere versie is niet meer beschikbaar."
 msgid "This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin."
 msgstr "Dit e-mailadres hoort al bij een account dat op een andere manier inlogt. Log op die manier in, of vraag het een beheerder."
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "This email can't be opened here. Open it in your mailbox."
 msgstr "Deze e-mail kan hier niet worden geopend. Open de e-mail in je mailbox."
 
-#: src/home/home-mail-parts.tsx
+#: src/home/home-mail-theirs.tsx
 msgid "This email goes on. Open it in your mailbox to read the rest."
 msgstr "Deze e-mail gaat nog verder. Open de e-mail in je mailbox om de rest te lezen."
 

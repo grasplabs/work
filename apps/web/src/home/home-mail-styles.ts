@@ -35,6 +35,17 @@ const outgoing = {
   backgroundImage: `linear-gradient(${tint}, ${tint})`,
 } as const;
 
+/**
+ * The same on its own as a bubble: nothing but its colour sets it off the
+ * card, so some of the accent itself lies over that wash. The ring's tone of
+ * it, as that one stands off the page in every theme, by day and by night.
+ */
+const accent = `light-dark(color-mix(in oklab, ${colors.ring} 5%, transparent), color-mix(in oklab, ${colors.ring} 9%, transparent))`;
+const reply = {
+  backgroundColor: raised,
+  backgroundImage: `linear-gradient(${accent}, ${accent}), linear-gradient(${colors.bubbleTinted}, ${colors.bubbleTinted})`,
+} as const;
+
 /** Writing in the block: its message, or a name on its envelope. */
 const writing = ":has(:is(input, textarea):focus)";
 
@@ -76,8 +87,6 @@ export const surface = stylex.create({
     cornerShape: radius.shape,
   },
   raised: { backgroundColor: raised },
-  /** The ground of what goes out, for a part that lies over its words. */
-  ground: outgoing,
   outgoing: {
     ...outgoing,
     borderColor: {
@@ -87,6 +96,90 @@ export const surface = stylex.create({
   },
   /** The outgoing block inside a white one, with the tray's own room round it. */
   inset: { marginInline: inset },
+});
+
+/** The ground of what they wrote: a quiet step from the card, of the ink alone, so it is grey whatever the theme. */
+const theirs = `light-dark(color-mix(in oklab, ${raised} 94%, ${colors.foreground}), color-mix(in oklab, ${colors.card} 86%, ${colors.foreground}))`;
+
+/** A bubble's corner: round, as a message's is, in every theme. */
+const bubbleCorner = space["4"];
+
+/** The corner a bubble points to its own side with: which side is whose is seen without its colour. */
+const tail = space["1"];
+
+/** How far a bubble stays from the other side: a phone needs that room for words. */
+const otherSide = { default: space["12"], [media.maxSm]: space["5"] };
+
+/**
+ * A mail as two bubbles on the card: what they wrote at the start, what the
+ * person answers at the end. They lie on the card itself, and all that is
+ * said beside them stands on the line their words do.
+ */
+export const chat = stylex.create({
+  thread: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["3"],
+    minWidth: 0,
+    paddingBlockStart: space["4"],
+    paddingBlockEnd: space["2"],
+    paddingInline: inset,
+  },
+  bubble: {
+    boxSizing: "border-box",
+    minWidth: 0,
+    margin: 0,
+    // Seen only where colours are taken away (forced colours).
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: "transparent",
+    borderRadius: bubbleCorner,
+    cornerShape: "round",
+  },
+  theirs: {
+    alignSelf: "flex-start",
+    maxWidth: `calc(100% - ${space["12"]})`,
+    paddingBlock: space["3"],
+    paddingInline: space["4"],
+    backgroundColor: theirs,
+    borderEndStartRadius: tail,
+  },
+  mine: {
+    ...reply,
+    alignSelf: "flex-end",
+    borderEndEndRadius: tail,
+  },
+  /** A part at the foot of the reply that lies over its words, on the bubble's own ground. */
+  foot: {
+    ...reply,
+    borderEndStartRadius: `calc(${bubbleCorner} - ${size.hairline})`,
+  },
+  /** Written in, whatever it says: as wide as it may be, so nothing moves under the caret. */
+  written: {
+    display: "flex",
+    flexDirection: "column",
+    width: "100%",
+    borderColor: {
+      default: "transparent",
+      [writing]: colors.promptInputBorderFocus,
+    },
+  },
+  /** What stands at the person's side: the reply and all that is the reply's own. */
+  side: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["2"],
+    minWidth: 0,
+    marginInlineStart: otherSide,
+  },
+  /** Beside the bubbles, on the line of their words. */
+  beside: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["1"],
+    minWidth: 0,
+    paddingInline: `calc(${space["4"]} + ${size.hairline})`,
+  },
 });
 
 /** Words to read and words to write, in one type: the mail that came, the reply, and its copy. */

@@ -1,17 +1,22 @@
 // @vitest-environment happy-dom
 import { attachmentLimits } from "@grasp-os/shared/connector-attachments";
 import type { HomeApi } from "@grasp-os/shared/home-preferences";
-import { homePreferencesErrors } from "@grasp-os/shared/home-preferences";
+import {
+  homeBriefLimits,
+  homePreferencesErrors,
+} from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { modelErrors } from "@grasp-os/shared/models";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreDroppedError } from "../core-dropped-error.ts";
+import { tabOn } from "../test-core.ts";
 import {
   appMessage,
   briefMeeting,
   briefReply,
+  person,
   preparedReply,
 } from "./home-fixtures.ts";
 import {
@@ -25,6 +30,7 @@ import {
   said,
   staged,
 } from "./home-harness.tsx";
+import { keptOriginal, readOriginal } from "./home-originals.ts";
 import { sendGraceMs } from "./home-send-grace.ts";
 
 // Home's mail, against core faked at its RPC session: one mail shown at a
@@ -137,6 +143,62 @@ const type = async (
     );
     await Promise.resolve();
   });
+};
+
+/** The name on a line of the envelope in `within`, to drag or to press. */
+const nameIn = (within: ParentNode, address: string) =>
+  [...within.querySelectorAll<HTMLElement>("span[title]")]
+    .find((each) => each.textContent === address)
+    ?.closest("button") ?? undefined;
+
+/**
+ * Drags the name `address` over the button `onto`, and lets it go there, or
+ * else (`lands`) on no line. The page has no layout here: what is under the
+ * pointer is what the test says is.
+ */
+const drag = async (
+  address: string,
+  onto: string,
+  pointerType = "mouse",
+  lands = true
+) => {
+  const under = vi.spyOn(document, "elementFromPoint");
+  const at = (kind: string, x: number) =>
+    new PointerEvent(kind, {
+      bubbles: true,
+      pointerId: 1,
+      pointerType,
+      clientX: x,
+      clientY: 0,
+    });
+  const name = nameIn(staged(), address);
+  under.mockReturnValue(buttonIn(staged(), onto) ?? null);
+  await act(async () => {
+    name?.dispatchEvent(at("pointerdown", 0));
+    window.dispatchEvent(at("pointermove", 40));
+    await Promise.resolve();
+  });
+  await act(async () => {
+    if (!lands) {
+      under.mockReturnValue(document.body);
+      window.dispatchEvent(at("pointermove", 80));
+    }
+    window.dispatchEvent(at("pointerup", 80));
+    await Promise.resolve();
+  });
+  under.mockRestore();
+};
+
+/** A mail too long for its card: what the card came with is its start alone. */
+const longMail = () => {
+  const text = `Three questions before we sign.\n${"And one more thing. ".repeat(80)}\nThe very last words.`;
+  return {
+    text,
+    mail: briefReply("1", "Answer the questions", {
+      summary: "Lena asks three things.",
+      snippet: text.slice(0, homeBriefLimits.maxSnippetLength),
+    }),
+  };
 };
 
 const menuItem = async (name: string) => {
@@ -999,6 +1061,29 @@ describe("Home's mail", () => {
     }).toStrictEqual({ unfolded: [undefined, "true"], off: true });
   });
 
+  it.each(["off", "none"] as const)(
+    "rewrites a reply the person copies, as Grasp may not send it (%s)",
+    async (sending) => {
+      const copied = vi
+        .spyOn(navigator.clipboard, "writeText")
+        .mockResolvedValue();
+      const mail = briefReply("1", "Reply today", {
+        sending,
+        prepared: preparedReply({ recipients: null }),
+      });
+      await openHome({
+        items: [mail],
+        brief: canMake,
+        rewriteDraft: async () =>
+          await Promise.resolve({ replacement: "Attached, shorter." }),
+      });
+      await press(buttonIn(strip(), "Rewrite"));
+      await press(buttonIn(strip(), "Shorter"));
+      await press(buttonIn(staged(), "Copy"));
+      expect(copied).toHaveBeenCalledWith("Attached, shorter.");
+    }
+  );
+
   it("copies the mail as it goes out, its signature under it", async () => {
     const copied = vi
       .spyOn(navigator.clipboard, "writeText")
@@ -1282,58 +1367,193 @@ describe("Home's mail", () => {
     });
   });
 
-  it("reads the whole email only once it is opened, with its mailbox an explicit link under it", async () => {
+  it("shows what they wrote as the card opens, with no read where the card has all of it, and the way to its mailbox", async () => {
     const mail = briefReply("1", "Confirm delivery", {
-      subject: "Shipping date",
+      summary: "Lena asks for delivery on Friday.",
       snippet: "Can you deliver on Friday?",
       mailUrl: "https://outlook.office.com/mail/id/item",
     });
-    const { asked } = await openHome({
-      items: [mail],
-      brief: canMake,
-      originals: {
-        [mail.id]: {
-          text: "Can you deliver on Friday?\nThe dock closes at four.",
-          truncated: false,
-        },
-      },
-    });
-    const before = asked.opened.length;
-    const original = buttonIn(staged(), "Original email");
-    await press(original);
+    const { asked } = await openHome({ items: [mail], brief: canMake });
     const [link] = staged().querySelectorAll("a");
     expect({
-      before,
-      opened: asked.opened,
-      whole: staged().textContent.includes("The dock closes at four."),
+      words: staged().querySelector("blockquote")?.textContent,
+      // What it asks is what it says: no second line for it.
+      summed: staged().textContent.includes("Lena asks"),
       link: [link?.textContent, link?.getAttribute("href")],
+      opened: asked.opened,
     }).toStrictEqual({
-      before: 0,
-      opened: [{ itemId: mail.id, state: "state-1" }],
-      whole: true,
+      words: "Lena de Vries wrote:Can you deliver on Friday?",
+      summed: false,
       link: [
         "Open in Outlook (opens in a new tab)",
         "https://outlook.office.com/mail/id/item",
       ],
+      opened: [],
     });
-    await press(original);
-    await press(original);
-    expect({
-      open: original?.getAttribute("aria-expanded"),
-      opened: asked.opened.length,
-    }).toStrictEqual({ open: "true", opened: 1 });
   });
 
-  it("shows the start of an email that can't be read whole, and says so", async () => {
-    const mail = briefReply("1", "Confirm delivery", {
-      snippet: "Can you deliver on Friday?",
+  it("reads a long email once for the visit, with its start and what it asks there at once, and again only when the conversation went on", async () => {
+    const { mail, text } = longMail();
+    const other = briefReply("2", "Another", { snippet: "Short." });
+    const { asked, change } = await openHome({
+      items: [mail, other],
+      item: mail.id,
+      brief: canMake,
+      originals: { [mail.id]: { text, truncated: false } },
     });
+    const all = buttonIn(staged(), "Show all");
+    await press(all);
+    const first = {
+      summed: staged().textContent.includes("Lena asks three things."),
+      open: all?.getAttribute("aria-expanded"),
+      end: staged().textContent.includes("The very last words."),
+    };
+    await pickRow(other.id);
+    await pickRow(mail.id);
+    const again = {
+      end: staged().textContent.includes("The very last words."),
+      opened: [...asked.opened],
+    };
+    await change([{ ...mail, state: "state-2" }, other]);
+    expect({ first, again, opened: asked.opened }).toStrictEqual({
+      first: { summed: true, open: "true", end: true },
+      again: {
+        end: true,
+        opened: [{ itemId: mail.id, state: "state-1" }],
+      },
+      opened: [
+        { itemId: mail.id, state: "state-1" },
+        { itemId: mail.id, state: "state-2" },
+      ],
+    });
+  });
+
+  it("never shows the next person a mail the one before them read", async () => {
+    const { mail, text } = longMail();
+    await openHome({
+      items: [mail],
+      brief: canMake,
+      originals: { [mail.id]: { text, truncated: false } },
+    });
+    const theirs = staged().textContent.includes("The very last words.");
+    closeHome();
+    const { asked } = await openHome({
+      items: [mail],
+      who: { ...person, userId: "user-2" },
+      brief: canMake,
+    });
+    expect({
+      theirs,
+      own: staged().textContent.includes("The very last words."),
+      opened: asked.opened.length,
+    }).toStrictEqual({ theirs: true, own: false, opened: 1 });
+  });
+
+  it("asks once for a mail wanted twice at once", async () => {
+    const asked: unknown[] = [];
+    const core = tabOn({
+      home: {
+        originalEmail: async (input: unknown) => {
+          asked.push(input);
+          return await Promise.resolve({
+            text: "All of it.",
+            truncated: false,
+          });
+        },
+      },
+    });
+    await Promise.all([
+      readOriginal(core, "brief:1", "state-1"),
+      readOriginal(core, "brief:1", "state-1"),
+    ]);
+    expect({
+      asked,
+      kept: keptOriginal(core, "brief:1", "state-1")?.text,
+    }).toStrictEqual({
+      asked: [{ itemId: "brief:1", state: "state-1" }],
+      kept: "All of it.",
+    });
+  });
+
+  it("shows the start of an email that can't be read whole, says so, and tries again the next time it is opened", async () => {
+    const { mail } = longMail();
+    const other = briefReply("2", "Another", { snippet: "Short." });
+    const { asked } = await openHome({
+      items: [mail, other],
+      item: mail.id,
+      brief: canMake,
+    });
+    const shown = staged().textContent;
+    await pickRow(other.id);
+    await pickRow(mail.id);
+    expect({
+      start: shown.includes("Three questions before we sign."),
+      said: shown.includes("Only the start of this email can be shown here."),
+      opened: asked.opened.length,
+    }).toStrictEqual({ start: true, said: true, opened: 2 });
+  });
+
+  it.each([
+    {
+      way: "dragged with the mouse onto a closed line's button",
+      move: async () => {
+        await drag("kim@client.test", "+ Bcc");
+      },
+    },
+    {
+      way: "from the menu on it, with the keys or on a phone",
+      move: async () => {
+        // A finger that moves scrolls the page: it drags nobody.
+        await drag("kim@client.test", "+ Bcc", "touch");
+        await press(nameIn(staged(), "kim@client.test"));
+        await menuItem("Move to Bcc");
+      },
+    },
+  ])("moves a name to another line, $way", async ({ move }) => {
+    const mail = briefReply("1", "Confirm delivery", {
+      prepared: preparedReply({
+        recipients: {
+          to: ["lena@client.test"],
+          cc: ["sam@client.test", "kim@client.test"],
+          bcc: [],
+        },
+      }),
+    });
+    const { asked } = await openHome({ items: [mail], brief: canMake });
+    await move();
+    const focused = document.activeElement?.textContent;
+    await send(staged());
+    expect({ focused, to: asked.replies[0]?.recipients }).toStrictEqual({
+      focused: "kim@client.test",
+      to: {
+        to: ["lena@client.test"],
+        cc: ["sam@client.test"],
+        bcc: ["kim@client.test"],
+      },
+    });
+  });
+
+  it("leaves a name where it was when it is let go on no line, and holds Send once the last one left To", async () => {
+    const [mail] = pair();
     await openHome({ items: [mail], brief: canMake });
-    await press(buttonIn(staged(), "Original email"));
-    expect(staged().textContent).toContain("Can you deliver on Friday?");
-    expect(staged().textContent).toContain(
-      "Only the start of this email can be shown here."
-    );
+    await drag("lena@client.test", "+ Cc", "mouse", false);
+    const dropped = {
+      to: people(staged(), "To"),
+      cc: people(staged(), "Cc"),
+      why: whyHeld(),
+    };
+    await drag("lena@client.test", "+ Cc");
+    expect({
+      dropped,
+      to: people(staged(), "To"),
+      cc: people(staged(), "Cc"),
+      why: whyHeld(),
+    }).toStrictEqual({
+      dropped: { to: ["lena@client.test"], cc: [], why: undefined },
+      to: [],
+      cc: ["lena@client.test"],
+      why: "Add someone to send it to first.",
+    });
   });
 
   it("sends to the people the person chose, on the lines they opened", async () => {

@@ -1,8 +1,5 @@
-import type { OriginalEmail } from "@grasp-os/shared/home-preferences";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
-import { Link } from "@grasp-os/ui/components/link";
-import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   BellIcon,
@@ -22,22 +19,19 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useState } from "react";
+import { useId } from "react";
 import type { ReactNode } from "react";
 
-import { formatList } from "../format.ts";
-import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
-import { give } from "./give-core.ts";
 import type { CardOutcome } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { isMail } from "./home-mail-stack.ts";
 import type { MailItem } from "./home-mail-stack.ts";
-import { layout, prose } from "./home-mail-styles.ts";
+import { layout } from "./home-mail-styles.ts";
 import { mailTime, markOf, receiptWords } from "./home-mail-words.ts";
 import type { MailMark } from "./home-mail-words.ts";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
@@ -110,14 +104,6 @@ const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
-  message: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["3"],
-    paddingBlockStart: space["4"],
-    paddingBlockEnd: space["1"],
-  },
-  body: { color: colors.bodyForeground },
   // What else there is to know before answering, under why it is here.
   more: {
     display: { default: "flex", ":empty": "none" },
@@ -213,90 +199,6 @@ export const WhoLine = ({ item }: { item: MailItem }) => (
 );
 
 /**
- * The mail's own words, read once they are asked for and again when the
- * conversation goes on meanwhile: undefined until they are there, null when
- * they can't be read.
- */
-const useOriginal = (
-  { id, subject: { state } }: MailItem,
-  reading: boolean
-): OriginalEmail | null | undefined => {
-  const core = useCore();
-  const [read, setRead] = useState<{
-    state: string;
-    mail: OriginalEmail | null;
-  }>();
-  const wanted = reading && state !== null && read?.state !== state;
-  useEffect(() => {
-    let current = true;
-    const load = async () => {
-      if (!wanted) {
-        return;
-      }
-      const given = await give(
-        core,
-        async (session) =>
-          await session.home.originalEmail({ itemId: id, state })
-      );
-      if (current) {
-        setRead({ state, mail: given.went ? given.value : null });
-      }
-    };
-    void load();
-    return () => {
-      current = false;
-    };
-  }, [core, id, state, wanted]);
-  if (state === null) {
-    return null;
-  }
-  return read?.state === state ? read.mail : undefined;
-};
-
-/** The mail's own words, with the way to it in its mailbox under them. */
-const Original = ({ item, open }: { item: MailItem; open: boolean }) => {
-  const { t } = useLingui();
-  const mail = useOriginal(item, open);
-  const { snippet, mailUrl } = item.subject.entry;
-  // What couldn't be read whole still has its start here.
-  const text = mail?.text ?? snippet;
-  const google =
-    mailUrl !== null && new URL(mailUrl).hostname === "mail.google.com";
-  return (
-    <div {...stylex.props(styles.message)}>
-      {mail === undefined ? (
-        <Text color="muted" size="sm">
-          <Shimmer>{t`Opening the email…`}</Shimmer>
-        </Text>
-      ) : null}
-      {mail === undefined || text === null ? null : (
-        <p {...stylex.props(prose.text, styles.body)}>{text}</p>
-      )}
-      {mail === null ? (
-        <Text color="muted" size="xs">
-          {text === null
-            ? t`This email can't be opened here. Open it in your mailbox.`
-            : t`Only the start of this email can be shown here.`}
-        </Text>
-      ) : null}
-      {mail?.truncated === true ? (
-        <Text
-          color="muted"
-          size="xs"
-        >{t`This email goes on. Open it in your mailbox to read the rest.`}</Text>
-      ) : null}
-      {mailUrl === null ? null : (
-        <Text as="span" color="muted" size="xs">
-          <Link external href={mailUrl}>
-            {google ? t`Open in Gmail` : t`Open in Outlook`}
-          </Link>
-        </Text>
-      )}
-    </div>
-  );
-};
-
-/**
  * Why a card is here, in one line, and a press away what it is about, in
  * full. `children`: what else there is to know before answering.
  */
@@ -344,43 +246,6 @@ export const Reason = ({
         <div id={id}>{panel}</div>
       </CollapsibleSection>
     </div>
-  );
-};
-
-/** Why a mail is here, with the mail's own words a press away. */
-export const About = ({
-  item,
-  why,
-  children,
-}: {
-  item: MailItem;
-  why: string;
-  children?: ReactNode;
-}) => {
-  const { t } = useLingui();
-  const [reading, setReading] = useState(false);
-  const related = formatList(
-    item.subject.entry.related.flatMap(
-      ({ from, subject }) => subject ?? from ?? []
-    )
-  );
-  return (
-    <Reason
-      onToggle={() => {
-        setReading(!reading);
-      }}
-      open={reading}
-      opener={t`Original email`}
-      panel={<Original item={item} open={reading} />}
-      why={why}
-    >
-      {related === "" ? null : (
-        <Text color="muted" size="sm">
-          <Trans>Also covers {related}</Trans>
-        </Text>
-      )}
-      {children}
-    </Reason>
   );
 };
 

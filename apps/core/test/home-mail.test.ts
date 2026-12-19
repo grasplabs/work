@@ -878,7 +878,7 @@ describe("a mail card on Home", slow, () => {
     expect(requests).toHaveLength(0);
   });
 
-  it("meters only the requested words even after background spending stops", async () => {
+  it("rewrites and meters only the requested words, also while Grasp may not send and once background spending stops", async () => {
     const answer = { replacement: "Meet at 10:00, [name]." };
     const { person, input, requests, words } = await rewriteCase(() => answer);
     const { home } = person.api;
@@ -893,7 +893,10 @@ describe("a mail card on Home", slow, () => {
       null
     );
     const before = await own.homeSpendOn(person.userId, day);
-    await expect(home.rewriteDraft(input)).resolves.toStrictEqual(answer);
+    await reachingOthers(false);
+    const rewritten = await home.rewriteDraft(input);
+    await reachingOthers(true);
+    expect(rewritten).toStrictEqual(answer);
     await expect(own.homeSpendOn(person.userId, day)).resolves.toBeGreaterThan(
       before
     );

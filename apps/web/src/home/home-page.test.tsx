@@ -2028,7 +2028,6 @@ describe("Home", () => {
         subject: true,
         summary: true,
         mailButtons: [
-          "Original email",
           "Prepare reply",
           "Snooze",
           "Skip reply",
@@ -3885,7 +3884,7 @@ describe("Home", () => {
     });
   });
 
-  it("expands the email before offering a link to Gmail, shows email senders without NR initials, and uses short approval titles with a filled Confirm button", async () => {
+  it("offers a link to Gmail beside the email, shows email senders without NR initials, and uses short approval titles with a filled Confirm button", async () => {
     const gmailMail = briefReply("e", "Finish the onboarding verification", {
       from: "no-reply@onboarding.test",
       subject: "Complete your verification",
@@ -3947,9 +3946,6 @@ describe("Home", () => {
 
     const confirmButton = buttonIn(approvalCard, "Confirm");
     const declineButton = buttonIn(approvalCard, "Decline");
-    const preview = buttonIn(mailCard, "Original email");
-    await press(preview);
-    expect(preview?.getAttribute("aria-expanded")).toBe("true");
     const mailLinks = [
       ...mailCard.querySelectorAll<HTMLAnchorElement>(
         'a[href="https://mail.google.com/mail/?authuser=anna%40acme.test#all/18f4a9b2"]'

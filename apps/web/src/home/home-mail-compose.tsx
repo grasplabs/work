@@ -6,25 +6,24 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
+import { useNarrow } from "../use-narrow.ts";
 import { arrival } from "./collapsible-section.tsx";
 import { EnvelopeRows } from "./home-mail-envelope.tsx";
 import { AttachFiles, MailFiles } from "./home-mail-files.tsx";
 import { answersOf, pickedOf } from "./home-mail-stack.ts";
 import type { MailItem, MailReply } from "./home-mail-stack.ts";
-import { layout, surface } from "./home-mail-styles.ts";
+import { chat, layout } from "./home-mail-styles.ts";
 import { HomeReplyEditor } from "./home-reply-editor.tsx";
 import { RewriteStrip } from "./home-rewrite-strip.tsx";
 import { useHomeRewrite } from "./use-home-rewrite.ts";
 
-// What goes out in the person's name, all of it changed where it is read:
-// the envelope, the answers to pick from, the words and their files, and
-// under them one strip of what belongs to this mail alone: its files and
-// whether it is signed. What the person writes stays with the answer it
+// The person's side of a mail's card, all of it changed where it is read:
+// the answers to pick from, the bubble that is their reply, with the words,
+// their files and one strip of what can be done to them, and under it who
+// gets it, beside Send. What the person writes stays with the answer it
 // was written for.
 
 const styles = stylex.create({
-  // The answers' own room, over the words.
-  over: { paddingBlockStart: space["4"], paddingInline: space["4"] },
   angles: {
     display: "flex",
     flexWrap: "wrap",
@@ -56,24 +55,22 @@ const Angles = ({
     return null;
   }
   return (
-    <div {...stylex.props(styles.over)}>
-      <fieldset aria-label={t`Your answer`} {...stylex.props(styles.angles)}>
-        {answers.map(({ label, declines }, index) => (
-          <Toggle
-            disabled={disabled}
-            key={label ?? String(declines)}
-            onPressedChange={() => {
-              onPick(index);
-            }}
-            pressed={index === choice}
-            size="sm"
-            variant="outline"
-          >
-            {label ?? (declines ? t`Decline` : t`Reply`)}
-          </Toggle>
-        ))}
-      </fieldset>
-    </div>
+    <fieldset aria-label={t`Your answer`} {...stylex.props(styles.angles)}>
+      {answers.map(({ label, declines }, index) => (
+        <Toggle
+          disabled={disabled}
+          key={label ?? String(declines)}
+          onPressedChange={() => {
+            onPick(index);
+          }}
+          pressed={index === choice}
+          size="sm"
+          variant="outline"
+        >
+          {label ?? (declines ? t`Decline` : t`Reply`)}
+        </Toggle>
+      ))}
+    </fieldset>
   );
 };
 
@@ -88,6 +85,8 @@ const Signature = ({
   onSign: (signed: boolean) => void;
 }) => {
   const { t } = useLingui();
+  // A phone has room for the word beside Rewrite, not for the sentence.
+  const included = useNarrow() ? t`Signature` : t`Signature included`;
   return (
     <Button
       disabled={disabled}
@@ -99,7 +98,7 @@ const Signature = ({
       variant="ghost"
     >
       {signed ? <Icon icon={CheckIcon} /> : null}
-      {signed ? t`Signature included` : t`No signature`}
+      {signed ? included : t`No signature`}
     </Button>
   );
 };
@@ -126,10 +125,13 @@ const Writing = ({
     itemId,
     prepared,
     reply,
-    sends && !disabled && work.uncertain !== prepared.revision
+    !disabled && work.uncertain !== prepared.revision
   );
   return (
-    <div data-rewriting="" {...stylex.props(layout.stack)}>
+    <div
+      data-rewriting=""
+      {...stylex.props(chat.bubble, chat.mine, chat.written)}
+    >
       <div {...stylex.props(arrival.fade)}>
         <HomeReplyEditor
           disabled={disabled}
@@ -143,8 +145,8 @@ const Writing = ({
           <MailFiles disabled={disabled} reply={reply} />
         </div>
       )}
-      {sends ? (
-        <RewriteStrip rewriting={rewriting}>
+      <RewriteStrip rewriting={rewriting}>
+        {sends ? (
           <span {...stylex.props(layout.atEnd)}>
             <AttachFiles disabled={disabled} reply={reply} />
             {includeSignature === undefined ? null : (
@@ -158,8 +160,8 @@ const Writing = ({
               />
             )}
           </span>
-        </RewriteStrip>
-      ) : null}
+        ) : null}
+      </RewriteStrip>
     </div>
   );
 };
@@ -178,7 +180,7 @@ export const Compose = ({
   disabled: boolean;
   onSend: () => void;
 }) => {
-  const { people, work, onWork, onLine, onPeople, onTidy } = reply;
+  const { people, work, onWork, onLine, onMove, onPeople, onTidy } = reply;
   const { choice } = pickedOf(prepared, work);
   const sends = item.subject.sending === "on" && people !== null;
   const known = new Set(
@@ -194,19 +196,7 @@ export const Compose = ({
     }
   };
   return (
-    <div {...stylex.props(surface.block, surface.outgoing)}>
-      {people === null ? null : (
-        <EnvelopeRows
-          from={item.subject.mailbox ?? item.source?.account ?? undefined}
-          knows={(address) => known.has(address.toLowerCase())}
-          onLine={onLine}
-          onPeople={onPeople}
-          onTidy={onTidy}
-          onTouch={touch}
-          open={reply.lines}
-          people={people}
-        />
-      )}
+    <div {...stylex.props(chat.side)}>
       <Angles
         choice={choice}
         disabled={disabled}
@@ -226,6 +216,19 @@ export const Compose = ({
         onSend={onSend}
         onTouch={touch}
       />
+      {people === null ? null : (
+        <EnvelopeRows
+          from={item.subject.mailbox ?? item.source?.account ?? undefined}
+          knows={(address) => known.has(address.toLowerCase())}
+          onLine={onLine}
+          onMove={onMove}
+          onPeople={onPeople}
+          onTidy={onTidy}
+          onTouch={touch}
+          open={reply.lines}
+          people={people}
+        />
+      )}
     </div>
   );
 };

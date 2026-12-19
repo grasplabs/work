@@ -17,20 +17,14 @@ import {
   XIcon,
 } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import {
-  colors,
-  media,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui, Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useLayoutEffect, useRef } from "react";
 import type { FocusEvent, ReactNode } from "react";
 
 import { Why } from "../why-tooltip.tsx";
-import { layout, surface } from "./home-mail-styles.ts";
+import { chat, layout } from "./home-mail-styles.ts";
 import type { Rewriting } from "./use-home-rewrite.ts";
 import { useTakesFocus } from "./use-takes-focus.ts";
 
@@ -48,17 +42,16 @@ const styles = stylex.create({
     paddingBlock: space["2"],
     // With an `xs` button's own room, its words stand on the letter's edge.
     paddingInline: space["1"],
+    // Its line shows only over the text that scrolls under it.
     borderBlockStartWidth: size.hairline,
     borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
-    borderEndStartRadius: `calc(${radius.lg} - ${size.hairline})`,
-    borderEndEndRadius: `calc(${radius.lg} - ${size.hairline})`,
-    cornerShape: radius.shape,
+    borderBlockStartColor: "transparent",
     outline: "none",
   },
   // While it rewrites, it stays in sight at the foot of the page as a long
-  // text scrolls under it, on the block's own ground.
+  // text scrolls under it, on the bubble's own ground.
   docked: {
+    borderBlockStartColor: colors.border,
     position: "sticky",
     insetBlockEnd: `calc(-1 * ${size.appShellPageRoomBelow})`,
     zIndex: 1,
@@ -347,8 +340,7 @@ export const RewriteStrip = ({
       tabIndex={-1}
       {...stylex.props(
         styles.strip,
-        surface.ground,
-        picked !== undefined && styles.docked
+        picked !== undefined && [chat.foot, styles.docked]
       )}
     >
       {picked === undefined ? (
