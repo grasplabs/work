@@ -185,15 +185,20 @@ export const forModel = (pack: RecalledPack, old: ReadonlySet<string>) => ({
   notFound: pack.notFound,
   truncated: pack.truncated,
   ...(old.size === 0 ? {} : { oldNote }),
-  evidence: pack.items.map(({ source, version, position, text, readAt }) => ({
-    source: citedAs(source),
-    version,
-    place: position,
-    // When what an agent read through a connection was last read there.
-    ...(readAt === undefined ? {} : { read: new Date(readAt).toISOString() }),
-    ...(old.has(citedAs(source)) ? { old: true } : {}),
-    text,
-  })),
+  evidence: pack.items.map(
+    ({ source, version, position, text, addedAt, found, readAt }) => ({
+      source: citedAs(source),
+      version,
+      place: position,
+      date: new Date(addedAt).toISOString(),
+      kind: source.producer,
+      match: found === "stop words" ? "words" : found,
+      // When what an agent read through a connection was last read there.
+      ...(readAt === undefined ? {} : { read: new Date(readAt).toISOString() }),
+      ...(old.has(citedAs(source)) ? { old: true } : {}),
+      text,
+    })
+  ),
   memories: pack.memories.map((memory) => ({
     memory: memory.memory,
     type: memory.type,
@@ -235,6 +240,9 @@ export const searchAnswer = obj(
         source: str({ description: "`producer:id`." }),
         version: int(),
         place: int(),
+        date: str({ description: "When this version was added (ISO 8601)." }),
+        kind: str({ description: "The source producer." }),
+        match: oneOf(["exact", "words", "meaning"]),
         read: opt(
           str({
             description:

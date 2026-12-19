@@ -15,9 +15,10 @@ import type {
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  exactCandidatesMax,
   packItemTokens,
   personalBrainOf,
   recallBudgetMax,
@@ -120,6 +121,31 @@ describe("recall by meaning", () => {
   // Each test from empty storage: the shared store and the bucket.
   beforeEach(async () => {
     await reset();
+  });
+
+  it("ranks newer versions first on equal word counts and equal cosine, even when longer", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-01") });
+    try {
+      const earlier = await added("Freight.", own, "a");
+      vi.setSystemTime(new Date("2026-03-02"));
+      const later = await added(
+        "Freight goes by train every weekday.",
+        own,
+        "b"
+      );
+      await putFor(earlier, along(0));
+      await putFor(later, along(0));
+      expect(cited(await recall("freight"))).toStrictEqual([
+        { ...later, found: "words" },
+        { ...earlier, found: "words" },
+      ]);
+      expect(cited(await recall("railway", along(0)))).toStrictEqual([
+        { ...later, found: "meaning" },
+        { ...earlier, found: "meaning" },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("finds a passage that shares no word with the question, quotes its opening, and counts none of the question's words as found", async () => {
@@ -357,6 +383,37 @@ describe("recall by meaning", () => {
       { ...short, found: "words" },
       { ...meant, found: "meaning" },
     ]);
+  });
+
+  it("finds an older invoice even when a newer heading names it over a full candidate window", async () => {
+    const question = "INV-2026-0042";
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-01") });
+    try {
+      const invoice = await added(`Paid ${question} in full.`, own, "invoice");
+      vi.setSystemTime(new Date("2026-03-02"));
+      const body = "Delivery ".repeat(140).trim();
+      await added(
+        [
+          `# ${question}`,
+          ...Array.from({ length: exactCandidatesMax + 1 }, () => body),
+        ].join("\n\n"),
+        own,
+        "handbook"
+      );
+      const finding = await store().find({ question, reader, budget: whole });
+      expect(finding.words.some(({ text }) => text === body)).toBeTruthy();
+      expect(finding.capped).toStrictEqual([]);
+      expect(finding.exact.map(({ source }) => source)).toStrictEqual([
+        "handbook",
+        "invoice",
+      ]);
+      expect(cited(await recall(question))).toContainEqual({
+        ...invoice,
+        found: "exact",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("goes by words and exact parts alone, exactly as without a vector, for a build it holds no vectors of, a vector of other dimensions, or a question of no word", async () => {

@@ -118,7 +118,7 @@ export interface Passage {
  */
 export const passagesOf = (sources: readonly BrainEvalSource[]): Passage[] =>
   sources.flatMap((source, order) =>
-    chunksOf(source.text).map((text, position) => ({
+    chunksOf(source.text).map(({ text }, position) => ({
       source,
       order,
       position,
@@ -337,8 +337,7 @@ const wordPattern = /[\p{L}\p{N}]+/gu;
  * "tankpassen", "zuschlag" in "samstagszuschlag"), though not the other
  * way round: on the `forms` way it already does part of what stemming
  * will. It doesn't ignore accents ("financiele" is not "financiële").
- * Ties as the Brain breaks them: the shorter passage first (in code
- * points). The later source in the set (newer), then the earlier place in
+ * The grep baseline keeps its shorter-first order (in code points). The later source in the set (newer), then the earlier place in
  * its source, follow only as fallbacks: no two passages are the same length
  * (`setProblems`), so they never decide. At most `limit` results, each its
  * source's key and the passage's text.
