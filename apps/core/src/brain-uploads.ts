@@ -524,8 +524,8 @@ const addVersion = async (
     throw refusal.error(first);
   }
   // The same text can be submitted again with consent to extract. The
-  // version and its stored time stay the same, but the choice must have
-  // its own event. Replaying that choice yields the same event again.
+  // two choices have separate events, each with its own durable time.
+  // Replaying either choice yields the same event again.
   const addedEvent = {
     ...createAuditEvent(
       entry("brain.upload.added", { version: added.version }),

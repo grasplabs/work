@@ -7,7 +7,8 @@ import { objectIn } from "./loaded-object.ts";
 /** Drop just the reply, after the real store has committed the change. */
 export const loseBrainReply = async (
   name: string,
-  method: "addSource" | "eraseSource" | "addMemories" | "retireMemory"
+  method: "addSource" | "eraseSource" | "addMemories" | "retireMemory",
+  replies = 1
 ) => {
   const store = inJurisdiction(env, env.BRAIN_STORE).getByName(name);
   await runInDurableObject(store, (instance) => {
@@ -16,8 +17,12 @@ export const loseBrainReply = async (
     if (typeof original !== "function") {
       throw new TypeError(`Missing Brain method ${method}`);
     }
+    let remaining = replies;
     Reflect.set(object, method, async (...args: unknown[]) => {
-      Reflect.deleteProperty(object, method);
+      remaining -= 1;
+      if (remaining === 0) {
+        Reflect.deleteProperty(object, method);
+      }
       await Reflect.apply(original, object, args);
       throw new Error("The Brain reply was lost");
     });

@@ -868,7 +868,16 @@ const UploadFilesForm = ({
           <ExtractionChoice
             checked={extractMemories}
             disabled={busy}
-            onChange={setExtractMemories}
+            onChange={(checked) => {
+              setExtractMemories(checked);
+              setRefusal(undefined);
+              setQueued(
+                queued.map(({ file }) => ({
+                  file,
+                  uploadId: crypto.randomUUID(),
+                }))
+              );
+            }}
           >
             <Trans>
               Allow AI to read the selected files and save facts as memories.

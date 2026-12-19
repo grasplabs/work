@@ -151,6 +151,13 @@ const filingSchema = z.object({
   ),
 });
 
+// Two statements fit a check and three do not, even when every random
+// ID character is a letter (a third of a token) or a digit (one token).
+// Three tokens per character keep each statement below its length limit.
+const batchWindow =
+  2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 200);
+const batchPadding = "数".repeat(400);
+
 /** A check call's message, as far as which statements it shows. */
 const checkedIndexesSchema = z.object({
   statements: z.array(z.object({ index: z.int() })),
@@ -2139,14 +2146,6 @@ describe("extracting memories", () => {
     // Statements long enough that two fit one checker message and a third
     // doesn't, in a window that takes the whole text as one piece.
     const text = `${token}: ${name} fact 0. ${name} fact 1. ${name} fact 2.`;
-    const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 200);
-    const checkTokens =
-      window - Math.floor(window / 4) - tokensOf(checkInstructions);
-    const digits = Math.min(
-      950,
-      Math.floor((checkTokens - tokensOf(text) - 200) / 2.2)
-    );
     const seen: number[][] = [];
     answers.set(token, (request) => {
       if (request.purpose === "brain.extract") {
@@ -2155,7 +2154,7 @@ describe("extracting memories", () => {
           memories: [0, 1, 2].map((index) => ({
             about: "c",
             type: "fact",
-            statement: `${name} fact ${index} ${"7".repeat(digits)}`,
+            statement: `${name} fact ${index} ${batchPadding}`,
             quote: `${name} fact ${index}`,
           })),
         })(request);
@@ -2169,7 +2168,7 @@ describe("extracting memories", () => {
       return JSON.stringify({ supported: shown.includes(0) ? [] : [0, 1, 2] });
     });
     await added(text, audience(group), { extract: fromOutside() });
-    await tick(1, window);
+    await tick(1, batchWindow);
     const read = await readAs({ person: unique("p"), groups: [group] }, name);
 
     expect({
@@ -2190,14 +2189,6 @@ describe("extracting memories", () => {
     // another (as above), each message answered by another model: an
     // admin changing the model between two check calls of one piece.
     const text = `${token}: ${name} fact 0. ${name} fact 1. ${name} fact 2.`;
-    const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 200);
-    const checkTokens =
-      window - Math.floor(window / 4) - tokensOf(checkInstructions);
-    const digits = Math.min(
-      950,
-      Math.floor((checkTokens - tokensOf(text) - 200) / 2.2)
-    );
     answers.set(token, (request) => {
       if (request.purpose === "brain.extract") {
         return {
@@ -2206,7 +2197,7 @@ describe("extracting memories", () => {
             memories: [0, 1, 2].map((index) => ({
               about: "c",
               type: "fact",
-              statement: `${name} fact ${index} ${"7".repeat(digits)}`,
+              statement: `${name} fact ${index} ${batchPadding}`,
               quote: `${name} fact ${index}`,
             })),
           })(request),
@@ -2222,7 +2213,7 @@ describe("extracting memories", () => {
       };
     });
     await added(text, audience(group), { extract: fromOutside(), source });
-    await tick(1, window);
+    await tick(1, batchWindow);
 
     const read = {
       prompt: await sha256(proposeInstructions),

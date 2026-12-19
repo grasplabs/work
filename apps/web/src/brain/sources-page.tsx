@@ -832,10 +832,13 @@ const UploadActions = ({
 }) => {
   const { t } = useLingui();
   const core = useCore();
-  // The new version's id, minted for the file chosen and sent again when
+  // The new version's id, minted for the file and consent and sent again when
   // it is retried, so a retry after a lost answer is the same version.
-  const [extractMemories, setExtractMemories] = useState(false);
-  const [file, setFile] = useState<{ chosen: File; versionId: string }>();
+  const [file, setFile] = useState<{
+    chosen: File;
+    versionId: string;
+    extractMemories: boolean;
+  }>();
   const [acting, setActing] = useState<Read<unknown>>();
   // Which action is under way: a new version shows it uploads.
   const [uploading, setUploading] = useState(false);
@@ -870,7 +873,7 @@ const UploadActions = ({
                 async (sources) =>
                   await sources.uploadVersion(
                     source.id,
-                    await fileOf(file.chosen, extractMemories),
+                    await fileOf(file.chosen, file.extractMemories),
                     file.versionId
                   )
               );
@@ -889,11 +892,14 @@ const UploadActions = ({
             <FileUpload
               accept={uploadAccept}
               onValueChange={([chosen]) => {
-                setExtractMemories(false);
                 setFile(
                   chosen === undefined
                     ? undefined
-                    : { chosen, versionId: crypto.randomUUID() }
+                    : {
+                        chosen,
+                        versionId: crypto.randomUUID(),
+                        extractMemories: false,
+                      }
                 );
               }}
               variant="button"
@@ -901,9 +907,15 @@ const UploadActions = ({
           </Field>
           {file === undefined ? null : (
             <ExtractionChoice
-              checked={extractMemories}
+              checked={file.extractMemories}
               disabled={busy}
-              onChange={setExtractMemories}
+              onChange={(extractMemories) => {
+                setFile({
+                  chosen: file.chosen,
+                  extractMemories,
+                  versionId: crypto.randomUUID(),
+                });
+              }}
             >
               <Trans>
                 Allow AI to read this file and save facts as memories.

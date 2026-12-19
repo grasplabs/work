@@ -5,6 +5,7 @@
 // readers. The seeds are fixed, chosen so that together they make every
 // feature below at least once, which the test checks: a generator changed
 // so that a seed no longer makes one fails here, not silently.
+import { changeTaken } from "@grasp-os/brain/contract";
 import type {
   Access,
   NewEntity,
@@ -548,6 +549,38 @@ describe("a company's export, round trip", () => {
       outcomes,
       unmade: features.filter((feature) => !made.has(feature)),
     }).toStrictEqual({ outcomes: [], unmade: [] });
+  });
+
+  it("restores each upload key's consent and the first opt-in receipt", async () => {
+    await restore(shared(), empty);
+    const file = {
+      source: "policy",
+      text: "Travel needs approval.",
+      access: { kind: "audience", group: "company" },
+    } as const;
+    const extract = {
+      priority: "upload",
+      speaker: { kind: "outside" },
+      saidAt: null,
+      timeZone: "UTC",
+    } as const;
+    const add = async (change: string, consent: boolean) =>
+      await shared().addSource(
+        { ...file, change, ...(consent ? { extract } : {}) },
+        { receipt: true }
+      );
+    const first = await add("first", false);
+    const granted = await add("grant", true);
+    const { id } = await shared().startExport("test");
+    await expect(exportSettled(shared, id)).resolves.toBe("done");
+    await expect(restoredAfterLoss(shared, id, empty)).resolves.toBe("done");
+    await expect(add("first", true)).rejects.toThrow(changeTaken);
+    await expect(add("grant", false)).rejects.toThrow(changeTaken);
+    expect({
+      original: await add("first", false),
+      replayed: await add("grant", true),
+      repeated: await add("again", true),
+    }).toStrictEqual({ original: first, replayed: granted, repeated: granted });
   });
 
   it("keeps a thread a thread through an export, and judges a document's quotes again at its next version", async () => {
