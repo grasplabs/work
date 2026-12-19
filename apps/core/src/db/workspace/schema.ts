@@ -171,7 +171,10 @@ export const memoryUses = sqliteTable(
     memory: text().notNull(),
     usedAt: integer("used_at", { mode: "timestamp_ms" }).notNull(),
   },
-  (table) => [primaryKey({ columns: [table.store, table.memory] })]
+  (table) => [
+    primaryKey({ columns: [table.store, table.memory] }),
+    index("memory_uses_recent").on(sql`${table.usedAt} DESC`),
+  ]
 );
 
 /**

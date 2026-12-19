@@ -39,6 +39,7 @@ import {
   ownSourcesOnly,
   later,
   pollMs,
+  queuedSpeaker,
   setUpTime,
   syncOn,
 } from "./brain-sync-world.ts";
@@ -54,7 +55,14 @@ import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
 import { mockIdpWith } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
-import { signedInApi, unique } from "./sign-in.ts";
+import {
+  googlePerson,
+  openRpc,
+  signedIn,
+  signedInApi,
+  unique,
+  whoami,
+} from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
 mockIdpWith(idp);
@@ -353,6 +361,46 @@ describe("a person's own calendar in the Brain", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it(
+    "attributes only the calendar owner's organized events, even when an invitation names a colleague",
+    setUpTime,
+    async () => {
+      const at = await ownEvent((owner) => [
+        { kind: "account", id: owner.person.oid },
+      ]);
+      const invited = unique();
+      at.box.texts[invited] = "Review the proposal";
+      at.box.facts.set(at.eventId, {
+        ...eventFacts,
+        pending: false,
+        myResponse: "organizer",
+        organizer: { name: null, address: String(at.owner.person.email) },
+      });
+      at.box.facts.set(invited, {
+        ...eventFacts,
+        organizer: { name: null, address: String(at.colleague.person.email) },
+      });
+      at.box.offer(
+        pageEvent(
+          { connectionId: at.connectionId, source: at.source, sequence: 1 },
+          { owner: at.owner.userId },
+          [at.record, { ...at.record, id: invited }]
+        )
+      );
+      await run(at.box);
+      const by = async (id: string) =>
+        await queuedSpeaker(
+          await firstKeyOf(at.connectionId, id),
+          at.owner.userId
+        );
+      await expect(by(at.eventId)).resolves.toStrictEqual({
+        kind: "internal",
+        person: at.owner.userId,
+      });
+      await expect(by(invited)).resolves.toStrictEqual({ kind: "outside" });
+    }
+  );
 
   it(
     "puts an owner's events in their own store alone, whoever the event names, so no colleague, shared chat, App or workflow finds them",
@@ -1399,6 +1447,65 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it(
+    "attributes the authenticated Gmail owner's sent message but never an inbound From or a mail attachment",
+    setUpTime,
+    async () => {
+      const sub = unique();
+      const person = googlePerson({ sub, email: `${sub}@acme.test` });
+      const session = await signedIn(idp, "google", person);
+      const { userId } = await whoami(session);
+      const { core, closed } = await openRpc(session);
+      const { connectionId, email } = await connectDrive({
+        person,
+        session,
+        userId,
+        core,
+        closed,
+        api: core.authenticate(),
+      });
+      const box = outbox({
+        sent: "Our plan",
+        spoofed: "New plan",
+        part: "Attached",
+        alias: "A different address",
+      });
+      const records = ["sent", "spoofed", "part", "alias"].map((id) => {
+        const from = id === "alias" ? "other@acme.test" : email;
+        box.facts.set(id, { ...mailFacts(id !== "spoofed"), from });
+        return {
+          ...mailRecord(id, email, id === "part" ? "sent" : null),
+          changedBy: from,
+        };
+      });
+      box.offer(
+        pageEvent(
+          {
+            connectionId,
+            sequence: 1,
+            source: crypto.randomUUID(),
+            sync: gmail,
+          },
+          { owner: userId },
+          records
+        )
+      );
+      await run(box);
+      const by = async (id: string) =>
+        await queuedSpeaker(
+          await firstKeyOf(connectionId, id, mailFeed),
+          userId
+        );
+      await expect(by("sent")).resolves.toStrictEqual({
+        kind: "internal",
+        person: userId,
+      });
+      await expect(by("spoofed")).resolves.toStrictEqual({ kind: "outside" });
+      await expect(by("part")).resolves.toStrictEqual({ kind: "outside" });
+      await expect(by("alias")).resolves.toStrictEqual({ kind: "outside" });
+    }
+  );
 
   it(
     "measures queued extractions, provider requests and recall across mixed mail, relabels and a retried edit",

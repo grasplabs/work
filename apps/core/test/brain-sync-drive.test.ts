@@ -24,6 +24,7 @@ import {
   clockAt,
   later,
   ownSourcesOnly,
+  queuedSpeaker,
   setUpTime,
   syncAt,
   syncDrives,
@@ -32,7 +33,7 @@ import {
 import { mockIdpWith } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
-import { signedInApi } from "./sign-in.ts";
+import { googlePerson, signedIn, signedInApi, whoami } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 mockIdpWith(idp);
@@ -213,11 +214,73 @@ const cutOver = async (): Promise<void> => {
   await env.DB.batch(moving.map((query) => env.DB.prepare(query)));
 };
 
+const googleEditor = async () => {
+  const claims = googlePerson();
+  const { userId } = await whoami(await signedIn(idp, "google", claims));
+  return { userId, address: String(claims.email) };
+};
+
 describe("a person's own Google Drive in the Brain", () => {
   beforeEach(ownSourcesOnly);
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it(
+    "uses only an active editor with a current Google sign-in in this Workspace",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const { connectionId, subject, email } = await connectDrive(owner);
+      const [active, stale, suspended, moved] = await Promise.all([
+        googleEditor(),
+        googleEditor(),
+        googleEditor(),
+        googleEditor(),
+      ]);
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE accounts SET verified_email_at = 0 WHERE user_id = ?"
+        ).bind(stale.userId),
+        env.DB.prepare("UPDATE users SET banned = 1 WHERE id = ?").bind(
+          suspended.userId
+        ),
+        env.DB.prepare(
+          "UPDATE accounts SET verified_tenant = 'elsewhere.test' WHERE user_id = ?"
+        ).bind(moved.userId),
+      ]);
+      const editors = { active, stale, suspended, moved };
+      await driveHolds(subject, {
+        start: "10",
+        owned: Object.entries(editors).map(([id, person]) =>
+          docFile(id, email, {
+            lastModifyingUser: { emailAddress: person.address },
+          })
+        ),
+        changes: { "10": { changes: [], newStartPageToken: "10" } },
+        contents: Object.fromEntries(
+          Object.keys(editors).map((id) => [id, markerOf()])
+        ),
+      });
+      await syncDrives();
+      await syncDrives();
+      const speakers = await Promise.all(
+        Object.keys(editors).map(
+          async (id) =>
+            await queuedSpeaker(
+              `${connectionId}/1/${await sha256Hex(JSON.stringify(["drive", id]))}`,
+              owner.userId
+            )
+        )
+      );
+      expect(speakers).toStrictEqual([
+        { kind: "internal", person: active.userId },
+        { kind: "outside" },
+        { kind: "outside" },
+        { kind: "outside" },
+      ]);
+    }
+  );
 
   it(
     "puts a file shared with one colleague where exactly its owner and that colleague find it, and one only its owner may read, or whose readers Drive doesn't say, in its owner's own store",

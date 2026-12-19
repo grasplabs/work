@@ -277,10 +277,11 @@ const myResponseOf = (each: CalendarEvent): string | null => {
   if (each.organizer?.self === true) {
     return "organizer";
   }
-  return (
-    each.attendees?.find((person) => person?.self === true)?.responseStatus ??
-    null
-  );
+  // Only organizer.self can vouch for the calendar owner.
+  const response = each.attendees?.find(
+    (person) => person?.self === true
+  )?.responseStatus;
+  return response === "organizer" ? null : (response ?? null);
 };
 
 /** Folds line breaks to spaces so no header value can forge another header line. */

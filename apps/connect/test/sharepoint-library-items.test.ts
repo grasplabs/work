@@ -27,6 +27,7 @@ import {
   trackRunners,
 } from "./connect.ts";
 import { fakeProviders } from "./oauth-provider.ts";
+import { acmeTenant } from "./provider-config.ts";
 import {
   fileIn,
   graphHost,
@@ -612,7 +613,13 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
       dropped: [],
     });
     expect(picks).toStrictEqual([
-      { connectionId, feed: declared, places: [salesDocs.id], version: 1 },
+      {
+        connectionId,
+        feed: declared,
+        places: [salesDocs.id],
+        version: 1,
+        tenant: acmeTenant,
+      },
     ]);
   });
 
@@ -1042,6 +1049,7 @@ describe("the picked SharePoint libraries' content", () => {
         contents: [
           {
             id: "small",
+            version: '"{small},1"',
             content: {
               type: "file",
               contentType: "application/pdf",
@@ -1148,8 +1156,8 @@ describe("the picked SharePoint libraries' content", () => {
       understated: idsOf(understated),
       alone: idsOf(alone),
     }).toStrictEqual({
-      // Two requests a file, 50 a call.
-      many: many.slice(0, 25).map((id) => [id, "file"]),
+      // Three requests a file, 50 a call.
+      many: many.slice(0, 16).map((id) => [id, "file"]),
       big: [["b0", "file"]],
       // Found past the room only once downloaded: still left for later,
       // and read in a read with room for it.
@@ -1194,6 +1202,7 @@ describe("the picked SharePoint libraries' content", () => {
       return await Promise.resolve({
         id: "a",
         size: 8,
+        eTag: "v1",
         file: { mimeType: "application/pdf" },
         parentReference: { driveId: salesDocs.id },
       });
@@ -1216,6 +1225,34 @@ describe("the picked SharePoint libraries' content", () => {
     }
   });
 
+  it("withholds a library file edited during download from the previous editor's version", async () => {
+    let version = "first";
+    const answer = async (route: string): Promise<unknown> => {
+      if (route.endsWith("/content")) {
+        version = "second";
+        return await Promise.resolve(new TextEncoder().encode("bytes"));
+      }
+      return await Promise.resolve(
+        fileIn(salesDocs, "edited", { eTag: version })
+      );
+    };
+    // SAFETY: the stub answers only Graph's metadata and download routes.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const get = answer as Api["get"];
+    const api: Api = { get, head: get, post: get, put: get, patch: get };
+    const read = await libraryContent(
+      {
+        ids: ["edited"],
+        args: { place: salesDocs.id },
+        deadline: Number.POSITIVE_INFINITY,
+      },
+      api
+    );
+    expect(read).toStrictEqual([
+      { id: "edited", content: null, moved: true, version: "second" },
+    ]);
+  });
+
   // As above, a stub: a sync that spent some of its call's requests first
   // hands the content read only those left.
   it("reads no more files than the requests a caller has left allow, and refuses a drive with no ID", async () => {
@@ -1227,6 +1264,7 @@ describe("the picked SharePoint libraries' content", () => {
           ? new TextEncoder().encode("bytes")
           : {
               size: 5,
+              eTag: "v1",
               file: { mimeType: "text/plain" },
               parentReference: { driveId: salesDocs.id },
             }
@@ -1263,9 +1301,9 @@ describe("the picked SharePoint libraries' content", () => {
       asked: asked.length,
       noId,
     }).toStrictEqual({
-      // Two requests a file: 5 left take two files and stop before a third.
-      read: ["a", "b"],
-      asked: 4,
+      // Five calls can verify only one complete download.
+      read: ["a"],
+      asked: 3,
       noId: "A drive's content is read by the drive's ID",
     });
   });
@@ -1371,8 +1409,8 @@ describe("the picked SharePoint libraries' content", () => {
           base64: btoa("bytes of last"),
         },
       },
-      // Each of the two: its item, its download and the redirect's.
-      sent: 6,
+      // Two metadata reads, the download and its redirect for each file.
+      sent: 8,
     });
   });
 

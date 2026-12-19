@@ -56,6 +56,51 @@ const migrateTo = async (
   await evictDurableObject(stub);
 };
 
+describe("Personal memory use", () => {
+  it("keeps the latest 2000 uses across stores and refreshes a reused memory", async () => {
+    const { stub } = newWorkspace();
+    const ids = Array.from({ length: 2001 }, () => crypto.randomUUID());
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec(
+        `INSERT INTO memory_uses (store, memory, used_at)
+         SELECT 'shared', value, key FROM json_each(?)`,
+        JSON.stringify(ids)
+      );
+    });
+
+    const before = await stub.memoriesUsed(2000);
+    expect([...before.shared.keys()]).toStrictEqual(ids.slice(1).toReversed());
+    const own = crypto.randomUUID();
+    const reused = ids[0] ?? "";
+    await stub.noteMemoryUses([
+      { store: "shared", memory: reused },
+      { store: "own", memory: own },
+    ]);
+    const after = await stub.memoriesUsed(Date.now());
+    expect([...after.own.keys()]).toStrictEqual([own]);
+    expect([...after.shared.keys()]).toStrictEqual([
+      reused,
+      ...ids.slice(3).toReversed(),
+    ]);
+    // A read with an earlier cutoff would expose unpruned rows.
+    const earlier = await stub.memoriesUsed(2000);
+    expect([...earlier.shared.keys()]).toStrictEqual(ids.slice(3).toReversed());
+    expect(before.shared.size).toBe(2000);
+  });
+
+  it("rejects malformed memory ids before updating the snapshot", async () => {
+    const { stub } = newWorkspace();
+    const memory = crypto.randomUUID();
+    await stub.noteMemoryUses([
+      { store: "shared", memory },
+      { store: "own", memory: "invalid" },
+    ]);
+    const uses = await stub.memoriesUsed(Date.now());
+    expect([...uses.shared.keys()]).toStrictEqual([memory]);
+    expect(uses.own.size).toBe(0);
+  });
+});
+
 describe("Workspace schema", () => {
   it("migrates a fresh workspace before its first call", async () => {
     const { stub, person } = newWorkspace();

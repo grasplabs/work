@@ -87,7 +87,7 @@ const Item = v.object({
     .optional(),
 });
 
-const itemFields = "size,file,remoteItem,deleted,parentReference";
+const itemFields = "size,file,remoteItem,deleted,parentReference,eTag";
 
 /** An ID a path can carry as `{item}`: the egress's own rule for a segment. */
 export const itemId = v.string().segment();
@@ -794,17 +794,17 @@ const downloadOf = async (
   }
 };
 
-/** Metadata for a file still in this drive, with its version for OneDrive. */
+/** Metadata and version for a file still in this drive. */
 const fileMetadata = async (api: Api, drive: DriveFiles, id: string) => {
   try {
     const item = await api.get(drive.routes.item, {
       path: { ...drive.path, item: id },
       query: {
-        $select: drive.perFileSharing ? `${itemFields},eTag` : itemFields,
+        $select: itemFields,
       },
       returns: Item,
     });
-    const version = drive.perFileSharing ? (item.eTag ?? "") : undefined;
+    const version = item.eTag ?? "";
     if (version === "" || !isFileIn(drive.driveId, item)) {
       return null;
     }
@@ -877,30 +877,28 @@ const contentOf = async (
   if (base64Length(bytes.byteLength) + contentOverheadBytes > room) {
     return { content: "later", requests: 2 };
   }
-  // OneDrive routes each version to its own readers. Confirm the file is
-  // still in this drive and at the same eTag before releasing any bytes.
-  if (version !== undefined) {
-    if (Date.now() >= deadline) {
-      return { content: "later", requests: 2 };
-    }
-    const current = await fileMetadata(api, drive, id);
-    if (current === "unavailable") {
-      return { content: null, unavailable: true, requests: 3 };
-    }
-    if (current?.version === undefined) {
-      return { content: null, requests: 3 };
-    }
-    if (current.version !== version) {
-      return {
-        content: null,
-        moved: true,
-        version: current.version,
-        requests: 3,
-      };
-    }
-    if (!current.readable) {
-      return { content: null, requests: 3 };
-    }
+  // The listed editor (and on OneDrive the readers) belongs to one
+  // version only. Never hand over bytes that changed during download.
+  if (Date.now() >= deadline) {
+    return { content: "later", requests: 2 };
+  }
+  const current = await fileMetadata(api, drive, id);
+  if (current === "unavailable") {
+    return { content: null, unavailable: true, requests: 3 };
+  }
+  if (current === null) {
+    return { content: null, requests: 3 };
+  }
+  if (current.version !== version) {
+    return {
+      content: null,
+      moved: true,
+      version: current.version,
+      requests: 3,
+    };
+  }
+  if (!current.readable) {
+    return { content: null, requests: 3 };
   }
   return {
     content: {
@@ -908,15 +906,15 @@ const contentOf = async (
       contentType: item.contentType,
       base64: toBase64(bytes),
     },
-    ...(version === undefined ? {} : { version }),
-    requests: drive.perFileSharing ? 3 : 2,
+    version,
+    requests: 3,
   };
 };
 
 /**
  * The content of `ids` in `drive`, one file at a time, in order, while
  * time, the `requests` the call has left and room last: a file takes up
- * to three requests on OneDrive and two on SharePoint. The Brain asks
+ * to three requests. The Brain asks
  * for any IDs left out again. Asking for a drive without an ID is a
  * mistake of the caller.
  */
@@ -933,7 +931,7 @@ export const driveContent = async (
     throw new Error("A drive's content is read by the drive's ID");
   }
   const read: BrainContent[] = [];
-  const requestsPerFile = drive.perFileSharing ? 3 : 2;
+  const requestsPerFile = 3;
   let left = requests;
   let room = maxReadBytes;
   for (const id of ids) {

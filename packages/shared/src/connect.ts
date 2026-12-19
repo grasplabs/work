@@ -3107,7 +3107,8 @@ export interface BrainSyncPlaces {
 export interface BrainSourcesHeld {
   /** Present until the whole ID space has been reconciled. */
   next?: z.infer<typeof brainSyncProgressSchema>;
-  picks: BrainSyncPlaces[];
+  /** The shared account's provider tenant, for matching file editors. */
+  picks: (BrainSyncPlaces & { tenant: string | null })[];
   listed: BrainSyncPlaces[];
   held: { connectionId: string; feed: string; place: string }[];
 }

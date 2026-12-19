@@ -233,6 +233,10 @@ const listedOf = (chat: Chat): TurnListed => ({
   ...(chat.madeAgentId === null ? {} : { madeAgent: true as const }),
 });
 
+// Ranking hints only. Bound the snapshot a turn takes across both stores.
+const recentMemoryLimit = 2000;
+const memoryIdPattern = z.regexes.uuid();
+
 /** When this person last used each memory, in milliseconds, by store. */
 type MemoryUses = Record<MemoryUsed["store"], Map<string, number>>;
 
@@ -1303,21 +1307,37 @@ export class Workspace extends CoreObject {
    * Keeps when this person last used each memory in `used`, now: what a
    * recall as them handed over in one of their chats' runs, told by the
    * chat's own object (chat-session.ts), which keeps the run's sources
-   * (`memory_uses`): one statement however many, as each a bound value
+   * (`memory_uses`): one insert however many, as each a bound value
    * would pass the object's bound on a statement's variables (100).
    */
   noteMemoryUses(used: readonly MemoryUsed[]): void {
     if (used.length === 0) {
       return;
     }
-    this.ctx.storage.sql.exec(
-      `INSERT INTO memory_uses (store, memory, used_at)
-      SELECT value ->> 0, value ->> 1, ?2 FROM json_each(?1) WHERE true
-      ON CONFLICT (store, memory)
-      DO UPDATE SET used_at = max(used_at, excluded.used_at)`,
-      JSON.stringify(used.map(({ store, memory }) => [store, memory])),
-      Date.now()
-    );
+    const places = used.flatMap(({ store, memory }) => {
+      const place = brainMemorySchema.safeParse([store, memory]);
+      return place.success ? [place.data] : [];
+    });
+    const { storage } = this.ctx;
+    storage.transactionSync(() => {
+      storage.sql.exec(
+        `INSERT INTO memory_uses (store, memory, used_at)
+        SELECT value ->> 0, value ->> 1, ?2 FROM json_each(?1) WHERE true
+        ON CONFLICT (store, memory)
+        DO UPDATE SET used_at = max(used_at, excluded.used_at)`,
+        JSON.stringify(places),
+        Date.now()
+      );
+      // Keep count(*) alone so SQLite counts index pages without visiting
+      // every row. Walk the index backwards only for the excess.
+      storage.sql.exec(
+        `DELETE FROM memory_uses WHERE rowid IN (
+          SELECT rowid FROM memory_uses ORDER BY used_at ASC, rowid DESC
+          LIMIT max(0, (SELECT count(*) FROM memory_uses) - ?)
+        )`,
+        recentMemoryLimit
+      );
+    });
   }
 
   /**
@@ -1454,7 +1474,7 @@ export class Workspace extends CoreObject {
    * `until` (milliseconds): a memory a recall as them last handed over
    * then (`memory_uses`), which their own recall ranks memories by
    * (brain.ts `recallAs`). Theirs alone, so one person's use never
-   * reaches another's recall. One scan of their uses, a row a memory; a
+   * reaches another's recall. One bounded read of the most recent uses; a
    * row that isn't a memory's place is passed over, never failing recall.
    */
   memoriesUsed(until: number): MemoryUses {
@@ -1462,17 +1482,23 @@ export class Workspace extends CoreObject {
     // Send each store the map it ranks by, without building a row list.
     const uses: MemoryUses = { own: new Map(), shared: new Map() };
     const rows = this.ctx.storage.sql.exec<{
-      store: string;
+      store: MemoryUsed["store"];
       memory: string;
       used_at: number;
     }>(
-      "SELECT store, memory, used_at FROM memory_uses WHERE used_at <= ?",
-      until
+      `SELECT store, memory, used_at FROM memory_uses WHERE used_at <= ?
+       ORDER BY used_at DESC, rowid ASC LIMIT ?`,
+      until,
+      recentMemoryLimit
     );
     for (const { store, memory, used_at: at } of rows) {
-      const place = brainMemorySchema.safeParse([store, memory]);
-      if (place.success && isMemoryUseTime(at)) {
-        uses[place.data[0]].set(place.data[1], at);
+      // Invalid old rows would cause the Brain to reject the whole map.
+      if (
+        (store === "own" || store === "shared") &&
+        memoryIdPattern.test(memory) &&
+        isMemoryUseTime(at)
+      ) {
+        uses[store].set(memory, at);
       }
     }
     return uses;
