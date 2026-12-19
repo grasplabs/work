@@ -959,7 +959,7 @@ export interface SourceList {
   more: boolean;
 }
 
-/** One current source per group sharing the same whole text, newest first. */
+/** One current source per group, newest first. The representative's file and opening identify the request. */
 export interface RepeatedSource {
   file: string;
   source: string;
@@ -968,6 +968,8 @@ export interface RepeatedSource {
 }
 
 export const repeatedSourcesSchema = z.strictObject({
+  /** A producer's stand-in for missing text, never a semantic match. */
+  placeholder: wellFormedString().max(openingMaxLength).optional(),
   reader: personReaderSchema,
   prefix: sourceIdSchema,
 });

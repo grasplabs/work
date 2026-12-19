@@ -1,7 +1,14 @@
 import type { RecallRequest } from "@grasp-os/brain/contract";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import {
   exactCandidatesMax,
@@ -287,5 +294,175 @@ describe("recall after a personal source loses access", () => {
       "run:packed",
       "tail",
     ]);
+  });
+});
+
+// A hidden turn must neither supply a representative nor connect visible
+// questions. The store's own alarm has no embedder, so only these codes exist.
+const question = async (
+  group: string,
+  text: string,
+  vector?: number[],
+  turn = 1,
+  modelName = name
+) => {
+  const source = `run:${group}/${turn}`;
+  const { version } = await store().addSource({
+    group: `run:${group}`,
+    source,
+    change: "answer",
+    text,
+    access: { kind: "owner", person: reader.person },
+  });
+  if (vector) {
+    await store().putVectors({
+      model: { name: modelName, centre: [0, 0] },
+      vectors: [{ chunk: { source, version, position: 0 }, vector }],
+    });
+  }
+  return source;
+};
+
+const placeholder = "The original question was too large.";
+const repeated = async (target = store(), person = reader.person) => {
+  using copies = await target.repeatedSources({
+    reader: { person, groups: [] },
+    prefix: "run:",
+    placeholder,
+  });
+  return await copies.next();
+};
+const refunds = "What's our refund policy for EU customers?";
+const policy = "How do EU customer refunds work?";
+
+describe("repeated personal questions", () => {
+  beforeEach(async () => {
+    await reset();
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("counts a chat once across paraphrases and exact retries, using a stable representative", async () => {
+    await question("first", refunds, [1, 0]);
+    const second = await question("second", policy, [
+      0.83,
+      Math.sqrt(1 - 0.83 ** 2),
+    ]);
+    await question("unrelated", "When will the warehouse reopen?", [
+      0.81,
+      -Math.sqrt(1 - 0.81 ** 2),
+    ]);
+    await question(
+      "other-build",
+      "How are refunds made in Europe?",
+      [1, 0],
+      1,
+      "other@2"
+    );
+    await question("missing", placeholder, [1, 0]);
+    const before = await repeated();
+    expect(before).toHaveLength(2);
+    const [representative] = before;
+    expect([refunds, policy]).toContain(representative?.opening);
+    vi.setSystemTime(Date.now() + 1);
+    const retry = await question("first", policy, undefined, 2);
+    const after = await repeated();
+    expect(after.map(({ source }) => source)).toStrictEqual([retry, second]);
+    for (const row of [...before, ...after]) {
+      expect(row).toMatchObject({
+        file: representative?.file,
+        opening: representative?.opening,
+        groups: 2,
+      });
+    }
+  });
+
+  it("uses whole files without embeddings and ages out both kinds of evidence", async () => {
+    await question("first", refunds);
+    await question("second", policy);
+    await expect(repeated()).resolves.toStrictEqual([]);
+    await question("exact", refunds, [1, 0]);
+    await expect(repeated()).resolves.toHaveLength(2);
+    await question("similar", policy, [1, 0]);
+    vi.setSystemTime(Date.now() + 60 * 24 * 60 * 60 * 1000);
+    await expect(repeated()).resolves.toHaveLength(4);
+    vi.setSystemTime(Date.now() + 1);
+    await question("new", refunds, [1, 0]);
+    await expect(repeated()).resolves.toStrictEqual([]);
+  });
+
+  it("keeps a reader's results independent of withdrawn, removed and erased bridges", async () => {
+    await question("first", refunds, [0.85, Math.sqrt(1 - 0.85 ** 2)]);
+    await question("second", "How do we ship items within Europe?", [
+      0.85,
+      -Math.sqrt(1 - 0.85 ** 2),
+    ]);
+    const expected = await repeated();
+    expect(expected).toStrictEqual([]);
+    // Both endpoints are near this direction, but far from each other.
+    const bridge = [1, 0];
+    const removed = await question(
+      "removed",
+      "How do we handle orders from the EU?",
+      bridge
+    );
+    const erased = await question(
+      "erased",
+      "What are our European shipping policies?",
+      bridge
+    );
+    await question(
+      "hidden",
+      "What policies apply to European customers?",
+      bridge
+    );
+    const visible = await repeated();
+    expect(visible.length).toBeGreaterThanOrEqual(3);
+    await store().removeSources({ sources: [removed] });
+    await store().eraseSource({ source: erased, reason: "deleted" });
+    await withdraw();
+    await expect(repeated()).resolves.toStrictEqual(expected);
+  });
+
+  it("reserves semantic places for readable questions and still counts older exact copies", async () => {
+    await question("one", refunds, [1, 0]);
+    await question("two", policy, [1, 0]);
+    await question("three", refunds);
+    const expected = await repeated();
+    expect(expected).toHaveLength(3);
+    vi.setSystemTime(Date.now() + 1);
+    // Enough different embedded questions to displace both codes. All
+    // are in one chat, so they cannot make a repeat of their own.
+    for (let turn = 1; turn <= 150; turn += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- write successive turns of one chat
+      await question(
+        "hidden",
+        `Where is shipment number ${turn} now?`,
+        [0, 1],
+        turn
+      );
+    }
+    const exact = await repeated();
+    expect(exact.map(({ source }) => source)).toStrictEqual([
+      "run:three/1",
+      "run:one/1",
+    ]);
+    await withdraw();
+    await expect(repeated()).resolves.toStrictEqual(expected);
+  });
+
+  it("refuses shared stores and a reader claiming someone else's personal store", async () => {
+    await question("first", refunds, [1, 0]);
+    await question("second", policy, [1, 0]);
+    await expect(repeated()).resolves.toHaveLength(2);
+    await expect(repeated(store(), "other")).rejects.toThrow(
+      "only the person whose it is"
+    );
+    await expect(repeated(env.BRAIN_STORE.getByName("brain"))).rejects.toThrow(
+      "only a person's own store"
+    );
   });
 });

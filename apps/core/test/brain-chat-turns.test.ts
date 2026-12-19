@@ -1,6 +1,7 @@
 import {
   brainOf,
   listPageMax,
+  personalBrainOf,
   recallBudgetMax,
 } from "@grasp-os/brain/contract";
 import type {
@@ -36,6 +37,7 @@ import {
   eraseSource,
   readSourceVersionAs,
   recallAs,
+  sourceKeyOf,
   workBrain,
 } from "../src/brain.ts";
 import type { Producers, SourceRef } from "../src/brain.ts";
@@ -869,6 +871,47 @@ describe("repeated private requests", () => {
       await held.putBack();
     }
     await expect(mine.repeatedRequest()).resolves.toBeNull();
+  });
+
+  it("offers a paraphrased request across live chats and ignores the hand-over placeholder", async () => {
+    const person = await signedInApi(idp, "user");
+    const mine = person.api.brainMemories;
+    const store = personalBrainOf(
+      inJurisdiction(env, env.BRAIN_STORE),
+      person.userId
+    );
+    const ask = async (text: string) => {
+      const chat = await startedChat(person, "Orders");
+      const { source, version } = await addSource(env, {
+        source: chatTurnSource(person.userId, chat.id, 1),
+        group: chatSource(person.userId, chat.id),
+        change: "answer",
+        text,
+        readers: { kind: "owner", personId: person.userId },
+      });
+      await store.putVectors({
+        model: { name: "orders@1", centre: [0, 0] },
+        vectors: [
+          {
+            chunk: { source: sourceKeyOf(source), version, position: 0 },
+            vector: [1, 0],
+          },
+        ],
+      });
+      return chat.id;
+    };
+    const refunds = "What is our refund policy for EU customers?";
+    const policy = "How do EU customer refunds work?";
+    const first = await ask(refunds);
+    await ask(oversizedChatQuestion);
+    await expect(mine.repeatedRequest()).resolves.toBeNull();
+    const second = await ask(policy);
+    const shown = await mine.repeatedRequest();
+    expect(shown?.chats).toBe(2);
+    expect([refunds, policy]).toContain(shown?.opening);
+    expect([first, second]).toContain(
+      await mine.exploreRequest(shown?.key ?? "")
+    );
   });
 
   it("matches the full current question only across private web chats", async () => {

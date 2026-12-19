@@ -136,7 +136,7 @@ const fineOf = (
  * The cosine of two 8-bit codes, by one over each one's length: within -1
  * to 1 however floating point rounds it.
  */
-const cosineOf = (
+export const cosineOf = (
   a: { inverseLength: number; fine: Int8Array },
   b: { inverseLength: number; fine: Int8Array }
 ): number =>
