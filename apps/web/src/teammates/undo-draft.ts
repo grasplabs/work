@@ -18,6 +18,15 @@ type Which = Pick<Card, "draftId" | "teammateId">;
 export const wordsIn = ({ teammateId, draftId }: Which): string =>
   ofTeammate(teammateId, `draft ${draftId}`);
 
+/** What this tab last copied of a draft, in the revision it was copied from: written again, it isn't of it any more. */
+export interface Copied extends Pick<Card, "block" | "revision" | "to"> {
+  text: string;
+}
+
+/** The name that is kept under. */
+export const copiedOf = ({ teammateId, draftId }: Which): string =>
+  ofTeammate(teammateId, `copied ${draftId}`);
+
 /** The name of their words in one that was settled, for an undo to bring back with it. */
 export const settledWords = ({ teammateId, draftId }: Which): string =>
   ofTeammate(teammateId, `settled ${draftId}`);
@@ -34,6 +43,8 @@ export const wordsSettled = (
 
 const isWords = (value: unknown): value is Words =>
   typeof value === "object" && value !== null && "revision" in value;
+const isCopied = (value: unknown): value is Copied =>
+  isWords(value) && "block" in value;
 
 /** Brings back a draft that was finished or dismissed, the person's own words in it. */
 export const undoDraft = async (
@@ -58,6 +69,11 @@ export const undoDraft = async (
   keep(core, settledWords(back));
   if (words !== undefined) {
     keep(core, wordsIn(back), { ...words, revision: back.revision });
+  }
+  // Settled and brought back, it is what was copied still.
+  const copied = keptAs(core, copiedOf(back));
+  if (isCopied(copied) && copied.revision === revision - 1) {
+    keep(core, copiedOf(back), { ...copied, revision: back.revision }, true);
   }
   void tellDesks();
   return back;

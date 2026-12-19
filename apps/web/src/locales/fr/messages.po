@@ -409,6 +409,10 @@ msgstr "{connection}, {resource}"
 msgid "{connection}, {resource} ({tool})"
 msgstr "{connection}, {resource} ({tool})"
 
+#: src/teammates/draft-body.tsx
+msgid "{copier} copied an edited version. The final wording isn’t saved."
+msgstr "{copier} a copié une version modifiée. Le texte final n’est pas enregistré."
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, =0 {No sources} one {# source} other {# sources}}"
 msgstr "{count, plural, =0 {Aucune source} one {# source} other {# sources}}"
@@ -1288,6 +1292,10 @@ msgid "{name} already has this request. Send again to ask for another one."
 msgstr "{name} a déjà cette demande. Envoyez-la de nouveau pour en faire une autre."
 
 #: src/teammates/files.ts
+msgid "{name} can’t be read. In Excel, save it as CSV UTF-8 and add that."
+msgstr "{name} ne peut pas être lu. Dans Excel, enregistrez-le au format CSV UTF-8 et ajoutez ce fichier."
+
+#: src/teammates/files.ts
 msgid "{name} can’t be read. Use a PDF, Word, text or CSV file."
 msgstr "Impossible de lire {name}. Utilisez un fichier PDF, Word, texte ou CSV."
 
@@ -1306,6 +1314,10 @@ msgstr "{name} ne peut pas savoir quoi chiffrer ni en quelle quantité. Mettez l
 #: src/teammates/draft-words.ts
 msgid "{name} copied an edited version, {when}"
 msgstr "{name} a copié une version modifiée, {when}"
+
+#: src/teammates/checking.tsx
+msgid "{name} copied this already. If you both send it, the customer gets two answers."
+msgstr "{name} a déjà copié ceci. Si vous l’envoyez tous les deux, le client recevra deux réponses."
 
 #: src/teammates/draft-words.ts
 msgid "{name} copied this, {when}"
@@ -7274,6 +7286,14 @@ msgstr "Copenhague"
 msgid "Copied"
 msgstr "Copié"
 
+#: src/teammates/checking.tsx
+msgid "Copied for {to}, without prices."
+msgstr "Copié pour {to}, sans les prix."
+
+#: src/teammates/checking.tsx
+msgid "Copied for {to}."
+msgstr "Copié pour {to}."
+
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
 msgid "Copied from a connected system"
@@ -7284,16 +7304,16 @@ msgid "Copied from a connected system, version {version}"
 msgstr "Copié depuis un système connecté, version {version}"
 
 #: src/teammates/checking.tsx
-msgid "Copied without prices. Paste it in your mail."
-msgstr "Copié sans les prix. Collez-le dans votre e-mail."
+msgid "Copied without prices."
+msgstr "Copié sans les prix."
 
 #: src/home/home-mail-body.tsx
 msgid "Copied without your signature. It couldn't be read."
 msgstr "Copié sans votre signature. Elle n’a pas pu être lue."
 
 #: src/teammates/checking.tsx
-msgid "Copied. Paste it in your mail."
-msgstr "Copié. Collez-le dans votre e-mail."
+msgid "Copied."
+msgstr "Copié."
 
 #: src/onboarding/team-step.tsx
 msgid "Copied. Send it from your own email."
@@ -7319,6 +7339,10 @@ msgstr "Copier l’adresse"
 #: src/teammates/checking.tsx
 msgid "Copy again"
 msgstr "Copier à nouveau"
+
+#: src/teammates/checking.tsx
+msgid "Copy anyway"
+msgstr "Copier quand même"
 
 #: src/chat/chat-more.tsx
 msgid "Copy as Markdown"
@@ -9094,8 +9118,8 @@ msgid "Each invoice to your billing email"
 msgstr "Chaque facture à votre e-mail de facturation"
 
 #: src/teammates/parts.tsx
-msgid "Each line of a price list has a product, its currency and its price, in that order. Such as: Oak desk, EUR, 450.00"
-msgstr "Chaque ligne d’une liste de prix contient un produit, sa devise et son prix, dans cet ordre. Par exemple : Bureau en chêne; EUR; 450,00"
+msgid "Each line of a price list has a product, its currency and its price, in that order. Such as: Oak desk, EUR, 450.00. In Excel, save it as CSV UTF-8."
+msgstr "Chaque ligne d’une liste de prix contient un produit, sa devise et son prix, dans cet ordre. Par exemple : Bureau en chêne; EUR; 450,00. Dans Excel, enregistrez-la au format CSV UTF-8."
 
 #: src/settings/stephen-settings.tsx
 msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
@@ -21343,6 +21367,10 @@ msgstr "Voir les réunions à venir, les liens de réservation et les disponibil
 msgid "See what {name} has now"
 msgstr "Voir ce que {name} a maintenant"
 
+#: src/home/home-gone.tsx
+msgid "See what waits"
+msgstr "Voir ce qui attend"
+
 #: src/apps/app-workspace.tsx
 msgid "See what your team sees"
 msgstr "Voir ce que voit votre équipe"
@@ -22401,6 +22429,10 @@ msgstr "Certaines de ses connexions sont encore en cours de déconnexion. Grasp 
 #: src/chat/mention-panel.tsx
 msgid "Some of this couldn't be loaded."
 msgstr "Une partie n’a pas pu être chargée."
+
+#: src/teammates/overview.tsx
+msgid "Some replies couldn’t be loaded."
+msgstr "Certaines réponses n’ont pas pu être chargées."
 
 #: src/connections/connection-tools.tsx
 msgid "Some tools aren't available yet: your company hasn't turned on the kind of access they need."
@@ -25557,6 +25589,10 @@ msgstr "Ceci ne peut plus être enregistré à nouveau ici. Ajoutez-le de nouvea
 msgid "This can’t be copied now. Redraft it first."
 msgstr "Impossible de le copier maintenant. Faites-le d’abord rédiger à nouveau."
 
+#: src/home/home-gone.tsx
+msgid "This can’t be shown right now."
+msgstr "Ceci ne peut pas être affiché pour le moment."
+
 #: src/error-words.ts
 msgid "This can't be used here. Choose another option, and check that it has the access it needs."
 msgstr "Ceci ne peut pas être utilisé ici. Choisissez une autre option et vérifiez que l’accès nécessaire est accordé."
@@ -25968,6 +26004,10 @@ msgid "This is too long. Keep it under 4,000 characters, or add it as a file."
 msgstr "C’est trop long. Restez sous 4 000 caractères ou ajoutez-le en fichier."
 
 #: src/teammates/draft-body.tsx
+msgid "This is what {name} wrote:"
+msgstr "Voici ce que {name} a écrit :"
+
+#: src/teammates/draft-body.tsx
 msgid "This is what you wrote in it:"
 msgstr "Voici ce que vous y avez écrit :"
 
@@ -26002,6 +26042,10 @@ msgstr "Ce n'est plus le plan à approuver. Consultez le dernier plan dans le ch
 #: src/workflows/step-inspector.tsx
 msgid "This isn't valid JSON."
 msgstr "Ce n’est pas un JSON valide."
+
+#: src/home/home-gone.tsx
+msgid "This isn’t waiting for you any more."
+msgstr "Ceci ne vous attend plus."
 
 #: src/error-words.ts
 msgid "This isn't your mailbox and you haven't been given access to it through Grasp, so nothing was done. An admin can give you access."
@@ -28842,6 +28886,10 @@ msgstr "Ce que disent les personnes de toute l’entreprise"
 msgid "What people see instead of {name}."
 msgstr "Ce que les gens voient à la place de {name}."
 
+#: src/teammates/composer.tsx
+msgid "What should {name} write? Paste the message, or say it in a few words."
+msgstr "Que doit écrire {name} ? Collez le message ou dites-le en quelques mots."
+
 #: src/teammates/checking.tsx
 msgid "What should change?"
 msgstr "Que faut-il changer ?"
@@ -30203,6 +30251,10 @@ msgstr "Vous avez changé les horaires de cette réponse : ils n’ont donc pas 
 msgid "You copied an edited version, {when}"
 msgstr "Vous avez copié une version modifiée, {when}"
 
+#: src/teammates/draft-body.tsx
+msgid "You copied an edited version. The final wording isn’t saved."
+msgstr "Vous avez copié une version modifiée. Le texte final n’est pas enregistré."
+
 #: src/teammates/checking.tsx
 msgid "You copied this earlier."
 msgstr "Vous avez déjà copié ceci."
@@ -30873,6 +30925,10 @@ msgstr "Vos coéquipiers"
 #: src/brain/skills-page.tsx
 msgid "Your teams have no skills of their own yet."
 msgstr "Vos équipes n'ont pas encore de skills à elles."
+
+#: src/teammates/draft-body.tsx
+msgid "Your text"
+msgstr "Votre texte"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "Your time ({zone})"

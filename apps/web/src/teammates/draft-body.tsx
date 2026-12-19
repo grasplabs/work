@@ -15,7 +15,7 @@ import { layout, prose, surface } from "../home/home-mail-styles.ts";
 import { mailTime } from "../home/home-mail-words.ts";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
-import { Checking, clipboardHolds, useAsk } from "./checking.tsx";
+import { Checking, useAsk } from "./checking.tsx";
 import type { Checked, Writer } from "./checking.tsx";
 import { useCopied } from "./draft-words.ts";
 import { Folded } from "./folded.tsx";
@@ -48,6 +48,7 @@ const styles = stylex.create({
   quote: { whiteSpace: "pre-wrap" },
   was: { padding: space["4"], marginBlockEnd: space["2"] },
   rests: { paddingBlockEnd: space["4"] },
+  whose: { paddingBlockEnd: space["2"] },
 });
 
 /** In the place where the draft will open, for as long as it is being written. */
@@ -72,7 +73,6 @@ export const Writing = ({ writer }: { writer: Writer }) => {
 const Left = ({ why, text }: { why: string; text: string | undefined }) => {
   const { t } = useLingui();
   const [copied, setCopied] = useState(false);
-  const [, setClipboard] = useKept<string>(clipboardHolds);
   return (
     <div {...stylex.props(look.stack, layout.edge, styles.alone)}>
       <Text as="p" size="sm">
@@ -87,12 +87,7 @@ const Left = ({ why, text }: { why: string; text: string | undefined }) => {
           <span>
             <Button
               onClick={async () => {
-                const wrote = await copyText(text);
-                setCopied(wrote);
-                if (wrote) {
-                  // No draft's reply is on the clipboard any more.
-                  setClipboard(undefined);
-                }
+                setCopied(await copyText(text));
               }}
               size="sm"
               variant="outline"
@@ -106,8 +101,53 @@ const Left = ({ why, text }: { why: string; text: string | undefined }) => {
   );
 };
 
-/** What it said, to read without opening it again: the person's own words where this tab has them. */
-const Was = ({ card, you }: { card: Checked["card"]; you: string }) => {
+/** Words of a draft that is settled, to read; `whose` says who wrote them, where that isn't plain. */
+const Said = ({
+  label,
+  text,
+  whose,
+}: {
+  label: string;
+  text: string;
+  whose?: string;
+}) => (
+  <>
+    {whose === undefined ? null : (
+      <div {...stylex.props(layout.edge, styles.whose)}>
+        <Text as="p" color="muted" size="sm">
+          {whose}
+        </Text>
+      </div>
+    )}
+    <section
+      aria-label={label}
+      {...stylex.props(
+        layout.stack,
+        surface.inset,
+        surface.block,
+        surface.outgoing,
+        styles.was
+      )}
+    >
+      <Folded text={text} />
+    </section>
+  </>
+);
+
+/**
+ * What it said, to read without opening it again. What someone changed as
+ * they copied it isn't kept, so nothing here is given for what was sent:
+ * the person's own words are said to be theirs, and the teammate's its own.
+ */
+const Was = ({
+  card,
+  name,
+  you,
+}: {
+  card: Checked["card"];
+  name: string;
+  you: string;
+}) => {
   const { t } = useLingui();
   const now = useMinute();
   const copiedBy = useCopied();
@@ -115,10 +155,18 @@ const Was = ({ card, you }: { card: Checked["card"]; you: string }) => {
   // Theirs still where someone else finished it under them.
   const [kept] = useKept<Words>(wordsIn(card));
   const own = wordsSettled(card, [settled, kept]);
-  const text = [own?.text ?? card.body ?? "", card.block]
-    .filter((each) => each !== "")
-    .join("\n\n");
-  const who = copiedBy(card, you, now);
+  const { body, block, copied } = card;
+  const text =
+    body === null
+      ? ""
+      : [body, block].filter((each) => each !== "").join("\n\n");
+  const isEdited = copied?.edited === true;
+  const copier = copied?.by.name ?? "";
+  const edited =
+    copied?.by.userId === you
+      ? t`You copied an edited version. The final wording isn’t saved.`
+      : t`${copier} copied an edited version. The final wording isn’t saved.`;
+  const who = isEdited ? edited : copiedBy(card, you, now);
   return (
     <>
       {who === undefined ? null : (
@@ -128,19 +176,23 @@ const Was = ({ card, you }: { card: Checked["card"]; you: string }) => {
           </Text>
         </div>
       )}
+      {own === undefined ? null : (
+        <Said
+          label={t`Your text`}
+          text={own.text}
+          whose={t`This is what you wrote in it:`}
+        />
+      )}
       {text === "" ? null : (
-        <section
-          aria-label={t`The reply`}
-          {...stylex.props(
-            layout.stack,
-            surface.inset,
-            surface.block,
-            surface.outgoing,
-            styles.was
-          )}
-        >
-          <Folded text={text} />
-        </section>
+        <Said
+          label={t`The reply`}
+          text={text}
+          whose={
+            isEdited || own !== undefined
+              ? t`This is what ${name} wrote:`
+              : undefined
+          }
+        />
       )}
       {card.sources.length === 0 ? null : (
         <div {...stylex.props(layout.edge, styles.rests)}>
@@ -152,7 +204,7 @@ const Was = ({ card, you }: { card: Checked["card"]; you: string }) => {
 };
 
 /** One that was finished or dismissed: a line that says so, Undo, and what it said. */
-const Settled = ({ card, put, onSettled, you }: Checked) => {
+const Settled = ({ card, put, onSettled, writer, you }: Checked) => {
   const { t } = useLingui();
   const now = useMinute();
   const { ask, busy, failed } = useAsk();
@@ -204,7 +256,7 @@ const Settled = ({ card, put, onSettled, you }: Checked) => {
           </Button>
         ) : null}
       </div>
-      <Was card={card} you={you} />
+      <Was card={card} name={writer.name} you={you} />
     </>
   );
 };

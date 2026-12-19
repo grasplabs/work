@@ -235,8 +235,8 @@ export const Desk = ({
       replace: true,
     });
   };
-  /** What was settled here: it is in view, so naming it in the address moves nothing. */
-  const [settled, setSettled] = useState<string>();
+  /** What was settled here, or opened by itself: it is in view, so naming it in the address moves nothing. */
+  const [inView, setInView] = useState<string>();
   const under = useUnder(
     sending,
     new Set(threads.map(({ draftId }) => draftId)),
@@ -252,6 +252,18 @@ export const Desk = ({
       (each) => each.state === "review" || each.state === "writing"
     ) ?? threads.at(-1);
   const open = named ?? (linked || under.length > 0 ? undefined : latest);
+  // What opened by itself is named in the address as well, so a bookmark of
+  // it finds it again: it is in view, and stays what is open.
+  const unnamed = draft === undefined ? open?.draftId : undefined;
+  if (unnamed !== undefined && unnamed !== inView) {
+    setInView(unnamed);
+  }
+  const nameIt = useEffectEvent(go);
+  useEffect(() => {
+    if (unnamed !== undefined) {
+      nameIt(unnamed);
+    }
+  }, [unnamed]);
   const empty =
     threads.length === 0 && under.length === 0 && !linked && earlier === null;
   return (
@@ -270,7 +282,7 @@ export const Desk = ({
       />
       <output {...stylex.props(visuallyHidden)}>{said}</output>
       <MessageScrollerProvider autoScroll key={teammateId}>
-        <ToWork draft={draft === settled ? undefined : draft} />
+        <ToWork draft={draft === inView ? undefined : draft} />
         {empty ? (
           <First teammate={teammate} />
         ) : (
@@ -291,7 +303,7 @@ export const Desk = ({
                         onOpen={go}
                         onSettled={() => {
                           // It stays where it is, finished, rather than the next one opening in its place.
-                          setSettled(thread.draftId);
+                          setInView(thread.draftId);
                           go(thread.draftId);
                         }}
                         teammate={teammate}

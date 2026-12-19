@@ -213,11 +213,11 @@ const Backup = ({
   const now: Whom | null =
     backupId === null ? null : { userId: backupId, name: backupName ?? "" };
   /** Chosen, not saved; none while nothing else is. */
-  const [next, setNext] = useState<{ person: Whom | null }>();
+  const [next, setNext] = useState<{ person: Whom | null; told: string }>();
   const shown = next === undefined ? now : next.person;
   const changes =
     next !== undefined && (next.person?.userId ?? null) !== backupId;
-  const whom = next?.person?.name ?? "";
+  const whom = next?.told ?? "";
   return (
     <>
       <Field>
@@ -228,15 +228,19 @@ const Backup = ({
           chosen={shown}
           disabled={busy}
           none={t`Nobody`}
-          onChoose={(person) => {
-            setNext({ person });
+          onChoose={(person, told) => {
+            setNext({ person, told });
           }}
           people={people}
           without={[ownerId]}
         />
       </Field>
       <Text as="p" color="muted" size="sm">
-        <BackupMeans backup={shown?.name} chosen={changes} name={name} />
+        <BackupMeans
+          backup={changes && shown !== null ? whom : shown?.name}
+          chosen={changes}
+          name={name}
+        />
       </Text>
       {changes ? (
         <div {...stylex.props(look.row)}>
@@ -777,8 +781,8 @@ const Owner = ({
 }) => {
   const { t } = useLingui();
   const [next, setNext] = useState<Whom | null>(null);
+  const [whom, setWhom] = useState("");
   const { name, ownerId } = teammate;
-  const whom = next?.name ?? "";
   return (
     <SidePanelSection
       title={ownerId === null ? t`Choose an owner` : t`Change owner`}
@@ -788,7 +792,10 @@ const Owner = ({
           chosen={next}
           label={t`New owner`}
           none={t`Choose someone`}
-          onChoose={setNext}
+          onChoose={(person, told) => {
+            setNext(person);
+            setWhom(told);
+          }}
           people={people}
           without={[ownerId]}
         />

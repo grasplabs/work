@@ -51,7 +51,8 @@ export const PersonSelect = ({
   /** Those who can't be chosen. */
   without?: readonly (string | null)[];
   disabled?: boolean;
-  onChoose: (person: Whom | null) => void;
+  /** `told`: the person's name, with what tells them from a namesake where there is one. */
+  onChoose: (person: Whom | null, told: string) => void;
 }) => {
   const { items, button } = usePeople(people);
   const listed = items.filter(
@@ -64,6 +65,7 @@ export const PersonSelect = ({
   const apart = usePeopleApart(
     all.map(({ userId, name }) => ({ id: userId, name }))
   );
+  const hintOf = ({ userId, name }: Whom) => apart.hint({ id: userId, name });
   return (
     <>
       <NativeSelect
@@ -71,7 +73,15 @@ export const PersonSelect = ({
         disabled={disabled}
         id={id}
         onChange={({ target }) => {
-          onChoose(all.find(({ userId }) => userId === target.value) ?? null);
+          const person =
+            all.find(({ userId }) => userId === target.value) ?? null;
+          const hint = person === null ? undefined : hintOf(person);
+          onChoose(
+            person,
+            person === null || hint === undefined
+              ? (person?.name ?? "")
+              : inList(person, hint)
+          );
         }}
         value={chosen?.userId ?? ""}
       >
@@ -80,10 +90,7 @@ export const PersonSelect = ({
         )}
         {all.map((person) => (
           <NativeSelectOption key={person.userId} value={person.userId}>
-            {inList(
-              person,
-              apart.hint({ id: person.userId, name: person.name })
-            )}
+            {inList(person, hintOf(person))}
           </NativeSelectOption>
         ))}
       </NativeSelect>

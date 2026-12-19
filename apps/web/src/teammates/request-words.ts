@@ -19,6 +19,9 @@ const headLine =
 /** A line that only divides: what stands under it is an older message. */
 const divider = /^\s*(?:-{2,}[^-].*[^-]-{2,}|_{10,})\s*$/u;
 
+/** Whom a message is from, or an address on any other line of a head. */
+const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)\s*:/iu;
+
 const isQuoted = (line: string): boolean => line.trimStart().startsWith(">");
 
 /**
@@ -44,7 +47,12 @@ const introduces = (lines: readonly string[], at: number): boolean => {
   );
 };
 
-/** The newest message in `text`: what stands over the first one it answers. */
+/**
+ * The newest message in `text`: what stands over the first one it answers.
+ * Under words of its own, one line that says whom a message is from, or has
+ * an address as a head does, is the start of an older one: better no
+ * address than that of someone who wrote long ago.
+ */
 export const newestIn = (text: string): string => {
   const lines = text.split(/\r?\n/u);
   // Its own head, or whatever introduces it, is the first thing there.
@@ -54,7 +62,9 @@ export const newestIn = (text: string): string => {
       isQuoted(line) ||
       divider.test(line) ||
       introduces(lines, at) ||
-      (headLine.test(line) && headLine.test(lines[at + 1] ?? ""));
+      (headLine.test(line) &&
+        (headLine.test(lines[at + 1] ?? "") ||
+          (begun && (fromLine.test(line) || line.includes("@")))));
     if (begun && older) {
       return true;
     }
@@ -93,6 +103,22 @@ export const subjectFrom = (text: string): string => {
   const cut = first.slice(0, subjectMax);
   const end = cut.lastIndexOf(" ");
   return `${(end > 20 ? cut.slice(0, end) : cut).trimEnd()}…`;
+};
+
+/**
+ * Whether there is something to answer in `text`: two words at least, apart
+ * from addresses, numbers and what a head calls its lines.
+ */
+export const hasWords = (text: string): boolean => {
+  const words = newestIn(text)
+    .split("\n")
+    .map((line) =>
+      headLine.test(line) ? line.slice(line.indexOf(":") + 1) : line
+    )
+    .join(" ")
+    .split(/\s+/u)
+    .filter((word) => !word.includes("@") && /\p{L}{2}/u.test(word));
+  return words.length > 1;
 };
 
 /** A message to read here: the blank lines its mail program doubled are one again. */

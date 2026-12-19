@@ -29,6 +29,7 @@ import { HomeDoneShutter } from "./home-done-shutter.tsx";
 import type { ShutterMode } from "./home-done-shutter.tsx";
 import { draftToggle } from "./home-draft-bundle.tsx";
 import { FilteredDialog } from "./home-filtered.tsx";
+import { useGone } from "./home-gone.tsx";
 import { HomeGreeting } from "./home-greeting.tsx";
 import { countOpenHomeItems } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
@@ -214,6 +215,13 @@ export const HomePage = ({
   const { bundle, stage } = mail;
   const staged = rows.findIndex(({ item }) => item.id === stage?.id);
   const [all, setAll] = useShowsAll(stage?.id, staged >= SHOWN_ROWS);
+  const { gone, lit, moveOn } = useGone({
+    chosen,
+    cards,
+    grouped: mail.grouped,
+    show: mail.pick,
+    shown: stage?.id,
+  });
   const [arrived, arrive] = useArrival(chosen);
   const regroupFocus = useRef<string | undefined>(undefined);
   const advanceFocus = useRef<HTMLElement | null>(null);
@@ -250,6 +258,7 @@ export const HomePage = ({
     }
   });
   const pickRow = (id: string) => {
+    moveOn();
     mail.pick(id);
     arrive(id);
   };
@@ -288,6 +297,7 @@ export const HomePage = ({
             void router.navigate({ to: "/inbox", search: { item: item.id } });
             return;
           }
+          moveOn();
           mail.back(item.id);
           // A draft of the bundle comes into view by itself.
           if (bundle?.drafts.every(({ id }) => id !== item.id) ?? true) {
@@ -338,6 +348,9 @@ export const HomePage = ({
     action?: MailAction,
     quiet = false
   ) => {
+    if (item.id === chosen) {
+      moveOn();
+    }
     const wasLeft = outcomes.has(item.id);
     const back = outcome === undefined && wasLeft;
     const from = action?.focusFrom;
@@ -546,7 +559,7 @@ export const HomePage = ({
                   listRef={listRef}
                   onPick={pickRow}
                   rows={rows}
-                  selected={stage?.id}
+                  selected={lit}
                 />
               )}
               <HomeListFoot
@@ -575,6 +588,17 @@ export const HomePage = ({
                 boxRef={stageBox}
                 cardOf={cardOf}
                 cards={cards}
+                gone={gone}
+                unread={notLoaded.length > 0}
+                onList={() => {
+                  moveOn();
+                  leftCol.current?.focus();
+                  void router.navigate({
+                    to: "/inbox",
+                    search: {},
+                    replace: true,
+                  });
+                }}
                 mail={mail}
                 onHold={onHold}
                 onNext={onNext}

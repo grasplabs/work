@@ -5,6 +5,7 @@ import type { ComponentProps, RefObject } from "react";
 import { HomeCard } from "./home-card.tsx";
 import type { DepartStage } from "./home-departed.ts";
 import { DraftBundle, draftToggle } from "./home-draft-bundle.tsx";
+import { HomeGone } from "./home-gone.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { isMail } from "./home-mail-stack.ts";
 import type { useMailStack } from "./home-mail-stack.ts";
@@ -52,7 +53,10 @@ type CardProps = ComponentProps<typeof HomeCard>;
 
 export const HomeStage = ({
   boxRef,
-  mail: { stage, grouped, bundle, toggle },
+  mail: { stage: led, grouped, bundle, toggle },
+  gone,
+  unread,
+  onList,
   arrived,
   cards,
   stages,
@@ -64,6 +68,12 @@ export const HomeStage = ({
 }: {
   boxRef: RefObject<HTMLDivElement | null>;
   mail: ReturnType<typeof useMailStack>;
+  /** The address names a card that is gone: that is said in its place. */
+  gone: boolean;
+  /** Not all of Home could be read. */
+  unread: boolean;
+  /** On from there, to the list. */
+  onList: () => void;
   arrived: Arrival | undefined;
   /** Home's cards, those that left this visit too. */
   cards: readonly HomeItem[];
@@ -75,6 +85,7 @@ export const HomeStage = ({
   onNext: (() => void) | undefined;
   onRest: (rests: boolean) => void;
 }) => {
+  const stage = gone ? undefined : led;
   const [visited, setVisited] = useState<readonly string[]>([]);
   if (stage !== undefined && !isMail(stage) && !visited.includes(stage.id)) {
     setVisited([...visited, stage.id]);
@@ -92,18 +103,19 @@ export const HomeStage = ({
         : null) ?? boxRef.current,
     "start"
   );
-  if (stage === undefined) {
+  if (led === undefined) {
     return null;
   }
   const mounted = [
-    ...(grouped ? [] : [stage]),
+    ...(grouped || stage === undefined ? [] : [stage]),
     ...cards.filter(
-      (item) => item.id !== stage.id && visited.includes(item.id)
+      (item) => item.id !== stage?.id && visited.includes(item.id)
     ),
   ];
   return (
     <div ref={boxRef} {...stylex.props(homeStyles.stage)}>
-      {grouped && bundle !== undefined ? (
+      {gone ? <HomeGone onList={onList} unread={unread} /> : null}
+      {grouped && stage !== undefined && bundle !== undefined ? (
         <DraftBundle
           bundle={bundle}
           leaving={bundle.finished && stages.get(stage.id) === "leaving"}
@@ -127,7 +139,7 @@ export const HomeStage = ({
       {mounted.map((item) => (
         <Activity
           key={item.id}
-          mode={item.id === stage.id ? "visible" : "hidden"}
+          mode={item.id === stage?.id ? "visible" : "hidden"}
         >
           <HomeCard
             {...cardOf(item)}

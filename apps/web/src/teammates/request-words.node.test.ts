@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { addressIn, subjectFrom, withoutGaps } from "./request-words.ts";
+import {
+  addressIn,
+  hasWords,
+  subjectFrom,
+  withoutGaps,
+} from "./request-words.ts";
 
 describe("the address in a pasted message", () => {
   it.each([
@@ -25,12 +30,32 @@ describe("the address in a pasted message", () => {
       "FYI\n---------- Forwarded message ---------\nFrom: jess@old.example",
       undefined,
     ],
+    [
+      "Please move my account.\n\nFrom: Chris <chris@old.example>\n\nOld message",
+      undefined,
+    ],
+    ["Kan dat?\nVan: Chris <chris@old.example>\nHallo", undefined],
+    ["Kan dat?\n\nAan: chris@old.example\n\nHallo", undefined],
     ["Thanks!\n> jess@old.example asked", undefined],
     ["Noa <noa@buyer.example> wrote:\n> Can I move it?", "noa@buyer.example"],
     ["You can reach me here:\nnoa@buyer.example", "noa@buyer.example"],
     ["My address: noa@buyer.example\nBest,\nNoa", "noa@buyer.example"],
   ])("of %j is the one its newest part has", (text, address) => {
     expect(addressIn(text)).toBe(address);
+  });
+});
+
+describe("something to answer", () => {
+  it.each([
+    ["+31 6 1234 5678", false],
+    ["asdf", false],
+    ["noa@buyer.example", false],
+    ["From: noa@buyer.example\n+31 6 1234 5678", false],
+    ["Verzet de afspraak", true],
+    ["Subject: Moving house", true],
+    ["2 oak desks", true],
+  ])("in %j: %j", (text, has) => {
+    expect(hasWords(text)).toBe(has);
   });
 });
 

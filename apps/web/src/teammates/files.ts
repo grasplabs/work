@@ -17,6 +17,9 @@ export const problemWithFiles = (
   const other = files.find(({ name }) => !readable.test(name));
   if (other !== undefined) {
     const { name } = other;
+    if (/\.xlsx?$/iu.test(name)) {
+      return t`${name} can’t be read. In Excel, save it as CSV UTF-8 and add that.`;
+    }
     return t`${name} can’t be read. Use a PDF, Word, text or CSV file.`;
   }
   return files.length > chatFilesPerQuestionMax ||

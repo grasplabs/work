@@ -37,8 +37,9 @@ import { tabOn } from "../test-core.ts";
 
 // Teammates at its address, over the tab's connection to a fake core at its
 // RPC session, which keeps two drafts as core does: what a draft says of
-// the clipboard once another was copied, whose words an undo brings back,
-// and what each page reads, one of its lists failing.
+// the clipboard, who copied it and what may be done with it then, whose
+// words an undo brings back, and what each page reads, one of its lists
+// failing.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -239,6 +240,8 @@ const press = async (name: string): Promise<void> => {
     await Promise.resolve();
   });
 };
+/** What is said once the reply to `who` is on the clipboard. */
+const said = (who: string): string => `Copied for ${who}@client.example.`;
 const field = (): HTMLTextAreaElement | null =>
   document.querySelector<HTMLTextAreaElement>(
     'textarea[aria-label="The reply"]'
@@ -296,6 +299,7 @@ const open = async (
     await router.load();
   });
   return {
+    address: () => router.state.location.href,
     go: async (to: string) => {
       await act(async () => {
         await router.navigate({ href: `/teammates${to}` });
@@ -326,36 +330,178 @@ describe("teammates", () => {
     vi.restoreAllMocks();
   });
 
-  it("invites to paste only the reply that is on the clipboard now", async () => {
+  it("says what was copied is on the clipboard only while that is sure", async () => {
     const { go } = await open(fakeCore(), at1);
     await until(() => {
       expect(field()?.value).toBe("Hello Jess");
     });
+    const copyAgain = async () => {
+      await press("Copy again");
+      await until(() => {
+        expect(pageText()).toContain(said("jess"));
+      });
+    };
+    const isPast = () => {
+      expect(pageText()).not.toContain(said("jess"));
+      expect(pageText()).toContain("You copied this earlier.");
+    };
     await press("Copy");
     await until(() => {
-      expect(pageText()).toContain("Copied. Paste it in your mail.");
+      expect(pageText()).toContain(said("jess"));
     });
 
+    // The person left the tab, and may have copied anything there.
+    await act(async () => {
+      window.dispatchEvent(new Event("blur"));
+      await Promise.resolve();
+    });
+    isPast();
+
+    // Words of the page copied by hand.
+    await copyAgain();
+    await act(async () => {
+      document.dispatchEvent(new Event("copy"));
+      await Promise.resolve();
+    });
+    isPast();
+
+    // Another reply.
+    await copyAgain();
     await go(at2);
     await until(() => {
       expect(field()?.value).toBe("Hello Liv");
     });
-    expect(pageText()).not.toContain("Paste it in your mail.");
+    expect(pageText()).not.toContain("Copied for");
     await press("Copy");
     await until(() => {
-      expect(pageText()).toContain("Copied. Paste it in your mail.");
+      expect(pageText()).toContain(said("liv"));
     });
-
-    // Liv's is what would be pasted now: Jess's only was copied, and can be again.
     await go(at1);
     await until(() => {
       expect(field()?.value).toBe("Hello Jess");
     });
-    expect(pageText()).toContain("You copied this earlier.");
-    expect(pageText()).not.toContain("Paste it in your mail.");
-    await press("Copy again");
+    isPast();
+  });
+
+  it("asks before a second person copies a reply, and never gives one's own words for what was sent", async () => {
+    const core = fakeCore();
+    const { readAgain } = await open(core, at1);
     await until(() => {
-      expect(pageText()).toContain("Copied. Paste it in your mail.");
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    await write("Dear Jess");
+    await press("Copy");
+    await until(() => {
+      expect(pageText()).toContain("Copied for jess@client.example.");
+    });
+    const copies = () => core.asked.filter((call) => call === "copyDraft");
+
+    // Olga copied hers since: that is said, whatever this person copied.
+    core.change(idOf(1), { copied: { by: olga, at, edited: true } });
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain("Olga Park copied an edited version");
+    });
+    expect(pageText()).not.toContain("You copied this earlier.");
+    await press("Copy again");
+    expect(pageText()).toContain("Olga Park copied this already.");
+    await press("Cancel");
+    expect(copies()).toHaveLength(1);
+    await press("Copy again");
+    await press("Copy anyway");
+    await until(() => {
+      expect(pageText()).toContain("Copied for jess@client.example.");
+    });
+    expect(copies()).toHaveLength(2);
+
+    // Olga has the last word, and finishes it.
+    core.change(idOf(1), { copied: { by: olga, at, edited: true } });
+    core.settle(idOf(1), olga);
+    await readAgain();
+    await until(() => {
+      expect(pageText()).toContain(
+        "Olga Park copied an edited version. The final wording isn’t saved."
+      );
+    });
+    expect(
+      [
+        "This is what you wrote in it:Dear Jess",
+        "This is what Ada wrote:Hello Jess",
+      ].filter((words) => !pageText().includes(words))
+    ).toStrictEqual([]);
+  });
+
+  it("lets no one finish a quote on a copy of what it said before", async () => {
+    const core = fakeCore();
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    await press("Copy");
+    await until(() => {
+      expect(buttonsNamed("Done")).toHaveLength(1);
+    });
+
+    // Written again, with the same words and no prices this time.
+    const { revision } = core.cardOf(idOf(1));
+    core.change(idOf(1), {
+      revision: revision + 2,
+      copied: null,
+      failure: "prices",
+      reasons: ["missing"],
+      task: "Jess asks for 2 desks",
+      unmatched: ["2 desks"],
+    });
+    await readAgain();
+    await until(() => {
+      expect(buttonsNamed("Copy text only")).toHaveLength(1);
+    });
+    expect(buttonsNamed("Done")).toHaveLength(0);
+    expect(pageText()).not.toContain("You copied this earlier.");
+  });
+
+  it("offers for the next quote only the files that gave the last one its prices", async () => {
+    const core = fakeCore();
+    core.teammates.get = async () =>
+      await Promise.resolve({ ...profile, starter: "quotes" });
+    const source = { kind: "reference" as const, cited: true };
+    core.change(idOf(1), {
+      block: "Oak desk × 2 × €450.00 = €900.00\nTotal: €900.00",
+      sources: [
+        {
+          ...source,
+          index: 1,
+          name: "jess-home.pdf",
+          excerpt: "Jess, 1 Main St\nOak desk",
+        },
+        {
+          ...source,
+          index: 2,
+          name: "prices.csv",
+          excerpt: "Oak desk,EUR,450",
+        },
+      ],
+    });
+    const { go } = await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+
+    await go(`?item=${teammateId}`);
+    await act(async () => {
+      document.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+      await Promise.resolve();
+    });
+    await until(() => {
+      expect(buttonsNamed("Use prices.csv again")).toHaveLength(1);
+    });
+  });
+
+  it("names the reply that opens by itself in the address, so a bookmark finds it again", async () => {
+    const core = fakeCore();
+    const { address } = await open(core, `?item=${teammateId}`);
+    await until(() => {
+      expect(address()).toBe(`/teammates${at2}`);
     });
   });
 

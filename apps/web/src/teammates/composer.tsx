@@ -48,15 +48,15 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import { formatList } from "../format.ts";
 import { isAddress } from "../home/home-recipients.ts";
 import { useCore } from "../use-core.ts";
-import { blank, changeOf, isBlank, lastFiles, requestTo } from "./begun.ts";
-import type { Before, Begun } from "./begun.ts";
+import { blank, changeOf, isBlank, priceLists, requestTo } from "./begun.ts";
+import type { Before, Begun, PriceLists } from "./begun.ts";
 import type { Thread } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles, withFiles } from "./files.ts";
 import { keep, keptAs, ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { PriceColumns } from "./parts.tsx";
 import { filesNamed } from "./price-trouble.ts";
-import { addressIn, subjectFrom } from "./request-words.ts";
+import { addressIn, subjectFrom, hasWords } from "./request-words.ts";
 import { send, useSending } from "./sending.ts";
 import { tellDesks } from "./sync.ts";
 
@@ -239,7 +239,7 @@ const Needs = ({
   onCalendars,
 }: {
   starter: OpenTeammate["starter"];
-  /** The files that went with the last request. */
+  /** The files that gave the last quote its prices. */
   last: File[] | undefined;
   onFiles: (files: readonly File[]) => void;
   onPick: () => void;
@@ -331,7 +331,10 @@ const useTimes = ({
 };
 
 /** What is asked is too little or too much to go; undefined when it can. */
-const problemWith = ({ to, text }: Begun): string | undefined => {
+const problemWith = ({ to, text }: Begun, name: string): string | undefined => {
+  if (!hasWords(text)) {
+    return tr`What should ${name} write? Paste the message, or say it in a few words.`;
+  }
   if (to.trim() === "") {
     return tr`Add the email address it goes to.`;
   }
@@ -356,9 +359,9 @@ const useRequest = ({
   const under =
     instead === undefined ? requestTo(teammateId) : changeOf(instead);
   const [kept, setKept] = useKept<Begun>(under);
-  const [sent, setLast] = useKept<File[]>(lastFiles(teammateId));
+  const [lists] = useKept<PriceLists>(priceLists(teammateId));
   // One written again has its own files with it already.
-  const last = instead === undefined ? sent : undefined;
+  const last = instead === undefined ? lists?.files : undefined;
   const [problem, setProblem] = useState<string>();
   const [twin, setTwin] = useState<Twin>();
   const begun = kept ?? blank(starter);
@@ -382,9 +385,6 @@ const useRequest = ({
   };
   /** It is with its teammate now: the box is free, unless more was written in it meanwhile. */
   const over = () => {
-    if (files.length > 0) {
-      setLast(files, true);
-    }
     if (keptAs(core, under) === kept) {
       setKept(undefined);
     }
@@ -423,7 +423,7 @@ const useRequest = ({
     if (words === "") {
       return false;
     }
-    const why = problemWith(begun);
+    const why = problemWith(begun, name);
     if (why !== undefined) {
       setProblem(why);
       return false;
@@ -599,7 +599,7 @@ export const Composer = ({
   const give = async () => {
     const went = await submit();
     if (!went) {
-      if (!isAddress(to.trim()) && text.trim() !== "") {
+      if (!isAddress(to.trim()) && hasWords(text)) {
         toField.current?.focus();
       }
       return;

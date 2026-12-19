@@ -274,7 +274,8 @@ export const PriceColumns = () => (
   <Text as="p" color="muted" size="sm">
     <Trans>
       Each line of a price list has a product, its currency and its price, in
-      that order. Such as: Oak desk, EUR, 450.00
+      that order. Such as: Oak desk, EUR, 450.00. In Excel, save it as CSV
+      UTF-8.
     </Trans>
   </Text>
 );

@@ -96,7 +96,12 @@ const ToCheck = ({
   ) : (
     <>
       <WaitingRows drafts={drafts} you={you} />
-      {more ? (
+      {failed ? (
+        <Text as="p" color="muted" size="sm">
+          <Trans>Some replies couldn’t be loaded.</Trans>
+        </Text>
+      ) : null}
+      {more && !failed ? (
         <Text as="p" color="muted" size="sm">
           <Trans>More wait. They come up as you finish these.</Trans>
         </Text>

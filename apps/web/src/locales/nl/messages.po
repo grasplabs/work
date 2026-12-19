@@ -409,6 +409,10 @@ msgstr "{connection}, {resource}"
 msgid "{connection}, {resource} ({tool})"
 msgstr "{connection}, {resource} ({tool})"
 
+#: src/teammates/draft-body.tsx
+msgid "{copier} copied an edited version. The final wording isn’t saved."
+msgstr "{copier} heeft een aangepaste versie gekopieerd. De uiteindelijke tekst is niet bewaard."
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, =0 {No sources} one {# source} other {# sources}}"
 msgstr "{count, plural, =0 {Geen bronnen} one {# bron} other {# bronnen}}"
@@ -1288,6 +1292,10 @@ msgid "{name} already has this request. Send again to ask for another one."
 msgstr "{name} heeft dit verzoek al. Stuur het nog eens om er nog een te vragen."
 
 #: src/teammates/files.ts
+msgid "{name} can’t be read. In Excel, save it as CSV UTF-8 and add that."
+msgstr "{name} kan niet worden gelezen. Sla het in Excel op als CSV UTF-8 en voeg dat toe."
+
+#: src/teammates/files.ts
 msgid "{name} can’t be read. Use a PDF, Word, text or CSV file."
 msgstr "{name} kan niet worden gelezen. Gebruik een pdf-, Word-, tekst- of csv-bestand."
 
@@ -1306,6 +1314,10 @@ msgstr "{name} kan niet zien wat er in de offerte moet en hoeveel. Zet het aanta
 #: src/teammates/draft-words.ts
 msgid "{name} copied an edited version, {when}"
 msgstr "{name} heeft een aangepaste versie gekopieerd, {when}"
+
+#: src/teammates/checking.tsx
+msgid "{name} copied this already. If you both send it, the customer gets two answers."
+msgstr "{name} heeft dit al gekopieerd. Als jullie het allebei versturen, krijgt de klant twee antwoorden."
 
 #: src/teammates/draft-words.ts
 msgid "{name} copied this, {when}"
@@ -7274,6 +7286,14 @@ msgstr "Kopenhagen"
 msgid "Copied"
 msgstr "Gekopieerd"
 
+#: src/teammates/checking.tsx
+msgid "Copied for {to}, without prices."
+msgstr "Gekopieerd voor {to}, zonder prijzen."
+
+#: src/teammates/checking.tsx
+msgid "Copied for {to}."
+msgstr "Gekopieerd voor {to}."
+
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
 msgid "Copied from a connected system"
@@ -7284,16 +7304,16 @@ msgid "Copied from a connected system, version {version}"
 msgstr "Gekopieerd uit een gekoppeld systeem, versie {version}"
 
 #: src/teammates/checking.tsx
-msgid "Copied without prices. Paste it in your mail."
-msgstr "Gekopieerd zonder prijzen. Plak het in je mail."
+msgid "Copied without prices."
+msgstr "Gekopieerd zonder prijzen."
 
 #: src/home/home-mail-body.tsx
 msgid "Copied without your signature. It couldn't be read."
 msgstr "Gekopieerd zonder je handtekening. Die kon niet worden gelezen."
 
 #: src/teammates/checking.tsx
-msgid "Copied. Paste it in your mail."
-msgstr "Gekopieerd. Plak het in je mail."
+msgid "Copied."
+msgstr "Gekopieerd."
 
 #: src/onboarding/team-step.tsx
 msgid "Copied. Send it from your own email."
@@ -7319,6 +7339,10 @@ msgstr "Adres kopiëren"
 #: src/teammates/checking.tsx
 msgid "Copy again"
 msgstr "Opnieuw kopiëren"
+
+#: src/teammates/checking.tsx
+msgid "Copy anyway"
+msgstr "Toch kopiëren"
 
 #: src/chat/chat-more.tsx
 msgid "Copy as Markdown"
@@ -9094,8 +9118,8 @@ msgid "Each invoice to your billing email"
 msgstr "Elke factuur naar je factuur-e-mailadres"
 
 #: src/teammates/parts.tsx
-msgid "Each line of a price list has a product, its currency and its price, in that order. Such as: Oak desk, EUR, 450.00"
-msgstr "Elke regel van een prijslijst heeft een product, de valuta en de prijs, in die volgorde. Bijvoorbeeld: Eiken bureau; EUR; 450,00"
+msgid "Each line of a price list has a product, its currency and its price, in that order. Such as: Oak desk, EUR, 450.00. In Excel, save it as CSV UTF-8."
+msgstr "Elke regel van een prijslijst heeft een product, de valuta en de prijs, in die volgorde. Bijvoorbeeld: Eiken bureau; EUR; 450,00. Sla je lijst in Excel op als CSV UTF-8."
 
 #: src/settings/stephen-settings.tsx
 msgid "Each place only narrows who reaches him there, and whether he does things for people there or only answers."
@@ -21343,6 +21367,10 @@ msgstr "Komende afspraken, boekingslinks en beschikbaarheid bekijken"
 msgid "See what {name} has now"
 msgstr "Bekijk wat {name} nu heeft"
 
+#: src/home/home-gone.tsx
+msgid "See what waits"
+msgstr "Bekijk wat er wacht"
+
 #: src/apps/app-workspace.tsx
 msgid "See what your team sees"
 msgstr "Zien wat je team ziet"
@@ -22401,6 +22429,10 @@ msgstr "Sommige van hun koppelingen worden nog ontkoppeld. Grasp wist hun gegeve
 #: src/chat/mention-panel.tsx
 msgid "Some of this couldn't be loaded."
 msgstr "Een deel hiervan kon niet worden geladen."
+
+#: src/teammates/overview.tsx
+msgid "Some replies couldn’t be loaded."
+msgstr "Sommige antwoorden konden niet worden geladen."
 
 #: src/connections/connection-tools.tsx
 msgid "Some tools aren't available yet: your company hasn't turned on the kind of access they need."
@@ -25557,6 +25589,10 @@ msgstr "Dit kan hier niet meer opnieuw worden opgeslagen. Voeg het opnieuw toe v
 msgid "This can’t be copied now. Redraft it first."
 msgstr "Dit kan nu niet worden gekopieerd. Laat het eerst opnieuw schrijven."
 
+#: src/home/home-gone.tsx
+msgid "This can’t be shown right now."
+msgstr "Dit kan nu niet worden getoond."
+
 #: src/error-words.ts
 msgid "This can't be used here. Choose another option, and check that it has the access it needs."
 msgstr "Dit kan hier niet gebruikt worden. Kies een andere optie en controleer of de nodige toegang er is."
@@ -25968,6 +26004,10 @@ msgid "This is too long. Keep it under 4,000 characters, or add it as a file."
 msgstr "Dit is te lang. Houd het onder 4.000 tekens, of voeg het toe als bestand."
 
 #: src/teammates/draft-body.tsx
+msgid "This is what {name} wrote:"
+msgstr "Dit heeft {name} geschreven:"
+
+#: src/teammates/draft-body.tsx
 msgid "This is what you wrote in it:"
 msgstr "Dit heb je erin geschreven:"
 
@@ -26002,6 +26042,10 @@ msgstr "Dit is niet meer het plan om goed te keuren. Bekijk het nieuwste plan in
 #: src/workflows/step-inspector.tsx
 msgid "This isn't valid JSON."
 msgstr "Dit is geen geldige JSON."
+
+#: src/home/home-gone.tsx
+msgid "This isn’t waiting for you any more."
+msgstr "Dit wacht niet meer op je."
 
 #: src/error-words.ts
 msgid "This isn't your mailbox and you haven't been given access to it through Grasp, so nothing was done. An admin can give you access."
@@ -28842,6 +28886,10 @@ msgstr "Wat mensen in het hele bedrijf zeggen"
 msgid "What people see instead of {name}."
 msgstr "Wat mensen zien in plaats van {name}."
 
+#: src/teammates/composer.tsx
+msgid "What should {name} write? Paste the message, or say it in a few words."
+msgstr "Wat moet {name} schrijven? Plak het bericht of zeg het in een paar woorden."
+
 #: src/teammates/checking.tsx
 msgid "What should change?"
 msgstr "Wat moet er anders?"
@@ -30203,6 +30251,10 @@ msgstr "Je hebt de tijden in dit antwoord aangepast, dus ze zijn niet nagekeken 
 msgid "You copied an edited version, {when}"
 msgstr "Je hebt een aangepaste versie gekopieerd, {when}"
 
+#: src/teammates/draft-body.tsx
+msgid "You copied an edited version. The final wording isn’t saved."
+msgstr "Je hebt een aangepaste versie gekopieerd. De uiteindelijke tekst is niet bewaard."
+
 #: src/teammates/checking.tsx
 msgid "You copied this earlier."
 msgstr "Je hebt dit eerder gekopieerd."
@@ -30873,6 +30925,10 @@ msgstr "Jouw teamgenoten"
 #: src/brain/skills-page.tsx
 msgid "Your teams have no skills of their own yet."
 msgstr "Je teams hebben nog geen eigen skills."
+
+#: src/teammates/draft-body.tsx
+msgid "Your text"
+msgstr "Je tekst"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "Your time ({zone})"
