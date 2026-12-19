@@ -594,6 +594,34 @@ describe("extracting memories", () => {
     );
   });
 
+  it("batches undated documents separately from dated texts for the same readers", async () => {
+    const readers = audience(unique("sales"));
+    const token = unique("Acme");
+    const first = `${token} renews tomorrow.`;
+    const second = `${token} ships Friday.`;
+    const datedText = `${token} signed yesterday.`;
+    const extract = fromOutside({ saidAt: null, priority: "upload" });
+    await added(first, readers, { extract });
+    await added(datedText, readers, {
+      extract: fromOutside({ priority: "upload" }),
+    });
+    await added(second, readers, { extract });
+    answers.set(token, ({ input }) =>
+      input === datedText
+        ? '{"entities":[],"memories":[]}'
+        : '{"documents":[{"doc":0,"entities":[],"memories":[]},{"doc":1,"entities":[],"memories":[]}]}'
+    );
+    await tick();
+    const reads = calls.filter(({ input }) => input.includes(token));
+    expect(reads).toHaveLength(2);
+    expect(reads.find(({ input }) => input === datedText)?.system).toBe(
+      proposeInstructions
+    );
+    const batch = reads.find(({ input }) => input.includes(first));
+    expect(batch?.input).toContain(second);
+    expect(batch?.system).toContain("no known writing date");
+  });
+
   // A shared read must neither cross an audience nor let another document
   // supply a quote, even when both documents mention the same entity.
   it("shares a read only within one audience and binds each quote to its own document", async () => {
