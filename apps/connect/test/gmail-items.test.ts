@@ -1466,6 +1466,90 @@ describe("the grant the declared Gmail sync needs", () => {
     await expect(hash()).resolves.toBe(before);
   });
 
+  it("distinguishes original submissions from delivered, ambiguous and threaded SENT mail", async () => {
+    const { connectionId, place } = await connected();
+    const submission = { labelIds: ["SENT"], from: mail.address };
+    const html = {
+      mimeType: "text/html",
+      body: {
+        data: base64url('<blockquote class="gmail_quote">Other</blockquote>'),
+      },
+    };
+    mail.messages = {
+      original: message("original", submission),
+      inbox: message("inbox", { ...submission, labelIds: ["SENT", "INBOX"] }),
+      multiple: message("multiple", {
+        ...submission,
+        from: `${mail.address}, other@example.test`,
+      }),
+      group: message("group", {
+        ...submission,
+        from: `Team: ${mail.address};`,
+      }),
+      reply: { ...message("reply", submission), threadId: "earlier" },
+      forward: message("forward", { ...submission, subject: "Fwd: Proposal" }),
+      html: message("html", { ...submission, body: html }),
+      alternative: message("alternative", {
+        ...submission,
+        body: {
+          mimeType: "multipart/alternative",
+          parts: [plain("Hello"), html],
+        },
+      }),
+      ...Object.fromEntries(
+        [
+          "fRoM",
+          "Delivered-To",
+          "Return-Path",
+          "Received-SPF",
+          "Authentication-Results",
+          "Received",
+          "In-Reply-To",
+          "References",
+        ].map((name) => [
+          name,
+          message(name, {
+            ...submission,
+            recipients: [{ name, value: mail.address }],
+          }),
+        ])
+      ),
+      service: message("service", {
+        ...submission,
+        recipients: [{ name: "X-SG-EID", value: "bulk" }],
+      }),
+      automated: message("automated", {
+        ...submission,
+        recipients: [{ name: "Auto-Submitted", value: "auto-replied" }],
+      }),
+    };
+    const ids = Object.keys(mail.messages);
+    mail.listed = ids;
+    await held(connectionId, place, ids);
+    const read = await contentOf(connectionId, place, ids);
+    if (typeof read === "string") {
+      throw new TypeError(read);
+    }
+    const facts = Object.fromEntries(
+      read.contents.map(({ id, about }) => [id, about])
+    );
+    expect(Object.keys(facts)).toStrictEqual(ids);
+    expect(facts).toMatchObject({
+      original: { outbound: true, from: mail.address },
+      inbox: { sent: true, inInbox: true },
+      service: { viaService: true },
+      automated: { automated: true },
+    });
+    expect(
+      read.contents
+        .filter(
+          ({ about }) =>
+            about !== undefined && "sent" in about && about.outbound === true
+        )
+        .map(({ id }) => id)
+    ).toStrictEqual(["original"]);
+  });
+
   it("keeps sender facts separate from quoted headers and measures the body independently of the title", async () => {
     const { connectionId, place } = await connected();
     const ids = ["plain", "html"];

@@ -1,0 +1,1 @@
+CREATE INDEX `memory_uses_recent` ON `memory_uses` ("used_at" DESC);

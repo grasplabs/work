@@ -80,6 +80,8 @@ export const syncAboutSchema = z
       to: z.array(address).max(syncItemLimits.toAddresses),
       automated: z.boolean(),
       viaService: z.boolean().optional(),
+      /** Gmail found one sender and no delivery or reply evidence. */
+      outbound: z.boolean().optional(),
       from: address.nullable(),
       fromName: person.shape.name,
       link,
@@ -94,6 +96,8 @@ export const syncAboutSchema = z
         .array(person.extend({ response }))
         .max(syncItemLimits.attendees),
       myResponse: response,
+      /** Owner-created Google event with a complete guest list. Core checks domains. */
+      selfAuthored: z.boolean().optional(),
       location: z.string().max(syncItemLimits.titleLength).nullable(),
       joinUrl: link,
       eventUrl: link,

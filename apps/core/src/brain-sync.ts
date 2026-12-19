@@ -58,7 +58,8 @@ import {
   outboxedEventWhere,
   uuidFromHash,
 } from "./audit-outbox.ts";
-import { mayAct } from "./auth/membership-sql.ts";
+import { providerIds, signInConfig } from "./auth/config.ts";
+import { mayAct, memberMayAct } from "./auth/membership-sql.ts";
 import {
   addSource,
   changeSourceReaders,
@@ -70,6 +71,7 @@ import {
 } from "./brain.ts";
 import type { SourceReaders, SourceRef } from "./brain.ts";
 import {
+  accounts,
   brainSyncDisconnects,
   brainSyncItems,
   brainSyncPicks,
@@ -87,10 +89,11 @@ import { insertWhere } from "./db/insert-where.ts";
 import type { InsertedRow } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";
 import { ExtractorUnavailableError, localExtractor } from "./files/extract.ts";
+import { hasMailHistory, mailBodyMax } from "./home-mail-text.ts";
 import { nativeBrainSyncs } from "./native-tool-classes.gen.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { brainCallsPerTick } from "./shared-reads.ts";
-import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
+import { erasureBegan, inDomains, plainPrincipalOf } from "./source-readers.ts";
 
 // Connect reads each connector's sync and owns its cursor. Core applies
 // pages from the Brain's outbox lane, then acknowledges the page. A
@@ -621,6 +624,7 @@ interface Applying {
   /** Every write of the page, fenced by the source's lease (`writesOf`). */
   write: Writes;
   source: Source;
+  verifiedOwner: VerifiedOwner | undefined;
   sequence: number;
   budget: Budget;
   /** When core read the page: every add and change of readers is as of then. */
@@ -986,6 +990,125 @@ const changeOf = async (parts: readonly unknown[]): Promise<string> =>
 const readerCalls = (readers: SourceReaders): number =>
   readers.kind === "readers" ? 1 : 0;
 
+interface VerifiedOwner {
+  personId: string;
+  account: string;
+  domains: readonly string[];
+}
+
+// A last editor may only have uploaded someone else's document. Outlook
+// allows moved mail and delegated organizers. Only personal Google mail
+// and events carry evidence of the owner's own words.
+const verifiedOwnerOf = async (
+  env: Env,
+  db: Reads,
+  budget: Budget,
+  page: BrainPage,
+  { provider, tenant, account, personId }: Source,
+  kind: Kind
+): Promise<VerifiedOwner | undefined> => {
+  if (
+    kind === "file" ||
+    provider !== providerIds.google ||
+    page.records.length === 0 ||
+    personId === null ||
+    page.owner !== personId ||
+    account === null ||
+    tenant === null ||
+    nativeBrainSyncs[provider]?.includes(page.type) !== true
+  ) {
+    return undefined;
+  }
+  const config = signInConfig(env);
+  if (
+    config?.google === undefined ||
+    comparable(tenant) !== comparable(config.google.hostedDomain) ||
+    !inDomains(account, config.domains)
+  ) {
+    return undefined;
+  }
+
+  // Check all matching members, since a reassigned address can still
+  // have a recent proof for its previous owner.
+  spend(budget, 1);
+  const matches = await db
+    .select({ person: accounts.userId })
+    .from(accounts)
+    .innerJoin(users, eq(users.id, accounts.userId))
+    .where(
+      and(
+        eq(accounts.providerId, provider),
+        sql`lower(${accounts.verifiedTenant}) = ${comparable(tenant)}`,
+        sql`lower(${accounts.verifiedEmail}) = ${comparable(account)}`,
+        gt(
+          accounts.verifiedEmailAt,
+          new Date(Date.now() - readerProofMaxAgeMs)
+        ),
+        memberMayAct(users.id),
+        sql`NOT EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${users.id})`
+      )
+    )
+    .groupBy(accounts.userId)
+    .limit(2);
+  return matches.length === 1 && matches[0]?.person === personId
+    ? { personId, account: comparable(account), domains: config.domains }
+    : undefined;
+};
+
+// Keep the entire conversation searchable. A quote anywhere in it
+// disqualifies the whole message, even when the owner sent the reply.
+const isOriginalMail = (
+  item: PresentItem,
+  about: Extract<SyncAbout, { thread: string }>,
+  account: string
+): boolean =>
+  about.outbound === true &&
+  about.sent === true &&
+  about.inInbox === false &&
+  about.viaService !== true &&
+  !about.automated &&
+  about.from === account &&
+  item.content?.type === "text" &&
+  about.bodyLength > 0 &&
+  about.bodyLength <= mailBodyMax &&
+  !hasMailHistory(item.content.text.slice(-about.bodyLength));
+
+const attendeeEmail = z.email().max(254);
+
+// Only privateFacts supplies evidence for the primary mail or event.
+// Scheduling services can put an external guest's answers in a description
+// even when the owner is both the creator and organizer.
+const speakerOf = (
+  { verifiedOwner }: Applying,
+  item: PresentItem,
+  about: SyncAbout | undefined
+) => {
+  const outside = { kind: "outside" } as const;
+  const [reader] = item.readers ?? [];
+  if (
+    verifiedOwner === undefined ||
+    about === undefined ||
+    item.readers?.length !== 1 ||
+    reader?.kind !== "account" ||
+    comparable(reader.id) !== verifiedOwner.account
+  ) {
+    return outside;
+  }
+  const { account, personId, domains } = verifiedOwner;
+  const own =
+    "sent" in about
+      ? isOriginalMail(item, about, account)
+      : about.selfAuthored === true &&
+        !about.pending &&
+        about.attendees.every(
+          ({ address }) =>
+            address !== null &&
+            attendeeEmail.safeParse(address).success &&
+            inDomains(address, domains)
+        );
+  return own ? ({ kind: "person", personId } as const) : outside;
+};
+
 /**
  * Gives `row`'s item in the shared store the readers `plan` names: a new
  * version with its current text (`changeSourceReaders`), so a narrowing
@@ -1302,7 +1425,7 @@ const add = async (
           ? { kind: "owner", personId: ownerOf(source) }
           : plan.readers,
       said: {
-        by: { kind: "outside" },
+        by: speakerOf(applying, item, about),
         at: new Date(item.changedAt),
         // A listing brings what was there before, "old documents and
         // archives"; later pages what changed since, "recent documents"
@@ -3608,6 +3731,7 @@ const applyBrainPage = async (
     write,
     source,
     sequence: page.sequence,
+    verifiedOwner: await verifiedOwnerOf(env, db, budget, page, source, kind),
     budget,
     readAt: new Date(),
     skipped: 0,

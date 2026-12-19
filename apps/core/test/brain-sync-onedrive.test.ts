@@ -1,3 +1,4 @@
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -17,6 +18,7 @@ import {
   idp,
   markerOf,
   ownSourcesOnly,
+  queuedSpeaker,
   setUpTime,
   sharePointHolds,
 } from "./brain-sync-world.ts";
@@ -82,7 +84,10 @@ describe("personal OneDrive through Microsoft Graph", () => {
         shared: `<b>${shared}</b>`,
       };
       const files = [
-        fileIn(driveId, "memo", memo),
+        {
+          ...fileIn(driveId, "memo", memo),
+          lastModifiedBy: { user: { id: owner.person.oid } },
+        },
         {
           ...fileIn(driveId, "plan", contents.plan),
           name: "plan.md",
@@ -124,6 +129,10 @@ describe("personal OneDrive through Microsoft Graph", () => {
         getting.mockRestore();
         loading.mockRestore();
       }
+      const key = `${connectionId}/1/${await sha256Hex(JSON.stringify(["drive", "memo"]))}`;
+      await expect(queuedSpeaker(key, owner.userId)).resolves.toStrictEqual({
+        kind: "outside",
+      });
       await expect(
         Promise.all(
           [memo, plan, page].map(

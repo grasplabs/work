@@ -431,7 +431,8 @@ const myResponseOf = (each: CalendarEvent): string => {
     return "organizer";
   }
   const response = each.responseStatus?.response ?? "";
-  return response === "none" ? "" : response;
+  // Only isOrganizer can vouch for the calendar owner.
+  return response === "none" || response === "organizer" ? "" : response;
 };
 
 /** Folds line breaks to spaces so no header value can forge another header line. */

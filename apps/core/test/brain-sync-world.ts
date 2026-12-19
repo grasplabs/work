@@ -1,12 +1,14 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { runSync } from "../src/brain-sync.ts";
 import type { Budget } from "../src/brain-sync.ts";
-import { recallAs } from "../src/brain.ts";
+import { recallAs, speakerSchema } from "../src/brain.ts";
 import { allEvents } from "./audit-events.ts";
+import { ownStoreOf, sharedStore } from "./brain-leaks-harness.ts";
 import { askedAnd, consentCode } from "./connect-providers.ts";
 import { driveSyncControlUrl } from "./drive-sync-fake.ts";
 import type { DriveFile, DriveWorld } from "./drive-sync-fake.ts";
@@ -77,7 +79,13 @@ export const dueNow = async (): Promise<void> => {
     .run();
 };
 
+/** The time the clock's next run of the sync is at, `ms` from the last. */
+let at = Date.now();
+
 export const ownSourcesOnly = (): void => {
+  // Connect timestamps new pages on its own clock. Time advanced by
+  // another test must not make these pages look past their wait.
+  at = Date.now();
   ours.clear();
 };
 
@@ -341,9 +349,6 @@ export const syncEvents = async (connectionId: string) => {
     .map(({ action, detail }) => ({ action, detail }));
 };
 
-/** The time the clock's next run of the sync is at, `ms` from the last. */
-let at = Date.now();
-
 /** The fake clock's time now, as the last `later` set it. */
 export const clockAt = (): number => at;
 
@@ -418,3 +423,18 @@ export const syncDrives = async (): Promise<void> => {
   later(pollMs);
   await sync();
 };
+
+/** The speaker the real sync handed to the Brain for extraction of this version. */
+export const queuedSpeaker = async (key: string, person?: string) =>
+  await runInDurableObject(
+    person === undefined ? sharedStore() : ownStoreOf(person),
+    (_instance, state) => {
+      const { speaker } = state.storage.sql
+        .exec<{ speaker: string }>(
+          "SELECT payload -> 'speaker' AS speaker FROM work_items WHERE kind = 'extract' AND key = ?",
+          `sync:${key}`
+        )
+        .one();
+      return speakerSchema.parse(JSON.parse(speaker));
+    }
+  );

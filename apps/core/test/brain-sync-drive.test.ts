@@ -24,6 +24,7 @@ import {
   clockAt,
   later,
   ownSourcesOnly,
+  queuedSpeaker,
   setUpTime,
   syncAt,
   syncDrives,
@@ -32,7 +33,7 @@ import {
 import { mockIdpWith } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
-import { signedInApi } from "./sign-in.ts";
+import { googlePerson, signedIn, signedInApi } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 mockIdpWith(idp);
@@ -218,6 +219,33 @@ describe("a person's own Google Drive in the Brain", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it(
+    "keeps a document outside even when a verified colleague last edited it",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const { connectionId, subject, email } = await connectDrive(owner);
+      const editor = googlePerson();
+      await signedIn(idp, "google", editor);
+      await driveHolds(subject, {
+        start: "10",
+        owned: [
+          docFile("contract", email, {
+            lastModifyingUser: { emailAddress: String(editor.email) },
+          }),
+        ],
+        changes: { "10": { changes: [], newStartPageToken: "10" } },
+        contents: { contract: markerOf() },
+      });
+      await syncDrives();
+      await syncDrives();
+      const key = `${connectionId}/1/${await sha256Hex(JSON.stringify(["drive", "contract"]))}`;
+      await expect(queuedSpeaker(key, owner.userId)).resolves.toStrictEqual({
+        kind: "outside",
+      });
+    }
+  );
 
   it(
     "puts a file shared with one colleague where exactly its owner and that colleague find it, and one only its owner may read, or whose readers Drive doesn't say, in its owner's own store",

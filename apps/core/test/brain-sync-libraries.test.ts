@@ -44,6 +44,7 @@ import {
   markerOf,
   overlappingRun,
   ownSourcesOnly,
+  queuedSpeaker,
   setUpTime,
   sharePointHolds,
   signInShared,
@@ -110,7 +111,10 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
       };
       const libraries = {
         [docs]: [
-          fileIn(docs, planId, contents[planId] ?? ""),
+          {
+            ...fileIn(docs, planId, contents[planId] ?? ""),
+            lastModifiedBy: { user: { id: seller.person.oid } },
+          },
           fileIn(docs, notesId, contents[notesId] ?? ""),
         ],
         [contracts]: [
@@ -134,6 +138,17 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
       });
       await pick(admin, connectionId, [docs]);
       await settle(connectionId);
+
+      await expect(
+        queuedSpeaker(await keyOf(connectionId, planId, 1))
+      ).resolves.toStrictEqual({
+        kind: "outside",
+      });
+      await expect(
+        queuedSpeaker(await keyOf(connectionId, notesId, 1))
+      ).resolves.toStrictEqual({
+        kind: "outside",
+      });
 
       /** Who finds each marker now. */
       const seen = async (markers: Record<string, string>) =>

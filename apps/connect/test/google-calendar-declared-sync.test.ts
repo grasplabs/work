@@ -89,7 +89,7 @@ const listedFields =
 
 /** What the declared sync asks of an event it reads by ID (calendar-items.ts). */
 const eventFields =
-  "id,status,etag,updated,summary,description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
+  "id,status,etag,updated,summary,eventType,guestsCanModify,attendeesOmitted,creator(self),description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
 
 /** A page as Google answers `fields`, each event cut to those fields. */
 const answered = (page: CalendarPage, fields: string | null): Response => {
@@ -545,6 +545,7 @@ const reviewFacts = {
     { name: null, address: "buyer@supplier.test", response: null },
   ],
   myResponse: null,
+  selfAuthored: false,
   location: "Room 2",
   eventUrl: null,
   joinUrl: null,
@@ -1199,6 +1200,52 @@ describe("what the declared calendar sync refuses", () => {
         "/calendar/v3/calendars/primary/events",
       ],
     });
+  });
+
+  it("reports the organizer independently of authorship and incomplete guest lists", async () => {
+    const { connectionId } = await connected();
+    const own = {
+      ...review,
+      eventType: "default",
+      organizer: { self: true },
+      creator: { self: true },
+    };
+    const items = [
+      { ...own, id: "own", attendees: [{ email: "team@acme.test" }] },
+      { ...own, id: "solo", attendees: undefined },
+      { ...own, id: "omitted", attendeesOmitted: true, attendees: undefined },
+      { ...own, id: "unknownGuest", attendees: [null] },
+      {
+        ...own,
+        id: "large",
+        attendees: Array.from({ length: 81 }, () => ({
+          email: "team@acme.test",
+        })),
+      },
+      { ...own, id: "automatic", eventType: "fromGmail" },
+      { ...own, id: "editable", guestsCanModify: true },
+      { ...own, id: "delegate", creator: { self: false } },
+      { ...own, id: "unknown", creator: undefined },
+      {
+        ...own,
+        id: "invited",
+        organizer: { self: false },
+        attendees: [{ self: true, responseStatus: "organizer" }],
+      },
+    ];
+    publish({ "/": { items, nextSyncToken: "s1" } });
+    const ids = items.map(({ id }) => id);
+    await held(connectionId, ids);
+    const read = await contentOf(connectionId, ids);
+    expect(read.contents).toMatchObject(
+      ids.map((id) => ({
+        id,
+        about: {
+          myResponse: id === "invited" ? null : "organizer",
+          selfAuthored: id === "own" || id === "solo",
+        },
+      }))
+    );
   });
 
   it("uses only the owner's unanswered response on a timed single event", async () => {

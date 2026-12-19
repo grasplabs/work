@@ -345,7 +345,10 @@ const recent = (at: number | null): boolean =>
   at !== null && Date.now() - at < readerProofMaxAgeMs;
 
 /** Whether `address` is in one of `domains`, after its last `@`. */
-const inDomains = (address: string, domains: readonly string[]): boolean => {
+export const inDomains = (
+  address: string,
+  domains: readonly string[]
+): boolean => {
   const at = address.lastIndexOf("@");
   return at > 0 && domains.includes(comparable(address.slice(at + 1)));
 };

@@ -17,7 +17,7 @@ import type {
   SyncMode,
   SyncPage,
 } from "@grasp-os/sdk/connector";
-import { addressesOf } from "@grasp-os/sdk/connector/formats";
+import { addressesOf, mailboxOf } from "@grasp-os/sdk/connector/formats";
 
 import {
   gmailTools,
@@ -31,6 +31,7 @@ import {
   bodyParts,
   headerOf,
   messageContent,
+  singlePlainBody,
   partSchema,
 } from "./mime.ts";
 import type { Part } from "./mime.ts";
@@ -282,7 +283,7 @@ const codeOf = (error: unknown): string | undefined =>
  * it, in lower case; and where its history stands now.
  * https://developers.google.com/workspace/gmail/api/reference/rest/v1/users/getProfile
  */
-const mailboxOf = async (
+const mailboxProfile = async (
   api: Api
 ): Promise<{ owner: string; historyId: string }> => {
   const profile = await api.get(profileRoute, {
@@ -559,7 +560,7 @@ const listed = async (
   position: At | null,
   now: () => number
 ): Promise<SyncPage<typeof brainItem>> => {
-  const { owner, historyId } = await mailboxOf(api);
+  const { owner, historyId } = await mailboxProfile(api);
   const start = position?.start ?? historyId;
   const token = position?.token ?? null;
   // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list
@@ -618,7 +619,7 @@ const changed = async (
   { start, token, after }: At,
   now: () => number
 ): Promise<SyncPage<typeof brainItem>> => {
-  const { owner } = await mailboxOf(api);
+  const { owner } = await mailboxProfile(api);
   let page: Infer<typeof History>;
   try {
     // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.history/list
@@ -728,6 +729,51 @@ const isFetched = ({ body }: Part): boolean =>
   body?.attachmentId !== undefined &&
   isPathSegment(body.attachmentId);
 
+// SENT alone can describe imported mail. Reject all Received hops, since
+// their text cannot prove a local submission. A reply or a second author
+// anywhere in the headers rules out attributing the entire message.
+const deliveryOrReply = new Set([
+  "received",
+  "delivered-to",
+  "return-path",
+  "received-spf",
+  "authentication-results",
+  "arc-authentication-results",
+  "sender",
+  "in-reply-to",
+  "references",
+  "x-forwarded-for",
+  "x-forwarded-to",
+]);
+
+const isOutbound = (message: Message): boolean => {
+  const { labelIds, payload, threadId, id } = message;
+  if (
+    labelIds?.includes("SENT") !== true ||
+    labelIds.includes("INBOX") ||
+    threadId !== id ||
+    !payload ||
+    !singlePlainBody(payload)
+  ) {
+    return false;
+  }
+  const headers = payload.headers ?? [];
+  const from = headers.filter(({ name }) => name.toLowerCase() === "from");
+  return (
+    from.length === 1 &&
+    mailboxOf(from[0]?.value) !== null &&
+    !headers.some(({ name, value }) => {
+      const field = name.toLowerCase();
+      return (
+        deliveryOrReply.has(field) ||
+        field.startsWith("resent-") ||
+        (field === "subject" &&
+          /^\s*(?:(?:re|fwd?|aw|wg|tr|rv|sv|vs)\s*:|=\?)/iu.test(value))
+      );
+    })
+  );
+};
+
 /** How many of `parts` `partBytes` sends a request for. */
 const fetched = (parts: readonly Part[]): number =>
   parts.filter(isFetched).length;
@@ -805,6 +851,7 @@ const bodyOf = async (
       at: Number(message.internalDate),
       thread: message.threadId ?? "",
       ...mailFacts(message.labelIds),
+      outbound: isOutbound(message),
       from: from?.address ?? null,
       fromName: from?.name ?? null,
       link: null,

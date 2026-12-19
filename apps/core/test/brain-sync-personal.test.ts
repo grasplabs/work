@@ -39,6 +39,7 @@ import {
   ownSourcesOnly,
   later,
   pollMs,
+  queuedSpeaker,
   setUpTime,
   syncOn,
 } from "./brain-sync-world.ts";
@@ -54,7 +55,14 @@ import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
 import { mockIdpWith } from "./idp.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
-import { signedInApi, unique } from "./sign-in.ts";
+import {
+  googlePerson,
+  openRpc,
+  signedIn,
+  signedInApi,
+  unique,
+  whoami,
+} from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
 mockIdpWith(idp);
@@ -348,11 +356,134 @@ const beforeCommit = (
     .DB,
 });
 
+const googleOwner = async () => {
+  const sub = unique();
+  const person = googlePerson({ sub, email: `${sub}@acme.test` });
+  const session = await signedIn(idp, "google", person);
+  const { userId } = await whoami(session);
+  const { core, closed } = await openRpc(session);
+  const { connectionId, email } = await connectDrive({
+    person,
+    session,
+    userId,
+    core,
+    closed,
+    api: core.authenticate(),
+  });
+  return { connectionId, email, userId };
+};
+
 describe("a person's own calendar in the Brain", () => {
   beforeEach(ownSourcesOnly);
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it(
+    "attributes only owner-created Google events with a complete internal guest list",
+    setUpTime,
+    async () => {
+      const { connectionId, email, userId } = await googleOwner();
+      const guests = {
+        solo: [],
+        internal: ["team@acme.test"],
+        external: ["team@acme.test", "client@outside.example"],
+        missing: [null],
+        malformed: ["client@outside.example@acme.test"],
+        omitted: [],
+        invited: [],
+      };
+      const box = outbox(
+        Object.fromEntries(
+          Object.keys(guests).map((id) => [id, `Plan for ${id}`])
+        )
+      );
+      const records = Object.entries(guests).map(([id, addresses]) => {
+        box.facts.set(id, {
+          ...eventFacts,
+          pending: false,
+          myResponse: id === "invited" ? null : "organizer",
+          selfAuthored: id !== "omitted" && id !== "invited",
+          attendees: addresses.map((address) => ({
+            name: null,
+            address,
+            response: null,
+          })),
+          organizer: { name: null, address: email },
+        });
+        return eventRecord(id, [{ kind: "account", id: email }]);
+      });
+      box.offer(
+        pageEvent(
+          {
+            connectionId,
+            sequence: 1,
+            source: crypto.randomUUID(),
+            sync: {
+              type: "google-workspace/calendar",
+              action: "calendar.calendars.primary.events.list",
+            },
+          },
+          { owner: userId },
+          records
+        )
+      );
+      await run(box);
+      const by = async (id: string) =>
+        await queuedSpeaker(await firstKeyOf(connectionId, id), userId);
+      const owner = { kind: "internal", person: userId };
+      await expect(
+        Promise.all(["solo", "internal"].map(by))
+      ).resolves.toStrictEqual([owner, owner]);
+      const outside = [
+        "external",
+        "missing",
+        "malformed",
+        "omitted",
+        "invited",
+      ];
+      await expect(Promise.all(outside.map(by))).resolves.toStrictEqual(
+        outside.map(() => ({ kind: "outside" }))
+      );
+    }
+  );
+
+  it(
+    "keeps Outlook appointments and invitations outside even when Graph names the owner as organizer",
+    setUpTime,
+    async () => {
+      const at = await ownEvent((owner) => [
+        { kind: "account", id: owner.person.oid },
+      ]);
+      const invited = unique();
+      at.box.texts[invited] = "Review the proposal";
+      at.box.facts.set(at.eventId, {
+        ...eventFacts,
+        pending: false,
+        myResponse: "organizer",
+        organizer: { name: null, address: String(at.owner.person.email) },
+      });
+      at.box.facts.set(invited, {
+        ...eventFacts,
+        organizer: { name: null, address: String(at.colleague.person.email) },
+      });
+      at.box.offer(
+        pageEvent(
+          { connectionId: at.connectionId, source: at.source, sequence: 1 },
+          { owner: at.owner.userId },
+          [at.record, { ...at.record, id: invited }]
+        )
+      );
+      await run(at.box);
+      const by = async (id: string) =>
+        await queuedSpeaker(
+          await firstKeyOf(at.connectionId, id),
+          at.owner.userId
+        );
+      await expect(by(at.eventId)).resolves.toStrictEqual({ kind: "outside" });
+      await expect(by(invited)).resolves.toStrictEqual({ kind: "outside" });
+    }
+  );
 
   it(
     "puts an owner's events in their own store alone, whoever the event names, so no colleague, shared chat, App or workflow finds them",
@@ -1401,6 +1532,136 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   });
 
   it(
+    "requires a unique recent Google sign-in for the sender on each page",
+    setUpTime,
+    async () => {
+      const { connectionId, email, userId } = await googleOwner();
+      const other = await whoami(await signedIn(idp, "google", googlePerson()));
+      const source = crypto.randomUUID();
+      const box = outbox({
+        ambiguous: "Our plan",
+        verified: "Current plan",
+        stale: "New plan",
+      });
+      const speaker = async (id: string, sequence: number) => {
+        box.facts.set(id, {
+          ...mailFacts(true),
+          from: email,
+          bodyLength: box.texts[id]?.length ?? 0,
+          inInbox: false,
+          outbound: true,
+        });
+        box.offer(
+          pageEvent(
+            { connectionId, source, sequence, sync: gmail },
+            { owner: userId },
+            [mailRecord(id, email)]
+          )
+        );
+        await run(box);
+        return await queuedSpeaker(
+          await firstKeyOf(connectionId, id, mailFeed),
+          userId
+        );
+      };
+      await env.DB.prepare(
+        "UPDATE accounts SET verified_email = ? WHERE user_id = ?"
+      )
+        .bind(email, other.userId)
+        .run();
+      await expect(speaker("ambiguous", 1)).resolves.toStrictEqual({
+        kind: "outside",
+      });
+      await env.DB.prepare(
+        "UPDATE accounts SET verified_email_at = 0 WHERE user_id = ?"
+      )
+        .bind(other.userId)
+        .run();
+      await expect(speaker("verified", 2)).resolves.toStrictEqual({
+        kind: "internal",
+        person: userId,
+      });
+      await env.DB.prepare(
+        "UPDATE accounts SET verified_email_at = 0 WHERE user_id = ?"
+      )
+        .bind(userId)
+        .run();
+      await expect(speaker("stale", 3)).resolves.toStrictEqual({
+        kind: "outside",
+      });
+    }
+  );
+
+  it(
+    "attributes only original Gmail submissions and preserves quoted words for search",
+    setUpTime,
+    async () => {
+      const { connectionId, email, userId } = await googleOwner();
+      const quote = markerOf();
+      const messages = {
+        sent: "Our plan",
+        spoofed: "New plan",
+        part: "Attached",
+        alias: "A different address",
+        inbox: "Inbound",
+        unverified: "Missing header evidence",
+        service: "Sent by a service",
+        automated: "Out of office",
+        reply: "OK\nOn Monday someone wrote: Their plan",
+        wrapped: "OK\nOn Monday\nsomeone wrote:\nTheir plan",
+        forwarded: "FYI\n---------- Forwarded message ---------\nTheir plan",
+        apple: "FYI\nBegin forwarded message:\nTheir plan",
+        original: "See below\n--- Original Message ---\nTheir plan",
+        quoted: `Agreed\n  > ${quote}`,
+      };
+      const box = outbox(messages);
+      const records = Object.entries(messages).map(([id, text]) => {
+        const from = id === "alias" ? "other@acme.test" : email;
+        box.facts.set(id, {
+          ...mailFacts(id !== "spoofed"),
+          from,
+          bodyLength: text.length,
+          inInbox: id === "inbox",
+          automated: id === "automated",
+          viaService: id === "service",
+          ...(id === "unverified" ? {} : { outbound: true }),
+        });
+        return {
+          ...mailRecord(id, email, id === "part" ? "sent" : null),
+          changedBy: from,
+        };
+      });
+      box.offer(
+        pageEvent(
+          {
+            connectionId,
+            sequence: 1,
+            source: crypto.randomUUID(),
+            sync: gmail,
+          },
+          { owner: userId },
+          records
+        )
+      );
+      await run(box);
+      const by = async (id: string) =>
+        await queuedSpeaker(
+          await firstKeyOf(connectionId, id, mailFeed),
+          userId
+        );
+      await expect(by("sent")).resolves.toStrictEqual({
+        kind: "internal",
+        person: userId,
+      });
+      const others = Object.keys(messages).filter((id) => id !== "sent");
+      await expect(Promise.all(others.map(by))).resolves.toStrictEqual(
+        others.map(() => ({ kind: "outside" }))
+      );
+      await expect(finds(userId, quote)).resolves.toBeTruthy();
+    }
+  );
+
+  it(
     "measures queued extractions, provider requests and recall across mixed mail, relabels and a retried edit",
     setUpTime,
     async () => {
@@ -2140,6 +2401,46 @@ describe("a person's own Outlook mailbox in the Brain", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it(
+    "keeps a sent Outlook message naming the mailbox owner outside",
+    setUpTime,
+    async () => {
+      const at = await ownOutlook();
+      const { id } = at.message;
+      const account = String(at.owner.person.oid);
+      const other = messageIn(at, "inbox", "matching-account");
+      at.box.lists([foldersOf(at, 1, ["inbox"])]);
+      at.box.offer(
+        folderPage(at, { place: "inbox", sequence: 1 }, [
+          mailRecord(id, account),
+          mailRecord(other.id, account),
+        ])
+      );
+      // Even if all Gmail-specific evidence were present, Outlook's
+      // movable folders cannot establish who authored a message.
+      for (const [key, from] of [
+        [id, at.address],
+        [other.id, account],
+      ] as const) {
+        at.box.facts.set(key, {
+          ...mailFacts(true),
+          from,
+          inInbox: false,
+          outbound: true,
+          bodyLength: at.box.texts[key]?.length ?? 0,
+        });
+      }
+      await run(at.box);
+      const by = async (key: string) =>
+        await queuedSpeaker(
+          await firstKeyOf(at.connectionId, key, outlookFeed),
+          at.owner.userId
+        );
+      await expect(by(id)).resolves.toStrictEqual({ kind: "outside" });
+      await expect(by(other.id)).resolves.toStrictEqual({ kind: "outside" });
+    }
+  );
 
   it(
     "puts the messages of a folder its listing names, with their attachments, in the owner's own store alone, so no colleague, shared chat, App or workflow finds them",

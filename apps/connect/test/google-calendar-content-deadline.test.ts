@@ -114,6 +114,7 @@ describe("reading the calendar's content for the Brain", () => {
                 attendees: [],
                 organizer: null,
                 myResponse: null,
+                selfAuthored: false,
                 location: null,
                 joinUrl: null,
                 eventUrl: null,
