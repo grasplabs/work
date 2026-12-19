@@ -166,7 +166,11 @@ const OpenWork = ({
   const whoAsked = useWhoAsked();
   const { draftId, subject, contact } = work;
   const { card } = read;
-  const before = beforeOf({ teammateId, draftId });
+  const before = beforeOf({
+    teammateId,
+    draftId,
+    unreadableFiles: card?.unreadableFiles,
+  });
   const { changing, stop } = useAnew(before);
   const whom = contact ?? subject;
   const { words, variant } = stands(card ?? work);

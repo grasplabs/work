@@ -24679,8 +24679,8 @@ msgid "The preview started again to stay fast after many changes."
 msgstr "La vista previa se reinició para seguir siendo rápida tras muchos cambios."
 
 #: src/teammates/checking.tsx
-msgid "The prices in {files} aren’t clear. Check each line, and write an amount such as 1,234 as 1234 or 1,234.00."
-msgstr "Los precios de {files} no están claros. Revisa cada línea y escribe un importe como 1.234 así: 1234 o 1.234,00."
+msgid "The prices in {files} aren’t clear. Name the currency once in each line, and write an amount such as 1,234 as 1234 or 1,234.00."
+msgstr "Los precios de {files} no están claros. Indica la moneda una sola vez en cada línea y escribe un importe como 1.234 como 1234 o 1.234,00."
 
 #: src/home/home-item-details.ts
 msgid "The provider refused access, so nothing new from there reaches the Brain. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."

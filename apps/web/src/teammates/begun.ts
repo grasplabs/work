@@ -29,7 +29,10 @@ export const isBlank = ({ to, subject, text, files }: Begun): boolean =>
   to === "" && subject === "" && text === "" && files.length === 0;
 
 /** The request another is written in place of. */
-export type Before = Pick<Asked, "key" | "teammateId">;
+export type Before = Pick<Asked, "key" | "teammateId"> & {
+  /** The names of the files with it that couldn't be read. */
+  unreadable?: readonly string[];
+};
 
 /** The name a request begun for a teammate is kept under. */
 export const requestTo = (teammateId: string): string =>
@@ -72,9 +75,12 @@ export const useAnew = (
 export const beforeOf = ({
   teammateId,
   draftId,
-}: Pick<Card, "draftId" | "teammateId">): Before => ({
+  unreadableFiles,
+}: Pick<Card, "draftId" | "teammateId"> &
+  Partial<Pick<Card, "unreadableFiles">>): Before => ({
   teammateId,
   key: draftId,
+  unreadable: unreadableFiles,
 });
 
 const isText = /\.(?:csv|md|txt)$/iu;

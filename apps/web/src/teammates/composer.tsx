@@ -80,7 +80,7 @@ const styles = stylex.create({
   },
   line: {
     display: "grid",
-    gridTemplateColumns: "4rem minmax(0, 1fr)",
+    gridTemplateColumns: "5rem minmax(0, 1fr)",
     alignItems: "center",
     borderBlockEndWidth: size.hairline,
     borderBlockEndStyle: "solid",
@@ -354,7 +354,12 @@ const useRequest = ({
   const under =
     instead === undefined ? requestTo(teammateId) : changeOf(instead);
   const [kept, setKept] = useKept<Begun>(under);
-  const [last, setLast] = useKept<File[]>(ofTeammate(teammateId, "files"));
+  const [sent, setLast] = useKept<File[]>(ofTeammate(teammateId, "files"));
+  // A list that couldn't be read is no help a second time.
+  const readable = sent?.filter(
+    (file) => instead?.unreadable?.includes(file.name) !== true
+  );
+  const last = readable?.length === 0 ? undefined : readable;
   const [problem, setProblem] = useState<string>();
   const [twin, setTwin] = useState<Twin>();
   const begun = kept ?? blank(starter);
@@ -569,18 +574,24 @@ export const Composer = ({
   const words = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const { to, subject, own, text, files } = begun;
-  const open = instead !== undefined || inside || !isBlank(begun);
+  const changes = instead !== undefined;
+  const open = changes || inside || !isBlank(begun);
   /** What its work needs is offered with the box, and before the first piece of work. */
   const offers = open || threads.length + sending.length === 0;
   const choosesCalendar = starter === "demos" && teammate.calendar === "none";
   const needs = starter === "quotes" ? files.length === 0 : choosesCalendar;
   useEffect(() => {
+    // What was pressed to write it again is gone: its words take the focus.
+    if (changes) {
+      words.current?.focus();
+      return;
+    }
     // Just made, the first thing to do is to give it work.
     if (keptAs(core, freshOne(teammateId)) === true) {
       keep(core, freshOne(teammateId));
       words.current?.focus();
     }
-  }, [core, teammateId]);
+  }, [changes, core, teammateId]);
   const give = async () => {
     const went = await submit();
     if (!went) {

@@ -71,6 +71,8 @@ const styles = stylex.create({
   version: { alignItems: "flex-start", gap: space["2"] },
   face: { alignSelf: "center" },
   grows: { overflowWrap: "anywhere" },
+  // As far in as the dialog's own words.
+  refused: { paddingBlockStart: space["3"], paddingInline: space["6"] },
 });
 
 /** The pages of how it works, the newest first. */
@@ -121,7 +123,9 @@ const Asks = ({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{about}</AlertDialogDescription>
         </AlertDialogHeader>
-        <Failed why={failure} />
+        <div {...stylex.props(failure !== undefined && styles.refused)}>
+          <Failed why={failure} />
+        </div>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>
             <Trans>Cancel</Trans>

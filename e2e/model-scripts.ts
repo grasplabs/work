@@ -649,7 +649,6 @@ export const scriptedAnswer = (body: unknown): Answer | undefined => {
         cited: [],
         usedSlots: [],
         lines: [],
-        needsSlots: false,
         noReplyReason: null,
         missing: "Subscription details",
       })

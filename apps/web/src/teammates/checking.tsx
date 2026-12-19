@@ -125,10 +125,10 @@ const usePriceNotes = (card: DraftCard, name: string): string[] => {
   if (unreadable.length > 0) {
     const files = formatList(unreadable);
     notes.push(
-      t`The prices in ${files} aren’t clear. Check each line, and write an amount such as 1,234 as 1234 or 1,234.00.`
+      t`The prices in ${files} aren’t clear. Name the currency once in each line, and write an amount such as 1,234 as 1234 or 1,234.00.`
     );
   }
-  if (notes.length === 0 && noList) {
+  if (missing.length === 0 && noList) {
     notes.push(t`There is no price list to quote from yet.`);
   }
   return notes;
