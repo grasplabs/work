@@ -3093,21 +3093,21 @@ describe("what a chat's code read of an erased member's card", () => {
       const ben = chats.person.userId;
       const at = await benAndAnna(ben);
       const store = brainOf(inJurisdiction(env, env.BRAIN_STORE));
-      // A page of the Brain's (100) of customers named as she is, first.
+      // A single-word name keeps the 100 customers distinct at read
+      // time, filling the first page before her card.
+      const name = "Anna";
       await store.addMemories({
         change: crypto.randomUUID(),
         access: { kind: "audience", group: at.group },
         entities: Array.from({ length: 100 }, (_, place) => ({
           key: `c${place}`,
           kind: "customer" as const,
-          // Each namesake is a separate customer, so they fill a page.
-          identifiers: [{ type: "ref" as const, value: `customer:${place}` }],
-          names: [at.name],
+          names: [name],
         })),
         memories: Array.from({ length: 100 }, (_, place) => ({
           about: `c${place}`,
           type: "fact" as const,
-          statement: `${at.name} is a customer`,
+          statement: `${name} is a customer`,
           speaker: { kind: "system" as const },
           basis: { kind: "writer" as const, writer: ben },
         })),
@@ -3119,7 +3119,7 @@ describe("what a chat's code read of an erased member's card", () => {
           {
             key: "anna",
             kind: "person",
-            names: [at.name],
+            names: [name],
             identifiers: [{ type: "email", value: at.address }],
           },
         ],
@@ -3127,7 +3127,7 @@ describe("what a chat's code read of an erased member's card", () => {
           {
             about: "anna",
             type: "fact",
-            statement: `${at.name} works from Utrecht`,
+            statement: `${name} works from Utrecht`,
             speaker: saidBy(ben),
             basis: { kind: "writer", writer: ben },
           },
@@ -3135,7 +3135,7 @@ describe("what a chat's code read of an erased member's card", () => {
       });
       const card = entities.anna ?? "";
       const replies: ProviderReply[] = [
-        pagingCode(at.name),
+        pagingCode(name),
         says("Noted."),
         says("Ok."),
       ];

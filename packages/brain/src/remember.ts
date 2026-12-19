@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { log } from "@grasp-os/shared/log";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
@@ -210,7 +212,7 @@ const holdVersion = (
   source: string,
   version: number,
   why: string
-): void => {
+): string => {
   const [found] = sql
     .exec<{ readers: string }>(
       `SELECT reader_sets.key AS readers
@@ -227,7 +229,7 @@ const holdVersion = (
     throw refused(why);
   }
   if (!shared) {
-    return;
+    return found.readers;
   }
   // Closed for a key the store can't read: it may be one person's.
   const access = accessOfKey(found.readers);
@@ -239,6 +241,7 @@ const holdVersion = (
       "what one person alone may read is kept in that person's own store"
     );
   }
+  return found.readers;
 };
 
 /**
@@ -258,17 +261,17 @@ const checkAsAsked = (
   shared: boolean,
   asked: Adding,
   readers: string
-): void => {
-  for (const [index, { basis }] of asked.memories.entries()) {
-    if (basis.kind === "source") {
-      holdVersion(
-        { sql, shared },
-        basis.source,
-        basis.version,
-        `memory ${index} rests on a version this store doesn't hold`
-      );
-    }
-  }
+) => {
+  const basedReaders = asked.memories.map(({ basis }, index) =>
+    basis.kind === "source"
+      ? holdVersion(
+          { sql, shared },
+          basis.source,
+          basis.version,
+          `memory ${index} rests on a version this store doesn't hold`
+        )
+      : null
+  );
   if (asked.extracted !== undefined) {
     holdVersion(
       { sql, shared },
@@ -311,6 +314,7 @@ const checkAsAsked = (
       }
     }
   }
+  return basedReaders;
 };
 
 /** Where an add writes its memories: its entities' rows and ids, and what every memory shares. */
@@ -761,72 +765,80 @@ export interface AddHashes {
   restatements: readonly string[];
   /** What its entities and speakers name, as a person's erasure closes them (people.ts). */
   naming: Naming;
-  addresses: ReadonlyMap<string, string>;
 }
 
-// A writer can replace its subject independently. Other mentions of
-// the same evidence in the same audience need just one physical anchor.
-const addressesOf = async (adding: Adding, naming: Naming) => {
-  const readers = readerSetKeyOf(adding.access);
-  const independent = new Set(
-    adding.memories.flatMap(({ about, basis }) =>
-      basis.kind === "writer" ? [about] : []
-    )
-  );
-  const signatures = new Map(
-    adding.entities.map((entity, index) => {
-      const identifiers = [...new Set(naming.identifiers[index])].toSorted();
-      const names = [...new Set(entity.names.map(foldName))].toSorted();
-      const signature = JSON.stringify([
-        readers,
-        entity.kind,
-        identifiers,
-        names,
-      ]);
-      return [entity.key, { entity, identifiers, names, signature }] as const;
-    })
-  );
-  for (const { about, object } of adding.memories) {
-    if (object === undefined || object === about) {
-      continue;
-    }
-    const left = signatures.get(about);
-    const right = signatures.get(object);
-    if (!left || !right || left.entity.kind !== right.entity.kind) {
-      continue;
-    }
-    // A namesake relation is evidence of two distinct people. Its
-    // unidentified end cannot stand for an unrelated third mention.
-    if (left.signature === right.signature) {
-      independent.add(about);
-      independent.add(object);
-    } else if (left.names.some((name) => right.names.includes(name))) {
-      if (!left.identifiers.length) {
-        independent.add(about);
-      }
-      if (!right.identifiers.length) {
-        independent.add(object);
-      }
+// Reuse only identical, identified mentions in one audience and lineage
+// scope. Names alone may become ambiguous. Both ends of a relation inherit
+// its basis, and a key shared by different bases stays independent.
+const addressesOf = (
+  asked: Adding,
+  naming: Naming,
+  readers: string,
+  basedReaders: readonly (string | null)[],
+  writers: ReadonlyMap<string, string>
+) => {
+  const scopes = new Map<string, string | null>();
+  for (const [index, { about, object, basis }] of asked.memories.entries()) {
+    const scope = JSON.stringify([
+      basedReaders[index],
+      basis.kind === "writer" ? subjectOfWriter(writers, basis.writer) : null,
+    ]);
+    for (const key of object === undefined ? [about] : [about, object]) {
+      const previous = scopes.get(key);
+      scopes.set(
+        key,
+        previous === undefined || previous === scope ? scope : null
+      );
     }
   }
-  return new Map(
-    await Promise.all(
-      [...signatures].flatMap(
-        ([key, { entity, identifiers, names, signature }]) =>
-          entity.own === true ||
-          entity.id !== undefined ||
-          entity.apart === true ||
-          independent.has(key) ||
-          !(identifiers.length || names.length)
-            ? []
-            : [
-                hashOf(encoder.encode(signature)).then(
-                  (address) => [key, address] as const
-                ),
-              ]
-      )
-    )
-  );
+  const addresses = new Map<string, string>();
+  for (const [index, entity] of asked.entities.entries()) {
+    const scope = scopes.get(entity.key);
+    if (
+      scope === null ||
+      scope === undefined ||
+      entity.own ||
+      entity.id !== undefined ||
+      entity.apart ||
+      !entity.identifiers.length
+    ) {
+      continue;
+    }
+    const identifiers = [...new Set(naming.identifiers[index])].toSorted();
+    const names = [
+      ...new Set(
+        entity.names.map(foldName).filter((name) => name.includes(" "))
+      ),
+    ].toSorted();
+    // The checked version's readers are known only inside transactionSync.
+    const signature = JSON.stringify([
+      readers,
+      scope,
+      entity.kind,
+      identifiers,
+      names,
+    ]);
+    addresses.set(
+      entity.key,
+      createHash("sha256").update(signature).digest("hex")
+    );
+  }
+  const independent = new Set<string>();
+  for (const { about, object } of asked.memories) {
+    if (
+      object !== undefined &&
+      object !== about &&
+      addresses.has(about) &&
+      addresses.get(about) === addresses.get(object)
+    ) {
+      independent.add(about);
+      independent.add(object);
+    }
+  }
+  for (const key of independent) {
+    addresses.delete(key);
+  }
+  return addresses;
 };
 
 /** `adding`'s change key, content and sources, hashed: what its write needs, made before it. */
@@ -876,8 +888,7 @@ export const hashesOf = async (adding: Adding): Promise<AddHashes> => {
     adding.entities,
     adding.memories.map(({ speaker }) => speaker)
   );
-  const addresses = await addressesOf(adding, naming);
-  return { key, hash, subjects, writers, restatements, naming, addresses };
+  return { key, hash, subjects, writers, restatements, naming };
 };
 
 /**
@@ -892,7 +903,7 @@ export const hashesOf = async (adding: Adding): Promise<AddHashes> => {
 export const writeAdd = (
   { storage, db, shared }: Omit<RememberStore, "bucket">,
   asked: DrawnAdding,
-  { key, hash, subjects, writers, restatements, naming, addresses }: AddHashes,
+  { key, hash, subjects, writers, restatements, naming }: AddHashes,
   texts: CurrentTexts = new Map()
 ): AddedMemories => {
   // Refused as asked, before anything is left out of it.
@@ -940,7 +951,7 @@ export const writeAdd = (
     // Every check on the add as asked, then what an erasure leaves out,
     // then the write: whether and how an add is refused never depends on
     // who was erased.
-    checkAsAsked(sql, shared, asked, readers);
+    const basedReaders = checkAsAsked(sql, shared, asked, readers);
     const drawn =
       asked.extracted !== undefined ||
       asked.memories.some(({ basis }) => basis.kind === "source");
@@ -957,6 +968,23 @@ export const writeAdd = (
     // The set is stored (read sets match readers by it); memories name it
     // by its key alone, never its row id.
     readerSetOf(db, adding.access);
+    // A supplied id can add evidence beyond the original signature. Retire
+    // it before any implicit mention in this very add can reuse the anchor.
+    for (const entity of adding.entities) {
+      if (entity.id !== undefined) {
+        sql.exec(
+          "UPDATE entities SET address=NULL WHERE id=? AND address IS NOT NULL",
+          entity.id
+        );
+      }
+    }
+    const addresses = addressesOf(
+      asked,
+      naming,
+      readers,
+      basedReaders,
+      writers
+    );
     // Erasure strips identifiers inside this transaction, after hashing.
     // Never use an address that includes a stripped identifier.
     const original = new Map(
@@ -971,22 +999,6 @@ export const writeAdd = (
           : null
       )
     );
-    // An explicit id can name the very anchor the other end would reuse.
-    for (const { about, object } of planned) {
-      if (
-        object === undefined ||
-        object === about ||
-        rows[about] !== rows[object]
-      ) {
-        continue;
-      }
-      for (const index of [about, object]) {
-        const entity = adding.entities[index];
-        if (entity && addresses.has(entity.key)) {
-          rows[index] = anchorOf(sql, entity, null);
-        }
-      }
-    }
     const ids = rows.map(
       (row) =>
         sql
