@@ -197,8 +197,9 @@ const commonIn = (rows: Iterable<{ text: string }>, word: string) => {
     let capitalized = false;
     for (const part of placedOf(prose)) {
       if (part.word === word) {
-        const hasCapital = /\p{Lu}/u.test(prose.slice(part.start, part.end));
-        lowercase ||= !hasCapital;
+        const written = prose.slice(part.start, part.end);
+        const hasCapital = /\p{Lu}/u.test(written);
+        lowercase ||= !hasCapital && /\p{Ll}/u.test(written);
         capitalized ||= hasCapital;
       }
     }

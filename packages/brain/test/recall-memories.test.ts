@@ -792,7 +792,7 @@ describe("recall through memories", () => {
   it("finds documented names in comparisons, lists and multilingual questions", async () => {
     const group = unique("team");
     const reader = readerOf("ann", group);
-    const people = ["Alice", "Bob", "Carol", "Will", "Can", "May"];
+    const people = ["Alice", "Bob", "Carol", "Will", "Can", "May", "김민준"];
     const names = [
       ...people,
       "Acme",
@@ -874,7 +874,9 @@ describe("recall through memories", () => {
       Array.from(
         { length: 5 },
         async (_, i) =>
-          await add(`Bob introduced Acme to Zoom and SAP at event ${i}.`)
+          await add(
+            `Bob and 김민준 introduced Acme to Zoom and SAP at event ${i}.`
+          )
       )
     );
     await check({
@@ -882,6 +884,7 @@ describe("recall through memories", () => {
       "who owns zoom?": ["Zoom"],
       "what's our sap licence": ["SAP"],
       "who manages bob?": ["Bob"],
+      "Who is 김민준?": ["김민준"],
     });
     await Promise.all(
       Array.from(
