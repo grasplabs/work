@@ -2886,6 +2886,8 @@ export interface WrittenPage {
 
 /** A memory of `writer`'s own lineage to retire whoever may read it (`Brain.retireWritten`), under the caller's change. */
 export const retireWrittenRequestSchema = z.strictObject({
+  /** Evidence available to every audience, as guaranteed by the host. */
+  commonGroup: principalSchema.optional(),
   memory: memoryIdSchema,
   writer: principalSchema,
   change: changeKeySchema,

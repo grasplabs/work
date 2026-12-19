@@ -311,6 +311,7 @@ export const unpublishAs = async (
   const { person } = await personReaderOf(env, personId);
   try {
     return await brain(env).retireWritten({
+      commonGroup: companyGroup,
       memory: id,
       writer: person,
       // One take-back of one memory of theirs: a retry is the same change.

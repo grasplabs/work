@@ -28,7 +28,9 @@ import type { ProjectionScope } from "./identity.ts";
 import {
   identityOfMemories,
   identityBatches,
+  maxIdentityRows,
   memoryProjection,
+  resolveIdentity,
 } from "./identity.ts";
 import {
   readableKeysSql,
@@ -36,7 +38,7 @@ import {
   visibleSql,
 } from "./memory-access.ts";
 import { byWordsFound } from "./order.ts";
-import type { MemoryOrder } from "./order.ts";
+import type { MemoryOrder, WordsOrder } from "./order.ts";
 import { readableSql } from "./reader-sets.ts";
 import { termsOf } from "./words.ts";
 
@@ -337,9 +339,7 @@ export interface MemoriesQuery {
   filter: string;
   /** Their order. */
   order: string;
-  /** More joins, for `filter` and `order`. */
-  joins?: string;
-  /** More columns, from those joins. */
+  /** More columns for the caller. */
   columns?: string;
   /**
    * The statement over the rows, given them as the common table `rows`:
@@ -370,7 +370,6 @@ export const memoriesSql = ({
   base,
   filter,
   order,
-  joins = "",
   columns = "",
   outer,
   seeds,
@@ -418,7 +417,7 @@ SELECT m.row AS row, about.row AS entity_row, m.id AS id, about.id AS about,
 FROM judged
 JOIN memories AS m ON m.row = judged.row
 JOIN entities AS about ON about.row = m.entity
-LEFT JOIN entities AS object ON object.row = m.object${joins}
+LEFT JOIN entities AS object ON object.row = m.object
 WHERE judged.row IN (SELECT row FROM base) AND ${filter}`;
   const statement =
     outer === undefined
@@ -440,6 +439,7 @@ WHERE judged.row IN (SELECT row FROM base) AND ${filter}`;
 
 export type MemoryStatement = ReturnType<typeof memoriesSql> & {
   whole?: number[];
+  preferredRow?: number;
 };
 
 const relationAttributes = Object.values(entityAttributes).flatMap((rules) =>
@@ -500,7 +500,10 @@ export const executeMemories = <T extends Record<string, SqlStorageValue>>(
     reader,
     at,
     [...rows],
-    query.preferred === true && typeof first === "number" ? first : undefined,
+    query.preferredRow ??
+      (query.preferred === true && typeof first === "number"
+        ? first
+        : undefined),
     relationsOf(query, bindings[5]),
     query.scope
   )<T>(query.statement, ...bindings);
@@ -688,42 +691,50 @@ export const entityRowOf = (
 export const subjectAnchorSql =
   "SELECT ?1 AS entity,NULL AS object WHERE ?20 IS ?20";
 
-/** The order memories about an entity are read in. */
-const aboutOrder = `m.attribute IS NULL, coalesce(m.attribute, ''),
-  confirmation IS NULL, m.learned_at DESC, m.id DESC`;
+// A hub may have more neighbours than an identity walk can hold. Seek
+// the card's own reports first. A confirmation can lose its standing
+// after projection, so offer those rows in both positions in page order.
+// Only the position the full judgement supports is returned.
+const cardCandidatesSql = `WITH ${readableSql},
+reports AS (
+ SELECT m.row FROM identity_map i CROSS JOIN memories m ON m.entity=i.anchor
+ WHERE i.card=?1 AND (?6 IS NULL OR m.attribute=?6)
+ UNION SELECT m.row FROM identity_map i CROSS JOIN memories m ON m.object=i.anchor
+ WHERE i.card=?1 AND ?6 IS NULL
+),
+positions AS (
+ SELECT m.row,m.attribute,m.learned_at,m.id,rank.value AS unconfirmed
+ FROM reports r CROSS JOIN memories m ON m.row=r.row CROSS JOIN json_each('[0,1]') rank
+ WHERE m.learned_at<=?4 AND ${visibleSql("m")}
+ AND (?7 OR NOT ${retiredSql("m", "?4")})
+ AND (rank.value=1 OR EXISTS(SELECT 1 FROM memory_confirmations c WHERE c.memory=m.row AND c.at<=?4))
+)
+SELECT row,unconfirmed FROM positions
+WHERE ?8=0 OR (attribute IS NULL, coalesce(attribute,''),unconfirmed,-learned_at)
+  > (?9,?10,?11,-?12)
+ OR ((attribute IS NULL,coalesce(attribute,''),unconfirmed,learned_at)=(?9,?10,?11,?12) AND id<?13)
+ORDER BY attribute IS NULL,coalesce(attribute,''),unconfirmed,learned_at DESC,id DESC`;
 
-/**
- * `?1` the entity's row, `?6` the attribute or null, `?7` 1 for history
- * too, `?8` 1 to go on after a page, ending at the memory whose place in
- * `aboutOrder` is `?9` (no attribute), `?10` (its attribute, or ''),
- * `?11` (not confirmed), `?12` (learned) and `?13` (its id): the memories
- * about the entity, as subject or as what a relation relates to; of one
- * attribute, as subject only, so a contested fact's sides are exactly
- * its entity's current memories of it.
- */
 const aboutSql = memoriesSql({
-  relations: "attribute",
-  anchors: subjectAnchorSql,
-  preferred: true,
-  base: `SELECT row FROM memories
-    WHERE entity = ?1 AND (?6 IS NULL OR attribute = ?6)
-    UNION SELECT row FROM memories WHERE object = ?1 AND ?6 IS NULL`,
-  filter: `(?7 = 1 OR judged.is_current = 1)
-  AND (?8 = 0 OR (m.attribute IS NULL) > ?9 OR ((m.attribute IS NULL) = ?9 AND (
-    coalesce(m.attribute, '') > ?10 OR (coalesce(m.attribute, '') = ?10 AND (
-      (confirmation IS NULL) > ?11 OR ((confirmation IS NULL) = ?11 AND (
-        m.learned_at < ?12 OR (m.learned_at = ?12 AND m.id < ?13)
-      ))
-    ))
-  )))`,
-  order: aboutOrder,
+  scope: "rows",
+  seeds: "SELECT ?6,NULL",
+  base: "SELECT value AS row FROM json_each(?1)",
+  filter: "(?7 OR judged.is_current=1) AND (m.entity=?6 OR m.object=?6)",
+  order: "m.row",
 });
 
 /**
  * `?1` the entity's row, `?6` the attribute: its current memories the
  * reader may read.
  */
+export const attributeScope = {
+  wholePairs: true,
+  base: `SELECT m.row FROM identity_map i CROSS JOIN main.memories m
+    ON m.entity=i.anchor AND m.attribute=?6 WHERE i.card=?1`,
+} as const;
+
 export const currentOfAttributeSql = memoriesSql({
+  scope: attributeScope,
   relations: "attribute",
   anchors: subjectAnchorSql,
   preferred: true,
@@ -748,6 +759,78 @@ export interface MemoriesAsked {
   limit: number;
 }
 
+const cardRows = (
+  sql: SqlStorage,
+  subject: number,
+  { reader, attribute, at, learned, history, after, limit }: MemoriesAsked
+) => {
+  const candidates = resolveIdentity(
+    sql,
+    reader,
+    learned,
+    [subject],
+    subject
+  ).queryAnchors<{ row: number; unconfirmed: number }>(
+    cardCandidatesSql,
+    subject,
+    reader.person,
+    JSON.stringify(reader.groups),
+    learned,
+    null,
+    attribute ?? null,
+    history ? 1 : 0,
+    after === undefined ? 0 : 1,
+    after?.attribute === null ? 1 : 0,
+    after?.attribute ?? "",
+    after?.confirmed === true ? 0 : 1,
+    after?.learnedAt.getTime() ?? 0,
+    after?.memory ?? ""
+  );
+  const rows: MemoryRow[] = [];
+  const batch: { row: number; unconfirmed: number }[] = [];
+  const judge = () => {
+    const ids = [...new Set(batch.map(({ row }) => row))];
+    const byRow = new Map(
+      memoryRowsAt(
+        sql,
+        { ...aboutSql, preferredRow: subject },
+        at,
+        JSON.stringify(ids),
+        reader,
+        learned,
+        -1,
+        subject,
+        history ? 1 : 0
+      ).map((item) => [item.row, item])
+    );
+    for (const { row, unconfirmed } of batch) {
+      const item = byRow.get(row);
+      if (item && Number(item.confirmation === null) === unconfirmed) {
+        rows.push(item);
+        if (rows.length > limit) {
+          break;
+        }
+      }
+    }
+    batch.length = 0;
+  };
+  let batchSize = limit + 1;
+  for (const candidate of candidates) {
+    batch.push(candidate);
+    if (batch.length === batchSize) {
+      judge();
+      if (rows.length > limit) {
+        break;
+      }
+      batchSize = 128;
+    }
+  }
+  if (batch.length) {
+    judge();
+  }
+  return rows;
+};
+
 /**
  * A page of the memories about an entity the reader may read (contract.ts
  * `readMemories`): one more is read than asked, to tell whether more
@@ -755,17 +838,7 @@ export interface MemoriesAsked {
  */
 const readMemoryRows = (
   sql: SqlStorage,
-  {
-    entity,
-    reader,
-    attribute,
-    at,
-    cursorAt,
-    learned,
-    history,
-    after,
-    limit,
-  }: MemoriesAsked
+  asked: MemoriesAsked
 ): {
   read: MemoriesRead;
   rows: MemoryRow[];
@@ -774,6 +847,7 @@ const readMemoryRows = (
   at: number;
   learned: number;
 } => {
+  const { entity, reader, at, learned, cursorAt, limit } = asked;
   const found = entityRowOf(sql, entity);
   if (found === undefined) {
     return {
@@ -785,23 +859,7 @@ const readMemoryRows = (
       learned,
     };
   }
-  const rows = memoryRowsAt(
-    sql,
-    aboutSql,
-    at,
-    found.row,
-    reader,
-    learned,
-    limit + 1,
-    attribute ?? null,
-    history ? 1 : 0,
-    after === undefined ? 0 : 1,
-    after?.attribute === null ? 1 : 0,
-    after?.attribute ?? "",
-    after?.confirmed === true ? 0 : 1,
-    after?.learnedAt.getTime() ?? 0,
-    after?.memory ?? ""
-  );
+  const rows = cardRows(sql, found.row, asked);
   const memories = rows.slice(0, limit).map(memoryOf);
   const last = memories.at(-1);
   const read: MemoriesRead =
@@ -1398,12 +1456,13 @@ export const rankedMemoryOf = (row: MemoryRow, search: MemorySearch) => {
  * statement as they are read (`memoriesSql`): never trusted from the
  * statement that chose them.
  */
-const chosenSql = memoriesSql({
+const chosenQuery = {
   base: `SELECT m.row FROM json_each(?1) AS asked
     CROSS JOIN memories AS m ON m.row = asked.value`,
   filter: "judged.is_current = 1",
   order: "m.row",
-});
+};
+const chosenSql = memoriesSql(chosenQuery);
 
 /**
  * The memories of `chosen` (rows, in their order) the reader may read and
@@ -1429,7 +1488,6 @@ export const chosenMemories = (
       {
         ...chosenSql,
         scope: {
-          base: "SELECT value AS row FROM json_each(?1)",
           wholePairs: false,
           eligible: eligibleReport,
           ...(superseded && { superseded }),
@@ -1445,11 +1503,11 @@ export const chosenMemories = (
 };
 
 /**
- * `?1` the question's telling terms (JSON, words.ts `Term`): the current
- * memories the reader may read that hold any, in any form, with how many
- * they hold so and as written, as candidates (`candidatesOuter`).
+ * `?1` the question's telling terms (JSON, words.ts `Term`): each readable
+ * match and its scores. Only the subsequent projection can decide which
+ * reports are still current across aliases.
  */
-const wordMatches = `found AS MATERIALIZED (
+const wordMatches = `WITH ${readableSql}, found AS (
   SELECT memory_words.rowid AS row, asked.key AS term, 1 AS exact
   FROM json_each(?1) AS asked CROSS JOIN memory_words
   WHERE memory_words MATCH asked.value ->> '$.exact'
@@ -1462,24 +1520,26 @@ const wordMatches = `found AS MATERIALIZED (
   FROM json_each(?1) AS asked CROSS JOIN memory_stems
   WHERE memory_stems MATCH asked.value ->> '$.forms'
 ),
-matched AS MATERIALIZED (
+matched AS (
   SELECT row, count(DISTINCT term) AS words, sum(exact) AS exact
   FROM found GROUP BY row
-)`;
+)
+SELECT matched.*, m.entity, m.object FROM matched
+CROSS JOIN memories m ON m.row=matched.row
+WHERE m.learned_at<=?4 AND ${visibleSql("m")}`;
+
 const wordsSql = memoriesSql({
-  prelude: wordMatches,
-  scope: {
-    base: `WITH ${wordMatches} SELECT row FROM matched`,
-    wholePairs: false,
-    eligible: eligibleReport,
-  },
-  base: "SELECT row FROM matched",
-  joins: "\nJOIN matched ON matched.row = m.row",
-  columns: ", matched.words AS words, matched.exact AS exact",
-  filter: "judged.is_current = 1",
-  order: "m.row",
-  outer: candidatesOuter(", words, exact"),
-});
+  ...chosenQuery,
+  outer: candidatesOuter(),
+}).statement;
+
+interface WordMatch extends Record<string, SqlStorageValue> {
+  row: number;
+  words: number;
+  exact: number;
+  entity: number;
+  object: number | null;
+}
 
 /**
  * A memory the words way found: how many of the question's telling words
@@ -1500,12 +1560,10 @@ export interface MemoryFound extends Memory {
  * recall's words way: each memory is scored on its own words alone, never
  * on how often a word is in what the reader may not read.
  *
- * Two statements: the first judges every memory that holds a word and
- * returns only what it is ordered by; the store orders and cuts them; the
- * second reads the chosen whole (`chosenMemories`). Synchronous, with no
- * await between them, so both read the same snapshot as the rest of a
- * recall. It takes one moment, `at`: what the store learned and the dates
- * a fact is true are judged at the same one.
+ * Stream the scores once. Each batch resolves both ends and looks up
+ * all replacements and rivals, including those outside the batch. The
+ * order is total, so only the best recallLimit so far can make the cut.
+ * The chosen rows are read whole in the same synchronous snapshot.
  */
 export const memoriesByWords = (
   sql: SqlStorage,
@@ -1516,29 +1574,63 @@ export const memoriesByWords = (
   if (telling.length === 0) {
     return [];
   }
-  const candidates = executeMemories<
-    CandidateRow & { words: number; exact: number }
-  >(
-    sql,
-    wordsSql,
-    reader,
-    at,
+  let candidates: (WordsOrder & { row: number })[] = [];
+  const matches = new Map<number, WordMatch>();
+  const groups = JSON.stringify(reader.groups);
+  const rank = () => {
+    const anchors = new Set<number>();
+    for (const { entity, object } of matches.values()) {
+      anchors.add(entity);
+      if (object !== null) {
+        anchors.add(object);
+      }
+    }
+    const project = memoryProjection(
+      sql,
+      reader,
+      at,
+      [...anchors],
+      undefined,
+      false,
+      { wholePairs: false, eligible: eligibleReport }
+    );
+    for (const candidate of project<CandidateRow>(
+      wordsSql,
+      JSON.stringify([...matches.keys()]),
+      reader.person,
+      groups,
+      at,
+      -1,
+      ...Array.from<null>({ length: bindingsBeforeValid + 1 }).fill(null)
+    )) {
+      const match = matches.get(candidate.row);
+      if (match) {
+        candidates.push({
+          ...orderOf(candidate, search),
+          row: candidate.row,
+          words: match.words,
+          exact: match.exact,
+        });
+      }
+    }
+    candidates = candidates.toSorted(byWordsFound).slice(0, recallLimit);
+    matches.clear();
+  };
+  for (const match of sql.exec<WordMatch>(
+    wordMatches,
     JSON.stringify(telling),
     reader.person,
-    JSON.stringify(reader.groups),
-    at,
-    -1,
-    ...Array.from<null>({ length: bindingsBeforeValid + 1 }).fill(null)
-  )
-    .toArray()
-    .map((candidate) => ({
-      ...orderOf(candidate, search),
-      row: candidate.row,
-      words: candidate.words,
-      exact: candidate.exact,
-    }))
-    .toSorted(byWordsFound)
-    .slice(0, recallLimit);
+    groups,
+    at
+  )) {
+    matches.set(match.row, match);
+    if (matches.size === maxIdentityRows) {
+      rank();
+    }
+  }
+  if (matches.size) {
+    rank();
+  }
   const counts = new Map(candidates.map((found) => [found.row, found]));
   return chosenMemories(
     sql,

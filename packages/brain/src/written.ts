@@ -57,7 +57,7 @@ const writtenSql = `SELECT m.row, m.id, m.readers, m.learned_at,m.entity,m.objec
 
 const currentWrittenSql = `SELECT m.row FROM json_each(?1) asked
   CROSS JOIN memories m ON m.row=asked.value
-  WHERE NOT EXISTS (${newerSql("m", "?2", "?2", false)})`;
+  WHERE NOT EXISTS (${newerSql("m", "?4", "?4", false)})`;
 
 /** `?1` rows (JSON): those of them the reader may read, current or not, as `memoriesSql` judges them. */
 const readableRowsSql = memoriesSql({
@@ -96,6 +96,7 @@ export const listWritten = (
   // Start at page size. Widen only if alias matches discard candidates.
   let batchSize = limit + 1;
   const rows: WrittenRow[] = [];
+  const superseded = new Set<number>();
   let stamp = after?.learnedAt.getTime() ?? Number.MIN_SAFE_INTEGER;
   let cursorId = after?.memory ?? "";
   while (rows.length <= limit) {
@@ -114,23 +115,37 @@ export const listWritten = (
     if (!last) {
       break;
     }
-    const current = memoryProjection(
-      sql,
-      reader,
-      at,
-      batch.flatMap(({ entity, object }) =>
-        object === null ? [entity] : [entity, object]
-      ),
-      undefined,
-      false,
-      "rows"
-    )<{ row: number }>(
-      currentWrittenSql,
-      JSON.stringify(batch.map(({ row }) => row)),
-      at
-    );
-    const kept = new Set(current.toArray().map(({ row }) => row));
-    rows.push(...batch.filter(({ row }) => kept.has(row)));
+    const pending = batch.filter(({ row }) => !superseded.has(row));
+    if (pending.length) {
+      const requested = pending.map(({ row }) => row);
+      // A writer's reports have no source. As in newerSql(..., false),
+      // every started, unretired report of theirs counts across audiences.
+      const current = memoryProjection(
+        sql,
+        reader,
+        at,
+        pending.flatMap(({ entity, object }) =>
+          object === null ? [entity] : [entity, object]
+        ),
+        undefined,
+        false,
+        {
+          wholePairs: false,
+          eligible:
+            "m.lineage=?2 AND m.learned_at<=?4 AND (m.valid_from IS NULL OR m.valid_from<=?4) AND m.retired_at IS NULL",
+          superseded,
+          includeRequested: requested,
+        }
+      )<{ row: number }>(
+        currentWrittenSql,
+        JSON.stringify(requested),
+        lineageOfWriter(writer),
+        null,
+        at
+      );
+      const kept = new Set(current.toArray().map(({ row }) => row));
+      rows.push(...pending.filter(({ row }) => kept.has(row)));
+    }
     if (batch.length < batchSize) {
       break;
     }
@@ -181,7 +196,17 @@ export const listWritten = (
  */
 export const retireWritten = (
   sql: SqlStorage,
-  { id, writer, change }: { id: string; writer: string; change: string }
+  {
+    id,
+    writer,
+    change,
+    commonGroup,
+  }: {
+    id: string;
+    writer: string;
+    change: string;
+    commonGroup: string | undefined;
+  }
 ): RetiredMemory | null => {
   const stamp = nextStamp(sql);
   // Take back the copies this assertion ended in its own audience.
@@ -194,11 +219,24 @@ export const retireWritten = (
       lineageOfWriter(writer)
     )
     .toArray();
+  // A share can rely on directory evidence available to every group.
+  // Never borrow unrelated memberships from the writer's current view.
+  const access = target && accessOfKey(target.readers);
+  const groups = access?.kind === "audience" ? [access.group] : [];
+  if (access?.kind === "readers") {
+    groups.push(...access.groups);
+  }
   const identity =
     target &&
     resolveIdentity(
       sql,
-      target.readers,
+      groups.length
+        ? {
+            person: null,
+            groups:
+              commonGroup === undefined ? groups : [...groups, commonGroup],
+          }
+        : target.readers,
       stamp,
       target.object === null ? [target.entity] : [target.entity, target.object]
     );

@@ -52,12 +52,20 @@ const visibleTo = (audience: Audience): string =>
 // Never return a partial cluster. In particular a partial walk could
 // turn an ambiguous name into a unique match or miss a person's data.
 export const maxIdentityRows = 8192;
+// Allow an initial seek and gaps between actual edges. Count misses
+// too, so interleaved unrelated targets cannot cause quadratic work.
+const maxRelationProbes = 4 * maxIdentityRows;
+
 export class IdentityLimitError extends Error {
   override name = "IdentityLimitError";
   readonly limit: number;
 
   constructor(limit: number) {
-    super("Too many connected mentions to resolve safely. Narrow the request.");
+    super(
+      limit === maxRelationProbes
+        ? "Too many relation checks to resolve identities safely. Narrow the request."
+        : "Too many connected mentions to resolve safely. Narrow the request."
+    );
     this.limit = limit;
   }
 }
@@ -79,7 +87,7 @@ export const identityBatches = <K, T>(
     // Splitting cannot recover a cumulative erasure budget.
     if (
       !(error instanceof IdentityLimitError) ||
-      error.limit !== maxIdentityRows ||
+      (error.limit !== maxIdentityRows && error.limit !== maxRelationProbes) ||
       rows.length < 2
     ) {
       throw error;
@@ -395,7 +403,9 @@ const soleHolder = (
 /** A retired mention may still appear as history of a live card. It
  * never lends a name or an identifier, or joins two live cards. */
 const historyOf = (
-  all: Evidence[],
+  sql: SqlStorage,
+  audience: Audience,
+  { bindings, evidence: all }: ReturnType<typeof evidenceOf>,
   live: Map<number, string>,
   identifiers: Map<string, Set<number>>,
   names: Map<string, Set<number>>,
@@ -403,21 +413,52 @@ const historyOf = (
   erasing: boolean
 ) => {
   const history = new Map<number, number>();
+  const unchecked: (string | number)[][] = [];
   for (const [row, items] of Map.groupBy(
     all.filter((item) => item.retired === 1 && !live.has(item.row)),
     (item) => item.row
   )) {
     const target = soleHolder(items, identifiers, names, root);
-    if (target !== undefined && (erasing || target < row)) {
-      history.set(row, target);
+    if (target === undefined || (!erasing && target >= row)) {
+      continue;
+    }
+    // A withdrawn address cannot place a differently named person on
+    // its live holder. Require independent support for the name too.
+    const labels = items.filter(({ type }) => type === "name");
+    if (
+      labels.length &&
+      soleHolder(labels, identifiers, names, root) !== target
+    ) {
+      continue;
+    }
+    history.set(row, target);
+    for (const { kind, type, folded } of items) {
+      const holders = type === "name" ? names : identifiers;
+      if (!holders.has(JSON.stringify([kind, type, folded]))) {
+        unchecked.push([row, kind, type, folded]);
+      }
+    }
+  }
+  // A retired bystander never expands the walk. Every live key on
+  // the target has already been walked, so a live holder of a missing
+  // key must be outside it. Check those keys without following them.
+  if (unchecked.length) {
+    for (const { row } of sql.exec<{ row: number }>(
+      `WITH ${readableSql}
+       SELECT k.value ->> 0 AS row FROM json_each(?1) k WHERE EXISTS (
+         SELECT 1 FROM entity_names n
+         CROSS JOIN entities e ON e.row=n.entity AND e.apart=0 AND e.kind=k.value ->> 1
+         CROSS JOIN memories m ON m.row=n.memory
+         WHERE n.type=k.value ->> 2 AND n.folded=k.value ->> 3
+         AND m.learned_at<=?4 AND (m.retired_at IS NULL OR m.retired_at>?4)
+         AND ${visibleTo(audience)})`,
+      ...bindings(unchecked)
+    )) {
+      history.delete(row);
     }
   }
   return history;
 };
-
-// Allow an initial seek and gaps between actual edges. Count misses
-// too, so interleaved unrelated targets cannot cause quadratic work.
-const maxRelationProbes = 4 * maxIdentityRows;
 
 const relationPairs = (
   sql: SqlStorage,
@@ -522,16 +563,23 @@ export type ProjectionScope =
   | "rows"
   | {
       base: string;
-      wholePairs: boolean;
+      wholePairs: true;
       eligible?: string;
+    }
+  | {
+      wholePairs: false;
+      eligible: string;
       superseded?: Set<number>;
+      includeRequested?: readonly number[];
     };
 
 const allRows = `SELECT m.row FROM identity_map i CROSS JOIN main.memories m ON m.entity=i.anchor
  UNION SELECT m.row FROM identity_map i CROSS JOIN main.memories m ON m.object=i.anchor`;
 
+// Give the keys integer affinity so SQLite builds a covering index for
+// each join instead of scanning the mapping twice per projected report.
 const identityMapSql = (index: number) => `identity_map AS MATERIALIZED (
- SELECT value ->> 0 AS anchor,value ->> 1 AS card FROM json_each(?${index})
+ SELECT CAST(value ->> 0 AS INTEGER) AS anchor,CAST(value ->> 1 AS INTEGER) AS card FROM json_each(?${index})
  )`;
 
 const requestedRows = "SELECT value AS row FROM json_each(?1)";
@@ -552,20 +600,30 @@ const reportPairs = (
   ) {
     return [];
   }
-  const base = scope === "rows" ? requestedRows : scope.base;
+  // Row selections always bind the requested row ids at ?1.
   const cards = new Map(mapping);
+  const aliased = new Set(
+    mapping.flatMap(([anchor, card]) => (anchor === card ? [] : [card]))
+  );
+  const direct: [number, number][] = [];
   const destinations = new Set<number>();
   const targets = new Map<number, Set<number>>();
   for (const { entity, object } of sql.exec<{ entity: number; object: number }>(
-    `SELECT m.entity,m.object FROM (${base}) r
+    `SELECT DISTINCT m.entity,m.object FROM (${requestedRows}) r
     CROSS JOIN main.memories m ON m.row=r.row WHERE m.one_value=0 AND m.object IS NOT NULL`,
     first
   )) {
     const from = cards.get(entity);
     const to = cards.get(object);
     if (from !== undefined && to !== undefined) {
-      destinations.add(to);
-      addTo(targets, from, to);
+      if (!aliased.has(from) && !aliased.has(to)) {
+        // The requested row already supplies this physical pair. Include
+        // its other reports but never probe it against unrelated hubs.
+        direct.push([entity, object]);
+      } else {
+        destinations.add(to);
+        addTo(targets, from, to);
+      }
     }
   }
   const subjects: number[] = [];
@@ -586,7 +644,7 @@ const reportPairs = (
         .get(cards.get(subject) ?? subject)
         ?.has(cards.get(object) ?? object) === true
   );
-  return [JSON.stringify(pairs)];
+  return [JSON.stringify([...direct, ...pairs])];
 };
 
 const projectionRows = (
@@ -599,7 +657,8 @@ const projectionRows = (
   if (scope === "ids") {
     return "SELECT m.row FROM json_each(?1) asked CROSS JOIN main.memories m ON m.id=asked.value";
   }
-  const base = scope === "rows" ? requestedRows : scope.base;
+  const base =
+    scope === "rows" || !scope.wholePairs ? requestedRows : scope.base;
   // Whole subjects and reached pairs already cover every restatement
   // with the same two ends. A row selection must seek them explicitly.
   return `WITH requested AS MATERIALIZED (${base}),
@@ -639,6 +698,7 @@ const latestReports = (
 ) => {
   const cards = new Map(mapping);
   const seen = new Set<string>();
+  const superseded = scope.wholePairs ? undefined : scope.superseded;
   const rows = [];
   for (const m of sql.exec<{
     row: number;
@@ -652,13 +712,13 @@ const latestReports = (
     `WITH ${readableSql}, ${identityMapSql(5)}
     SELECT m.row,m.entity,m.object,m.attribute,m.lineage,m.one_value,m.value_key
     FROM (${projectionRows(scope, 6)}) requested CROSS JOIN main.memories m ON m.row=requested.row
-    WHERE ${scope.superseded ? "" : "m.one_value=1 OR "}(${eligible})
+    WHERE ${superseded ? "" : "m.one_value=1 OR "}(${eligible})
     ORDER BY m.lineage_order DESC,m.row DESC`,
     ...parameters.slice(0, 4),
     JSON.stringify(mapping),
     ...pairs
   )) {
-    if (!m.one_value || scope.superseded) {
+    if (!m.one_value || superseded) {
       const value =
         m.object === null
           ? m.value_key
@@ -673,12 +733,21 @@ const latestReports = (
         m.one_value ? null : value,
       ]);
       if (seen.has(key)) {
-        scope.superseded?.add(m.row);
+        // This is a read-local shortcut. Beyond one walk's worth of
+        // discarded ids, later batches simply judge those rows again.
+        if (superseded && superseded.size < maxIdentityRows) {
+          superseded.add(m.row);
+        }
         continue;
       }
       seen.add(key);
     }
     rows.push(m.row);
+  }
+  // A writer can still list a future report. It cannot yet supersede
+  // an older one, but must be judged against the latest started report.
+  if (!scope.wholePairs && scope.includeRequested) {
+    return [...new Set([...rows, ...scope.includeRequested])];
   }
   return rows;
 };
@@ -727,7 +796,7 @@ const resolveEvidence = (
   seeds: readonly number[],
   { bindings, evidence: all }: ReturnType<typeof evidenceOf>,
   preferred?: number,
-  copies?: readonly number[][]
+  copies?: readonly number[]
 ) => {
   const evidence = all.filter((item) => item.retired === 0);
   const parent = new Map<number, number>();
@@ -794,8 +863,8 @@ const resolveEvidence = (
   const erasing = copies !== undefined;
   // An erasure closes the entire physical anchor, across all views. A
   // hidden, retired or checked but not yet restored identifier prevents
-  // a name-only join. Only exact copies of an identifier being erased
-  // can count as one holder, and only for anchors live in this view.
+  // a name-only join. Only verified anchors of this person that are
+  // live in this view can count as one holder.
   if (erasing) {
     for (const { row } of sql.exec<{ row: number }>(
       `SELECT e.row FROM json_each(?1) asked CROSS JOIN entities e ON e.row=asked.value
@@ -806,13 +875,20 @@ const resolveEvidence = (
     )) {
       identified.add(row);
     }
-    for (const group of copies) {
-      joinHolders(group);
-    }
+    joinHolders(copies);
   }
   const byIdentifier = new Map([...identified].map((row) => [row, root(row)]));
   attachNames(names, identified, root, join, apart);
-  const retired = historyOf(all, ids, identifiers, names, root, erasing);
+  const retired = historyOf(
+    sql,
+    audience,
+    { bindings, evidence: all },
+    ids,
+    identifiers,
+    names,
+    root,
+    erasing
+  );
   if (erasing) {
     for (const row of identified) {
       retired.delete(row);
@@ -902,7 +978,7 @@ export const identityMapping = (
   preferred: number | undefined,
   relations: Relations,
   erasure?: {
-    copies: number[][];
+    copies: number[];
     onBatch: (identity: ReturnType<typeof resolveIdentity>) => void;
   }
 ) => {

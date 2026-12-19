@@ -8,8 +8,9 @@ import type {
   VersionChangePart,
 } from "./contract.ts";
 import { namedOf } from "./entities.ts";
-import { resolveIdentity } from "./identity.ts";
+import { identityBatches, resolveIdentity } from "./identity.ts";
 import {
+  attributeScope,
   endedByVersionSql,
   memoriesSql,
   subjectAnchorSql,
@@ -61,7 +62,7 @@ const sinceSql = `since AS MATERIALIZED (
       -- in the same add as this version's memories is credited first.
       AND mark.at <= min(
         coalesce((
-          SELECT min(mine.learned_at) FROM memories AS mine
+          SELECT min(mine.learned_at) FROM main.memories AS mine
           WHERE mine.source = ?1 AND mine.version = ?6
         ), ${afterEverything}),
         coalesce((
@@ -83,7 +84,7 @@ const sinceSql = `since AS MATERIALIZED (
 -- at or after it, so a seek of a lineage's memories starts there.
 since_row AS MATERIALIZED (
   SELECT CASE WHEN (SELECT version FROM since) = 0 THEN 0 ELSE (
-    SELECT coalesce(min(row), 0) FROM memories
+    SELECT coalesce(min(row), 0) FROM main.memories
     WHERE source = ?1 AND version >= (SELECT version FROM since)
   ) END AS row
 )`;
@@ -177,6 +178,30 @@ END`;
  * `?4`, by part, then when each was learned, then id; at most `?5`.
  */
 const changeSql = memoriesSql({
+  // Start with the physical rows the version touched. Include reports
+  // of the same value along their lineage on every alias. Relation
+  // targets may themselves have aliases. The projection also brings
+  // in every side of a one-value fact, whatever its source.
+  scope: {
+    wholePairs: true,
+    base: `WITH ${readableSql}, memories AS NOT MATERIALIZED (SELECT * FROM main.memories),
+      ${sinceSql}, touched AS MATERIALIZED (${touchedSql}),
+      reports AS MATERIALIZED (
+        SELECT DISTINCT i.card,m.attribute,m.lineage,
+          CASE WHEN m.object IS NULL THEN m.value_key END AS scalar
+        FROM touched t CROSS JOIN memories m ON m.row=t.row AND m.one_value=0
+        JOIN identity_map i ON i.anchor=m.entity
+      )
+      SELECT row FROM touched
+      UNION SELECT m.row FROM reports r JOIN identity_map i ON i.card=r.card
+      CROSS JOIN memories m ON m.entity=i.anchor AND m.attribute IS r.attribute
+        AND m.lineage=r.lineage AND m.value_key=r.scalar
+      WHERE r.scalar IS NOT NULL
+      UNION SELECT m.row FROM reports r JOIN identity_map i ON i.card=r.card
+      CROSS JOIN memories m ON m.entity=i.anchor AND m.attribute IS r.attribute
+        AND m.lineage=r.lineage AND m.object IS NOT NULL
+      WHERE r.scalar IS NULL`,
+  },
   prelude: sinceSql,
   base: touchedSql,
   filter: "1",
@@ -197,6 +222,7 @@ LIMIT ?5`,
  * read that say something else, as `readMemories` orders them.
  */
 const rivalsSql = memoriesSql({
+  scope: attributeScope,
   relations: "attribute",
   anchors: subjectAnchorSql,
   base: `SELECT row FROM memories
@@ -227,8 +253,9 @@ WITH ${readableSql},
 mentions AS (
   SELECT asked.value AS entity, m.learned_at AS learned, m.id AS id
   FROM json_each(?1) AS asked
+  JOIN identity_map i ON i.card=asked.value
   CROSS JOIN memories AS m ON m.source = ?5 AND m.version = ?6
-  WHERE (m.entity = asked.value OR m.object = asked.value) AND ${keptSql}
+  WHERE (m.entity = i.anchor OR m.object = i.anchor) AND ${keptSql}
 ),
 first AS (
   SELECT entity, learned, id FROM (
@@ -239,12 +266,12 @@ first AS (
 )
 SELECT first.entity AS entity FROM first
 WHERE NOT EXISTS (
-    SELECT 1 FROM memories AS m
-    WHERE m.entity = first.entity AND ${beforeSql} AND ${keptSql}
+    SELECT 1 FROM identity_map i CROSS JOIN memories m ON m.entity=i.anchor
+    WHERE i.card=first.entity AND ${beforeSql} AND ${keptSql}
   )
   AND NOT EXISTS (
-    SELECT 1 FROM memories AS m
-    WHERE m.object = first.entity AND ${beforeSql} AND ${keptSql}
+    SELECT 1 FROM identity_map i CROSS JOIN memories m ON m.object=i.anchor
+    WHERE i.card=first.entity AND ${beforeSql} AND ${keptSql}
   )`;
 
 /** The part of a row of `changeSql`. */
@@ -320,23 +347,21 @@ const entitiesOf = (
     )
     .toArray();
   const firstSeen = new Set(
-    resolveIdentity(
-      sql,
-      reader,
-      at,
-      found.map(({ row }) => row)
-    )
-      .query<{ entity: number }>(
-        firstSeenSql,
-        JSON.stringify(found.map(({ row }) => row)),
-        reader.person,
-        JSON.stringify(reader.groups),
-        at,
-        source,
-        version
-      )
-      .toArray()
-      .map(({ entity }) => entity)
+    identityBatches(
+      found.map(({ row }) => row),
+      (batch) =>
+        resolveIdentity(sql, reader, at, batch)
+          .queryAnchors<{ entity: number }>(
+            firstSeenSql,
+            JSON.stringify(batch),
+            reader.person,
+            JSON.stringify(reader.groups),
+            at,
+            source,
+            version
+          )
+          .toArray()
+    ).map(({ entity }) => entity)
   );
   const { entities } = namedOf(sql, found, reader, at);
   return entities.map((entity, index) => ({

@@ -3487,6 +3487,35 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(team);
   });
 
+  it("withholds both sides of an incidental dispute when the company knows a different card id", async () => {
+    const question = "Check my mail";
+    const chat = await recallingChat(
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    const { group, readers } = await teamOf(chat.personId);
+    const name = `Depot ${word()}`;
+    const open = `Mail delivery starts on ${word()}`;
+    const closed = `Delivery stops on ${word()}`;
+    await rememberedAbout(group, name, [
+      {
+        statement: closed,
+        status: "closed",
+        source: await added(closed, readers),
+      },
+    ]);
+    await rememberedAbout("company", name, [
+      { statement: open, status: "open" },
+    ]);
+    await chat.ask(question);
+    const automatic = JSON.stringify(chat.provider.requests[0]?.body);
+    const searched = JSON.stringify(chat.provider.requests.at(-1)?.body);
+    expect(automatic).not.toContain(open);
+    expect(automatic).not.toContain(closed);
+    expect(searched).toContain(open);
+    expect(searched).toContain(closed);
+  });
+
   it.each(["related", "contested", "superseded"] as const)(
     "leaves an incidental %s team fact for an explicit search",
     async (kind) => {

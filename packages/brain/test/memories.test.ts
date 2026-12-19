@@ -3686,7 +3686,7 @@ describe("names that grow when folded", () => {
 describe("which memories a reader may still read", () => {
   // GRA-1864 threat 5: what a host checks before it sends again a memory
   // it once recalled.
-  it("answers, in the order asked and each once, the memories the reader may read, alike for one unknown, hidden or retired, and about an entity one retired that its add linked there on evidence alone", async () => {
+  it("answers, in the order asked and each once, the memories the reader may read, alike for one unknown, hidden or retired, and includes retired history still supported by the requested card", async () => {
     const group = unique("group");
     const writer = unique("writer");
     const version = await addSource("Acme is active", audience(group));
@@ -3755,8 +3755,9 @@ describe("which memories a reader may still read", () => {
       before: [sourced, mine],
       left: [],
       retired: [sourced],
-      // Its own word, retired, stays put whomever the entity is now.
-      about: [linked, sourced],
+      // The source still supports the original anchor. The other
+      // retired report independently matches its live identifier.
+      about: [mine, linked, sourced],
     });
   });
 

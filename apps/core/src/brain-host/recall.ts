@@ -399,8 +399,15 @@ const sharedForTurn = async (
     }
   };
   checkSides(matched);
+  // The company may use another canonical card for this very memory.
+  // Carry the entire restricted dispute across by stable memory id.
+  const disputed = new Set(
+    matched.filter((hit) => contested.has(factKeyOf(hit))).map(({ id }) => id)
+  );
   const common = (hit: Memory) =>
-    allowed.has(hit.id) && !contested.has(factKeyOf(hit));
+    allowed.has(hit.id) &&
+    !disputed.has(hit.id) &&
+    !contested.has(factKeyOf(hit));
   // The index finds candidates containing the words in any order.
   const parts = exactsOf(request.question);
   if (

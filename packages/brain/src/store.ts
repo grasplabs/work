@@ -3140,7 +3140,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async retireWritten(
     request: RetireWrittenRequest
   ): Promise<RetiredMemory | null> {
-    const { memory, writer, change } = checked(
+    const { memory, writer, change, commonGroup } = checked(
       retireWrittenRequestSchema,
       request
     );
@@ -3154,6 +3154,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
           throw new Error(restoringNow);
         }
         return retireWritten(this.ctx.storage.sql, {
+          commonGroup,
           id: memory,
           writer,
           change,

@@ -914,6 +914,129 @@ describe("a link whose evidence is erased", () => {
     ]);
   });
 
+  it("keeps a retired note with two live namesakes off both cards and outside either erasure", async () => {
+    const { jan, anna, email, reader, access } = people();
+    const first = await add(access, [person(jan, email)], [byWriter("Jan")]);
+    const second = await add(
+      access,
+      [person(anna, `${unique("anna")}@example.test`)],
+      [byWriter("Anna")]
+    );
+    const ambiguous = await add(
+      access,
+      [{ ...person(jan), names: [jan, anna] }],
+      [byWriter("Both names")]
+    );
+    await retire(ambiguous.memories[0] ?? "", reader);
+    const before = await Promise.all(
+      [first, second].map(
+        async (card) => await statementsOf(card.entities.p, reader)
+      )
+    );
+    await erasePerson(email);
+    expect(before).toStrictEqual([["Jan"], ["Anna"]]);
+    await expect(statementsOf(ambiguous.entities.p, reader)).resolves.toContain(
+      "Both names"
+    );
+  });
+
+  it("closes a name held by two verified identifiers even when one has retired", async () => {
+    const { jan, email, reader, access } = people();
+    const ref = { type: "ref" as const, value: unique("directory:anna") };
+    const known = await add(access, [person(jan)], [byWriter("Earlier note")]);
+    const directory = await add(
+      access,
+      [{ ...person(jan, undefined, known.entities.p), identifiers: [ref] }],
+      [byWriter("Old directory")],
+      { reader }
+    );
+    await retire(directory.memories[0] ?? "", reader);
+    await add(access, [person(jan, email)], [byWriter("Directory")]);
+    const loose = await add(access, [person(jan)], [byWriter("Leads sales")]);
+    await expect(foundBy(jan, reader)).resolves.toHaveLength(1);
+    await shared().erasePersonShared({
+      person: unique("member"),
+      identifiers: [{ type: "email", value: email }, ref],
+      reason: "person_erased",
+    });
+    await expect(
+      readableIds(shared(), { reader, memories: loose.memories })
+    ).resolves.toStrictEqual([]);
+  });
+
+  it("keeps standing on a live anchor but not through a withdrawn address alone", async () => {
+    const { jan, anna, email, reader, access } = people();
+    const directory = await addSource(shared(), jan, access);
+    const known = await add(
+      access,
+      [person(jan, email)],
+      [fromSource(directory, jan)]
+    );
+    const primary = await add(
+      access,
+      [{ key: "p", kind: "person", id: known.entities.p }],
+      [byWriter("Lives in Berlin")],
+      { reader }
+    );
+    const mistake = await add(
+      access,
+      [person(anna, email)],
+      [byWriter("Works in Sales")]
+    );
+    const request = {
+      reader,
+      about: known.entities.p,
+      memories: [...primary.memories, ...mistake.memories],
+    };
+    await expect(readableIds(shared(), request)).resolves.toStrictEqual(
+      request.memories
+    );
+    await retire(primary.memories[0] ?? "", reader);
+    await retire(mistake.memories[0] ?? "", reader);
+    await expect(readableIds(shared(), request)).resolves.toStrictEqual(
+      primary.memories
+    );
+  });
+
+  it.each(["same", "wider"])(
+    "takes back earlier reports linked through a common directory with a %s audience",
+    async (audienceSize) => {
+      const { jan, email, access, reader } = people();
+      const company = unique("company");
+      const member = readerOf("writer", company, ...reader.groups);
+      const directory = await add(
+        audience(company),
+        [person(jan, email)],
+        [byWriter("Directory")]
+      );
+      const earlier = await add(
+        access,
+        [{ key: "p", kind: "person", id: directory.entities.p }],
+        [byWriter("Sales", { attribute: "role", value: "Sales" })],
+        { reader: member }
+      );
+      const latest = await add(
+        audienceSize === "same"
+          ? access
+          : { kind: "readers", groups: [...reader.groups, unique("other")] },
+        [person(jan, email)],
+        [byWriter("VP", { attribute: "role", value: "VP" })]
+      );
+      await shared().retireWritten({
+        memory: latest.memories[0] ?? "",
+        writer: "writer",
+        change: unique("withdraw"),
+        commonGroup: company,
+      });
+      await expect(
+        readableIds(shared(), {
+          reader: member,
+          memories: [...earlier.memories, ...latest.memories],
+        })
+      ).resolves.toStrictEqual([]);
+    }
+  );
+
   it("closes retired name-only history written before the identifying card", async () => {
     const { jan, email, reader, access } = people();
     const earlier = await add(

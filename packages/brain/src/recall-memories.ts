@@ -328,7 +328,7 @@ const stepRows = (
  * further is not. Those on an entity of an earlier step read whole are
  * left out: that step gave them already.
  */
-const stepReadSql = {
+const stepReadSql: MemoryStatement = {
   scope: {
     eligible: eligibleReport,
     wholePairs: true,

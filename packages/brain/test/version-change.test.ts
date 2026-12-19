@@ -296,6 +296,82 @@ const threeMarkedVersions = async (
 };
 
 describe("what a version changed", () => {
+  it("keeps the first mention of each person in page order across identity walks", async () => {
+    const group = unique("directory");
+    const privateGroup = unique("private");
+    const access = audience(group);
+    const keys = Array.from({ length: 30 }, (_, index) => `person${index}`);
+    const person = (key: string, part: number): NewEntity => ({
+      key,
+      kind: "person",
+      identifiers: [{ type: "ref", value: `${group}:${key}` }],
+      names: Array.from(
+        { length: 20 },
+        (_, i) => `${group} ${key} ${part} ${i}`
+      ),
+    });
+    const earlier = await addVersion(
+      unique("draft"),
+      "Draft",
+      audience(privateGroup)
+    );
+    await remember(
+      audience(privateGroup),
+      [person("person0", 0)],
+      [drawn("person0", earlier, "Draft", "Earlier mention")]
+    );
+    const doc = await addVersion(unique("roster"), "Roster", access);
+    const later = await addVersion(unique("updates"), "Update", access);
+    // Each person fits in one walk. Together they have 9,000 names.
+    for (let part = 1; part <= 15; part += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- the roster must precede the updates
+      await remember(
+        access,
+        keys.map((key) => person(key, part)),
+        keys.map((key) =>
+          part === 1
+            ? drawn(key, doc, "Roster", key)
+            : drawn(key, later, "Update", `Update ${part} ${key}`)
+        )
+      );
+    }
+    for (const groups of [[group], [group, privateGroup], [group]]) {
+      // oxlint-disable-next-line no-await-in-loop -- read again after losing access to the draft
+      const page = await shared().readVersionChange({
+        ...doc,
+        reader: readerOf("member", ...groups),
+        limit: keys.length,
+      });
+      expect(page?.memories).toHaveLength(keys.length);
+      expect(page?.entities).toStrictEqual(
+        page?.memories.map(({ memory }) => {
+          const earlierSeen =
+            groups.includes(privateGroup) && memory.statement === "person0";
+          return {
+            id: memory.about,
+            kind: "person",
+            name: `${group} ${memory.statement} ${earlierSeen ? 0 : 1} 0`,
+            firstSeen: !earlierSeen,
+          };
+        })
+      );
+    }
+    // A shared name makes this one ambiguous walk for draft readers.
+    // Even a single result must never use a partial set of holders.
+    await remember(
+      audience(privateGroup),
+      keys.map((key) => ({ ...person(key, 0), names: [`${group} namesake`] })),
+      keys.map((key) => drawn(key, earlier, "Draft", key))
+    );
+    const read = async () =>
+      await shared().readVersionChange({
+        ...doc,
+        reader: readerOf("member", group, privateGroup),
+        limit: 1,
+      });
+    await expect(read()).rejects.toThrow("Too many connected mentions");
+  });
+
   // Threat 3, 4, 5: the second version's change: what it added, the
   // earlier memory it replaced, the fact it made contested and with what,
   // and the entity it made seen.

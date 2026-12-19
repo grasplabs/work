@@ -774,7 +774,11 @@ LEFT JOIN entities AS object ON object.row = m.object
 WHERE m.learned_at <= ?4
   AND CASE WHEN ?5 IS NULL THEN m.retired_at IS NULL OR m.retired_at > ?4
     ELSE about.id = ?5
-      AND ((SELECT entity FROM main.memories WHERE row=m.row)<>m.entity OR m.retired_at IS NULL OR m.retired_at>?4) AND
+      AND (m.retired_at IS NULL OR m.retired_at>?4
+        OR (SELECT entity FROM main.memories WHERE row=m.row)<>m.entity
+        OR EXISTS (SELECT 1 FROM main.memories live
+          WHERE (live.entity=m.entity OR live.object=m.entity)
+          AND live.learned_at<=?4 AND NOT ${retiredSql("live", "?4")} AND ${visibleSql("live")})) AND
          (m.source IS NULL OR NOT EXISTS (
           SELECT 1 FROM current_versions p JOIN source_versions v ON v.row=p.version_row
           JOIN reader_sets audience ON audience.key=m.readers
