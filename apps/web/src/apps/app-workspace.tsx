@@ -43,7 +43,6 @@ import {
   Maximize2Icon,
   RefreshCwIcon,
   SparklesIcon,
-  UsersIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -296,8 +295,8 @@ const MoreMenu = ({
 /**
  * Which version the workspace shows, and the one thing that says whose data
  * it runs on: Draft always on made-up data, Live always on the person's
- * own. There in every view for who builds the App, Live out of use until it
- * is published (`published`), saying why. Each choice is a new history
+ * own, where changes are real. There in every view for who builds the App,
+ * Live out of use until it is published (`published`), saying why. Each choice is a new history
  * entry, at the address of Publish's live link; from General, which has
  * nothing of either version's to show, it leads to Preview.
  */
@@ -332,17 +331,17 @@ const PreviewVersion = ({
         </TooltipTrigger>
         <TooltipContent style={styles.oneLine}>{t(draftRule)}</TooltipContent>
       </Tooltip>
-      <Tooltip disabled={published} toggleable={!published}>
+      <Tooltip toggleable>
         <TooltipTrigger asChild>
           <ToggleGroupItem disabled={!published} value="live">
             {t({ message: "Live", context: "where an App stands" })}
           </ToggleGroupItem>
         </TooltipTrigger>
-        {published ? null : (
-          <TooltipContent
-            style={styles.oneLine}
-          >{t`Publish to use your own data.`}</TooltipContent>
-        )}
+        <TooltipContent style={styles.oneLine}>
+          {published
+            ? t`Live runs on your own data, and changes are real.`
+            : t`Publish to use your own data.`}
+        </TooltipContent>
       </Tooltip>
     </ToggleGroup>
   );
@@ -663,19 +662,6 @@ const ReadOnlyBar = ({
         }}
       />
     </>
-  );
-};
-
-/** Over the main area while it shows what the team sees (`?env=live`). */
-const TeamViewBar = () => {
-  const { t } = useLingui();
-  return (
-    <Alert appearance="banner" icon={UsersIcon} style={styles.strip}>
-      <AlertTitle>{t`What your team sees`}</AlertTitle>
-      <AlertDescription>
-        {t`Changes here affect the app’s live data.`}
-      </AlertDescription>
-    </Alert>
   );
 };
 
@@ -1559,7 +1545,6 @@ const Building = ({
         />
       }
     >
-      {theirs ? <TeamViewBar /> : null}
       {changesLine && draft !== undefined ? (
         <UnpublishedChanges
           subject={{ kind: "app", id: app.id }}

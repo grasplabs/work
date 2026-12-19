@@ -76,15 +76,19 @@ const styles = stylex.create({
     borderBlockEndColor: colors.border,
   },
   chrome: { gap: space[2], padding: space[3] },
-  // One line on a phone too: what the bar says stays whole, the App's name
-  // gives way.
+  // One line on a phone too: what the bar says stays whole, and the App's
+  // name goes out of sight where there is no room for all of it, there for
+  // screen readers still: it wraps under a first line that holds nothing,
+  // and only that line shows.
   label: { flexShrink: 0 },
   named: { minWidth: 0 },
   name: {
-    display: "block",
+    display: "flex",
+    flexWrap: "wrap",
+    height: "1lh",
     overflow: "hidden",
-    textOverflow: "ellipsis",
     whiteSpace: "nowrap",
+    "::before": { content: "''", width: 1, height: "1lh" },
   },
   barEnd: { display: "flex", flexGrow: 1, justifyContent: "flex-end" },
   page: {
@@ -639,7 +643,13 @@ const FrameTop = ({
         <Badge style={styles.label}>{bar.label}</Badge>
       )}
       <Heading level={embedded ? 2 : 1} size="2xs" style={styles.named}>
-        <span {...stylex.props(styles.name)}>{appName}</span>
+        {bar.label === undefined ? (
+          appName
+        ) : (
+          <span {...stylex.props(styles.name)}>
+            <span>{appName}</span>
+          </span>
+        )}
       </Heading>
       <span {...stylex.props(styles.barEnd)}>
         <FrameStatusLine status={status} />

@@ -2202,7 +2202,6 @@ describe(AppWorkspace, () => {
         document.querySelector(
           'section[aria-label="Invoices, as your team sees it"]'
         ) !== null,
-      warning: says("Changes here affect the app’s live data."),
       badge: document
         .querySelector("header")
         ?.textContent.includes("Test data"),
@@ -2212,7 +2211,6 @@ describe(AppWorkspace, () => {
       versions: ["Draft*", "Live"],
       draft: true,
       live: false,
-      warning: false,
       badge: false,
     };
     const published = {
@@ -2220,7 +2218,6 @@ describe(AppWorkspace, () => {
       versions: ["Draft", "Live*"],
       draft: false,
       live: true,
-      warning: true,
       badge: false,
     };
     const back = { ...working, address: `${working.address}&env=draft` };
@@ -3132,7 +3129,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("has Draft and Live in every view, Draft saying whose data each runs on, and Live out of use until it is published, saying why", async () => {
+  it("has Draft and Live in every view, each saying whose data it runs on, and Live out of use until it is published, saying why", async () => {
     const seen: Record<string, unknown> = {};
     for (const currentVersion of [null, 1]) {
       socketsTo(new PreviewingCore(undefined, deskOfDraft));
@@ -3203,7 +3200,10 @@ describe(AppWorkspace, () => {
         pressed: "/apps/invoice-desk?view=settings",
       },
       1: {
-        said: { Draft: draft, Live: "" },
+        said: {
+          Draft: draft,
+          Live: "Live runs on your own data, and changes are real.",
+        },
         inView,
         off: false,
         pressed: "/apps/invoice-desk?env=live",

@@ -5897,10 +5897,6 @@ msgstr "Wijzigingen en alles wat geld kost, vragen eerst"
 msgid "Changes ask first"
 msgstr "Wijzigingen vragen eerst"
 
-#: src/apps/app-workspace.tsx
-msgid "Changes here affect the app’s live data."
-msgstr "Wat je hier wijzigt, verandert de livegegevens van de app."
-
 #: src/drafts/share-with-team.tsx
 msgid "Changes only you see"
 msgstr "Wijzigingen die alleen jij ziet"
@@ -13902,6 +13898,10 @@ msgstr "Live"
 msgctxt "workflows that are on"
 msgid "Live"
 msgstr "Live"
+
+#: src/apps/app-workspace.tsx
+msgid "Live runs on your own data, and changes are real."
+msgstr "Live gebruikt je eigen gegevens, wijzigingen zijn echt."
 
 #: src/drafts/publish-popover.tsx
 msgid "Live version can't open"
@@ -28909,10 +28909,6 @@ msgstr "Waar je verantwoordelijk voor bent"
 msgctxt "a source of the Brain"
 msgid "What your team said"
 msgstr "Wat je team zei"
-
-#: src/apps/app-workspace.tsx
-msgid "What your team sees"
-msgstr "Wat je team ziet"
 
 #: src/activity/audit-log.tsx
 msgid "Whatever the filters, a JSON file also lists everyone's calls whose outcome is unknown as it ends, up to 1,000: whose each is, the connection, what it did and when. For only the events the filters match, choose CSV."
