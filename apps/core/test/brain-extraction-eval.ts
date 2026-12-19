@@ -333,12 +333,33 @@ export const labelledExtractionReply = (
   const request = latestRequest(requests);
   const message = messageOf(request);
   if (isReadCall(request)) {
-    const text = documents.find((candidate) => candidate.text === message);
-    if (text === undefined) {
-      throw new Error("The read call held no text of the set whole");
-    }
+    const proposalFor = (input: string) => {
+      const text = documents.find((candidate) => candidate.text === input);
+      if (text === undefined) {
+        throw new Error("The read call held no text of the set whole");
+      }
+      return proposalOf(text.facts);
+    };
+    const proposal = message.startsWith('[{"document":"[DOC ')
+      ? {
+          documents: z
+            .array(z.object({ document: z.string(), text: z.string() }))
+            .parse(JSON.parse(message))
+            .map(({ document, text }, doc) => {
+              if (document !== `[DOC ${doc}]`) {
+                throw new Error("The read call mislabeled a document");
+              }
+              const { entities, memories } = proposalFor(text);
+              return {
+                doc,
+                entities,
+                memories: memories.map((memory) => ({ ...memory, doc })),
+              };
+            }),
+        }
+      : proposalFor(message);
     return {
-      text: JSON.stringify(proposalOf(text.facts)),
+      text: JSON.stringify(proposal),
       inputTokens: 100,
       outputTokens: 50,
     };
