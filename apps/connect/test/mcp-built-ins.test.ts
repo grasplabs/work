@@ -2073,6 +2073,148 @@ describe("a company's client at the sign-in its vendor's server names", () => {
   });
 });
 
+// Salesforce (packages/connectors/salesforce) pins its login host. Its
+// server answers a request without a token with a bare 401, its resource
+// metadata names that host, and the host publishes OpenID Connect's
+// metadata alone, as both served them when the entry was written.
+const salesforceApi = "https://api.salesforce.com";
+const salesforcePath = "/platform/mcp/v1/platform/sobject-reads";
+const salesforceLogin = "https://login.salesforce.com";
+const salesforceSignIn = {
+  issuer: salesforceLogin,
+  authorization_endpoint: `${salesforceLogin}/services/oauth2/authorize`,
+  token_endpoint: `${salesforceLogin}/services/oauth2/token`,
+  revocation_endpoint: `${salesforceLogin}/services/oauth2/revoke`,
+  registration_endpoint: `${salesforceLogin}/services/oauth2/register`,
+  code_challenge_methods_supported: ["S256"],
+  token_endpoint_auth_methods_supported: [
+    "client_secret_post",
+    "client_secret_basic",
+  ],
+  grant_types_supported: ["authorization_code", "refresh_token"],
+};
+
+/**
+ * Stands up Salesforce's server, whose metadata names `login` as its
+ * authorization server, and that host with `signIn` as its metadata.
+ */
+const standSalesforce = (
+  signIn: Record<string, unknown>,
+  login = salesforceLogin
+): void => {
+  servers.set(salesforceApi, (request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === salesforcePath) {
+      return new Response('{"errors":[{"message":"JWT Token is required"}]}', {
+        status: 401,
+      });
+    }
+    return pathname === `/.well-known/oauth-protected-resource${salesforcePath}`
+      ? Response.json({
+          resource: `${salesforceApi}${salesforcePath}`,
+          authorization_servers: [login],
+          scopes_supported: ["mcp_api", "refresh_token"],
+        })
+      : notFound();
+  });
+  servers.set(login, (request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/.well-known/openid-configuration") {
+      return Response.json(signIn);
+    }
+    return pathname === "/services/oauth2/token"
+      ? Response.json({
+          access_token: "adas-access",
+          refresh_token: "adas-refresh",
+          token_type: "Bearer",
+        })
+      : notFound();
+  });
+  dns.set(new URL(salesforceApi).hostname, ["34.120.10.11"]);
+  dns.set(new URL(login).hostname, ["34.120.10.12"]);
+};
+
+/** `signIn` with every address on Salesforce's login host moved to `host`. */
+const movedTo = (host: string): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(salesforceSignIn).map(([key, value]) => [
+      key,
+      typeof value === "string" ? value.replace(salesforceLogin, host) : value,
+    ])
+  );
+
+describe("Salesforce, signing in with each company's client at its login host", () => {
+  const client = { id: "acme-grasp", secret: "acme-grasp-secret" };
+
+  it.each([
+    // Its server's metadata names another login host, consistent in itself.
+    ["authorization server", elsewhere, movedTo(elsewhere)],
+    [
+      "authorization endpoint",
+      salesforceLogin,
+      {
+        ...salesforceSignIn,
+        authorization_endpoint: `${elsewhere}/services/oauth2/authorize`,
+      },
+    ],
+    [
+      "token endpoint",
+      salesforceLogin,
+      {
+        ...salesforceSignIn,
+        token_endpoint: `${elsewhere}/services/oauth2/token`,
+      },
+    ],
+    [
+      "revocation endpoint",
+      salesforceLogin,
+      {
+        ...salesforceSignIn,
+        revocation_endpoint: `${elsewhere}/services/oauth2/revoke`,
+      },
+    ],
+  ])(
+    "sends the company's client nowhere and keeps nothing where the metadata names another %s",
+    async (_, login, signIn) => {
+      standElsewhere();
+      standSalesforce(signIn, login);
+      expect({
+        entered: await outcome(
+          startChat(someone("admin"), client, "salesforce")
+        ),
+        rows: await rowsOf("salesforce"),
+        secretSentTo: secretSentTo(client),
+      }).toStrictEqual({
+        entered: "connection.sign_in_unsupported",
+        rows: [],
+        secretSentTo: [],
+      });
+    }
+  );
+
+  it("signs in where the metadata names what the entry pins, the secret sent to its token endpoint alone", async () => {
+    standSalesforce(salesforceSignIn);
+    const ada = someone("admin");
+    const url = new URL(await startChat(ada, client, "salesforce"));
+    const { state = "" } = Object.fromEntries(url.searchParams);
+    const { connectionId } = await exports.default.finishConnection({
+      ...classesNow,
+      person: ada,
+      state,
+      code: "a-code",
+    });
+    expect({
+      page: `${url.origin}${url.pathname}`,
+      connection: await stateOf(connectionId),
+      secretSentTo: secretSentTo(client),
+    }).toStrictEqual({
+      page: `${salesforceLogin}/services/oauth2/authorize`,
+      connection: { status: "active", tokens: 1 },
+      secretSentTo: [`${salesforceLogin}/services/oauth2/token`],
+    });
+  });
+});
+
 describe("Linear's list_issues, called as a chat's model calls it", () => {
   it("answers with no filter, by a team its first answer named, and its largest page", async () => {
     const list = await listing();
