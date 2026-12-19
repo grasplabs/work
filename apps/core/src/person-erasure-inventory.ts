@@ -608,7 +608,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.audit_outbox": {
     kept: "audit events on their way to the log (D2)",
   },
-  "onboarding.brain_teams": noPerson,
+  // #invalidateTeamChecks clears the team's claim digest and #forgetDrawings
+  // deletes the drawings with their own verification digests.
+  "onboarding.brain_teams": { erased: "interview" },
+  "onboarding.drawn_works": { erased: "interview" },
   "onboarding.brain_claims": {
     company: "how a team works, as its people shared it, names out",
   },
@@ -621,7 +624,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.checked_differences": {
     company: "a team's difference as its people told each way, names out",
   },
-  "onboarding.drawn_works": noPerson,
   "onboarding.forget_lines": noPerson,
   "onboarding.onboarding": noPerson,
   "onboarding.settled_works": noPerson,

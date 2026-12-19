@@ -475,6 +475,14 @@ export const askedAbout = sqliteTable("asked_about", {
   work: text().notNull(),
 });
 
+/** Only a digest and neutral labels. No speaker ids, words or dates. */
+export interface Verification {
+  version: number;
+  model: string;
+  digest: string;
+  backing: [string, string[]][];
+}
+
 /**
  * Each piece of work as drawn from what its people agreed to
  * (work-drawing.ts), apart from `works`, which a map draws again. `agreed`
@@ -493,6 +501,8 @@ export const drawnWorks = sqliteTable("drawn_works", {
    * until the drawing as it stands is checked, and again once drawn anew.
    */
   counts: text(),
+  /** Checker input digest and neutral verdict labels, gone with this drawing. */
+  verification: text({ mode: "json" }).$type<Verification>(),
 });
 
 /**
@@ -553,6 +563,8 @@ export const countedWorks = sqliteTable("counted_works", {
 export const brainTeams = sqliteTable("brain_teams", {
   team: text().primaryKey(),
   dueAt: text("due_at"),
+  /** The current claim batch only, in the same form as drawnWorks.verification. */
+  verification: text({ mode: "json" }).$type<Verification>(),
 });
 
 /**

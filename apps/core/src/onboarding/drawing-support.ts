@@ -5,11 +5,12 @@ import type {
   HeardAnswer,
 } from "@grasp-os/shared/admin/org-record";
 
+import type { Verification } from "../db/onboarding/schema.ts";
 import { newestOf } from "./brain-intake.ts";
 import type { TeamIntake } from "./brain-intake.ts";
 import { plainPart } from "./plain-text.ts";
-import { backingOf, checkedEnough, howItRunsOf } from "./team-claims.ts";
-import type { CheckItem, CheckLine, Checks } from "./team-claims.ts";
+import { checkedEnough, verifySupport } from "./team-claims.ts";
+import type { CheckItem, Checks } from "./team-claims.ts";
 
 // Who told each part of a drawing, as the brain may count them (GRA-1084,
 // GRA-1987). The drawing's model says who told what (`told`, `heard`), and
@@ -299,8 +300,9 @@ export const checkedSupport = async (
     string,
     readonly { text: string; at: string | undefined }[]
   >,
-  clean: (text: string) => string
-): Promise<Support> => {
+  clean: (text: string) => string,
+  previous: Verification | null
+): Promise<{ support: Support; verification: Verification | null }> => {
   const { drawn } = work;
   const { told, differs } = drawn;
   const named = work.local === "" ? work.name : `${work.name} (${work.local})`;
@@ -419,16 +421,14 @@ export const checkedSupport = async (
       numbers(said.caseShares(index, when, namedForPart(index, "differently")))
     ),
   };
-  const lineList: CheckLine[] = lines.map(({ label, text }) => ({
-    label,
-    text,
-  }));
-  const backing = await backingOf(
+  const all = [...questions.values()];
+  const { backing, verification } = await verifySupport(
     checks,
+    previous,
     named,
-    [...questions.values()].map(({ item }) => item),
-    lineList,
-    true
+    all.map(({ item }) => item),
+    lines,
+    { among: all.map(({ among }) => among), agreed: work.agreed, at: drawn.at }
   );
   /** The lines the answer cites for `label`: only ever those it was shown with (`backingOf`). */
   const citedFor = (label: string | null): typeof lines => {
@@ -444,27 +444,6 @@ export const checkedSupport = async (
   /** `everyBacker`, at most `checkedEnough`. */
   const backersOf = (label: string | null): string[] =>
     everyBacker(label).slice(0, checkedEnough);
-  // Only the parts someone is cited for are judged, and only their words.
-  const judged = [
-    ...answerParts.map(([, label]) => label),
-    starts,
-    ...steps,
-    ...waits,
-    ...differently,
-    term,
-    other,
-  ].flatMap((label) =>
-    label === null || backersOf(label).length === 0 ? [] : [label]
-  );
-  const verdicts = await howItRunsOf(
-    checks,
-    judged.map((label) => ({
-      label,
-      text: questions.get(label)?.item.text ?? "",
-    }))
-  );
-  const kept = (label: string | null): boolean =>
-    label !== null && verdicts.get(label) === true;
   /** Whose own number each of `labels` is, in the order given, at most `checkedEnough`. */
   const givers = (labels: readonly string[], among?: readonly string[]) =>
     labels
@@ -487,7 +466,7 @@ export const checkedSupport = async (
   };
   /** A part kept: who it is shown to rest on, and when every one cited for it approved it. */
   const partOf = (label: string | null) =>
-    kept(label)
+    label !== null && backing.has(label)
       ? {
           people: backersOf(label),
           dated: datedOf([label], everyBacker(label)),
@@ -540,7 +519,10 @@ export const checkedSupport = async (
     },
   };
   return {
-    ...partsOf(parts, ({ people }) => people),
-    dated: partsOf(parts, ({ dated }) => dated),
+    verification,
+    support: {
+      ...partsOf(parts, ({ people }) => people),
+      dated: partsOf(parts, ({ dated }) => dated),
+    },
   };
 };
