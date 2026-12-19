@@ -619,12 +619,7 @@ describe(
       });
     });
 
-    it("counts the memories a person's Teams direct message handed over as theirs used, and none a group chat of theirs handed over", async () => {
-      // A memory a recall as the person hands over is one they used
-      // (workspace.ts `memory_uses`, by its `brain-memory:` pin), which
-      // ranks it for them alone: only where the answer reaches them alone,
-      // their direct message now too (GRA-1821). A group chat recalls as
-      // the company (`brain-company-memory:`), which counts no use.
+    it("hands over Teams group and direct memories without counting either as use", async () => {
       const ann = await teamsMember(idp, says("Noted."), says("Noted."));
       const ben = await memberAnsweredBy(idp, ann.provider);
       const [inGroup, inDirect] = [`d${unique()}`, `d${unique()}`];
@@ -665,16 +660,19 @@ describe(
       await post(
         messageFrom(ann.teams, { text: `What about depot ${inDirect}?` })
       );
-      const { directCompany: company, own: ownUsed } = await used();
+      const direct = JSON.stringify(ann.provider.requests.at(-1)?.body);
 
       expect({
         groupRecalled,
         afterGroup,
-        afterDirect: { company, own: ownUsed },
+        directRecalled:
+          direct.includes(ownStatement) && direct.includes(directCompany),
+        afterDirect: await used(),
       }).toStrictEqual({
         groupRecalled: true,
         afterGroup: { groupCompany: false, directCompany: false, own: false },
-        afterDirect: { company: true, own: true },
+        directRecalled: true,
+        afterDirect: { groupCompany: false, directCompany: false, own: false },
       });
     });
 

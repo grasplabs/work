@@ -63,7 +63,7 @@ describe("Personal memory use", () => {
     await runInDurableObject(stub, (_instance, state) => {
       state.storage.sql.exec(
         `INSERT INTO memory_uses (store, memory, used_at)
-         SELECT 'shared', value, key FROM json_each(?)`,
+         SELECT 'shared', 'confirmed:' || value, key FROM json_each(?)`,
         JSON.stringify(ids)
       );
     });
@@ -72,7 +72,7 @@ describe("Personal memory use", () => {
     expect([...before.shared.keys()]).toStrictEqual(ids.slice(1).toReversed());
     const own = crypto.randomUUID();
     const reused = ids[0] ?? "";
-    await stub.noteMemoryUses([
+    await stub.noteMemoryConfirmations([
       { store: "shared", memory: reused },
       { store: "own", memory: own },
     ]);
@@ -94,7 +94,7 @@ describe("Personal memory use", () => {
       store: "shared" as const,
       memory: crypto.randomUUID(),
     }));
-    await stub.noteMemoryUses(batch);
+    await stub.noteMemoryConfirmations(batch);
     const uses = await stub.memoriesUsed(Date.now());
     expect([...uses.shared.keys()]).toStrictEqual(
       batch.slice(0, 2000).map(({ memory }) => memory)
@@ -111,13 +111,13 @@ describe("Personal memory use", () => {
   it("ignores late memory uses after erasure starts, including after a restart", async () => {
     const { stub } = newWorkspace();
     const memory = crypto.randomUUID();
-    await stub.noteMemoryUses([{ store: "shared", memory }]);
+    await stub.noteMemoryConfirmations([{ store: "shared", memory }]);
     // The erasure was interrupted between recording its start and wiping storage.
     await runInDurableObject(stub, (_instance, state) => {
       state.storage.kv.put("erasing", true);
     });
     await evictDurableObject(stub);
-    await stub.noteMemoryUses([{ store: "own", memory }]);
+    await stub.noteMemoryConfirmations([{ store: "own", memory }]);
     const uses = await stub.memoriesUsed(Date.now());
     expect([...uses.shared.keys()]).toStrictEqual([memory]);
     expect(uses.own.size).toBe(0);
@@ -126,7 +126,7 @@ describe("Personal memory use", () => {
   it("rejects malformed memory ids before updating the snapshot", async () => {
     const { stub } = newWorkspace();
     const memory = crypto.randomUUID();
-    await stub.noteMemoryUses([
+    await stub.noteMemoryConfirmations([
       { store: "shared", memory },
       { store: "own", memory: "invalid" },
     ]);

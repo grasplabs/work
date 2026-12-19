@@ -1,5 +1,4 @@
 import { personalBrainOf } from "@grasp-os/brain/contract";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -272,8 +271,7 @@ describe("the profile a chat starts with", setUpTime, () => {
     }).toStrictEqual({ newest: true, oldest: false });
   });
 
-  // Review of #2343: riding along is no use of a memory; a search's find is.
-  it("counts no use of a memory it handed over as the profile, and one the search found", async () => {
+  it("hands over the profile and a search hit without counting either as use", async () => {
     const { personId } = await member();
     const topic = word();
     const { memory } = await aboutThemselves(
@@ -281,14 +279,9 @@ describe("the profile a chat starts with", setUpTime, () => {
       `Leads the ${topic} depot`
     );
     const chats = await personalChatsOf(personId, says("Hello."), says("Yes."));
-    const usedNow = async (): Promise<boolean> => {
-      const uses = await runInDurableObject(chats.stub, (_instance, state) =>
-        state.storage.sql
-          .exec<{ memory: string }>("SELECT memory FROM memory_uses")
-          .toArray()
-          .map((row) => row.memory)
-      );
-      return uses.includes(memory);
+    const usedNow = async () => {
+      const { own } = await chats.stub.memoriesUsed(Date.now());
+      return own.has(memory);
     };
     const { ask } = await chats.newChat();
 
@@ -302,11 +295,15 @@ describe("the profile a chat starts with", setUpTime, () => {
     expect({
       handedAsProfile,
       afterProfile,
+      handedAfterSearch: latestRecallIn(
+        chats.provider.requests.at(-1)?.body
+      ).includes(memory),
       afterSearch: await usedNow(),
     }).toStrictEqual({
       handedAsProfile: true,
       afterProfile: false,
-      afterSearch: true,
+      handedAfterSearch: true,
+      afterSearch: false,
     });
   });
 

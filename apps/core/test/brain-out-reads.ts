@@ -423,26 +423,15 @@ const contestedOf = async (personId: string, world: OutWorld) => {
 };
 
 /**
- * Marks `world`'s memories used by `personId` now, as their chat does once
- * a recall handed them over (workspace.ts `memory_uses`), so their own
- * recall ranks by that use.
+ * Supply personal ranking hints for every memory, including ones the
+ * reader cannot see, to exercise recall's access checks.
  */
 const usedBy = async (personId: string, world: OutWorld): Promise<void> => {
-  const uses = Object.values(world.memories).map((memory) => [
-    world.place,
-    memory,
-  ]);
-  await runInDurableObject(
-    workspace(env, personalWorkspaceId(personId)),
-    (_workspace, state) => {
-      state.storage.sql.exec(
-        `INSERT INTO memory_uses (store, memory, used_at)
-        SELECT value ->> 0, value ->> 1, ?2 FROM json_each(?1) WHERE true
-        ON CONFLICT (store, memory) DO UPDATE SET used_at = excluded.used_at`,
-        JSON.stringify(uses),
-        Date.now()
-      );
-    }
+  await workspace(env, personalWorkspaceId(personId)).noteMemoryConfirmations(
+    Object.values(world.memories).map((memory) => ({
+      store: world.place,
+      memory,
+    }))
   );
 };
 

@@ -68,24 +68,15 @@ export interface MemoryOrder {
 }
 
 /**
- * A memory's freshness for the reader: when it was learned, or when they
- * last used it if later. A memory nobody uses keeps the moment it was
- * learned while used ones move ahead: it fades, and is never dropped.
- */
-const freshnessOf = ({ learnedAt, usedAt }: MemoryOrder): number =>
-  Math.max(learnedAt, usedAt ?? learnedAt);
-
-/**
- * The one order of memories after a way's own score, wherever they are
- * cut or merged (recall-memories.ts, memories.ts `memoriesByWords`,
- * across.ts): confirmed first, so a confirmed memory never fades below one
- * that isn't; then fresher for the reader; then newer; then by id, as
- * SQLite orders text, the last first.
+ * Each way has already checked validity and scored relevance. Prefer
+ * confirmed memories, then newer evidence. Familiarity breaks only an
+ * exact tie, by one bit: repeated use can never refresh evidence. Use
+ * this order both for each store's cut and when merging across stores.
  */
 export const byFreshness = (a: MemoryOrder, b: MemoryOrder): number =>
   Number(!a.confirmed) - Number(!b.confirmed) ||
-  freshnessOf(b) - freshnessOf(a) ||
   b.learnedAt - a.learnedAt ||
+  Number(a.usedAt === null) - Number(b.usedAt === null) ||
   byBytes(b.id, a.id);
 
 /** A memory the words way found, as it orders them: its counts first. */

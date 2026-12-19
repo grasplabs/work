@@ -1373,10 +1373,8 @@ describe("recall through memories, the names a question holds", () => {
   );
 });
 
-// Fading (GRA-1753): the host passes when its reader last used each
-// memory (`used`); a memory nobody uses keeps the moment it was learned
-// while used ones move ahead, in the order each statement cuts its list
-// in. Order only: a use never finds, drops or reveals anything.
+// A ranking hint only breaks ties between current, readable memories.
+// It must never extend validity or bring stale evidence past a cutoff.
 
 /** The reader's use: each memory of `ids`, last used at `at`. */
 const usedAt = (at: Date, ...ids: string[]) =>
@@ -1426,7 +1424,7 @@ const ranksAbove = (pack: Pack, upper: string, lower: string): boolean => {
 const holds = (pack: Pack, id: string): boolean =>
   pack.memories.some(({ memory }) => memory === id);
 
-describe("memories a reader never uses fade", () => {
+describe("familiarity only breaks ties between current memories", () => {
   it.each([0.5, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER])(
     "refuses usage at %i without quoting the memory id",
     async (at) => {
@@ -1438,24 +1436,70 @@ describe("memories a reader never uses fade", () => {
     }
   );
 
-  it("ranks a memory the reader used above an equal one they never used, and still packs both", async () => {
+  it("breaks ties on both ways for the reader alone, without rewarding repeated use", async () => {
+    const group = unique("team");
+    const reader = readerOf(unique("ann"), group);
+    const [topic, name] = [word(), word()];
+    const { memories } = await remember(
+      audience(group),
+      [{ key: "a", kind: "customer", names: [name] }],
+      [
+        fact("a", `The ${topic} depot opens early`),
+        fact("a", `The ${topic} depot closes late`),
+      ]
+    );
+    // One add gives both memories the same evidence date. The last tie
+    // goes to the higher id unless only the lower id is familiar.
+    const [lower = "", higher = ""] = memories.toSorted();
+    await Promise.all(
+      [topic, name].map(async (question) => {
+        const both = new Map([
+          [lower, 2000],
+          [higher, 1000],
+        ]);
+        const [unused, familiar, repeated] = await Promise.all([
+          packFor(reader, question),
+          packFor(reader, question, usedAt(new Date(1000), lower)),
+          packFor(reader, question, both),
+        ]);
+        expect(ranksAbove(unused, higher, lower)).toBeTruthy();
+        expect(ranksAbove(familiar, lower, higher)).toBeTruthy();
+        expect(ranksAbove(repeated, higher, lower)).toBeTruthy();
+      })
+    );
+  });
+
+  it("stops returning a familiar fact when its validity ends", async () => {
     const group = unique("team");
     const reader = readerOf(unique("ann"), group);
     const topic = word();
-    const [older, newer] = await equalMemories(group, topic);
-    const [olderId, newerId] = [older?.id ?? "", newer?.id ?? ""];
-
-    expect({
-      unused: ranksAbove(await packFor(reader, topic), newerId, olderId),
-      used: ranksAbove(
-        await packFor(reader, topic, usedAt(new Date(), olderId)),
-        olderId,
-        newerId
-      ),
-    }).toStrictEqual({ unused: true, used: true });
+    const until = new Date(Date.now() + 60_000);
+    const { memories } = await remember(
+      audience(group),
+      [{ key: "a", kind: "customer", names: [word()] }],
+      [
+        fact("a", `The ${topic} depot opens early`, { validUntil: until }),
+        fact("a", `The ${topic} depot accepts pallets`),
+      ]
+    );
+    const [temporary = "", durable = ""] = memories;
+    const used = usedAt(new Date(), temporary);
+    const before = await packFor(reader, topic, used);
+    const after = await shared().recall({
+      reader,
+      question: topic,
+      budget: { tokens: 20_000 },
+      used,
+      asOf: until,
+    });
+    expect(before.memories.map(({ memory }) => memory)).toStrictEqual([
+      temporary,
+      durable,
+    ]);
+    expect(after.memories.map(({ memory }) => memory)).toStrictEqual([durable]);
   });
 
-  it("cuts the words way in fading order: a used old memory past the limit is found, and the unused old ones are cut", async () => {
+  it("keeps newer evidence at the words cutoff even after recent use of an older memory", async () => {
     const group = unique("team");
     const reader = readerOf(unique("ann"), group);
     const topic = word();
@@ -1469,17 +1513,18 @@ describe("memories a reader never uses fade", () => {
     expect({
       before: { oldest: holds(before, oldest), third: holds(before, third) },
       after: {
-        oldestFirst: ranksAbove(after, oldest, newest),
+        oldest: holds(after, oldest),
+        newestFirst: ranksAbove(after, newest, third),
         second: holds(after, second),
         third: holds(after, third),
       },
     }).toStrictEqual({
       before: { oldest: false, third: true },
-      after: { oldestFirst: true, second: false, third: false },
+      after: { oldest: false, newestFirst: true, second: false, third: true },
     });
   });
 
-  it("cuts the entities way in fading order too: a used old fact of a named entity past the limit is found", async () => {
+  it("keeps newer evidence at the entities cutoff too", async () => {
     const group = unique("team");
     const reader = readerOf(unique("ann"), group);
     const name = word();
@@ -1508,26 +1553,25 @@ describe("memories a reader never uses fade", () => {
     expect({
       unused: await findsOldest(new Map()),
       used: await findsOldest(usedAt(new Date(), oldest)),
-    }).toStrictEqual({ unused: false, used: true });
+    }).toStrictEqual({ unused: false, used: false });
   });
 
-  it("lets a memory learned after the last use rank above the one used", async () => {
+  it("ranks newer evidence above even the most recent use", async () => {
     const group = unique("team");
     const reader = readerOf(unique("ann"), group);
     const topic = word();
     const [older, newer] = await equalMemories(group, topic);
 
-    // Used before the newer one was learned: the newer is fresher.
     expect(
       ranksAbove(
-        await packFor(reader, topic, usedAt(new Date(0), older?.id ?? "")),
+        await packFor(reader, topic, usedAt(new Date(), older?.id ?? "")),
         newer?.id ?? "",
         older?.id ?? ""
       )
     ).toBeTruthy();
   });
 
-  it("never fades a confirmed side of a disagreement below one that isn't, however recently that one was used", async () => {
+  it("never ranks a confirmed side of a disagreement below one that isn't, however recently that one was used", async () => {
     const group = unique("team");
     const person = unique("ann");
     const reader = readerOf(person, group);
@@ -1573,7 +1617,7 @@ describe("memories a reader never uses fade", () => {
     ).toBeTruthy();
   });
 
-  it("finds a faded memory first for a question about it", async () => {
+  it("finds an older memory first for a question about it", async () => {
     const group = unique("team");
     const reader = readerOf(unique("ann"), group);
     const topic = word();

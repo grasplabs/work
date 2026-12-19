@@ -502,10 +502,9 @@ const memoryUsesSchema = z.custom<Map<string, number>>((uses) => {
  * Only the requested lists can count as matches for `notFound`.
  *
  * `used`: memory id to the reader's last use in milliseconds in this store,
- * as the host knows its own person's use (core: when recall last handed
- * it to them in their own chat), at or before the moment asked. Ranks
- * memories by freshness among equals (`FoundMemory.usedAt`), so one they
- * never use fades; it only orders, never finds, drops or reveals: a
+ * at or before the moment asked. Supply only direct evidence of use by
+ * this reader, never a search hit or a handover. Familiarity breaks ties
+ * after relevance, confirmation and date learned. It grants no access: a
  * memory the reader may not read, or that isn't there, is passed over
  * alike. Kept in no store. The reader's whole use, uncut: it is looked up
  * in memory for each memory a way judged, never read as rows, so a longer
@@ -3285,7 +3284,7 @@ export interface FoundMemory extends Memory {
   step: number;
   /**
    * When the reader last used it, as the request said (`used`), or null:
-   * with `learnedAt`, its freshness for them, which recall ranks by.
+   * only its presence breaks ties between equally recent memories.
    */
   usedAt: Date | null;
   context: { position: number; text: string } | null;

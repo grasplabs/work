@@ -549,14 +549,11 @@ const erasedByAdmin = async (
   return await hiddenByErasures();
 };
 
-/** The memories `stub`'s person used, by id (`memory_uses`): what was handed to them. */
-const usedIn = async (stub: WorkspaceStub): Promise<string[]> =>
-  await runInDurableObject(stub, (_instance, state) =>
-    state.storage.sql
-      .exec<{ memory: string }>("SELECT memory FROM memory_uses")
-      .toArray()
-      .map(({ memory }) => memory)
-  );
+/** Shared memories familiar to this reader. */
+const usedIn = async (stub: WorkspaceStub): Promise<string[]> => {
+  const { shared } = await stub.memoriesUsed(Date.now());
+  return [...shared.keys()];
+};
 
 /** A result as the chat shows it, without what tells one call or moment from another. */
 const shapeOf = (message: ChatMessage | undefined) =>
@@ -3309,7 +3306,7 @@ describe("what a chat's code read of an erased member's card", () => {
       const { chat, ask } = await chats.newChat();
       await ask(word());
       const before = resultsOf(await opened(chats.person, chat.id)).at(-1);
-      // Handed over on the card: Ben's use of it.
+      // The card must be revocable even though Ben never confirmed it.
       const used = await usedIn(chats.stub);
 
       const left = await erasedByAdmin(admin, at.anna);
@@ -3327,7 +3324,7 @@ describe("what a chat's code read of an erased member's card", () => {
           provider.requests.slice(sentBefore).map(({ body }) => body)
         ).includes(mark),
       }).toStrictEqual({
-        used: written.memories,
+        used: [],
         before: true,
         left: 0,
         after: withheldResult,

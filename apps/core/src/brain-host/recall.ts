@@ -347,12 +347,9 @@ const differsByOwn = (
 type Used = Record<MemoryStore, NonNullable<RecallRequest["used"]>>;
 
 /**
- * The last time a search handed each memory to `personId`'s own chat,
- * at or before `until`, as their Workspace keeps it with the run
- * (workspace.ts `memoriesUsed`). A handover says nothing about whether
- * it helped. Each store uses it for freshness only after relevance and
- * explicit confirmation (including corrections) have tied. Their
- * own use alone, and only in the requests: no store keeps it. Read
+ * Explicit confirmations by `personId` up to `until` (workspace.ts
+ * `memoriesUsed`). A private tie-breaker after relevance, confirmation
+ * and evidence date. The stores only see the hint in the request. Read
  * alongside the question's embedding, within the same bound
  * (`questionVectorMs`), so it adds no wait to a recall that has one. A
  * ranking hint: a lookup that fails or is slow leaves the recall unranked

@@ -4784,15 +4784,19 @@ const handedOrder = (
   };
 };
 
-// Fading (GRA-1753): a memory a recall as the person handed over in their
-// own chat is one they used, as their Workspace keeps it; among equals it
-// ranks above one they never used, for them alone, in the shared store
-// and in their own, and only where the answer reaches them alone (their
-// chat in Grasp, their direct message on a chat app). From the ways it
-// can fail: one person's use reorders another's recall, or a recall
-// others read (a channel, a group chat, a turn they didn't start); a
-// recall of the past is ordered by a use that came later; a faded memory
-// is lost; a failed lookup fails the recall.
+/** Two sides of one fact, learned together from different sources. */
+const disputedStatus = async (topic: string) => {
+  const open = `The ${topic} depot is open`;
+  const closed = `The ${topic} depot is closed`;
+  return await rememberedAbout("company", `Depot ${word()}`, [
+    { statement: open, status: "open", source: await forEveryone(open) },
+    { statement: closed, status: "closed", source: await forEveryone(closed) },
+  ]);
+};
+
+// A handover can happen on every turn, even when the answer ignores it.
+// Only a successful confirmation can break an evidence tie, for its
+// reader alone. Neither a rewrite nor another reader may inherit it.
 /** The first request of a turn `asked` asks. */
 const firstRequestOf = async (
   asked: () => Promise<unknown>
@@ -4802,104 +4806,107 @@ const firstRequestOf = async (
   return provider.requests[0]?.body;
 };
 
-describe("memories a person never uses fade for them", setUpTime, () => {
-  it("ranks the memories their chat used above equal ones, shared and their own, for them alone, from then on and only where the answer reaches them alone, and still finds the others when asked about them", async () => {
-    const [ada, bea] = await Promise.all([
-      signedInWithRole(idp, "user"),
-      signedInWithRole(idp, "user"),
-    ]);
-    const [topic, ownTopic, monday, friday] = [word(), word(), word(), word()];
-    // Two memories everyone may read that hold the topic alike, and two of
-    // Ada's own that hold hers, the second of each learned later; only the
-    // first of each holds the word her turn asks for.
-    const [used = ""] = await rememberedAbout("company", `Depot ${word()}`, [
-      { statement: `The ${topic} pallets go out on ${monday}` },
-    ]);
-    const [unused = ""] = await rememberedAbout("company", `Depot ${word()}`, [
-      { statement: `The ${topic} pallets go out on ${friday}` },
-    ]);
-    const ownUsed = await ownMemory(
-      ada.userId,
-      `The ${ownTopic} crates go out on ${monday}`
+describe("personal familiarity in recall", setUpTime, () => {
+  it("keeps newer shared and private evidence ahead after repeated handovers, even when the answer names the older ids", async () => {
+    const ada = await signedInWithRole(idp, "user");
+    const [topic, ownTopic, route] = [word(), word(), word()];
+    const [older = ""] = await remembered(
+      "company",
+      `The ${topic} pallets go via ${route}`
     );
-    const ownUnused = await ownMemory(
-      ada.userId,
-      `The ${ownTopic} crates go out on ${friday}`
+    const [newer = ""] = await remembered(
+      "company",
+      `The ${topic} pallets go by rail`
     );
-    const beaBefore = await placeIn(bea.userId, topic, [unused, used]);
-    const chats = await personalChatsOf(ada.userId, says("Mondays."));
+    const ownOlder = await ownMemory(
+      ada.userId,
+      `The ${ownTopic} crates go via ${route}`
+    );
+    const ownNewer = await ownMemory(
+      ada.userId,
+      `The ${ownTopic} crates go by rail`
+    );
+    const chats = await personalChatsOf(
+      ada.userId,
+      says("Noted."),
+      says(`I used ${older} and ${ownOlder}.`)
+    );
     const { ask } = await chats.newChat();
-    const beforeTurn = new Date();
+    await ask(route);
+    await ask(route);
 
-    await ask(`${monday}?`);
-    // Her own reads, before any turn below records a use of its own.
-    const placed = {
-      ada: await placeIn(ada.userId, topic, [used, unused]),
-      adaOwn: await placeIn(ada.userId, ownTopic, [ownUsed, ownUnused]),
-      // Before its latest use, a memory ranks as one never used.
-      adaBeforeTurn: await placeIn(ada.userId, topic, [unused, used], {
-        asOf: beforeTurn,
-      }),
-      beaAfter: await placeIn(bea.userId, topic, [unused, used]),
-      adaAsked: await placeIn(ada.userId, `${topic} ${friday}`, [unused, used]),
-    };
-    // The same question in her direct message, her own chat too
-    // (GRA-1821): ordered by her use. Everywhere the answer reaches others,
-    // or a turn she didn't start: as the company, ordered as for someone
-    // who never used either memory.
-    const through = (inThread: boolean) => async () =>
-      await conversationTurn(
-        ada.userId,
-        topic,
-        inThread
-          ? {
-              kind: "group",
-              audience: { members: [ada.userId], outsiders: false },
-            }
-          : { kind: "direct" }
-      );
-    const direct = await firstRequestOf(through(false));
-    const channel = await firstRequestOf(through(true));
-
-    expect({
-      handed: handedIn(chats.provider.requests[0]?.body)
+    const handed = chats.provider.requests.map(({ body }) =>
+      handedIn(body)
         .memories.map(({ memory }) => memory)
-        .filter((memory) => [used, unused, ownUsed, ownUnused].includes(memory))
-        .toSorted(),
-      ...placed,
-      direct: handedOrder(direct, [used, unused]),
-      channel: handedOrder(channel, [unused, used]),
-      beaBefore,
+        .toSorted()
+    );
+    const expected = [older, ownOlder].toSorted();
+    expect(handed).toStrictEqual([expected, expected]);
+    await expect(chats.stub.memoriesUsed(Date.now())).resolves.toStrictEqual({
+      own: new Map(),
+      shared: new Map(),
+    });
+    await expect(
+      placeIn(ada.userId, topic, [newer, older])
+    ).resolves.toStrictEqual({ first: true, both: true });
+    await expect(
+      placeIn(ada.userId, ownTopic, [ownNewer, ownOlder])
+    ).resolves.toStrictEqual({ first: true, both: true });
+    await expect(
+      placeIn(ada.userId, `${topic} ${route}`, [older, newer])
+    ).resolves.toStrictEqual({ first: true, both: true });
+  });
+
+  it("breaks an evidence tie only for the reader who confirmed that side, and only in private", async () => {
+    const [ada, bea] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "user"),
+    ]);
+    const topic = word();
+    const sides = await disputedStatus(topic);
+    const [lower = "", higher = ""] = sides.toSorted();
+    const [uncontested = ""] = await remembered(
+      "company",
+      `Another depot ${word()}`
+    );
+    const confirm = async (person: typeof ada, memory: string) =>
+      await person.api.brainMemories.confirm({ store: "shared", memory });
+    await expect(confirm(ada, uncontested)).resolves.toBe("nothing");
+    await expect(confirm(ada, lower)).resolves.toBe("done");
+    await expect(confirm(bea, higher)).resolves.toBe("done");
+    const personal = workspace(env, personalWorkspaceId(ada.userId));
+    const uses = await personal.memoriesUsed(Date.now());
+    const adaOrder = await placeIn(ada.userId, topic, [lower, higher]);
+    const beaOrder = await placeIn(bea.userId, topic, [higher, lower]);
+    const direct = await firstRequestOf(
+      async () => await conversationTurn(ada.userId, topic, { kind: "direct" })
+    );
+    const group = await firstRequestOf(
+      async () =>
+        await conversationTurn(ada.userId, topic, {
+          kind: "group",
+          audience: { members: [ada.userId], outsiders: false },
+        })
+    );
+    expect({
+      familiar: [...uses.shared.keys()],
+      adaOrder,
+      beaOrder,
+      direct: handedOrder(direct, [lower, higher]),
+      group: handedOrder(group, [higher, lower]),
     }).toStrictEqual({
-      handed: [used, ownUsed].toSorted(),
-      ada: { first: true, both: true },
-      adaOwn: { first: true, both: true },
-      adaBeforeTurn: { first: true, both: true },
+      familiar: [lower],
+      adaOrder: { first: true, both: true },
+      beaOrder: { first: true, both: true },
       direct: { first: true, both: true },
-      channel: { first: true, both: true },
-      beaBefore: { first: true, both: true },
-      beaAfter: { first: true, both: true },
-      adaAsked: { first: true, both: true },
+      group: { first: true, both: true },
     });
   });
 
   it("ranks a confirmation and a private correction above a later handover only on equal matches", async () => {
     const person = await signedInApi(idp, "user");
     const [topic, route] = [word(), word()];
-    const open = `The ${topic} depot is open`;
-    const closed = `The ${topic} depot is closed`;
-    const [confirmed = ""] = await rememberedAbout(
-      "company",
-      `Depot ${word()}`,
-      [
-        { statement: open, status: "open", source: await forEveryone(open) },
-        {
-          statement: closed,
-          status: "closed",
-          source: await forEveryone(closed),
-        },
-      ]
-    );
+    const [confirmed = ""] = await disputedStatus(topic);
     await expect(
       person.api.brainMemories.confirm({ store: "shared", memory: confirmed })
     ).resolves.toBe("done");
@@ -4949,24 +4956,25 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     expect(specific[0]).toStrictEqual([recent, false]);
   });
 
-  it("uses one handover history for a rewrite but checks team membership again before the second search", async () => {
+  it("uses one familiarity snapshot for a rewrite but checks team membership again before the second search", async () => {
     const chat = await recallingChat();
     const { teamId, group } = await teamOf(chat.personId);
     const [topic, route] = [word(), word()];
-    const [older = ""] = await rememberedAbout("company", `Depot ${word()}`, [
+    const sides = await rememberedAbout("company", `Depot ${word()}`, [
       { statement: `The ${topic} pallets go via ${route}` },
-    ]);
-    const [newer = ""] = await rememberedAbout("company", `Depot ${word()}`, [
       { statement: `The ${topic} pallets leave on Friday` },
     ]);
+    const [lower = "", higher = ""] = sides.toSorted();
     const [restricted = ""] = await rememberedAbout(group, `Depot ${word()}`, [
       { statement: `The ${topic} pallets are on hold` },
     ]);
     const provider = await answeringProvider(() => says("Noted."), {
       answerAnalysis: async () => {
-        // Another chat uses the newer memory while the model rewrites
-        // the question. The person also leaves the team.
-        await chat.stub.noteMemoryUses([{ store: "shared", memory: newer }]);
+        // A new ranking hint arrives during the rewrite, and the person
+        // leaves the team. Only the access change applies immediately.
+        await chat.stub.noteMemoryConfirmations([
+          { store: "shared", memory: lower },
+        ]);
         await drizzle(env.DB)
           .delete(teamMembers)
           .where(eq(teamMembers.teamId, teamId));
@@ -4996,7 +5004,7 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     const handed = (turn: number) =>
       handedIn(provider.requests[turn]?.body)
         .memories.map(({ memory }) => memory)
-        .filter((id) => [older, newer, restricted].includes(id));
+        .filter((id) => [lower, higher, restricted].includes(id));
     expect({
       analyses: provider.analyses.length,
       lookups,
@@ -5005,12 +5013,12 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     }).toStrictEqual({
       analyses: 1,
       lookups: 2,
-      rewritten: [older, newer],
-      next: [newer, older],
+      rewritten: [higher, lower],
+      next: [lower, higher],
     });
   });
 
-  it("keeps the use of every memory a run hands over at once, however many", async () => {
+  it("pins every memory across batches without recording use", async () => {
     const eve = await signedInWithRole(idp, "user");
     const chats = await personalChatsOf(eve.userId);
     const { chat } = await chats.newChat();
@@ -5046,34 +5054,40 @@ describe("memories a person never uses fade for them", setUpTime, () => {
       )
     );
 
-    const uses = await chats.stub.memoriesUsed(Date.now());
-    expect(memories.filter((memory) => !uses.shared.has(memory))).toStrictEqual(
-      []
+    const pinned = await runInDurableObject(
+      chatObjectOf(chats.stub, chat.id),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ count: number }>(
+            "SELECT count(*) AS count FROM run_sources WHERE run_id = ?",
+            runId
+          )
+          .one().count
     );
+    expect(pinned).toBe(memories.length);
+    const uses = await chats.stub.memoriesUsed(Date.now());
+    expect(uses.shared.size).toBe(0);
   });
 
   it("passes over malformed uses and still ranks by the others", async () => {
     const dan = await signedInWithRole(idp, "user");
     const topic = word();
-    const [older = ""] = await rememberedAbout("company", `Depot ${word()}`, [
+    const sides = await rememberedAbout("company", `Depot ${word()}`, [
       { statement: `The ${topic} pallets go out early` },
-    ]);
-    const [newer = ""] = await rememberedAbout("company", `Depot ${word()}`, [
       { statement: `The ${topic} pallets go out late` },
     ]);
-    // An id the Brain would refuse beside a use of the older memory, made
-    // after the newer one was learned, by the Brain's own clock: a use in
-    // the same millisecond ties with it, and the newer goes first
-    // (order.ts `byFreshness`). The recall reads uses up to that moment.
-    const usedAt = (await learnedAt(dan.userId, topic, newer)) + 1;
+    const [lower = "", higher = ""] = sides.toSorted();
+    const usedAt = (await learnedAt(dan.userId, topic, higher)) + 1;
     await runInDurableObject(
       workspace(env, personalWorkspaceId(dan.userId)),
       (_instance, state) => {
         for (const [memory, at] of [
-          ["not-a-memory", usedAt],
-          [crypto.randomUUID(), usedAt - 0.5],
-          [crypto.randomUUID(), Number.MIN_SAFE_INTEGER],
-          [older, usedAt],
+          ["confirmed:not-a-memory", usedAt],
+          [`confirmed:${crypto.randomUUID()}`, usedAt - 0.5],
+          [`confirmed:${crypto.randomUUID()}`, Number.MIN_SAFE_INTEGER],
+          // Bare ids from passive handovers must never break ties.
+          [higher, usedAt],
+          [`confirmed:${lower}`, usedAt],
         ] as const) {
           state.storage.sql.exec(
             "INSERT INTO memory_uses (store, memory, used_at) VALUES ('shared', ?, ?)",
@@ -5085,23 +5099,18 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     );
 
     await expect(
-      placeIn(dan.userId, topic, [older, newer], { asOf: new Date(usedAt) })
+      placeIn(dan.userId, topic, [lower, higher], { asOf: new Date(usedAt) })
     ).resolves.toStrictEqual({
       first: true,
       both: true,
     });
   });
 
-  it("recalls without ranking by use when the lookup of what they used fails", async () => {
-    const cara = await signedInWithRole(idp, "user");
+  it("keeps the confirmation and recalls it even when the private ranking hint cannot be written or read", async () => {
+    const cara = await signedInApi(idp, "user");
     const topic = word();
-    const [older = ""] = await rememberedAbout("company", `Depot ${word()}`, [
-      { statement: `The ${topic} pallets go out early` },
-    ]);
-    const [newer = ""] = await rememberedAbout("company", `Depot ${word()}`, [
-      { statement: `The ${topic} pallets go out late` },
-    ]);
-    // Their Workspace can no longer read what they used.
+    const sides = await disputedStatus(topic);
+    const [lower = "", higher = ""] = sides.toSorted();
     await runInDurableObject(
       workspace(env, personalWorkspaceId(cara.userId)),
       (_instance, state) => {
@@ -5112,7 +5121,10 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     );
 
     await expect(
-      placeIn(cara.userId, topic, [newer, older])
+      cara.api.brainMemories.confirm({ store: "shared", memory: lower })
+    ).resolves.toBe("done");
+    await expect(
+      placeIn(cara.userId, topic, [lower, higher])
     ).resolves.toStrictEqual({ first: true, both: true });
   });
 });

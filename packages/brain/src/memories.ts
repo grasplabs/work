@@ -1401,7 +1401,7 @@ export interface MemoryFound extends Memory {
  * The current memories the reader may read, as of `at` (milliseconds),
  * that hold the question's telling words in any form, best first, as
  * order.ts `byWordsFound` orders them: more of them, then more of them as
- * written, then confirmed, fresher for the reader (`used`), newer. At
+ * written, then confirmed, newer, familiar to the reader (`used`). At
  * most `recallLimit`, cut in that order. For
  * recall's words way: each memory is scored on its own words alone, never
  * on how often a word is in what the reader may not read.

@@ -80,7 +80,7 @@ import { doublingMs } from "./backoff.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { turnNotedEvent } from "./brain-origins.ts";
 import { erasedHomeSources, repeatedChatRequestsAs } from "./brain.ts";
-import type { MemoryUsed } from "./chat-code-runs.ts";
+import type { StoredMemoryPlace } from "./brain.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
 import type { TurnCapture } from "./chat-harness.ts";
@@ -235,10 +235,13 @@ const listedOf = (chat: Chat): TurnListed => ({
 
 // Ranking hints only. Bound the snapshot a turn takes across both stores.
 const recentMemoryLimit = 2000;
+// Bare ids came from passive handovers. They cannot establish familiarity,
+// even on a tie. Only explicit confirmations use this key space.
+const confirmationPrefix = "confirmed:";
 const memoryIdPattern = z.regexes.uuid();
 
 /** When this person last used each memory, in milliseconds, by store. */
-type MemoryUses = Record<MemoryUsed["store"], Map<string, number>>;
+type MemoryUses = Record<StoredMemoryPlace["store"], Map<string, number>>;
 
 /**
  * How long the object waits to deliver its audit events again while the
@@ -1304,19 +1307,17 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * Keeps when this person last used each memory in `used`, now: what a
-   * recall as them handed over in one of their chats' runs, told by the
-   * chat's own object (chat-session.ts), which keeps the run's sources
+   * Keeps this person's successful confirmations, latest per memory
    * (`memory_uses`): one insert however many, as each a bound value
    * would pass the object's bound on a statement's variables (100).
    */
-  noteMemoryUses(used: readonly MemoryUsed[]): void {
+  noteMemoryConfirmations(used: readonly StoredMemoryPlace[]): void {
     if (this.#erasing || used.length === 0) {
       return;
     }
     const places = used.flatMap(({ store, memory }) => {
       const place = brainMemorySchema.safeParse([store, memory]);
-      return place.success ? [place.data] : [];
+      return place.success ? [[store, confirmationPrefix + memory]] : [];
     });
     if (places.length === 0) {
       return;
@@ -1473,10 +1474,8 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * When this person last used each memory they used, at or before
-   * `until` (milliseconds): a memory a recall as them last handed over
-   * then (`memory_uses`), which their own recall ranks memories by
-   * (brain.ts `recallAs`). Theirs alone, so one person's use never
+   * When this person last confirmed each memory, at or before `until`
+   * (milliseconds). Theirs alone, so one person's use never
    * reaches another's recall. One bounded read of the most recent uses; a
    * row that isn't a memory's place is passed over, never failing recall.
    */
@@ -1485,7 +1484,7 @@ export class Workspace extends CoreObject {
     // Send each store the map it ranks by, without building a row list.
     const uses: MemoryUses = { own: new Map(), shared: new Map() };
     const rows = this.ctx.storage.sql.exec<{
-      store: MemoryUsed["store"];
+      store: StoredMemoryPlace["store"];
       memory: string;
       used_at: number;
     }>(
@@ -1494,7 +1493,11 @@ export class Workspace extends CoreObject {
       until,
       recentMemoryLimit
     );
-    for (const { store, memory, used_at: at } of rows) {
+    for (const { store, memory: key, used_at: at } of rows) {
+      if (!key.startsWith(confirmationPrefix)) {
+        continue;
+      }
+      const memory = key.slice(confirmationPrefix.length);
       // Invalid old rows would cause the Brain to reject the whole map.
       if (
         (store === "own" || store === "shared") &&

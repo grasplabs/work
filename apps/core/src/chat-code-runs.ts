@@ -24,11 +24,7 @@ import {
   toolEvents,
 } from "./db/chat/schema.ts";
 import { inList } from "./db/d1.ts";
-import {
-  brainMemoryOf,
-  brainMemoryPrefix,
-  outsideReadOf,
-} from "./history-access.ts";
+import { outsideReadOf } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
 
@@ -104,21 +100,6 @@ const runReadMaxLength = 1024;
 export const runReadsSchema = z
   .array(z.string().min(1).max(runReadMaxLength))
   .max(auditProvenanceMaxItems);
-
-/** A memory a recall as the person handed over, by its store and id. */
-export interface MemoryUsed {
-  store: "own" | "shared";
-  memory: string;
-}
-
-/**
- * The memory `source` pins as one a recall as the person handed over
- * (history-access.ts `brainMemoryOf`, under `brainMemoryPrefix`): what
- * counts as their use of it (`memory_uses`). A recall as the company pins
- * under another prefix, and counts as nobody's use.
- */
-export const memoryUseOf = (source: string): MemoryUsed | undefined =>
-  brainMemoryOf(source, brainMemoryPrefix);
 
 /** Where the chat keeps what it read that its writes are traced to (`keepRead`). */
 const traceKey = "trace";
@@ -723,26 +704,26 @@ export class ChatCodeRuns {
     runId: string,
     ids: readonly string[],
     runReads?: readonly string[]
-  ): MemoryUsed[] {
+  ): void {
     const kept = sourcesSchema.parse(ids);
     const reads =
       runReads === undefined ? kept : runReadsSchema.parse(runReads);
-    return this.#storage.transactionSync(() => {
+    this.#storage.transactionSync(() => {
       this.#keepSources(kept);
-      return this.recordRunReads(runId, reads);
+      this.recordRunReads(runId, reads);
     });
   }
 
   /**
    * Keeps `ids` with run `runId` alone, each once: what its result rests
    * on (an App's answer or files, what it read of the Brain), never the
-   * chat's provenance. The memories a recall as its person handed over
-   * among them (`memoryUseOf`), for the caller to tell their Workspace.
+   * chat's provenance. A read pins dependencies for access checks. It
+   * says nothing about which memories the person used.
    */
-  recordRunReads(runId: string, ids: readonly string[]): MemoryUsed[] {
+  recordRunReads(runId: string, ids: readonly string[]): void {
     const reads = runReadsSchema.parse(ids);
     if (reads.length === 0) {
-      return [];
+      return;
     }
     this.#sources = undefined;
     this.#db
@@ -762,7 +743,6 @@ export class ChatCodeRuns {
     if (reads.some((source) => outsideReadOf(source) !== undefined)) {
       this.#markOutside();
     }
-    return reads.flatMap((source) => memoryUseOf(source) ?? []);
   }
 
   /**
