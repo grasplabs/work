@@ -296,44 +296,69 @@ const companyContext = new Set(
 // The whole reply must be a change of day, optionally asking for flights.
 // A place, possessive, identifier or another subject keeps the normal search.
 const datedReplies = [
-  /^and(?: flights)?(?: on| for)? (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|next week)$/u,
-  /^en(?: vluchten)?(?: op| voor)? (?:maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag|vandaag|morgen|volgende week)$/u,
-  /^und(?: fluge)?(?: am| fur)? (?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|heute|morgen|nachste woche)$/u,
-  /^et(?: (?:les|des) vols)?(?: pour)? (?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|demain|aujourd hui|la semaine prochaine)$/u,
-  /^y(?: vuelos)?(?: para)?(?: el)? (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|hoy|manana|la semana que viene)$/u,
+  /^and(?: (?<flights>flights))?(?: on| for)? (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|next week)$/u,
+  /^en(?: (?<flights>vluchten))?(?: op| voor)? (?:maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag|vandaag|morgen|volgende week)$/u,
+  /^und(?: (?<flights>fluge))?(?: am| fur)? (?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|heute|morgen|nachste woche)$/u,
+  /^et(?: (?<flights>(?:les|des) vols))?(?: pour)? (?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|demain|aujourd hui|la semaine prochaine)$/u,
+  /^y(?: (?<flights>vuelos))?(?: para)?(?: el)? (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|hoy|manana|la semana que viene)$/u,
 ];
 
-const externalLookup = (words: string[], followUp = false): boolean => {
+type DatedReply = "date" | "flights";
+
+const datedReply = (words: string[]): DatedReply | null => {
+  const text = words.join(" ");
+  for (const pattern of datedReplies) {
+    const reply = pattern.exec(text);
+    if (reply) {
+      return reply.groups?.flights === undefined ? "date" : "flights";
+    }
+  }
+  return null;
+};
+
+const externalLookup = (words: string[], followUp?: DatedReply): boolean => {
   const text = words.join(" ").replace(/^(?:please|can you|could you) /u, "");
   return (
     !words.some((word) => companyContext.has(word)) &&
-    ((!followUp && webSearch.test(text)) ||
-      weatherSearch.some((pattern) => pattern.test(text)) ||
+    ((followUp === undefined && webSearch.test(text)) ||
+      (followUp !== "flights" &&
+        weatherSearch.some((pattern) => pattern.test(text))) ||
       flightSearch.some((pattern) => pattern.test(text)))
   );
 };
 
-// Use only the last complete exchange in the same edited history the
-// analysis sees. A rewrite cannot turn a company question into a lookup.
-// Even a dated flight request after a location question can be about a
-// colleague's travel. Only continue an explicit forecast or flight search.
+// Follow consecutive changes of day in the same edited history the analysis
+// sees. Stop at a question, a different subject or a withheld exchange.
+// A location alone could be a colleague's. A flight needs a flight search.
 const externalFollowUp = (
   history: readonly Message[],
   words: string[]
 ): boolean => {
-  const text = words.join(" ");
-  if (!datedReplies.some((pattern) => pattern.test(text))) {
+  let followUp = datedReply(words);
+  if (followUp === null) {
     return false;
   }
   const chat = recentChat(history);
-  const previous = chat.at(-2);
-  const answer = chat.at(-1);
-  return (
-    previous?.from === "person" &&
-    answer?.from === "assistant" &&
-    !answer.text.endsWith("?") &&
-    externalLookup(sequenceOf(previous.text), true)
-  );
+  for (let i = chat.length - 1; i > 0; i -= 2) {
+    const answer = chat[i];
+    const previous = chat[i - 1];
+    if (
+      answer?.from !== "assistant" ||
+      answer.text.endsWith("?") ||
+      previous?.from !== "person"
+    ) {
+      return false;
+    }
+    const asked = sequenceOf(previous.text);
+    const earlier = datedReply(asked);
+    if (earlier === null) {
+      return externalLookup(asked, followUp);
+    }
+    if (earlier === "flights") {
+      followUp = earlier;
+    }
+  }
+  return false;
 };
 
 /** What the turn's recall reads as, and in which chat. */

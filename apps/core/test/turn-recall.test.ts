@@ -3239,15 +3239,20 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     );
   });
 
-  it("keeps a second forecast on the web beside a restricted shift on the same day", async () => {
+  it("keeps successive forecasts on the web beside restricted shifts on the same days", async () => {
     const chat = await recallingChat(
       toolStep("webSearch", { queries: ["Rotterdam weather"] }),
       says("Rain."),
       toolStep("webSearch", { queries: ["Rotterdam weather Tuesday"] }),
-      says("Sun.")
+      says("Sun."),
+      toolStep("webSearch", { queries: ["Rotterdam weather Wednesday"] }),
+      says("Clouds.")
     );
     const { readers } = await teamOf(chat.personId);
-    await added("Rotterdam Tuesday shift: Ada covers reception.", readers);
+    await added(
+      "Rotterdam Tuesday and Wednesday shifts: Ada covers reception.",
+      readers
+    );
     const object = chatObjectOf(chat.stub, chat.chat.id);
     await withEnv(
       { stub: object },
@@ -3261,10 +3266,12 @@ describe("the recall before a question hands over memories", setUpTime, () => {
           analysed("What's the weather in Rotterdam on Tuesday?")
         );
         await chat.ask("And on Tuesday?");
+        await chat.ask("And on Wednesday?");
       }
     );
     const results = await toolResults(chat.stub, chat.chat.id);
     expect(results.map(({ text }) => readResult(text).readFrom)).toStrictEqual([
+      ["web"],
       ["web"],
       ["web"],
     ]);
@@ -3300,6 +3307,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     ["What's the weather in Oslo?", "And for Bergen?"],
     ["What's the weather in Oslo?", "And our flights for Tuesday?"],
     ["What's the weather in Oslo?", "And flights?"],
+    ["What's the weather in Oslo?", "And flights for Tuesday?"],
     ["Where is the flight policy?", "And flights for Tuesday?"],
     ["Where is Ada?", "And flights for Wednesday?"],
     ["Where is the offsite?", "And flights for Tuesday?"],
@@ -3319,6 +3327,21 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(answer);
     }
   );
+
+  it("stops a forecast follow-up at a question about the rota", async () => {
+    const chat = await recallingChat(
+      says("Rain."),
+      says("Sun. Want the rota too?"),
+      says("Done.")
+    );
+    await chat.ask("Check the weather in Oslo");
+    await chat.ask("And on Tuesday?");
+    const answer = word();
+    await added(`Wednesday rota: ${answer}`, owner(chat.personId));
+    chat.provider.analysisReplies.push(analysed("Wednesday rota"));
+    await chat.ask("And on Wednesday?");
+    expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(answer);
+  });
 
   it("does not carry a flight search across an erased exchange", async () => {
     const place = word();
