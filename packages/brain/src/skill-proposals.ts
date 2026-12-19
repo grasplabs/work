@@ -31,7 +31,12 @@ import { skillBodyOf, skillFrontmatterOf } from "./skills.ts";
 import { readCurrent } from "./sources.ts";
 import { holdsTerm, termsOf, wordsOf } from "./words.ts";
 import { WorkError } from "./work-error.ts";
-import { defineWork, enqueueWork, workRequestMaxLength } from "./work.ts";
+import {
+  defineWork,
+  enqueueWork,
+  sourcesWithheld,
+  workRequestMaxLength,
+} from "./work.ts";
 import type { WorkContext } from "./work.ts";
 
 // Skill proposals: a draft of a skill for the person whose own store this
@@ -443,7 +448,11 @@ const draftOf = async (
   }
   const restsOn = read.map(({ source, version }) => ({ source, version }));
   const { text } = await context.ask({
-    stillCurrent: () => currentBasis(context.storage.sql, owner, restsOn),
+    reauthorize: () => {
+      if (!currentBasis(context.storage.sql, owner, restsOn)) {
+        throw sourcesWithheld;
+      }
+    },
     system,
     input: inputOf(about, examples, context.contextTokens, system),
   });
