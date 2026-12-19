@@ -34,6 +34,8 @@ interface Words {
   };
   done: PageWords;
   invalid: PageWords;
+  /** A return no pass of this browser's started: what Microsoft reported. */
+  unstarted: { approved: PageWords; refused: PageWords };
   incomplete: PageWords;
   unconfigured: PageWords;
 }
@@ -91,6 +93,22 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
       lines: [
         "It was started in another browser, or too long ago. Open the link you got from Grasp again. Apps you already approved stay approved.",
       ],
+    },
+    unstarted: {
+      approved: {
+        title: "Microsoft reported an approval",
+        lines: [
+          "Microsoft reported that you approved one of Grasp's apps for your company.",
+          "This approval wasn't started from the link you got from Grasp in this browser, or was started too long ago, so Grasp can't show how the other apps stand. Open that link to go through all four apps. Apps you already approved stay approved.",
+        ],
+      },
+      refused: {
+        title: "This approval didn't go through",
+        lines: [
+          "Microsoft reported that the app wasn't approved. That happens when you cancel, or when your account may not approve apps for the whole company.",
+          "To try again, open the link you got from Grasp.",
+        ],
+      },
     },
     incomplete: {
       title: "This link is incomplete",
@@ -160,6 +178,22 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
         "Sie wurde in einem anderen Browser oder vor zu langer Zeit begonnen. Öffnen Sie den Link von Grasp noch einmal. Bereits genehmigte Apps bleiben genehmigt.",
       ],
     },
+    unstarted: {
+      approved: {
+        title: "Microsoft hat eine Genehmigung gemeldet",
+        lines: [
+          "Microsoft hat gemeldet, dass Sie eine der Apps von Grasp für Ihr Unternehmen genehmigt haben.",
+          "Diese Genehmigung wurde nicht über den Link von Grasp in diesem Browser begonnen, oder vor zu langer Zeit. Deshalb kann Grasp nicht zeigen, wie es um die anderen Apps steht. Öffnen Sie den Link von Grasp, um alle vier Apps zu durchlaufen. Bereits genehmigte Apps bleiben genehmigt.",
+        ],
+      },
+      refused: {
+        title: "Diese Genehmigung ist nicht zustande gekommen",
+        lines: [
+          "Microsoft hat gemeldet, dass die App nicht genehmigt wurde. Das passiert, wenn Sie abbrechen oder wenn Ihr Konto keine Apps für das ganze Unternehmen genehmigen darf.",
+          "Öffnen Sie den Link von Grasp, um es erneut zu versuchen.",
+        ],
+      },
+    },
     incomplete: {
       title: "Dieser Link ist unvollständig",
       lines: [
@@ -227,6 +261,22 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
         "Je begon in een andere browser, of te lang geleden. Open de link die je van Grasp kreeg opnieuw. Apps die je al hebt goedgekeurd, blijven goedgekeurd.",
       ],
     },
+    unstarted: {
+      approved: {
+        title: "Microsoft meldde een goedkeuring",
+        lines: [
+          "Microsoft meldde dat je een van de apps van Grasp hebt goedgekeurd voor je bedrijf.",
+          "Je begon deze goedkeuring niet via de link die je van Grasp kreeg in deze browser, of te lang geleden. Daarom kan Grasp niet laten zien hoe het met de andere apps staat. Open die link om alle vier de apps te doorlopen. Apps die je al hebt goedgekeurd, blijven goedgekeurd.",
+        ],
+      },
+      refused: {
+        title: "Deze goedkeuring is niet gelukt",
+        lines: [
+          "Microsoft meldde dat de app niet is goedgekeurd. Dat gebeurt als je annuleert, of als je account geen apps voor het hele bedrijf mag goedkeuren.",
+          "Open de link die je van Grasp kreeg om het opnieuw te proberen.",
+        ],
+      },
+    },
     incomplete: {
       title: "Deze link is niet compleet",
       lines: [
@@ -289,6 +339,22 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
       lines: [
         "Se empezó en otro navegador o hace demasiado tiempo. Vuelve a abrir el enlace que recibiste de Grasp. Las aplicaciones que ya aprobaste siguen aprobadas.",
       ],
+    },
+    unstarted: {
+      approved: {
+        title: "Microsoft ha comunicado una aprobación",
+        lines: [
+          "Microsoft ha comunicado que aprobaste una de las aplicaciones de Grasp para tu empresa.",
+          "Esta aprobación no se empezó desde el enlace que recibiste de Grasp en este navegador, o se empezó hace demasiado tiempo, así que Grasp no puede mostrar cómo están las demás aplicaciones. Abre ese enlace para pasar por las cuatro. Las aplicaciones que ya aprobaste siguen aprobadas.",
+        ],
+      },
+      refused: {
+        title: "Esta aprobación no se ha completado",
+        lines: [
+          "Microsoft ha comunicado que la aplicación no se aprobó. Ocurre cuando cancelas, o cuando tu cuenta no puede aprobar aplicaciones para toda la empresa.",
+          "Para reintentarlo, abre el enlace que recibiste de Grasp.",
+        ],
+      },
     },
     incomplete: {
       title: "Este enlace está incompleto",
@@ -358,6 +424,22 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
       lines: [
         "Elle a été commencée dans un autre navigateur, ou il y a trop longtemps. Ouvrez à nouveau le lien reçu de Grasp. Les applications déjà approuvées le restent.",
       ],
+    },
+    unstarted: {
+      approved: {
+        title: "Microsoft a signalé une approbation",
+        lines: [
+          "Microsoft a signalé que vous avez approuvé l’une des applications de Grasp pour votre entreprise.",
+          "Cette approbation n’a pas été commencée depuis le lien reçu de Grasp dans ce navigateur, ou il y a trop longtemps. Grasp ne peut donc pas indiquer où en sont les autres applications. Ouvrez ce lien pour parcourir les quatre applications. Les applications déjà approuvées le restent.",
+        ],
+      },
+      refused: {
+        title: "Cette approbation n’a pas abouti",
+        lines: [
+          "Microsoft a signalé que l’application n’a pas été approuvée. Cela arrive lorsque vous annulez, ou lorsque votre compte ne peut pas approuver d’applications pour toute l’entreprise.",
+          "Pour réessayer, ouvrez le lien reçu de Grasp.",
+        ],
+      },
     },
     incomplete: {
       title: "Ce lien est incomplet",

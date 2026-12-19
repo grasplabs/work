@@ -21,6 +21,10 @@ import {
 // - A callback without a pass, with another browser's, or with a changed
 //   state: goes nowhere, nor does one of a pass that ran out or that
 //   another took the place of.
+// - Such a callback, which anyone can write, said to be more than
+//   Microsoft's report: its page says only whether the answer reports an
+//   approval, repeats nothing of the address, links nowhere, and sets no
+//   cookie.
 // - A refusal taken for an approval, or the admin stuck on it: the page
 //   says which app, and goes on from there.
 // - Microsoft's own words, which anyone can write into the address, shown.
@@ -106,6 +110,9 @@ const refused = (consent: URL): string => {
   url.searchParams.set("error_description", "<b>Call 555-0100</b>");
   return url.href;
 };
+
+/** The title of the page for an approval no pass of this browser's started. */
+const reported = "Microsoft reported an approval";
 
 /** A page that runs nothing, loads nothing but its own style and this host's fonts, and is never framed. */
 const pagePolicy =
@@ -272,16 +279,84 @@ describe("the Microsoft approval link", () => {
       await go(withState(`${unsigned}.${payload}.`)),
       await go(`${approved(consent)}&state=${state}`),
       await go(`${callback}?admin_consent=True`),
+      await go(`${callback}?tenant=${tenantId}`),
     ];
 
-    const pages = await Promise.all(responses.map(pageOf));
+    const pages = await Promise.all(
+      responses.map(async (response) => {
+        const { status, title, links } = await pageOf(response);
+        return [
+          status,
+          title,
+          links,
+          response.headers.get("location"),
+          response.headers.getSetCookie(),
+        ];
+      })
+    );
     expect({
-      refused: pages.map(({ status, title, links }) => [status, title, links]),
+      refused: pages,
       // The pass itself is still there for its own return.
       own: appAt(locationOf(await go(approved(consent)))),
     }).toStrictEqual({
-      refused: responses.map(() => [400, "This approval can&#39;t go on", []]),
+      refused: [
+        ...responses.slice(0, -1).map(() => [200, reported, [], null, []]),
+        [400, "This approval can&#39;t go on", [], null, []],
+      ],
       own: suiteId,
+    });
+  });
+
+  it("says only what Microsoft reported for a return no pass started, and nothing the address carries", async () => {
+    const crafted = new URL(callback);
+    crafted.search = new URLSearchParams({
+      tenant: tenantId,
+      state: "forged-state",
+      x: '"><script>alert(1)</script>',
+    }).toString();
+    const withAnswer = (answer: Record<string, string>): string => {
+      const url = new URL(crafted);
+      for (const [name, value] of Object.entries(answer)) {
+        url.searchParams.set(name, value);
+      }
+      return url.href;
+    };
+    const microsoftsError = {
+      error: "access_denied",
+      error_description: "<b>Call 555-0100</b>",
+    };
+
+    const responses = await Promise.all(
+      [
+        withAnswer({ admin_consent: "True" }),
+        withAnswer({ admin_consent: "true" }),
+        withAnswer({ admin_consent: "True", ...microsoftsError }),
+        withAnswer(microsoftsError),
+        withAnswer({ admin_consent: "False" }),
+        crafted.href,
+      ].map(async (url) => await browser()(url))
+    );
+    const pages = await Promise.all(responses.map(pageOf));
+
+    const approval = [200, reported];
+    const failure = [200, "This approval didn&#39;t go through"];
+    const invalid = [400, "This approval can&#39;t go on"];
+    expect({
+      pages: pages.map(({ status, title }) => [status, title]),
+      links: pages.flatMap(({ links }) => links),
+      repeated: pages.some(({ html }) =>
+        /cccccccc|forged|<script|555-0100|access_denied/u.test(html)
+      ),
+      sentOn: responses.map(({ headers }) => headers.get("location")),
+      cookies: responses.flatMap(({ headers }) => headers.getSetCookie()),
+      guarded: new Set(responses.map(guards).map(({ policy }) => policy)),
+    }).toStrictEqual({
+      pages: [approval, approval, failure, failure, invalid, invalid],
+      links: [],
+      repeated: false,
+      sentOn: responses.map(() => null),
+      cookies: [],
+      guarded: new Set([true]),
     });
   });
 
@@ -403,8 +478,8 @@ describe("the Microsoft approval link", () => {
 
     expect([appAt(suite), late.status, late.title, late.links]).toStrictEqual([
       suiteId,
-      400,
-      "This approval can&#39;t go on",
+      200,
+      reported,
       [],
     ]);
   });
@@ -421,7 +496,7 @@ describe("the Microsoft approval link", () => {
       stale: [stale.status, stale.title, stale.links],
       next: [next.pathname, appAt(next)],
     }).toStrictEqual({
-      stale: [400, "This approval can&#39;t go on", []],
+      stale: [200, reported, []],
       next: ["/fabrikam.com/adminconsent", suiteId],
     });
   });

@@ -52,6 +52,12 @@ import { cookieOf } from "./sign-in-broker.ts";
 // - A forged "all approved" page: it changes nothing anywhere, and says
 //   only that Microsoft reported four approvals. The router can't check a
 //   tenant without the apps' secrets, which it must not have.
+// - A return no pass of this browser's started, such as from a consent
+//   link an admin built themselves, or one anyone can write: its page
+//   says only, in its own words, whether Microsoft's answer reports an
+//   approval, that Grasp can't tell how the other apps stand, and to open
+//   the link from Grasp. It shows nothing the address carries, sets or
+//   clears no cookie, sends nowhere and links nowhere.
 // - Bots, link previews and indexing: nothing is fetched or stored, the
 //   pages ask not to be indexed, and they count against the sign-in
 //   limit of the caller's address (src/index.ts).
@@ -230,6 +236,36 @@ const isApproval = ({ searchParams }: URL): boolean =>
   !searchParams.has("error");
 
 /**
+ * A return without a pass of this browser's: what Microsoft's answer
+ * reports, when it reports anything, else that the approval can't go on.
+ */
+const unstartedReturn = (url: URL, language: Language): Response => {
+  const words = approvalWords[language];
+  if (url.searchParams.has("error")) {
+    log.info("router.approval_refused", {
+      reason: "not_started",
+      outcome: "refused",
+    });
+    return approvalPage(url, language, {
+      status: 200,
+      ...words.unstarted.refused,
+    });
+  }
+  if (isApproval(url)) {
+    log.info("router.approval_refused", {
+      reason: "not_started",
+      outcome: "approved",
+    });
+    return approvalPage(url, language, {
+      status: 200,
+      ...words.unstarted.approved,
+    });
+  }
+  log.info("router.approval_refused", { reason: "no_pass" });
+  return approvalPage(url, language, { status: 400, ...words.invalid });
+};
+
+/**
  * Microsoft's return: on to the next app after an approval, the last page
  * once all four are approved, and otherwise a page about the app that
  * isn't, to try again or leave for later.
@@ -246,8 +282,7 @@ const returnFromMicrosoft = async (
   const pass =
     secret === undefined ? undefined : await returnedPass(url, secret);
   if (secret === undefined || pass === undefined) {
-    log.info("router.approval_refused", { reason: "no_pass" });
-    return approvalPage(url, language, { status: 400, ...words.invalid });
+    return unstartedReturn(url, language);
   }
   const { asked } = pass;
   const isApproved = isApproval(url);
