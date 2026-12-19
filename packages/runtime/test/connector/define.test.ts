@@ -1246,8 +1246,11 @@ describe("a connector's definition", () => {
   });
 
   // How a declared read of payment records could act on one: by its name, a
-  // route, or what a call puts in that route's path. What a vendor does on
-  // a GET it declares is the vendor's, as for every other read.
+  // route, or what a call puts in that route's path. A route may say what is
+  // done with a record by a word between its collection and its parameter
+  // (`/invoices/pay/{id}`); only `id` stands there, with one parameter after
+  // it. What a vendor does on a GET it declares is the vendor's, as for
+  // every other read.
   it("runs a declared read of payment records, held to its GET routes", () => {
     const allowed = [
       ["invoices.list", "GET /v1/customers/{customer}/invoices"],
@@ -1258,6 +1261,8 @@ describe("a connector's definition", () => {
       ["invoices.lines.list", "GET /v1/invoices/{id}/lines"],
       ["salesinvoices.list", "GET /salesinvoices"],
       ["salesinvoices.id.get", "GET /salesinvoices/{id}"],
+      ["salesinvoices.id.get", "GET /salesinvoices/id/{id}"],
+      ["invoices.lines.list", "GET /api/v1/invoices/id/{invoice}/lines"],
       ["purchaseorders.list", "GET /purchaseorders"],
       ["purchaseorderlines.list", "GET /purchaseorderlines"],
       ["purchaseorderreceiptlines.list", "GET /purchaseorderreceiptlines"],
@@ -1267,6 +1272,7 @@ describe("a connector's definition", () => {
       ],
       ["purchaseinvoices.list", "GET /purchaseinvoices"],
       ["purchaseinvoices.id.get", "GET /purchaseinvoices/{id}"],
+      ["purchaseinvoices.id.get", "GET /purchaseinvoices/id/{id}"],
       ["purchaseinvoicelines.list", "GET /purchaseinvoicelines"],
       ["purchaseinvoiceapprovals.list", "GET /purchaseinvoiceapprovals"],
     ] as const;
@@ -1323,6 +1329,22 @@ describe("a connector's definition", () => {
       "/v1/{division}/invoices",
       "/v1/invoices/{id}:payout",
       "/v1/invoices/{id}:get",
+      // `id` only between a collection and its one parameter.
+      "/v1/invoices/id",
+      "/v1/id/invoices",
+      "/v1/id/{id}/invoices",
+      "/v1/invoices/{x}/id",
+      "/v1/invoices/id/id/{id}",
+      "/v1/invoices/id/{id}/{action}",
+      "/v1/invoices/id/{id}:pay",
+      "/v1/customers/id/{customer}/invoices",
+      "/v1/invoices/{x}/id/{y}",
+      "/v1/invoices/ID/{id}",
+      "/v1/invoices/id/lines",
+      "/v1/invoices/{id}/lines/id/{line}",
+      "/v1/invoices/pay/{id}",
+      "/v1/invoices/by-number/{n}",
+      "/v1/invoices/ids/{id}",
       ...[
         "approval",
         "approve",
@@ -1377,6 +1399,19 @@ describe("a connector's definition", () => {
       ["invoices.list", declared({ ...list, reach: "others" })],
       ["invoices.list", declared({ ...list, readOnly: false })],
       ["invoices.list", declared({ ...list, routes: ["POST /v1/invoices"] })],
+      // One record addressed by `id`, with no read in its method or name.
+      ...(["PATCH", "POST", "PUT"] as const).map(
+        (method): [string, ReturnType<typeof declared>] => [
+          "invoices.id.get",
+          declared({ ...read, routes: [`${method} /v1/invoices/id/{id}`] }),
+        ]
+      ),
+      ...["invoices.id.pay", "invoices.id.delete", "invoices.id.approve"].map(
+        (name): [string, ReturnType<typeof declared>] => [
+          name,
+          declared({ ...read, routes: ["GET /v1/invoices/id/{id}"] }),
+        ]
+      ),
       ["documents.store", declared({ ...list, readOnly: false })],
     ];
     for (const [name, each] of tools) {
@@ -1417,6 +1452,7 @@ describe("a connector's definition", () => {
       ["leave.list", "GET /v1/employees/{id}/leave"],
       ["leave_requests.list", "GET /api/v1/leave-requests"],
       ["list_leave", "GET /v1/leave"],
+      ["leave.id.get", "GET /v1/leave/id/{id}"],
     ] as const) {
       expect(
         connectorWithTool(name, declared({ ...read, routes: [route] }))
@@ -1425,6 +1461,7 @@ describe("a connector's definition", () => {
     for (const [name, route] of [
       ["leave.list", "GET /v1/channels/leave"],
       ["leave.list", "GET /v1/channels/{channel}/leave"],
+      ["leave.list", "GET /v1/employees/id/{id}/leave"],
       ["channels.list", "GET /v1/channels/leave"],
     ] as const) {
       expect(
