@@ -19,6 +19,7 @@ describe("the catalog", () => {
       ["native", "sample-pipedrive", "Pipedrive"],
       ["native", "microsoft", "Microsoft 365"],
       ["native", "google", "Google Workspace"],
+      ["native", "shopify", "Shopify"],
       ["native", "sample-login", "Sample login app"],
       ["native", "sample-deals", "Sample deals"],
       ["native", "sample-places", "Sample places"],
@@ -71,6 +72,7 @@ describe("the catalog", () => {
         "Email and calendar",
         ["Productivity"],
       ],
+      ["shopify", [], "Commerce", ["Online store"]],
       ["sample-login", undefined, "Other"],
       ["sample-deals", undefined, "Other"],
       ["sample-places", undefined, "Other"],
@@ -113,6 +115,7 @@ describe("the catalog", () => {
       ["sample-pipedrive", undefined],
       ["microsoft", "login.microsoftonline.com"],
       ["google", "accounts.google.com"],
+      ["shopify", undefined],
       ["sample-login", undefined],
       ["sample-deals", undefined],
       ["sample-places", undefined],
@@ -232,7 +235,7 @@ describe("the catalog", () => {
           return (toolCount ?? 0) > 0 && tools.length === toolCount;
         })
     );
-    expect(counts).toHaveLength(17);
+    expect(counts).toHaveLength(18);
     expect(counts.every(Boolean)).toBeTruthy();
   });
 });

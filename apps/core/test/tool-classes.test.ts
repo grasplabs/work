@@ -33,6 +33,7 @@ import {
   graphSentUrl,
 } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
+import { fakeShopHost } from "./shopify-fake.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { auditedDuring, outcome, routed, signedInApi } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
@@ -388,6 +389,57 @@ const chatSending = async (
     binding: "MAIL",
   });
   await askSettled(chat, "Send Ben the invoice.");
+  const [result] = await codeResults(chat.stub, chat.chat.id);
+  return result === undefined ? undefined : settledResult(result.text);
+};
+
+/**
+ * A Shopify shop, connected for the company by `admin` with the ID and
+ * secret of its app, and open to everyone in it: a native connector that
+ * is no suite, every tool of which reads the company's.
+ */
+const connectShop = async (admin: Admin): Promise<{ id: string }> => {
+  const clientId = `shop-${crypto.randomUUID()}`;
+  await admin.api.connections.connectWithKey({
+    source: "native",
+    provider: "shopify",
+    scope: "shared",
+    fields: { clientId, clientSecret: "a-secret" },
+    hosts: { "{shop}.myshopify.com": fakeShopHost },
+    returnTo: "/connectors/native:shopify",
+  });
+  const listed = await admin.api.connections.list();
+  const connection = listed.find(({ accountName }) => accountName === clientId);
+  if (connection === undefined) {
+    throw new Error("Expected the shop's connection");
+  }
+  await chooseAudience(admin.api, connection.id, { kind: "everyone" });
+  return { id: connection.id };
+};
+
+/**
+ * What a new chat of `personId`'s says of listing the shop's orders through
+ * `SHOP`, which the admin granted its agent: "done", or why it was refused.
+ */
+const chatListing = async (
+  admin: Admin,
+  personId: string,
+  connectionId: string
+) => {
+  const chat = await chatOf(
+    personId,
+    codeStep(
+      `try { await tools.connectionsCall({ connection: "SHOP", action: "orders.list", input: {} }); return "done"; } catch (error) { return error.message; }`
+    ),
+    says("Done.")
+  );
+  await requestGranted(idp, admin, {
+    subject: chat.agent,
+    object: { type: "connection", connectionId },
+    actions: ["orders.list"],
+    binding: "SHOP",
+  });
+  await askSettled(chat, "List the shop's orders.");
   const [result] = await codeResults(chat.stub, chat.chat.id);
   return result === undefined ? undefined : settledResult(result.text);
 };
@@ -773,6 +825,42 @@ describe("the classes a company turned on", setUpTime, () => {
         send: null,
       },
     });
+  });
+
+  it("hold every read of an app connected with a login while Read company is off, and let the agent make one once it is on and the read allowed", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const person = await signedInApi(idp, "user");
+    const { id } = await connectShop(admin);
+    const choicesNow = async () => {
+      const { tools } = await admin.api.connections.connectionToolChoices(id);
+      return tools.map(({ choice, classOff: held }) => ({ choice, held }));
+    };
+    const held = await choicesNow();
+    const whileOff = {
+      one: await choose(admin, id, "orders.list", "read"),
+      all: await admin.api.connections.allowReadTools(id),
+      agent: await chatListing(admin, person.userId, id),
+      calls: await connectCalls(id),
+    };
+    await admin.api.connections.setToolClass("read-company", {
+      who: "everyone",
+    });
+    const { allowed } = await admin.api.connections.allowReadTools(id);
+
+    expect(held.length).toBeGreaterThan(0);
+    expect(new Set(held.map((each) => JSON.stringify(each)))).toStrictEqual(
+      new Set([JSON.stringify({ choice: null, held: "read-company" })])
+    );
+    expect(whileOff).toMatchObject({
+      one: "connection.tool_class_off",
+      all: { allowed: 0 },
+      agent: returnedText(notChosen),
+      calls: [],
+    });
+    expect(allowed).toBe(held.length);
+    await expect(chatListing(admin, person.userId, id)).resolves.toBe(
+      returnedText("done")
+    );
   });
 
   it("take back the reads a connection started with of a class turned off while connect stored it, keeping the other classes' reads and an earlier connection's, so turning it on again allows none", async () => {
