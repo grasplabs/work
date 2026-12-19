@@ -434,6 +434,7 @@ const recalled = async (
       pack: mergeRecalled(first.pack, second.pack),
       fromOwn: first.fromOwn || second.fromOwn,
       resting: [...first.resting, ...second.resting],
+      standing: [...first.standing, ...second.standing],
     };
   } catch {
     log.warn("chat.recall_second_pass_failed", {});
@@ -572,6 +573,7 @@ export const recallForTurn = async (
           pack,
           fromOwn,
           resting: searched.resting,
+          standing: searched.standing,
           profile: ofProfile,
         }),
       leftOf(started, turnRecallDeadlineMs)

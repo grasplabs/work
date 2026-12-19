@@ -2671,16 +2671,13 @@ export type ReadableMemoriesRequest = z.infer<
 >;
 
 /**
- * A memory `readableMemories` answers, with the entities it is about and
- * relates to now: a recount of links may have moved either since a host
- * read it (links.ts), so a host that names it by an entity it was on
- * compares them.
+ * A memory `readableMemories` answers, with what it rests on as a host
+ * pins it to ask an erasure by (`ErasedMemory`), and the entities it is
+ * about and relates to now: a recount of links may have moved either
+ * since a host read it (links.ts), so a host that names it by an entity
+ * it was on compares them.
  */
-export interface ReadableMemory {
-  memory: MemoryId;
-  about: EntityId;
-  object: EntityId | null;
-}
+export type ReadableMemory = ErasedMemory;
 
 /**
  * A memory to ask whether an erasure took it (`Brain.erasedOf`), with what
@@ -3798,8 +3795,10 @@ export interface Brain {
    * With `about`, one about another entity now is left out too, and one
    * retired is answered where it is about that entity and its add linked
    * it on evidence, which a recount of links still moves: one by its own
-   * word stays put whomever the entity is now. Each with the entities it
-   * is about and relates to now (`ReadableMemory`).
+   * word only while it holds a link, as one that holds none (retired, its
+   * source removed or narrowed away) stays put whomever the entity is
+   * now. Each with what it rests on and the entities it is about and
+   * relates to now (`ReadableMemory`).
    */
   readableMemories: (
     request: ReadableMemoriesRequest

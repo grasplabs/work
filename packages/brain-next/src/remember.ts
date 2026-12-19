@@ -25,7 +25,7 @@ import { extractorRowOf } from "./extractors.ts";
 import type { Extractor } from "./extractors.ts";
 import { fileKeyOf, hashOf } from "./files.ts";
 import { linkedByName } from "./linking.ts";
-import { anchoredOn, linkedOn } from "./links.ts";
+import { anchoredOn, linkedOn, relinkLost } from "./links.ts";
 import {
   entityRowOf,
   lineageOfSource,
@@ -178,9 +178,10 @@ const encoder = new TextEncoder();
  * (`memories.entity_by_evidence`): a link by id, as the store's own, or to
  * a new entity is the add's own word, and stays whatever is erased; one on
  * evidence is withdrawn once no memory that stays gives it (links.ts). One
- * linked to another entity of the add by an identifier both have rests on
- * the add's own memories, as that one does: linked on evidence only when
- * that one was. A
+ * linked to another entity of the add by an identifier both have is
+ * linked on that evidence, which the add's own memories give: once none
+ * of them gives it, it parts, whatever linked that one. One apart lends
+ * none of its identifiers to another. A
  * relation never relates an entity to itself on evidence: which names
  * each side gave it could never be told apart again to withdraw one, so
  * the side linked on evidence is a new entity instead (migration 0038
@@ -198,7 +199,7 @@ const entityRowsOf = (
   /** Which entities the add gave identifiers, before any was left out (`writeAdd`): only the others link by name. */
   identified: readonly boolean[]
 ): { rows: number[]; byEvidence: boolean[] } => {
-  const linked = new Map<string, { row: number; evidence: boolean }>();
+  const linked = new Map<string, number>();
   const byEvidence: boolean[] = [];
   const made = (kind: EntityKind): number =>
     sql
@@ -212,36 +213,32 @@ const entityRowsOf = (
     const keys = entity.identifiers.map((id) =>
       JSON.stringify([entity.kind, id.type, foldIdentifier(id)])
     );
-    const inAdd = keys
-      .map((key) => linked.get(key))
-      .find((found) => found !== undefined);
-    let evidence = inAdd?.evidence ?? false;
     let row: number | undefined;
+    let evidence = false;
     if (entity.own === true) {
       row = ownEntityRow(sql);
     } else if (entity.id !== undefined) {
       row = entityRowOf(sql, entity.id)?.row;
-    } else if (entity.apart === true) {
-      // New, by the add's own word (`NewEntity.apart`).
-      evidence = false;
-    } else if (inAdd === undefined) {
+    } else if (entity.apart !== true) {
+      // On evidence: another entity of the add by an identifier both
+      // have, else what earlier memories give. One apart is new, by the
+      // add's own word (`NewEntity.apart`).
       row =
+        keys
+          .map((key) => linked.get(key))
+          .find((found) => found !== undefined) ??
         linkedBy(sql, entity.kind, entity.identifiers, readers) ??
         (identified[index] === true
           ? undefined
           : linkedByName(sql, entity.kind, entity.names, readers));
       evidence = row !== undefined;
-    } else {
-      ({ row } = inAdd);
-    }
-    if (entity.own === true || entity.id !== undefined) {
-      evidence = false;
     }
     byEvidence.push(evidence);
     row ??= made(entity.kind);
-    for (const key of keys) {
+    // One apart lends none of its identifiers to another of the add.
+    for (const key of entity.apart === true ? [] : keys) {
       if (!linked.has(key)) {
-        linked.set(key, { row, evidence });
+        linked.set(key, row);
       }
     }
     return row;
@@ -884,6 +881,9 @@ export const writeAdd = (
     if (isRestoring(sql)) {
       throw new Error(restoringNow);
     }
+    // What is left to recount first, so nothing links on evidence a
+    // pending recount withdraws (links.ts).
+    relinkLost(sql);
     if (asked.writerEpoch !== undefined) {
       for (const subject of writers.values()) {
         requireWriterEpoch(sql, subject, asked.writerEpoch);

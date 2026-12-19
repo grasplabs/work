@@ -3407,12 +3407,30 @@ describe("exports and restores", () => {
         names: Array.from({ length: 20 }, (_, index) => `${key} name ${index}`),
         identifiers: [email],
       });
-      // Two entities of the add share an email: one entity, which the
-      // memory's both mentions name, 40 names in all.
+      // Two entities of the add by one id: one entity, which the memory's
+      // both mentions name, 40 names in all.
+      const known = await shared().addMemories({
+        change: unique(),
+        access: team(group),
+        entities: [{ key: "a", kind: "person", identifiers: [email] }],
+        memories: [
+          {
+            about: "a",
+            type: "fact",
+            statement: "Pat works here",
+            speaker: { kind: "system" },
+            basis: { kind: "writer", writer: `person:${unique()}` },
+          },
+        ],
+      });
+      const id = known.entities.a ?? "";
       const made = await shared().addMemories({
         change: unique(),
         access: team(group),
-        entities: [named("a"), named("b")],
+        entities: [
+          { ...named("a"), id },
+          { ...named("b"), id },
+        ],
         memories: [
           {
             about: "a",

@@ -184,7 +184,12 @@ import {
   embeddingStep,
   reembed,
 } from "./embedding.ts";
-import { findEntities, readEntity, readEntityNames } from "./entities.ts";
+import {
+  findEntities,
+  readableMemories,
+  readEntity,
+  readEntityNames,
+} from "./entities.ts";
 import {
   confirmPending,
   deleteStoreObjects,
@@ -234,13 +239,12 @@ import {
   vectorsPrefix,
 } from "./files.ts";
 import { enqueueHandOvers } from "./handover.ts";
-import { relinkLost } from "./links.ts";
+import { linksPending, relinkLost } from "./links.ts";
 import { listAbout, listSources, listVersions } from "./listing.ts";
 import {
   confirmMemory,
   listContested,
   readMoment,
-  readableMemories,
   readMemories,
   retireMemory,
   writerErasedAfterSql,
@@ -1069,12 +1073,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   /** Whether links are left to recount (`#relink`): a seek of the seeds. */
   #linksPending(): boolean {
-    return (
-      this.#schema &&
-      !this.#erased &&
-      this.ctx.storage.sql.exec("SELECT 1 FROM link_seeds LIMIT 1").toArray()
-        .length > 0
-    );
+    return this.#schema && !this.#erased && linksPending(this.ctx.storage.sql);
   }
 
   /**

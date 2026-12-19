@@ -24,7 +24,7 @@ import type {
 import { subjectOf } from "./erasure.ts";
 import { extractorOfColumns, extractorSchema } from "./extractors.ts";
 import { fileKeyOf, hashOf } from "./files.ts";
-import { relinkLost } from "./links.ts";
+import { linksPending, relinkLost } from "./links.ts";
 import { unerasedSql, writerErasedAfterSql } from "./memories.ts";
 import { accessOfKey, readerSetKeyOf } from "./reader-sets.ts";
 import { answerSchema } from "./remember.ts";
@@ -1888,8 +1888,11 @@ const finish = async (
       return;
     }
     // A restore began since it started (or runs): what it holds is of the
-    // store before, and must not replace the restored backup.
+    // store before, and must not replace the restored backup. Nor one a
+    // recount of links took the snapshot of (links.ts): it holds no one
+    // moment of the store.
     const restoredSince =
+      rowOf(sql, row.id)?.stamp === null ||
       isRestoring(sql) ||
       sql
         .exec(
@@ -2114,6 +2117,27 @@ const memoriesPart = (
 };
 
 /**
+ * What is left to recount first (links.ts `relinkLost`), right before a
+ * part of memories is read, so none holds a link a pending recount
+ * withdraws: whether export `id` still has its snapshot then. A recount
+ * that moved a memory took it (`exports.stamp`), and the export is
+ * failed.
+ */
+const recountedFirst = (storage: DurableObjectStorage, id: string): boolean => {
+  const { sql } = storage;
+  if (linksPending(sql)) {
+    storage.transactionSync(() => {
+      relinkLost(sql);
+    });
+  }
+  if (rowOf(sql, id)?.stamp !== null) {
+    return true;
+  }
+  fail(storage, id);
+  return false;
+};
+
+/**
  * One run of an export: the next part written and recorded with the
  * versions it holds and those its memories rest on (a part of versions,
  * then of each of the memories' steps), or, once none is left, its
@@ -2147,17 +2171,30 @@ const writePart = async (
     fail(storage, id);
     return;
   }
+  if (versions === undefined && !recountedFirst(storage, id)) {
+    return;
+  }
   const next = versions ?? memoriesPart(sql, scope, row);
   if (next === undefined) {
     await finish(storage, bucket, scope, row);
     return;
   }
   const { lines, held } = next;
-  /** Whether the export is still where this run read it from. */
+  /** Whether the export is still where this run read it from, of the snapshot it read. */
   const unmoved = (now: ExportRow | undefined): boolean =>
     now?.state === "writing" &&
+    now.stamp === row.stamp &&
     now.cursor === row.cursor &&
     now.phase === row.phase;
+  /** Whether a recount of links took its snapshot since (links.ts): then failed. In the caller's transaction. */
+  const overtaken = (): boolean => {
+    const now = rowOf(sql, id);
+    if (now?.state !== "writing" || now.stamp !== null) {
+      return false;
+    }
+    retire(storage, "failed", "exports.id = ?2", id);
+    return true;
+  };
   // A whole page may be withheld. Advance without writing an empty part.
   if (lines.length === 0) {
     if (unmoved(rowOf(sql, id))) {
@@ -2171,7 +2208,7 @@ const writePart = async (
   // record leaves files an erasure of what they hold still reaches (the
   // deletion lists the export's prefix). The ledger is asked here too.
   const ahead = storage.transactionSync(() => {
-    if (!unmoved(rowOf(sql, id))) {
+    if (overtaken() || !unmoved(rowOf(sql, id))) {
       return false;
     }
     recordExportSources(sql, id, held);
@@ -2209,7 +2246,7 @@ const writePart = async (
     httpMetadata: { contentType: "application/x-ndjson" },
   });
   const recorded = storage.transactionSync(() => {
-    if (!unmoved(rowOf(sql, id))) {
+    if (overtaken() || !unmoved(rowOf(sql, id))) {
       return false;
     }
     sql.exec(
@@ -2297,6 +2334,13 @@ export const startExport = (
     if (isRestoring(sql)) {
       throw new Error(restoringNow);
     }
+    // One a recount of links took the snapshot of fails now, as its own
+    // run would (`recountedFirst`): never answered as the one running.
+    retire(
+      storage,
+      "failed",
+      "exports.state = 'writing' AND exports.stamp IS NULL"
+    );
     const running = sql
       .exec<{ id: string }>(
         `SELECT id FROM exports WHERE state = 'writing' AND NOT ${staleSql}`

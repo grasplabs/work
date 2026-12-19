@@ -156,6 +156,34 @@ export const keptMemory = async (
 };
 
 /**
+ * Memory `memory` in `store` as `reader` reads it (`keptMemory`), with
+ * the entity it is on: `entity`, the one an add answered (a retry
+ * answers what its first try saved), or, once a recount of links parted
+ * it from that one (brain-next links.ts), the one it is on now, by its
+ * id (`readableMemories`), as the reader may read it. Undefined when
+ * none holds it.
+ */
+export const placedMemory = async (
+  store: Brain,
+  reader: Reader,
+  entity: EntityId,
+  memory: MemoryId
+): Promise<{ entity: EntityId; kept: Memory } | undefined> => {
+  const kept = await keptMemory(store, reader, entity, memory);
+  if (kept !== undefined) {
+    return { entity, kept };
+  }
+  const [now] = await store.readableMemories({ memories: [memory], reader });
+  const moved =
+    now === undefined || now.about === entity
+      ? undefined
+      : await keptMemory(store, reader, now.about, memory);
+  return now === undefined || moved === undefined
+    ? undefined
+    : { entity: now.about, kept: moved };
+};
+
+/**
  * Saves what the member `personId` said as their own memory, readable by
  * them alone, in their own store: about an entity of theirs (by id, as
  * they may see it), or one found by an exact identifier there, or a new
@@ -200,17 +228,17 @@ export const rememberAs = async (
   }
   const [saved] = added.memories;
   const entity = added.entities.about;
-  const kept =
+  const placed =
     saved === undefined || entity === undefined
       ? undefined
-      : await keptMemory(store, reader, entity, saved);
-  if (saved === undefined || entity === undefined || kept === undefined) {
+      : await placedMemory(store, reader, entity, saved);
+  if (saved === undefined || placed === undefined) {
     throw new Error("The Brain kept no memory");
   }
-  const { type, attribute, value, statement } = kept;
+  const { type, attribute, value, statement } = placed.kept;
   return {
     memory: saved,
-    entity,
+    entity: placed.entity,
     kept: { type, attribute, value, statement },
   };
 };
@@ -348,9 +376,13 @@ export const sharedMemoryOfRef = ({
   const [entity, memory, ...rest] = value
     .slice(sharedMemoryRefPrefix.length)
     .split(":");
-  return entity === undefined || memory === undefined || rest.length > 0
-    ? undefined
-    : { entity, memory };
+  const ids = {
+    entity: entityIdSchema.safeParse(entity),
+    memory: memoryIdSchema.safeParse(memory),
+  };
+  return ids.entity.success && ids.memory.success && rest.length === 0
+    ? { entity: ids.entity.data, memory: ids.memory.data }
+    : undefined;
 };
 
 /** Whether `identifier` is one core gives a person's own card for what it stands for (`sharedEntityRefOf`, `sharedMemoryRefOf`). */

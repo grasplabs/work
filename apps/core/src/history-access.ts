@@ -191,6 +191,16 @@ const brainProfileMemoryPrefix = "brain-profile-memory:";
  * it (GRA-1982).
  */
 const brainRestingMemoryPrefix = "brain-resting-memory:";
+/**
+ * A shared memory a correction on the person's own card corrected, which
+ * a recall that linked that card to the shared one rests on but didn't
+ * hand over (recall.ts `linkPins`): the card stands for it only while
+ * that memory is about the entity it was corrected on
+ * (memory-listing.ts `standingMemoriesOf`), so it is read again about
+ * that entity (`readableMemoriesAt`), retired or not, as there. Otherwise
+ * read again as a resting memory is.
+ */
+const brainStandingMemoryPrefix = "brain-standing-memory:";
 
 /** Whether `source` is a pin of a recall as the company. */
 const isCompanyPin = (source: string): boolean =>
@@ -361,6 +371,10 @@ export const brainProfileMemoryRead = (pin: MemoryPin): string =>
 export const brainRestingMemoryRead = (pin: MemoryPin): string =>
   `${brainRestingMemoryPrefix}${brainMemoryRead(pin).slice(brainMemoryPrefix.length)}`;
 
+/** The source a shared memory a linked correction stands on is recorded as, in its person's own chat (`brainStandingMemoryPrefix`). */
+export const brainStandingMemoryRead = (pin: MemoryPin): string =>
+  `${brainStandingMemoryPrefix}${brainMemoryRead(pin).slice(brainMemoryPrefix.length)}`;
+
 /** The source a memory a recall as the company handed a run is recorded as. */
 export const brainCompanyMemoryRead = (pin: MemoryPin): string =>
   `${brainCompanyMemoryPrefix}${brainMemoryRead(pin).slice(brainMemoryPrefix.length)}`;
@@ -426,16 +440,18 @@ export const brainMemoryOf = (
 /**
  * Of the memories in `sources` pinned under `prefix`, those `reach` may
  * still read (`readableMemoriesAs`) about and relating to the entities
- * the pin names, each pin by its own, in one read of each store per 500.
- * A pin that names no memory's place is read by no one: its run is
- * withheld.
+ * the pin names, each pin by its own, in one read of each store per 500;
+ * with `about`, asked about the entity each pin names
+ * (`brainStandingMemoryPrefix`), a read per entity. A pin that names no
+ * memory's place is read by no one: its run is withheld.
  */
 const readableMemoriesAt = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
   sources: readonly string[],
   prefix: string,
-  reach: "person" | "company"
+  reach: "person" | "company",
+  { about = false }: { about?: boolean } = {}
 ): Promise<string[]> => {
   const pins = sources.flatMap((source) => {
     const pin = brainMemoryOf(source, prefix);
@@ -444,13 +460,23 @@ const readableMemoriesAt = async (
   if (pins.length === 0) {
     return [];
   }
-  const memories = await readableMemoriesAs(
-    env,
-    scope.personId,
-    pins.map(({ pin: { store, memory } }) => ({ store, memory })),
-    { reach }
+  const byEntity = Map.groupBy(pins, ({ pin }) =>
+    about ? pin.basis.about : undefined
   );
-  const placed = new Map(memories.map((found) => [memoryKeyOf(found), found]));
+  const read = await Promise.all(
+    [...byEntity].map(
+      async ([entity, those]) =>
+        await readableMemoriesAs(
+          env,
+          scope.personId,
+          those.map(({ pin: { store, memory } }) => ({ store, memory })),
+          { reach, ...(entity === undefined ? {} : { about: entity }) }
+        )
+    )
+  );
+  const placed = new Map(
+    read.flat().map((found) => [memoryKeyOf(found), found])
+  );
   return pins.flatMap(({ source, pin }) => {
     const now = placed.get(memoryKeyOf(pin));
     return now?.about === pin.basis.about && now.object === pin.basis.object
@@ -468,12 +494,26 @@ const readableBrainMemories = async (
   scope: Omit<AgentScope, "runId">,
   sources: readonly string[]
 ): Promise<string[]> => {
-  const read = await Promise.all(
-    [brainMemoryPrefix, brainProfileMemoryPrefix, brainRestingMemoryPrefix].map(
+  const read = await Promise.all([
+    ...[
+      brainMemoryPrefix,
+      brainProfileMemoryPrefix,
+      brainRestingMemoryPrefix,
+    ].map(
       async (prefix) =>
         await readableMemoriesAt(env, scope, sources, prefix, "person")
-    )
-  );
+    ),
+    readableMemoriesAt(
+      env,
+      scope,
+      sources,
+      brainStandingMemoryPrefix,
+      "person",
+      {
+        about: true,
+      }
+    ),
+  ]);
   return read.flat();
 };
 
@@ -626,6 +666,7 @@ const withheldKindOf = (source: string): WithheldKind => {
     source.startsWith(brainMemoryPrefix) ||
     source.startsWith(brainProfileMemoryPrefix) ||
     source.startsWith(brainRestingMemoryPrefix) ||
+    source.startsWith(brainStandingMemoryPrefix) ||
     source.startsWith(brainCompanyMemoryPrefix)
   ) {
     return "memories";
@@ -915,6 +956,7 @@ const memoryPinOf = (source: string): MemoryPin | undefined =>
   brainMemoryOf(source, brainMemoryPrefix) ??
   brainMemoryOf(source, brainProfileMemoryPrefix) ??
   brainMemoryOf(source, brainRestingMemoryPrefix) ??
+  brainMemoryOf(source, brainStandingMemoryPrefix) ??
   brainMemoryOf(source, brainCompanyMemoryPrefix);
 
 /**
@@ -996,7 +1038,8 @@ export const requireBrainAccess = async (
  * outside (code-mode.ts `describeRun`'s `readFrom`), from the run's own
  * record, never from anything it read: with no connection for a source
  * kept from one under a key that names none. A memory a read rests on
- * but didn't hand over (`brainRestingMemoryRead`) hands over nothing.
+ * but didn't hand over (`brainRestingMemoryRead`,
+ * `brainStandingMemoryRead`) hands over nothing.
  */
 export const outsideReadOf = (source: string): OutsideRead | undefined => {
   if (source === webRead) {
@@ -1012,7 +1055,8 @@ export const outsideReadOf = (source: string): OutsideRead | undefined => {
   }
   const kept =
     versionPinOf(source)?.source ??
-    (source.startsWith(brainRestingMemoryPrefix)
+    (source.startsWith(brainRestingMemoryPrefix) ||
+    source.startsWith(brainStandingMemoryPrefix)
       ? undefined
       : memoryPinOf(source)?.basis.source);
   const connectionId =

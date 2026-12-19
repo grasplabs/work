@@ -6,6 +6,7 @@ import {
 } from "@grasp-os/brain-next/contract";
 import type {
   Brain,
+  EntityId,
   ErasedMemory,
   ReadableMemory,
   Reader,
@@ -152,15 +153,25 @@ export const readableIn = async (
     async (part) => await store.readableVersions({ versions: part, reader })
   );
 
-/** Of `memories` (ids), those `reader` may read in `store` now, not retired, each with the entities it is on now. */
+/**
+ * Of `memories` (ids), those `reader` may read in `store` now, not
+ * retired, each with the entities it is on now; with `about`, those
+ * about that entity now, as the store answers it (`readableMemories`).
+ */
 export const readableMemoriesIn = async (
   store: Brain,
   reader: Reader,
-  memories: readonly string[]
+  memories: readonly string[],
+  about?: EntityId
 ): Promise<ReadableMemory[]> =>
   await checkedInParts(
     memories,
-    async (part) => await store.readableMemories({ memories: part, reader })
+    async (part) =>
+      await store.readableMemories({
+        memories: part,
+        reader,
+        ...(about === undefined ? {} : { about }),
+      })
   );
 
 /** Only a pin, never a producer writing a source, may name a skill. */
@@ -320,13 +331,15 @@ export interface PlacedMemory extends StoredMemoryPlace {
  * names, and of no other: the shared one, or their own. Their own store
  * refusing answers none of its own; failing, it throws (`refusedOr`), as
  * what can't be checked is never taken as unreadable. Refused once they
- * are no longer a member. For the server only, as `addSource`.
+ * are no longer a member. With `about`, of each store those about that
+ * entity now, retired or not where the store links them on evidence
+ * (`readableMemories`). For the server only, as `addSource`.
  */
 export const readableMemoriesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   memories: readonly StoredMemoryPlace[],
-  { reach = "person" }: { reach?: Reach } = {}
+  { reach = "person", about }: { reach?: Reach; about?: EntityId } = {}
 ): Promise<PlacedMemory[]> => {
   const asked = checked(memoryPlacesSchema, memories);
   if (asked.length === 0) {
@@ -342,11 +355,13 @@ export const readableMemoriesAs = async (
   const shared = idsIn("shared");
   const ownIds = idsIn("own");
   const [inShared, inOwn] = await Promise.all([
-    shared.length === 0 ? [] : readableMemoriesIn(brain(env), reader, shared),
+    shared.length === 0
+      ? []
+      : readableMemoriesIn(brain(env), reader, shared, about),
     ownIds.length === 0 || own === undefined
       ? []
       : refusedOr(
-          async () => await readableMemoriesIn(own, reader, ownIds),
+          async () => await readableMemoriesIn(own, reader, ownIds, about),
           []
         ),
   ]);

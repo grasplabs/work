@@ -25,7 +25,7 @@ import {
   attributeNames,
   entityNamesOf,
   erasedAs,
-  isCoreRef,
+  isSharedEntityRef,
   keptMemory,
   rememberAs,
   sharedEntityRefOf,
@@ -330,8 +330,8 @@ export type Adding = z.input<typeof addingSchema>;
  * again on the entity it was on, by its id, with the name the page showed
  * it by (`shown`), never by what a forgotten memory gave, which links
  * nothing and names nothing (brain-next entities.ts `holdsSql`), but
- * with what core gave it to stand for a shared entity (`isCoreRef`),
- * given again by its own word, so it is found there as before. About a
+ * with the shared entity it stands for (`isSharedEntityRef`), given
+ * again by its own word, so it is found there as before. About a
  * shared entity, the one of theirs that stands for it, by its id
  * (`ownAboutShared`). The same `change` again answers what it saved; with
  * other content it is refused (`brain.memory_reused`). Null when the
@@ -340,9 +340,10 @@ export type Adding = z.input<typeof addingSchema>;
  * for an Undo of one an erasure took since): then about that name, which
  * links as any add by its name does (linking.ts `linkedByName`), or makes
  * one of theirs by that name. One of theirs that stands for a shared
- * entity is saved again about that shared one (`standsFor`), by its
- * exact identifier, never a name. Refused once they are no longer a
- * member.
+ * entity is saved again on it by its id, never about that shared one: by
+ * the Undo it may stand for it no more (memory-listing.ts `standingFor`),
+ * and what it held stays on it, as theirs. Refused once they are no
+ * longer a member.
  */
 export const addAs = async (
   env: BrainEnv & ReaderEnv,
@@ -375,16 +376,19 @@ export const addAs = async (
   } catch (error) {
     throw erasedAs(error);
   }
-  // What a card of theirs stands for (`isCoreRef`), given again: the
-  // memory forgotten may have been the one that gave it, which links
-  // nothing now (brain-next entities.ts `holdsSql`), so a note saved again
-  // is found on the shared card as it was.
+  // The shared card one of theirs stands for (`isSharedEntityRef`), given
+  // again: the memory forgotten may have been the one that gave it, which
+  // links nothing now (brain-next entities.ts `holdsSql`), so a note saved
+  // again is found on the shared card as it was. Never a corrected
+  // memory's ref (`sharedMemoryRefOf`): the card's forgotten corrections
+  // keep theirs, which `standingFor` reads, and copied, each correction
+  // since would make the same change other content.
   const refsOf = async (them: Entity) => {
     try {
       const { identifiers } = await entityNamesOf(own, reader, them.id, {
         forgotten: true,
       });
-      return identifiers.filter((each) => isCoreRef(each));
+      return identifiers.filter((each) => isSharedEntityRef(each));
     } catch (error) {
       throw erasedAs(error);
     }

@@ -3760,6 +3760,40 @@ describe("which memories a reader may still read", () => {
     });
   });
 
+  it.each([false, true])(
+    "answers about its entity a memory of its add's own word only while it holds a link, though its reader may still read it: its source narrowed from others of its readers %s",
+    async (narrowed) => {
+      const [group, other] = [unique("group"), unique("other")];
+      const both: Access = { kind: "readers", groups: [group, other] };
+      const version = await addSource("Acme is active", both);
+      const {
+        entities: { c: entity = "" },
+        memories: [made = ""],
+      } = await remember(
+        both,
+        [customer()],
+        [
+          fact(
+            { kind: "source", ...version, quote: "Acme is active" },
+            { statement: "Acme is active" }
+          ),
+        ]
+      );
+      if (narrowed) {
+        await addSource("Acme is active", audience(group), version.source);
+      }
+      const reader = readerOf(unique("reader"), group);
+      expect({
+        readable: await readableIds(shared(), { memories: [made], reader }),
+        about: await readableIds(shared(), {
+          memories: [made],
+          reader,
+          about: entity,
+        }),
+      }).toStrictEqual({ readable: [made], about: narrowed ? [] : [made] });
+    }
+  );
+
   it("leaves out a memory once its source is narrowed or erased, and keeps one a newer memory of its lineage ended, as an older version stays readable", async () => {
     const group = unique("group");
     const writer = unique("writer");

@@ -17,7 +17,6 @@ import type {
   Memory,
   MemoryChangeOutcome,
   MemoryId,
-  ReadableMemory,
   PersonReader,
   Reader,
   RetiredMemory,
@@ -1001,76 +1000,6 @@ SELECT * FROM (
 WHERE side <= ?11
 ORDER BY fact_first, about, attribute, side`,
 });
-
-/**
- * `?1` the memory ids asked about (JSON), `?2` and `?3` the reader
- * (`readableSql`), `?4` the moment, `?5` an entity's id or null: the ids
- * of those learned by then that the reader may read (`visibleSql`, as
- * every read decides it) and that their writer had not retired by then,
- * or, with `?5`, those about that entity now, retired or not (a retired
- * memory stays history the reader may read: where it is, not whether it
- * is current), a seek by id each; with the entities each is about and
- * relates to now. A retired one only where its add linked it on
- * evidence, which a recount of links still moves (links.ts): one by its
- * add's own word stays where it is for good while it holds no link, so
- * it says nothing of whom the entity is now. Retiring the memory that
- * made Anna's card with Jan's address leaves the card his, the memory
- * on it. Whether a newer memory ended one, or its time is over,
- * is not asked: a memory once recalled stays as readable as a passage of
- * an older version does.
- */
-const readableMemoriesSql = `
-WITH ${readableSql}
-SELECT m.id AS id, about.id AS about, object.id AS object
-FROM json_each(?1) AS asked
-CROSS JOIN memories AS m ON m.id = asked.value
-JOIN entities AS about ON about.row = m.entity
-LEFT JOIN entities AS object ON object.row = m.object
-WHERE m.learned_at <= ?4
-  AND (m.retired_at IS NULL OR m.retired_at > ?4
-    OR (?5 IS NOT NULL AND m.entity_by_evidence = 1))
-  AND (?5 IS NULL OR about.id = ?5)
-  AND ${visibleSql("m")}`;
-
-/**
- * Of `memories`, those the reader may read now and their writer has not
- * retired (contract.ts `readableMemories`), or, with `about`, those about
- * that entity now, retired or not where their add linked them on
- * evidence, in the order asked, each once, with the entities each is on
- * now.
- */
-export const readableMemories = (
-  sql: SqlStorage,
-  {
-    memories,
-    reader,
-    about,
-  }: { memories: readonly MemoryId[]; reader: Reader; about?: EntityId }
-): ReadableMemory[] => {
-  const asked = [...new Set(memories)];
-  if (asked.length === 0) {
-    return [];
-  }
-  const readable = new Map(
-    sql
-      .exec<{ id: string; about: string; object: string | null }>(
-        readableMemoriesSql,
-        JSON.stringify(asked),
-        reader.person,
-        JSON.stringify(reader.groups),
-        readMoment(sql),
-        about ?? null
-      )
-      .toArray()
-      .map((row) => [row.id, row])
-  );
-  return asked.flatMap((id) => {
-    const row = readable.get(id);
-    return row === undefined
-      ? []
-      : [{ memory: id, about: row.about, object: row.object }];
-  });
-};
 
 /**
  * A page of the contested facts the reader may read (contract.ts

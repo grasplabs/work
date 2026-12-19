@@ -22,7 +22,13 @@ import { z } from "zod";
 import { eraseMemoriesPerBatch } from "../src/erasure.ts";
 import { deleteMemories } from "../src/forget.ts";
 import type { Store } from "./entity-helpers.ts";
-import { audience, readerOf, shared, unique } from "./entity-helpers.ts";
+import {
+  audience,
+  readableIds,
+  readerOf,
+  shared,
+  unique,
+} from "./entity-helpers.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import { countRowsRead } from "./rows-read.ts";
 import { copyOf, restore } from "./store-copy.ts";
@@ -1542,6 +1548,83 @@ describe("a link whose evidence is erased", () => {
     });
   });
 
+  it("fails an export a retirement parts Anna between the parts of, and one started after restores her apart, the memory joining them retired", async () => {
+    await restore(shared(), empty);
+    const { access, reader, jan, anna, email } = people();
+    const known = await add(
+      access,
+      [person(jan, email)],
+      [byWriter(`${jan} is at ${email}`)]
+    );
+    const bridge = await add(
+      access,
+      [person(anna, email)],
+      [byWriter(`${anna} is at ${email}`)]
+    );
+    await add(access, [person(anna)], [byWriter(`${anna} leads procurement`)]);
+    const bucket = env.BRAIN_OBJECTS;
+    const { id } = await shared().startExport("test");
+    // Retired once its first file is put: the store had learned it
+    // joined them as the export started, and parts her as it writes. An
+    // export asked for then is a new one, never the one that took no
+    // snapshot of the store.
+    let retired = false;
+    let asked = "";
+    Reflect.set(env, "BRAIN_OBJECTS", {
+      head: async (key: string) => await bucket.head(key),
+      list: async (options?: R2ListOptions) => await bucket.list(options),
+      get: async (key: string) => await bucket.get(key),
+      delete: async (keys: string | string[]) => {
+        await bucket.delete(keys);
+      },
+      put: async (
+        key: string,
+        value: ArrayBuffer | string | Uint8Array,
+        options?: R2PutOptions
+      ) => {
+        const put = await bucket.put(key, value, options);
+        if (!retired && key.startsWith(`exports/${id}/`)) {
+          retired = true;
+          await retire(bridge.memories[0] ?? "", reader);
+          ({ id: asked } = await shared().startExport("test"));
+        }
+        return put;
+      },
+    });
+    let first: string | undefined;
+    try {
+      first = await exportSettled(shared, id);
+    } finally {
+      Reflect.set(env, "BRAIN_OBJECTS", bucket);
+    }
+    const second = await exportSettled(shared, asked);
+    const restored = await restoredAfterLoss(shared, asked, empty);
+    const [own] = await foundBy(anna, reader);
+
+    expect({
+      retired,
+      anew: asked !== id,
+      first,
+      second,
+      restored,
+      apart: own !== known.entities.p,
+      anna: await statementsOf(own, reader),
+      bridge: await readableIds(shared(), {
+        memories: [bridge.memories[0] ?? ""],
+        reader,
+      }),
+    }).toStrictEqual({
+      retired: true,
+      anew: true,
+      first: "failed",
+      second: "done",
+      restored: "done",
+      apart: true,
+      anna: [`${anna} leads procurement`],
+      bridge: [],
+    });
+  });
+
   it.each(["live", "restored"] as const)(
     "parts a customer joined by an address a person's erasure closes, %s",
     async (when) => {
@@ -2548,5 +2631,346 @@ describe("which memories part together", () => {
       joined: joined.length,
       apart: one.length === 1 && two.length === 1 && one[0] !== two[0],
     }).toStrictEqual({ joined: 4, apart: true });
+  });
+});
+
+/**
+ * Rows read erasing a document that gave Kim Lee Jan's address, after
+ * `count` memories named her alone, on his card by that name, were all
+ * retired: none holds a link, each parts alone, and no entity holds her
+ * name.
+ */
+const retiredAlikeRowsRead = async (count: number): Promise<number> => {
+  const owner = unique("person");
+  const store = env.BRAIN_STORE.getByName(`person:${owner}`);
+  const access: Access = { kind: "owner", person: owner };
+  const reader = { person: owner, groups: [] };
+  const jan = await add(
+    access,
+    [person("Jan de Vries", "jan@x.test")],
+    [byWriter("Jan de Vries is at jan@x.test")],
+    { store }
+  );
+  const bridge = await addSource(store, "Kim Lee is at jan@x.test", access);
+  await add(
+    access,
+    [person("Kim Lee", "jan@x.test")],
+    [fromSource(bridge, "Kim Lee is at jan@x.test")],
+    { store }
+  );
+  const named: string[] = [];
+  for (let at = 0; at < count; at += 100) {
+    // oxlint-disable-next-line no-await-in-loop -- an add's most at a time
+    const { memories } = await add(
+      access,
+      Array.from({ length: Math.min(100, count - at) }, (_, index) => ({
+        ...person("Kim Lee"),
+        key: `k${String(index)}`,
+      })),
+      Array.from({ length: Math.min(100, count - at) }, (_, index) => ({
+        ...byWriter(`Kim Lee leads team ${String(at + index)}`),
+        about: `k${String(index)}`,
+      })),
+      { store }
+    );
+    named.push(...memories);
+  }
+  for (const memory of named) {
+    // oxlint-disable-next-line no-await-in-loop -- one retirement each
+    await store.retireMemory({
+      memory,
+      reader,
+      writer: "writer",
+      change: crypto.randomUUID(),
+    });
+  }
+  await tick(store);
+  await tick(store);
+  const joined = await statementsOf(jan.entities.p, reader, store);
+  const rowsReadBy = await countRowsRead(store);
+  const rows = await rowsReadBy(async () => {
+    await store.eraseSource({ source: bridge.source, reason: "deleted" });
+    await tick(store);
+  });
+  expect({
+    joined: joined.length > count,
+    left: await statementsOf(jan.entities.p, reader, store),
+  }).toStrictEqual({
+    joined: true,
+    left: ["Jan de Vries is at jan@x.test"],
+  });
+  return rows;
+};
+
+/** A team of its own, a reader of it, Jan with an address, and Anna and Beth, each with an address of her own. */
+const three = () => {
+  const at = people();
+  const [anna, beth] = [unique("Anna Smit"), unique("Beth Vos")];
+  return {
+    ...at,
+    anna,
+    beth,
+    annaMail: `${unique("anna")}@example.test`,
+    bethMail: `${unique("beth")}@example.test`,
+  };
+};
+
+/** The ids of the cards a find gives by `name`, and the statements on each, sorted. */
+const cardsOf = async (name: string, reader: Reader) => {
+  const found = await foundBy(name, reader);
+  return await Promise.all(
+    found.map(async (id) => ({ id, holds: await statementsOf(id, reader) }))
+  );
+};
+
+describe("which sets a name or a replacement joins once they part", () => {
+  it.each([
+    "kept",
+    "the first retired",
+    "the second retired",
+    "both retired",
+  ] as const)(
+    "never joins Anna and Beth through a memory replacing another, each giving one's address, unless both stand: %s",
+    async (mode) => {
+      const { access, reader, jan, email, anna, beth, annaMail, bethMail } =
+        three();
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      // A document wrongly gives Jan both their addresses.
+      const text = `${jan}: ${annaMail}, ${bethMail}`;
+      const bridge = await addSource(shared(), text, access);
+      await add(
+        access,
+        [mailed(jan, email, annaMail, bethMail)],
+        [fromSource(bridge, text)]
+      );
+      for (const [who, address] of [
+        [anna, annaMail],
+        [beth, bethMail],
+      ] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- in their order
+        await add(
+          access,
+          [mailed(who, address)],
+          [byWriter(`${who} uses ${address}`)]
+        );
+      }
+      // A writer notes a mailbox at Anna's address, on Jan's card by it,
+      // then, of his card by its id, that it moved to Beth's: the second
+      // replaces the first.
+      const box = unique("Team Box");
+      const first = await add(
+        access,
+        [mailed(box, annaMail)],
+        [byWriter(`${box} is at ${annaMail}`)]
+      );
+      const second = await add(
+        access,
+        [{ ...mailed(box, bethMail), id: known.entities.p ?? "" }],
+        [
+          byWriter(`${box} moved to ${bethMail}`, {
+            replaces: [first.memories[0] ?? ""],
+          }),
+        ],
+        { reader }
+      );
+      if (mode === "the first retired" || mode === "both retired") {
+        await retire(first.memories[0] ?? "", reader);
+      }
+      if (mode === "the second retired" || mode === "both retired") {
+        await retire(second.memories[0] ?? "", reader);
+      }
+      await erase(bridge);
+      const [annas, beths] = [
+        await foundBy(anna, reader),
+        await foundBy(beth, reader),
+      ];
+      expect({
+        cards: [annas.length, beths.length],
+        joined: annas.some((id) => beths.includes(id)),
+      }).toStrictEqual({ cards: [1, 1], joined: mode === "kept" });
+    }
+  );
+
+  it.each([false, true])(
+    "joins a name to the one set whose address still stands, never one whose address was retired, though a memory it replaced gave it: retired %s",
+    async (retired) => {
+      const { access, reader, jan, email, anna, annaMail } = three();
+      const boxMail = `${unique("box")}@example.test`;
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      const text = `${jan}: ${annaMail}, ${boxMail}`;
+      const bridge = await addSource(shared(), text, access);
+      await add(
+        access,
+        [mailed(jan, email, annaMail, boxMail)],
+        [fromSource(bridge, text)]
+      );
+      await add(
+        access,
+        [mailed(anna, annaMail)],
+        [byWriter(`${anna} uses ${annaMail}`)]
+      );
+      // A note at another address, on Jan's card by it, replaced, of his
+      // card by its id, by one naming Anna.
+      const old = await add(
+        access,
+        [mailed(unique("Team Box"), boxMail)],
+        [byWriter(`A note at ${boxMail}`)]
+      );
+      await add(
+        access,
+        [{ ...person(anna), id: known.entities.p ?? "" }],
+        [
+          byWriter(`${anna} wrote the note`, {
+            replaces: [old.memories[0] ?? ""],
+          }),
+        ],
+        { reader }
+      );
+      await add(access, [person(anna)], [byWriter(`${anna} likes tea`)]);
+      if (retired) {
+        await retire(old.memories[0] ?? "", reader);
+      }
+      await erase(bridge);
+      const cards = await cardsOf(anna, reader);
+      const tea = cards.find(({ holds }) =>
+        holds.includes(`${anna} likes tea`)
+      );
+      // Standing, the note's address is a second holder of her name, so
+      // whom she is named alone no one can tell; retired, it holds none.
+      expect(tea?.holds.includes(`${anna} uses ${annaMail}`)).toBe(retired);
+    }
+  );
+
+  it.each([0, 2])(
+    "joins one named by two names to none when two addresses hold one of them: Annas with an address %s",
+    async (annas) => {
+      const { access, reader, jan, email, anna, beth, bethMail } = three();
+      const annaMails = Array.from(
+        { length: annas },
+        () => `${unique("anna")}@example.test`
+      );
+      await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      const text = `${jan}: ${[...annaMails, bethMail].join(", ")}`;
+      const bridge = await addSource(shared(), text, access);
+      await add(
+        access,
+        [mailed(jan, email, ...annaMails, bethMail)],
+        [fromSource(bridge, text)]
+      );
+      for (const address of annaMails) {
+        // oxlint-disable-next-line no-await-in-loop -- in their order
+        await add(
+          access,
+          [mailed(anna, address)],
+          [byWriter(`${anna} uses ${address}`)]
+        );
+      }
+      await add(
+        access,
+        [mailed(beth, bethMail)],
+        [byWriter(`${beth} uses ${bethMail}`)]
+      );
+      const both = `${anna} and ${beth} share a desk`;
+      await add(
+        access,
+        [{ ...person(anna), names: [anna, beth] }],
+        [byWriter(both)]
+      );
+      await erase(bridge);
+      const cards = await cardsOf(beth, reader);
+      const hers = cards.find(({ holds }) =>
+        holds.includes(`${beth} uses ${bethMail}`)
+      );
+      expect(hers?.holds.includes(both)).toBe(annas === 0);
+    }
+  );
+
+  it.each([false, true])(
+    "joins Beth named alone to Anna through an alias of hers that still stands, but no two addresses: Beth with an address of her own %s",
+    async (addressed) => {
+      const { access, reader, jan, email, anna, beth, annaMail, bethMail } =
+        three();
+      await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      const mails = addressed ? [annaMail, bethMail] : [annaMail];
+      const text = `${jan}: ${mails.join(", ")}`;
+      const bridge = await addSource(shared(), text, access);
+      await add(
+        access,
+        [mailed(jan, email, ...mails)],
+        [fromSource(bridge, text)]
+      );
+      await add(
+        access,
+        [mailed(anna, annaMail)],
+        [byWriter(`${anna} uses ${annaMail}`)]
+      );
+      if (addressed) {
+        await add(
+          access,
+          [mailed(beth, bethMail)],
+          [byWriter(`${beth} uses ${bethMail}`)]
+        );
+      }
+      const alias = `${anna} is also known as ${beth}`;
+      await add(
+        access,
+        [{ ...person(anna), names: [anna, beth] }],
+        [byWriter(alias)]
+      );
+      await add(access, [person(beth)], [byWriter(`${beth} likes tea`)]);
+      await erase(bridge);
+      const [annas, beths] = [
+        await cardsOf(anna, reader),
+        await cardsOf(beth, reader),
+      ];
+      const tea = beths.find(({ holds }) =>
+        holds.includes(`${beth} likes tea`)
+      );
+      const addressOf = (cards: typeof annas, line: string) =>
+        cards.find(({ holds }) => holds.includes(line))?.id;
+      expect({
+        withAnna: tea?.holds.includes(`${anna} uses ${annaMail}`),
+        withAlias: tea?.holds.includes(alias),
+        withBeth: addressed
+          ? tea?.holds.includes(`${beth} uses ${bethMail}`)
+          : undefined,
+        apart:
+          addressOf(annas, `${anna} uses ${annaMail}`) !==
+          addressOf(beths, `${beth} uses ${bethMail}`),
+      }).toStrictEqual(
+        addressed
+          ? { withAnna: false, withAlias: false, withBeth: true, apart: true }
+          : {
+              withAnna: true,
+              withAlias: true,
+              withBeth: undefined,
+              apart: true,
+            }
+      );
+    }
+  );
+
+  it("costs each retired memory named alike it parts off alike, however many there are", async () => {
+    // None of them holds a link, nor does any entity her name: which
+    // holds it is read once, never once for each of them.
+    const few = await retiredAlikeRowsRead(10);
+    const many = await retiredAlikeRowsRead(80);
+    expect(many / 80).toBeLessThan((few / 10) * 1.25);
   });
 });

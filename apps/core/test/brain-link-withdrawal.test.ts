@@ -15,7 +15,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
-import { addSource, eraseSource, recallOwnedAs } from "../src/brain-next.ts";
+import {
+  addSource,
+  eraseSource,
+  recallOwnedAs,
+  rememberAs,
+} from "../src/brain-next.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
@@ -904,6 +909,289 @@ describe("a name its writer took back", () => {
         joined: mode === "kept",
         found: [1, 1],
         onJan: false,
+      });
+    }
+  );
+});
+
+describe("a card of theirs saved again, or retried", () => {
+  it("saves a forgotten correction again on its card however many it holds, each giving the card the memory it corrected", async () => {
+    const { member, sales, jan, known, correct } = await joinedByMistake();
+    // As many corrections as an entity of an add takes names, each of
+    // another fact on Jan's card: the card's refs are one more.
+    const facts = await Promise.all(
+      Array.from(
+        { length: 20 },
+        async (_, at) =>
+          await remember(
+            sales,
+            { id: known.entity },
+            {
+              statement: `${jan} fact ${String(at)}`,
+              basis: { kind: "writer", writer: "app:crm" },
+            }
+          )
+      )
+    );
+    // One at a time: the first makes the card the others are saved on.
+    const corrections: { memory: string; entity: string }[] = [];
+    for (const [at, fact] of facts.entries()) {
+      const right = `Corrected ${String(at)}`;
+      // oxlint-disable-next-line no-await-in-loop -- one card for them all
+      const saved = await correct(known.entity, fact.memory, right);
+      corrections.push(saved);
+    }
+    const [first] = corrections;
+    const forgot = await member.api.brainMemories.forget(first?.memory ?? "");
+    const undone = await member.api.brainMemories.remember({
+      about: { store: "own", id: first?.entity ?? "" },
+      statement: "Corrected 0",
+      change: crypto.randomUUID(),
+    });
+    const listed = await listedAs(member.api, {
+      store: "own",
+      id: first?.entity ?? "",
+    });
+    expect({
+      one: new Set(corrections.map(({ entity }) => entity)).size,
+      forgot,
+      kept: undone?.entity === first?.entity,
+      listed: listed?.name,
+    }).toStrictEqual({ one: 1, forgot: "done", kept: true, listed: jan });
+  });
+
+  it("answers what an add on a card of theirs saved when it is retried after another correction lands on that card", async () => {
+    const { member, sales, jan, known, procurement, correct } =
+      await joinedByMistake();
+    const corrected = await correct(
+      known.entity,
+      procurement.memory,
+      "Leads purchasing"
+    );
+    const adding = {
+      about: { store: "own" as const, id: corrected.entity },
+      statement: "Prefers calls",
+      change: crypto.randomUUID(),
+    };
+    const saved = await member.api.brainMemories.remember(adding);
+    const fact = await remember(
+      sales,
+      { id: known.entity },
+      {
+        statement: `${jan} works from Utrecht`,
+        basis: { kind: "writer", writer: "app:crm" },
+      }
+    );
+    const later = await correct(known.entity, fact.memory, "Works from Delft");
+    const again = await member.api.brainMemories.remember(adding);
+    expect({
+      card: later.entity === corrected.entity,
+      again: again?.memory === saved?.memory,
+      entity: again?.entity === corrected.entity,
+    }).toStrictEqual({ card: true, again: true, entity: true });
+  });
+
+  it.each(["kept", "split"] as const)(
+    "saves a forgotten correction again on its card by its id, the card %s since, never on a card that stands for Jan",
+    async (mode) => {
+      const right = "Leads purchasing";
+      const {
+        member,
+        jan,
+        anna,
+        known,
+        procurement,
+        correct,
+        recalled,
+        split,
+      } = await joinedByMistake(right);
+      const corrected = await correct(known.entity, procurement.memory, right);
+      const mine = { store: "own" as const, id: corrected.entity };
+      // Forgotten while the card still stands for Jan; then she parts.
+      const forgot = await member.api.brainMemories.forget(corrected.memory);
+      if (mode === "split") {
+        await split();
+      }
+      // The page's Undo, by the card's id, as it now always is.
+      const undone = await member.api.brainMemories.remember({
+        about: mine,
+        statement: right,
+        change: crypto.randomUUID(),
+      });
+      const parted = mode === "split";
+      expect({
+        forgot,
+        kept: undone?.entity === corrected.entity,
+        listed: await listedAs(member.api, mine),
+        byJan: await recalled(jan),
+        byAnna: await recalled(anna),
+      }).toStrictEqual({
+        forgot: "done",
+        kept: true,
+        listed: parted
+          ? { name: null, unreadable: true, preview: [right] }
+          : {
+              name: jan,
+              unreadable: false,
+              standsFor: known.entity,
+              preview: [right],
+            },
+        // While they are one card, found by either name; once parted, by
+        // neither, as the card stands for no one.
+        byJan: parted ? [] : [right],
+        byAnna: parted ? [] : [right],
+      });
+    }
+  );
+
+  it.each([false, true])(
+    "answers a save of theirs retried once a recount parted it from the card it was saved on, on the card it is on now: parted %s",
+    async (parted) => {
+      const member = await signedInApi(idp, "user");
+      const tag = crypto.randomUUID().slice(0, 8);
+      const [jan, anna] = [`Jan de Vries ${tag}`, `Anna Smit ${tag}`];
+      const email = [{ type: "email" as const, value: `jan-${tag}@x.test` }];
+      const save = async (
+        about: { names: string[]; identifiers?: typeof email },
+        statement: string,
+        change = crypto.randomUUID()
+      ) =>
+        await rememberAs(env, member.userId, {
+          change,
+          about: { kind: "person", ...about },
+          type: "fact",
+          statement,
+          quote: statement,
+        });
+      const known = await save({ names: [jan], identifiers: email }, "Jan's");
+      // Their note giving Anna his address, then one by her name alone.
+      const mistake = await save(
+        { names: [anna], identifiers: email },
+        "Anna's address"
+      );
+      const change = crypto.randomUUID();
+      const first = await save({ names: [anna] }, "Leads procurement", change);
+      if (parted) {
+        await member.api.brainMemories.forget(mistake.memory);
+        await brainWorkedNow();
+      }
+      const again = await save({ names: [anna] }, "Leads procurement", change);
+      expect({
+        joined: [mistake.entity, first.entity].every(
+          (id) => id === known.entity
+        ),
+        again: again.memory === first.memory,
+        moved: again.entity !== known.entity,
+      }).toStrictEqual({ joined: true, again: true, moved: parted });
+    }
+  );
+});
+
+describe("a chat's recall that linked a note of theirs to Jan", () => {
+  it.each([false, true])(
+    "sends the model it again only while the fact a correction on the note's card corrected, retired, is still about him, as a recall then finds it: parted %s",
+    async (parted) => {
+      const note = "Prefers afternoon calls";
+      const member = await signedInApi(idp, "user");
+      const sales = await teamOf(member.userId);
+      const tag = crypto.randomUUID().slice(0, 8);
+      const [jan, anna] = [`Jan de Vries ${tag}`, `Anna Smit ${tag}`];
+      const email = [{ type: "email" as const, value: `jan-${tag}@x.test` }];
+      const writer = { kind: "writer" as const, writer: "app:crm" };
+      const known = await remember(
+        sales,
+        { names: [jan], identifiers: email },
+        { statement: `${jan} is at his desk`, basis: writer }
+      );
+      // A writer wrongly gives Anna his address, in words no question of
+      // his finds; then her fact, by her name, lands on his card.
+      const bridge = await remember(
+        sales,
+        { names: [anna], identifiers: email },
+        { statement: "Uses the shared mailbox", basis: writer }
+      );
+      const procurement = await remember(
+        sales,
+        { names: [anna] },
+        { statement: `${anna} leads procurement`, basis: writer }
+      );
+      // Newer facts of his, so a recall naming him hands over no older one.
+      for (let at = 0; at < 10; at += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- newest last
+        await remember(
+          sales,
+          { id: known.entity },
+          { statement: `${jan} fact ${String(at)}`, basis: writer }
+        );
+      }
+      const corrected = await member.api.brainMemories.correct({
+        wrong: {
+          store: "shared",
+          entity: known.entity,
+          memory: procurement.memory,
+        },
+        right: `${anna} buys`,
+        change: crypto.randomUUID(),
+      });
+      await member.api.brainMemories.remember({
+        about: { store: "shared", id: known.entity },
+        statement: note,
+        change: crypto.randomUUID(),
+      });
+      const reader = { person: member.userId, groups: [`team:${sales}`] };
+      const retire = async (memory: string) => {
+        await shared().retireMemory({
+          memory,
+          reader,
+          writer: "app:crm",
+          change: crypto.randomUUID(),
+        });
+        await brainWorkedNow();
+      };
+      // Retired by its writer, it is never handed over again, yet the card
+      // stands for Jan while it is about him.
+      await retire(procurement.memory);
+      const recalled = async (): Promise<string[]> => {
+        const { pack } = await recallOwnedAs(env, member.userId, {
+          question: jan,
+          personal: true,
+          only: "memories",
+          budget: { tokens: 1800 },
+        });
+        return pack.memories
+          .filter(
+            ({ store, statement }) => store === "own" && statement === note
+          )
+          .map(({ statement }) => statement);
+      };
+      const { provider, ask } = await chatOf(
+        member.userId,
+        says("Noted."),
+        says("Sent after.")
+      );
+      await ask(`What do I know about ${jan}?`);
+      const first = JSON.stringify(provider.requests.at(-1)?.body);
+      if (parted) {
+        // The bridge taken back: her fact parts from his card with her.
+        await retire(bridge.memory);
+      }
+      await ask("Thanks, and the rest?");
+      const sent = JSON.stringify(provider.requests.at(-1)?.body);
+      expect({
+        card: corrected?.entity !== undefined,
+        handed: first.includes(note),
+        unhanded: [
+          first.includes(`${anna} leads procurement`),
+          first.includes("Uses the shared mailbox"),
+        ],
+        again: sent.includes(note),
+        recalled: await recalled(),
+      }).toStrictEqual({
+        card: true,
+        handed: true,
+        unhanded: [false, false],
+        again: !parted,
+        recalled: parted ? [] : [note],
       });
     }
   );

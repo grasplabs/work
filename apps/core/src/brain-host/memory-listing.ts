@@ -17,6 +17,7 @@ import type {
   MemoriesCursor,
   Memory,
   PersonReader,
+  ReadableMemory,
   Reader,
   VersionChangeCursor,
   VersionChangePart,
@@ -177,21 +178,24 @@ export interface StoredEntity {
  * which nothing of them tells apart: it is named by neither, nor linked
  * to either (`liveNamed`, recall.ts), its memories still theirs. One read
  * of the shared store per `readableCheckMax` corrected memories; none for
- * one no correction made.
+ * one no correction made. While it stands, those shared memories, as the
+ * shared store answers them (`ReadableMemory`): what a chat that linked
+ * it pins, to check again as here (recall.ts `linkPins`); undefined once
+ * it stands no more.
  */
-export const standingFor = async (
+export const standingMemoriesOf = async (
   env: BrainEnv,
   reader: Reader,
   shared: EntityId,
   identifiers: readonly Identifier[]
-): Promise<boolean> => {
+): Promise<ReadableMemory[] | undefined> => {
   const refs = identifiers.flatMap((each) => sharedMemoryOfRef(each) ?? []);
   if (refs.some(({ entity }) => entity !== shared)) {
-    return false;
+    return undefined;
   }
   const corrected = [...new Set(refs.map(({ memory }) => memory))];
   if (corrected.length === 0) {
-    return true;
+    return [];
   }
   const kept = await checkedInParts(
     corrected,
@@ -202,8 +206,17 @@ export const standingFor = async (
         about: shared,
       })
   );
-  return kept.length === corrected.length;
+  return kept.length === corrected.length ? kept : undefined;
 };
+
+/** Whether the card is that shared entity's still (`standingMemoriesOf`). */
+export const standingFor = async (
+  env: BrainEnv,
+  reader: Reader,
+  shared: EntityId,
+  identifiers: readonly Identifier[]
+): Promise<boolean> =>
+  (await standingMemoriesOf(env, reader, shared, identifiers)) !== undefined;
 
 /**
  * `entity` as the page names it, as `reader` may see it now. One of the
