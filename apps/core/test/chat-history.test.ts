@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { withheldResponse, withheldResult } from "../src/agent.ts";
 import { addSource } from "../src/brain.ts";
 import type { SourceReaders } from "../src/brain.ts";
+import { chatTurnPurpose } from "../src/model-spend.ts";
+import { analysisPurpose } from "../src/turn-recall.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   chatObjectOf,
@@ -86,11 +88,13 @@ describe("a chat's history", setUpTime, () => {
 
     const events = await eventsOf(
       agent.agentId,
-      (all) => modelCalls(all).length === 1
+      (all) => modelCalls(all).length >= 2
     );
-    expect(
-      modelCalls(events).map(({ provenance }) => provenance)
-    ).toStrictEqual([[]]);
+    const calls = modelCalls(events);
+    expect(new Set(calls.map(({ detail }) => detail.purpose))).toStrictEqual(
+      new Set([analysisPurpose, chatTurnPurpose])
+    );
+    expect(calls.map(({ provenance }) => provenance)).toStrictEqual([[], []]);
   });
 
   // A run whose history pins a source no check names (a bare name, a
