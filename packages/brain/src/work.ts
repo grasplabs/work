@@ -219,6 +219,8 @@ export interface AskRequest {
   input: string;
   step?: string;
   role?: ModelRole;
+  /** Check every input again after waiting for a turn and at gateway dispatch. */
+  reauthorize?: () => Promise<void>;
 }
 
 /** What the host's model answered a handler: its text, and the model that answered, as the host names it. */
@@ -354,6 +356,11 @@ export interface WorkDefinition<Payload> {
    * first turn goes as one call (`pageHandOvers`).
    */
   page?: number;
+  /** Only fresh attempts with the same priority and key may share this handler. */
+  batch?: {
+    key: (sql: SqlStorage, payload: Payload) => string | undefined;
+    start: (size: number) => WorkDefinition<Payload>["run"];
+  };
   /**
    * Does one item's work. It must be safe to run twice or more: an
    * attempt the object stopped in the middle of, that ran out of time, or
@@ -408,7 +415,10 @@ export class WorkWaitsError extends Error {
 interface Runner {
   timeLimitMs: number;
   page: number;
-  run: (payload: unknown, context: WorkContext) => Promise<void>;
+  batchKey?: (sql: SqlStorage, item: Claimed) => string | undefined;
+  start: (
+    size: number
+  ) => (payload: unknown, context: WorkContext) => Promise<void>;
 }
 
 /** Each defined kind, by kind. */
@@ -438,17 +448,45 @@ export const defineWork = <Payload>(
   runners.set(kind, {
     timeLimitMs,
     page,
-    run: async (payload, context) => {
-      const parsed = definition.payload.safeParse(payload);
-      if (!parsed.success) {
-        throw new WorkError("invalid_payload");
-      }
-      await definition.run(parsed.data, {
-        ...context,
-        keep: (next) => {
-          context.keep(JSON.stringify(definition.payload.parse(next)));
-        },
-      });
+    batchKey:
+      definition.batch === undefined
+        ? undefined
+        : (database, item): string | undefined => {
+            if (item.attempts !== 0 || item.parks !== 0) {
+              return undefined;
+            }
+            let payload: unknown;
+            try {
+              payload = JSON.parse(item.payload);
+            } catch {
+              // Let the individual attempt settle the bad payload.
+              return undefined;
+            }
+            const parsed = definition.payload.safeParse(payload);
+            const key = parsed.success
+              ? definition.batch?.key(database, parsed.data)
+              : undefined;
+            return key === undefined
+              ? undefined
+              : JSON.stringify([item.kind, item.priority, key]);
+          },
+    start: (size) => {
+      const run =
+        size > 1 && definition.batch
+          ? definition.batch.start(size)
+          : definition.run;
+      return async (payload, context) => {
+        const parsed = definition.payload.safeParse(payload);
+        if (!parsed.success) {
+          throw new WorkError("invalid_payload");
+        }
+        await run(parsed.data, {
+          ...context,
+          keep: (next) => {
+            context.keep(JSON.stringify(definition.payload.parse(next)));
+          },
+        });
+      };
     },
   });
   return definition;
@@ -466,7 +504,7 @@ const workIdSchema = wellFormedString().min(1).max(sourceIdMaxLength);
  */
 export const enqueueWork = <Payload>(
   storage: DurableObjectStorage,
-  definition: WorkDefinition<Payload>,
+  definition: Pick<WorkDefinition<Payload>, "payload" | "kind">,
   item: NewWork<Payload>
 ): void => {
   const key = workIdSchema.parse(item.key);
@@ -930,12 +968,47 @@ const pagesOf = (
   const pages: Page[] = [];
   /** The last page of each kind that runs in pages. */
   const last = new Map<string, Page>();
+  const batches = new Map<string, Page>();
+  let lookAhead = 0;
+  const fillBatches = () => {
+    // Only inspect a bounded prefix in queue order. Never scan a backlog
+    // looking for a second item of a rare audience. Include room for
+    // interleaved work (for example one embed alongside each extract).
+    const nearby = storage.sql
+      .exec<Claimed>(nextOfNoneSql, now, null, heads.length + 2 * lookAhead)
+      .toArray();
+    for (const row of nearby) {
+      if (taken.has(row.id) || state.zombies.has(zombieOf(row))) {
+        continue;
+      }
+      const key = runners.get(row.kind)?.batchKey?.(storage.sql, row);
+      const batch = key === undefined ? undefined : batches.get(key);
+      if (batch !== undefined && batch.items.length < pageSizeOf(row.kind)) {
+        batch.items.push(row);
+      }
+    }
+  };
   for (const head of heads) {
     const size = pageSizeOf(head.kind);
     const page = last.get(head.kind);
+    const keyOf = runners.get(head.kind)?.batchKey;
     if (size === 1 || head.connection !== null) {
       state.pagesClaimed += 1;
       pages.push({ id: state.pagesClaimed, items: [head] });
+    } else if (keyOf !== undefined) {
+      const key = keyOf(storage.sql, head);
+      const open = key === undefined ? undefined : batches.get(key);
+      if (open !== undefined && open.items.length < size) {
+        open.items.push(head);
+        continue;
+      }
+      state.pagesClaimed += 1;
+      const started = { id: state.pagesClaimed, items: [head] };
+      pages.push(started);
+      if (key !== undefined) {
+        batches.set(key, started);
+        lookAhead += size;
+      }
     } else if (page !== undefined && page.items.length < size) {
       page.items.push(head);
     } else {
@@ -958,6 +1031,9 @@ const pagesOf = (
       pages.push(started);
       last.set(head.kind, started);
     }
+  }
+  if (lookAhead > 0) {
+    fillBatches();
   }
   return pages;
 };
@@ -1194,17 +1270,18 @@ const sourcesWithheld = new Error("The watched sources are no longer readable");
 const sendCheck = (
   { owner, withheldSources }: WorkHost,
   watched: readonly string[] | undefined,
-  signal: AbortSignal
+  signal: AbortSignal,
+  validate: AskRequest["reauthorize"]
 ): {
   reauthorize?: () => Promise<void>;
   stopped: { by?: { error: unknown } };
 } => {
   const stopped: { by?: { error: unknown } } = {};
-  if (
-    watched === undefined ||
-    owner === undefined ||
-    withheldSources === undefined
-  ) {
+  const watches =
+    watched !== undefined &&
+    owner !== undefined &&
+    withheldSources !== undefined;
+  if (!watches && validate === undefined) {
     return { stopped };
   }
   return {
@@ -1212,9 +1289,14 @@ const sendCheck = (
     reauthorize: async () => {
       try {
         signal.throwIfAborted();
-        const withheld = await withheldSources(owner, watched);
-        if (withheld.size > 0) {
-          throw sourcesWithheld;
+        if (watches) {
+          const withheld = await withheldSources(owner, watched);
+          if (withheld.size > 0) {
+            throw sourcesWithheld;
+          }
+        }
+        if (validate) {
+          await validate();
         }
         signal.throwIfAborted();
       } catch (error) {
@@ -1236,7 +1318,7 @@ const askWithin = async (
   host: WorkHost,
   watched: readonly string[] | undefined,
   kind: string,
-  { system, input, step, role = "careful" }: AskRequest,
+  { system, input, step, role = "careful", reauthorize: validate }: AskRequest,
   attempt: Attempt
 ): Promise<Answered> => {
   const { now, signal, deadline } = attempt;
@@ -1257,7 +1339,11 @@ const askWithin = async (
   attempt.calls += 1;
   await takeTurn(storage, state, attempt);
   signal.throwIfAborted();
-  const { reauthorize, stopped } = sendCheck(host, watched, signal);
+  if (validate) {
+    await validate();
+    signal.throwIfAborted();
+  }
+  const { reauthorize, stopped } = sendCheck(host, watched, signal, validate);
   const left = deadline - Date.now();
   let reply: unknown;
   try {
@@ -1483,12 +1569,20 @@ const runItem = async (
   storage: DurableObjectStorage,
   state: WorkState,
   item: Claimed,
-  { page, handOvers }: { page: number; handOvers: ItemHandOvers | undefined },
+  {
+    page,
+    handOvers,
+    run,
+  }: {
+    page: number;
+    handOvers: ItemHandOvers | undefined;
+    run: ReturnType<Runner["start"]> | undefined;
+  },
   host: WorkHost,
   now: () => number
 ): Promise<void> => {
   const runner = runners.get(item.kind);
-  if (runner === undefined) {
+  if (runner === undefined || run === undefined) {
     fail(storage, item, "unknown_kind", now(), { interrupted: false });
     return;
   }
@@ -1516,7 +1610,7 @@ const runItem = async (
   const handled = (async (): Promise<Outcome & { done: boolean }> => {
     try {
       let again: Outcome["again"];
-      await runner.run(JSON.parse(item.payload), {
+      await run(JSON.parse(item.payload), {
         storage,
         signal,
         bucket: host.bucket,
@@ -1649,6 +1743,9 @@ export const workTick = async (
     const claiming = Date.now() - began < tickClaimMs;
     if (claiming) {
       for (const page of claim(storage, state, now())) {
+        const run = runners
+          .get(page.items[0]?.kind ?? "")
+          ?.start(page.items.length);
         const handOvers =
           host.handOvers === undefined
             ? undefined
@@ -1662,7 +1759,7 @@ export const workTick = async (
                   storage,
                   state,
                   item,
-                  { page: page.id, handOvers },
+                  { page: page.id, handOvers, run },
                   host,
                   now
                 );

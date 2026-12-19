@@ -269,12 +269,23 @@ const stopWords: ReadonlySet<string> = new Set(
 const isTelling = (word: string): boolean => !stopWords.has(word);
 
 /**
- * Whether `termsOf` will have a telling word, for the host to decide
- * whether to embed the question. Stop words depend on the folded word
- * alone, so stop at the first match without ever stemming it.
+ * Count telling words, including repeats, only up to the threshold.
+ * Stop words depend on the folded word alone, so no stemming is needed.
  */
+export const hasTellingWords = (question: string, minimum: number): boolean => {
+  let count = 0;
+  return writtenOf(question).some((written) =>
+    foldedOf(written).some((word) => {
+      if (isTelling(word)) {
+        count += 1;
+      }
+      return count >= minimum;
+    })
+  );
+};
+
 export const hasTellingWord = (question: string): boolean =>
-  writtenOf(question).some((written) => foldedOf(written).some(isTelling));
+  hasTellingWords(question, 1);
 
 /**
  * A chunk's words as the index holds them, each space-separated: its
