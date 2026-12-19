@@ -108,18 +108,19 @@ export const fuse = (
   const supportsLeader = ({ source, version }: Found) =>
     cited?.source === source && cited.version === version;
   const leader = Math.min(first?.score ?? 0, 2 / (fusionK + 1));
-  // A lone signal can contribute one extra excerpt beyond the widening
-  // window. Against two firsts it must rank in the window itself.
+  // Against two firsts a lone signal must rank in the widening window.
+  // With less corroboration allow one more passage excerpt. Memory
+  // statements have no widening window and use only the relative floor.
   const floor = automatic
-    ? Math.max(
-        1 / (fusionK + wholePassages + 1),
-        (leader * (fusionK + 1)) / (2 * (fusionK + wholePassages))
-      )
+    ? (leader * (fusionK + 1)) / (2 * (fusionK + wholePassages))
+    : 0;
+  const passageFloor = automatic
+    ? Math.max(floor, 1 / (fusionK + wholePassages + 1))
     : 0;
   const ranked = sorted
     .filter(
       ({ score, signals, entry }) =>
-        score >= floor ||
+        score >= (entry.kind === "memory" ? floor : passageFloor) ||
         signals >= 2 ||
         (entry.kind === "memory"
           ? entry.memory.contested || entry.found === "entities"

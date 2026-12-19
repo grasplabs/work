@@ -143,6 +143,16 @@ describe("fusion by rank", () => {
     ).toStrictEqual([3, 1, 2, 4]);
   });
 
+  it("keeps the full memory ranking when no other signal corroborates the leader", () => {
+    const facts = Array.from({ length: recallLimit }, (_, i) =>
+      memory(String(i), "words")
+    );
+    expect(fuse([facts], true)).toStrictEqual({
+      ranked: facts,
+      trimmed: false,
+    });
+  });
+
   it("keeps independent leaders and protected tails against three votes", () => {
     const leader = chunk(1);
     const meaning = entryOf({ ...passage(2), found: "meaning" });
