@@ -87,6 +87,41 @@ describe("the token estimate", () => {
   });
 });
 
+const memory = (
+  key: string,
+  found: "words" | "entities",
+  contested = false
+): Entry => ({
+  kind: "memory",
+  key,
+  found,
+  rivals: [],
+  memory: {
+    id: key,
+    about: key,
+    type: "fact",
+    statement: key,
+    attribute: null,
+    object: null,
+    value: null,
+    quote: null,
+    source: null,
+    writer: "reader",
+    speaker: { kind: "system" },
+    validFrom: null,
+    validUntil: null,
+    learnedAt: new Date(0),
+    endedAt: null,
+    confirmed: null,
+    contested,
+    words: 1,
+    exact: 1,
+    step: 0,
+    confirmedByReader: false,
+    context: null,
+  },
+});
+
 describe("fusion by rank", () => {
   it("puts a chunk two ways find above those one way finds, and the first list's first on a tie", () => {
     const [a, b, c, d] = [1, 2, 3, 4].map((row) => chunk(row));
@@ -104,13 +139,39 @@ describe("fusion by rank", () => {
       fuse([
         [a, d, c],
         [b, c],
-      ]).map(rowOf)
+      ]).ranked.map(rowOf)
     ).toStrictEqual([3, 1, 2, 4]);
+  });
+
+  it("keeps independent leaders and protected tails against three votes", () => {
+    const leader = chunk(1);
+    const meaning = entryOf({ ...passage(2), found: "meaning" });
+    const tail = Array.from({ length: 8 }, (_, i) => chunk(i + 10));
+    const first = memory("first", "words");
+    const contested = memory("disputed", "words", true);
+    const entity = memory("subject", "entities");
+    const exact = entryOf({ ...passage(3), found: "exact" });
+    const weak = chunk(4);
+    const { ranked, trimmed } = fuse(
+      [
+        [leader, ...tail, weak],
+        [meaning],
+        [first, ...tail, contested],
+        [leader, ...tail, entity],
+        [leader, ...tail, exact],
+      ],
+      true
+    );
+    expect(ranked).toStrictEqual(
+      expect.arrayContaining([first, meaning, contested, entity, exact])
+    );
+    expect(ranked).not.toContain(weak);
+    expect(trimmed).toBeTruthy();
   });
 
   it("keeps how the first list found a chunk it shares with another", () => {
     const exact = entryOf({ ...passage(1), found: "exact" });
-    expect(fuse([[exact], [chunk(1)]])).toStrictEqual([exact]);
+    expect(fuse([[exact], [chunk(1)]]).ranked).toStrictEqual([exact]);
   });
 });
 

@@ -926,6 +926,49 @@ describe("the recall before a chat's question", setUpTime, () => {
     ).resolves.toHaveLength(1);
   });
 
+  it(
+    "keeps an unmarked turn identical to company recall when team hits fall below the cut",
+    setUpTime,
+    async () => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const { readers } = await teamOf(userId);
+      const alpha = word();
+      const beta = word();
+      await Promise.all(
+        Array.from({ length: recallLimit }, (_, i) => [
+          forEveryone(`${alpha} opens tomorrow at noon ${i}.`),
+          forEveryone(`${beta} ${i}.`),
+        ]).flat()
+      );
+      const text = Array.from({ length: 100 }, (_, i) =>
+        `${beta} ${i}. `.padEnd(650, "x")
+      ).join("\n\n");
+      await Promise.all(
+        Array.from({ length: 10 }, async () => await added(text, readers))
+      );
+      const question = `${alpha} ${beta}`;
+      const search = async (personal: boolean) =>
+        await recallOwnedAs(
+          env,
+          userId,
+          { question, personal, company: !personal, budget: turnRecallBudget },
+          "automatic"
+        );
+      const company = await search(false);
+      const personal = await search(true);
+      expect(company.pack.items).toHaveLength(recallLimit - 1);
+      expect(company.pack.items[0]?.text).toContain(beta);
+      expect(personal).toStrictEqual(company);
+
+      const chat = await chatOf(userId, says("Understood."));
+      await chat.ask(question);
+      expect(recallIn(chat.provider.requests[0]?.body)).toContain(beta);
+      await expect(
+        chatObjectOf(chat.stub, chat.chat.id).isPrivateRead()
+      ).resolves.toBeFalsy();
+    }
+  );
+
   it("searches only the offered subject and leaves private acknowledgements unread", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const depot = word();

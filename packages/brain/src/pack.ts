@@ -49,9 +49,6 @@ export type Entry =
  * kept: the evaluation showed no reason to move it.
  */
 const fusionK = 60;
-// Just above this floor is a lone tenth hit against two firsts
-// (61 / 140). Never cut a corroborated, exact, entity or contested hit.
-const minimumRelativeScore = 0.43;
 // A lower cap lost supporting text in multilingual follow-ups and on
 // embedding timeout. Lower ranks can still contribute cited excerpts.
 const wholePassages = 8;
@@ -69,8 +66,9 @@ const wholePassages = 8;
  */
 export const fuse = (
   lists: readonly (readonly Entry[])[],
-  automatic = false
-): Entry[] => {
+  automatic = false,
+  dates: ReadonlySet<number> = new Set()
+): { ranked: Entry[]; trimmed: boolean } => {
   const scored = new Map<
     string,
     { entry: Entry; score: number; signals: number; best: number; list: number }
@@ -100,17 +98,26 @@ export const fuse = (
   const sorted = [...scored.values()].toSorted(
     (a, b) => b.score - a.score || a.best - b.best || a.list - b.list
   );
-  const floor = automatic ? (sorted[0]?.score ?? 0) * minimumRelativeScore : 0;
-  return sorted
+  const leader = Math.min(sorted[0]?.score ?? 0, 2 / (fusionK + 1));
+  // A lone signal can contribute one extra excerpt beyond the widening
+  // window. Against two firsts it must rank in the window itself.
+  const floor = automatic
+    ? Math.max(
+        1 / (fusionK + wholePassages + 1),
+        (leader * (fusionK + 1)) / (2 * (fusionK + wholePassages))
+      )
+    : 0;
+  const ranked = sorted
     .filter(
       ({ score, signals, entry }) =>
         score >= floor ||
         signals >= 2 ||
         (entry.kind === "memory"
           ? entry.memory.contested || entry.found === "entities"
-          : entry.passage.found === "exact")
+          : entry.passage.found === "exact" || dates.has(entry.passage.row))
     )
     .map(({ entry }) => entry);
+  return { ranked, trimmed: ranked.length < sorted.length };
 };
 
 /** Most characters of a quote: about a sentence or two. */
@@ -298,7 +305,12 @@ const memoryItemOf = (
 /** What the pack holds of an entry so far. */
 type Held =
   | { kind: "passage"; found: Found; item: PackItem }
-  | { kind: "memory"; found: FoundMemory; item: PackMemory };
+  | {
+      kind: "memory";
+      found: FoundMemory;
+      item: PackMemory;
+      dedupedQuote: boolean;
+    };
 
 /**
  * The contested facts among `memories`: each entity's attribute for
@@ -344,15 +356,17 @@ const packedSpan = (
 type HeldMemory = Extract<Held, { kind: "memory" }>;
 
 const addQuote = (
-  held: readonly Held[],
-  { found, item }: HeldMemory,
+  held: readonly Held[] | undefined,
+  hold: HeldMemory,
   fits: (more: number) => boolean
 ): void => {
+  const { found, item } = hold;
   const { quote } = found;
-  if (
-    quote === null ||
-    (quote === item.statement && packedSpan(held, found, quote))
-  ) {
+  if (quote === null) {
+    return;
+  }
+  if (held && quote === item.statement && packedSpan(held, found, quote)) {
+    hold.dedupedQuote = true;
     return;
   }
   if (fits(packMemoryTokens({ ...item, quote }) - packMemoryTokens(item))) {
@@ -361,15 +375,15 @@ const addQuote = (
 };
 
 const addContext = (
-  held: readonly Held[],
-  { found, item }: HeldMemory,
+  held: readonly Held[] | undefined,
+  { found, item, dedupedQuote }: HeldMemory,
   fits: (more: number) => boolean
 ): void => {
   const { context } = found;
   if (
     context === null ||
-    (item.quote === null && item.statement !== found.quote) ||
-    packedSpan(held, found, context.text)
+    (item.quote === null && !dedupedQuote) ||
+    (held && packedSpan(held, found, context.text))
   ) {
     return;
   }
@@ -436,7 +450,7 @@ export const packOf = (
     }
     left -= cost;
     for (const { memory, item } of items) {
-      held.push({ kind: "memory", found: memory, item });
+      held.push({ kind: "memory", found: memory, item, dedupedQuote: false });
     }
   };
   for (const entry of fused) {
@@ -492,13 +506,23 @@ export const packOf = (
       ) {
         hold.item = whole;
       }
-    } else {
-      addQuote(held, hold, fits);
+    } else if (!automatic) {
+      // Explicit search fits quotes in rank order, including duplicates.
+      addQuote(undefined, hold, fits);
+    }
+  }
+  // A higher-ranked memory can cite a later passage. Only its final
+  // widened text tells us whether it already supplies the quote.
+  if (automatic) {
+    for (const hold of held) {
+      if (hold.kind === "memory") {
+        addQuote(held, hold, fits);
+      }
     }
   }
   for (const hold of held) {
     if (hold.kind === "memory") {
-      addContext(held, hold, fits);
+      addContext(automatic ? held : undefined, hold, fits);
     }
   }
   const items = held.flatMap((hold) =>

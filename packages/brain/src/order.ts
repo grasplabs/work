@@ -92,13 +92,21 @@ export const byWordsFound = (a: WordsOrder, b: WordsOrder): number =>
  * offsets roughly one sentence or two of extra text. */
 export const charactersPerStop = 560;
 
+export const phrasingOf = (stops: number, length: number): number =>
+  stops * charactersPerStop - length;
+
+/** Keep the total swing below the log10(11/2) gap between a
+ * common term and one ten times rarer, even with many stop words. */
+export const lengthPenalty = (phrasing: number): number =>
+  0.7 * Math.min(1, Math.max(0, -phrasing / charactersPerStop));
+
 /** Inverse document frequency among the readable hits of this question.
  * The largest posting count is a shared scale, independent of how the
  * hits were split between stores. A stem carries half a literal match. */
 export const termWeights = (counts: readonly number[]) => {
   const scale = Math.max(0, ...counts);
   const weights = counts.map((count) =>
-    count ? Math.log10(1 + scale / count) : 0
+    count > 0 ? Math.log10(1 + scale / count) : 0
   );
   return ({
     terms,

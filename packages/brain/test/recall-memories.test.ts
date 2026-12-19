@@ -13,6 +13,7 @@ import type { Pack, Reader } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { findingsWithout, packAcross } from "../src/across.ts";
 import { foldName } from "../src/entities.ts";
 import { hubRelationsMax, stepsMax } from "../src/recall-memories.ts";
 import {
@@ -163,11 +164,10 @@ describe("recall through memories", () => {
   });
 
   // A memory's statement first, then its quote, then the passage around it.
-  it("keeps a distinct statement, quote and citation without copying a packed passage", async () => {
+  it("packs a memory's statement, then its quote, then its passage, as the budget allows", async () => {
     const group = unique("team");
     const reader = readerOf(unique("ann"), group);
     const name = word();
-    const alias = word();
     const text = `Minutes. ${name} agreed to pay within thirty days of delivery. Other business followed.`;
     const version = await shared().addSource({
       source: unique("minutes"),
@@ -178,7 +178,7 @@ describe("recall through memories", () => {
     const quote = `${name} agreed to pay within thirty days of delivery.`;
     await remember(
       audience(group),
-      [{ key: "c", kind: "customer", names: [name, alias] }],
+      [{ key: "c", kind: "customer", names: [name] }],
       [
         {
           about: "c",
@@ -190,27 +190,16 @@ describe("recall through memories", () => {
       ]
     );
     const whole = await recallAs(reader, `${name} payment`);
-    expect(whole.items).toMatchObject([
-      { ...version, position: 0, text, whole: true },
-    ]);
     const [memory] = whole.memories;
-    // The entity alone can retrieve the memory without matching its source.
-    const byAlias = await recallAs(reader, alias);
-    expect(byAlias.items).toStrictEqual([]);
-    expect(byAlias.memories).toMatchObject([
-      { quote, source: version, context: { position: 0, text } },
-    ]);
     const memories = await shared().recall({
       question: `${name} minutes`,
       reader,
       budget: { tokens: 800 },
       only: "memories",
     });
-    expect(memories).toMatchObject({
-      items: [],
-      notFound: ["minutes"],
-      memories: [{ ...memory, context: null }],
-    });
+    expect(memories.items).toStrictEqual([]);
+    expect(memories.notFound).toStrictEqual(["minutes"]);
+    expect(memories.memories).toStrictEqual([{ ...memory, context: null }]);
 
     // Room for the statement and its citation, not for the quote.
     const statementOnly =
@@ -236,42 +225,72 @@ describe("recall through memories", () => {
       whole: {
         statement: `${name} pays in thirty days`,
         quote,
-        context: null,
+        context: { position: 0, text },
         source: version,
       },
       tight: { quote: null, truncated: true },
     });
   });
 
-  it("keeps a memory and its citation when its statement already quotes the passage", async () => {
+  it("deduplicates a leading memory only after widening its cited passage", async () => {
     const group = unique("team");
     const reader = readerOf(unique("ann"), group);
     const name = word();
+    const alias = word();
     const statement = `${name} delivers on Fridays.`;
+    const text = `${name} accepts orders. ${statement}`;
     const version = await shared().addSource({
       source: unique("minutes"),
       change: crypto.randomUUID(),
-      text: statement,
+      text,
       access: audience(group),
     });
     await remember(
       audience(group),
-      [{ key: "c", kind: "customer", names: [name] }],
+      [{ key: "c", kind: "customer", names: [name, alias] }],
       [
         fact("c", statement, {
           basis: { kind: "source", ...version, quote: statement },
         }),
       ]
     );
-    const pack = await recallAs(reader, name);
+    const asked = {
+      question: name,
+      reader,
+      mode: "automatic" as const,
+      budget: { tokens: 3000 },
+    };
+    // Words and entity name rank the memory ahead of its source. The
+    // opening excerpt alone does not include the sentence it quotes.
+    const pack = await shared().recall(asked);
     expect(pack.items).toMatchObject([
-      { ...version, position: 0, text: statement },
+      { ...version, position: 0, text, whole: true },
     ]);
     expect(pack.memories).toMatchObject([
       { statement, source: version, quote: null, context: null },
     ]);
-    expect(pack.memories[0]?.memory).toBeTruthy();
     expect(pack.truncated).toBeFalsy();
+
+    // A separate passage search may be withdrawn. Repack the independently
+    // readable alias result with its original quote and surrounding text.
+    const literal = {
+      ...asked,
+      checked: [version.source],
+      only: "passages" as const,
+    };
+    const passages = [await shared().find(literal)];
+    const byAlias = [await shared().find({ ...asked, question: alias })];
+    const repack = (gone: boolean) =>
+      packAcross(alias, 3000, byAlias, {
+        question: name,
+        findings: findingsWithout(literal, passages, () => gone),
+      });
+    expect(repack(false).memories).toMatchObject([
+      { quote: null, context: null },
+    ]);
+    expect(repack(true).memories).toMatchObject([
+      { quote: statement, context: { text, position: 0 } },
+    ]);
   });
 
   it("returns ranked sources for a repeated status without carrying extra copies as possible rivals", async () => {

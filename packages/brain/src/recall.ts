@@ -185,14 +185,68 @@ const chunkColumns = `chunks.row AS row, source_versions.source AS source,
   source_versions.added_at AS added_at,
   ${readAtOf("chunks.version_row")} AS read_at`;
 
+/** One witness for each term found only in sources the host checks. */
+const checkedTermsSql = `(SELECT json_group_array(json_object('term', held.term,
+      'source', source_versions.source))
+    FROM held
+    JOIN chunks ON chunks.row = held.row
+    JOIN source_versions ON source_versions.row = chunks.version_row
+    WHERE NOT held.open)`;
+
+interface CompanyScope {
+  binding: number;
+  historical: boolean;
+}
+
+const countsOf = (column: string) => `CASE WHEN seq = 1 THEN (
+    SELECT json_group_array(coalesce(${column}, 0) ORDER BY asked.key)
+    FROM json_each(?1) AS asked LEFT JOIN frequency ON term = asked.key
+  ) END`;
+
 /**
- * A local top ten can discard the global winner if another store makes
- * one term more common. Rank by coverage first and keep ties at the cut.
- * Within each identical set of matches the IDF contribution will be the
- * same under any reader-wide counts, so the local limit is safe there.
- * Count each chunk once, even when both indexes and the exact lookup hit.
+ * Count distinct readable chunks before cutting. For a private turn the
+ * shared store uses the company audience even for its local tie-break.
+ * Keep alternatives for cross-store ranking, but never materialize text
+ * for every combination of sixteen matches. Within a coverage tie prefer
+ * rarer combinations, taking the best of each before its next copy.
  */
-const automaticWordsSql = (checked: string | undefined): string => `,
+const automaticWordsSql = (
+  checked: string | undefined,
+  company: CompanyScope | undefined
+): string => {
+  // Historical access, like searched(), requires the current version too.
+  const publicSet = `(source_versions.reader_set IN (SELECT reader_set FROM company_sets)${
+    company?.historical === true
+      ? ` AND EXISTS (
+      SELECT 1 FROM current_versions
+      JOIN source_versions AS current ON current.row = current_versions.version_row
+      WHERE current_versions.source = source_versions.source
+        AND current.reader_set IN (SELECT reader_set FROM company_sets)
+    )`
+      : ""
+  })`;
+  return `,${
+    company === undefined
+      ? ""
+      : `
+company_sets AS MATERIALIZED (
+  SELECT reader_set FROM json_each(?${company.binding}) AS audience
+  CROSS JOIN reader_set_members ON kind = 'group' AND principal = audience.value
+),`
+  }
+frequency AS MATERIALIZED (
+  SELECT term, count(DISTINCT found.row) AS hits
+    ${company === undefined ? "" : `, count(DISTINCT found.row) FILTER (WHERE ${publicSet}) AS public_hits`}
+  FROM found ${
+    company === undefined
+      ? ""
+      : `
+  JOIN chunks ON chunks.row = found.row
+  JOIN source_versions ON source_versions.row = chunks.version_row`
+  }
+  ${checked === undefined ? "" : "WHERE NOT checked"}
+  GROUP BY term
+),
 ranked AS (
   SELECT scored.*, rank() OVER (ORDER BY words DESC, scored.exact DESC) AS coverage,
     row_number() OVER (
@@ -205,33 +259,35 @@ ranked AS (
   JOIN chunks ON chunks.row = scored.row
   JOIN source_versions ON source_versions.row = chunks.version_row
 ),
-frequency AS (
-  SELECT term, count(DISTINCT row) AS hits
-  FROM found ${checked === undefined ? "" : "WHERE NOT checked"}
-  GROUP BY term
+candidates AS (
+  SELECT ranked.*,
+    (SELECT sum(CASE WHEN value IN (SELECT value FROM json_each(verbatim))
+      THEN 1.0 ELSE 0.5 END / ${company === undefined ? "hits" : "public_hits"})
+      FROM json_each(matches) JOIN frequency ON term = value) AS rarity
+  FROM ranked WHERE coverage <= ?4 AND place <= ?4
+  ORDER BY coverage, place, rarity DESC, matches, verbatim
+  LIMIT ?4 * 4
+),
+listed AS (
+  SELECT candidates.*, row_number() OVER (ORDER BY coverage, place, rarity DESC, matches, verbatim) AS seq
+  FROM candidates
 )
-SELECT ${chunkColumns}, ranked.words, ranked.stops, ranked.exact,
-  ranked.matches, ranked.verbatim,
-  (SELECT json_group_array(term) FROM frequency) AS terms,
-  (SELECT json_group_array(coalesce(hits, 0) ORDER BY asked.key)
-    FROM json_each(?1) AS asked LEFT JOIN frequency ON term = asked.key) AS counts,
+SELECT ${chunkColumns}, listed.words, listed.stops, listed.exact,
+  listed.matches, listed.verbatim,
+  CASE WHEN seq = 1 THEN (SELECT json_group_array(term) FROM frequency) END AS terms,
+  ${countsOf("hits")} AS counts,
   ${
-    checked === undefined
-      ? "'[]'"
-      : `(SELECT json_group_array(json_object(
-      'term', term, 'source', source, 'count', hits))
-    FROM (
-      SELECT term, source_versions.source AS source, count(DISTINCT found.row) AS hits
-      FROM found
-      JOIN chunks ON chunks.row = found.row
-      JOIN source_versions ON source_versions.row = chunks.version_row
-      WHERE checked GROUP BY term, source_versions.source
-    ))`
-  } AS checked_terms
-FROM ranked
-JOIN chunks ON chunks.row = ranked.row
+    company === undefined
+      ? ""
+      : `${countsOf("public_hits")} AS company_counts,
+  NOT ${publicSet} AS restricted,`
+  }
+  CASE WHEN seq = 1 THEN ${checked === undefined ? "'[]'" : checkedTermsSql} END AS checked_terms
+FROM listed
+JOIN chunks ON chunks.row = listed.row
 JOIN source_versions ON source_versions.row = chunks.version_row
-WHERE coverage <= ?4 AND place <= ?4`;
+ORDER BY seq`;
+};
 
 /**
  * `?1` the question's telling terms (JSON, words.ts `Term`), `?2` the
@@ -240,19 +296,19 @@ WHERE coverage <= ?4 AND place <= ?4`;
  * more: so `words` counts the terms a chunk holds in any form, `exact`
  * those it holds as written. Stop words are counted only for chunks
  * `matched` holds, which the reader may read: no other chunk is grouped.
- * Each row carries the terms (by index) that any chunk found holds: those
+ * The first row carries the terms (by index) that any chunk found holds: those
  * no chunk the reader may read holds are what was not found. With the
  * prefixes of the sources the host checks (bound at `checks`:
  * `checkedSql`), only those of a chunk it doesn't (`terms`), and for each
- * other term in explicit search the source of the newest chunk holding it, the
+ * other term the source of the newest chunk holding it, the
  * likeliest to stand still (`checked_terms`), from one grouping of what
- * was found by term (`held`). Automatic recall keeps checked frequencies
- * separate so they can be removed with their source before ranking.
+ * was found by term (`held`).
  */
 const recallSql = (
   scope: string,
   checks: number | undefined,
-  automatic: boolean
+  automatic: boolean,
+  company: CompanyScope | undefined
 ): string => {
   const checked = checks === undefined ? undefined : checkedSql;
   return `
@@ -262,7 +318,7 @@ found AS MATERIALIZED (${foundBy("chunk_words", "$.exact", 1, scope, checked)}
   UNION ALL${foundBy("chunk_words", "$.forms", 0, scope, checked)}
   UNION ALL${foundBy("chunk_stems", "$.forms", 0, scope, checked)}
 ),${
-    checked === undefined || automatic
+    checked === undefined
       ? ""
       : `
 held AS MATERIALIZED (
@@ -298,7 +354,7 @@ scored AS (
   LEFT JOIN stopped ON stopped.row = matched.row
 )${
     automatic
-      ? automaticWordsSql(checked)
+      ? automaticWordsSql(checked, company)
       : `
 SELECT ${chunkColumns}, scored.words AS words, scored.stops AS stops,
   scored.exact AS exact, ${
@@ -306,12 +362,7 @@ SELECT ${chunkColumns}, scored.words AS words, scored.stops AS stops,
       ? `(SELECT json_group_array(DISTINCT term) FROM found) AS terms,
   '[]' AS checked_terms`
       : `(SELECT json_group_array(term) FROM held WHERE open) AS terms,
-  (SELECT json_group_array(json_object('term', held.term,
-      'source', source_versions.source))
-    FROM held
-    JOIN chunks ON chunks.row = held.row
-    JOIN source_versions ON source_versions.row = chunks.version_row
-    WHERE NOT held.open) AS checked_terms`
+  ${checkedTermsSql} AS checked_terms`
   }
 FROM scored
 JOIN chunks ON chunks.row = scored.row
@@ -490,14 +541,7 @@ const checkedTermsOf = (
         "source" in held &&
         typeof held.term === "number" &&
         typeof held.source === "string"
-          ? [
-              {
-                term: held.term,
-                source: held.source,
-                ...("count" in held &&
-                  typeof held.count === "number" && { count: held.count }),
-              },
-            ]
+          ? [{ term: held.term, source: held.source }]
           : []
       )
     : [];
@@ -533,27 +577,36 @@ const byWords = (
   { telling, stops }: Terms,
   reader: Reader,
   search: Search,
-  checked: readonly string[] | undefined
+  checked: readonly string[] | undefined,
+  companyGroups: readonly string[] | undefined
 ): Pick<
   Finding,
   "words" | "stopWords" | "terms" | "checkedTerms" | "automatic"
 > => {
   const { scope, bindings } = scopeOf(search, 6);
   const checks = checked === undefined ? [] : [JSON.stringify(checked)];
+  const company =
+    search.automatic && companyGroups ? [JSON.stringify(companyGroups)] : [];
   const rows = sql
     .exec<
       Row & {
         words: number;
         stops: number;
         exact: number;
-        terms: string;
-        checked_terms: string;
+        terms: string | null;
+        checked_terms: string | null;
       }
     >(
       recallSql(
         scope,
         checks.length === 0 ? undefined : 6 + bindings.length,
-        search.automatic
+        search.automatic,
+        company.length === 0
+          ? undefined
+          : {
+              binding: 6 + bindings.length + checks.length,
+              historical: search.asOf !== undefined,
+            }
       ),
       JSON.stringify(telling.map(({ exact, forms }) => ({ exact, forms }))),
       reader.person,
@@ -561,7 +614,8 @@ const byWords = (
       recallLimit,
       JSON.stringify(stops),
       ...bindings,
-      ...checks
+      ...checks,
+      ...company
     )
     .toArray();
   // Stop words alone are useful for deliberate searches only.
@@ -581,13 +635,19 @@ const byWords = (
       : [];
   return {
     ...(search.automatic && {
-      automatic: { counts: indexesOf(rows[0]?.counts) },
+      automatic: {
+        counts: indexesOf(rows[0]?.counts),
+        ...(company.length > 0 && {
+          companyCounts: indexesOf(rows[0]?.company_counts),
+        }),
+      },
     }),
     words: rows.map((row) => ({
       ...(search.automatic && {
         matches: {
           terms: indexesOf(row.matches),
           verbatim: indexesOf(row.verbatim),
+          ...(row.restricted === 1 && { restricted: true }),
         },
       }),
       ...passageOf(row),
@@ -721,6 +781,7 @@ export const find = (
     only,
     links,
     checked,
+    companyGroups,
     rankConfirmationsFor,
   }: FindRequest,
   way: WayRunner,
@@ -769,7 +830,7 @@ export const find = (
       ? { ...empty, memoryWords: [] }
       : way("words", () => ({
           ...(withPassages
-            ? byWords(sql, terms, reader, search, checked)
+            ? byWords(sql, terms, reader, search, checked, companyGroups)
             : empty),
           memoryWords: withMemories
             ? memoriesByTheirWords(sql, { question, ...memorySearch })

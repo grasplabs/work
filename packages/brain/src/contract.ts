@@ -490,8 +490,8 @@ export const listPrefixesMax = 16;
  * and may withhold before it packs (across.ts `findingsWithout`). A store
  * says a telling term found by one of theirs apart (`checkedTerms`), with
  * one of them that holds it, so a term only a withheld source past the
- * lists holds is never counted as found; what it finds and how it ranks
- * stay the same.
+ * lists holds is never counted as found. Checked sources never contribute
+ * to automatic term frequencies.
  */
 export const recallRequestSchema = z
   .strictObject({
@@ -559,6 +559,8 @@ export type RecallRequest = z.infer<typeof recallRequestSchema>;
 // The reader alone decides access and which confirmations qualify.
 export const findRequestSchema = recallRequestSchema.safeExtend({
   rankConfirmationsFor: principalSchema.optional(),
+  // Narrow the population used for automatic rarity, never the reader.
+  companyGroups: readerSchema.shape.groups.optional(),
 });
 export type FindRequest = z.infer<typeof findRequestSchema>;
 
@@ -654,7 +656,7 @@ export interface PackItem extends SourceVersionRef {
  * as `tokensOf` counts it;
  * the parts of the question no passage the reader may read holds
  * (`notFound`: its words, folded, and its IDs and quoted phrases as
- * written), and whether the budget left out or shortened any passage
+ * written), and whether fusion or the budget cut short what was
  * found (`truncated`).
  */
 export interface Pack {
@@ -715,15 +717,15 @@ export interface Finding {
     evidence: ErasedMemory;
   }[];
   /** Automatic recall counts distinct readable chunks per term before any
-   * limit. Counts for sources the host checks travel with checkedTerms. */
-  automatic?: { counts: number[] };
-  /** Automatic recall keeps the best recallLimit per combination of terms
-   * tied on coverage, so a second store can change their rarity order. */
+   * limit, excluding checked sources and respecting companyGroups. */
+  automatic?: { counts: number[]; companyCounts?: number[] };
+  /** Automatic recall keeps up to four lists worth of candidates for
+   * reranking with the combined frequencies of both stores. */
   words: (OrderedPassage & {
     words: number;
     stops: number;
     exact: number;
-    matches?: { terms: number[]; verbatim: number[] };
+    matches?: { terms: number[]; verbatim: number[]; restricted?: boolean };
   })[];
   /**
    * Explicit search only, when telling words found fewer than `recallLimit`: passages
@@ -736,10 +738,8 @@ export interface Finding {
    * holds, of a source none of the request's `checked` prefixes names.
    */
   terms: number[];
-  /** One witness per term held only by checked sources for explicit search.
-   * Automatic recall needs each checked source's contribution separately
-   * so withholding can remove it before the stores' counts are added. */
-  checkedTerms: { term: number; source: SourceId; count?: number }[];
+  /** One witness per term held only by checked sources. */
+  checkedTerms: { term: number; source: SourceId }[];
   /**
    * The candidates for the question's exact parts: each passage among the
    * first `exactCandidatesMax` of a part (`parts`, by index), and those of
@@ -3273,7 +3273,7 @@ export interface FoundMemory extends Memory {
  * A memory in a pack: its stable id and what it is about, its statement,
  * its source (or writer) to cite, whose word it is, its dates; its quote
  * and the passage around it (`context`) when the budget allowed (null
- * otherwise, when absent or already covered at the same citation),
+ * otherwise, when absent or covered at the same citation in automatic recall),
  * whether it is contested, and how it
  * was found.
  */

@@ -16,7 +16,8 @@ import {
   byFreshness,
   byNearness,
   byWordsFound,
-  charactersPerStop,
+  lengthPenalty,
+  phrasingOf,
   termWeights,
 } from "./order.ts";
 import type { MemoryOrder } from "./order.ts";
@@ -31,10 +32,11 @@ import type { Word, WordMemo } from "./words.ts";
 // them would have found, then fused and packed (pack.ts) as recall.ts
 // specifies. A store's own `recall` is this over that store alone.
 //
-// - Automatic words: each store supplies readable frequencies before its
-//   cut and the best passages for each combination of hits tied on coverage.
-//   Add the counts before scoring. The best N overall must be among the
-//   best N per combination (recall.ts `automaticWordsSql`).
+// How each way combines the stores' lists before fusion:
+//
+// - Automatic words: add frequencies before reranking the bounded
+//   candidates. With more than four lists worth of tied combinations,
+//   the local cut can omit a hit that another store would promote.
 // - Explicit words: a passage's score depends only on its own words, so
 //   the best N across stores are among each store's best N. If the combined
 //   list is short, each store already looked up enough stop-only passages
@@ -124,31 +126,30 @@ const byWords = (
   findings: readonly Finding[]
 ): { found: Entry[]; terms: Set<number> } => {
   const counts: number[] = [];
-  for (const { automatic, checkedTerms } of findings) {
+  for (const { automatic } of findings) {
     if (!automatic) {
       continue;
     }
     for (const [term, count] of automatic.counts.entries()) {
       counts[term] = (counts[term] ?? 0) + count;
     }
-    for (const { term, count } of checkedTerms) {
-      counts[term] = (counts[term] ?? 0) + (count ?? 0);
-    }
   }
   const rarity = termWeights(counts);
   const telling = allOf(findings, ({ words }) => words)
-    .map((hit) => ({
-      ...hit,
-      score: hit.matches
-        ? rarity(hit.matches) +
-          (hit.stops * charactersPerStop - hit.length) / charactersPerStop
-        : 0,
-    }))
+    .map((hit) => {
+      const phrasing = hit.matches ? phrasingOf(hit.stops, hit.length) : 0;
+      return {
+        ...hit,
+        phrasing,
+        score: hit.matches ? rarity(hit.matches) - lengthPenalty(phrasing) : 0,
+      };
+    })
     .toSorted(
       (a, b) =>
         b.words - a.words ||
         (a.matches && b.matches ? b.exact - a.exact : 0) ||
         b.score - a.score ||
+        b.phrasing - a.phrasing ||
         b.stops - a.stops ||
         b.exact - a.exact ||
         byPassage(a, b)
@@ -184,7 +185,7 @@ const byExact = (
   findings: readonly Finding[],
   exacts: ReturnType<typeof exactsOf>,
   byWordsRank: ReadonlyMap<number, number>
-): { lists: Entry[][]; parts: Set<number>; capped: Set<number> } => {
+) => {
   const candidates = allOf(findings, ({ exact }) => exact);
   const capped = new Set(
     findings.flatMap((finding) => finding.capped.map(({ part }) => part))
@@ -229,6 +230,14 @@ const byExact = (
   );
   return {
     lists,
+    // Dates already in the words list get protection, not a second vote.
+    dates: new Set(
+      held.flatMap(({ candidate, parts }) =>
+        [...parts].some((part) => exacts[part]?.kind === "date")
+          ? [candidate.row]
+          : []
+      )
+    ),
     parts: new Set(held.flatMap(({ parts }) => [...parts])),
     capped,
   };
@@ -405,6 +414,7 @@ const candidateKey = (entry: Entry) =>
 const rankedFor = (
   question: string,
   findings: readonly Finding[],
+  automatic: boolean,
   other?: readonly Finding[]
 ) => {
   const exacts = exactsOf(question);
@@ -421,8 +431,7 @@ const rankedFor = (
   );
   const memories = memoriesOf(findings, other);
   const dated = (index: number) => exacts[index]?.kind === "date";
-  const automatic = findings.some((finding) => finding.automatic !== undefined);
-  const ranked = fuse(
+  const { ranked, trimmed } = fuse(
     [
       ...exact.lists.filter((_, index) => !dated(index)),
       words.found,
@@ -431,10 +440,16 @@ const rankedFor = (
       memories.entities,
       byMeaning(findings),
     ],
-    automatic
+    automatic,
+    exact.dates
   );
-  return { ranked, exacts, terms, exact, words, automatic };
+  return { ranked, exacts, terms, exact, words, trimmed };
 };
+
+interface Original {
+  question: string;
+  findings: readonly Finding[];
+}
 
 /**
  * The pack for `question` within `budget` tokens from what `findings` (one
@@ -449,23 +464,34 @@ const rankedFor = (
  * memory mentions its day, or more do than were checked, exact.ts rule
  * 3). The same pack, for one finding, as one store makes.
  */
-export const packAcross = (
+const packRanked = (
   question: string,
   budget: number,
   findings: readonly Finding[],
-  original?: { question: string; findings: readonly Finding[] }
+  original?: Original
 ): Pack => {
-  const { ranked, exacts, terms, exact, words, automatic } = rankedFor(
+  const automatic = [...findings, ...(original?.findings ?? [])].some(
+    (finding) => finding.automatic !== undefined
+  );
+  const { ranked, exacts, terms, exact, words, trimmed } = rankedFor(
     question,
     findings,
+    automatic,
     original?.findings
   );
+  let cut = trimmed;
   if (original) {
     // The resolved subject ranks first. Append the original question's
     // other hits before fitting quotes, contested groups and context once.
     // The two snapshots can reuse a row for different passage versions.
     const seen = new Set(ranked.map(candidateKey));
-    const fallback = rankedFor(original.question, original.findings, findings);
+    const fallback = rankedFor(
+      original.question,
+      original.findings,
+      automatic,
+      findings
+    );
+    cut ||= fallback.trimmed;
     // A literal-only passage needs its own matching excerpt when the
     // budget cannot fit the whole passage.
     const asked = { terms: fallback.terms.telling, exacts: fallback.exacts };
@@ -524,7 +550,54 @@ export const packAcross = (
       )
       .map(({ word }) => word),
   ];
-  return { ...pack, notFound };
+  return { ...pack, notFound, truncated: pack.truncated || cut };
+};
+
+/** Ignore team frequencies when the turn hands over only public hits. */
+export const withCompanyCounts = (finding: Finding): Finding =>
+  finding.automatic?.companyCounts
+    ? { ...finding, automatic: { counts: finding.automatic.companyCounts } }
+    : finding;
+
+/** A restricted candidate can disappear in fusion, withholding or the
+ * budget. Never let its frequencies alone affect an unmarked answer.
+ * Reuse the same snapshot in both passes, without a second store read. */
+export const packAcross = (
+  question: string,
+  budget: number,
+  findings: readonly Finding[],
+  original?: Original
+): Pack => {
+  const pack = packRanked(question, budget, findings, original);
+  const all = [...findings, ...(original?.findings ?? [])];
+  if (
+    !all.some(
+      ({ automatic }) =>
+        automatic?.companyCounts?.some(
+          (count, i) => count !== automatic.counts[i]
+        ) === true
+    ) ||
+    all.some(({ words }) =>
+      words.some(
+        ({ matches, source, version }) =>
+          matches?.restricted === true &&
+          pack.items.some(
+            (item) => item.source === source && item.version === version
+          )
+      )
+    )
+  ) {
+    return pack;
+  }
+  return packRanked(
+    question,
+    budget,
+    findings.map(withCompanyCounts),
+    original && {
+      ...original,
+      findings: original.findings.map(withCompanyCounts),
+    }
+  );
 };
 
 /** Every passage `finding` holds, by any way. */
@@ -554,8 +627,7 @@ const passagesOf = ({
  * prefix names take it past its most alone (`past` null). On the safe
  * side: such a term or part may then be said not found though another
  * passage past the lists holds it. A telling term a source no prefix names holds
- * (`terms`) stays found. In automatic recall every checked source has its
- * own count, removed with it. The names found (`subjects`, `otherSubjects`)
+ * (`terms`) stays found. The names found (`subjects`, `otherSubjects`)
  * stay: their pins are checked again on every replay. `findings` itself
  * where nothing is gone.
  */
@@ -611,9 +683,6 @@ export const findingsWithout = (
       exact: kept(finding.exact),
       meaning: kept(finding.meaning),
       checkedTerms: finding.checkedTerms.filter(({ term, source }) => {
-        if (finding.automatic) {
-          return !goes(source);
-        }
         const word = telling[term];
         return word !== undefined && (!goes(source) || holds(remaining, word));
       }),

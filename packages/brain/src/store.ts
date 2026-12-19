@@ -469,7 +469,8 @@ const erasureUnrecorded =
   "The Brain could not record the erasure: erase it again";
 
 /** What a store that holds nothing finds: nothing, by every way. */
-const nothingFound: Finding = {
+const nothingFound = ({ mode }: RecallRequest): Finding => ({
+  ...(mode === "automatic" && { automatic: { counts: [] } }),
   words: [],
   stopWords: [],
   terms: [],
@@ -479,7 +480,7 @@ const nothingFound: Finding = {
   meaning: [],
   subjects: [],
   memories: { words: [], entities: [], rivals: [] },
-};
+});
 
 const encoder = new TextEncoder();
 
@@ -1254,7 +1255,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const readable = await this.#readable();
     this.#countWithoutMeaning(asked);
     if (!readable) {
-      return packAcross(asked.question, asked.budget.tokens, [nothingFound]);
+      return packAcross(asked.question, asked.budget.tokens, [
+        nothingFound(asked),
+      ]);
     }
     await this.#wakeForModel(asked);
     return await this.#search(
@@ -1281,7 +1284,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const readable = await this.#readable();
     this.#countWithoutMeaning(asked);
     if (!readable) {
-      return nothingFound;
+      return nothingFound(asked);
     }
     await this.#wakeForModel(asked);
     return await this.#search(

@@ -3,6 +3,7 @@ import {
   findingsWithout,
   foundNothing,
   packAcross,
+  withCompanyCounts,
 } from "@grasp-os/brain/across";
 import { packItemTokens, packMemoryTokens } from "@grasp-os/brain/contract";
 import type {
@@ -368,6 +369,8 @@ const sharedForTurn = async (
     memories.words.every(strong) &&
     memories.entities.every((hit) => hit.step === 0)
   ) {
+    // Even strong candidates may miss the budget. packAcross checks
+    // the final citations before letting team frequencies decide.
     return shared;
   }
   const versions = new Map(
@@ -383,7 +386,7 @@ const sharedForTurn = async (
     readableMemoriesIn(store, reader, [...ids]),
   ]);
   if (visible.length === versions.size && readable.length === ids.size) {
-    return shared;
+    return withCompanyCounts(shared);
   }
   const open = new Set(visible.map(versionKeyOf));
   const restricted = (hit: { source: string; version: number }) =>
@@ -566,6 +569,10 @@ const findingsOf = async (
   const own = ownBrainOf(env, request.reader);
   const found = await store.find({
     ...request,
+    // A restricted match can fall below the cut even on either fast
+    // path in sharedForTurn. Get both populations in one snapshot so
+    // packAcross can use public counts when no team passage survives.
+    ...(company && { companyGroups: company.groups }),
     ...(own && { links: "shared" as const }),
   });
   if (!own) {

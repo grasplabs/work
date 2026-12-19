@@ -1,4 +1,4 @@
-import { reset } from "cloudflare:test";
+import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -90,16 +90,14 @@ describe("automatic passage recall", () => {
     await expect(shared().recall(asked)).resolves.toStrictEqual(split);
   });
 
-  it("removes a checked source's contribution when the host withholds it", async () => {
+  it("keeps checked sources out of frequencies even before withholding", async () => {
     await add("dock", "Dock.");
     await add("crane", "Crane.");
     const asked = { ...request("dock crane"), checked: ["drawing:"] };
     const before = await shared().recall(asked);
     await add("drawing:gone", "Dock.");
     const finding = await shared().find(asked);
-    expect(packAcross(asked.question, 3000, [finding]).items[0]?.source).toBe(
-      "crane"
-    );
+    expect(finding.automatic?.counts).toStrictEqual([1, 1]);
     expect(
       packAcross(
         asked.question,
@@ -109,22 +107,139 @@ describe("automatic passage recall", () => {
     ).toStrictEqual(before);
   });
 
-  it("keeps an exact hit below the automatic fusion floor and removes a lone weak hit", async () => {
+  it("bounds combinations and carries only one copy of the term metadata for checked records", async () => {
+    const terms =
+      "dock crane harbor lighthouse cargo ferry bridge tunnel railway velvet depot river orchard compass lantern anchor".split(
+        " "
+      );
+    const pairs = terms.flatMap((first, index) =>
+      terms.slice(index + 1).map((second) => `${first} ${second}`)
+    );
+    await Promise.all(
+      pairs.map(async (pair, i) => await add(`record:${i}`, pair))
+    );
+    const store = shared();
+    // Count metadata actually crossing the SQL boundary before find parses it.
+    const copies: string[] = [];
+    await runInDurableObject(store, (_instance, state) => {
+      const { sql } = state.storage;
+      const exec = sql.exec.bind(sql);
+      Object.defineProperty(sql, "exec", {
+        value: (...args: Parameters<typeof sql.exec>) => {
+          const cursor = exec(...args);
+          if (cursor.columnNames.includes("checked_terms")) {
+            const read = cursor.toArray.bind(cursor);
+            Object.defineProperty(cursor, "toArray", {
+              value: () => {
+                const rows = read();
+                for (const row of rows) {
+                  for (const key of [
+                    "terms",
+                    "counts",
+                    "company_counts",
+                    "checked_terms",
+                  ]) {
+                    if (typeof row[key] === "string") {
+                      copies.push(key);
+                    }
+                  }
+                }
+                return rows;
+              },
+            });
+          }
+          return cursor;
+        },
+      });
+    });
+    const finding = await store.find({
+      ...request(terms.join(" ")),
+      checked: ["record:"],
+      companyGroups: reader.groups,
+    });
+    expect(finding.words).toHaveLength(4 * recallLimit);
+    expect(finding.automatic?.counts).toStrictEqual(terms.map(() => 0));
+    expect(
+      finding.checkedTerms.map(({ term }) => term).toSorted((a, b) => a - b)
+    ).toStrictEqual(terms.map((_, i) => i));
+    expect(copies).toStrictEqual([
+      "terms",
+      "counts",
+      "company_counts",
+      "checked_terms",
+    ]);
+  });
+
+  it("prefers a tenfold rarer term even in a long passage without matching stop words", async () => {
+    await Promise.all(
+      Array.from(
+        { length: 10 },
+        async (_, i) => await add(`dock-${i}`, "The dock in the bay.")
+      )
+    );
+    await add("crane", `Crane. ${"Equipment. ".repeat(120)}`);
+    const pack = await shared().recall(request("the crane in a dock"));
+    expect(pack.items[0]?.source).toBe("crane");
+  });
+
+  it("gives a rare literal more weight than a rare stem at equal coverage", async () => {
+    await add("literal", "Rate sale for a longer period.");
+    await add("stem", "Rat sales.");
+    await add("common", "Sales.");
+    const asked = request("rate sales");
+    const finding = await shared().find(asked);
+    expect(finding.words.slice(0, 2)).toMatchObject([
+      { words: 2, exact: 1 },
+      { words: 2, exact: 1 },
+    ]);
+    expect(packAcross(asked.question, 3000, [finding]).items[0]?.source).toBe(
+      "literal"
+    );
+  });
+
+  it("signals a trimmed unique word but keeps a date already ranked by words", async () => {
     await add("leader", "Harbor crane. Sunset dock.");
-    await add("exact", "Sunset dock.");
-    await add("weak", "Crane.");
-    const asked = request('"Harbor crane" "Sunset dock"');
+    await Promise.all(
+      Array.from(
+        { length: 8 },
+        async (_, i) => await add(`support-${i}`, "Harbor dock crane.")
+      )
+    );
+    await add("weak", "Lighthouse.");
+    const asked = request('"Harbor crane" "Sunset dock" lighthouse');
     const automatic = await shared().recall(asked);
+    expect(automatic.items).toHaveLength(8);
+    expect(automatic.truncated).toBeTruthy();
     const explicit = await shared().recall({ ...asked, mode: undefined });
-    expect(automatic.items.map((item) => item.source)).toStrictEqual([
-      "leader",
-      "exact",
-    ]);
-    expect(explicit.items.map((item) => item.source)).toStrictEqual([
-      "leader",
-      "exact",
-      "weak",
-    ]);
+    expect(explicit.items.at(-1)?.source).toBe("weak");
+    await add("dated", "Lighthouse on 4 May 2025.");
+    const dated = await shared().recall(
+      request('"Harbor crane" "Sunset dock" lighthouse 2025-05-04')
+    );
+    expect(dated.items.at(-1)?.source).toBe("dated");
+    expect(dated.items).toContainEqual(
+      expect.objectContaining({ source: "dated", found: "words" })
+    );
+  });
+
+  it("keeps the automatic policy across an empty second pass", async () => {
+    const asked = request("dock");
+    await Promise.all(
+      Array.from(
+        { length: recallLimit },
+        async (_, i) =>
+          await add(`dock-${i}`, `Dock ${i}. Other business followed.`)
+      )
+    );
+    const { items } = await shared().recall(asked);
+    const empty = await own().find(request("unmatched"));
+    expect(empty.automatic).toStrictEqual({ counts: [] });
+    expect(
+      packAcross("unmatched", 3000, [empty], {
+        question: asked.question,
+        findings: [await shared().find(asked)],
+      }).items
+    ).toStrictEqual(items);
   });
 
   it("leaves lower-ranked passages as cited excerpts when the budget could fit them all", async () => {
@@ -134,7 +249,7 @@ describe("automatic passage recall", () => {
     }
     const asked = request("dock");
     const { items } = await shared().recall(asked);
-    expect(items).toHaveLength(recallLimit);
+    expect(items).toHaveLength(recallLimit - 1);
     expect(items[0]?.whole).toBeTruthy();
     expect(items.at(-1)?.text).toMatch(/^Dock \d\.$/u);
     expect(items.at(-1)).toMatchObject({
