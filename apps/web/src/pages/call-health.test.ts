@@ -23,21 +23,26 @@ const query = (
   ...more,
 });
 
-/** Follows a frame, with what it is told so far of what fails. */
+/** Follows a frame, with what it is told so far: of what fails, and the last refused act with it. */
 const followed = () => {
   const told: (CallTrouble | null)[] = [];
-  const health = new CallHealth((trouble) => {
+  const said: [CallTrouble["cause"] | null, number][] = [];
+  const health = new CallHealth((trouble, refused) => {
     told.push(trouble);
+    said.push([trouble?.cause ?? null, refused]);
   });
-  return { health, told };
+  return { health, told, said };
 };
+
+/** An act of the person's, calling `name`, that a draft refused. */
+const refusedAct = (name: string): FrameCall =>
+  query(name, "app.preview_side_effect", { kind: "action" });
 
 const sandboxed: CallTrouble = {
   cause: "sandbox",
   code: "app.preview_no_sample",
   name: "emails.top",
   blocking: true,
-  refused: 0,
 };
 
 describe(CallHealth, () => {
@@ -57,7 +62,7 @@ describe(CallHealth, () => {
 
   it("says first what Grasp can fix in the App's code, then the access it misses, then the draft's limits, a refused change last", () => {
     const { health, told } = followed();
-    health.called(query("a", "app.preview_side_effect", { kind: "action" }));
+    health.called(query("a", "app.preview_side_effect"));
     health.called(query("b", "app.preview_no_sample"));
     health.called(query("c", "permission.unavailable"));
     health.called(query("d", "internal.unexpected"));
@@ -93,7 +98,6 @@ describe(CallHealth, () => {
           code: "internal.unexpected",
           name: "b",
           blocking: false,
-          refused: 0,
         },
       ],
     });
@@ -116,7 +120,6 @@ describe(CallHealth, () => {
         code: "internal.unexpected",
         name: "emails.action",
         blocking: false,
-        refused: 0,
       },
     });
   });
@@ -139,7 +142,6 @@ describe(CallHealth, () => {
           code: "internal.unexpected",
           name: "notes.create",
           blocking: false,
-          refused: 0,
         },
       ],
     });
@@ -170,27 +172,57 @@ describe(CallHealth, () => {
   });
 
   it("counts each act of the person's a draft refused, the same one again too, whatever else fails, until it works or newer code shows", () => {
-    const { health, told } = followed();
-    const send = { kind: "action" };
-    const refused = "app.preview_side_effect";
+    const { health, said } = followed();
+    const act = { kind: "action" };
     health.called(query("invoices.list", null), 1);
-    health.called(query("ai.sum", sandboxed.code, send), 1);
-    health.called(query("emails.send", refused, send), 1);
-    health.called(query("emails.send", refused, send), 1);
-    health.called(query("emails.send", null, send), 1);
-    health.called(query("emails.send", refused, send), 1);
+    health.called(query("ai.sum", sandboxed.code, act), 1);
+    health.called(refusedAct("emails.send"), 1);
+    health.called(refusedAct("emails.send"), 1);
+    health.called(query("emails.send", null, act), 1);
+    health.called(refusedAct("emails.send"), 1);
     health.renewed(2);
 
-    expect(
-      told.map((each) => (each === null ? null : [each.cause, each.refused]))
-    ).toStrictEqual([
+    expect(said).toStrictEqual([
       ["sandbox", 0],
       ["sandbox", 1],
       ["sandbox", 2],
       ["sandbox", 0],
       ["sandbox", 3],
-      null,
+      [null, 0],
     ]);
+  });
+
+  it("says a refused act at once, while the App's reads still wait, as one blocks the App after, and with as many failures and refusals as are kept", () => {
+    const early = followed();
+    early.health.called({ ...refusedAct("emails.send"), waiting: 1 });
+    early.health.called(query("emails.top", sandboxed.code, { waiting: 1 }));
+    early.health.called(query("invoices.list", sandboxed.code));
+
+    const full = followed();
+    const names = Array.from({ length: 60 }, (_each, at) => `reads.n${at}`);
+    for (const name of names) {
+      full.health.called(query(name, "internal.unexpected"));
+    }
+    full.health.called(refusedAct("emails.send"));
+    for (const name of names) {
+      full.health.called(refusedAct(`acts.${name}`));
+    }
+
+    expect({
+      early: early.said,
+      blocking: early.told.at(-1)?.blocking,
+      full: [full.said[1], full.said.at(-1)],
+    }).toStrictEqual({
+      early: [
+        [null, 1],
+        ["sandbox", 1],
+      ],
+      blocking: true,
+      full: [
+        ["error", 1],
+        ["error", 61],
+      ],
+    });
   });
 
   it("keeps no word of the App's for a name: only what a function can be named", () => {

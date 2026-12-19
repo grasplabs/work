@@ -343,23 +343,22 @@ export const currentVersionOf = async (
 };
 
 /**
- * The App `input` names, for `by` with at least `needed` in it
- * (app-access.ts).
+ * The App `input` names and `by`'s role in it, at least `needed`
+ * (app-access.ts), in one round trip: an App they have no role in takes
+ * as many as one that isn't there.
  */
-export const appFor = async (
+const appAndRole = async (
   env: Env,
   by: Person,
   input: unknown,
   needed: MemberRole,
-  /** For what manages the App without reading its data (`requireAppRole`). */
   options: { managing?: boolean } = {}
-): Promise<App> => {
+): Promise<{ app: App; role: MemberRole }> => {
   const id = appIdSchema.safeParse(input);
   if (!id.success) {
     throw appErrors.create("app.not_found");
   }
-  // The App, as `findApp` reads it, and what decides `by`'s role in it,
-  // in one round trip.
+  // The App, as `findApp` reads it, and what decides `by`'s role in it.
   const db = drizzle(env.DB);
   const [[row], shares, grants] = await db.batch([
     appRead(db, id.data),
@@ -369,10 +368,26 @@ export const appFor = async (
     throw appErrors.create("app.not_found");
   }
   const app = toApp(row);
-  await requireAppRole(env, by, app, needed, {
+  const role = await requireAppRole(env, by, app, needed, {
     ...options,
     read: appRoleRead(shares, grants),
   });
+  return { app, role };
+};
+
+/**
+ * The App `input` names, for `by` with at least `needed` in it
+ * (app-access.ts).
+ */
+export const appFor = async (
+  env: Env,
+  by: Person,
+  input: unknown,
+  needed: MemberRole,
+  /** For what manages the App without reading its data (`requireAppRole`). */
+  options?: { managing?: boolean }
+): Promise<App> => {
+  const { app } = await appAndRole(env, by, input, needed, options);
   return app;
 };
 
@@ -923,11 +938,10 @@ export const listApps = async (env: Env, by: Member): Promise<ViewedApp[]> => {
 export const getApp = async (
   env: Env,
   by: Identity,
-  app: unknown
+  input: unknown
 ): Promise<ViewedApp> => {
-  const found = await findApp(env, app);
-  const role = await requireAppRole(env, by, found, "user");
-  return { ...found, role };
+  const { app, role } = await appAndRole(env, by, input, "user");
+  return { ...app, role };
 };
 
 /** Whether an App's files have pages: file routes under `src/routes/`. */

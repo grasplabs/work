@@ -3277,6 +3277,50 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("says that a draft's press sent nothing above Grasp's own card too, once nothing the App reads works", async () => {
+    const core = new PreviewingCore(undefined, deskOfDraft);
+    socketsTo(core);
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      builder,
+      "chat-sending-covered",
+      async () => await Promise.resolve(watching())
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    const bridge = bridgeOf(await startFrame());
+    await tells(
+      bridge,
+      { ...callOf("emails.send", "app.preview_side_effect"), kind: "action" },
+      callOf("emails.top", "app.preview_no_sample")
+    );
+    const both = recovery("Invoices, your version");
+    await press(button("Dismiss"));
+
+    const covered = {
+      frame: "covered",
+      card: {
+        title: "This part only works on Live",
+        acts: ["Fix with Grasp", "Show the app anyway"],
+      },
+    };
+    expect({
+      both,
+      closed: recovery("Invoices, your version"),
+    }).toStrictEqual({
+      both: {
+        ...covered,
+        line: {
+          says: "Nothing was sent or changed: it's a draft.",
+          acts: ["Dismiss"],
+        },
+      },
+      closed: { ...covered, line: null },
+    });
+  });
+
   it("says in one line above the App what fails while some of it works, or once the person wants to see it anyway, and fixes or tries again from there", async () => {
     const core = new PreviewingCore(undefined, deskOfDraft);
     socketsTo(core);

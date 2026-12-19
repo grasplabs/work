@@ -621,7 +621,8 @@ interface DraftCall {
 /**
  * The invocation of `run` for `by`: the preview's throwaway store, the
  * builder's gate before the call and every commit, and sample data in place
- * of every connection.
+ * of every connection. Who calls and the people the App declares are the
+ * real ones, as on Live.
  */
 const invocationOf = (
   env: Env,

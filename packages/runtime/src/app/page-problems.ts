@@ -1,6 +1,6 @@
 import { pageLimits } from "@grasp-os/shared/page-limits";
 import type { PageProblem } from "@grasp-os/shared/pages";
-import { isOutOfReach } from "@grasp-os/shared/preview-reach";
+import { isOutOfReach, isPreviewLimit } from "@grasp-os/shared/preview-reach";
 import { Component, createElement } from "react";
 import type { ReactNode } from "react";
 
@@ -143,7 +143,7 @@ export const reportProblems = (entry: string, preview = false): void => {
  * own message when it is a structured SDK error (worded for people, and
  * never with a cause or stack, though App code can make one with any
  * message: this box is the App's, not the platform's), a plain sentence
- * otherwise, and a way to try again.
+ * otherwise, and a way to try again, but for what a draft never does.
  */
 export const fallbackOf = (error: unknown, tryAgain: () => void): ReactNode =>
   createElement(
@@ -159,16 +159,18 @@ export const fallbackOf = (error: unknown, tryAgain: () => void): ReactNode =>
     // A plain button, not @grasp-os/app-kit's Button: the UI kit depends on
     // the SDK, so the SDK can't depend on it back. Styled with theme
     // utilities only, nothing arbitrary.
-    createElement(
-      "button",
-      {
-        type: "button",
-        className:
-          "rounded-md border px-3 py-1.5 text-sm outline-none transition-colors hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
-        onClick: tryAgain,
-      },
-      "Try again"
-    )
+    error instanceof GraspError && isPreviewLimit(error.code)
+      ? null
+      : createElement(
+          "button",
+          {
+            type: "button",
+            className:
+              "rounded-md border px-3 py-1.5 text-sm outline-none transition-colors hover:bg-muted focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+            onClick: tryAgain,
+          },
+          "Try again"
+        )
   );
 
 /** Whether `error` says this preview frame's build is out of date and needs a fresh open. */

@@ -4,7 +4,7 @@ import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 
-import type { CallCause, CallTrouble } from "./call-health.ts";
+import type { CallCause } from "./call-health.ts";
 import { FixButton } from "./fix-button.tsx";
 import type { OfferedFix } from "./fix-button.tsx";
 import { PreviewFailed } from "./preview-failed.tsx";
@@ -29,7 +29,8 @@ export interface FrameHelp {
 }
 
 interface CallFailedProps {
-  trouble: CallTrouble;
+  /** Why a call failed, as the frame told it. */
+  cause: CallCause;
   /** Whether the frame shows a preview of the App's draft, not the live App. */
   preview: boolean;
   /** For who builds the App, in its workspace; none for anyone else. */
@@ -114,14 +115,14 @@ const CallActions = ({
  * once the person wants to see it anyway (`onShowAnyway`).
  */
 export const CallFailedCard = ({
-  trouble,
+  cause: told,
   preview,
   help,
   onRetry,
   onShowAnyway,
 }: CallFailedProps & { onShowAnyway: () => void }) => {
   const { t } = useLingui();
-  const cause = causeIn(trouble.cause, preview);
+  const cause = causeIn(told, preview);
   const said = (): { title: string; sentence: string } => {
     if (isLimit(cause)) {
       return {
@@ -168,7 +169,7 @@ export const CallFailedCard = ({
  * until the failed part works or the person closes it (`onClose`).
  */
 export const CallFailedStrip = ({
-  trouble,
+  cause: told,
   preview,
   help,
   onRetry,
@@ -176,7 +177,7 @@ export const CallFailedStrip = ({
   style,
 }: CallFailedProps & { onClose: () => void; style?: LayoutStyle }) => {
   const { t } = useLingui();
-  const cause = causeIn(trouble.cause, preview);
+  const cause = causeIn(told, preview);
   const said = (): string => {
     if (cause === "change") {
       return t`Nothing was sent or changed: it's a draft.`;
