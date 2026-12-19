@@ -2,8 +2,9 @@ import type { Card as DraftCard } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Input } from "@grasp-os/ui/components/input";
 import { Text } from "@grasp-os/ui/components/text";
+import { ArchiveIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -19,7 +20,7 @@ import { Why } from "../why-tooltip.tsx";
 import { addedNumbers } from "./added-numbers.ts";
 import { useCopied } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles } from "./files.ts";
-import { useKept } from "./kept.ts";
+import { ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import type { Look } from "./look.ts";
 import { Failed } from "./parts.tsx";
@@ -36,9 +37,25 @@ import type { Words } from "./undo-draft.ts";
 const styles = stylex.create({
   notes: { gap: space["1"], paddingBlockEnd: space["3"] },
   rests: { paddingBlockStart: space["3"], paddingBlockEnd: space["1"] },
-  foot: { flexWrap: "wrap" },
-  aside: { marginInlineStart: "auto" },
+  // What is done with it wraps in its own room; putting it away keeps the end of the first line.
+  foot: { alignItems: "flex-start" },
+  does: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
+    flexGrow: 1,
+    flexBasis: 0,
+    minWidth: 0,
+  },
+  wide: { display: { default: "inline", [media.maxSm]: "none" } },
+  narrow: { display: { default: "none", [media.maxSm]: "inline-flex" } },
   under: { paddingBlockEnd: space["3"] },
+  // Said where there is no pointer to rest on the button for it.
+  touch: {
+    display: { default: "none", [media.pointerCoarse]: "block" },
+    paddingBlockEnd: space["3"],
+  },
   change: { paddingBlockStart: space["3"] },
 });
 
@@ -48,8 +65,6 @@ export interface Writer {
   look: Look;
   /** Asleep: nothing can be copied or written anew. */
   paused?: boolean;
-  /** It may not write to people outside; known to its owner alone. */
-  insideOnly?: boolean;
 }
 
 export interface Checked {
@@ -60,6 +75,10 @@ export interface Checked {
   /** It was finished or dismissed here, or an undo brought it back. */
   onSettled: (card: DraftCard) => void;
 }
+
+/** A quote that has none of its prices: its words are all there is to copy. */
+const hasNoPrices = ({ failure, block, body }: DraftCard): boolean =>
+  failure === "prices" && block === "" && body !== null;
 
 /** What the person has to know of it before they use it, a line each. */
 const useNotes = (card: DraftCard, name: string): string[] => {
@@ -90,6 +109,9 @@ const useNotes = (card: DraftCard, name: string): string[] => {
   } else if (failure === "prices") {
     notes.push(t`There is no price list to quote from yet.`);
   }
+  if (hasNoPrices(card)) {
+    notes.push(t`If you copy it now, there are no prices in it.`);
+  }
   if (reasons.includes("changed")) {
     notes.push(t`Something changed since this was written. Redraft it first.`);
   }
@@ -114,16 +136,19 @@ const useNotes = (card: DraftCard, name: string): string[] => {
 const Change = ({
   name,
   busy,
+  instruction,
+  onWrite,
   onRedraft,
   onCancel,
 }: {
   name: string;
   busy: boolean;
+  instruction: string;
+  onWrite: (instruction: string) => void;
   onRedraft: (instruction: string) => void;
   onCancel: () => void;
 }) => {
   const { t } = useLingui();
-  const [instruction, setInstruction] = useState("");
   return (
     <form
       onSubmit={(event) => {
@@ -140,7 +165,7 @@ const Change = ({
           autoComplete="off"
           autoFocus
           maxLength={1000}
-          onValueChange={setInstruction}
+          onValueChange={onWrite}
           placeholder={t`What should change?`}
           readOnly={busy}
           value={instruction}
@@ -170,9 +195,9 @@ const Change = ({
 
 /** Why it can't be copied although its text is there; undefined when it can. */
 const useHeld = (
-  { actions, reasons }: DraftCard,
+  { actions, reasons, noReplyReason }: DraftCard,
   text: string,
-  { name, paused, insideOnly }: Writer
+  { name, paused }: Writer
 ): string | undefined => {
   const { t } = useLingui();
   if (actions.includes("copyDraft")) {
@@ -181,10 +206,14 @@ const useHeld = (
   if (paused === true) {
     return t`${name} is paused. Wake ${name} up first.`;
   }
-  if (insideOnly === true && reasons.includes("outside")) {
-    return t`${name} may not write to people outside the company. Change that in Details.`;
+  if (noReplyReason !== null) {
+    return t`There is nothing to copy: nobody is waiting for an answer.`;
   }
-  return t`This can’t be copied now. Open ${name} to see why.`;
+  // Awake, and still not its to write: the address is outside the company.
+  if (!actions.includes("redraft") && reasons.includes("outside")) {
+    return t`${name} may not write to people outside the company. Its owner can change that.`;
+  }
+  return t`This can’t be copied now. Redraft it first.`;
 };
 
 /** One thing at a time asked of core about a draft, and why it was refused. */
@@ -204,16 +233,22 @@ export const useAsk = () => {
 const useChecking = ({ card, writer, put, onSettled }: Checked) => {
   const { t } = useLingui();
   const { ask, busy, failed, say } = useAsk();
-  const [kept, setKept] = useKept<Words>(wordsIn(card.draftId));
-  const [, setAside] = useKept<string>(settledWords(card.draftId));
-  /** The words that are on the clipboard. */
-  const [copied, setCopied] = useState<string>();
-  const { teammateId, generation, draftId, revision, body } = card;
+  const [kept, setKept] = useKept<Words>(wordsIn(card));
+  const [, setAside] = useKept<Words>(settledWords(card));
+  const { teammateId, generation, draftId, revision, body, block, to } = card;
+  /** What this tab put on the clipboard. */
+  const [copied, setCopied] = useKept<
+    Pick<DraftCard, "block" | "to"> & { text: string }
+  >(ofTeammate(teammateId, `copied ${draftId}`));
+  /** What should change, while that is asked: none when it isn't. */
+  const [asks, setAsks] = useKept<string>(
+    ofTeammate(teammateId, `redraft ${draftId}`)
+  );
   const key = { teammateId, generation, draftId, revision };
   const own = kept?.revision === revision ? kept.text : undefined;
   const text = own ?? body ?? "";
   const held = useHeld(card, text, writer);
-  const onClipboard = copied !== undefined && copied === text;
+  const onClipboard = copied?.text === text && copied.block === block;
   const copy = async () => {
     if (held !== undefined || busy) {
       return;
@@ -239,11 +274,23 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
       say(t`Copying didn’t work. Select the text and copy it yourself.`);
       return;
     }
-    setCopied(text);
+    setCopied({ text, block, to }, true);
     if (own !== undefined) {
-      setKept({ text: own, revision }, true);
+      setKept({ text: own, revision, to }, true);
     }
-    tellDesks();
+    // Only now is it copied, for everyone who checks it.
+    const told = await ask(
+      async (session) =>
+        await session.teammates.confirmCopy({ ...key, edited: text !== body })
+    );
+    if (told === undefined) {
+      say(
+        t`It is copied, but others who check this can’t see that yet. Copy it again in a moment.`
+      );
+      return;
+    }
+    put(told);
+    void tellDesks();
   };
   const settle = async (how: "dismissDraft" | "finishDraft") => {
     const settled = await ask(
@@ -251,10 +298,13 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
     );
     if (settled !== undefined) {
       setKept(undefined);
-      setAside(own, true);
+      setAside(
+        own === undefined ? undefined : { text: own, revision, to },
+        true
+      );
       put(settled);
       onSettled(settled);
-      tellDesks();
+      void tellDesks();
     }
   };
   /** Has it written again; what the person wrote is let go of, and still a press away. */
@@ -279,10 +329,11 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
       return false;
     }
     if (own !== undefined) {
-      setKept({ text: own, revision }, true);
+      setKept({ text: own, revision, to }, true);
     }
+    setAsks(undefined);
     put(next);
-    tellDesks();
+    void tellDesks();
     return true;
   };
   return {
@@ -292,52 +343,81 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
     text,
     held,
     onClipboard,
+    /** What was copied, here or by someone else, isn't what stands here. */
+    isBehind:
+      own !== undefined &&
+      !onClipboard &&
+      (copied !== undefined || card.copied !== null),
     copy,
     settle,
     redraft,
+    asks,
+    /** Asks what should change, kept as it is written. */
+    ask: (next: string) => {
+      setAsks(next, next.trim() === "");
+    },
+    unask: () => {
+      setAsks(undefined);
+    },
     write: (next: string) => {
-      setKept(next === body ? undefined : { text: next, revision });
+      setKept(next === body ? undefined : { text: next, revision, to });
     },
     /** Puts back what the person wrote before it was written again. */
     restore:
       kept === undefined || kept.revision === revision || body === null
         ? undefined
         : () => {
-            setKept({ text: kept.text, revision });
+            setKept({ text: kept.text, revision, to });
           },
   };
 };
 type Doing = ReturnType<typeof useChecking>;
 
-/** What was copied last, by anyone, is what stands in it now. */
-const copiedAsItStands = ({ copied, updatedAt }: DraftCard): boolean =>
-  copied !== null && copied.at >= updatedAt;
+/** What stands here now was copied, here or by someone else, and can be sent as it is: what is left is to say so. */
+const isUsed = (
+  card: DraftCard,
+  { onClipboard, text, held }: Pick<Doing, "held" | "onClipboard" | "text">
+): boolean => {
+  const { copied, reasons, body } = card;
+  const same =
+    onClipboard || (copied !== null && !copied.edited && text === body);
+  return (
+    same &&
+    held === undefined &&
+    !reasons.includes("changed") &&
+    !hasNoPrices(card)
+  );
+};
 
 /** What there is to know before the text is read: who copied it, and what it still needs. */
 const Notes = ({
   card,
   name,
   you,
-  onClipboard,
+  doing: { onClipboard, isBehind },
 }: {
   card: DraftCard;
   name: string;
   you: string;
-  onClipboard: boolean;
+  doing: Doing;
 }) => {
+  const { t } = useLingui();
   const now = useMinute();
   const copiedBy = useCopied();
   const notes = useNotes(card, name);
-  const who = onClipboard
-    ? undefined
-    : copiedBy(card, you, now, !copiedAsItStands(card));
-  return notes.length === 0 && who === undefined ? null : (
+  const who = onClipboard ? undefined : copiedBy(card, you, now);
+  return notes.length === 0 && who === undefined && !isBehind ? null : (
     <div {...stylex.props(look.stack, layout.edge, styles.notes)}>
       {who === undefined ? null : (
         <Text as="p" color="muted" size="sm">
           {who}
         </Text>
       )}
+      {isBehind ? (
+        <Text as="p" size="sm">
+          {t`Your changes haven’t been copied.`}
+        </Text>
+      ) : null}
       {notes.map((note) => (
         <Text as="p" key={note} size="sm">
           {note}
@@ -381,7 +461,13 @@ const Rests = ({
 };
 
 /** Adds the price list a quote couldn't be written without. */
-const AddPrices = ({ doing: { busy, say, redraft } }: { doing: Doing }) => {
+const AddPrices = ({
+  card: { sources },
+  doing: { busy, say, redraft },
+}: {
+  card: DraftCard;
+  doing: Doing;
+}) => {
   const { t } = useLingui();
   const picker = useRef<HTMLInputElement>(null);
   return (
@@ -394,7 +480,11 @@ const AddPrices = ({ doing: { busy, say, redraft } }: { doing: Doing }) => {
         }}
         size="sm"
       >
-        <Trans>Add a price list</Trans>
+        {sources.some(({ kind }) => kind === "reference") ? (
+          <Trans>Add another price list</Trans>
+        ) : (
+          <Trans>Add a price list</Trans>
+        )}
       </Button>
       <input
         accept={fileKinds}
@@ -423,7 +513,7 @@ const Finish = ({
   quiet = false,
 }: {
   doing: Doing;
-  /** It was written again since it was copied. */
+  /** What was copied isn't what stands here. */
   quiet?: boolean;
 }) => (
   <Button
@@ -466,66 +556,140 @@ const Again = ({
   </Button>
 );
 
-const Answers = ({
+/** Puts it away unused: in words where there is room for them, by its mark on a phone. */
+const Dismiss = ({ doing: { busy, settle } }: { doing: Doing }) => {
+  const { t } = useLingui();
+  const words = t({ message: "Dismiss", context: "a draft nobody will use" });
+  const away = () => {
+    void settle("dismissDraft");
+  };
+  return (
+    <>
+      <span {...stylex.props(styles.wide)}>
+        <Button
+          disabled={busy}
+          focusableWhenDisabled
+          onClick={away}
+          size="sm"
+          variant="ghost"
+        >
+          {words}
+        </Button>
+      </span>
+      <span {...stylex.props(styles.narrow)}>
+        <Button
+          aria-label={words}
+          disabled={busy}
+          focusableWhenDisabled
+          onClick={away}
+          size="icon-sm"
+          tooltip={words}
+          variant="ghost"
+        >
+          <Icon icon={ArchiveIcon} />
+        </Button>
+      </span>
+    </>
+  );
+};
+
+/** What the button that copies says: what it would put on the clipboard. */
+const CopyWords = ({
   card,
-  doing,
-  onChange,
+  again,
 }: {
   card: DraftCard;
-  doing: Doing;
-  onChange: () => void;
+  /** It is there already. */
+  again: boolean;
 }) => {
+  if (hasNoPrices(card)) {
+    return <Trans>Copy text only</Trans>;
+  }
+  return again ? <Trans>Copy again</Trans> : <Trans>Copy</Trans>;
+};
+
+const Answers = ({ card, doing }: { card: DraftCard; doing: Doing }) => {
   const { actions, body, copied, failure } = card;
-  const { busy, held, onClipboard, copy, settle, restore } = doing;
+  const { busy, held, onClipboard, copy, restore, ask } = doing;
   const finishes =
     (onClipboard || copied !== null) && actions.includes("finishDraft");
-  // What was copied is what stands here now: what is left to say is that it is done.
-  const used = onClipboard || copiedAsItStands(card);
+  const used = isUsed(card, doing);
   const redrafts = actions.includes("redraft");
   // Only a price list helps there, and adding one has it written again.
   const pricesFirst = failure === "prices" && redrafts;
   return (
     <div {...stylex.props(layout.foot, styles.foot)}>
-      {finishes && used ? <Finish doing={doing} /> : null}
-      {pricesFirst ? <AddPrices doing={doing} /> : null}
-      {body === null ? null : (
-        <Why why={held}>
-          <Button
-            disabled={held !== undefined || busy}
-            focusableWhenDisabled
-            onClick={() => {
-              void copy();
+      <div {...stylex.props(styles.does)}>
+        {finishes && used ? <Finish doing={doing} /> : null}
+        {pricesFirst ? <AddPrices card={card} doing={doing} /> : null}
+        {body === null ? null : (
+          <Why why={held}>
+            <Button
+              disabled={held !== undefined || busy}
+              focusableWhenDisabled
+              onClick={() => {
+                void copy();
+              }}
+              size="sm"
+              variant={
+                (finishes && used) || pricesFirst ? "outline" : "default"
+              }
+            >
+              <CopyWords again={onClipboard} card={card} />
+            </Button>
+          </Why>
+        )}
+        {finishes && !used ? <Finish doing={doing} quiet /> : null}
+        {redrafts && !pricesFirst ? (
+          <Again
+            card={card}
+            doing={doing}
+            onChange={() => {
+              ask("");
             }}
-            size="sm"
-            variant={(finishes && used) || pricesFirst ? "outline" : "default"}
-          >
-            {onClipboard ? <Trans>Copy again</Trans> : <Trans>Copy</Trans>}
+          />
+        ) : null}
+        {restore === undefined ? null : (
+          <Button disabled={busy} onClick={restore} size="sm" variant="ghost">
+            <Trans>Put my text back</Trans>
           </Button>
-        </Why>
+        )}
+      </div>
+      {actions.includes("dismissDraft") ? <Dismiss doing={doing} /> : null}
+    </div>
+  );
+};
+
+/** What is said under the actions: that it was copied, why it can't be, or why something was refused. */
+const Under = ({ card, doing }: { card: DraftCard; doing: Doing }) => {
+  const { failed, held, onClipboard } = doing;
+  return (
+    <div {...stylex.props(layout.edge)}>
+      {held === undefined || card.body === null ? null : (
+        <span {...stylex.props(styles.touch)}>
+          <Text as="span" color="muted" size="sm">
+            {held}
+          </Text>
+        </span>
       )}
-      {finishes && !used ? <Finish doing={doing} quiet /> : null}
-      {redrafts && !pricesFirst ? (
-        <Again card={card} doing={doing} onChange={onChange} />
-      ) : null}
-      {restore === undefined ? null : (
-        <Button disabled={busy} onClick={restore} size="sm" variant="ghost">
-          <Trans>Put my text back</Trans>
-        </Button>
+      <output>
+        {onClipboard && failed === undefined ? (
+          <div {...stylex.props(styles.under)}>
+            <Text as="p" color="muted" size="sm">
+              {hasNoPrices(card) ? (
+                <Trans>Copied without prices. Paste it in your mail.</Trans>
+              ) : (
+                <Trans>Copied. Paste it in your mail.</Trans>
+              )}
+            </Text>
+          </div>
+        ) : null}
+      </output>
+      {failed === undefined ? null : (
+        <div {...stylex.props(styles.under)}>
+          <Failed why={failed} />
+        </div>
       )}
-      {actions.includes("dismissDraft") ? (
-        <Button
-          disabled={busy}
-          focusableWhenDisabled
-          onClick={() => {
-            void settle("dismissDraft");
-          }}
-          size="sm"
-          style={styles.aside}
-          variant="ghost"
-        >
-          <Trans context="a draft nobody will use">Dismiss</Trans>
-        </Button>
-      ) : null}
     </div>
   );
 };
@@ -535,12 +699,11 @@ export const Checking = (checked: Checked) => {
   const { card, writer, you } = checked;
   const { t } = useLingui();
   const doing = useChecking(checked);
-  const [changing, setChanging] = useState(false);
-  const { busy, failed, text, onClipboard } = doing;
+  const { busy, text, asks, ask, unask } = doing;
   const { name } = writer;
   return (
     <>
-      <Notes card={card} name={name} onClipboard={onClipboard} you={you} />
+      <Notes card={card} doing={doing} name={name} you={you} />
       {card.body === null ? null : (
         <div {...stylex.props(layout.stack, surface.inset)}>
           <div {...stylex.props(surface.block, surface.outgoing)}>
@@ -560,42 +723,21 @@ export const Checking = (checked: Checked) => {
         </div>
       )}
       <Rests card={card} name={name} text={text} />
-      {changing ? (
+      {asks === undefined ? (
+        <Answers card={card} doing={doing} />
+      ) : (
         <Change
           busy={busy}
+          instruction={asks}
           name={name}
-          onCancel={() => {
-            setChanging(false);
+          onCancel={unask}
+          onRedraft={(next) => {
+            void doing.redraft({ instruction: next });
           }}
-          onRedraft={(instruction) => {
-            void doing.redraft({ instruction });
-          }}
-        />
-      ) : (
-        <Answers
-          card={card}
-          doing={doing}
-          onChange={() => {
-            setChanging(true);
-          }}
+          onWrite={ask}
         />
       )}
-      <div {...stylex.props(layout.edge)}>
-        <output>
-          {onClipboard && failed === undefined ? (
-            <div {...stylex.props(styles.under)}>
-              <Text as="p" color="muted" size="sm">
-                <Trans>Copied. Paste it in your mail.</Trans>
-              </Text>
-            </div>
-          ) : null}
-        </output>
-        {failed === undefined ? null : (
-          <div {...stylex.props(styles.under)}>
-            <Failed why={failed} />
-          </div>
-        )}
-      </div>
+      <Under card={card} doing={doing} />
     </>
   );
 };

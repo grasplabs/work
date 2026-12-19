@@ -1,5 +1,5 @@
 import type { Identity } from "@grasp-os/shared/rpc";
-import type { WaitingItem } from "@grasp-os/shared/waiting";
+import type { WaitingFeed, WaitingItem } from "@grasp-os/shared/waiting";
 import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
 import { AppShellNav } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
 import type { AppShellNavGroup } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
@@ -232,7 +232,7 @@ const useSettingsSection = (
 
 const useTeammateSection = (
   outside: Outside | undefined,
-  waiting: WaitingItem[] | undefined
+  feed: WaitingFeed | undefined
 ): SidebarSection | undefined => {
   const match = useMatch({ from: "/_shell/teammates", shouldThrow: false });
   const { t } = useLingui();
@@ -242,13 +242,15 @@ const useTeammateSection = (
   const read = match.loaderData;
   const data = read?.state === "ready" ? read.data : undefined;
   const { search } = match;
-  const own = data?.mine ?? [];
-  const toCheck =
-    waiting?.flatMap((entry) =>
+  const own = data?.mine.items ?? [];
+  const toCheck = (feed === undefined ? [] : openWaitingItems(feed)).flatMap(
+    (entry) =>
       entry.kind === "teammateDraft" && entry.draft.state === "review"
         ? [entry.draft]
         : []
-    ) ?? [];
+  );
+  // All that wait, where core counted more than it lists.
+  const count = Math.max(toCheck.length, feed?.teammateDrafts?.toCheck ?? 0);
   return {
     id: "teammates",
     title: t`Teammates`,
@@ -275,11 +277,11 @@ const useTeammateSection = (
                   current:
                     search.item === undefined && search.view === undefined,
                   render: <Link to="/teammates" />,
-                  ...(toCheck.length === 0
+                  ...(count === 0
                     ? {}
                     : {
-                        count: toCheck.length,
-                        countText: plural(toCheck.length, {
+                        count,
+                        countText: plural(count, {
                           one: "# to check",
                           other: "# to check",
                         }),
@@ -365,7 +367,7 @@ export const AppSidebar = ({
   // Kept here, where it stays as the levels come and go.
   const outside = useWayOut();
   // Each area says whether one of its pages is open; at most one is.
-  const teammateSection = useTeammateSection(outside, waitingItems);
+  const teammateSection = useTeammateSection(outside, feed);
   const settingsSection = useSettingsSection(identity, outside);
   const brainSection = useBrainSection(identity, outside);
   const integrationsSection = useIntegrationsSection(outside);

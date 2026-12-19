@@ -531,6 +531,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "teammate.forbidden": msg`You can’t do that with this teammate.`,
   "teammate.conflict": msg`This changed in the meantime. Load the page again.`,
   "teammate.paused": msg`This teammate is paused. Wake it up first.`,
+  "teammate.no_owner": msg`This teammate has no owner. Choose one first.`,
   "teammate.outside_off": msg`This teammate may not write to people outside the company.`,
   "teammate.changed": msg`Something changed since this was written. Redraft it first.`,
   "teammate.unavailable": msg`This didn’t work just now. Try again.`,

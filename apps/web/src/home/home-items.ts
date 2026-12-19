@@ -23,6 +23,7 @@ import { itemText } from "./home-item-text.ts";
 /** The body an item is drawn on: to approve, to decide, to know, or a brief item. */
 export type HomeBodyKind =
   | "teammateDraft"
+  | "teammateHandover"
   | "action"
   | "decision"
   | "notice"
@@ -31,7 +32,7 @@ export type HomeBodyKind =
 /** Each kind's body: the one place a kind is dispatched. */
 const bodyKinds: Readonly<Record<WaitingItem["kind"], HomeBodyKind>> = {
   teammateDraft: "teammateDraft",
-  teammateHandover: "notice",
+  teammateHandover: "teammateHandover",
   heldWrite: "action",
   heldStart: "action",
   permissionRequest: "action",

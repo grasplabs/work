@@ -1,14 +1,29 @@
 import type { Card } from "@grasp-os/shared/teammates";
 import type { TeammateDraftItem } from "@grasp-os/shared/waiting";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@grasp-os/ui/components/collapsible";
+import { Text } from "@grasp-os/ui/components/text";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 import { LoadingLines } from "../frame/page-states.tsx";
 import { DraftBody } from "../teammates/draft-body.tsx";
+import { useWhoAsked } from "../teammates/draft-words.ts";
+import { Folded } from "../teammates/folded.tsx";
 import { useDraft } from "../teammates/use-draft.ts";
 import { cardStyles } from "./home-card-styles.ts";
 import { layout } from "./home-mail-styles.ts";
 
-/** A teammate's draft on Home: what its own page shows of it, in the card. */
+const styles = stylex.create({
+  asked: { gap: space["1"], paddingBlockEnd: space["3"] },
+  words: { paddingBlockStart: space["2"] },
+});
+
+/** A teammate's draft on Home: whose it is to a backup, what was asked, and what its own page shows of it. */
 export const HomeDraftBody = ({
   draft,
   you,
@@ -18,19 +33,59 @@ export const HomeDraftBody = ({
   you: string;
   onSettled: (card: Card) => void;
 }) => {
-  const read = useDraft(draft);
+  const { t } = useLingui();
+  const read = useDraft(draft, onSettled);
+  const whoAsked = useWhoAsked();
+  const { teammateId, draftId, name, reviewerRole, ownerName, requester } =
+    draft;
+  const { card, gone } = read;
   return (
-    <DraftBody
-      draftId={draft.draftId}
-      onSettled={onSettled}
-      read={read}
-      waiting={
-        <div {...stylex.props(cardStyles.parts, layout.edge)}>
-          <LoadingLines lines={4} />
-        </div>
-      }
-      writer={{ name: draft.name, look: draft }}
-      you={you}
-    />
+    <>
+      <div {...stylex.props(layout.stack, layout.edge, styles.asked)}>
+        {reviewerRole === "backup" ? (
+          <Text as="p" color="muted" size="sm">
+            {ownerName === null ? (
+              <Trans>You’re the backup for {name}.</Trans>
+            ) : (
+              <Trans>
+                You’re the backup for {name}, {ownerName}’s teammate.
+              </Trans>
+            )}
+          </Text>
+        ) : null}
+        {card === undefined || gone ? null : (
+          <Collapsible fitContent variant="plain">
+            <CollapsibleTrigger weight="normal">
+              {requester?.userId === you
+                ? t`What you asked`
+                : t`What they asked`}
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div {...stylex.props(layout.stack, styles.words)}>
+                {requester?.userId === you ? null : (
+                  <Text as="p" color="muted" size="sm">
+                    {whoAsked(requester, you)}
+                  </Text>
+                )}
+                <Folded text={card.task} />
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
+      </div>
+      <DraftBody
+        draftId={draftId}
+        onSettled={onSettled}
+        read={read}
+        teammateId={teammateId}
+        waiting={
+          <div {...stylex.props(cardStyles.parts, layout.edge)}>
+            <LoadingLines lines={4} />
+          </div>
+        }
+        writer={{ name, look: draft }}
+        you={you}
+      />
+    </>
   );
 };

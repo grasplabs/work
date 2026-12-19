@@ -159,7 +159,11 @@ export const receiptWords = (
       return t`Left out similar`;
     }
     case "checked": {
-      return outcome.card.state === "done" ? t`Done` : t`Dismissed`;
+      const { by, card } = outcome;
+      if (by !== undefined) {
+        return card.state === "done" ? t`Done by ${by}` : t`Dismissed by ${by}`;
+      }
+      return card.state === "done" ? t`Done` : t`Dismissed`;
     }
     case "setAside": {
       if (outcome.state.status === "snoozed") {

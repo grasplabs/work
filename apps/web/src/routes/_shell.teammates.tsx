@@ -23,7 +23,7 @@ import { loadFromCore } from "../load-from-core.tsx";
 import { Company } from "../teammates/company.tsx";
 import type { Person } from "../teammates/company.tsx";
 import { Creator } from "../teammates/creator.tsx";
-import { Desk, Profile } from "../teammates/desk.tsx";
+import { Desk } from "../teammates/desk.tsx";
 import { Details, hasDetails } from "../teammates/details.tsx";
 import { Directory } from "../teammates/directory.tsx";
 import type { WaitingDraft } from "../teammates/draft-words.ts";
@@ -33,6 +33,7 @@ import { PageBar } from "../teammates/page-bar.tsx";
 import { page as pageStyles } from "../teammates/page-styles.ts";
 import { usePages } from "../teammates/pages.tsx";
 import { usePeople } from "../teammates/person-select.tsx";
+import { Profile } from "../teammates/profile.tsx";
 import { usePageInStep } from "../teammates/sync.ts";
 import { teammateIcon } from "../teammates/teammate-icon.ts";
 
@@ -96,20 +97,19 @@ const read = async (
   { item, owner }: { item?: string; owner?: string }
 ) => {
   const api = session.teammates;
-  const [{ canCreate }, { items: mine }, directory, people, requests] =
-    await Promise.all([
-      api.capabilities(),
-      api.list({ view: "mine", limit: 100 }),
-      api.list({ view: "directory", limit: 100 }),
-      api.people({ limit: 100 }),
-      api.requests({ limit: 20 }),
-    ]);
+  const [{ canCreate }, mine, directory, people, requests] = await Promise.all([
+    api.capabilities(),
+    api.list({ view: "mine", limit: 100 }),
+    api.list({ view: "directory", limit: 100 }),
+    api.people({ limit: 100 }),
+    api.requests({ limit: 20 }),
+  ]);
   const data = {
     canCreate,
     mine,
     directory,
     people,
-    requests: requests.items,
+    requests,
     owner: owner === undefined ? undefined : await personNamed(api, owner),
   };
   if (item === undefined) {
@@ -172,8 +172,17 @@ const Nowhere = () => {
 
 type Data = Awaited<ReturnType<typeof read>>;
 
+/** What the person asked of teammates, as far as it was read, and the way to the rest. */
+const useRequests = (first: Data["requests"]) =>
+  usePages(
+    first,
+    ({ id }) => id,
+    async (api, cursor) => await api.requests({ cursor, limit: 20 }),
+    <Trans>Show earlier requests</Trans>
+  );
+
 const OpenOne = ({
-  data: { open, people, requests },
+  data: { open, people, requests: first },
   draft,
   you,
   admin,
@@ -184,8 +193,10 @@ const OpenOne = ({
   admin: boolean;
 }) => {
   const { teammate, threads, closed, books } = open;
+  const requests = useRequests(first);
   // Behind its button: the work is what the page opens on.
-  const [detailed, setDetailed] = useState(false);
+  // Unless it has nobody to check it: then choosing who does is all there is to do.
+  const [detailed, setDetailed] = useState(admin && teammate.ownerId === null);
   const details = hasDetails(teammate) ? (
     <Details
       admin={admin}
@@ -200,7 +211,9 @@ const OpenOne = ({
   return threads === null || closed === null ? (
     <Profile
       details={details}
-      requests={requests.filter(
+      linked={draft !== undefined}
+      more={requests.button}
+      requests={requests.items.filter(
         ({ teammateId }) => teammateId === teammate.teammateId
       )}
       teammate={teammate}
@@ -223,7 +236,13 @@ const Pages = ({ data }: { data: Data }) => {
   const { userId: you, role } = identity;
   const admin = role === "admin";
   const feed = useWaitingFeed(identity);
-  const { mine, canCreate, open, owner, requests } = data;
+  const { canCreate, open, owner } = data;
+  const mine = usePages(
+    data.mine,
+    ({ teammateId }) => teammateId,
+    async (api, cursor) => await api.list({ view: "mine", cursor, limit: 100 })
+  );
+  const requests = useRequests(data.requests);
   const directory = usePages(
     data.directory,
     ({ teammateId }) => teammateId,
@@ -231,10 +250,10 @@ const Pages = ({ data }: { data: Data }) => {
       await api.list({ view: "directory", cursor, limit: 100 })
   );
   const people = usePeople(data.people);
-  const waiting = (feed?.items ?? []).flatMap((item) =>
+  const drafts = (feed?.items ?? []).flatMap((item) =>
     item.kind === "teammateDraft" ? [item.draft] : []
   );
-  const moodOf = moodFrom(waiting);
+  const moodOf = moodFrom(drafts);
   if (search.invalid === true) {
     return <Nowhere />;
   }
@@ -289,19 +308,28 @@ const Pages = ({ data }: { data: Data }) => {
         moodOf={moodOf}
         more={directory.button}
         teammates={directory.items}
+        whole={directory.whole}
         you={you}
       />
     );
   }
-  const own = new Set(mine.map(({ teammateId }) => teammateId));
+  const own = new Set(mine.items.map(({ teammateId }) => teammateId));
   return (
     <Overview
       canCreate={canCreate}
-      mine={mine}
+      mine={mine.items}
+      moreMine={mine.button}
+      moreRequests={requests.button}
       moodOf={moodOf}
       others={directory.items.filter(({ teammateId }) => !own.has(teammateId))}
-      requests={requests.filter(({ teammateId }) => !own.has(teammateId))}
-      waiting={waiting}
+      requests={requests.items.filter(({ teammateId }) => !own.has(teammateId))}
+      waiting={{
+        drafts,
+        failed:
+          feed === undefined ||
+          feed.unread.some(({ part }) => part === "teammates"),
+        more: feed?.teammateDrafts?.whole === false,
+      }}
       you={you}
     />
   );
@@ -312,7 +340,7 @@ const Teammates = () => {
   const page = Route.useLoaderData();
   const work =
     page.state === "ready"
-      ? [...page.data.requests, ...(page.data.open?.threads?.items ?? [])]
+      ? [...page.data.requests.items, ...(page.data.open?.threads?.items ?? [])]
       : [];
   usePageInStep(work.some(({ state }) => state === "writing"));
   if (page.state === "missing") {

@@ -24,7 +24,7 @@ import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
 import { PageBar } from "./page-bar.tsx";
 import { page as pageStyles } from "./page-styles.ts";
-import { Face } from "./parts.tsx";
+import { Face, NotAll } from "./parts.tsx";
 import { SearchField } from "./search-field.tsx";
 import { TeammateAvatar } from "./teammate-avatar.tsx";
 
@@ -78,6 +78,8 @@ const styles = stylex.create({
 export interface Person {
   userId: string;
   name: string;
+  /** What tells two of one name apart; none where this reader may not see it. */
+  email: string | null;
   teamNames: string[];
 }
 
@@ -190,7 +192,12 @@ const everyone = (
   const known = new Map(people.map((person) => [person.userId, person]));
   for (const { ownerId, ownerName } of teammates) {
     if (ownerId !== null && ownerName !== null && !known.has(ownerId)) {
-      known.set(ownerId, { userId: ownerId, name: ownerName, teamNames: [] });
+      known.set(ownerId, {
+        userId: ownerId,
+        name: ownerName,
+        email: null,
+        teamNames: [],
+      });
     }
   }
   return [...known.values()];
@@ -268,9 +275,18 @@ export const Company = ({
           ) : null}
           {found.length === 0 && unowned.length === 0 ? (
             <Text as="p" color="muted" size="sm">
-              <Trans>Nobody fits. Try other words.</Trans>
+              {whole ? (
+                <Trans>Nobody fits. Try other words.</Trans>
+              ) : (
+                <Trans>None of these fits. Show more to look further.</Trans>
+              )}
             </Text>
           ) : null}
+          {whole ||
+          words === "" ||
+          found.length + unowned.length === 0 ? null : (
+            <NotAll count={all.length} />
+          )}
           {unowned.length === 0 ? null : (
             <Team name={t`No owner`}>
               <li {...stylex.props(styles.row)}>

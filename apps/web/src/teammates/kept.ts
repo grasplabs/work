@@ -67,6 +67,33 @@ export const keep = (
   tellEach(listeners);
 };
 
+/** The name of `what` of a teammate's, for `forget` to find it by. */
+export const ofTeammate = (teammateId: string, what: string): string =>
+  `${teammateId} ${what}`;
+
+/**
+ * Forgets what was kept of a teammate's, as it is deleted; given `to`,
+ * only what was written to that address, as its data is removed.
+ */
+export const forget = (
+  core: CoreConnection,
+  teammateId: string,
+  to?: string
+): void => {
+  for (const [name, value] of keptOn(core).words) {
+    const about =
+      typeof value === "object" && value !== null && "to" in value
+        ? value.to
+        : undefined;
+    if (
+      name.startsWith(ofTeammate(teammateId, "")) &&
+      (to === undefined || about === to)
+    ) {
+      keep(core, name);
+    }
+  }
+};
+
 /** What is kept under `name` now. */
 export const keptAs = (core: CoreConnection, name: string): unknown =>
   keptOn(core).words.get(name);

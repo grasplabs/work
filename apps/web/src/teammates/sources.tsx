@@ -52,6 +52,8 @@ const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
+  // Given with it, and not what it was written from.
+  unused: { backgroundColor: "transparent", borderColor: colors.border },
   excerpt: {
     display: "block",
     maxHeight: "14rem",
@@ -74,15 +76,20 @@ export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
     memory: t`The Brain`,
     reference: t`Attached file`,
   };
-  return (
+  // Of what it found by itself, only what it used; of what it was given, all, and which it left.
+  const shown = sources
+    .filter(({ cited, kind }) => cited || kind === "reference")
+    .toSorted((a, b) => Number(b.cited) - Number(a.cited));
+  return shown.length === 0 ? null : (
     <ul
       aria-label={t`What it rests on`}
       // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
       role="list"
       {...stylex.props(look.list, styles.list)}
     >
-      {sources.map(({ index, kind, name, excerpt }) => {
-        const says = name ?? kinds[kind];
+      {shown.map(({ index, kind, name, excerpt, cited }) => {
+        const source = name ?? kinds[kind];
+        const says = cited ? source : t`${source}, not used`;
         return (
           <li key={index} {...stylex.props(styles.one)}>
             <Popover>
@@ -93,6 +100,7 @@ export const Sources = ({ sources }: Pick<DraftCard, "sources">) => {
                     look.press,
                     look.tiny,
                     styles.source,
+                    !cited && styles.unused,
                     focusRing
                   )}
                 >

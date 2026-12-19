@@ -18,13 +18,14 @@ import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { frameChanged } from "../frame/frame-read.ts";
 import { prose, surface } from "../home/home-mail-styles.ts";
 import { useCoreAction } from "../use-core-action.ts";
+import { useCore } from "../use-core.ts";
 import { Why } from "../why-tooltip.tsx";
 import { hueStyles } from "./character-hues.ts";
 import { hueVars } from "./character.stylex.ts";
 import type { Person } from "./company.tsx";
+import { beginWith } from "./composer.tsx";
 import { useJobs } from "./jobs.ts";
 import type { Job } from "./jobs.ts";
 import { useKept } from "./kept.ts";
@@ -35,7 +36,9 @@ import { PageBar } from "./page-bar.tsx";
 import { page as pageStyles } from "./page-styles.ts";
 import { Failed, Heroes } from "./parts.tsx";
 import { PersonSelect } from "./person-select.tsx";
+import { tellDesks } from "./sync.ts";
 import { TeammateAvatar } from "./teammate-avatar.tsx";
+import type { Whom } from "./whom.ts";
 
 // Making a teammate: choose a job by its face, then meet it, on one quiet
 // stage, where its look and name can be changed. That is all it takes. A
@@ -88,8 +91,6 @@ const styles = stylex.create({
   answer: { padding: space["4"] },
   choose: { gap: space["6"], paddingBlockStart: space["4"] },
 });
-
-type Whom = Pick<Person, "name" | "userId">;
 
 interface Made {
   name: string;
@@ -233,6 +234,7 @@ const Meet = ({
   owner: Whom;
 }) => {
   const { t } = useLingui();
+  const core = useCore();
   const navigate = useNavigate();
   const { busy, failure, run } = useCoreAction();
   // oxlint-disable-next-line react/hook-use-state -- made once, never set
@@ -267,11 +269,12 @@ const Meet = ({
     );
     if (created !== undefined) {
       setBegun(undefined);
-      frameChanged();
+      beginWith(core, created.teammateId);
       await navigate({
         to: "/teammates",
         search: { item: created.teammateId },
       });
+      void tellDesks();
     }
   };
   return (

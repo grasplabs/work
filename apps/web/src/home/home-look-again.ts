@@ -4,7 +4,6 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { changeFailureText } from "../core-dropped-error.ts";
-import { writingMs } from "../teammates/sync.ts";
 import { useCore } from "../use-core.ts";
 
 // "Look again": asks core to make the person's Home brief anew
@@ -90,19 +89,4 @@ export const useLookAgain = (making: boolean) => {
       void lookAgain();
     },
   };
-};
-
-/** Reads Home again while a teammate is writing a draft on it, so its row says when that is done. */
-export const useWhileWriting = (writing: boolean): void => {
-  const router = useRouter();
-  useEffect(() => {
-    const timer = writing
-      ? setInterval(() => {
-          void router.invalidate();
-        }, writingMs)
-      : undefined;
-    return () => {
-      clearInterval(timer);
-    };
-  }, [writing, router]);
 };

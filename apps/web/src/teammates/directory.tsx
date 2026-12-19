@@ -13,7 +13,7 @@ import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
 import { PageBar } from "./page-bar.tsx";
 import { page as pageStyles } from "./page-styles.ts";
-import { Heroes, Section, TeammateRows } from "./parts.tsx";
+import { Heroes, NotAll, Section, TeammateRows } from "./parts.tsx";
 import { SearchField } from "./search-field.tsx";
 
 // The directory: the three to begin with, and everyone's teammates, by what
@@ -25,14 +25,29 @@ const styles = stylex.create({
 
 type Filter = Starter | "all";
 
+/** Why there is nobody in the list. */
+const NoneFound = ({ front, whole }: { front: boolean; whole: boolean }) => {
+  if (front) {
+    return <Trans>Nobody here has a teammate yet.</Trans>;
+  }
+  return whole ? (
+    <Trans>No teammate fits. Try other words.</Trans>
+  ) : (
+    <Trans>None of these fits. Show more to look further.</Trans>
+  );
+};
+
 export const Directory = ({
   teammates,
+  whole,
   more,
   you,
   canCreate,
   moodOf,
 }: {
   teammates: readonly Teammate[];
+  /** They are all of them: only then does finding none mean there is none. */
+  whole: boolean;
   /** The way to the next page of them. */
   more: ReactNode;
   you: string;
@@ -74,16 +89,12 @@ export const Directory = ({
             <div {...stylex.props(look.stack, styles.shown)}>
               {front && canCreate ? (
                 <Section name={t`Make your own`}>
-                  <Heroes />
+                  <Heroes fresh />
                 </Section>
               ) : null}
               {found.length === 0 ? (
                 <Text as="p" color="muted" size="sm">
-                  {front ? (
-                    <Trans>Nobody here has a teammate yet.</Trans>
-                  ) : (
-                    <Trans>No teammate fits. Try other words.</Trans>
-                  )}
+                  <NoneFound front={front} whole={whole} />
                 </Text>
               ) : (
                 <Section name={t`Everyone’s teammates`}>
@@ -92,6 +103,9 @@ export const Directory = ({
               )}
             </div>
           </PillTabs>
+          {whole || front || found.length === 0 ? null : (
+            <NotAll count={teammates.length} />
+          )}
           {more}
         </div>
       </div>

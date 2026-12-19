@@ -21,6 +21,7 @@ import { CardTools } from "./home-card-tools.tsx";
 import { HomeDecisionBody } from "./home-decision-body.tsx";
 import type { DepartStage } from "./home-departed.ts";
 import { HomeDraftBody } from "./home-draft-body.tsx";
+import { HomeHandoverBody } from "./home-handover-body.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { HomeMailBody } from "./home-mail-body.tsx";
 import { CardTray, DraftRow } from "./home-mail-card.tsx";
@@ -54,7 +55,8 @@ export type CardOutcome =
       to?: string;
     }
   /** A teammate's draft the person is done with, or put away. */
-  | { kind: "checked"; card: TeammateCard }
+  /** A teammate's draft finished or dismissed; `by`: whoever did, where it wasn't this person. */
+  | { kind: "checked"; card: TeammateCard; by?: string }
   /** A reply on its way to these, which core hasn't answered yet. */
   | { kind: "sending"; to: string }
   | {
@@ -226,6 +228,9 @@ const HomeCardBody = ({
         onSettled={onChecked}
         you={you}
       />
+    ) : null}
+    {item.subject.kind === "teammateHandover" ? (
+      <HomeHandoverBody teammate={item.subject.teammate} />
     ) : null}
     {item.body === "action" ? (
       <HomeActionBody act={act} directory={directory} item={item} />
@@ -540,9 +545,19 @@ export const HomeCard = ({
         directory={directory}
         item={item}
         onChecked={(card) => {
+          if (card.state === "review") {
+            // Brought back from here, after someone else had put it away.
+            act.reread(t`Back on Home: ${title}`);
+            return;
+          }
+          const by = card.settled?.by ?? undefined;
           void onOutcome(
             item,
-            { kind: "checked", card },
+            {
+              kind: "checked",
+              card,
+              ...(by === undefined || by.userId === you ? {} : { by: by.name }),
+            },
             card.state === "done"
               ? t`Marked done: ${title}`
               : t`Dismissed: ${title}`,

@@ -1,4 +1,5 @@
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
+import { Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import {
   colors,
   duration,
@@ -6,7 +7,7 @@ import {
   radius,
   size,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
+import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 
@@ -138,6 +139,15 @@ const styles = stylex.create({
     borderRadius: radius.circle,
     backgroundColor: colors.card,
   },
+  // Where the others wear whose they are.
+  fresh: {
+    [iconVars.size]: size.iconSm,
+    padding: "0.375rem",
+    borderWidth: size.hairline,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    color: colors.foreground,
+  },
 });
 
 const sizes = stylex.create({
@@ -208,6 +218,7 @@ export const TeammateAvatar = ({
   mood = "watching",
   size: scale = "md",
   owner,
+  fresh = false,
   toward,
   pops = false,
 }: {
@@ -216,6 +227,8 @@ export const TeammateAvatar = ({
   size?: keyof typeof sizes;
   /** The person it works for, small on its corner: where whose it is matters. */
   owner?: { name: string } | undefined;
+  /** Not made yet: a plus stands where the others wear their person. */
+  fresh?: boolean;
   /** Where it looks, from -1 to 1 each way: the pointer, on a large one. */
   toward?: { x: number; y: number } | undefined;
   /** It jumps into place each time its look changes. */
@@ -272,6 +285,11 @@ export const TeammateAvatar = ({
           </g>
         </g>
       </svg>
+      {fresh ? (
+        <span {...stylex.props(styles.owner, styles.fresh)}>
+          <Icon icon={PlusIcon} />
+        </span>
+      ) : null}
       {owner === undefined ? null : (
         <span {...stylex.props(styles.owner)}>
           <Avatar

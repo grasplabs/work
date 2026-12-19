@@ -91,6 +91,7 @@ import { InviteTrigger } from "../settings/invite-trigger.tsx";
 import { MemberSuspension } from "../settings/member-suspension.tsx";
 import { roleItems, roleLines } from "../settings/roles.ts";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
+import { LeftBehind } from "../teammates/left-behind.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useNarrow } from "../use-narrow.ts";
@@ -396,6 +397,7 @@ const MemberActions = ({
                   {t`They are signed out everywhere, their personal connections are disconnected, and they cannot sign in again.`}
                 </AlertDialogDescription>
               </AlertDialogHeader>
+              <LeftBehind userId={member.userId} />
               <AlertDialogFooter>
                 <AlertDialogCancel />
                 <Button

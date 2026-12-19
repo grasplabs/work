@@ -3,6 +3,8 @@ import type {
   DroppedEventsItem,
   SkillShareItem,
   StoppedEventsItem,
+  TeammateDraftItem,
+  TeammateHandoverItem,
   WaitingItem,
 } from "@grasp-os/shared/waiting";
 import { i18n } from "@lingui/core";
@@ -316,27 +318,32 @@ const askText = (subject: AskSubject, directory: Directory): ItemText => {
   }
 };
 
+/** A teammate's draft by what it is about, and a teammate that changed hands by what it needs. */
 const teammateText = (
-  subject: Extract<WaitingItem, { kind: "teammateHandover" | "teammateDraft" }>
+  subject: TeammateDraftItem | TeammateHandoverItem
 ): ItemText => {
   if (subject.kind === "teammateHandover") {
-    return {
-      title:
-        subject.teammate.ownerId === null ? t`Needs a new owner` : t`Paused`,
-      context: subject.teammate.name,
-      target: undefined,
-    };
+    const { name, ownerId } = subject.teammate;
+    return ownerId === null
+      ? {
+          title: t`${name} has no owner`,
+          context: t`Nobody checks what it writes`,
+          target: undefined,
+        }
+      : {
+          title: t`${name} is yours now`,
+          context: t`Paused until you wake it up`,
+          target: undefined,
+        };
   }
-
+  const { name, contact } = subject.draft;
   return {
-    title:
-      subject.draft.state === "writing"
-        ? t`Writing a draft…`
-        : t`Needs approval`,
-    context: subject.draft.name,
+    title: subject.draft.subject,
+    context: contact === null ? name : t`${name}, to ${contact}`,
     target: undefined,
   };
 };
+
 /** What Home calls the item, by its kind. */
 export const itemText = (
   subject: WaitingItem,

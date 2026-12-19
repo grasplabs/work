@@ -62,29 +62,42 @@ export const useRequestStands = () => {
   };
 };
 
-/** Who already copied it, so two people never answer the same customer. */
+/**
+ * Who already copied it, so two people never answer the same customer.
+ * Copied is all that is known: whether it was sent, nobody here can say.
+ */
 export const useCopied = () => {
   const { t } = useLingui();
   return (
     { copied }: Pick<Thread, "copied">,
     you: string,
-    now: Date,
-    /** It was written again, or opened again, since. */
-    since = false
+    now: Date
   ): string | undefined => {
     if (copied === null) {
       return undefined;
     }
-    const { by, at } = copied;
+    const { by, at, edited } = copied;
     const { name } = by;
     const when = formatSince(at, now);
-    if (since) {
-      return by.userId === you
-        ? t`You copied this before, ${when}`
-        : t`${name} copied this before, ${when}`;
+    if (by.userId === you) {
+      return edited
+        ? t`You copied an edited version, ${when}`
+        : t`You copied this, ${when}`;
     }
-    return by.userId === you
-      ? t`You copied this, ${when}`
+    return edited
+      ? t`${name} copied an edited version, ${when}`
       : t`${name} copied this, ${when}`;
+  };
+};
+
+/** Who asked for it, as whoever reads it would say it. */
+export const useWhoAsked = () => {
+  const { t } = useLingui();
+  return (requester: DraftCard["requester"], you: string): string => {
+    if (requester === null) {
+      return t`Asked by someone who left`;
+    }
+    const { userId, name } = requester;
+    return userId === you ? t`You asked` : t`Asked by ${name}`;
   };
 };

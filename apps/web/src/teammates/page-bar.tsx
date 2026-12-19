@@ -1,4 +1,6 @@
+import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
+import { Icon, InfoIcon } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -7,6 +9,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { BackPill, useSidebarAway } from "../frame/back-pill.tsx";
+import { usePagePanelShown } from "../frame/page-panel.tsx";
 import { SiteHeader } from "../frame/site-header.tsx";
 import { look } from "./look-styles.ts";
 
@@ -95,5 +98,25 @@ export const PageBar = ({
         <div {...stylex.props(look.row, styles.under)}>{about}</div>
       )}
     </>
+  );
+};
+
+/** Shows or hides what is behind the teammate, at the bar's end. */
+export const DetailsToggle = () => {
+  const { t } = useLingui();
+  const { shown, show } = usePagePanelShown();
+  return (
+    <Button
+      aria-expanded={shown}
+      aria-label={t`Details`}
+      onClick={() => {
+        show(!shown);
+      }}
+      size="icon-sm"
+      tooltip={shown ? t`Hide details` : t`Show details`}
+      variant="ghost"
+    >
+      <Icon icon={InfoIcon} />
+    </Button>
   );
 };

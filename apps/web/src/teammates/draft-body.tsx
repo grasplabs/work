@@ -1,3 +1,4 @@
+import type { Card as DraftCard } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
 import { Text } from "@grasp-os/ui/components/text";
@@ -10,17 +11,20 @@ import type { ReactNode } from "react";
 
 import { copyText } from "../copy.ts";
 import { CompletionCheckmark } from "../home/completion-checkmark.tsx";
-import { layout, prose } from "../home/home-mail-styles.ts";
+import { layout, prose, surface } from "../home/home-mail-styles.ts";
 import { mailTime } from "../home/home-mail-words.ts";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { Checking, useAsk } from "./checking.tsx";
 import type { Checked, Writer } from "./checking.tsx";
+import { useCopied } from "./draft-words.ts";
+import { Folded } from "./folded.tsx";
 import { useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { Failed } from "./parts.tsx";
+import { Sources } from "./sources.tsx";
 import { TeammateAvatar } from "./teammate-avatar.tsx";
-import { undoDraft, wordsIn } from "./undo-draft.ts";
+import { settledWords, undoDraft, wordsIn } from "./undo-draft.ts";
 import type { Words } from "./undo-draft.ts";
 import type { DraftRead } from "./use-draft.ts";
 
@@ -37,6 +41,8 @@ const styles = stylex.create({
   settled: { gap: space["3"], paddingBlock: space["4"] },
   alone: { gap: space["3"], paddingBlock: space["4"] },
   quote: { whiteSpace: "pre-wrap" },
+  was: { padding: space["4"], marginBlockEnd: space["2"] },
+  rests: { paddingBlockEnd: space["4"] },
 });
 
 /** In the place where the draft will open, for as long as it is being written. */
@@ -89,7 +95,52 @@ const Left = ({ why, text }: { why: string; text: string | undefined }) => {
   );
 };
 
-/** One that was finished or dismissed: a line that says so, and Undo. */
+/** What it said, to read without opening it again: the person's own words where this tab has them. */
+const Was = ({ card, you }: { card: Checked["card"]; you: string }) => {
+  const { t } = useLingui();
+  const now = useMinute();
+  const copiedBy = useCopied();
+  const [settled] = useKept<Words>(settledWords(card));
+  // Theirs still where someone else finished it under them.
+  const [kept] = useKept<Words>(wordsIn(card));
+  const own = settled ?? kept;
+  const text = [own?.text ?? card.body ?? "", card.block]
+    .filter((each) => each !== "")
+    .join("\n\n");
+  const who = copiedBy(card, you, now);
+  return (
+    <>
+      {who === undefined ? null : (
+        <div {...stylex.props(layout.edge, styles.rests)}>
+          <Text as="p" color="muted" size="sm">
+            {who}
+          </Text>
+        </div>
+      )}
+      {text === "" ? null : (
+        <section
+          aria-label={t`The reply`}
+          {...stylex.props(
+            layout.stack,
+            surface.inset,
+            surface.block,
+            surface.outgoing,
+            styles.was
+          )}
+        >
+          <Folded text={text} />
+        </section>
+      )}
+      {card.sources.length === 0 ? null : (
+        <div {...stylex.props(layout.edge, styles.rests)}>
+          <Sources sources={card.sources} />
+        </div>
+      )}
+    </>
+  );
+};
+
+/** One that was finished or dismissed: a line that says so, Undo, and what it said. */
 const Settled = ({ card, put, onSettled, you }: Checked) => {
   const { t } = useLingui();
   const now = useMinute();
@@ -100,53 +151,57 @@ const Settled = ({ card, put, onSettled, you }: Checked) => {
   const by = settled?.by;
   const name = by?.name;
   return (
-    <div {...stylex.props(look.row, layout.edge, styles.settled)}>
-      {card.state === "done" ? (
-        <CompletionCheckmark scale="md" />
-      ) : (
-        <span {...stylex.props(look.quietIcon)}>
-          <Icon icon={ArchiveIcon} />
-        </span>
-      )}
-      <span {...stylex.props(look.stack, look.grow)}>
-        <output {...stylex.props(look.small, look.medium)}>
-          {card.state === "done"
-            ? t`Done`
-            : t({ message: "Dismissed", context: "a draft nobody will use" })}
-        </output>
-        {typeof name === "string" ? (
-          <span {...stylex.props(look.tiny, look.muted)}>
-            {by?.userId === you ? t`You, ${when}` : t`${name}, ${when}`}
+    <>
+      <div {...stylex.props(look.row, layout.edge, styles.settled)}>
+        {card.state === "done" ? (
+          <CompletionCheckmark scale="md" />
+        ) : (
+          <span {...stylex.props(look.quietIcon)}>
+            <Icon icon={ArchiveIcon} />
           </span>
+        )}
+        <span {...stylex.props(look.stack, look.grow)}>
+          <output {...stylex.props(look.small, look.medium)}>
+            {card.state === "done"
+              ? t`Done`
+              : t({ message: "Dismissed", context: "a draft nobody will use" })}
+          </output>
+          {typeof name === "string" ? (
+            <span {...stylex.props(look.tiny, look.muted)}>
+              {by?.userId === you ? t`You, ${when}` : t`${name}, ${when}`}
+            </span>
+          ) : null}
+          <Failed why={failed} />
+        </span>
+        {card.actions.includes("undoDraft") ? (
+          <Button
+            disabled={busy}
+            focusableWhenDisabled
+            onClick={async () => {
+              const back = await ask(
+                async (session) => await undoDraft(core, session, card)
+              );
+              if (back !== undefined) {
+                put(back);
+                onSettled(back);
+              }
+            }}
+            size="sm"
+            variant="outline"
+          >
+            <Trans>Undo</Trans>
+          </Button>
         ) : null}
-        <Failed why={failed} />
-      </span>
-      {card.actions.includes("undoDraft") ? (
-        <Button
-          disabled={busy}
-          focusableWhenDisabled
-          onClick={async () => {
-            const back = await ask(
-              async (session) => await undoDraft(core, session, card)
-            );
-            if (back !== undefined) {
-              put(back);
-              onSettled(back);
-            }
-          }}
-          size="sm"
-          variant="outline"
-        >
-          <Trans>Undo</Trans>
-        </Button>
-      ) : null}
-    </div>
+      </div>
+      <Was card={card} you={you} />
+    </>
   );
 };
 
 /** A draft's body in any state: being written, to check, or gone. `waiting` stands while it is first read. */
 export const DraftBody = ({
   read: { card, gone, failed, put },
+  teammateId,
   draftId,
   writer,
   you,
@@ -154,12 +209,16 @@ export const DraftBody = ({
   onSettled,
 }: Omit<Checked, "card" | "put"> & {
   read: DraftRead;
+  teammateId: DraftCard["teammateId"];
   draftId: string;
   waiting: ReactNode;
 }): ReactNode => {
-  const [kept] = useKept<Words>(wordsIn(draftId));
-  if (gone !== undefined) {
-    return <Left text={kept?.text} why={gone} />;
+  const { t } = useLingui();
+  const [kept] = useKept<Words>(wordsIn({ teammateId, draftId }));
+  if (gone) {
+    return (
+      <Left text={kept?.text} why={t`This request is no longer available.`} />
+    );
   }
   if (card === undefined) {
     return failed === undefined ? (
@@ -172,9 +231,22 @@ export const DraftBody = ({
     return <Writing writer={writer} />;
   }
   const checked = { card, onSettled, put, writer, you };
-  return card.state === "review" ? (
-    <Checking {...checked} />
-  ) : (
-    <Settled {...checked} />
+  return (
+    <>
+      {card.state === "review" ? (
+        <Checking {...checked} />
+      ) : (
+        <Settled {...checked} />
+      )}
+      {failed === undefined ? null : (
+        <div {...stylex.props(layout.edge, styles.rests)}>
+          <Text as="p" color="muted" size="sm">
+            <Trans>
+              Changes by others can’t be seen right now. Trying again.
+            </Trans>
+          </Text>
+        </div>
+      )}
+    </>
   );
 };

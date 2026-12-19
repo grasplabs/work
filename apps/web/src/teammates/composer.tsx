@@ -39,21 +39,26 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { t as tr } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { toText } from "@ui-sdk/react/token-input";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Ref } from "react";
 
+import type { CoreConnection } from "../core-connection.ts";
+import { changeFailureText } from "../core-dropped-error.ts";
 import { formatList } from "../format.ts";
 import { isAddress } from "../home/home-recipients.ts";
 import { useCore } from "../use-core.ts";
 import type { Thread } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles, withFiles } from "./files.ts";
-import { useKept } from "./kept.ts";
+import { keep, keptAs, ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { addressIn, subjectFrom } from "./request-words.ts";
 import { send, useSending } from "./sending.ts";
+import type { Asked } from "./sending.ts";
+import { tellDesks } from "./sync.ts";
 
 // Where a person gives a teammate work, in the box Grasp's chat is written
 // in: one line until it is used, then whom the reply goes to and what it is
@@ -62,6 +67,8 @@ import { send, useSending } from "./sending.ts";
 // here is kept while they go about Grasp, files included.
 
 const styles = stylex.create({
+  // The group is as wide as what holds it: it has no width of its own to grow from.
+  files: { width: "100%" },
   root: { gap: space["3"] },
   card: { width: "100%", marginInline: "auto" },
   lines: {
@@ -141,13 +148,55 @@ const blank = (starter: Starter): Begun => ({
 const isBlank = ({ to, subject, text, files }: Begun): boolean =>
   to === "" && subject === "" && text === "" && files.length === 0;
 
-/** Whether two addresses or subjects are the same, however they were typed. */
+/** Words as they are told apart: no matter how they are spaced, broken into lines or capitalised. */
+const bare = (words: string | null): string =>
+  (words ?? "").trim().replaceAll(/\s+/gu, " ").toLowerCase();
+
+/** Whether two addresses, subjects or requests are the same, however they were typed. */
 const same = (one: string | null, other: string): boolean =>
-  (one ?? "").trim().toLowerCase() === other.trim().toLowerCase();
+  bare(one) === bare(other);
 
 /** The name a request begun for a teammate is kept under. */
-export const requestTo = (teammateId: string): string =>
-  `request ${teammateId}`;
+const requestTo = (teammateId: string): string =>
+  ofTeammate(teammateId, "request");
+
+/** The name the change of one that couldn't be sent is kept under, apart from any new one. */
+const changeOf = ({ teammateId, key }: Asked): string =>
+  ofTeammate(teammateId, `change ${key}`);
+
+/** The request being written anew in place of `asked`, and the way to begin with that or let go of it. */
+export const useAnew = (
+  asked: Asked
+): [boolean, (changes: boolean) => void] => {
+  const [begun, setBegun] = useKept<Begun>(changeOf(asked));
+  return [
+    begun !== undefined,
+    (changes) => {
+      const { to, subject, task, files, suggestTimes } = asked;
+      setBegun(
+        changes
+          ? {
+              to,
+              subject,
+              own: { to: true, subject: true },
+              text: task,
+              files: [...files],
+              times: suggestTimes,
+            }
+          : undefined
+      );
+    },
+  ];
+};
+
+/** The name of the mark on a teammate that was just made: its box takes the focus once. */
+const freshOne = (teammateId: string): string =>
+  ofTeammate(teammateId, "made just now");
+
+/** Has `teammateId`'s box take the focus as its page opens. */
+export const beginWith = (core: CoreConnection, teammateId: string): void => {
+  keep(core, freshOne(teammateId), true, true);
+};
 
 const Line = ({
   label,
@@ -210,7 +259,7 @@ const Files = ({
 }) => {
   const { t } = useLingui();
   return (
-    <AttachmentGroup aria-label={t`Files`}>
+    <AttachmentGroup aria-label={t`Files`} style={styles.files}>
       {files.map((file) => {
         const { name } = file;
         return (
@@ -284,51 +333,94 @@ const Needs = ({
   );
 };
 
-export const Composer = ({
-  teammate: { teammateId, generation, starter, name, calendar },
-  threads,
-  onCalendars,
-  onSent,
+/** The open request with these very words, which the files with them may be for. */
+interface Twin {
+  draftId: string;
+  revision: number;
+}
+
+/** Offered above the box where the request stands there already, and these are files for it. */
+const AlreadyThere = ({
+  files,
+  onAdd,
+  onOpen,
 }: {
-  teammate: Pick<
-    OpenTeammate,
-    "calendar" | "generation" | "name" | "starter" | "teammateId"
-  >;
-  /** What was asked of it already, as far as the person may know. */
-  threads: readonly Thread[];
-  /** Opens the place where its calendars are chosen. */
-  onCalendars: () => void;
-  onSent: () => void;
+  files: readonly File[];
+  onAdd: () => void;
+  onOpen: () => void;
 }) => {
   const { t } = useLingui();
+  const names = formatList(files.map((file) => file.name));
+  return (
+    <div {...stylex.props(fadeIn)}>
+      <Suggestions aria-label={t`The existing request`}>
+        <Suggestion onClick={onAdd} suggestion={t`Add ${names} to it`}>
+          <Icon icon={PaperclipIcon} />
+          {t`Add ${names} to it`}
+        </Suggestion>
+        <Suggestion
+          onClick={onOpen}
+          suggestion={t`Open the existing request`}
+        />
+      </Suggestions>
+    </div>
+  );
+};
+
+/** Whether times can be asked for, and how that is called for whoever asks. */
+const useTimes = ({
+  starter,
+  calendar,
+  offersTimes,
+}: Pick<OpenTeammate, "calendar" | "offersTimes" | "starter">) => {
+  const { t } = useLingui();
+  if (starter !== "demos") {
+    return { asks: false, words: "" };
+  }
+  // Whose calendars those are is not a colleague's to know, nor whether they answer now.
+  return calendar === null
+    ? { asks: offersTimes, words: t`Suggest times if available` }
+    : { asks: calendar === "active", words: t`Suggest times` };
+};
+
+/** What is asked is too little or too much to go; undefined when it can. */
+const problemWith = ({ to, text }: Begun): string | undefined => {
+  if (to.trim() === "") {
+    return tr`Add the email address it goes to.`;
+  }
+  if (!isAddress(to.trim())) {
+    return tr`This email address isn’t complete yet.`;
+  }
+  return Array.from(text.trim(), (point) => point).length > 4000
+    ? tr`This is too long. Keep it under 4,000 characters, or add it as a file.`
+    : undefined;
+};
+
+/** A request as it is written: what there is of it, and what becomes of it. */
+const useRequest = ({
+  teammate,
+  threads,
+  instead,
+  onOpen,
+}: Pick<ComposerProps, "instead" | "onOpen" | "teammate" | "threads">) => {
+  const { t } = useLingui();
   const core = useCore();
-  const sending = useSending(teammateId);
-  const [kept, setKept] = useKept<Begun>(requestTo(teammateId));
-  const [last, setLast] = useKept<File[]>(`files ${teammateId}`);
-  const [inside, setInside] = useState(false);
+  const { teammateId, generation, starter, name } = teammate;
+  const under =
+    instead === undefined ? requestTo(teammateId) : changeOf(instead);
+  const [kept, setKept] = useKept<Begun>(under);
+  const [last, setLast] = useKept<File[]>(ofTeammate(teammateId, "files"));
   const [problem, setProblem] = useState<string>();
-  /** Asked before, said once: the next press sends it all the same. */
-  const [twice, setTwice] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const toField = useRef<HTMLInputElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
+  const [twin, setTwin] = useState<Twin>();
   const begun = kept ?? blank(starter);
-  const { to, subject, own, text, files, times } = begun;
-  const open = inside || !isBlank(begun);
-  /** What its work needs is offered with the box, and before the first piece of work. */
-  const offers = open || threads.length + sending.length === 0;
-  // Whoever can't see its calendars may still ask for times.
-  const findsTimes = starter === "demos" && calendar !== "none";
-  const needs =
-    starter === "quotes"
-      ? files.length === 0
-      : starter === "demos" && !findsTimes;
+  const { files } = begun;
+  const { asks: findsTimes } = useTimes(teammate);
   const change = (next: Partial<Begun>) => {
     const value = { ...begun, ...next };
     const still = isBlank(value) && value.times === blank(starter).times;
-    setKept(still ? undefined : value);
+    setKept(still && instead === undefined ? undefined : value);
     setProblem(undefined);
-    setTwice(false);
+    setTwin(undefined);
   };
   const add = (added: readonly File[]) => {
     const all = withFiles(files, added);
@@ -339,66 +431,223 @@ export const Composer = ({
       setProblem(why);
     }
   };
-  const asked = () =>
-    threads.some(
-      (each) => same(each.contact, to) && same(each.subject, subject)
-    ) ||
-    sending.some(
-      ({ request }) => same(request.to, to) && same(request.subject, subject)
-    );
-  const submit = async () => {
-    const words = text.trim();
-    const about = subject.trim() === "" ? subjectFrom(words) : subject.trim();
-    if (words === "") {
-      return;
-    }
-    if (!isAddress(to.trim())) {
-      setProblem(
-        to.trim() === ""
-          ? t`Add the email address it goes to.`
-          : t`This email address isn’t complete yet.`
-      );
-      toField.current?.focus();
-      return;
-    }
-    if (Array.from(words, (point) => point).length > 4000) {
-      setProblem(
-        t`This is too long. Keep it under 4,000 characters, or add it as a file.`
-      );
-      return;
-    }
-    if (!twice && asked()) {
-      setTwice(true);
-      setProblem(t`${name} already has this one. Send again to ask twice.`);
-      return;
-    }
-    try {
-      const request = {
-        teammateId,
-        generation,
-        to: to.trim().toLowerCase(),
-        subject: about,
-        task: words,
-        files: await readFiles(files),
-        suggestTimes: findsTimes && times,
-        key: crypto.randomUUID(),
-      };
-      void send(core, {
-        key: request.key,
-        request,
-        at: new Date().toISOString(),
-        status: "under way",
-      });
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
-      return;
-    }
+  /** It is with its teammate now: the box is free, unless more was written in it meanwhile. */
+  const over = () => {
     if (files.length > 0) {
       setLast(files, true);
     }
-    setKept(undefined);
+    if (keptAs(core, under) === kept) {
+      setKept(undefined);
+    }
     setProblem(undefined);
-    setTwice(false);
+    setTwin(undefined);
+  };
+  /** The open request these very words made already; none where core can't say. */
+  const twinOf = async (subject: string): Promise<Twin | undefined> => {
+    const { to, text } = begun;
+    const like = threads.find(
+      (each) =>
+        (each.state === "review" || each.state === "writing") &&
+        same(each.contact, to) &&
+        same(each.subject, subject)
+    );
+    if (like === undefined) {
+      return undefined;
+    }
+    const { draftId } = like;
+    try {
+      const { task, revision } = await core.withSession(
+        async (session) =>
+          await session.teammates.draft({ teammateId, generation, draftId }),
+        undefined,
+        { repeatable: true }
+      );
+      return same(task, text) ? { draftId, revision } : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  /** Gives it to its teammate; whether it went. */
+  const submit = async (): Promise<boolean> => {
+    const { to, text, times } = begun;
+    const words = text.trim();
+    if (words === "") {
+      return false;
+    }
+    const why = problemWith(begun);
+    if (why !== undefined) {
+      setProblem(why);
+      return false;
+    }
+    const subject =
+      begun.subject.trim() === "" ? subjectFrom(words) : begun.subject.trim();
+    if (files.length > 0 && twin === undefined) {
+      const found = await twinOf(subject);
+      if (found !== undefined) {
+        setTwin(found);
+        setProblem(
+          t`${name} already has this request. Send again to ask for another one.`
+        );
+        return false;
+      }
+    }
+    void send(core, {
+      teammateId,
+      generation,
+      to: to.trim().toLowerCase(),
+      subject,
+      task: words,
+      files,
+      suggestTimes: findsTimes && times,
+      key: crypto.randomUUID(),
+    });
+    over();
+    return true;
+  };
+  /** Gives the files to the request that is there already, which is written again with them. */
+  const addToTwin = async () => {
+    if (twin === undefined) {
+      return;
+    }
+    const { draftId, revision } = twin;
+    try {
+      const read = await readFiles(files);
+      await core.withSession(
+        async (session) =>
+          await session.teammates.redraft({
+            teammateId,
+            generation,
+            draftId,
+            revision,
+            files: read,
+          })
+      );
+    } catch (error) {
+      // What was written and added here stays until it went.
+      setProblem(changeFailureText(error));
+      return;
+    }
+    over();
+    void tellDesks();
+    onOpen(draftId);
+  };
+  return {
+    begun,
+    last,
+    problem,
+    twin,
+    change,
+    add,
+    submit,
+    addToTwin,
+  };
+};
+
+interface ComposerProps {
+  teammate: Pick<
+    OpenTeammate,
+    | "calendar"
+    | "generation"
+    | "name"
+    | "offersTimes"
+    | "ownerName"
+    | "starter"
+    | "teammateId"
+  >;
+  /** What was asked of it already, as far as the person may know. */
+  threads: readonly Thread[];
+  /** The one that couldn't be sent, which this takes the place of. */
+  instead?: Asked;
+  /** Opens the place where its calendars are chosen. */
+  onCalendars: () => void;
+  /** Opens a piece of its work. */
+  onOpen: (draftId: string) => void;
+  onSent: () => void;
+}
+
+/** What goes with the words: files, and times where its work has them. */
+const Tools = ({
+  teammate,
+  begun: { times },
+  open,
+  onPick,
+  onTimes,
+}: Pick<ComposerProps, "teammate"> & {
+  begun: Begun;
+  open: boolean;
+  onPick: () => void;
+  onTimes: (times: boolean) => void;
+}) => {
+  const { t } = useLingui();
+  const { asks, words } = useTimes(teammate);
+  const { starter, calendar, ownerName } = teammate;
+  // Whoever can choose its calendars is offered that over the box instead.
+  const without =
+    starter === "demos" && !asks && calendar === null && ownerName !== null;
+  return (
+    <PromptInputTools>
+      <PromptInputButton aria-label={t`Add files`} onClick={onPick}>
+        <Icon icon={PaperclipIcon} />
+      </PromptInputButton>
+      {asks && open ? (
+        <Toggle onPressedChange={onTimes} pressed={times} size="sm">
+          <Icon icon={CalendarIcon} />
+          {words}
+        </Toggle>
+      ) : null}
+      {without && open ? (
+        <span {...stylex.props(look.tiny, look.muted)}>
+          {t`${ownerName} adds the times`}
+        </span>
+      ) : null}
+    </PromptInputTools>
+  );
+};
+
+export const Composer = ({
+  teammate,
+  threads,
+  instead,
+  onCalendars,
+  onOpen,
+  onSent,
+}: ComposerProps) => {
+  const { t } = useLingui();
+  const core = useCore();
+  const { teammateId, starter, name } = teammate;
+  const sending = useSending(teammateId);
+  const { begun, last, problem, twin, change, add, submit, addToTwin } =
+    useRequest({ teammate, threads, instead, onOpen });
+  const [inside, setInside] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const toField = useRef<HTMLInputElement>(null);
+  const words = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const { to, subject, own, text, files } = begun;
+  const open = instead !== undefined || inside || !isBlank(begun);
+  /** What its work needs is offered with the box, and before the first piece of work. */
+  const offers = open || threads.length + sending.length === 0;
+  const choosesCalendar = starter === "demos" && teammate.calendar === "none";
+  const needs = starter === "quotes" ? files.length === 0 : choosesCalendar;
+  useEffect(() => {
+    // Just made, the first thing to do is to give it work.
+    if (keptAs(core, freshOne(teammateId)) === true) {
+      keep(core, freshOne(teammateId));
+      words.current?.focus();
+    }
+  }, [core, teammateId]);
+  const give = async () => {
+    const went = await submit();
+    if (!went) {
+      if (!isAddress(to.trim()) && text.trim() !== "") {
+        toField.current?.focus();
+      }
+      return;
+    }
+    // The line it was sent from may go with it: the words hold the focus.
+    if (root.current?.contains(document.activeElement) === true) {
+      words.current?.focus();
+    }
     // One line again, though the box keeps focus: the next words open it.
     setInside(false);
     onSent();
@@ -424,7 +673,18 @@ export const Composer = ({
       ref={root}
       {...stylex.props(look.stack, styles.root)}
     >
-      {offers && needs ? (
+      {twin === undefined ? null : (
+        <AlreadyThere
+          files={files}
+          onAdd={() => {
+            void addToTwin();
+          }}
+          onOpen={() => {
+            onOpen(twin.draftId);
+          }}
+        />
+      )}
+      {offers && needs && twin === undefined ? (
         <Needs
           last={last}
           onCalendars={onCalendars}
@@ -455,14 +715,14 @@ export const Composer = ({
           insert([]);
           add(chosen);
         }}
-        onSubmit={submit}
+        onSubmit={give}
         onValueChange={(value) => {
-          const words = toText(value);
-          const read = own.to ? undefined : addressIn(words);
+          const typed = toText(value);
+          const read = own.to ? undefined : addressIn(typed);
           change({
-            text: words,
+            text: typed,
             ...(own.to ? {} : { to: read ?? "" }),
-            ...(own.subject ? {} : { subject: subjectFrom(words) }),
+            ...(own.subject ? {} : { subject: subjectFrom(typed) }),
           });
         }}
         style={styles.card}
@@ -478,7 +738,7 @@ export const Composer = ({
                   change({ to: value, own: { ...own, to: value !== "" } });
                 }}
                 onSend={() => {
-                  void submit();
+                  void give();
                 }}
                 placeholder={t`name@company.com`}
                 type="email"
@@ -494,7 +754,7 @@ export const Composer = ({
                   });
                 }}
                 onSend={() => {
-                  void submit();
+                  void give();
                 }}
                 placeholder={t`What it is about`}
                 type="text"
@@ -513,28 +773,24 @@ export const Composer = ({
           </PromptInputHeader>
         ) : null}
         <PromptInputBody>
-          <PromptInputTextarea aria-label={hint} placeholder={hint} />
+          <PromptInputTextarea
+            aria-label={hint}
+            placeholder={hint}
+            ref={words}
+          />
         </PromptInputBody>
         <PromptInputFooter>
-          <PromptInputTools>
-            <PromptInputButton aria-label={t`Add files`} onClick={pick}>
-              <Icon icon={PaperclipIcon} />
-            </PromptInputButton>
-            {findsTimes && open ? (
-              <Toggle
-                onPressedChange={(next) => {
-                  change({ times: next });
-                }}
-                pressed={times}
-                size="sm"
-              >
-                <Icon icon={CalendarIcon} />
-                {t`Suggest times`}
-              </Toggle>
-            ) : null}
-          </PromptInputTools>
+          <Tools
+            begun={begun}
+            onPick={pick}
+            onTimes={(next) => {
+              change({ times: next });
+            }}
+            open={open}
+            teammate={teammate}
+          />
           <span {...stylex.props(styles.send)}>
-            <PromptInputSubmit />
+            <PromptInputSubmit aria-label={t`Ask ${name} for a draft`} />
           </span>
         </PromptInputFooter>
         <PromptInputNote>{problem}</PromptInputNote>

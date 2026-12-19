@@ -38,6 +38,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { readWithin } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
 import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
@@ -48,7 +49,7 @@ import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import type { Person } from "./company.tsx";
-import { useKept } from "./kept.ts";
+import { forget, ofTeammate, useKept } from "./kept.ts";
 import { LookPicker } from "./look-picker.tsx";
 import { look } from "./look-styles.ts";
 import type { Look } from "./look.ts";
@@ -56,9 +57,11 @@ import { usePages } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { PersonSelect } from "./person-select.tsx";
 import { Running } from "./running.tsx";
-import { useReadAgain } from "./sync.ts";
+import { letGoOf } from "./sending.ts";
+import { tellDesks, useReadAgain } from "./sync.ts";
 import { TeammateAvatar } from "./teammate-avatar.tsx";
-import { useChange, useRefresh } from "./use-change.ts";
+import { useChange } from "./use-change.ts";
+import type { Whom } from "./whom.ts";
 
 // What is behind a teammate, in the page's own panel: who looks after it,
 // how it works, whose calendars it looks in, how it looks, and its end.
@@ -168,6 +171,116 @@ const profileOf = (
   outsideMail: changed.outsideMail ?? management?.outsideMail ?? "off",
 });
 
+/** What a backup sees and may do, before one is chosen and after. */
+const BackupMeans = ({
+  backup,
+  chosen,
+  name,
+}: {
+  backup: string | undefined;
+  /** Chosen, and not yet saved. */
+  chosen: boolean;
+  name: string;
+}) => {
+  if (backup === undefined) {
+    return <Trans>A backup checks for you when you’re away.</Trans>;
+  }
+  return chosen ? (
+    <Trans>
+      {backup} will read everything {name} was asked and wrote, the older work
+      too, and can copy and finish it.
+    </Trans>
+  ) : (
+    <Trans>
+      {backup} reads everything {name} is asked and writes, the older work too.
+    </Trans>
+  );
+};
+
+/** The owner's choice of who checks when they are away, with what that person then sees said before it is made. */
+const Backup = ({
+  teammate,
+  people,
+}: {
+  teammate: Profile;
+  people: List<Person>;
+}) => {
+  const { t } = useLingui();
+  const { busy, failure, change } = useChange();
+  const { name, ownerId, management } = teammate;
+  const backupId = management?.backupId ?? null;
+  const backupName = management?.backupName ?? null;
+  const now: Whom | null =
+    backupId === null ? null : { userId: backupId, name: backupName ?? "" };
+  /** Chosen, not saved; none while nothing else is. */
+  const [next, setNext] = useState<{ person: Whom | null }>();
+  const shown = next === undefined ? now : next.person;
+  const changes =
+    next !== undefined && (next.person?.userId ?? null) !== backupId;
+  const whom = next?.person?.name ?? "";
+  return (
+    <>
+      <Field>
+        <FieldLabel>
+          <Trans>Backup</Trans>
+        </FieldLabel>
+        <PersonSelect
+          chosen={shown}
+          disabled={busy}
+          none={t`Nobody`}
+          onChoose={(person) => {
+            setNext({ person });
+          }}
+          people={people}
+          without={[ownerId]}
+        />
+      </Field>
+      <Text as="p" color="muted" size="sm">
+        <BackupMeans backup={shown?.name} chosen={changes} name={name} />
+      </Text>
+      {changes ? (
+        <div {...stylex.props(look.row)}>
+          <Button
+            disabled={busy}
+            focusableWhenDisabled
+            onClick={() => {
+              void (async () => {
+                await change(
+                  async (session) =>
+                    await session.teammates.update({
+                      ...keyOf(teammate),
+                      backupId: next.person?.userId ?? null,
+                    })
+                );
+                setNext(undefined);
+              })();
+            }}
+            size="sm"
+            status={busy ? "loading" : "idle"}
+          >
+            {next.person === null ? (
+              <Trans>Remove {backupName}</Trans>
+            ) : (
+              <Trans>Let {whom} check</Trans>
+            )}
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              setNext(undefined);
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            <Trans>Cancel</Trans>
+          </Button>
+        </div>
+      ) : null}
+      <Failed why={failure} />
+    </>
+  );
+};
+
 /** Who checks what it writes: whose it is, and who does when they are away. */
 const Checks = ({
   teammate,
@@ -180,10 +293,8 @@ const Checks = ({
   owns: boolean;
 }) => {
   const { t } = useLingui();
-  const { busy, failure, change } = useChange();
-  const { name, ownerId, ownerName, management } = teammate;
+  const { ownerName, management } = teammate;
   const backupName = management?.backupName ?? null;
-  const backupId = management?.backupId ?? null;
   return (
     <SidePanelSection title={t`Who checks`}>
       <div {...stylex.props(look.stack, styles.box)}>
@@ -193,33 +304,7 @@ const Checks = ({
           </span>
           <span>{ownerName ?? t`No owner`}</span>
         </div>
-        {owns ? (
-          <Field>
-            <FieldLabel>
-              <Trans>Backup</Trans>
-            </FieldLabel>
-            <PersonSelect
-              chosen={
-                backupId === null
-                  ? null
-                  : { userId: backupId, name: backupName ?? "" }
-              }
-              disabled={busy}
-              none={t`Nobody`}
-              onChoose={(person) => {
-                void change(
-                  async (session) =>
-                    await session.teammates.update({
-                      ...keyOf(teammate),
-                      backupId: person?.userId ?? null,
-                    })
-                );
-              }}
-              people={people}
-              without={[ownerId]}
-            />
-          </Field>
-        ) : null}
+        {owns ? <Backup people={people} teammate={teammate} /> : null}
         {!owns && backupName !== null ? (
           <div {...stylex.props(look.row, look.small, styles.line)}>
             <span {...stylex.props(look.muted)}>
@@ -228,18 +313,6 @@ const Checks = ({
             <span>{backupName}</span>
           </div>
         ) : null}
-        {owns ? (
-          <Text as="p" color="muted" size="sm">
-            {backupName === null ? (
-              <Trans>A backup checks for you when you’re away.</Trans>
-            ) : (
-              <Trans>
-                {backupName} can read and answer everything {name} writes.
-              </Trans>
-            )}
-          </Text>
-        ) : null}
-        <Failed why={failure} />
       </div>
     </SidePanelSection>
   );
@@ -257,7 +330,7 @@ const Works = ({ teammate, books }: { teammate: Profile; books: Books }) => {
     async (api, cursor) =>
       await api.playbook({ teammateId, generation, cursor })
   );
-  const [begun, setBegun] = useKept<string>(`how ${teammateId}`);
+  const [begun, setBegun] = useKept<string>(ofTeammate(teammateId, "how"));
   const [editing, setEditing] = useState(begun !== undefined);
   const [current, ...earlier] = pages.items;
   if (current === undefined) {
@@ -412,16 +485,15 @@ const Calendars = ({
       let cursor: string | undefined;
       do {
         // oxlint-disable-next-line no-await-in-loop -- each page names the next
-        const page = await core.withSession(
+        const page = await readWithin(
+          core,
           // oxlint-disable-next-line no-loop-func -- read before the next turn
           async (session) =>
             await session.teammates.calendarOptions({
               teammateId,
               generation,
               ...(cursor === undefined ? {} : { cursor }),
-            }),
-          undefined,
-          { repeatable: true }
+            })
         );
         all.push(...page.items);
         cursor = page.next ?? undefined;
@@ -432,13 +504,7 @@ const Calendars = ({
       setUnread(changeFailureText(error));
     }
   };
-  useReadAgain(
-    () => {
-      void read();
-    },
-    60_000,
-    `${teammateId} ${generation}`
-  );
+  useReadAgain(read, 60_000, `${teammateId} ${generation}`);
   const turn = async ({ connectionId: id, status }: Calendar, on: boolean) => {
     const connectionId = connectionIdSchema.parse(id);
     const key = { teammateId, generation };
@@ -530,7 +596,7 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
   const { busy, failure, change } = useChange();
   const { teammateId, name, role, shape, hue } = teammate;
   const [begun, setBegun] = useKept<Look & { name: string; role: string }>(
-    `look ${teammateId}`
+    ofTeammate(teammateId, "look")
   );
   const now = begun ?? { name, role, shape, hue };
   const same =
@@ -647,7 +713,13 @@ const Looks = ({ teammate }: { teammate: Profile }) => {
 const Runs = ({ teammate }: { teammate: Profile }) => {
   const { t } = useLingui();
   const { busy, failure, change } = useChange();
+  /** Where the switch was put, until the page has it from core: it answers the press at once. */
+  const [asked, setAsked] = useState<boolean>();
   const { name, ownerId, state, management } = teammate;
+  const outside = management?.outsideMail === "review";
+  if (asked === outside) {
+    setAsked(undefined);
+  }
   return (
     <SidePanelSection title={t`What it may do`}>
       <div {...stylex.props(look.stack, styles.box)}>
@@ -657,9 +729,10 @@ const Runs = ({ teammate }: { teammate: Profile }) => {
           </span>
           <Switch
             aria-label={t`Write to people outside the company`}
-            checked={management?.outsideMail === "review"}
+            checked={failure === undefined ? (asked ?? outside) : outside}
             disabled={busy}
             onCheckedChange={(on) => {
+              setAsked(on);
               void change(
                 async (session) =>
                   await session.teammates.update({
@@ -699,14 +772,13 @@ const Owner = ({
   people: List<Person>;
 }) => {
   const { t } = useLingui();
-  const refresh = useRefresh();
-  const [next, setNext] = useState<{ userId: string; name: string } | null>(
-    null
-  );
+  const [next, setNext] = useState<Whom | null>(null);
   const { name, ownerId } = teammate;
   const whom = next?.name ?? "";
   return (
-    <SidePanelSection title={t`Change owner`}>
+    <SidePanelSection
+      title={ownerId === null ? t`Choose an owner` : t`Change owner`}
+    >
       <div {...stylex.props(look.stack, styles.box)}>
         <PersonSelect
           chosen={next}
@@ -726,10 +798,10 @@ const Owner = ({
                 ownerId: next.userId,
               });
               setNext(null);
-              await refresh();
+              await tellDesks();
             }}
             title={t`Give ${name} to ${whom}?`}
-            yes={t`Change owner`}
+            yes={ownerId === null ? t`Make owner` : t`Change owner`}
           />
         )}
       </div>
@@ -737,57 +809,72 @@ const Owner = ({
   );
 };
 
-/** What can't be taken back: one customer's work, or all of it. */
-const Ends = ({ teammate, owns }: { teammate: Profile; owns: boolean }) => {
+/** The owner's: one customer's work, taken out for good. */
+const Customers = ({ teammate }: { teammate: Profile }) => {
   const { t } = useLingui();
-  const navigate = useNavigate();
-  const refresh = useRefresh();
-  const { name } = teammate;
+  const core = useCore();
+  const { teammateId, name } = teammate;
   const [address, setAddress] = useState("");
   const whom = address.trim().toLowerCase();
   return (
-    <SidePanelSection title={t`Remove`}>
+    <SidePanelSection title={t`Remove a customer’s data`}>
       <div {...stylex.props(look.stack, styles.box)}>
-        {owns ? (
-          <>
-            <Field>
-              <FieldLabel>
-                <Trans>A customer’s data</Trans>
-              </FieldLabel>
-              <TextInput
-                autoCapitalize="none"
-                autoComplete="off"
-                inputMode="email"
-                onValueChange={setAddress}
-                placeholder={t`name@company.com`}
-                value={address}
-              />
-            </Field>
-            {isAddress(whom) ? (
-              <Asks
-                about={t`Everything ${name} was asked and wrote for this address goes. You can’t undo this, and ${name} can’t write to it again.`}
-                ask={<Trans>Remove this customer</Trans>}
-                onYes={async (session) => {
-                  await session.teammates.eraseContact({
-                    ...keyOf(teammate),
-                    address: whom,
-                  });
-                  setAddress("");
-                  await refresh();
-                }}
-                title={t`Remove ${whom}?`}
-                yes={t`Remove`}
-              />
-            ) : null}
-          </>
+        <Field>
+          <FieldLabel>
+            <Trans>The customer’s email address</Trans>
+          </FieldLabel>
+          <TextInput
+            autoCapitalize="none"
+            autoComplete="off"
+            inputMode="email"
+            onValueChange={setAddress}
+            placeholder={t`name@company.com`}
+            value={address}
+          />
+        </Field>
+        {isAddress(whom) ? (
+          <Asks
+            about={t`Everything ${name} was asked and wrote for this address goes. You can’t undo this, and ${name} can’t write to it again.`}
+            ask={<Trans>Remove this customer</Trans>}
+            onYes={async (session) => {
+              await session.teammates.eraseContact({
+                ...keyOf(teammate),
+                address: whom,
+              });
+              // And what this tab still holds of them.
+              forget(core, teammateId, whom);
+              letGoOf(core, teammateId, whom);
+              setAddress("");
+              await tellDesks();
+            }}
+            title={t`Remove ${whom}?`}
+            yes={t`Remove`}
+          />
         ) : null}
+      </div>
+    </SidePanelSection>
+  );
+};
+
+/** Its end, and that of all its work. */
+const Ends = ({ teammate }: { teammate: Profile }) => {
+  const { t } = useLingui();
+  const core = useCore();
+  const navigate = useNavigate();
+  const { teammateId, name } = teammate;
+  return (
+    <SidePanelSection title={t`Delete`}>
+      <div {...stylex.props(look.stack, styles.box)}>
         <Asks
           about={t`All the work ${name} did goes with it. You can’t undo this.`}
           ask={<Trans>Delete {name}</Trans>}
           onYes={async (session) => {
             await session.teammates.erase(keyOf(teammate));
+            // Nothing written for it can go anywhere now: leaving loses nothing.
+            letGoOf(core, teammateId);
+            forget(core, teammateId);
             await navigate({ to: "/teammates" });
-            await refresh();
+            await tellDesks();
           }}
           title={t`Delete ${name}?`}
           yes={t`Delete`}
@@ -828,6 +915,10 @@ export const Details = ({
       <SidePanel aria-label={label}>
         <PagePanelHeader title={t`Details`} />
         <SidePanelContent key={teammateId}>
+          {/* Without one nothing else of it works: that comes first. */}
+          {admin && ownerId === null ? (
+            <Owner people={people} teammate={teammate} />
+          ) : null}
           {management === null ? null : (
             <Checks owns={owns} people={people} teammate={teammate} />
           )}
@@ -841,10 +932,11 @@ export const Details = ({
               <Looks teammate={teammate} />
             </>
           )}
-          {admin ? <Owner people={people} teammate={teammate} /> : null}
-          {rights.includes("erase") ? (
-            <Ends owns={owns} teammate={teammate} />
+          {admin && ownerId !== null ? (
+            <Owner people={people} teammate={teammate} />
           ) : null}
+          {owns ? <Customers teammate={teammate} /> : null}
+          {rights.includes("erase") ? <Ends teammate={teammate} /> : null}
         </SidePanelContent>
       </SidePanel>
     </PagePanel>

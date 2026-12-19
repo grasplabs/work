@@ -2,6 +2,7 @@ import type { Public as Teammate } from "@grasp-os/shared/teammates";
 import { AvatarFallback, Avatar } from "@grasp-os/ui/components/avatar";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
+import { Text } from "@grasp-os/ui/components/text";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -116,7 +117,14 @@ export const Failed = ({ why }: { why: string | undefined }) =>
   );
 
 /** The three characters, each with its job: a press meets it. */
-export const Heroes = ({ owner }: { owner?: string | undefined }) => (
+export const Heroes = ({
+  owner,
+  fresh = false,
+}: {
+  owner?: string | undefined;
+  /** Others that exist stand on the same page: these are still to be made, and wear a plus. */
+  fresh?: boolean;
+}) => (
   <ul
     // oxlint-disable-next-line jsx-a11y/no-redundant-roles -- Safari drops a list's role once its markers are hidden
     role="list"
@@ -139,7 +147,7 @@ export const Heroes = ({ owner }: { owner?: string | undefined }) => (
             focusRing
           )}
         >
-          <TeammateAvatar look={drawn} size="xl" />
+          <TeammateAvatar fresh={fresh} look={drawn} size="xl" />
           <span {...stylex.props(look.stack, styles.heroWords)}>
             <span {...stylex.props(look.medium, styles.heroName)}>{name}</span>
             <span {...stylex.props(look.small, look.muted)}>{about}</span>
@@ -183,14 +191,11 @@ export const TeammateRows = ({
   teammates,
   you,
   moodOf,
-  endOf,
 }: {
   teammates: readonly Teammate[];
   /** The person's own ID: their own teammates don't say whose they are. */
   you: string;
   moodOf: (teammate: Teammate) => Mood;
-  /** What stands at a row's end; the way to give it work unless told. */
-  endOf?: (teammate: Teammate) => ReactNode;
 }) => {
   const { t } = useLingui();
   const whose = useWhose();
@@ -201,7 +206,7 @@ export const TeammateRows = ({
       {...stylex.props(look.list, styles.pairs)}
     >
       {teammates.map((teammate) => {
-        const { teammateId, name, role, ownerId, state } = teammate;
+        const { teammateId, name, role, ownerId, ownerName, state } = teammate;
         return (
           <li key={teammateId} {...stylex.props(styles.item)}>
             <Link
@@ -209,7 +214,15 @@ export const TeammateRows = ({
               to="/teammates"
               {...stylex.props(look.press, styles.who, focusRing)}
             >
-              <TeammateAvatar look={teammate} mood={moodOf(teammate)} />
+              <TeammateAvatar
+                look={teammate}
+                mood={moodOf(teammate)}
+                owner={
+                  ownerId === you || ownerName === null
+                    ? undefined
+                    : { name: ownerName }
+                }
+              />
               <span {...stylex.props(look.stack, look.grow, styles.words)}>
                 <span {...stylex.props(look.row)}>
                   <span {...stylex.props(look.line, look.small, look.medium)}>
@@ -226,7 +239,7 @@ export const TeammateRows = ({
                 </span>
               </span>
             </Link>
-            {endOf === undefined && state === "active" && ownerId !== null ? (
+            {state === "active" && ownerId !== null ? (
               <Button asChild size="sm" variant="outline">
                 <Link
                   aria-label={t`Give ${name} work`}
@@ -237,12 +250,11 @@ export const TeammateRows = ({
                 </Link>
               </Button>
             ) : null}
-            {endOf === undefined && state === "paused" ? (
+            {state === "paused" ? (
               <span {...stylex.props(look.tiny, look.muted)}>
                 <Trans>Paused</Trans>
               </span>
             ) : null}
-            {endOf?.(teammate)}
           </li>
         );
       })}
@@ -255,4 +267,11 @@ export const Face = ({ name }: { name: string }) => (
   <Avatar decorative name={name} size="sm">
     <AvatarFallback />
   </Avatar>
+);
+
+/** Says that what was looked through is the first part of a longer list. */
+export const NotAll = ({ count }: { count: number }) => (
+  <Text as="p" color="muted" size="sm">
+    <Trans>Searched the first {count}. Show more to look further.</Trans>
+  </Text>
 );

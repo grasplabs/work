@@ -17,6 +17,7 @@ import { markListedRead, readWaitingFeed } from "../inbox/read-waiting.ts";
 import type { WaitingRead } from "../inbox/read-waiting.ts";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
+import { usePageInStep } from "../teammates/sync.ts";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { useTabShown } from "../use-tab-shown.ts";
@@ -33,7 +34,7 @@ import { countOpenHomeItems } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
 import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
-import { useLookAgain, useWhileWriting } from "./home-look-again.ts";
+import { useLookAgain } from "./home-look-again.ts";
 import { repliesUnderWay } from "./home-mail-kept.ts";
 import { isMail, useMailStack } from "./home-mail-stack.ts";
 import type { Landing } from "./home-mail-stack.ts";
@@ -473,9 +474,12 @@ export const HomePage = ({
       : {}),
   });
   const look = useLookAgain(read.feed.brief?.making === true);
-  useWhileWriting(
+  usePageInStep(
     read.feed.items.some(
       (item) => item.kind === "teammateDraft" && item.draft.state === "writing"
+    ),
+    read.feed.items.some(
+      ({ kind }) => kind === "teammateDraft" || kind === "teammateHandover"
     )
   );
   const still = useReducedMotion();

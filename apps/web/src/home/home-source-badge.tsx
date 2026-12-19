@@ -23,9 +23,16 @@ export const HomeSourceBadge = ({
     <ProviderMark id={source.id} logo={source.logo} name={source.name} />
   );
 
-/** What stands beside an item's title: a teammate's own face for its draft, else where it comes from. */
-export const ItemBadge = ({ item: { source, subject } }: { item: HomeItem }) =>
-  subject.kind === "teammateDraft" ? (
+/** What stands beside an item's title: a teammate's own face for its draft or itself, else where it comes from. */
+export const ItemBadge = ({
+  item: { source, subject },
+}: {
+  item: HomeItem;
+}) => {
+  if (subject.kind === "teammateHandover") {
+    return <TeammateAvatar look={subject.teammate} mood="paused" size="sm" />;
+  }
+  return subject.kind === "teammateDraft" ? (
     <TeammateAvatar
       look={subject.draft}
       mood={subject.draft.state === "writing" ? "working" : "needs_yes"}
@@ -34,3 +41,4 @@ export const ItemBadge = ({ item: { source, subject } }: { item: HomeItem }) =>
   ) : (
     <HomeSourceBadge source={source} />
   );
+};

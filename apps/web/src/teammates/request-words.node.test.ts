@@ -9,7 +9,27 @@ describe("the address in a pasted message", () => {
     ["noa@buyer.example wrote; cc noa@buyer.example", "noa@buyer.example"],
     ["From: noa@buyer.example\nTo: sales@acme.example", undefined],
     ["Meet me @ noon", undefined],
-  ])("of %j is the one that stands in it", (text, address) => {
+    [
+      "Can I move it?\n\nOn Mon, Jess <jess@old.example> wrote:\n> Hello",
+      undefined,
+    ],
+    [
+      "Kan dat?\n\nOp maandag 2 november 2026 schreef Jess de Vries\n<jess@old.example>:\nHallo",
+      undefined,
+    ],
+    [
+      "Yes please. noa@buyer.example\n\nFrom: Jess <jess@old.example>\nSent: Monday\nSubject: Old\n\nHello",
+      "noa@buyer.example",
+    ],
+    [
+      "FYI\n---------- Forwarded message ---------\nFrom: jess@old.example",
+      undefined,
+    ],
+    ["Thanks!\n> jess@old.example asked", undefined],
+    ["Noa <noa@buyer.example> wrote:\n> Can I move it?", "noa@buyer.example"],
+    ["You can reach me here:\nnoa@buyer.example", "noa@buyer.example"],
+    ["My address: noa@buyer.example\nBest,\nNoa", "noa@buyer.example"],
+  ])("of %j is the one its newest part has", (text, address) => {
     expect(addressIn(text)).toBe(address);
   });
 });
@@ -19,6 +39,10 @@ describe("what a pasted message is about", () => {
     ["From: noa@buyer.example\nSubject: Moving\n\nHi!", "Moving"],
     ["Onderwerp: Verhuizing\nHoi", "Verhuizing"],
     ["\n  Can we   move?\nThanks", "Can we move?"],
+    [
+      "Is it done?\n\nFrom: jess@old.example\nSubject: Lost connection\n\nHello",
+      "Is it done?",
+    ],
     ["", ""],
   ])("is in %j its subject line, else its first words", (text, subject) => {
     expect(subjectFrom(text)).toBe(subject);
