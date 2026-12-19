@@ -233,8 +233,8 @@ export const chunks = sqliteTable(
     position: integer().notNull(),
     text: text().notNull(),
     /**
-     * The SHA-256 of its text, in hex: the key of its vectors in the
-     * bucket (embedding.ts). Written with every chunk; a chunk without
+     * The SHA-256 of its text, in hex: the key for reusing codes across
+     * sources (embedding.ts). Written with every chunk; a chunk without
      * one is never embedded.
      */
     hash: text(),
@@ -378,6 +378,10 @@ export const vectorCodes = sqliteTable(
       table.readerSet,
       table.block
     ),
+    // Maintenance visits only unpacked codes, grouped without sorting.
+    index("vector_codes_tail_idx")
+      .on(table.model, table.readerSet)
+      .where(sql.raw("block IS NULL")),
     // A repack takes a block's codes back.
     index("vector_codes_block_idx").on(table.block, table.slot),
   ]
@@ -647,35 +651,6 @@ export const embeddingState = sqliteTable(
 );
 
 /**
- * A passage's full vector in the bucket (embedding.ts), by its model and
- * its text's SHA-256, kept as `files` keeps original files: a row is
- * written before its object, so no object is ever in the bucket without
- * one, and the object is deleted only with its row, by the same sweep
- * (files.ts), past the same grace and doubt. `unheld` marks a row whose
- * text may no longer be in any current chunk, or whose object may not
- * have been wanted: the sweep checks again before it deletes.
- */
-export const vectorFiles = sqliteTable(
-  "vector_files",
-  {
-    model: text().notNull(),
-    hash: text().notNull(),
-    writtenAt: integer("written_at", { mode: "timestamp_ms" }).notNull(),
-    inDoubtUntil: integer("in_doubt_until", { mode: "timestamp_ms" }),
-    unheld: integer({ mode: "boolean" }).notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.model, table.hash] }),
-    // The rows of a text, whatever their model.
-    index("vector_files_hash_idx").on(table.hash),
-    // The sweep's candidates, the oldest first.
-    index("vector_files_unheld_idx")
-      .on(table.writtenAt)
-      .where(sql.raw("unheld = 1")),
-  ]
-);
-
-/**
  * A version an erasure hid, still to delete: found by nothing (recall,
  * history and current reads leave it out), deleted with everything it
  * holds by the tick (erasure.ts `eraseBatch`). One that failed to delete
@@ -752,7 +727,7 @@ export const unembeddable = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.model, table.hash] }),
     // A text's passages in every model, as a version that stops being
-    // current or is erased lets go of them (files.ts `releaseVectors`),
+    // current or is erased lets go of them (vectors.ts `forgetUnembeddable`),
     // without reading the whole table for each such version.
     index("unembeddable_hash_idx").on(table.hash),
   ]

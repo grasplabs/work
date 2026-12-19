@@ -1,6 +1,6 @@
 // The part of the host's Brain bucket one store keeps its objects in.
 //
-// Every store keeps its files, its vectors and its erasure ledger under
+// Every store keeps its files and its erasure ledger under
 // keys of its own: a shared store at the bucket's root, as it always has,
 // and a person's own store under `people/<SHA-256 of their id>/`
 // (store.ts). So no file, count, sweep or ledger entry is ever shared
@@ -8,6 +8,9 @@
 // and by the shared store is two objects, deleting one never touches the
 // other, and erasing a person deletes what is under their prefix alone.
 // No plain id is in a key.
+
+/** Maximum wait for a source file read. */
+export const bucketCallMs = 10_000;
 
 /** An object of the bucket, as the store reads it. */
 export interface BucketObject {

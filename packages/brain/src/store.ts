@@ -72,6 +72,7 @@ import {
   storeKindOf,
   storeUnsupported,
   vectorModelNameOf,
+  vectorModelSchema,
   vectorSearchSchema,
   writtenRequestSchema,
   vectorsToPutSchema,
@@ -230,13 +231,7 @@ import {
   latestExportStatus,
   startExport,
 } from "./exports.ts";
-import {
-  filesPrefix,
-  hashOf,
-  sweepDueAt,
-  sweepFiles,
-  vectorsPrefix,
-} from "./files.ts";
+import { filesPrefix, hashOf, sweepDueAt, sweepFiles } from "./files.ts";
 import { enqueueHandOvers } from "./handover.ts";
 import { linksPending, relinkLost } from "./links.ts";
 import { listAbout, listSources, listVersions } from "./listing.ts";
@@ -290,6 +285,7 @@ import {
 import type { SourcesStore } from "./sources.ts";
 import {
   putVectors,
+  compactTails,
   repackDue,
   repackVectors,
   searchVectors,
@@ -1891,7 +1887,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       const quiet = this.#inFlight.size === 0;
       const emptied = await deleteStoreObjects(this.#bucket, [
         filesPrefix,
-        vectorsPrefix,
+        // Whole-store erasure also covers objects written before migration 0039.
+        "vectors/",
         ledgerPrefix,
         exportsPrefix,
       ]);
@@ -1998,6 +1995,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       tickAt,
       {
         model,
+        centre: checked(
+          vectorModelSchema.shape.centre.optional(),
+          embedders.centre
+        ),
         embed: async (request) => await embedders.embed(request),
       },
       tokens,
@@ -2028,7 +2029,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     await this.#confirm(tickAt);
     this.#erase(tickAt);
     await this.#sweep(tickAt);
-    this.#repack(tickAt);
+    this.#repack(tickAt, embedders.model);
     this.#reindex(tickAt);
     await this.#catchUp(tickAt);
     this.#embedding(tickAt, embedders.model);
@@ -2163,9 +2164,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    *
    * - erasure.ts `erasureDue`: a ledger entry to write, hidden versions to
    *   delete;
-   * - files.ts `sweepDueAt`: a file or a vector nothing holds, once its
+   * - files.ts `sweepDueAt`: a file nothing holds, once its
    *   grace is over, and the sweep's own wait after a failure;
-   * - vectors.ts `repackDue`: removed codes to repack;
+   * - vectors.ts `repackDue`: removed codes or tails to pack;
    * - words.ts `wordsRebuilding`: word indexes behind their rules;
    * - catch-up.ts `catchUpDue`: a source not judged against its current
    *   version, or memories above the mark of those judged;
@@ -2361,10 +2362,15 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * until it is fixed; the queue still runs, searches stay exact (removed
    * codes are skipped, only kept longer), and staff see it.
    */
-  #repack(at: Date): void {
+  #repack(at: Date, model: Embedders["model"]): void {
     try {
       for (let repacked = 0; repacked < repackPerTick; repacked += 1) {
         if (!this.#repackOne()) {
+          compactTails(
+            this.ctx.storage,
+            model === null ? null : vectorModelNameOf(model),
+            repackPerTick - repacked - 1
+          );
           break;
         }
       }
@@ -2428,7 +2434,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
     const outcome = await this.ctx.blockConcurrencyWhile(async () => {
       try {
-        return await sweepFiles(this.ctx.storage, this.#db, this.#bucket, at);
+        return await sweepFiles(this.#db, this.#bucket, at);
       } catch {
         return "failed" as const;
       }

@@ -116,10 +116,76 @@ const recall = async (
 const cited = ({ items }: Pack) =>
   items.map(({ source, version, found }) => ({ source, version, found }));
 
+const vectorLayout = async () =>
+  await runInDurableObject(store(), (_instance, state) =>
+    state.storage.sql
+      .exec(`SELECT count(DISTINCT block) AS blocks, count(*) - count(block) AS tail
+        FROM vector_codes`)
+      .one()
+  );
+
 describe("recall by meaning", () => {
   // Each test from empty storage: the shared store and the bucket.
   beforeEach(async () => {
     await reset();
+  });
+
+  it("packs file-specific reader sets without changing the nearest passages or their scores", async () => {
+    const groups = Array.from({ length: 50 }, (_, index) => `file:${index}`);
+    const name = vectorModelNameOf(model);
+    const text = Array.from({ length: 20 }, (_, position) =>
+      `Invoice ${position} with the supplier and payment conditions. `
+        .repeat(16)
+        .trimEnd()
+    ).join("\n\n");
+    for (const [index, group] of groups.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- put each file's codes with its own readers
+      const { source, version } = await added(
+        text,
+        { kind: "audience", group },
+        `doc:${index}`
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one file at a time
+      await store().putVectors({
+        model: { name, centre: [0.2, 0.1, -0.3] },
+        vectors: Array.from({ length: 20 }, (_, position) => ({
+          chunk: { source, version, position },
+          vector: [index - 25, position - 10, 1],
+        })),
+      });
+    }
+    const search = async (readable: string[]) =>
+      await store().searchVectors({
+        model: name,
+        reader: { ...reader, groups: readable },
+        vector: [3, -2, 1],
+        limit: 50,
+      });
+    await expect(vectorLayout()).resolves.toStrictEqual({
+      blocks: 0,
+      tail: 1000,
+    });
+    const before = await search(groups);
+    const single = await search(groups.slice(0, 1));
+    expect([before.chunks.length, single.chunks.length]).toStrictEqual([
+      50, 20,
+    ]);
+    for (let tick = 0; tick < 4; tick += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each tick compacts a bounded number of groups
+      await store().work({
+        at: new Date(),
+        ask: quietAsk,
+        embedders: noEmbedders,
+        handOvers: noHandOvers,
+        contextTokens: null,
+      });
+    }
+    await expect(vectorLayout()).resolves.toStrictEqual({
+      blocks: 50,
+      tail: 0,
+    });
+    await expect(search(groups)).resolves.toStrictEqual(before);
+    await expect(search(groups.slice(0, 1))).resolves.toStrictEqual(single);
   });
 
   it("finds a passage that shares no word with the question, quotes its opening, and counts none of the question's words as found", async () => {

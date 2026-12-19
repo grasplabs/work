@@ -34,7 +34,8 @@ import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 // version, which the store reads from the chunk, never from the caller. A
 // group's new codes are its tail, one row each; once a tail holds
 // `blockSize` codes they are packed into a block, one row holding all
-// their 1-bit codes, so a scan reads few rows. A search reads only the
+// their 1-bit codes. Maintenance also packs smaller tails, so readers
+// of many file-specific groups scan few rows. A search reads only the
 // blocks and tails of the groups its reader is in (`readableSql`, as word
 // recall does): a code the reader may not read is never read, scored,
 // ranked or counted, so it can neither appear nor move what does.
@@ -63,8 +64,11 @@ import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 // it scans far beyond what one store holds within the spike's numbers
 // (test/brain-scale.test.ts in core), so no WebAssembly.
 
-/** Codes in a packed block. */
+/** Maximum codes in a packed block. */
 export const blockSize = 1024;
+
+/** Small groups need not wait for a full block to save a scan per row. */
+const partialBlockSize = 16;
 
 /**
  * How many of the nearest by Hamming distance are re-scored: a first
@@ -218,10 +222,14 @@ WHERE source_versions.source = ?1 AND source_versions.version = ?2
 
 /**
  * Packs the tail of the group of `model` and `readerSet` into blocks of
- * `blockSize`, oldest chunks first, while it holds that many. What is
- * left stays the tail, fewer than `blockSize`.
+ * at most `blockSize`, oldest chunks first. Maintenance takes partial blocks too.
  */
-const packTail = (sql: SqlStorage, model: number, readerSet: number): void => {
+const packTail = (
+  sql: SqlStorage,
+  model: number,
+  readerSet: number,
+  minimum = blockSize
+): void => {
   for (;;) {
     // Counted first, from the index: most puts leave a tail to grow.
     const { size } = sql
@@ -232,7 +240,7 @@ const packTail = (sql: SqlStorage, model: number, readerSet: number): void => {
         readerSet
       )
       .one();
-    if (size < blockSize) {
+    if (size < minimum) {
       return;
     }
     const tail = sql
@@ -245,12 +253,9 @@ const packTail = (sql: SqlStorage, model: number, readerSet: number): void => {
         blockSize
       )
       .toArray();
-    if (tail.length < blockSize) {
-      return;
-    }
     const words = tail[0] === undefined ? 0 : tail[0].bits.byteLength / 4;
-    const rows = new Float64Array(blockSize);
-    const bits = new Uint32Array(blockSize * words);
+    const rows = new Float64Array(tail.length);
+    const bits = new Uint32Array(tail.length * words);
     for (const [slot, code] of tail.entries()) {
       rows[slot] = code.chunk;
       bits.set(new Uint32Array(code.bits), slot * words);
@@ -275,6 +280,54 @@ const packTail = (sql: SqlStorage, model: number, readerSet: number): void => {
       );
     }
   }
+};
+
+/**
+ * Copy only the codes, never the readers or block, of an identical text.
+ * The caller selected the missing chunks in this transaction. Return the
+ * ones still needing a model call.
+ */
+export const reuseCodes = <
+  T extends { chunk: number; reader_set: number; hash: string },
+>(
+  sql: SqlStorage,
+  name: string,
+  batch: T[]
+): T[] => {
+  if (batch.length === 0) {
+    return batch;
+  }
+  const model = sql
+    .exec<{ id: number }>("SELECT id FROM vector_models WHERE name = ?", name)
+    .toArray()
+    .at(0);
+  if (model === undefined) {
+    return batch;
+  }
+  const groups = new Set<number>();
+  const missing = batch.filter(({ chunk, reader_set: readerSet, hash }) => {
+    const copied = sql
+      .exec(
+        `INSERT INTO vector_codes (chunk, model, reader_set, bits, inverse_length, fine)
+       SELECT ?, code.model, ?, code.bits, code.inverse_length, code.fine
+       FROM chunks CROSS JOIN vector_codes AS code ON code.chunk = chunks.row
+       WHERE chunks.hash = ? AND code.model = ? LIMIT 1 RETURNING chunk`,
+        chunk,
+        readerSet,
+        hash,
+        model.id
+      )
+      .toArray();
+    if (copied.length === 0) {
+      return true;
+    }
+    groups.add(readerSet);
+    return false;
+  });
+  for (const readerSet of groups) {
+    packTail(sql, model.id, readerSet);
+  }
+  return missing;
 };
 
 /**
@@ -376,6 +429,22 @@ export const removeVectorsOf = (
     .map(({ block }) => block);
 };
 
+/** After a version stops being current, before deleting its chunks. */
+export const forgetUnembeddable = (
+  sql: SqlStorage,
+  versionRow: number
+): void => {
+  sql.exec(
+    `DELETE FROM unembeddable
+    WHERE hash IN (SELECT hash FROM chunks WHERE version_row = ? AND hash IS NOT NULL)
+      AND NOT EXISTS (
+        SELECT 1 FROM chunks
+        JOIN current_versions ON current_versions.version_row = chunks.version_row
+        WHERE chunks.hash = unembeddable.hash)`,
+    versionRow
+  );
+};
+
 /** A block holding removed codes: its id, model and set of readers. */
 interface MarkedBlock extends Record<string, SqlStorageValue> {
   block: number;
@@ -409,9 +478,37 @@ const repack = (sql: SqlStorage, marked: MarkedBlock): void => {
   packTail(sql, marked.model, marked.reader_set);
 };
 
-/** Whether a block holds removed codes: what `repackVectors` repacks. */
-export const repackDue = (sql: SqlStorage): boolean =>
+/**
+ * Only unpacked rows, in group order. One pass for the tick's whole budget.
+ * Skip replaced builds: a tick would otherwise pack codes it is about to drop.
+ */
+const tailsSql = `SELECT model, reader_set FROM vector_codes INDEXED BY vector_codes_tail_idx
+  WHERE block IS NULL AND model IN (SELECT id FROM vector_models WHERE ?1 IS NULL OR name = ?1)
+  GROUP BY model, reader_set HAVING count(*) >= ${partialBlockSize}
+  LIMIT ?`;
+
+export const compactTails = (
+  storage: DurableObjectStorage,
+  model: string | null,
+  limit: number
+): void => {
+  const { sql } = storage;
+  const groups = sql
+    .exec<{ model: number; reader_set: number }>(tailsSql, model, limit)
+    .toArray();
+  for (const group of groups) {
+    storage.transactionSync(() => {
+      packTail(sql, group.model, group.reader_set, partialBlockSize);
+    });
+  }
+};
+
+const markedBlocksLeft = (sql: SqlStorage): boolean =>
   sql.exec("SELECT 1 FROM vector_removed LIMIT 1").toArray().length > 0;
+
+/** Keep the store awake for both removed codes and partial blocks. */
+export const repackDue = (sql: SqlStorage): boolean =>
+  markedBlocksLeft(sql) || sql.exec(tailsSql, null, 1).toArray().length > 0;
 
 /**
  * Repacks one block holding removed codes. Run it in one transaction.
@@ -423,7 +520,7 @@ export const repackVectors = (sql: SqlStorage): boolean => {
     return false;
   }
   repack(sql, marked);
-  return repackDue(sql);
+  return markedBlocksLeft(sql);
 };
 
 /**
@@ -613,6 +710,22 @@ const offer = (nearest: Nearest, distance: number, chunk: number): void => {
   }
 };
 
+/** Hamming distance to a code at word offset `at` in a block or tail. */
+const distanceOf = (
+  query: Uint32Array,
+  bits: Uint32Array,
+  at: number
+): number => {
+  let distance = 0;
+  for (let word = 0; word < query.length; word += 1) {
+    distance += setBitsOf(
+      // oxlint-disable-next-line no-bitwise -- the bits that differ
+      (query[word] ?? 0) ^ (bits[at + word] ?? 0)
+    );
+  }
+  return distance;
+};
+
 /**
  * Offers each code of `bits` (as many words a code as `query`), not
  * marked in `skip`, at its Hamming distance from `query`.
@@ -627,15 +740,7 @@ const scan = (
   const words = query.length;
   for (let code = 0; code < chunks.length; code += 1) {
     if (skip?.[code] !== 1) {
-      const at = code * words;
-      let distance = 0;
-      for (let word = 0; word < words; word += 1) {
-        distance += setBitsOf(
-          // oxlint-disable-next-line no-bitwise -- the bits that differ
-          (query[word] ?? 0) ^ (bits[at + word] ?? 0)
-        );
-      }
-      offer(nearest, distance, chunks[code] ?? 0);
+      offer(nearest, distanceOf(query, bits, code * words), chunks[code] ?? 0);
     }
   }
 };
@@ -782,12 +887,10 @@ const closestOf = (
     ...bindings
   );
   for (const code of tail) {
-    scan(
-      query,
-      new Uint32Array(code.bits),
-      Float64Array.of(code.chunk),
-      undefined,
-      nearest
+    offer(
+      nearest,
+      distanceOf(query, new Uint32Array(code.bits), 0),
+      code.chunk
     );
   }
   const candidates = [...nearest.chunks.subarray(0, nearest.count)];

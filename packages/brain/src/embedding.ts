@@ -1,5 +1,3 @@
-import { withinTime } from "@grasp-os/shared/deadline";
-import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import {
@@ -17,19 +15,12 @@ import type {
   VectorsToPut,
 } from "./contract.ts";
 import {
-  leftVectorWrite,
-  noteVectorWrite,
-  settleVectorWrites,
-  vectorKeyOf,
-  readableVectorHashes,
-} from "./files.ts";
-import type { VectorObject } from "./files.ts";
-import {
   currentChunkSql,
   dropVectorsStep,
   forgetModel,
   putVectors,
   replacedModels,
+  reuseCodes,
 } from "./vectors.ts";
 import { defineWork, enqueueWork, WorkError } from "./work.ts";
 import type { WorkContext } from "./work.ts";
@@ -51,18 +42,9 @@ import type { WorkContext } from "./work.ts";
 //   current chunk of that text (`stillHeld`, and `putVectors` in the same
 //   statement): a vector made of a text a chunk no longer holds is never
 //   kept for it, whatever the place's version.
-// - The full vector of each passage is kept in the host's Brain bucket
-//   under its model and the SHA-256 of its text (files.ts `vectorKeyOf`),
-//   noted before it is written and written before its codes, so the same
-//   text is run through the model once however many sources and versions
-//   hold it, and the codes can be made again without the model. Only what
-//   the model made, and checked, is kept: a reply of another model, of the
-//   wrong count, or with a vector that isn't one, fails the item and
-//   writes nothing. A vector whose text no current chunk holds any more,
-//   or whose build the host no longer runs, is deleted by the file sweep
-//   (files.ts), its one way out. A write the run stopped waiting for keeps
-//   its row and starts its grace again, so the sweep never deletes the
-//   row before the write may still land.
+// - Reuse the codes of any current chunk with the same text and build.
+//   Only the codes travel: the new chunk supplies its own readers. Once
+//   the last copy goes, the next occurrence needs the model again.
 // - Blame comes only from the embedder's own answer for one text: its
 //   module failed on it twice (the second time on a fresh instance), or
 //   it is too long, or not text. That passage is passed over for this
@@ -80,8 +62,6 @@ import type { WorkContext } from "./work.ts";
 //   themselves, or at once when staff re-embed (`reembed`).
 // - While the host runs no model, nothing is embedded: an item finds none
 //   and is done, and the overview says so.
-// - Each call to the bucket is bounded (`bucketCallMs`) and ends with the
-//   item's time, so a bucket that hangs fails the item, never holds it.
 //
 // A change of model: the host's model is its name and its build, a hash
 // of the model's files and the code that runs it (@grasp-os/embed), and
@@ -92,9 +72,8 @@ import type { WorkContext } from "./work.ts";
 // build: recall searches by the host's model alone, and uses the vector
 // way only once the rebuild is over (`EmbeddingOverview.rebuilt`), the
 // other ways answering meanwhile. Once the walk is over, the codes of
-// every other build are removed a few blocks a tick, and their vectors
-// left to the sweep (`dropStep`). A re-embed is a rebuild of the same
-// build.
+// every other build are removed a few blocks a tick (`dropStep`). A
+// re-embed is a rebuild of the same build.
 //
 // Nothing of a passage reaches a log, an error or the overview: errors
 // are the queue's codes, and a host's error is never read.
@@ -108,11 +87,8 @@ export const walkPerTick = 200;
 /** Most blocks of a replaced build's codes a tick removes. */
 export const dropBlocksPerTick = 16;
 
-/** Most of a replaced build's vectors, or passages it couldn't embed, a tick lets go. */
+/** Most of a replaced build's skipped passages a tick lets go. */
 const dropRowsPerTick = 1000;
-
-/** How long one call to the bucket may take: as long as a sweep waits. */
-export const bucketCallMs = 10_000;
 
 /** The kind of work an item of embedding is. */
 const embedKind = "embed";
@@ -124,40 +100,12 @@ const isVector = (vector: readonly number[]): boolean =>
   vector.every((value) => Number.isFinite(value)) &&
   vector.some((value) => value !== 0);
 
-/** A kept vector's bytes as numbers, or null when they aren't one. */
-const vectorOf = (bytes: ArrayBuffer): number[] | null => {
-  if (bytes.byteLength % Float32Array.BYTES_PER_ELEMENT !== 0) {
-    return null;
-  }
-  const vector = [...new Float32Array(bytes)];
-  return isVector(vector) ? vector : null;
-};
-
-/**
- * `call` to the bucket, at most `bucketCallMs` and never past the item's
- * time: a `WorkError` once either is up (`timed_out`, or the reason the
- * item's signal gives: `erased`). A call left behind goes on, unheard.
- */
-const bucketCall = async <T>(
-  signal: AbortSignal,
-  call: () => Promise<T>
-): Promise<T> => {
-  signal.throwIfAborted();
-  try {
-    return await withinTime(call, bucketCallMs, signal);
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "TimeoutError") {
-      throw new WorkError("timed_out");
-    }
-    throw error;
-  }
-};
-
-/** A chunk to embed: its place, its text and its text's SHA-256. */
-interface Passage {
+interface Passage extends Record<string, SqlStorageValue> {
   position: number;
   text: string;
   hash: string;
+  chunk: number;
+  reader_set: number;
 }
 
 /**
@@ -166,7 +114,8 @@ interface Passage {
  * model and not passed over by it, first first.
  */
 const lackingSql = `
-SELECT chunks.position AS position, chunks.text AS text, chunks.hash AS hash
+SELECT chunks.row AS chunk, source_versions.reader_set AS reader_set,
+  chunks.position AS position, chunks.text AS text, chunks.hash AS hash
 FROM source_versions
 JOIN current_versions ON current_versions.version_row = source_versions.row
 JOIN chunks ON chunks.version_row = source_versions.row
@@ -185,48 +134,17 @@ LIMIT ?4`;
 /** What a run has for a text: as the host's embedders answer (contract.ts `embedReplySchema`). */
 type Result = number[] | "unembeddable" | null;
 
-/**
- * The results of `hashes`' texts by `model`, by hash: kept vectors from
- * the bucket, but never one whose delete may still land
- * (`readableVectorHashes`), the rest from the host's embedders; and which came
- * from the embedders. Throws a `WorkError` when the embedders gave
- * nothing, or gave what isn't theirs to give.
- */
+/** Embed each remaining text once and check the whole reply before writing it. */
 const resultsOf = async (
   texts: ReadonlyMap<string, string>,
   model: EmbedModel,
-  { bucket, embedders, signal, storage }: WorkContext
-): Promise<{ results: Map<string, Result>; made: Set<string> }> => {
+  { embedders }: WorkContext
+): Promise<Map<string, Result>> => {
   const name = vectorModelNameOf(model);
-  const hashes = [...texts.keys()];
-  const readable = readableVectorHashes(storage.sql, name, hashes);
-  const kept = await Promise.all(
-    hashes.map(async (hash): Promise<[string, Result]> => {
-      if (!readable.has(hash)) {
-        return [hash, null];
-      }
-      const object = await bucketCall(
-        signal,
-        async () => await bucket.get(vectorKeyOf(name, hash))
-      );
-      return [
-        hash,
-        object === null
-          ? null
-          : vectorOf(
-              await bucketCall(signal, async () => await object.arrayBuffer())
-            ),
-      ];
-    })
-  );
-  const results = new Map(kept);
-  const missing = hashes.filter((hash) => results.get(hash) === null);
-  const made = new Set<string>();
-  if (missing.length === 0) {
-    return { results, made };
-  }
+  const missing = [...texts.keys()];
+  const results = new Map<string, Result>();
   const parsed = embedReplySchema.safeParse(
-    await embedders.embed(missing.map((hash) => texts.get(hash) ?? ""))
+    await embedders.embed([...texts.values()])
   );
   if (
     !parsed.success ||
@@ -246,15 +164,12 @@ const resultsOf = async (
   }
   for (const [at, result] of answered.entries()) {
     const hash = missing[at] ?? "";
-    if (Array.isArray(result)) {
-      if (!isVector(result)) {
-        throw new WorkError("embedder_unavailable");
-      }
-      made.add(hash);
+    if (Array.isArray(result) && !isVector(result)) {
+      throw new WorkError("embedder_unavailable");
     }
     results.set(hash, result);
   }
-  return { results, made };
+  return results;
 };
 
 /**
@@ -288,71 +203,38 @@ const embedWork = defineWork({
     if (model === null) {
       return;
     }
-    const { storage, bucket, signal } = context;
+    const { storage, signal } = context;
     const name = vectorModelNameOf(model);
-    const rows = storage.sql
-      .exec<{ position: number; text: string; hash: string }>(
-        lackingSql,
-        source,
-        version,
-        name,
-        embedBatch
-      )
-      .toArray();
-    if (rows.length === 0) {
+    signal.throwIfAborted();
+    // Read the current chunks and copy matching codes in the same transaction.
+    const { count, passages } = storage.transactionSync(() => {
+      const batch = storage.sql
+        .exec<Passage>(lackingSql, source, version, name, embedBatch)
+        .toArray();
+      return {
+        count: batch.length,
+        passages: reuseCodes(storage.sql, name, batch),
+      };
+    });
+    let wrote = count - passages.length;
+    if (passages.length === 0) {
+      if (count === embedBatch) {
+        context.again(wrote);
+      }
       return;
     }
-    const passages: Passage[] = rows;
-    // Each text once, however many of the batch's chunks hold it.
     const texts = new Map(passages.map(({ hash, text }) => [hash, text]));
-    const { results, made } = await resultsOf(texts, model, context);
+    const results = await resultsOf(texts, model, context);
     const vectors = [...results.values()].filter((result) =>
       Array.isArray(result)
     );
-    const dimensions = vectors[0]?.length ?? 0;
+    const dimensions =
+      context.embedders.centre?.length ?? vectors[0]?.length ?? 0;
     if (vectors.some((vector) => vector.length !== dimensions)) {
       throw new WorkError("embedder_unavailable");
     }
     const resultOf = (passage: Passage): Result =>
       results.get(passage.hash) ?? null;
-    // Every vector checked: those the embedders made are kept, each noted
-    // just before it is written, while a current chunk still holds its
-    // text, and never one whose delete may still land.
-    const db = drizzle(storage);
-    const written: VectorObject[] = [];
-    for (const hash of made) {
-      const result = results.get(hash);
-      const holder = passages.find(
-        (passage) =>
-          passage.hash === hash &&
-          stillHeld(storage.sql, source, version, passage)
-      );
-      const object = { model: name, hash };
-      // An erasure stops the run with `erased`: nothing of it is noted.
-      signal.throwIfAborted();
-      if (
-        Array.isArray(result) &&
-        holder !== undefined &&
-        noteVectorWrite(db, object)
-      ) {
-        try {
-          // oxlint-disable-next-line no-await-in-loop -- noted one by one, each just before its write
-          await bucketCall(
-            signal,
-            async () =>
-              await bucket.put(
-                vectorKeyOf(name, hash),
-                Float32Array.from(result).buffer
-              )
-          );
-        } catch (error) {
-          // It may still land: its row keeps it in the sweep's sight.
-          leftVectorWrite(storage.sql, object);
-          throw error;
-        }
-        written.push(object);
-      }
-    }
     const put: VectorsToPut["vectors"] = passages.flatMap((passage) => {
       const result = resultOf(passage);
       return Array.isArray(result)
@@ -370,17 +252,18 @@ const embedWork = defineWork({
     );
     // An erasure stops the run with `erased`: nothing of it is written.
     signal.throwIfAborted();
-    let wrote = 0;
     storage.transactionSync(() => {
       if (put.length > 0) {
         wrote += putVectors(storage.sql, {
-          // The 1-bit codes are each dimension's sign: the model's vectors
-          // are unit length, so zero is their centre.
-          model: { name, centre: Array.from({ length: dimensions }, () => 0) },
+          model: {
+            name,
+            centre:
+              context.embedders.centre ??
+              Array.from({ length: dimensions }, () => 0),
+          },
           vectors: put,
         });
       }
-      settleVectorWrites(storage.sql, written);
       for (const passage of unembeddable) {
         if (stillHeld(storage.sql, source, version, passage)) {
           wrote += storage.sql
@@ -398,7 +281,7 @@ const embedWork = defineWork({
       // the attempt fails, blaming no passage.
       throw new WorkError("embedder_unavailable");
     }
-    if (rows.length === embedBatch) {
+    if (count === embedBatch) {
       // What it wrote, never what it meant to: a run whose every write was
       // refused fails its attempt (`no_progress`), never goes round.
       context.again(wrote);
@@ -541,33 +424,23 @@ const walkStep = (
 
 /**
  * What of a build other than `?1` (the host's) the drop (`dropStep`)
- * still has to take: vector rows not yet let go, and passages it couldn't
- * embed. Its codes are vectors.ts `replacedModels`'.
- * Both primary keys start with model. Seek each side of the current
+ * still has to take beyond its codes: passages it couldn't embed.
+ * The primary key starts with model. Seek each side of the current
  * build separately: SQLite can scan all its passages for `model <> ?1`
  * or an OR of the two ranges, on every tick and alarm check.
  */
-const replacedVectorFiles = `
-  SELECT rowid FROM vector_files WHERE model < ?1 AND unheld = 0
-  UNION ALL SELECT rowid FROM vector_files WHERE model > ?1 AND unheld = 0`;
 const replacedUnembeddable = `
   SELECT rowid FROM unembeddable WHERE model < ?1
   UNION ALL SELECT rowid FROM unembeddable WHERE model > ?1`;
 
 /**
- * Removes a few blocks of the codes of a build other than `model`, lets
- * the sweep have a batch of its vectors (files.ts) and forgets the
+ * Removes a few blocks of a replaced build's codes and forgets the
  * passages it couldn't embed, then, once no code of it is left, its row.
  * One transaction.
  */
 const dropStep = (storage: DurableObjectStorage, model: string): void => {
   storage.transactionSync(() => {
     const { sql } = storage;
-    sql.exec(
-      `UPDATE vector_files SET unheld = 1 WHERE rowid IN (${replacedVectorFiles} LIMIT ?2)`,
-      model,
-      dropRowsPerTick
-    );
     sql.exec(
       `DELETE FROM unembeddable WHERE rowid IN (${replacedUnembeddable} LIMIT ?2)`,
       model,
@@ -609,7 +482,6 @@ export const embeddingDue = (storage: DurableObjectStorage): boolean => {
     sql
       .exec(
         `SELECT 1 WHERE EXISTS (SELECT 1 FROM vector_models WHERE ${replacedModels})
-          OR EXISTS (${replacedVectorFiles})
           OR EXISTS (${replacedUnembeddable})`,
         state.model
       )

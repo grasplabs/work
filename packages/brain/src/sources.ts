@@ -51,7 +51,6 @@ import {
 import {
   fileKeyOf,
   hashOf,
-  releaseVectors,
   holdFile,
   isHeld,
   isInDoubt,
@@ -67,7 +66,7 @@ import {
 } from "./reader-sets.ts";
 import { refuseRemoved } from "./removal.ts";
 import { isRestoring } from "./restoring.ts";
-import { removeVectorsOf } from "./vectors.ts";
+import { forgetUnembeddable, removeVectorsOf } from "./vectors.ts";
 import { indexWords } from "./words.ts";
 import type { WordMemo } from "./words.ts";
 
@@ -494,20 +493,7 @@ const record = (
           },
   });
   if (replaced !== undefined) {
-    // Their full vectors too, once no current chunk holds their text: the
-    // sweep checks and deletes (files.ts).
-    releaseVectors(
-      storage.sql,
-      JSON.stringify(
-        storage.sql
-          .exec<{ hash: string | null }>(
-            "SELECT hash FROM chunks WHERE version_row = ? AND hash IS NOT NULL",
-            replaced.versionRow
-          )
-          .toArray()
-          .map((chunk) => chunk.hash)
-      )
-    );
+    forgetUnembeddable(storage.sql, replaced.versionRow);
   }
   return { source: added.source, version };
 };

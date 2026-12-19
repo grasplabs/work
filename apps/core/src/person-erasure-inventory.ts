@@ -732,7 +732,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "brainStore.vector_blocks": { company: "vector codes of those passages" },
   "brainStore.vector_codes": { company: "vector codes of those passages" },
   "brainStore.vector_removed": noPerson,
-  "brainStore.vector_files": noPerson,
   "brainStore.embedding_state": noPerson,
   "brainStore.unembeddable": noPerson,
   "brainStore.work_items": {
