@@ -315,8 +315,8 @@ const readableBrainCompanyVersions = async (
 // (`MemoryBasis`): the source it was drawn from, its writer, and when the
 // store learned it; whose word it is, and the entity it is about and the
 // one it relates to, which a person's erasure takes it by (GRA-1981). None
-// of them changes for a memory but those entities: a recount of links may
-// move it onto another (brain links.ts), so a person's erasure takes
+// of the facts change. The reader can see different entities as the
+// evidence changes, so a person's erasure takes
 // every memory on a card of theirs by its id too, wherever a pin or a copy
 // of the store puts it. That is what an erasure of it is told by
 // (`erasedSources`): the erasure ledger names those, and outlives a lost
@@ -473,11 +473,19 @@ const readableMemoriesAt = async (
         )
     )
   );
+  const groups = [...byEntity.keys()];
   const placed = new Map(
-    read.flat().map((found) => [memoryKeyOf(found), found])
+    read.flatMap((group, index) =>
+      group.map(
+        (found) =>
+          [JSON.stringify([memoryKeyOf(found), groups[index]]), found] as const
+      )
+    )
   );
   return pins.flatMap(({ source, pin }) => {
-    const now = placed.get(memoryKeyOf(pin));
+    const now = placed.get(
+      JSON.stringify([memoryKeyOf(pin), about ? pin.basis.about : undefined])
+    );
     return now?.about === pin.basis.about && now.object === pin.basis.object
       ? [source]
       : [];
@@ -1001,7 +1009,10 @@ export const brainReadsFit = async (
         memories.push(
           source.startsWith(brainStandingMemoryPrefix)
             ? { memory: pin.memory, about: pin.basis.about }
-            : { memory: pin.memory }
+            : {
+                memory: pin.memory,
+                placement: { about: pin.basis.about, object: pin.basis.object },
+              }
         );
       }
     } else if (kind === "apps") {

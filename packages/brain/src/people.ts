@@ -2,7 +2,7 @@ import type { Identifier, Speaker } from "./contract.ts";
 import { erasedConfirmer } from "./contract.ts";
 import { foldIdentifier } from "./entities.ts";
 import { hashOf } from "./files.ts";
-import { relinkLost } from "./links.ts";
+import { resolveIdentity } from "./identity.ts";
 
 // A person's erasure in the shared store (contract.ts
 // `erasePersonShared`; erasure.ts runs it through the ledger): erasing a
@@ -69,11 +69,7 @@ export const entityClosureOf = (id: string): string => `entity:${id}`;
 
 /**
  * What a person's erasure closes a memory by: its id, a UUID never used
- * again, for every memory on a card of theirs alone. A recount of links
- * may move it off the card it was linked to (links.ts), so a copy of the
- * store from before or after that holds it on another card, which the
- * erasure doesn't close, as may a host's record of it: by its id, it is
- * taken there too (contract.ts `erasedOf`, restore.ts `checkPart`).
+ * again. Snapshots and hosts can know the memory on different cards.
  */
 export const memoryClosureOf = (id: string): string => `memory:${id}`;
 
@@ -280,8 +276,7 @@ export interface PersonFound {
  * memories in their word hidden; a confirmation made over a memory it
  * hides kept over the rest; their confirmations' confirmer replaced; and, when any of that changed something, every export started
  * before it made stale (exports.ts `namedSql`, by a row naming the
- * erasure's subject); then the links what it hid or took held recounted
- * (links.ts `relinkLost`). Each statement seeks by an index: the names by
+ * erasure's subject). Each statement seeks by an index: the names by
  * identifier, the memories by entity, by object and by the person whose
  * word they are, the confirmations by person. Answers how many rows it
  * changed; the same again changes none.
@@ -322,6 +317,20 @@ export const applyPerson = (
     .filter(({ row }) => !holding.some((entity) => entity.row === row))
     .map(({ row, id }) => ({ row, id, alone: true }));
   const entities = [...holding, ...byId];
+  // Ledger replay carries the exact closures. Recomputing a cluster
+  // against older evidence could erase somebody else on that snapshot.
+  const cards = holding.filter(({ alone }) => alone).map(({ row }) => row);
+  const identity = resolveIdentity(sql, null, Number.MAX_SAFE_INTEGER, cards);
+  const closedRows = new Set(entities.map(({ row }) => row));
+  for (const row of identity.membersOf(cards)) {
+    if (closedRows.has(row)) {
+      continue;
+    }
+    const { id } = sql
+      .exec<{ id: string }>("SELECT id FROM entities WHERE row=?", row)
+      .one();
+    entities.push({ row, id, alone: true });
+  }
   // What a restore recorded by their identifiers, and of every card taken
   // (its other identifiers too), goes: it explained nothing else.
   sql.exec(
@@ -353,9 +362,7 @@ export const applyPerson = (
   const given = JSON.stringify(identifiers);
   for (const { row, alone } of entities) {
     if (alone) {
-      // Every memory on it by its id as well: a copy of the store from
-      // before a recount of links moved one there or off it, or a host's
-      // record of it on another card, holds it elsewhere.
+      // A host may have pinned it under another reader's view.
       sql.exec(
         `INSERT OR IGNORE INTO person_erasure_subjects (subject, erasure)
         SELECT 'memory:' || m.id, ?2 FROM memories AS m WHERE m.entity = ?1
@@ -384,8 +391,7 @@ export const applyPerson = (
           given
         ).rowsWritten;
   }
-  // And each memory it closed by its id (a ledger entry's): in a copy of
-  // the store from before a recount moved it, it is on another card.
+  // Replay memory closures even in a snapshot with different evidence.
   changed += sql.exec(
     `INSERT OR IGNORE INTO person_erasure_memories (memory, erasure)
     SELECT m.row, ?2 FROM json_each(?1) AS closed
@@ -427,8 +433,6 @@ export const applyPerson = (
       subject
     );
   }
-  // What was linked on what it hid or took (links.ts).
-  relinkLost(sql);
   return changed;
 };
 

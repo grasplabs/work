@@ -158,8 +158,7 @@ export const keptMemory = async (
 /**
  * Memory `memory` in `store` as `reader` reads it (`keptMemory`), with
  * the entity it is on: `entity`, the one an add answered (a retry
- * answers what its first try saved), or, once a recount of links parted
- * it from that one (brain links.ts), the one it is on now, by its
+ * answers what its first try saved), or the one it resolves to now, by its
  * id (`readableMemories`), as the reader may read it. Undefined when
  * none holds it.
  */
@@ -344,17 +343,9 @@ export const isSharedEntityRef = ({ type, value }: Identifier): boolean =>
   entityIdSchema.safeParse(value.slice(sharedEntityRefPrefix.length)).success;
 
 /**
- * The exact identifier a correction gives the person's own entity for the
- * shared memory it corrects (`correctAs`), beside the shared entity's: the
- * memory's id, which never changes, while the entity it is about may (a
- * recount of links parts it onto another: brain links.ts), with the
- * shared entity it was about when corrected. So the own entity is named by
- * the shared one only while every memory its corrections corrected is
- * still about it (memory-listing.ts `standingFor`). Never an identity of
- * its own: a memory gives it only with that shared entity's
- * (`sharedEntityRefOf`), so it links to no entity that one doesn't, and a
- * correction of the same memory once it is about another shared entity
- * names another one. Kept only in their own store, and never shown.
+ * A correction names the exact shared memory and the entity the
+ * reader saw it on. Keep that pair private, including after Forget,
+ * so Undo can never attribute it to a different person.
  */
 export const sharedMemoryRefPrefix = "grasp:shared-memory:";
 

@@ -492,16 +492,9 @@ const sharedForTurn = async (
   };
 };
 
-/**
- * Of the subjects the reader's own store `own` linked to a shared one
- * (`Finding.subjects`), those that stand for it no more
- * (memory-listing.ts `standingMemoriesOf`): a memory one of its
- * corrections corrected is about another entity now, or one the reader
- * may no longer read; and of each that does, those shared memories,
- * which the link rests on as it does on the memories naming them. Read
- * per linked subject (its names, then the shared memories corrected), in
- * parallel: a find links few.
- */
+/** Check each private anchor independently. Losing the shared fact
+ * behind a correction must not withhold an explicit note on that person.
+ * Keep the checked fact with its correction for replay. */
 const unstandingOf =
   (env: BrainEnv, own: Brain, reader: Reader) =>
   async (

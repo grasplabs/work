@@ -69,8 +69,7 @@ const credentialShaped = ({ type, value }: Identifier): boolean => {
  *   redacted, which would move the memory; refused instead, so a
  *   credential is never kept as one;
  * - each name `redact` changes, on an entity given no `id` and no
- *   identifier: such an entity is found by its names (linking.ts
- *   `linkedByName`), and two names redacted alike (`Token: ETH`, `Token:
+ *   identifier: such an entity is found by its names (identity.ts), and two names redacted alike (`Token: ETH`, `Token:
  *   BTC`) would be one entity. Refused, so two things are never merged;
  *   given an `id` or an identifier, the name is kept redacted.
  */
@@ -182,7 +181,7 @@ export const rememberForAppAs = async (
   const [saved] = added.memories;
   const entity = added.entities.about;
   // When the store learned it, read back as the App's code reads it,
-  // where it is now: a recount of links may have parted it since.
+  // on the card the reader can see now.
   const placed =
     saved === undefined || entity === undefined
       ? undefined
