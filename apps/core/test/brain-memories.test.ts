@@ -3,6 +3,7 @@ import {
   entityAttributes,
   personalBrainOf,
 } from "@grasp-os/brain/contract";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -15,9 +16,12 @@ import {
   rememberAs,
 } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { loseBrainReply } from "./brain-lost-reply.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
+import { BrainStore } from "./held-objects.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
 import { eventsOf } from "./model-rules.ts";
 import { signedInWithRole, unique } from "./sign-in.ts";
 
@@ -279,12 +283,17 @@ describe("a person's memories", () => {
 });
 
 describe("a person's memories, for a caller", () => {
-  it("audits each attempt before it writes and then its outcome, with ids only", async () => {
+  it("settles one audit outcome per attempt from the saved change when save and undo replies are lost", async () => {
     const anna = await person();
     const caller = themselves(anna);
     const name = `Secretname ${unique()}`;
     const remembered = status(name, "Renewing");
+    await loseBrainReply(`person:${anna}`, "addMemories");
     const saved = await rememberFor(env, caller, remembered);
+    expect(values(await currentOf(anna, saved.entity))).toStrictEqual([
+      { id: saved.memory, value: "Renewing" },
+    ]);
+    await loseBrainReply(`person:${anna}`, "retireMemory");
     await forgetFor(env, caller, saved.memory);
     // The outcomes come through core's outbox, after their attempts.
     const events = await vi.waitFor(
@@ -339,6 +348,42 @@ describe("a person's memories, for a caller", () => {
         },
       ],
       named: false,
+    });
+  });
+
+  it("calls the store once and audits a reused memory change as refused", async () => {
+    const anna = await person();
+    const caller = themselves(anna);
+    const saved = status(unique(), "Renewing");
+    await rememberAs(env, anna, saved);
+    const store = inJurisdiction(env, env.BRAIN_STORE).getByName(
+      `person:${anna}`
+    );
+    // Spy on the loaded store. RPC only dispatches prototype methods on the shell.
+    const writes = await runInDurableObject(store, (instance) => {
+      const object = objectIn(instance);
+      if (!(object instanceof BrainStore)) {
+        throw new TypeError("Missing Brain method addMemories");
+      }
+      return vi.spyOn(object, "addMemories");
+    });
+    try {
+      await expect(
+        rememberFor(env, caller, {
+          ...status(unique(), "Closed"),
+          change: saved.change,
+        })
+      ).rejects.toMatchObject({ code: "brain.memory_reused" });
+      expect(writes).toHaveBeenCalledOnce();
+    } finally {
+      writes.mockRestore();
+    }
+    await vi.waitFor(async () => {
+      const events = await eventsOf(caller.actor);
+      expect(events.map(({ detail }) => detail)).toMatchObject([
+        { outcome: "attempted" },
+        { outcome: "refused", reason: "brain.memory_reused" },
+      ]);
     });
   });
 

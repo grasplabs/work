@@ -124,7 +124,7 @@ const callsOf = (token: string) =>
 
 /** A check call's message, as far as the tests read it. */
 const checkedSchema = z.object({
-  written: z.string(),
+  written: z.string().nullable(),
   statements: z.array(
     z.object({ value: z.string().nullable(), until: z.string().nullable() })
   ),
@@ -150,6 +150,13 @@ const filingSchema = z.object({
     })
   ),
 });
+
+// Two statements fit a check and three do not, even when every random
+// ID character is a letter (a third of a token) or a digit (one token).
+// Three tokens per character keep each statement below its length limit.
+const batchWindow =
+  2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 200);
+const batchPadding = "数".repeat(400);
 
 /** A check call's message, as far as which statements it shows. */
 const checkedIndexesSchema = z.object({
@@ -506,6 +513,65 @@ describe("extracting memories", () => {
     await added("Warm.", audience(unique("g")));
     await tick();
   }, startMs);
+
+  it("checks an undated document without resolving a weekday, an offset or a relative expiry", async () => {
+    const token = unique("t");
+    const name = unique("Acme");
+    const group = unique("g");
+    const proposal = [
+      {
+        quote: "Renewal on 2030-04-15",
+        date: { kind: "date", date: "2030-04-15" },
+      },
+      {
+        quote: "Billing starts next Friday",
+        date: { kind: "weekday", weekday: 5, weeks: 0 },
+      },
+      { quote: "Shipping starts tomorrow", date: { kind: "offset", days: 1 } },
+      { quote: "Discount until tomorrow", until: { kind: "offset", days: 1 } },
+      {
+        quote: "Reviewed last quarter",
+        date: { kind: "phrase", phrase: "last quarter" },
+      },
+    ];
+    answers.set(
+      token,
+      answering({
+        entities: [{ key: "c", kind: "customer", names: [name] }],
+        memories: [
+          ...proposal,
+          {
+            quote: "Discount until tomorrow",
+            until: { kind: "date", date: "2030-04-16" },
+          },
+        ].map((item) => ({
+          ...item,
+          about: "c",
+          type: "fact",
+          statement: item.quote,
+        })),
+      })
+    );
+    await added(
+      `${token} ${name}. ${proposal.map(({ quote }) => quote).join(". ")}.`,
+      audience(group),
+      { extract: fromOutside({ saidAt: null }) }
+    );
+    await tick();
+    expect(checkedOf(token)).toStrictEqual({
+      written: null,
+      statements: ["2030-04-15", null, null, null, "last quarter"].map(
+        (value) => ({ value, until: null })
+      ),
+    });
+    const memories = await readAs(
+      { person: unique("p"), groups: [group] },
+      name
+    );
+    expect(memories.map(({ statement }) => statement).toSorted()).toStrictEqual(
+      proposal.map(({ quote }) => quote).toSorted()
+    );
+  });
 
   it("draws memories from a version, checks them in a second, quicker call, and files them for the version's readers", async () => {
     const token = unique("t");
@@ -2080,14 +2146,6 @@ describe("extracting memories", () => {
     // Statements long enough that two fit one checker message and a third
     // doesn't, in a window that takes the whole text as one piece.
     const text = `${token}: ${name} fact 0. ${name} fact 1. ${name} fact 2.`;
-    const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 200);
-    const checkTokens =
-      window - Math.floor(window / 4) - tokensOf(checkInstructions);
-    const digits = Math.min(
-      950,
-      Math.floor((checkTokens - tokensOf(text) - 200) / 2.2)
-    );
     const seen: number[][] = [];
     answers.set(token, (request) => {
       if (request.purpose === "brain.extract") {
@@ -2096,7 +2154,7 @@ describe("extracting memories", () => {
           memories: [0, 1, 2].map((index) => ({
             about: "c",
             type: "fact",
-            statement: `${name} fact ${index} ${"7".repeat(digits)}`,
+            statement: `${name} fact ${index} ${batchPadding}`,
             quote: `${name} fact ${index}`,
           })),
         })(request);
@@ -2110,7 +2168,7 @@ describe("extracting memories", () => {
       return JSON.stringify({ supported: shown.includes(0) ? [] : [0, 1, 2] });
     });
     await added(text, audience(group), { extract: fromOutside() });
-    await tick(1, window);
+    await tick(1, batchWindow);
     const read = await readAs({ person: unique("p"), groups: [group] }, name);
 
     expect({
@@ -2131,14 +2189,6 @@ describe("extracting memories", () => {
     // another (as above), each message answered by another model: an
     // admin changing the model between two check calls of one piece.
     const text = `${token}: ${name} fact 0. ${name} fact 1. ${name} fact 2.`;
-    const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 200);
-    const checkTokens =
-      window - Math.floor(window / 4) - tokensOf(checkInstructions);
-    const digits = Math.min(
-      950,
-      Math.floor((checkTokens - tokensOf(text) - 200) / 2.2)
-    );
     answers.set(token, (request) => {
       if (request.purpose === "brain.extract") {
         return {
@@ -2147,7 +2197,7 @@ describe("extracting memories", () => {
             memories: [0, 1, 2].map((index) => ({
               about: "c",
               type: "fact",
-              statement: `${name} fact ${index} ${"7".repeat(digits)}`,
+              statement: `${name} fact ${index} ${batchPadding}`,
               quote: `${name} fact ${index}`,
             })),
           })(request),
@@ -2163,7 +2213,7 @@ describe("extracting memories", () => {
       };
     });
     await added(text, audience(group), { extract: fromOutside(), source });
-    await tick(1, window);
+    await tick(1, batchWindow);
 
     const read = {
       prompt: await sha256(proposeInstructions),

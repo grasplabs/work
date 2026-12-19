@@ -1,0 +1,1 @@
+ALTER TABLE `source_changes` ADD `upload_consent_at` integer;
