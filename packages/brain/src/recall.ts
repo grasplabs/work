@@ -194,9 +194,17 @@ const proseUsage = (
   sql: SqlStorage,
   reader: Reader,
   search: Search,
-  terms: Terms
+  terms: Terms,
+  checked: readonly string[] | undefined
 ) => {
   const { scope, bindings } = scopeOf(search, 4);
+  // A source still awaiting host approval cannot decide which names
+  // match. That decision cannot be undone by withholding its passage.
+  const checks =
+    checked === undefined ? "" : checkedPrefixesSql(4 + bindings.length);
+  if (checked !== undefined) {
+    bindings.push(JSON.stringify(checked));
+  }
   const known = new Map<string, boolean>();
   const queries = new Map(terms.telling.map((term) => [term.word, term.exact]));
   return (word: string) => {
@@ -210,9 +218,10 @@ const proseUsage = (
     }
     const rows = sql
       .exec<{ text: string }>(
-        `WITH ${readableSql}, ${blocksSql}
+        `WITH ${readableSql}, ${checks} ${blocksSql}
       SELECT chunks.text FROM blocks CROSS JOIN chunk_words
       JOIN chunks ON chunks.row=chunk_words.rowid${scope}
+      ${checked === undefined ? "" : `AND NOT ${checkedSql}`}
       AND chunk_words MATCH ?1
       AND chunk_words.rowid BETWEEN blocks.first AND blocks.last LIMIT 3`,
         query,
@@ -757,7 +766,7 @@ export const find = (
           ...memorySearch,
           links,
           words: memoryWords,
-          inProse: proseUsage(sql, reader, search, terms),
+          inProse: proseUsage(sql, reader, search, terms, checked),
           withPassages,
         },
         way

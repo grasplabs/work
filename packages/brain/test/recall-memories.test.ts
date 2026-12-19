@@ -327,6 +327,131 @@ describe("directed recall across stores", () => {
   });
 });
 
+describe("reader evidence for directed paths", () => {
+  it("uses only cleared sources to judge whether a name is ordinary prose", async () => {
+    const group = unique("company");
+    const reader = readerOf("ann", group);
+    const question = "review drift";
+    await remember(
+      audience(group),
+      [{ key: "a", kind: "project", names: ["Drift"] }],
+      [fact("a", "Glacier")]
+    );
+    const request = {
+      question,
+      reader,
+      budget: { tokens: 1800 },
+      checked: ["drawing:"],
+    };
+    const before = await shared().find(request);
+    await shared().addSource({
+      source: unique("drawing:review"),
+      access: audience(group),
+      text: "The boats drift in open water. ".repeat(100),
+      change: crypto.randomUUID(),
+    });
+    const after = await shared().find(request);
+    const kept = findingsWithout(request, [after], () => true);
+    expect(statementsOf(packAcross(question, 1800, kept))).toStrictEqual(
+      statementsOf(packAcross(question, 1800, [before]))
+    );
+  });
+
+  it("pins a personal relation only on the answer reached through it", async () => {
+    const person = unique("ann");
+    const own = env.BRAIN_STORE.getByName(`person:${person}`);
+    const linked = crypto.randomUUID();
+    const prefix = "shared:";
+    const { memories } = await own.addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "owner", person },
+      entities: [
+        {
+          key: "a",
+          kind: "routine",
+          identifiers: [{ type: "ref", value: prefix + linked }],
+        },
+        { key: "w", kind: "workflow", names: ["Billing"] },
+        { key: "p", kind: "person", names: ["Bob"] },
+      ],
+      memories: [
+        fact("a", "Invoicing", { attribute: "uses", object: "w" }, person),
+        fact("w", "Bob", { attribute: "owner", object: "p" }, person),
+      ],
+    });
+    const result = await own.find({
+      reader: readerOf(person),
+      question: "Who owns the workflow used by Acme?",
+      budget: { tokens: 1800 },
+      links: { prefix, ranked: [linked], others: [] },
+    });
+    expect(
+      result.memories.entities.map((hit) => [
+        hit.statement,
+        hit.via?.map((item) => item.memory),
+      ])
+    ).toStrictEqual([
+      ["Invoicing", undefined],
+      ["Bob", [memories[0]]],
+    ]);
+  });
+
+  it("judges the latest role across many aliases of a related person", async () => {
+    const group = unique("team");
+    const reader = readerOf("ann", group);
+    const people = Array.from({ length: 24 }, (_, i) => ({
+      key: `p${i}`,
+      kind: "person" as const,
+      identifiers: [
+        { type: "email" as const, value: `alias${i}@example.test` },
+      ],
+    }));
+    await remember(
+      audience(group),
+      [{ key: "a", kind: "customer", names: ["Acme"] }, ...people],
+      [
+        fact("a", "Assigned", { attribute: "account_owner", object: "p0" }),
+        ...Array.from({ length: 12 }, (_, i) => fact("a", `Detail ${i}`)),
+        ...people.map(({ key }) =>
+          fact(key, `Earlier ${key}`, { attribute: "role", value: key })
+        ),
+      ]
+    );
+    await remember(
+      audience(group),
+      [
+        {
+          key: "p",
+          kind: "person",
+          identifiers: people
+            .slice(0, 14)
+            .flatMap((person) => person.identifiers),
+        },
+      ],
+      [fact("p", "Directory")]
+    );
+    await remember(
+      audience(group),
+      [
+        {
+          key: "p",
+          kind: "person",
+          identifiers: people.slice(13).flatMap((person) => person.identifiers),
+        },
+      ],
+      [
+        fact("p", "Head of purchasing", {
+          attribute: "role",
+          value: "Purchasing",
+        }),
+      ]
+    );
+    await expect(
+      byEntitiesOf(reader, "What is the role of the account owner for Acme?")
+    ).resolves.toContain("Head of purchasing");
+  });
+});
+
 describe("directed graph answers", () => {
   it("ranks a named customer's status before a related project's status", async () => {
     const group = unique("team");
