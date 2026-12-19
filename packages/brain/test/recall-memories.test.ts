@@ -1373,292 +1373,170 @@ describe("recall through memories, the names a question holds", () => {
   );
 });
 
-// A ranking hint only breaks ties between current, readable memories.
-// It must never extend validity or bring stale evidence past a cutoff.
-
-/** The reader's use: each memory of `ids`, last used at `at`. */
-const usedAt = (at: Date, ...ids: string[]) =>
-  new Map(ids.map((memory) => [memory, at.getTime()]));
-
-/**
- * `count` memories `group` may read that hold `topic` alike, each about an
- * entity of its own whose name no question here holds and with a word of
- * its own, learned one after another: their ids and words, oldest first.
- */
-const equalMemories = async (group: string, topic: string, count = 2) => {
-  const added: { id: string; word: string }[] = [];
-  for (let at = 0; at < count; at += 1) {
-    const own = word();
-    // oxlint-disable-next-line no-await-in-loop -- learned one after another
-    const { memories } = await remember(
-      audience(group),
-      [{ key: "a", kind: "customer", names: [word()] }],
-      [fact("a", `The ${topic} pallets go out on ${own}`)]
-    );
-    added.push({ id: memories[0] ?? "", word: own });
+// Confirmations only count as the reader can see them at the requested
+// moment. A new rival can invalidate even the reader's own confirmation.
+const dispute = async (count = 2) => {
+  const group = unique("team");
+  const ada = { person: unique("ada"), groups: [group] };
+  const bea = { person: unique("bea"), groups: [group] };
+  const [topic, name] = [word(), word()];
+  const { memories, entities } = await remember(
+    audience(group),
+    [{ key: "a", kind: "customer", names: [name] }],
+    Array.from({ length: count }, (_, index) =>
+      fact(
+        "a",
+        `The ${topic} depot has status ${index}`,
+        {
+          attribute: "status",
+          value: String(index),
+        },
+        unique("writer")
+      )
+    )
+  );
+  const ids = memories.toSorted().toReversed();
+  const lower = ids.at(-1) ?? "";
+  const initial = await recallAs(ada, topic);
+  const before = initial.memories[0]?.learnedAt;
+  if (!before) {
+    throw new Error("Missing disputed memory");
   }
-  return added;
+  for (const memory of ids) {
+    // oxlint-disable-next-line no-await-in-loop -- confirm each side in order
+    await expect(
+      shared().confirmMemory({ memory, reader: memory === lower ? ada : bea })
+    ).resolves.toBe("done");
+  }
+  return {
+    ada,
+    bea,
+    group,
+    topic,
+    name,
+    entity: entities.a ?? "",
+    ids,
+    lower,
+    before,
+  };
 };
 
-/** The pack `reader` gets for `question`, their use as `used` says. */
-const packFor = async (
-  reader: Reader,
-  question: string,
-  used = new Map<string, number>()
-): Promise<Pack> =>
-  await shared().recall({
-    question,
-    reader,
-    budget: { tokens: 20_000 },
-    used,
+const idsOf = (pack: Pack) => pack.memories.map(({ memory }) => memory);
+
+describe("ordering confirmed memories", () => {
+  it("puts the reader's confirmation first at both the words and entities cutoffs", async () => {
+    const { ada, bea, topic, name, ids, lower } = await dispute(
+      recallLimit + 1
+    );
+    for (const reader of [ada, bea]) {
+      const expected = (reader === ada ? [lower, ...ids] : ids).slice(
+        0,
+        recallLimit
+      );
+      // oxlint-disable-next-line no-await-in-loop -- check each reader's cut
+      const { memories } = await shared().find({
+        reader,
+        question: `${topic} ${name}`,
+        budget: { tokens: 20_000 },
+      });
+      expect(memories.words.map(({ id }) => id)).toStrictEqual(expected);
+      expect(memories.entities.map(({ id }) => id)).toStrictEqual(expected);
+    }
   });
 
-/** Whether `pack` holds both `upper` and `lower`, `upper` first. */
-const ranksAbove = (pack: Pack, upper: string, lower: string): boolean => {
-  const placeOf = (id: string) =>
-    pack.memories.findIndex(({ memory }) => memory === id);
-  return placeOf(upper) >= 0 && placeOf(upper) < placeOf(lower);
-};
-
-/** Whether `pack` holds the memory `id`. */
-const holds = (pack: Pack, id: string): boolean =>
-  pack.memories.some(({ memory }) => memory === id);
-
-describe("familiarity only breaks ties between current memories", () => {
-  it.each([0.5, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER])(
-    "refuses usage at %i without quoting the memory id",
-    async (at) => {
-      const reader = readerOf(unique("ann"), unique("team"));
-      const memory = crypto.randomUUID();
-      const request = packFor(reader, word(), new Map([[memory, at]]));
-      await expect(request).rejects.toThrow("The Brain refused it");
-      await expect(request).rejects.not.toThrow(memory);
-    }
-  );
-
-  it("breaks ties on both ways for the reader alone, without rewarding repeated use", async () => {
+  it("prefers newer confirmed evidence until it expires, even after the reader confirms an older side", async () => {
     const group = unique("team");
-    const reader = readerOf(unique("ann"), group);
-    const [topic, name] = [word(), word()];
-    const { memories } = await remember(
+    const ada = { person: unique("ada"), groups: [group] };
+    const bea = { person: unique("bea"), groups: [group] };
+    const [topic, route, name] = [word(), word(), word()];
+    const until = new Date(Date.now() + 60_000);
+    const first = await remember(
       audience(group),
       [{ key: "a", kind: "customer", names: [name] }],
       [
-        fact("a", `The ${topic} depot opens early`),
-        fact("a", `The ${topic} depot closes late`),
-      ]
-    );
-    // One add gives both memories the same evidence date. The last tie
-    // goes to the higher id unless only the lower id is familiar.
-    const [lower = "", higher = ""] = memories.toSorted();
-    await Promise.all(
-      [topic, name].map(async (question) => {
-        const both = new Map([
-          [lower, 2000],
-          [higher, 1000],
-        ]);
-        const [unused, familiar, repeated] = await Promise.all([
-          packFor(reader, question),
-          packFor(reader, question, usedAt(new Date(1000), lower)),
-          packFor(reader, question, both),
-        ]);
-        expect(ranksAbove(unused, higher, lower)).toBeTruthy();
-        expect(ranksAbove(familiar, lower, higher)).toBeTruthy();
-        expect(ranksAbove(repeated, higher, lower)).toBeTruthy();
-      })
-    );
-  });
-
-  it("stops returning a familiar fact when its validity ends", async () => {
-    const group = unique("team");
-    const reader = readerOf(unique("ann"), group);
-    const topic = word();
-    const until = new Date(Date.now() + 60_000);
-    const { memories } = await remember(
-      audience(group),
-      [{ key: "a", kind: "customer", names: [word()] }],
-      [
-        fact("a", `The ${topic} depot opens early`, { validUntil: until }),
-        fact("a", `The ${topic} depot accepts pallets`),
-      ]
-    );
-    const [temporary = "", durable = ""] = memories;
-    const used = usedAt(new Date(), temporary);
-    const before = await packFor(reader, topic, used);
-    const after = await shared().recall({
-      reader,
-      question: topic,
-      budget: { tokens: 20_000 },
-      used,
-      asOf: until,
-    });
-    expect(before.memories.map(({ memory }) => memory)).toStrictEqual([
-      temporary,
-      durable,
-    ]);
-    expect(after.memories.map(({ memory }) => memory)).toStrictEqual([durable]);
-  });
-
-  it("keeps newer evidence at the words cutoff even after recent use of an older memory", async () => {
-    const group = unique("team");
-    const reader = readerOf(unique("ann"), group);
-    const topic = word();
-    const added = await equalMemories(group, topic, recallLimit + 2);
-    const [oldest = "", second = "", third = ""] = added.map(({ id }) => id);
-    const newest = added.at(-1)?.id ?? "";
-
-    const before = await packFor(reader, topic);
-    const after = await packFor(reader, topic, usedAt(new Date(), oldest));
-
-    expect({
-      before: { oldest: holds(before, oldest), third: holds(before, third) },
-      after: {
-        oldest: holds(after, oldest),
-        newestFirst: ranksAbove(after, newest, third),
-        second: holds(after, second),
-        third: holds(after, third),
-      },
-    }).toStrictEqual({
-      before: { oldest: false, third: true },
-      after: { oldest: false, newestFirst: true, second: false, third: true },
-    });
-  });
-
-  it("keeps newer evidence at the entities cutoff too", async () => {
-    const group = unique("team");
-    const reader = readerOf(unique("ann"), group);
-    const name = word();
-    const ids: string[] = [];
-    for (let at = 0; at < recallLimit + 2; at += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- learned one after another
-      const { memories } = await remember(
-        audience(group),
-        [{ key: "a", kind: "customer", names: [name] }],
-        [fact("a", `Deliveries come on ${word()}`)]
-      );
-      ids.push(memories[0] ?? "");
-    }
-    const [oldest = ""] = ids;
-    /** Whether the entities way finds the oldest fact, the use as `used` says. */
-    const findsOldest = async (used: Map<string, number>) => {
-      const { memories } = await shared().find({
-        question: name,
-        reader,
-        budget: { tokens: 20_000 },
-        used,
-      });
-      return memories.entities.some(({ id }) => id === oldest);
-    };
-
-    expect({
-      unused: await findsOldest(new Map()),
-      used: await findsOldest(usedAt(new Date(), oldest)),
-    }).toStrictEqual({ unused: false, used: false });
-  });
-
-  it("ranks newer evidence above even the most recent use", async () => {
-    const group = unique("team");
-    const reader = readerOf(unique("ann"), group);
-    const topic = word();
-    const [older, newer] = await equalMemories(group, topic);
-
-    expect(
-      ranksAbove(
-        await packFor(reader, topic, usedAt(new Date(), older?.id ?? "")),
-        newer?.id ?? "",
-        older?.id ?? ""
-      )
-    ).toBeTruthy();
-  });
-
-  it("never ranks a confirmed side of a disagreement below one that isn't, however recently that one was used", async () => {
-    const group = unique("team");
-    const person = unique("ann");
-    const reader = readerOf(person, group);
-    const topic = word();
-    // Two sources disagree on one customer's status.
-    const sideOf = async (value: string, entity?: string) =>
-      await remember(
-        audience(group),
-        [
-          entity === undefined
-            ? { key: "a", kind: "customer", names: [word()] }
-            : { key: "a", kind: "customer", id: entity },
-        ],
-        [
-          fact(
-            "a",
-            `The ${topic} customer is ${value}`,
-            {
-              attribute: "status",
-              value,
-            },
-            unique("writer")
-          ),
-        ]
-      );
-    const older = await sideOf("active");
-    const newer = await sideOf("lost", older.entities.a);
-    const olderId = older.memories[0] ?? "";
-    const newerId = newer.memories[0] ?? "";
-    await expect(
-      shared().confirmMemory({
-        memory: olderId,
-        reader: { person, groups: [group] },
-      })
-    ).resolves.toBe("done");
-
-    expect(
-      ranksAbove(
-        await packFor(reader, topic, usedAt(new Date(), newerId)),
-        olderId,
-        newerId
-      )
-    ).toBeTruthy();
-  });
-
-  it("finds an older memory first for a question about it", async () => {
-    const group = unique("team");
-    const reader = readerOf(unique("ann"), group);
-    const topic = word();
-    const [older, newer] = await equalMemories(group, topic);
-
-    expect(
-      ranksAbove(
-        await packFor(
-          reader,
-          `${topic} ${older?.word ?? ""}`,
-          usedAt(new Date(), newer?.id ?? "")
+        fact(
+          "a",
+          `The ${topic} depot accepts ${route}`,
+          { attribute: "status", value: "open" },
+          unique("writer")
         ),
-        older?.id ?? "",
-        newer?.id ?? ""
-      )
-    ).toBeTruthy();
+      ]
+    );
+    const second = await remember(
+      audience(group),
+      [{ key: "a", kind: "customer", id: first.entities.a ?? "" }],
+      [
+        fact(
+          "a",
+          `The ${topic} depot is closed`,
+          { attribute: "status", value: "closed", validUntil: until },
+          unique("writer")
+        ),
+      ]
+    );
+    const [older = ""] = first.memories;
+    const [newer = ""] = second.memories;
+    await expect(
+      shared().confirmMemory({ reader: bea, memory: newer })
+    ).resolves.toBe("done");
+    await expect(
+      shared().confirmMemory({ reader: ada, memory: older })
+    ).resolves.toBe("done");
+    expect(idsOf(await recallAs(ada, topic))).toStrictEqual([newer, older]);
+    expect(idsOf(await recallAs(ada, `${topic} ${route}`))).toStrictEqual([
+      older,
+      newer,
+    ]);
+    expect(idsOf(await recallAs(ada, topic, { asOf: until }))).toStrictEqual([
+      older,
+    ]);
   });
 
-  it("answers a use of a memory the reader may not read exactly like a use of one that isn't there, and like no use", async () => {
-    const group = unique("team");
-    const reader = readerOf(unique("ann"), group);
-    const topic = word();
-    await equalMemories(group, topic, recallLimit + 1);
-    const [hidden] = await equalMemories(unique("hidden"), topic);
-    const now = new Date();
+  it("uses the latest visible confirmation when someone else confirms the same side", async () => {
+    const { ada, bea, topic, lower, ids } = await dispute();
+    const first = await recallAs(ada, topic);
+    await expect(
+      shared().confirmMemory({ reader: bea, memory: lower })
+    ).resolves.toBe("done");
+    const next = await recallAs(ada, topic);
+    expect(idsOf(first)).toStrictEqual(ids.toReversed());
+    expect(idsOf(next)).toStrictEqual(ids);
+  });
 
-    const none = await packFor(reader, topic);
-    const ofHidden = await packFor(
-      reader,
-      topic,
-      usedAt(now, hidden?.id ?? "")
+  it("returns to stable order before confirmation and when a new rival invalidates both confirmations", async () => {
+    const { ada, group, topic, name, ids, lower, entity, before } =
+      await dispute();
+    const order = async (question: string, asOf?: Date) => {
+      const pack = await recallAs(ada, question, asOf ? { asOf } : {});
+      return pack.memories
+        .filter(({ memory }) => ids.includes(memory))
+        .map(({ memory, confirmed }) => [memory, confirmed]);
+    };
+    const stable = ids.map((id) => [id, false]);
+    const personal = ids.toReversed().map((id) => [id, true]);
+    await expect(order(topic, before)).resolves.toStrictEqual(stable);
+    const read = await shared().readMemories({ reader: ada, entity });
+    const at = read.memories.find(({ id }) => id === lower)?.confirmed?.at;
+    if (!at) {
+      throw new Error("Missing confirmation");
+    }
+    await expect(
+      shared().confirmMemory({ reader: ada, memory: lower })
+    ).resolves.toBe("done");
+    await expect(order(topic, at)).resolves.toStrictEqual(personal);
+    await remember(
+      audience(group),
+      [{ key: "a", kind: "customer", id: entity }],
+      [
+        fact(
+          "a",
+          `The ${topic} depot is on hold`,
+          { attribute: "status", value: "hold" },
+          unique("writer")
+        ),
+      ]
     );
-    const ofAbsent = await packFor(
-      reader,
-      topic,
-      usedAt(now, crypto.randomUUID())
-    );
-
-    expect({ ofHidden, ofAbsent }).toStrictEqual({
-      ofHidden: none,
-      ofAbsent: none,
-    });
+    await expect(order(topic)).resolves.toStrictEqual(stable);
+    await expect(order(name, at)).resolves.toStrictEqual(personal);
   });
 });

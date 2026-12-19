@@ -317,8 +317,7 @@ export const recordBrainReads = async (
  * (`recordBrainReads`), for good, so what it writes for others then waits
  * for them (private-reads.ts); pins every version and memory it holds
  * with the run, so a later request withholds it once it may no longer be
- * read (a memory of the person's profile, `profile`, as one that is no
- * use of it: history-access.ts `brainProfileMemoryRead`); and records the
+ * read, including memories from the person's profile, and records the
  * call in the audit log (`brain.recall`, how many versions and memories,
  * the run and what it read as: never who nor what they say). All before
  * the model gets any of it: a run revoked or ended meanwhile records

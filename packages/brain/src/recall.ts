@@ -636,16 +636,7 @@ const byMeaning = (
  */
 export const find = (
   sql: SqlStorage,
-  {
-    question,
-    reader,
-    asOf,
-    meaning,
-    used,
-    only,
-    links,
-    checked,
-  }: RecallRequest,
+  { question, reader, asOf, meaning, only, links, checked }: RecallRequest,
   way: WayRunner,
   withheld?: ReadonlySet<string>
 ): Finding => {
@@ -667,7 +658,6 @@ export const find = (
   // believed and true then, one moment for both (recall-memories.ts).
   // Read only when memories are: passages alone need no moment of theirs.
   const memoriesAt = withMemories ? (asOf?.getTime() ?? readMoment(sql)) : 0;
-  const usedAt = used ?? new Map<string, number>();
   const empty = { words: [], stopWords: [], terms: [], checkedTerms: [] };
   const {
     memoryWords,
@@ -686,7 +676,6 @@ export const find = (
                 question,
                 reader,
                 at: memoriesAt,
-                used: usedAt,
               })
             : [],
         }));
@@ -705,7 +694,6 @@ export const find = (
           question,
           reader,
           at: memoriesAt,
-          used: usedAt,
           links,
           words: memoryWords,
           withPassages,

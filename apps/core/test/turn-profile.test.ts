@@ -271,7 +271,7 @@ describe("the profile a chat starts with", setUpTime, () => {
     }).toStrictEqual({ newest: true, oldest: false });
   });
 
-  it("hands over the profile and a search hit without counting either as use", async () => {
+  it("hands over the same memory in the profile and on a matching question", async () => {
     const { personId } = await member();
     const topic = word();
     const { memory } = await aboutThemselves(
@@ -279,31 +279,22 @@ describe("the profile a chat starts with", setUpTime, () => {
       `Leads the ${topic} depot`
     );
     const chats = await personalChatsOf(personId, says("Hello."), says("Yes."));
-    const usedNow = async () => {
-      const { own } = await chats.stub.memoriesUsed(Date.now());
-      return own.has(memory);
-    };
     const { ask } = await chats.newChat();
 
     await ask(`What is ${word()}?`);
     const handedAsProfile = latestRecallIn(
       chats.provider.requests.at(-1)?.body
     ).includes(memory);
-    const afterProfile = await usedNow();
     await ask(`Who leads the ${topic} depot?`);
 
     expect({
       handedAsProfile,
-      afterProfile,
       handedAfterSearch: latestRecallIn(
         chats.provider.requests.at(-1)?.body
       ).includes(memory),
-      afterSearch: await usedNow(),
     }).toStrictEqual({
       handedAsProfile: true,
-      afterProfile: false,
       handedAfterSearch: true,
-      afterSearch: false,
     });
   });
 

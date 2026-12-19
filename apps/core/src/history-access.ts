@@ -375,9 +375,6 @@ export const brainStandingMemoryRead = (pin: MemoryPin): string =>
 export const brainCompanyMemoryRead = (pin: MemoryPin): string =>
   `${brainCompanyMemoryPrefix}${brainMemoryRead(pin).slice(brainMemoryPrefix.length)}`;
 
-/** A memory's place in a pin: its store, and its id, a UUID as the Brain's are. */
-export const brainMemorySchema = z.tuple([z.enum(["own", "shared"]), z.uuid()]);
-
 /** What a memory rests on, as a pin holds it (`brainMemoryRead`). */
 const memoryBasisSchema = z
   .tuple([

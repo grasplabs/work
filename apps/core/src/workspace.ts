@@ -5,7 +5,6 @@ import type {
   AuditDetailValue,
   AuditEntry,
 } from "@grasp-os/shared/audit";
-import { isMemoryUseTime } from "@grasp-os/shared/brain-code";
 import { chatListPage, chatPlanKinds } from "@grasp-os/shared/chat";
 import type {
   ChatListOptions,
@@ -80,7 +79,6 @@ import { doublingMs } from "./backoff.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { turnNotedEvent } from "./brain-origins.ts";
 import { erasedHomeSources, repeatedChatRequestsAs } from "./brain.ts";
-import type { StoredMemoryPlace } from "./brain.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
 import type { TurnCapture } from "./chat-harness.ts";
@@ -112,7 +110,6 @@ import {
   keptEventPayloads,
 } from "./db/workspace/schema.ts";
 import { callObject, chatSession, CoreObject } from "./durable-objects.ts";
-import { brainMemorySchema } from "./history-access.ts";
 import {
   attachmentLifetime,
   pruneAttachments,
@@ -232,16 +229,6 @@ const listedOf = (chat: Chat): TurnListed => ({
   make: makeOf(chat),
   ...(chat.madeAgentId === null ? {} : { madeAgent: true as const }),
 });
-
-// Ranking hints only. Bound the snapshot a turn takes across both stores.
-const recentMemoryLimit = 2000;
-// Bare ids came from passive handovers. They cannot establish familiarity,
-// even on a tie. Only explicit confirmations use this key space.
-const confirmationPrefix = "confirmed:";
-const memoryIdPattern = z.regexes.uuid();
-
-/** When this person last used each memory, in milliseconds, by store. */
-type MemoryUses = Record<StoredMemoryPlace["store"], Map<string, number>>;
 
 /**
  * How long the object waits to deliver its audit events again while the
@@ -1307,44 +1294,6 @@ export class Workspace extends CoreObject {
   }
 
   /**
-   * Keeps this person's successful confirmations, latest per memory
-   * (`memory_uses`): one insert however many, as each a bound value
-   * would pass the object's bound on a statement's variables (100).
-   */
-  noteMemoryConfirmations(used: readonly StoredMemoryPlace[]): void {
-    if (this.#erasing || used.length === 0) {
-      return;
-    }
-    const places = used.flatMap(({ store, memory }) => {
-      const place = brainMemorySchema.safeParse([store, memory]);
-      return place.success ? [[store, confirmationPrefix + memory]] : [];
-    });
-    if (places.length === 0) {
-      return;
-    }
-    const { storage } = this.ctx;
-    storage.transactionSync(() => {
-      storage.sql.exec(
-        `INSERT INTO memory_uses (store, memory, used_at)
-        SELECT value ->> 0, value ->> 1, ?2 FROM json_each(?1) WHERE true
-        ON CONFLICT (store, memory)
-        DO UPDATE SET used_at = max(used_at, excluded.used_at)`,
-        JSON.stringify(places),
-        Date.now()
-      );
-      // Keep count(*) alone so SQLite counts index pages without visiting
-      // every row. Walk the index backwards only for the excess.
-      storage.sql.exec(
-        `DELETE FROM memory_uses WHERE rowid IN (
-          SELECT rowid FROM memory_uses ORDER BY used_at ASC, rowid DESC
-          LIMIT max(0, (SELECT count(*) FROM memory_uses) - ?)
-        )`,
-        recentMemoryLimit
-      );
-    });
-  }
-
-  /**
    * The HMAC-SHA-256 of each of `values` under this person's own key
    * (`eventKeyKey`), made on first use: how core keeps the match hashes of
    * their personal connections' events and waits in D1
@@ -1471,43 +1420,6 @@ export class Workspace extends CoreObject {
       "DELETE FROM kept_event_payloads WHERE id IN (SELECT value FROM json_each(?))",
       JSON.stringify(ids)
     );
-  }
-
-  /**
-   * When this person last confirmed each memory, at or before `until`
-   * (milliseconds). Theirs alone, so one person's use never
-   * reaches another's recall. One bounded read of the most recent uses; a
-   * row that isn't a memory's place is passed over, never failing recall.
-   */
-  memoriesUsed(until: number): MemoryUses {
-    // The primary key already gives us one latest use per store and id.
-    // Send each store the map it ranks by, without building a row list.
-    const uses: MemoryUses = { own: new Map(), shared: new Map() };
-    const rows = this.ctx.storage.sql.exec<{
-      store: StoredMemoryPlace["store"];
-      memory: string;
-      used_at: number;
-    }>(
-      `SELECT store, memory, used_at FROM memory_uses WHERE used_at <= ?
-       ORDER BY used_at DESC, rowid ASC LIMIT ?`,
-      until,
-      recentMemoryLimit
-    );
-    for (const { store, memory: key, used_at: at } of rows) {
-      if (!key.startsWith(confirmationPrefix)) {
-        continue;
-      }
-      const memory = key.slice(confirmationPrefix.length);
-      // Invalid old rows would cause the Brain to reject the whole map.
-      if (
-        (store === "own" || store === "shared") &&
-        memoryIdPattern.test(memory) &&
-        isMemoryUseTime(at)
-      ) {
-        uses[store].set(memory, at);
-      }
-    }
-    return uses;
   }
 
   /**

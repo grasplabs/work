@@ -156,23 +156,6 @@ export const deletedChats = sqliteTable("deleted_chats", {
 });
 
 /**
- * Private ranking hints for this person's recall. One row per store and
- * confirmation key (workspace.ts `memoriesUsed`), erased with the Workspace.
- */
-export const memoryUses = sqliteTable(
-  "memory_uses",
-  {
-    store: text({ enum: ["own", "shared"] }).notNull(),
-    memory: text().notNull(),
-    usedAt: integer("used_at", { mode: "timestamp_ms" }).notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.store, table.memory] }),
-    index("memory_uses_recent").on(sql`${table.usedAt} DESC`),
-  ]
-);
-
-/**
  * What a personal connection of this person's reported that a run of
  * theirs may wait for (workflows/event-waits.ts): the event's data alone,
  * by the ID core's D1 keeps it under (`kept_events`), with what each

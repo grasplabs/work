@@ -549,12 +549,6 @@ const erasedByAdmin = async (
   return await hiddenByErasures();
 };
 
-/** Shared memories familiar to this reader. */
-const usedIn = async (stub: WorkspaceStub): Promise<string[]> => {
-  const { shared } = await stub.memoriesUsed(Date.now());
-  return [...shared.keys()];
-};
-
 /** A result as the chat shows it, without what tells one call or moment from another. */
 const shapeOf = (message: ChatMessage | undefined) =>
   message?.role === "result"
@@ -3191,9 +3185,7 @@ describe("what a chat's code read of an erased member's card", () => {
         at.team
       );
       const mark = { falcon: word(), kite: word() };
-      const named = await brainOf(
-        inJurisdiction(env, env.BRAIN_STORE)
-      ).addMemories({
+      await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addMemories({
         change: crypto.randomUUID(),
         access: { kind: "audience", group: at.group },
         entities: [
@@ -3232,8 +3224,6 @@ describe("what a chat's code read of an erased member's card", () => {
       const { chat, ask } = await chats.newChat();
       await ask(word());
       const before = resultsOf(await opened(chats.person, chat.id)).at(-1);
-      // Rested on, never handed over: no use of Ben's.
-      const used = await usedIn(chats.stub);
 
       const left = await erasedByAdmin(admin, at.anna);
       const after = resultsOf(await opened(chats.person, chat.id)).at(-1);
@@ -3256,9 +3246,7 @@ describe("what a chat's code read of an erased member's card", () => {
           )
         ),
         sent: [mark.falcon, mark.kite].map((needle) => sent.includes(needle)),
-        used: named.memories.filter((memory) => used.includes(memory)),
       }).toStrictEqual({
-        used: [],
         before: [true, true],
         left: 0,
         after: withheldResult,
@@ -3306,8 +3294,6 @@ describe("what a chat's code read of an erased member's card", () => {
       const { chat, ask } = await chats.newChat();
       await ask(word());
       const before = resultsOf(await opened(chats.person, chat.id)).at(-1);
-      // The card must be revocable even though Ben never confirmed it.
-      const used = await usedIn(chats.stub);
 
       const left = await erasedByAdmin(admin, at.anna);
       const after = resultsOf(await opened(chats.person, chat.id)).at(-1);
@@ -3315,7 +3301,6 @@ describe("what a chat's code read of an erased member's card", () => {
       await ask("Thanks, and what else is new?");
 
       expect({
-        used: written.memories.filter((memory) => used.includes(memory)),
         before: before?.includes(mark),
         left,
         after,
@@ -3324,7 +3309,6 @@ describe("what a chat's code read of an erased member's card", () => {
           provider.requests.slice(sentBefore).map(({ body }) => body)
         ).includes(mark),
       }).toStrictEqual({
-        used: [],
         before: true,
         left: 0,
         after: withheldResult,

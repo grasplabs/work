@@ -54,8 +54,7 @@ import type {
   SourceRef,
   StorePlace,
 } from "../src/brain.ts";
-import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   memoriesAs as memoriesRpcAs,
   sourcesAs as sourcesRpcAs,
@@ -422,19 +421,6 @@ const contestedOf = async (personId: string, world: OutWorld) => {
   throw new Error("Contested facts past 50 pages");
 };
 
-/**
- * Supply personal ranking hints for every memory, including ones the
- * reader cannot see, to exercise recall's access checks.
- */
-const usedBy = async (personId: string, world: OutWorld): Promise<void> => {
-  await workspace(env, personalWorkspaceId(personId)).noteMemoryConfirmations(
-    Object.values(world.memories).map((memory) => ({
-      store: world.place,
-      memory,
-    }))
-  );
-};
-
 /** What each surface answered, by its name. */
 export type Reads = Record<string, unknown>;
 
@@ -455,7 +441,7 @@ export const ownWordsOf = (world: OutWorld): string =>
  * Every surface `personId` (read by the Brain as `reader`) reaches
  * `world` through, each filtered to the world where it lists more: recall
  * before a question (in their own chat, as their teams, with which store
- * found it, ranked by their use), code's recall, the Brain page's search,
+ * found it), code's recall, the Brain page's search,
  * memories and versions, readable memories, code's entities and card (an
  * App's read among them), the store's card, contested facts, and each
  * version of the source. With `small`, their own chat's recall within
@@ -574,15 +560,6 @@ export const outReadsOf = async (
       async () => await sourcesRpcAs(personId).read(ref, version)
     );
   }
-  await usedBy(personId, world);
-  reads["recall ranked by their use"] = packOf(
-    world,
-    await recallAs(env, personId, {
-      personal: true,
-      question: `Depot ${world.depot}`,
-      budget,
-    })
-  );
   return reads;
 };
 
@@ -658,14 +635,13 @@ export const memorySurfaces = [
   "the Brain page's memories",
   "code's card",
   "the store's card",
-  "recall ranked by their use",
 ];
 
 /** The surfaces that give a current memory the whole company may read: an App's too. */
 export const companyMemorySurfaces = [
-  ...memorySurfaces.slice(0, -2),
+  ...memorySurfaces.slice(0, -1),
   "an App's card",
-  ...memorySurfaces.slice(-2),
+  ...memorySurfaces.slice(-1),
 ];
 
 /** The surfaces that give a current memory of a person's own store: core's that read it. */
@@ -676,7 +652,6 @@ export const ownMemorySurfaces = [
   "memories",
   "the Brain page's memories",
   "the store's card",
-  "recall ranked by their use",
 ];
 
 /** A time as text: ISO 8601, or epoch milliseconds. */

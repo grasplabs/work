@@ -580,9 +580,6 @@ describe("the model's search of the brain", setUpTime, () => {
       versions: true,
       says: false,
     });
-    // A search result alone never establishes familiarity.
-    const used = await stub.memoriesUsed(Date.now());
-    expect(used.own.has(held.memoryId)).toBeFalsy();
   });
 
   it("records a search refused for a person suspended mid-turn in the audit log", async () => {

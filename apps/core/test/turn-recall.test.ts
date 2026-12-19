@@ -4713,47 +4713,22 @@ describe("two recalls merged into one pack", setUpTime, () => {
   });
 });
 
-/**
- * Whether what `personId` recalls for `question` as themselves, as their
- * own chat does (`recallAs` with `personal`), as of `asOf` if given, holds
- * both `memories`, and the first above the second.
- */
-const placeIn = async (
+/** The requested memories in the order the reader receives them. */
+const recalledOrder = async (
   personId: string,
   question: string,
-  [upper, lower]: readonly [string, string],
-  { asOf }: { asOf?: Date } = {}
-): Promise<{ first: boolean; both: boolean }> => {
+  ids: readonly string[],
+  scope?: { personal: boolean; company?: boolean }
+) => {
   const pack = await recallAs(env, personId, {
     question,
     budget: { tokens: 20_000 },
     personal: true,
-    ...(asOf === undefined ? {} : { asOf }),
+    ...scope,
   });
-  const indexOf = (memory: string) =>
-    pack.memories.findIndex((each) => each.memory === memory);
-  return {
-    first: indexOf(upper) >= 0 && indexOf(upper) < indexOf(lower),
-    both: indexOf(upper) >= 0 && indexOf(lower) >= 0,
-  };
-};
-
-/** When the Brain learned `memory`, as `personId`'s recall of `question` finds it. */
-const learnedAt = async (
-  personId: string,
-  question: string,
-  memory: string
-): Promise<number> => {
-  const pack = await recallAs(env, personId, {
-    question,
-    budget: { tokens: 20_000 },
-    personal: true,
-  });
-  const found = pack.memories.find((each) => each.memory === memory);
-  if (found === undefined) {
-    throw new Error("The recall found no such memory.");
-  }
-  return found.learnedAt.getTime();
+  return pack.memories
+    .map(({ memory }) => memory)
+    .filter((id) => ids.includes(id));
 };
 
 /** A memory of `personId`'s own store, in their own word, `statement`. */
@@ -4768,22 +4743,6 @@ const ownMemory = async (personId: string, statement: string) => {
   return memory;
 };
 
-/**
- * Whether the recall before the question in `body` (a request to the
- * provider) handed the model both `memories`, the first above the second.
- */
-const handedOrder = (
-  body: unknown,
-  [upper, lower]: readonly [string, string]
-): { first: boolean; both: boolean } => {
-  const handed = handedIn(body).memories.map(({ memory }) => memory);
-  return {
-    first:
-      handed.includes(upper) && handed.indexOf(upper) < handed.indexOf(lower),
-    both: handed.includes(upper) && handed.includes(lower),
-  };
-};
-
 /** Two sides of one fact, learned together from different sources. */
 const disputedStatus = async (topic: string) => {
   const open = `The ${topic} depot is open`;
@@ -4794,9 +4753,6 @@ const disputedStatus = async (topic: string) => {
   ]);
 };
 
-// A handover can happen on every turn, even when the answer ignores it.
-// Only a successful confirmation can break an evidence tie, for its
-// reader alone. Neither a rewrite nor another reader may inherit it.
 /** The first request of a turn `asked` asks. */
 const firstRequestOf = async (
   asked: () => Promise<unknown>
@@ -4842,23 +4798,22 @@ describe("personal familiarity in recall", setUpTime, () => {
     );
     const expected = [older, ownOlder].toSorted();
     expect(handed).toStrictEqual([expected, expected]);
-    await expect(chats.stub.memoriesUsed(Date.now())).resolves.toStrictEqual({
-      own: new Map(),
-      shared: new Map(),
-    });
+    const sharedIds = [newer, older];
+    const ownIds = [ownNewer, ownOlder];
     await expect(
-      placeIn(ada.userId, topic, [newer, older])
-    ).resolves.toStrictEqual({ first: true, both: true });
+      recalledOrder(ada.userId, topic, sharedIds)
+    ).resolves.toStrictEqual(sharedIds);
     await expect(
-      placeIn(ada.userId, ownTopic, [ownNewer, ownOlder])
-    ).resolves.toStrictEqual({ first: true, both: true });
+      recalledOrder(ada.userId, ownTopic, ownIds)
+    ).resolves.toStrictEqual(ownIds);
     await expect(
-      placeIn(ada.userId, `${topic} ${route}`, [older, newer])
-    ).resolves.toStrictEqual({ first: true, both: true });
+      recalledOrder(ada.userId, `${topic} ${route}`, sharedIds)
+    ).resolves.toStrictEqual([older, newer]);
   });
 
   it("breaks an evidence tie only for the reader who confirmed that side, and only in private", async () => {
-    const [ada, bea] = await Promise.all([
+    const [ada, bea, cara] = await Promise.all([
+      signedInApi(idp, "user"),
       signedInApi(idp, "user"),
       signedInApi(idp, "user"),
     ]);
@@ -4874,10 +4829,6 @@ describe("personal familiarity in recall", setUpTime, () => {
     await expect(confirm(ada, uncontested)).resolves.toBe("nothing");
     await expect(confirm(ada, lower)).resolves.toBe("done");
     await expect(confirm(bea, higher)).resolves.toBe("done");
-    const personal = workspace(env, personalWorkspaceId(ada.userId));
-    const uses = await personal.memoriesUsed(Date.now());
-    const adaOrder = await placeIn(ada.userId, topic, [lower, higher]);
-    const beaOrder = await placeIn(bea.userId, topic, [higher, lower]);
     const direct = await firstRequestOf(
       async () => await conversationTurn(ada.userId, topic, { kind: "direct" })
     );
@@ -4888,18 +4839,32 @@ describe("personal familiarity in recall", setUpTime, () => {
           audience: { members: [ada.userId], outsiders: false },
         })
     );
+    const handed = (body: unknown) =>
+      handedIn(body)
+        .memories.map(({ memory }) => memory)
+        .filter((id) => sides.includes(id));
+    // Both sides are confirmed. Only Ada prefers the lower id. Cara
+    // confirmed neither side, so she must see the stable order.
+    const stable = [higher, lower];
     expect({
-      familiar: [...uses.shared.keys()],
-      adaOrder,
-      beaOrder,
-      direct: handedOrder(direct, [lower, higher]),
-      group: handedOrder(group, [higher, lower]),
+      ada: await recalledOrder(ada.userId, topic, sides),
+      bea: await recalledOrder(bea.userId, topic, sides),
+      cara: await recalledOrder(cara.userId, topic, sides),
+      teams: await recalledOrder(ada.userId, topic, sides, { personal: false }),
+      company: await recalledOrder(ada.userId, topic, sides, {
+        personal: true,
+        company: true,
+      }),
+      direct: handed(direct),
+      group: handed(group),
     }).toStrictEqual({
-      familiar: [lower],
-      adaOrder: { first: true, both: true },
-      beaOrder: { first: true, both: true },
-      direct: { first: true, both: true },
-      group: { first: true, both: true },
+      ada: [lower, higher],
+      bea: stable,
+      cara: stable,
+      teams: stable,
+      company: stable,
+      direct: [lower, higher],
+      group: stable,
     });
   });
 
@@ -4932,8 +4897,8 @@ describe("personal familiarity in recall", setUpTime, () => {
     expect(handedIn(chat.provider.requests[1]?.body).memories).toMatchObject([
       { memory: recent, confirmed: false },
     ]);
-    const ranked = async (question: string) => {
-      const pack = await recallAs(env, person.userId, {
+    const ranked = async (question: string, reader = person.userId) => {
+      const pack = await recallAs(env, reader, {
         question,
         personal: true,
         budget: turnRecallBudget,
@@ -4951,12 +4916,19 @@ describe("personal familiarity in recall", setUpTime, () => {
         [correction?.memory, true],
       ])
     );
-    expect(equal[2]).toStrictEqual([recent, false]);
+    const other = await signedInWithRole(idp, "user");
+    await expect(ranked(topic, other.userId)).resolves.toStrictEqual([
+      [confirmed, true],
+      [recent, false],
+    ]);
     const specific = await ranked(`${topic} ${route}`);
-    expect(specific[0]).toStrictEqual([recent, false]);
+    expect([equal[2], specific[0]]).toStrictEqual([
+      [recent, false],
+      [recent, false],
+    ]);
   });
 
-  it("uses one familiarity snapshot for a rewrite but checks team membership again before the second search", async () => {
+  it("checks team membership again before searching with a rewritten question", async () => {
     const chat = await recallingChat();
     const { teamId, group } = await teamOf(chat.personId);
     const [topic, route] = [word(), word()];
@@ -4970,11 +4942,6 @@ describe("personal familiarity in recall", setUpTime, () => {
     ]);
     const provider = await answeringProvider(() => says("Noted."), {
       answerAnalysis: async () => {
-        // A new ranking hint arrives during the rewrite, and the person
-        // leaves the team. Only the access change applies immediately.
-        await chat.stub.noteMemoryConfirmations([
-          { store: "shared", memory: lower },
-        ]);
         await drizzle(env.DB)
           .delete(teamMembers)
           .where(eq(teamMembers.teamId, teamId));
@@ -4982,43 +4949,15 @@ describe("personal familiarity in recall", setUpTime, () => {
       },
     });
     await chat.ask(route);
-    let lookups = 0;
-    await withEnv(
-      chat,
-      {
-        WORKSPACES: answering(
-          env.WORKSPACES,
-          "memoriesUsed",
-          async (own, until) => {
-            lookups += 1;
-            return await own(until);
-          }
-        ),
-      },
-      async () => {
-        await chat.ask("And that one?");
-        expect(lookups).toBe(1);
-        await chat.ask(topic);
-      }
-    );
-    const handed = (turn: number) =>
-      handedIn(provider.requests[turn]?.body)
-        .memories.map(({ memory }) => memory)
-        .filter((id) => [lower, higher, restricted].includes(id));
-    expect({
-      analyses: provider.analyses.length,
-      lookups,
-      rewritten: handed(1),
-      next: handed(2),
-    }).toStrictEqual({
-      analyses: 1,
-      lookups: 2,
-      rewritten: [higher, lower],
-      next: [lower, higher],
-    });
+    await chat.ask("And that one?");
+    const rewritten = handedIn(provider.requests[1]?.body)
+      .memories.map(({ memory }) => memory)
+      .filter((id) => [lower, higher, restricted].includes(id));
+    expect(provider.analyses).toHaveLength(1);
+    expect(rewritten).toStrictEqual([higher, lower]);
   });
 
-  it("pins every memory across batches without recording use", async () => {
+  it("pins every memory across batches", async () => {
     const eve = await signedInWithRole(idp, "user");
     const chats = await personalChatsOf(eve.userId);
     const { chat } = await chats.newChat();
@@ -5065,66 +5004,5 @@ describe("personal familiarity in recall", setUpTime, () => {
           .one().count
     );
     expect(pinned).toBe(memories.length);
-    const uses = await chats.stub.memoriesUsed(Date.now());
-    expect(uses.shared.size).toBe(0);
-  });
-
-  it("passes over malformed uses and still ranks by the others", async () => {
-    const dan = await signedInWithRole(idp, "user");
-    const topic = word();
-    const sides = await rememberedAbout("company", `Depot ${word()}`, [
-      { statement: `The ${topic} pallets go out early` },
-      { statement: `The ${topic} pallets go out late` },
-    ]);
-    const [lower = "", higher = ""] = sides.toSorted();
-    const usedAt = (await learnedAt(dan.userId, topic, higher)) + 1;
-    await runInDurableObject(
-      workspace(env, personalWorkspaceId(dan.userId)),
-      (_instance, state) => {
-        for (const [memory, at] of [
-          ["confirmed:not-a-memory", usedAt],
-          [`confirmed:${crypto.randomUUID()}`, usedAt - 0.5],
-          [`confirmed:${crypto.randomUUID()}`, Number.MIN_SAFE_INTEGER],
-          // Bare ids from passive handovers must never break ties.
-          [higher, usedAt],
-          [`confirmed:${lower}`, usedAt],
-        ] as const) {
-          state.storage.sql.exec(
-            "INSERT INTO memory_uses (store, memory, used_at) VALUES ('shared', ?, ?)",
-            memory,
-            at
-          );
-        }
-      }
-    );
-
-    await expect(
-      placeIn(dan.userId, topic, [lower, higher], { asOf: new Date(usedAt) })
-    ).resolves.toStrictEqual({
-      first: true,
-      both: true,
-    });
-  });
-
-  it("keeps the confirmation and recalls it even when the private ranking hint cannot be written or read", async () => {
-    const cara = await signedInApi(idp, "user");
-    const topic = word();
-    const sides = await disputedStatus(topic);
-    const [lower = "", higher = ""] = sides.toSorted();
-    await runInDurableObject(
-      workspace(env, personalWorkspaceId(cara.userId)),
-      (_instance, state) => {
-        state.storage.sql.exec(
-          "ALTER TABLE memory_uses RENAME TO memory_uses_gone"
-        );
-      }
-    );
-
-    await expect(
-      cara.api.brainMemories.confirm({ store: "shared", memory: lower })
-    ).resolves.toBe("done");
-    await expect(
-      placeIn(cara.userId, topic, [lower, higher])
-    ).resolves.toStrictEqual({ first: true, both: true });
   });
 });

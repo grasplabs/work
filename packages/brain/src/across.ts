@@ -223,12 +223,12 @@ type MemoryOf = FoundMemory & { store: number };
 const orderOf = ({
   confirmed,
   learnedAt,
-  usedAt,
+  confirmedByReader,
   id,
 }: FoundMemory): MemoryOrder => ({
   confirmed: confirmed !== null,
   learnedAt: learnedAt.getTime(),
-  usedAt: usedAt?.getTime() ?? null,
+  confirmedByReader,
   id,
 });
 

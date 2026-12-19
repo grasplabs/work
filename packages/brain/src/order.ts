@@ -55,28 +55,24 @@ export const byNearness = (a: NearPassage, b: NearPassage): number =>
   byBytes(a.source, b.source) ||
   a.position - b.position;
 
-/**
- * A memory as recall orders it after a way's own score: whether the reader
- * may count a confirmation of it, when it was learned, when the reader
- * last used it (the request's `used`, or null), its id.
- */
+/** How recall orders valid memories after scoring relevance. */
 export interface MemoryOrder {
   confirmed: boolean;
   learnedAt: number;
-  usedAt: number | null;
+  confirmedByReader: boolean;
   id: string;
 }
 
 /**
  * Each way has already checked validity and scored relevance. Prefer
- * confirmed memories, then newer evidence. Familiarity breaks only an
- * exact tie, by one bit: repeated use can never refresh evidence. Use
+ * confirmed memories, then newer evidence. Only on a tie prefer the
+ * reader's own confirmation. Repeated recall changes nothing. Use
  * this order both for each store's cut and when merging across stores.
  */
 export const byFreshness = (a: MemoryOrder, b: MemoryOrder): number =>
   Number(!a.confirmed) - Number(!b.confirmed) ||
   b.learnedAt - a.learnedAt ||
-  Number(a.usedAt === null) - Number(b.usedAt === null) ||
+  Number(b.confirmedByReader) - Number(a.confirmedByReader) ||
   byBytes(b.id, a.id);
 
 /** A memory the words way found, as it orders them: its counts first. */

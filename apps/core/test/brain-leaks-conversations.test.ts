@@ -619,12 +619,12 @@ describe(
       });
     });
 
-    it("hands over Teams group and direct memories without counting either as use", async () => {
+    it("recalls company memories in a Teams group and both stores in a direct message", async () => {
       const ann = await teamsMember(idp, says("Noted."), says("Noted."));
       const ben = await memberAnsweredBy(idp, ann.provider);
       const [inGroup, inDirect] = [`d${unique()}`, `d${unique()}`];
       const ownStatement = `Depot ${inDirect} keeps Ann's own memory ${markerWord()}`;
-      const { memory: own } = await rememberAs(env, ann.userId, {
+      await rememberAs(env, ann.userId, {
         change: crypto.randomUUID(),
         about: { kind: "customer", names: [`Depot ${inDirect}`] },
         type: "fact",
@@ -633,30 +633,17 @@ describe(
       });
       const groupMemory = await companyMemory(inGroup);
       const { memory: directCompany } = await companyMemory(inDirect);
-      const groupCompany = groupMemory.memory;
       const withBen = newGroup();
       await onGroupRoster(withBen, [
         { person: ann.teams },
         { person: ben.teams },
       ]);
-      const annsWorkspace = workspace(env, personalWorkspaceId(ann.userId));
-      /** Whether each memory counts as used by Ann now. */
-      const used = async () => {
-        const uses = await annsWorkspace.memoriesUsed(Date.now());
-        return {
-          groupCompany: uses.shared.has(groupCompany),
-          directCompany: uses.shared.has(directCompany),
-          own: uses.own.has(own),
-        };
-      };
-
       const beforeGroup = ann.provider.requests.length;
       await post(mentionIn(ann.teams, withBen, `What about depot ${inGroup}?`));
       // Handed over as the company reads it: what the group turn sent.
       const groupRecalled = JSON.stringify(
         ann.provider.requests.slice(beforeGroup).map(({ body }) => body)
       ).includes(groupMemory.statement);
-      const afterGroup = await used();
       await post(
         messageFrom(ann.teams, { text: `What about depot ${inDirect}?` })
       );
@@ -664,15 +651,11 @@ describe(
 
       expect({
         groupRecalled,
-        afterGroup,
         directRecalled:
           direct.includes(ownStatement) && direct.includes(directCompany),
-        afterDirect: await used(),
       }).toStrictEqual({
         groupRecalled: true,
-        afterGroup: { groupCompany: false, directCompany: false, own: false },
         directRecalled: true,
-        afterDirect: { groupCompany: false, directCompany: false, own: false },
       });
     });
 

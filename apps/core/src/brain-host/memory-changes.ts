@@ -19,11 +19,8 @@ import {
   brainMemoryErrors,
   brainMemoryStatementMaxLength,
 } from "@grasp-os/shared/brain-memories";
-import { log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
-import { workspace } from "../durable-objects.ts";
-import { personalWorkspaceId } from "../personal-workspace.ts";
 import {
   attributeNames,
   entityNamesOf,
@@ -151,38 +148,21 @@ const rememberFirstOf = async (
  * member.
  */
 export const confirmAs = async (
-  env: BrainEnv & ReaderEnv & Pick<Env, "WORKSPACES">,
+  env: BrainEnv & ReaderEnv,
   personId: string,
   memory: StoredMemoryPlace | Readonly<Record<string, unknown>>
 ): Promise<MemoryChangeOutcome> => {
-  const place = checked(memoryPlaceSchema, memory);
+  const { store, memory: id } = checked(memoryPlaceSchema, memory);
+  // The person on their own Brain page: both stores (`"person"` reach).
   const reader = await personReaderOf(env, personId);
-  let outcome: MemoryChangeOutcome;
   try {
-    outcome = await storeNamed(env, reader, place.store).confirmMemory({
-      memory: place.memory,
+    return await storeNamed(env, reader, store).confirmMemory({
+      memory: id,
       reader,
     });
   } catch (error) {
     throw erasedAs(error);
   }
-  // Chat answers have no verified memory citations. Only a successful
-  // explicit confirmation establishes familiarity for this reader.
-  if (outcome === "done") {
-    try {
-      await workspace(
-        env,
-        personalWorkspaceId(reader.person)
-      ).noteMemoryConfirmations([place]);
-    } catch (error) {
-      // The confirmation is already durable. Losing a ranking hint must
-      // never turn that success into a failed change.
-      log.warn("brain.confirmation.without_use", {
-        error: error instanceof Error ? error.name : "unknown",
-      });
-    }
-  }
-  return outcome;
 };
 
 const correctionSchema = z.strictObject({

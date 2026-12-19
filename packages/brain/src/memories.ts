@@ -535,8 +535,8 @@ export const lineageOfWriter = (writer: string): string => `writer:${writer}`;
 export const lineageOfSource = (source: string): string => `source:${source}`;
 
 /** A date of a memory, from its milliseconds. */
-export const dateOf = (at: number | null | undefined): Date | null =>
-  at === null || at === undefined ? null : new Date(at);
+const dateOf = (at: number | null): Date | null =>
+  at === null ? null : new Date(at);
 
 /** A confirmation as `confirmationSql` builds it. */
 const confirmationSchema = z.strictObject({
@@ -1284,39 +1284,45 @@ export const retireMemory = (
 };
 
 /**
- * The reader's use (the request's `used`) as recall cuts by it: each
- * memory's id to the latest moment they used it, in milliseconds.
- */
-export type UsedAt = ReadonlyMap<string, number>;
-
-/**
  * What a statement returns of each candidate it judged instead of the
  * memory itself, so the store orders and cuts them (`cutMemories`):
  * `rows` as `memoriesSql`'s `outer` gives them, and what the way scores
  * them by besides.
  */
 export const candidatesOuter = (score = ""): string => `
-SELECT row, id, confirmation IS NOT NULL AS confirmed, learned_at${score}
+SELECT row, id, json_extract(confirmation, '$.by') AS confirmed_by, learned_at${score}
 FROM rows`;
 
 /** A candidate as `candidatesOuter` returns it. */
 export interface CandidateRow extends Record<string, SqlStorageValue> {
   row: number;
   id: string;
-  confirmed: number;
+  confirmed_by: string | null;
   learned_at: number;
 }
 
-/** `candidate` as `byFreshness` (order.ts) orders it, with the reader's use. */
+// Use only the confirmation judged by confirmationSql, both at the cut
+// and in the full results. A reader acting as groups alone has no person.
+const confirmedByReader = (by: string | null, reader: Reader): boolean =>
+  reader.person !== null && by === reader.person;
+
 export const orderOf = (
-  { id, confirmed, learned_at: learnedAt }: CandidateRow,
-  used: UsedAt
+  { id, confirmed_by: by, learned_at: learnedAt }: CandidateRow,
+  reader: Reader
 ): MemoryOrder => ({
-  confirmed: confirmed === 1,
+  confirmed: by !== null,
   learnedAt,
-  usedAt: used.get(id) ?? null,
+  confirmedByReader: confirmedByReader(by, reader),
   id,
 });
+
+export const rankedMemoryOf = (row: MemoryRow, reader: Reader) => {
+  const memory = memoryOf(row);
+  return {
+    ...memory,
+    confirmedByReader: confirmedByReader(memory.confirmed?.by ?? null, reader),
+  };
+};
 
 /**
  * `?1` the rows of memories a cut chose (JSON): those of them the reader
@@ -1394,14 +1400,14 @@ matched AS MATERIALIZED (
 export interface MemoryFound extends Memory {
   words: number;
   exact: number;
-  usedAt: Date | null;
+  confirmedByReader: boolean;
 }
 
 /**
  * The current memories the reader may read, as of `at` (milliseconds),
  * that hold the question's telling words in any form, best first, as
  * order.ts `byWordsFound` orders them: more of them, then more of them as
- * written, then confirmed, newer, familiar to the reader (`used`). At
+ * written, then confirmed, newer, confirmed by this reader. At
  * most `recallLimit`, cut in that order. For
  * recall's words way: each memory is scored on its own words alone, never
  * on how often a word is in what the reader may not read.
@@ -1419,12 +1425,10 @@ export const memoriesByWords = (
     question,
     reader,
     at,
-    used = new Map(),
   }: {
     question: string;
     reader: Reader;
     at: number;
-    used?: UsedAt;
   }
 ): MemoryFound[] => {
   const { telling } = termsOf(question);
@@ -1443,7 +1447,7 @@ export const memoriesByWords = (
     )
     .toArray()
     .map((candidate) => ({
-      ...orderOf(candidate, used),
+      ...orderOf(candidate, reader),
       row: candidate.row,
       words: candidate.words,
       exact: candidate.exact,
@@ -1457,9 +1461,8 @@ export const memoriesByWords = (
     reader,
     at
   ).map((row) => ({
-    ...memoryOf(row),
+    ...rankedMemoryOf(row, reader),
     words: counts.get(row.row)?.words ?? 0,
     exact: counts.get(row.row)?.exact ?? 0,
-    usedAt: dateOf(used.get(row.id)),
   }));
 };
