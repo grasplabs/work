@@ -1723,6 +1723,7 @@ const leavingNone = [
   "writerEpoch",
   "erasureStatus",
   "expireEvents",
+  "retireEventTeams",
   "observedRoutines",
   "exportFile",
   "exportStatus",
