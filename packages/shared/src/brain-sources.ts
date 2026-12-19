@@ -45,6 +45,10 @@ export type BrainSourceProducer =
   | "connected"
   | "sync";
 
+/** A hand-over placeholder, never evidence of a repeated request. */
+export const oversizedChatQuestion =
+  "A question asked in a chat, too large to keep.";
+
 /** Run hand-over and skill drafting share the stored format. Only the result
  * after a success can be an example. Never fetch a withheld result again. */
 export const runStatusText = (status: string): string =>

@@ -219,6 +219,8 @@ export interface AskRequest {
   input: string;
   step?: string;
   role?: ModelRole;
+  /** Recheck a draft's exact local basis after the final upstream read. */
+  stillCurrent?: () => boolean;
 }
 
 /** What the host's model answered a handler: its text, and the model that answered, as the host names it. */
@@ -279,6 +281,8 @@ export interface WorkContext {
    * only.
    */
   proposalSources?: ProposalSources;
+  queueProcedures?: () => void;
+  withheldForProposal?: (keys: readonly string[]) => Promise<Set<string>>;
   /**
    * Says more is left once this run returns (rule 7), having written
    * `progress` pieces of the work (more than 0, or the attempt fails): the
@@ -331,6 +335,8 @@ export interface WorkHost {
   withheldSources?: WorkContext["withheldSources"];
   /** A person's own store's alarm only (`WorkContext.proposalSources`). */
   proposalSources?: ProposalSources;
+  queueProcedures?: () => void;
+  withheldForProposal?: WorkContext["withheldForProposal"];
 }
 
 /** A kind of work, and how one item of it is done. */
@@ -1191,19 +1197,16 @@ const sourcesWithheld = new Error("The watched sources are no longer readable");
  * gateway's failure would read as the model's trouble.
  */
 const sendCheck = (
-  { owner, withheldSources }: WorkHost,
+  { withheldForProposal }: WorkHost,
   watched: readonly string[] | undefined,
-  signal: AbortSignal
+  signal: AbortSignal,
+  stillCurrent: AskRequest["stillCurrent"]
 ): {
   reauthorize?: () => Promise<void>;
   stopped: { by?: { error: unknown } };
 } => {
   const stopped: { by?: { error: unknown } } = {};
-  if (
-    watched === undefined ||
-    owner === undefined ||
-    withheldSources === undefined
-  ) {
+  if (watched === undefined || withheldForProposal === undefined) {
     return { stopped };
   }
   return {
@@ -1211,8 +1214,8 @@ const sendCheck = (
     reauthorize: async () => {
       try {
         signal.throwIfAborted();
-        const withheld = await withheldSources(watched);
-        if (withheld.size > 0) {
+        const withheld = await withheldForProposal(watched);
+        if (withheld.size > 0 || stillCurrent?.() === false) {
           throw sourcesWithheld;
         }
         signal.throwIfAborted();
@@ -1235,7 +1238,7 @@ const askWithin = async (
   host: WorkHost,
   watched: readonly string[] | undefined,
   kind: string,
-  { system, input, step, role = "careful" }: AskRequest,
+  { system, input, step, role = "careful", stillCurrent }: AskRequest,
   attempt: Attempt
 ): Promise<Answered> => {
   const { now, signal, deadline } = attempt;
@@ -1256,7 +1259,12 @@ const askWithin = async (
   attempt.calls += 1;
   await takeTurn(storage, state, attempt);
   signal.throwIfAborted();
-  const { reauthorize, stopped } = sendCheck(host, watched, signal);
+  const { reauthorize, stopped } = sendCheck(
+    host,
+    watched,
+    signal,
+    stillCurrent
+  );
   const left = deadline - Date.now();
   let reply: unknown;
   try {
@@ -1524,9 +1532,12 @@ const runItem = async (
         owner: host.owner,
         withheldSources: host.withheldSources,
         proposalSources: host.proposalSources,
+        queueProcedures: host.queueProcedures,
+        withheldForProposal: host.withheldForProposal,
         watch: (keys) => {
           for (const key of keys) {
-            if (key !== item.key && !watched.has(key)) {
+            // Even an item's own key needs the gateway's live send check.
+            if (!watched.has(key)) {
               watched.set(key, underWayOn(key));
             }
           }

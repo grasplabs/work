@@ -1140,6 +1140,20 @@ describe("a person's own store", () => {
   // Threat 6: an erased store comes back by a late add.
   it("once erased whole, answers its person as a store holding nothing does, refuses every add, a late add after a restart included, and makes nothing", async () => {
     const kept = await add(own(), "Before the erasure", theirs());
+    const source = "skill:person:weekly-report";
+    for (const change of ["Original", "First edit", "Second edit"]) {
+      // oxlint-disable-next-line no-await-in-loop -- successive versions of the same skill
+      await own().addInstructions({
+        source,
+        change,
+        access: theirs(),
+        text: `---\nname: weekly-report\ndescription: Check weekly reports before filing.\n---\n${change}\n`,
+      });
+    }
+    const before = await own().workOverview();
+    expect(before.waiting).toContainEqual(
+      expect.objectContaining({ kind: "skill.propose", count: 1 })
+    );
     await eraseWhole();
     const erased = /this store was erased/u;
     const reader = me();
@@ -1156,6 +1170,7 @@ describe("a person's own store", () => {
       ),
       // It holds nothing, the key it once held included.
       holds: await called(own().keyState(kept.source)),
+      skill: await called(own().keyState(source)),
       // Erasing one of its sources after it: nothing is left to erase.
       sourceErased: await called(
         own().eraseSource({ source: kept.source, reason: "deleted" })
@@ -1165,6 +1180,7 @@ describe("a person's own store", () => {
       version: null,
       current: [],
       holds: "free",
+      skill: "free",
       sourceErased: "erased",
     });
     await expect(add(own(), "A late add", theirs())).rejects.toThrow(erased);

@@ -15,10 +15,15 @@ import type {
 import { errorName, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
+import { memberRole } from "../auth/identity.ts";
+import { erasuresBegun } from "../brain-hand-overs.ts";
 import { owedRecordErasures } from "../brain-record-access.ts";
 import { withheldRunsOf } from "../brain-run-access.ts";
 import { owedForgetsOf } from "../capture-generations.ts";
+import { chatTurnOf } from "../chat-source-keys.ts";
 import { connectionOwnersOf } from "../connection-owners.ts";
+import { workspace } from "../durable-objects.ts";
+import { personalWorkspaceId } from "../personal-workspace.ts";
 import { refusedOr } from "../refused.ts";
 import { connectionOfSource } from "../source-connections.ts";
 import { readerOf } from "./readers.ts";
@@ -95,61 +100,108 @@ const owedCapturesOf = async (
   }
 };
 
+// Only three distinct live web chats of this owner, or one private skill.
+// Repeat at gateway send and at settlement, including pending deletions.
+const canPropose = async (env: Env, person: string, sources: string[]) => {
+  const erased = await erasuresBegun(env, [person]);
+  if (erased.has(person) || (await memberRole(env, person)) === undefined) {
+    return false;
+  }
+  if (
+    sources.length === 1 &&
+    sources[0]?.startsWith("skill:person:") === true
+  ) {
+    return true;
+  }
+  const chats = sources.flatMap((key) => {
+    const turn = key.startsWith("chat:")
+      ? chatTurnOf(key.slice("chat:".length))
+      : undefined;
+    return turn?.personId === person ? [turn.chatId] : [];
+  });
+  return (
+    sources.length === 3 &&
+    new Set(chats).size === 3 &&
+    (await workspace(env, personalWorkspaceId(person)).holdsChats(
+      person,
+      chats
+    ))
+  );
+};
+
+const withheldSources = async (
+  env: ReaderEnv,
+  person: string,
+  keys: Iterable<string>,
+  failure: "deny" | "retry"
+) => {
+  const runs: string[] = [];
+  const captures = new Map<string, string[]>();
+  const withheld = new Set<string>();
+  for (const key of keys) {
+    if (key.startsWith(runPrefix)) {
+      runs.push(key.slice(runPrefix.length));
+    } else if (key.startsWith(capturePrefix)) {
+      const connection = connectionOfSource({
+        producer: "capture",
+        id: key.slice(capturePrefix.length),
+      });
+      if (connection === null || connection === undefined) {
+        withheld.add(key);
+        continue;
+      }
+      const group = captures.get(connection) ?? [];
+      group.push(key);
+      captures.set(connection, group);
+    }
+  }
+  const connections = [...captures.keys()];
+  const [lost, readable, owed] = await Promise.all([
+    withheldRunsOf(env, person, runs),
+    readableCapturesOf(env, person, connections, failure),
+    owedCapturesOf(env, person, connections, failure),
+  ]);
+  for (const run of lost) {
+    withheld.add(runPrefix + run);
+  }
+  for (const [connection, sources] of captures) {
+    for (const source of sources) {
+      if (!readable.has(connection) || owed === undefined) {
+        withheld.add(source);
+      } else if (source.endsWith("/")) {
+        // A search's whole group of the connection: each key of it whose
+        // erasure is owed.
+        for (const key of owed) {
+          if (key.startsWith(source)) {
+            withheld.add(key);
+          }
+        }
+      } else if (owed.has(source)) {
+        withheld.add(source);
+      }
+    }
+  }
+  return withheld;
+};
+
 /** The same live check for searches, individual reads, pins and exports. */
-export const personalSourceAccess = (env: ReaderEnv) => ({
+export const personalSourceAccess = (env: Env) => ({
   prefixes: [{ prefix: runPrefix }, { prefix: capturePrefix, grouped: true }],
   async withheld(
     person: string,
-    keys: Iterable<string>,
-    failure: "deny" | "retry" = "deny"
+    asked: Iterable<string>,
+    purpose: "deny" | "retry" | "proposal" = "deny"
   ): Promise<Set<string>> {
-    const runs: string[] = [];
-    const captures = new Map<string, string[]>();
-    const withheld = new Set<string>();
-    for (const key of keys) {
-      if (key.startsWith(runPrefix)) {
-        runs.push(key.slice(runPrefix.length));
-      } else if (key.startsWith(capturePrefix)) {
-        const connection = connectionOfSource({
-          producer: "capture",
-          id: key.slice(capturePrefix.length),
-        });
-        if (connection === null || connection === undefined) {
-          withheld.add(key);
-          continue;
-        }
-        const group = captures.get(connection) ?? [];
-        group.push(key);
-        captures.set(connection, group);
-      }
+    if (purpose !== "proposal") {
+      return await withheldSources(env, person, asked, purpose);
     }
-    const connections = [...captures.keys()];
-    const [lost, readable, owed] = await Promise.all([
-      withheldRunsOf(env, person, runs),
-      readableCapturesOf(env, person, connections, failure),
-      owedCapturesOf(env, person, connections, failure),
-    ]);
-    for (const run of lost) {
-      withheld.add(runPrefix + run);
+    const keys = [...asked];
+    if (
+      keys.some((key) => key.startsWith("chat:") || key.startsWith("skill:"))
+    ) {
+      return (await canPropose(env, person, keys)) ? new Set() : new Set(keys);
     }
-    for (const [connection, sources] of captures) {
-      for (const source of sources) {
-        if (!readable.has(connection) || owed === undefined) {
-          withheld.add(source);
-        } else if (source.endsWith("/")) {
-          // A search's whole group of the connection: each key of it whose
-          // erasure is owed.
-          for (const key of owed) {
-            if (key.startsWith(source)) {
-              withheld.add(key);
-            }
-          }
-        } else if (owed.has(source)) {
-          withheld.add(source);
-        }
-      }
-    }
-    return withheld;
+    return await withheldSources(env, person, keys, "deny");
   },
 });
 

@@ -740,8 +740,8 @@ const apply = (
     sources += rows.length > 0 ? 1 : 0;
     // A skill drafted from it (skill-proposals.ts) goes with it, open,
     // found through what proposals rest on (`proposal_sources`), by
-    // index. Nothing on the queue names a source: a draft asks which as it
-    // runs. One settled holds nothing of it, and rests on nothing.
+    // index. A refinement's queue item is keyed by this source and goes
+    // with its current version below. A settled draft keeps its key alone.
     for (const { proposal } of sql
       .exec<{ proposal: string }>(
         "DELETE FROM proposal_sources WHERE source = ? RETURNING proposal",

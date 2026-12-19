@@ -549,6 +549,13 @@ const useCatalog = (needed: boolean) => {
 /** What a proposed skill rests on, in a whole sentence. */
 const Basis = ({ proposal }: { proposal: SkillProposal }) => {
   const { t } = useLingui();
+  if (proposal.basis.kind === "chats") {
+    return t`You requested this procedure in three private chats.`;
+  }
+  if (proposal.basis.kind === "edits") {
+    const { version } = proposal.basis;
+    return t`You edited this skill twice. Applying this draft replaces version ${version}.`;
+  }
   const workflow = proposal.basis.workflow.name;
   const { version } = proposal.basis;
   const count = proposal.basis.runs.length;
@@ -625,6 +632,24 @@ const Instructions = ({
           Its members&apos; agents use them.
         </Trans>
       </Text>
+    );
+  }
+  if (entry.kind === "proposal" && entry.proposal.basis.kind === "edits") {
+    return (
+      <>
+        <Text size="sm">
+          <Trans>Current instructions</Trans>
+        </Text>
+        <pre {...stylex.props(styles.page, styles.plain)}>
+          {entry.proposal.basis.current}
+        </pre>
+        <Text size="sm">
+          <Trans>Proposed instructions</Trans>
+        </Text>
+        <pre {...stylex.props(styles.page, styles.plain)}>
+          {entry.proposal.text}
+        </pre>
+      </>
     );
   }
   if (entry.kind === "request" || entry.kind === "proposal") {
@@ -911,7 +936,9 @@ const FootEnd = ({
         type="button"
         variant="default"
       >
-        {t`Add skill`}
+        {entry.proposal.basis.kind === "edits"
+          ? t`Apply changes`
+          : t`Add skill`}
       </Button>
     );
   }
@@ -1111,7 +1138,16 @@ const Reader = ({
         title={title}
       />
       <DialogBody>
-        {entry.kind === "proposal" ? (
+        {entry.kind === "proposal" && entry.proposal.basis.kind === "chats" ? (
+          <Text size="sm">
+            <Trans>
+              Adding this skill keeps the instructions private, even if you
+              delete the chats.
+            </Trans>
+          </Text>
+        ) : null}
+        {entry.kind === "proposal" &&
+        entry.proposal.basis.kind === "workflow" ? (
           <Text size="sm">
             <Trans>
               This draft uses the available results. Adding it saves these

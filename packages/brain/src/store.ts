@@ -288,6 +288,8 @@ import {
 import {
   enqueueProposal,
   listProposals,
+  queueProcedures,
+  queueRefinement,
   requireOpenProposal,
   settleProposal,
 } from "./skill-proposals.ts";
@@ -1042,6 +1044,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
           adding,
           { indexed: false }
         );
+        if (this.#kind.kind === "person") {
+          queueRefinement(this.ctx.storage, added, version);
+        }
         return {
           source: added,
           version,
@@ -1164,7 +1169,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     withheld: (
       person: string,
       sources: Iterable<string>,
-      failure?: "deny" | "retry"
+      failure?: "deny" | "retry" | "proposal"
     ) => Promise<Set<string>>;
   };
 
@@ -2115,6 +2120,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     await this.#catchUp(tickAt);
     this.#embedding(tickAt, embedders.model);
     this.#exports();
+    const person = this.#kind.kind === "person" ? this.#kind.person : undefined;
+    const access = this.personalAccess;
     await workTick(
       this.ctx.storage,
       this.#work,
@@ -2124,7 +2131,19 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         bucket: this.#bucket,
         contextTokens,
         withheldSources: this.#sourceAccess()?.withheld,
-        ...(this.#kind.kind === "person" ? { owner: this.#kind.person } : {}),
+        ...(person === undefined
+          ? {}
+          : {
+              owner: person,
+              queueProcedures: () => {
+                queueProcedures(this.ctx.storage);
+              },
+              withheldForProposal:
+                access === undefined
+                  ? undefined
+                  : async (keys: readonly string[]) =>
+                      await access.withheld(person, keys, "proposal"),
+            }),
         ...(proposalSources === undefined || this.#kind.kind !== "person"
           ? {}
           : { proposalSources }),
@@ -2810,7 +2829,22 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (this.#kind.kind !== "person" || !(await this.#readable())) {
       return [];
     }
-    return listProposals(this.ctx.storage.sql, reader);
+    const drafts = listProposals(this.ctx.storage.sql, reader);
+    const visible = await Promise.all(
+      drafts.map(async (draft) => {
+        const keys = draft.restsOn.map(({ source }) => source);
+        if (!keys.some((key) => key.startsWith("chat:"))) {
+          return [draft];
+        }
+        const withheld = await this.personalAccess?.withheld(
+          reader.person,
+          keys,
+          "proposal"
+        );
+        return withheld?.size === 0 ? [draft] : [];
+      })
+    );
+    return visible.flat();
   }
 
   /**
@@ -2832,14 +2866,27 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       this.ctx.storage.transactionSync(settle);
       return null;
     }
+    const target = draft.restsOn.find(({ source }) =>
+      source.startsWith("skill:")
+    );
+    if (target !== undefined && target.source !== add.source) {
+      throw new Error(staleProposal);
+    }
     return await this.#changing(async () => {
       await this.#readyToWrite();
       requireOpenProposal(this.ctx.storage.sql, person, draft);
       const checkAccess = async () => {
-        const withheld = await this.#withheld(
-          draft.restsOn.map(({ source }) => source)
+        const keys = draft.restsOn.map(({ source }) => source);
+        const withheld = await this.personalAccess?.withheld(
+          person,
+          keys,
+          "proposal"
         );
-        if (withheld.size > 0) {
+        if (
+          (withheld?.size ?? 0) > 0 ||
+          (withheld === undefined &&
+            keys.some((key) => key.startsWith("chat:")))
+        ) {
           throw new Error(staleProposal);
         }
       };
@@ -2849,6 +2896,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
             this.#sources,
             {
               ...add,
+              after: target?.version ?? null,
               text: draft.text,
               access: { kind: "owner", person },
             },

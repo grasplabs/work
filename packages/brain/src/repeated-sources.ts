@@ -124,18 +124,21 @@ const clustersOf = (sql: SqlStorage, bindings: SqlStorageValue[]) => {
 
 // Collapse exact copies and paraphrases before counting distinct chats.
 // Sort the groups together so a reader can stop at the first usable file.
-const repeatedSql = `
+const distinctChatsSql = `
 ${eligibleSql},
 aliases AS MATERIALIZED (SELECT key, value FROM json_each(?8)),
 requests AS (
-  SELECT coalesce(a.value, e.file) AS file, e.source, e.row, e.added_at, e.group_subject
+  SELECT coalesce(a.value, e.file) AS file, e.file AS original, e.source, e.row, e.added_at, e.group_subject
   FROM eligible AS e LEFT JOIN aliases AS a ON a.key = e.file
 ),
 copies AS (
   SELECT *, row_number() OVER (
     PARTITION BY file, group_subject ORDER BY added_at DESC, source DESC
   ) AS copy FROM requests
-),
+)`;
+
+const repeatedSql = `
+${distinctChatsSql},
 ranked AS (
   SELECT *, count(*) OVER (PARTITION BY file) AS groups,
     max(added_at) OVER (PARTITION BY file) AS latest
@@ -147,6 +150,50 @@ SELECT file, source, groups, coalesce((
 ), '') AS opening
 FROM ranked WHERE groups > 1
 ORDER BY groups DESC, latest DESC, file, added_at DESC, source DESC`;
+
+/** A bounded sample for private drafts. Keep the three newest distinct
+ * chats per request. A very frequent question cannot fill the whole page
+ * or prevent a newer procedure from qualifying. No additional RPC. */
+export const procedureSamples = (
+  sql: SqlStorage,
+  owner: string,
+  placeholder: string
+) => {
+  const bindings = [
+    `chat:${owner}/`,
+    owner,
+    "[]",
+    null,
+    Date.now() - windowMs,
+    openingMaxLength,
+    placeholder,
+  ];
+  const { aliases } = clustersOf(sql, bindings);
+  return sql
+    .exec<{
+      file: string;
+      original: string;
+      source: string;
+      opening: string;
+      version: number;
+    }>(
+      `${distinctChatsSql},
+    recent AS (
+      SELECT *, row_number() OVER (PARTITION BY file ORDER BY added_at DESC, source DESC) AS position,
+        count(*) OVER (PARTITION BY file) AS groups,
+        max(added_at) OVER (PARTITION BY file) AS latest
+      FROM copies WHERE copy=1
+    )
+    SELECT r.file, r.original, r.source, v.version, substr(c.text,1,?6) AS opening
+    FROM recent r JOIN chunks c ON c.version_row=r.row AND c.position=0
+    JOIN source_versions v ON v.row=r.row
+    WHERE r.groups>=3 AND r.position<=3 AND c.text<>?7
+    ORDER BY r.latest DESC,r.file,r.position LIMIT ${listPageMax}`,
+      ...bindings,
+      aliases
+    )
+    .toArray();
+};
 
 /** The caller takes bounded pages and releases the cursor on the first match. */
 export class RepeatedSources extends RpcTarget {

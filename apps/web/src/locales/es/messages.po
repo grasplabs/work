@@ -3213,6 +3213,10 @@ msgstr "Añadida a las skills del equipo."
 msgid "Adding"
 msgstr "Añadiendo"
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Adding this skill keeps the instructions private, even if you delete the chats."
+msgstr "Al añadir esta habilidad, las instrucciones se guardan en privado aunque elimines los chats."
+
 #: src/apps/app-webhooks.tsx
 #: src/drafts/publish-popover.tsx
 #: src/settings/add-connection/words.ts
@@ -4089,6 +4093,10 @@ msgstr "Aplicaciones y sistemas de todos los equipos"
 #: src/chat/call-foot.tsx
 msgid "Apply"
 msgstr "Aplicar"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Apply changes"
+msgstr "Aplicar cambios"
 
 #: src/settings/ai-providers.tsx
 msgid "Approaching monthly limit"
@@ -7587,6 +7595,10 @@ msgstr "CSV, para una hoja de cálculo"
 #: src/workflows/resource-params.tsx
 msgid "Currency"
 msgstr "Moneda"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Current instructions"
+msgstr "Instrucciones actuales"
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "Current plan"
@@ -18458,6 +18470,10 @@ msgstr "Propuestas"
 #: src/activity/audit-words.ts
 msgid "Proposed a version of the company's own connector"
 msgstr "Propuso una versión del conector propio de la empresa"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Proposed instructions"
+msgstr "Instrucciones propuestas"
 
 #: src/activity/audit-words.ts
 msgid "Proposed packages"
@@ -29935,6 +29951,10 @@ msgstr "No tienes acceso a esto."
 msgid "You don't have permission to do this."
 msgstr "No tienes permiso para hacer esto."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "You edited this skill twice. Applying this draft replaces version {version}."
+msgstr "Has editado esta habilidad dos veces. Si aplicas este borrador, sustituirás la versión {version}."
+
 #: ../research/client/enroll.tsx
 msgid "You get their background and facts once you open your link."
 msgstr "Recibirás su perfil y sus hechos cuando abras tu enlace."
@@ -29995,6 +30015,10 @@ msgstr "Necesitas acceso a todas las fuentes de datos de este flujo de trabajo p
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."
 msgstr "Ya no tienes acceso a Grasp."
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "You requested this procedure in three private chats."
+msgstr "Has solicitado este procedimiento en tres chats privados."
 
 #. {host} is the web address of the sign-in page, e.g. login.example.com.
 #: src/connections/connect-dialog.tsx

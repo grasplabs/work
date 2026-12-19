@@ -28,6 +28,11 @@ import {
 import { inList } from "./db/d1.ts";
 import { detailsRemoved } from "./workflows/retention.ts";
 
+// Private drafts never steer an agent before acceptance. The owner's
+// store alone clusters web chats or counts distinct private skill edits.
+// The Workspace withholds pending deletions, including at model send.
+// A refinement replaces only its exact reviewed version in that store.
+//
 // Skills proposed to a person from their own runs that keep succeeding
 // (GRA-1756; the design is on the issue). The Brain's model drafts each in
 // the person's own store (@grasp-os/brain skill-proposals.ts); core
@@ -264,7 +269,8 @@ export const proposalRunsFor = async (
 };
 
 /**
- * What `proposal` rests on, for `person`: its runs, each theirs, of one
+ * The reviewed private version or the three chats checked by the store.
+ * For a workflow, its runs, each theirs, of one
  * workflow they hold now, at one version, none with its details removed
  * (`detailsRemoved`, run retention's own rule, as `streakOf` drafts by:
  * a run past the retention counts as removed, swept or not), read in one
@@ -275,6 +281,21 @@ const basisOf = async (
   person: string,
   proposal: OwnSkillProposal
 ): Promise<SkillProposal["basis"] | null> => {
+  if (proposal.refines !== undefined) {
+    const current = await readCurrentSkillAs(env, person, {
+      scope: "person",
+      name: proposal.name,
+    });
+    return current?.version === proposal.refines
+      ? { kind: "edits", version: current.version, current: current.text }
+      : null;
+  }
+  if (
+    proposal.restsOn.length === 3 &&
+    proposal.restsOn.every(({ producer }) => producer === "chat")
+  ) {
+    return { kind: "chats" };
+  }
   const ids = proposal.restsOn.flatMap(({ producer, id }) =>
     producer === "run" ? [id] : []
   );
@@ -323,6 +344,7 @@ const basisOf = async (
     return null;
   }
   return {
+    kind: "workflow",
     workflow: { id: first.workflow, name: first.name },
     version: first.version,
     runs: rows.flatMap(({ id, endedAt }) =>
@@ -346,7 +368,7 @@ const addableText = (text: string): boolean => {
   }
 };
 
-/** `by`'s open proposals that rest on runs of theirs they may still see, each with its basis. */
+/** Open proposals with evidence the owner may still read. */
 const proposalsOf = async (
   env: Env,
   by: Identity
@@ -380,18 +402,20 @@ const proposalsOf = async (
   const withheld = await withheldRunsOf(
     env,
     by.userId,
-    proposals.flatMap(({ proposal }) => proposal.basis.runs.map(({ id }) => id))
+    proposals.flatMap(({ proposal: { basis } }) =>
+      basis.kind === "workflow" ? basis.runs.map(({ id }) => id) : []
+    )
   );
-  return proposals.filter(({ proposal }) =>
-    proposal.basis.runs.every(({ id }) => !withheld.has(id))
+  return proposals.filter(
+    ({ proposal }) =>
+      proposal.basis.kind !== "workflow" ||
+      proposal.basis.runs.every(({ id }) => !withheld.has(id))
   );
 };
 
 /**
- * The skills proposed to `by` from their own runs: those they may add now,
- * each with what it rests on. One whose name they already use for a skill
- * of their own isn't shown: adding it would replace theirs, so the add
- * refuses it too (`acceptProposal`).
+ * Hide a new skill whose name is taken. Only an explicit refinement
+ * may replace an existing skill, and only at its reviewed version.
  */
 export const skillProposalsFor = async (
   env: Env,
@@ -400,6 +424,9 @@ export const skillProposalsFor = async (
   const proposals = await proposalsOf(env, by);
   const shown = await Promise.all(
     proposals.map(async ({ proposal }) => {
+      if (proposal.basis.kind === "edits") {
+        return [proposal];
+      }
       const current = await readCurrentSkillAs(env, by.userId, {
         scope: "person",
         name: proposal.name,
@@ -425,7 +452,7 @@ const proposalForDecision = async (env: Env, by: Identity, key: unknown) => {
 };
 
 /**
- * Save the exact draft as a new skill and settle it in one transaction
+ * Save the exact draft as a private version and settle it in one transaction
  * in the person's own store. A stale decision or a name taken meanwhile
  * changes neither the proposal nor the person's skills.
  */
@@ -447,8 +474,7 @@ export const acceptProposal = async (
 };
 
 /**
- * Dismisses `by`'s proposal `key`: it isn't proposed again for that
- * version of its workflow. `skills.not_found` for one they aren't shown.
+ * Dismiss the exact suggestion. Refuse one the person cannot see.
  */
 export const dismissProposal = async (
   env: Env,

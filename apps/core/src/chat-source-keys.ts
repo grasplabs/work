@@ -14,9 +14,7 @@ export const chatsOf = (personId: string): string => {
   return `${personId}/`;
 };
 
-/** A hand-over placeholder, never evidence of a repeated request. */
-export const oversizedChatQuestion =
-  "A question asked in a chat, too large to keep.";
+export { oversizedChatQuestion } from "@grasp-os/shared/brain-sources";
 
 /** A chat turn's source, read back into its parts: undefined for any other id. */
 export const chatTurnOf = (

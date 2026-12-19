@@ -304,6 +304,14 @@ const embedWork = defineWork({
     rebuild: z.boolean().optional(),
   }),
   run: async ({ source, version }, context) => {
+    // At this point an exact repeat can already be recognised. Revisit
+    // the group once new codes land, to include semantic repeats too.
+    const chat =
+      context.owner !== undefined &&
+      source.startsWith(`chat:${context.owner}/`);
+    if (chat) {
+      context.queueProcedures?.();
+    }
     if (source.startsWith("skill:")) {
       await embedSkill(context, source, version);
       return;
@@ -363,6 +371,9 @@ const embedWork = defineWork({
     signal.throwIfAborted();
     storage.transactionSync(() => {
       if (put.length > 0) {
+        if (chat) {
+          context.queueProcedures?.();
+        }
         wrote += putVectors(storage.sql, {
           model: {
             name,

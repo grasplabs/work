@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import { chatSource, chatTurnSource } from "../src/brain-origins.ts";
 import { skillsFor } from "../src/brain-skills.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import {
@@ -46,6 +47,7 @@ import { answeringProvider } from "./model-provider.ts";
 import type { SentRequest } from "./model-provider.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
+import { startedChat } from "./started-chats.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { holdsNothing } from "./stored-skills.ts";
 import { joinTeam, leaveTeam, newTeam } from "./teams.ts";
@@ -268,13 +270,20 @@ const draftingProvider = async (
   };
 };
 
+type WorkflowProposal = SkillProposal & {
+  basis: Extract<SkillProposal["basis"], { kind: "workflow" }>;
+};
+
 /** What `api`'s skills page proposes from workflow `id`. */
 const proposedFrom = async (
   api: SessionApi,
   id: string
-): Promise<SkillProposal[]> => {
+): Promise<WorkflowProposal[]> => {
   const proposals = await api.skills.proposals();
-  return proposals.filter(({ basis }) => basis.workflow.id === id);
+  return proposals.filter(
+    (proposal): proposal is WorkflowProposal =>
+      proposal.basis.kind === "workflow" && proposal.basis.workflow.id === id
+  );
 };
 
 /**
@@ -325,6 +334,118 @@ const usableIn = async (userId: string, name: string): Promise<string[]> => {
 };
 
 describe("skill proposals", setUpTime, () => {
+  it("drafts from three distinct live private chats, and withdraws the draft with any chat", async () => {
+    const name = `order-report-${unique()}`;
+    const { drafted } = await draftingProvider(name);
+    const ada = await person("user");
+    const other = await person("admin");
+    const { userId, api } = ada;
+    const add = async (id: string, answer: number) =>
+      await addSource(env, {
+        source: chatTurnSource(userId, id, answer),
+        group: chatSource(userId, id),
+        change: "answer",
+        text: "Collect the orders, then check the totals and prepare a weekly report.",
+        readers: { kind: "owner", personId: userId },
+      });
+    const first = await startedChat(ada, "One");
+    const second = await startedChat(ada, "Two");
+    await add(first.id, 1);
+    await add(first.id, 2);
+    await add(second.id, 1);
+    await handedOver(userId);
+    expect(drafted()).toHaveLength(0);
+    const third = await startedChat(ada, "Three");
+    await add(third.id, 1);
+    await handedOver(userId);
+    const [proposal] = await api.skills.proposals();
+    expect({
+      proposal,
+      other: await other.api.skills.proposals(),
+      active: await usableIn(userId, name),
+    }).toMatchObject({
+      proposal: { name, basis: { kind: "chats" } },
+      other: [],
+      active: [],
+    });
+    await add(first.id, 3);
+    await handedOver(userId);
+    expect(drafted()).toHaveLength(1);
+    await api.chats.remove(second.id);
+    await expect(api.skills.proposals()).resolves.toStrictEqual([]);
+    await expect(
+      outcome(api.skills.acceptProposal(proposal?.key ?? ""))
+    ).resolves.toBe("skills.not_found");
+  });
+
+  it("refines only the reviewed private version after two distinct edits and resets on approval", async () => {
+    const name = `private-report-${unique()}`;
+    const { drafted } = await draftingProvider(name);
+    const { userId, api } = await person("user");
+    const save = async (body: string) =>
+      await api.skills.save(
+        `---\nname: ${name}\ndescription: Check the weekly report before filing.\n---\n${body}\n`
+      );
+    await save("Make it.");
+    await save("Check it.");
+    await save("Check it.");
+    await handedOver(userId);
+    expect(drafted()).toHaveLength(0);
+    await save("Check the date. Check the date.");
+    await handedOver(userId);
+    const [first] = await api.skills.proposals();
+    const before = await api.skills.read("own", name);
+    await api.skills.dismissProposal(first?.key ?? "");
+    await save("Check the date. Check the date.");
+    await handedOver(userId);
+    expect({
+      basis: first?.basis,
+      before,
+      calls: drafted().length,
+      after: await api.skills.proposals(),
+    }).toMatchObject({
+      basis: { kind: "edits", version: 3, current: before.text },
+      before: { version: 3 },
+      calls: 1,
+      after: [],
+    });
+    await save("Check the week. Check the week.");
+    await handedOver(userId);
+    const [stale] = await api.skills.proposals();
+    await save("Check the month. Check the month.");
+    await expect(
+      outcome(api.skills.acceptProposal(stale?.key ?? ""))
+    ).resolves.toBe("skills.not_found");
+    await handedOver(userId);
+    const [current] = await api.skills.proposals();
+    const accepted = await api.skills.acceptProposal(current?.key ?? "");
+    expect({
+      basis: current?.basis,
+      accepted,
+      saved: await api.skills.read("own", name),
+    }).toMatchObject({
+      basis: { kind: "edits", version: 5 },
+      accepted: {
+        name,
+        version: 6,
+        description: "Check the weekly report before filing.",
+      },
+      saved: { version: 6, text: current?.text },
+    });
+    await save("Check it again.");
+    await handedOver(userId);
+    const oneEdit = await api.skills.proposals();
+    await save("Check it again twice.");
+    await handedOver(userId);
+    const twoEdits = await api.skills.proposals();
+    await api.skills.remove(name);
+    expect({
+      oneEdit,
+      twoEdits: twoEdits.length,
+      removed: await api.skills.proposals(),
+    }).toStrictEqual({ oneEdit: [], twoEdits: 1, removed: [] });
+  });
+
   it("drafts a skill from a person's own runs that keep succeeding, for them alone, from what they read", async () => {
     const name = `weekly-report-${unique()}`;
     const { drafted } = await draftingProvider(name);
@@ -1011,7 +1132,11 @@ describe("skill proposals", setUpTime, () => {
     const gate = { failing: false, armed: false, held: false, released: false };
     const listed = async () => {
       const proposals = await skillProposalsFor(connectGated(gate), by);
-      return proposals.map(({ basis }) => basis.workflow.id).toSorted();
+      return proposals
+        .flatMap(({ basis }) =>
+          basis.kind === "workflow" ? [basis.workflow.id] : []
+        )
+        .toSorted();
     };
     const both = await listed();
     // Connect can't name the connection's owner: only the proposal

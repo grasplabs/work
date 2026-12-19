@@ -92,11 +92,11 @@ const naming = async (source: string): Promise<number> =>
       state.storage.sql
         .exec<{ count: number }>(
           `SELECT
-            (SELECT count(*) FROM skill_proposals WHERE rests_on LIKE ?1)
+            (SELECT count(*) FROM skill_proposals WHERE instr(rests_on, ?1) > 0)
             + (SELECT count(*) FROM proposal_sources WHERE source = ?2)
-            + (SELECT count(*) FROM work_items WHERE payload LIKE ?1)
+            + (SELECT count(*) FROM work_items WHERE instr(payload, ?1) > 0)
             AS count`,
-          `%${source}%`,
+          source,
           source
         )
         .one().count
@@ -149,9 +149,170 @@ const propose = async (
 const settling = async (draft: SkillProposal, add?: ProposalSettle["add"]) =>
   await own().settleSkillProposal({ person, draft, add });
 
+const chatTurn = async (id: string, question: string, answer = 1) => {
+  const group = `chat:${person}/${id}`;
+  const source = `${group}/${answer}`;
+  const { version } = await own().addSource({
+    source,
+    group,
+    text: question,
+    change: "answer",
+    access: { kind: "owner", person },
+  });
+  await own().putVectors({
+    model: { name: "procedure@1", centre: [0, 0] },
+    vectors: [{ chunk: { source, version, position: 0 }, vector: [1, 0] }],
+  });
+  return source;
+};
+
+const accessExcept = async (withheld?: string) => {
+  await runInDurableObject(own(), (store) => {
+    // The preflight succeeds. The live authorization changes before
+    // the gateway sends the request, in the same store tick.
+    let checked = false;
+    Reflect.set(store, "personalAccess", {
+      prefixes: [],
+      withheld: async (_person: string, keys: Iterable<string>) => {
+        const denied = new Set(
+          [...keys].filter((key) => checked && key === withheld)
+        );
+        checked = true;
+        return await Promise.resolve(denied);
+      },
+    });
+  });
+};
+
+const questions = [
+  "Gather the invoices, then check the amounts and file a report.",
+  "Collect each invoice, then review the totals and prepare the report.",
+  "Fetch our invoices, then compare the totals and write up the results.",
+];
+
 describe("skill proposals", () => {
   beforeEach(() => {
     person = `person-${crypto.randomUUID()}`;
+  });
+
+  it("groups paraphrases across chats and keeps a dismissal private and stable", async () => {
+    await accessExcept();
+    const model = draftingModel();
+    const sources = await Promise.all(
+      questions.map(
+        async (question, index) => await chatTurn(String(index), question)
+      )
+    );
+    await tick(model.ask);
+    const [proposal] = await own().skillProposals({ reader: readerOf() });
+    if (!proposal) {
+      throw new Error("Expected a chat draft");
+    }
+    await settling(proposal);
+    await chatTurn("0", questions[0] ?? "", 2);
+    await tick(model.ask);
+    expect({
+      sources: proposal.restsOn.map(({ source }) => source).toSorted(),
+      calls: model.asked.length,
+      listed: await own().skillProposals({ reader: readerOf() }),
+    }).toStrictEqual({ sources: sources.toSorted(), calls: 1, listed: [] });
+  });
+
+  it("checks a withdrawn chat at model send and erases linked declines", async () => {
+    const [first] = await Promise.all(
+      questions.map(
+        async (question, index) => await chatTurn(String(index), question)
+      )
+    );
+    if (first === undefined) {
+      throw new Error("Expected a source");
+    }
+    await accessExcept(first);
+    const model = draftingModel("NO_SKILL");
+    const send: AskModel = async (request) => {
+      try {
+        await request.reauthorize?.();
+      } catch {
+        return { kind: "refused" };
+      }
+      return await model.ask(request);
+    };
+    await tick(send);
+    expect(model.asked).toHaveLength(0);
+    await accessExcept();
+    await chatTurn("1", questions[1] ?? "", 2);
+    await tick(send);
+    await chatTurn("1", questions[1] ?? "", 3);
+    await tick(send);
+    expect({
+      sent: model.asked.length,
+      links: await naming(first),
+    }).toStrictEqual({ sent: 1, links: 2 });
+    await own().eraseSource({ source: first, reason: "deleted" });
+    await expect(naming(first)).resolves.toBe(0);
+  });
+
+  it("does not send a superseded skill or apply a draft to a different target", async () => {
+    await accessExcept();
+    const source = "skill:person:weekly-report";
+    const edit = async (step: string) =>
+      await own().addInstructions({
+        source,
+        change: step,
+        text: drafted + step,
+        access: { kind: "owner", person },
+      });
+    await edit("Original.");
+    await edit("First edit.");
+    await edit("Superseded.");
+    const model = draftingModel();
+    let replace = true;
+    await tick(async (request) => {
+      if (replace) {
+        replace = false;
+        await edit("Current version.");
+      }
+      try {
+        await request.reauthorize?.();
+      } catch {
+        return { kind: "refused" };
+      }
+      return await model.ask(request);
+    });
+    const [proposal] = await own().skillProposals({ reader: readerOf() });
+    if (!proposal) {
+      throw new Error("Expected a refinement");
+    }
+    expect(model.asked.map(({ input }) => input)).toStrictEqual([
+      expect.stringContaining("Current version."),
+    ]);
+    await expect(
+      settling(proposal, {
+        source: "skill:person:another",
+        change: "proposal-test",
+      })
+    ).rejects.toThrow(staleProposal);
+    await own().eraseSource({ source, reason: "deleted" });
+    await expect(naming(source)).resolves.toBe(0);
+  });
+
+  it("uses the current personal skill index to skip an existing procedure", async () => {
+    await accessExcept();
+    const model = draftingModel();
+    await own().addInstructions({
+      source: "skill:person:weekly-report",
+      change: "create",
+      access: { kind: "owner", person },
+      text: drafted,
+    });
+    await Promise.all(
+      ["a", "b", "c"].map(
+        async (id) =>
+          await chatTurn(id, "Check the totals, then write the weekly report.")
+      )
+    );
+    await tick(model.ask);
+    expect(model.asked).toHaveLength(0);
   });
 
   it("drafts once per key from what its person reads, every character it hides shown, and lists it to them alone", async () => {

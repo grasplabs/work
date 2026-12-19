@@ -300,7 +300,9 @@ describe("skill proposal sends", { timeout: 180_000 }, () => {
       // attempt was stopped, as an erasure stops any (`stopWorkOn`), to be
       // tried again.
       first,
-      proposed: proposed.map(({ basis }) => basis.workflow.id),
+      proposed: proposed.flatMap(({ basis }) =>
+        basis.kind === "workflow" ? [basis.workflow.id] : []
+      ),
       again,
     }).toStrictEqual({
       changed: [true, true],
