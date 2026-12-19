@@ -133,6 +133,7 @@ const proposalOf = (key: string, name: string): SkillProposal => ({
   description: `When you ask for ${name}`,
   text: `---\nname: ${name}\ndescription: When you ask for ${name}\n---\nAsk which week.\n`,
   basis: {
+    kind: "workflow",
     workflow: { id: "wf-1", name: "send-report" },
     version: 3,
     runs: [
@@ -822,6 +823,47 @@ describe("the skills page", () => {
       open: true,
       focused: "Search skills",
       listed: false,
+    });
+  });
+
+  it("compares both versions before approving a private refinement and explains chat retention", async () => {
+    const draft = proposalOf("edit", "weekly-report");
+    const { calls } = await shown({
+      admin: false,
+      proposed: [
+        {
+          ...draft,
+          basis: {
+            kind: "edits",
+            version: 8,
+            current: "Original weekly instructions.",
+          },
+        },
+        { ...proposalOf("chat", "monthly-report"), basis: { kind: "chats" } },
+      ],
+    });
+    await press(card("Monthly report"));
+    const chat = dialogText();
+    await closeDialog();
+    await press(card("Weekly report"));
+    const review = dialogText();
+    await inDialog("Apply changes");
+    expect({
+      retention: chat.includes("even if you delete the chats"),
+      chats: chat.includes("three private chats"),
+      before: review.includes("Original weekly instructions."),
+      after: review.includes(draft.text),
+      version: review.includes(
+        "multiple times. Applying this draft replaces version 8"
+      ),
+      calls: changes(calls),
+    }).toStrictEqual({
+      retention: true,
+      chats: true,
+      before: true,
+      after: true,
+      version: true,
+      calls: ["accept edit"],
     });
   });
 

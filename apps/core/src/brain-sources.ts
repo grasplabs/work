@@ -1,5 +1,6 @@
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
+  oversizedChatQuestion,
   oversizedRunResult,
   runStatusText,
 } from "@grasp-os/shared/brain-sources";
@@ -28,11 +29,7 @@ import { holdsRunSql } from "./brain-run-access.ts";
 import { runSourceInUse } from "./brain-run-sources.ts";
 import { queueHandOvers } from "./brain.ts";
 import type { Handed, HandOverOutcome, Producers, SourceRef } from "./brain.ts";
-import {
-  chatsOf,
-  chatTurnOf,
-  oversizedChatQuestion,
-} from "./chat-source-keys.ts";
+import { chatsOf, chatTurnOf } from "./chat-source-keys.ts";
 import {
   brainHandOvers,
   workflowResourceRuns,

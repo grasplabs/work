@@ -1,5 +1,8 @@
 import { sourcesAcross } from "@grasp-os/brain/across";
-import { firstLineOf } from "@grasp-os/shared/brain-sources";
+import {
+  firstLineOf,
+  oversizedChatQuestion,
+} from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runIdSchema } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
@@ -8,11 +11,7 @@ import type { SyncAbout } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
 import { memberRole } from "../auth/identity.ts";
-import {
-  chatsOf,
-  chatTurnOf,
-  oversizedChatQuestion,
-} from "../chat-source-keys.ts";
+import { chatsOf, chatTurnOf } from "../chat-source-keys.ts";
 import {
   connectionIdSchema,
   connectionPrefix,

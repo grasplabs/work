@@ -23,14 +23,17 @@ import {
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { brainWorkedNow, ownAlarmRun } from "./brain-worked.ts";
+import { answering } from "./chat-env-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { noProducers } from "./no-producers.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import {
   auditedDuring,
+  openRpc,
   routed,
   signedIn,
+  signedInApi,
   signedInWithRole,
   staffPerson,
 } from "./sign-in.ts";
@@ -414,6 +417,55 @@ describe(
         again: 200,
         state: "running",
       });
+    });
+
+    // The audit and withdrawal commit in D1 before the shared store
+    // erases the passage. Even a saved download must honor that decision.
+    it("refuses a saved company export part and omits the forgotten record from new exports while erasure is owed", async () => {
+      const admin = await signedInApi(idp, "admin");
+      const source = {
+        type: "source",
+        kind: "document",
+        id: crypto.randomUUID(),
+        title: "Mineral inventory",
+        date: "2026-10-10",
+      } as const;
+      const statement = {
+        type: "statement",
+        kind: "rule",
+        id: crypto.randomUUID(),
+        sourceId: source.id,
+        text: "Separate sphalerite.",
+      } as const;
+      await admin.api.brain.addRecords([source, statement]);
+      try {
+        const { session } = admin;
+        const before = await start(session);
+        await workBrain(env, new Date(), noProducers);
+        const link = queryOf(before, "part-0000.jsonl");
+        const original = await request(session, link);
+        await expect(original.text()).resolves.toContain(statement.text);
+
+        const { core } = await openRpc(session, {
+          coreEnv: {
+            ...env,
+            BRAIN_STORE: answering(
+              env.BRAIN_STORE,
+              "eraseSource",
+              async () => await Promise.reject(new Error("Store unavailable"))
+            ),
+          },
+        });
+        await core.authenticate().brain.forget({ statements: [statement.id] });
+        const blocked = await request(session, link);
+        expect(blocked.status).toBe(404);
+        const after = await writtenFiles(session, await start(session));
+        expect(after.join("\n")).toContain(source.title);
+        expect(after.join("\n")).not.toContain(statement.text);
+      } finally {
+        await admin.api.brain.forget({ source: source.id });
+        await brainWorkedNow();
+      }
     });
 
     it("gives an admin the company's export, without anything one person alone may read, on record without its content (threats 4, 12)", async () => {

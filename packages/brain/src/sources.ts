@@ -551,7 +551,7 @@ export const addVersion = async (
 ): Promise<AddedVersion> => {
   const body = encoder.encode(added.text);
   const adding: Adding = {
-    added: proposal === undefined ? added : { ...added, after: null },
+    added,
     subject: await subjectOf(added.source),
     group: added.group === undefined ? null : await subjectOf(added.group),
     // The shared store holds no group: nothing under one to look up.
@@ -576,7 +576,7 @@ export const addVersion = async (
     throw new Error(restoringNow);
   }
   // A matching version can take a new change and its facts here too.
-  // For a proposal, after: null makes this a read-only check for a taken
+  // For a proposal, after makes this a read-only check for a taken
   // name or a retry. Even a retry must pass the live check and settle below.
   const before = storage.transactionSync(() => madeBefore(db, storage, adding));
   if (before !== undefined && proposal === undefined) {
@@ -601,9 +601,12 @@ export const addVersion = async (
     await proposal.checkAccess();
   }
   const recorded = storage.transactionSync(() => {
+    // A refinement replaces its own basis. Check and settle before moving
+    // the pointer, rolling both back together if the write cannot commit.
+    proposal?.settle();
     const version = record(db, storage, adding);
-    if (version !== undefined) {
-      proposal?.settle();
+    if (version === undefined && proposal !== undefined) {
+      throw new Error(addAgain);
     }
     return version;
   });

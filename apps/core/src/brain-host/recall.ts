@@ -225,7 +225,8 @@ const checkedIn = (found: Findings, prefixes: readonly string[]): string[] =>
 const findingsLeft = (
   request: RecallRequest,
   found: Findings,
-  withheld: ReadonlySet<string>
+  withheld: ReadonlySet<string>,
+  other?: Findings
 ): Findings => {
   if (withheld.size === 0) {
     return found;
@@ -239,7 +240,8 @@ const findingsLeft = (
   const [shared, own] = findingsWithout(
     { question, checked: prefixes },
     found,
-    (source) => withheld.has(source)
+    (source) => withheld.has(source),
+    other
   );
   if (shared === undefined) {
     throw new Error("A recall found nothing in the shared store");
@@ -322,12 +324,24 @@ const handedOver = ({
 const differsByOwn = (
   { question, budget }: RecallRequest,
   [shared, own]: Findings,
-  pack: Pack
+  pack: Pack,
+  original?: Original
 ): boolean =>
-  own !== undefined &&
-  !foundNothing(own) &&
+  ((own !== undefined && !foundNothing(own)) ||
+    (original?.findings[1] !== undefined &&
+      !foundNothing(original.findings[1]))) &&
   handedOver(pack) !==
-    handedOver(packAcross(question, budget.tokens, [shared]));
+    handedOver(
+      packAcross(
+        question,
+        budget.tokens,
+        [shared],
+        original && {
+          question: original.question,
+          findings: [original.findings[0]],
+        }
+      )
+    );
 
 /** A person's use of memories, per store (`usedOf`), for its requests. */
 type Used = Record<MemoryStore, NonNullable<RecallRequest["used"]>>;
@@ -492,44 +506,48 @@ const sharedForTurn = async (
   };
 };
 
-/** Check each private anchor independently. Losing the shared fact
- * behind a correction must not withhold an explicit note on that person.
- * Keep the checked fact with its correction for replay. */
-const unstandingOf =
-  (env: BrainEnv, own: Brain, reader: Reader) =>
-  async (
-    finding: Finding
-  ): Promise<{
-    withheld: Set<EntityId>;
-    standing: Map<EntityId, readonly ErasedMemory[]>;
-  }> => {
-    const linked = finding.subjects.flatMap(({ entity, linked: shared }) =>
-      shared === null ? [] : [{ entity, shared }]
-    );
-    const judged = await Promise.all(
-      linked.map(async ({ entity, shared }) => {
-        const { identifiers } = await entityNamesOf(own, reader, entity, {
-          forgotten: true,
-        });
-        return {
-          entity,
-          kept: await standingMemoriesOf(env, reader, shared, identifiers),
-        };
-      })
-    );
-    return {
-      withheld: new Set(
-        judged.flatMap(({ entity, kept }) =>
-          kept === undefined ? [entity] : []
-        )
-      ),
-      standing: new Map(
-        judged.flatMap(({ entity, kept }) =>
-          kept === undefined ? [] : [[entity, kept] as const]
-        )
-      ),
-    };
+/**
+ * Check each private anchor independently. Losing the shared fact behind a
+ * correction must not withhold an explicit note on that person. Keep the
+ * checked fact with its correction for replay (memory-listing.ts
+ * `standingMemoriesOf`).
+ */
+interface CheckedLinks {
+  withheld: Set<EntityId>;
+  standing: Map<EntityId, readonly ErasedMemory[]>;
+}
+
+const unstandingOf = async (
+  env: BrainEnv,
+  own: Brain,
+  reader: Reader,
+  finding: Finding
+): Promise<CheckedLinks> => {
+  const linked = finding.subjects.flatMap(({ entity, linked: shared }) =>
+    shared === null ? [] : [{ entity, shared }]
+  );
+  const judged = await Promise.all(
+    linked.map(async ({ entity, shared }) => {
+      const { identifiers } = await entityNamesOf(own, reader, entity, {
+        forgotten: true,
+      });
+      return {
+        entity,
+        kept: await standingMemoriesOf(env, reader, shared, identifiers),
+      };
+    })
+  );
+  return {
+    withheld: new Set(
+      judged.flatMap(({ entity, kept }) => (kept === undefined ? [entity] : []))
+    ),
+    standing: new Map(
+      judged.flatMap(({ entity, kept }) =>
+        kept === undefined ? [] : [[entity, kept] as const]
+      )
+    ),
   };
+};
 
 /**
  * `finding`, of the reader's own store, with no subject linked to a shared
@@ -539,14 +557,15 @@ const unstandingOf =
  * its own words find are still found, as theirs, named by no shared
  * entity. With what each that stands rests on (`OwnFinding`).
  */
-const withheldLinks = async (
+const withheldLinks = (
   finding: Finding,
-  unstanding: ReturnType<typeof unstandingOf>
-): Promise<OwnFinding> => {
-  const { withheld, standing } = await unstanding(finding);
+  { withheld, standing }: CheckedLinks
+): OwnFinding => {
   if (withheld.size === 0) {
     return { ...finding, standing };
   }
+  const kept = ({ about, object }: FoundMemory) =>
+    !withheld.has(about) && (object === null || !withheld.has(object));
   const unlinked = (memory: FoundMemory): FoundMemory => {
     if (!withheld.has(memory.about)) {
       return memory;
@@ -562,12 +581,8 @@ const withheldLinks = async (
     ),
     memories: {
       words: finding.memories.words.map(unlinked),
-      entities: finding.memories.entities.filter(
-        ({ about }) => !withheld.has(about)
-      ),
-      rivals: finding.memories.rivals.filter(
-        ({ about }) => !withheld.has(about)
-      ),
+      entities: finding.memories.entities.filter(kept),
+      rivals: finding.memories.rivals.filter(kept),
     },
   };
 };
@@ -601,26 +616,27 @@ const findingsOf = async (
   // Only a subject the reader actually named, as visible in this search.
   // Never send a name to the personal store or resolve a link by spelling.
   const { otherSubjects } = shared;
-  const personal = await withheldLinks(
-    await own.find({
+  const ranked = shared.subjects.map(({ entity }) => entity);
+  const findOwn = async (others: EntityId[]) => {
+    const local = await own.find({
       ...request,
       ...(used && { used: used.own }),
-      links: {
-        prefix: sharedEntityRefPrefix,
-        ranked: shared.subjects.map(({ entity }) => entity),
-        others: otherSubjects ? [...otherSubjects.witnesses.keys()] : [],
-      },
-    }),
-    unstandingOf(env, own, request.reader)
+      links: { prefix: sharedEntityRefPrefix, ranked, others },
+    });
+    const links = await unstandingOf(env, own, request.reader, local);
+    return { local, links };
+  };
+  const { local, links } = await findOwn(
+    otherSubjects ? [...otherSubjects.witnesses.keys()] : []
   );
   if (!otherSubjects) {
-    return [shared, personal];
+    return [shared, withheldLinks(local, links)];
   }
   // At most one batch, bounded by the two personal rankings. Only
   // shared ids go back to the shared store, never a personal fact.
   const subjects = new Map<string, string>();
-  for (const { linked } of personal.subjects) {
-    if (linked === null) {
+  for (const { linked, entity } of local.subjects) {
+    if (linked === null || links.withheld.has(entity)) {
       continue;
     }
     const memory = otherSubjects.witnesses.get(linked);
@@ -634,27 +650,34 @@ const findingsOf = async (
       at: otherSubjects.at,
       subjects: [...subjects],
     });
-    // A revoked witness must never leave a linked correction in the pack.
-    if (extra.subjects.length !== subjects.size) {
-      throw new Error("A name changed during recall. Try again.");
-    }
     shared.subjects.push(...extra.subjects);
     shared.memories.rivals.push(...extra.rivals);
+    if (extra.subjects.length !== subjects.size) {
+      // A witness disappeared between reads. Rebuild the walk from
+      // verified seeds alone: even a distant hit may have depended on
+      // the missing name or displaced an independent hit at the limit.
+      const verified = await findOwn(
+        extra.subjects.map(({ entity }) => entity)
+      );
+      return [shared, withheldLinks(verified.local, verified.links)];
+    }
   }
-  return [shared, personal];
+  return [shared, withheldLinks(local, links)];
 };
 
 /** `packed`, packed from `findings`, as a recall for `personId` hands it over. */
 const recalledOf = (
   { items, memories, contested, notFound, truncated }: Pack,
   findings: Findings,
-  personId: string
+  personId: string,
+  original?: Original
 ): RecalledPack => {
   const stores = storesOf(findings);
+  const others = original && storesOf(original.findings);
   return {
     items: recalledItems(items),
     memories: memories.map((memory) => {
-      const store = stores.get(memory.memory);
+      const store = stores.get(memory.memory) ?? others?.get(memory.memory);
       // A packed memory is one a store found: never one of none.
       if (store === undefined) {
         throw new Error("A packed memory no store found");
@@ -672,6 +695,11 @@ const recalledOf = (
   };
 };
 
+interface Original {
+  question: string;
+  findings: Findings;
+}
+
 /** What a recall packed, and what it was packed from (`packedAs`). */
 interface Packed {
   pack: RecalledPack;
@@ -681,6 +709,8 @@ interface Packed {
   withheld: ReadonlySet<string>;
   findings: Findings;
   packed: Pack;
+  first?: Packed | undefined;
+  original?: Original | undefined;
 }
 
 /** `found` packed for `request` without `withheld`. */
@@ -691,12 +721,24 @@ const packedFrom = (
     found,
     checks,
     withheld,
-  }: Pick<Packed, "request" | "found" | "checks" | "withheld">
+    first,
+  }: Pick<Packed, "request" | "found" | "checks" | "withheld" | "first">
 ): Packed => {
-  const findings = findingsLeft(request, found, withheld);
-  const packed = packAcross(request.question, request.budget.tokens, findings);
+  const findings = findingsLeft(request, found, withheld, first?.found);
+  const original = first && {
+    question: first.request.question,
+    findings: findingsLeft(first.request, first.found, withheld, found),
+  };
+  const packed = packAcross(
+    request.question,
+    request.budget.tokens,
+    findings,
+    original
+  );
   return {
-    pack: recalledOf(packed, findings, personId),
+    pack: recalledOf(packed, findings, personId, original),
+    first,
+    original,
     request,
     found,
     checks,
@@ -720,11 +762,13 @@ const packedAs = async (
     mode = "search",
     usage,
     membership,
+    first,
     withhold,
   }: {
     mode?: "automatic" | "search";
     usage?: Promise<Used> | undefined;
     membership?: Membership | undefined;
+    first?: Packed | undefined;
     withhold?: Withhold | undefined;
   } = {}
 ): Promise<Packed> => {
@@ -749,7 +793,13 @@ const packedAs = async (
     withhold === undefined || checks.length === 0
       ? new Set<string>()
       : await withhold.of(checks);
-  return packedFrom(personId, { request, found, checks, withheld });
+  return packedFrom(personId, {
+    request,
+    found,
+    first,
+    checks: first ? [...first.checks, ...checks] : checks,
+    withheld: first ? new Set([...first.withheld, ...withheld]) : withheld,
+  });
 };
 
 /** Of `pins`, each first of its memory, none of those in `seen`. */
@@ -822,6 +872,17 @@ const joinedPins = (
   standing: once(each.flatMap(({ standing }) => standing)),
 });
 
+const pinsFor = (
+  pack: RecalledPack,
+  findings: Findings,
+  original?: Original
+) => {
+  const pins = linkPins(findings, pack);
+  return original
+    ? joinedPins(pack, pins, linkPins(original.findings, pack))
+    : pins;
+};
+
 /**
  * `packedAs`'s pack, whether the person's own store made it differ
  * (`differsByOwn`) and the pins of the links it rests on (`linkPins`).
@@ -830,19 +891,32 @@ const joinedPins = (
  * mark nor drops a pin.
  */
 const withOwnership = (
-  { pack, request, found, findings, packed }: Packed,
+  { pack, request, found, findings, packed, first, original }: Packed,
   personId: string
 ) => {
-  const fromOwn = differsByOwn(request, findings, packed);
-  const pins = linkPins(findings, pack);
-  if (found === findings) {
+  const fromOwn = differsByOwn(request, findings, packed, original);
+  const pins = pinsFor(pack, findings, original);
+  if (found === findings && first?.found === original?.findings) {
     return { pack, fromOwn, ...pins };
   }
-  const whole = packAcross(request.question, request.budget.tokens, found);
-  const wholePins = linkPins(found, recalledOf(whole, found, personId));
+  const unfiltered = first && {
+    question: first.request.question,
+    findings: first.found,
+  };
+  const whole = packAcross(
+    request.question,
+    request.budget.tokens,
+    found,
+    unfiltered
+  );
+  const wholePins = pinsFor(
+    recalledOf(whole, found, personId, unfiltered),
+    found,
+    unfiltered
+  );
   return {
     pack,
-    fromOwn: fromOwn || differsByOwn(request, found, whole),
+    fromOwn: fromOwn || differsByOwn(request, found, whole, unfiltered),
     ...joinedPins(pack, pins, wholePins),
   };
 };
@@ -878,6 +952,7 @@ const turnPassOf = (packed: Packed, personId: string): TurnPass => {
         packedFrom(personId, {
           request: { ...packed.request, budget: { tokens } },
           found: packed.found,
+          first: packed.first,
           checks: packed.checks,
           withheld: new Set([...packed.withheld, ...fallen]),
         }),
@@ -916,29 +991,32 @@ export const startTurnRecallAs = (
   const search = async (
     query: string,
     tokens: number,
-    member?: Membership
-  ): Promise<TurnPass> => {
-    const recall = {
-      question: query,
-      budget: { tokens },
-      personal,
-      company: !personal,
-    };
-    return turnPassOf(
-      await packedAs(env, personId, recall, {
-        mode: "automatic",
-        usage,
-        membership: member,
-        withhold,
-      }),
-      personId
+    member?: Membership,
+    first?: Packed
+  ) =>
+    await packedAs(
+      env,
+      personId,
+      {
+        question: query,
+        budget: { tokens },
+        personal,
+        company: !personal,
+      },
+      { mode: "automatic", usage, membership: member, withhold, first }
     );
-  };
+  const first = search(question, budget.tokens, membership);
+  const firstPass = async () => turnPassOf(await first, personId);
   return {
     profile: membership && profile(membership),
-    first: search(question, budget.tokens, membership),
+    first: firstPass(),
     followUp: async (query: string, tokens: number) =>
-      await search(query, tokens),
+      turnPassOf(await search(query, tokens), personId),
+    resolved: async (query: string) =>
+      turnPassOf(
+        await search(query, budget.tokens, undefined, await first),
+        personId
+      ),
   };
 };
 

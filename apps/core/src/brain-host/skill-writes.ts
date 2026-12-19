@@ -193,10 +193,8 @@ export const ownSkillTextOf = (text: unknown): string => {
  * for text that isn't a skill (what it needs, if it says, included),
  * (`skills.name_erased`) for a name of theirs they erased, and
  * `permission.person_inactive` once they are no longer a member. With
- * a proposal, settled and written only while they have no skill of that
- * name, checked in the same transaction (`after: null`), and refused
- * (`skills.name_taken`) otherwise, nothing written: so it never makes
- * text of theirs history, however a save of theirs lands meanwhile. A
+ * a proposal, settlement and writing check the expected prior version
+ * together (none for a new skill, the reviewed version for an edit). A
  * change the store already has still answers with the version it made, so
  * a retry of the same add adds nothing twice.
  */
@@ -296,6 +294,7 @@ export interface OwnSkillProposal {
   name: string;
   description: string;
   restsOn: SourceRef[];
+  refines?: number;
 }
 
 /**
@@ -326,16 +325,23 @@ export const ownSkillProposalsAs = async (
   const listed = await ownBrain(env, reader.person).skillProposals({ reader });
   return listed.flatMap((draft) => {
     const card = skillCardOf(draft.text);
-    return card === null
-      ? []
-      : [
-          {
-            draft,
-            name: card.name,
-            description: card.description,
-            restsOn: draft.restsOn.map(({ source }) => sourceRefOf(source)),
-          },
-        ];
+    if (card === null) {
+      return [];
+    }
+    const [target] = draft.restsOn;
+    const refining =
+      target?.source === skillKeyOf({ scope: "person", name: card.name }) &&
+      draft.restsOn.length === 1;
+    return [
+      {
+        draft,
+        ...card,
+        ...(refining ? { refines: target.version } : {}),
+        restsOn: refining
+          ? []
+          : draft.restsOn.map(({ source }) => sourceRefOf(source)),
+      },
+    ];
   });
 };
 

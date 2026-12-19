@@ -48,6 +48,9 @@ export const brainModules = {
   // event (capture-erasures.ts), and nothing else; names a chat's and its
   // turns' sources, and a connection's captures' group.
   "apps/core/src/brain-origins.ts": "core",
+  // Adds and erases passages from D1 with core's addSource and eraseSource.
+  // Reports only whether the clock has another batch to process.
+  "apps/core/src/brain-record-projection.ts": "core",
   // Core's producers for the Brain's hand-overs and their relay: puts keys
   // on the queue with core's queueHandOvers, and reads the sources it
   // hands over from core's own records; answers nothing of the Brain.

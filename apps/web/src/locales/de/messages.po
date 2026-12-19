@@ -3213,6 +3213,10 @@ msgstr "Zu den Skills des Teams hinzugefügt."
 msgid "Adding"
 msgstr "Wird hinzugefügt"
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Adding this skill keeps the instructions private, even if you delete the chats."
+msgstr "Wenn Sie diesen Skill hinzufügen, bleiben die Anweisungen privat, auch wenn Sie die Chats löschen."
+
 #: src/apps/app-webhooks.tsx
 #: src/drafts/publish-popover.tsx
 #: src/settings/add-connection/words.ts
@@ -4089,6 +4093,10 @@ msgstr "Anwendungen und Systeme in allen Teams"
 #: src/chat/call-foot.tsx
 msgid "Apply"
 msgstr "Anwenden"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Apply changes"
+msgstr "Änderungen übernehmen"
 
 #: src/settings/ai-providers.tsx
 msgid "Approaching monthly limit"
@@ -7588,6 +7596,10 @@ msgstr "CSV, für eine Tabellenkalkulation"
 msgid "Currency"
 msgstr "Währung"
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Current instructions"
+msgstr "Aktuelle Anweisungen"
+
 #: src/routes/_shell.settings.billing.tsx
 msgid "Current plan"
 msgstr "Aktueller Tarif"
@@ -10680,6 +10692,10 @@ msgstr "Über einen Webhook"
 #: src/brain/memory-words.tsx
 msgid "From a workflow run, version {version}"
 msgstr "Aus einer Workflow-Ausführung, Version {version}"
+
+#: src/brain/memory-words.tsx
+msgid "From an organization record, version {version}"
+msgstr "Aus einem Organisationseintrag, Version {version}"
 
 #: src/brain/memory-words.tsx
 msgid "From an upload, version {version}"
@@ -17389,6 +17405,11 @@ msgstr "Standard der Organisation"
 msgid "Organization name"
 msgstr "Name der Organisation"
 
+#: src/brain/sources-page.tsx
+msgctxt "a source of the Brain"
+msgid "Organization record"
+msgstr "Organisationseintrag"
+
 #: src/brain/brain-section.tsx
 #: src/brain/space-page.tsx
 msgid "Organize"
@@ -18449,6 +18470,10 @@ msgstr "Vorgeschlagen"
 #: src/activity/audit-words.ts
 msgid "Proposed a version of the company's own connector"
 msgstr "Eine Version des eigenen Connectors des Unternehmens vorgeschlagen"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Proposed instructions"
+msgstr "Vorgeschlagene Anweisungen"
 
 #: src/activity/audit-words.ts
 msgid "Proposed packages"
@@ -29926,6 +29951,10 @@ msgstr "Sie haben darauf keinen Zugriff."
 msgid "You don't have permission to do this."
 msgstr "Sie haben keine Berechtigung, das zu tun."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "You edited this skill multiple times. Applying this draft replaces version {version}."
+msgstr "Sie haben diesen Skill mehrmals bearbeitet. Wenn Sie diesen Entwurf übernehmen, ersetzt er Version {version}."
+
 #: ../research/client/enroll.tsx
 msgid "You get their background and facts once you open your link."
 msgstr "Hintergrund und Fakten bekommst du, sobald du deinen Link öffnest."
@@ -29986,6 +30015,10 @@ msgstr "Du brauchst Zugriff auf alle Datenquellen dieses Workflows, um das Ergeb
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."
 msgstr "Sie haben keinen Zugriff mehr auf Grasp."
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "You requested this procedure in three private chats."
+msgstr "Sie haben in drei privaten Chats um diesen Ablauf gebeten."
 
 #. {host} is the web address of the sign-in page, e.g. login.example.com.
 #: src/connections/connect-dialog.tsx

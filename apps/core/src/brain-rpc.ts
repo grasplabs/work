@@ -25,6 +25,7 @@ import {
   companyOpinionIdPrefix,
   companyOpinionsSourceId,
   onboardingIdPrefix,
+  staffListSource,
 } from "@grasp-os/shared/brain-records";
 import type {
   BrainRecordInput,
@@ -158,7 +159,7 @@ import { listWorkflowResources } from "./workflow-resources.ts";
 // records added here.
 
 /** Who works where, as the admin gave it: the source of the teams' sizes. */
-const rosterSourceId = "src-roster";
+const rosterSourceId = staffListSource.id;
 
 /** The kickoff, as the source of the vision and of the teams it named. */
 const kickoffSourceId = "src-kickoff";
@@ -485,10 +486,7 @@ const onboardingSources = (
       : [
           {
             source: {
-              id: rosterSourceId,
-              kind: "import",
-              connection: "directory",
-              title: "Staff list",
+              ...staffListSource,
               date: dayOf(facts.rosterSavedAt),
               step: 2,
             },

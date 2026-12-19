@@ -1955,14 +1955,10 @@ const versionsPart = async (
   if (selected.length === 0) {
     return undefined;
   }
-  const withheld =
-    scope.kind === "person" && withheldSources !== undefined
-      ? await withheldSources(
-          scope.person,
-          selected.map(({ source }) => source),
-          "retry"
-        )
-      : undefined;
+  const withheld = await withheldSources?.(
+    selected.map(({ source }) => source),
+    "retry"
+  );
   const read = await linesOf(
     bucket,
     withheld !== undefined && withheld.size > 0

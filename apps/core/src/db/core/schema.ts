@@ -5155,9 +5155,18 @@ export const brainRecords = sqliteTable(
      * id stays taken and the same record sent again is left as removed.
      */
     forgottenAt: timestamp("forgotten_at"),
+    /** Unfinished work in the shared Brain. Existing records start unexamined. */
+    projection: text({ enum: ["add", "erase"] }).default("add"),
+    /** Published key, kept through withdrawal until the store confirms erasure. */
+    projectedSource: text("projected_source"),
   },
-  // One id is one record, whatever its type.
-  (table) => [uniqueIndex("brain_records_id_idx").on(table.id)]
+  (table) => [
+    uniqueIndex("brain_records_id_idx").on(table.id),
+    uniqueIndex("brain_records_source_idx").on(table.projectedSource),
+    index("brain_records_projection_idx")
+      .on(table.projection, table.position)
+      .where(sql.raw("projection IS NOT NULL")),
+  ]
 );
 
 /**

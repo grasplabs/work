@@ -1,6 +1,7 @@
 import { BrainStore as Store } from "@grasp-os/brain/store";
 import type { AlarmHost } from "@grasp-os/brain/store";
 
+import { recordAccess } from "./brain-record-access.ts";
 import { alarmHostOf, personalSourceAccess } from "./brain.ts";
 import { objectEnv } from "./durable-objects.ts";
 import { proposalRunsFor } from "./skill-proposals.ts";
@@ -16,6 +17,7 @@ import { proposalRunsFor } from "./skill-proposals.ts";
  */
 export class BrainStore extends Store {
   readonly #env: Env;
+  protected override readonly sharedAccess: ReturnType<typeof recordAccess>;
   protected override readonly personalAccess: ReturnType<
     typeof personalSourceAccess
   >;
@@ -25,6 +27,7 @@ export class BrainStore extends Store {
     super(ctx, own);
     this.#env = own;
     this.personalAccess = personalSourceAccess(own);
+    this.sharedAccess = recordAccess(own);
   }
 
   // A field, as the store's: no caller reaches it over RPC.

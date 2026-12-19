@@ -17,9 +17,11 @@ import type {
   HandOvers,
   Memory,
   MemoriesCursor,
+  ModelReply,
   ModelRequest,
   Reader,
 } from "@grasp-os/brain/contract";
+import { unseenShown } from "@grasp-os/shared/unseen-shown";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -30,6 +32,7 @@ import { tokensOf } from "../src/contract.ts";
 import {
   checkInstructions,
   enqueueExtraction,
+  isExtracted,
   proposeInstructions,
 } from "../src/extraction.ts";
 import type { BrainStore } from "../src/store.ts";
@@ -59,12 +62,11 @@ const noModel: Embedders = {
  * landing while the model thinks. Its text, answered by the model of the
  * call's role (`modelOf`), or its text and the model that answered.
  */
-type Answer = (
-  request: ModelRequest
-) =>
+type ScriptedReply =
   | string
   | { text: string; model: string }
-  | Promise<string | { text: string; model: string }>;
+  | Exclude<ModelReply, { kind: "answer" }>;
+type Answer = (request: ModelRequest) => ScriptedReply | Promise<ScriptedReply>;
 
 /** The model that answers a call of `role` unless a test says another. */
 const modelOf = (role: ModelRequest["role"]): string => `test/${role}`;
@@ -92,6 +94,9 @@ const ask: AskModel = async (request) => {
     answer === undefined
       ? '{"entities":[],"memories":[]}'
       : await answer[1](request);
+  if (typeof answered !== "string" && "kind" in answered) {
+    return answered;
+  }
   return typeof answered === "string"
     ? { kind: "answer", text: answered, model: modelOf(request.role) }
     : { kind: "answer", ...answered };
@@ -501,11 +506,562 @@ const supersededDuring = async (run: () => Promise<void>) => {
 /** How long the store may take to start, its schema made and its first tick run. */
 const startMs = 30_000;
 
+const documentFact = (doc: number, quote: string) => ({
+  doc,
+  about: "c",
+  type: "fact",
+  statement: quote,
+  quote,
+});
+
 describe("extracting memories", () => {
   beforeAll(async () => {
     await added("Warm.", audience(unique("g")));
     await tick();
   }, startMs);
+
+  // A shared read must neither cross an audience nor let another document
+  // supply a quote, even when both documents mention the same entity.
+  it("shares a read only within one audience and binds each quote to its own document", async () => {
+    const group = unique("sales");
+    const name = unique("Acme");
+    const other = unique("private");
+    const first = `${name} renews tomorrow.`;
+    const second = `${name} ships Friday.`;
+    const one = await added(first, audience(group), { extract: fromOutside() });
+    await added(`${other} ships Monday.`, audience(unique("legal")), {
+      extract: fromOutside(),
+    });
+    const two = await added(second, audience(group), {
+      extract: fromOutside(),
+    });
+    answers.set(
+      name,
+      answering({
+        documents: [
+          {
+            doc: 0,
+            entities: [
+              { key: "c", kind: "customer", names: [name] },
+              { key: "bad", kind: "unknown" },
+            ],
+            memories: [
+              documentFact(0, first),
+              documentFact(0, second),
+              { ...documentFact(0, first), type: "unknown" },
+            ],
+          },
+          {
+            doc: 1,
+            entities: [{ key: "c", kind: "customer", names: [name] }],
+            memories: [documentFact(1, second)],
+          },
+        ],
+      })
+    );
+    await tick();
+    const reads = calls.filter(
+      ({ purpose, input }) =>
+        purpose === "brain.extract" && input.includes(name)
+    );
+    expect(reads.map(({ input }): unknown => JSON.parse(input))).toStrictEqual([
+      [
+        { document: "[DOC 0]", text: first },
+        { document: "[DOC 1]", text: second },
+      ],
+    ]);
+    expect(callsOf(other)).toHaveLength(1);
+    const memories = await readAs(
+      { person: unique("p"), groups: [group] },
+      name
+    );
+    expect(memories.map(({ quote, source }) => [quote, source])).toStrictEqual(
+      expect.arrayContaining([
+        [first, { source: one.source, version: one.version }],
+        [second, { source: two.source, version: two.version }],
+      ])
+    );
+    expect(memories).toHaveLength(2);
+  });
+
+  it("marks empty content extracted and still reads three telling words and RSVP notes", async () => {
+    const group = unique("mail");
+    const texts = [
+      "Thanks for the update.",
+      "Accepted: Quarterly planning meeting",
+      "Declined: Finance committee meeting",
+      "Tentative: Design review meeting",
+      "Contract expires Friday",
+      "Accepted: Quarterly planning meeting\nContract expires Friday",
+    ];
+    const versions = await Promise.all(
+      texts.map(
+        async (text, index) =>
+          await added(text, audience(group), {
+            extract: fromOutside({
+              priority: index === 4 ? "asked" : "conversation",
+            }),
+          })
+      )
+    );
+    const before = calls.length;
+    await tick();
+    const marked = await runInDurableObject(shared(), (_store, state) =>
+      versions.map(({ source, version }) =>
+        isExtracted(state.storage, source, version)
+      )
+    );
+    expect({
+      reads: calls.slice(before).map(({ input }) => input),
+      marked,
+    }).toStrictEqual({
+      reads: texts.slice(-2),
+      marked: texts.map(() => true),
+    });
+  });
+
+  it.each([
+    "合同周五到期",
+    "契約は金曜日に満了します。更新しますか？",
+    "สัญญาหมดอายุวันศุกร์",
+    "Accepted: Acme signing, contract expires Friday",
+    "Accepted: Acme signing\vContract expires Friday",
+    "Accepted: Acme signing\fContract expires Friday",
+    "Accepted: Acme signing\u0085Contract expires Friday",
+  ])("reads a substantive message in full (%s)", async (text) => {
+    await added(text, audience(unique("g")), { extract: fromOutside() });
+    const before = calls.length;
+    await tick();
+    expect(calls.slice(before).map(({ input }) => input)).toStrictEqual([
+      unseenShown(text),
+    ]);
+  });
+
+  it("reads siblings while a longer first piece is still waiting for its own answer", async () => {
+    const group = unique("g");
+    const token = unique("mail");
+    const long = `${token} A contract expires Friday. ${"📆".repeat(150)}`;
+    const short = [`${token} ships tomorrow.`, `${token} renews Monday.`];
+    for (const text of [long, ...short]) {
+      // oxlint-disable-next-line no-await-in-loop -- put the long source first
+      await added(text, audience(group), { extract: fromOutside() });
+    }
+    const batch = Promise.withResolvers<null>();
+    const events: string[] = [];
+    answers.set(token, async ({ input }) => {
+      if (input.includes("[DOC 0]")) {
+        events.push("batch");
+        batch.resolve(null);
+        return JSON.stringify({
+          documents: short.map((_, doc) => ({
+            doc,
+            entities: [],
+            memories: [],
+          })),
+        });
+      }
+      await batch.promise;
+      events.push("piece");
+      return '{"entities":[],"memories":[]}';
+    });
+    const window =
+      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 400);
+    await tick(1, window);
+    expect(events).toStrictEqual(["batch", "piece"]);
+    await tick();
+  });
+
+  it.each(["wrong document", "refused", "busy"])(
+    "recovers every member of a batch when the answer is %s",
+    async (failure) => {
+      const group = unique("g");
+      const token = unique("mail");
+      const texts = [`${token} ships tomorrow.`, `${token} renews Monday.`];
+      const versions: Awaited<ReturnType<typeof added>>[] = [];
+      for (const text of texts) {
+        // oxlint-disable-next-line no-await-in-loop -- assign stable document indexes
+        const version = await added(text, audience(group), {
+          extract: fromOutside(),
+        });
+        versions.push(version);
+      }
+      const reads: string[] = [];
+      const documents = texts.map((_, doc) => ({
+        doc,
+        entities: [],
+        memories: [],
+      }));
+      answers.set(token, ({ input }) => {
+        reads.push(input);
+        if (!input.includes("[DOC 0]")) {
+          return '{"entities":[],"memories":[]}';
+        }
+        if (reads.length > 1) {
+          return JSON.stringify({ documents });
+        }
+        if (failure === "busy") {
+          return { kind: "busy", reason: "unavailable" };
+        }
+        if (failure === "refused") {
+          return { kind: "refused" };
+        }
+        return JSON.stringify({
+          documents: [
+            documents[0],
+            { ...documents[1], memories: [documentFact(0, texts[0] ?? "")] },
+          ],
+        });
+      });
+      await tick();
+      expect(reads[0]).toContain("[DOC 0]");
+      const queued = await runInDurableObject(shared(), (_store, state) =>
+        versions.flatMap(({ source }) =>
+          state.storage.sql
+            .exec(
+              "SELECT attempts, running FROM work_items WHERE key = ?",
+              source
+            )
+            .toArray()
+        )
+      );
+      const paused = failure === "busy";
+      expect(queued).toStrictEqual(
+        paused ? versions.map(() => ({ attempts: 0, running: 0 })) : []
+      );
+      expect(reads).toHaveLength(paused ? 1 : 3);
+      if (paused) {
+        await tick(10);
+      }
+      expect(reads.slice(1).toSorted()).toStrictEqual(
+        paused ? [reads[0]] : texts.toSorted()
+      );
+      const marked = await runInDurableObject(shared(), (_store, state) =>
+        versions.map(({ source, version }) =>
+          isExtracted(state.storage, source, version)
+        )
+      );
+      expect(marked).toStrictEqual([true, true]);
+    }
+  );
+
+  it("settles siblings independently when sources disappear during a shared read", async () => {
+    const group = unique("g");
+    const token = unique("mail");
+    const names = [unique("Removed"), unique("Erased"), unique("Kept")];
+    const texts = names.map((name) => `${token} ${name} ships Friday`);
+    const versions: Awaited<ReturnType<typeof added>>[] = [];
+    for (const text of texts) {
+      // oxlint-disable-next-line no-await-in-loop -- assign stable document indexes
+      const version = await added(text, audience(group), {
+        extract: fromOutside(),
+      });
+      versions.push(version);
+    }
+    const [removed, erased] = versions;
+    if (!removed || !erased) {
+      throw new Error("Missing test documents");
+    }
+    answers.set(token, async ({ purpose }) => {
+      if (purpose === "brain.extract.check") {
+        return '{"supported":[0]}';
+      }
+      await shared().removeSources({ sources: [removed.source] });
+      await shared().eraseSource({ source: erased.source, reason: "deleted" });
+      return JSON.stringify({
+        documents: texts.map((text, doc) => ({
+          doc,
+          entities: [{ key: "c", kind: "customer", names: [names[doc]] }],
+          memories: [documentFact(doc, text)],
+        })),
+      });
+    });
+    await tick();
+    const marked = await runInDurableObject(shared(), (_store, state) =>
+      versions.map(({ source, version }) =>
+        isExtracted(state.storage, source, version)
+      )
+    );
+    expect({
+      marked,
+      calls: callsOf(token).map(({ purpose }) => purpose),
+    }).toStrictEqual({
+      marked: [false, false, true],
+      calls: ["brain.extract", "brain.extract.check"],
+    });
+  });
+
+  it.each(["personal", "shared"])(
+    "rechecks every %s source when the gateway sends a batch and when the result lands",
+    async (scope) => {
+      const person = unique("owner");
+      const personal = scope === "personal";
+      const store = personal
+        ? env.BRAIN_STORE.getByName(`person:${person}`)
+        : shared();
+      const access: Access = personal
+        ? { kind: "owner", person }
+        : audience(unique("group"));
+      const field = personal ? "personalAccess" : "sharedAccess";
+      const keys = ["initially", "handoff", "commit", "kept"].map(unique);
+      const [initially, handoff, commit] = keys;
+      const withheld = new Set([initially]);
+      const versions = await Promise.all(
+        keys.map(
+          async (source) =>
+            await store.addSource({
+              source,
+              change: crypto.randomUUID(),
+              text: `${source} ships Friday`,
+              access,
+              extract: fromOutside(),
+            })
+        )
+      );
+      const sent: string[] = [];
+      const askBatch: AskModel = async (request) => {
+        if (request.input.includes("[DOC 0]")) {
+          withheld.add(handoff);
+        }
+        try {
+          await request.reauthorize?.();
+        } catch {
+          return { kind: "busy", reason: "unavailable" };
+        }
+        sent.push(request.input);
+        withheld.add(commit);
+        return {
+          kind: "answer",
+          text: '{"entities":[],"memories":[]}',
+          model: "test/reader",
+        };
+      };
+      const unavailable = async (sources: Iterable<string>) =>
+        await Promise.resolve(
+          new Set([...sources].filter((source) => withheld.has(source)))
+        );
+      await runInDurableObject(store, (instance) => {
+        Reflect.set(instance, field, {
+          prefixes: [],
+          withheld: personal
+            ? async (_person: string, sources: Iterable<string>) =>
+                await unavailable(sources)
+            : unavailable,
+        });
+      });
+      try {
+        await store.work({
+          ask: askBatch,
+          at: new Date(clock),
+          embedders: noModel,
+          handOvers: noHandOvers,
+          contextTokens: null,
+        });
+      } finally {
+        await runInDurableObject(store, (instance) => {
+          Reflect.deleteProperty(instance, field);
+        });
+      }
+      const marks = await runInDurableObject(store, (_store, state) =>
+        versions.map(({ source, version }) =>
+          isExtracted(state.storage, source, version)
+        )
+      );
+      expect({
+        marks,
+        handoffChecked: withheld.has(handoff),
+        sentKept: sent.includes(`${keys[3]} ships Friday`),
+        privateSent: sent.some(
+          (input) =>
+            input.includes(keys[0] ?? "") || input.includes(keys[1] ?? "")
+        ),
+      }).toStrictEqual({
+        marks: [false, false, false, true],
+        handoffChecked: true,
+        sentKept: true,
+        privateSent: false,
+      });
+    }
+  );
+
+  it.each(["supported", "uncertain", "refused", "timed_out"] as const)(
+    "checks distant evidence together and restores the whole text on uncertainty (%s)",
+    async (outcome) => {
+      const group = unique("g");
+      const name = unique("Northwind");
+      const quote = "The contract renews Friday.";
+      const other = "Shipping starts Monday.";
+      const filler = "A routine update about the cafeteria. ".repeat(110);
+      const mention = `${name} owns the contract.`;
+      const text = [
+        `Subject: ${name} update.`,
+        filler,
+        quote,
+        other,
+        filler,
+        mention,
+        filler,
+      ].join("\n");
+      const checks: string[] = [];
+      const costs: number[] = [];
+      answers.set(name, ({ purpose, input, system }) => {
+        if (purpose === "brain.extract") {
+          return JSON.stringify({
+            entities: [{ key: "c", kind: "customer", names: [name] }],
+            memories: [quote, other].map((line) => ({
+              about: "c",
+              type: "fact",
+              statement: line,
+              quote: line,
+            })),
+          });
+        }
+        costs.push(tokensOf(input) + tokensOf(system));
+        checks.push(
+          z.object({ text: z.string() }).parse(JSON.parse(input)).text
+        );
+        if (
+          checks.length === 1 &&
+          (outcome === "refused" || outcome === "timed_out")
+        ) {
+          return { kind: outcome };
+        }
+        return JSON.stringify(
+          outcome === "uncertain" && checks.length === 1
+            ? { supported: [0], needsContext: [1] }
+            : { supported: [0, 1] }
+        );
+      });
+      await added(text, audience(group), { extract: fromOutside() });
+      await tick();
+      const [excerpt = ""] = checks;
+      const memories = await readAs(
+        { person: unique("p"), groups: [group] },
+        name
+      );
+      expect({
+        header: excerpt.startsWith("Subject:"),
+        evidence: [quote, other, mention, "[...]"].every((part) =>
+          excerpt.includes(part)
+        ),
+        followUp: checks.slice(1),
+        quotes: memories.map((memory) => memory.quote ?? "").toSorted(),
+      }).toStrictEqual({
+        header: true,
+        evidence: true,
+        followUp: outcome === "supported" ? [] : [text],
+        quotes: [quote, other].toSorted(),
+      });
+      expect(tokensOf(excerpt)).toBeLessThan(tokensOf(text) * 0.2);
+      expect(costs[0]).toBeLessThan(tokensOf(text) * 0.4);
+    }
+  );
+
+  it("keeps the mail header, distant qualifications and whole emoji when checking a cancelled claim", async () => {
+    const group = unique("g");
+    const company = unique("Northwind");
+    const name = `${company} Corp`;
+    const header = `Subject: ${name}\r\nTo: ${"staff@example.org, ".repeat(20)}buyer@example.org\r\nCc: legal@example.org`;
+    const quote = "The contract renews Friday.";
+    const filler = "Lunch is served upstairs. ".repeat(100);
+    const cancellation = "Update: that was cancelled.";
+    const cues = [
+      `${company} handles delivery.`,
+      "On 3 May, Bob wrote:",
+      "It has been pushed to April.",
+      "This is only a draft proposal.",
+      "Het is geannuleerd.",
+      "Es wurde verschoben.",
+      "Tout est annulé.",
+      "Fue cancelado.",
+      cancellation,
+    ];
+    // Both 400-character quote margins land inside a surrogate pair.
+    const margins = `😀${"a".repeat(397)}. ${quote} ${"b".repeat(398)}😀.`;
+    const closing = "Please call tomorrow.";
+    const text = [
+      header,
+      "",
+      filler,
+      margins,
+      filler,
+      ...cues,
+      filler,
+      closing,
+    ].join("\r\n");
+    const checks: string[] = [];
+    answers.set(company, ({ purpose, input }) => {
+      if (purpose === "brain.extract") {
+        return JSON.stringify({
+          entities: [{ key: "c", kind: "customer", names: [name] }],
+          memories: [documentFact(0, quote)],
+        });
+      }
+      const shown = z
+        .object({ text: z.string() })
+        .parse(JSON.parse(input)).text;
+      checks.push(shown);
+      return JSON.stringify({
+        supported: shown.includes(cancellation) ? [] : [0],
+      });
+    });
+    await added(text, audience(group), { extract: fromOutside() });
+    await tick();
+    const [excerpt = ""] = checks;
+    expect(excerpt).toContain("[...]");
+    for (const part of [header, margins, ...cues, closing]) {
+      expect(excerpt).toContain(part);
+    }
+    expect(excerpt.isWellFormed()).toBeTruthy();
+    expect(checks.slice(1)).toStrictEqual([text]);
+    await expect(
+      readAs({ person: unique("p"), groups: [group] }, name)
+    ).resolves.toStrictEqual([]);
+  });
+
+  it("retries only the failed document after an incomplete batch", async () => {
+    const group = unique("g");
+    const good = unique("Good");
+    const bad = unique("Bad");
+    let failed = false;
+    const respond: Answer = ({ input }) => {
+      if (input.includes("[DOC 0]")) {
+        return '{"documents":[{"doc":0,"entities":[],"memories":[]}]}';
+      }
+      if (input.includes(bad) && !failed) {
+        failed = true;
+        return "invalid";
+      }
+      return '{"entities":[],"memories":[]}';
+    };
+    answers.set(good, respond);
+    answers.set(bad, respond);
+    const first = await added(`${good} renews tomorrow`, audience(group), {
+      extract: fromOutside(),
+    });
+    const second = await added(`${bad} ships Friday`, audience(group), {
+      extract: fromOutside(),
+    });
+    const marks = async () =>
+      await runInDurableObject(shared(), (_store, state) =>
+        [first, second].map(({ source, version }) =>
+          isExtracted(state.storage, source, version)
+        )
+      );
+    await tick();
+    const initial = await marks();
+    await tick(2);
+    expect({
+      initial,
+      final: await marks(),
+      good: callsOf(good).length,
+      bad: callsOf(bad).length,
+    }).toStrictEqual({
+      initial: [true, false],
+      final: [true, true],
+      good: 2,
+      bad: 3,
+    });
+  });
 
   it("draws memories from a version, checks them in a second, quicker call, and files them for the version's readers", async () => {
     const token = unique("t");

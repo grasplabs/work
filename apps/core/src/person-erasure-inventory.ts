@@ -423,7 +423,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // `erasePerson`).
   "core.brain_own_stores": { erased: "brain_sources" },
   "core.brain_records": {
-    company: "agreed facts naming roles; a gap's answer names who gave it",
+    company:
+      "agreed facts and their shared source keys, independent of who added them; a gap's answer names who gave it",
   },
   "core.run_mail_stamp_claims": { company: "mail a run sent (D3), hashed" },
   "core.workflow_run_file_chunks": { company: "files of runs (D3)" },

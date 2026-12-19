@@ -8830,6 +8830,10 @@ const corePersonMemories = {
           `${name}, rewrite`,
           async () => await turn.followUp("When?", budget.tokens)
         ),
+        await answer(
+          `${name}, resolved follow-up`,
+          async () => await turn.resolved("When?")
+        ),
       ];
     };
     return [

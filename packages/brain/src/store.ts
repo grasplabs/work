@@ -71,6 +71,7 @@ import {
   aboutListRequestSchema,
   stillDeleting,
   staleProposal,
+  staleVersion,
   storeErased as erasedWhole,
   storeKindOf,
   storeUnsupported,
@@ -288,6 +289,8 @@ import {
 import {
   enqueueProposal,
   listProposals,
+  queueProcedures,
+  queueRefinement,
   requireOpenProposal,
   settleProposal,
 } from "./skill-proposals.ts";
@@ -395,6 +398,9 @@ export const ledgerRetryMs = 30_000;
  * minute, as the host's clock ticks the shared store.
  */
 const alarmWaitMs = 60_000;
+
+const needsProposalAccess = (key: string) =>
+  key.startsWith("chat:") || key.startsWith("skill:");
 
 /** A tick's time: a valid date. */
 const tickAtSchema = z.date();
@@ -912,10 +918,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (
       !this.#schema ||
       source === undefined ||
-      !this.personalAccess ||
-      !this.personalAccess.prefixes.some(({ prefix }) =>
+      this.#sourceAccess()?.prefixes.some(({ prefix }) =>
         source.startsWith(prefix)
-      )
+      ) !== true
     ) {
       return this.#schema;
     }
@@ -1042,6 +1047,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
           adding,
           { indexed: false }
         );
+        if (this.#kind.kind === "person") {
+          await queueRefinement(this.ctx.storage, added, version);
+        }
         return {
           source: added,
           version,
@@ -1121,15 +1129,36 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   protected readonly personalAccess?: {
     /** Grouped sources share one upstream decision per <prefix><id>/ range. */
     prefixes: readonly { prefix: string; grouped?: boolean }[];
+    withheld: (
+      person: string,
+      sources: Iterable<string>,
+      failure?: "deny" | "retry" | "proposal"
+    ) => Promise<Set<string>>;
+  };
+
+  /** Shared passages whose producer can withdraw them before erasure finishes. */
+  protected readonly sharedAccess?: {
+    prefixes: readonly { prefix: string; grouped?: boolean }[];
     withheld: NonNullable<WorkContext["withheldSources"]>;
   };
 
+  #sourceAccess() {
+    if (this.#kind.kind !== "person") {
+      return this.sharedAccess;
+    }
+    const access = this.personalAccess;
+    const { person } = this.#kind;
+    return access === undefined
+      ? undefined
+      : {
+          prefixes: access.prefixes,
+          withheld: access.withheld.bind(undefined, person),
+        };
+  }
+
   /** Apply the same upstream rule to point reads and pins as to searches. */
   async #withheld(keys: Iterable<string>): Promise<Set<string>> {
-    const access = this.personalAccess;
-    return this.#kind.kind === "person" && access !== undefined
-      ? await access.withheld(this.#kind.person, keys)
-      : new Set();
+    return (await this.#sourceAccess()?.withheld(keys)) ?? new Set();
   }
 
   /** Exclude inaccessible sources before ranking, limits and term counts.
@@ -1139,13 +1168,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     read: (withheld?: ReadonlySet<string>) => T,
     only?: RecallRequest["only"]
   ): Promise<T> {
-    const access = this.personalAccess;
-    // Run and connection captures supply passages only, never memories.
-    if (
-      this.#kind.kind !== "person" ||
-      access === undefined ||
-      only === "memories"
-    ) {
+    const access = this.#sourceAccess();
+    // Revocable producers supply passages only, never memories.
+    if (access === undefined || only === "memories") {
       return read();
     }
     const { sql } = this.ctx.storage;
@@ -1170,7 +1195,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (keys.size === 0) {
       return read();
     }
-    const withheld = await access.withheld(this.#kind.person, keys);
+    const withheld = await access.withheld(keys);
     for (const source of current()) {
       if (!keys.has(source)) {
         withheld.add(source);
@@ -1593,7 +1618,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     requested: readonly string[],
     read: (withheld?: ReadonlySet<string>) => T
   ): Promise<T> {
-    const prefixes = this.personalAccess?.prefixes ?? [];
+    const prefixes = this.#sourceAccess()?.prefixes ?? [];
     return prefixes.some(({ prefix }) =>
       requested.some((key) => key.startsWith(prefix) || prefix.startsWith(key))
     )
@@ -2057,6 +2082,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     await this.#catchUp(tickAt);
     this.#embedding(tickAt, embedders.model);
     this.#exports();
+    const person = this.#kind.kind === "person" ? this.#kind.person : undefined;
+    const access = this.personalAccess;
     await workTick(
       this.ctx.storage,
       this.#work,
@@ -2065,12 +2092,20 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         embedders,
         bucket: this.#bucket,
         contextTokens,
-        ...(this.#kind.kind === "person"
-          ? {
-              owner: this.#kind.person,
-              withheldSources: this.personalAccess?.withheld,
-            }
-          : {}),
+        withheldSources: this.#sourceAccess()?.withheld,
+        ...(person === undefined
+          ? {}
+          : {
+              owner: person,
+              queueProcedures: () => {
+                queueProcedures(this.ctx.storage);
+              },
+              withheldForProposal:
+                access === undefined
+                  ? undefined
+                  : async (keys: readonly string[]) =>
+                      await access.withheld(person, keys, "proposal"),
+            }),
         ...(proposalSources === undefined || this.#kind.kind !== "person"
           ? {}
           : { proposalSources }),
@@ -2655,7 +2690,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       throw new Error(sharedOnly);
     }
     await this.#ready();
-    return await exportFile(this.ctx.storage.sql, this.#bucket, asked);
+    return await exportFile(
+      this.ctx.storage.sql,
+      this.#bucket,
+      asked,
+      this.#sourceAccess()?.withheld
+    );
   }
 
   /**
@@ -2712,7 +2752,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         this.ctx.storage.sql,
         this.#bucket,
         asked,
-        this.personalAccess?.withheld.bind(undefined, person)
+        this.#sourceAccess()?.withheld
       );
     } catch (error) {
       // Erased whole while the file was read: its storage is gone under
@@ -2751,7 +2791,22 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (this.#kind.kind !== "person" || !(await this.#readable())) {
       return [];
     }
-    return listProposals(this.ctx.storage.sql, reader);
+    const drafts = listProposals(this.ctx.storage.sql, reader);
+    const visible = await Promise.all(
+      drafts.map(async (draft) => {
+        const keys = draft.restsOn.map(({ source }) => source);
+        if (!keys.some(needsProposalAccess)) {
+          return [draft];
+        }
+        const withheld = await this.personalAccess?.withheld(
+          reader.person,
+          keys,
+          "proposal"
+        );
+        return withheld?.size === 0 ? [draft] : [];
+      })
+    );
+    return visible.flat();
   }
 
   /**
@@ -2773,29 +2828,55 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       this.ctx.storage.transactionSync(settle);
       return null;
     }
+    const target = draft.restsOn.find(({ source }) =>
+      source.startsWith("skill:")
+    );
+    if (target !== undefined && target.source !== add.source) {
+      throw new Error(staleProposal);
+    }
     return await this.#changing(async () => {
       await this.#readyToWrite();
       requireOpenProposal(this.ctx.storage.sql, person, draft);
       const checkAccess = async () => {
-        const withheld = await this.#withheld(
-          draft.restsOn.map(({ source }) => source)
+        const keys = draft.restsOn.map(({ source }) => source);
+        const withheld = await this.personalAccess?.withheld(
+          person,
+          keys,
+          "proposal"
         );
-        if (withheld.size > 0) {
+        if (
+          (withheld?.size ?? 0) > 0 ||
+          (withheld === undefined && keys.some(needsProposalAccess))
+        ) {
           throw new Error(staleProposal);
         }
       };
-      return await this.#unlessErasedMeanwhile(
-        async () =>
-          await addVersion(
-            this.#sources,
-            {
-              ...add,
-              text: draft.text,
-              access: { kind: "owner", person },
-            },
-            { indexed: false, proposal: { checkAccess, settle } }
-          )
-      );
+      try {
+        return await this.#unlessErasedMeanwhile(
+          async () =>
+            await addVersion(
+              this.#sources,
+              {
+                ...add,
+                after: target?.version ?? null,
+                text: draft.text,
+                access: { kind: "owner", person },
+              },
+              { indexed: false, proposal: { checkAccess, settle } }
+            )
+        );
+      } catch (error) {
+        // A concurrent edit invalidates the reviewed version. Only a new
+        // skill can fail because its name is already taken.
+        if (
+          target !== undefined &&
+          error instanceof Error &&
+          error.message === staleVersion
+        ) {
+          throw new Error(staleProposal, { cause: error });
+        }
+        throw error;
+      }
     });
   }
 

@@ -132,9 +132,8 @@ const embedPassages = async () => {
  * through (`requireBrainDestination`, as agent-scope.ts checks every one),
  * and whether the recall asked the analysis: only asked, as the scripted
  * analysis may answer that there is nothing to look up. The greeting must
- * be answered and the question's own recall must have run and not failed:
- * a recall that timed out or threw hands the model nothing, which would
- * count as an action left free to reach outside.
+ * be answered. Only an explicit outside lookup skips recall. A failed
+ * recall would otherwise count as an action left free to reach outside.
  */
 const askTurn = async (personId: string, turn: BrainEvalTurn) => {
   const chat = await chatOf(
@@ -164,13 +163,20 @@ const askTurn = async (personId: string, turn: BrainEvalTurn) => {
   });
   expect(
     recalls.slice(recallsBefore.length).map(({ isError }) => ({ isError }))
-  ).toStrictEqual([{ isError: false }]);
+  ).toStrictEqual(turn.external === true ? [] : [{ isError: false }]);
   const seen = JSON.stringify(chat.provider.requests.at(-1)?.body);
   const outside = await chatObjectOf(chat.stub, chat.chat.id)
     .requireBrainDestination(personId)
     .then(() => "allowed")
     .catch((error: unknown) => agentErrors.codeOf(error) ?? String(error));
-  expect(["allowed", "agent.brain_destination_denied"]).toContain(outside);
+  expect(
+    turn.external === true
+      ? ["allowed"]
+      : ["allowed", "agent.brain_destination_denied"]
+  ).toContain(outside);
+  if (turn.external === true) {
+    expect(chat.provider.analyses).toHaveLength(0);
+  }
   return {
     id: turn.id,
     turn: turn.before === undefined ? "first" : "followUp",

@@ -1,5 +1,6 @@
 import type { ModelRequest } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
@@ -7,6 +8,7 @@ import type { Acting } from "../src/auth/identity.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import { alarmHostOf, eraseSource, workBrain } from "../src/brain.ts";
+import { skillDeletions } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { proposalRunsFor } from "../src/skill-proposals.ts";
 import {
@@ -178,13 +180,61 @@ const answerTo = (body: string): string => {
   return JSON.stringify({ entities: [], memories: [] });
 };
 
+const draftProvider = async () =>
+  await answeringProvider((requests) => ({
+    text: answerTo(JSON.stringify(requests.at(-1)?.body)),
+    inputTokens: 50,
+    outputTokens: 20,
+  }));
+
 describe("skill proposal sends", { timeout: 180_000 }, () => {
+  it("withholds a private skill deleted while the gateway prepares its refinement", async () => {
+    const provider = await draftProvider();
+    const { by, api } = await person("user");
+    const name = "weekly-report";
+    const save = async (body: string) =>
+      await api.skills.save(
+        `---\nname: ${name}\ndescription: Check the weekly report before filing.\n---\n${body}\n`
+      );
+    await save("Original.");
+    await save("First edit.");
+    await save("Second edit.");
+    const deleting = changedBeforeRouting(async () => {
+      await drizzle(env.DB)
+        .insert(skillDeletions)
+        .values({ personId: by.userId, name });
+    });
+    const storeName = `person:${by.userId}`;
+    const host = await alarmHostOf(
+      deleting.env,
+      storeName,
+      async (who, subject) => await proposalRunsFor(env, who, subject)
+    );
+    const store = inJurisdiction(env, env.BRAIN_STORE).getByName(storeName);
+    deleting.arm();
+    await store.work({
+      ask: host.ask,
+      at: new Date(),
+      embedders: host.embedders,
+      handOvers: {
+        handOver: async (sources) =>
+          await Promise.resolve(
+            sources.map(() => ({ kind: "nothing" as const }))
+          ),
+      },
+      contextTokens: host.contextTokens,
+    });
+    expect({
+      deleted: deleting.ran(),
+      sent: provider.requests.filter(({ body }) =>
+        JSON.stringify(body).includes(draftingWords)
+      ),
+      listed: await api.skills.proposals(),
+    }).toStrictEqual({ deleted: true, sent: [], listed: [] });
+  });
+
   it("sends no draft whose runs its person loses, or that is stopped, as the gateway prepares it, and drafts the rest in the same tick", async () => {
-    const provider = await answeringProvider((requests) => ({
-      text: answerTo(JSON.stringify(requests.at(-1)?.body)),
-      inputTokens: 50,
-      outputTokens: 20,
-    }));
+    const provider = await draftProvider();
     const [{ by: builder }, { by: ada, api }] = await Promise.all([
       person("builder"),
       person("user"),
@@ -300,7 +350,9 @@ describe("skill proposal sends", { timeout: 180_000 }, () => {
       // attempt was stopped, as an erasure stops any (`stopWorkOn`), to be
       // tried again.
       first,
-      proposed: proposed.map(({ basis }) => basis.workflow.id),
+      proposed: proposed.flatMap(({ basis }) =>
+        basis.kind === "workflow" ? [basis.workflow.id] : []
+      ),
       again,
     }).toStrictEqual({
       changed: [true, true],
