@@ -98,7 +98,7 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
       approved: {
         title: "Microsoft reported an approval",
         lines: [
-          "Microsoft reported that you approved one of Grasp's apps for your company.",
+          "Microsoft reported that one of Grasp's apps was approved for your company.",
           "This approval wasn't started from the link you got from Grasp in this browser, or was started too long ago, so Grasp can't show how the other apps stand. Open that link to go through all four apps. Apps you already approved stay approved.",
         ],
       },
@@ -182,7 +182,7 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
       approved: {
         title: "Microsoft hat eine Genehmigung gemeldet",
         lines: [
-          "Microsoft hat gemeldet, dass Sie eine der Apps von Grasp für Ihr Unternehmen genehmigt haben.",
+          "Microsoft hat gemeldet, dass eine der Apps von Grasp für Ihr Unternehmen genehmigt wurde.",
           "Diese Genehmigung wurde nicht über den Link von Grasp in diesem Browser begonnen, oder vor zu langer Zeit. Deshalb kann Grasp nicht zeigen, wie es um die anderen Apps steht. Öffnen Sie den Link von Grasp, um alle vier Apps zu durchlaufen. Bereits genehmigte Apps bleiben genehmigt.",
         ],
       },
@@ -265,7 +265,7 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
       approved: {
         title: "Microsoft meldde een goedkeuring",
         lines: [
-          "Microsoft meldde dat je een van de apps van Grasp hebt goedgekeurd voor je bedrijf.",
+          "Microsoft meldde dat een van de apps van Grasp is goedgekeurd voor je bedrijf.",
           "Je begon deze goedkeuring niet via de link die je van Grasp kreeg in deze browser, of te lang geleden. Daarom kan Grasp niet laten zien hoe het met de andere apps staat. Open die link om alle vier de apps te doorlopen. Apps die je al hebt goedgekeurd, blijven goedgekeurd.",
         ],
       },
@@ -344,7 +344,7 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
       approved: {
         title: "Microsoft ha comunicado una aprobación",
         lines: [
-          "Microsoft ha comunicado que aprobaste una de las aplicaciones de Grasp para tu empresa.",
+          "Microsoft ha comunicado que se aprobó una de las aplicaciones de Grasp para tu empresa.",
           "Esta aprobación no se empezó desde el enlace que recibiste de Grasp en este navegador, o se empezó hace demasiado tiempo, así que Grasp no puede mostrar cómo están las demás aplicaciones. Abre ese enlace para pasar por las cuatro. Las aplicaciones que ya aprobaste siguen aprobadas.",
         ],
       },
@@ -429,7 +429,7 @@ export const approvalWords: Readonly<Record<Language, Words>> = {
       approved: {
         title: "Microsoft a signalé une approbation",
         lines: [
-          "Microsoft a signalé que vous avez approuvé l’une des applications de Grasp pour votre entreprise.",
+          "Microsoft a signalé que l’une des applications de Grasp a été approuvée pour votre entreprise.",
           "Cette approbation n’a pas été commencée depuis le lien reçu de Grasp dans ce navigateur, ou il y a trop longtemps. Grasp ne peut donc pas indiquer où en sont les autres applications. Ouvrez ce lien pour parcourir les quatre applications. Les applications déjà approuvées le restent.",
         ],
       },

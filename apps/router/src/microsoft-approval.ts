@@ -243,7 +243,7 @@ const unstartedReturn = (url: URL, language: Language): Response => {
   const words = approvalWords[language];
   if (url.searchParams.has("error")) {
     log.info("router.approval_refused", {
-      reason: "not_started",
+      reason: "no_pass",
       outcome: "refused",
     });
     return approvalPage(url, language, {
@@ -253,7 +253,7 @@ const unstartedReturn = (url: URL, language: Language): Response => {
   }
   if (isApproval(url)) {
     log.info("router.approval_refused", {
-      reason: "not_started",
+      reason: "no_pass",
       outcome: "approved",
     });
     return approvalPage(url, language, {

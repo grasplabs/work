@@ -279,6 +279,7 @@ describe("the Microsoft approval link", () => {
       await go(withState(`${unsigned}.${payload}.`)),
       await go(`${approved(consent)}&state=${state}`),
       await go(`${callback}?admin_consent=True`),
+      await go(`${callback}?error=access_denied`),
       await go(`${callback}?tenant=${tenantId}`),
     ];
 
@@ -300,7 +301,8 @@ describe("the Microsoft approval link", () => {
       own: appAt(locationOf(await go(approved(consent)))),
     }).toStrictEqual({
       refused: [
-        ...responses.slice(0, -1).map(() => [200, reported, [], null, []]),
+        ...responses.slice(0, -2).map(() => [200, reported, [], null, []]),
+        [200, "This approval didn&#39;t go through", [], null, []],
         [400, "This approval can&#39;t go on", [], null, []],
       ],
       own: suiteId,
@@ -345,7 +347,7 @@ describe("the Microsoft approval link", () => {
       pages: pages.map(({ status, title }) => [status, title]),
       links: pages.flatMap(({ links }) => links),
       repeated: pages.some(({ html }) =>
-        /cccccccc|forged|<script|555-0100|access_denied/u.test(html)
+        /cccccccc|forged|script|alert|555-0100|access_denied/u.test(html)
       ),
       sentOn: responses.map(({ headers }) => headers.get("location")),
       cookies: responses.flatMap(({ headers }) => headers.getSetCookie()),
