@@ -1,4 +1,3 @@
-import { skillFrontmatterOf } from "@grasp-os/brain/skills";
 import {
   appProviderSchema,
   clientConnectorIdSchema,
@@ -6,6 +5,8 @@ import {
 } from "@grasp-os/shared/connect";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { z } from "zod";
+
+import { skillFrontmatterOf } from "./skills.ts";
 
 // What a skill needs to be of use (GRA-1844), as its `SKILL.md` declares
 // it in its frontmatter, by the names the platform already gives a
@@ -65,6 +66,17 @@ export const heldOn = (
 
 export const heldNothing: HeldCapabilities = [];
 
+export const skillNeedsFrom = (value: unknown): SkillNeeds | null => {
+  const parsed = needsSchema.safeParse(value);
+  if (!parsed.success) {
+    return null;
+  }
+  return {
+    connections: parsed.data?.connections ?? [],
+    tools: parsed.data?.tools ?? [],
+  };
+};
+
 /**
  * What the skill `text` declares it needs, or null when it isn't a skill or
  * its declaration isn't the format's (above).
@@ -74,14 +86,7 @@ export const skillNeedsOf = (text: string): SkillNeeds | null => {
   if (frontmatter === null) {
     return null;
   }
-  const parsed = needsSchema.safeParse(frontmatter.requires);
-  if (!parsed.success) {
-    return null;
-  }
-  return {
-    connections: parsed.data?.connections ?? [],
-    tools: parsed.data?.tools ?? [],
-  };
+  return skillNeedsFrom(frontmatter.requires);
 };
 
 /** Whether `needs` declares anything at all. */
@@ -163,16 +168,8 @@ export interface HomeSkillMeta {
   exclude: boolean;
 }
 
-/**
- * What the skill `text` says of itself for Home, or null when it isn't a
- * skill or what it says isn't the format's (above).
- */
-export const homeSkillMetaOf = (text: string): HomeSkillMeta | null => {
-  const frontmatter = skillFrontmatterOf(text);
-  if (frontmatter === null) {
-    return null;
-  }
-  const parsed = homeMetaSchema.safeParse(frontmatter.home);
+export const homeMetaFrom = (value: unknown): HomeSkillMeta | null => {
+  const parsed = homeMetaSchema.safeParse(value);
   if (!parsed.success) {
     return null;
   }
@@ -183,4 +180,16 @@ export const homeSkillMetaOf = (text: string): HomeSkillMeta | null => {
     only: parsed.data?.only ?? false,
     exclude: parsed.data?.exclude ?? false,
   };
+};
+
+/**
+ * What the skill `text` says of itself for Home, or null when it isn't a
+ * skill or what it says isn't the format's (above).
+ */
+export const homeSkillMetaOf = (text: string): HomeSkillMeta | null => {
+  const frontmatter = skillFrontmatterOf(text);
+  if (frontmatter === null) {
+    return null;
+  }
+  return homeMetaFrom(frontmatter.home);
 };

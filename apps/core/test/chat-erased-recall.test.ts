@@ -350,7 +350,7 @@ const teamsDirect = async () => {
 type Row = Record<string, SqlStorageValue>;
 
 /** Tables another table of the store makes itself (the word indexes' pages). */
-const madeByAnother = /^(?:sqlite_|(?:chunk|memory)_(?:words|stems)_)/u;
+const madeByAnother = /^(?:sqlite_|(?:chunk|memory|skill)_(?:words|stems)_)/u;
 
 /** Until `follow` was sent messages that read otherwise (`ChatUpdate.replaced`). */
 const toldOfReplaced = async (follow: {

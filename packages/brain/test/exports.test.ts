@@ -220,7 +220,7 @@ type Copy = { name: string; rows: Row[] }[];
 // Every full-text index's own pages, whichever index: its table writes
 // them.
 const madeByAnother =
-  /^(?:sqlite_|_cf_|(?:chunk|memory|source)_(?:words|stems)_)/u;
+  /^(?:sqlite_|_cf_|(?:chunk|memory|source|skill)_(?:words|stems)_)/u;
 
 const copyOf = async (store: Store): Promise<Copy> =>
   await runInDurableObject(store, (_instance, state) =>
@@ -1629,9 +1629,9 @@ describe("exports and restores", () => {
       // The company's own skill, kept whole; and one Grasp ships, which
       // each release adds again, so no export holds it.
       await shared().addInstructions({
-        source: `skill:company:${unique()}`,
+        source: "skill:company:budget",
         change: "1",
-        text: "a skill of the company's",
+        text: "---\nname: budget\ndescription: Project quarterly spending.\n---\nReview.",
         access: team(group),
       });
       await shared().addInstructions({
@@ -1654,6 +1654,19 @@ describe("exports and restores", () => {
         "restoring an export"
       );
       const status = await restoreSettled(id);
+      const restored = await shared().selectSkillCards({
+        held: [],
+        overrides: [],
+        shipped: [],
+        reader: readerOf(unique(), [group]),
+        prefixes: ["skill:"],
+        task: "spending",
+      });
+      expect(
+        restored.skills
+          .filter((card) => card.score > 0)
+          .map((card) => card.title)
+      ).toStrictEqual(["budget"]);
       expect({
         exported: exported?.versions,
         restore: status?.state,

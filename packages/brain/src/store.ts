@@ -64,6 +64,8 @@ import {
   sourceErasureSchema,
   sourceRemovalSchema,
   sourceIdSchema,
+  skillListRequestSchema,
+  skillSelectionRequestSchema,
   sourceListRequestSchema,
   repeatedSourcesSchema,
   aboutListRequestSchema,
@@ -160,6 +162,10 @@ import type {
   SourceRemoval,
   SourceId,
   SourceList,
+  SkillList,
+  SkillListRequest,
+  SkillSelection,
+  SkillSelectionRequest,
   SourceListRequest,
   AboutList,
   AboutListRequest,
@@ -274,6 +280,11 @@ import { RepeatedSources } from "./repeated-sources.ts";
 import { checkRestore, restoreStatus, startRestore } from "./restore.ts";
 import { isRestoring } from "./restoring.ts";
 import { observedRoutines } from "./routines-observed.ts";
+import {
+  listSkillCards,
+  selectSkillCards,
+  prepareSkills,
+} from "./skill-index.ts";
 import {
   enqueueProposal,
   listProposals,
@@ -1276,7 +1287,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * (embedding.ts). The recall's answer stands whether or not it could set
    * the alarm: a later recall tries again.
    */
-  async #wakeForModel({ meaning }: RecallRequest): Promise<void> {
+  async #wakeForModel({
+    meaning,
+  }: Pick<RecallRequest, "meaning">): Promise<void> {
     if (
       this.#kind.kind !== "person" ||
       meaning === undefined ||
@@ -1565,6 +1578,38 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         )
         .map(({ memory }) => memory),
     };
+  }
+
+  async listSkillCards(request: SkillListRequest): Promise<SkillList> {
+    const asked = checked(skillListRequestSchema, request);
+    this.#mayRead(asked.reader);
+    if (!(await this.#readable())) {
+      return { skills: [], more: false };
+    }
+    await prepareSkills(this.ctx.storage, this.#bucket, asked);
+    return await this.#readPrefixes(asked.prefixes, (withheld) =>
+      listSkillCards(this.ctx.storage.sql, asked, withheld)
+    );
+  }
+
+  async selectSkillCards(
+    request: SkillSelectionRequest
+  ): Promise<SkillSelection> {
+    const asked = checked(skillSelectionRequestSchema, request);
+    this.#mayRead(asked.reader);
+    if (!(await this.#readable())) {
+      return { skills: [], overrides: [] };
+    }
+    await this.#wakeForModel(asked);
+    await prepareSkills(this.ctx.storage, this.#bucket, asked);
+    return await this.#readPrefixes(asked.prefixes, (withheld) =>
+      selectSkillCards(
+        this.ctx.storage.sql,
+        asked,
+        this.#kind.kind === "person",
+        withheld
+      )
+    );
   }
 
   /**

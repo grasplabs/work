@@ -822,8 +822,12 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "brainStore.proposal_sources": {
     none: "the sources a person's skill proposals name (skill-proposals.ts): only in their own store, erased whole; the shared store holds none",
   },
+  "brainStore.skill_cards": {
+    company:
+      "shared skill metadata follows the current source, personal cards are erased with their store",
+  },
   "brainStore.skill_proposals": {
-    none: "drafts of a person's own skills (skill-proposals.ts): only in their own store, erased whole; the shared store holds none",
+    none: "drafts and declines of a person's own skills (skill-proposals.ts): only in their own store, erased whole; the shared store holds none",
   },
   "brainStore.own_entity": {
     none: "a person's own store's entity for its person (own-entity.ts): the shared store holds none, and their own store is erased whole",

@@ -1,3 +1,5 @@
+import { heldOn } from "@grasp-os/brain/skill-needs";
+import type { HeldCapabilities } from "@grasp-os/brain/skill-needs";
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import {
   connectErrors,
@@ -21,8 +23,6 @@ import { connectionOwnersOf } from "./connection-owners.ts";
 import type { ReplyFiles } from "./home-attachments.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import type { HomeConnections } from "./home-choices.ts";
-import { heldOn } from "./skill-needs.ts";
-import type { HeldCapabilities } from "./skill-needs.ts";
 import {
   checkedClassOf,
   classesOn,

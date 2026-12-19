@@ -25,6 +25,7 @@ import {
   instructionsMaxLength,
   isOverInstructionsLimit,
 } from "@grasp-os/shared/instruction-files";
+import { skillNameSchema } from "@grasp-os/shared/skills";
 import { syncAboutSchema } from "@grasp-os/shared/sync";
 import type { SyncAbout } from "@grasp-os/shared/sync";
 import { z } from "zod";
@@ -929,6 +930,47 @@ export const sourceListRequestSchema = z.strictObject({
   limit: z.int().min(1).max(listPageMax).optional(),
 });
 export type SourceListRequest = z.infer<typeof sourceListRequestSchema>;
+
+export const skillListRequestSchema = sourceListRequestSchema.pick({
+  reader: true,
+  prefixes: true,
+  after: true,
+});
+export type SkillListRequest = z.infer<typeof skillListRequestSchema>;
+
+/** Prefixes in descending override order. Only a personal store returns
+ * override names, so shared results can exclude them before truncation. */
+export const skillSelectionRequestSchema = skillListRequestSchema
+  .omit({ after: true })
+  .extend({
+    task: recallQuestionSchema,
+    meaning: recallRequestSchema.shape.meaning,
+    shipped: z.array(skillNameSchema),
+    overrides: z.array(skillNameSchema),
+    held: z.array(
+      z.strictObject({ provider: z.string(), tools: z.array(z.string()) })
+    ),
+  });
+export type SkillSelectionRequest = z.infer<typeof skillSelectionRequestSchema>;
+
+export interface SkillSelection {
+  skills: (IndexedSkill & { score: number })[];
+  overrides: string[];
+}
+
+export interface IndexedSkill {
+  source: SourceId;
+  version: number;
+  updatedAt: Date;
+  title: string;
+  summary: string;
+  requirements: string | null;
+  home: string | null;
+}
+export interface SkillList {
+  skills: IndexedSkill[];
+  more: boolean;
+}
 
 /**
  * A source, as a listing names it: its current version and when that was
@@ -1849,11 +1891,10 @@ export const storeUnsupported =
   "The Brain can't use this store: it holds a source with no recorded subject, which erasures can't reach, so it answers nothing and changes nothing until Grasp support repairs its storage";
 
 /**
- * The keys of what is kept whole, never indexed: instruction files
+ * The keys of what is kept whole, never indexed for recall: instruction files
  * (`instructions:`) and skills (`skill:`, core's skills, #2198), both added
  * with `addInstructions`. `addInstructions` takes only such keys and
- * `addSource` none, so nothing kept whole is ever indexed, and nothing
- * indexed is kept whole.
+ * `addSource` none, so their bodies never enter recall. Skill metadata has a separate index.
  */
 export const wholeKeyPrefixes = ["instructions:", "skill:"] as const;
 
@@ -3458,6 +3499,10 @@ export interface Brain {
    * nothing: `free`.
    */
   keyState: (source: SourceId) => Promise<KeyState>;
+  /** Readable current skill metadata, newest first. */
+  listSkillCards: (request: SkillListRequest) => Promise<SkillList>;
+  /** Highest scoring eligible skills, after same-name overrides. */
+  selectSkillCards: (request: SkillSelectionRequest) => Promise<SkillSelection>;
   /**
    * The sources whose current version the reader may read, among those
    * whose key starts with one of the prefixes asked: newest first by when

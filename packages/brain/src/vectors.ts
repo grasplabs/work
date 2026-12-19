@@ -124,7 +124,7 @@ const dotOf = (a: Int8Array, b: Int8Array): number => {
  * of two codes (`cosineOf`) is 1 for a code with itself, and codes of one
  * direction score alike whatever their magnitudes.
  */
-const fineOf = (
+export const fineOf = (
   vector: readonly number[]
 ): { inverseLength: number; fine: Int8Array<ArrayBuffer> } => {
   const largest = Math.max(...vector.map((value) => Math.abs(value)));

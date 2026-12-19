@@ -558,6 +558,8 @@ export const wordIndex = sqliteTable(
      * last chunk: 0 before the first. Added by migration 0008.
      */
     memoryCursor: integer("memory_cursor").notNull().default(0),
+    /** Last card indexed after the chunks and memories. */
+    skillCursor: integer("skill_cursor").notNull().default(0),
   },
   () => [check("word_index_one", sql.raw("id = 1"))]
 );
@@ -1551,12 +1553,14 @@ export const eventKey = sqliteTable(
  * deletes it. Once settled (accepted or dismissed: nothing tells them
  * apart) it keeps its key alone, so the
  * same key is never drafted again, and nothing in it says what it was
- * drawn from or what became of it. Only in a person's own store.
+ * drawn from or what became of it. A decline keeps a distinct key per
+ * workflow version, evidence hash and prompt hash, with the same erasure
+ * links as a draft. Only in a person's own store.
  */
 export const skillProposals = sqliteTable("skill_proposals", {
   key: text().primaryKey(),
-  state: text({ enum: ["open", "settled"] }).notNull(),
-  /** The `SKILL.md` drafted; null once settled. */
+  state: text({ enum: ["open", "settled", "declined"] }).notNull(),
+  /** The draft, null after settlement or for a declined set of examples. */
   text: text(),
   /** The versions it rests on, as JSON `[{ source, version }]`; null once settled. */
   restsOn: text("rests_on"),
@@ -1564,7 +1568,7 @@ export const skillProposals = sqliteTable("skill_proposals", {
 });
 
 /**
- * Each source an open skill proposal rests on (skill-proposals.ts), by the
+ * Each source a draft or decline rests on (skill-proposals.ts), by the
  * proposal's key: written as the proposal is saved, from what it rests
  * on, in the same transaction, and nowhere else. An erasure of a source
  * finds by it the proposals that rest on it and deletes them with these
@@ -1580,5 +1584,34 @@ export const proposalSources = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.source, table.proposal] }),
     index("proposal_sources_proposal_idx").on(table.proposal),
+  ]
+);
+
+/** Only current cards. A null title awaits its first read from the source file. */
+export const skillCards = sqliteTable(
+  "skill_cards",
+  {
+    versionRow: integer("version_row")
+      .primaryKey()
+      .references(() => sourceVersions.row, { onDelete: "cascade" }),
+    source: text()
+      .notNull()
+      .unique()
+      .references(() => currentVersions.source, { onDelete: "cascade" }),
+    addedAt: integer("added_at").notNull(),
+    title: text(),
+    summary: text(),
+    triggers: text(),
+    tools: text(),
+    tags: text(),
+    requirements: text(),
+    home: text(),
+    model: text(),
+    vector: blob(),
+    inverseLength: real("inverse_length"),
+  },
+  (table) => [
+    index("skill_cards_page_idx").on(table.addedAt, table.source),
+    index("skill_cards_title_idx").on(table.title),
   ]
 );

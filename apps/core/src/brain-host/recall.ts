@@ -73,7 +73,7 @@ const isUsableVector = (vector: readonly number[]): boolean =>
  * vector in time, the Brain counts the reason for staff and recall goes
  * ahead by words and exact parts. No log names the question or the person.
  */
-const meaningOf = async (
+export const meaningOf = async (
   env: Pick<
     Env,
     | "EMBEDDER"

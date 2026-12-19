@@ -18,7 +18,7 @@ export interface Copy {
 }
 
 /** Tables another table of the store makes itself (the word indexes' pages). */
-const madeByAnother = /^(?:sqlite_|(?:chunk|memory)_(?:words|stems)_)/u;
+const madeByAnother = /^(?:sqlite_|(?:chunk|memory|skill)_(?:words|stems)_)/u;
 
 /** Kills the store, as a crash, a restart or a restore would. */
 export const kill = async (store: DurableObjectStub): Promise<void> => {

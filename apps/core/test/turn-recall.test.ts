@@ -1161,13 +1161,9 @@ describe("the recall before a chat's question", setUpTime, () => {
     );
 
     expect({
-      // Every turn checks the skills it offers and reads any missing
-      // cards, recall or none. Nothing else of the Brain or embedder.
+      // Every turn reads instruction files and checks the skill cards it offers.
       calls: calls.filter(
-        (method) =>
-          method !== "listSources" &&
-          method !== "currentVersionRefs" &&
-          method !== "readCurrent"
+        (method) => method !== "listSkillCards" && method !== "readCurrent"
       ),
       analyses: chat.provider.analyses.length - before.analyses,
       // The first question's recall alone, in every later request.
