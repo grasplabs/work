@@ -450,7 +450,7 @@ export const forgetStatus = action({
 The fields in `about` identify the subject of this write. You can supply them directly without registering a schema.
 
 - If you already know the entity's Brain ID, pass `{ kind: "customer", id: customer.id }` for a customer your App can read.
-- If your system owns the record, pass a supported `kind` and a stable identifier. Reuse the same reference on later writes. References such as `crm:42` match exactly. Identifiers can match entities created by this App's own memories. If none matches, the Brain creates an entity.
+- If your system owns the record, pass a supported `kind` and a stable identifier. Reuse the same reference on later writes. References such as `crm:42` match exactly. The Brain matches the identifier only against this App’s own memories. If only a connector or another App supplied `crm:42`, the Brain creates a new entity. To attach a fact to an existing customer your App can read, use its Brain ID.
 - Use `names` for names and aliases. A name alone can be ambiguous. The lookup above returns `null` when more than one customer matches.
 
 Grasp defines the supported kinds and attributes. An App cannot add fields to `about` or invent a new kind or attribute. For a note, supply just `about` and a `statement` of up to 1,000 characters. For a structured fact, add an `attribute` supported by that kind and a `value` of up to 500 characters. Apps cannot write a person's `preference` or `instruction`.

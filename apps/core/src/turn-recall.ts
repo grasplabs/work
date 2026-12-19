@@ -360,6 +360,8 @@ const recalled = async (
   if (resolved === null || remaining < 1) {
     return first;
   }
+  // A failed or late membership check leaves access unknown. Only a
+  // successful refresh can authorize falling back to the first result.
   const next = await withinTime(
     async () => await search.prepareNext(resolved),
     remaining

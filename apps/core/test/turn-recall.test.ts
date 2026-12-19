@@ -666,7 +666,7 @@ describe("the recall before a chat's question", setUpTime, () => {
       analysed(`Opening time for the ${topic} depot`)
     );
     const started = Date.now();
-    let firstRead = false;
+    const questionsRead = new Set<string>();
     let stalled = false;
     const pending = Promise.withResolvers<null>();
     vi.useFakeTimers({ toFake: ["Date"], now: started });
@@ -680,9 +680,9 @@ describe("the recall before a chat's question", setUpTime, () => {
               typeof req === "object" &&
               req !== null &&
               "question" in req &&
-              req.question === literal
+              typeof req.question === "string"
             ) {
-              firstRead = true;
+              questionsRead.add(req.question);
               // Leave less than the vector wait before the handover reserve.
               vi.setSystemTime(started + 2350);
             }
@@ -692,7 +692,7 @@ describe("the recall before a chat's question", setUpTime, () => {
             env.EMBEDDER,
             "embedMany",
             async (own, ...args) => {
-              if (!firstRead) {
+              if (!questionsRead.has(literal)) {
                 return await own(...args);
               }
               stalled = true;
@@ -701,7 +701,7 @@ describe("the recall before a chat's question", setUpTime, () => {
           ),
           MODEL_FILES: {
             head: async () => {
-              if (!firstRead) {
+              if (!questionsRead.has(literal)) {
                 return null;
               }
               stalled = true;
@@ -717,6 +717,8 @@ describe("the recall before a chat's question", setUpTime, () => {
     }
     const body = chat.provider.requests[1]?.body;
     expect(stalled).toBeTruthy();
+    // If only the embedder timed out, a second words search would run.
+    expect([...questionsRead]).toStrictEqual([literal]);
     expect(recallIn(body)).toContain(fact);
     const run = recallRunIn(body);
     const events = await eventsOf((all) => outcomesOf(all, run).length > 0);

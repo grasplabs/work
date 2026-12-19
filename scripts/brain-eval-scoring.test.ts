@@ -3,7 +3,6 @@ import { parseArgs } from "node:util";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  chatRewriteOf,
   comparable,
   compareRuns,
   estimate,
@@ -169,64 +168,24 @@ describe("the Brain evaluation's scoring", () => {
     expect(packUsageOf([empty], "chat")).toBeNull();
   });
 
-  it("summarizes first-pass evidence and latency when measured, and skips earlier runs without it", () => {
-    const measured = [
-      result("sufficient", 1, 1, {
+  it("reports first-pass latency for timed chat searches only", () => {
+    const measured = [18, 25, 31].map((ms) =>
+      result(`timed-${ms}`, 1, 1, {
         chat: {
           rank: 1,
           sourceRank: 1,
           returned: 4,
           packTokens: 1200,
           leaks: [],
-          ms: 18,
-          thin: false,
-          budgetLeft: 1800,
+          ms,
         },
-      }),
-      result("thin-full", 2, null, {
-        chat: {
-          rank: 2,
-          sourceRank: 2,
-          returned: 8,
-          packTokens: 3000,
-          leaks: [],
-          ms: 25,
-          thin: true,
-          budgetLeft: 0,
-        },
-      }),
-      result("thin-room", null, null, {
-        expects: "absent",
-        way: null,
-        sourceLanguage: null,
-        chat: {
-          rank: null,
-          sourceRank: null,
-          returned: 2,
-          packTokens: 600,
-          leaks: [],
-          ms: 31,
-          thin: true,
-          budgetLeft: 2400,
-        },
-      }),
-    ];
-    expect(chatRewriteOf([result("unmeasured", 1)])).toBeNull();
-    const summary = summarize(measured);
-    expect(summary.chatRewrite).toMatchObject({
-      questions: 3,
-      sufficient: 1,
-      thinNoBudget: 1,
-      thinWithBudget: 1,
-      firstPassLatency: { recalls: 3, p50Ms: 25, p95Ms: 31, maxMs: 31 },
-      thinFirstPassLatency: { recalls: 1, p50Ms: 31, p95Ms: 31, maxMs: 31 },
-    });
-    const text = report(summary, null);
-    expect(text).toContain(
-      "Chat first-pass evidence (3): 1 sufficient first pass, 1 thin with no budget left (2/3, 67% with a direct match or full budget), 1 thin with budget left."
+      })
     );
-    expect(text).toContain(
-      "Chat first-pass latency (3): p50 25 ms, p95 31 ms, max 31 ms; thin-with-budget (1): p50 31 ms, p95 31 ms, max 31 ms."
+    const unmeasured = result("unmeasured", 1);
+    expect(summarize([unmeasured]).chatLatency).toBeNull();
+    const summary = summarize([...measured, unmeasured]);
+    expect(report(summary, null)).toContain(
+      "Chat first-pass latency (3): p50 25 ms, p95 31 ms, max 31 ms."
     );
   });
 

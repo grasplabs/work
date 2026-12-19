@@ -101,8 +101,6 @@ export const questionResultSchema = z.object({
   chat: packSchema
     .extend({
       ms: z.number().nonnegative().optional(),
-      thin: z.boolean().optional(),
-      budgetLeft: z.int().nonnegative().optional(),
     })
     .optional(),
   grep: rankedSchema,
@@ -404,60 +402,6 @@ const latencyFrom = (times: readonly number[]): Latency | null => {
 const latencyOf = (results: readonly QuestionResult[]): Latency | null =>
   latencyFrom(results.map(({ brain }) => brain.ms));
 
-export interface ChatRewriteSummary {
-  questions: number;
-  /** First pass already found exact/words passages or words/entities memories. */
-  sufficient: number;
-  /** First pass was thin, but already filled the recall budget. */
-  thinNoBudget: number;
-  /** First pass was thin and left room in the budget. */
-  thinWithBudget: number;
-  /** First-pass chat recall latency across all measured questions. */
-  firstPassLatency: Latency | null;
-  /** First-pass chat recall latency on thin-with-budget questions. */
-  thinFirstPassLatency: Latency | null;
-}
-
-// Describe first-pass evidence independently of the planner's decision.
-export const chatRewriteOf = (
-  results: readonly QuestionResult[]
-): ChatRewriteSummary | null => {
-  if (results.length === 0) {
-    return null;
-  }
-  let sufficient = 0;
-  let thinNoBudget = 0;
-  let thinWithBudget = 0;
-  const allTimes: number[] = [];
-  const thinTimes: number[] = [];
-  for (const { chat } of results) {
-    if (chat?.thin === undefined || chat.budgetLeft === undefined) {
-      return null;
-    }
-    if (chat.ms !== undefined) {
-      allTimes.push(chat.ms);
-    }
-    if (!chat.thin) {
-      sufficient += 1;
-    } else if (chat.budgetLeft < 1) {
-      thinNoBudget += 1;
-    } else {
-      thinWithBudget += 1;
-      if (chat.ms !== undefined) {
-        thinTimes.push(chat.ms);
-      }
-    }
-  }
-  return {
-    questions: results.length,
-    sufficient,
-    thinNoBudget,
-    thinWithBudget,
-    firstPassLatency: latencyFrom(allTimes),
-    thinFirstPassLatency: latencyFrom(thinTimes),
-  };
-};
-
 /**
  * A chat turn of the evaluation (fixtures/brain-eval/turns.ts), as
  * brain-eval.test.ts printed it: a first turn or a follow-up, a question
@@ -632,7 +576,7 @@ export interface Summary {
   explicitOverChat: SignTest | null;
   explicitUsage: ReturnType<typeof packUsageOf>;
   chatUsage: ReturnType<typeof packUsageOf>;
-  chatRewrite: ChatRewriteSummary | null;
+  chatLatency: Latency | null;
 }
 
 export const summarize = (results: readonly QuestionResult[]): Summary => {
@@ -661,7 +605,9 @@ export const summarize = (results: readonly QuestionResult[]): Summary => {
     explicitOverChat: equalBudgetOf(answerable),
     explicitUsage: packUsageOf(results, "explicit"),
     chatUsage: packUsageOf(results, "chat"),
-    chatRewrite: chatRewriteOf(results),
+    chatLatency: latencyFrom(
+      results.flatMap(({ chat }) => (chat?.ms === undefined ? [] : [chat.ms]))
+    ),
   };
 };
 
@@ -899,29 +845,11 @@ export const report = (
       `Chat's first recall across all questions: ${usageLine(summary.chatUsage)}`
     );
   }
-  if (summary.chatRewrite !== null) {
-    const {
-      questions,
-      sufficient,
-      thinNoBudget,
-      thinWithBudget,
-      firstPassLatency,
-      thinFirstPassLatency,
-    } = summary.chatRewrite;
-    const directOrFull = sufficient + thinNoBudget;
-    const pct = Math.round((directOrFull / questions) * 100);
+  if (summary.chatLatency !== null) {
+    const { recalls, p50Ms, p95Ms, maxMs } = summary.chatLatency;
     lines.push(
-      `Chat first-pass evidence (${questions}): ${sufficient} sufficient first pass, ${thinNoBudget} thin with no budget left (${directOrFull}/${questions}, ${pct}% with a direct match or full budget), ${thinWithBudget} thin with budget left.`
+      `Chat first-pass latency (${recalls}): p50 ${p50Ms} ms, p95 ${p95Ms} ms, max ${maxMs} ms.`
     );
-    if (firstPassLatency !== null) {
-      const thinPart =
-        thinFirstPassLatency === null
-          ? ""
-          : `; thin-with-budget (${thinFirstPassLatency.recalls}): p50 ${thinFirstPassLatency.p50Ms} ms, p95 ${thinFirstPassLatency.p95Ms} ms, max ${thinFirstPassLatency.maxMs} ms`;
-      lines.push(
-        `Chat first-pass latency (${firstPassLatency.recalls}): p50 ${firstPassLatency.p50Ms} ms, p95 ${firstPassLatency.p95Ms} ms, max ${firstPassLatency.maxMs} ms${thinPart}.`
-      );
-    }
   }
   if (changes !== null) {
     const judged = changes.every((change) => change.judged);

@@ -273,15 +273,7 @@ describe("the Brain evaluation", () => {
       expect(scoredChat.packTokens).toBeLessThanOrEqual(
         turnRecallBudget.tokens
       );
-      const chat = {
-        ...scoredChat,
-        ms: chatMs,
-        thin:
-          !pack.items.some(
-            ({ found }) => found === "words" || found === "exact"
-          ) && pack.memories.length === 0,
-        budgetLeft: turnRecallBudget.tokens - scoredChat.packTokens,
-      };
+      const chat = { ...scoredChat, ms: chatMs };
       if (brain.leaks.length + explicit.leaks.length + chat.leaks.length > 0) {
         leaking.push(question.id);
       }
