@@ -1,13 +1,21 @@
 import type { Workspace } from "@grasp-os/shared/brain";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { mockIdp } from "./idp.ts";
-import { answering, eachAloneInTheStore } from "./interview-link.ts";
+import {
+  accountOf,
+  answering,
+  eachAloneInTheStore,
+  interviewOf,
+} from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
   agree,
+  backingAsked,
+  openLink,
   fact,
   fiveToldReply,
   intake,
@@ -133,6 +141,82 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
   // The test draws and gives the brain each team itself, with a model
   // faked: the store's own alarm would try first, and take its replies.
   eachAloneInTheStore();
+
+  it("checks only the drawing whose tellers changed, even when its words stay the same", async () => {
+    const ids = await sevenTeam();
+    await mapped(ids, {
+      map: drawingReply({
+        does: "Answers customers' questions",
+        works: [
+          mappedWork("handling tickets", "tickets", [ids.max, ids.mo]),
+          mappedWork("paying refunds", "refunds", [ids.mia]),
+        ],
+      }),
+    });
+    const store = onboardingStore(env);
+    const draw = async () => {
+      await answering(
+        [
+          drawingReply({
+            steps: [
+              { text: "Check the request.", by: [ids.max, ids.mo, ids.mia] },
+            ],
+          }),
+        ],
+        async () => await store.drawNext()
+      );
+    };
+    const check = async () => {
+      const { gave, requests } = await intake(ids, []);
+      expect(gave).toBe(`brain:${ids.team}`);
+      return {
+        calls: requests.length,
+        works: requests
+          .flatMap((request) => backingAsked(request)?.about ?? [])
+          .toSorted(),
+      };
+    };
+    const cached = async () =>
+      await runInDurableObject(store, (_instance, state) =>
+        state.storage.sql
+          .exec<{ name: string }>(
+            "SELECT name FROM works JOIN drawn_works ON work = id WHERE team = ? AND verification IS NOT NULL ORDER BY name",
+            ids.team
+          )
+          .toArray()
+          .map(({ name }) => name)
+      );
+    await agree(ids.max, [fact("m1", "step", "Checks the ticket.")]);
+    await agree(ids.mia, [fact("i1", "step", "Checks the refund.")]);
+    await draw();
+    await draw();
+    const tickets = "handling tickets (tickets)";
+    const refunds = "paying refunds (refunds)";
+    const first = await check();
+    await agree(ids.mo, [fact("o1", "step", "Checks the ticket.")]);
+    await draw();
+    const added = await check();
+    await agree(ids.max, [fact("m1", "step", "Checks the ticket amount.")], 1);
+    await draw();
+    const edited = await check();
+    await expect(cached()).resolves.toStrictEqual([
+      "handling tickets",
+      "paying refunds",
+    ]);
+    await interviewOf(await openLink(ids.max)).withdraw();
+    await expect(cached()).resolves.toStrictEqual(["paying refunds"]);
+    await draw();
+    const withdrawn = await check();
+    const onlyTickets = { calls: 2, works: [tickets] };
+    expect({ first, added, edited, withdrawn }).toStrictEqual({
+      first: { calls: 4, works: [tickets, refunds] },
+      added: onlyTickets,
+      edited: onlyTickets,
+      withdrawn: onlyTickets,
+    });
+    await store.eraseEntries(await accountOf(await openLink(ids.mia)), null);
+    await expect(cached()).resolves.toStrictEqual(["handling tickets"]);
+  });
 
   it("counts a number only for the work it is about: one a person gave for other work never backs this one", async () => {
     // Each of the six gave numbers, but for the rota, not for tickets.

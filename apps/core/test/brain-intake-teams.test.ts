@@ -20,9 +20,10 @@ import {
   eachAloneInTheStore,
   holdAlarm,
   interviewOf,
+  interviewModels,
 } from "./interview-link.ts";
 import { objectIn } from "./loaded-object.ts";
-import { keyChanger } from "./model-provider.ts";
+import { answeringProvider, keyChanger } from "./model-provider.ts";
 import {
   agree,
   checkedClaimsIn,
@@ -445,7 +446,8 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
       2
     );
     await drawTickets(ids);
-    await intake(ids, [zendeskClaim]);
+    const { requests } = await intake(ids, [zendeskClaim]);
+    expect(checksIn(requests)).toHaveLength(5);
     const member = await signedInApi(idp, "user");
     const before = await statementsFor(member.api, ids);
     // Pim withdraws: it drops as the withdrawal commits, with no model.
@@ -942,6 +944,43 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
     });
   });
 
+  it("rechecks the same claims and drawing after a checker or prompt change", async () => {
+    const ids = await drawnTeam();
+    const store = onboardingStore(env);
+    const due = async () => {
+      await runInDurableObject(store, (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE brain_teams SET due_at = ? WHERE team = ?",
+          new Date().toISOString(),
+          ids.team
+        );
+      });
+    };
+    const first = await intake(ids);
+    await due();
+    const same = await intake(ids);
+    // Only synthesis. Both checks of each batch are durable.
+    expect([first.requests.length, same.requests.length]).toStrictEqual([5, 1]);
+    await due();
+    await runInDurableObject(store, (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE brain_teams SET verification = json_set(verification, '$.version', 0) WHERE team = ?",
+        ids.team
+      );
+    });
+    const changed = await intake(ids);
+    expect(changed.requests).toHaveLength(3);
+    expect(checkedClaimsIn(changed.requests)).toStrictEqual([
+      zendeskClaim.text,
+    ]);
+    await due();
+    const provider = await answeringProvider(claimsReply([zendeskClaim]), {
+      models: [interviewModels[1]],
+    });
+    await expect(store.intakeNext()).resolves.toBe(`brain:${ids.team}`);
+    expect(provider.requests).toHaveLength(5);
+  });
+
   it("sets the alarm when it wakes with a team due and none set, as a finished onboarding after the hard cut's migrations is", async () => {
     const ids = await drawnTeam();
     await intake(ids);
@@ -967,8 +1006,9 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
       onboardingStore(env),
       async (_instance, state) => await state.storage.getAlarm()
     );
-    // The alarm takes the team in again.
-    await intake(ids);
+    // The alarm takes the team in again. Only synthesis needs the provider.
+    const { requests } = await intake(ids);
+    expect(requests).toHaveLength(1);
     const member = await signedInApi(idp, "user");
     expect({
       armed: alarm !== null,
@@ -1035,9 +1075,14 @@ describe("what a team said, put together", { timeout: 120_000 }, () => {
       },
       { type: "system" }
     );
+    const after = await statementsFor(member.api, ids);
+    await drawAllDue(ids);
+    const { requests } = await intake(ids);
+    // The same claim now has just four supporting lines.
+    expect(checksIn(requests)).toHaveLength(4);
     expect({
       before,
-      after: await statementsFor(member.api, ids),
+      after,
     }).toStrictEqual({
       before: [zendeskClaim.text],
       after: [],
