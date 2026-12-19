@@ -199,7 +199,8 @@ const shown = async (
     // Core keeps nothing else here.
   },
   start = "/brain/opportunities",
-  models: Promise<string[]> = Promise.resolve(["openai/gpt-5"])
+  models: Promise<string[]> = Promise.resolve(["openai/gpt-5"]),
+  staff = false
 ) => {
   const calls: string[] = [];
   const linked: OpportunityLink[] = [];
@@ -378,7 +379,7 @@ const shown = async (
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
-    beforeLoad: () => ({ identity: { userId: "me", role: "admin" } }),
+    beforeLoad: () => ({ identity: { userId: "me", role: "admin", staff } }),
     component: () => (
       <GlobalChatProvider>
         <Outlet />
@@ -818,6 +819,30 @@ describe("Opportunities", () => {
     await settle();
     expect(sidePanel()?.textContent).toContain("Show again");
   });
+
+  it.each([false, true])(
+    "shows a hidden card without a decision for review only (staff: %s)",
+    async (staff) => {
+      await shown(
+        [proposed(1, "closing the month", "workflow", 9, { dismissed: true })],
+        undefined,
+        undefined,
+        undefined,
+        staff
+      );
+      pickTab("Hidden");
+      const row = button("Show again");
+      openRowNamed("Closing the month");
+      await settle();
+      expect(sidePanel()?.textContent).toContain("Closing the month");
+      const panel = [...(sidePanel()?.querySelectorAll("button") ?? [])].find(
+        (each) => wordsOf(each) === "Show again"
+      );
+      expect([row?.disabled, panel?.disabled]).toStrictEqual(
+        staff ? [undefined, undefined] : [true, true]
+      );
+    }
+  );
 
   it("shows each row's title, team and rounded savings, and opens full details in the side panel", async () => {
     const { router } = await shown([
@@ -2206,8 +2231,8 @@ describe("Opportunities", () => {
           count: 1,
         },
       };
-      const { readAgain, calls } = await shown(
-        () => [card],
+      const { readAgain, calls, router } = await shown(
+        () => [card, proposed(2, "another routine", "app", 4)],
         () => {
           card = current;
           if (failure === "changed") {
@@ -2228,9 +2253,30 @@ describe("Opportunities", () => {
           ? "The opportunity or workflow changed."
           : droppedChangeText();
       expect(sidePanel()?.textContent).toContain(message);
-      expect(document.body.textContent.split(message)).toHaveLength(2);
-      expect(button(singleUndo)).toBeUndefined();
-      expect(calls).toStrictEqual(["list", "restore work-1", "list"]);
+      expect({
+        copies: document.body.textContent.split(message).length - 1,
+        undo: button(singleUndo),
+        calls,
+      }).toStrictEqual({
+        copies: 1,
+        undo: undefined,
+        calls: ["list", "restore work-1", "list"],
+      });
+      if (failure === "changed") {
+        openRowNamed("Another routine");
+        await settle();
+      } else {
+        await act(async () => {
+          await router.navigate({ to: "/brain/opportunities" });
+        });
+      }
+      expect(sidePanel()?.textContent.includes("Another routine")).toBe(
+        failure === "changed" ? true : undefined
+      );
+      expect(document.body.textContent).not.toContain(message);
+      openRowNamed("Closing the month");
+      await settle();
+      expect(sidePanel()?.textContent).not.toContain(message);
     }
   );
 

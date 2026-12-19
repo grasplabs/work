@@ -1178,12 +1178,19 @@ const opportunitiesOf = async (
   };
 };
 
+const requireListAccess = async (env: Env, admin: Identity) => {
+  if (!admin.staff && (await nameableRole(env, admin.userId)) !== "admin") {
+    throw roleErrors.create("role.forbidden");
+  }
+};
+
 /** The admin's standing opportunities. Listing never asks a model. */
 export const listOpportunities = async (
   env: Env,
   admin: Identity
 ): Promise<Opportunity[]> => {
   requireAdmin(admin);
+  await requireListAccess(env, admin);
   // A routine is readable by every member reading as themselves (its
   // drawing's readers, onboarding/brain-bridge.ts): read here by the store's
   // own rule for what stands, which the Brain is handed, for an admin, who
@@ -1193,9 +1200,7 @@ export const listOpportunities = async (
   // onboarding's alarm asks it once more, as before, never this request.
   await store.proposalsWanted();
   const { cards } = await opportunitiesOf(env, admin, "list");
-  if (!admin.staff && (await nameableRole(env, admin.userId)) !== "admin") {
-    throw roleErrors.create("role.forbidden");
-  }
+  await requireListAccess(env, admin);
   return cards;
 };
 
@@ -1304,7 +1309,7 @@ export const dismissOpportunity = async (
       actor: actorOf(admin),
       action: "opportunity.dismissed",
       target: { type: "routine", id: routine },
-      detail: { evidence, ...(reason === undefined ? {} : { reason }) },
+      detail: { evidence, id: decision.id, reason: decision.reason },
     }),
     db
       .select({
@@ -1337,7 +1342,12 @@ export const restoreOpportunity = async (
 ): Promise<void> => {
   const allowed = companyAdmin(admin);
   const db = drizzle(env.DB);
-  const [access] = await auditedBatch(env, db, [
+  const atEvidence = and(
+    allowed,
+    eq(opportunityDismissals.routine, routine),
+    eq(opportunityDismissals.evidence, evidence)
+  );
+  const [access, _delete, _audit, remaining] = await auditedBatch(env, db, [
     db
       .select({ userId: members.userId })
       .from(members)
@@ -1346,10 +1356,8 @@ export const restoreOpportunity = async (
       .delete(opportunityDismissals)
       .where(
         and(
-          allowed,
+          atEvidence,
           eq(opportunityDismissals.id, id),
-          eq(opportunityDismissals.routine, routine),
-          eq(opportunityDismissals.evidence, evidence),
           reason === null
             ? isNull(opportunityDismissals.reason)
             : eq(opportunityDismissals.reason, reason)
@@ -1361,8 +1369,16 @@ export const restoreOpportunity = async (
       target: { type: "routine", id: routine },
       detail: { evidence, id, reason },
     }),
+    db
+      .select({ id: opportunityDismissals.id })
+      .from(opportunityDismissals)
+      .where(atEvidence),
   ]);
   if (access.length === 0) {
     throw roleErrors.create("role.forbidden");
+  }
+  // An empty slot also covers a replay after a lost reply.
+  if (remaining.length > 0) {
+    throw brainErrors.create("brain.opportunity_changed");
   }
 };

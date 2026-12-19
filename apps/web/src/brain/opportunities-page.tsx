@@ -711,6 +711,7 @@ const OpportunityRow = ({
   onRestore: () => void;
 }) => {
   const { t, i18n } = useLingui();
+  const { identity } = useRouteContext({ from: "/_shell" });
   const title = titleOf(opportunity, i18n.locale);
   const { teamName } = opportunity;
   return (
@@ -737,29 +738,35 @@ const OpportunityRow = ({
       {saving === undefined ? null : (
         <span {...stylex.props(styles.rowSaving)}>{saving}</span>
       )}
-      <ItemActions style={styles.hideNarrow}>
-        {opportunity.dismissed ? (
-          <Button
-            aria-label={t({
-              message: `Show again: “${title}”`,
-              context:
-                "shows a hidden opportunity again for every admin, named for it",
-            })}
-            disabled={busy || !opportunity.dismissal}
-            onClick={onRestore}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {t({
-              message: "Show again",
-              context: "shows a hidden opportunity again for every admin",
-            })}
-          </Button>
-        ) : (
-          <OpportunityAction compact opportunity={opportunity} start={start} />
-        )}
-      </ItemActions>
+      {identity.staff && opportunity.dismissed ? null : (
+        <ItemActions style={styles.hideNarrow}>
+          {opportunity.dismissed ? (
+            <Button
+              aria-label={t({
+                message: `Show again: “${title}”`,
+                context:
+                  "shows a hidden opportunity again for every admin, named for it",
+              })}
+              disabled={busy || !opportunity.dismissal}
+              onClick={onRestore}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              {t({
+                message: "Show again",
+                context: "shows a hidden opportunity again for every admin",
+              })}
+            </Button>
+          ) : (
+            <OpportunityAction
+              compact
+              opportunity={opportunity}
+              start={start}
+            />
+          )}
+        </ItemActions>
+      )}
     </Item>
   );
 };
@@ -881,7 +888,7 @@ const OpportunityPanel = ({
           {!identity.staff &&
             (opportunity.dismissed ? (
               <Button
-                disabled={busy}
+                disabled={busy || !opportunity.dismissal}
                 onClick={() => {
                   onToggleHidden("restore");
                 }}
@@ -1143,7 +1150,8 @@ const useOpportunityTabs = (
  */
 const useDismissals = (
   read: Loaded<Opportunity[]>,
-  reread: () => Promise<void>
+  reread: () => Promise<void>,
+  opened: string | undefined
 ) => {
   const core = useCore();
   const [changed, setChanged] = useState<
@@ -1163,7 +1171,13 @@ const useDismissals = (
     }
   }
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<string | undefined>();
+  const [failure, setFailure] = useState<{
+    opened: string | undefined;
+    message: string;
+  }>();
+  if (failure && failure.opened !== opened) {
+    setFailure(undefined);
+  }
 
   const act = (
     opportunity: Opportunity,
@@ -1174,7 +1188,7 @@ const useDismissals = (
       return;
     }
     setBusy(true);
-    setFailed(undefined);
+    setFailure(undefined);
     void (async () => {
       try {
         const decision = await acting(core, opportunity, change);
@@ -1187,7 +1201,7 @@ const useDismissals = (
         }
         await readAgain(reread);
       } catch (error) {
-        setFailed(changeFailureText(error));
+        setFailure({ opened, message: changeFailureText(error) });
         if (
           error instanceof CoreDroppedError ||
           codeOf(error) === "brain.opportunity_changed"
@@ -1222,7 +1236,15 @@ const useDismissals = (
     hidden === undefined
       ? undefined
       : dismissed.find(({ dismissal }) => dismissal?.id === hidden);
-  return { all, openList, dismissed, stillHidden, busy, failed, act };
+  return {
+    all,
+    openList,
+    dismissed,
+    stillHidden,
+    busy,
+    failed: failure?.message,
+    act,
+  };
 };
 
 /**
@@ -1265,7 +1287,7 @@ export const OpportunitiesPage = ({
   const back = useRef<Back | undefined>(undefined);
 
   const { all, openList, dismissed, stillHidden, busy, failed, act } =
-    useDismissals(read, reread);
+    useDismissals(read, reread, currentOpened);
   const { tabs, activeTab, baseList } = useOpportunityTabs(
     openList,
     dismissed,
@@ -1423,7 +1445,7 @@ export const OpportunitiesPage = ({
           value={activeTab}
         >
           <div {...stylex.props(styles.body)}>
-            {isPanelOpen || failed === undefined ? null : (
+            {currentOpened !== undefined || failed === undefined ? null : (
               <ErrorText>{failed}</ErrorText>
             )}
             {composer.failure === undefined ? null : (

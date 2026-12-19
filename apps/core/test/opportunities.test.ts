@@ -14,6 +14,7 @@ import { Onboarding } from "../src/onboarding/store.ts";
 import {
   discoverOpportunities,
   dismissOpportunity,
+  listOpportunities,
   restoreOpportunity,
   proposerOf,
 } from "../src/opportunities.ts";
@@ -47,6 +48,7 @@ import {
 } from "./onboarding-team.ts";
 import type { Ids, Key } from "./onboarding-team.ts";
 import type { ProviderReply } from "./provider-streams.ts";
+import { racingDb } from "./racing-db.ts";
 import { seedResourceRun } from "./runs.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
@@ -1338,6 +1340,14 @@ describe("opportunities", { timeout: 120_000 }, () => {
       pending: false,
       highlight: null,
     });
+    const other = await signedInApi(idp, "admin");
+    const cached = await other.api.whoami();
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+      .bind(cached.userId)
+      .run();
+    await expect(outcome(listOpportunities(env, cached))).resolves.toBe(
+      "role.forbidden"
+    );
     const givenUp = await proposed(
       [proposing({ form: "skill", systems: [] })],
       tried + 24 * 60 * 60 * 1000
@@ -1606,6 +1616,8 @@ describe("opportunities", { timeout: 120_000 }, () => {
       reason: "solved" as const,
     };
     await fresh.api.opportunities.restore(undo);
+    // A lost reply can be retried without a second event.
+    await fresh.api.opportunities.restore(undo);
     const events = await allEvents();
     const audit = events.find(
       (event) =>
@@ -1616,7 +1628,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     const at = { routine, evidence };
     const reverted = await ticketsOf(api, ids);
     const plain = await api.opportunities.dismiss(at);
-    await fresh.api.opportunities.restore(undo);
+    const staleSolved = await outcome(fresh.api.opportunities.restore(undo));
     const stillPlain = await ticketsOf(api, ids);
     await api.opportunities.restore({ ...at, ...plain });
     const newer = await api.opportunities.dismiss({ ...at, reason: "solved" });
@@ -1626,8 +1638,10 @@ describe("opportunities", { timeout: 120_000 }, () => {
     )
       .bind(previous.solvedAt, newer.id)
       .run();
-    await fresh.api.opportunities.restore(undo);
-    await fresh.api.opportunities.restore({ ...at, ...plain });
+    const sameTimestamp = await outcome(fresh.api.opportunities.restore(undo));
+    const staleHide = await outcome(
+      fresh.api.opportunities.restore({ ...at, ...plain })
+    );
     const stillSolved = await ticketsOf(api, ids);
     const finalEvents = await allEvents();
     const restores = finalEvents.filter(
@@ -1640,6 +1654,9 @@ describe("opportunities", { timeout: 120_000 }, () => {
       staff: staffView?.previouslySolved,
       audit: audit?.detail,
       reverted: reverted.tickets?.evidence,
+      staleSolved,
+      sameTimestamp,
+      staleHide,
       plain: stillPlain.tickets?.dismissal,
       newer: stillSolved.tickets?.dismissal,
       restores: restores.length,
@@ -1651,6 +1668,9 @@ describe("opportunities", { timeout: 120_000 }, () => {
       staff: undefined,
       audit: { evidence, id: previous.id, reason: "solved" },
       reverted: evidence,
+      staleSolved: "brain.opportunity_changed",
+      sameTimestamp: "brain.opportunity_changed",
+      staleHide: "brain.opportunity_changed",
       plain,
       newer,
       restores: 2,
@@ -1699,8 +1719,14 @@ describe("opportunities", { timeout: 120_000 }, () => {
       id: previous.id,
       reason: "solved" as const,
     };
-    await api.opportunities.restore({ ...undo, id: crypto.randomUUID() });
-    await expect(read()).resolves.toMatchObject({ previouslySolved: previous });
+    const stale = await outcome(
+      api.opportunities.restore({ ...undo, id: crypto.randomUUID() })
+    );
+    const unchanged = await read();
+    expect({ stale, previous: unchanged.previouslySolved }).toStrictEqual({
+      stale: "brain.opportunity_changed",
+      previous,
+    });
     await api.opportunities.restore(undo);
     const earlier = await read();
     expect(earlier.previouslySolved).toMatchObject({
@@ -1759,7 +1785,9 @@ describe("opportunities", { timeout: 120_000 }, () => {
     );
     const solved = await other.api.opportunities.dismiss(solve);
     expect(solved.id).not.toBe(plain.id);
-    await api.opportunities.restore({ ...at, ...plain });
+    const staleHide = await outcome(
+      api.opportunities.restore({ ...at, ...plain })
+    );
     await expect(api.opportunities.dismiss(solve)).resolves.toStrictEqual(
       solved
     );
@@ -1772,6 +1800,9 @@ describe("opportunities", { timeout: 120_000 }, () => {
         event.action === "opportunity.dismissed" &&
         event.target?.id === at.routine
     );
+    const wrongReason = await outcome(
+      api.opportunities.restore({ ...at, ...solved, reason: null })
+    );
     await api.opportunities.restore({ ...at, ...solved });
     const [hide, winner] = await Promise.all([
       outcome(api.opportunities.dismiss(at)),
@@ -1779,14 +1810,59 @@ describe("opportunities", { timeout: 120_000 }, () => {
     ]);
     const after = await ticketsOf(api, ids);
     expect({
+      staleHide,
+      wrongReason,
       expectedHide: ["ok", "brain.opportunity_changed"].includes(hide),
-      writes: writes.length,
+      writes: writes.map((event) => event.detail),
       decision: after.tickets?.dismissal,
     }).toStrictEqual({
+      staleHide: "brain.opportunity_changed",
+      wrongReason: "brain.opportunity_changed",
       expectedHide: true,
-      writes: 2,
+      writes: [
+        { evidence: at.evidence, ...plain },
+        { evidence: at.evidence, ...solved },
+      ],
       decision: { ...winner, reason: "solved" },
     });
+  });
+
+  it("refuses a dismissal when the admin loses access between listing and the write", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "workflow" })]);
+    const { api } = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    if (!tickets) {
+      throw new Error("Missing ticket proposal.");
+    }
+    const { routine, evidence } = tickets;
+    const other = await signedInApi(idp, "admin");
+    const cached = await other.api.whoami();
+    const db = racingDb(async (database) => {
+      await database
+        .prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+        .bind(cached.userId)
+        .run();
+    });
+    await expect(
+      outcome(
+        dismissOpportunity({ ...env, DB: db }, cached, { routine, evidence })
+      )
+    ).resolves.toBe("role.forbidden");
+    const after = await ticketsOf(api, ids);
+    expect(after.tickets).toMatchObject({
+      routine,
+      evidence,
+      dismissed: false,
+    });
+    const events = await allEvents();
+    expect(
+      events.filter(
+        (event) =>
+          event.action === "opportunity.dismissed" &&
+          event.target?.id === routine
+      )
+    ).toHaveLength(0);
   });
 
   it("refuses staff and a cached admin after demotion without changing decisions or their audit trail", async () => {
@@ -2552,7 +2628,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
         admin.api.opportunities.dismiss({ routine, evidence: "invented" })
       )
     ).resolves.toBe("brain.opportunity_changed");
-    await admin.api.opportunities.dismiss({
+    const decision = await admin.api.opportunities.dismiss({
       routine,
       evidence,
       reason: "solved",
@@ -2564,7 +2640,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
           event.action === "opportunity.dismissed" &&
           event.target?.id === routine
       )?.detail
-    ).toStrictEqual({ evidence, reason: "solved" });
+    ).toStrictEqual({ evidence, id: decision.id, reason: "solved" });
     const hidden = await order();
     await recordEvents(
       env,
