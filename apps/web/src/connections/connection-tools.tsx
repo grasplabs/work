@@ -1,4 +1,3 @@
-import { firstAgentId } from "@grasp-os/shared/agents";
 import type {
   ConnectionToolChoices,
   ConnectorTools,
@@ -441,18 +440,10 @@ const ChoiceNotes = ({
       ) : null}
       {off ? (
         <ToolsNote
-          // An admin turns it on in the first agent's Access, which every
-          // company has from the start (core's `firstAgent`).
           action={
             admin ? (
               <Button asChild size="xs" variant="outline">
-                <Link
-                  params={{ agent: firstAgentId }}
-                  search={{ tab: "access" }}
-                  to="/agents/$agent"
-                >
-                  {t`Turn on access`}
-                </Link>
+                <Link to="/settings/stephen">{t`Turn on access`}</Link>
               </Button>
             ) : undefined
           }

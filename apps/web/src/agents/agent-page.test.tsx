@@ -43,7 +43,6 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { messages as dutch } from "../locales/nl/messages.po";
 import { AgentPage } from "./agent-page.tsx";
-import type { FirstAgentAccess } from "./agent-page.tsx";
 import { faceOf } from "./orb/palette.ts";
 import { agentTabOf } from "./tabs.tsx";
 import type { AgentTab } from "./tabs.tsx";
@@ -87,30 +86,6 @@ const anna: Member = {
   suspension: null,
 };
 const people = [anna];
-
-/** The first agent's access, including a connected place. */
-const firstAccess: FirstAgentAccess = {
-  reach: {
-    on: true,
-    audience: { who: "everyone" },
-    changedBy: null,
-    changedAt: null,
-    places: [
-      {
-        place: "teams",
-        audience: { who: "asStephen" },
-        acts: true,
-        changedBy: null,
-        changedAt: null,
-      },
-    ],
-    apps: [],
-    teams,
-  },
-  classes: [],
-  week: null,
-  workflows: null,
-};
 
 /** The models the organization chose. */
 const models = ["anthropic/claude-sonnet-4-5"];
@@ -176,12 +151,6 @@ const fakeConnections = () => {
     wakes: wakes.filter((wake) => wake.agentId === agent.id),
   });
   const connections = {
-    setStephenPlace: async () => {
-      await Promise.resolve();
-    },
-    setStephenReach: async () => {
-      await Promise.resolve();
-    },
     agents: async (): Promise<AgentDetails[]> => {
       await Promise.resolve();
       return agents.map(detailsOf);
@@ -452,7 +421,6 @@ const Page = ({ data, open }: { data: Shown; open: Open }) => {
       documents={data.documents[agent.id]}
       instructions={data.instructions[agent.id]}
       first={agent.id === data.agents.at(0)?.id}
-      firstAccess={agent.id === data.agents.at(0)?.id ? firstAccess : undefined}
       models={models}
       people={data.people}
       settings={agent.settings ?? undefined}
@@ -543,7 +511,14 @@ const shown = async (
       ? "/"
       : `/agents/${agentId}${open.tab === undefined ? "" : `?tab=${open.tab}`}`;
   const router = createRouter({
-    routeTree: rootRoute.addChildren([start, agentRoute]),
+    routeTree: rootRoute.addChildren([
+      start,
+      agentRoute,
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/settings/stephen",
+      }),
+    ]),
     history: createMemoryHistory({ initialEntries: [address] }),
     context: { core },
   });
@@ -863,12 +838,10 @@ describe("an agent's page", () => {
     document.body.replaceChildren();
   });
 
-  it("has the first agent's reach on its own page, and no choice of the kind another agent has", async () => {
-    const fake = fakeConnections();
-    await shown(fake, { agent: "Stephen", tab: "access" });
-    expect(choice("Who may use Stephen")).toBeNull();
-    expect(document.body.textContent).toContain("Where people reach him");
-    expect(document.body.textContent).toContain("Grasp's chat");
+  it("opens Stephen’s settings from the first agent’s access button", async () => {
+    const router = await shown(fakeConnections(), { agent: "Stephen" });
+    await press(button("Access & connections"));
+    expect(router.state.location.pathname).toBe("/settings/stephen");
   });
 
   it("opens a new agent reaching nobody, and saves whom it answers and what it may do as an admin chooses them", async () => {
@@ -928,23 +901,6 @@ describe("an agent's page", () => {
     await expect(disabledReason(dialogButton("Add"))).resolves.toBe(
       "Choose a person."
     );
-  });
-
-  it("shows a refused Teams change only inside the open sheet", async () => {
-    const fake = fakeConnections();
-    fake.connections.setStephenPlace = async () => {
-      await Promise.resolve();
-      throw new Error("Cannot change Teams.");
-    };
-    await shown(fake, { agent: "Stephen", tab: "access" });
-    await press(button("Microsoft Teams"));
-    await choose("Who reaches him in Microsoft Teams", "Nobody yet");
-    expect(
-      document.querySelector("[data-slot=sheet-body]")?.textContent
-    ).toContain("Cannot change Teams.");
-    expect(
-      document.body.textContent.split("Cannot change Teams.")
-    ).toHaveLength(2);
   });
 
   it("keeps Documents open until both uploads finish and retains the first failure", async () => {
@@ -1091,24 +1047,6 @@ describe("an agent's page", () => {
     expect(field("What to ask it each time").value).toBe("");
     await escapeDialog();
     expect(router.state.location.href).toBe("/agents/agent-1");
-  });
-
-  it("keeps Access open while saving the first agent's reach and shows a refusal there", async () => {
-    const fake = fakeConnections();
-    const save = Promise.withResolvers<never>();
-    fake.connections.setStephenReach = async () => {
-      await save.promise;
-    };
-    await shown(fake, { agent: "Stephen", tab: "access" });
-    await choose("Who can talk to him", "Nobody yet");
-    await escapeDialog();
-    await act(async () => {
-      save.reject(new Error("Could not change access."));
-      await Promise.resolve();
-    });
-    expect(document.querySelector("[role='dialog']")?.textContent).toContain(
-      "Could not change access."
-    );
   });
 
   it("keeps a failed edit in its dialog until the person cancels", async () => {

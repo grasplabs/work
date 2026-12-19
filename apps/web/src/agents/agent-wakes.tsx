@@ -37,10 +37,11 @@ import type { ReactNode, RefObject } from "react";
 import { useId, useState } from "react";
 
 import { formatZone } from "../format.ts";
-import { AgentFailure, AgentItemLine } from "./agent-facts.tsx";
+import { AgentFailure } from "../settings/agent-failure.tsx";
+import type { Change } from "../settings/use-agent-change.ts";
+import { AgentItemLine } from "./agent-facts.tsx";
 import { DayPills } from "./day-pills.tsx";
 import { weekOf } from "./schedule-read.ts";
-import type { Change } from "./use-agent-change.ts";
 
 // An agent's wake-ups, on its page's Schedule dialog (agent-page.tsx): when it takes a
 // turn nobody asked for, for whom, and what it is asked. An admin picks

@@ -2,6 +2,7 @@ import { isRedirect } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 
 import { Route as settingsIndex } from "../routes/_shell.settings.index.tsx";
+import { Route as stephen } from "../routes/_shell.settings.stephen.tsx";
 import { Route as webhooks } from "../routes/_shell.workflows.webhooks.tsx";
 import { groupedSectionsFor, sectionsFor } from "./sections.ts";
 
@@ -13,7 +14,7 @@ const ids = (viewer: Parameters<typeof sectionsFor>[0]): string[] =>
 
 /** Where `route` sends someone of `role` who opens it, if anywhere. */
 const opens = (
-  route: typeof settingsIndex | typeof webhooks,
+  route: typeof settingsIndex | typeof stephen | typeof webhooks,
   role: "admin" | "builder" | "user"
 ): unknown => {
   try {
@@ -57,6 +58,18 @@ describe("Settings sections", () => {
       admin: "/settings/workspace",
       member: "/settings/profile",
     });
+  });
+
+  it("lists Stephen under Workspace for admins and redirects other visitors to their profile", () => {
+    const workspace = groupedSectionsFor({ role: "admin" }).find(
+      ({ group }) => group.id === "workspace"
+    );
+    expect(workspace?.sections.find(({ id }) => id === "stephen")?.href).toBe(
+      "/settings/stephen"
+    );
+    expect(opens(stephen, "admin")).toBeUndefined();
+    expect(opens(stephen, "builder")).toBe("/settings/profile");
+    expect(opens(stephen, "user")).toBe("/settings/profile");
   });
 
   it("opens the Workflows' webhooks to admins alone: anyone else goes to the Workflows", () => {

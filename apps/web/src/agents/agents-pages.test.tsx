@@ -41,7 +41,6 @@ import { CoreTimeoutError } from "../core.ts";
 import { InFrame } from "../frame/in-frame.ts";
 import { Route as NewAgentRoute } from "../routes/_shell.agents.new.tsx";
 import { AgentPage } from "./agent-page.tsx";
-import type { FirstAgentAccess } from "./agent-page.tsx";
 import { AgentsOverview } from "./agents-overview.tsx";
 import { OwnAgentsCard } from "./own-agents-admin.tsx";
 import { agentsTabOf } from "./tabs.tsx";
@@ -141,22 +140,6 @@ const allShared = managed.map((agent) =>
 
 /** What the admin's read has of the agent `id`. */
 const managedOf = (id: string) => managed.find((agent) => agent.id === id);
-
-/** The first agent's access, as core keeps it for a company that changed nothing. */
-const firstAccess: FirstAgentAccess = {
-  reach: {
-    on: true,
-    audience: { who: "everyone" },
-    changedBy: null,
-    changedAt: null,
-    places: [],
-    apps: [],
-    teams,
-  },
-  classes: [],
-  week: null,
-  workflows: null,
-};
 
 /** Anna, one of the company's people. */
 const anna = {
@@ -580,7 +563,6 @@ const page = (agent: Agent, tab: AgentTab) => (
     agent={agent}
     documents={[]}
     first={agent.id === stephen.id}
-    firstAccess={agent.id === stephen.id ? firstAccess : undefined}
     instructions={{ version: 3, text: `${agent.name}'s instructions.` }}
     models={["anthropic/claude-sonnet-4-5", "anthropic/claude-opus-4-6"]}
     people={[]}
@@ -1488,14 +1470,6 @@ describe("the company's agents, on pages of their own", () => {
         asked: [["deleted", "agent-claire"]],
         firstOffers: false,
       });
-    });
-
-    it("shows the first agent's Access dialog with a quiet one-line note", async () => {
-      await mounted(page(stephen, "access"));
-      const dialog = document.querySelector("[role='dialog']");
-      expect(dialog?.querySelector("[role='note']")?.textContent).toBe(
-        "Grasp uses these in every chat and Teams."
-      );
     });
 
     it("says nothing of whom an agent answers where core didn't say it, never that it answers everyone", async () => {

@@ -33,8 +33,8 @@ import { useState } from "react";
 import { matchedDescriptionOf } from "../connections/descriptions.ts";
 import { integrationKey } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
+import type { Change } from "../settings/use-agent-change.ts";
 import { AgentItemLine } from "./agent-facts.tsx";
-import type { Change } from "./use-agent-change.ts";
 
 // An agent's apps (core's agent-app-access.ts), in its Apps dialog:
 // the apps it may use, which whoever manages it takes off or adds by

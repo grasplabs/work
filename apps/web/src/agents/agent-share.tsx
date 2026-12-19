@@ -18,8 +18,8 @@ import { changeThenRefresh } from "../change-then-refresh.ts";
 import { ErrorText } from "../error-text.tsx";
 import { SettingRow } from "../frame/setting-row.tsx";
 import { SettingsGroup } from "../frame/settings-group.tsx";
+import type { Change } from "../settings/use-agent-change.ts";
 import { useCoreAction } from "../use-core-action.ts";
-import type { Change } from "./use-agent-change.ts";
 
 // A person's own agent offered to the company (core's agent-builder.ts,
 // `offerOwnAgent`, `adoptAgent`): its owner offers it from its page, and

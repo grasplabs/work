@@ -25,7 +25,7 @@ import { useId } from "react";
 import type { Ref } from "react";
 
 import { ProviderMark } from "../connections/provider-mark.tsx";
-import { classNames } from "../settings/stephen-settings.tsx";
+import { classNames } from "../settings/stephen-audience.tsx";
 import type { SetupConnector } from "./new-agent-connectors.ts";
 import { StepCopy } from "./new-agent-stage.tsx";
 import { newAgentStyles } from "./new-agent-styles.ts";
