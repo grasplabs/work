@@ -1,4 +1,4 @@
-import { connectionOwnersMax } from "@grasp-os/shared/connect";
+import { connectionAccessMax } from "@grasp-os/shared/connect";
 import type {
   ConnectionAudience,
   ConnectionOwner,
@@ -808,15 +808,47 @@ interface Grants {
   teams: string[];
 }
 
-/**
- * What connect and core said of the connections the grants name, asked
- * beside each other: their owners and states (none for one connect
- * couldn't name), and the shared ones' audiences.
- */
-interface Asked {
-  ownerOf: Map<string, ConnectionOwner>;
-  audienceIn: Map<string, string | null>;
+interface OwnerBatch<Node> {
+  ids: Set<string>;
+  nodes: Node[];
 }
+
+/**
+ * A target must fit in one Connect snapshot. An oversized graph stays
+ * unresolved even if other batches between them verified every one of
+ * its connections. Retrying the same graph cannot make it fit.
+ */
+const ownerBatches = <Node extends string>(
+  granted: ReadonlyMap<Node, Grants>,
+  onFailure: OnSourceFailure | ((node: Node) => void)
+): OwnerBatch<Node>[] => {
+  const batches: OwnerBatch<Node>[] = [];
+  for (const [node, { connected }] of granted) {
+    if (connected.size === 0) {
+      continue;
+    }
+    if (connected.size > connectionAccessMax) {
+      if (typeof onFailure === "function") {
+        onFailure(node);
+      }
+      continue;
+    }
+    let batch = batches.at(-1);
+    if (
+      !batch ||
+      (batch.ids.size + connected.size > connectionAccessMax &&
+        new Set([...batch.ids, ...connected]).size > connectionAccessMax)
+    ) {
+      batch = { ids: new Set(), nodes: [] };
+      batches.push(batch);
+    }
+    batch.nodes.push(node);
+    for (const id of connected) {
+      batch.ids.add(id);
+    }
+  }
+  return batches;
+};
 
 /**
  * An earlier page can go stale before a later one resolves. Recheck
@@ -836,62 +868,45 @@ const verifiedOwners = async (
   });
 };
 
-/**
- * The grants of `apps` (`sourceGrantsOf`) and what connect and core said
- * of their connections (`Asked`), in a few queries whatever their number:
- * those that follow the calls, one for all their permissions, and one
- * series of pages to connect for all their connections.
- */
+/** Each target keeps its batch's answer, even for IDs shared across batches. */
 const sourcesAsked = async <Node extends string>(
   env: ProvenanceEnv,
   apps: readonly Node[],
-  /** The walk of `apps`, when the caller made it already (`holdingsOf`). */
   walked?: ReadonlyMap<Node, Reach>,
-  onFailure: OnSourceFailure | ((node: Node) => void) = "deny",
-  purpose: "run" | "general" = "general"
+  onFailure: OnSourceFailure | ((node: Node) => void) = "deny"
 ) => {
   const { granted, reach, outsideOf } = await sourceGrantsOf(env, apps, walked);
-  const connectionIds = [
-    ...new Set(
-      [...granted.values()].flatMap(({ connected }) => [...connected])
-    ),
-  ];
-  // Run reads also revalidate a single page before returning the result.
-  const readOwners =
-    purpose === "run" || connectionIds.length > connectionOwnersMax
-      ? verifiedOwners
-      : connectionOwnersOf;
-  const [owners, audiences] =
-    connectionIds.length === 0
-      ? [[], []]
-      : await Promise.all([
-          // Keep unrelated results visible. Workflow displays also mark
-          // affected runs as unchecked. Execution must retry the lookup.
-          readOwners(env, connectionIds).catch((error: unknown) => {
-            if (onFailure === "retry") {
-              throw error;
-            }
-            log.warn("apps.connection_owners_failed", {
-              errorName: errorName(error),
-            });
-            if (typeof onFailure === "function") {
-              for (const [node, { connected }] of granted) {
-                if (connected.size > 0) {
-                  onFailure(node);
-                }
-              }
-            }
-            return [];
-          }),
-          audiencesRead(drizzle(env.DB)),
-        ]);
-  const asked: Asked = {
-    ownerOf: new Map(owners.map((owner) => [owner.id, owner])),
-    audienceIn: new Map(
-      audiences.map(({ connectionId, teamId }) => [connectionId, teamId])
-    ),
+  const batches = ownerBatches(granted, onFailure);
+  const ownersByNode = new Map<Node, Map<string, ConnectionOwner>>();
+  const readBatch = async ({ ids, nodes }: OwnerBatch<Node>) => {
+    try {
+      const owners = await verifiedOwners(env, [...ids]);
+      const byId = new Map(owners.map((owner) => [owner.id, owner]));
+      for (const node of nodes) {
+        ownersByNode.set(node, byId);
+      }
+    } catch (error) {
+      if (onFailure === "retry") {
+        throw error;
+      }
+      log.warn("apps.connection_owners_failed", {
+        errorName: errorName(error),
+      });
+      if (typeof onFailure === "function") {
+        for (const node of nodes) {
+          onFailure(node);
+        }
+      }
+    }
   };
-  return { granted, reach, outsideOf, asked };
+  const [audiences] = await Promise.all([
+    batches.length === 0 ? [] : audiencesRead(drizzle(env.DB)),
+    Promise.all(batches.map(readBatch)),
+  ]);
+  const audienceIn = new Map(
+    audiences.map(({ connectionId, teamId }) => [connectionId, teamId])
+  );
+  return { granted, reach, outsideOf, ownersByNode, audienceIn };
 };
 
 /**
@@ -903,7 +918,8 @@ const sourcesFrom = <Node extends string>(
   {
     reach,
     outsideOf,
-    asked: { ownerOf, audienceIn },
+    ownersByNode,
+    audienceIn,
   }: Omit<Awaited<ReturnType<typeof sourcesAsked<Node>>>, "granted">
 ): Map<Node, AppSources> =>
   new Map(
@@ -916,8 +932,9 @@ const sourcesFrom = <Node extends string>(
           (outsideOf.get(node) ?? []).map(({ id }) => id)
         ),
       };
+      const ownerOf = ownersByNode.get(app);
       for (const id of connected) {
-        const owner = ownerOf.get(id);
+        const owner = ownerOf?.get(id);
         if (owner === undefined) {
           sources.unresolved.push(sourceId("connection", id));
         } else {
@@ -1314,6 +1331,59 @@ const readableSources = async (
   );
 };
 
+interface RunTarget {
+  workflowId: string;
+  app: string | null;
+}
+
+const runTargetKey = ({ workflowId, app }: RunTarget): string =>
+  JSON.stringify([workflowId, app]);
+
+/** Walk each root with its own graph limits, then check both roots of
+ * each distinct run target against the same Connect snapshot. */
+const runSourcesAsked = async (
+  env: ProvenanceEnv,
+  runs: readonly RunTarget[],
+  unchecked?: Set<string>
+) => {
+  const targets = new Map(runs.map((run) => [runTargetKey(run), run]));
+  const roots = new Set<string>();
+  for (const { workflowId, app } of targets.values()) {
+    roots.add(workflowNode(workflowId));
+    if (app !== null) {
+      roots.add(appNode(app));
+    }
+  }
+  const walked = await reachedThroughCalls(env, [...roots]);
+  const reach = new Map<string, Reach>();
+  for (const [key, { workflowId, app }] of targets) {
+    const workflow = walked.get(workflowNode(workflowId));
+    const starter = app === null ? undefined : walked.get(appNode(app));
+    if (!workflow || (app !== null && !starter)) {
+      throw new Error("Missing run source walk");
+    }
+    reach.set(
+      key,
+      starter
+        ? {
+            nodes: new Set([...workflow.nodes, ...starter.nodes]),
+            unresolved: new Set([
+              ...workflow.unresolved,
+              ...starter.unresolved,
+            ]),
+          }
+        : workflow
+    );
+  }
+  const failed = (key: string) => {
+    const target = targets.get(key);
+    if (target) {
+      unchecked?.add(target.workflowId);
+    }
+  };
+  return await sourcesAsked(env, [...reach.keys()], reach, failed);
+};
+
 /**
  * A run's workflow and the App that started it, checked in one walk, for
  * a person's own store and the workflow run page. Both read roles before
@@ -1333,29 +1403,14 @@ const readableSources = async (
  * walk didn't see, and what closed meanwhile holds. What the grants and
  * edges held before connect was asked counts beside what they hold after.
  */
-export const runsWithReadableSources = async <
-  Run extends { workflowId: string; app: string | null },
->(
+export const runsWithReadableSources = async <Run extends RunTarget>(
   env: ProvenanceEnv,
   person: string,
   runs: readonly Run[],
   unchecked?: Set<string>
 ): Promise<Run[]> => {
-  const nodes = new Set<string>();
-  for (const { workflowId, app } of runs) {
-    nodes.add(workflowNode(workflowId));
-    if (app !== null) {
-      nodes.add(appNode(app));
-    }
-  }
   const [asked, teamsBefore] = await Promise.all([
-    sourcesAsked(
-      env,
-      [...nodes],
-      undefined,
-      unchecked === undefined ? "deny" : markUnchecked(unchecked),
-      "run"
-    ),
+    runSourcesAsked(env, runs, unchecked),
     teamsOf(env, person),
   ]);
   const before = sourcesFrom(asked.granted, asked);
@@ -1370,7 +1425,9 @@ export const runsWithReadableSources = async <
     shared || [...before.values()].some(({ brainTeams }) => brainTeams.length)
       ? db.batch([memberReads(env, db, person)[1], audiencesRead(db)])
       : [[], []],
-    shared ? sourceGrantsOf(env, [...nodes], asked.reach) : undefined,
+    shared
+      ? sourceGrantsOf(env, [...asked.reach.keys()], asked.reach)
+      : undefined,
     shared
       ? edgesOf(env, {
           apps: appsAmong(reached),
@@ -1426,11 +1483,7 @@ export const runsWithReadableSources = async <
         : []
     )
   );
-  return runs.filter(
-    ({ workflowId, app }) =>
-      readable.has(workflowNode(workflowId)) &&
-      (app === null || readable.has(appNode(app)))
-  );
+  return runs.filter((run) => readable.has(runTargetKey(run)));
 };
 
 /**

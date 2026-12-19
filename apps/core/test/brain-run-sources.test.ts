@@ -1,7 +1,10 @@
 import { personalBrainOf, recallBudgetMax } from "@grasp-os/brain/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { AuditFilter } from "@grasp-os/shared/audit-log";
-import { connectionOwnersMax } from "@grasp-os/shared/connect";
+import {
+  connectionAccessMax,
+  connectionOwnersMax,
+} from "@grasp-os/shared/connect";
 import type {
   ConnectionAudience,
   ConnectionOwner,
@@ -12,8 +15,12 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import {
+  readableWorkflows,
+  runsWithReadableSources,
+} from "../src/app-provenance.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
@@ -458,6 +465,48 @@ const grantSharedMail = async (id: string): Promise<void> => {
     ["mail.search"],
     "MAIL"
   );
+};
+
+/** Shared connections everyone can read, granted to one workflow. */
+const grantSharedConnections = async (workflow: string, count: number) => {
+  const ids = Array.from({ length: count }, () => crypto.randomUUID());
+  const connections = JSON.stringify(ids);
+  // Storage is shared within this file. Leaving these audiences open
+  // would exceed the group limit on later Brain reads.
+  onTestFinished(async () => {
+    await env.DB.batch([
+      env.DB.prepare(
+        "DELETE FROM permissions WHERE id IN (SELECT value FROM json_each(?))"
+      ).bind(connections),
+      env.DB.prepare(
+        "DELETE FROM connection_brain_audiences WHERE connection_id IN (SELECT value FROM json_each(?))"
+      ).bind(connections),
+    ]);
+    await connectDb()
+      .prepare(
+        "DELETE FROM connections WHERE id IN (SELECT value FROM json_each(?))"
+      )
+      .bind(connections)
+      .run();
+  });
+  await connectDb()
+    .prepare(
+      `INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at)
+     SELECT value, 'microsoft', 'shared', 'active', 'native', 'microsoft-365', 0, 0 FROM json_each(?)`
+    )
+    .bind(connections)
+    .run();
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at)
+       SELECT value, NULL, 'test', 0 FROM json_each(?)`
+    ).bind(connections),
+    env.DB.prepare(
+      `INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id, actions, binding, status, requested_by, requested_at, granted_by, granted_at)
+       SELECT value, 'workflow', ?, 'connection', value, '["mail.search"]', 'MAIL_' || key, 'active', 'test', 0, 'test', 0 FROM json_each(?)`
+    ).bind(workflow, connections),
+  ]);
+  return ids;
 };
 
 /** Sets connection `connectionId`'s status, as connect keeps it. */
@@ -1922,39 +1971,86 @@ describe("a person's run results as their own store serves them", () => {
     });
   });
 
+  it("keeps readable runs when their connections together exceed one snapshot", async () => {
+    const owner = await builder();
+    const first = await sharedWorkflow(owner, word());
+    const second = await sharedWorkflow(owner, word());
+    const runs = [await endedRun(owner, first), await endedRun(owner, second)];
+    await grantSharedConnections(first, connectionAccessMax);
+    await grantSharedMail(second);
+
+    await expect(
+      withheldRunsOf(env, owner.userId, runs)
+    ).resolves.toStrictEqual(new Set());
+    const readable = await readableWorkflows(
+      env,
+      [first, second],
+      owner.userId
+    );
+    expect([...readable.keys()]).toStrictEqual([first, second]);
+  });
+
+  it("withholds only the run whose own sources exceed one snapshot", async () => {
+    const owner = await builder();
+    const large = await sharedWorkflow(owner, word());
+    const small = await sharedWorkflow(owner, word());
+    const unchecked = await endedRun(owner, large);
+    const readable = await endedRun(owner, small);
+    await grantSharedConnections(large, connectionAccessMax + 1);
+    await grantSharedMail(small);
+
+    await expect(
+      withheldRunsOf(env, owner.userId, [unchecked, readable])
+    ).resolves.toStrictEqual(new Set([unchecked]));
+    await expect(
+      resourceRunFor(env, owner, large, unchecked)
+    ).resolves.toMatchObject({ resultWithheld: "unchecked" });
+    const allowed = await readableWorkflows(env, [large, small], owner.userId);
+    expect([...allowed.keys()]).toStrictEqual([small]);
+  });
+
+  it("checks a starting App and its workflow in one snapshot even beside a direct run", async () => {
+    const owner = await builder();
+    const workflowId = await sharedWorkflow(owner, word());
+    const ids = await grantSharedConnections(workflowId, connectionAccessMax);
+    const app = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Desk', '', ?, ?)"
+    )
+      .bind(app, owner.userId, Date.now())
+      .run();
+    const direct = { workflowId, app: null };
+    const started = { workflowId, app };
+    const read = async () =>
+      await runsWithReadableSources(env, owner.userId, [direct, started]);
+    // The App's grant of a connection already held counts only once.
+    await storedGrant(
+      { type: "app", id: app },
+      { type: "connection", id: ids[0] ?? "" },
+      ["mail.search"],
+      "ALSO_HELD"
+    );
+    await expect(read()).resolves.toStrictEqual([direct, started]);
+    const mail = await appConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    await storedGrant(
+      { type: "app", id: app },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    await expect(read()).resolves.toStrictEqual([direct]);
+  });
+
   it.each(["deactivated", "deleted"] as const)(
     "rechecks a first-page connection %s before the other page resolves",
     async (change) => {
       const owner = await builder();
       const id = await sharedWorkflow(owner, word());
       const run = await endedRun(owner, id);
-      const ids = Array.from({ length: connectionOwnersMax + 1 }, () =>
-        crypto.randomUUID()
-      );
+      const ids = await grantSharedConnections(id, connectionOwnersMax + 1);
       const db = connectDb();
-      await db.batch(
-        ids.map((connection) =>
-          db
-            .prepare(
-              "INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at) VALUES (?, 'microsoft', 'shared', 'active', 'native', 'microsoft-365', 0, 0)"
-            )
-            .bind(connection)
-        )
-      );
-      await env.DB.batch(
-        ids.flatMap((connection, index) => [
-          env.DB.prepare(
-            "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, NULL, 'test', 0)"
-          ).bind(connection),
-          env.DB.prepare(`INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id, actions, binding, status, requested_by, requested_at, granted_by, granted_at)
-        VALUES (?, 'workflow', ?, 'connection', ?, '["mail.search"]', ?, 'active', 'test', 0, 'test', 0)`).bind(
-            crypto.randomUUID(),
-            id,
-            connection,
-            `MAIL_${index}`
-          ),
-        ])
-      );
       const read = async (serving: Env) => {
         const denied = await withheldRunsOf(serving, owner.userId, [run]);
         return denied.has(run);
