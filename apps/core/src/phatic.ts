@@ -1,9 +1,8 @@
 // Whether a chat's message is phatic: a greeting, thanks or an
 // acknowledgement and nothing else ("Thanks!", "Dank je wel", "Merci
 // beaucoup !", "ok"). The recall before a question skips such a message
-// whole (turn-recall.ts): no question embedded, no store asked, no
-// analysis waited for. Only the turn's own recall: a search someone
-// writes (the agent's, an App's, a workflow's) is searched as written.
+// whole unless it accepts an offer (turn-recall.ts). A search the agent, an
+// App or a workflow writes is always searched as written.
 //
 // Strict on purpose, in three ways. A message is phatic only when one
 // language's words cover all of it, so a word of one language never
@@ -57,21 +56,96 @@ const languages = Object.values(phaticWords).map(
   })
 );
 
+// Whole replies only. A greeting or thanks alongside a refusal never
+// turns it into acceptance. Fold them as we do the question (sí / si,
+// oké / oke, D’accord / D'accord).
+const replies = (phrases: string[]) =>
+  new Set(phrases.map((phrase) => sequenceOf(phrase).join(" ")));
+
+const affirmatives = replies([
+  "yes",
+  "yeah",
+  "yep",
+  "yup",
+  "ok",
+  "okay",
+  "sure",
+  "please",
+  "go ahead",
+  "yes please",
+  "yes thanks",
+  "yes thank you",
+  "sure please",
+  "please do",
+  "ok please",
+  "ja",
+  "graag",
+  "ja graag",
+  "oké",
+  "okee",
+  "doe maar",
+  "ja bedankt",
+  "bitte",
+  "gern",
+  "gerne",
+  "ja bitte",
+  "ja gern",
+  "ja gerne",
+  "ja danke",
+  "oui",
+  "oui merci",
+  "d'accord",
+  "oui d'accord",
+  "s'il vous plaît",
+  "oui s'il vous plaît",
+  "sí",
+  "vale",
+  "por favor",
+  "claro",
+  "sí por favor",
+  "sí gracias",
+  "claro que sí",
+]);
+
+const refusals = replies([
+  "no",
+  "no thanks",
+  "no thank you",
+  "nee",
+  "nee bedankt",
+  "nee dank je",
+  "nein",
+  "nein danke",
+  "non",
+  "non merci",
+  "no gracias",
+]);
+
 /**
- * Whether `message` is phatic (above): in one language, it holds a
- * greeting, thanks or an acknowledgement, and every other word of it
- * goes with one. Never a message with a part the Brain finds as written
- * (exact.ts `exactsOf`: a quoted phrase, an ID, a date): `"thank you"`
- * in quotes asks for the passages holding that phrase.
+ * A bare acknowledgement may accept an offer. Other pleasantries skip
+ * recall even after a question. Exact searches, including a phrase in
+ * quotes, always keep their ordinary meaning.
  */
-export const isPhatic = (message: string): boolean => {
+export const phaticKind = (
+  message: string
+): "affirmative" | "other" | undefined => {
   if (exactsOf(message).length > 0) {
-    return false;
+    return undefined;
   }
   const words = sequenceOf(message);
-  return languages.some(
-    ({ greetings, going }) =>
-      words.some((word) => greetings.has(word)) &&
-      words.every((word) => greetings.has(word) || going.has(word))
-  );
+  const reply = words.join(" ");
+  if (affirmatives.has(reply)) {
+    return "affirmative";
+  }
+  if (
+    refusals.has(reply) ||
+    languages.some(
+      ({ greetings, going }) =>
+        words.some((word) => greetings.has(word)) &&
+        words.every((word) => greetings.has(word) || going.has(word))
+    )
+  ) {
+    return "other";
+  }
+  return undefined;
 };
