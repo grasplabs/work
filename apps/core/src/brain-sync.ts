@@ -624,7 +624,7 @@ interface Applying {
   /** Every write of the page, fenced by the source's lease (`writesOf`). */
   write: Writes;
   source: Source;
-  speakers: ReadonlyMap<string, string>;
+  verifiedOwner: VerifiedOwner | undefined;
   sequence: number;
   budget: Budget;
   /** When core read the page: every add and change of readers is as of then. */
@@ -990,93 +990,69 @@ const changeOf = async (parts: readonly unknown[]): Promise<string> =>
 const readerCalls = (readers: SourceReaders): number =>
   readers.kind === "readers" ? 1 : 0;
 
-// A sender header, organizer address, attachment or reader list must never
-// confer a colleague's authority. Trust only the native feed's editor or
-// the authenticated owner's own action, within the deployment's tenant.
-// A renamed, stale or ambiguous account must not identify a speaker.
-const speakerAccounts = (
-  page: BrainPage,
-  kind: Kind,
-  account: string | null
-): string[] => {
-  if (page.records.length === 0) {
-    return [];
-  }
-  if (kind !== "file") {
-    return account === null || page.owner === null ? [] : [comparable(account)];
-  }
-  const editors = new Set<string>();
-  for (const item of page.records) {
-    if (
-      item.kind === "file" &&
-      item.partOf === null &&
-      item.changedBy !== null
-    ) {
-      editors.add(comparable(item.changedBy));
-    }
-  }
-  return [...editors];
-};
+interface VerifiedOwner {
+  personId: string;
+  account: string;
+  domains: readonly string[];
+}
 
-/** Resolve the page's candidate accounts in one D1 read, never by users.email. */
-const speakersOf = async (
+// A last editor may only have uploaded someone else's document. Outlook
+// allows moved mail and delegated organizers. Only personal Google mail
+// and events carry evidence of the owner's own words.
+const verifiedOwnerOf = async (
   env: Env,
   db: Reads,
   budget: Budget,
   page: BrainPage,
-  source: Source,
+  { provider, tenant, account, personId }: Source,
   kind: Kind
-): Promise<ReadonlyMap<string, string>> => {
-  const { provider, tenant, account, personId } = source;
-  const config = signInConfig(env);
-  const google = provider === providerIds.google;
-  const pinned = google
-    ? config?.google?.hostedDomain
-    : config?.entra?.tenantId;
+): Promise<VerifiedOwner | undefined> => {
   if (
-    config === undefined ||
-    pinned === undefined ||
-    tenant === null ||
-    comparable(tenant) !== comparable(pinned) ||
-    nativeBrainSyncs[provider]?.includes(page.type) !== true ||
+    kind === "file" ||
+    provider !== providerIds.google ||
+    page.records.length === 0 ||
+    personId === null ||
     page.owner !== personId ||
-    // Outlook folders accept moved mail. Graph's isOrganizer includes
-    // delegates and cannot exclude appointments generated from email.
-    (kind !== "file" && !google)
+    account === null ||
+    tenant === null ||
+    nativeBrainSyncs[provider]?.includes(page.type) !== true
   ) {
-    return new Map();
+    return undefined;
   }
-  const candidates = speakerAccounts(page, kind, account);
-  const wanted = google
-    ? candidates.filter((address) => inDomains(address, config.domains))
-    : candidates;
-  if (wanted.length === 0) {
-    return new Map();
+  const config = signInConfig(env);
+  if (
+    config?.google === undefined ||
+    comparable(tenant) !== comparable(config.google.hostedDomain) ||
+    !inDomains(account, config.domains)
+  ) {
+    return undefined;
   }
-  const identity = sql<string>`lower(${google ? accounts.verifiedEmail : accounts.oid})`;
+
+  // Check all matching members, since a reassigned address can still
+  // have a recent proof for its previous owner.
   spend(budget, 1);
-  const rows = await db
-    .select({ identity, person: accounts.userId })
+  const matches = await db
+    .select({ person: accounts.userId })
     .from(accounts)
     .innerJoin(users, eq(users.id, accounts.userId))
     .where(
       and(
         eq(accounts.providerId, provider),
-        sql`lower(${accounts.verifiedTenant}) = ${comparable(pinned)}`,
-        inList(identity, wanted),
-        google
-          ? gt(
-              accounts.verifiedEmailAt,
-              new Date(Date.now() - readerProofMaxAgeMs)
-            )
-          : undefined,
+        sql`lower(${accounts.verifiedTenant}) = ${comparable(tenant)}`,
+        sql`lower(${accounts.verifiedEmail}) = ${comparable(account)}`,
+        gt(
+          accounts.verifiedEmailAt,
+          new Date(Date.now() - readerProofMaxAgeMs)
+        ),
         memberMayAct(users.id),
         sql`NOT EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${users.id})`
       )
     )
-    .groupBy(identity)
-    .having(sql`count(DISTINCT ${accounts.userId}) = 1`);
-  return new Map(rows.map((row) => [row.identity, row.person]));
+    .groupBy(accounts.userId)
+    .limit(2);
+  return matches.length === 1 && matches[0]?.person === personId
+    ? { personId, account: comparable(account), domains: config.domains }
+    : undefined;
 };
 
 // Keep the entire conversation searchable. A quote anywhere in it
@@ -1091,49 +1067,46 @@ const isOriginalMail = (
   about.inInbox === false &&
   about.viaService !== true &&
   !about.automated &&
-  about.from === comparable(account) &&
+  about.from === account &&
   item.content?.type === "text" &&
   about.bodyLength > 0 &&
   about.bodyLength <= mailBodyMax &&
   !hasMailHistory(item.content.text.slice(-about.bodyLength));
 
-const personSpeaker = (personId: string) =>
-  ({ kind: "person", personId }) as const;
+const attendeeEmail = z.email().max(254);
 
+// Only privateFacts supplies evidence for the primary mail or event.
+// Scheduling services can put an external guest's answers in a description
+// even when the owner is both the creator and organizer.
 const speakerOf = (
-  { source, speakers, kind }: Applying,
+  { verifiedOwner }: Applying,
   item: PresentItem,
-  about?: SyncAbout
+  about: SyncAbout | undefined
 ) => {
   const outside = { kind: "outside" } as const;
-  if (kind !== item.kind || item.partOf !== null) {
-    return outside;
-  }
-  if (kind === "file") {
-    const editor =
-      item.changedBy === null
-        ? undefined
-        : speakers.get(comparable(item.changedBy));
-    return editor === undefined ? outside : personSpeaker(editor);
-  }
-  const { account, personId } = source;
-  const [owner] = item.readers ?? [];
+  const [reader] = item.readers ?? [];
   if (
-    personId === null ||
-    account === null ||
-    speakers.get(comparable(account)) !== personId ||
+    verifiedOwner === undefined ||
+    about === undefined ||
     item.readers?.length !== 1 ||
-    owner?.kind !== "account" ||
-    comparable(owner.id) !== comparable(account) ||
-    about === undefined
+    reader?.kind !== "account" ||
+    comparable(reader.id) !== verifiedOwner.account
   ) {
     return outside;
   }
+  const { account, personId, domains } = verifiedOwner;
   const own =
     "sent" in about
       ? isOriginalMail(item, about, account)
-      : about.myResponse === "organizer" && !about.pending;
-  return own ? personSpeaker(personId) : outside;
+      : about.selfAuthored === true &&
+        !about.pending &&
+        about.attendees.every(
+          ({ address }) =>
+            address !== null &&
+            attendeeEmail.safeParse(address).success &&
+            inDomains(address, domains)
+        );
+  return own ? ({ kind: "person", personId } as const) : outside;
 };
 
 /**
@@ -1176,7 +1149,7 @@ const changeReaders = async (
     ...(same
       ? {
           said: {
-            by: speakerOf(applying, item),
+            by: { kind: "outside" },
             at: changedOf(item, readAt),
             priority: applying.priority,
           },
@@ -3394,10 +3367,6 @@ const recordItem = (
   read: ContentRead | null
 ): PresentItem => ({
   ...record,
-  // An unversioned download cannot be attributed to the listed editor.
-  // A reader change (no download) uses the version already held.
-  changedBy:
-    read !== null && read.version === undefined ? null : record.changedBy,
   gone: false,
   content: read?.content ?? null,
   ...(read?.about === undefined ? {} : { about: read.about }),
@@ -3762,7 +3731,7 @@ const applyBrainPage = async (
     write,
     source,
     sequence: page.sequence,
-    speakers: await speakersOf(env, db, budget, page, source, kind),
+    verifiedOwner: await verifiedOwnerOf(env, db, budget, page, source, kind),
     budget,
     readAt: new Date(),
     skipped: 0,
@@ -3803,7 +3772,7 @@ const applyTaken = async (
   budget: Budget,
   page: BrainPage,
   taken: Taken,
-  { named, personal, sharedTenants }: AtConnect,
+  { named, personal }: AtConnect,
   leaseId: string,
   marksHome: boolean
 ): Promise<PageOutcome> => {
@@ -3830,9 +3799,7 @@ const applyTaken = async (
       budget,
       page,
       taken,
-      source.personId === null
-        ? { ...source, tenant: sharedTenants.get(source.connectionId) ?? null }
-        : source,
+      source,
       leaseId,
       marksHome
     );
@@ -4026,7 +3993,6 @@ interface AtConnect {
   named: ReadonlySet<string>;
   /** The people's own connections connect listed (`refreshPersonal`). */
   personal: ReadonlyMap<string, PersonalConnection>;
-  sharedTenants: ReadonlyMap<string, string>;
   /** The dropped places connect reads no more, which core may erase now. */
   erasable: ReadonlySet<string>;
 }
@@ -4095,7 +4061,6 @@ const syncAtConnect = async (
   // the shared listing window. Connect polls once the walk wraps around.
   const first = Math.floor(Date.now() / pollMs) % ranges.length;
   const erasable = new Set<string>();
-  const sharedTenants = new Map<string, string>();
   let progress: BrainSourcesHeld["next"];
   for (const { after, through, page, places } of [
     ...ranges.slice(first),
@@ -4116,11 +4081,6 @@ const syncAtConnect = async (
       return undefined;
     }
     progress = answer.next;
-    for (const { connectionId, tenant } of answer.picks) {
-      if (tenant !== null) {
-        sharedTenants.set(connectionId, tenant);
-      }
-    }
     // oxlint-disable-next-line no-await-in-loop -- bound the picks and listings kept at once
     await followBrainPlaces(env, db, budget, personal, answer);
     const held = new Set(answer.held.map(placeKeyOf));
@@ -4133,7 +4093,7 @@ const syncAtConnect = async (
   if (progress !== undefined) {
     return undefined;
   }
-  return { named: new Set(connections), personal, sharedTenants, erasable };
+  return { named: new Set(connections), personal, erasable };
 };
 
 /** Declared sync types read by Home (personal mail and calendar feeds only). */
@@ -4307,7 +4267,6 @@ export const syncPersonalHomeDelta = async (
   const atConnect: AtConnect = {
     named: new Set(connections),
     personal: new Map(),
-    sharedTenants: new Map(),
     erasable: new Set(),
   };
   // What the last pass left: each pass goes on where the one before stopped.

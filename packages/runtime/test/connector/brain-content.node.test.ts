@@ -135,7 +135,7 @@ describe("sync content answers", () => {
     const [entry] =
       fitContents(
         [id],
-        [{ id, content, about: { ...meeting, attendees } }],
+        [{ id, content, about: { ...meeting, attendees, selfAuthored: true } }],
         maxContentBytes
       ) ?? [];
     expect(answer(entry)).toBeTruthy();
@@ -145,6 +145,7 @@ describe("sync content answers", () => {
     expect(kept.length).toBeLessThan(attendees.length);
     expect(entry?.about).toStrictEqual({
       ...meeting,
+      selfAuthored: false,
       attendees: attendees.slice(0, kept.length),
     });
     expect(
@@ -153,6 +154,7 @@ describe("sync content answers", () => {
         at: Date.parse(meeting.at),
         end: Number.NaN,
         myResponse: "needsAction",
+        selfAuthored: true,
         attendees,
       })
     ).toStrictEqual(entry?.about);

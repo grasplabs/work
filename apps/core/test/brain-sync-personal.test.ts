@@ -380,16 +380,35 @@ describe("a person's own calendar in the Brain", () => {
   });
 
   it(
-    "attributes only Google events with the owner's organizer evidence",
+    "attributes only owner-created Google events with a complete internal guest list",
     setUpTime,
     async () => {
       const { connectionId, email, userId } = await googleOwner();
-      const box = outbox({ own: "Our plan", invited: "Their plan" });
-      const records = ["own", "invited"].map((id) => {
+      const guests = {
+        solo: [],
+        internal: ["team@acme.test"],
+        external: ["team@acme.test", "client@outside.example"],
+        missing: [null],
+        malformed: ["client@outside.example@acme.test"],
+        omitted: [],
+        invited: [],
+      };
+      const box = outbox(
+        Object.fromEntries(
+          Object.keys(guests).map((id) => [id, `Plan for ${id}`])
+        )
+      );
+      const records = Object.entries(guests).map(([id, addresses]) => {
         box.facts.set(id, {
           ...eventFacts,
           pending: false,
-          myResponse: id === "own" ? "organizer" : null,
+          myResponse: id === "invited" ? null : "organizer",
+          selfAuthored: id !== "omitted" && id !== "invited",
+          attendees: addresses.map((address) => ({
+            name: null,
+            address,
+            response: null,
+          })),
           organizer: { name: null, address: email },
         });
         return eventRecord(id, [{ kind: "account", id: email }]);
@@ -410,12 +429,22 @@ describe("a person's own calendar in the Brain", () => {
         )
       );
       await run(box);
+      const by = async (id: string) =>
+        await queuedSpeaker(await firstKeyOf(connectionId, id), userId);
+      const owner = { kind: "internal", person: userId };
       await expect(
-        queuedSpeaker(await firstKeyOf(connectionId, "own"), userId)
-      ).resolves.toStrictEqual({ kind: "internal", person: userId });
-      await expect(
-        queuedSpeaker(await firstKeyOf(connectionId, "invited"), userId)
-      ).resolves.toStrictEqual({ kind: "outside" });
+        Promise.all(["solo", "internal"].map(by))
+      ).resolves.toStrictEqual([owner, owner]);
+      const outside = [
+        "external",
+        "missing",
+        "malformed",
+        "omitted",
+        "invited",
+      ];
+      await expect(Promise.all(outside.map(by))).resolves.toStrictEqual(
+        outside.map(() => ({ kind: "outside" }))
+      );
     }
   );
 
@@ -1501,6 +1530,67 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it(
+    "requires a unique recent Google sign-in for the sender on each page",
+    setUpTime,
+    async () => {
+      const { connectionId, email, userId } = await googleOwner();
+      const other = await whoami(await signedIn(idp, "google", googlePerson()));
+      const source = crypto.randomUUID();
+      const box = outbox({
+        ambiguous: "Our plan",
+        verified: "Current plan",
+        stale: "New plan",
+      });
+      const speaker = async (id: string, sequence: number) => {
+        box.facts.set(id, {
+          ...mailFacts(true),
+          from: email,
+          bodyLength: box.texts[id]?.length ?? 0,
+          inInbox: false,
+          outbound: true,
+        });
+        box.offer(
+          pageEvent(
+            { connectionId, source, sequence, sync: gmail },
+            { owner: userId },
+            [mailRecord(id, email)]
+          )
+        );
+        await run(box);
+        return await queuedSpeaker(
+          await firstKeyOf(connectionId, id, mailFeed),
+          userId
+        );
+      };
+      await env.DB.prepare(
+        "UPDATE accounts SET verified_email = ? WHERE user_id = ?"
+      )
+        .bind(email, other.userId)
+        .run();
+      await expect(speaker("ambiguous", 1)).resolves.toStrictEqual({
+        kind: "outside",
+      });
+      await env.DB.prepare(
+        "UPDATE accounts SET verified_email_at = 0 WHERE user_id = ?"
+      )
+        .bind(other.userId)
+        .run();
+      await expect(speaker("verified", 2)).resolves.toStrictEqual({
+        kind: "internal",
+        person: userId,
+      });
+      await env.DB.prepare(
+        "UPDATE accounts SET verified_email_at = 0 WHERE user_id = ?"
+      )
+        .bind(userId)
+        .run();
+      await expect(speaker("stale", 3)).resolves.toStrictEqual({
+        kind: "outside",
+      });
+    }
+  );
 
   it(
     "attributes only original Gmail submissions and preserves quoted words for search",

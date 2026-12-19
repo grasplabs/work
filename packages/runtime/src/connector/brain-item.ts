@@ -221,6 +221,12 @@ const fitFactBytes = <T extends SyncAbout>(about: T): T | undefined => {
   let bytes = utf8Bytes(JSON.stringify(about));
   if ("attendees" in about) {
     while (bytes > syncItemLimits.aboutBytes && about.attendees.length) {
+      // A discarded guest could be external. Never attribute a partial list.
+      if (about.selfAuthored === true) {
+        about.selfAuthored = false;
+        // JSON false is one byte longer than true.
+        bytes += 1;
+      }
       bytes -= utf8Bytes(JSON.stringify(about.attendees.pop()));
       if (about.attendees.length > 0) {
         bytes -= 1;
@@ -240,6 +246,7 @@ export const eventAbout = (event: {
   allDay: boolean;
   pending: boolean;
   myResponse: string | null;
+  selfAuthored?: boolean;
   organizer: CalendarPerson | null;
   attendees: (CalendarPerson & { response: string | null | undefined })[];
   location: string | null | undefined;
@@ -260,6 +267,13 @@ export const eventAbout = (event: {
     allDay: event.allDay,
     pending: event.pending,
     myResponse: responseOf(event.myResponse),
+    ...(event.selfAuthored === undefined
+      ? {}
+      : {
+          selfAuthored:
+            event.selfAuthored &&
+            event.attendees.length <= syncItemLimits.attendees,
+        }),
     organizer:
       event.organizer === null ? null : calendarPerson(event.organizer),
     attendees: event.attendees
@@ -415,6 +429,7 @@ const facts = v.union(
       .array(person.extend({ response }))
       .max(syncItemLimits.attendees),
     myResponse: response,
+    selfAuthored: v.boolean().optional(),
     location: v.string().max(syncItemLimits.titleLength).nullable(),
     joinUrl: link,
     eventUrl: link,

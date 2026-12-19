@@ -3363,7 +3363,6 @@ const brainPicksOf = async (
       .select({
         id: connections.id,
         version: connections.syncPicksVersion,
-        tenant: connections.tenant,
         server: connections.server,
         provider: connections.provider,
       })
@@ -3386,13 +3385,12 @@ const brainPicksOf = async (
       .from(syncPicks)
       .where(among(syncPicks.connectionId, named)),
   ]);
-  return shared.flatMap(({ id, version, server, provider, tenant }) =>
+  return shared.flatMap(({ id, version, server, provider }) =>
     picking.flatMap(({ name, manifest, membership }) =>
       server === manifest.name && provider === manifest.provider
         ? [
             {
               connectionId: id,
-              tenant,
               feed: name,
               version: version ?? 0,
               places: picked

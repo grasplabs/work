@@ -51,8 +51,8 @@ const saidBySchema = z.discriminatedUnion("kind", [
  * own `said`. A producer that keeps quoted or forwarded history for
  * search must mark the entire message outside. Otherwise a customer's
  * "we pay next Friday" quoted in a reply would become the colleague's
- * word and count from the reply's date. A document is one author's
- * words at the moment it was saved.
+ * word and count from the reply's date. A synced file's last editor
+ * need not be its author, so files stay outside too.
  */
 const saidSchema = z.strictObject({
   by: saidBySchema,

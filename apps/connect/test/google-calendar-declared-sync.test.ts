@@ -89,7 +89,7 @@ const listedFields =
 
 /** What the declared sync asks of an event it reads by ID (calendar-items.ts). */
 const eventFields =
-  "id,status,etag,updated,summary,eventType,guestsCanModify,creator(self),description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
+  "id,status,etag,updated,summary,eventType,guestsCanModify,attendeesOmitted,creator(self),description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
 
 /** A page as Google answers `fields`, each event cut to those fields. */
 const answered = (page: CalendarPage, fields: string | null): Response => {
@@ -545,6 +545,7 @@ const reviewFacts = {
     { name: null, address: "buyer@supplier.test", response: null },
   ],
   myResponse: null,
+  selfAuthored: false,
   location: "Room 2",
   eventUrl: null,
   joinUrl: null,
@@ -1201,7 +1202,7 @@ describe("what the declared calendar sync refuses", () => {
     });
   });
 
-  it("reserves organizer attribution for events the owner created and guests cannot edit", async () => {
+  it("reports the organizer independently of authorship and incomplete guest lists", async () => {
     const { connectionId } = await connected();
     const own = {
       ...review,
@@ -1210,7 +1211,17 @@ describe("what the declared calendar sync refuses", () => {
       creator: { self: true },
     };
     const items = [
-      { ...own, id: "own" },
+      { ...own, id: "own", attendees: [{ email: "team@acme.test" }] },
+      { ...own, id: "solo", attendees: undefined },
+      { ...own, id: "omitted", attendeesOmitted: true, attendees: undefined },
+      { ...own, id: "unknownGuest", attendees: [null] },
+      {
+        ...own,
+        id: "large",
+        attendees: Array.from({ length: 81 }, () => ({
+          email: "team@acme.test",
+        })),
+      },
       { ...own, id: "automatic", eventType: "fromGmail" },
       { ...own, id: "editable", guestsCanModify: true },
       { ...own, id: "delegate", creator: { self: false } },
@@ -1229,7 +1240,10 @@ describe("what the declared calendar sync refuses", () => {
     expect(read.contents).toMatchObject(
       ids.map((id) => ({
         id,
-        about: { myResponse: id === "own" ? "organizer" : null },
+        about: {
+          myResponse: id === "invited" ? null : "organizer",
+          selfAuthored: id === "own" || id === "solo",
+        },
       }))
     );
   });
@@ -1379,8 +1393,6 @@ describe("what the declared calendar sync refuses", () => {
     const withHangout = {
       ...review,
       id: "with-hangout",
-      creator: { self: true },
-      eventType: "default",
       recurrence: undefined,
       hangoutLink: "https://meet.google.com/abc-defg-hij",
       conferenceData: {

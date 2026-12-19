@@ -968,7 +968,7 @@ describe("the Brain's sources", () => {
     });
     expect(saved.places).toStrictEqual(["s1"]);
     expect(picks).toStrictEqual([
-      { connectionId, feed: "brain-sites", tenant: null, ...saved },
+      { connectionId, feed: "brain-sites", ...saved },
     ]);
   });
 

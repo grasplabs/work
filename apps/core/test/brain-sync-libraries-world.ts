@@ -365,19 +365,13 @@ export type PickedLibrary = Awaited<ReturnType<typeof pickedLibrary>>;
 export const notesChanged = async (library: PickedLibrary): Promise<string> => {
   const changed = markerOf();
   const text = `The notes, again: ${changed}`;
-  // A fresh listing after an erase must name the same version as the
-  // delta and the metadata on either side of the download.
-  const edited = fileIn(library.docs, library.notesId, text, 2);
-  const files = library.files.map((file) =>
-    file.id === edited.id ? edited : file
-  );
   const world = worldOf(
-    { [library.docs]: files },
+    { [library.docs]: library.files },
     { ...library.contents, [library.notesId]: text }
   );
   const pages = world.feeds[library.docs] ?? {};
   pages.t1 = {
-    entries: [edited],
+    entries: [fileIn(library.docs, library.notesId, text, 2)],
     end: "t2",
   };
   pages.t2 = { entries: [], end: "t2" };

@@ -78,65 +78,6 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
   });
 
   it(
-    "rejects inactive, banned, guest, erasing and foreign Entra editors",
-    setUpTime,
-    async () => {
-      const [admin, inactive, banned, guest, erasing, foreign] =
-        await Promise.all([
-          signedInApi(idp, "admin"),
-          signedInApi(idp, "user"),
-          signedInApi(idp, "user"),
-          signedInApi(idp, "user"),
-          signedInApi(idp, "user"),
-          signedInApi(idp, "user"),
-        ]);
-      await env.DB.batch([
-        env.DB.prepare("DELETE FROM members WHERE user_id = ?").bind(
-          inactive.userId
-        ),
-        env.DB.prepare("UPDATE users SET banned = 1 WHERE id = ?").bind(
-          banned.userId
-        ),
-        env.DB.prepare(
-          "UPDATE members SET role = 'guest' WHERE user_id = ?"
-        ).bind(guest.userId),
-        env.DB.prepare(
-          "INSERT INTO person_erasures (user_id, name, email_hash, email_key_version, requested_by, requested_at) VALUES (?, 'Erased', NULL, 1, ?, ?)"
-        ).bind(erasing.userId, admin.userId, Date.now()),
-        env.DB.prepare(
-          "UPDATE accounts SET verified_tenant = ? WHERE user_id = ?"
-        ).bind(crypto.randomUUID(), foreign.userId),
-      ]);
-      const docs = `b!docs-${unique()}`;
-      const editors = { inactive, banned, guest, erasing, foreign };
-      const contents = Object.fromEntries(
-        Object.keys(editors).map((id) => [id, markerOf()])
-      );
-      const files = Object.entries(editors).map(([id, editor]) => ({
-        ...fileIn(docs, id, contents[id] ?? ""),
-        lastModifiedBy: { user: { id: editor.person.oid } },
-      }));
-      const { connectionId } = await connectSharedLibraries(
-        admin,
-        worldOf({ [docs]: files }, contents)
-      );
-      await chooseAudience(admin.api, connectionId, {
-        kind: "team",
-        teamId: await newTeam(admin.userId),
-      });
-      await pick(admin, connectionId, [docs]);
-      await settle(connectionId);
-      const speakers = await Promise.all(
-        files.map(
-          async ({ id }) =>
-            await queuedSpeaker(await keyOf(connectionId, id, 1))
-        )
-      );
-      expect(speakers).toStrictEqual(files.map(() => ({ kind: "outside" })));
-    }
-  );
-
-  it(
     "keeps each file of a picked library for the connection's audience alone, under the keys its files have always had, and takes out what the library deletes",
     setUpTime,
     async () => {
@@ -201,8 +142,7 @@ describe("a shared connection's picked SharePoint libraries in the Brain", () =>
       await expect(
         queuedSpeaker(await keyOf(connectionId, planId, 1))
       ).resolves.toStrictEqual({
-        kind: "internal",
-        person: seller.userId,
+        kind: "outside",
       });
       await expect(
         queuedSpeaker(await keyOf(connectionId, notesId, 1))

@@ -86,7 +86,7 @@ const contentIds = 50;
  * https://developers.google.com/workspace/calendar/api/guides/performance
  */
 const eventFields =
-  "id,status,etag,updated,summary,eventType,guestsCanModify,creator(self),description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
+  "id,status,etag,updated,summary,eventType,guestsCanModify,attendeesOmitted,creator(self),description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
 
 /**
  * The content one read answers together, as JSON (`syncPageLimits
@@ -128,6 +128,7 @@ const ConferenceEntryPoint = v.object({
 const EventSchema = v.object({
   eventType: v.string().nullable().optional(),
   guestsCanModify: v.boolean().optional(),
+  attendeesOmitted: v.boolean().optional(),
   creator: v.object({ self: v.boolean().optional() }).nullable().optional(),
   id: v.string(),
   status: v.string().nullable().optional(),
@@ -278,13 +279,7 @@ const videoCallOf = (each: CalendarEvent): string | null => {
 /** The calendar owner's own answer to the event, when Google reports one. */
 const myResponseOf = (each: CalendarEvent): string | null => {
   if (each.organizer?.self === true) {
-    // Events from Gmail and guest edits can put someone else's words on
-    // the owner's calendar. Google omits guestsCanModify when false.
-    return each.eventType === "default" &&
-      each.creator?.self === true &&
-      each.guestsCanModify !== true
-      ? "organizer"
-      : null;
+    return "organizer";
   }
   // Only organizer.self can vouch for the calendar owner.
   const response = each.attendees?.find(
@@ -468,6 +463,17 @@ const isPending = (read: CalendarEvent): boolean =>
   read.attendees?.find((person) => person?.self === true)?.responseStatus ===
     "needsAction";
 
+// Google omits false flags and the attendee list for solo events. A null
+// entry would disappear when factsOf builds the list for Home.
+const isSelfAuthored = (read: CalendarEvent): boolean =>
+  read.organizer?.self === true &&
+  read.creator?.self === true &&
+  read.eventType === "default" &&
+  read.guestsCanModify !== true &&
+  read.attendeesOmitted !== true &&
+  read.attendees !== null &&
+  read.attendees?.includes(null) !== true;
+
 const factsOf = (read: CalendarEvent) =>
   eventAbout({
     at: Date.parse(read.start?.dateTime ?? read.start?.date ?? ""),
@@ -495,6 +501,7 @@ const factsOf = (read: CalendarEvent) =>
         : []
     ),
     myResponse: myResponseOf(read),
+    selfAuthored: isSelfAuthored(read),
     location: read.location,
     joinUrl: videoCallOf(read),
     eventUrl: read.htmlLink,
