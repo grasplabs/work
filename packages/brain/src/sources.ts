@@ -42,10 +42,10 @@ import {
   subjectOf,
   subjectsOver,
 } from "./erasure.ts";
+import { copyDrawing } from "./extraction-copy.ts";
 import {
   enqueueExtraction,
   enqueueExtractionIfDue,
-  isExtracted,
   queuedExtractOf,
 } from "./extraction.ts";
 import {
@@ -58,7 +58,6 @@ import {
 } from "./files.ts";
 import { judgeVersion } from "./quotes.ts";
 import {
-  addsReaders,
   narrowedAccess,
   readableSql,
   readerSetKeyOf,
@@ -333,6 +332,26 @@ const madeBefore = (
   return { source: added.source, version: current.version };
 };
 
+// Decide after judging, inside the version write. The prior drawing may
+// have finished while the producer or changeReaders was reading the file.
+const drawVersion = (
+  storage: DurableObjectStorage,
+  { added, hash, readers, chunks: pieces }: Adding,
+  version: number,
+  replaced: { version: number; file: string } | undefined
+): void => {
+  if (
+    replaced?.version === version - 1 &&
+    replaced.file === hash &&
+    copyDrawing(storage.sql, { source: added.source, version, readers })
+  ) {
+    return;
+  }
+  if (pieces.length > 0 && added.extract !== undefined) {
+    enqueueExtraction(storage, added.source, version, added.extract);
+  }
+};
+
 /**
  * Writes the next version of `adding.added.source`, whole: the version,
  * its chunks and their words when it is indexed, with an item on the
@@ -424,11 +443,6 @@ const record = (
     // Embedded through the queue, put on it with the chunks: no crash
     // leaves chunks that are never embedded.
     enqueueEmbedding(storage, added.source, version);
-    // Memories drawn from it the same way, when its producer said whose
-    // words it is.
-    if (added.extract !== undefined) {
-      enqueueExtraction(storage, added.source, version, added.extract);
-    }
   }
   db.insert(sourceChanges)
     .values({
@@ -454,6 +468,7 @@ const record = (
     .select({
       versionRow: currentVersions.versionRow,
       judgedRow: currentVersions.judgedRow,
+      file: sourceVersions.file,
       version: sourceVersions.version,
     })
     .from(currentVersions)
@@ -496,6 +511,7 @@ const record = (
             judged: replaced.judgedRow === replaced.versionRow,
           },
   });
+  drawVersion(storage, adding, version, replaced);
   if (replaced !== undefined) {
     forgetUnembeddable(storage.sql, replaced.versionRow);
   }
@@ -970,11 +986,6 @@ export const changeReaders = async (
     // Drawn again only when it needs it (contract.ts `changeReaders`): as
     // the caller says, or as the queue was drawing the source.
     const drawing = drawingOf(store, source, { extract, narrowOnly });
-    const draws =
-      drawing !== undefined &&
-      !kept.made &&
-      (!isExtracted(store.storage, source, kept.version) ||
-        addsReaders(kept.readers, given));
     // oxlint-disable-next-line no-await-in-loop -- again only after another add
     const text = await textOf(store.bucket, kept.file);
     if (text === null) {
@@ -994,7 +1005,7 @@ export const changeReaders = async (
             : {}),
           ...(readAt === undefined ? {} : { readAt }),
           ...(kept.made ? {} : { after: kept.version }),
-          ...(draws ? { extract: drawing } : {}),
+          ...(drawing === undefined || kept.made ? {} : { extract: drawing }),
         },
         { indexed: true }
       );

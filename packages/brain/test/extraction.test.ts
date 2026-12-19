@@ -528,6 +528,320 @@ describe("extracting memories", () => {
     await tick();
   }, startMs);
 
+  // Changing an audience may expose only the evidence in this file. The
+  // original ids and learned times still belong to the original audience.
+  it("carries extracted evidence across widening and narrowing, including its identity and erasure", async () => {
+    const sales = unique("sales");
+    const company = unique("company");
+    const seller = { person: unique("p"), groups: [sales, company] };
+    const colleague = { person: unique("p"), groups: [company] };
+    const name = unique("Robin");
+    const email = `${name}@example.org`;
+    const quote = `${name} runs logistics.`;
+    answers.set(
+      name,
+      answering({
+        entities: [
+          { key: "c", kind: "person", names: [name], emails: [email] },
+        ],
+        memories: [documentFact(0, quote)],
+      })
+    );
+    const first = await added(`${quote} Contact ${email}`, audience(sales), {
+      extract: fromOutside(),
+    });
+    await tick();
+    const [entity] = await entitiesNamed(seller, name);
+    if (!entity) {
+      throw new Error("Missing person");
+    }
+    const original = await shared().readMemories({
+      reader: seller,
+      entity: entity.id,
+    });
+    const before = calls.length;
+    const change = async (group: string) =>
+      await shared().changeReaders({
+        source: first.source,
+        change: crypto.randomUUID(),
+        access: audience(group),
+        extract: fromOutside(),
+      });
+    const history = async (reader: Reader) => {
+      const page = await shared().readMemories({
+        reader,
+        entity: entity.id,
+        asOf: original.memories[0]?.learnedAt,
+      });
+      return page.memories;
+    };
+    const second = await change(company);
+    await expect(readAs(colleague, name)).resolves.toMatchObject([
+      { quote, source: second },
+    ]);
+    const widened = {
+      cards: await entitiesNamed(seller, name),
+      seller: await history(seller),
+      colleague: await history(colleague),
+    };
+    const third = await change(sales);
+    await tick();
+    expect({
+      widened,
+      calls: calls.slice(before),
+      colleague: await readAs(colleague, name),
+      seller: await history(seller),
+    }).toStrictEqual({
+      widened: { cards: [entity], seller: original.memories, colleague: [] },
+      calls: [],
+      colleague: [],
+      seller: original.memories,
+    });
+    await expect(readAs(seller, name)).resolves.toMatchObject([
+      { quote, source: third },
+    ]);
+    await shared().erasePersonShared({
+      person: unique("person"),
+      identifiers: [{ type: "email", value: email }],
+      reason: "person_erased",
+    });
+    await expect(entitiesNamed(seller, name)).resolves.toStrictEqual([]);
+    await tick();
+    await expect(entitiesNamed(seller, name)).resolves.toStrictEqual([]);
+  });
+
+  it("copies both sides of a relation without carrying a private alias or restoring an erased person", async () => {
+    const restricted = unique("team");
+    const company = unique("all");
+    const reader = { person: unique("p"), groups: [company] };
+    const name = unique("Alex");
+    const manager = unique("Taylor");
+    const email = `${manager}@example.org`;
+    const alias = unique("Nickname");
+    const quote = `${manager} manages ${name}.`;
+    answers.set(
+      alias,
+      answering({
+        entities: [
+          { key: "c", kind: "person", names: [alias], emails: [email] },
+        ],
+        memories: [documentFact(0, `${alias} manages payroll.`)],
+      })
+    );
+    await added(
+      `${alias} manages payroll. Contact ${email}`,
+      audience(restricted),
+      { extract: fromOutside() }
+    );
+    await tick();
+    answers.set(
+      name,
+      answering({
+        entities: [
+          { key: "c", kind: "person", names: [name] },
+          { key: "m", kind: "person", names: [manager], emails: [email] },
+        ],
+        memories: [
+          { ...documentFact(0, quote), attribute: "manager", object: "m" },
+        ],
+      })
+    );
+    const text = `${quote} Contact ${email}`;
+    const { source } = await added(text, audience(restricted), {
+      extract: fromOutside(),
+    });
+    await tick();
+    const before = calls.length;
+    const second = await added(text, audience(company), {
+      source,
+      extract: fromOutside(),
+    });
+    const page = await shared().readVersionChange({ ...second, reader });
+    const [target] = await entitiesNamed(reader, manager);
+    expect(page?.memories).toMatchObject([
+      {
+        part: "added",
+        memory: {
+          object: target?.id,
+          attribute: "manager",
+          quote,
+          source: second,
+        },
+      },
+    ]);
+    await expect(entitiesNamed(reader, alias)).resolves.toStrictEqual([]);
+    await shared().erasePersonShared({
+      person: unique("p"),
+      identifiers: [{ type: "email", value: email }],
+      reason: "person_erased",
+    });
+    const next = unique("team");
+    await added(text, audience(next), { source, extract: fromOutside() });
+    await tick();
+    expect({
+      calls: calls.slice(before),
+      visible: await readAs({ ...reader, groups: [next] }, name),
+    }).toStrictEqual({ calls: [], visible: [] });
+  });
+
+  it("distinguishes a pending read from a completed read with no facts", async () => {
+    const token = unique("empty");
+    const { source } = await added(
+      `${token} contains nothing to report.`,
+      audience(unique("sales")),
+      { extract: fromOutside() }
+    );
+    const change = async () =>
+      await shared().changeReaders({
+        source,
+        change: crypto.randomUUID(),
+        access: audience(unique("team")),
+        extract: fromOutside(),
+      });
+    const marked = async (version: number) =>
+      await runInDurableObject(shared(), (_store, state) =>
+        isExtracted(state.storage, source, version)
+      );
+    await change();
+    await expect(marked(2)).resolves.toBeFalsy();
+    await tick();
+    await expect(marked(2)).resolves.toBeTruthy();
+    await change();
+    await expect(marked(3)).resolves.toBeTruthy();
+    await tick();
+    expect(callsOf(token)).toHaveLength(1);
+  });
+
+  it("keeps surviving quotes on deletion and spacing changes without asking either model", async () => {
+    const group = unique("sales");
+    const reader = { person: unique("p"), groups: [group] };
+    const name = unique("Delta");
+    const quotes = [
+      `${name} runs logistics.`,
+      `${name} runs payroll.`,
+      `${name} runs marketing.`,
+    ];
+    answers.set(
+      name,
+      answering({
+        entities: [{ key: "c", kind: "customer", names: [name] }],
+        memories: quotes.map((quote) => documentFact(0, quote)),
+      })
+    );
+    const { source } = await added(quotes.join("\n\n"), audience(group), {
+      extract: fromOutside(),
+    });
+    await tick();
+    const before = calls.length;
+    const second = await added(
+      `${quotes[0]}\n\n   ${quotes[2]}`,
+      audience(group),
+      { source, extract: fromOutside() }
+    );
+    await tick();
+    expect(calls.slice(before)).toStrictEqual([]);
+    const current = await readAs(reader, name);
+    expect(new Set(current.map(({ quote }) => quote))).toStrictEqual(
+      new Set([quotes[0], quotes[2]])
+    );
+    expect(current.map((memory) => memory.source)).toStrictEqual([
+      second,
+      second,
+    ]);
+    await shared().eraseSource({ source, reason: "deleted" });
+    await expect(entitiesNamed(reader, name)).resolves.toStrictEqual([]);
+  });
+
+  it("reads only changed sentences with their header, section and neighbours, then reads a rewrite whole", async () => {
+    const group = unique("sales");
+    const reader = { person: unique("p"), groups: [group] };
+    const name = unique("Orion");
+    const line = (index: number) =>
+      `${name} supplies warehouse number ${index} with the weekly shipment of packaging, stationery and cleaning materials for all departments in this district.`;
+    const lines = Array.from({ length: 20 }, (_, index) => line(index));
+    const header = `Subject: ${name} handbook`;
+    const section = "## Distribution";
+    const text = () =>
+      [header, ...lines.slice(0, 7), section, ...lines.slice(7)].join("\n\n");
+    const first = text();
+    const proposal = (quotes: string[]) =>
+      answering({
+        entities: [{ key: "c", kind: "customer", names: [name] }],
+        memories: quotes.map((quote) => documentFact(0, quote)),
+      });
+    const retained = `${name} supplies warehouse number 10`;
+    answers.set(name, proposal([line(0), line(9), retained, line(19)]));
+    const { source } = await added(first, audience(group), {
+      extract: fromOutside(),
+    });
+    await tick();
+    const before = calls.length;
+    const changed = `${name} ships new pallets on Tuesdays.`;
+    lines[10] = `${retained} and ${changed}`;
+    answers.set(
+      name,
+      proposal([
+        line(9),
+        retained,
+        changed,
+        `${name} [...] ships new pallets on Tuesdays.`,
+      ])
+    );
+    const second = await added(text(), audience(group), {
+      source,
+      extract: fromOutside(),
+    });
+    await tick();
+    const inputs = calls
+      .slice(before)
+      .filter(({ purpose }) => purpose === "brain.extract")
+      .map(({ input }) => input);
+    expect(inputs).toHaveLength(1);
+    const input = inputs.join("");
+    expect(input.length).toBeLessThan(first.length * 0.3);
+    for (const part of [header, section, lines[9], changed, lines[11]]) {
+      expect(input).toContain(part);
+    }
+    const current = await readAs(reader, name);
+    expect(new Set(current.map(({ quote }) => quote))).toStrictEqual(
+      new Set([lines[0], lines[9], retained, changed, lines[19]])
+    );
+    expect(current.map((memory) => memory.source)).toStrictEqual(
+      Array.from({ length: 5 }, () => second)
+    );
+    const rewrite = text().replaceAll("supplies", "no longer supplies");
+    answers.set(name, proposal([]));
+    await added(rewrite, audience(group), { source, extract: fromOutside() });
+    await tick();
+    expect(calls.at(-1)?.input).toBe(rewrite);
+  });
+
+  it("reads a deletion whole when its speaker, readers or extraction status changes", async () => {
+    const group = unique("team");
+    const another = unique("team");
+    const name = unique("Amber");
+    const line = (index: number) =>
+      `${name} will deliver shipment number ${index} to the warehouse on Friday.`;
+    const text = (count: number) =>
+      Array.from({ length: count }, (_, index) => line(index)).join("\n");
+    const { source } = await added(text(20), audience(group));
+    const before = calls.length;
+    await added(text(19), audience(group), { source, extract: fromOutside() });
+    await tick();
+    const extract = fromOutside({ speaker: { kind: "system" } });
+    await added(text(18), audience(group), { source, extract });
+    await tick();
+    await added(text(17), audience(another), { source, extract });
+    await tick();
+    await added(text(17), audience(group), { source, extract });
+    await tick();
+    expect(calls.slice(before).map(({ input }) => input)).toStrictEqual([
+      text(19),
+      text(18),
+      text(17),
+    ]);
+  });
+
   // A shared read must neither cross an audience nor let another document
   // supply a quote, even when both documents mention the same entity.
   it("shares a read only within one audience and binds each quote to its own document", async () => {

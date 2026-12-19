@@ -35,6 +35,22 @@ import type {
   Speaker,
 } from "./contract.ts";
 import {
+  copyMemories,
+  digestOf,
+  newFacts,
+  previousDrawing,
+  recordDrawing,
+} from "./extraction-copy.ts";
+import {
+  diffCharsMax,
+  editOf,
+  excerptText,
+  headerEnd,
+  quotesEdit,
+  sentences,
+} from "./extraction-diff.ts";
+import type { Edit } from "./extraction-diff.ts";
+import {
   extractionCallSchema,
   extractorSchema,
   promptVersionOf,
@@ -42,7 +58,8 @@ import {
 import type { ExtractionCall, Extractor } from "./extractors.ts";
 import { fileKeyOf, hashOf } from "./files.ts";
 import { isErasedPerson, namingOf } from "./people.ts";
-import { accessOfKey } from "./reader-sets.ts";
+import { neverJudged } from "./quotes.ts";
+import { accessOfKey, readerSetKeyOf } from "./reader-sets.ts";
 import { hashesOf, writeAdd } from "./remember.ts";
 import type { DrawnAdding } from "./remember.ts";
 import { isRestoring } from "./restoring.ts";
@@ -114,6 +131,11 @@ const windowShareOfPiece = 2;
 /** The share of the window a call leaves for its answer. */
 const answerShareOfWindow = 4;
 
+const spanSchema = z.strictObject({
+  start: z.int().nonnegative(),
+  end: z.int().nonnegative(),
+});
+
 /**
  * What an item carries: the version, and whose words it is, when said,
  * and where, as the add gave them (the contract's `extractSchema`; when,
@@ -122,6 +144,12 @@ const answerShareOfWindow = 4;
 const payloadSchema = z.strictObject({
   source: sourceIdSchema,
   version: versionSchema,
+  // A run spanning a prompt change cannot certify a compatible baseline.
+  prompts: z.string().optional(),
+  // Keep the original offsets across checker retries and the final write.
+  edit: z
+    .strictObject({ spans: z.array(spanSchema), changed: z.array(spanSchema) })
+    .optional(),
   /** Where in the version's text this item's piece starts (UTF-16 units). */
   from: z.int().nonnegative(),
   speaker: extractSchema.shape.speaker,
@@ -653,15 +681,6 @@ const statementOf = (
       : dayOf(new Date(validUntil.getTime() - 1), timeZone).toString(),
 });
 
-/**
- * Sentences, as Unicode's rules cut them (`Intl.Segmenter`), for cutting
- * pieces. On first use: making the first segmenter of a kind loads its
- * break rules.
- */
-const sentences = lazy(
-  () => new Intl.Segmenter("en", { granularity: "sentence" })
-);
-
 const excerptInstructions = `${checkInstructions}
 
 The text is an excerpt. [...] marks omitted passages. If anything is uncertain or missing, also return "needsContext" with the indexes that need the full text.`;
@@ -729,9 +748,8 @@ const checkerText = (
   }
   // Keep the header through the first blank line and the final sentence.
   // Offsets only select whole sentences, even when they bisect an emoji.
-  const blank = text.search(/\r?\n[ \t]*\r?\n/u);
   const spans = [
-    { start: 0, end: blank < 0 ? 300 : Math.max(300, Math.min(1500, blank)) },
+    { start: 0, end: headerEnd(text) },
     { start: text.trimEnd().length - 1, end: text.length },
   ];
   const mentions = new Set<string>();
@@ -1216,6 +1234,30 @@ const pieceTokensOf = (contextTokens: number | null): number | null => {
   return tokens;
 };
 
+/** What the item knows of whose words its piece is, and when, as checks read it. */
+const drawingOf = (payload: Payload): Drawing => ({
+  source: payload.source,
+  version: payload.version,
+  speaker: payload.speaker,
+  timeZone: payload.timeZone,
+  said: dayOf(new Date(payload.saidAt), payload.timeZone),
+});
+
+// Include both prompt variants and every input used to resolve relative
+// dates. Priority and model choice do not change the meaning of the text.
+const promptHash = lazy(() =>
+  digestOf([
+    proposeInstructions,
+    batchInstructions,
+    checkInstructions,
+    excerptInstructions,
+  ])
+);
+const drawingHash = (payload: Payload) => {
+  const { speaker, said, timeZone } = drawingOf(payload);
+  return digestOf([promptHash(), speaker, said.toString(), timeZone]);
+};
+
 /**
  * Writes what a piece kept, `adding`, as one add, the version's mark
  * (`extracted`) with it on its last piece, in one transaction that first
@@ -1248,20 +1290,19 @@ const writePiece = async (
   context: WorkContext,
   {
     adding,
+    payload,
     change,
     access,
-    source,
-    version,
     last,
   }: {
     adding: Drawn;
+    payload: Payload;
     change: string;
     access: Access;
-    source: SourceId;
-    version: number;
     last: boolean;
   }
 ): Promise<"written" | "superseded"> => {
+  const { source, version } = payload;
   const { storage, owner } = context;
   const { sql } = storage;
   const addOf = (kept: Drawn): DrawnAdding => ({
@@ -1327,6 +1368,23 @@ const writePiece = async (
         return "written";
       }
       writeAdd(store, full, hashes);
+      if (last) {
+        if (payload.edit) {
+          const readers = readerSetKeyOf(access);
+          const { at } = sql
+            .exec<{ at: number }>(
+              "SELECT at FROM memory_extractions WHERE source=? AND version=? AND readers=?",
+              source,
+              version,
+              readers
+            )
+            .one();
+          copyMemories(sql, { source, version, readers }, at, true);
+        }
+        if (payload.prompts === promptHash()) {
+          recordDrawing(sql, source, version, drawingHash(payload));
+        }
+      }
       return "written";
     });
   } catch (error) {
@@ -1378,14 +1436,45 @@ const keptRecordOf = (
   cut: payload.cut,
 });
 
-/** What the item knows of whose words its piece is, and when, as checks read it. */
-const drawingOf = (payload: Payload): Drawing => ({
-  source: payload.source,
-  version: payload.version,
-  speaker: payload.speaker,
-  timeZone: payload.timeZone,
-  said: dayOf(new Date(payload.saidAt), payload.timeZone),
-});
+const editedDocument = async (
+  context: WorkContext,
+  payload: Payload,
+  whole: string,
+  access: Access
+): Promise<Edit | undefined> => {
+  const { source, version, from } = payload;
+  const { sql } = context.storage;
+  if (
+    version === 1 ||
+    from !== 0 ||
+    whole.length > diffCharsMax ||
+    neverJudged(sql, source)
+  ) {
+    return undefined;
+  }
+  const prior = previousDrawing(sql, source, version);
+  if (
+    !prior ||
+    prior.readers !== readerSetKeyOf(access) ||
+    prior.hash !== drawingHash(payload)
+  ) {
+    return undefined;
+  }
+  const before = await textOf(context, prior.file);
+  if (before === null) {
+    return undefined;
+  }
+  const edit = editOf(before, whole);
+  if (!edit || !edit.spans.length) {
+    return edit;
+  }
+  // A diff is one atomic extraction. If it won't fit this model, use
+  // ordinary pieces with their own durable offsets instead.
+  const text = excerptText(whole, edit.spans);
+  return pieceOf(text, 0, pieceTokensOf(context.contextTokens)).last
+    ? edit
+    : undefined;
+};
 
 const batchSchema = z.object({
   documents: z.array(
@@ -1527,6 +1616,7 @@ const proposalOf = async (
   context: WorkContext,
   payload: Payload,
   piece: Piece & { next: number },
+  whole: string,
   together?: ReadTogether
 ): Promise<Checking> => {
   const doc = { context, payload, text: piece.text };
@@ -1537,6 +1627,21 @@ const proposalOf = async (
     emails: emailsOf(piece.text),
   };
   const candidates = candidatesOf(seen, drawingOf(payload), proposal);
+  const { edit } = payload;
+  if (edit) {
+    const words = sequenceOf(whole);
+    candidates.memories = newFacts(
+      context.storage.sql,
+      payload.source,
+      payload.version,
+      candidates.memories.filter(
+        ({ basis }) =>
+          basis.quote !== undefined &&
+          quotesEdit(whole, edit, basis.quote) &&
+          isQuoted({ words, emails: seen.emails }, basis.quote)
+      )
+    );
+  }
   return {
     next: piece.next,
     last: piece.last,
@@ -1665,10 +1770,12 @@ const startPiece = async (
   checking?: Checking;
 }> => {
   const { from } = payload;
-  const empty = from === 0 && emptyContent(whole);
+  const text = payload.edit ? excerptText(whole, payload.edit.spans) : whole;
+  const empty =
+    from === 0 && (payload.edit ? text.length === 0 : emptyContent(whole));
   const piece = empty
     ? undefined
-    : pieceOf(whole, from, pieceTokensOf(context.contextTokens));
+    : pieceOf(text, from, pieceTokensOf(context.contextTokens));
   const cut = piece
     ? { next: piece.next, last: piece.last }
     : { next: whole.length, last: true };
@@ -1684,18 +1791,23 @@ const startPiece = async (
   }
   return {
     cut,
-    checking: await proposalOf(context, payload, piece, batch?.read),
+    checking: await proposalOf(context, payload, piece, whole, batch?.read),
   };
 };
 
 const extractPiece = async (
-  payload: Payload,
+  original: Payload,
   context: WorkContext,
   batch?: BatchSlot
 ): Promise<void> => {
   try {
     const { storage } = context;
     const { sql } = storage;
+    const prompts = promptHash();
+    let payload =
+      original.prompts === prompts
+        ? original
+        : { ...original, prompts: undefined };
     const { source, version, from } = payload;
     const found = readableVersion(sql, source, version);
     if (!found) {
@@ -1721,6 +1833,10 @@ const extractPiece = async (
       let checking = checkingOf(payload);
       let remaining = workCallsMax;
       if (checking === undefined) {
+        const edit = await editedDocument(context, payload, whole, access);
+        if (edit) {
+          payload = { ...payload, edit };
+        }
         ({ cut, adding, checking } = await startPiece(
           payload,
           context,
@@ -1741,7 +1857,9 @@ const extractPiece = async (
         const done = await checkOn(
           context,
           payload,
-          whole.slice(from, checking.next),
+          payload.edit
+            ? excerptText(whole, payload.edit.spans)
+            : whole.slice(from, checking.next),
           drawingOf(payload),
           checking,
           remaining
@@ -1774,10 +1892,9 @@ const extractPiece = async (
       adding !== undefined &&
       (await writePiece(context, {
         adding,
+        payload,
         change,
         access,
-        source,
-        version,
         last: cut.last,
       })) === "superseded"
     ) {
@@ -1827,7 +1944,7 @@ const startBatch = (size: number): WorkDefinition<Payload>["run"] => {
         read: async (doc) => {
           slot.resolve(doc);
           const results = await answers;
-          return results.get(payload);
+          return results.get(doc.payload);
         },
       });
     } finally {
@@ -1860,6 +1977,7 @@ export const enqueueExtraction = (
       source,
       version,
       from: 0,
+      prompts: promptHash(),
       speaker,
       saidAt: saidAt.getTime(),
       timeZone,
@@ -1929,14 +2047,7 @@ export const enqueueExtractionIfDue = (
   extract: Extract
 ): void => {
   const { sql } = storage;
-  const marked =
-    sql
-      .exec(
-        "SELECT 1 FROM memory_extractions WHERE source = ? AND version = ?",
-        source,
-        version
-      )
-      .toArray().length > 0;
+  const marked = isExtracted(storage, source, version);
   // An item of this version, waiting, running or parked, draws from it
   // already: a parked one is left to the queue's own return and to staff's
   // requeue, never started over from its first piece. An item of another
