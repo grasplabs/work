@@ -4026,6 +4026,13 @@ export const connectionErrors = defineErrorFamily({
     "Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs. Only the server's vendor can change that.",
   "connection.client_required":
     "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp.",
+  /**
+   * The company's client, entered for a built-in, can't be used where its
+   * connector's row says: its release pins another sign-in. An admin enters
+   * it again, and people sign in again.
+   */
+  "connection.client_reentry_required":
+    "This connection has to be set up again before it works. Someone who manages connections has to enter your company's client ID and secret again on the connector's page.",
   /** Another admin entered a built-in's client at the same time: theirs stands. */
   "connection.client_changed":
     "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now.",

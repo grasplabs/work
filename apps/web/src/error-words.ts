@@ -405,6 +405,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.server_not_mcp": msg`There's no MCP server at this address. Look up the exact address in the service's documentation: it often ends in /mcp.`,
   "connection.sign_in_unsupported": msg`Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs. Only the server's vendor can change that.`,
   "connection.client_required": msg`That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp.`,
+  "connection.client_reentry_required": msg`This connection has to be set up again before it works. Someone who manages connections has to enter your company's client ID and secret again on the connector's page.`,
   "connection.client_changed": msg`Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now.`,
   "connection.client_refused": msg`The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page.`,
   "connection.sign_in_changed": msg`This server now names a different sign-in service, so the client ID and secret weren't sent. Check the server again, and enter them only if you trust the service it names.`,
