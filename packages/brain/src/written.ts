@@ -5,7 +5,7 @@ import type {
   WrittenMemory,
   WrittenPage,
 } from "./contract.ts";
-import { resolveIdentity } from "./identity.ts";
+import { memoryProjection, resolveIdentity } from "./identity.ts";
 import {
   lineageOfWriter,
   memoriesSql,
@@ -87,25 +87,25 @@ export const listWritten = (
       lineageOfWriter(writer)
     )
     .toArray();
-  const rows = resolveIdentity(
+  const rows = memoryProjection(
     sql,
     reader,
     at,
     anchors.flatMap(({ entity, object }) =>
       object === null ? [entity] : [entity, object]
-    )
-  )
-    .query<{ row: number; id: string; readers: string; learned_at: number }>(
-      writtenSql,
-      subject,
-      lineageOfWriter(writer),
-      after?.learnedAt.getTime() ?? null,
-      after?.memory ?? null,
-      // One more than a page: whether more follow.
-      limit + 1,
-      at
-    )
-    .toArray();
+    ),
+    undefined,
+    false
+  )<{ row: number; id: string; readers: string; learned_at: number }>(
+    writtenSql,
+    subject,
+    lineageOfWriter(writer),
+    after?.learnedAt.getTime() ?? null,
+    after?.memory ?? null,
+    // One more than a page: whether more follow.
+    limit + 1,
+    at
+  ).toArray();
   const page = rows.slice(0, limit);
   const readable = new Map(
     memoryRows(

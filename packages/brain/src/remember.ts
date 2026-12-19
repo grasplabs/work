@@ -19,7 +19,11 @@ import { requireWriterEpoch, subjectOf, writerSubjectOf } from "./erasure.ts";
 import { extractorRowOf } from "./extractors.ts";
 import type { Extractor } from "./extractors.ts";
 import { fileKeyOf, hashOf } from "./files.ts";
-import { matchesIdentity, resolveIdentity } from "./identity.ts";
+import {
+  identityBatches,
+  matchesIdentity,
+  resolveIdentity,
+} from "./identity.ts";
 import {
   entityRowOf,
   lineageOfSource,
@@ -560,24 +564,27 @@ const replacedRowsOf = (
       throw refused(why);
     }
     const ids = [...new Set(memory.replaces)];
-    const found = resolveIdentity(
-      sql,
-      readers,
-      readMoment(sql),
-      [entity],
-      entity
-    )
-      .query<{ row: number }>(
+    // A name can be unique for the add's audience but ambiguous to
+    // the writer. A replacement ends a fact even across card boundaries,
+    // so check the stored anchor against both views before recording it.
+    const at = readMoment(sql);
+    const seeds = [entity];
+    const audience = resolveIdentity(sql, readers, at, seeds).membersOf(seeds);
+    const writer = new Set(
+      resolveIdentity(sql, reader, at, seeds).membersOf(seeds)
+    );
+    const found = sql
+      .exec<{ row: number }>(
         `WITH ${readableSql}
         SELECT m.row FROM memories AS m
         WHERE m.id IN (SELECT value FROM json_each(?1))
-          AND m.lineage = ?4 AND m.entity = ?5 AND m.readers = ?6
-          AND ${visibleSql("m")}`,
+          AND m.lineage = ?4 AND m.entity IN (SELECT value FROM json_each(?5))
+          AND m.readers = ?6 AND ${visibleSql("m")}`,
         JSON.stringify(ids),
         reader.person,
         JSON.stringify(reader.groups),
         lineageOfWriter(memory.basis.writer),
-        entity,
+        JSON.stringify(audience.filter((row) => writer.has(row))),
         readers
       )
       .toArray()
@@ -1041,13 +1048,16 @@ export const writeAdd = (
     if (adding.extracted !== undefined) {
       markExtracted(sql, adding.extracted, into);
     }
-    const identity = resolveIdentity(sql, readers, into.learnedAt, rows);
+    const receipts = identityBatches(rows, (batch) => {
+      const identity = resolveIdentity(sql, readers, into.learnedAt, batch);
+      return batch.map(identity.receipt);
+    });
     const answer: AddedMemories = {
       memories,
       entities: Object.fromEntries(
         adding.entities.map(({ key: entityKey }, index) => [
           entityKey,
-          identity.receipt(rows[index] ?? 0) ?? ids[index] ?? "",
+          receipts[index] ?? ids[index] ?? "",
         ])
       ),
     };

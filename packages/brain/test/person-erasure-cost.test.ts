@@ -269,6 +269,58 @@ describe("a person's erasure in the shared store", () => {
     ).resolves.toHaveLength(1);
   });
 
+  it("erases independent cards and their name-only mentions across several identity batches", async () => {
+    const { stub } = await countedStore();
+    const reader = readerOf("member", group);
+    const identifiers = ["anna", "annie"].map((name) => ({
+      type: "email" as const,
+      value: `${name}@cost.test`,
+    }));
+    // Each address connects 200 anchors with 20 distinct names apiece.
+    // Together they exceed one walk, but either card fits on its own.
+    for (const identifier of identifiers) {
+      for (const part of [0, 1]) {
+        const keys = Array.from({ length: 100 }, (_, i) => `entry${part}x${i}`);
+        // oxlint-disable-next-line no-await-in-loop -- one directory batch at a time
+        await stub.addMemories({
+          change: `${identifier.value}-${part}`,
+          access: audience(group),
+          entities: keys.map((key) => ({
+            key,
+            kind: "person",
+            identifiers: [identifier],
+            names: Array.from(
+              { length: 20 },
+              (_, i) => `${identifier.value} ${key} ${i}`
+            ),
+          })),
+          memories: keys.map((key) => fact(key, key)),
+        });
+      }
+    }
+    const names = [
+      ...identifiers.map(({ value }) => `${value} entry0x0 0`),
+      "Beth Smit",
+    ];
+    const { memories } = await stub.addMemories({
+      change: "mentions",
+      access: audience(group),
+      entities: names.map((name, i) => ({
+        key: String(i),
+        kind: "person",
+        names: [name],
+      })),
+      memories: names.map((name, i) => fact(String(i), name)),
+    });
+    await stub.erasePersonShared({
+      person: "anna",
+      identifiers,
+      reason: "person_erased",
+    });
+    const kept = await stub.readableMemories({ reader, memories });
+    expect(kept.map(({ memory }) => memory)).toStrictEqual(memories.slice(2));
+  }, 120_000);
+
   it("rejects an oversized erasure without recording a partial result", async () => {
     const { stub } = await countedStore();
     const identifier = { type: "email" as const, value: "anna@cost.test" };

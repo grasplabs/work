@@ -54,12 +54,16 @@ const visibleTo = (audience: Audience): string =>
 export const maxIdentityRows = 8192;
 export class IdentityLimitError extends Error {
   override name = "IdentityLimitError";
+  readonly limit: number;
+
+  constructor(limit: number) {
+    super("Too many connected mentions to resolve safely. Narrow the request.");
+    this.limit = limit;
+  }
 }
 export const checkIdentitySize = (size: number, limit = maxIdentityRows) => {
   if (size > limit) {
-    throw new IdentityLimitError(
-      "Too many connected mentions to resolve safely. Narrow the request."
-    );
+    throw new IdentityLimitError(limit);
   }
 };
 
@@ -72,7 +76,12 @@ export const identityBatches = <K, T>(
   try {
     return read(rows);
   } catch (error) {
-    if (!(error instanceof IdentityLimitError) || rows.length < 2) {
+    // Splitting cannot recover a cumulative erasure budget.
+    if (
+      !(error instanceof IdentityLimitError) ||
+      error.limit !== maxIdentityRows ||
+      rows.length < 2
+    ) {
       throw error;
     }
     const middle = Math.floor(rows.length / 2);
@@ -598,16 +607,16 @@ export const resolveIdentity = (
     preferred
   );
 
-// Split the index walks, never the statement that judges rivals, ranks
-// and pages. Only the batch seeded with a retired anchor follows all
-// its keys. A bystander match in another batch cannot decide its card.
-export const memoryProjection = (
+// Only the batch seeded with a retired anchor follows all its keys.
+// A bystander match in another batch cannot decide its card.
+export const identityMapping = (
   sql: SqlStorage,
   reader: Reader,
   at: number,
   seeds: readonly number[],
   preferred: number | undefined,
-  relations: Relations
+  relations: Relations,
+  onBatch?: (identity: ReturnType<typeof resolveIdentity>) => void
 ) => {
   const mapping = new Map<number, number>();
   const seeded = new Set(seeds);
@@ -629,6 +638,7 @@ export const memoryProjection = (
       preferred,
       expansion
     );
+    onBatch?.(identity);
     for (const [row, card] of identity.mapping) {
       if (
         batchSet.has(row) ||
@@ -639,8 +649,21 @@ export const memoryProjection = (
     }
     return [];
   });
-  return projection(sql, [...mapping]);
+  return mapping;
 };
+
+// Split the index walks, never the statement that judges rivals, ranks and pages.
+export const memoryProjection = (
+  sql: SqlStorage,
+  reader: Reader,
+  at: number,
+  seeds: readonly number[],
+  preferred: number | undefined,
+  relations: Relations
+) =>
+  projection(sql, [
+    ...identityMapping(sql, reader, at, seeds, preferred, relations),
+  ]);
 
 /** Would this evidence alone place a correction on the specified card? */
 export const matchesIdentity = (

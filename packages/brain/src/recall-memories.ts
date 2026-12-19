@@ -8,7 +8,7 @@ import type {
   RecallRequest,
 } from "./contract.ts";
 import { foldIdentifier, foldName } from "./entities.ts";
-import { resolveIdentity } from "./identity.ts";
+import { identityBatches, resolveIdentity } from "./identity.ts";
 import {
   endedAtSql,
   executeMemories,
@@ -489,10 +489,24 @@ const namedSubjects = (
       );
     }
   }
-  const identity = resolveIdentity(sql, reader, at, [...subjects.keys()]);
+  // Only a subject's own batch decides its card. Merge witnesses and
+  // rank once across all batches, including links to the same card.
+  const cards = identityBatches([...subjects.values()], (batch) => {
+    const identity = resolveIdentity(
+      sql,
+      reader,
+      at,
+      batch.map(({ entity }) => entity)
+    );
+    return batch.map((item) => ({
+      ...item,
+      entity: identity.canonical(item.entity),
+      id: identity.id(item.entity) ?? item.id,
+    }));
+  });
   const resolved = new Map<number, NamedSubject>();
-  for (const item of subjects.values()) {
-    const entity = identity.canonical(item.entity);
+  for (const item of cards) {
+    const { entity } = item;
     const held = resolved.get(entity);
     if (held && held.linked !== null && item.linked !== null) {
       resolved.set(entity, {
@@ -505,11 +519,7 @@ const namedSubjects = (
       (held.linked === null &&
         (item.linked !== null || byBytes(item.memory, held.memory) < 0))
     ) {
-      resolved.set(entity, {
-        ...item,
-        entity,
-        id: identity.id(entity) ?? item.id,
-      });
+      resolved.set(entity, item);
     }
   }
   return [...resolved.values()].toSorted(

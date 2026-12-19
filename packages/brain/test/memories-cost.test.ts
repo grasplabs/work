@@ -67,13 +67,14 @@ const flat = (alone: number, rows: number): boolean =>
 
 /**
  * Adds `count` memories about entities of their own, each with a name of
- * its own (in the index of names, as any person's), readable by `group`,
+ * its own unless given a shared single word, readable by `group`,
  * a hundred an add.
  */
 const unrelated = async (
   stub: Store,
   group: string,
-  count: number
+  count: number,
+  name?: string
 ): Promise<void> => {
   for (let start = 0; start < count; start += 100) {
     const keys = Array.from({ length: 100 }, (_, index) => `u${index}`);
@@ -81,7 +82,11 @@ const unrelated = async (
     await stub.addMemories({
       change: crypto.randomUUID(),
       access: audience(group),
-      entities: keys.map((key) => ({ key, kind: "person", names: [word()] })),
+      entities: keys.map((key) => ({
+        key,
+        kind: "person",
+        names: [name ?? word()],
+      })),
       memories: keys.map((key) => fact(key, `unrelated ${start} ${key}`)),
     });
   }
@@ -290,6 +295,39 @@ describe("what reading memories costs", () => {
       budget: { tokens: 4000 },
     });
     expect(pack.memories.length).toBeGreaterThan(0);
+    expect(pack.memories[0]?.statement).toContain("unrelated 8100");
+  }, 120_000);
+
+  it("pages a writer's memories across more than 8,192 unrelated anchors", async () => {
+    const { stub } = await countedStore();
+    const group = "team:wide";
+    await unrelated(stub, group, 8200);
+    const request = { writer: "writer", reader: readerOf("writer", group) };
+    const first = await stub.listWritten({ ...request, limit: 1 });
+    expect(first.memories).toHaveLength(1);
+    expect(first.more).toBeTruthy();
+    const second = await stub.listWritten({
+      ...request,
+      limit: 1,
+      after: first.next,
+    });
+    const both = await stub.listWritten({ ...request, limit: 2 });
+    expect(both.memories).toHaveLength(2);
+    expect([...first.memories, ...second.memories]).toStrictEqual(
+      both.memories
+    );
+  }, 120_000);
+
+  it("ranks more than 8,192 separate people matching one single-word name", async () => {
+    const { stub } = await countedStore();
+    const group = "team:wide";
+    await unrelated(stub, group, 8200, "Jan");
+    const pack = await stub.recall({
+      reader: readerOf("member", group),
+      question: "Jan",
+      budget: { tokens: 4000 },
+    });
+    expect(pack.memories).toHaveLength(recallLimit);
     expect(pack.memories[0]?.statement).toContain("unrelated 8100");
   }, 120_000);
 
