@@ -11,11 +11,11 @@ import { z } from "zod";
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import { recallAs, recallPassagesAs, workBrain } from "../src/brain.ts";
-import { inJurisdiction } from "../src/durable-objects.ts";
 import { companyMayHaveOpinions } from "../src/onboarding/company-opinions.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
 import { retryErasures } from "../src/person-erasure.ts";
+import { withRemovalsRefused } from "./brain-erasures-failing.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -390,24 +390,6 @@ const codeReads = async (person: string) =>
         })
     )
   );
-
-/** The shared store refusing every removal, as while a restore runs: undone by the function returned. */
-const restoring = async (): Promise<() => Promise<void>> => {
-  const shared = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
-  const restore = `restore-${unique()}`;
-  await runInDurableObject(shared, (_, state) => {
-    state.storage.sql.exec(
-      "INSERT INTO restores (export, checked, part, restored, state, started_at) VALUES (?, 0, 0, 0, 'running', ?)",
-      restore,
-      Date.now()
-    );
-  });
-  return async () => {
-    await runInDurableObject(shared, (_, state) => {
-      state.storage.sql.exec("DELETE FROM restores WHERE export = ?", restore);
-    });
-  };
-};
 
 /** Rows of the onboarding's own store, as `sql` reads them. */
 const rowsOf = async (
@@ -790,19 +772,19 @@ describe(
       await handOverNow();
       const before = await opinionsRecalled(reader, "invoices");
       const device = await openLink(backers[0] ?? "");
-      const undo = await restoring();
-      const refused = await outcome(interviewOf(device).withdraw());
-      const whileRestoring = {
-        ok: refused === "ok",
-        read: await recalledCount(reader, "invoices"),
-        page: await pageOpinions(),
-      };
-      await undo();
+      const whileRefused = await withRemovalsRefused(async () => {
+        const refused = await outcome(interviewOf(device).withdraw());
+        return {
+          ok: refused === "ok",
+          read: await recalledCount(reader, "invoices"),
+          page: await pageOpinions(),
+        };
+      });
       const withdrawn = await outcome(interviewOf(device).withdraw());
       // Read the moment the withdrawal answers, before core's clock.
       expect({
         before: before.length,
-        whileRestoring,
+        whileRefused,
         withdrew: withdrawn === "ok",
         after: await opinionsRecalled(reader, "invoices"),
         page: await pageOpinions(),
@@ -811,7 +793,7 @@ describe(
         // Refused whole: nothing of the withdrawal is made. The opinion is
         // already marked, so it is off the page (fails closed), and back
         // at the next run while five still back it.
-        whileRestoring: { ok: false, read: 1, page: [] },
+        whileRefused: { ok: false, read: 1, page: [] },
         withdrew: true,
         after: [],
         page: [],
