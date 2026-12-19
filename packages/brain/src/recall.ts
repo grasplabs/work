@@ -633,13 +633,11 @@ const automaticMemories = (
   sql: SqlStorage,
   { memories, subjects }: Finding,
   company: Reader,
-  minimum: number
+  minimum: number,
+  companyEntities: () => FoundMemory[]
 ): Finding["memories"] => {
   const { words, entities, rivals } = memories;
-  if (
-    words.every((hit) => hit.words >= minimum) &&
-    entities.every((hit) => hit.step === 0)
-  ) {
+  if (words.every((hit) => hit.words >= minimum) && entities.length === 0) {
     return memories;
   }
   const all = [...words, ...entities, ...rivals];
@@ -654,9 +652,17 @@ const automaticMemories = (
   );
   const common = (hit: FoundMemory) =>
     open.has(hit.id) && !disputed.has(factKeyOf(hit));
+  // A company fact reached through a team-only alias or edge isn't a
+  // public match. Keep it as a possible counterpart, without ranking it
+  // above the reader's linked correction or revealing the path to it.
+  const reached = new Set(
+    entities.some(common) ? companyEntities().map(({ id }) => id) : []
+  );
   const kept: Finding["memories"] = {
     words: words.filter((hit) => hit.words >= minimum || common(hit)),
-    entities: entities.filter((hit) => hit.step === 0 || common(hit)),
+    entities: entities.filter((hit) =>
+      common(hit) ? reached.has(hit.id) : hit.step === 0
+    ),
     rivals: [],
   };
   const ranked = [...kept.words, ...kept.entities];
@@ -710,16 +716,16 @@ const companyChunks = (
  * admits the chunk by any other way. The company word list supplies both
  * coverage beyond the limit and replacements for discarded matches.
  */
-const automaticFinding = (
+const automaticPassages = (
   sql: SqlStorage,
   found: Finding,
   company: Reader,
   terms: Terms,
   exacts: readonly Exact[],
   search: Search,
-  checked: readonly string[] | undefined
-): Finding => {
-  const minimum = Math.min(2, terms.telling.length);
+  checked: readonly string[] | undefined,
+  minimum: number
+) => {
   const open = companyChunks(sql, company, search, [
     ...found.meaning,
     ...found.exact,
@@ -773,8 +779,6 @@ const automaticFinding = (
   };
   const words = admitted(found.words, common.words, recallLimit);
   return {
-    ...found,
-    companyCoverage: true,
     words,
     stopWords: admitted(
       found.stopWords,
@@ -788,7 +792,6 @@ const automaticFinding = (
     meaning: found.meaning.filter(
       ({ row }) => open.has(row) || strong.has(row)
     ),
-    memories: automaticMemories(sql, found, company, minimum),
   };
 };
 
@@ -894,18 +897,40 @@ export const find = (
     return result;
   }
   const held = new Set(reader.groups);
-  return automaticFinding(
-    sql,
-    result,
-    {
-      person: null,
-      groups: companyGroups.filter((group) => held.has(group)),
-    },
-    terms,
-    exacts,
-    search,
-    checked
-  );
+  const company = {
+    person: null,
+    groups: companyGroups.filter((group) => held.has(group)),
+  };
+  const minimum = Math.min(2, terms.telling.length);
+  const companyEntities = () =>
+    findMemories(
+      sql,
+      {
+        question,
+        reader: company,
+        at: memoriesAt,
+        used: usedAt,
+        links: undefined,
+        words: [],
+        withPassages: false,
+      },
+      (_name, read) => read()
+    ).memories.entities;
+  return {
+    ...found,
+    companyCoverage: true,
+    ...automaticPassages(
+      sql,
+      result,
+      company,
+      terms,
+      exacts,
+      search,
+      checked,
+      minimum
+    ),
+    memories: automaticMemories(sql, result, company, minimum, companyEntities),
+  };
 };
 
 /**
