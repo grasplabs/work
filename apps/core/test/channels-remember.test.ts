@@ -28,6 +28,7 @@ import { botConnectorEditsUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider, connectModels } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
+import { withRecallClock } from "./recall-clock.ts";
 import { unique } from "./sign-in.ts";
 import {
   failsOnce,
@@ -243,14 +244,18 @@ describe("the agent remembering in a person's Teams direct message", () => {
       const { card } = await noticeIn(ann.teams.conversation);
       const kept = await keptFor(ann.userId, `Depot ${depot}`);
       const before = ann.provider.requests.length;
-      await post(messageFrom(ann.teams, { text: question }));
+      await withRecallClock(async () => {
+        await post(messageFrom(ann.teams, { text: question }));
+      });
       const inDirect = JSON.stringify(
         ann.provider.requests.slice(before).map(({ body }) => body)
       );
       const stub = workspace(env, personalWorkspaceId(ann.userId));
       const own = await stub.createChat("Questions", ann.userId);
       const beforeWeb = ann.provider.requests.length;
-      await askIn(stub, own.id, { text: question, model });
+      await withRecallClock(async () => {
+        await askIn(stub, own.id, { text: question, model });
+      });
       const inGrasp = JSON.stringify(
         ann.provider.requests.slice(beforeWeb).map(({ body }) => body)
       );

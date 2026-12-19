@@ -1237,7 +1237,7 @@ describe(
         await withRecallClock(async () => await direct.ask(each.depot));
         const greeting = chats.provider.requests.length;
         chats.provider.analysisReplies.push(recallDecision("skip"));
-        await followUp.ask("Hello!");
+        await withRecallClock(async () => await followUp.ask("Hello!"));
         const question = chats.provider.requests.length;
         chats.provider.analysisReplies.push(
           recallDecision("search", each.depot)

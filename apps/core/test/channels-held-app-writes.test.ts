@@ -719,9 +719,11 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
         "Questions",
         held.person.userId
       );
-      await askIn(held.ownWorkspace, web.id, {
-        text: `When does depot ${depot} open? Note it.`,
-        model,
+      await withRecallClock(async () => {
+        await askIn(held.ownWorkspace, web.id, {
+          text: `When does depot ${depot} open? Note it.`,
+          model,
+        });
       });
       const [inGrasp] = await heldCallsOf(held.person.api.chats, web.id);
       /** The lines said in their direct message after a press carrying `press`. */
@@ -906,11 +908,13 @@ describe("a write to an App in a new Teams direct message", () => {
         { kind: "connection", connectionId: company.id }
       );
       const { conversation } = person.teams;
-      await post(
-        messageFrom(person.teams, {
-          text: `What does ${supplier} want? Note it.`,
-        })
-      );
+      await withRecallClock(async () => {
+        await post(
+          messageFrom(person.teams, {
+            text: `What does ${supplier} want? Note it.`,
+          })
+        );
+      });
       const { object } = await teamsConversationOf(
         person.userId,
         { kind: "direct" },
@@ -1602,11 +1606,13 @@ describe("a held write to an App beside mail in Teams", () => {
       // Refused for what it says (400), each time it is posted.
       await failsOnce(conversation, title, 400);
       await failsOnce(conversation, title, 400);
-      await post(
-        messageFrom(person.teams, {
-          text: `When does depot ${depot} open? Note it.`,
-        })
-      );
+      await withRecallClock(async () => {
+        await post(
+          messageFrom(person.teams, {
+            text: `When does depot ${depot} open? Note it.`,
+          })
+        );
+      });
       const { object: ownChat } = await teamsConversationOf(
         person.userId,
         { kind: "direct" },
