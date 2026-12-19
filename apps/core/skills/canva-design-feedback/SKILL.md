@@ -23,7 +23,7 @@ Canva's tools are your Canva connection's actions. Find the connection with `too
 
 ## Steps
 
-1. **Find the design.** A design ID starts with `D`; in a Canva link it is the part after `/design/`. A short link (`canva.link/…`): pass the part after the slash to `resolve-shortlink`, which waits on a card. Ask your person when there is none of these.
+1. **Find the design.** A design ID starts with `D`; in a Canva link it is the part after `/design/`. A short link (`canva.link/…`): if your connection offers `resolve-shortlink`, pass the part after the slash to it, which waits on a card; otherwise ask your person for the design's full link or its ID. Ask your person when there is none of these.
 2. **Read it.** The title and pages, the rendered page of each, and the text. If you can't see the rendered pages, say which findings rest on the text alone.
 3. **Judge it** on what applies to this kind of design:
    - **Hierarchy:** does the eye land on the most important thing first?

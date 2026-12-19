@@ -28,7 +28,7 @@ Canva's tools are your Canva connection's actions. Find the connection with `too
 
 ## Steps
 
-1. **Find the design.** A design ID starts with `D`; in a Canva link it is the part after `/design/`. A short link (`canva.link/…`): pass the part after the slash to `resolve-shortlink`, which waits on a card. Ask your person when there is none of these.
+1. **Find the design.** A design ID starts with `D`; in a Canva link it is the part after `/design/`. A short link (`canva.link/…`): if your connection offers `resolve-shortlink`, pass the part after the slash to it, which waits on a card; otherwise ask your person for the design's full link or its ID. Ask your person when there is none of these.
 2. **Get the brand.** `list-brand-kits`; with several, ask which. Add whatever your person gives: colour codes, fonts, how the brand speaks.
 3. **Read the design.** Its rendered pages, and its text for the copy.
 4. **Compare**, marking each point on brand, off brand, or can't tell:

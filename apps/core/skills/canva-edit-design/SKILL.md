@@ -52,7 +52,7 @@ A page marked `is_responsive` takes only `update_title`, `replace_text`, `find_a
 
 ## Steps
 
-1. **Find the design.** A design ID starts with `D`; in a Canva link it is the part after `/design/`. A short link (`canva.link/…`): pass the part after the slash to `resolve-shortlink`. Only a title: `search-designs`, and ask which one where several match. Ask your person when there is none of these.
+1. **Find the design.** A design ID starts with `D`; in a Canva link it is the part after `/design/`. A short link (`canva.link/…`): if your connection offers `resolve-shortlink`, pass the part after the slash to it, which waits on a card; otherwise ask your person for the design's full link or its ID. Only a title: `search-designs`, and ask which one where several match. Ask your person when there is none of these.
 2. **Start the transaction** and find the elements the request is about.
 3. **Settle the scope** where it isn't clear: a find-and-replace that could match in several places, or a deletion. Ask which ones are meant.
 4. **Make the edits**, all in one call where you can.
