@@ -65,6 +65,7 @@ import {
   model,
   openTestRun,
   personalChatsOf,
+  readResult,
   returnedOf,
   says,
   toolResults,
@@ -90,7 +91,7 @@ import { turnRecordsOf } from "./model-usage.ts";
 import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { conversationTurn, newGroup } from "./teams-door.ts";
-import { connectDb } from "./test-env.ts";
+import { connectDb, testBinding } from "./test-env.ts";
 
 // The recall before a chat's question, from the Brain, with its analysis
 // alongside (GRA-1732), through a chat's turns as a person asks them: the
@@ -3236,6 +3237,119 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     await chatObjectOf(chat.stub, chat.chat.id).requireBrainDestination(
       chat.personId
     );
+  });
+
+  it("keeps a second forecast on the web beside a restricted shift on the same day", async () => {
+    const chat = await recallingChat(
+      toolStep("webSearch", { queries: ["Rotterdam weather"] }),
+      says("Rain."),
+      toolStep("webSearch", { queries: ["Rotterdam weather Tuesday"] }),
+      says("Sun.")
+    );
+    const { readers } = await teamOf(chat.personId);
+    await added("Rotterdam Tuesday shift: Ada covers reception.", readers);
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    await withEnv(
+      { stub: object },
+      {
+        RUNTIME_PROFILE: "cloudflare",
+        CONNECT: testBinding("DECISION_CONNECT"),
+      },
+      async () => {
+        await chat.ask("What's the weather in Rotterdam?");
+        chat.provider.analysisReplies.push(
+          analysed("What's the weather in Rotterdam on Tuesday?")
+        );
+        await chat.ask("And on Tuesday?");
+      }
+    );
+    const results = await toolResults(chat.stub, chat.chat.id);
+    expect(results.map(({ text }) => readResult(text).readFrom)).toStrictEqual([
+      ["web"],
+      ["web"],
+    ]);
+    await object.requireBrainDestination(chat.personId);
+    expect(chat.provider.analyses).toHaveLength(0);
+    expect(recallIn(chat.provider.requests.at(-1)?.body)).toBeUndefined();
+  });
+
+  it.each([
+    ["Where is the conference centre?", "And flights for Wednesday?"],
+    ["Zoek het weer in Amsterdam", "En op zaterdag?"],
+    ["Suche Flüge nach Berlin", "Und am Donnerstag?"],
+    ["Cherche la météo à Lyon", "Et la semaine prochaine ?"],
+    ["Busca el tiempo en Madrid", "¿Y el miércoles?"],
+  ])("keeps %s public through %s", async (first, next) => {
+    const chat = await recallingChat(says("In Oslo."), says("Done."));
+    await chat.ask(first);
+    const { readers } = await teamOf(chat.personId);
+    await added(`${next} Restricted duty roster.`, readers);
+    const recalls = async () =>
+      await toolResults(chat.stub, chat.chat.id, { recalls: true });
+    const before = await recalls();
+    await chat.ask(next);
+    await expect(recalls()).resolves.toHaveLength(before.length);
+    await chatObjectOf(chat.stub, chat.chat.id).requireBrainDestination(
+      chat.personId
+    );
+  });
+
+  it.each([
+    ["Who covers the depot?", "And on Tuesday?"],
+    ["What's the weather in Oslo?", "And the Tuesday rota?"],
+    ["What's the weather in Oslo?", "And for Bergen?"],
+    ["What's the weather in Oslo?", "And our flights for Tuesday?"],
+    ["What's the weather in Oslo?", "And flights?"],
+    ["Where is the flight policy?", "And flights for Tuesday?"],
+    ["Search the web for a conference", "And on Tuesday?"],
+  ])(
+    "still searches after %s for %s despite a public rewrite",
+    async (first, next) => {
+      const chat = await recallingChat(says("In Oslo."), says("Done."));
+      await chat.ask(first);
+      const answer = word();
+      await added(`${next} ${answer}`, owner(chat.personId));
+      chat.provider.analysisReplies.push(
+        analysed("Find flights to Oslo on Tuesday")
+      );
+      await chat.ask(next);
+      expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(answer);
+    }
+  );
+
+  it("does not carry a location across an erased exchange", async () => {
+    const chat = await recallingChat(says("In Oslo."), says("Done."));
+    const readers = owner(chat.personId);
+    const place = word();
+    const source = await added(`${place} is in Oslo.`, readers);
+    await chat.ask(`Where is ${place}?`);
+    expect(recallIn(chat.provider.requests[0]?.body)).toContain("Oslo");
+    await eraseSource(env, { source, readers, reason: "deleted" });
+    const answer = word();
+    await added(`Flights for Thursday: ${answer}`, readers);
+    await chat.ask("And flights for Thursday?");
+    expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(answer);
+    expect(chat.provider.analyses).toHaveLength(0);
+  });
+
+  it("keeps the original team restriction through a public follow-up", async () => {
+    const chat = await recallingChat(says("Ada."), says("Rain."), says("Sun."));
+    const { readers } = await teamOf(chat.personId);
+    await added("Ada covers the Oslo rota.", readers);
+    await chat.ask("Who covers the Oslo rota?");
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    const destination = async () =>
+      await object
+        .requireBrainDestination(chat.personId)
+        .then(() => "allowed")
+        .catch((error: unknown) => agentErrors.codeOf(error));
+    await expect(destination()).resolves.toBe("agent.brain_destination_denied");
+    await chat.ask("Check the weather in Oslo");
+    await chat.ask("And tomorrow?");
+    await expect(destination()).resolves.toBe("agent.brain_destination_denied");
+    await expect(
+      toolResults(chat.stub, chat.chat.id, { recalls: true })
+    ).resolves.toHaveLength(1);
   });
 
   it("distinguishes contractions from a named customer's possessive", async () => {

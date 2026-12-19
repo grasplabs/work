@@ -157,7 +157,7 @@ const answerExcerpt = (text: string): string => {
 // Build only from the edited conversation. Never read a recall payload,
 // tool output or hidden reasoning. Stop at the newest withheld marker,
 // dropping its exchange and everything earlier in the conversation.
-const analysisInput = (history: readonly Message[], question: string) => {
+const recentChat = (history: readonly Message[]) => {
   const chat: { from: string; text: string }[] = [];
   let answer = "";
   for (
@@ -198,8 +198,13 @@ const analysisInput = (history: readonly Message[], question: string) => {
       }
     }
   }
-  return { chat: chat.toReversed(), latest: unseenShown(question) };
+  return chat.toReversed();
 };
+
+const analysisInput = (history: readonly Message[], question: string) => ({
+  chat: recentChat(history),
+  latest: unseenShown(question),
+});
 
 // Preserve spelling for names, places, IDs and dates. These are cues for
 // the small model, never identifiers with which to read the Brain.
@@ -288,14 +293,61 @@ const companyContext = new Set(
     booking trip budget team roadmap rules beleid richtlinie política pedido données`)
 );
 
-const externalLookup = (words: string[]): boolean => {
+// The whole reply must be a change of day, optionally asking for flights.
+// A place, possessive, identifier or another subject keeps the normal search.
+const datedReplies = [
+  /^and(?: (?<flights>flights))?(?: on| for)? (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|next week)$/u,
+  /^en(?: (?<flights>vluchten))?(?: op| voor)? (?:maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag|vandaag|morgen|volgende week)$/u,
+  /^und(?: (?<flights>fluge))?(?: am| fur)? (?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|heute|morgen|nachste woche)$/u,
+  /^et(?: (?<flights>les vols|des vols))?(?: pour)? (?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|demain|aujourd hui|la semaine prochaine)$/u,
+  /^y(?: (?<flights>vuelos))?(?: para)?(?: el)? (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|hoy|manana|la semana que viene)$/u,
+];
+
+const locationQuestion =
+  /^(?:where (?:is|are|do|does)|waar (?:is|zijn)|wo (?:ist|sind)|ou (?:est|sont)|donde (?:esta|estan)) /u;
+
+const externalLookup = (
+  words: string[],
+  followUp?: "date" | "flights"
+): boolean => {
   const text = words.join(" ").replace(/^(?:please|can you|could you) /u, "");
   return (
     !words.some((word) => companyContext.has(word)) &&
-    (webSearch.test(text) ||
+    ((followUp === undefined && webSearch.test(text)) ||
+      (followUp === "flights" && locationQuestion.test(text)) ||
       weatherSearch.some((pattern) => pattern.test(text)) ||
       flightSearch.some((pattern) => pattern.test(text)))
   );
+};
+
+// Use only the last complete exchange in the same edited history the
+// analysis sees. A rewrite cannot turn a company question into a lookup.
+// A date alone needs a forecast or flight search. After a location question
+// the person must explicitly ask for flights as well.
+const externalFollowUp = (
+  history: readonly Message[],
+  words: string[]
+): boolean => {
+  const text = words.join(" ");
+  for (const pattern of datedReplies) {
+    const reply = pattern.exec(text);
+    if (!reply) {
+      continue;
+    }
+    const chat = recentChat(history);
+    const previous = chat.at(-2);
+    const answer = chat.at(-1);
+    return (
+      previous?.from === "person" &&
+      answer?.from === "assistant" &&
+      !answer.text.endsWith("?") &&
+      externalLookup(
+        sequenceOf(previous.text),
+        reply.groups?.flights === undefined ? "date" : "flights"
+      )
+    );
+  }
+  return false;
 };
 
 /** What the turn's recall reads as, and in which chat. */
@@ -705,7 +757,7 @@ export const recallForTurn = async (
     return undefined;
   }
   const words = sequenceOf(asked);
-  if (externalLookup(words)) {
+  if (externalLookup(words) || externalFollowUp(recalling.history, words)) {
     return undefined;
   }
   const reply = phaticKind(asked);
