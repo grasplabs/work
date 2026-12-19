@@ -242,6 +242,29 @@ const added = async (text: string, readers: SourceReaders) => {
   return source;
 };
 
+// These sources outlive their turn. Once embedded they could answer
+// unrelated questions in later tests by meaning alone.
+const cleanUpSources = (
+  publicSources: SourceRef[],
+  restricted: SourceRef[],
+  readers: SourceReaders
+) => {
+  onTestFinished(async () => {
+    await Promise.all([
+      ...publicSources.map(async (source) => {
+        await eraseSource(env, {
+          source,
+          readers: { kind: "everyone" },
+          reason: "deleted",
+        });
+      }),
+      ...restricted.map(async (source) => {
+        await eraseSource(env, { source, readers, reason: "deleted" });
+      }),
+    ]);
+  });
+};
+
 /** A chat of a new member's. */
 const recallingChat = async (...replies: ProviderReply[]) => {
   const person = await signedInWithRole(idp, "user");
@@ -954,20 +977,7 @@ describe("the recall before a chat's question", setUpTime, () => {
       const restricted = await Promise.all(
         Array.from({ length: 10 }, async () => await added(text, readers))
       );
-      onTestFinished(async () => {
-        await Promise.all([
-          ...publicSources.map(async (source) => {
-            await eraseSource(env, {
-              source,
-              readers: { kind: "everyone" },
-              reason: "deleted",
-            });
-          }),
-          ...restricted.map(async (source) => {
-            await eraseSource(env, { source, readers, reason: "deleted" });
-          }),
-        ]);
-      });
+      cleanUpSources(publicSources, restricted, readers);
       const question = `${alpha} ${beta}`;
       const search = async (personal: boolean) =>
         await recallOwnedAs(
@@ -1060,15 +1070,21 @@ describe("the recall before a chat's question", setUpTime, () => {
     const question = `${alpha} ${beta}`;
     // Public counts tie, so the shorter beta hits win. Extra team hits
     // make beta common enough for alpha to win until we rebuild.
-    await Promise.all(
+    const publicSources = await Promise.all(
       Array.from({ length: recallLimit }, () => [
         forEveryone(`${alpha} ${word()}.`),
         forEveryone(`${beta}.`),
-        added(`${beta} ${word()} ${word()}.`, readers),
       ]).flat()
+    );
+    const teamSources = await Promise.all(
+      Array.from(
+        { length: recallLimit },
+        async () => await added(`${beta} ${word()} ${word()}.`, readers)
+      )
     );
     const followUp = word();
     const source = await added(question, readers);
+    cleanUpSources(publicSources, [source, ...teamSources], readers);
     const key = `upload:${source.id}`;
     const search = startTurnRecallAs(env, userId, {
       question,
@@ -3663,17 +3679,35 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     const { group } = await teamOf(chat.personId);
     const topic = word();
     const question = `${topic} ${word()}`;
-    const statement = `${topic} is delivered every Friday.`;
-    const ids = await remembered("company", statement);
-    const team = await rememberedAbout(
-      group,
-      word(),
-      Array.from({ length: recallLimit }, () => ({
-        statement: `${topic} ${word()}`,
-      }))
-    );
+    const reader = { person: chat.personId, groups: ["company", group] };
+    const name = word();
+    // Several requirements on the same customer can all be current.
+    const requirement = (value: string) => ({
+      about: "c",
+      attribute: "requirement" as const,
+      value,
+      type: "fact" as const,
+      statement: `${topic} ${value}`,
+      speaker: { kind: "system" as const },
+      basis: { kind: "writer" as const, writer: "crm" },
+    });
+    const { entities, memories: ids } = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [{ key: "c", kind: "customer", names: [name] }],
+      memories: [requirement("is delivered every Friday.")],
+    });
+    const { memories: team } = await shared().addMemories({
+      change: crypto.randomUUID(),
+      reader,
+      access: { kind: "audience", group },
+      entities: [
+        { key: "c", id: entities.c ?? "", kind: "customer", names: [name] },
+      ],
+      memories: Array.from({ length: recallLimit }, () => requirement(word())),
+    });
     const wider = await shared().find({
-      reader: { person: chat.personId, groups: ["company", group] },
+      reader,
       question,
       mode: "automatic",
       budget: turnRecallBudget,

@@ -4,7 +4,11 @@ import {
   foundNothing,
   packAcross,
 } from "@grasp-os/brain/across";
-import { packItemTokens, packMemoryTokens } from "@grasp-os/brain/contract";
+import {
+  attributeEntries,
+  packItemTokens,
+  packMemoryTokens,
+} from "@grasp-os/brain/contract";
 import type {
   Brain,
   EntityId,
@@ -389,6 +393,13 @@ const matchedMemories = ({ memories }: Finding) => [
   ...memories.rivals,
 ];
 
+// A second requirement or contact is independent of the first.
+const singleValueAttributes = new Set(
+  attributeEntries.flatMap(([name, rule]) =>
+    rule.values === "one" ? [name] : []
+  )
+);
+
 // Do not present one side of a dispute or revive a status superseded
 // by a team correction. The company may place the same memory on
 // another card, so carry the exclusion across by stable id as well.
@@ -398,7 +409,12 @@ const restrictedFacts = (
 ) => {
   const keys = new Set(
     matched
-      .filter((hit) => hit.attribute !== null && restricted.has(hit.id))
+      .filter(
+        ({ attribute, id }) =>
+          attribute !== null &&
+          singleValueAttributes.has(attribute) &&
+          restricted.has(id)
+      )
       .map(factKeyOf)
   );
   const ids = new Set(
