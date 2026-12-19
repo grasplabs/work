@@ -15,7 +15,7 @@ import type {
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { identifierSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import { errorFields, log } from "@grasp-os/shared/log";
+import { errorFields, errorName, log } from "@grasp-os/shared/log";
 import { waitUntil } from "cloudflare:workers";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -26,7 +26,7 @@ import { z } from "zod";
 import { auditLog } from "./audit-log.ts";
 import type { AuditLogEnv } from "./audit-log.ts";
 import { handOverNotes } from "./brain-hand-overs.ts";
-import { auditOutbox } from "./db/core/schema.ts";
+import { auditOutbox, auditOutboxRejected } from "./db/core/schema.ts";
 import { isRemovedAppRefusal } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 
@@ -62,13 +62,16 @@ export interface Outbox {
    */
   take: (held: readonly string[]) => Promise<readonly OutboxedAuditEvent[]>;
   /**
-   * Removes the events the log now has, and moves those it can't take to
-   * `audit_outbox_rejected`, all at once.
+   * Removes the rows whose events the log now has, and moves those it
+   * can't take to `audit_outbox_rejected`, each whole or not at all: each
+   * row as this drain took it, never another stored under its ID since.
+   * The rows come in the order the drain took them, and it may settle only
+   * the first of them (one batch of its store's), so a row is never kept
+   * behind rows taken after it. It answers which of the rows moved aside
+   * it settled and whether any of them are left, for the drain's next
+   * batch to take again.
    */
-  settle: (
-    appended: readonly string[],
-    rejected: readonly OutboxRejected[]
-  ) => Promise<void>;
+  settle: (rows: readonly Settling[]) => Promise<Settled>;
   /**
    * What else is done with the events the log now has, before they leave
    * the outbox: a drain cut short after it hands them over hands them
@@ -101,13 +104,85 @@ export interface Held {
   errors: readonly string[];
 }
 
+/** What one settle did of the rows it was given. */
+export interface Settled {
+  /** Those of the rows to move aside it moved aside. */
+  rejected: readonly Rejected[];
+  /** Whether it left any of the rows it was given in the outbox. */
+  more: boolean;
+}
+
+/** A row a drain moves aside, as it took it, and why. */
+export interface Rejected {
+  row: OutboxedAuditEvent;
+  reason: OutboxRejected["reason"];
+}
+
+/**
+ * A row a drain settles, as it took it: one the log has, or one it moves
+ * aside.
+ */
+export type Settling =
+  | { kind: "appended"; row: OutboxedAuditEvent }
+  | ({ kind: "rejected" } & Rejected);
+
+/** The rows of `rows` to move aside, without how they settle. */
+const rejectedOf = (rows: readonly Settling[]): Rejected[] =>
+  rows.flatMap((one) =>
+    one.kind === "rejected" ? [{ row: one.row, reason: one.reason }] : []
+  );
+
 /** Nothing held. */
 const noneHeld: Held = { ids: [], errors: [] };
 
 /**
+ * The condition that names one outbox row exactly as a drain took it: its
+ * ID, its text and its time. A row ID can be stored again once its row
+ * left (a store's hand-over, file-host.ts, or an event whose ID its source
+ * gives it), with other bytes, while a drain that took the first one is
+ * still appending it: that drain settles nothing of the new row, which
+ * the drain that reads it settles. Three bound values a statement.
+ */
+const takenRow = "id = ? AND event = ? AND created_at = ?";
+
+/** The values {@link takenRow} binds, for `row`. */
+const takenValues = ({ id, event, createdAt }: OutboxedAuditEvent) => [
+  id,
+  event,
+  createdAt,
+];
+
+/** The statement that removes `row` from `database`'s outbox, as taken. */
+const removal = (database: D1Database, row: OutboxedAuditEvent) =>
+  database
+    .prepare(`DELETE FROM audit_outbox WHERE ${takenRow}`)
+    .bind(...takenValues(row));
+
+/**
+ * Most bytes of event text one settle batch of D1's binds: a drain's
+ * usual batch, of events a few hundred bytes each, fits in one. A row
+ * moved aside binds its text twice, so one past half of it (256 KB: as
+ * `refused`, a row can be up to D1's 2 MB) goes alone.
+ */
+const settleBatchMaxBytes = 512 * 1024;
+
+const utf8 = new TextEncoder();
+
+/**
  * A database's own outbox. Its rows go in the order they were stored:
  * SQLite's rowid, which an insert sets past every row in the table, also
- * for events stored in one batch, which share their `created_at`.
+ * for events stored in one batch, which share their `created_at`. Its
+ * settle carries each row's text back, as the take read it (`takenRow`):
+ * a removal binds it once, a row moved aside twice, in two statements
+ * (its copy to `audit_outbox_rejected` and its removal), within D1's 100
+ * bound values a statement. A settle runs one batch of D1's (one query),
+ * of the rows that fit in {@link settleBatchMaxBytes} of text in the order
+ * they were taken, the first row always, so a large row moved aside is
+ * never kept behind events stored after it; each row's statements go in
+ * it together, so a row is moved
+ * aside whole or not at all. A drain's usual batch fits in it; the rows
+ * past it stay for the drain's next batch, or the next drain, which the
+ * log takes again as it would any event it has.
  */
 export const databaseOutbox = (
   name: Outbox["name"],
@@ -123,23 +198,39 @@ export const databaseOutbox = (
       .all<OutboxedAuditEvent>();
     return results;
   },
-  settle: async (appended, rejected) => {
+  settle: async (rows) => {
+    if (rows.length === 0) {
+      return { rejected: [], more: false };
+    }
     const now = Date.now();
-    const ids = [...appended, ...rejected.map(({ id }) => id)];
-    await database.batch([
-      ...rejected.map(({ id, reason }) =>
-        database
-          .prepare(
-            "INSERT INTO audit_outbox_rejected (id, event, reason, created_at, rejected_at) SELECT id, event, ?, created_at, ? FROM audit_outbox WHERE id = ?"
-          )
-          .bind(reason, now, id)
-      ),
-      database
-        .prepare(
-          `DELETE FROM audit_outbox WHERE id IN (${ids.map(() => "?").join(", ")})`
-        )
-        .bind(...ids),
-    ]);
+    const statements: D1PreparedStatement[] = [];
+    let bytes = 0;
+    let settled = 0;
+    for (const one of rows) {
+      const group =
+        one.kind === "appended"
+          ? [removal(database, one.row)]
+          : [
+              database
+                .prepare(
+                  `INSERT INTO audit_outbox_rejected (id, event, reason, created_at, rejected_at) SELECT id, event, ?, created_at, ? FROM audit_outbox WHERE ${takenRow}`
+                )
+                .bind(one.reason, now, ...takenValues(one.row)),
+              removal(database, one.row),
+            ];
+      const size = utf8.encode(one.row.event).byteLength * group.length;
+      if (settled > 0 && bytes + size > settleBatchMaxBytes) {
+        break;
+      }
+      statements.push(...group);
+      bytes += size;
+      settled += 1;
+    }
+    await database.batch(statements);
+    return {
+      rejected: rejectedOf(rows.slice(0, settled)),
+      more: settled < rows.length,
+    };
   },
 });
 
@@ -165,10 +256,10 @@ export const coreOutbox = (env: OutboxEnv, loneNotes: number): Outbox => ({
  * is out of reach, the events that note something are held, and every
  * other reaches the log. One drain's, as core's own outbox is.
  *
- * Its take binds two values and its settle one, within Durable Object
- * SQLite's 100 bound parameters a statement; the held IDs are one bound
- * JSON value (at a drain's most, 5,000 UUIDs: about 195 KB, within its
- * 8 MB a value).
+ * Its take binds two values and its settle three a row (`takenRow`),
+ * within Durable Object SQLite's 100 bound parameters a statement; the
+ * held IDs are one bound JSON value (at a drain's most, 5,000 UUIDs: about
+ * 195 KB, within its 8 MB a value).
  */
 const objectOutbox = (
   env: Pick<Env, "DB">,
@@ -187,18 +278,23 @@ const objectOutbox = (
         )
         .toArray()
     ),
-  settle: async (appended, rejected) => {
-    for (const id of [...appended, ...rejected.map((row) => row.id)]) {
-      storage.exec("DELETE FROM audit_outbox WHERE id = ?", id);
+  settle: async (rows) => {
+    for (const { row } of rows) {
+      storage.exec(
+        `DELETE FROM audit_outbox WHERE ${takenRow}`,
+        ...takenValues(row)
+      );
     }
-    await Promise.resolve();
+    return await Promise.resolve({ rejected: rejectedOf(rows), more: false });
   },
 });
 
 /**
  * Connect's outbox, over RPC: `required` is what must be done with its
  * events before they leave it (audit-drains.ts gives it), and `besides`
- * what is done with them besides.
+ * what is done with them besides. It settles by row ID: connect stores
+ * each event under the random ID it was made with (`recordEvents`), so no
+ * row is ever stored again under the ID of one that left.
  */
 export const connectOutbox = (
   env: Pick<Env, "CONNECT">,
@@ -209,8 +305,13 @@ export const connectOutbox = (
   ...(besides === undefined ? {} : { appended: besides }),
   required,
   take: async (held) => await env.CONNECT.takeAuditEvents(held),
-  settle: async (appended, rejected) => {
-    await env.CONNECT.ackAuditEvents([...appended], [...rejected]);
+  settle: async (rows) => {
+    const rejected = rejectedOf(rows);
+    await env.CONNECT.ackAuditEvents(
+      rows.flatMap((one) => (one.kind === "appended" ? [one.row.id] : [])),
+      rejected.map(({ row, reason }) => ({ id: row.id, reason }))
+    );
+    return { rejected, more: false };
   },
 });
 
@@ -254,47 +355,32 @@ const parseStored = (stored: string): AuditEvent | undefined => {
 };
 
 /**
- * The `audit.gap` that records rows a drain moves out of an outbox for one
- * reason: identifiers only, their row IDs as provenance, with the reason
- * and how many (the rejected table keeps their content). Its ID and time
- * come from the rows themselves, so a drain that stops before moving them
- * and runs again makes the same event, which the log keeps once.
- * `undefined` when there are none.
+ * One gap per rejected row. If the drain stops after logging the gap,
+ * the next batch can include other rows. Only the row itself determines
+ * the gap's ID and time, so the log still records it once.
  */
 const gapFor = async (
   outbox: Outbox["name"],
   reason: OutboxRejected["reason"],
-  rows: readonly OutboxedAuditEvent[]
-): Promise<AuditEvent | undefined> => {
-  if (rows.length === 0) {
-    return undefined;
-  }
+  { id, event, createdAt }: OutboxedAuditEvent
+): Promise<AuditEvent> => {
   const hash = await sha256Hex(
-    JSON.stringify([
-      "audit.gap",
-      outbox,
-      reason,
-      rows.map(({ id, event, createdAt }) => [id, createdAt, event]),
-    ])
+    JSON.stringify(["audit.gap", outbox, reason, [[id, createdAt, event]]])
   );
-  const event = createAuditEvent(
+  const gap = createAuditEvent(
     {
       actor: { type: "system" },
       action: "audit.gap",
       // A row ID too long to name is still counted.
-      provenance: rows
-        .map(({ id }) => id)
-        .filter((id) => identifierSchema.safeParse(id).success),
-      detail: { outbox, reason, count: rows.length },
+      provenance: identifierSchema.safeParse(id).success ? [id] : [],
+      detail: { outbox, reason, count: 1 },
     },
     "core"
   );
   return {
-    ...event,
+    ...gap,
     id: uuidFromHash(hash),
-    at: new Date(
-      Math.max(...rows.map(({ createdAt }) => createdAt))
-    ).toISOString(),
+    at: new Date(createdAt).toISOString(),
   };
 };
 
@@ -326,8 +412,12 @@ const handOver = async (
  *   bug or a forgery.
  * Its `required` step may hold events it could not finish: they stay in
  * the outbox, and the rest settle. Takes none of the rows `held` names.
- * Returns how many it took, how many the log appended, and the rows it
- * held, by their IDs, with why.
+ * Of rows that hold the same event ID it hands the log only the first,
+ * and leaves the rest (`later`) for a batch after it, which the first no
+ * longer comes before: the log answers by event ID, so in one batch it
+ * couldn't say which of them conflicts. Returns how many it took and left
+ * for later, whether its settle left any (`more`), how many the log
+ * appended, and the rows it held, by their IDs, with why.
  */
 const drainBatch = async (
   env: AuditLogEnv,
@@ -335,19 +425,24 @@ const drainBatch = async (
   held: readonly string[]
 ): Promise<{
   taken: number;
+  later: number;
+  more: boolean;
   appended: number;
   holds: readonly string[];
   errors: readonly string[];
 }> => {
   const rows = await outbox.take(held);
   const events: AuditEvent[] = [];
-  const rejected: (OutboxRejected & { row: OutboxedAuditEvent })[] = [];
+  const rejected: Rejected[] = [];
   // Each event's row, by the event's ID as the log knows it.
   const rowOf = new Map<string, OutboxedAuditEvent>();
+  let later = 0;
   for (const row of rows) {
     const parsed = parseStored(row.event);
     if (parsed === undefined) {
-      rejected.push({ id: row.id, reason: "refused", row });
+      rejected.push({ reason: "refused", row });
+    } else if (rowOf.has(parsed.id)) {
+      later += 1;
     } else {
       events.push(parsed);
       rowOf.set(parsed.id, row);
@@ -367,7 +462,7 @@ const drainBatch = async (
     for (const id of result.conflictIds) {
       const row = rowOf.get(id);
       if (row !== undefined) {
-        rejected.push({ id: row.id, reason: "conflict", row });
+        rejected.push({ reason: "conflict", row });
         rowOf.delete(id);
       }
     }
@@ -394,44 +489,56 @@ const drainBatch = async (
     );
   }
   // The chain records what leaves it out before it is moved aside.
-  const gaps = await Promise.all(
-    auditRejectReasons.map(
-      async (reason) =>
-        await gapFor(
-          outbox.name,
-          reason,
-          rejected.filter((row) => row.reason === reason).map(({ row }) => row)
-        )
-    )
-  );
-  const recorded = gaps.filter((gap) => gap !== undefined);
-  if (recorded.length > 0) {
-    await auditLog(env).append(recorded);
-  }
-  // Held rows alone settle nothing.
-  if (rowOf.size + rejected.length > 0) {
-    await outbox.settle(
-      [...rowOf.values()].map(({ id }) => id),
-      rejected.map(({ id, reason }) => ({ id, reason }))
+  if (rejected.length > 0) {
+    const gaps = await Promise.all(
+      rejected.map(
+        async ({ reason, row }) => await gapFor(outbox.name, reason, row)
+      )
     );
+    await auditLog(env).append(gaps);
   }
+  // In the order they were taken, so a batch that leaves rows for later
+  // leaves the newest: an old row moved aside is never kept behind events
+  // stored after it. Held rows, and those left for later, settle nothing.
+  const keptRows = new Set(rowOf.values());
+  const rejectedRows = new Map(rejected.map((one) => [one.row, one]));
+  const settling = rows.flatMap((row): Settling[] => {
+    const one = rejectedRows.get(row);
+    if (one !== undefined) {
+      return [{ kind: "rejected", ...one }];
+    }
+    return keptRows.has(row) ? [{ kind: "appended", row }] : [];
+  });
+  const settled =
+    settling.length > 0
+      ? await outbox.settle(settling)
+      : { rejected: [], more: false };
+  // Those it moved aside; the next batch takes the rest again.
   for (const reason of auditRejectReasons) {
-    const ids = rejected.filter((row) => row.reason === reason);
+    const ids = settled.rejected.filter((one) => one.reason === reason);
     if (ids.length > 0) {
       log.error("audit.outbox.rejected", {
         outbox: outbox.name,
         reason,
         count: ids.length,
-        ids: ids.map(({ id }) => id).join(","),
+        ids: ids.map(({ row }) => row.id).join(","),
       });
     }
   }
-  return { taken: rows.length, appended, holds, errors };
+  return {
+    taken: rows.length,
+    later,
+    more: settled.more,
+    appended,
+    holds,
+    errors,
+  };
 };
 
 /**
  * Drains an outbox a batch at a time, each from its head but for the rows
- * this drain holds (by their IDs, which are never reused), until it is
+ * this drain holds (by their IDs: a row stored again under a held row's
+ * ID, once that one left, waits for the next drain), until it is
  * empty or `maxBatches` went: what a batch held is passed over exactly,
  * also while another drain settles rows. Not by position: the outboxes'
  * rowids are reused once the newest rows are deleted, so an event stored
@@ -466,7 +573,14 @@ const drain = async (
       for (const name of result.errors) {
         errors.add(name);
       }
-      if (result.taken < auditOutboxTakeMax) {
+      // A batch that left rows for later settled or held the first of
+      // each, so the next one goes on with them, as with the rows its
+      // settle left.
+      if (
+        result.taken < auditOutboxTakeMax &&
+        result.later === 0 &&
+        !result.more
+      ) {
         break;
       }
     }
@@ -606,6 +720,19 @@ export const outboxedEventWithDetailWhere = (
 };
 
 /**
+ * `outboxedEventWhere` for an event another store kept (a Durable Object's
+ * own, handed over: file-host.ts), as its text, its row's ID and the time
+ * it was kept are, never read here: core's drain reads it, and moves one
+ * it can't take aside with an `audit.gap` (`drainBatch`), as any row of
+ * the outbox.
+ */
+export const outboxedTextWhere = (
+  db: DrizzleD1Database,
+  { id, event, createdAt }: { id: string; event: string; createdAt: Date },
+  condition: SQL
+) => insertWhere(db, auditOutbox, { id, event, createdAt }, condition);
+
+/**
  * `outboxedWhere` for an event made already (`createAuditEvent`), so the
  * batch's later statements can tell by its ID whether it was stored
  * (`storedEvent`).
@@ -615,9 +742,8 @@ export const outboxedEventWhere = (
   event: AuditEvent,
   condition: SQL
 ) =>
-  insertWhere(
+  outboxedTextWhere(
     db,
-    auditOutbox,
     { id: event.id, event: JSON.stringify(event), createdAt: new Date() },
     condition
   );
@@ -639,6 +765,17 @@ export const outboxedWhere = (
  */
 export const storedEvent = (id: string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${auditOutbox} WHERE ${auditOutbox.id} = ${id})`;
+
+/**
+ * That core holds the row `id` another store hands over with these very
+ * bytes (`outboxedTextWhere`), in its outbox or moved aside from it: a
+ * hand-over cut short after its batch landed, tried again. Only that
+ * very row: one with other bytes under the ID is evidence of its own and
+ * goes in (or, while the outbox still holds the ID, fails the batch until
+ * the drain settles it), so its drain keeps it too.
+ */
+export const handedOver = ({ id, event }: { id: string; event: string }) =>
+  sql`(EXISTS (SELECT 1 FROM ${auditOutbox} WHERE ${auditOutbox.id} = ${id} AND ${auditOutbox.event} = ${event}) OR EXISTS (SELECT 1 FROM ${auditOutboxRejected} WHERE ${auditOutboxRejected.id} = ${id} AND ${auditOutboxRejected.event} = ${event}))`;
 
 /**
  * Stores the event for `entry` only if the batch's previous statement
@@ -704,6 +841,21 @@ export const keepEvent = async (
 };
 
 /**
+ * The event for `entry`, or `undefined` once it is logged as lost
+ * (`audit.lost`): by the error's name alone, for an entry the event
+ * refuses is unvalidated, and the error's message can quote it (Zod names
+ * an unknown key, and the path to a bad value).
+ */
+export const eventOf = (entry: AuditEntry): AuditEvent | undefined => {
+  try {
+    return createAuditEvent(entry, "core");
+  } catch (error) {
+    log.error("audit.lost", { errorName: errorName(error) });
+    return undefined;
+  }
+};
+
+/**
  * Stores the event for a change that has already happened outside a batch
  * of ours, so the event can't join it, and drains it: in `db`'s outbox
  * (drained in the background, as `auditedBatch` does); if
@@ -716,17 +868,10 @@ export const keepAuditEvent = async (
   db: AuditedDatabase,
   entry: AuditEntry
 ): Promise<void> => {
-  let event: AuditEvent;
-  try {
-    event = createAuditEvent(entry, "core");
-  } catch (error) {
-    log.error("audit.lost", {
-      ...errorFields(error),
-      entry: canonicalJson(entry),
-    });
-    return;
+  const event = eventOf(entry);
+  if (event !== undefined) {
+    await keepEvent(env, db, event);
   }
-  await keepEvent(env, db, event);
 };
 
 /**
