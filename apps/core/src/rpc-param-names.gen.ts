@@ -508,6 +508,7 @@ export const rpcParamNames: ParamNames = {
     "draft": ["input"],
     "erase": ["input"],
     "eraseContact": ["input"],
+    "finishDraft": ["input"],
     "get": ["input"],
     "list": ["input"],
     "messages": ["input"],
@@ -515,8 +516,10 @@ export const rpcParamNames: ParamNames = {
     "playbook": ["input"],
     "redraft": ["input"],
     "rehearse": ["input"],
+    "requests": ["input"],
     "savePlaybook": ["input"],
     "threads": ["input"],
+    "undoDraft": ["input"],
     "update": ["input"],
   },
   "UnknownOutcomesRpc": {

@@ -27,6 +27,7 @@ import { emailHashOf, emailKeyVersion } from "./erased-people.ts";
 
 export const refuse = (
   code:
+    | "excluded"
     | "invalid"
     | "forbidden"
     | "not_found"
@@ -159,7 +160,7 @@ export const eventFor = (
   actor: AuditActor,
   key: Key,
   action: string,
-  fields: Record<string, string | number> = {}
+  fields: Record<string, string | number | boolean> = {}
 ) =>
   createAuditEvent(
     {
@@ -186,12 +187,14 @@ export const personEdges = async (env: Env, user: string): Promise<Edge[]> => {
     { kind: "address", lookup: await emailHashOf(env, email) },
   ];
 };
-export const permitted = (id: string, edges: Edge[]) =>
+export const permitted = (id: string, edges: Edge[], active = true) =>
   sql.join(
-    edges.map(
-      ({ kind, lookup }) =>
-        sql`(not exists(select 1 from teammate_erasures where teammate_id=${id} and kind=${kind} and lookup=${lookup} and phase!='touched') and ${kind === "person" ? eligible(lookup) : sql`not exists(select 1 from person_erasures where email_hash=${lookup})`})`
-    ),
+    edges.map(({ kind, lookup }) => {
+      const person = active
+        ? eligible(lookup)
+        : sql`not exists(select 1 from person_erasures where user_id=${lookup})`;
+      return sql`(not exists(select 1 from teammate_erasures where teammate_id=${id} and kind=${kind} and lookup=${lookup} and phase!='touched') and ${kind === "person" ? person : sql`not exists(select 1 from person_erasures where email_hash=${lookup})`})`;
+    }),
     sql` and `
   );
 export const touch = (env: Env, id: string, edges: Edge[], guard: SQL) =>

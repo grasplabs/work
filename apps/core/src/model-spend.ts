@@ -63,9 +63,9 @@ export interface SpendInput {
           | "agent_builder"
           | "opportunities"
           | "dictation"
-          | "home_briefing"
-          | "teammate";
+          | "home_briefing";
       }
+    | { platform: "teammate"; person: string }
     | { platform: "app_picture"; app: string };
   /** The App's model binding the call is made through. */
   binding?: { app: string; alias: string };
@@ -81,6 +81,9 @@ export const spendPersonOf = ({
 }: SpendInput): string | undefined => {
   if (trigger.type === "person" || trigger.type === "staff") {
     return trigger.userId;
+  }
+  if (work && "platform" in work && work.platform === "teammate") {
+    return work.person;
   }
   if (trigger.type === "agent") {
     return trigger.onBehalfOf;
@@ -123,10 +126,11 @@ export interface SpendKeys {
  */
 export const spendKeysOf = (input: SpendInput): SpendKeys => {
   const { trigger, lineage, binding } = input;
+  const teammate = trigger.type === "teammate" ? trigger.teammateId : null;
   return {
     personId: spendPersonOf(input) ?? null,
     triggerType: trigger.type,
-    agentId: trigger.type === "agent" ? trigger.agentId : null,
+    agentId: trigger.type === "agent" ? trigger.agentId : teammate,
     workflowAppId: null,
     workflowId: lineage?.workflowId ?? null,
     runId: lineage?.rootRunId ?? null,

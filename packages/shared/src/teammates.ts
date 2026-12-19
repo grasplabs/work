@@ -5,6 +5,10 @@ import { defineErrorFamily } from "./errors.ts";
 import { connectionIdSchema, identifierSchema } from "./ids.ts";
 
 export const teammateErrors = defineErrorFamily({
+  "teammate.file_limit":
+    "Reduce the extracted text to 256 KiB across all files.",
+  "teammate.excluded":
+    "This address was erased from this teammate. Use another teammate.",
   "teammate.invalid": "Check the highlighted details and try again.",
   "teammate.not_found": "This item is unavailable. Go back to Teammates.",
   "teammate.forbidden": "You can’t do that with this teammate.",
@@ -137,11 +141,20 @@ export const teammateInputs = {
     suggestTimes: z.boolean(),
     key: z.uuidv4(),
   }),
-  threads: key.extend(page.shape),
+  requests: page,
+  threads: key.extend({
+    ...page.shape,
+    state: z.enum(["open", "closed"]).optional(),
+  }),
   messages: key.extend({ ...page.shape, threadId: id("tmthread_") }),
   draft: key.extend({ draftId }),
   dismissDraft: decision,
-  redraft: decision,
+  redraft: decision.extend({
+    instruction: teammateText(1000, true).optional(),
+    files: files.optional(),
+  }),
+  finishDraft: decision,
+  undoDraft: decision,
   copyDraft: decision.extend({ body: playbook }),
 };
 export type Input<K extends keyof typeof teammateInputs> = z.output<
@@ -176,6 +189,7 @@ export interface Slot {
   zone: string;
 }
 export interface Preview {
+  name: string | null;
   index: number;
   kind: "passage" | "memory" | "reference";
   excerpt: string;
@@ -199,9 +213,30 @@ export type RehearsalResult =
       reasons: Reason[];
     }
   | { outcome: "unavailable"; code: string };
+interface Person {
+  userId: string;
+  name: string;
+}
+export type Request = Pick<
+  Public,
+  "teammateId" | "name" | "hue" | "shape" | "starter"
+> & {
+  id: string;
+  to: string;
+  subject: string;
+  at: string;
+  state: "writing" | "checking" | "done" | "dismissed" | "failed";
+  checker: Person | null;
+};
 export type Card = Decision & {
+  requester: Person | null;
+  requestedAt: string;
+  copied: { by: Person; at: string } | null;
+  settled: { by: Person | null; at: string } | null;
+  lines: { asked: string; item: string; quantity: number }[];
+  unmatched: string[];
   threadId: string;
-  state: "writing" | "review" | "dismissed";
+  state: "writing" | "review" | "done" | "dismissed";
   to: string | null;
   subject: string;
   task: string;
@@ -211,10 +246,16 @@ export type Card = Decision & {
   noReplyReason: string | null;
   reviewReason: Reason;
   reasons: Reason[];
-  failure: "writing" | null;
+  failure: "writing" | "prices" | null;
   sources: Preview[];
   slots: Slot[];
-  actions: ("redraft" | "dismissDraft" | "copyDraft")[];
+  actions: (
+    | "redraft"
+    | "dismissDraft"
+    | "copyDraft"
+    | "finishDraft"
+    | "undoDraft"
+  )[];
   updatedAt: string;
 };
 export interface List<T> {
@@ -248,9 +289,16 @@ export interface TeammatesApi {
     input: Input<"playbook">
   ) => Promise<List<{ version: number; body: string; createdAt: string }>>;
   savePlaybook: (input: Input<"savePlaybook">) => Promise<{ version: number }>;
-  assign: (input: Input<"assign">) => Promise<Receipt>;
+  assign: (
+    input: Input<"assign">
+  ) => Promise<Receipt & { draftId: string | null }>;
+  requests: (input: Input<"requests">) => Promise<List<Request>>;
   threads: (input: Input<"threads">) => Promise<
     List<{
+      state: Card["state"];
+      failure: Card["failure"];
+      requester: Card["requester"];
+      copied: Card["copied"];
       threadId: string;
       subject: string;
       contact: string | null;
@@ -269,6 +317,8 @@ export interface TeammatesApi {
   >;
   draft: (input: Input<"draft">) => Promise<Card>;
   dismissDraft: (input: Decision) => Promise<Card>;
-  redraft: (input: Decision) => Promise<Card>;
+  finishDraft: (input: Decision) => Promise<Card>;
+  undoDraft: (input: Decision) => Promise<Card>;
+  redraft: (input: Input<"redraft">) => Promise<Card>;
   copyDraft: (input: Input<"copyDraft">) => Promise<string>;
 }

@@ -554,7 +554,7 @@ const parts: Parts = {
     }
     const { teammateObject } = await import("./durable-objects.ts");
     const { results } = await env.DB.prepare(
-      "select t.id teammateId,t.generation,d.draft_id draftId,d.sync_version version,d.updated_at at from teammates t join teammate_drafts d on t.id=d.teammate_id where (t.owner_id=? or t.backup_id=?) and t.state='active' and d.state in ('review','writing') order by d.updated_at desc,d.draft_id desc limit 25"
+      "select t.id teammateId,t.generation,d.draft_id draftId,d.sync_version version,d.updated_at at from teammates t join teammate_drafts d on t.id=d.teammate_id where (t.owner_id=? or t.backup_id=?) and t.state='active' and d.state in ('review','writing') order by d.updated_at,d.draft_id limit 25"
     )
       .bind(person.userId, person.userId)
       .all<

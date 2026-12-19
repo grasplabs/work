@@ -1,5 +1,6 @@
+import type { TeammatesApi, Input } from "@grasp-os/shared/teammates";
 import { env } from "cloudflare:workers";
-import { expect } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 
 import { cleanupTeammates } from "../src/teammate-cleanup.ts";
 import { says } from "./agent-chat.ts";
@@ -24,6 +25,12 @@ export const work = {
   suggestTimes: false,
 };
 
+export const reviewed = async (api: TeammatesApi, key: Input<"draft">) =>
+  await vi.waitFor(async () => {
+    const card = await api.draft(key);
+    expect(card.state).toBe("review");
+    return card;
+  });
 export const reviewAssignment = async (idp: ReturnType<typeof mockIdp>) => {
   const owner = await signedInApi(idp, "user");
   const api = owner.api.teammates;
@@ -53,7 +60,13 @@ export const reviewAssignment = async (idp: ReturnType<typeof mockIdp>) => {
   });
   const key = { teammateId, generation };
   const request = { ...work, ...key, key: crypto.randomUUID() };
-  const events = await auditedDuring(async () => await api.assign(request));
+  const events = await auditedDuring(async () => {
+    const { draftId } = await api.assign(request);
+    if (draftId === null) {
+      throw new Error("Missing draft");
+    }
+    await reviewed(api, { ...key, draftId });
+  });
   expect(
     events
       .filter((event) => event.action.startsWith("teammate."))

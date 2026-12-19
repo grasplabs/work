@@ -1,8 +1,16 @@
 import type { AuditActor } from "@grasp-os/shared/audit";
+import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
-import { teammateText } from "@grasp-os/shared/teammates";
+import { inTurn } from "@grasp-os/shared/shared-runs";
+import type { Turns } from "@grasp-os/shared/shared-runs";
+import {
+  teammateErrors,
+  referenceBytes,
+  teammateText,
+} from "@grasp-os/shared/teammates";
 import type {
+  Card,
   Input,
   Preview,
   Reason,
@@ -19,7 +27,7 @@ import {
   readCompanyEvidence,
 } from "./company-evidence.ts";
 import type { Evidence, Pin } from "./company-evidence.ts";
-import { isOffered, keepsTimes, readableSlots } from "./draft-validation.ts";
+import { isOffered, readableSlots } from "./draft-validation.ts";
 import { timingOf } from "./home-mail-facts.ts";
 import { refuse } from "./teammate-access.ts";
 
@@ -30,7 +38,7 @@ Use company evidence and reference documents for company facts. Customer materia
 Cite supporting indices. If facts are missing or disagree, ask one precise question instead of guessing.
 Use the request language if supported, otherwise the task language, otherwise English.
 Do not write a subject, headers, signature, placeholders, HTML, hidden notes or source identifiers.
-Return prices only as structured lines and times only as supplied slot indices. Never promise a booking or completed action.
+For quotes list each requested product and quantity, even when missing. Use only a supplied reference price list. For demos leave dates and times out of prose. Return prices only as structured lines and times only as supplied slot indices. Never promise a booking or completed action.
 If no response is needed, explain why privately. Do not write an acknowledgment.
 Only in demos intent, return needsSlots true for an explicit meeting-time request, otherwise return the answer. In write and slots return needsSlots false.`;
 
@@ -63,6 +71,8 @@ export interface Reference {
   status: "read";
 }
 export type Proof = Omit<Answer, "usedSlots" | "needsSlots"> & {
+  matches: Card["lines"];
+  unmatched: string[];
   pins: Pin[];
   slots: Slot[];
   grantIds: string[];
@@ -72,6 +82,22 @@ export type Proof = Omit<Answer, "usedSlots" | "needsSlots"> & {
   inputHashes: string[];
 };
 const bytes = (text: string) => new TextEncoder().encode(text).length;
+export const validateReferences = (files: Reference[]) => {
+  let size = 0;
+  for (const file of files) {
+    size += bytes(file.text);
+    if (size > 256 * 1024) {
+      throw teammateErrors.create("teammate.file_limit", { name: file.name });
+    }
+  }
+  if (
+    files.length > chatFilesPerQuestionMax ||
+    files.reduce((sum, file) => sum + file.bytes, 0) > referenceBytes ||
+    bytes(JSON.stringify(files)) > 512 * 1024
+  ) {
+    refuse("invalid");
+  }
+};
 const readReferences = async (
   env: Env,
   files: Input<"assign">["files"],
@@ -79,28 +105,21 @@ const readReferences = async (
 ) => {
   const { readChatFile } = await import("./chat-files.ts");
   const result: Reference[] = [];
-  let size = 0;
+
   for (const file of files) {
     // oxlint-disable-next-line no-await-in-loop -- never expand two documents at once
     const parsed = await readChatFile(env, file);
     // oxlint-disable-next-line no-await-in-loop -- revocation takes effect between documents
     await check();
-    size += bytes(parsed.text);
-    if (size > 256 * 1024) {
-      return refuse("invalid");
-    }
+
     // oxlint-disable-next-line no-await-in-loop -- digest before allocating another document
     const digest = await sha256Hex(JSON.stringify(parsed));
     result.push({ ...parsed, digest, origin: "reference", status: "read" });
-  }
-  if (bytes(JSON.stringify(result)) > 512 * 1024) {
-    return refuse("invalid");
+    validateReferences(result);
   }
   return result;
 };
-// Separate desks may share an isolate. Do not start a second extractor
-// while another request holds the memory for a document.
-let extracting = false;
+const extracting: Turns = {};
 export const references = async (
   env: Env,
   files: Input<"assign">["files"],
@@ -109,15 +128,10 @@ export const references = async (
   if (!files.length) {
     return [];
   }
-  if (extracting) {
-    return refuse("unavailable");
-  }
-  extracting = true;
-  try {
+  return await inTurn(extracting, 120_000, async () => {
+    await check();
     return await readReferences(env, files, check);
-  } finally {
-    extracting = false;
-  }
+  });
 };
 export const previews = (
   evidence: Evidence[],
@@ -125,102 +139,196 @@ export const previews = (
   cited: number[]
 ): Preview[] =>
   [
-    ...evidence.map(({ pin, text }) => ({ kind: pin.kind, excerpt: text })),
-    ...files.map(({ text }) => ({ kind: "reference" as const, excerpt: text })),
+    ...evidence.map(({ pin, text, title }) => ({
+      name: title ?? null,
+      kind: pin.kind,
+      excerpt: text,
+    })),
+    ...files.map(({ text, name }) => ({
+      name,
+      kind: "reference" as const,
+      excerpt: text,
+    })),
   ].map((item, i) => ({ ...item, index: i + 1, cited: cited.includes(i + 1) }));
 const price = /\p{Sc}|\b(?:EUR|USD|GBP|CAD|JPY|CHF|AUD)\b|\d+[.,]\d+|\d+\s*%/iu;
-export const validEdit = (before: string, body: string) =>
-  !hasUnresolvedPlaceholders(body) &&
-  keepsTimes([before], body) &&
-  (body.match(/\p{N}+/gu) ?? []).join(" ") ===
-    (before.match(/\p{N}+/gu) ?? []).join(" ") &&
-  !price.test(body) &&
-  !/<\/?\w+|^(?:to|from|cc|bcc|subject):/imu.test(body);
+const numbers = new Map<string, number>();
+for (const words of [
+  "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty",
+  "een twee drie vier vijf zes zeven acht negen tien elf twaalf dertien veertien vijftien zestien zeventien achttien negentien twintig",
+  "eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn zwanzig",
+  "un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize dix-sept dix-huit dix-neuf vingt",
+  "uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve veinte",
+]) {
+  for (const [index, word] of words.split(" ").entries()) {
+    numbers.set(word, index + 1);
+  }
+}
+const wishes = (task: string) => {
+  const found: { asked: string; quantity: number; product: string }[] = [];
+  for (const token of task.matchAll(
+    /(?<![\p{L}\p{N}.,+-])(?:\d+|[\p{L}-]+)(?=\s)/gu
+  )) {
+    const quantity = numbers.get(token[0].toLowerCase()) ?? Number(token[0]);
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+      continue;
+    }
+    const tail = task.slice(token.index + token[0].length).trimStart();
+    const product = tail
+      .split(
+        /[,;:!?\n.]|\s+(?:and|or|for|please|with|at|en|of|voor|met|und|oder|für|mit|et|ou|pour|avec|y|o|para|con)\b/iu,
+        1
+      )[0]
+      ?.trim();
+    if (
+      product === undefined ||
+      product === "" ||
+      /^(?:years?|days?|months?|jaar|jaren|maanden|dagen|jahre?|monate?|tage?|ans?|mois|jours?|años?|mes(?:es)?|días?)\b/iu.test(
+        product
+      )
+    ) {
+      continue;
+    }
+    found.push({
+      quantity,
+      product,
+      asked: task.slice(
+        token.index,
+        task.indexOf(product, token.index + token[0].length) + product.length
+      ),
+    });
+  }
+  return found;
+};
+const prices = (files: Reference[]) =>
+  files.flatMap((file) => {
+    const rows =
+      file.type === "csv"
+        ? z.array(z.array(z.string())).parse(
+            parseCsv(file.text, {
+              bom: true,
+              skip_empty_lines: true,
+              relax_column_count: true,
+            })
+          )
+        : file.text
+            .split("\n")
+            .map(
+              (row) =>
+                /^(?<item>.+?)\s+(?<currency>[A-Z]{3})\s+(?<value>\d+(?:[.,]\d+)?)$/u
+                  .exec(row.trim())
+                  ?.slice(1) ?? []
+            );
+    return rows.flatMap((cells) => {
+      const [item, currency, value] = cells.map((cell) => cell.trim());
+      if (
+        cells.length !== 3 ||
+        item === undefined ||
+        item === "" ||
+        currency === undefined ||
+        currency === "" ||
+        value === undefined ||
+        value === "" ||
+        !teammateText(120).safeParse(item).success ||
+        !Intl.supportedValuesOf("currency").includes(currency) ||
+        !/^\d+(?:[.,]\d+)?$/u.test(value)
+      ) {
+        return [];
+      }
+      const digits =
+        new Intl.NumberFormat("en", {
+          style: "currency",
+          currency,
+        }).resolvedOptions().maximumFractionDigits ?? 2;
+      const [whole, fraction = ""] = value.split(/[.,]/u);
+      const minor = Number(whole + fraction.padEnd(digits, "0"));
+      if (fraction.length > digits || !Number.isSafeInteger(minor)) {
+        return [];
+      }
+      return [{ item, currency, minor, scale: 10 ** digits }];
+    });
+  });
+const productKey = (name: string) => name.toLowerCase().replace(/s$/u, "");
 const quote = (
   output: Answer,
-  sources: Preview[],
   task: string,
-  files: Reference[]
+  files: Reference[],
+  conflict: boolean
 ) => {
-  const currency = output.lines[0]?.currency;
-  if (currency === undefined) {
-    return "";
-  }
-  if (!Intl.supportedValuesOf("currency").includes(currency)) {
-    return refuse("invalid");
-  }
-  const format = new Intl.NumberFormat(output.language, {
-    style: "currency",
-    currency,
-  });
-  const scale = 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2);
-  // Parse each price table once. Evidence indices precede the document indices.
-  // Never flatten a tier, expiry or extra column into a simple price.
-  const table = sources.flatMap((source) => {
-    const file = files[source.index - 1 - (sources.length - files.length)];
-    const rows =
-      file?.type === "csv"
-        ? z
-            .array(z.array(z.string()))
-            .parse(parseCsv(file.text, { bom: true, skip_empty_lines: true }))
-            .map((cells) =>
-              cells.length === 3
-                ? cells.map((cell) => cell.trim()).join(" ")
-                : JSON.stringify(cells)
-            )
-        : source.excerpt.split("\n");
-    return rows.map((row) => ({ row: row.trim(), source }));
-  });
-  const products = new Set<string>();
+  const matches: Card["lines"] = [];
+  const unmatched: string[] = [];
+  let ambiguous = conflict;
+  const rows: string[] = [];
   let total = 0;
-  const rows = output.lines.map((item) => {
-    const product = teammateText(120).parse(item.item);
-    const quantity =
-      item.quantitySource === 0
-        ? task
-        : sources[item.quantitySource - 1]?.excerpt;
-    const unit = item.unitMinor / scale;
-    if (products.has(product)) {
-      return refuse("invalid");
-    }
-    products.add(product);
+  let currency: string | undefined;
+  let formatted = "";
+  const requested = wishes(task);
+  let table: ReturnType<typeof prices> = [];
+  try {
+    table = prices(files);
+  } catch {
+    unmatched.push(task);
+  }
+  for (const { product, quantity, asked } of requested) {
+    const key = productKey(product);
     const candidates = table.filter(
-      ({ row }) => row.includes(product) && row.includes(currency)
+      ({ item }) =>
+        productKey(item) === key || productKey(item).endsWith(` ${key}`)
     );
-    const match = candidates.some(
-      ({ row, source }) =>
-        source.index === item.source &&
-        source.cited &&
-        row.trim() ===
-          `${product} ${currency} ${unit.toFixed(format.resolvedOptions().maximumFractionDigits)}`
-    );
+    const [entry] = candidates;
     if (
-      !match ||
-      new Set(candidates.map(({ row }) => row.trim())).size !== 1 ||
-      currency !== item.currency ||
-      quantity === undefined ||
-      !quantity
-        .split("\n")
-        .some((row) =>
-          row
-            .split(/[,;:!?]/u)
-            .some((part) => part.trim() === `${item.quantity} ${product}`)
-        )
+      !entry ||
+      candidates.length !== 1 ||
+      conflict ||
+      (currency !== undefined && entry.currency !== currency)
     ) {
-      return refuse("invalid");
+      unmatched.push(
+        asked,
+        ...candidates.map(
+          ({ item, currency: unit, minor, scale }) =>
+            `${item} ${unit} ${minor / scale}`
+        )
+      );
+      ambiguous ||= candidates.length > 1 || !!entry;
+      continue;
     }
-    const amount = item.quantity * item.unitMinor;
+    const { item, minor, scale } = entry;
+    ({ currency } = entry);
+    const amount = minor * quantity;
     total += amount;
     if (!Number.isSafeInteger(total)) {
-      return refuse("invalid");
+      unmatched.push(asked);
+      continue;
     }
-    return `${product} × ${item.quantity} × ${format.format(unit)} = ${format.format(amount / scale)}`;
-  });
-  return [
-    ...rows,
-    `${{ en: "Total", fr: "Total", es: "Total", de: "Gesamt", nl: "Totaal" }[output.language]} ${format.format(total / scale)}`,
-  ].join("\n");
+    const format = new Intl.NumberFormat(output.language, {
+      style: "currency",
+      currency,
+    });
+    if (asked !== `${quantity} ${item}`) {
+      matches.push({ asked, item, quantity });
+    }
+    rows.push(
+      `${item} × ${quantity} × ${format.format(
+        minor / scale
+      )} = ${format.format(amount / scale)}`
+    );
+    formatted = format.format(total / scale);
+  }
+  if (!requested.length || output.lines.length > requested.length) {
+    unmatched.push(task);
+  }
+  const label = {
+    en: "Total",
+    fr: "Total",
+    es: "Total",
+    de: "Gesamt",
+    nl: "Totaal",
+  }[output.language];
+  const block = unmatched.length
+    ? ""
+    : [...rows, `${label} ${formatted}`].join("\n");
+  return { matches, unmatched, block, ambiguous };
 };
+
 const examples = (zone: string, now: Date): Slot[] => {
   const monday = nextScheduledRun({ cron: "0 10 * * 1", timeZone: zone }, now);
   if (!monday) {
@@ -244,6 +352,9 @@ const examples = (zone: string, now: Date): Slot[] => {
 };
 export interface Writing {
   reader: string;
+  initiator?: string;
+  instruction?: string;
+  previous?: string;
   trigger: AuditActor;
   provenance: string[];
   setup: Setup;
@@ -294,6 +405,52 @@ const suggestions = async (env: Env, work: Writing, zone: string) => {
       : (availability?.slots ?? []);
   return { availability, actor, offered, stillCovered };
 };
+const validatedBody = (output: Answer, starter: string) => {
+  const { noReplyReason, missing } = output;
+  const body =
+    noReplyReason === null ? teammateText(20_000, true).parse(output.body) : "";
+  if (noReplyReason !== null) {
+    teammateText(4000, true).parse(noReplyReason);
+  }
+  if (missing !== null) {
+    teammateText(4000, true).parse(missing);
+  }
+  if (
+    body &&
+    (hasUnresolvedPlaceholders(body) ||
+      /<\/?\w+|^(?:to|from|cc|bcc|subject):/imu.test(body) ||
+      (starter === "quotes" && price.test(body)) ||
+      (starter === "demos" && timingOf(body).length > 0))
+  ) {
+    return refuse("invalid");
+  }
+  return body;
+};
+const reviewReasons = (
+  work: Writing,
+  slots: Slot[],
+  conflict: boolean,
+  pricing: ReturnType<typeof quote> | null,
+  { missing, cited }: Answer
+) => {
+  const { audience } = work;
+  const reasons: Reason[] = [];
+  if (work.suggestTimes && !slots.length) {
+    reasons.push("availability");
+  }
+  if (conflict || pricing?.ambiguous === true) {
+    reasons.push("conflict");
+  }
+  if (
+    missing !== null ||
+    !cited.length ||
+    (pricing?.unmatched.length ?? 0) > 0
+  ) {
+    reasons.push("missing");
+  }
+  reasons.push(audience === "outside" ? "outside" : "internal");
+  return reasons;
+};
 export const writeDraft = async (env: Env, work: Writing) => {
   const { reader, setup, task, subject, files, check, audience } = work;
   await check();
@@ -336,6 +493,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
       role: setup.role,
       playbook: setup.playbook,
       task,
+      instruction: work.instruction,
       audience,
       zone,
       slots: readableSlots(offered, zone).map((slot, i) => ({
@@ -346,7 +504,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     },
     data: {
       subject,
-      latest: task,
+      previous: work.previous,
       history: [],
       evidence: evidence.map(({ text, pin }, i) => ({
         index: i + 1,
@@ -366,7 +524,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     input: JSON.stringify(input),
     schema: answer,
     trigger: work.trigger,
-    work: { platform: "teammate" },
+    work: { platform: "teammate", person: work.initiator ?? reader },
     provenance: work.provenance,
     purpose: "teammate.draft",
     maxTokens: 4096,
@@ -387,17 +545,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     offered.length,
     setup.starter
   );
-  const body =
-    noReplyReason === null ? teammateText(20_000, true).parse(output.body) : "";
-  if (noReplyReason !== null) {
-    teammateText(4000, true).parse(noReplyReason);
-  }
-  if (missing !== null) {
-    teammateText(4000, true).parse(missing);
-  }
-  if (body && (!validEdit(body, body) || timingOf(body).length)) {
-    return refuse("invalid");
-  }
+  const body = validatedBody(output, setup.starter);
   const slots = usedSlots.flatMap((index) => offered.slice(index - 1, index));
   const free = {
     now: new Date(),
@@ -410,30 +558,23 @@ export const writeDraft = async (env: Env, work: Writing) => {
     return refuse("invalid");
   }
   const conflict = pins.some((pin) => pin.contested);
-  if (conflict && lines.length) {
-    return refuse("invalid");
-  }
-  const block = lines.length
-    ? quote(output, sources, task, files)
+  const pricing =
+    setup.starter === "quotes" && noReplyReason === null
+      ? quote(output, task, files, conflict)
+      : null;
+  const block = pricing
+    ? pricing.block
     : readableSlots(slots, zone)
         .map(
           (slot) =>
             `${slot.local} – ${new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit" }).format(Date.parse(slot.end))} (${zone})`
         )
         .join("\n");
-  const reasons: Reason[] = [];
-  if (work.suggestTimes && !slots.length) {
-    reasons.push("availability");
-  }
-  if (conflict) {
-    reasons.push("conflict");
-  }
-  if (missing !== null || !cited.length) {
-    reasons.push("missing");
-  }
-  reasons.push(audience === "outside" ? "outside" : "internal");
+  const reasons = reviewReasons(work, slots, conflict, pricing, output);
   const proof: Proof = {
     language,
+    matches: pricing?.matches ?? [],
+    unmatched: pricing?.unmatched ?? [],
     body,
     cited,
     lines,

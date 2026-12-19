@@ -17,6 +17,7 @@ import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import {
   createProfile,
+  digest,
   eligible,
   live,
   names,
@@ -223,21 +224,11 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
   async copyDraft(
     input: Input<"copyDraft">
   ): ReturnType<TeammatesApi["copyDraft"]> {
-    return await this.#run(teammateInputs.copyDraft, input, async (by, key) => {
-      const { validEdit } = await import("./teammate-writing.ts");
-      const card = await this.#desk(key).draft(by.userId, key);
-      if (
-        card.revision !== key.revision ||
-        !card.actions.includes("copyDraft") ||
-        card.body === null
-      ) {
-        return refuse("conflict");
-      }
-      if (!validEdit(card.body, key.body)) {
-        return refuse("invalid");
-      }
-      return [key.body, card.block].filter(Boolean).join("\n\n");
-    });
+    return await this.#run(
+      teammateInputs.copyDraft,
+      input,
+      async (by, key) => await this.#desk(key).copy(by, key)
+    );
   }
   async assign(input: Input<"assign">): ReturnType<TeammatesApi["assign"]> {
     return await this.#run(
@@ -314,7 +305,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#run(
       teammateInputs.redraft,
       input,
-      async (by, key) => await this.#desk(key).decide(by, key, true)
+      async (by, key) => await this.#desk(key).decide(by, key, "redraft")
     );
   }
   async dismissDraft(
@@ -323,7 +314,46 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
     return await this.#run(
       teammateInputs.dismissDraft,
       input,
-      async (by, key) => await this.#desk(key).decide(by, key, false)
+      async (by, key) => await this.#desk(key).decide(by, key, "dismiss")
     );
+  }
+
+  async finishDraft(input: Input<"finishDraft">) {
+    return await this.#run(
+      teammateInputs.finishDraft,
+      input,
+      async (by, key) => await this.#desk(key).decide(by, key, "finish")
+    );
+  }
+  async undoDraft(input: Input<"undoDraft">) {
+    return await this.#run(
+      teammateInputs.undoDraft,
+      input,
+      async (by, key) => await this.#desk(key).decide(by, key, "undo")
+    );
+  }
+  async requests(
+    input: Input<"requests">
+  ): ReturnType<TeammatesApi["requests"]> {
+    return await this.#run(teammateInputs.requests, input, async (by, key) => {
+      const page = await pageOf(this.#env, by.userId, "requests", key);
+      const requester = await digest(this.#env, ["requests", by.userId]);
+      const rows = await drizzle(this.#env.DB).all<
+        Key & { draftId: string; at: number }
+      >(
+        sql`select t.id teammateId,t.generation,d.draft_id draftId,d.requested_at at from teammate_drafts d join teammates t on t.id=d.teammate_id where d.requester_key=${requester} and t.state!='erased' and (d.requested_at,d.draft_id)<(${page.at ?? Number.MAX_SAFE_INTEGER},${page.id}) order by d.requested_at desc,d.draft_id desc limit ${page.limit + 1}`
+      );
+      const { items, next } = await page.finish(rows, (item) => [
+        item.at,
+        item.draftId,
+      ]);
+      const results = await Promise.all(
+        items.map(
+          async (item) => await this.#desk(item).request(by.userId, item)
+        )
+      );
+      await rightsOf(this.#env, by.userId);
+      return { items: results.filter((item) => item !== null), next };
+    });
   }
 }

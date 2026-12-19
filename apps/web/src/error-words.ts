@@ -524,6 +524,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "directory.other_tenant": msg`This isn't the directory your company signs in to Grasp with. Connect that one instead.`,
   "directory.too_large": msg`Your company directory has more people than Grasp can read at once. Contact Grasp support.`,
   "directory.not_admin": msg`The account used to connect the directory isn't allowed to read it. Connect it again with a Google Workspace admin account.`,
+  "teammate.file_limit": msg`Reduce the extracted text to 256 KiB across all files.`,
+  "teammate.excluded": msg`This address was erased from this teammate. Use another teammate.`,
   "teammate.invalid": msg`Check the highlighted details and try again.`,
   "teammate.not_found": msg`This item is unavailable. Go back to Teammates.`,
   "teammate.forbidden": msg`You can’t do that with this teammate.`,
@@ -696,6 +698,14 @@ export const errorMessage = (
   reader: Reader = "any"
 ): string => {
   const code = codeOf(error);
+  if (code === "teammate.file_limit") {
+    const name = fieldOf(fieldOf(error, "details"), "name");
+    if (typeof name === "string") {
+      return i18n._(
+        msg`Adding ${name} exceeds the 256 KiB text limit. Shorten the files and try again.`
+      );
+    }
+  }
   if (code === "data.store_bound") {
     const details = fieldOf(error, "details");
     const version = fieldOf(details, "version");

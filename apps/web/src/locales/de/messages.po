@@ -3136,6 +3136,10 @@ msgstr "Zu den Skills des Teams hinzugefügt."
 msgid "Adding"
 msgstr "Wird hinzugefügt"
 
+#: src/error-words.ts
+msgid "Adding {name} exceeds the 256 KiB text limit. Shorten the files and try again."
+msgstr "Mit {name} überschreitest du die Textgrenze von 256 KiB. Kürze die Dateien und versuche es erneut."
+
 #: src/apps/app-webhooks.tsx
 #: src/drafts/publish-popover.tsx
 #: src/settings/add-connection/words.ts
@@ -6359,6 +6363,10 @@ msgstr "Endet am {close}"
 msgid "Closing the books and producing the numbers leadership looks at."
 msgstr "Den Abschluss machen und die Zahlen erstellen, auf die die Geschäftsleitung schaut."
 
+#: src/teammates/setup.tsx
+msgid "Cobalt"
+msgstr "Kobaltblau"
+
 #: src/settings/accent-settings.tsx
 msgctxt "an accent colour"
 msgid "Cobalt"
@@ -9306,6 +9314,10 @@ msgstr "Fehler"
 #: src/apps/fix-with-grasp.ts
 msgid "Error code: {code}"
 msgstr "Fehlercode: {code}"
+
+#: src/teammates/setup.tsx
+msgid "Espresso"
+msgstr "Espresso"
 
 #: src/settings/ai-providers.tsx
 #: src/settings/org-card.tsx
@@ -12445,10 +12457,6 @@ msgstr "Hat jemanden eingeladen"
 msgid "Invoices"
 msgstr "Rechnungen"
 
-#: src/teammates/setup.tsx
-msgid "Iris"
-msgstr "Iris"
-
 #: src/frame/ui-words.tsx
 msgctxt "a table filter"
 msgid "is"
@@ -13211,6 +13219,10 @@ msgstr "Leitung"
 #: src/onboarding/team-step.tsx
 msgid "Leads get their link {when}. Everyone else right after their lead has talked to me."
 msgstr "Teamleitungen erhalten ihren Link {when}. Alle anderen direkt, nachdem ihre Teamleitung mit mir gesprochen hat."
+
+#: src/teammates/setup.tsx
+msgid "Leaf"
+msgstr "Blattgrün"
 
 #: src/brain/memory-document.tsx
 #: src/inbox/conflict-detail.tsx
@@ -14161,10 +14173,6 @@ msgctxt "an invitation's answer"
 msgid "Maybe"
 msgstr "Vielleicht"
 
-#: src/teammates/setup.tsx
-msgid "Meadow"
-msgstr "Wiese"
-
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
 msgid "Medium"
@@ -14275,6 +14283,10 @@ msgstr "Mikrofonpegel"
 msgctxt "skills"
 msgid "Mine"
 msgstr "Meine"
+
+#: src/teammates/setup.tsx
+msgid "Mint"
+msgstr "Minze"
 
 #: src/settings/chat-look-settings.tsx
 msgid "Mint working light"
@@ -16217,10 +16229,6 @@ msgstr "Zahl"
 #: src/connections/connector-form.tsx
 msgid "OAuth (sign in with account)"
 msgstr "OAuth (Anmeldung mit Konto)"
-
-#: src/teammates/setup.tsx
-msgid "Ocean"
-msgstr "Ozean"
 
 #: src/settings/stephen-settings.tsx
 msgid "Off"
@@ -18830,6 +18838,10 @@ msgstr "Wiederholt"
 #: src/teammates/review.tsx
 msgid "Redraft"
 msgstr "Neu verfassen"
+
+#: src/error-words.ts
+msgid "Reduce the extracted text to 256 KiB across all files."
+msgstr "Kürze den extrahierten Text aller Dateien auf insgesamt 256 KiB."
 
 #: src/teammates/desk.tsx
 msgid "Reference documents"
@@ -21847,6 +21859,10 @@ msgstr "Übersprungen, kann noch Daten enthalten"
 msgid "Skipped: another path of the workflow finished first."
 msgstr "Übersprungen: Ein anderer Pfad des Workflows war zuerst fertig."
 
+#: src/teammates/setup.tsx
+msgid "Slate"
+msgstr "Schiefer"
+
 #: src/frame/ui-words.tsx
 msgctxt "what a carousel's slide is"
 msgid "slide"
@@ -22977,6 +22993,10 @@ msgstr "Besprochen in {source}"
 #: src/interview/composer.tsx
 msgid "Talking isn’t working right now, so we switched to typing. Press the voice button to try again."
 msgstr "Sprechen funktioniert gerade nicht, deshalb tippen wir jetzt. Drück auf die Sprachtaste, um es noch einmal zu versuchen."
+
+#: src/teammates/setup.tsx
+msgid "Tangerine"
+msgstr "Mandarine"
 
 #: src/brain/brain.ts
 msgid "Target design agreed"
@@ -24721,6 +24741,10 @@ msgstr "Diese Adresse gehört jemandem in Ihrem Unternehmen oder bei Grasp und k
 #: src/error-words.ts
 msgid "This address can't be used. Use a public address that starts with https://."
 msgstr "Diese Adresse kann nicht verwendet werden. Verwenden Sie eine öffentliche Adresse, die mit https:// beginnt."
+
+#: src/error-words.ts
+msgid "This address was erased from this teammate. Use another teammate."
+msgstr "Diese Adresse wurde bei diesem Teammitglied gelöscht. Wähle ein anderes Teammitglied."
 
 #: src/home/home-mail-actions.tsx
 msgid "This afternoon"
@@ -27424,6 +27448,10 @@ msgstr "Ansichten"
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Views of this piece of work"
 msgstr "Ansichten dieser Tätigkeit"
+
+#: src/teammates/setup.tsx
+msgid "Violet"
+msgstr "Violett"
 
 #: src/settings/accent-settings.tsx
 msgctxt "an accent colour"

@@ -25,7 +25,7 @@ import type {
 import { grantReviewSchema } from "./permissions.ts";
 import type { Permission } from "./permissions.ts";
 import type { SkillShare } from "./skills.ts";
-import type { Decision, Public } from "./teammates.ts";
+import type { Card, Decision, Public } from "./teammates.ts";
 
 // What waits on a person (core's waiting-rpc.ts): one feed of everything
 // that stops until they decide or do something, each item of a kind,
@@ -258,9 +258,11 @@ export interface TeammateDraftItem extends ItemBase {
   kind: "teammateDraft";
   verdicts: [];
   draft: Decision &
-    Pick<Public, "name" | "hue"> & {
+    Pick<Public, "name" | "hue" | "starter" | "shape" | "ownerId"> &
+    Pick<Card, "requester" | "copied" | "subject"> & {
       state: "writing" | "review";
-      failure: "writing" | null;
+      contact: string | null;
+      failure: Card["failure"];
       dueAt: null;
     };
 }

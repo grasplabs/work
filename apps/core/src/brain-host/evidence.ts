@@ -7,6 +7,7 @@ import type {
   MemoryId,
   Reader,
 } from "@grasp-os/brain/contract";
+import { firstLineOf } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { errorName, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
@@ -51,6 +52,7 @@ interface MemoryPin {
 
 export type Pin = Passage | MemoryPin;
 export interface Evidence {
+  title?: string;
   pin: Pin;
   text: string;
 }
@@ -69,7 +71,8 @@ const versionOf = ({ source, version }: SourceVersionRef) =>
 
 const passageOf = async (
   pin: PassageRequest,
-  source: string
+  source: string,
+  title: string
 ): Promise<Result> => {
   if ("excerpt" in pin) {
     const { excerpt, ...ref } = pin;
@@ -85,11 +88,12 @@ const passageOf = async (
         digest: await sha256Hex(excerpt),
       },
       text: excerpt,
+      title,
     };
   }
   const text = source.slice(pin.offset, pin.offset + pin.length);
   return text.length === pin.length && (await sha256Hex(text)) === pin.digest
-    ? { pin, text }
+    ? { pin, text, title }
     : "changed";
 };
 
@@ -345,7 +349,7 @@ export const companyEvidenceAs = async (
           results.set(
             pin,
             file.version === pin.source.version
-              ? await passageOf(pin, text)
+              ? await passageOf(pin, text, firstLineOf(file.text))
               : "changed"
           );
         })
