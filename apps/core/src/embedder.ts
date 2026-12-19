@@ -38,7 +38,7 @@ import { inJurisdiction } from "./durable-objects.ts";
 // `embedInBulk`), so a first load never slows a question. Every one is got
 // in core's jurisdiction, the EU's.
 //
-// The hosted clock keeps only the primary warm. A second question
+// Hosted questions keep only the primary warm. A second question
 // embedder loads on demand while the primary is busy. On-prem keeps
 // one question embedder and copies the files once per clock start.
 
@@ -57,8 +57,8 @@ export const questionEmbedderOf = (
  * so some 20 to 55 ms for a question of up to 30 tokens. 250 ms is about
  * four times that, and a quarter of recall's p95 target of 1 s: a busy
  * embedder still answers, a broken one costs a recall no more. A question
- * racing a cold primary before the clock reaches it can still go without
- * vectors while the model reloads.
+ * after an idle spell or deploy can still go without a vector while the
+ * model reloads.
  */
 export const questionVectorMs = 250;
 
@@ -247,20 +247,13 @@ export const ensureModelFilesFrom = async (
 };
 
 /**
- * Hosted pings go straight to the primary: a loaded model needs no
- * bucket checks, even when the clock itself has restarted. On-prem
- * first copies the model's files from the release directory
+ * On-prem the clock first copies the model's files from the release directory
  * (`MODEL_SOURCE`). Without the model's files (a local stack started
  * before they were on the machine, scripts/local-model-files.ts; an
  * on-prem release directory that lacks them) it says so and does nothing
  * more: a deployment without them fails its probe, never here.
  */
 export const warmQuestionEmbedder = async (env: Env): Promise<void> => {
-  if (env.RUNTIME_PROFILE === "cloudflare") {
-    // Bridge two minute alarms, allowing for one delayed or missed tick.
-    await questionEmbedderOf(env).warm(130_000);
-    return;
-  }
   const copied =
     env.MODEL_SOURCE === undefined
       ? "ensured"

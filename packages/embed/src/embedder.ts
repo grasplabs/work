@@ -213,20 +213,21 @@ export class Embedder extends DurableObject<EmbedderEnv> {
     }
   }
 
-  /**
-   * Loading already embeds the warm-up text. The hosted clock renews a
-   * bounded timer on the primary alone: without a pending timer the object
-   * can hibernate after ten idle seconds, well before the next minute.
-   * Keeping it resident costs duration, only while the clock renews it.
-   */
-  async warm(keepWarmMs = 0): Promise<void> {
-    await this.loaded();
-    if (keepWarmMs > 0) {
-      clearTimeout(this.warmTimer);
+  /** A pending timer prevents hibernation and costs duration until it expires. */
+  private resetWarmTimer(ms: number): void {
+    clearTimeout(this.warmTimer);
+    this.warmTimer = undefined;
+    if (ms > 0) {
       this.warmTimer = setTimeout(() => {
         this.warmTimer = undefined;
-      }, keepWarmMs);
+      }, ms);
     }
+  }
+
+  /** Loading already embeds the warm-up text. Zero releases any previous hold. */
+  async warm(keepWarmMs = 0): Promise<void> {
+    this.resetWarmTimer(keepWarmMs);
+    await this.loaded();
   }
 
   /** The embedding of `text`, cut at the most tokens the model reads; throws when it can't be made. */
@@ -266,12 +267,20 @@ export class Embedder extends DurableObject<EmbedderEnv> {
   async embedMany(
     texts: readonly string[],
     giveUpAt?: number,
-    { giveWay = false }: { giveWay?: boolean } = {}
+    {
+      giveWay = false,
+      keepWarmMs = 0,
+    }: { giveWay?: boolean; keepWarmMs?: number } = {}
   ): Promise<EmbedResult[]> {
     if (texts.length > maxTextsPerCall) {
       throw new RangeError(
         `An embedder call takes at most ${maxTextsPerCall} texts: send more as several calls.`
       );
+    }
+    // Start the idle window with the question, even if a cold load
+    // outlasts its caller. A failed load releases the timer in loadOnce.
+    if (keepWarmMs > 0 && (giveUpAt === undefined || Date.now() < giveUpAt)) {
+      this.resetWarmTimer(keepWarmMs);
     }
     if (!giveWay) {
       return await this.embedEach(texts, giveUpAt, false);
@@ -409,6 +418,7 @@ export class Embedder extends DurableObject<EmbedderEnv> {
       return await this.load();
     } catch (error) {
       this.loading = undefined;
+      this.resetWarmTimer(0);
       throw error;
     }
   }

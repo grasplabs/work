@@ -56,7 +56,7 @@ import { checked } from "./validation.ts";
 
 type RecallEnv = BrainEnv &
   ReaderEnv &
-  Pick<Env, "EMBEDDER" | "MODEL_FILES" | "WORKSPACES">;
+  Pick<Env, "EMBEDDER" | "MODEL_FILES" | "RUNTIME_PROFILE" | "WORKSPACES">;
 type Membership = ReturnType<typeof memberGroupsOf>;
 
 /** Whether `vector` is one the Brain takes: finite numbers, not all zero. */
@@ -74,7 +74,13 @@ const isUsableVector = (vector: readonly number[]): boolean =>
  * ahead by words and exact parts. No log names the question or the person.
  */
 const meaningOf = async (
-  env: Pick<Env, "EMBEDDER" | "MODEL_FILES" | "DURABLE_OBJECT_JURISDICTION">,
+  env: Pick<
+    Env,
+    | "EMBEDDER"
+    | "MODEL_FILES"
+    | "DURABLE_OBJECT_JURISDICTION"
+    | "RUNTIME_PROFILE"
+  >,
   question: string
 ): Promise<Pick<RecallRequest, "meaning" | "withoutMeaning">> => {
   if (!canUseMeaning(question)) {
@@ -93,8 +99,7 @@ const meaningOf = async (
     };
   }
   if (embedded.kind === "files_missing") {
-    // Every recall goes so until the files are there: the clock says that
-    // at each start (`warmQuestionEmbedder`), and a deployment without
+    // Every recall goes so until the files are there. A deployment without
     // them fails its probe, so a warning per recall would say nothing new.
     // Staff still count each one.
     return { withoutMeaning: "failed" };

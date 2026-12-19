@@ -103,7 +103,10 @@ export const embedWithPool = async (
             ),
           deadline - Date.now()
         );
-      } catch {
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "TimeoutError") {
+          break;
+        }
         return { object, kernel, broken: pending };
       }
       const deferred: number[] = [];

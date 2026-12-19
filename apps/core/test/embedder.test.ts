@@ -14,6 +14,7 @@ import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   holdsModelFiles,
   questionEmbedderOf,
+  questionVectorOf,
   warmQuestionEmbedder,
 } from "../src/embedder.ts";
 import { objectIn } from "./loaded-object.ts";
@@ -99,27 +100,29 @@ describe("core's embedder", () => {
     ).resolves.toStrictEqual({ vector: expected, model: shippedModel.name });
   });
 
-  it("renews a warm hosted primary without reading the model bucket", async () => {
+  it("keeps the hosted primary warm for 15 minutes from the last question without waiting for the clock", async () => {
     const hosted = { ...env, RUNTIME_PROFILE: "cloudflare" };
-    await warmQuestionEmbedder(env);
-    const head = vi.spyOn(env.MODEL_FILES, "head");
-    const get = vi.spyOn(env.MODEL_FILES, "get");
+    const minute = 60_000;
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     try {
-      await warmQuestionEmbedder(hosted);
-      await warmQuestionEmbedder(hosted);
       await expect(
-        embeddedBy(questionEmbedderOf(hosted), "Een vraag")
+        questionVectorOf(hosted, "Een vraag")
       ).resolves.toMatchObject({
-        model: shippedModel.name,
+        kind: "vector",
       });
-      expect(head).not.toHaveBeenCalled();
-      expect(get).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(1);
+      vi.advanceTimersByTime(14 * minute);
+      await expect(
+        questionVectorOf(hosted, "Nog een vraag")
+      ).resolves.toMatchObject({
+        kind: "vector",
+      });
+      vi.advanceTimersByTime(15 * minute - 1);
+      expect(vi.getTimerCount()).toBe(1);
+      vi.advanceTimersByTime(1);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
-      head.mockRestore();
-      get.mockRestore();
-      await runInDurableObject(questionEmbedderOf(hosted), (_, state) => {
-        state.abort("evicted");
-      }).catch(() => "evicted");
+      vi.useRealTimers();
     }
   });
 

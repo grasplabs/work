@@ -6,7 +6,14 @@
 // before then; every call is told when the batch gives up; and where the
 // objects share the caller's thread, every batch goes to one object.
 import { env } from "cloudflare:workers";
-import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { maxTextsPerCall } from "../src/embedder.ts";
 import { modelIdentity } from "../src/model-files.ts";
@@ -318,14 +325,23 @@ describe("the bulk embedders", () => {
     ).resolves.toStrictEqual({ kind: "unavailable" });
   });
 
-  it("gives nothing once the batch's time is up", async () => {
+  it("ends the batch when its timer fires even if the clock still shows time left", async () => {
     await breakBulk("slow");
-
-    await expect(
-      embedWithPool(env.BREAKABLE, texts, {
-        timeoutMs: slowMs / 5,
-        sharedThread: false,
-      })
-    ).resolves.toStrictEqual({ kind: "unavailable" });
+    calls.length = 0;
+    // Keep Date behind the deadline when the timeout fires.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await expect(
+        embedWithPool(env.BREAKABLE, texts, {
+          timeoutMs: slowMs / 5,
+          sharedThread: false,
+        })
+      ).resolves.toStrictEqual({ kind: "unavailable" });
+      expect(calls.map(({ object }) => object)).toStrictEqual([
+        env.BREAKABLE.idFromName("bulk-0").toString(),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

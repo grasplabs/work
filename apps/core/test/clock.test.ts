@@ -720,28 +720,23 @@ describe("the client's clock", () => {
     }
   });
 
-  it("warms the hosted primary again on the next minute after eviction", async () => {
+  it("leaves the idle hosted question embedder asleep across startup and subsequent alarms", async () => {
     const profile = env.RUNTIME_PROFILE;
     const now = freshTime();
     at(now);
+    const lookups = vi.spyOn(env.EMBEDDER, "getByName");
     try {
       env.RUNTIME_PROFILE = "cloudflare";
-      await evictQuestionEmbedder();
+      await runInDurableObject(stub(), (_, state) => {
+        state.abort("deploy");
+      }).catch(() => "restarted");
       await alarm();
-      await expect(loaded()).resolves.toBeTruthy();
-      await expect(scheduleOf("embed.warm")).resolves.toMatchObject({
-        dueAt: slotStart("minute", now),
-        outcome: "ok",
-      });
-
-      await evictQuestionEmbedder();
-      await expect(loaded()).resolves.toBeFalsy();
       at(nextSlot("minute", now));
       await runArmed();
-      await expect(loaded()).resolves.toBeTruthy();
+      expect(lookups).not.toHaveBeenCalledWith("questions");
     } finally {
+      lookups.mockRestore();
       Reflect.set(env, "RUNTIME_PROFILE", profile);
-      await evictQuestionEmbedder();
     }
   });
 

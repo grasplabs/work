@@ -5,10 +5,22 @@
 // vector and why, in time, never an error; and the embedder skips a
 // text whose caller gave up before it got to it.
 import { env } from "cloudflare:workers";
-import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { modelIdentity } from "../src/model-files.ts";
-import { embedQuestion, embedQuestionWithPool } from "../src/question.ts";
+import {
+  embedQuestion,
+  embedQuestionWithPool,
+  questionSpillName,
+} from "../src/question.ts";
 import { calls, poisonWord, putTestModel } from "./test-models.ts";
 import { int8Model } from "./worker.ts";
 
@@ -34,14 +46,76 @@ describe("a question's vector", () => {
     await embedder().breakAs(null);
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("renews one timer and releases it immediately on warm(0)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await embedder().warm(100);
+    vi.advanceTimersByTime(90);
+    await embedder().warm(100);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(10);
+    expect(vi.getTimerCount()).toBe(1);
+    await embedder().warm(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([-1, 0])(
+    "dispatches no question with %i ms left",
+    async (timeoutMs) => {
+      calls.length = 0;
+      const expired = { kind: "none", reason: "timed_out" };
+      await expect(
+        embedQuestion(embedder(), question, { timeoutMs })
+      ).resolves.toStrictEqual(expired);
+      await expect(
+        embedQuestionWithPool(env.BREAKABLE, question, {
+          timeoutMs,
+          sharedThread: false,
+        })
+      ).resolves.toStrictEqual(expired);
+      expect(calls).toStrictEqual([]);
+    }
+  );
+
+  it.each([1, 2])(
+    "keeps an overlapping question with %i ms left on the primary",
+    async (timeoutMs) => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      calls.length = 0;
+      const answers = await Promise.all([
+        ask("first"),
+        embedQuestionWithPool(env.BREAKABLE, "second", {
+          timeoutMs,
+          sharedThread: false,
+        }),
+      ]);
+      expect(answers.map(({ kind }) => kind)).toStrictEqual([
+        "vector",
+        "vector",
+      ]);
+      expect(calls.map(({ object }) => object)).toStrictEqual([
+        embedder().id.toString(),
+        embedder().id.toString(),
+      ]);
+      await embedder().warm(0);
+    }
+  );
+
   it("spills overlapping hosted questions to just one other object and returns to the primary", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     calls.length = 0;
     await Promise.all([ask("one"), ask("two"), ask("three"), ask("four")]);
     await ask("alone");
+    expect(vi.getTimerCount()).toBe(1);
+    await embedder().warm(0);
     await Promise.all([ask("local", true), ask("also local", true)]);
 
+    expect(vi.getTimerCount()).toBe(0);
     const primary = embedder().id.toString();
-    const spill = env.BREAKABLE.idFromName("questions-1").toString();
+    const spill = env.BREAKABLE.idFromName(questionSpillName).toString();
     expect(
       Object.fromEntries(calls.map(({ object, texts }) => [texts[0], object]))
     ).toStrictEqual({
@@ -56,7 +130,7 @@ describe("a question's vector", () => {
   });
 
   it("uses the time left on the primary when the other object defers a question", async () => {
-    const spill = env.BREAKABLE.getByName("questions-1");
+    const spill = env.BREAKABLE.getByName(questionSpillName);
     await spill.breakAs("late");
     calls.length = 0;
     try {
@@ -73,6 +147,7 @@ describe("a question's vector", () => {
       expect(attempts[0]?.giveUpAt).toBeLessThan(attempts[1]?.giveUpAt ?? 0);
     } finally {
       await spill.breakAs(null);
+      await embedder().warm(0);
     }
   });
 
@@ -103,9 +178,11 @@ describe("a question's vector", () => {
       tokens: { sha256: "0".repeat(64), size: 1 },
     });
 
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await expect(
-      embedQuestion(missing, question, ample)
+      embedQuestion(missing, question, { ...ample, keepWarmMs: 100 })
     ).resolves.toStrictEqual({ kind: "none", reason: "failed" });
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("is none, as refused, for a text the model fails on", async () => {
