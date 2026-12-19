@@ -53,6 +53,54 @@ describe("cutting a text into chunks", () => {
     expect(long?.context.length).toBeLessThanOrEqual(100);
   });
 
+  it("uses a standalone opening title but leaves opening sentences out of later passages", () => {
+    const body = "Freight ".repeat(180).trim();
+    const later = (opening: string) => chunksOf(`${opening}\n\n${body}`)[1];
+    expect(later("Shipping guide")).toStrictEqual({
+      text: body,
+      context: "[Shipping guide]\n",
+    });
+    expect(later("Shipping starts today.")).toStrictEqual({
+      text: body,
+      context: "",
+    });
+    expect(later("When does it ship?")).toStrictEqual({
+      text: body,
+      context: "",
+    });
+  });
+
+  it("keeps section context beyond the renderer limit and ignores headings inside long fences", () => {
+    const body = "Freight ".repeat(180).trim();
+    const chunks = chunksOf(
+      [
+        "# Handbook",
+        ...Array.from({ length: 50 }, () => body),
+        "Returns\n-------",
+        "````md\n```\n# comment\n````",
+        "~~~~\n~~~\n## example\n~~~~",
+        body,
+        "### Europe ###",
+        body,
+      ].join("\n\n")
+    );
+    expect(chunks.filter(({ text }) => text === body).slice(-2)).toStrictEqual([
+      { text: body, context: "[Handbook > Returns]\n" },
+      { text: body, context: "[Returns > Europe]\n" },
+    ]);
+  });
+
+  it("continues directly into a long unspaced token after a sentence", () => {
+    for (const intro of ["Intro.", `${"Intro ".repeat(230).trimEnd()}.`]) {
+      const prefix = `${intro} See payload.`;
+      expect(bodiesOf(`${prefix} ${"x".repeat(2500)}`)).toStrictEqual([
+        prefix,
+        "x".repeat(chunkMax),
+        "x".repeat(2500 - chunkMax),
+      ]);
+    }
+  });
+
   it("shares one complete boundary sentence, in source order, across long paragraphs and section cuts", () => {
     const lines = Array.from(
       { length: 60 },

@@ -224,7 +224,7 @@ export const searchAnswer = obj(
         place: int(),
         date: str({ description: "When this version was added (ISO 8601)." }),
         kind: str({ description: "The source producer." }),
-        match: oneOf(["exact", "words", "meaning", "entity"]),
+        match: oneOf(["exact", "words", "meaning"]),
         read: opt(
           str({
             description:
