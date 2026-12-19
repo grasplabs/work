@@ -2250,6 +2250,151 @@ describe("what reading memories costs", () => {
     ).resolves.toStrictEqual([]);
   }, 120_000);
 
+  it.each(["new identifiers", "repeats", "mixed keys"])(
+    "checks team mentions as both directories grow (%s)",
+    async (mode) => {
+      const measure = async (count: number) => {
+        const { stub, measureSql } = await countedStore();
+        const name = "Jan Smit";
+        const directory = async (group: string) => {
+          const team = group === "team";
+          const entries = Array.from({ length: count }, (_, i): NewEntity => {
+            const index = team ? count - 1 - i : i;
+            // Seek the last witness first. In the mixed case every key
+            // exists, but no company anchor holds the last two together.
+            const names = [name];
+            if (mode !== "new identifiers") {
+              names.push(`Office ${index}`);
+              if (mode === "mixed keys" && team && i === count - 1) {
+                names.push("Office 1");
+              }
+            }
+            return {
+              key: `person${i}`,
+              kind: "person",
+              names,
+              identifiers:
+                team && mode === "new identifiers"
+                  ? [{ type: "ref", value: `directory:${i}` }]
+                  : [],
+            };
+          });
+          await add(
+            stub,
+            group,
+            entries,
+            entries.map(({ key }) => fact(key, "Directory", {}, "directory"))
+          );
+        };
+        await directory("company");
+        await directory("team");
+        const share = async () =>
+          await add(
+            stub,
+            "company",
+            [{ key: "p", kind: "person", names: [name] }],
+            [fact("p", "Renewed")]
+          );
+        const old = await share();
+        const latest = await share();
+        const kept = mode === "repeats" ? [] : old.memories;
+        const writer = "writer";
+        const reader = readerOf(writer, "company");
+        const commonGroup = "company";
+        const listing = await measureSql(async () => {
+          const page = await stub.listWritten({ writer, reader, commonGroup });
+          expect(page.memories.map(({ id }) => id)).toStrictEqual([
+            ...kept,
+            ...latest.memories,
+          ]);
+        });
+        const withdrawal = await measureSql(
+          async () =>
+            await stub.retireWritten({
+              writer,
+              commonGroup,
+              memory: latest.memories[0] ?? "",
+              change: "withdraw",
+            })
+        );
+        const remaining = await stub.readableMemories({
+          reader,
+          memories: [...old.memories, ...latest.memories],
+        });
+        expect(remaining.map(({ memory }) => memory)).toStrictEqual(kept);
+        return [listing, withdrawal];
+      };
+      const few = await measure(10);
+      const many = await measure(100);
+      for (const [index, cost] of many.entries()) {
+        expect(cost.rows).toBeLessThan(12 * (few[index]?.rows ?? 0));
+        expect(cost.statements).toBeLessThanOrEqual(
+          few[index]?.statements ?? 0
+        );
+      }
+    }
+  );
+
+  it("keeps an unproved copy without splitting another writer match on the page", async () => {
+    const { stub } = await countedStore();
+    const names = Array.from({ length: 20 }, (_, i) => `Office ${i}`);
+    const report = async (labels: string[]) =>
+      await add(
+        stub,
+        "company",
+        [{ key: "p", kind: "person", names: labels }],
+        [fact("p", "Renewed")]
+      );
+    const old = await report(names);
+    const independent = ["Other Contact"];
+    const earlier = await report(independent);
+    const latest = await report(names);
+    const other = await report(independent);
+    // Each directory fits separately. Proving every team mention a
+    // harmless repeat would require checking 10,000 live keys.
+    for (let i = 0; i < 5; i += 1) {
+      const people = Array.from({ length: 100 }, (_, j): NewEntity => ({
+        key: `p${j}`,
+        kind: "person",
+        names,
+      }));
+      // oxlint-disable-next-line no-await-in-loop -- independent team directories
+      await add(
+        stub,
+        `team-${i}`,
+        people,
+        people.map(({ key }) => fact(key, "Directory", {}, "directory"))
+      );
+    }
+    const writer = "writer";
+    const reader = readerOf(writer, "company");
+    const commonGroup = "company";
+    const list = async () => {
+      const page = await stub.listWritten({ writer, reader, commonGroup });
+      return page.memories.map(({ id }) => id);
+    };
+    await expect(list()).resolves.toStrictEqual([
+      ...old.memories,
+      ...latest.memories,
+      ...other.memories,
+    ]);
+    const withdraw = async (id: string | undefined) =>
+      await stub.retireWritten({
+        writer,
+        commonGroup,
+        memory: id ?? "",
+        change: crypto.randomUUID(),
+      });
+    await withdraw(latest.memories[0]);
+    await withdraw(other.memories[0]);
+    await expect(list()).resolves.toStrictEqual(old.memories);
+    const remaining = await stub.readableMemories({
+      reader,
+      memories: [...old.memories, ...earlier.memories],
+    });
+    expect(remaining.map(({ memory }) => memory)).toStrictEqual(old.memories);
+  });
+
   it("checks a directory entry repeated by a team once across all of its keys", async () => {
     const email = { type: "email" as const, value: "jan@example.test" };
     const measure = async (parts: number) => {
