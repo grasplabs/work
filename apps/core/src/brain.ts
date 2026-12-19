@@ -106,8 +106,9 @@ export {
   recallPassagesAs,
   recalledTokens,
   startTurnRecallAs,
+  sharedForTurn,
 } from "./brain-host/recall.ts";
-export type { TurnPass, Withhold } from "./brain-host/recall.ts";
+export type { TurnPass, Withhold, TurnFinding } from "./brain-host/recall.ts";
 export {
   coversBrainReads,
   erasedForGoodAs,

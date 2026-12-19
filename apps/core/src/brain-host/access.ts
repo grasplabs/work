@@ -249,7 +249,7 @@ export const checkedInParts = async <T, R>(
 
 /** Of `versions` (keys), those `reader` may read in `store` now. */
 export const readableIn = async (
-  store: Brain,
+  store: Pick<Brain, "readableVersions">,
   reader: Reader,
   versions: readonly { source: string; version: number }[]
 ): Promise<{ source: string; version: number }[]> =>
@@ -264,7 +264,7 @@ export const readableIn = async (
  * about that entity now, as the store answers it (`readableMemories`).
  */
 export const readableMemoriesIn = async (
-  store: Brain,
+  store: Pick<Brain, "readableMemories">,
   reader: Reader,
   memories: readonly string[],
   about?: EntityId

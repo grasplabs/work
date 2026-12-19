@@ -464,7 +464,7 @@ interface Original {
  * memory mentions its day, or more do than were checked, exact.ts rule
  * 3). The same pack, for one finding, as one store makes.
  */
-const packRanked = (
+export const packAcross = (
   question: string,
   budget: number,
   findings: readonly Finding[],
@@ -551,53 +551,6 @@ const packRanked = (
       .map(({ word }) => word),
   ];
   return { ...pack, notFound, truncated: pack.truncated || cut };
-};
-
-/** Ignore team frequencies when the turn hands over only public hits. */
-export const withCompanyCounts = (finding: Finding): Finding =>
-  finding.automatic?.companyCounts
-    ? { ...finding, automatic: { counts: finding.automatic.companyCounts } }
-    : finding;
-
-/** A restricted candidate can disappear in fusion, withholding or the
- * budget. Never let its frequencies alone affect an unmarked answer.
- * Reuse the same snapshot in both passes, without a second store read. */
-export const packAcross = (
-  question: string,
-  budget: number,
-  findings: readonly Finding[],
-  original?: Original
-): Pack => {
-  const pack = packRanked(question, budget, findings, original);
-  const all = [...findings, ...(original?.findings ?? [])];
-  if (
-    !all.some(
-      ({ automatic }) =>
-        automatic?.companyCounts?.some(
-          (count, i) => count !== automatic.counts[i]
-        ) === true
-    ) ||
-    all.some(({ words }) =>
-      words.some(
-        ({ matches, source, version }) =>
-          matches?.restricted === true &&
-          pack.items.some(
-            (item) => item.source === source && item.version === version
-          )
-      )
-    )
-  ) {
-    return pack;
-  }
-  return packRanked(
-    question,
-    budget,
-    findings.map(withCompanyCounts),
-    original && {
-      ...original,
-      findings: original.findings.map(withCompanyCounts),
-    }
-  );
 };
 
 /** Every passage `finding` holds, by any way. */

@@ -571,10 +571,10 @@ describe("the recall before a chat's question", setUpTime, () => {
             BRAIN_STORE: answering(
               env.BRAIN_STORE,
               "find",
-              async (own, req) => {
+              async (own, req, ...rest) => {
                 expect(Date.now()).toBeGreaterThanOrEqual(started + planning);
                 vi.setSystemTime(started + planning + searching);
-                return await own(req);
+                return await own(req, ...rest);
               }
             ),
           },
@@ -619,23 +619,27 @@ describe("the recall before a chat's question", setUpTime, () => {
       await withEnv(
         chat,
         {
-          BRAIN_STORE: answering(env.BRAIN_STORE, "find", async (own, req) => {
-            const query =
-              typeof req === "object" && req !== null && "question" in req
-                ? req.question
-                : undefined;
-            if (scenario === "failed second search" && query === topic) {
-              throw new Error("Search unavailable");
+          BRAIN_STORE: answering(
+            env.BRAIN_STORE,
+            "find",
+            async (own, req, ...rest) => {
+              const query =
+                typeof req === "object" && req !== null && "question" in req
+                  ? req.question
+                  : undefined;
+              if (scenario === "failed second search" && query === topic) {
+                throw new Error("Search unavailable");
+              }
+              const result = await own(req, ...rest);
+              if (!left && query === literal) {
+                left = true;
+                await drizzle(env.DB)
+                  .delete(teamMembers)
+                  .where(eq(teamMembers.teamId, teamId));
+              }
+              return result;
             }
-            const result = await own(req);
-            if (!left && query === literal) {
-              left = true;
-              await drizzle(env.DB)
-                .delete(teamMembers)
-                .where(eq(teamMembers.teamId, teamId));
-            }
-            return result;
-          }),
+          ),
         },
         async () => await chat.ask(literal)
       );
@@ -685,8 +689,8 @@ describe("the recall before a chat's question", setUpTime, () => {
             BRAIN_STORE: answering(
               env.BRAIN_STORE,
               "find",
-              async (own, req) => {
-                const result = await own(req);
+              async (own, req, ...rest) => {
+                const result = await own(req, ...rest);
                 if (
                   typeof req === "object" &&
                   req !== null &&
@@ -749,18 +753,22 @@ describe("the recall before a chat's question", setUpTime, () => {
     await withEnv(
       chat,
       {
-        BRAIN_STORE: answering(env.BRAIN_STORE, "find", async (own, req) => {
-          if (
-            typeof req === "object" &&
-            req !== null &&
-            "question" in req &&
-            req.question === query
-          ) {
-            searched = true;
-            return await Promise.withResolvers<never>().promise;
+        BRAIN_STORE: answering(
+          env.BRAIN_STORE,
+          "find",
+          async (own, req, ...rest) => {
+            if (
+              typeof req === "object" &&
+              req !== null &&
+              "question" in req &&
+              req.question === query
+            ) {
+              searched = true;
+              return await Promise.withResolvers<never>().promise;
+            }
+            return await own(req, ...rest);
           }
-          return await own(req);
-        }),
+        ),
       },
       async () => await chat.ask("And that one?")
     );
@@ -982,6 +990,99 @@ describe("the recall before a chat's question", setUpTime, () => {
       ).resolves.toBeFalsy();
     }
   );
+
+  // Even an uncited hit can supply a term witness, set the trim bit,
+  // or push the leader's supporting passage past the per-combination cut.
+  it.each(["missing term", "trimmed tenth hit", "displaced support"])(
+    "hands over the company pack when the team changes only a %s",
+    async (scenario) => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const { readers } = await teamOf(userId);
+      const alpha = word();
+      const beta = word();
+      const extra = word();
+      const phrase = `${alpha} ${beta}`;
+      const reverse = `${beta} ${alpha}`;
+      const support = scenario === "displaced support";
+      const third = word();
+      const publicText =
+        scenario === "missing term" ? `${reverse} ${third}` : reverse;
+      const question = support ? `"${phrase}"` : `${publicText} ${extra}`;
+      const leader = await forEveryone(
+        support ? `${phrase}.\n\n${reverse}. ${"x".repeat(1200)}` : publicText
+      );
+      const others = await Promise.all(
+        Array.from({ length: 8 }, async () => await forEveryone(publicText))
+      );
+      const hidden = await added(
+        scenario === "missing term"
+          ? `${beta} ${extra}`
+          : `${reverse} ${word()}`,
+        readers
+      );
+      onTestFinished(async () => {
+        await Promise.all([
+          ...[leader, ...others].map(async (source) => {
+            await eraseSource(env, {
+              source,
+              readers: { kind: "everyone" },
+              reason: "deleted",
+            });
+          }),
+          eraseSource(env, { source: hidden, readers, reason: "deleted" }),
+        ]);
+      });
+      const search = async (personal: boolean) =>
+        await recallOwnedAs(
+          env,
+          userId,
+          { question, personal, company: !personal, budget: turnRecallBudget },
+          "automatic"
+        );
+      const company = await search(false);
+      expect(
+        company.pack.items.some(
+          ({ source, position }) => source.id === leader.id && position === 1
+        )
+      ).toBe(support);
+      expect(company.pack.items).toHaveLength(support ? 10 : 9);
+      expect(company.pack.truncated).toBeFalsy();
+      expect(company.pack.notFound).toStrictEqual(support ? [] : [extra]);
+      await expect(search(true)).resolves.toStrictEqual(company);
+    }
+  );
+
+  it("rebuilds the literal search when its last team citation falls after a follow-up", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { readers } = await teamOf(userId);
+    const question = word();
+    const followUp = word();
+    const source = await added(question, readers);
+    const key = `upload:${source.id}`;
+    const search = startTurnRecallAs(env, userId, {
+      question,
+      personal: true,
+      budget: turnRecallBudget,
+      withhold: {
+        prefixes: ["upload:"],
+        of: async () => await Promise.resolve(new Set<string>()),
+      },
+    });
+    await Promise.all([search.first, search.profile]);
+    const next = await search.prepareNext(followUp);
+    const combined = await next.read();
+    expect(combined.pack.items).toMatchObject([{ source }]);
+    const company = startTurnRecallAs(env, userId, {
+      question,
+      personal: false,
+      budget: turnRecallBudget,
+    });
+    await company.first;
+    const publicNext = await company.prepareNext(followUp);
+    const expected = await publicNext.read();
+    const rebuilt = await combined.without(new Set([key]));
+    expect(rebuilt.pack).toStrictEqual(expected.pack);
+  });
 
   it("searches only the offered subject and leaves private acknowledgements unread", async () => {
     const { userId } = await signedInWithRole(idp, "user");
@@ -3070,7 +3171,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       const combined = await next.read();
       expect(combined.pack.contested).toHaveLength(1);
       expect(combined.pack.memories).toHaveLength(2);
-      const { pack } = combined.without(new Set([key]));
+      const { pack } = await combined.without(new Set([key]));
       expect(pack.memories).toStrictEqual([]);
       expect(pack.contested).toStrictEqual([]);
     }

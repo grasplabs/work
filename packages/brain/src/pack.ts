@@ -377,13 +377,32 @@ const addQuote = (
   if (quote === null) {
     return;
   }
-  if (held && quote === item.statement && packedSpan(held, found, quote)) {
+  if (held && packedSpan(held, found, quote)) {
     hold.dedupedQuote = true;
     return;
   }
   if (fits(packMemoryTokens({ ...item, quote }) - packMemoryTokens(item))) {
     item.quote = quote;
   }
+};
+
+// A later passage may now cover an earlier quote. Return its cost
+// before fitting context, without changing who got first claim on it.
+const refundCoveredQuotes = (held: readonly Held[]): number => {
+  let refund = 0;
+  for (const hold of held) {
+    if (
+      hold.kind === "memory" &&
+      hold.item.quote !== null &&
+      packedSpan(held, hold.found, hold.item.quote)
+    ) {
+      const before = packMemoryTokens(hold.item);
+      hold.item.quote = null;
+      hold.dedupedQuote = true;
+      refund += before - packMemoryTokens(hold.item);
+    }
+  }
+  return refund;
 };
 
 const addContext = (
@@ -518,19 +537,12 @@ export const packOf = (
       ) {
         hold.item = whole;
       }
-    } else if (!automatic) {
-      // Explicit search fits quotes in rank order, including duplicates.
-      addQuote(undefined, hold, fits);
+    } else {
+      addQuote(automatic ? held : undefined, hold, fits);
     }
   }
-  // A higher-ranked memory can cite a later passage. Only its final
-  // widened text tells us whether it already supplies the quote.
   if (automatic) {
-    for (const hold of held) {
-      if (hold.kind === "memory") {
-        addQuote(held, hold, fits);
-      }
-    }
+    left += refundCoveredQuotes(held);
   }
   for (const hold of held) {
     if (hold.kind === "memory") {

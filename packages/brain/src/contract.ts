@@ -559,8 +559,6 @@ export type RecallRequest = z.infer<typeof recallRequestSchema>;
 // The reader alone decides access and which confirmations qualify.
 export const findRequestSchema = recallRequestSchema.safeExtend({
   rankConfirmationsFor: principalSchema.optional(),
-  // Narrow the population used for automatic rarity, never the reader.
-  companyGroups: readerSchema.shape.groups.optional(),
 });
 export type FindRequest = z.infer<typeof findRequestSchema>;
 
@@ -717,15 +715,15 @@ export interface Finding {
     evidence: ErasedMemory;
   }[];
   /** Automatic recall counts distinct readable chunks per term before any
-   * limit, excluding checked sources and respecting companyGroups. */
-  automatic?: { counts: number[]; companyCounts?: number[] };
+   * limit, excluding checked sources. */
+  automatic?: { counts: number[] };
   /** Automatic recall keeps up to four lists worth of candidates for
    * reranking with the combined frequencies of both stores. */
   words: (OrderedPassage & {
     words: number;
     stops: number;
     exact: number;
-    matches?: { terms: number[]; verbatim: number[]; restricted?: boolean };
+    matches?: { terms: number[]; verbatim: number[] };
   })[];
   /**
    * Explicit search only, when telling words found fewer than `recallLimit`: passages
@@ -4081,8 +4079,9 @@ export const storeKindOf = (name: string | undefined): StoreKind => {
  * `BrainStore`, in the jurisdiction the host keeps its objects in: what
  * more than one person may read.
  */
-export const brainOf = (store: DurableObjectNamespace<BrainStore>): Brain =>
-  store.getByName(storeName);
+export const brainOf = <T extends Brain>(store: {
+  getByName: (name: string) => T;
+}): T => store.getByName(storeName);
 
 /**
  * `person`'s own store, in `store` as `brainOf`'s: what only they may

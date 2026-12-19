@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { packItemTokens, recallLimit, tokensOf } from "../src/contract.ts";
+import {
+  packItemTokens,
+  packMemoryTokens,
+  recallLimit,
+  tokensOf,
+} from "../src/contract.ts";
 import { exactsOf } from "../src/exact.ts";
 import { fuse, packOf, quoteMaxLength, quoteOf } from "../src/pack.ts";
 import type { Entry, Found } from "../src/pack.ts";
@@ -91,7 +96,7 @@ const memory = (
   key: string,
   found: "words" | "entities",
   contested = false
-): Entry => ({
+): Extract<Entry, { kind: "memory" }> => ({
   kind: "memory",
   key,
   found,
@@ -223,6 +228,24 @@ describe("the quote", () => {
 const long = (row: number) =>
   chunk(row, `Payment terms ${row}. ${"Other words here. ".repeat(40)}`);
 
+const citedMemory = (
+  key: string,
+  row: number,
+  evidence: string,
+  context: string
+) => {
+  const entry = memory(key, "entities");
+  return {
+    ...entry,
+    memory: {
+      ...entry.memory,
+      source: { source: `upload:${row}`, version: 1 },
+      quote: evidence,
+      context: { text: context, position: 0 },
+    },
+  };
+};
+
 describe("a pack", () => {
   // Under a second on a laptop; a loaded CI runner took four to seven
   // times as long for the store's tests, past Vitest's 5 s default.
@@ -271,6 +294,46 @@ describe("a pack", () => {
       }
     }
   );
+
+  it("fits a leading quote before widening a later passage and refunds covered quotes for context", () => {
+    const quote = "Delivery is on Friday.";
+    const text = `Payment arrived. ${quote}`;
+    const asked = askedOf("payment");
+    const leading = citedMemory("delivery", 1, quote, text);
+    const later = citedMemory(
+      "terms",
+      2,
+      "Credit",
+      "Credit terms apply after delivery."
+    );
+    const entries = [leading, chunk(1, text), later];
+    const full = packOf(entries, asked, 3000, [], true);
+    const budget =
+      full.items.reduce((sum, item) => sum + packItemTokens(item), 0) +
+      full.memories.reduce((sum, item) => sum + packMemoryTokens(item), 0);
+    // The later context needs the tokens initially spent on the first quote.
+    const tight = packOf(entries, asked, budget, [], true);
+    expect(tight.items[0]?.whole).toBeTruthy();
+    expect(tight.memories).toMatchObject([
+      { quote: null, context: null },
+      {
+        quote: "Credit",
+        context: { text: "Credit terms apply after delivery." },
+      },
+    ]);
+    const distinct = packOf(
+      [leading, chunk(3, text)],
+      asked,
+      budget -
+        full.memories
+          .slice(1)
+          .reduce((sum, item) => sum + packMemoryTokens(item), 0),
+      [],
+      true
+    );
+    expect(distinct.memories[0]?.quote).toBe(quote);
+    expect(distinct.items[0]?.whole).toBeFalsy();
+  });
 
   it("gives every chunk's quote before any whole chunk, best first", () => {
     const found = [long(1), long(2), long(3)];

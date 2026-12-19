@@ -104,9 +104,10 @@ export const lengthPenalty = (phrasing: number): number =>
  * The largest posting count is a shared scale, independent of how the
  * hits were split between stores. A stem carries half a literal match. */
 export const termWeights = (counts: readonly number[]) => {
-  const scale = Math.max(0, ...counts);
+  // Checked-only matches have no count. Give them the weight of one hit.
+  const scale = Math.max(1, ...counts);
   const weights = counts.map((count) =>
-    count > 0 ? Math.log10(1 + scale / count) : 0
+    Math.log10(1 + scale / Math.max(1, count))
   );
   return ({
     terms,

@@ -3379,6 +3379,15 @@ export const coreProbes = {
     const { pack, fromOwn } = await coreBrain.recallOwnedAs(...args);
     return { ...pack, fromOwn };
   }),
+  // Exercise the shared store's turn policy through a real automatic
+  // recall, including what the final budget leaves out.
+  sharedForTurn: recallProbe(async (...args) => {
+    const { pack, fromOwn } = await coreBrain.recallOwnedAs(
+      ...args,
+      "automatic"
+    );
+    return { ...pack, fromOwn };
+  }),
   recallPassagesAs: recallProbe(coreBrain.recallPassagesAs),
   // Adds without a check of who writes (instruction-files.ts checks
   // first): only to files no reader is, and its refusals.

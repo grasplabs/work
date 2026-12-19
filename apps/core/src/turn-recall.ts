@@ -340,7 +340,12 @@ const standingNow = async (
     async () => await withhold.of([...new Set(pass.kept)]),
     timeLeftOf(deadline)
   );
-  return fallen.size === 0 ? pass : pass.without(fallen);
+  return fallen.size === 0
+    ? pass
+    : await withinTime(
+        async () => await pass.without(fallen),
+        timeLeftOf(deadline)
+      );
 };
 
 // Give the resolved subject priority under one budget. The literal

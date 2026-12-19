@@ -107,6 +107,57 @@ describe("automatic passage recall", () => {
     ).toStrictEqual(before);
   });
 
+  it("ranks a checked-only customer name above a common unchecked word", async () => {
+    await Promise.all(
+      Array.from(
+        { length: 10 },
+        async (_, i) => await add(`dock-${i}`, "Dock.")
+      )
+    );
+    await add("record:customer", "Orchard.");
+    const asked = { ...request("dock orchard"), checked: ["record:"] };
+    const finding = await shared().find(asked);
+    expect(finding.automatic?.counts).toStrictEqual([10, 0]);
+    expect(finding.words[0]?.source).toBe("record:customer");
+    expect(packAcross(asked.question, 3000, [finding]).items[0]?.source).toBe(
+      "record:customer"
+    );
+  });
+
+  it("retains all ten hits of the rarest pair across a crowded coverage tie", async () => {
+    const terms =
+      "dock crane harbor lighthouse cargo ferry bridge tunnel railway velvet".split(
+        " "
+      );
+    const pairs = terms.flatMap((first, index) =>
+      terms.slice(index + 1).map((second) => `${first} ${second}`)
+    );
+    // 45 pairs compete for 40 places. Raise the other eight frequencies
+    // above the 18 hits for each word in the repeated pair.
+    await Promise.all([
+      ...pairs.map(async (pair) => await add(pair, pair)),
+      ...Array.from(
+        { length: 9 },
+        async (_, i) => await add(`rare-${i}`, "Dock crane.")
+      ),
+      ...terms
+        .slice(2)
+        .flatMap((term) =>
+          Array.from(
+            { length: 10 },
+            async (_, i) => await add(`${term}-${i}`, term)
+          )
+        ),
+    ]);
+    const found = await shared().find(request(terms.join(" ")));
+    expect(found.words).toHaveLength(4 * recallLimit);
+    expect(
+      found.words.filter(({ text }) =>
+        text.toLowerCase().includes("dock crane")
+      )
+    ).toHaveLength(recallLimit);
+  });
+
   it("bounds combinations and carries only one copy of the term metadata for checked records", async () => {
     const terms =
       "dock crane harbor lighthouse cargo ferry bridge tunnel railway velvet depot river orchard compass lantern anchor".split(
@@ -133,12 +184,7 @@ describe("automatic passage recall", () => {
               value: () => {
                 const rows = read();
                 for (const row of rows) {
-                  for (const key of [
-                    "terms",
-                    "counts",
-                    "company_counts",
-                    "checked_terms",
-                  ]) {
+                  for (const key of ["terms", "counts", "checked_terms"]) {
                     if (typeof row[key] === "string") {
                       copies.push(key);
                     }
@@ -155,19 +201,13 @@ describe("automatic passage recall", () => {
     const finding = await store.find({
       ...request(terms.join(" ")),
       checked: ["record:"],
-      companyGroups: reader.groups,
     });
     expect(finding.words).toHaveLength(4 * recallLimit);
     expect(finding.automatic?.counts).toStrictEqual(terms.map(() => 0));
     expect(
       finding.checkedTerms.map(({ term }) => term).toSorted((a, b) => a - b)
     ).toStrictEqual(terms.map((_, i) => i));
-    expect(copies).toStrictEqual([
-      "terms",
-      "counts",
-      "company_counts",
-      "checked_terms",
-    ]);
+    expect(copies).toStrictEqual(["terms", "counts", "checked_terms"]);
   });
 
   it("prefers a tenfold rarer term even in a long passage without matching stop words", async () => {

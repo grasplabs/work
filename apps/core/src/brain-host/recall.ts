@@ -3,9 +3,12 @@ import {
   findingsWithout,
   foundNothing,
   packAcross,
-  withCompanyCounts,
 } from "@grasp-os/brain/across";
-import { packItemTokens, packMemoryTokens } from "@grasp-os/brain/contract";
+import {
+  packItemTokens,
+  packMemoryTokens,
+  recallLimit,
+} from "@grasp-os/brain/contract";
 import type {
   Brain,
   EntityId,
@@ -145,14 +148,20 @@ const recallRequestAs = async (
     // Only current passages can be found by meaning.
     asOf === undefined && only !== "memories" ? meaningOf(env, question) : {},
   ]);
+  const reader = readerFor(member, reach, teams);
+  const company =
+    sources === "automatic" && reach === "person"
+      ? readerFor(member, "company")
+      : undefined;
   return {
-    ...(sources === "automatic" && reach === "person"
-      ? { company: readerFor(member, "company") }
-      : {}),
+    ...(company &&
+      reader.groups.some((group) => !company.groups.includes(group)) && {
+        company,
+      }),
     request: {
       question,
       ...(sources === "automatic" && { mode: sources }),
-      reader: readerFor(member, reach, teams),
+      reader,
       budget,
       ...(only === undefined ? {} : { only }),
       ...(asOf === undefined ? {} : { asOf }),
@@ -344,99 +353,68 @@ const factKeyOf = ({ about, attribute }: Pick<Memory, "about" | "attribute">) =>
 
 const closeByMeaning = (hit: { score: number }) => hit.score >= 0.5;
 
-/**
- * A weak automatic match can block every later connector call. For example,
- * "mail" alone brings a team's inbox notes into a request to check email.
- * Keep a restricted answer when the question names an entity, has an exact
- * match, shares two telling words (one if there is only one), or matches by
- * meaning well above the search floor. With the shipped model the team's
- * inbox note scored below 0.50 on unrelated mail tasks and above it on the
- * questions about that note. Explicit searches keep the full search floor.
- */
-const sharedForTurn = async (
-  store: Brain,
+interface CompanyFallback {
+  cited: (pack: Pack) => boolean;
+  find: () => Promise<Finding>;
+}
+
+interface Visibility {
+  versions: Set<string>;
+  memories: Set<string>;
+}
+
+export type TurnFinding = Finding & { visible?: Visibility };
+
+const matchedMemories = ({ memories }: Finding) => [
+  ...memories.words,
+  ...memories.entities,
+  ...memories.rivals,
+];
+
+const commonMemories = (
+  matched: readonly Memory[],
+  allowed: ReadonlySet<string>
+) => {
+  // Never hand over only the company side of a disagreement.
+  const contested = new Set(
+    matched
+      .filter((hit) => hit.contested && !allowed.has(hit.id))
+      .map(factKeyOf)
+  );
+  return (hit: Memory) => allowed.has(hit.id) && !contested.has(factKeyOf(hit));
+};
+
+const companyFinding = async (
+  store: Pick<Brain, "find">,
   request: RecallRequest,
   reader: Reader,
-  shared: Finding
+  shared: Finding,
+  access: Visibility
 ): Promise<Finding> => {
-  const minimum = Math.min(2, termsOf(request.question).telling.length);
-  const strong = (hit: { words: number }) => hit.words >= minimum;
-  const { words, stopWords, exact, meaning, memories } = shared;
-  if (
-    stopWords.length === 0 &&
-    words.every(strong) &&
-    meaning.every(closeByMeaning) &&
-    memories.words.every(strong) &&
-    memories.entities.every((hit) => hit.step === 0)
-  ) {
-    // Even strong candidates may miss the budget. packAcross checks
-    // the final citations before letting team frequencies decide.
-    return shared;
-  }
-  const versions = new Map(
-    [...words, ...stopWords, ...meaning, ...exact].map((hit) => [
-      versionKeyOf(hit),
-      { source: hit.source, version: hit.version },
-    ])
-  );
-  const matched = [...memories.words, ...memories.entities, ...memories.rivals];
-  const ids = new Set(matched.map(({ id }) => id));
-  const [visible, readable] = await Promise.all([
-    readableIn(store, reader, [...versions.values()]),
-    readableMemoriesIn(store, reader, [...ids]),
-  ]);
-  if (visible.length === versions.size && readable.length === ids.size) {
-    return withCompanyCounts(shared);
-  }
-  const open = new Set(visible.map(versionKeyOf));
+  const { meaning } = shared;
+  const matched = matchedMemories(shared);
   const restricted = (hit: { source: string; version: number }) =>
-    !open.has(versionKeyOf(hit));
-  const allowed = new Set(readable.map(({ memory }) => memory));
-  // Count every side when deciding whether a contested fact is restricted.
-  // Never show just the company side of a disagreement the person can see.
-  const contested = new Set<string>();
-  const checkSides = (hits: readonly Memory[]) => {
-    for (const hit of hits) {
-      if (hit.contested && !allowed.has(hit.id)) {
-        contested.add(factKeyOf(hit));
-      }
-    }
-  };
-  checkSides(matched);
-  const common = (hit: Memory) =>
-    allowed.has(hit.id) && !contested.has(factKeyOf(hit));
-  // The index finds candidates containing the words in any order.
-  const parts = exactsOf(request.question);
-  if (
-    exact.some(
-      (hit) => restricted(hit) && foundIn(hit.text, parts, hit.parts).length > 0
-    ) ||
-    words.some((hit) => strong(hit) && restricted(hit)) ||
-    meaning.some((hit) => closeByMeaning(hit) && restricted(hit)) ||
-    memories.entities.some((hit) => hit.step === 0 && !common(hit)) ||
-    memories.words.some((hit) => strong(hit) && !common(hit))
-  ) {
-    return shared;
-  }
-  // Rebuild terms, caps and contested groups from the company search.
-  // Reuse the already ranked public meaning hits without another vector scan.
+    !access.versions.has(versionKeyOf(hit));
+  // A complete nearest-neighbour list can be filtered. If a team hit
+  // displaced a neighbour at the limit, search again with the same vector.
+  const rescan = meaning.length === recallLimit && meaning.some(restricted);
   const company = await store.find({
     question: request.question,
     mode: "automatic",
     budget: request.budget,
     reader,
-    // This is still a private turn. Break ties before the company's cut
-    // without giving its reader a person or any of their groups.
     rankConfirmationsFor: request.reader.person ?? undefined,
+    ...(rescan && { meaning: request.meaning }),
     ...(request.asOf === undefined ? {} : { asOf: request.asOf }),
     ...(request.only === undefined ? {} : { only: request.only }),
     ...(request.checked === undefined ? {} : { checked: request.checked }),
   });
   // Keep only memories both readers found. The company alone may see an
   // older fact that a team correction superseded, or a different dispute.
-  for (const list of Object.values(company.memories)) {
-    checkSides(list);
-  }
+  const common = commonMemories(
+    [...matched, ...matchedMemories(company)],
+    access.memories
+  );
   // A team-only alias can find a public fact the company search misses.
   // Keep the person's direct facts available to contest a linked correction,
   // without ranking them or bringing back incidental team hits.
@@ -465,8 +443,94 @@ const sharedForTurn = async (
     ...company,
     subjects: shared.subjects,
     otherSubjects: shared.otherSubjects,
-    meaning: meaning.filter((hit) => !restricted(hit)),
+    meaning: rescan
+      ? company.meaning
+      : meaning.filter((hit) => !restricted(hit)),
     memories: kept,
+  };
+};
+
+/**
+ * A weak automatic match can block every later connector call. For example,
+ * "mail" alone brings a team's inbox notes into a request to check email.
+ * Keep a restricted answer when the question names an entity, has an exact
+ * match, shares two telling words (one if there is only one), or matches by
+ * meaning well above the search floor. With the shipped model the team's
+ * inbox note scored below 0.50 on unrelated mail tasks and above it on the
+ * questions about that note. Explicit searches keep the full search floor.
+ */
+export const sharedForTurn = async (
+  store: Pick<Brain, "find" | "readableVersions" | "readableMemories">,
+  request: RecallRequest,
+  reader: Reader,
+  shared: Finding
+): Promise<TurnFinding> => {
+  const minimum = Math.min(2, termsOf(request.question).telling.length);
+  const strong = (hit: { words: number }) => hit.words >= minimum;
+  const { words, stopWords, exact, meaning, memories } = shared;
+  const versions = new Map(
+    [...words, ...stopWords, ...meaning, ...exact].map((hit) => [
+      versionKeyOf(hit),
+      { source: hit.source, version: hit.version },
+    ])
+  );
+  const matched = matchedMemories(shared);
+  const ids = new Set(matched.map(({ id }) => id));
+  const [visible, readable] = await Promise.all([
+    readableIn(store, reader, [...versions.values()]),
+    readableMemoriesIn(store, reader, [...ids]),
+  ]);
+  const open = new Set(visible.map(versionKeyOf));
+  const restricted = (hit: { source: string; version: number }) =>
+    !open.has(versionKeyOf(hit));
+  const allowed = new Set(readable.map(({ memory }) => memory));
+  const access = { versions: open, memories: allowed };
+  const common = commonMemories(matched, allowed);
+  // The index finds candidates containing the words in any order.
+  const parts = exactsOf(request.question);
+  const useTeams =
+    exact.some(
+      (hit) => restricted(hit) && foundIn(hit.text, parts, hit.parts).length > 0
+    ) ||
+    words.some((hit) => strong(hit) && restricted(hit)) ||
+    meaning.some((hit) => closeByMeaning(hit) && restricted(hit)) ||
+    memories.entities.some((hit) => hit.step === 0 && !common(hit)) ||
+    memories.words.some((hit) => strong(hit) && !common(hit));
+  return useTeams
+    ? { ...shared, visible: access }
+    : await companyFinding(store, request, reader, shared, access);
+};
+
+const fallbackFor = (
+  store: Brain,
+  request: RecallRequest,
+  reader: Reader,
+  shared: Finding,
+  access: Visibility
+): CompanyFallback => {
+  // A strong hit may disappear in fusion, withholding or the budget.
+  // Never count a hit belonging only to the other search or personal store.
+  const versions = new Set(
+    [
+      ...shared.words,
+      ...shared.stopWords,
+      ...shared.meaning,
+      ...shared.exact,
+    ].map(versionKeyOf)
+  );
+  const ids = new Set(matchedMemories(shared).map(({ id }) => id));
+  return {
+    cited: (pack) =>
+      pack.items.some(
+        (item) =>
+          versions.has(versionKeyOf(item)) &&
+          !access.versions.has(versionKeyOf(item))
+      ) ||
+      pack.memories.some(
+        ({ memory }) => ids.has(memory) && !access.memories.has(memory)
+      ),
+    find: async () =>
+      await companyFinding(store, request, reader, shared, access),
   };
 };
 
@@ -563,24 +627,13 @@ const withheldLinks = (
 const findingsOf = async (
   env: BrainEnv,
   request: RecallRequest,
-  company?: Reader
+  shared: Finding
 ): Promise<Findings> => {
   const store = brain(env);
   const own = ownBrainOf(env, request.reader);
-  const found = await store.find({
-    ...request,
-    // A restricted match can fall below the cut even on either fast
-    // path in sharedForTurn. Get both populations in one snapshot so
-    // packAcross can use public counts when no team passage survives.
-    ...(company && { companyGroups: company.groups }),
-    ...(own && { links: "shared" as const }),
-  });
   if (!own) {
-    return [found];
+    return [shared];
   }
-  const shared = company
-    ? await sharedForTurn(store, request, company, found)
-    : found;
   // Only a subject the reader actually named, as visible in this search.
   // Never send a name to the personal store or resolve a link by spelling.
   const { otherSubjects } = shared;
@@ -669,6 +722,8 @@ interface Original {
 
 /** What a recall packed, and what it was packed from (`packedAs`). */
 interface Packed {
+  fallback?: CompanyFallback | undefined;
+  withhold?: Withhold | undefined;
   pack: RecalledPack;
   request: RecallRequest;
   found: Findings;
@@ -689,7 +744,9 @@ const packedFrom = (
     checks,
     withheld,
     first,
-  }: Pick<Packed, "request" | "found" | "checks" | "withheld" | "first">
+    fallback,
+    withhold,
+  }: Omit<Packed, "packed" | "pack" | "findings" | "original">
 ): Packed => {
   const findings = findingsLeft(request, found, withheld, first?.found);
   const original = first && {
@@ -704,6 +761,8 @@ const packedFrom = (
   );
   return {
     pack: recalledOf(packed, findings, personId, original),
+    fallback,
+    withhold,
     first,
     original,
     request,
@@ -714,6 +773,58 @@ const packedFrom = (
     packed,
   };
 };
+
+const checkedPack = async (
+  personId: string,
+  request: RecallRequest,
+  found: Findings,
+  withhold?: Withhold,
+  first?: Packed,
+  fallback?: CompanyFallback,
+  previous: ReadonlySet<string> = new Set()
+): Promise<Packed> => {
+  const checks = withhold ? checkedIn(found, withhold.prefixes) : [];
+  const withheld =
+    withhold && checks.length > 0 ? await withhold.of(checks) : [];
+  return packedFrom(personId, {
+    request,
+    found,
+    first,
+    fallback,
+    withhold,
+    checks: first ? [...first.checks, ...checks] : checks,
+    withheld: new Set([...previous, ...(first?.withheld ?? []), ...withheld]),
+  });
+};
+
+// Removing the last restricted citation makes every part of the result
+// observable outside the team. Rebuild both questions before packing,
+// including their checked sources, term witnesses, caps and candidate cuts.
+const companyPack = async (personId: string, pass: Packed): Promise<Packed> => {
+  const { request, found, first, fallback, withhold } = pass;
+  if (!fallback && !first?.fallback) {
+    return pass;
+  }
+  const [shared, original] = await Promise.all([
+    fallback ? fallback.find() : found[0],
+    first && companyPack(personId, first),
+  ]);
+  return await checkedPack(
+    personId,
+    request,
+    found[1] ? [shared, found[1]] : [shared],
+    withhold,
+    original,
+    undefined,
+    pass.withheld
+  );
+};
+
+const forHandover = async (personId: string, pass: Packed) =>
+  pass.fallback?.cited(pass.packed) === true ||
+  pass.first?.fallback?.cited(pass.packed) === true
+    ? pass
+    : await companyPack(personId, pass);
 
 /**
  * `recallAs`'s pack, with what it was packed from: the request, what each
@@ -748,20 +859,29 @@ const packedAs = async (
     withhold === undefined
       ? asked
       : { ...asked, checked: [...withhold.prefixes] };
-  const found = await findingsOf(env, request, company);
-  const checks =
-    withhold === undefined ? [] : checkedIn(found, withhold.prefixes);
-  const withheld =
-    withhold === undefined || checks.length === 0
-      ? new Set<string>()
-      : await withhold.of(checks);
-  return packedFrom(personId, {
+  const store = brain(env);
+  const search: Parameters<typeof store.find> = [
+    {
+      ...request,
+      ...(request.reader.person !== null && { links: "shared" as const }),
+    },
+    company,
+  ];
+  const { visible, ...shared } = await store.find(...search);
+  const fallback =
+    company && visible
+      ? fallbackFor(store, request, company, shared, visible)
+      : undefined;
+  const findings = await findingsOf(env, request, shared);
+  const packed = await checkedPack(
+    personId,
     request,
-    found,
+    findings,
+    withhold,
     first,
-    checks: first ? [...first.checks, ...checks] : checks,
-    withheld: first ? new Set([...first.withheld, ...withheld]) : withheld,
-  });
+    fallback
+  );
+  return await forHandover(personId, packed);
 };
 
 /** Of `pins`, each first of its memory, none of those in `seen`. */
@@ -891,7 +1011,8 @@ type Owned = ReturnType<typeof withOwnership>;
  * gives it, with the sources under its `Withhold`'s prefixes it found
  * and didn't withhold (`kept`), and `without`: the pass packed again
  * from what it found, without `fallen` too, as though
- * the stores had found it so. Only in memory, with no read: so what fell
+ * the stores had found it so. If the last team citation falls, read the company
+ * candidates again. What fell
  * after the pass read what stands, while the second pass
  * ran, is never handed over (turn-recall.ts `recalled`). What it
  * withheld before stays withheld; and its mark and pins are joined with
@@ -900,7 +1021,7 @@ type Owned = ReturnType<typeof withOwnership>;
  */
 export interface TurnPass extends Owned {
   kept: readonly string[];
-  without: (fallen: ReadonlySet<string>) => Owned;
+  without: (fallen: ReadonlySet<string>) => Promise<Owned>;
 }
 
 /** `packed` as a pass of a turn's recall (`TurnPass`). */
@@ -909,15 +1030,13 @@ const turnPassOf = (packed: Packed, personId: string): TurnPass => {
   return {
     ...owned,
     kept: packed.checks.filter((source) => !packed.withheld.has(source)),
-    without: (fallen) => {
+    without: async (fallen) => {
+      const repacked = packedFrom(personId, {
+        ...packed,
+        withheld: new Set([...packed.withheld, ...fallen]),
+      });
       const again = withOwnership(
-        packedFrom(personId, {
-          request: packed.request,
-          found: packed.found,
-          first: packed.first,
-          checks: packed.checks,
-          withheld: new Set([...packed.withheld, ...fallen]),
-        }),
+        await forHandover(personId, repacked),
         personId
       );
       return {
@@ -1075,7 +1194,7 @@ export const recallPassagesAs = async (
   const { items, notFound, truncated } = packAcross(
     request.question,
     request.budget.tokens,
-    await findingsOf(env, request)
+    [await brain(env).find(request)]
   );
   return { items: recalledItems(items), notFound, truncated };
 };
