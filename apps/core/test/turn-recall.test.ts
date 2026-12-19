@@ -3487,6 +3487,35 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(team);
   });
 
+  it("withholds both sides of an incidental dispute when the company knows a different card id", async () => {
+    const question = "Check my mail";
+    const chat = await recallingChat(
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    const { group, readers } = await teamOf(chat.personId);
+    const name = `Depot ${word()}`;
+    const open = `Mail delivery starts on ${word()}`;
+    const closed = `Delivery stops on ${word()}`;
+    await rememberedAbout(group, name, [
+      {
+        statement: closed,
+        status: "closed",
+        source: await added(closed, readers),
+      },
+    ]);
+    await rememberedAbout("company", name, [
+      { statement: open, status: "open" },
+    ]);
+    await chat.ask(question);
+    const automatic = JSON.stringify(chat.provider.requests[0]?.body);
+    const searched = JSON.stringify(chat.provider.requests.at(-1)?.body);
+    expect(automatic).not.toContain(open);
+    expect(automatic).not.toContain(closed);
+    expect(searched).toContain(open);
+    expect(searched).toContain(closed);
+  });
+
   it.each(["related", "contested", "superseded"] as const)(
     "leaves an incidental %s team fact for an explicit search",
     async (kind) => {
@@ -4926,6 +4955,62 @@ describe("personal familiarity in recall", setUpTime, () => {
       [recent, false],
     ]);
   });
+
+  it.each(["resolved", "literal", "failed"] as const)(
+    "uses current access when team membership ends during planning (%s)",
+    async (outcome) => {
+      const chat = await recallingChat(says("Hello."));
+      chat.provider.analysisReplies.push(recallDecision("skip"));
+      await chat.ask("Hi!");
+      const { teamId, group } = await teamOf(chat.personId);
+      const topic = word();
+      const question = `What about ${topic}?`;
+      const resolved = word();
+      const restricted = word();
+      const publicFact = word();
+      await rememberedAbout(group, topic, [{ statement: restricted }]);
+      const [kept] = await rememberedAbout("company", topic, [
+        { statement: publicFact },
+      ]);
+      const [extra] = await rememberedAbout("company", resolved, [
+        { statement: word() },
+      ]);
+      const provider = await answeringProvider(
+        (requests) =>
+          outcome === "failed" && requests.length === 1
+            ? toolStep("searchBrain", { question })
+            : says("Noted."),
+        {
+          answerAnalysis: async () => {
+            await drizzle(env.DB)
+              .delete(teamMembers)
+              .where(eq(teamMembers.teamId, teamId));
+            if (outcome === "failed") {
+              return { status: 500, errorType: "api_error" };
+            }
+            return analysed(outcome === "resolved" ? resolved : null);
+          },
+        }
+      );
+      await chat.ask(question);
+      expect(provider.analyses).toHaveLength(1);
+      expect(JSON.stringify(provider.requests)).not.toContain(restricted);
+      const body = provider.requests[0]?.body;
+      const recalled =
+        recallIn(body) === undefined
+          ? undefined
+          : handedIn(body).memories.map(({ memory }) => memory);
+      const expected = {
+        resolved: [extra, kept],
+        literal: [kept],
+        failed: undefined,
+      };
+      expect(recalled).toStrictEqual(expected[outcome]);
+      expect(JSON.stringify(provider.requests.at(-1)?.body)).toContain(
+        publicFact
+      );
+    }
+  );
 
   it("checks team membership again before searching with a rewritten question", async () => {
     const chat = await recallingChat();

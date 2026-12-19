@@ -273,8 +273,7 @@ export const publishAs = async (
   // made, which they retired: said so, never answered as shared. One
   // another share of theirs ended since (two at once, or a newer one) is
   // still theirs, and answered as shared: it was. On the entity it is on
-  // now: a recount of links may have parted it from the one it was
-  // linked to by its name (`placedMemory`).
+  // now, as the reader sees it (`placedMemory`).
   const [placed, readable] = await Promise.all([
     placedMemory(store, reader, about, saved),
     store.readableMemories({ memories: [saved], reader }),
@@ -312,6 +311,7 @@ export const unpublishAs = async (
   const { person } = await personReaderOf(env, personId);
   try {
     return await brain(env).retireWritten({
+      commonGroup: companyGroup,
       memory: id,
       writer: person,
       // One take-back of one memory of theirs: a retry is the same change.
@@ -376,6 +376,7 @@ export const sharedAs = async (
   const reader = await personReaderOf(env, personId);
   const store = brain(env);
   const page = await store.listWritten({
+    commonGroup: companyGroup,
     writer: reader.person,
     reader,
     ...(cursor === undefined ? {} : { after: cursor }),

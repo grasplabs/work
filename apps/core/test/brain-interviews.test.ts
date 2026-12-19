@@ -26,6 +26,7 @@ import {
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { retryErasures } from "../src/person-erasure.ts";
 import { adminCommands } from "./admin-command.ts";
+import { withRemovalsRefused } from "./brain-erasures-failing.ts";
 import {
   accountOfPerson,
   addressOf,
@@ -1287,35 +1288,26 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();
     const device = await openLink(ids.pim);
-    const shared = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
-    const restore = `restore-${unique()}`;
-    await runInDurableObject(shared, (_, state) => {
-      state.storage.sql.exec(
-        "INSERT INTO restores (export, checked, part, restored, state, started_at) VALUES (?, 0, 0, 0, 'running', ?)",
-        restore,
-        Date.now()
-      );
-    });
-    const refused = await outcome(interviewOf(device).withdraw());
-    const owed = await onboardingStore(env).owedErasures({ claims: true });
-    const whileRestoring = {
-      ok: refused === "ok",
-      owed: owed.some(
-        (each) => each.kind === "claim" && each.team === ids.team
-      ),
-      read: await recalled(max, "Zendesk", "claim"),
-    };
-    await restartOnboarding();
-    await runInDurableObject(shared, (_, state) => {
-      state.storage.sql.exec("DELETE FROM restores WHERE export = ?", restore);
+    const whileRefused = await withRemovalsRefused(async () => {
+      const refused = await outcome(interviewOf(device).withdraw());
+      const owed = await onboardingStore(env).owedErasures({ claims: true });
+      const result = {
+        ok: refused === "ok",
+        owed: owed.some(
+          (each) => each.kind === "claim" && each.team === ids.team
+        ),
+        read: await recalled(max, "Zendesk", "claim"),
+      };
+      await restartOnboarding();
+      return result;
     });
     const answer = await outcome(interviewOf(device).withdraw());
     expect({
-      whileRestoring,
+      whileRefused,
       withdrew: answer === "ok",
       after: await recalled(max, "Zendesk", "claim"),
     }).toStrictEqual({
-      whileRestoring: { ok: false, owed: true, read: [zendeskClaim.text] },
+      whileRefused: { ok: false, owed: true, read: [zendeskClaim.text] },
       withdrew: true,
       after: [],
     });
@@ -1466,25 +1458,14 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     const before = await recalled(max, "Zendesk", "claim");
     const zendesk = fact("p2", "system", "Tickets arrive in Zendesk.");
     const moved = [fact("p1", "step", "Tags the ticket."), anonymous(zendesk)];
-    // The shared store refuses removals while a restore runs.
-    const shared = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
-    const restore = `restore-${unique()}`;
-    await runInDurableObject(shared, (_, state) => {
-      state.storage.sql.exec(
-        "INSERT INTO restores (export, checked, part, restored, state, started_at) VALUES (?, 0, 0, 0, 'running', ?)",
-        restore,
-        Date.now()
-      );
-    });
-    const refused = await outcome(saveAgreed(ids.pim, moved, 1));
-    const stillTold = await onboardingStore(env).drawInput(ids.pim);
-    const whileRestoring = {
-      ok: refused === "ok",
-      told: stillTold?.facts,
-      read: await recalled(max, "Zendesk", "claim"),
-    };
-    await runInDurableObject(shared, (_, state) => {
-      state.storage.sql.exec("DELETE FROM restores WHERE export = ?", restore);
+    const whileRefused = await withRemovalsRefused(async () => {
+      const refused = await outcome(saveAgreed(ids.pim, moved, 1));
+      const stillTold = await onboardingStore(env).drawInput(ids.pim);
+      return {
+        ok: refused === "ok",
+        told: stillTold?.facts,
+        read: await recalled(max, "Zendesk", "claim"),
+      };
     });
     // Read the moment the save is kept, before it is approved or core's clock runs.
     const saved = await saveAgreed(ids.pim, moved, 1);
@@ -1504,7 +1485,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     await handOverNow();
     expect({
       before,
-      whileRestoring,
+      whileRefused,
       saved: saved.saved,
       atCommit,
       afterApproval,
@@ -1512,7 +1493,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
       afterIntake: await recalled(max, "Zendesk", "claim"),
     }).toStrictEqual({
       before: [zendeskClaim.text],
-      whileRestoring: {
+      whileRefused: {
         ok: false,
         told: [
           { tag: "step", record: "Tags the ticket." },
@@ -1533,41 +1514,30 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();
     const device = await openLink(ids.pim);
-    // The shared store refuses removals while a restore runs.
-    const shared = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
-    const restore = `restore-${unique()}`;
-    await runInDurableObject(shared, (_, state) => {
-      state.storage.sql.exec(
-        "INSERT INTO restores (export, checked, part, restored, state, started_at) VALUES (?, 0, 0, 0, 'running', ?)",
-        restore,
-        Date.now()
-      );
-    });
-    const refused = await outcome(interviewOf(device).withdraw());
-    const whileRestoring = {
-      ok: refused === "ok",
-      withdrawn: await runInDurableObject(
-        onboardingStore(env),
-        (_, state) =>
-          state.storage.sql
-            .exec(
-              "SELECT 1 FROM participations WHERE person = ? AND withdrawn_at IS NOT NULL",
-              ids.pim
-            )
-            .toArray().length
-      ),
-      read: await recalled(max, "Zendesk", "claim"),
-    };
-    await runInDurableObject(shared, (_, state) => {
-      state.storage.sql.exec("DELETE FROM restores WHERE export = ?", restore);
+    const whileRefused = await withRemovalsRefused(async () => {
+      const refused = await outcome(interviewOf(device).withdraw());
+      return {
+        ok: refused === "ok",
+        withdrawn: await runInDurableObject(
+          onboardingStore(env),
+          (_, state) =>
+            state.storage.sql
+              .exec(
+                "SELECT 1 FROM participations WHERE person = ? AND withdrawn_at IS NOT NULL",
+                ids.pim
+              )
+              .toArray().length
+        ),
+        read: await recalled(max, "Zendesk", "claim"),
+      };
     });
     const answer = await outcome(interviewOf(device).withdraw());
     expect({
-      whileRestoring,
+      whileRefused,
       withdrew: answer === "ok",
       after: await recalled(max, "Zendesk", "claim"),
     }).toStrictEqual({
-      whileRestoring: {
+      whileRefused: {
         ok: false,
         withdrawn: 0,
         read: [zendeskClaim.text],

@@ -22,7 +22,12 @@ import {
 import type { AgentScope } from "./agent-scope.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { recordAccess, recordPrefix } from "./brain-record-access.ts";
-import { asQuestion, memoryTypes, recallOwnedAs } from "./brain.ts";
+import {
+  asQuestion,
+  memoryTypes,
+  recalledMemoryPin,
+  recallOwnedAs,
+} from "./brain.ts";
 import type {
   PinnedMemory,
   RecalledPack,
@@ -37,7 +42,6 @@ import {
   brainRestingMemoryRead,
   brainStandingMemoryRead,
   brainVersionRead,
-  recalledMemoryPin,
 } from "./history-access.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import { markPrivateRead } from "./private-reads.ts";

@@ -3246,8 +3246,9 @@ export const coreProbes = {
           ),
           memories: memories.map((asked) =>
             erased.memories.some(
-              ({ store: kind, memory }) =>
-                kind === asked.store && memory === asked.memory
+              (place) =>
+                coreBrain.pinnedPlacementKey(place, place) ===
+                coreBrain.pinnedPlacementKey(asked, asked.basis)
             )
           ),
         };
@@ -5067,6 +5068,27 @@ export const coreProbes = {
         store: "shared",
         memory: crypto.randomUUID(),
       });
+    }),
+  ],
+  recalledMemoryPin: async ({ personId, sharedWord, personal, company }) => [
+    await answer("pins on the shared word", async () => {
+      const pack = await coreBrain.recallAs(env, personId, {
+        question: sharedWord,
+        personal,
+        ...(company ? { company: true } : {}),
+        only: "memories",
+        budget: { tokens: 1800 },
+      });
+      return pack.memories.map(coreBrain.recalledMemoryPin);
+    }),
+  ],
+  pinnedPlacementKey: async () => [
+    await answer("a memory and its two endpoints", async () => {
+      await Promise.resolve();
+      return coreBrain.pinnedPlacementKey(
+        { store: "shared", memory: crypto.randomUUID() },
+        { about: crypto.randomUUID(), object: crypto.randomUUID() }
+      );
     }),
   ],
   // Pure: whether an error is the Brain's refusal while it restores; a
@@ -9861,8 +9883,13 @@ const erasedOfAs = async (
     const erased = await store().erasedOf(unchecked(request));
     return {
       sources: request.sources.map((key) => erased.sources.includes(key)),
-      memories: request.memories.map(({ memory }) =>
-        erased.memories.includes(memory)
+      memories: request.memories.map((asked) =>
+        erased.memories.some(
+          ({ memory, about, object }) =>
+            memory === asked.memory &&
+            about === asked.about &&
+            object === asked.object
+        )
       ),
     };
   });

@@ -2691,7 +2691,9 @@ describe("exports and restores", () => {
       });
       const erasedOnly = {
         sources: [erased],
-        memories: [onErased, byErased],
+        memories: asked.memories
+          .filter(({ memory }) => memory === onErased || memory === byErased)
+          .map(({ memory, about, object }) => ({ memory, about, object })),
       };
       const before = await shared().erasedOf(asked);
 

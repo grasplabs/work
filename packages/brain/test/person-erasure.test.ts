@@ -892,7 +892,9 @@ describe("a person's erasure in the shared store", () => {
     const erasedNow = async (): Promise<string[]> => {
       const answer = await shared().erasedOf(asked);
       return answer.memories
-        .map((memory) => (statements.get(memory) ?? "").replace(at.name, "her"))
+        .map(({ memory }) =>
+          (statements.get(memory) ?? "").replace(at.name, "her")
+        )
         .toSorted();
     };
     const before = await copyOf(shared());

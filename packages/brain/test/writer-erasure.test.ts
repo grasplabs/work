@@ -417,6 +417,10 @@ describe("a writer's erasure", () => {
     // An older copy, from before the erasure, comes back: replayed.
     await restore(shared(), copy);
 
+    const erased = {
+      sources: [],
+      memories: [{ memory: mine, about: written.entities.c, object: null }],
+    };
     expect({
       asked: asked.memories.length,
       hidden,
@@ -424,9 +428,9 @@ describe("a writer's erasure", () => {
       replayed: await shared().erasedOf(asked),
     }).toStrictEqual({
       asked: 3,
-      hidden: { sources: [], memories: [mine] },
-      deleted: { sources: [], memories: [mine] },
-      replayed: { sources: [], memories: [mine] },
+      hidden: erased,
+      deleted: erased,
+      replayed: erased,
     });
   });
 

@@ -1,12 +1,7 @@
-// Recounting the links an add made on evidence (links.ts): an add links
-// an entity on exact evidence, an identifier or an exact name earlier
-// memories gave (remember.ts), and once no memory that stays gives that
-// evidence and holds a link (erased, retired, removed, narrowed, hidden),
-// the memories linked by it part from the entity again, whichever order
-// the evidence came in; a restore that fails parts them too, and started
-// again ends as one that never failed. A link by the entity's id is its
-// add's own word and stays. Each test has its own groups, names and
-// addresses, so what others left in the shared store is hidden from it.
+// Identity depends on the evidence this reader can use now. Withdrawing
+// the last bridge must separate the cards on the next read, regardless
+// of write order or an interrupted restore. An explicit id stays fixed.
+// Each test uses distinct groups, names and addresses in the shared store.
 import { recallBudgetMax, restoringNow } from "@grasp-os/brain/contract";
 import type {
   Access,
@@ -234,6 +229,14 @@ const statementsOf = async (
 const foundBy = async (name: string, reader: Reader): Promise<string[]> => {
   const { entities } = await shared().findEntities({ reader, name });
   return entities.map(({ id }) => id);
+};
+
+/** The ids of the cards a find gives by `name`, and the statements on each, sorted. */
+const cardsOf = async (name: string, reader: Reader) => {
+  const found = await foundBy(name, reader);
+  return await Promise.all(
+    found.map(async (id) => ({ id, holds: await statementsOf(id, reader) }))
+  );
 };
 
 /** Rows read erasing the mistaken document when Jan has `known` memories before it. */
@@ -500,22 +503,12 @@ const whileRestoring = async (
   }
 };
 
-/** Whether the shared store holds links still to recount (`link_seeds`). */
-const linksToRecount = async (): Promise<boolean> =>
-  await runInDurableObject(
-    shared(),
-    (_instance, state) =>
-      state.storage.sql.exec("SELECT 1 FROM link_seeds LIMIT 1").toArray()
-        .length > 0
-  );
-
 /**
  * How each read of `at`'s cards answers while the running restore of `id`
  * reads its last part to write it, the parts before it written: those
- * naming which entity a memory is on, and those that don't (a version);
- * and whether links were left to recount then. Read from within that
- * read, so nothing waits on a promise of another request. Then the
- * restore's state once it ends.
+ * naming which entity a memory is on, and those that don't (a version).
+ * Observe inside the read so no request waits on another. Then check
+ * the final restore state.
  */
 const readsBetweenParts = async (
   id: string,
@@ -528,7 +521,6 @@ const readsBetweenParts = async (
   const { reader } = at;
   const entity = { entity: at.entity, reader };
   const observe = async () => {
-    const pending = await linksToRecount();
     const [linked, unlinked] = await Promise.all([
       Promise.all(
         [
@@ -564,7 +556,7 @@ const readsBetweenParts = async (
         ].map(whileRestoring)
       ),
     ]);
-    return { pending, linked, unlinked };
+    return { linked, unlinked };
   };
   let between: Awaited<ReturnType<typeof observe>> | undefined;
   Reflect.set(env, "BRAIN_OBJECTS", {
@@ -600,7 +592,6 @@ const readsBetweenParts = async (
 
 /** Every read of `readsBetweenParts` refused that names a link, none other. */
 const heldBetweenParts = {
-  pending: true,
   linked: Array.from({ length: 9 }, () => "refused"),
   unlinked: ["answered", "answered"],
 };
@@ -700,13 +691,26 @@ const people = () => {
   };
 };
 
-/** Erases the person whose address `value` is. */
-const erasePerson = async (value: string): Promise<void> => {
+/** Erases the person with the given addresses. */
+const erasePerson = async (...emails: string[]): Promise<void> => {
   await shared().erasePersonShared({
     person: unique("person"),
-    identifiers: [{ type: "email", value }],
+    identifiers: emails.map((value) => ({ type: "email" as const, value })),
     reason: "person_erased",
   });
+};
+
+const writtenIds = async (
+  writer: string,
+  reader: Reader,
+  commonGroup?: string
+) => {
+  const { memories } = await shared().listWritten({
+    writer,
+    reader,
+    commonGroup,
+  });
+  return memories.map(({ id }) => id);
 };
 
 /** Retires `memory`, the writer's, as `reader` may read it. */
@@ -722,6 +726,1959 @@ const retire = async (memory: string, reader: Reader): Promise<void> => {
 describe("a link whose evidence is erased", () => {
   beforeAll(async () => {
     empty = await copyOf(shared());
+  });
+
+  it.each([false, true])(
+    "refuses a public replacement relying on a private bridge (multiple %s)",
+    async (multiple) => {
+      const { jan, anna, email, reader, access } = people();
+      const secret = unique("secret");
+      const insider = readerOf("insider", ...reader.groups, secret);
+      const known = await add(access, [person(jan, email)], [byWriter(jan)]);
+      const other = await add(access, [person(anna)], [byWriter(anna)]);
+      const doc = await addSource(shared(), anna, audience(secret));
+      await add(
+        audience(secret),
+        [person(anna, email)],
+        [fromSource(doc, anna)]
+      );
+      await expect(foundBy(anna, insider)).resolves.toStrictEqual([
+        known.entities.p,
+      ]);
+      await expect(
+        add(
+          access,
+          [person(jan, email, known.entities.p)],
+          [
+            byWriter("Changed", {
+              replaces: multiple
+                ? [...known.memories, ...other.memories]
+                : other.memories,
+            }),
+          ],
+          { reader: insider }
+        )
+      ).rejects.toThrow("replaces a memory it may not name");
+      await expect(foundBy(anna, reader)).resolves.toStrictEqual([
+        other.entities.p,
+      ]);
+      await erase(doc);
+      await expect(foundBy(anna, insider)).resolves.toStrictEqual([
+        other.entities.p,
+      ]);
+    }
+  );
+
+  it("keeps single-word mentions separate even in the same source", async () => {
+    const { reader, access } = people();
+    const doc = await addSource(
+      shared(),
+      "Jan leads sales. Jan runs finance.",
+      access
+    );
+    const first = await add(
+      access,
+      [person("Jan")],
+      [fromSource(doc, "Jan leads sales.")]
+    );
+    const second = await add(
+      access,
+      [person("Jan")],
+      [fromSource(doc, "Jan runs finance.")]
+    );
+    await expect(cardsOf("Jan", reader)).resolves.toStrictEqual([
+      { id: first.entities.p, holds: ["Jan leads sales."] },
+      { id: second.entities.p, holds: ["Jan runs finance."] },
+    ]);
+  });
+
+  it("keeps a new mention independent of evidence attached by explicit id", async () => {
+    const { jan, anna, email, reader, access } = people();
+    const first = await add(
+      access,
+      [person(jan, email)],
+      [byWriter("Original")]
+    );
+    await add(
+      access,
+      [person(anna, "anna@mutated.test", first.entities.p)],
+      [byWriter("By id")],
+      { reader }
+    );
+    await retire(first.memories[0] ?? "", reader);
+    await add(access, [person(jan, email)], [byWriter("New mention")]);
+    await expect(cardsOf(anna, reader)).resolves.toStrictEqual([
+      { id: first.entities.p, holds: ["By id", "Original"] },
+    ]);
+  });
+
+  it("erases only the name unambiguous in its source audience", async () => {
+    const company = unique("company");
+    const sales = unique("sales");
+    const access = audience(company);
+    const both = readerOf("member", company, sales);
+    const name = "Anna Smith";
+    const email = "anna1@company.test";
+    await add(access, [person(name, email)], [byWriter("Company directory")]);
+    const seller = await add(
+      audience(sales),
+      [person(name, "anna2@company.test")],
+      [byWriter("Sales directory")]
+    );
+    const first = await addSource(shared(), "Company mention", access);
+    const second = await addSource(shared(), "Sales mention", audience(sales));
+    const visible = await add(
+      access,
+      [person(name)],
+      [fromSource(first, "Company mention")]
+    );
+    const restricted = await add(
+      access,
+      [person(name)],
+      [fromSource(second, "Sales mention")]
+    );
+    const request = {
+      reader: both,
+      memories: [...visible.memories, ...restricted.memories],
+    };
+    await expect(readableIds(shared(), request)).resolves.toStrictEqual(
+      request.memories
+    );
+    await erasePerson(email);
+    await expect(readableIds(shared(), request)).resolves.toStrictEqual(
+      restricted.memories
+    );
+    await expect(cardsOf(name, both)).resolves.toStrictEqual([
+      { id: seller.entities.p, holds: ["Sales directory", "Sales mention"] },
+    ]);
+  });
+
+  it.each([
+    { both: false, named: false, bridgeFirst: false },
+    { both: true, named: false, bridgeFirst: false },
+    { both: true, named: false, bridgeFirst: true },
+    { both: true, named: true, bridgeFirst: false },
+    { both: true, named: true, bridgeFirst: true },
+  ])(
+    "revisits a third team's name when a bridge unites both holders (both addresses $both, named bridge $named, bridge first $bridgeFirst)",
+    async ({ both, named, bridgeFirst }) => {
+      const { anna, email, reader, access } = people();
+      const alias = `${unique("alias")}@example.test`;
+      const bridge = unique("bridge");
+      const sales = unique("sales");
+      const addBridge = async () =>
+        await add(
+          audience(bridge),
+          [mailed(named ? anna : "Directory record", email, alias)],
+          [byWriter("Same person")]
+        );
+      if (bridgeFirst) {
+        await addBridge();
+      }
+      await add(access, [person(anna, email)], [byWriter("First holder")]);
+      await add(access, [person(anna, alias)], [byWriter("Second holder")]);
+      if (!bridgeFirst) {
+        await addBridge();
+      }
+      const loose = await add(
+        audience(sales),
+        [person(anna)],
+        [byWriter("Leads sales")]
+      );
+      await expect(
+        foundBy(anna, readerOf("member", ...reader.groups, sales))
+      ).resolves.toHaveLength(3);
+      await expect(
+        foundBy(anna, readerOf("member", ...reader.groups, bridge, sales))
+      ).resolves.toHaveLength(1);
+      await erasePerson(...(both ? [email, alias] : [email]));
+      await expect(
+        readableIds(shared(), {
+          reader: readerOf("member", sales),
+          memories: loose.memories,
+        })
+      ).resolves.toStrictEqual([]);
+    }
+  );
+
+  it("separates single-word customers when their shared contact is erased", async () => {
+    const { access, reader, email } = people();
+    await add(
+      access,
+      [customerOf("Acme", email)],
+      [byWriter("Orders monthly")]
+    );
+    await add(
+      access,
+      [customerOf("Globex", email)],
+      [byWriter("Orders weekly")]
+    );
+    const joined = await foundBy("Acme", reader);
+    expect(joined).toHaveLength(1);
+    await expect(foundBy("Globex", reader)).resolves.toStrictEqual(joined);
+    await erasePerson(email);
+    const [acme] = await foundBy("Acme", reader);
+    const [globex] = await foundBy("Globex", reader);
+    await expect(statementsOf(acme, reader)).resolves.toStrictEqual([
+      "Orders monthly",
+    ]);
+    await expect(statementsOf(globex, reader)).resolves.toStrictEqual([
+      "Orders weekly",
+    ]);
+  });
+
+  it("keeps a retired note with two live namesakes off both cards and outside either erasure", async () => {
+    const { jan, anna, email, reader, access } = people();
+    const first = await add(access, [person(jan, email)], [byWriter("Jan")]);
+    const second = await add(
+      access,
+      [person(anna, `${unique("anna")}@example.test`)],
+      [byWriter("Anna")]
+    );
+    const ambiguous = await add(
+      access,
+      [{ ...person(jan), names: [jan, anna] }],
+      [byWriter("Both names")]
+    );
+    await retire(ambiguous.memories[0] ?? "", reader);
+    const before = await Promise.all(
+      [first, second].map(
+        async (card) => await statementsOf(card.entities.p, reader)
+      )
+    );
+    await erasePerson(email);
+    expect(before).toStrictEqual([["Jan"], ["Anna"]]);
+    await expect(statementsOf(ambiguous.entities.p, reader)).resolves.toContain(
+      "Both names"
+    );
+  });
+
+  it("closes a name held by two verified identifiers even when one has retired", async () => {
+    const { jan, email, reader, access } = people();
+    const ref = { type: "ref" as const, value: unique("directory:anna") };
+    const known = await add(access, [person(jan)], [byWriter("Earlier note")]);
+    const directory = await add(
+      access,
+      [{ ...person(jan, undefined, known.entities.p), identifiers: [ref] }],
+      [byWriter("Old directory")],
+      { reader }
+    );
+    await retire(directory.memories[0] ?? "", reader);
+    await add(access, [person(jan, email)], [byWriter("Directory")]);
+    const loose = await add(access, [person(jan)], [byWriter("Leads sales")]);
+    await expect(foundBy(jan, reader)).resolves.toHaveLength(1);
+    await shared().erasePersonShared({
+      person: unique("member"),
+      identifiers: [{ type: "email", value: email }, ref],
+      reason: "person_erased",
+    });
+    await expect(
+      readableIds(shared(), { reader, memories: loose.memories })
+    ).resolves.toStrictEqual([]);
+  });
+
+  it("keeps standing on a live anchor but not through a withdrawn address alone", async () => {
+    const { jan, anna, email, reader, access } = people();
+    const directory = await addSource(shared(), jan, access);
+    const known = await add(
+      access,
+      [person(jan, email)],
+      [fromSource(directory, jan)]
+    );
+    const primary = await add(
+      access,
+      [{ key: "p", kind: "person", id: known.entities.p }],
+      [byWriter("Lives in Berlin")],
+      { reader }
+    );
+    const mistake = await add(
+      access,
+      [person(anna, email)],
+      [byWriter("Works in Sales")]
+    );
+    const request = {
+      reader,
+      about: known.entities.p,
+      memories: [...primary.memories, ...mistake.memories],
+    };
+    await expect(readableIds(shared(), request)).resolves.toStrictEqual(
+      request.memories
+    );
+    await retire(primary.memories[0] ?? "", reader);
+    await retire(mistake.memories[0] ?? "", reader);
+    await expect(readableIds(shared(), request)).resolves.toStrictEqual(
+      primary.memories
+    );
+  });
+
+  it.each([
+    [false, "current"],
+    [true, "current"],
+    [false, "former"],
+    [true, "former"],
+    [false, "both"],
+    [true, "both"],
+  ] as const)(
+    "keeps a reused address on separate histories and erases only verified holders (retired first %s, erase %s)",
+    async (first, verified) => {
+      const { jan, anna, email, reader, access } = people();
+      const group = unique("directory");
+      const both = readerOf("member", group, ...reader.groups);
+      const ref = { type: "ref" as const, value: unique("directory:current") };
+      const prior = { type: "ref" as const, value: unique("directory:former") };
+      const former = async () => {
+        const card = await add(
+          access,
+          [
+            verified === "former"
+              ? {
+                  ...person(anna),
+                  identifiers: [prior, { type: "email", value: email }],
+                }
+              : person(anna, email),
+          ],
+          [byWriter("Former holder")]
+        );
+        await retire(card.memories[0] ?? "", reader);
+        return card;
+      };
+      const current = async () =>
+        await add(
+          audience(group),
+          [
+            {
+              ...person(jan),
+              identifiers: [ref, { type: "email", value: email }],
+            },
+          ],
+          [byWriter("Current holder")]
+        );
+      const earlier = first ? await former() : await current();
+      const old = first ? earlier : await former();
+      const now = first ? await current() : earlier;
+      expect(old.entities.p).not.toBe(now.entities.p);
+      const histories = async () =>
+        await Promise.all(
+          [old, now].map(
+            async (card) => await statementsOf(card.entities.p, both)
+          )
+        );
+      const before = await histories();
+      await shared().erasePersonShared({
+        person: unique("member"),
+        identifiers: {
+          current: [ref],
+          former: [prior],
+          both: [{ type: "email" as const, value: email }],
+        }[verified],
+        reason: "person_erased",
+      });
+      const after = await histories();
+      // An explicitly verified address still covers even a retired holder.
+      await erasePerson(email);
+      expect({ before, after, exact: await histories() }).toStrictEqual({
+        before: [["Former holder"], ["Current holder"]],
+        after: {
+          current: [["Former holder"], []],
+          former: [[], ["Current holder"]],
+          both: [[], []],
+        }[verified],
+        exact: [[], []],
+      });
+    }
+  );
+
+  it.each(["unique", "ambiguous", "other label", "other full name"])(
+    "requires independent support for a retired customer's short label (%s)",
+    async (mode) => {
+      const { email, reader, access } = people();
+      const group = unique("directory");
+      const both = readerOf("member", group, ...reader.groups);
+      const short = unique("Acme");
+      const other = unique("Belgium");
+      const known = await add(
+        audience(group),
+        [{ ...customerOf(short, email), names: [short, `${short} NL`] }],
+        [byWriter("Directory")]
+      );
+      if (mode === "ambiguous" || mode === "other label") {
+        await add(
+          audience(group),
+          [
+            {
+              ...customerOf(short, `${unique("other")}@example.test`),
+              names: [mode === "ambiguous" ? short : other, `${short} BE`],
+            },
+          ],
+          [byWriter("Namesake")]
+        );
+      }
+      const names = [short];
+      if (mode === "other label") {
+        names.push(other);
+      }
+      if (mode === "other full name") {
+        names.push(`${short} BE`);
+      }
+      const report = await add(
+        access,
+        [{ ...customerOf(short, email), names }],
+        [byWriter("Sales")]
+      );
+      const check = async () =>
+        await Promise.all(
+          [known, report].map(
+            async (card) =>
+              await readableIds(shared(), {
+                reader: both,
+                about: card.entities.p,
+                memories: report.memories,
+              })
+          )
+        );
+      await expect(check()).resolves.toStrictEqual([
+        report.memories,
+        report.memories,
+      ]);
+      await retire(report.memories[0] ?? "", reader);
+      const kept = mode === "unique" ? report.memories : [];
+      await expect(check()).resolves.toStrictEqual([kept, kept]);
+    }
+  );
+
+  it.each(["shared", "conflicting"])(
+    "does not support a correction through a %s short label",
+    async (mode) => {
+      const { jan, anna, email, reader, access } = people();
+      const group = unique("directory");
+      const both = readerOf("member", group, ...reader.groups);
+      const label = unique("Jan");
+      const known = await add(
+        audience(group),
+        [{ ...person(jan, email), names: [jan, label] }],
+        [byWriter("Directory")]
+      );
+      if (mode === "shared") {
+        await add(
+          audience(group),
+          [
+            {
+              ...person(anna, `${unique("other")}@example.test`),
+              names: [anna, label],
+            },
+          ],
+          [byWriter("Namesake")]
+        );
+      }
+      const report = await add(
+        access,
+        [
+          {
+            ...person(jan, email),
+            names: mode === "shared" ? [label] : [anna, label],
+          },
+        ],
+        [byWriter("Sales")]
+      );
+      const check = async () =>
+        await Promise.all(
+          [known, report].map(
+            async (card) =>
+              await readableIds(shared(), {
+                reader: both,
+                about: card.entities.p,
+                memories: report.memories,
+              })
+          )
+        );
+      await expect(check()).resolves.toStrictEqual([
+        report.memories,
+        report.memories,
+      ]);
+      await retire(report.memories[0] ?? "", reader);
+      await expect(check()).resolves.toStrictEqual([[], []]);
+    }
+  );
+
+  it("keeps the active role when a writer takes back a scheduled role", async () => {
+    const { jan, reader, access } = people();
+    const role = async (value: string, validFrom?: Date) =>
+      await add(
+        access,
+        [person(jan)],
+        [byWriter(value, { attribute: "role", value, validFrom })]
+      );
+    const active = await role("Sales");
+    const future = new Date("2100-01-01");
+    const scheduled = await role("VP", future);
+    const roles = async () =>
+      await Promise.all(
+        [undefined, future].map(async (asOf) => {
+          const { memories } = await shared().readMemories({
+            reader,
+            entity: active.entities.p ?? "",
+            attribute: "role",
+            asOf,
+          });
+          return memories.map(({ id }) => id);
+        })
+      );
+    await expect(roles()).resolves.toStrictEqual([
+      active.memories,
+      scheduled.memories,
+    ]);
+    const request = {
+      writer: "writer",
+      memory: scheduled.memories[0] ?? "",
+      change: unique("cancel"),
+    };
+    const change = await shared().retireWritten(request);
+    await expect(shared().retireWritten(request)).resolves.toStrictEqual(
+      change
+    );
+    await expect(roles()).resolves.toStrictEqual([
+      active.memories,
+      active.memories,
+    ]);
+  });
+
+  it.each(["name", "identifier", "relation"])(
+    "judges a team repeat of the same identifier by the evidence it adds (%s)",
+    async (mode) => {
+      const { jan, email, access, reader } = people();
+      const company = unique("company");
+      const writer = unique("writer");
+      const report = async (value: string) =>
+        await add(
+          audience(company),
+          [person(jan, mode === "relation" ? undefined : email)],
+          [
+            byWriter(value, {
+              attribute: "role",
+              value,
+              basis: { kind: "writer", writer },
+            }),
+          ]
+        );
+      const old = await report("Sales");
+      const latest = await report("VP");
+      await (mode === "relation"
+        ? add(
+            access,
+            [person(jan), { ...person(jan), key: "q" }],
+            [byWriter("Namesakes", { object: "q" })]
+          )
+        : add(
+            access,
+            [person(jan, mode === "name" ? undefined : email)],
+            [byWriter("Directory")]
+          ));
+      const both = readerOf(writer, company, ...reader.groups);
+      const { memories } = await shared().listWritten({
+        writer,
+        reader: both,
+        commonGroup: company,
+      });
+      const kept = mode === "relation" ? old.memories : [];
+      expect(memories.map(({ id }) => id)).toStrictEqual([
+        ...kept,
+        ...latest.memories,
+      ]);
+      await shared().retireWritten({
+        writer,
+        memory: latest.memories[0] ?? "",
+        commonGroup: company,
+        change: unique("withdraw"),
+      });
+      await expect(
+        readableIds(shared(), {
+          reader: both,
+          memories: [...old.memories, ...latest.memories],
+        })
+      ).resolves.toStrictEqual(kept);
+    }
+  );
+
+  it.each([
+    "directory first",
+    "directory last",
+    "namesake first",
+    "namesake last",
+    "split",
+    "separate keys",
+  ])(
+    "checks a team mention against one live company anchor (%s)",
+    async (mode) => {
+      const { jan, email, access, reader } = people();
+      const company = unique("company");
+      const everyone = audience(company);
+      const writer = unique("writer");
+      const both = readerOf(writer, company, ...reader.groups);
+      const identified = person(jan, email);
+      const address = { ...identified, names: [] };
+      const directory = async () => {
+        if (mode === "split") {
+          const second = await add(
+            everyone,
+            [address],
+            [byWriter("First address")]
+          );
+          await add(
+            everyone,
+            [identified, { key: "q", kind: "person", id: second.entities.p }],
+            [byWriter("Namesakes", { object: "q" })]
+          );
+        } else if (mode.startsWith("namesake")) {
+          await add(
+            everyone,
+            [person(jan, `${unique("other")}@example.test`)],
+            [byWriter("Namesake")]
+          );
+        } else if (mode === "separate keys") {
+          await add(everyone, [address], [byWriter("Address only")]);
+        } else {
+          await add(
+            everyone,
+            [
+              {
+                ...identified,
+                identifiers: [
+                  { type: "email", value: email },
+                  { type: "ref", value: unique("crm:jan") },
+                ],
+              },
+            ],
+            [byWriter("Directory")]
+          );
+        }
+      };
+      const protectedCopy = mode === "split" || mode === "separate keys";
+      const mention = mode.startsWith("directory") ? address : identified;
+      const subject = protectedCopy ? person(jan) : mention;
+      const report = async (value: string) => {
+        const { memories } = await add(
+          everyone,
+          [subject],
+          [
+            byWriter(value, {
+              attribute: "role",
+              value,
+              basis: { kind: "writer", writer },
+            }),
+            // A second lineage keeps identical identifiers on independent anchors.
+            byWriter("Directory entry"),
+          ]
+        );
+        return memories.slice(0, 1);
+      };
+      if (!mode.endsWith("last")) {
+        await directory();
+      }
+      const old = await report("Sales");
+      const latest = await report("VP");
+      if (mode.endsWith("last")) {
+        await directory();
+      }
+      await add(access, [identified], [byWriter("Team directory")]);
+      const ids = [...old, ...latest];
+      const list = async () => await writtenIds(writer, both, company);
+      const current = async (view: Reader) => {
+        const [original] = await shared().readableMemories({
+          reader: view,
+          memories: old,
+        });
+        const card = await shared().readMemories({
+          reader: view,
+          entity: original?.about ?? "",
+        });
+        return card.memories
+          .filter(({ id }) => ids.includes(id))
+          .map(({ id }) => id);
+      };
+      const before = await list();
+      const team = await current(both);
+      const general = await current(readerOf(writer, company));
+      await shared().retireWritten({
+        writer,
+        memory: latest[0] ?? "",
+        commonGroup: company,
+        change: unique("withdraw"),
+      });
+      const kept = protectedCopy ? old : [];
+      expect({
+        general,
+        team,
+        before,
+        after: await list(),
+        remaining: await readableIds(shared(), { reader: both, memories: ids }),
+      }).toStrictEqual({
+        general: latest,
+        team: mode === "split" ? old : latest,
+        before: [...kept, ...latest],
+        after: kept,
+        remaining: kept,
+      });
+    }
+  );
+
+  it.each([false, true])(
+    "keeps a free statement separate from a relation with identical words (relation first %s)",
+    async (relationFirst) => {
+      const { jan, anna, reader, access } = people();
+      const writer = unique("writer");
+      const report = async (relation: boolean) =>
+        await add(
+          access,
+          [person(jan), ...(relation ? [{ ...person(anna), key: "q" }] : [])],
+          [
+            byWriter("At work", {
+              basis: { kind: "writer", writer },
+              ...(relation ? { object: "q" } : {}),
+            }),
+          ]
+        );
+      const old = await report(relationFirst);
+      const other = await report(!relationFirst);
+      const latest = await report(!relationFirst);
+      const list = async () => await writtenIds(writer, reader);
+      await expect(list()).resolves.toStrictEqual([
+        ...old.memories,
+        ...latest.memories,
+      ]);
+      await shared().retireWritten({
+        writer,
+        memory: latest.memories[0] ?? "",
+        change: unique("take back"),
+      });
+      await expect(list()).resolves.toStrictEqual(old.memories);
+      await expect(
+        readableIds(shared(), {
+          reader,
+          memories: [...old.memories, ...other.memories, ...latest.memories],
+        })
+      ).resolves.toStrictEqual(old.memories);
+    }
+  );
+
+  it.each([false, true])(
+    "keeps a team role independent of a retired company address (matching team first %s)",
+    async (matchingFirst) => {
+      const { jan, email, reader, access } = people();
+      const company = unique("company");
+      const writer = unique("writer");
+      const everyone = audience(company);
+      const sales = unique("sales");
+      const both = readerOf(writer, company, sales, ...reader.groups);
+      const role = (value: string) =>
+        byWriter(value, {
+          attribute: "role",
+          value,
+          basis: { kind: "writer", writer },
+        });
+      await add(everyone, [person(jan, email)], [byWriter("Directory")]);
+      const match = async () =>
+        await add(audience(sales), [person(jan, email)], [role("Sales")]);
+      const first = matchingFirst ? await match() : undefined;
+      const separate = await add(
+        access,
+        [{ ...person(jan, `${unique("other")}@example.test`), names: [] }],
+        [role("Support")]
+      );
+      const past = await add(
+        everyone,
+        [person(jan, email, separate.entities.p)],
+        [byWriter("Old address")],
+        { reader: both }
+      );
+      await retire(past.memories[0] ?? "", both);
+      const earlier = first ?? (await match());
+      const latest = await add(everyone, [person(jan, email)], [role("VP")]);
+      const list = async () => await writtenIds(writer, both, company);
+      await expect(list()).resolves.toStrictEqual([
+        ...separate.memories,
+        ...latest.memories,
+      ]);
+      await shared().retireWritten({
+        writer,
+        memory: latest.memories[0] ?? "",
+        commonGroup: company,
+        change: unique("withdraw"),
+      });
+      await expect(list()).resolves.toStrictEqual(separate.memories);
+      await expect(
+        readableIds(shared(), {
+          reader: both,
+          memories: [
+            ...earlier.memories,
+            ...separate.memories,
+            ...latest.memories,
+          ],
+        })
+      ).resolves.toStrictEqual(separate.memories);
+    }
+  );
+
+  it.each(["single team", "subset"])(
+    "keeps a share current for readers with extra evidence (%s)",
+    async (mode) => {
+      const writer = unique("writer");
+      const company = unique("company");
+      const a = unique("sales");
+      const b = unique("marketing");
+      const c = unique("directory");
+      const access: Access =
+        mode === "subset"
+          ? { kind: "readers", groups: [a, b, c] }
+          : audience(a);
+      const name = unique("Acme Corporation");
+      const first = `${unique("first")}@example.test`;
+      const second = `${unique("second")}@example.test`;
+      const report = async (value: string) =>
+        await add(
+          access,
+          [customerOf(name)],
+          [
+            byWriter(value, {
+              attribute: "status",
+              value,
+              basis: { kind: "writer", writer },
+            }),
+          ]
+        );
+      const old = await report("Renewing");
+      await add(audience(a), [customerOf(name, first)], [byWriter("First")]);
+      await add(audience(b), [customerOf(name, second)], [byWriter("Second")]);
+      await add(
+        audience(c),
+        [
+          {
+            ...customerOf(name),
+            identifiers: [
+              { type: "email", value: first },
+              { type: "email", value: second },
+            ],
+          },
+        ],
+        [byWriter("Directory")]
+      );
+      const latest = await report("Churned");
+      const ids = [...old.memories, ...latest.memories];
+      const current = async (...groups: string[]) => {
+        const reader = readerOf(writer, company, ...groups);
+        const { memories } = await shared().readMemories({
+          reader,
+          entity: old.entities.p ?? "",
+        });
+        return memories
+          .filter(({ id }) => ids.includes(id))
+          .map(({ id }) => id);
+      };
+      await expect(current(a, b)).resolves.toStrictEqual(old.memories);
+      await expect(current(a, b, c)).resolves.toStrictEqual(latest.memories);
+      const list = async () => {
+        const { memories } = await shared().listWritten({
+          writer,
+          reader: readerOf(writer, company, a),
+          commonGroup: company,
+        });
+        return memories.map(({ id }) => id);
+      };
+      await expect(list()).resolves.toStrictEqual(ids);
+      await shared().retireWritten({
+        writer,
+        memory: latest.memories[0] ?? "",
+        change: unique("take back"),
+        commonGroup: company,
+      });
+      await expect(current(a, b)).resolves.toStrictEqual(old.memories);
+      await expect(list()).resolves.toStrictEqual(old.memories);
+    }
+  );
+
+  it.each(["role", "subject", "object", "combined"])(
+    "keeps an earlier %s when one audience sees a namesake",
+    async (mode) => {
+      const { jan, anna, email, reader, access } = people();
+      const other = unique("other");
+      const company = unique("company");
+      const groups = [...reader.groups, other];
+      const writer = unique("writer");
+      const views = [
+        readerOf(writer, ...reader.groups, company),
+        readerOf(writer, other, company),
+        readerOf(writer, ...groups, company),
+      ];
+      const role = mode === "role" || mode === "combined";
+      const relation =
+        mode === "subject" ? { object: "q" } : { about: "q", object: "p" };
+      const report = async (value: string, address?: string) => {
+        const who = person(jan, address);
+        const colleague = { ...person(anna), key: "q" };
+        return await add(
+          { kind: "readers", groups },
+          role ? [who] : [who, colleague],
+          [
+            byWriter(role ? value : "Reports", {
+              basis: { kind: "writer", writer },
+              ...(role ? { attribute: "role", value } : relation),
+            }),
+          ]
+        );
+      };
+      const first = await report("Sales", email);
+      const second = `${unique("other")}@example.test`;
+      await add(access, [person(jan, second)], [byWriter("Namesake")]);
+      if (mode === "combined") {
+        // B can resolve A's ambiguity only for readers in both.
+        await add(
+          audience(other),
+          [
+            {
+              ...person(jan),
+              identifiers: [
+                { type: "email", value: email },
+                { type: "email", value: second },
+              ],
+            },
+          ],
+          [byWriter("Directory")]
+        );
+      }
+      const latest = await report("VP");
+      const current = async () =>
+        await Promise.all(
+          views.map(async (who) => {
+            const { memories } = await shared().readMemories({
+              reader: who,
+              entity: first.entities.p ?? "",
+            });
+            return memories
+              .filter(
+                ({ id }) =>
+                  first.memories.includes(id) || latest.memories.includes(id)
+              )
+              .map(({ id }) => id);
+          })
+        );
+      await expect(current()).resolves.toStrictEqual([
+        first.memories,
+        latest.memories,
+        mode === "combined" ? latest.memories : first.memories,
+      ]);
+      const listed = async () => {
+        const { memories } = await shared().listWritten({
+          writer,
+          reader: views[1] ?? reader,
+          commonGroup: company,
+        });
+        return memories.map(({ id }) => id);
+      };
+      await expect(listed()).resolves.toStrictEqual([
+        ...first.memories,
+        ...latest.memories,
+      ]);
+      await shared().retireWritten({
+        writer,
+        memory: latest.memories[0] ?? "",
+        change: unique("withdraw"),
+        commonGroup: company,
+      });
+      await expect(current()).resolves.toStrictEqual(
+        views.map(() => first.memories)
+      );
+      await expect(listed()).resolves.toStrictEqual(first.memories);
+    }
+  );
+
+  it.each([
+    "single word",
+    "no name",
+    "variant",
+    "same",
+    "known spelling",
+  ] as const)(
+    "distinguishes retired address history from correction evidence (%s)",
+    async (label) => {
+      const { jan, email, access, reader } = people();
+      const other = unique("directory");
+      const both = readerOf("member", other, ...reader.groups);
+      const variant = unique("J. de Vries");
+      const known = await add(
+        audience(other),
+        [
+          {
+            ...person(jan, email),
+            names: label === "known spelling" ? [jan, variant] : [jan],
+          },
+        ],
+        [byWriter("Directory")]
+      );
+      const names = {
+        "no name": [],
+        "single word": ["Anna"],
+        variant: [variant],
+        "known spelling": [variant],
+        same: [jan],
+      }[label];
+      const report = await add(
+        access,
+        [{ ...person(jan, email), names }],
+        [byWriter("Sales")]
+      );
+      expect(report.entities.p).not.toBe(known.entities.p);
+      await retire(report.memories[0] ?? "", reader);
+      const standing = async (about: string | undefined) =>
+        await readableIds(shared(), {
+          reader: both,
+          about,
+          memories: report.memories,
+        });
+      const supported = label === "same" || label === "known spelling";
+      const kept = supported ? report.memories : [];
+      await expect(standing(known.entities.p)).resolves.toStrictEqual(kept);
+      await expect(standing(report.entities.p)).resolves.toStrictEqual(kept);
+      await expect(
+        Promise.all(
+          [known, report].map(
+            async (card) => await statementsOf(card.entities.p, both)
+          )
+        )
+      ).resolves.toStrictEqual(
+        supported
+          ? [
+              ["Directory", "Sales"],
+              ["Directory", "Sales"],
+            ]
+          : [["Directory"], ["Sales"]]
+      );
+      await retire(known.memories[0] ?? "", both);
+      await expect(standing(report.entities.p)).resolves.toStrictEqual([]);
+    }
+  );
+
+  it("allows a writer to withdraw a company role while their narrower role remains", async () => {
+    const { jan, email, reader, access } = people();
+    const writer = unique("writer");
+    const company = unique("company");
+    const member = readerOf(writer, company);
+    const team = readerOf(writer, company, ...reader.groups);
+    const role = (value: string) =>
+      byWriter(value, {
+        basis: { kind: "writer", writer },
+        attribute: "role",
+        value,
+      });
+    const first = await add(
+      audience(company),
+      [person(jan, email)],
+      [role("Sales")]
+    );
+    const entity = first.entities.p ?? "";
+    const next = await add(
+      access,
+      [{ key: "p", kind: "person", id: entity }],
+      [role("VP")],
+      { reader: team }
+    );
+    const current = async () =>
+      await Promise.all(
+        [member, team].map(async (who) => {
+          const { memories } = await shared().readMemories({
+            reader: who,
+            entity,
+          });
+          return memories.map(({ id }) => id);
+        })
+      );
+    const request = { writer, reader: member, commonGroup: company, limit: 1 };
+    const page = await shared().listWritten(request);
+    const later = await shared().listWritten({ ...request, after: page.next });
+    await expect(current()).resolves.toStrictEqual([
+      first.memories,
+      next.memories,
+    ]);
+    expect(page.memories.map(({ memory }) => memory?.statement)).toStrictEqual([
+      "Sales",
+    ]);
+    expect(later.memories.map(({ id, memory }) => [id, memory])).toStrictEqual([
+      [next.memories[0], null],
+    ]);
+    await shared().retireWritten({
+      writer,
+      commonGroup: company,
+      memory: first.memories[0] ?? "",
+      change: unique("take back"),
+    });
+    await expect(current()).resolves.toStrictEqual([[], next.memories]);
+    const remaining = await shared().listWritten(request);
+    expect(remaining.memories).toStrictEqual(later.memories);
+  });
+
+  it.each([
+    "company",
+    "namesake",
+    "private bridge",
+    "narrower",
+    "narrower physical",
+    "partial bridge",
+  ])(
+    "withdraws only reports superseded for all their readers (%s)",
+    async (mode) => {
+      const { jan, email, access, reader } = people();
+      const other = unique("other");
+      const company = unique("company");
+      const writer = unique("writer");
+      const basis = { kind: "writer" as const, writer };
+      const member = readerOf("member", company, ...reader.groups);
+      const groups = [...reader.groups, other];
+      const both = { kind: "readers" as const, groups };
+      const bridge = mode === "private bridge" || mode === "partial bridge";
+      const second = `${unique("second")}@example.test`;
+      const narrower = mode === "narrower" || mode === "narrower physical";
+      const previousAccess = narrower ? audience(company) : access;
+      const first = await add(
+        mode === "partial bridge" ? both : previousAccess,
+        [person(jan, email)],
+        [byWriter("Sales", { basis, attribute: "role", value: "Sales" })]
+      );
+      if (bridge) {
+        await add(
+          audience(other),
+          [
+            {
+              ...person(jan),
+              identifiers: [
+                { type: "email", value: email },
+                { type: "email", value: second },
+              ],
+            },
+          ],
+          [byWriter("Directory")]
+        );
+      } else if (mode === "namesake") {
+        await add(
+          audience(other),
+          [person(jan, second)],
+          [byWriter("Namesake")]
+        );
+      }
+      const nextAccess = narrower ? access : both;
+      const address = mode === "namesake" ? undefined : email;
+      const latest = await add(
+        mode === "company" ? audience(company) : nextAccess,
+        [
+          person(
+            jan,
+            bridge ? second : address,
+            mode === "narrower physical" ? first.entities.p : undefined
+          ),
+        ],
+        [byWriter("VP", { basis, attribute: "role", value: "VP" })],
+        { reader: readerOf(writer, ...groups, company) }
+      );
+      // Even if only the first team received the original, a reader
+      // in both teams can still see that copy as current.
+      const { memories: current } = await shared().readMemories({
+        reader: readerOf(writer, ...groups, company),
+        entity: first.entities.p ?? "",
+      });
+      expect(
+        current
+          .filter(({ id }) => first.memories.includes(id))
+          .map(({ id }) => id)
+      ).toStrictEqual(mode === "namesake" ? first.memories : []);
+      const kept =
+        bridge || narrower || mode === "namesake" ? first.memories : [];
+      const list = async () => {
+        const { memories } = await shared().listWritten({
+          writer,
+          reader: readerOf(writer, ...groups, company),
+          commonGroup: company,
+        });
+        return memories.map(({ id }) => id);
+      };
+      await expect(list()).resolves.toStrictEqual([
+        ...kept,
+        ...latest.memories,
+      ]);
+      const lost = await shared().listWritten({
+        writer,
+        reader: readerOf(writer),
+        commonGroup: company,
+      });
+      expect(lost.memories.map(({ memory }) => memory)).toStrictEqual(
+        [...kept, ...latest.memories].map(() => null)
+      );
+      await shared().retireWritten({
+        writer,
+        memory: latest.memories[0] ?? "",
+        change: unique("take back"),
+        commonGroup: company,
+      });
+      await expect(list()).resolves.toStrictEqual(kept);
+      await expect(
+        readableIds(shared(), {
+          reader: member,
+          memories: [...first.memories, ...latest.memories],
+        })
+      ).resolves.toStrictEqual(kept);
+    }
+  );
+
+  it.each(["erasing", "no readers"])(
+    "ignores a namesake from a source with %s when taking back shares",
+    async (mode) => {
+      const { jan, email, reader, access } = people();
+      const writer = unique("writer");
+      const report = async (value: string) =>
+        await add(
+          access,
+          [person(jan)],
+          [
+            byWriter(value, {
+              attribute: "role",
+              value,
+              basis: { kind: "writer", writer },
+            }),
+          ]
+        );
+      const old = await report("Sales");
+      const outsider = audience(unique("team"));
+      const doc = await addSource(shared(), jan, outsider);
+      await add(outsider, [person(jan, email)], [fromSource(doc, jan)]);
+      const latest = await report("VP");
+      await (mode === "erasing"
+        ? shared().eraseSource({ source: doc.source, reason: "deleted" })
+        : shared().changeReaders({
+            source: doc.source,
+            change: unique("change"),
+            access: { kind: "none" },
+          }));
+      const { memories } = await shared().listWritten({ writer, reader });
+      expect(memories.map(({ id }) => id)).toStrictEqual(latest.memories);
+      await shared().retireWritten({
+        writer,
+        memory: latest.memories[0] ?? "",
+        change: unique("withdraw"),
+      });
+      await expect(
+        readableIds(shared(), {
+          reader,
+          memories: [...old.memories, ...latest.memories],
+        })
+      ).resolves.toStrictEqual([]);
+    }
+  );
+
+  it.each(["same", "wider"])(
+    "takes back earlier reports linked through a common directory with a %s audience",
+    async (audienceSize) => {
+      const { jan, email, access, reader } = people();
+      const company = unique("company");
+      const member = readerOf("writer", company, ...reader.groups);
+      const directory = await add(
+        audience(company),
+        [person(jan, email)],
+        [byWriter("Directory")]
+      );
+      const earlier = await add(
+        access,
+        [{ key: "p", kind: "person", id: directory.entities.p }],
+        [byWriter("Sales", { attribute: "role", value: "Sales" })],
+        { reader: member }
+      );
+      const latest = await add(
+        audienceSize === "same"
+          ? access
+          : { kind: "readers", groups: [...reader.groups, unique("other")] },
+        [person(jan, email)],
+        [byWriter("VP", { attribute: "role", value: "VP" })]
+      );
+      await shared().retireWritten({
+        memory: latest.memories[0] ?? "",
+        writer: "writer",
+        change: unique("withdraw"),
+        commonGroup: company,
+      });
+      await expect(
+        readableIds(shared(), {
+          reader: member,
+          memories: [...earlier.memories, ...latest.memories],
+        })
+      ).resolves.toStrictEqual([]);
+    }
+  );
+
+  it("closes retired name-only history written before the identifying card", async () => {
+    const { jan, email, reader, access } = people();
+    const earlier = await add(
+      access,
+      [person(jan)],
+      [byWriter("Earlier note")]
+    );
+    await retire(earlier.memories[0] ?? "", reader);
+    await add(access, [person(jan, email)], [byWriter("Directory")]);
+    await expect(statementsOf(earlier.entities.p, reader)).resolves.toContain(
+      "Earlier note"
+    );
+    await erasePerson(email);
+    await expect(
+      statementsOf(earlier.entities.p, reader)
+    ).resolves.toStrictEqual([]);
+  });
+
+  it("closes an unambiguous name when one copy of the same address was retired", async () => {
+    const { jan, email, reader, access } = people();
+    const earlier = await add(
+      access,
+      [person(jan)],
+      [byWriter("Earlier note")]
+    );
+    const address = await add(
+      access,
+      [person(jan, email, earlier.entities.p)],
+      [byWriter("Old directory")],
+      { reader }
+    );
+    await retire(address.memories[0] ?? "", reader);
+    await add(access, [person(jan, email)], [byWriter("Directory")]);
+    const loose = await add(access, [person(jan)], [byWriter("Leads sales")]);
+    await expect(foundBy(jan, reader)).resolves.toHaveLength(1);
+    await erasePerson(email);
+    await expect(
+      readableIds(shared(), { reader, memories: loose.memories })
+    ).resolves.toStrictEqual([]);
+  });
+
+  it.each(["private", "retired"])(
+    "protects a namesake whose identifier is %s during erasure",
+    async (visibility) => {
+      const { jan, email, reader, access } = people();
+      const other = await add(
+        access,
+        [person(jan)],
+        [byWriter("Another person")]
+      );
+      const address = await add(
+        visibility === "private" ? audience(unique("private")) : access,
+        [
+          {
+            ...person(jan, `${unique("other")}@example.test`),
+            id: other.entities.p,
+          },
+        ],
+        [byWriter("Directory")],
+        { reader }
+      );
+      if (visibility === "retired") {
+        await retire(address.memories[0] ?? "", reader);
+      }
+      await add(access, [person(jan, email)], [byWriter("Erase this person")]);
+      await erasePerson(email);
+      await expect(
+        statementsOf(other.entities.p, reader)
+      ).resolves.toStrictEqual(
+        visibility === "private"
+          ? ["Another person"]
+          : ["Another person", "Directory"]
+      );
+    }
+  );
+
+  it("closes a name joined across two groups despite a namesake in a third", async () => {
+    const { jan, email, reader, access } = people();
+    const sales = unique("sales");
+    const research = unique("research");
+    const both = readerOf("member", ...reader.groups, sales);
+    const known = await add(
+      access,
+      [person(jan, email)],
+      [byWriter("Directory")]
+    );
+    const loose = await add(
+      audience(sales),
+      [person(jan)],
+      [byWriter("Leads sales")]
+    );
+    const other = await add(
+      audience(research),
+      [person(jan, `${unique("other")}@example.test`)],
+      [byWriter("Leads research")]
+    );
+    await expect(cardsOf(jan, both)).resolves.toStrictEqual([
+      { id: known.entities.p, holds: ["Directory", "Leads sales"] },
+    ]);
+    await erasePerson(email);
+    await expect(foundBy(jan, both)).resolves.toStrictEqual([]);
+    await expect(
+      readableIds(shared(), {
+        reader: readerOf("sales", sales),
+        memories: loose.memories,
+      })
+    ).resolves.toStrictEqual([]);
+    await expect(
+      foundBy(jan, readerOf("research", research))
+    ).resolves.toStrictEqual([other.entities.p]);
+  });
+
+  it("follows a second identifier into a group that supplies the only name", async () => {
+    const { jan, email, reader, access, anna } = people();
+    const alias = `${unique("alias")}@example.test`;
+    const sales = unique("sales");
+    const office = unique("office");
+    const all = readerOf("member", ...reader.groups, sales, office);
+    await add(access, [mailed(jan, email, alias)], [byWriter("Directory")]);
+    await add(
+      audience(sales),
+      [person(anna, alias)],
+      [byWriter("Another name")]
+    );
+    await add(audience(office), [person(anna)], [byWriter("Leads sales")]);
+    const [card] = await cardsOf(anna, all);
+    expect(card?.holds).toStrictEqual([
+      "Another name",
+      "Directory",
+      "Leads sales",
+    ]);
+    await erasePerson(email);
+    await expect(foundBy(anna, all)).resolves.toStrictEqual([]);
+  });
+
+  it("erases a team's unambiguous mention despite a namesake elsewhere", async () => {
+    const { jan, email, reader, access } = people();
+    const group = unique("elsewhere");
+    await add(access, [person(jan, email)], [byWriter(jan)]);
+    await add(access, [person(jan)], [byWriter("Works here")]);
+    const other = await add(
+      audience(group),
+      [person(jan, `${unique("other")}@example.test`)],
+      [byWriter("Works elsewhere")]
+    );
+    await erasePerson(email);
+    await expect(foundBy(jan, reader)).resolves.toStrictEqual([]);
+    await expect(foundBy(jan, readerOf("other", group))).resolves.toStrictEqual(
+      [other.entities.p]
+    );
+  });
+
+  it("replays the recorded erasure without following a previously withdrawn bridge", async () => {
+    const { jan, anna, email, reader, access } = people();
+    const other = `${unique("anna")}@example.test`;
+    await add(access, [person(jan, email)], [byWriter(jan)]);
+    const innocent = await add(access, [person(anna, other)], [byWriter(anna)]);
+    const link = await add(
+      access,
+      [mailed(jan, email, other)],
+      [byWriter("Mistaken bridge")]
+    );
+    const before = await copyOf(shared());
+    await retire(link.memories[0] ?? "", reader);
+    await erasePerson(email);
+    await expect(foundBy(anna, reader)).resolves.toStrictEqual([
+      innocent.entities.p,
+    ]);
+    const after = await copyOf(shared());
+    await restore(shared(), before);
+    try {
+      await expect(foundBy(jan, reader)).resolves.toStrictEqual([]);
+      await expect(foundBy(anna, reader)).resolves.toStrictEqual([
+        innocent.entities.p,
+      ]);
+    } finally {
+      await restore(shared(), after);
+    }
+  });
+
+  it("returns both competing counterpart facts held only by aliases", async () => {
+    const { jan, email, reader, access } = people();
+    const known = await add(access, [person(jan, email)], [byWriter(jan)]);
+    for (const role of ["Buyer", "Seller"]) {
+      // oxlint-disable-next-line no-await-in-loop -- distinct lineages, ordered by write
+      await add(
+        access,
+        [person(jan, email)],
+        [
+          byWriter(role, {
+            attribute: "role",
+            value: role,
+            basis: { kind: "writer", writer: role },
+          }),
+        ]
+      );
+    }
+    const result = await shared().counterparts({
+      reader,
+      at: new Date("2100-01-01"),
+      subjects: [[known.entities.p ?? "", known.memories[0] ?? ""]],
+    });
+    expect(
+      result.rivals.map((item) => item.value ?? "").toSorted()
+    ).toStrictEqual(["Buyer", "Seller"]);
+  });
+
+  it("compares the managers reported on aliases by the manager's card", async () => {
+    const { jan, anna, email, access, reader } = people();
+    const known = await add(access, [person(jan, email)], [byWriter(jan)]);
+    const entity = known.entities.p ?? "";
+    const report = async (manager: string, statement: string) => {
+      const doc = await addSource(shared(), statement, access);
+      const added = await add(
+        access,
+        [person(jan, email), { ...person(manager), key: "manager" }],
+        [
+          fromSource(doc, statement, {
+            attribute: "manager",
+            object: "manager",
+          }),
+        ]
+      );
+      return {
+        doc,
+        id: added.memories[0] ?? "",
+        manager: added.entities.manager,
+      };
+    };
+    const first = await report(anna, "Reports to Anna");
+    const second = await report(anna, "Managed by Anna");
+    const confirm = async () =>
+      await shared().confirmMemory({
+        memory: first.id,
+        reader: { person: "confirmer", groups: reader.groups },
+      });
+    const { facts } = await shared().listContested({ entity, reader });
+    expect({ facts, result: await confirm() }).toStrictEqual({
+      facts: [],
+      result: "nothing",
+    });
+    const question = unique("Supervisor").replaceAll("-", "");
+    const third = await report(unique("Beth Jones"), question);
+    const change = await shared().readVersionChange({ ...first.doc, reader });
+    expect(change?.memories[0]?.rivals.map(({ id }) => id)).toStrictEqual([
+      third.id,
+    ]);
+    const found = await shared().find({
+      reader,
+      question,
+      budget: { tokens: 20_000 },
+    });
+    expect(found.memories.rivals.map(({ object }) => object)).toStrictEqual([
+      first.manager,
+      first.manager,
+    ]);
+    await expect(confirm()).resolves.toBe("done");
+    // Losing an agreeing source cannot withdraw a confirmation over Beth.
+    await erase(second.doc);
+    const current = await shared().readMemories({
+      reader,
+      entity,
+      attribute: "manager",
+    });
+    expect(
+      current.memories.find(({ id }) => id === first.id)?.confirmed?.by
+    ).toBe("confirmer");
+  });
+
+  it("holds only rival managers beyond the page when reading an incoming relation by alias", async () => {
+    const { jan, anna, email, access, reader } = people();
+    const known = await add(access, [person(jan, email)], [byWriter(jan)]);
+    await add(access, [person(anna)], [byWriter(anna)]);
+    const alias = await add(
+      access,
+      [person(anna, `${unique("anna")}@example.test`)],
+      [byWriter(`${anna} joined`)]
+    );
+    const entity = alias.entities.p ?? "";
+    const report = async (manager: NewEntity, writer: string) => {
+      const { memories } = await add(
+        access,
+        [
+          person(jan, undefined, known.entities.p),
+          { ...manager, key: "manager" },
+        ],
+        [
+          byWriter(`${writer} reports a manager`, {
+            basis: { kind: "writer", writer },
+            attribute: "manager",
+            object: "manager",
+          }),
+        ]
+      );
+      return memories[0] ?? "";
+    };
+    const manager = person(anna, undefined, entity);
+    const agreement = await report(manager, "first");
+    const rival = await report(person(unique("Beth Jones")), "second");
+    const next = await report(manager, "third");
+    const latest = await report(manager, "fourth");
+    const card = await shared().readCard({ reader, entity, limit: 1 });
+    expect(card?.relations[0]?.memory).toMatchObject({
+      id: latest,
+      contested: true,
+    });
+    expect(card?.restsOnWords).toStrictEqual(
+      expect.arrayContaining([latest, next, rival])
+    );
+    expect(card?.restsOnWords).not.toContain(agreement);
+  });
+
+  it("keeps a visible manager in the writer list while a later manager is being erased", async () => {
+    const { jan, anna, email, reader, access } = people();
+    const writer = unique("app");
+    const report = async (manager: NewEntity, id?: string) =>
+      await add(
+        access,
+        [person(jan, undefined, id), { ...manager, key: "manager" }],
+        [
+          byWriter("Manager", {
+            basis: { kind: "writer", writer },
+            attribute: "manager",
+            object: "manager",
+          }),
+        ],
+        { reader }
+      );
+    const first = await report(person(anna));
+    // The erasure deletes its first batch synchronously. The manager
+    // change must still be physically present when the writer lists it.
+    const manager = person(unique("Chris Jones"), email);
+    for (let offset = 0; offset < eraseMemoriesPerBatch; offset += 100) {
+      // oxlint-disable-next-line no-await-in-loop -- fill the first deletion batch in order
+      await add(
+        access,
+        [manager],
+        Array.from({ length: 100 }, (_, i) => byWriter(`Report ${offset + i}`))
+      );
+    }
+    const later = await report(manager, first.entities.p);
+    const list = async () => {
+      const { memories } = await shared().listWritten({ reader, writer });
+      return memories.map(({ id }) => id);
+    };
+    await expect(list()).resolves.toStrictEqual(later.memories);
+    await erasePerson(email);
+    await expect(list()).resolves.toStrictEqual(first.memories);
+    await tick();
+    await expect(list()).resolves.toStrictEqual(first.memories);
+  });
+
+  it("judges dated roles across aliases only for readers of the later role", async () => {
+    const { jan, reader, access } = people();
+    const group = unique("restricted");
+    const both = readerOf("member", ...reader.groups, group);
+    const earlier = await add(
+      access,
+      [person(jan)],
+      [byWriter("Current", { attribute: "role", value: "Lead" })]
+    );
+    const entity = earlier.entities.p ?? "";
+    const start = new Date("2100-01-01");
+    const end = new Date("2101-01-01");
+    const latest = await add(
+      audience(group),
+      [person(jan)],
+      [
+        byWriter("Temporary", {
+          attribute: "role",
+          value: "Director",
+          validFrom: start,
+          validUntil: end,
+        }),
+      ]
+    );
+    const roles = async (who: Reader, asOf: Date, history = false) => {
+      const { memories } = await shared().readMemories({
+        reader: who,
+        entity,
+        attribute: "role",
+        asOf,
+        history,
+        limit: 2,
+      });
+      return memories.map(({ id }) => id);
+    };
+    await expect(
+      roles(both, new Date(start.getTime() - 1))
+    ).resolves.toStrictEqual(earlier.memories);
+    await expect(roles(both, start)).resolves.toStrictEqual(latest.memories);
+    await expect(roles(reader, start)).resolves.toStrictEqual(earlier.memories);
+    await expect(roles(both, end)).resolves.toStrictEqual([]);
+    await expect(roles(both, end, true)).resolves.toStrictEqual([
+      ...latest.memories,
+      ...earlier.memories,
+    ]);
+  });
+
+  it("retires a restated relation on both pairs of physical anchors", async () => {
+    const { jan, anna, email, reader, access } = people();
+    const relation = async () =>
+      await add(
+        access,
+        [person(jan, email), { ...person(anna), key: "manager" }],
+        [byWriter("Reports to", { object: "manager" })]
+      );
+    const first = await relation();
+    const second = await relation();
+    await shared().retireWritten({
+      memory: second.memories[0] ?? "",
+      writer: "writer",
+      change: crypto.randomUUID(),
+    });
+    await expect(
+      readableIds(shared(), {
+        reader,
+        memories: [...first.memories, ...second.memories],
+      })
+    ).resolves.toStrictEqual([]);
+  });
+
+  it("names the canonical target of an explicit relation on an alias", async () => {
+    const { jan, anna, email, reader, access } = people();
+    const known = await add(access, [person(jan, email)], [byWriter(jan)]);
+    const other = `${unique("alias")}@example.test`;
+    const alias = await add(access, [person(anna, other)], [byWriter(anna)]);
+    const subject = await add(
+      access,
+      [customerOf(unique("Acme Trading"))],
+      [byWriter("Customer")]
+    );
+    const another = unique("New Customer");
+    const alternate = await add(
+      access,
+      [customerOf(another)],
+      [byWriter("Alternate")]
+    );
+    await add(
+      access,
+      [
+        { key: "p", kind: "customer", id: alternate.entities.p },
+        { key: "target", kind: "person", id: alias.entities.p },
+      ],
+      [byWriter("Contact", { object: "target" })],
+      { reader }
+    );
+    await add(
+      access,
+      [{ ...customerOf(another), id: subject.entities.p }],
+      [byWriter("Same customer")],
+      { reader }
+    );
+    await add(access, [mailed(jan, email, other)], [byWriter("Same person")]);
+    const card = await shared().readCard({
+      reader,
+      entity: subject.entities.p ?? "",
+    });
+    expect(card?.relations.map(({ other: target }) => target)).toMatchObject([
+      { id: known.entities.p, name: jan },
+    ]);
+  });
+
+  it.each([false, true])(
+    "keeps a source relation and two more namesakes distinct (identified end %s)",
+    async (identified) => {
+      const { jan, email, reader, access } = people();
+      const doc = await addSource(
+        shared(),
+        "They met. Leads sales. Leads finance.",
+        access
+      );
+      await add(
+        access,
+        [
+          person(jan),
+          { ...person(jan, identified ? email : undefined), key: "other" },
+        ],
+        [fromSource(doc, "They met.", { object: "other" })]
+      );
+      await add(access, [person(jan)], [fromSource(doc, "Leads sales.")]);
+      await add(access, [person(jan)], [fromSource(doc, "Leads finance.")]);
+      await expect(foundBy(jan, reader)).resolves.toHaveLength(4);
+    }
+  );
+
+  it("keeps two more namesakes separate from each other and both relation ends", async () => {
+    const { jan, reader, access } = people();
+    await add(
+      access,
+      [person(jan), { ...person(jan), key: "other" }],
+      [byWriter("Reports to", { object: "other" })]
+    );
+    await add(access, [person(jan)], [byWriter("Unattributed")]);
+    await add(access, [person(jan)], [byWriter("Another mention")]);
+    await expect(foundBy(jan, reader)).resolves.toHaveLength(4);
+  });
+
+  it("preserves conflicting indirect matches when another name has one match", async () => {
+    const { jan, anna, email, reader, access } = people();
+    const ambiguous = unique("Shared Alias");
+    const alone = unique("Other Alias");
+    await add(access, [person(jan, email)], [byWriter(jan)]);
+    await add(
+      access,
+      [person(anna, `${unique("anna")}@example.test`)],
+      [byWriter(anna)]
+    );
+    await add(
+      access,
+      [{ ...person(jan), names: [jan, ambiguous, alone] }],
+      [byWriter("Jan's aliases")]
+    );
+    await add(
+      access,
+      [{ ...person(anna), names: [anna, ambiguous] }],
+      [byWriter("Anna's aliases")]
+    );
+    await add(
+      access,
+      [{ ...person(alone), names: [ambiguous, alone] }],
+      [byWriter("Uncertain")]
+    );
+    await expect(foundBy(ambiguous, reader)).resolves.toHaveLength(3);
+  });
+
+  it("keeps a name-only card's id when an unrelated relation comes and goes", async () => {
+    const { jan, anna, reader, access } = people();
+    const known = await add(access, [person(jan)], [byWriter(jan)]);
+    const relation = await add(
+      access,
+      [person(jan), { ...person(anna), key: "other" }],
+      [byWriter("Reports to", { object: "other" })]
+    );
+    expect(relation.entities.p).toBe(known.entities.p);
+    await expect(foundBy(jan, reader)).resolves.toStrictEqual([
+      known.entities.p,
+    ]);
+    await retire(relation.memories[0] ?? "", reader);
+    await expect(foundBy(jan, reader)).resolves.toStrictEqual([
+      known.entities.p,
+    ]);
+  });
+
+  it.each([true, false])(
+    "withholds standing on a narrowed source even for a remaining reader (same address anchor %s)",
+    async (same) => {
+      const { jan, email } = people();
+      const first = unique("team");
+      const second = unique("team");
+      const reader = readerOf("member", first, second);
+      const access: Access = { kind: "readers", groups: [first, second] };
+      const doc = await addSource(shared(), jan, access);
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [fromSource(doc, jan)]
+      );
+      const extra = await addSource(shared(), jan, access);
+      const mention = await add(
+        access,
+        [same ? person(jan, email) : person(jan)],
+        [fromSource(extra, jan)]
+      );
+      const pin = {
+        reader,
+        about: known.entities.p ?? "",
+        memories: mention.memories,
+      };
+      await expect(readableIds(shared(), pin)).resolves.toStrictEqual(
+        mention.memories
+      );
+      await shared().addSource({
+        source: extra.source,
+        change: crypto.randomUUID(),
+        access: audience(second),
+        text: jan,
+      });
+      await expect(
+        readableIds(shared(), { reader, memories: mention.memories })
+      ).resolves.toStrictEqual(mention.memories);
+      await expect(readableIds(shared(), pin)).resolves.toStrictEqual([]);
+    }
+  );
+
+  it("uses a bridge only for readers of its source, until the source is removed", async () => {
+    const team = unique("team");
+    const other = unique("other");
+    const access = audience(team);
+    const reader = readerOf(unique("reader"), team);
+    const insider = readerOf(unique("insider"), team, other);
+    const { jan, anna, email } = people();
+    const known = await add(access, [person(jan, email)], [byWriter(jan)]);
+    const fact = await add(access, [person(anna)], [byWriter(anna)]);
+    const line = `${anna} ${email}`;
+    const doc = await addSource(shared(), line, audience(other));
+    await add(audience(other), [person(anna, email)], [fromSource(doc, line)]);
+    expect([
+      await foundBy(anna, insider),
+      await foundBy(anna, reader),
+    ]).toStrictEqual([[known.entities.p], [fact.entities.p]]);
+    await expect(statementsOf(known.entities.p, reader)).resolves.toStrictEqual(
+      [jan]
+    );
+    await expect(statementsOf(known.entities.p, insider)).resolves.toContain(
+      anna
+    );
+    await shared().removeSources({ sources: [doc.source] });
+    await expect(foundBy(anna, insider)).resolves.toStrictEqual([
+      fact.entities.p,
+    ]);
+    await expect(
+      statementsOf(known.entities.p, insider)
+    ).resolves.toStrictEqual([jan]);
+  });
+
+  it.each([false, true])(
+    "leaves a shared name ambiguous when a relation distinguishes namesakes (identified end %s)",
+    async (identified) => {
+      const { jan, email, access, reader } = people();
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [byWriter("Has an address")]
+      );
+      await add(
+        access,
+        [
+          person(jan, undefined, identified ? known.entities.p : undefined),
+          { ...person(jan), key: "other" },
+        ],
+        [byWriter("Reports to a namesake", { object: "other" })],
+        { reader }
+      );
+      await add(access, [person(jan)], [byWriter("A further mention")]);
+      const cards = await cardsOf(jan, reader);
+      expect(cards).toHaveLength(identified ? 3 : 4);
+      expect(
+        cards.some(
+          ({ holds }) =>
+            holds.length === 1 && holds.includes("A further mention")
+        )
+      ).toBeTruthy();
+    }
+  );
+
+  it("keeps explicitly related people apart when a document gives them the same address", async () => {
+    const { jan, anna, email, access, reader } = people();
+    const other = `${unique("other")}@example.test`;
+    const first = await add(access, [person(jan, email)], [byWriter(jan)]);
+    const second = await add(access, [person(anna, other)], [byWriter(anna)]);
+    await add(
+      access,
+      [
+        { key: "a", id: first.entities.p ?? "", kind: "person" },
+        { key: "b", id: second.entities.p ?? "", kind: "person" },
+      ],
+      [byWriter("Reports to", { about: "a", object: "b" })],
+      { reader }
+    );
+    const line = `${jan} ${email} ${other}`;
+    const doc = await addSource(shared(), line, access);
+    await add(access, [mailed(jan, email, other)], [fromSource(doc, line)]);
+    const card = await shared().readCard({
+      reader,
+      entity: first.entities.p ?? "",
+    });
+    expect(
+      card?.relations.map(({ other: related }) => related.id)
+    ).toStrictEqual([second.entities.p]);
   });
 
   it("parts Anna from Jan once the document that joined them is erased", async () => {
@@ -904,8 +2861,7 @@ describe("a link whose evidence is erased", () => {
       later: later.entities.p,
     }).toStrictEqual({
       added: [false, at.entity],
-      // Her separate fact joins the card her name is on.
-      found: [related.entities.a],
+      found: [expect.not.stringMatching(at.entity)],
       related: [at.entity],
       jan: [
         `${at.anna} reports to ${at.jan}`,
@@ -984,8 +2940,152 @@ describe("a link whose evidence is erased", () => {
     );
   });
 
-  it("keeps a memory and every one it replaces on one entity", async () => {
+  it.each([true, false])(
+    "keeps a single correction naming Jan independent of Anna's original mention (with email %s)",
+    async (identified) => {
+      const at = await setUp();
+      const statement = `${at.jan} leads sales`;
+      await add(
+        at.access,
+        [person("Jan", identified ? at.email : undefined, at.entity)],
+        [byWriter(statement, { replaces: [at.procurement] })],
+        { reader: at.reader }
+      );
+      await erase(at.mistaken);
+      const [anna] = await foundBy(at.anna, at.reader);
+      await expect(statementsOf(anna, at.reader)).resolves.toStrictEqual([
+        `${at.anna} leads procurement`,
+      ]);
+      await expect(statementsOf(at.entity, at.reader)).resolves.toStrictEqual(
+        [`${at.jan} is at ${at.email}`, statement].toSorted()
+      );
+    }
+  );
+
+  it("refuses a sales replacement when a company namesake puts the mention on another card for the writer", async () => {
+    const { jan, email, reader, access } = people();
+    const company = unique("company");
+    const writer = readerOf("writer", company, ...reader.groups);
+    const known = await add(
+      access,
+      [person(jan, email)],
+      [byWriter("Directory")]
+    );
+    const entity = known.entities.p ?? "";
+    const mention = await add(access, [person(jan)], [byWriter("Leads sales")]);
+    await add(
+      audience(company),
+      [person(jan, `${unique("other")}@example.test`)],
+      [byWriter("Leads research")]
+    );
+    expect(mention.entities.p).toBe(entity);
+    const [separate] = await shared().readableMemories({
+      reader: writer,
+      memories: mention.memories,
+    });
+    expect(separate?.about).not.toBe(entity);
+    await expect(
+      add(
+        access,
+        [person(jan, undefined, entity)],
+        [byWriter("Leads procurement", { replaces: mention.memories })],
+        { reader: writer }
+      )
+    ).rejects.toThrow("replaces a memory it may not name");
+    const current = await shared().readMemories({
+      reader: writer,
+      entity: separate?.about ?? "",
+    });
+    expect(current.memories.map(({ id }) => id)).toStrictEqual(
+      mention.memories
+    );
+  });
+
+  it("keeps a sales correction on its specified card when the writer also sees a company namesake", async () => {
+    const { jan, email, reader, access } = people();
+    const company = unique("company");
+    const writer = readerOf("writer", ...reader.groups, company);
+    const known = await add(
+      access,
+      [person(jan, email)],
+      [byWriter("Directory")]
+    );
+    const alias = await add(
+      access,
+      [person(jan, email)],
+      [byWriter("Leads sales")]
+    );
+    const other = await add(
+      audience(company),
+      [person(jan, `${unique("other")}@example.test`)],
+      [byWriter("Leads research")]
+    );
+    const entity = known.entities.p ?? "";
+    const correction = await add(
+      access,
+      [person(jan, undefined, entity)],
+      [byWriter("Leads procurement", { replaces: alias.memories })],
+      { reader: writer }
+    );
+    const current = await shared().readMemories({ reader: writer, entity });
+    expect(current.memories.map(({ id }) => id)).toStrictEqual([
+      ...correction.memories,
+      ...known.memories,
+    ]);
+    await expect(foundBy(jan, writer)).resolves.toStrictEqual([
+      entity,
+      other.entities.p,
+    ]);
+  });
+
+  it.each(["new email", "new spelling", "ambiguous name"])(
+    "keeps a correction on the specified card when the evidence is %s",
+    async (change) => {
+      const { jan, email, access, reader } = people();
+      const known = await add(access, [person(jan, email)], [byWriter(jan)]);
+      const entity = known.entities.p ?? "";
+      // With a namesake, the address still identifies the original alias.
+      const alias = await add(
+        access,
+        [person(jan, change === "ambiguous name" ? email : undefined)],
+        [byWriter(`${jan} leads sales`)]
+      );
+      const expected = [entity];
+      if (change === "ambiguous name") {
+        const other = await add(
+          access,
+          [person(jan, `${unique("other")}@example.test`)],
+          [byWriter(`${jan} leads research`)]
+        );
+        expected.push(other.entities.p ?? "");
+      }
+      const name = change === "new spelling" ? unique("J. de Vries") : jan;
+      const address =
+        change === "new email" ? `${unique("new")}@example.test` : undefined;
+      const correction = await add(
+        access,
+        [person(name, address, entity)],
+        [byWriter(`${name} leads procurement`, { replaces: alias.memories })],
+        { reader }
+      );
+      const current = await shared().readMemories({ reader, entity });
+      expect(correction.entities.p).toBe(entity);
+      expect(current.memories.map(({ id }) => id)).toStrictEqual([
+        ...correction.memories,
+        ...known.memories,
+      ]);
+      await expect(foundBy(name, reader)).resolves.toStrictEqual(expected);
+    }
+  );
+
+  it("separates the subjects of a replacement when its bridge disappears", async () => {
     const at = await setUp();
+    // Anna still has two linked mentions after the bridge to Jan goes.
+    const alias = await add(
+      at.access,
+      [person(at.anna)],
+      [byWriter("Handles tenders")]
+    );
     const sales = await add(
       at.access,
       [person(at.jan, undefined, at.entity)],
@@ -993,7 +3093,7 @@ describe("a link whose evidence is erased", () => {
     );
     // The writer says, of Jan's card by its id, that one memory replaces
     // both: Anna's (linked by her name) and Jan's own.
-    await add(
+    const replacement = await add(
       at.access,
       [person(at.jan, undefined, at.entity)],
       [
@@ -1006,17 +3106,35 @@ describe("a link whose evidence is erased", () => {
 
     await erase(at.mistaken);
 
+    const [anna] = await foundBy(at.anna, at.reader);
+    const current = async () => {
+      const { memories } = await shared().readMemories({
+        reader: at.reader,
+        entity: anna ?? "",
+      });
+      return memories.map(({ id }) => id).toSorted();
+    };
+    await expect(current()).resolves.toStrictEqual(alias.memories);
+    await shared().retireMemory({
+      reader: at.reader,
+      memory: replacement.memories[0] ?? "",
+      writer: "writer",
+      change: crypto.randomUUID(),
+      undo: true,
+    });
+    await expect(current()).resolves.toStrictEqual(
+      [...alias.memories, at.procurement].toSorted()
+    );
     expect({
       jan: await statementsOf(at.entity, at.reader),
       found: await foundBy(at.anna, at.reader),
     }).toStrictEqual({
       jan: [
-        `${at.anna} leads procurement`,
         `${at.jan} is at ${at.email}`,
         `${at.jan} leads sales`,
         `${at.jan} leads sales and procurement`,
       ].toSorted(),
-      found: [at.entity],
+      found: [expect.not.stringMatching(at.entity)],
     });
   });
 
@@ -1217,25 +3335,20 @@ describe("a link whose evidence is erased", () => {
     });
   });
 
-  it("keeps Anna on the entity when Jan's document is erased instead", async () => {
+  it("keeps Anna on her surviving assertion when Jan's document is erased instead", async () => {
     const at = await setUp();
-
     await erase(at.janDoc);
-
-    // Nothing is left that was linked before the mistake: the earliest
-    // memory left keeps the entity's id, so it isn't changed for nothing.
-    expect({
-      kept: await statementsOf(at.entity, at.reader),
-      found: await foundBy(at.anna, at.reader),
-      jan: await foundBy(at.jan, at.reader),
-    }).toStrictEqual({
-      kept: [
-        `${at.anna} is at ${at.email}`,
-        `${at.anna} leads procurement`,
-      ].toSorted(),
-      found: [at.entity],
-      jan: [],
-    });
+    // The address alone cannot keep Jan's erased anchor alive.
+    await expect(statementsOf(at.entity, at.reader)).resolves.toStrictEqual([]);
+    await expect(foundBy(at.jan, at.reader)).resolves.toStrictEqual([]);
+    await expect(cardsOf(at.anna, at.reader)).resolves.toMatchObject([
+      {
+        holds: [
+          `${at.anna} is at ${at.email}`,
+          `${at.anna} leads procurement`,
+        ].toSorted(),
+      },
+    ]);
   });
 
   it("moves a relation to Anna, so a newer one of its lineage ends it", async () => {
@@ -1548,7 +3661,7 @@ describe("a link whose evidence is erased", () => {
     });
   });
 
-  it("fails an export a retirement parts Anna between the parts of, and one started after restores her apart, the memory joining them retired", async () => {
+  it("keeps an export at its start and restores the next with the bridge retired", async () => {
     await restore(shared(), empty);
     const { access, reader, jan, anna, email } = people();
     const known = await add(
@@ -1564,10 +3677,8 @@ describe("a link whose evidence is erased", () => {
     await add(access, [person(anna)], [byWriter(`${anna} leads procurement`)]);
     const bucket = env.BRAIN_OBJECTS;
     const { id } = await shared().startExport("test");
-    // Retired once its first file is put: the store had learned it
-    // joined them as the export started, and parts her as it writes. An
-    // export asked for then is a new one, never the one that took no
-    // snapshot of the store.
+    // Retirement after the snapshot does not change it. A concurrent
+    // export shares it. The next snapshot must reflect the retirement.
     let retired = false;
     let asked = "";
     Reflect.set(env, "BRAIN_OBJECTS", {
@@ -1597,13 +3708,15 @@ describe("a link whose evidence is erased", () => {
     } finally {
       Reflect.set(env, "BRAIN_OBJECTS", bucket);
     }
-    const second = await exportSettled(shared, asked);
-    const restored = await restoredAfterLoss(shared, asked, empty);
+    const next = await shared().startExport("test");
+    const second = await exportSettled(shared, next.id);
+    const restored = await restoredAfterLoss(shared, next.id, empty);
     const [own] = await foundBy(anna, reader);
 
     expect({
       retired,
-      anew: asked !== id,
+      concurrent: asked === id,
+      anew: next.id !== id,
       first,
       second,
       restored,
@@ -1615,8 +3728,9 @@ describe("a link whose evidence is erased", () => {
       }),
     }).toStrictEqual({
       retired: true,
+      concurrent: true,
       anew: true,
-      first: "failed",
+      first: "done",
       second: "done",
       restored: "done",
       apart: true,
@@ -1871,7 +3985,7 @@ describe("a link whose evidence is erased", () => {
     };
     const erasedOf = async (): Promise<boolean> => {
       const { memories: erased } = await shared().erasedOf(asked);
-      return erased.includes(at.procurement);
+      return erased.some(({ memory }) => memory === at.procurement);
     };
     const cardsOfAnna = async (): Promise<number> => {
       const found = await foundBy(at.anna, at.reader);
@@ -1934,7 +4048,7 @@ describe("a link whose evidence is erased", () => {
   });
 
   it.each(["before", "after"] as const)(
-    "closes, by its id, a memory a host recorded on the card a recount parted it onto, for an export from before, the person erased %s it is restored",
+    "closes, by its id, a memory a host recorded on a card after a split, for an export from before, the person erased %s it is restored",
     async (order) => {
       await restore(shared(), empty);
       const { access, reader, jan, anna, email } = people();
@@ -1995,7 +4109,7 @@ describe("a link whose evidence is erased", () => {
         exported,
         parted: card !== known.entities.p,
         restored,
-        erased: erased.includes(fact?.id ?? ""),
+        erased: erased.some(({ memory }) => memory === fact?.id),
         onJan: onJan.includes(line),
         served: await servedHolding(id, line),
       }).toStrictEqual({
@@ -2112,7 +4226,7 @@ describe("a link whose evidence is erased", () => {
   );
 
   it.each(["first", "started again after it failed"] as const)(
-    "refuses every read naming a link between the parts of a restore that leaves links to recount, answers a version's, and parts Anna once it ends, run %s",
+    "refuses every read naming a link between restore parts, answers a version's, and parts Anna once it ends, run %s",
     async (run) => {
       await restore(shared(), empty);
       const at = await setUp();
@@ -2138,7 +4252,7 @@ describe("a link whose evidence is erased", () => {
       await (run === "first"
         ? restore(shared(), empty)
         : failedAtLastPart(id, "missing"));
-      // Failed, it holds nothing to recount and reads answer.
+      // A failed restore allows reads of the parts already written.
       const before = await joinOf(at);
       const { between, ended } = await readsBetweenParts(id, at);
 
@@ -2163,8 +4277,7 @@ describe("a link whose evidence is erased", () => {
       const at = await setUp();
       const address = `${unique("anna")}@example.test`;
       // Her role by her name alone, on Jan's card; then a newer one on a
-      // card of hers, by an address of hers, which a recount parts the
-      // first onto.
+      // card of hers, by her own address. After the split both are hers.
       await add(
         at.access,
         [person(at.anna)],
@@ -2715,14 +4828,6 @@ const three = () => {
   };
 };
 
-/** The ids of the cards a find gives by `name`, and the statements on each, sorted. */
-const cardsOf = async (name: string, reader: Reader) => {
-  const found = await foundBy(name, reader);
-  return await Promise.all(
-    found.map(async (id) => ({ id, holds: await statementsOf(id, reader) }))
-  );
-};
-
 describe("which sets a name or a replacement joins once they part", () => {
   it.each([
     "kept",
@@ -2730,7 +4835,7 @@ describe("which sets a name or a replacement joins once they part", () => {
     "the second retired",
     "both retired",
   ] as const)(
-    "never joins Anna and Beth through a memory replacing another, each giving one's address, unless both stand: %s",
+    "keeps Anna and Beth separate when a replacement gives a different address: %s",
     async (mode) => {
       const { access, reader, jan, email, anna, beth, annaMail, bethMail } =
         three();
@@ -2791,12 +4896,12 @@ describe("which sets a name or a replacement joins once they part", () => {
       expect({
         cards: [annas.length, beths.length],
         joined: annas.some((id) => beths.includes(id)),
-      }).toStrictEqual({ cards: [1, 1], joined: mode === "kept" });
+      }).toStrictEqual({ cards: [1, 1], joined: false });
     }
   );
 
   it.each([false, true])(
-    "joins a name to the one set whose address still stands, never one whose address was retired, though a memory it replaced gave it: retired %s",
+    "keeps a replacement naming Anna independent of the address it replaced: retired %s",
     async (retired) => {
       const { access, reader, jan, email, anna, annaMail } = three();
       const boxMail = `${unique("box")}@example.test`;
@@ -2843,9 +4948,8 @@ describe("which sets a name or a replacement joins once they part", () => {
       const tea = cards.find(({ holds }) =>
         holds.includes(`${anna} likes tea`)
       );
-      // Standing, the note's address is a second holder of her name, so
-      // whom she is named alone no one can tell; retired, it holds none.
-      expect(tea?.holds.includes(`${anna} uses ${annaMail}`)).toBe(retired);
+      expect(tea?.holds).toContain(`${anna} uses ${annaMail}`);
+      expect(tea?.holds).toContain(`${anna} wrote the note`);
     }
   );
 
