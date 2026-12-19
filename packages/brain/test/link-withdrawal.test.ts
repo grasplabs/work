@@ -890,6 +890,49 @@ describe("a link whose evidence is erased", () => {
     ).toBe("confirmer");
   });
 
+  it("holds only rival managers beyond the page when reading an incoming relation by alias", async () => {
+    const { jan, anna, email, access, reader } = people();
+    const known = await add(access, [person(jan, email)], [byWriter(jan)]);
+    await add(access, [person(anna)], [byWriter(anna)]);
+    const alias = await add(
+      access,
+      [person(anna, `${unique("anna")}@example.test`)],
+      [byWriter(`${anna} joined`)]
+    );
+    const entity = alias.entities.p ?? "";
+    const report = async (manager: NewEntity, writer: string) => {
+      const { memories } = await add(
+        access,
+        [
+          person(jan, undefined, known.entities.p),
+          { ...manager, key: "manager" },
+        ],
+        [
+          byWriter(`${writer} reports a manager`, {
+            basis: { kind: "writer", writer },
+            attribute: "manager",
+            object: "manager",
+          }),
+        ]
+      );
+      return memories[0] ?? "";
+    };
+    const manager = person(anna, undefined, entity);
+    const agreement = await report(manager, "first");
+    const rival = await report(person(unique("Beth Jones")), "second");
+    const next = await report(manager, "third");
+    const latest = await report(manager, "fourth");
+    const card = await shared().readCard({ reader, entity, limit: 1 });
+    expect(card?.relations[0]?.memory).toMatchObject({
+      id: latest,
+      contested: true,
+    });
+    expect(card?.restsOnWords).toStrictEqual(
+      expect.arrayContaining([latest, next, rival])
+    );
+    expect(card?.restsOnWords).not.toContain(agreement);
+  });
+
   it("retires a restated relation on both pairs of physical anchors", async () => {
     const { jan, anna, email, reader, access } = people();
     const relation = async () =>
@@ -1417,6 +1460,46 @@ describe("a link whose evidence is erased", () => {
       await expect(statementsOf(at.entity, at.reader)).resolves.toStrictEqual(
         [`${at.jan} is at ${at.email}`, statement].toSorted()
       );
+    }
+  );
+
+  it.each(["new email", "new spelling", "ambiguous name"])(
+    "keeps a correction on the specified card when the evidence is %s",
+    async (change) => {
+      const { jan, email, access, reader } = people();
+      const known = await add(access, [person(jan, email)], [byWriter(jan)]);
+      const entity = known.entities.p ?? "";
+      // With a namesake, the address still identifies the original alias.
+      const alias = await add(
+        access,
+        [person(jan, change === "ambiguous name" ? email : undefined)],
+        [byWriter(`${jan} leads sales`)]
+      );
+      const expected = [entity];
+      if (change === "ambiguous name") {
+        const other = await add(
+          access,
+          [person(jan, `${unique("other")}@example.test`)],
+          [byWriter(`${jan} leads research`)]
+        );
+        expected.push(other.entities.p ?? "");
+      }
+      const name = change === "new spelling" ? unique("J. de Vries") : jan;
+      const address =
+        change === "new email" ? `${unique("new")}@example.test` : undefined;
+      const correction = await add(
+        access,
+        [person(name, address, entity)],
+        [byWriter(`${name} leads procurement`, { replaces: alias.memories })],
+        { reader }
+      );
+      const current = await shared().readMemories({ reader, entity });
+      expect(correction.entities.p).toBe(entity);
+      expect(current.memories.map(({ id }) => id)).toStrictEqual([
+        ...correction.memories,
+        ...known.memories,
+      ]);
+      await expect(foundBy(name, reader)).resolves.toStrictEqual(expected);
     }
   );
 

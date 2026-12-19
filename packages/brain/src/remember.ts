@@ -12,12 +12,12 @@ import type {
   newMemoriesSchema,
   Speaker,
 } from "./contract.ts";
-import { foldName, keepNames, mayName } from "./entities.ts";
+import { foldIdentifier, foldName, keepNames, mayName } from "./entities.ts";
 import { requireWriterEpoch, subjectOf, writerSubjectOf } from "./erasure.ts";
 import { extractorRowOf } from "./extractors.ts";
 import type { Extractor } from "./extractors.ts";
 import { fileKeyOf, hashOf } from "./files.ts";
-import { resolveIdentity } from "./identity.ts";
+import { matchesIdentity, resolveIdentity } from "./identity.ts";
 import {
   entityRowOf,
   lineageOfSource,
@@ -617,22 +617,35 @@ const placementOf = (
     return into;
   }
   const about = into.entities[plan.about];
-  // Without matchable evidence the supplied id is the only subject.
-  if (
-    about === undefined ||
-    (about.identifiers.length === 0 &&
-      !about.names.some((name) => foldName(name).includes(" ")))
-  ) {
+  const subject = into.rows[plan.about];
+  if (about === undefined || subject === undefined) {
+    return into;
+  }
+  const keys =
+    about.identifiers.length > 0
+      ? about.identifiers.map((id) => ({
+          type: id.type,
+          folded: foldIdentifier(id),
+          kind: about.kind,
+        }))
+      : about.names
+          .map(foldName)
+          .filter((name) => name.includes(" "))
+          .map((folded) => ({ type: "name", folded, kind: about.kind }));
+  if (keys.length === 0) {
     return into;
   }
   const { entity } = into.sql
     .exec<{ entity: number }>("SELECT entity FROM memories WHERE row=?", target)
     .one();
-  if (entity === into.rows[plan.about]) {
+  if (
+    entity === subject ||
+    !matchesIdentity(into.sql, into.readers, into.learnedAt, subject, keys)
+  ) {
     return into;
   }
-  // An alias authorized the replacement. Its evidence can disappear.
-  // Keep the new assertion independent of both physical subjects.
+  // Only independently matched evidence can stand apart from the
+  // supplied id when the bridge that authorized the correction disappears.
   const row = anchorOf(into.sql, { ...about, id: undefined }, null);
   const { id } = into.sql
     .exec<{ id: string }>("SELECT id FROM entities WHERE row=?", row)
