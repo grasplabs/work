@@ -11,7 +11,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import {
@@ -934,18 +934,32 @@ describe("the recall before a chat's question", setUpTime, () => {
       const { readers } = await teamOf(userId);
       const alpha = word();
       const beta = word();
-      await Promise.all(
-        Array.from({ length: recallLimit }, (_, i) => [
-          forEveryone(`${alpha} opens tomorrow at noon ${i}.`),
-          forEveryone(`${beta} ${i}.`),
+      const publicSources = await Promise.all(
+        Array.from({ length: recallLimit }, () => [
+          forEveryone(`${alpha} ${word()} ${word()} ${word()}.`),
+          forEveryone(`${beta}.`),
         ]).flat()
       );
-      const text = Array.from({ length: 100 }, (_, i) =>
-        `${beta} ${i}. `.padEnd(650, "x")
+      const text = Array.from({ length: 100 }, () =>
+        `${beta} `.padEnd(650, "x")
       ).join("\n\n");
-      await Promise.all(
+      const restricted = await Promise.all(
         Array.from({ length: 10 }, async () => await added(text, readers))
       );
+      onTestFinished(async () => {
+        await Promise.all([
+          ...publicSources.map(async (source) => {
+            await eraseSource(env, {
+              source,
+              readers: { kind: "everyone" },
+              reason: "deleted",
+            });
+          }),
+          ...restricted.map(async (source) => {
+            await eraseSource(env, { source, readers, reason: "deleted" });
+          }),
+        ]);
+      });
       const question = `${alpha} ${beta}`;
       const search = async (personal: boolean) =>
         await recallOwnedAs(

@@ -98,7 +98,16 @@ export const fuse = (
   const sorted = [...scored.values()].toSorted(
     (a, b) => b.score - a.score || a.best - b.best || a.list - b.list
   );
-  const leader = Math.min(sorted[0]?.score ?? 0, 2 / (fusionK + 1));
+  const [first] = sorted;
+  // A follow-up may need the next passage of the corroborated source,
+  // even when that passage only shares one word with the question.
+  const cited =
+    first && first.signals > 1 && first.entry.kind === "passage"
+      ? first.entry.passage
+      : undefined;
+  const supportsLeader = ({ source, version }: Found) =>
+    cited?.source === source && cited.version === version;
+  const leader = Math.min(first?.score ?? 0, 2 / (fusionK + 1));
   // A lone signal can contribute one extra excerpt beyond the widening
   // window. Against two firsts it must rank in the window itself.
   const floor = automatic
@@ -114,7 +123,9 @@ export const fuse = (
         signals >= 2 ||
         (entry.kind === "memory"
           ? entry.memory.contested || entry.found === "entities"
-          : entry.passage.found === "exact" || dates.has(entry.passage.row))
+          : entry.passage.found === "exact" ||
+            dates.has(entry.passage.row) ||
+            supportsLeader(entry.passage))
     )
     .map(({ entry }) => entry);
   return { ranked, trimmed: ranked.length < sorted.length };

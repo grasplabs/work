@@ -169,6 +169,20 @@ describe("fusion by rank", () => {
     expect(trimmed).toBeTruthy();
   });
 
+  it("retains a supporting chunk only from the corroborated version", () => {
+    const leader = chunk(1);
+    const tail = Array.from({ length: 7 }, (_, i) => chunk(i + 10));
+    const next = entryOf({ ...passage(2), source: "upload:1", position: 1 });
+    const old = entryOf({
+      ...passage(3),
+      source: "upload:1",
+      position: 1,
+      version: 2,
+    });
+    const { ranked } = fuse([[leader, ...tail, next, old], [leader]], true);
+    expect(ranked).toStrictEqual([leader, ...tail, next]);
+  });
+
   it("keeps how the first list found a chunk it shares with another", () => {
     const exact = entryOf({ ...passage(1), found: "exact" });
     expect(fuse([[exact], [chunk(1)]]).ranked).toStrictEqual([exact]);
