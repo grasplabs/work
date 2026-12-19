@@ -237,7 +237,7 @@ export const expireEvents = async (env: BrainEnv): Promise<void> => {
 
 /**
  * The routines seen in the teams' activity now (GRA-1764), each team by
- * its id: every move in one made by at least `minTeamShown` distinct
+ * its id: each full sequence completed by at least `minTeamShown` distinct
  * people of that team, as the Brain holds it in its read (@grasp-os/
  * brain's routines-observed.ts). Worked out at each call, never
  * kept. For admins' opportunities (opportunities.ts).

@@ -31,7 +31,7 @@ export { removalsMax } from "@grasp-os/brain/contract";
 /** The kinds of memory, as a pack names each (`PackMemory.type`). */
 export { memoryTypes } from "@grasp-os/brain/contract";
 /** The longest group name the Brain takes: a reader whose name is longer is nobody. */
-export { eventsPerAddMax, principalMaxLength } from "@grasp-os/brain/contract";
+export { principalMaxLength } from "@grasp-os/brain/contract";
 /** Whose word a memory is, as the Brain names it: what a chat pins of it (history-access.ts). */
 export { speakerSchema } from "@grasp-os/brain/contract";
 export type {

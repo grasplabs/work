@@ -64,13 +64,11 @@ import {
   changeSourceReaders,
   eraseOwnGroup,
   eraseSource,
-  eventsPerAddMax,
   principalMaxLength,
-  recordEvents,
   sourceTextProblem,
   sourceKeyOf,
 } from "./brain.ts";
-import type { ObservedStep, SourceReaders, SourceRef } from "./brain.ts";
+import type { SourceReaders, SourceRef } from "./brain.ts";
 import {
   brainSyncDisconnects,
   brainSyncItems,
@@ -123,7 +121,9 @@ import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
 //   it erases every place of a connection whose records an admin erases
 //   (`dropErasedPlaces`). Nothing is read or kept while the audience is
 //   nobody, an erasure of the connection's records is under way, or a
-//   disconnect closed it. It records no steps: no one person made them.
+//   disconnect closed it.
+// - A sync sees what changed, never who made the change. Audit the page
+//   counts without attributing steps to the connection owner.
 // - A page is applied in order: what went away, what lost the shared
 //   store, and every change of readers (the narrowings) first, then the
 //   adds, then the sequence in one batch with the page's audit event.
@@ -642,19 +642,6 @@ interface Applying {
    * no read of its own (the run holds the source alone).
    */
   counts: { added: number; changed: number; removed: number };
-  /**
-   * The person's steps this read applied, one per change counted
-   * (`stepped`), recorded once the page is committed (`recordSteps`), and
-   * the items they are of.
-   */
-  steps: ObservedStep[];
-  stepped: Set<string>;
-  /**
-   * Whether an earlier read of this page saved changes and stopped before
-   * its commit: its counters, stored with each change and reset only by a
-   * commit, weren't all zero when this read claimed the source.
-   */
-  replay: boolean;
 }
 
 /**
@@ -725,66 +712,6 @@ const heldAfter = (counter: readonly unknown[]): void => {
   if (counter.length === 0) {
     throw new SyncStoppedError("lost");
   }
-};
-
-/**
- * What a step saved, as its row says it once saved: the key it was in,
- * the change it holds there and the Brain's version of it, or the key it
- * left (`change` "removed", no version).
- */
-interface StepSaved {
-  key: string;
-  change: string;
-  version: number | null;
-}
-
-/**
- * A step's event key, the one way it is made: from what it saved alone,
- * so a step has the same key whether the read that saved it records it or
- * a read of the same page again rebuilds it from the row
- * (`replayedSteps`), and the Brain keeps it once.
- */
-const stepKeyOf = async ({
-  key,
-  change,
-  version,
-}: StepSaved): Promise<string> =>
-  await sha256Hex(JSON.stringify([key, change, version]));
-
-/**
- * One step of the connection's owner for a change this read counted: the
- * sync's kind and what happened (`file.added`, `mail.removed`), keyed by
- * the item's key in the Brain (its connection, feed, item and generation:
- * `keyOf`) and the change, hashed to stay within a key's length, so a
- * page applied twice keeps it once and two items never share a key (two
- * teammates' copies of one file), on the
- * provider's item, when the provider says it changed. Its
- * system is the connection's provider, as a call's is (brain-events.ts).
- * It writes nothing: the sync saw the change in that system, and who made
- * it there (the owner, a colleague, a sender) it doesn't know.
- */
-const stepped = async (
-  applying: Applying,
-  counter: "added" | "changed" | "removed",
-  saved: StepSaved,
-  item: string,
-  at: Date
-): Promise<void> => {
-  const { personId } = applying.source;
-  // A place picked on a shared connection: no one person's steps, so none.
-  if (personId === null) {
-    return;
-  }
-  applying.stepped.add(item);
-  applying.steps.push({
-    key: await stepKeyOf(saved),
-    personId,
-    step: `${applying.kind}.${counter}`,
-    system: applying.source.provider,
-    writes: false,
-    item,
-    at,
-  });
 };
 
 /** When the provider says `item` changed, or the read's time if it says none it can use. */
@@ -907,7 +834,6 @@ const leave = async (
     marker: null,
     leaving: row.key,
     leavingStore: row.store,
-    savedAt: new Date(),
   };
   spend(budget, 1);
   // Owed first, which a leave that took nothing leaves harmlessly set;
@@ -934,13 +860,6 @@ const leave = async (
     return undefined;
   }
   countedIn(applying, "removed", counter);
-  await stepped(
-    applying,
-    "removed",
-    { key: row.key, change: "removed", version: null },
-    row.itemId,
-    applying.readAt
-  );
   return await finishLeaving(applying, { ...row, ...left });
 };
 
@@ -1130,20 +1049,12 @@ const changeReaders = async (
   const [, counter] = await db.batch([
     write.update(
       brainSyncItems,
-      { version: made.version, savedAt: new Date() },
+      { version: made.version },
       sql`${itemWhere(applying, row.itemId)} AND ${brainSyncItems.generation} = ${row.generation}`
     ),
     counted(applying, "changed"),
   ]);
   countedIn(applying, "changed", counter);
-  // A sharing change moves no time at the provider: as of the read.
-  await stepped(
-    applying,
-    "changed",
-    { key: row.key, change: row.change, version: made.version },
-    row.itemId,
-    readAt
-  );
   return { ...row, version: made.version };
 };
 
@@ -1431,7 +1342,7 @@ const add = async (
   const recorded = write
     .update(
       brainSyncItems,
-      { change, version, marker: await markerOf(item), savedAt: new Date() },
+      { change, version, marker: await markerOf(item) },
       sql`${itemWhere(applying, item.id)} AND ${brainSyncItems.generation} = ${claimed.generation}`
     )
     .returning({ key: brainSyncItems.key });
@@ -1458,13 +1369,6 @@ const add = async (
     claimed.version === null && version === 1 ? "added" : "changed";
   const [, stored] = await db.batch([recorded, counted(applying, counter)]);
   countedIn(applying, counter, stored);
-  await stepped(
-    applying,
-    counter,
-    { key: claimed.key, change, version },
-    item.id,
-    changedOf(item, readAt)
-  );
 };
 
 /**
@@ -1721,99 +1625,6 @@ const appliedEvent = (
   );
 
 /**
- * Keeps the page's steps as the Brain's events, after its commit, for the
- * owner's teams of at least `minTeamShown` (`recordEvents` decides).
- * Never holds up the sync: a failure is logged, and so is a run whose
- * budget can't cover it, and their steps are not kept. Its calls: the
- * owner's teams, their sizes, and at least one add per `eventsPerAddMax`
- * steps (a step is an event for each of the owner's teams).
- */
-const recordSteps = async (applying: Applying): Promise<void> => {
-  const { env, budget, source, steps } = applying;
-  if (steps.length === 0) {
-    return;
-  }
-  try {
-    spend(budget, 2 + Math.ceil(steps.length / eventsPerAddMax));
-    await recordEvents(env, steps);
-  } catch (error) {
-    log.warn("brain.sync.steps_not_kept", {
-      connectionId: source.connectionId,
-      steps: steps.length,
-      ...errorFields(error),
-    });
-  }
-};
-
-/**
- * The steps of what an earlier read of this page saved before it stopped
- * short of its commit (`replay`), which this read, finding them done,
- * didn't take again: each row of the place saved since the source last
- * committed a page (`savedAt`), not stepped by this read. Its step is what
- * the row now says: gone (no store), its key's first version (added), or
- * a later one (changed), keyed as the read that saved it keyed it
- * (`stepKeyOf`); only the read that commits records steps, so the Brain
- * keeps each once. Read while this read still holds the source, before its
- * commit gives the lease up: no row of a later page is saved by then. Only for
- * a replay: an ordinary page, a relist of what was committed long ago
- * among them, takes none.
- */
-const replayedSteps = async (
-  applying: Applying,
-  page: Applicable
-): Promise<void> => {
-  const { db, budget, source, readAt } = applying;
-  if (!applying.replay) {
-    return;
-  }
-  const since = source.lastSuccessAt?.getTime() ?? 0;
-  spend(budget, 1);
-  const saved = await db
-    .select()
-    .from(brainSyncItems)
-    .where(
-      sql`${itemsOfPlace(source)} AND ${brainSyncItems.savedAt} > ${since}`
-    );
-  const named = new Map(
-    page.items.flatMap((item) => (item.gone ? [] : [[item.id, item] as const]))
-  );
-  for (const row of saved) {
-    if (applying.stepped.has(row.itemId)) {
-      continue;
-    }
-    const at = named.get(row.itemId);
-    const when =
-      at === undefined ? (row.savedAt ?? readAt) : changedOf(at, readAt);
-    if (row.store === null) {
-      // oxlint-disable-next-line no-await-in-loop -- a hash each, no call
-      const left = await keyOf(
-        row.connectionId,
-        row.feed,
-        row.itemId,
-        row.generation - 1
-      );
-      // oxlint-disable-next-line no-await-in-loop -- a hash each, no call
-      await stepped(
-        applying,
-        "removed",
-        { key: left, change: "removed", version: null },
-        row.itemId,
-        when
-      );
-    } else if (row.change !== null) {
-      // oxlint-disable-next-line no-await-in-loop -- a hash each, no call
-      await stepped(
-        applying,
-        row.version === 1 ? "added" : "changed",
-        { key: row.key, change: row.change, version: row.version },
-        row.itemId,
-        when
-      );
-    }
-  }
-};
-
-/**
  * Keeps `page` as the last applied of its place, fenced by the lease
  * `write` holds (`brainSyncSequences`): its sequence, never lowered, and
  * the source that read it, in one statement.
@@ -1853,7 +1664,6 @@ const sequenceWrite = (
  */
 const settle = async (
   applying: Applying,
-  page: Applicable,
   listing: Pick<Source, "listingOpen" | "relisting" | "relistAt">,
   sequence: ReturnType<typeof sequenceWrite>
 ): Promise<void> => {
@@ -1884,9 +1694,6 @@ const settle = async (
     appliedEvent(source, { ...counts, skipped: applying.skipped }),
     sql`changes() > 0`
   );
-  // The steps an earlier read of this page left, while the lease that
-  // keeps the next page from being read is still this read's.
-  await replayedSteps(applying, page);
   spend(budget, 1);
   // Home's mark last, on the one before it: the release, or the event
   // that stores one row only after it (`changes()`).
@@ -1899,7 +1706,6 @@ const settle = async (
       ? await db.batch([sequence, moved, ...due])
       : await auditedBatch(env, outbox, [sequence, moved, event, ...due]);
   heldAfter(committed);
-  await recordSteps(applying);
 };
 
 /** A time a grouped read gave in milliseconds, as ISO 8601; null as null. */
@@ -3815,9 +3621,6 @@ const applyBrainPage = async (
       changed: source.changed,
       removed: source.removed,
     },
-    steps: [],
-    stepped: new Set(),
-    replay: source.added + source.changed + source.removed > 0,
   };
   await finishOwedLeaves(applying);
   await stampListing(applying, page.kept);
@@ -3828,13 +3631,7 @@ const applyBrainPage = async (
   if (source.listingOpen && !listing.listingOpen) {
     await sweep(applying);
   }
-  const applicable: Applicable = {
-    items: [
-      ...page.deleted.map((id) => ({ gone: true as const, id })),
-      ...page.records.map((record) => recordItem(record, null)),
-    ],
-  };
-  await settle(applying, applicable, listing, sequenceWrite(write, page));
+  await settle(applying, listing, sequenceWrite(write, page));
   return "applied";
 };
 
@@ -3908,9 +3705,9 @@ const applyTaken = async (
 };
 
 /**
- * A declared sync core takes: the kind of its items as a person's steps
- * name them (`stepped`), whether its places are those a person's own
- * account lists (a mailbox's folders), which connect's whole listing of
+ * A declared sync core takes: the kind of its items, whether its places
+ * are those a person's own account lists (a mailbox's folders), which
+ * connect's whole listing of
  * them names (`listed`, followed as picks are: `syncAtConnect`), and how
  * its items on a person's own connection are placed (`routes`, `planOf`):
  * a person's own drive by who may open each file, every other its
