@@ -302,6 +302,18 @@ const verdicts = {
   ],
 } as const;
 
+/** `address` with `username` and `password` in it, as a URL writes them. */
+const withUserInfo = (
+  address: string,
+  username: string,
+  password: string
+): string => {
+  const built = new URL(address);
+  built.username = username;
+  built.password = password;
+  return built.href;
+};
+
 const tool = { name: "get_note", inputSchema: { type: "object" } };
 
 /** The report on a server whose authorization server's metadata wasn't read. */
@@ -814,7 +826,7 @@ describe(addressProblem, () => {
     "https://mcp.vendor.test/mcp#tools",
     "https://mcp.vendor.test/mcp?mode=tools#tools",
     "https://mcp.vendor.test/mcp?mode=tools#",
-    "https://me:secret@mcp.vendor.test/mcp?mode=tools",
+    withUserInfo("https://mcp.vendor.test/mcp?mode=tools", "me", "made-up"),
     "https://me@mcp.vendor.test/mcp?read_only=true&mode=tools",
   ])("refuses %s", (address) => {
     expect(addressProblem(address)).toBe(
