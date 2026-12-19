@@ -139,7 +139,11 @@ export const DraftRow = ({
               focusRingInset
             )}
           >
-            <MailLines end={<Chevron turned={unfolded} />} item={item} />
+            <MailLines
+              end={<Chevron turned={unfolded} />}
+              item={item}
+              open={unfolded}
+            />
           </button>
         </h3>
       ) : (

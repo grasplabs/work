@@ -28,50 +28,52 @@ export const mailTime = (iso: string, now: Date): string => {
     : formatDayMonth(at);
 };
 
-/** How a long mail is folded: about how many letters a line holds, the lines kept, and how many a mail may have to be shown whole. */
+/** How a long mail is folded: about how many letters a line holds, and the lines kept. */
 export interface Fold {
   letters: number;
   kept: number;
-  whole: number;
 }
+
+/** A mail this close to its end is shown whole: a press for a thanks and a name is no help. */
+const sparedLines = 2;
 
 /**
  * The first lines of a mail too long to show at once, up to the end of a
- * word; undefined for one shown whole. By its letters, never by how it is
- * drawn: what is folded away is not on the page at all, so nobody is read
- * words that can't be seen.
+ * word, which dots follow; undefined for one shown whole. By its letters,
+ * never by how it is drawn: what is folded away is not on the page at all,
+ * so nobody is read words that can't be seen.
  */
 export const firstLines = (
   text: string,
-  { letters, kept, whole }: Fold
+  { letters, kept }: Fold
 ): string | undefined => {
-  const parts = text.split("\n");
   const linesOf = (part: string) =>
     Math.max(1, Math.ceil(part.length / letters));
-  let total = 0;
-  for (const part of parts) {
-    total += linesOf(part);
-  }
-  if (total <= whole) {
-    return undefined;
-  }
-  const shown: string[] = [];
   let room = kept;
-  for (const part of parts) {
-    if (linesOf(part) > room) {
+  let end = 0;
+  for (const part of text.split("\n")) {
+    const lines = linesOf(part);
+    if (lines > room) {
       const most = room * letters;
       const start = part.slice(0, most + 1);
       const words = start.replace(/\s+\S*$/u, "");
       // One word alone longer than that is cut where the room ends.
-      shown.push(
-        words === start ? part.slice(0, most).replace(/\p{Cs}$/u, "") : words
-      );
+      end +=
+        words === start
+          ? part.slice(0, most).replace(/\p{Cs}$/u, "").length
+          : words.length;
       break;
     }
-    shown.push(part);
-    room -= linesOf(part);
+    room -= lines;
+    end += part.length + 1;
   }
-  return shown.join("\n").trimEnd();
+  let hidden = 0;
+  for (const part of text.slice(end).split("\n")) {
+    hidden += part.trim() === "" ? 0 : linesOf(part);
+  }
+  return hidden <= sparedLines
+    ? undefined
+    : `${text.slice(0, end).replace(/[\s.,:;!?…–—-]+$/u, "")}…`;
 };
 
 /** A name as a row of several has room for it: the first of its words, or all of an address. */

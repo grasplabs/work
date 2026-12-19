@@ -73,16 +73,41 @@ describe(receiptWords, () => {
 });
 
 describe("a long mail's first lines", () => {
-  const fold = { letters: 10, kept: 2, whole: 3 };
+  const fold = { letters: 10, kept: 2 };
 
   it.each([
-    ["one line", undefined],
-    ["one\n\ntwo", undefined],
-    ["one\ntwo\nthree\nfour", "one\ntwo"],
-    ["one\n\ntwo\nthree", "one"],
-    ["a line of words that goes on for long", "a line of words that"],
-    [`short\n${"b".repeat(40)}`, `short\n${"b".repeat(10)}`],
-  ])("folds %j to %j", (text, first) => {
+    ["shows a short one whole", "one line", undefined],
+    [
+      "shows whole what would hide a thanks and a name",
+      "one\ntwo.\n\nThanks,\nNina",
+      undefined,
+    ],
+    [
+      "hides three lines, with dots after the last word",
+      "one\ntwo\nthree\nfour\nfive",
+      "one\ntwo…",
+    ],
+    [
+      "puts no dots after a full stop",
+      "one\nThat is it.\nthree\nfour\nfive",
+      "one\nThat is…",
+    ],
+    [
+      "puts no dots after a colon",
+      "Forecast:\n\nthree\nfour\nfive",
+      "Forecast…",
+    ],
+    [
+      "ends at a word that just fits",
+      "a line of words that goes on for long, and then for longer",
+      "a line of words that…",
+    ],
+    [
+      "cuts one word longer than the room",
+      `short\n${"b".repeat(40)}`,
+      `short\n${"b".repeat(10)}…`,
+    ],
+  ])("%s", (_what, text, first) => {
     expect(firstLines(text, fold)).toBe(first);
   });
 });

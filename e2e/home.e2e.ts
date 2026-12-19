@@ -5,7 +5,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { execute, quoted } from "./connections-seed.ts";
 import { test } from "./csp.ts";
-import { mailFor, ownMailbox } from "./home-mail.ts";
+import { mailFor, maySend, ownMailbox, repliesOf } from "./home-mail.ts";
 import { saidOf } from "./inbox.ts";
 import { peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
@@ -68,7 +68,8 @@ test("a person finds a write held for them on Home, puts it off, brings it back 
   const itemId = `heldWrite:${id}`;
   const card = page.locator(`[data-home-item="${itemId}"]`);
   const row = page.locator(`[data-home-row="${itemId}"]`);
-  await expect(card).toBeVisible();
+  // The stack's first page can take a while, as in `showAll` (inbox.ts).
+  await expect(card).toBeVisible({ timeout: 20_000 });
   await expect(row).toBeVisible();
   await expect(card.getByRole("button", { name: "Confirm" })).toBeVisible();
   await expect.poll(async () => await homeCount(page)).toBeGreaterThan(0);
@@ -133,7 +134,7 @@ const middleOf = async (part: Locator): Promise<[number, number]> => {
 // its envelope to another, in the page as it is laid out: what is under the
 // pointer as it is let go is where the name goes, and nothing moves or
 // changes before that. The mail and its reply are on Home as a brief that
-// was made leaves them (home-mail.ts), and none of it is sent.
+// was made leaves them (home-mail.ts); its mailbox has no account behind it.
 test("a person drags a name to the line they let it go on, and an ended drag or a newer draft meanwhile changes nobody", async ({
   pageOf,
 }) => {
@@ -218,4 +219,53 @@ test("a person drags a name to the line they let it go on, and an ended drag or 
   }
   await expect(line("Cc")).toHaveCount(0);
   await expect(line("Bcc")).toHaveCount(0);
+});
+
+test("a page scrolled under a held name lights the line it would land on, which is who the reply goes to", async ({
+  pageOf,
+}) => {
+  const { sender } = peopleIn("home");
+  const subject = `Opening ${randomUUID().slice(0, 8)}`;
+  const lena = "lena@client.test";
+  const sam = "sam@client.test";
+  const others = Array.from(
+    { length: 8 },
+    (_, at) => `guest-${at}@client.test`
+  );
+  await maySend(sender);
+  await mailFor(sender, subject, { to: [lena, sam], cc: others, bcc: [] });
+  const page = await pageOf(sender);
+  await page.setViewportSize({ width: 1280, height: 480 });
+  const replies = repliesOf(page);
+  await page.goto("/inbox");
+  const card = page.getByRole("article", { name: subject });
+  const cc = card.locator('[data-envelope-line="cc"]');
+  const bcc = card.locator('[data-envelope-line="bcc"]');
+  const unlit = "rgba(0, 0, 0, 0)";
+  const send = card.getByRole("button", { name: "Send", exact: true });
+
+  await send.scrollIntoViewIfNeeded();
+  await card.getByRole("button", { name: lena, exact: true }).hover();
+  await page.mouse.down();
+  await page.mouse.move(...(await middleOf(bcc)), { steps: 5 });
+  await expect(bcc).not.toHaveCSS("background-color", unlit);
+
+  // The mouse stays where it is, and the page goes down under it.
+  const [, from] = await middleOf(bcc);
+  await page.mouse.wheel(0, -52);
+  await expect
+    .poll(async () => {
+      const [, to] = await middleOf(bcc);
+      return Math.round(to - from);
+    })
+    .toBe(52);
+  await expect(cc).not.toHaveCSS("background-color", unlit);
+  await expect(bcc).toHaveCSS("background-color", unlit);
+  await page.mouse.up();
+  await expect(cc).toContainText(lena);
+
+  await send.click();
+  await expect
+    .poll(() => replies, { timeout: 20_000 })
+    .toStrictEqual([{ to: [sam], cc: [...others, lena], bcc: [] }]);
 });

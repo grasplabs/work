@@ -10,10 +10,36 @@ import type {
   HomePrepared,
   HomeRecipients,
 } from "@grasp-os/shared/home-preferences";
+import type { Page } from "@playwright/test";
+import { z } from "zod";
 
 import { execute, executeInObject, quoted } from "./connections-seed.ts";
 import { apiOf } from "./people.ts";
 import type { Person } from "./people.ts";
+
+/** A list as Cap'n Web writes it: in a list of its own, to tell it from its other values. */
+const listSchema = z
+  .tuple([z.array(z.string())])
+  .transform(([addresses]) => addresses);
+
+/** A call of `home.sendReply` as Cap'n Web writes it (core-answers.ts). */
+const callSchema = z.tuple([
+  z.string(),
+  z.tuple([
+    z.literal("pipeline"),
+    z.number(),
+    z.array(z.string()),
+    z.tuple([
+      z.object({
+        recipients: z.object({
+          to: listSchema,
+          cc: listSchema,
+          bcc: listSchema,
+        }),
+      }),
+    ]),
+  ]),
+]);
 
 // A mail on a person's Home with its reply ready, as a brief that was made
 // leaves them (core's home-brief.ts, home-drafts.ts): on a mailbox of the
@@ -44,6 +70,39 @@ export const ownMailbox = async (
     ].join(", ")})`
   );
   return connection;
+};
+
+/**
+ * Lets Grasp write to others for `person` alone, as an admin's choice for a
+ * team of theirs: Send is then there to press on their Home. Nothing
+ * leaves: their mailbox (`ownMailbox`) has no account behind it.
+ */
+export const maySend = async (person: Person): Promise<void> => {
+  const team = randomUUID();
+  const now = String(Date.now());
+  await execute(
+    [
+      `INSERT INTO teams (id, name, organization_id, created_at) SELECT ${quoted(team)}, ${quoted(`Senders ${team}`)}, id, ${now} FROM organizations LIMIT 1`,
+      `INSERT INTO team_members (id, team_id, user_id, created_at) VALUES (${quoted(randomUUID())}, ${quoted(team)}, ${quoted(person.userId)}, ${now})`,
+      `INSERT OR REPLACE INTO tool_class_settings (tool_class, who, teams, changed_by, changed_at) VALUES ('reach-others', 'teams', ${quoted(JSON.stringify([team]))}, 'e2e', ${now})`,
+    ].join("; "),
+    "core"
+  );
+};
+
+/** Who each reply `page` gives to core goes to, as its calls say it: from before it opens. */
+export const repliesOf = (page: Page): HomeRecipients[] => {
+  const replies: HomeRecipients[] = [];
+  page.on("websocket", (socket) => {
+    socket.on("framesent", ({ payload }) => {
+      const said = String(payload);
+      if (said.includes('"sendReply"')) {
+        const call = callSchema.parse(JSON.parse(said));
+        replies.push(call[1][3][0].recipients);
+      }
+    });
+  });
+  return replies;
 };
 
 /** Runs `queries` in `person`'s own Workspace object. */

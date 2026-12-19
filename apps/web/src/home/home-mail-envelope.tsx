@@ -33,6 +33,7 @@ import type {
   ReactNode,
   RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { followPointer } from "../frame/panels/floating.ts";
 import { CollapsibleSection } from "./collapsible-section.tsx";
@@ -850,9 +851,11 @@ const lineAt = (
 };
 
 /**
- * Drags a name from its line to the one it is let go on. Nothing of the
- * envelope moves meanwhile, so what is under the pointer is what was aimed
- * at; a line not there yet opens as the name lands on it. Escape, a pointer
+ * Drags a name from its line to the one it is let go on, the one lit then.
+ * Nothing of the envelope changes meanwhile, and what is lit is worked out
+ * again as the page scrolls under a pointer that rests; a line not there
+ * yet opens as the name lands on it. Let go where something else came under
+ * the pointer than was lit, it moves nobody. Escape, a pointer
  * the browser takes away, another draft or the card going ends the drag
  * with everyone where they were.
  */
@@ -879,10 +882,14 @@ const useDrag = ({
     if (box !== null) {
       by.onDrag();
       const corner = box.getBoundingClientRect();
-      setAt({
+      const next = {
         to: aimed(box, by, pointer),
         x: pointer.clientX - corner.left - by.grip,
         y: pointer.clientY - corner.top,
+      };
+      // Lit at once: letting go right after goes by it.
+      flushSync(() => {
+        setAt(next);
       });
     }
   });
@@ -892,7 +899,7 @@ const useDrag = ({
     setAt(undefined);
     if (by !== undefined && pointer !== undefined && box !== null) {
       const to = aimed(box, by, pointer);
-      if (to !== undefined) {
+      if (to !== undefined && to === at?.to) {
         onMove(by.address, by.from, to);
       }
     }
@@ -901,10 +908,14 @@ const useDrag = ({
     if (held === undefined) {
       return nothing;
     }
-    const keys = new AbortController();
+    const listening = new AbortController();
+    const { signal } = listening;
+    /** Where the pointer was last, once it drags. */
+    let last: Point | undefined;
     const stop = followPointer(
       held.start,
       (_dx, _dy, pointer) => {
+        last = pointer;
         follow(held, pointer);
       },
       (_moved, pointer) => {
@@ -921,11 +932,21 @@ const useDrag = ({
           letGo();
         }
       },
-      { capture: true, signal: keys.signal }
+      { capture: true, signal }
+    );
+    // Of whatever scrolls: a scroll doesn't bubble, so it is heard on its way down.
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (last !== undefined) {
+          follow(held, last);
+        }
+      },
+      { capture: true, passive: true, signal }
     );
     return () => {
       stop();
-      keys.abort();
+      listening.abort();
     };
   }, [held]);
   const lift = (

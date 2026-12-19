@@ -25,6 +25,7 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { useMinute } from "../use-minute.ts";
+import { useNarrow } from "../use-narrow.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
 import type { CardOutcome } from "./home-card.tsx";
@@ -62,7 +63,14 @@ const styles = stylex.create({
     minHeight: "4rem",
     paddingBlock: space["3"],
   },
-  // Centred on the two lines before it, never on the first alone.
+  twoLines: {
+    display: "-webkit-box",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 2,
+    overflow: "hidden",
+    overflowWrap: "anywhere",
+  },
+  // Centred on the lines before it, never on the first alone.
   tail: {
     display: "flex",
     flexShrink: 0,
@@ -156,14 +164,18 @@ export const Chevron = ({ turned }: { turned: boolean }) => (
  */
 export const MailLines = ({
   item,
+  open,
   end,
 }: {
   item: MailItem;
+  /** Whether the mail is open under them: a phone then gives a long subject a second line. */
+  open: boolean;
   /** What stands after the time. */
   end?: ReactNode;
 }) => {
   const { t } = useLingui();
   const now = useMinute();
+  const wraps = useNarrow() && open;
   const { entry } = item.subject;
   return (
     <>
@@ -177,8 +189,16 @@ export const MailLines = ({
             <span {...stylex.props(visuallyHidden)}>{` · ${t`Urgent`}`}</span>
           ) : null}
         </Text>
-        <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
-          {entry.subject ?? item.title}
+        <Text
+          as="span"
+          color="muted"
+          size="sm"
+          style={layout.inline}
+          truncate={!wraps}
+        >
+          <span {...stylex.props(wraps && styles.twoLines)}>
+            {entry.subject ?? item.title}
+          </span>
         </Text>
       </span>
       <span {...stylex.props(styles.tail)}>
@@ -194,7 +214,7 @@ export const MailLines = ({
 /** Who and what, at the head of a mail that is open. */
 export const WhoLine = ({ item }: { item: MailItem }) => (
   <span {...stylex.props(styles.who, layout.edge)}>
-    <MailLines item={item} />
+    <MailLines item={item} open />
   </span>
 );
 

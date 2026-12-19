@@ -67,8 +67,8 @@ const styles = stylex.create({
 
 /** How a mail is folded beside the list, and on a phone, where the reply would be far below it. */
 const folds = {
-  wide: { letters: 72, kept: 8, whole: 10 },
-  narrow: { letters: 28, kept: 6, whole: 10 },
+  wide: { letters: 72, kept: 8 },
+  narrow: { letters: 28, kept: 6 },
 } as const;
 
 /**
@@ -272,7 +272,7 @@ export const Theirs = ({
               id={wordsId}
               {...stylex.props(prose.text, prose.field, styles.words)}
             >
-              {first === undefined || shown === "all" ? text : `${first}…`}
+              {shown === "all" ? text : (first ?? text)}
             </p>
           )}
         </blockquote>
