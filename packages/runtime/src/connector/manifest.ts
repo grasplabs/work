@@ -807,13 +807,19 @@ const pinnedSignInSchema = z.strictObject({
 
 /**
  * Names a server's address never fixes, compared in lower case: those
- * signing in or the transport use themselves. A bearer token in the
- * query (RFC 6750 §2.3), the parameters of OAuth's requests and answers
- * (RFC 6749, 7009, 7636, 8707, 9207), and the session of MCP's older
- * HTTP+SSE transport.
+ * signing in or the transport use themselves, or that would carry a
+ * credential. A bearer token in the query (RFC 6750 §2.3), the parameters
+ * of OAuth's and OpenID Connect's requests and answers (RFC 6749, 7009,
+ * 7521, 7636, 8707, 9207), the session of MCP's transports, and an API
+ * key's usual names.
  */
 const reservedSettingNames: ReadonlySet<string> = new Set([
   "access_token",
+  "api-key",
+  "api_key",
+  "apikey",
+  "client_assertion",
+  "client_assertion_type",
   "client_id",
   "client_secret",
   "code",
@@ -824,13 +830,17 @@ const reservedSettingNames: ReadonlySet<string> = new Set([
   "error_description",
   "error_uri",
   "grant_type",
+  "id_token",
   "iss",
+  "key",
+  "mcp-session-id",
   "redirect_uri",
   "refresh_token",
   "resource",
   "response_mode",
   "response_type",
   "scope",
+  "session-id",
   "session_id",
   "sessionid",
   "state",
@@ -878,7 +888,7 @@ export const mcpServerAddress = ({
   url: string;
   query?: Readonly<Record<string, string>> | undefined;
 }): string =>
-  query === undefined
+  query === undefined || Object.keys(query).length === 0
     ? url
     : `${url}?${Object.keys(query)
         .toSorted()

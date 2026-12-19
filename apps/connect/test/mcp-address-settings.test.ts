@@ -1,13 +1,18 @@
 import { env, exports } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { connections } from "../src/db/schema.ts";
+import { connectorAction } from "../src/mcp-connectors.ts";
 import {
+  agentFor,
+  auditEvents,
   callAs,
   classesNow,
   outcome,
   someone,
-  auditEvents,
 } from "./connect.ts";
 import {
   sampleLedgerAddress,
@@ -57,9 +62,12 @@ import { mcpServerWith } from "./mcp-server.ts";
 //   changes no address, and metadata naming another resource than the
 //   address, query included, is refused (RFC 9728 §3.3).
 // - A release: changes the settings while connections made at the old
-//   address stand. No request goes to a row's address once the manifest
-//   names another, until the row moves, which asks everyone to connect
-//   again and drops every token of the old address.
+//   address stand, or sign-ins started there are under way. No request
+//   goes to a row's address once the manifest names another, and no code
+//   is exchanged for it. The first call, list or offer that meets the row
+//   takes every connection off it, once however many meet it at once:
+//   each is to be connected again, its tokens dropped, and none is
+//   offered as ready. The next connection moves the row.
 // - An entry's author, through odd values: a value that ends the pair,
 //   adds another, repeats a name in another case, leaves the query or
 //   names a parameter signing in uses. Refused by the manifest's schema
@@ -122,6 +130,73 @@ const ledgerRow = async () =>
   await env.DB.prepare(
     "SELECT url, server, resource FROM connectors WHERE id = 'sample-ledger'"
   ).first<{ url: string; server: string; resource: string | null }>();
+
+/**
+ * Parks the Sample ledger's connections the file's earlier tests made:
+ * disconnected, with no tokens or tool choices, so a test counts its own.
+ */
+const parkEarlierLedgers = async (): Promise<void> => {
+  const ofLedger =
+    "SELECT id FROM connections WHERE server_kind = 'connector' AND server = 'sample-ledger'";
+  await env.DB.batch([
+    env.DB.prepare(
+      `DELETE FROM connection_tokens WHERE connection_id IN (${ofLedger})`
+    ),
+    env.DB.prepare(
+      `DELETE FROM connection_tool_choices WHERE connection_id IN (${ofLedger})`
+    ),
+    env.DB.prepare(
+      `UPDATE connections SET status = 'disconnected' WHERE id IN (${ofLedger})`
+    ),
+  ]);
+};
+
+/** Makes the Sample ledger's row look as a release before its settings left it. */
+const leftBehind = async (): Promise<void> => {
+  await env.DB.prepare(
+    "UPDATE connectors SET url = ?1, resource = ?1 WHERE id = 'sample-ledger'"
+  )
+    .bind(ledgerUrl)
+    .run();
+};
+
+/** Connection `id`'s status, and how many token rows it has. */
+const connectionState = async (id: string) =>
+  await env.DB.prepare(
+    "SELECT status, (SELECT count(*) FROM connection_tokens WHERE connection_id = ?1) AS tokens FROM connections WHERE id = ?1"
+  )
+    .bind(id)
+    .first<{ status: string; tokens: number }>();
+
+/** The moves recorded of the Sample ledger, as from where, to where and what each counted. */
+const movedEvents = async () => {
+  const events = await audit.events();
+  return events
+    .filter(
+      ({ action, detail }) =>
+        action === "connector.moved" && detail.connector === "sample-ledger"
+    )
+    .map(({ detail }) =>
+      Object.fromEntries(
+        Object.entries(detail).filter(([key]) => key !== "connector")
+      )
+    );
+};
+
+/** How many moves are recorded of the Sample ledger. */
+const moveCount = async (): Promise<number> => {
+  const moves = await movedEvents();
+  return moves.length;
+};
+
+/** What a move counts where nothing was there to change. */
+const nothingCounted = {
+  needsReauth: 0,
+  tokensDropped: 0,
+  revokesGivenUp: 0,
+  heldDropped: 0,
+  choicesCleared: 0,
+};
 
 describe("a built-in whose release fixes settings in its server's address", () => {
   it("discovers, signs in, lists and calls at its address alone, every request carrying exactly its settings, and asks for tokens for the server at that address", async () => {
@@ -313,46 +388,257 @@ describe("a built-in whose release fixes settings in its server's address", () =
     });
   });
 
-  it("calls nothing at an address its release no longer names, and moves the row there with everyone asked to connect again and its tokens dropped", async () => {
+  it("calls nothing at an address its release no longer names, asks everyone to connect again with its tokens dropped, and moves the row there at the next connection", async () => {
+    await parkEarlierLedgers();
     const ledger = ledgerServer();
-    const { connectionId, read } = await ledgerConnection(ledger);
-    // As a release before the settings left the row.
-    await env.DB.prepare(
-      "UPDATE connectors SET url = ?1, resource = ?1 WHERE id = 'sample-ledger'"
-    )
-      .bind(ledgerUrl)
-      .run();
+    const { anna, connectionId, read } = await ledgerConnection(ledger);
+    await read();
+    await leftBehind();
     const before = sent.length;
 
     const stale = await outcome(read());
-    const calledStale = endpointUrls(sampleLedgerOrigin, before);
-    await startLinear("sample-ledger", someone());
-    const events = await audit.events();
-    const moved = events.filter(({ action }) => action === "connector.moved");
+    const afterStale = {
+      connection: await connectionState(connectionId),
+      row: await ledgerRow(),
+      moved: await movedEvents(),
+      called: endpointUrls(sampleLedgerOrigin, before),
+    };
+    const again = await outcome(read());
+    const movedAgain = await movedEvents();
+    const reconnected = await connectLinear(
+      "sample-ledger",
+      anna,
+      "personal",
+      ledger
+    );
+    const after = sent.length;
+    const readAfter = await read();
+    const moves = await movedEvents();
 
     expect({
       stale,
-      calledStale,
-      connection: await env.DB.prepare(
-        "SELECT status, (SELECT count(*) FROM connection_tokens WHERE connection_id = ?1) AS tokens FROM connections WHERE id = ?1"
-      )
-        .bind(connectionId)
-        .first(),
+      afterStale,
+      again,
+      movedAgain: movedAgain.length,
+      // The connection that moves the row moves nothing else: one event,
+      // with nothing left to count.
+      moves: moves.slice(1),
       row: await ledgerRow(),
-      moved: moved.map(({ detail }) => [detail.from, detail.url]),
-      addresses: [...new Set(endpointUrls(sampleLedgerOrigin, before))],
+      reconnected,
+      readAfter: readAfter.output !== undefined,
+      addresses: [...new Set(endpointUrls(sampleLedgerOrigin, after))],
     }).toStrictEqual({
-      stale: "connect.server_unavailable",
-      calledStale: [],
-      connection: { status: "needs_reauth", tokens: 0 },
+      stale: "connect.connection_inactive",
+      afterStale: {
+        connection: { status: "needs_reauth", tokens: 0 },
+        row: { url: ledgerUrl, server: ledgerUrl, resource: ledgerUrl },
+        moved: [
+          {
+            from: ledgerUrl,
+            url: sampleLedgerAddress,
+            needsReauth: 1,
+            tokensDropped: 1,
+            revokesGivenUp: 0,
+            heldDropped: 0,
+            choicesCleared: 1,
+          },
+        ],
+        called: [],
+      },
+      again: "connect.connection_inactive",
+      movedAgain: 1,
+      moves: [{ from: ledgerUrl, url: sampleLedgerAddress, ...nothingCounted }],
       row: {
         url: sampleLedgerAddress,
         server: ledgerUrl,
         resource: sampleLedgerAddress,
       },
-      moved: [[ledgerUrl, sampleLedgerAddress]],
+      reconnected: connectionId,
+      readAfter: true,
       addresses: [sampleLedgerAddress],
     });
+  });
+
+  it("offers no tool of a connection at an address its release no longer names, and takes it off for the person to connect again", async () => {
+    const ledger = ledgerServer();
+    const { connectionId, read } = await ledgerConnection(ledger);
+    await read();
+    const offeredBefore = await exports.default.offeredConnectorTools([
+      connectionId,
+    ]);
+    await leftBehind();
+    const before = sent.length;
+
+    const offered = await exports.default.offeredConnectorTools([connectionId]);
+
+    expect({
+      before: (offeredBefore[connectionId] ?? []).includes("list_issues"),
+      offered,
+      connection: await connectionState(connectionId),
+      moved: await moveCount(),
+      called: endpointUrls(sampleLedgerOrigin, before),
+    }).toStrictEqual({
+      before: true,
+      offered: {},
+      connection: { status: "needs_reauth", tokens: 0 },
+      moved: 1,
+      called: [],
+    });
+  });
+
+  it("classes no tool of a list kept fresh at an address its release no longer names, and asks to connect again", async () => {
+    const ledger = ledgerServer();
+    const { connectionId, read } = await ledgerConnection(ledger);
+    await read();
+    const classesBefore =
+      await exports.default.connectorToolClasses(connectionId);
+    await leftBehind();
+    const before = sent.length;
+
+    const classes = await outcome(
+      exports.default.connectorToolClasses(connectionId)
+    );
+
+    expect({
+      before: classesBefore.list_issues,
+      classes,
+      connection: await connectionState(connectionId),
+      moved: await moveCount(),
+      called: endpointUrls(sampleLedgerOrigin, before),
+    }).toStrictEqual({
+      before: "read-own",
+      classes: "connect.connection_inactive",
+      connection: { status: "needs_reauth", tokens: 0 },
+      moved: 1,
+      called: [],
+    });
+  });
+
+  it("answers a workflow's call at an address its release no longer names with its connection to be connected again, not a server to wait for", async () => {
+    const ledger = ledgerServer();
+    const { anna, connectionId, read } = await ledgerConnection(ledger);
+    await read();
+    await leftBehind();
+    const before = sent.length;
+
+    const called = await outcome(
+      callAs(agentFor(anna.userId), {
+        connectionId,
+        action: "list_issues",
+        input: {},
+      })
+    );
+
+    expect({
+      called,
+      connection: await connectionState(connectionId),
+      moved: await moveCount(),
+      sent: endpointUrls(sampleLedgerOrigin, before),
+    }).toStrictEqual({
+      called: "connect.connection_inactive",
+      connection: { status: "needs_reauth", tokens: 0 },
+      moved: 1,
+      sent: [],
+    });
+  });
+
+  it("records one event of two calls that find its row at an address its release no longer names at once", async () => {
+    await parkEarlierLedgers();
+    const ledger = ledgerServer();
+    const { connectionId, read } = await ledgerConnection(ledger);
+    await read();
+    await leftBehind();
+    const before = sent.length;
+
+    const called = await Promise.all([outcome(read()), outcome(read())]);
+    const moves = await movedEvents();
+
+    expect({
+      called,
+      connection: await connectionState(connectionId),
+      moved: moves.map(({ needsReauth, tokensDropped }) => ({
+        needsReauth,
+        tokensDropped,
+      })),
+      sent: endpointUrls(sampleLedgerOrigin, before),
+    }).toStrictEqual({
+      called: ["connect.connection_inactive", "connect.connection_inactive"],
+      connection: { status: "needs_reauth", tokens: 0 },
+      moved: [{ needsReauth: 1, tokensDropped: 1 }],
+      sent: [],
+    });
+  });
+
+  it("sends no call whose tool was read at its address once its row is at another, and asks to connect again", async () => {
+    await parkEarlierLedgers();
+    const ledger = ledgerServer();
+    const { connectionId, read } = await ledgerConnection(ledger);
+    await read();
+    const connection = await drizzle(env.DB)
+      .select()
+      .from(connections)
+      .where(eq(connections.id, connectionId))
+      .get();
+    if (connection === undefined) {
+      throw new Error("Expected the connection");
+    }
+    // Its tool is read at its address; the row is then found at the one
+    // a release before named, as a Worker of that release still running
+    // beside this one would write it, before the call is sent.
+    const { open } = await connectorAction(
+      env,
+      connection,
+      "list_issues",
+      "read-own",
+      async () => {
+        await Promise.resolve();
+      }
+    );
+    await leftBehind();
+    const before = sent.length;
+
+    const call = async () => {
+      const server = await open();
+      return await server.call("list_issues", {});
+    };
+
+    expect({
+      called: await outcome(call()),
+      connection: await connectionState(connectionId),
+      moved: await moveCount(),
+      sent: endpointUrls(sampleLedgerOrigin, before),
+    }).toStrictEqual({
+      called: "connect.connection_inactive",
+      connection: { status: "needs_reauth", tokens: 0 },
+      moved: 1,
+      sent: [],
+    });
+  });
+
+  it("exchanges no code of a sign-in that comes back after a release changed its server's address", async () => {
+    const ledger = ledgerServer();
+    const anna = someone();
+    const started = await startLinear("sample-ledger", anna);
+    const { code, state, iss } = ledger.consent(started);
+    await leftBehind();
+    const before = sent.length;
+
+    const finished = await outcome(
+      exports.default.finishConnection({
+        ...classesNow,
+        person: anna,
+        state,
+        code,
+        iss,
+      })
+    );
+
+    expect({
+      finished,
+      exchanged: sent
+        .slice(before)
+        .filter(({ url }) => url === `${sampleLedgerOrigin}/token`),
+    }).toStrictEqual({ finished: "connection.flow_invalid", exchanged: [] });
   });
 
   it.each([

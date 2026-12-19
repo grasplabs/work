@@ -58,6 +58,7 @@ import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import { pastAddressesAfter } from "./connections.ts";
 import { manifestFor } from "./connector-lookup.ts";
 import {
+  atItsAddress,
   builtIn,
   connectorRow,
   isConnectorId,
@@ -1666,7 +1667,9 @@ const finishFlow = async (
     .select({ stateHash: oauthFlows.stateHash })
     .from(oauthFlows)
     .where(eq(oauthFlows.stateHash, flow.stateHash));
-  if (standing === undefined) {
+  // Nor is a code exchanged for a connector whose row is at an address
+  // its release no longer names: its token would be for that address.
+  if (standing === undefined || !atItsAddress(setUp.provider.connector)) {
     await refuse("connection.flow_invalid");
     throw connectionErrors.create("connection.flow_invalid");
   }

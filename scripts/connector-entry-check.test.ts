@@ -631,6 +631,23 @@ describe(checkServer, () => {
     expect(block).toContain("PKCE with S256: no");
   });
 
+  it("pins Grasp's app to the sign-in of a server whose address fixes settings", async () => {
+    const fixed = `${url}?mode=tools&read_only=true`;
+    const block = await checkServer(
+      { url: fixed },
+      networkOf({
+        [fixed]: mcp(),
+        [`${resourceUrl}?mode=tools&read_only=true`]: json({
+          ...resource,
+          resource: fixed,
+        }),
+        [issuerUrl]: json(authorizationServer),
+      })
+    );
+
+    expect(block).toContain("Verdict: needs Grasp's own registered app");
+  });
+
   it("says why a client ID metadata document doesn't help", async () => {
     const block = await checkServer(
       { url },
@@ -774,10 +791,30 @@ describe(addressProblem, () => {
   it("asks for an address as a connector names it", () => {
     expect(addressProblem(url)).toBeUndefined();
     expect(addressProblem("https://mcp.vendor.test")).toContain(
-      "Write the address as https://mcp.vendor.test/, the slash at its end"
+      "Write the address as https://mcp.vendor.test/, the slash after its host included"
     );
-    expect(addressProblem("https://mcp.vendor.test/mcp?key=made-up")).toBe(
-      "A server's address is an https URL without credentials, query or fragment."
+  });
+
+  it("takes the settings an entry may fix, in name order", () => {
+    expect(
+      addressProblem("https://mcp.vendor.test/mcp?mode=tools&read_only=true")
+    ).toBeUndefined();
+    expect(
+      addressProblem("https://mcp.vendor.test/mcp?read_only=true&mode=tools")
+    ).toContain(
+      "Write the address as https://mcp.vendor.test/mcp?mode=tools&read_only=true,"
+    );
+  });
+
+  it.each([
+    "https://mcp.vendor.test/mcp?key=made-up",
+    "https://mcp.vendor.test/mcp?access_token=made-up",
+    "https://mcp.vendor.test/mcp?mode=a&mode=b",
+    "https://mcp.vendor.test/mcp?mode=two%20words",
+    "https://mcp.vendor.test/mcp#tools",
+  ])("refuses %s", (address) => {
+    expect(addressProblem(address)).toBe(
+      "A server's address is an https URL without credentials or fragment, with in its query only settings an entry may fix: plain names and values, each name once, none that signing in uses."
     );
   });
 });

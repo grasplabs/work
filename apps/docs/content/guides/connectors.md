@@ -921,9 +921,9 @@ export default defineConnector({
 });
 ```
 
-- Give 1 to 16 settings. Each name starts with a letter, then uses letters, digits, `_`, `.` or `-`, and appears once, ignoring case. Each value is 1 to 256 letters, digits, `_`, `.`, `~`, `,` or `-`, so neither needs encoding. Names that signing in or the transport uses are refused: `access_token`, `client_id`, `code`, `resource`, `scope`, `state`, `sessionId` and the like.
+- Give 1 to 16 settings. Each name starts with a letter, then uses letters, digits, `_`, `.` or `-`, and appears once, ignoring case. Each value is 1 to 256 letters, digits, `_`, `.`, `~`, `,` or `-`, so neither needs encoding. Names that signing in or the transport uses, or that would carry a credential, are refused: `access_token`, `client_id`, `client_assertion`, `code`, `id_token`, `resource`, `scope`, `state`, `sessionId`, `mcp-session-id`, `api_key`, `key` and the like.
 - The address with its settings is the resource the server signs in for. Its protected resource metadata (RFC 9728) is looked up with the query kept, and must name exactly that address, query included, as its `resource`. That is also the `resource` Grasp asks tokens for (RFC 8707).
-- Changing the settings in a release is a move to another address: everyone connects again, and nothing is sent to the old address in the meantime.
+- Changing the settings or the URL in a release is a move to another address. Nothing is sent to the old address after the release. The first call, tool list or offer of tools that meets a connection made there takes every connection to the connector off it: their tokens are dropped and each person is asked to connect again. A sign-in started at the old address can't be finished. The next connection signs in at the new address.
 - Connectors added from a URL never take settings.
 
 `network: "company"` (URL-added connectors only) reaches an internal MCP server exclusively over the deployment's company network using shared connections and `{ header }` authentication.

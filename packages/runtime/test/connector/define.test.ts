@@ -1019,6 +1019,10 @@ const connectorWithTool = (name: string, each: ReturnType<typeof tool>) => () =>
     tools: { [name]: each },
   });
 
+/** Whether an MCP server at `url` may fix settings `query` in its address. */
+const takenAt = (url: string, query?: unknown): boolean =>
+  mcpManifestSchema.safeParse({ url, query, registration: "dcr" }).success;
+
 describe("a connector's definition", () => {
   it("refuses a read that sends a write, names a change, or tells people it calls its own", () => {
     const read = { readOnly: true, reach: "own" } as const;
@@ -2603,6 +2607,48 @@ describe("a connector's definition", () => {
       madeFromUrl: [
         "A connector made from a URL fixes no settings in its server's address",
       ],
+    });
+  });
+
+  it("fixes no setting that carries a credential or a session, and keeps the whole address within a URL's length", () => {
+    const url = "https://mcp.tracker.test/mcp";
+    const takes = (query: unknown): boolean => takenAt(url, query);
+    // Within the length alone; with one setting, a character over it.
+    const longUrl = `https://mcp.tracker.test/${"m".repeat(2048 - 25 - 3)}`;
+    const reserved = [
+      "api-key",
+      "API_KEY",
+      "apikey",
+      "client_assertion",
+      "client_assertion_type",
+      "id_token",
+      "key",
+      "Mcp-Session-Id",
+      "session-id",
+    ];
+    expect({
+      reserved: reserved.filter((name) => takes({ [name]: "x" })),
+      semicolon: takes({ mode: "a;b" }),
+      longestName: takes({ [`n${"a".repeat(63)}`]: "1" }),
+      longerName: takes({ [`n${"a".repeat(64)}`]: "1" }),
+      longUrlAlone: takenAt(longUrl),
+      longUrlWithSettings: takenAt(longUrl, { m: "1" }),
+      atRoot: takenAt("https://mcp.tracker.test/", { mode: "tools" }),
+      rootAddress: mcpServerAddress({
+        url: "https://mcp.tracker.test/",
+        query: { mode: "tools" },
+      }),
+      noneEmpty: mcpServerAddress({ url, query: {} }),
+    }).toStrictEqual({
+      reserved: [],
+      semicolon: false,
+      longestName: true,
+      longerName: false,
+      longUrlAlone: true,
+      longUrlWithSettings: false,
+      atRoot: true,
+      rootAddress: "https://mcp.tracker.test/?mode=tools",
+      noneEmpty: url,
     });
   });
 

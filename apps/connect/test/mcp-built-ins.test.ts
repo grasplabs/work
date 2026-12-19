@@ -627,7 +627,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     });
   });
 
-  it("reads no credential for a call while its row is for a server the release moved it from, and sends nothing there", async () => {
+  it("reads no credential for a list while its row is for a server the release moved it from, sends nothing there, and asks to connect again", async () => {
     await parkEarlierLinears();
     const anna = someone();
     const annas = await connectLinear("linear", anna, "personal", linearItself);
@@ -642,9 +642,9 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     }
     const before = sent.length;
     // A row for another address than its manifest names is used for
-    // nothing until a connection moves it: no credential is read for it,
-    // so none, nor a refresh of one, can go to the server or the issuer it
-    // moves from.
+    // nothing: no credential is read for it, so none, nor a refresh of
+    // one, can go to the server or the issuer it moves from, and its
+    // connections are taken off it, to be connected again.
     let read = false;
     const listed = await outcome(
       currentTools(
@@ -661,12 +661,14 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     expect({
       read,
       listed,
+      annas: await stateOf(annas),
       toOld: sent
         .slice(before)
         .filter(({ url }) => url.startsWith("https://mcp.linear-old.example")),
     }).toStrictEqual({
       read: false,
-      listed: "connect.server_unavailable",
+      listed: "connect.connection_inactive",
+      annas: { status: "needs_reauth", tokens: 0 },
       toOld: [],
     });
   });
@@ -708,51 +710,6 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         .slice(before)
         .filter(({ url }) => url.startsWith("https://mcp.linear-old.example")),
     }).toStrictEqual({ moved: true, owed: 1, toOld: [] });
-  });
-
-  it("sends a call whose tool was read before its server moved to no server", async () => {
-    await parkEarlierLinears();
-    const anna = someone();
-    const annas = await connectLinear("linear", anna, "personal", linearItself);
-    const connectionOf = async () => {
-      const row = await drizzle(env.DB)
-        .select()
-        .from(connections)
-        .where(eq(connections.id, annas))
-        .get();
-      if (row === undefined) {
-        throw new Error("Expected Anna's connection");
-      }
-      return row;
-    };
-    await currentTools(env, await connectionOf());
-    await madeForAnotherUrl();
-    // Its tool is read while its row names the server it moves from; the
-    // release then moves it, and Anna signs in again, before it is sent.
-    const { open } = await connectorAction(
-      env,
-      await connectionOf(),
-      "list_issues",
-      "read-own",
-      async () => {
-        await Promise.resolve();
-      }
-    );
-    await startLinear("linear", someone());
-    await connectLinear("linear", anna, "personal", linearItself);
-    const before = sent.length;
-
-    const call = async () => {
-      const server = await open();
-      return await server.call("list_issues", {});
-    };
-
-    expect({
-      called: await outcome(call()),
-      calls: sent
-        .slice(before)
-        .filter(({ headers }) => headers["mcp-method"] === "tools/call"),
-    }).toStrictEqual({ called: "connect.server_unavailable", calls: [] });
   });
 
   it("keeps no tool list read at the server its connector moved from", async () => {
@@ -1225,6 +1182,55 @@ const registered = (server: LinearMcpFake) => {
   return client;
 };
 
+/** Another app the company registered at the vendor for its deployment. */
+const registeredAgain = (server: LinearMcpFake) => {
+  const client = { id: "acme-grasp-2", secret: "acme-grasp-2-secret" };
+  server.registrations.push({
+    clientId: client.id,
+    clientSecret: client.secret,
+    clientName: "Acme's Grasp, again",
+    redirectUris: [`${clientOrigin}${connectionCallbackPath}`],
+    grantTypes: ["authorization_code", "refresh_token"],
+    responseTypes: ["code"],
+    tokenEndpointAuthMethod: "client_secret_basic",
+    applicationType: "web",
+  });
+  return client;
+};
+
+/** Person `id`'s connection to Sample chat, as connect keeps it. */
+const chatConnection = async (id: string) => {
+  const connection = await drizzle(env.DB)
+    .select()
+    .from(connections)
+    .where(eq(connections.id, id))
+    .get();
+  if (connection === undefined) {
+    throw new Error("Expected the connection");
+  }
+  return { ...connection, toolListFreshUntil: null };
+};
+
+/** Where a test's Sample chat says its tokens came from before. */
+const oldChatIssuer = "https://login.sample-chat-old.test";
+
+/**
+ * Makes Sample chat's row and connection `id` look as though the sign-in
+ * they were made with gave tokens at `oldChatIssuer`, which a test's DNS
+ * resolves, and the connection's tokens due a refresh.
+ */
+const refreshedAtOldIssuer = async (id: string): Promise<void> => {
+  dns.set(new URL(oldChatIssuer).hostname, ["34.120.10.9"]);
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE connectors SET token_endpoint = ? WHERE id = 'sample-chat'"
+    ).bind(`${oldChatIssuer}/token`),
+    env.DB.prepare(
+      "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
+    ).bind(id),
+  ]);
+};
+
 /** What the catalog says of the company's client for `connector`. */
 const companyClient = async (
   connector = "sample-chat"
@@ -1515,17 +1521,7 @@ describe("a built-in serving its vendor's MCP server with a client each company 
     await finishChat(server, ada, await startChat(ada, client));
     // Another app the company registered, entered by the admin just as
     // Anna's start, which read the client kept, writes its flow.
-    const another = { id: "acme-grasp-2", secret: "acme-grasp-2-secret" };
-    server.registrations.push({
-      clientId: another.id,
-      clientSecret: another.secret,
-      clientName: "Acme's Grasp, again",
-      redirectUris: [`${clientOrigin}${connectionCallbackPath}`],
-      grantTypes: ["authorization_code", "refresh_token"],
-      responseTypes: ["code"],
-      tokenEndpointAuthMethod: "client_secret_basic",
-      applicationType: "web",
-    });
+    const another = registeredAgain(server);
     const racing: Env = {
       ...env,
       DB: racingRead(/^insert into "oauth_flows"/iu, async () => {
@@ -1550,6 +1546,143 @@ describe("a built-in serving its vendor's MCP server with a client each company 
       started: "connection.flow_invalid",
       flows: 0,
     });
+  });
+
+  it("sends no credential read as an admin replaced the company's client with the sign-in it replaced", async () => {
+    await forgetChat();
+    const server = chatServer();
+    const client = registered(server);
+    const ada = someone("admin");
+    const anna = someone();
+    await finishChat(server, ada, await startChat(ada, client));
+    const annas = await finishChat(server, anna, await startChat(anna));
+    const another = registeredAgain(server);
+    // Once the list's request read the row it sends with, the admin enters
+    // another client, which moves the row at its one address, and Anna
+    // signs in through it, just before her credential's sign-in is read:
+    // the third read of the row (after the check of its address and the
+    // request's own), so her credential and its sign-in agree, and only
+    // the row the request read differs.
+    let callsAfter: number | undefined;
+    const listed = await outcome(
+      currentTools(
+        {
+          ...env,
+          DB: racingRead(
+            /from "connectors"/iu,
+            async () => {
+              await startChat(ada, another);
+              await finishChat(server, anna, await startChat(anna));
+              callsAfter = server.calls.length;
+            },
+            { skip: 2 }
+          ),
+        },
+        await chatConnection(annas)
+      )
+    );
+    expect({
+      listed,
+      sentAfter: callsAfter === undefined ? [] : server.calls.slice(callsAfter),
+      moved: callsAfter !== undefined,
+    }).toStrictEqual({
+      listed: "connect.server_unavailable",
+      sentAfter: [],
+      moved: true,
+    });
+  });
+
+  it.each([
+    ["its connection's", 0],
+    ["the refresh's", 1],
+  ])(
+    "sends no refresh token read as an admin replaced the company's client to the issuer of the sign-in it replaced, read after %s read of its tokens",
+    async (_, skip) => {
+      await forgetChat();
+      const server = chatServer();
+      const client = registered(server);
+      const ada = someone("admin");
+      const anna = someone();
+      await finishChat(server, ada, await startChat(ada, client));
+      const annas = await finishChat(server, anna, await startChat(anna));
+      await refreshedAtOldIssuer(annas);
+      const another = registeredAgain(server);
+      const before = sent.length;
+      // Once the old issuer was read for her credential, the admin enters
+      // another client and Anna signs in through it, and her new token is
+      // due a refresh by the time it is read.
+      let moved = false;
+      const listed = await outcome(
+        currentTools(
+          {
+            ...env,
+            DB: racingRead(
+              /from "connection_tokens"/iu,
+              async () => {
+                moved = true;
+                await startChat(ada, another);
+                await finishChat(server, anna, await startChat(anna));
+                await env.DB.prepare(
+                  "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
+                )
+                  .bind(annas)
+                  .run();
+              },
+              { skip }
+            ),
+          },
+          await chatConnection(annas)
+        )
+      );
+      expect({
+        moved,
+        listed,
+        toOld: sent
+          .slice(before)
+          .filter(({ url }) => url.startsWith(oldChatIssuer)),
+      }).toStrictEqual({
+        moved: true,
+        listed: "connect.server_unavailable",
+        toOld: [],
+      });
+    }
+  );
+
+  it("sends a call whose tool was read before an admin replaced the company's client to no server", async () => {
+    await forgetChat();
+    const server = chatServer();
+    const client = registered(server);
+    const ada = someone("admin");
+    const anna = someone();
+    await finishChat(server, ada, await startChat(ada, client));
+    const annas = await finishChat(server, anna, await startChat(anna));
+    await currentTools(env, await chatConnection(annas));
+    // Its tool is read with the client the admin then replaces, and Anna
+    // signs in through the new one, before it is sent.
+    const { open } = await connectorAction(
+      env,
+      await chatConnection(annas),
+      "list_issues",
+      "read-own",
+      async () => {
+        await Promise.resolve();
+      }
+    );
+    await startChat(ada, registeredAgain(server));
+    await finishChat(server, anna, await startChat(anna));
+    const before = server.calls.length;
+
+    const call = async () => {
+      const opened = await open();
+      return await opened.call("list_issues", {});
+    };
+
+    expect({
+      called: await outcome(call()),
+      calls: server.calls
+        .slice(before)
+        .filter(({ method }) => method === "tools/call"),
+    }).toStrictEqual({ called: "connect.server_unavailable", calls: [] });
   });
 
   it("is the only connector whose client the catalog asks an admin for: one made from a URL keeps the one it was added with", async () => {

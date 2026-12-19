@@ -22,8 +22,18 @@ import type {
 } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, exists, inArray, isNotNull, like, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  like,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
 
 import { oneRow, recordEventIf } from "./audit.ts";
@@ -674,27 +684,29 @@ const moveEvent = (
 };
 
 /**
- * Moves built-in `id`'s row from `row`, as it was read, to sign-in
- * `state` at `url`, with `event`, its connections with it: whether it
- * moved. Each write holds only while the row is as read, client
- * included, so a move or client made at once by another connection
- * stands, and a connection made after it keeps its tokens.
+ * Takes built-in `id`'s connections off the sign-in its row holds as
+ * `row` read it, with `event`, then writes the row (`rowWrite`), if it
+ * moves: whether the event was recorded. Each write holds only while the
+ * row is as read, client included, so a move or client made at once by
+ * another connection stands, and a connection made after it keeps its
+ * tokens. Without a row write, the row is left as it is and the event is
+ * recorded only when there was something to take off, so of several that
+ * find the row so at once, one records it.
  *
- * Its connections were made with the sign-in it moves from, so they move
- * with it in one write: each still active must be connected again, and
- * every token kept for any of them goes, owed revokes' copies included,
- * so none ever reaches the new server, its issuer or another client. Their
+ * Its connections were made with the sign-in it leaves, so they leave it
+ * in one write: each still active must be connected again, and every
+ * token kept for any of them goes, owed revokes' copies included, so
+ * none ever reaches another server, its issuer or another client. Their
  * grants at the old issuer are left as they are. Its sign-ins under way go
  * too: one that comes back finds no flow, and one already exchanging its
  * code keeps nothing (oauth.ts `flowStands`).
  */
-const moveRow = async (
+const leaveSignIn = async (
   env: Env,
   id: string,
-  url: string,
   row: ConnectorRow,
-  state: BuiltInState,
-  event: AuditEntry
+  event: AuditEntry,
+  rowWrite?: (asFound: SQL) => BatchItem<"sqlite">
 ): Promise<boolean> => {
   const db = drizzle(env.DB);
   // Its secret as read too, sealed anew each time it is entered: of two
@@ -717,6 +729,16 @@ const moveRow = async (
     connectionToolChoices.connectionId,
     itsConnections
   );
+  const listsOfIt = inArray(connectionTools.connectionId, itsConnections);
+  const listMarked = and(
+    ofIt,
+    or(
+      isNotNull(connections.toolListReadAt),
+      isNotNull(connections.toolListTriedAt)
+    )
+  );
+  // Something to take off it: what a later finding of the row so leaves.
+  const anything = sql`(EXISTS (SELECT 1 FROM ${connections} WHERE ${active}) OR EXISTS (SELECT 1 FROM ${connectionTokens} WHERE ${tokensOfIt}) OR EXISTS (SELECT 1 FROM ${tokenRevocations} WHERE ${owedOfIt}) OR EXISTS (SELECT 1 FROM ${pendingActions} WHERE ${heldOfIt}) OR EXISTS (SELECT 1 FROM ${connectionToolChoices} WHERE ${choicesOfIt}) OR EXISTS (SELECT 1 FROM ${connectionTools} WHERE ${listsOfIt}) OR EXISTS (SELECT 1 FROM ${connections} WHERE ${listMarked}) OR EXISTS (SELECT 1 FROM ${oauthFlows} WHERE ${oauthFlows.provider} = ${id}))`;
   // Its tokens and owed revokes were the old sign-in's: none goes to the
   // new one. Nor does its connections' kept tool list, read there, nor
   // any action held on its connections, whose saved
@@ -725,14 +747,14 @@ const moveRow = async (
   // never confirmed there once its person signs in again. An owed revoke
   // ends given up, the grant it held still live at the old server, for
   // the company's admins to revoke there by hand (revocations-by-hand.ts).
-  // The event comes first in the move's transaction, its counts over the
-  // rows the move then changes.
+  // The event comes first in the transaction, its counts over the rows it
+  // then changes.
   return await recordEventIf(
     env,
     event,
     {
       from: connectors,
-      where: asFound,
+      where: rowWrite === undefined ? sql`${asFound} AND ${anything}` : asFound,
       counted: {
         needsReauth: sql`SELECT count(*) FROM ${connections} WHERE ${active}`,
         tokensDropped: sql`SELECT count(*) FROM ${connectionTokens} WHERE ${tokensOfIt}`,
@@ -747,11 +769,7 @@ const moveRow = async (
       giveUpOwed(db, sql`${and(owedOfIt, unmoved)}`, "moved"),
       db.delete(tokenRevocations).where(and(owedOfIt, unmoved)),
       db.delete(connectionTokens).where(and(tokensOfIt, unmoved)),
-      db
-        .delete(connectionTools)
-        .where(
-          and(inArray(connectionTools.connectionId, itsConnections), unmoved)
-        ),
+      db.delete(connectionTools).where(and(listsOfIt, unmoved)),
       // What each tool may do was chosen for the tools of the server it
       // moved from: chosen again for those of the server it moves to.
       db.delete(connectionToolChoices).where(and(choicesOfIt, unmoved)),
@@ -768,12 +786,115 @@ const moveRow = async (
         .update(connections)
         .set({ status: "needs_reauth", updatedAt: new Date() })
         .where(and(active, unmoved)),
-      db
-        .update(connectors)
-        .set({ ...serverColumns(url), ...state })
-        .where(asFound),
+      ...(rowWrite === undefined ? [] : [rowWrite(asFound)]),
     ]
   );
+};
+
+/**
+ * Moves built-in `id`'s row from `row`, as it was read, to sign-in
+ * `state` at `url`, with `event`, its connections taken off the sign-in
+ * it moves from (`leaveSignIn`): whether it moved.
+ */
+const moveRow = async (
+  env: Env,
+  id: string,
+  url: string,
+  row: ConnectorRow,
+  state: BuiltInState,
+  event: AuditEntry
+): Promise<boolean> =>
+  await leaveSignIn(env, id, row, event, (asFound) =>
+    drizzle(env.DB)
+      .update(connectors)
+      .set({ ...serverColumns(url), ...state })
+      .where(asFound)
+  );
+
+/**
+ * Whether connector row `server` is at the address its manifest names
+ * now: always for one made from a URL, whose row is made for its one
+ * address, and for no connector at all; for a built-in, while no release
+ * has moved its server or changed the settings in its address since the
+ * row was written.
+ */
+export const atItsAddress = (
+  server: Pick<ConnectorServer, "id" | "url"> | undefined
+): boolean => {
+  const found = server === undefined ? undefined : builtIn(server.id);
+  return found === undefined || server?.url === mcpServerAddress(found.mcp);
+};
+
+/**
+ * Takes the connections of built-in row `row`, found at an address its
+ * release no longer names, off its sign-in, as the move the next
+ * connection makes would (`prepareBuiltIn`), so everyone is asked to
+ * connect again rather than offered a server Grasp no longer calls; the
+ * row stays for that connection to move. One event, the release's, of
+ * those that find it so at once, unless a move or client entered came
+ * first.
+ */
+const takeOffOldAddress = async (
+  env: Env,
+  row: ConnectorRow,
+  { mcp }: BuiltIn
+): Promise<void> => {
+  await leaveSignIn(env, row.id, row, {
+    actor: { type: "system" },
+    action: "connector.moved",
+    target: { type: "connector", id: row.id },
+    detail: { connector: row.id, from: row.url, url: mcpServerAddress(mcp) },
+  });
+};
+
+/**
+ * Takes the connections of built-in row `row` off its sign-in when it is
+ * at an address its release no longer names (`takeOffOldAddress`), and
+ * then throws `connect.connection_inactive`: they are to be connected
+ * again. Nothing otherwise.
+ */
+export const leaveOldAddress = async (
+  env: Env,
+  row: ConnectorRow
+): Promise<void> => {
+  const found = builtIn(row.id);
+  if (found === undefined || row.url === mcpServerAddress(found.mcp)) {
+    return;
+  }
+  await takeOffOldAddress(env, row, found);
+  throw connectErrors.create("connect.connection_inactive");
+};
+
+/**
+ * Of connectors `ids`, the built-ins whose row is at an address their
+ * release no longer names, each with its connections taken off it
+ * (`takeOffOldAddress`): what none of them is to be offered by. One read
+ * for them all, none for a connector made from a URL.
+ */
+export const leftOldAddresses = async (
+  env: Env,
+  ids: Iterable<string>
+): Promise<Set<string>> => {
+  const ofRelease = [...new Set(ids)].filter((id) => builtIn(id) !== undefined);
+  if (ofRelease.length === 0) {
+    return new Set();
+  }
+  const rows = await drizzle(env.DB)
+    .select()
+    .from(connectors)
+    .where(inArray(connectors.id, ofRelease));
+  const left = rows.flatMap((row) => {
+    const found = builtIn(row.id);
+    return found === undefined || row.url === mcpServerAddress(found.mcp)
+      ? []
+      : [{ row, found }];
+  });
+  await Promise.all(
+    left.map(async ({ row, found }) => {
+      await takeOffOldAddress(env, row, found);
+    })
+  );
+  return new Set(left.map(({ row }) => row.id));
 };
 
 /**
