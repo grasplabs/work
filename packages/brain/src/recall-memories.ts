@@ -2,6 +2,7 @@ import { recallLimit } from "./contract.ts";
 import type {
   Counterparts,
   CounterpartsRequest,
+  ErasedMemory,
   Finding,
   FoundMemory,
   Reader,
@@ -359,7 +360,7 @@ reached AS MATERIALIZED (
     AND (m.object IS NULL OR m.object NOT IN (SELECT entity FROM before))`,
     order: "m.row",
     outer: candidatesOuter(
-      ", entity_row, CASE WHEN one_value AND object IS NULL THEN attribute END AS scalar"
+      ", entity_row, object, CASE WHEN one_value AND object IS NULL THEN attribute END AS scalar"
     ),
   }).statement,
 };
@@ -555,6 +556,7 @@ const subjectsOf = (
 
 type StepCandidate = CandidateRow & {
   entity_row: number;
+  object: string | null;
   scalar: string | null;
 };
 
@@ -617,6 +619,9 @@ const directSubjects = (
   const byRank = new Set(
     ranked.slice(0, recallLimit).map((hit) => hit.entity_row)
   );
+  const incoming = new Set(
+    ranked.slice(0, recallLimit).map((hit) => hit.object)
+  );
   const byShared = new Set(linking === "shared" ? [] : linking.ranked);
   const witnesses = new Map<string, string>();
   const direct: NamedSubject[] = [];
@@ -626,7 +631,7 @@ const directSubjects = (
       (linking === "shared" && named.length <= recallLimit) ||
       byWords.has(id) ||
       byRank.has(entity) ||
-      (linked !== null && byShared.has(linked))
+      (linked !== null && (byShared.has(linked) || incoming.has(id)))
     ) {
       direct.push(subject);
     } else if (linking === "shared") {
@@ -634,6 +639,50 @@ const directSubjects = (
     }
   }
   return { direct, witnesses };
+};
+
+// Keep one shortest path from a linked subject per neighbor. A relation
+// can be too long to pack even when a short fact on its other end fits.
+const linkedPaths = () => {
+  const paths = new Map<string, ErasedMemory[]>();
+  const start = (subjects: NamedSubject[]) => {
+    for (const { id, linked } of subjects) {
+      if (linked !== null) {
+        paths.set(id, []);
+      }
+    }
+  };
+  const follow = (row: MemoryRow, outgoing: boolean) => {
+    const { about, object } = row;
+    if (object === null) {
+      return;
+    }
+    const path = paths.get(outgoing ? about : object);
+    const next = outgoing ? object : about;
+    if (path && !paths.has(next)) {
+      paths.set(next, [
+        ...path,
+        {
+          memory: row.id,
+          source: row.source,
+          writer: row.writer,
+          learnedAt: row.learned_at,
+          speaker: memoryOf(row).speaker,
+          about,
+          object,
+        },
+      ]);
+    }
+  };
+  const record = (memory: FoundMemory) => {
+    const path =
+      paths.get(memory.about) ??
+      (memory.object === null ? undefined : paths.get(memory.object));
+    if (path && path.length > 0) {
+      memory.via = path;
+    }
+  };
+  return { start, follow, record };
 };
 
 /** Keep possible sides outside the ranked list. Only a ranked hit in
@@ -662,6 +711,7 @@ const byEntities = (
   // same synchronous step: no await between them, so both read one
   // snapshot, and the second judges them again all the same.
   const links = new Map<number, string | null>();
+  const paths = linkedPaths();
   const reached = new Set<number>();
   const before: number[] = [];
   let frontier = named.map(({ entity }) => entity);
@@ -694,6 +744,7 @@ const byEntities = (
         ranked,
         linking
       );
+      paths.start(direct);
       for (const { entity, linked } of direct) {
         links.set(entity, linked);
       }
@@ -710,6 +761,7 @@ const byEntities = (
     );
     for (const [index, row] of rows.entries()) {
       const memory = foundOf(row, used, { step });
+      paths.record(memory);
       const subject = links.get(row.entity_row);
       if (typeof subject === "string" && row.one_value === 1) {
         memory.linkedAbout = subject;
@@ -722,11 +774,13 @@ const byEntities = (
     }
     before.push(...whole);
     const next = new Set<number>();
-    for (const { entity_end: from, object_end: to } of run<
+    for (const row of run<
       MemoryRow & { entity_end: number; object_end: number }
     >(sql, stepSql, JSON.stringify(whole), reader, at, -1)) {
+      const { entity_end: from, object_end: to } = row;
       for (const end of [from, to]) {
         if (!reached.has(end)) {
+          paths.follow(row, end === to);
           next.add(end);
         }
       }

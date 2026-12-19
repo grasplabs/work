@@ -8824,15 +8824,20 @@ const corePersonMemories = {
         answer(`${name}, profile`, async () => await turn.profile),
         answer(`${name}, first search`, async () => await turn.first),
       ]);
+      const fresh = turn.afterAnalysis();
       return [
         ...initial,
+        ...(await Promise.all([
+          answer(`${name}, refreshed profile`, async () => await fresh.profile),
+          answer(`${name}, refreshed search`, async () => await fresh.first),
+        ])),
         await answer(
           `${name}, rewrite`,
-          async () => await turn.followUp("When?", budget.tokens)
+          async () => await fresh.followUp("When?", budget.tokens)
         ),
         await answer(
           `${name}, resolved follow-up`,
-          async () => await turn.resolved("When?")
+          async () => await fresh.resolved("When?")
         ),
       ];
     };

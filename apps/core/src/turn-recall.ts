@@ -555,7 +555,7 @@ const standingNow = async (
   withhold: Withhold,
   started: number,
   first: TurnPass,
-  second?: TurnPass
+  second: TurnPass | null = null
 ): Promise<Owned> => {
   const kept = [...new Set([...first.kept, ...(second?.kept ?? [])])];
   const fallen =
@@ -566,10 +566,10 @@ const standingNow = async (
           timeLeftOf(started)
         );
   if (fallen.size === 0) {
-    return second === undefined ? first : merged(first, second);
+    return second === null ? first : merged(first, second);
   }
   const firstNow = first.without(fallen, turnRecallBudget.tokens);
-  if (second === undefined) {
+  if (second === null) {
     return firstNow;
   }
   const room = turnRecallBudget.tokens - recalledTokens(firstNow.pack);
@@ -586,15 +586,10 @@ const standingNow = async (
 };
 
 /**
- * The literal search, resolved alongside a short follow-up or extended
- * after a thin first pass, and whether the person's own store changed
- * what the model sees
- * (`startTurnRecallAs`), which marks the chat. Once an analysis was
- * asked for, what of the team's claims and drawings the passes found is
- * read again before either is handed over (`standingNow`): the analysis
- * and the second pass take up to most of the recall's time, in which a
- * withdrawal can take them down. None asked, nothing is read again: the
- * first pass read what stands as it found it, a moment ago.
+ * Use the first pass only to decide whether to ask for a rewrite. Once
+ * asked, refresh the literal search and profile even if the answer is
+ * empty or late. A short follow-up ranks its resolved subject first. A
+ * thin search can spend only its remaining budget on a second pass.
  */
 const recalled = async (
   recalling: Recalling,
@@ -603,7 +598,8 @@ const recalled = async (
   question: string,
   started: number,
   rewrite: ReturnType<typeof rewriteStrategy>
-): Promise<Owned> => {
+) => {
+  const profile = profileOf(search.profile);
   // Handled before the deadline is read, which may fail the recall: a
   // search it lets go of never rejects unheard.
   void Promise.allSettled([search.first]);
@@ -624,31 +620,49 @@ const recalled = async (
   }
   const left = pending ? turnRecallBudget.tokens : secondPassBudget(first.pack);
   if (rewrite === "none" || left < 1) {
-    return first;
+    return { ...first, profile };
   }
   const { asked, query } = await (pending ??
     rewriteFor(recalling, question, started));
   if (!asked) {
-    return first;
+    return { ...first, profile };
   }
-  const remaining = leftOf(started, followUpDeadlineMs);
-  let second: TurnPass | undefined;
-  if (query !== null && !sameWords(query, question) && remaining >= 1) {
+  // The model guard would stop the entire answer on a revoked pin.
+  // Discard the speculative search instead. A failed refresh fails the
+  // recall, never falling back to what the person could read earlier.
+  const remaining = timeLeftOf(started);
+  const fresh = search.afterAnalysis();
+  const currentProfile = profileOf(fresh.profile);
+  const followUp = async () => {
+    const time = leftOf(started, followUpDeadlineMs);
+    if (query === null || sameWords(query, question) || time < 1) {
+      return null;
+    }
     try {
-      second = await withinTime(
-        async () =>
-          pending
-            ? await search.resolved(query)
-            : await search.followUp(query, left),
-        remaining
-      );
+      return await withinTime(async () => {
+        if (pending) {
+          return await fresh.resolved(query);
+        }
+        const { pack } = await fresh.first;
+        const tokens = secondPassBudget(pack);
+        return tokens > 0 && leftOf(started, followUpDeadlineMs) > 0
+          ? await fresh.followUp(query, tokens)
+          : null;
+      }, time);
     } catch {
       log.warn("chat.recall_second_pass_failed", {});
+      return null;
     }
-  }
-  return pending && second
-    ? await standingNow(withhold, started, second)
-    : await standingNow(withhold, started, first, second);
+  };
+  const [literal, second] = await Promise.all([
+    withinTime(async () => await fresh.first, remaining),
+    followUp(),
+  ]);
+  const current =
+    pending && second
+      ? await standingNow(withhold, started, second)
+      : await standingNow(withhold, started, literal, second);
+  return { ...current, profile: currentProfile };
 };
 
 /**
@@ -756,7 +770,6 @@ export const recallForTurn = async (
       personal: reads.personal,
       withhold: told.withhold,
     });
-    const profiling = profileOf(search.profile);
     const searched = await recalled(
       recalling,
       search,
@@ -775,7 +788,7 @@ export const recallForTurn = async (
     // below.
     const profile = fitted(
       await withinTime(
-        async () => await told.standingOf(profiling.take()),
+        async () => await told.standingOf(searched.profile.take()),
         timeLeftOf(started)
       ),
       searched.pack
