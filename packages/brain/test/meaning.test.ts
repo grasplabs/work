@@ -15,7 +15,7 @@ import type {
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   packItemTokens,
@@ -339,6 +339,31 @@ describe("recall by meaning", () => {
     });
     expect(few).toBeGreaterThan(0);
     await expect(idle()).resolves.toBe(few);
+  });
+
+  it("ranks newer versions first on equal word counts and equal cosine, even when longer", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-01") });
+    try {
+      const earlier = await added("Freight.", own, "a");
+      vi.setSystemTime(new Date("2026-03-02"));
+      const later = await added(
+        "Freight goes by train every weekday.",
+        own,
+        "b"
+      );
+      await putFor(earlier, along(0));
+      await putFor(later, along(0));
+      expect(cited(await recall("freight"))).toStrictEqual([
+        { ...later, found: "words" },
+        { ...earlier, found: "words" },
+      ]);
+      expect(cited(await recall("railway", along(0)))).toStrictEqual([
+        { ...later, found: "meaning" },
+        { ...earlier, found: "meaning" },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("finds a passage that shares no word with the question, quotes its opening, and counts none of the question's words as found", async () => {

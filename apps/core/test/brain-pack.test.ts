@@ -623,7 +623,7 @@ describe("the cited pack", () => {
     const [reader, holder] = await Promise.all([person(), person()]);
     const [topic, hidden, absent] = [word(), word(), word()];
     const [hiddenId, absentId] = [id(), id()];
-    const ours = await add(`${topic} is ours. Ours alone.`, owner(reader));
+    const ours = await addAt(1, `${topic} is ours. Ours alone.`, owner(reader));
     for (let index = 0; index < 3; index += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one source at a time
       await add(
@@ -656,6 +656,7 @@ describe("the cited pack", () => {
       items: [
         {
           source: ours,
+          addedAt: hoursIn(1).getTime(),
           version: 1,
           position: 0,
           text: `${topic} is ours. Ours alone.`,

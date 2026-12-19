@@ -7,9 +7,74 @@ import { foldForSearch } from "../src/words.ts";
 const wordsOf = (...texts: string[]): string[] =>
   texts.join(" ").split(/\s+/u).filter(Boolean);
 
+const bodiesOf = (text: string) => chunksOf(text).map((chunk) => chunk.text);
+
 describe("cutting a text into chunks", () => {
+  it("keeps the two nearest headings, dropping deeper ones on a sibling and ignoring examples", () => {
+    const body = "Logistics ".repeat(130).trim();
+    const chunks = chunksOf(
+      [
+        "# Handbook",
+        "## Shipping",
+        "### Europe",
+        body,
+        "## Returns",
+        "```md\n### Example\n```",
+        body,
+        "# Directory",
+        body,
+      ].join("\n\n")
+    );
+    expect(
+      chunks.filter(({ text }) => text === body).map(({ context }) => context)
+    ).toStrictEqual([
+      "[Shipping > Europe]\n",
+      "[Handbook > Returns]\n",
+      "[Directory]\n",
+    ]);
+    expect(chunks[0]).toStrictEqual({
+      text: "# Handbook\n\n## Shipping\n\n### Europe",
+      context: "",
+    });
+  });
+
+  it("carries a subject into later paragraphs and bounds the prefix without splitting a character", () => {
+    const body = "Transit ".repeat(190).trim();
+    const [opening, later] = chunksOf(
+      `Subject: Delivery\n\n## Times\n\n${body}`
+    );
+    expect(opening?.context).toBe("");
+    expect(later).toStrictEqual({
+      text: body,
+      context: "[Delivery > Times]\n",
+    });
+    const [, long] = chunksOf(`# ${"😀".repeat(90)}\n\n## Times\n\n${body}`);
+    expect(long?.context).toBe(`[${"😀".repeat(23)} > Times]\n`);
+    expect(long?.context.length).toBeLessThanOrEqual(100);
+  });
+
+  it("shares one complete boundary sentence, in source order, across long paragraphs and section cuts", () => {
+    const lines = Array.from(
+      { length: 60 },
+      (_, index) => `Shipment ${index} travels by train every weekday.`
+    );
+    const text = lines.join(" ");
+    const [first, second] = bodiesOf(text);
+    const boundary = lines.findLast((line) => first?.endsWith(line) === true);
+    expect(boundary).toBeDefined();
+    expect(second?.startsWith(`${boundary} `)).toBeTruthy();
+    expect(first + (second ?? "").slice(boundary?.length)).toBe(text);
+    const paragraphs = chunksOf(
+      `# Freight\n\n${lines.slice(0, 20).join(" ")}\n\n${lines.slice(20, 40).join(" ")}`
+    );
+    expect(paragraphs[1]).toStrictEqual({
+      context: "[Freight]\n",
+      text: `${lines[19]}\n\n${lines.slice(20, 40).join(" ")}`,
+    });
+  });
+
   it("joins short paragraphs into one chunk", () => {
-    expect(chunksOf("One.\n\nTwo.\n  \nThree.")).toStrictEqual([
+    expect(bodiesOf("One.\n\nTwo.\n  \nThree.")).toStrictEqual([
       "One.\n\nTwo.\n\nThree.",
     ]);
   });
@@ -18,7 +83,7 @@ describe("cutting a text into chunks", () => {
     const paragraph = "word ".repeat(chunkTarget / 10).trim();
     const text = [paragraph, paragraph, paragraph].join("\n\n");
 
-    const chunks = chunksOf(text);
+    const chunks = bodiesOf(text);
 
     expect(chunks).toStrictEqual([`${paragraph}\n\n${paragraph}`, paragraph]);
   });
@@ -28,7 +93,7 @@ describe("cutting a text into chunks", () => {
       " "
     );
 
-    const chunks = chunksOf(text);
+    const chunks = bodiesOf(text);
 
     expect(chunks.length).toBeGreaterThan(1);
     for (const chunk of chunks) {
@@ -41,7 +106,7 @@ describe("cutting a text into chunks", () => {
     // Each "𝔸" is two UTF-16 code units; one more puts a pair on the edge.
     const text = `a${"𝔸".repeat(chunkMax)}`;
 
-    const chunks = chunksOf(text);
+    const chunks = bodiesOf(text);
 
     expect(chunks.join("")).toBe(text);
     for (const chunk of chunks) {
@@ -53,7 +118,7 @@ describe("cutting a text into chunks", () => {
   it("keeps every chunk within the bound as the word index takes it, for text that grows when folded", () => {
     // "ﷺ" is one character, and 18 as indexed.
     for (const text of ["ﷺ".repeat(1000), "ﷺ ".repeat(1000)]) {
-      const chunks = chunksOf(text);
+      const chunks = bodiesOf(text);
 
       expect(chunks.join("").replaceAll(/\s/gu, "")).toBe(
         text.replaceAll(/\s/gu, "")
@@ -65,6 +130,6 @@ describe("cutting a text into chunks", () => {
   });
 
   it("gives no chunks for a text of whitespace only", () => {
-    expect(chunksOf(" \n\n\t ")).toStrictEqual([]);
+    expect(bodiesOf(" \n\n\t ")).toStrictEqual([]);
   });
 });

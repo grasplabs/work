@@ -639,6 +639,8 @@ export interface PackItem extends SourceVersionRef {
   text: string;
   whole: boolean;
   found: FoundBy;
+  /** When this version was added, in milliseconds since the epoch. */
+  addedAt: number;
   /**
    * When the version this is of was last read where it lives, in
    * milliseconds since the epoch: the latest of its producer's read times
@@ -674,6 +676,7 @@ export interface Pack {
  * its citation and its text.
  */
 export interface FoundPassage extends SourceVersionRef {
+  addedAt: number;
   row: number;
   position: number;
   text: string;
@@ -693,7 +696,6 @@ export interface FoundPassage extends SourceVersionRef {
  */
 export interface OrderedPassage extends FoundPassage {
   length: number;
-  addedAt: number;
 }
 
 /**
@@ -758,7 +760,7 @@ export interface Finding {
    * The passages nearest the question's vector, nearest first, with their
    * cosine and when their version was added, which ties are ordered by.
    */
-  meaning: (FoundPassage & { score: number; addedAt: number })[];
+  meaning: (FoundPassage & { score: number })[];
   /**
    * The memories found: by their statement's words, best first, at most
    * `recallLimit`; along the relations of the entities the question
@@ -835,7 +837,7 @@ export const packItemTokens = ({
   version,
   position,
   text,
-}: PackItem): number =>
+}: Omit<PackItem, "addedAt">): number =>
   tokensOf(text) + tokensOf(`${source} ${version} ${position}`);
 
 /** A version to read whole, and who reads it. */
@@ -3392,11 +3394,11 @@ export interface Brain {
    * versions the reader may read: words (those holding the question's
    * telling words in any of their forms, best first: more of them, then
    * more of its commonest words, the stop words of English, Dutch, German,
-   * French and Spanish, then more of them as asked, then shorter, then
-   * newer; passages holding only its commonest words after them, and only
+   * French and Spanish, then more of them as asked, then newer, then
+   * shorter; passages holding only its commonest words after them, and only
    * when the others are fewer than the limit), and exact (for each of its
    * IDs and quoted phrases, the passages holding it as written, in
-   * the words way's order, then shorter, then newer). Given the question's
+   * the words way's order, then newer, then shorter). Given the question's
    * vector (`meaning`), a third: the passages whose vectors of that model
    * and build are nearest it (as `searchVectors`, at most `recallLimit`),
    * of those at least its `floor` near; none when the store holds no

@@ -251,14 +251,9 @@ const findingsLeft = (
 
 /** `items` of a pack, each citing its source as its producer named it. */
 const recalledItems = (items: Pack["items"]): RecalledItem[] =>
-  items.map(({ source, version, position, text, whole, found, readAt }) => ({
+  items.map(({ source, ...item }) => ({
     source: sourceRefOf(source),
-    version,
-    position,
-    text,
-    whole,
-    found,
-    ...(readAt === undefined ? {} : { readAt }),
+    ...item,
   }));
 
 /**

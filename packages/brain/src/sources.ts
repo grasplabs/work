@@ -4,8 +4,8 @@ import { and, eq, max } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 import type { BrainBucket } from "./bucket.ts";
-import { placeChunks } from "./chunk-blocks.ts";
-import { chunksOf } from "./chunks.ts";
+import { prepareChunks, writeChunks } from "./chunk-index.ts";
+import type { IndexedChunk } from "./chunk-index.ts";
 import {
   changeTaken,
   erasedSource,
@@ -24,7 +24,6 @@ import type {
   VersionRequest,
 } from "./contract.ts";
 import {
-  chunks,
   currentVersions,
   readerSets,
   sourceChanges,
@@ -68,8 +67,6 @@ import { refuseRemoved } from "./removal.ts";
 import { isRestoring } from "./restoring.ts";
 import { indexSkill } from "./skill-index.ts";
 import { forgetUnembeddable, removeVectorsOf } from "./vectors.ts";
-import { indexWords } from "./words.ts";
-import type { WordMemo } from "./words.ts";
 
 // Sources and their versions. A source is an identity its host gives;
 // each change its producer adds is a version of it, never written over
@@ -120,8 +117,8 @@ interface Adding {
   readonly over: readonly string[];
   readonly hash: string;
   readonly readers: string;
-  /** Its chunks when it is indexed, each with its text's SHA-256: none when not. */
-  readonly chunks: readonly { text: string; hash: string }[];
+  /** Its chunks when it is indexed, each with its embedding input's SHA-256: none when not. */
+  readonly chunks: readonly IndexedChunk[];
 }
 
 /** What an add answers that names another group than its source's first. */
@@ -402,24 +399,7 @@ const record = (
     })
     .returning({ row: sourceVersions.row })
     .get();
-  // Each word as written is stemmed once per add, however many chunks hold it.
-  const memo: WordMemo = new Map();
-  // In its set of readers' own block (chunk-blocks.ts).
-  const first = placeChunks(storage.sql, readerSet, adding.chunks.length);
-  for (const [position, chunk] of adding.chunks.entries()) {
-    const written = db
-      .insert(chunks)
-      .values({
-        row: first + position,
-        versionRow: row,
-        position,
-        text: chunk.text,
-        hash: chunk.hash,
-      })
-      .returning({ row: chunks.row })
-      .get();
-    indexWords(storage.sql, written.row, chunk.text, memo);
-  }
+  writeChunks(storage.sql, row, readerSet, adding.chunks);
   if (adding.chunks.length > 0) {
     // Embedded through the queue, put on it with the chunks: no crash
     // leaves chunks that are never embedded.
@@ -558,12 +538,7 @@ export const addVersion = async (
     over: groups ? await subjectsOver(added.source) : [],
     hash: await hashOf(body),
     readers: readerSetKeyOf(added.access),
-    chunks: await Promise.all(
-      (indexed ? chunksOf(added.text) : []).map(async (text) => ({
-        text,
-        hash: await hashOf(encoder.encode(text)),
-      }))
-    ),
+    chunks: indexed ? await prepareChunks(added.text) : [],
   };
   if (isErased(storage.sql, adding.subject)) {
     throw new Error(erasedSource);
