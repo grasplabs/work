@@ -47,7 +47,7 @@ import type { DrawnAdding } from "./remember.ts";
 import { isRestoring } from "./restoring.ts";
 import { dayOf, endOfDay, resolveWhen, whenSchema } from "./when.ts";
 import type { Resolved, When } from "./when.ts";
-import { hasTellingWords, sequenceOf } from "./words.ts";
+import { foldForSearch, hasTellingWords, sequenceOf } from "./words.ts";
 import {
   defineWork,
   enqueueWork,
@@ -668,6 +668,21 @@ const excerptInstructions = `${checkInstructions}
 
 The text is an excerpt. [...] marks omitted passages. If anything is uncertain or missing, also return "needsContext" with the indexes that need the full text.`;
 
+// A correction or attribution may refer to a claim only by pronoun.
+// Match folded words, including inflections of common retractions.
+const qualifiers = [
+  /\b(?:cancel\w*|retract\w*|scratch|draft|hypothetical|tentative|provisional|pushed to|postpon\w*|moved to|no|not|never|cannot|instead|wrote|forwarded|if|unless|correction)\b/u,
+  /\b(?:geannuleerd|afgezegd|ingetrokken|uitgesteld|verplaatst|niet|geen|concept|hypothetisch|voorstel|schreef|doorgestuurd|als|correctie)\b/u,
+  /\b(?:abgesagt|storniert|zuruckgezogen|verschoben|nicht|kein\w*|entwurf|hypothetisch|vorschlag|schrieb|weitergeleitet|falls|korrektur)\b/u,
+  /\b(?:annul\w*|retire\w*|reporte\w*|pas|plus|jamais|brouillon|hypothetique|proposition|a ecrit|transfere|si|rectification)\b/u,
+  /\b(?:cancelad\w*|anulad\w*|retirad\w*|pospuest\w*|aplazad\w*|nunca|borrador|hipotetic\w*|propuesta|escribio|reenviado|correccion)\b/u,
+];
+
+const qualifies = (segment: string, words: string): boolean =>
+  /(?:n['’]t\b|\b(?:update|actualizacion|mise a jour|aktualisierung|from|to|cc|subject|date)\s*:)/u.test(
+    foldForSearch(segment)
+  ) || qualifiers.some((pattern) => pattern.test(words));
+
 const excerptOf = (
   text: string,
   spans: { start: number; end: number }[],
@@ -684,7 +699,10 @@ const excerptOf = (
     }
     if ((spans[at]?.start ?? text.length) >= index + segment.length) {
       const words = ` ${sequenceOf(segment).join(" ")} `;
-      if (!names.some((name) => words.includes(name))) {
+      if (
+        !qualifies(segment, words) &&
+        !names.some((name) => words.includes(name))
+      ) {
         gap = true;
         continue;
       }
@@ -694,9 +712,6 @@ const excerptOf = (
       gap = false;
     }
     parts.push(segment);
-  }
-  if (gap) {
-    parts.push("\n[...]");
   }
   const excerpt = parts.join("");
   return excerpt.length < text.length * 0.75 &&
@@ -714,7 +729,13 @@ const checkerText = (
   if (text.length <= 1500) {
     return text;
   }
-  const spans = [{ start: 0, end: 300 }];
+  // Keep the header through the first blank line and the final sentence.
+  // Offsets only select whole sentences, even when they bisect an emoji.
+  const blank = text.search(/\r?\n[ \t]*\r?\n/u);
+  const spans = [
+    { start: 0, end: blank < 0 ? 300 : Math.max(300, Math.min(1500, blank)) },
+    { start: text.trimEnd().length - 1, end: text.length },
+  ];
   const mentions = new Set<string>();
   for (const { quote, about, object } of statements) {
     if (quote === undefined) {
@@ -727,8 +748,19 @@ const checkerText = (
     spans.push({ start: start - 400, end: start + quote.length + 400 });
     for (const entity of [about, object]) {
       if (entity) {
-        for (const name of [...entity.names, ...entity.emails]) {
-          mentions.add(` ${sequenceOf(name).join(" ")} `);
+        for (const email of entity.emails) {
+          mentions.add(` ${sequenceOf(email).join(" ")} `);
+        }
+        for (const name of entity.names) {
+          const words = sequenceOf(name);
+          mentions.add(` ${words.join(" ")} `);
+          if (words.length > 1) {
+            for (const word of words) {
+              if (word.length >= 3) {
+                mentions.add(` ${word} `);
+              }
+            }
+          }
         }
       }
     }
@@ -779,12 +811,13 @@ const checkMessagesOf = (
     const shorter = checkerText(text, batch);
     const input = messageOf(batch);
     const excerpt = shorter === text ? undefined : messageOf(batch, shorter);
-    const extra = excerptInstructions.length - checkInstructions.length;
+    const extra = tokensOf(excerptInstructions) - tokensOf(checkInstructions);
     messages.push({
       input,
       excerpt:
         excerpt !== undefined &&
-        excerpt.length + extra < input.length &&
+        excerpt.length + excerptInstructions.length <
+          input.length + checkInstructions.length &&
         (tokens === null || tokensOf(excerpt) + extra <= tokens)
           ? excerpt
           : undefined,
@@ -981,8 +1014,17 @@ const checkOn = async (
     let verdict: Awaited<ReturnType<typeof ask>> | undefined;
     if (excerpt !== undefined && calls + 2 <= remaining) {
       calls += 1;
-      // oxlint-disable-next-line no-await-in-loop -- check each message before advancing
-      verdict = await ask(excerptInstructions, excerpt);
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- check each message before advancing
+        verdict = await ask(excerptInstructions, excerpt);
+      } catch (error) {
+        if (
+          !(error instanceof WorkError) ||
+          (error.code !== "model_refused" && error.code !== "timed_out")
+        ) {
+          throw error;
+        }
+      }
     }
     const supported = new Set(verdict?.supported);
     if (
@@ -1349,10 +1391,10 @@ const drawingOf = (payload: Payload): Drawing => ({
 
 const batchSchema = z.object({
   documents: z.array(
-    z.object({
+    proposalSchema.extend({
       doc: z.int(),
-      entities: z.array(proposedEntitySchema),
-      memories: z.array(proposedMemorySchema.extend({ doc: z.int() })),
+      // Check attribution for every entry. Leave its contents to candidatesOf.
+      memories: z.array(z.looseObject({ doc: z.int() })),
     })
   ),
 });
@@ -1432,7 +1474,8 @@ const readBatch = async (
 };
 
 /** One indexed chunk is a cheap admission check. The actual escaped
- * R2 texts and the model window are checked together before sending. */
+ * R2 texts and the model window are checked together before sending.
+ * Leave 512 characters for document labels, JSON framing and escaping. */
 const batchKey = (sql: SqlStorage, payload: Payload): string | undefined => {
   const { source, version, from, cut, checking, speaker, priority, timeZone } =
     payload;
@@ -1448,7 +1491,7 @@ const batchKey = (sql: SqlStorage, payload: Payload): string | undefined => {
        AND NOT EXISTS (SELECT 1 FROM chunks WHERE version_row = v.row AND position = 1)`,
       source,
       version,
-      Math.floor(batchChars / batchSize)
+      Math.floor((batchChars - 512) / batchSize)
     )
     .toArray()
     .at(0);
@@ -1560,9 +1603,17 @@ const addOfChecked = (
   return kept.memories.length > 0 || checking.last ? kept : undefined;
 };
 
-const emptyContent = (text: string): boolean =>
-  !hasTellingWords(text, 3) ||
-  /^(?:Accepted|Declined|Tentative):[^\r\n\u2028\u2029]+$/iu.test(text.trim());
+const emptyContent = (text: string): boolean => {
+  const trimmed = text.trim();
+  if (/^(?:Accepted|Declined|Tentative):/iu.test(trimmed)) {
+    // Only skip a plain calendar title. A note may be just a few words.
+    return (
+      /^[^:]+:[ \t]+[\p{L}\p{N}\p{M} \t]{1,120}$/u.test(trimmed) &&
+      !/\b(?:deadline|due|expires?|renew\w*|by)\b/iu.test(trimmed)
+    );
+  }
+  return !hasTellingWords(text, 3);
+};
 
 const extraction = { kind: extractKind, payload: payloadSchema };
 
@@ -1597,10 +1648,52 @@ const readableVersion = (
   return { file: found.file, access };
 };
 
+interface BatchSlot {
+  read: ReadTogether;
+  release: () => void;
+}
+
+/** Release a slot as soon as the source cannot join the shared read.
+ * Its independent read or final access check may still need to wait. */
+const startPiece = async (
+  payload: Payload,
+  context: WorkContext,
+  whole: string,
+  change: string,
+  batch?: BatchSlot
+): Promise<{
+  cut: { next: number; last: boolean };
+  adding?: Drawn;
+  checking?: Checking;
+}> => {
+  const { from } = payload;
+  const empty = from === 0 && emptyContent(whole);
+  const piece = empty
+    ? undefined
+    : pieceOf(whole, from, pieceTokensOf(context.contextTokens));
+  const cut = piece
+    ? { next: piece.next, last: piece.last }
+    : { next: whole.length, last: true };
+  if (piece?.last !== true) {
+    batch?.release();
+  }
+  if (await addedBefore(context.storage.sql, change)) {
+    batch?.release();
+    return { cut };
+  }
+  if (!piece) {
+    return { cut, adding: { entities: [], memories: [], extractors: [] } };
+  }
+  return {
+    cut,
+    checking: await proposalOf(context, payload, piece, batch?.read),
+  };
+};
+
 const extractPiece = async (
   payload: Payload,
   context: WorkContext,
-  together?: ReadTogether
+  batch?: BatchSlot
 ): Promise<void> => {
   try {
     const { storage } = context;
@@ -1630,28 +1723,20 @@ const extractPiece = async (
       let checking = checkingOf(payload);
       let remaining = workCallsMax;
       if (checking === undefined) {
-        if (from === 0 && emptyContent(whole)) {
-          if (await addedBefore(sql, change)) {
-            return;
-          }
-          cut = { next: whole.length, last: true };
-          adding = { entities: [], memories: [], extractors: [] };
-        } else {
-          const piece = pieceOf(
-            whole,
-            from,
-            pieceTokensOf(context.contextTokens)
-          );
-          cut = { next: piece.next, last: piece.last };
-          if (!(await addedBefore(sql, change))) {
-            checking = await proposalOf(context, payload, piece, together);
-            // One queue place has one call budget, even if a failed batch
-            // cost both a shared read and a separate read for every item.
-            remaining = together
-              ? Math.floor(workCallsMax / batchSize) - 2
-              : workCallsMax - 1;
-            context.keep({ ...payload, checking: checkingJsonOf(checking) });
-          }
+        ({ cut, adding, checking } = await startPiece(
+          payload,
+          context,
+          whole,
+          change,
+          batch
+        ));
+        if (checking !== undefined) {
+          // One queue place has one call budget, even if a failed batch
+          // cost both a shared read and a separate read for every item.
+          remaining = batch
+            ? Math.floor(workCallsMax / batchSize) - 2
+            : workCallsMax - 1;
+          context.keep({ ...payload, checking: checkingJsonOf(checking) });
         }
       }
       if (checking !== undefined) {
@@ -1737,10 +1822,15 @@ const startBatch = (size: number): WorkDefinition<Payload>["run"] => {
       throw new Error("No place in the extraction page");
     }
     try {
-      await extractPiece(payload, context, async (doc) => {
-        slot.resolve(doc);
-        const results = await answers;
-        return results.get(payload);
+      await extractPiece(payload, context, {
+        release: () => {
+          slot.resolve(null);
+        },
+        read: async (doc) => {
+          slot.resolve(doc);
+          const results = await answers;
+          return results.get(payload);
+        },
       });
     } finally {
       slot.resolve(null);

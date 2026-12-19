@@ -1,3 +1,4 @@
+import { lazy } from "@grasp-os/shared/lazy";
 import { z } from "zod";
 
 import { indexDays } from "./dates.ts";
@@ -270,12 +271,31 @@ const stopWords: ReadonlySet<string> = new Set(
 
 const isTelling = (word: string): boolean => !stopWords.has(word);
 
+// For the extraction threshold, one unspaced run may be a whole sentence.
+// Keep the word index and its single-word presence check unchanged.
+const unspaced =
+  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u;
+const wordSegments = lazy(
+  () => new Intl.Segmenter("und", { granularity: "word" })
+);
+
 /**
  * Count telling words, including repeats, only up to the threshold.
  * Stop words depend on the folded word alone, so no stemming is needed.
  */
 export const hasTellingWords = (question: string, minimum: number): boolean => {
   let count = 0;
+  if (minimum > 1 && unspaced.test(question)) {
+    for (const { segment, isWordLike } of wordSegments().segment(question)) {
+      if (isWordLike === true && isTelling(foldForSearch(segment))) {
+        count += 1;
+        if (count >= minimum) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
   return writtenOf(question).some((written) =>
     foldedOf(written).some((word) => {
       if (isTelling(word)) {
