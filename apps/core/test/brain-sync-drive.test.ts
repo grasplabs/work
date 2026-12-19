@@ -232,13 +232,23 @@ describe("a person's own Google Drive in the Brain", () => {
     async () => {
       const owner = await signedInApi(idp, "user");
       const { connectionId, subject, email } = await connectDrive(owner);
-      const [active, stale, suspended, moved] = await Promise.all([
-        googleEditor(),
-        googleEditor(),
-        googleEditor(),
-        googleEditor(),
-      ]);
+      const [active, stale, suspended, moved, external, ambiguous, second] =
+        await Promise.all([
+          googleEditor(),
+          googleEditor(),
+          googleEditor(),
+          googleEditor(),
+          googleEditor(),
+          googleEditor(),
+          googleEditor(),
+        ]);
       await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE accounts SET verified_email = ? WHERE user_id = ?"
+        ).bind(ambiguous.address, second.userId),
+        env.DB.prepare(
+          "UPDATE accounts SET verified_email = 'editor@external.test' WHERE user_id = ?"
+        ).bind(external.userId),
         env.DB.prepare(
           "UPDATE accounts SET verified_email_at = 0 WHERE user_id = ?"
         ).bind(stale.userId),
@@ -249,7 +259,14 @@ describe("a person's own Google Drive in the Brain", () => {
           "UPDATE accounts SET verified_tenant = 'elsewhere.test' WHERE user_id = ?"
         ).bind(moved.userId),
       ]);
-      const editors = { active, stale, suspended, moved };
+      const editors = {
+        active,
+        stale,
+        suspended,
+        moved,
+        external: { address: "editor@external.test" },
+        ambiguous,
+      };
       await driveHolds(subject, {
         start: "10",
         owned: Object.entries(editors).map(([id, person]) =>
@@ -275,6 +292,8 @@ describe("a person's own Google Drive in the Brain", () => {
       );
       expect(speakers).toStrictEqual([
         { kind: "internal", person: active.userId },
+        { kind: "outside" },
+        { kind: "outside" },
         { kind: "outside" },
         { kind: "outside" },
         { kind: "outside" },

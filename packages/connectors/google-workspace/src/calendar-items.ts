@@ -86,7 +86,7 @@ const contentIds = 50;
  * https://developers.google.com/workspace/calendar/api/guides/performance
  */
 const eventFields =
-  "id,status,etag,updated,summary,description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
+  "id,status,etag,updated,summary,eventType,guestsCanModify,creator(self),description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
 
 /**
  * The content one read answers together, as JSON (`syncPageLimits
@@ -126,6 +126,9 @@ const ConferenceEntryPoint = v.object({
 });
 
 const EventSchema = v.object({
+  eventType: v.string().nullable().optional(),
+  guestsCanModify: v.boolean().optional(),
+  creator: v.object({ self: v.boolean().optional() }).nullable().optional(),
   id: v.string(),
   status: v.string().nullable().optional(),
   etag: v.string().nullable().optional(),
@@ -275,7 +278,13 @@ const videoCallOf = (each: CalendarEvent): string | null => {
 /** The calendar owner's own answer to the event, when Google reports one. */
 const myResponseOf = (each: CalendarEvent): string | null => {
   if (each.organizer?.self === true) {
-    return "organizer";
+    // Events from Gmail and guest edits can put someone else's words on
+    // the owner's calendar. Google omits guestsCanModify when false.
+    return each.eventType === "default" &&
+      each.creator?.self === true &&
+      each.guestsCanModify !== true
+      ? "organizer"
+      : null;
   }
   // Only organizer.self can vouch for the calendar owner.
   const response = each.attendees?.find(

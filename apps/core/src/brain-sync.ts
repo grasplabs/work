@@ -91,10 +91,11 @@ import { insertWhere } from "./db/insert-where.ts";
 import type { InsertedRow } from "./db/insert-where.ts";
 import { workspace } from "./durable-objects.ts";
 import { ExtractorUnavailableError, localExtractor } from "./files/extract.ts";
+import { hasMailHistory, mailBodyMax } from "./home-mail-text.ts";
 import { nativeBrainSyncs } from "./native-tool-classes.gen.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { brainCallsPerTick } from "./shared-reads.ts";
-import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
+import { erasureBegan, inDomains, plainPrincipalOf } from "./source-readers.ts";
 
 // Connect reads each connector's sync and owns its cursor. Core applies
 // pages from the Brain's outbox lane, then acknowledges the page. A
@@ -1079,14 +1080,23 @@ const speakerAccounts = (
   kind: Kind,
   account: string | null
 ): string[] => {
+  if (page.records.length === 0) {
+    return [];
+  }
   if (kind !== "file") {
     return account === null || page.owner === null ? [] : [comparable(account)];
   }
-  return page.records.flatMap((item) =>
-    item.kind === "file" && item.partOf === null && item.changedBy !== null
-      ? [comparable(item.changedBy)]
-      : []
-  );
+  const editors = new Set<string>();
+  for (const item of page.records) {
+    if (
+      item.kind === "file" &&
+      item.partOf === null &&
+      item.changedBy !== null
+    ) {
+      editors.add(comparable(item.changedBy));
+    }
+  }
+  return [...editors];
 };
 
 /** Resolve the page's candidate accounts in one D1 read, never by users.email. */
@@ -1111,15 +1121,15 @@ const speakersOf = async (
     comparable(tenant) !== comparable(pinned) ||
     nativeBrainSyncs[provider]?.includes(page.type) !== true ||
     page.owner !== personId ||
-    (kind === "mail" && !google)
+    // Outlook folders accept moved mail. Graph's isOrganizer includes
+    // delegates and cannot exclude appointments generated from email.
+    (kind !== "file" && !google)
   ) {
     return new Map();
   }
   const candidates = speakerAccounts(page, kind, account);
   const wanted = google
-    ? candidates.filter((address) =>
-        config.domains.includes(address.slice(address.lastIndexOf("@") + 1))
-      )
+    ? candidates.filter((address) => inDomains(address, config.domains))
     : candidates;
   if (wanted.length === 0) {
     return new Map();
@@ -1149,6 +1159,24 @@ const speakersOf = async (
     .having(sql`count(DISTINCT ${accounts.userId}) = 1`);
   return new Map(rows.map((row) => [row.identity, row.person]));
 };
+
+// Keep the entire conversation searchable. A quote anywhere in it
+// disqualifies the whole message, even when the owner sent the reply.
+const isOriginalMail = (
+  item: PresentItem,
+  about: Extract<SyncAbout, { thread: string }>,
+  account: string
+): boolean =>
+  about.outbound === true &&
+  about.sent === true &&
+  about.inInbox === false &&
+  about.viaService !== true &&
+  !about.automated &&
+  about.from === comparable(account) &&
+  item.content?.type === "text" &&
+  about.bodyLength > 0 &&
+  about.bodyLength <= mailBodyMax &&
+  !hasMailHistory(item.content.text.slice(-about.bodyLength));
 
 const speakerOf = (
   { source, speakers, kind }: Applying,
@@ -1181,11 +1209,9 @@ const speakerOf = (
   ) {
     return outside;
   }
-  // Gmail's SENT system label and profile, never changedBy (From).
-  // Outlook's Sent Items folder also accepts moved inbound messages.
   const own =
     "sent" in about
-      ? about.sent === true && about.from === comparable(account)
+      ? isOriginalMail(item, about, account)
       : about.myResponse === "organizer" && !about.pending;
   return own ? { kind: "person", personId } : outside;
 };

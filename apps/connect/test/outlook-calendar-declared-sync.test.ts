@@ -930,6 +930,18 @@ describe("when the declared calendar sync starts over", () => {
 });
 
 describe("reading the calendar's content for the Brain", () => {
+  it("does not promote an attendee response to organizer", async () => {
+    const { connectionId } = await connected();
+    const invited = event("invited", {
+      isOrganizer: false,
+      responseStatus: { response: "organizer" },
+    });
+    publish({ "": { events: [invited], end: "t1" } });
+    await held(connectionId, [invited.id]);
+    const read = await contentOf(connectionId, [invited.id]);
+    expect(read.contents).toMatchObject([{ about: { myResponse: null } }]);
+  });
+
   it("takes pending only from a single timed invitation asking this attendee to answer", async () => {
     const { connectionId } = await connected();
     const invited = event("invited", {

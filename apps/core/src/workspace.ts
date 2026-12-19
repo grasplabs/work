@@ -1311,13 +1311,16 @@ export class Workspace extends CoreObject {
    * would pass the object's bound on a statement's variables (100).
    */
   noteMemoryUses(used: readonly MemoryUsed[]): void {
-    if (used.length === 0) {
+    if (this.#erasing || used.length === 0) {
       return;
     }
     const places = used.flatMap(({ store, memory }) => {
       const place = brainMemorySchema.safeParse([store, memory]);
       return place.success ? [place.data] : [];
     });
+    if (places.length === 0) {
+      return;
+    }
     const { storage } = this.ctx;
     storage.transactionSync(() => {
       storage.sql.exec(

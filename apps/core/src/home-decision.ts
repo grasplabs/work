@@ -1,6 +1,8 @@
 import { decisionModelId } from "@grasp-os/shared/ai-providers";
 import { z } from "zod";
 
+import { mailHistoryStart } from "./home-mail-text.ts";
+
 // No mailbox IDs, participants, file parts or remote inputs on this path.
 // Treat mail as untrusted evidence. If removal could hide the request,
 // leave the whole item to ordinary triage.
@@ -16,8 +18,6 @@ export interface InboxEvidence {
   expired: boolean;
 }
 
-const history =
-  /^[\t ]*(?:>|(?:on|op|am|le|el) .+(?:wrote|schreef|schrieb|a écrit|escribió)\s*:|(?:from|van|von|de):|(?:-+[\t ]*)?(?:original message|forwarded message|oorspronkelijk bericht|ursprüngliche nachricht|message d'origine|mensaje original))/imu;
 const rawExcerptCap = 8192;
 const sensitive =
   /\b(?:password|passcode|secret|api[\s_-]?key|authorization|bearer|otp|pin|one[- ]time|code|sign[- ]?in|log[- ]?in|magic link|reset link|token|private key|wachtwoord|passwort|contraseña|mot de passe|inloggen|anmelden|código)\b|\b\d(?:[ -]?\d){3,7}\b|\b(?:sk|ghp|xox[baprs])[-_]\S+|eyJ[\w-]+\.[\w.-]+/iu;
@@ -48,7 +48,7 @@ export const minimizeInboxEvidence = (item: InboxEvidence) => {
     item.excerpt
       .slice(0, rawExcerptCap)
       .replaceAll("\r", "\n")
-      .split(history, 1)[0] ?? ""
+      .split(mailHistoryStart, 1)[0] ?? ""
   ).normalize("NFKC");
   const title = item.title.normalize("NFKC");
   if (

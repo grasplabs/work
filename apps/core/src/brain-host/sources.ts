@@ -48,11 +48,11 @@ const saidBySchema = z.discriminatedUnion("kind", [
  *
  * It describes ONE message's own words: one speaker, one moment. A thread
  * (a mail thread, a chat) is one source version per message, each with its
- * own `said`, and the producer strips the history a message quotes or
- * forwards before adding it: otherwise a customer's "we pay next Friday",
- * quoted in a colleague's reply, would become the colleague's word and
- * count from the reply's date. A document is one author's words at the
- * moment it was saved.
+ * own `said`. A producer that keeps quoted or forwarded history for
+ * search must mark the entire message outside. Otherwise a customer's
+ * "we pay next Friday" quoted in a reply would become the colleague's
+ * word and count from the reply's date. A document is one author's
+ * words at the moment it was saved.
  */
 const saidSchema = z.strictObject({
   by: saidBySchema,

@@ -80,6 +80,8 @@ export const syncAboutSchema = z
       to: z.array(address).max(syncItemLimits.toAddresses),
       automated: z.boolean(),
       viaService: z.boolean().optional(),
+      /** Gmail found one sender and no delivery or reply evidence. */
+      outbound: z.boolean().optional(),
       from: address.nullable(),
       fromName: person.shape.name,
       link,

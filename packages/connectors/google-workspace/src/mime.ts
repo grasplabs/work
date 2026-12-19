@@ -176,6 +176,19 @@ export const bodyPartOf = (
 
 const typeOf = (part: Part): string => (part.mimeType ?? "").toLowerCase();
 
+// Inspect the whole MIME tree, including alternatives omitted from the
+// searchable text. HTML can hide quotes in markup, and encapsulated mail
+// can carry another author. Only one unambiguous plain body qualifies.
+export const singlePlainBody = (part: Part | undefined): boolean => {
+  if (part === undefined) {
+    return false;
+  }
+  if (typeOf(part) === "multipart/mixed" && part.parts?.length === 1) {
+    return singlePlainBody(part.parts[0]);
+  }
+  return typeOf(part) === "text/plain" && (part.parts?.length ?? 0) === 0;
+};
+
 /** Whether a part, or any under it, is plain text. */
 const hasPlain = (part: Part, depth = 0): boolean =>
   typeOf(part) === "text/plain" ||

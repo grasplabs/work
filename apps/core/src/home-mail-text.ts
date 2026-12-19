@@ -49,6 +49,24 @@ const opensQuote = (lines: readonly string[], at: number): boolean => {
   );
 };
 
+/** Common reply and forward markers in the original message text. */
+export const mailHistoryStart =
+  /^[\t ]*(?:>|(?:on|op|am|le|el) .+(?:wrote|schreef|schrieb|a écrit|escribió)\s*:|(?:from|van|von|de):|(?:-+[\t ]*)?(?:original message|forwarded message|oorspronkelijk bericht|ursprüngliche nachricht|message d'origine|mensaje original))/imu;
+
+/** Check the whole body, including forwards Home keeps for triage. */
+export const hasMailHistory = (text: string): boolean => {
+  if (
+    mailHistoryStart.test(text) ||
+    /forwarded message|original message|<blockquote\b|gmail_quote/iu.test(text)
+  ) {
+    return true;
+  }
+  const lines = text.split(/\r\n?|\n/u);
+  return lines.some(
+    (line, at) => line.trimStart().startsWith(">") || opensQuote(lines, at)
+  );
+};
+
 const unquoted = (lines: readonly string[]): string =>
   lines
     .filter((line) => !line.trimStart().startsWith(">"))

@@ -290,6 +290,7 @@ export const mailAbout = (
     title: string;
     thread: string;
     sent: boolean | null;
+    outbound?: boolean;
     inInbox: boolean | null;
     category: Extract<SyncAbout, { thread: string }>["category"];
     from: string | null;
@@ -304,7 +305,7 @@ export const mailAbout = (
   if (!Number.isFinite(date.getTime())) {
     return undefined;
   }
-  return fitFactBytes({
+  const facts = {
     at: date.toISOString(),
     title: cutText(message.title, syncItemLimits.titleLength),
     thread:
@@ -367,7 +368,12 @@ export const mailAbout = (
         }
       }
     }),
-  });
+  };
+  return fitFactBytes(
+    message.outbound === true && !facts.automated && facts.viaService !== true
+      ? { ...facts, outbound: true }
+      : facts
+  );
 };
 
 const instant = v.string().datetime().max(64);
@@ -394,6 +400,7 @@ const facts = v.union(
     to: v.array(readerId).max(syncItemLimits.toAddresses),
     automated: v.boolean(),
     viaService: v.boolean().optional(),
+    outbound: v.boolean().optional(),
     from: readerId.nullable(),
     fromName: v.string().max(syncItemLimits.titleLength).nullable(),
     link,

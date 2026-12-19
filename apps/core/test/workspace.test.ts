@@ -88,6 +88,41 @@ describe("Personal memory use", () => {
     expect(before.shared.size).toBe(2000);
   });
 
+  it("keeps the first 2000 of a batch tied at the cutoff, even after pruning", async () => {
+    const { stub } = newWorkspace();
+    const batch = Array.from({ length: 2001 }, () => ({
+      store: "shared" as const,
+      memory: crypto.randomUUID(),
+    }));
+    await stub.noteMemoryUses(batch);
+    const uses = await stub.memoriesUsed(Date.now());
+    expect([...uses.shared.keys()]).toStrictEqual(
+      batch.slice(0, 2000).map(({ memory }) => memory)
+    );
+    const count = await runInDurableObject(
+      stub,
+      (_instance, state) =>
+        state.storage.sql.exec("SELECT count(*) AS kept FROM memory_uses").one()
+          .kept
+    );
+    expect(count).toBe(2000);
+  });
+
+  it("ignores late memory uses after erasure starts, including after a restart", async () => {
+    const { stub } = newWorkspace();
+    const memory = crypto.randomUUID();
+    await stub.noteMemoryUses([{ store: "shared", memory }]);
+    // The erasure was interrupted between recording its start and wiping storage.
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.kv.put("erasing", true);
+    });
+    await evictDurableObject(stub);
+    await stub.noteMemoryUses([{ store: "own", memory }]);
+    const uses = await stub.memoriesUsed(Date.now());
+    expect([...uses.shared.keys()]).toStrictEqual([memory]);
+    expect(uses.own.size).toBe(0);
+  });
+
   it("rejects malformed memory ids before updating the snapshot", async () => {
     const { stub } = newWorkspace();
     const memory = crypto.randomUUID();

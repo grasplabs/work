@@ -89,7 +89,7 @@ const listedFields =
 
 /** What the declared sync asks of an event it reads by ID (calendar-items.ts). */
 const eventFields =
-  "id,status,etag,updated,summary,description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
+  "id,status,etag,updated,summary,eventType,guestsCanModify,creator(self),description,location,start,end,recurrence,recurringEventId,htmlLink,hangoutLink,conferenceData(entryPoints(entryPointType,uri)),organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)";
 
 /** A page as Google answers `fields`, each event cut to those fields. */
 const answered = (page: CalendarPage, fields: string | null): Response => {
@@ -1201,6 +1201,39 @@ describe("what the declared calendar sync refuses", () => {
     });
   });
 
+  it("reserves organizer attribution for events the owner created and guests cannot edit", async () => {
+    const { connectionId } = await connected();
+    const own = {
+      ...review,
+      eventType: "default",
+      organizer: { self: true },
+      creator: { self: true },
+    };
+    const items = [
+      { ...own, id: "own" },
+      { ...own, id: "automatic", eventType: "fromGmail" },
+      { ...own, id: "editable", guestsCanModify: true },
+      { ...own, id: "delegate", creator: { self: false } },
+      { ...own, id: "unknown", creator: undefined },
+      {
+        ...own,
+        id: "invited",
+        organizer: { self: false },
+        attendees: [{ self: true, responseStatus: "organizer" }],
+      },
+    ];
+    publish({ "/": { items, nextSyncToken: "s1" } });
+    const ids = items.map(({ id }) => id);
+    await held(connectionId, ids);
+    const read = await contentOf(connectionId, ids);
+    expect(read.contents).toMatchObject(
+      ids.map((id) => ({
+        id,
+        about: { myResponse: id === "own" ? "organizer" : null },
+      }))
+    );
+  });
+
   it("uses only the owner's unanswered response on a timed single event", async () => {
     const { connectionId } = await connected();
     const invited = {
@@ -1346,6 +1379,8 @@ describe("what the declared calendar sync refuses", () => {
     const withHangout = {
       ...review,
       id: "with-hangout",
+      creator: { self: true },
+      eventType: "default",
       recurrence: undefined,
       hangoutLink: "https://meet.google.com/abc-defg-hij",
       conferenceData: {

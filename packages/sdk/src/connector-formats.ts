@@ -15,7 +15,10 @@ export {
   unzip,
   zip,
 } from "@grasp-os/runtime/connector/formats";
-export { addressesOf } from "@grasp-os/runtime/connector/mail-addresses";
+export {
+  addressesOf,
+  mailboxOf,
+} from "@grasp-os/runtime/connector/mail-addresses";
 export type {
   HtmlDocument,
   HtmlElement,
