@@ -90,6 +90,8 @@ type Relations =
       attributes?: readonly string[];
     };
 
+type IdentityKey = Pick<Evidence, "kind" | "type" | "folded">;
+
 /** Walk the two indexes of entity_names. Visit each anchor and each
  * typed, folded key once, never following an unreadable edge. */
 const evidenceOf = (
@@ -97,12 +99,27 @@ const evidenceOf = (
   audience: Audience,
   at: number,
   seeds: readonly number[],
-  relations: Relations
+  relations: Relations,
+  supplied: readonly IdentityKey[]
 ) => {
   const initial = new Set(seeds);
   const { whole, attributes } = typeof relations === "boolean" ? {} : relations;
   const reached = new Set(whole ?? initial);
   const keys = new Set<string>();
+  const next: (string | number)[][] = [];
+  const follow = ({ type, folded, kind }: IdentityKey, row: number) => {
+    const key = [type, folded, kind];
+    const token = JSON.stringify(key);
+    if (!keys.has(token)) {
+      keys.add(token);
+      next.push([...key, row]);
+    }
+  };
+  // A correction may supply keys held outside the specified card.
+  // Check all of them for ambiguity in the first reverse lookup.
+  for (const key of supplied) {
+    follow(key, seeds[0] ?? 0);
+  }
   const evidence: Evidence[] = [];
   checkIdentitySize(initial.size);
   const reader = typeof audience === "string" ? null : audience;
@@ -213,19 +230,13 @@ const evidenceOf = (
         break;
       }
     }
-    const next: (string | number)[][] = [];
     for (const item of read(false, frontier)) {
       evidence.push(item);
       checkIdentitySize(evidence.length);
       if (item.retired === 1 && !initial.has(item.row)) {
         continue;
       }
-      const key = [item.type, item.folded, item.kind];
-      const token = JSON.stringify(key);
-      if (!keys.has(token)) {
-        keys.add(token);
-        next.push([...key, item.row]);
-      }
+      follow(item, item.row);
     }
     frontier = [];
     if (!next.length) {
@@ -234,6 +245,7 @@ const evidenceOf = (
     for (const item of read(true, next)) {
       include(item.row);
     }
+    next.length = 0;
   }
   return {
     bindings,
@@ -345,6 +357,32 @@ const attachNames = (
   }
 };
 
+/** Identifiers take precedence over names. Only live evidence counts,
+ * and all matching keys must agree on one card. */
+const soleHolder = (
+  items: readonly IdentityKey[],
+  identifiers: Map<string, Set<number>>,
+  names: Map<string, Set<number>>,
+  root: (row: number) => number
+): number | undefined => {
+  const identified = items.some((item) => item.type !== "name");
+  const index = identified ? identifiers : names;
+  let target: number | undefined;
+  for (const { kind, type, folded } of items) {
+    if (identified && type === "name") {
+      continue;
+    }
+    for (const row of index.get(JSON.stringify([kind, type, folded])) ?? []) {
+      const holder = root(row);
+      if (target !== undefined && target !== holder) {
+        return undefined;
+      }
+      target = holder;
+    }
+  }
+  return target;
+};
+
 /** A retired mention may still appear as history of a live card. It
  * never lends a name or an identifier, or joins two live cards. */
 const historyOf = (
@@ -359,24 +397,8 @@ const historyOf = (
     all.filter((item) => item.retired === 1 && !live.has(item.row)),
     (item) => item.row
   )) {
-    const identified = items.some((item) => item.type !== "name");
-    const candidates = new Set<number>();
-    for (const item of items) {
-      if (identified && item.type === "name") {
-        continue;
-      }
-      const index = identified ? identifiers : names;
-      for (const other of index.get(
-        JSON.stringify([item.kind, item.type, item.folded])
-      ) ?? []) {
-        candidates.add(root(other));
-        if (candidates.size > 1) {
-          break;
-        }
-      }
-    }
-    const [target] = candidates;
-    if (candidates.size === 1 && target !== undefined && target < row) {
+    const target = soleHolder(items, identifiers, names, root);
+    if (target !== undefined && target < row) {
       history.set(row, target);
     }
   }
@@ -412,21 +434,13 @@ const distinctEnds = (
 
 /** A relation between distinct anchors is a negative assertion. Keep it
  * even when a third mention would indirectly join its two sides. */
-export const resolveIdentity = (
+const resolveEvidence = (
   sql: SqlStorage,
   audience: Audience,
-  at: number,
   seeds: readonly number[],
-  preferred?: number,
-  relations: Relations = false
+  { bindings, evidence: all }: ReturnType<typeof evidenceOf>,
+  preferred?: number
 ) => {
-  const { bindings, evidence: all } = evidenceOf(
-    sql,
-    audience,
-    at,
-    seeds,
-    relations
-  );
   const evidence = all.filter((item) => item.retired === 0);
   const parent = new Map<number, number>();
   const ids = new Map<number, string>();
@@ -513,6 +527,8 @@ export const resolveIdentity = (
     (row) => [row, canonical(row)] as const
   );
   return {
+    holder: (keys: readonly IdentityKey[]) =>
+      soleHolder(keys, identifiers, names, root),
     receipt: (row: number) => ids.get(byIdentifier.get(row) ?? canonical(row)),
     canonical,
     id: (row: number) => ids.get(canonical(row)),
@@ -550,6 +566,36 @@ export const resolveIdentity = (
       );
     },
   };
+};
+
+export const resolveIdentity = (
+  sql: SqlStorage,
+  audience: Audience,
+  at: number,
+  seeds: readonly number[],
+  preferred?: number,
+  relations: Relations = false
+) =>
+  resolveEvidence(
+    sql,
+    audience,
+    seeds,
+    evidenceOf(sql, audience, at, seeds, relations, []),
+    preferred
+  );
+
+/** Would this evidence alone place a correction on the specified card? */
+export const matchesIdentity = (
+  sql: SqlStorage,
+  readers: string,
+  at: number,
+  subject: number,
+  keys: readonly IdentityKey[]
+) => {
+  const seeds = [subject];
+  const found = evidenceOf(sql, readers, at, seeds, false, keys);
+  const identity = resolveEvidence(sql, readers, seeds, found);
+  return identity.holder(keys) === identity.canonical(subject);
 };
 
 /** Resolve only the endpoints of the memories being pinned or checked. */

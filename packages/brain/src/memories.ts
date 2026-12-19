@@ -970,13 +970,16 @@ export const readMemoriesHeld = (
     current.set(key, memories);
     return memories;
   };
-  const rivals = page.flatMap((row) =>
-    row.contested === 1 && row.attribute !== null
-      ? currentOf(row.entity_row, row.attribute).filter(
-          ({ value_key: key }) => key !== row.value_key
-        )
-      : []
-  );
+  const rivals = page.flatMap((row) => {
+    if (row.contested !== 1 || row.attribute === null) {
+      return [];
+    }
+    // An incoming relation can show the requested alias on the card.
+    // Compare both values as projected from the subject's side.
+    const sides = currentOf(row.entity_row, row.attribute);
+    const value = sides.find((side) => side.row === row.row)?.value_key;
+    return sides.filter(({ value_key: key }) => key !== value);
+  });
   const confirmations = page.flatMap(
     (row) => confirmationOf(row.confirmation)?.row ?? []
   );
