@@ -1943,13 +1943,20 @@ const namesReadOf = (records: ReadableRecords, name: string): boolean => {
 export const namesPaymentRead = (name: string): boolean =>
   namesReadOf(paymentRecords, name);
 
+/** Whether `segment` is a whole parameter (`{id}`), with no text beside it. */
+const isParameter = (segment: string): boolean => /^\{\w+\}$/u.test(segment);
+
 /**
  * Whether `path` holds `records` and nothing else: after `api` and a
  * version, segments that are each a word `records` has, one a collection
- * at least, or a whole parameter right after such a word. A second
- * parameter would let a call say what is done with the record the first
- * names (`/invoices/{id}/{action}`), and text beside one is an action of
- * the vendor's (`/invoices/{id}:pay`).
+ * at least, or a whole parameter right after such a word, or right after
+ * `id` that stands right after a collection (`/salesinvoices/id/{id}`,
+ * one record as `/salesinvoices/{id}` names it). A second parameter would
+ * let a call say what is done with the record the first names
+ * (`/invoices/{id}/{action}`), and text beside one is an action of the
+ * vendor's (`/invoices/{id}:pay`). So `id` stands only between a
+ * collection and its one parameter: anywhere else, or any other word
+ * there (`/invoices/pay/{id}`), could say what is done.
  */
 const isPathOf = (records: ReadableRecords, path: string): boolean => {
   const [root, ...segments] = path.split("/");
@@ -1960,11 +1967,16 @@ const isPathOf = (records: ReadableRecords, path: string): boolean => {
   return (
     root === "" &&
     held.some((segment) => records.collection.test(recordWordOf(segment))) &&
-    held.every(
-      (segment, index) =>
+    held.every((segment, index) => {
+      const before = held[index - 1] ?? "";
+      return (
         isPartOf(records, segment) ||
-        (/^\{\w+\}$/u.test(segment) && isPartOf(records, held[index - 1] ?? ""))
-    )
+        (segment === "id" &&
+          records.collection.test(recordWordOf(before)) &&
+          isParameter(held[index + 1] ?? "")) ||
+        (isParameter(segment) && (isPartOf(records, before) || before === "id"))
+      );
+    })
   );
 };
 
