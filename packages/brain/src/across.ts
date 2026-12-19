@@ -29,10 +29,10 @@ import type { Word, WordMemo } from "./words.ts";
 // total order over passages, whatever store holds them, and the first N of
 // all stores together are among the first N of each. Per way:
 //
-// - Words: the passages the question's telling words find, by how many of
-//   them, of its stop words and of its telling words as written each
-//   holds, then newer, shorter, by source and place; the first
-//   `recallLimit` of all. Then, when those are fewer, as many of the
+// - Words: count telling terms in the body, then including the breadcrumb,
+//   then stop words and exact forms in the body. Prefer newer, then
+//   shorter, then order by source and place. Keep the first `recallLimit`
+//   of all. Then, when those are fewer, as many of the
 //   passages only its stop words find as are missing: a store asked for
 //   them when its own were fewer, and asked for at least as many as all
 //   together are missing. Which telling words were found is what any
@@ -124,6 +124,7 @@ const byWords = (
   const telling = allOf(findings, ({ words }) => words)
     .toSorted(
       (a, b) =>
+        b.bodyWords - a.bodyWords ||
         b.words - a.words ||
         b.stops - a.stops ||
         b.exact - a.exact ||

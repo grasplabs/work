@@ -53,21 +53,22 @@ describe("cutting a text into chunks", () => {
     expect(long?.context.length).toBeLessThanOrEqual(100);
   });
 
-  it("uses a standalone opening title but leaves opening sentences out of later passages", () => {
+  it("carries only a labelled subject across plain text paragraphs", () => {
     const body = "Freight ".repeat(180).trim();
     const later = (opening: string) => chunksOf(`${opening}\n\n${body}`)[1];
-    expect(later("Shipping guide")).toStrictEqual({
+    expect(later("Subject: Shipping guide")).toStrictEqual({
       text: body,
       context: "[Shipping guide]\n",
     });
-    expect(later("Shipping starts today.")).toStrictEqual({
-      text: body,
-      context: "",
-    });
-    expect(later("When does it ship?")).toStrictEqual({
-      text: body,
-      context: "",
-    });
+    for (const opening of [
+      "Hi Anna,",
+      "name,city,postcode",
+      "Home | Shipping",
+      "Shipping guide",
+      "Shipping starts today.",
+    ]) {
+      expect(later(opening)).toStrictEqual({ text: body, context: "" });
+    }
   });
 
   it("keeps section context beyond the renderer limit and ignores headings inside long fences", () => {
