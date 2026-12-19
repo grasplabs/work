@@ -61,6 +61,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import {
   agreementsSchema,
   leadsOfTeam,
+  onboardingErrors,
   minTeamShown,
   planDays,
   planSchema,
@@ -114,6 +115,7 @@ import type {
   SetupStepId,
 } from "@grasp-os/shared/onboarding-flow";
 import {
+  byIdSchema,
   drawnWorkSchema,
   orgRulesSchema,
   stephenSetupSchema,
@@ -295,7 +297,7 @@ import { onboardingStoreName } from "./store-stub.ts";
 import { checksFor, teamClaims } from "./team-claims.ts";
 import { assignWork, companyName, drawTeamMap } from "./team-map.ts";
 import { tellsHowItGoes, toldAbout, toldByEnough } from "./told-work.ts";
-import { drawWork, knownOf } from "./work-drawing.ts";
+import { drawWork, heldFor, knownOf } from "./work-drawing.ts";
 import type { WorkBrief, WorkKnown } from "./work-drawing.ts";
 
 // The onboarding's store: one Durable Object per deployment holds who works
@@ -837,36 +839,32 @@ const linkCheckMs = 60 * 60 * 1000;
 /** How long after someone agrees before the alarm draws what they said. */
 const drawAfterMs = 15_000;
 /** Whether a person gave no count of their own in a drawing. */
-const gaveNothing = (told: Told): boolean =>
-  told.gave === undefined ||
-  (told.gave.quiet === null && told.gave.busy === null);
+const gaveNothing = ({ gave }: Pick<Told, "gave">): boolean =>
+  gave.quiet === null && gave.busy === null;
 
 /** As much of a drawing as keeping a person's numbers from the one before needs (`#withNumbersKept`). */
 const keptNumbersSchema = z.object({
   drawn: z.object({
     per: z.enum(["week", "month"]),
-    told: z.record(
-      z.string(),
+    told: byIdSchema(
       z.object({
         volumeOf: z.enum(["me", "team", "unknown"]).optional(),
         volume: z.tuple([z.number(), z.number()]).nullable(),
         takes: z.tuple([z.number(), z.number(), z.number()]).nullable(),
-        gave: z
-          .object({
-            quiet: z.number().nullable(),
-            busy: z.number().nullable(),
-            per: z.enum(["week", "month"]).nullable(),
-            takes: z.tuple([
-              z.number().nullable(),
-              z.number().nullable(),
-              z.number().nullable(),
-            ]),
-          })
-          .optional(),
+        gave: z.object({
+          quiet: z.number().nullable(),
+          busy: z.number().nullable(),
+          per: z.enum(["week", "month"]).nullable(),
+          takes: z.tuple([
+            z.number().nullable(),
+            z.number().nullable(),
+            z.number().nullable(),
+          ]),
+        }),
       })
     ),
   }),
-  agreed: z.record(z.string(), z.string()),
+  agreed: byIdSchema(z.string()),
 });
 
 /** A drawing's own counts as checked (`drawnWorks.counts`). */
@@ -1067,9 +1065,13 @@ interface WorkToDraw {
   tries: number;
 }
 
-const agreedSchema = z.record(z.string(), z.string());
+const agreedSchema = byIdSchema(z.string());
 
-/** Whose agreements a piece of work was drawn from, as the store keeps it. */
+/**
+ * Whose agreements a piece of work was drawn from, as the store keeps it.
+ * Read who is in it with `Object.hasOwn` (`heldFor`), never `in`, which
+ * also finds every object's `constructor` and its kin.
+ */
 const agreedOf = (stored: string): Record<string, string> =>
   agreedSchema.safeParse(JSON.parse(stored)).data ?? {};
 
@@ -1250,8 +1252,7 @@ const unknownAnswers: readonly {
   {
     missing: (told) =>
       told.every(
-        ({ takes, stepMinutes }) =>
-          takes === null && (stepMinutes ?? []).length === 0
+        ({ takes, stepMinutes }) => takes === null && stepMinutes.length === 0
       ),
     ask: "how long one takes",
   },
@@ -1816,7 +1817,7 @@ export class Onboarding extends CoreObject {
         roster === null
           ? null
           : progressOf(roster, this.#interviews(), this.#counts(), now),
-      agreed: agreementsIn(row.agreements, flowAgreementsOf(row.flow)),
+      agreed: this.#flowAgreed(row.agreements),
       paused: row.pausedAt !== null,
       kickoff: this.#kickoffState(),
       teamsInBrain: this.#teamsInBrain(),
@@ -1934,12 +1935,38 @@ export class Onboarding extends CoreObject {
         );
   }
 
-  /** Whether interviews may happen now: not paused, and the agreements in. */
+  /**
+   * Whether interviews may happen now: they are not paused, and the flow
+   * has them with the agreements it asks for in (`#interviewsAgreed`).
+   */
   isOpen(): boolean {
     const row = this.#row();
+    return row.pausedAt === null && this.#interviewsAgreed(row.agreements);
+  }
+
+  /**
+   * Whether the flow has the interviews and the agreements it asks for are
+   * in: the one rule for `isOpen` and a link's use (`#onLink`), which
+   * says a pause apart. A flow without them asks for no agreements
+   * (`flowAgreementsOf`), so that alone never opens them, and one that
+   * can't be read has none.
+   */
+  #interviewsAgreed(agreements: Agreements | null): boolean {
+    const kept = this.#storedFlow();
     return (
-      row.pausedAt === null &&
-      agreementsIn(row.agreements, flowAgreementsOf(row.flow))
+      kept !== null &&
+      flowInterviews(kept.flow) &&
+      this.#flowAgreed(agreements, kept.flow)
+    );
+  }
+
+  /** Whether the agreements the flow asks for are in: none of one that can't be read. */
+  #flowAgreed(
+    agreements: Agreements | null,
+    flow: OnboardingFlow | undefined = this.#storedFlow()?.flow
+  ): boolean {
+    return (
+      flow !== undefined && agreementsIn(agreements, flowAgreementsOf(flow))
     );
   }
 
@@ -2606,7 +2633,8 @@ export class Onboarding extends CoreObject {
             .onConflictDoNothing()
             .run();
         }
-        // A plan running today, the agreements in, and not paused.
+        // A flow with the interviews, a plan running today, the agreements
+        // in, and not paused.
         const start = startingFlowOf(this.env.ONBOARDING_START);
         this.#db
           .insert(onboarding)
@@ -2617,6 +2645,7 @@ export class Onboarding extends CoreObject {
           .onConflictDoNothing()
           .run();
         const row = this.#row();
+        const kept = this.#storedFlow();
         const today = dayOf(now);
         const plan =
           row.plan !== null &&
@@ -2632,9 +2661,15 @@ export class Onboarding extends CoreObject {
         this.#db
           .update(onboarding)
           .set({
+            // One that starts without them (`none`, `setup`), or can't be
+            // read, has all of it.
+            ...(kept !== null && flowInterviews(kept.flow)
+              ? {}
+              : { flow: null }),
             plan: JSON.stringify(plan),
             agreements: JSON.stringify(agreements),
             pausedAt: null,
+            toldAt: sql`coalesce(${onboarding.toldAt}, ${now})`,
           })
           .where(eq(onboarding.id, 1))
           .run();
@@ -4595,7 +4630,7 @@ export class Onboarding extends CoreObject {
         const agreed = agreedOf(stored?.agreed ?? "{}");
         // Who it was drawn from, in the order they agreed.
         const told = (drawn?.from ?? []).toSorted((a, b) =>
-          (agreed[a] ?? "").localeCompare(agreed[b] ?? "")
+          (heldFor(agreed, a) ?? "").localeCompare(heldFor(agreed, b) ?? "")
         );
         return {
           id: row.id,
@@ -5002,11 +5037,7 @@ export class Onboarding extends CoreObject {
 
   /** `newStart`, once: made again by `#fallenFirst` while claims fall. */
   async #newStartOnce(person: string, by: AuditActor): Promise<boolean> {
-    const [link] = this.#db
-      .select()
-      .from(links)
-      .where(eq(links.person, person))
-      .all();
+    const link = this.#unerasedLink(person);
     if (link === undefined) {
       return false;
     }
@@ -5471,11 +5502,17 @@ export class Onboarding extends CoreObject {
     );
   }
 
-  /** People whose link went out, and when: for the links themselves (GRA-287) and the admin's list. */
+  /**
+   * People whose link went out, and when: for the links themselves
+   * (GRA-287) and the admin's list. Not an erased link, nor the one
+   * erasure wrote for someone never sent one; `#linkFacts` still counts
+   * both as sent, so neither goes again.
+   */
   sentLinks(): { person: string; sentAt: string }[] {
     return this.#db
       .select({ person: links.person, sentAt: links.sentAt })
       .from(links)
+      .where(isNull(links.erasedAt))
       .orderBy(asc(links.sentAt), asc(links.person))
       .all();
   }
@@ -5542,7 +5579,8 @@ export class Onboarding extends CoreObject {
           .where(
             and(
               inArray(links.person, persons.slice(at, at + takenPage)),
-              isNull(links.takenAt)
+              isNull(links.takenAt),
+              isNull(links.erasedAt)
             )
           )
           .returning({ person: links.person })
@@ -6379,12 +6417,7 @@ export class Onboarding extends CoreObject {
       .from(onboarding)
       .where(eq(onboarding.id, 1))
       .all();
-    // Links sent before the store kept when the first went out count too.
-    return (
-      (row?.toldAt ?? null) !== null ||
-      this.#db.select({ person: links.person }).from(links).limit(1).all()
-        .length > 0
-    );
+    return (row?.toldAt ?? null) !== null;
   }
 
   /** Where the company's admin is in their onboarding: the screens they finished. */
@@ -6398,9 +6431,7 @@ export class Onboarding extends CoreObject {
     if (stored === null) {
       return { done: [] };
     }
-    // One kept before a screen was renamed reads as none finished: they go through them again.
-    const read = setupPlaceSchema.safeParse(JSON.parse(stored));
-    return read.success ? read.data : { done: [] };
+    return setupPlaceSchema.parse(JSON.parse(stored));
   }
 
   /**
@@ -6422,7 +6453,7 @@ export class Onboarding extends CoreObject {
       const kept = next.done.length === before.done.length ? before : next;
       const finishing = {
         place: kept,
-        opens: opensAsFinished(this.#row().flow, kept.done),
+        opens: opensAsFinished(this.#flow().flow, kept.done),
       };
       if (kept === before) {
         return { ...finishing, changed: false };
@@ -6451,13 +6482,29 @@ export class Onboarding extends CoreObject {
    * read together.
    */
   opensAsFinished(): boolean {
-    return opensAsFinished(this.#row().flow, this.place().done);
+    return opensAsFinished(this.#flow().flow, this.place().done);
   }
 
-  /** How much onboarding the company goes through, and whether staff set it. */
+  /**
+   * How much onboarding the company goes through, and whether staff set
+   * it, as staff and the gate read it: never refused, and null while the
+   * one kept can't be read, so staff can see that and set it again
+   * (`setFlow`). Nothing stands in for it.
+   */
+  keptFlow(): { flow: OnboardingFlow | null; changed: boolean } {
+    const kept = this.#storedFlow();
+    return kept === null
+      ? { flow: null, changed: true }
+      : { flow: kept.flow, changed: kept.set };
+  }
+
+  /**
+   * How much onboarding the company goes through, and whether staff set
+   * it: refused, clearly, while the one kept can't be read.
+   */
   flow(): { flow: OnboardingFlow; changed: boolean } {
-    const { flow, flowSet } = this.#row();
-    return { flow, changed: flowSet };
+    const { flow, set } = this.#flow();
+    return { flow, changed: set };
   }
 
   /**
@@ -6472,17 +6519,15 @@ export class Onboarding extends CoreObject {
    * new flow says (`opens`), decided in the same transaction by the
    * screens its admin finished then (gate.ts `openGate` makes it).
    */
-  setFlow(
+  async setFlow(
     flow: OnboardingFlow | null,
     by: AuditActor
-  ): { saved: boolean; opens: FlowOpensGate | null } {
+  ): Promise<{ saved: boolean; opens: FlowOpensGate | null }> {
     const next = flow ?? defaultFlow;
     const { saved, opens } = this.ctx.storage.transactionSync(() => {
-      if (
-        this.#told() &&
-        flowInterviews(this.#row().flow) &&
-        !flowInterviews(next)
-      ) {
+      // One that can't be read is replaced, but once the team is told,
+      // only by one that keeps the interviews it may have had.
+      if (this.#told() && this.#interviewsIn() && !flowInterviews(next)) {
         return { saved: false, opens: null };
       }
       this.#db
@@ -6512,6 +6557,9 @@ export class Onboarding extends CoreObject {
     });
     if (saved) {
       this.#deliverAudit();
+      // A flow that has the interviews again sets the alarm for links of a
+      // plan still to come: the one that ran while it had none set none.
+      await this.#armLinks();
     }
     return { saved, opens };
   }
@@ -6568,12 +6616,7 @@ export class Onboarding extends CoreObject {
     if (stored === null) {
       return noChoices;
     }
-    // Choices kept while the setup still asked about Pulse hold its
-    // answer too: read without it, as the setup no longer has that step.
-    const { pulse: _asked, ...kept } = z
-      .looseObject({})
-      .parse(JSON.parse(stored));
-    return setupChoicesSchema.parse(kept);
+    return setupChoicesSchema.parse(JSON.parse(stored));
   }
 
   /**
@@ -7600,7 +7643,7 @@ export class Onboarding extends CoreObject {
     const due = this.#db
       .select({ person: links.person })
       .from(links)
-      .where(isNull(links.remindedAt))
+      .where(and(isNull(links.remindedAt), isNull(links.erasedAt)))
       .all()
       .map(({ person }) => person)
       .filter(
@@ -8180,12 +8223,7 @@ export class Onboarding extends CoreObject {
     by: AuditActor,
     now: string = new Date().toISOString()
   ): Promise<boolean> {
-    const [link] = this.#db
-      .select()
-      .from(links)
-      .where(eq(links.person, person))
-      .all();
-    if (link === undefined) {
+    if (this.#unerasedLink(person) === undefined) {
       return false;
     }
     const forgetting = this.ctx.storage.transactionSync(() =>
@@ -8194,6 +8232,21 @@ export class Onboarding extends CoreObject {
     this.#deliverAudit();
     await this.#afterForget(forgetting);
     return true;
+  }
+
+  /**
+   * Someone's link, unless it was erased: an erased one is closed for
+   * good, and one erasure wrote for someone never sent a link is no link
+   * at all (`#eraseEntry`). Neither is started anew, deleted again or
+   * reminded of.
+   */
+  #unerasedLink(person: string): typeof links.$inferSelect | undefined {
+    const [link] = this.#db
+      .select()
+      .from(links)
+      .where(and(eq(links.person, person), isNull(links.erasedAt)))
+      .all();
+    return link;
   }
 
   /**
@@ -8310,9 +8363,12 @@ export class Onboarding extends CoreObject {
         deletedAt: links.deletedAt,
       })
       .from(links)
+      // An erased link's times are no longer staff's to read, and the one
+      // erasure wrote for someone never sent a link holds none of theirs.
+      .where(isNull(links.erasedAt))
       .all();
     return {
-      told: (row?.toldAt ?? null) !== null || sent.length > 0,
+      told: (row?.toldAt ?? null) !== null,
       mapped: this.#db
         .select({ id: teams.id })
         .from(teams)
@@ -9331,12 +9387,14 @@ export class Onboarding extends CoreObject {
           doers.length > 0 && doers.every((id) => leading.includes(id));
         const before = drawnFrom.get(row.id) ?? {};
         const since = tellers
-          .filter((id) => before[id] !== agreed[id])
+          .filter((id) => heldFor(before, id) !== agreed[id])
           .map((id) => agreed[id] ?? "")
           .toSorted();
         // Someone it was drawn from who no longer counts for it (moved to
         // another team): drawn again without them.
-        const left = Object.keys(before).some((id) => !(id in agreed));
+        const left = Object.keys(before).some(
+          (id) => !Object.hasOwn(agreed, id)
+        );
         const [first = left ? "" : undefined] = since;
         const last = since.at(-1);
         if (
@@ -9571,12 +9629,14 @@ export class Onboarding extends CoreObject {
     }
     const told = Object.fromEntries(
       Object.entries(drawn.told).map(([person, now]) => {
-        const was = before.data.drawn.told[person];
+        // Someone new to it has no telling before, whatever their id
+        // (`constructor` too: never one the prototype gives).
+        const was = heldFor(before.data.drawn.told, person);
         if (
-          was?.gave === undefined ||
-          (was.gave.quiet === null && was.gave.busy === null) ||
+          was === undefined ||
+          gaveNothing(was) ||
           !gaveNothing(now) ||
-          before.data.agreed[person] !== due.agreed[person]
+          heldFor(before.data.agreed, person) !== heldFor(due.agreed, person)
         ) {
           return [person, now];
         }
@@ -9646,7 +9706,7 @@ export class Onboarding extends CoreObject {
       // A lead's own drawing is the team's map.
       if (
         person !== lead &&
-        !waiting.some((work) => person in work.agreed) &&
+        !waiting.some((work) => Object.hasOwn(work.agreed, person)) &&
         this.#agreedAt(person) === agreedAt
       ) {
         // As of their generation now: a take-back since the drawing began
@@ -12829,7 +12889,7 @@ export class Onboarding extends CoreObject {
       if (row.pausedAt !== null) {
         return refused("interview.paused");
       }
-      if (!agreementsIn(row.agreements, flowAgreementsOf(row.flow))) {
+      if (!this.#interviewsAgreed(row.agreements)) {
         return refused("interview.not_yet");
       }
     }
@@ -13391,11 +13451,16 @@ export class Onboarding extends CoreObject {
     );
     for (const row of this.#db.select().from(drawnWorks).all()) {
       const drawn = drawingOf(row.drawn);
+      // A drawing that no longer reads as one may still hold them: matched
+      // by their id as JSON writes it, which may also take one they aren't
+      // in, that reads as not drawn already.
+      const held =
+        drawn === null
+          ? row.drawn?.includes(JSON.stringify(person)) === true
+          : drawn.from.includes(person);
       const rests =
-        drawn?.from.includes(person) === true ||
-        // A drawing that no longer reads as one may still hold them.
-        row.drawn?.includes(JSON.stringify(person)) === true ||
-        person in agreedOf(row.agreed) ||
+        held ||
+        Object.hasOwn(agreedOf(row.agreed), person) ||
         led.has(teamOf.get(row.work) ?? "");
       if (rests) {
         this.#db.delete(drawnWorks).where(eq(drawnWorks.work, row.work)).run();
@@ -13747,10 +13812,6 @@ export class Onboarding extends CoreObject {
     plan: Plan | null;
     agreements: Agreements | null;
     pausedAt: string | null;
-    /** How much onboarding the company goes through: staff's, or all of it. */
-    flow: OnboardingFlow;
-    /** Whether staff set the flow. */
-    flowSet: boolean;
   } {
     const [row] = this.#db
       .select()
@@ -13759,7 +13820,6 @@ export class Onboarding extends CoreObject {
       .all();
     const plan = row?.plan ?? null;
     const agreements = row?.agreements ?? null;
-    const { flow, set: flowSet } = storedFlowOf(row?.flow ?? null);
     return {
       plan: plan === null ? null : planSchema.parse(JSON.parse(plan)),
       agreements:
@@ -13767,9 +13827,38 @@ export class Onboarding extends CoreObject {
           ? null
           : agreementsSchema.parse(JSON.parse(agreements)),
       pausedAt: row?.pausedAt ?? null,
-      flow,
-      flowSet,
     };
+  }
+
+  /**
+   * How much onboarding the company goes through, as kept (`storedFlowOf`):
+   * null for one that can't be read. Read apart from `#row`, so the plan's
+   * erasure, the close's cleanup and deleting an interview never wait on
+   * it.
+   */
+  #storedFlow(): { flow: OnboardingFlow; set: boolean } | null {
+    const [row] = this.#db
+      .select({ flow: onboarding.flow })
+      .from(onboarding)
+      .where(eq(onboarding.id, 1))
+      .all();
+    return storedFlowOf(row?.flow ?? null);
+  }
+
+  /** The flow for what the company reads of it: refused while it can't be read (staff read `keptFlow`). */
+  #flow(): { flow: OnboardingFlow; set: boolean } {
+    const kept = this.#storedFlow();
+    if (kept === null) {
+      log.error("onboarding.flow_unreadable", {});
+      throw onboardingErrors.create("onboarding.flow_unreadable");
+    }
+    return kept;
+  }
+
+  /** Whether the flow has the interviews: unreadable, it is never one without them. */
+  #interviewsIn(): boolean {
+    const kept = this.#storedFlow();
+    return kept === null || flowInterviews(kept.flow);
   }
 
   /** When a piece of work counts as known here: staff's, or the starting values. */

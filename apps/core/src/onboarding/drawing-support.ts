@@ -112,11 +112,9 @@ const numbersSaid = (drawn: DrawnWork) => {
   // Times as each gave them, in minutes, never rounded to the drawing's unit.
   const unit = "minutes";
   const entries = Object.entries(drawn.told);
-  const given = (
-    part: (gave: NonNullable<Told["gave"]>, each: Told) => string | null
-  ) =>
+  const given = (part: (gave: Told["gave"], each: Told) => string | null) =>
     entries.flatMap(([person, each]) => {
-      const said = each.gave === undefined ? null : part(each.gave, each);
+      const said = part(each.gave, each);
       return said === null ? [] : [{ person, said }];
     });
   // Only a count given as the whole team's (`checkedSupport`).
@@ -163,9 +161,7 @@ const numbersSaid = (drawn: DrawnWork) => {
     ),
     stepMinutes: (index: number, step: string, among: readonly string[]) =>
       entries.flatMap(([person, { stepMinutes }]) => {
-        const normal = (stepMinutes ?? []).find(
-          (own) => own.step === index
-        )?.normal;
+        const normal = stepMinutes.find((own) => own.step === index)?.normal;
         return normal === undefined ||
           normal === null ||
           !among.includes(person)
@@ -179,7 +175,7 @@ const numbersSaid = (drawn: DrawnWork) => {
       }),
     caseShares: (index: number, when: string, among: readonly string[]) =>
       entries.flatMap(([person, { caseShares }]) => {
-        const share = (caseShares ?? []).find((own) => own.case === index);
+        const share = caseShares.find((own) => own.case === index);
         return share === undefined || !among.includes(person)
           ? []
           : [
@@ -268,7 +264,7 @@ export const checkedSupport = async (
     (answer) =>
       [
         answer,
-        part(kindOf[answer], drawn[answer], drawn.heard?.[answer] ?? []),
+        part(kindOf[answer], drawn[answer], drawn.heard[answer] ?? []),
       ] as const
   );
   const starts = part(

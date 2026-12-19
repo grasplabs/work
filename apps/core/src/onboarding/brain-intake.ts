@@ -203,15 +203,15 @@ const weeksInMonth = 52 / 12;
  */
 export const fitsAWeek = (told: Told, per: DrawnWork["per"]): boolean => {
   const { gave } = told;
-  const count = gave?.busy ?? gave?.quiet ?? null;
-  const [quickest, normal, longest] = gave?.takes ?? [null, null, null];
+  const count = gave.busy ?? gave.quiet;
+  const [quickest, normal, longest] = gave.takes;
   const minutes =
     normal ??
     (quickest !== null && longest !== null ? (quickest + longest) / 2 : null);
   if (count === null || minutes === null) {
     return true;
   }
-  const weekly = (gave?.per ?? per) === "week" ? count : count / weeksInMonth;
+  const weekly = (gave.per ?? per) === "week" ? count : count / weeksInMonth;
   return weekly * minutes <= workingWeekMinutes;
 };
 
@@ -222,7 +222,7 @@ const countsOf = (
   value: "quiet" | "busy"
 ): number[] =>
   told.flatMap(([person, { gave }]) => {
-    const own = gave?.[value] ?? null;
+    const own = gave[value];
     return people.includes(person) && own !== null ? [own] : [];
   });
 
@@ -244,9 +244,6 @@ export const checkedOwnCounts = (
   { own, takes }: Pick<Support["numbers"], "own" | "takes">
 ): OwnCount[] =>
   Object.entries(drawn.told).flatMap(([person, { gave }]) => {
-    if (gave === undefined) {
-      return [];
-    }
     const backed = (people: readonly string[], value: number | null) =>
       people.includes(person) ? value : null;
     const given = [
@@ -341,7 +338,7 @@ const takesOf = (
 ): WorkflowVersionRecord["takes"] => {
   const given = (people: readonly string[], at: 0 | 1 | 2) =>
     toldOf(people).flatMap(({ gave }) => {
-      const own = gave?.takes[at] ?? null;
+      const own = gave.takes[at];
       return own === null ? [] : [own];
     });
   const quickests = given(numbers.quickest, 0);
@@ -431,10 +428,8 @@ const versionOf = (
     steps: kept.map(({ step: { text, documented }, index }) => {
       const minutes = shownMedian(
         toldOf(numbers.stepMinutes[index] ?? []).flatMap(({ stepMinutes }) =>
-          (stepMinutes ?? []).flatMap(({ step, normal }) =>
-            step === index && normal !== undefined && normal !== null
-              ? [normal]
-              : []
+          stepMinutes.flatMap(({ step, normal }) =>
+            step === index && normal !== null ? [normal] : []
           )
         )
       );
@@ -464,7 +459,7 @@ const versionOf = (
       }
       const outOfTen = shownMedian(
         toldOf(numbers.caseShares[index] ?? []).flatMap(({ caseShares }) =>
-          (caseShares ?? []).flatMap((share) =>
+          caseShares.flatMap((share) =>
             share.case === index ? [share.outOfTen] : []
           )
         )

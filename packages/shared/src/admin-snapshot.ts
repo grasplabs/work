@@ -447,8 +447,15 @@ export const adminSnapshotSchema = z.object({
     changed: z.boolean(),
     suggested: setupReadSchema,
   }),
-  /** How much onboarding the company goes through, and whether staff set it. */
-  flow: z.object({ flow: onboardingFlowSchema, changed: z.boolean() }),
+  /**
+   * How much onboarding the company goes through, and whether staff set
+   * it. A null flow is one kept that can't be read: its interviews stay
+   * closed until staff set it again.
+   */
+  flow: z.object({
+    flow: onboardingFlowSchema.nullable(),
+    changed: z.boolean(),
+  }),
   /**
    * Where the company's admin is in their own onboarding: the screens
    * they finished, by name.

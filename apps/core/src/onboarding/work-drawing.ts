@@ -50,6 +50,16 @@ export interface WorkBrief {
   documents: string;
 }
 
+/**
+ * What a record kept by roster id holds for `id`: its own entry only. A
+ * roster id may be a name every object has from its prototype
+ * (`constructor`), which `record[id]` would find too.
+ */
+export const heldFor = <Value>(
+  record: Readonly<Record<string, Value>>,
+  id: string
+): Value | undefined => (Object.hasOwn(record, id) ? record[id] : undefined);
+
 const by = z.array(z.string());
 
 /**
@@ -324,60 +334,64 @@ export const drawnOf = (
   const unit = unitOf(numbers);
   const inUnit = inUnitOf(unit);
   const monthly = numbers.filter(({ per }) => per === "month").length;
-  const told: Record<string, Told> = {};
-  for (const { person, example } of brief.tellers) {
-    const mine = (value: readonly string[] | undefined) =>
-      idsOf(value).includes(person);
-    const said = (kind: string) => of(kind).some((note) => mine(note.by));
-    const stepsTold = steps.flatMap(({ step }, index) =>
-      mine(step.by) || mine(step.other_by) ? [index] : []
-    );
-    const way =
-      otherStep !== undefined &&
-      (mine(otherStep.by) || mine(otherStep.other_by))
-        ? { step: firstOther, other: mine(otherStep.other_by) }
-        : null;
-    told[person] = {
-      start: mine(raw.starts_by),
-      steps: stepsTold,
-      end: steps.length > 0 && stepsTold.includes(steps.length - 1),
-      way,
-      waits: waits.flatMap((wait, index) => (mine(wait.by) ? [index] : [])),
-      differently: differently.flatMap((each, index) =>
-        mine(each.by) ? [index] : []
-      ),
-      decides: said("decides"),
-      own: said("own"),
-      ai: said("ai"),
-      ...numbersOf(
-        numbers.find((each) => lineOf(each.person, 40) === person),
-        inUnit
-      ),
-      right: said("right"),
-      ask: said("ask"),
-      next: said("next"),
-      example,
-      term: term === undefined ? false : mine(term.by),
-      out: [],
-      // Their own minutes for each step, and share of each case, as they
-      // gave them: shown only as medians over enough people.
-      stepMinutes: steps.flatMap(({ step }, index) => {
-        const given = (step.minutes_by ?? []).find(
-          (each) => lineOf(each.person, 40) === person
-        );
-        const minutes = timesOf(given?.minutes);
-        const [, normal] = givenTimesOf(given?.minutes);
-        return minutes === null ? [] : [{ step: index, minutes, normal }];
-      }),
-      caseShares: differently.flatMap((each, index) => {
-        const given = (each.out_of_ten_by ?? []).find(
-          (own) => lineOf(own.person, 40) === person
-        );
-        const outOfTen = givenOf(given?.out_of_ten, 10);
-        return outOfTen === null ? [] : [{ case: index, outOfTen }];
-      }),
-    };
-  }
+  const told: Record<string, Told> = Object.fromEntries(
+    brief.tellers.map(({ person, example }): [string, Told] => {
+      const mine = (value: readonly string[] | undefined) =>
+        idsOf(value).includes(person);
+      const said = (kind: string) => of(kind).some((note) => mine(note.by));
+      const stepsTold = steps.flatMap(({ step }, index) =>
+        mine(step.by) || mine(step.other_by) ? [index] : []
+      );
+      const way =
+        otherStep !== undefined &&
+        (mine(otherStep.by) || mine(otherStep.other_by))
+          ? { step: firstOther, other: mine(otherStep.other_by) }
+          : null;
+      return [
+        person,
+        {
+          start: mine(raw.starts_by),
+          steps: stepsTold,
+          end: steps.length > 0 && stepsTold.includes(steps.length - 1),
+          way,
+          waits: waits.flatMap((wait, index) => (mine(wait.by) ? [index] : [])),
+          differently: differently.flatMap((each, index) =>
+            mine(each.by) ? [index] : []
+          ),
+          decides: said("decides"),
+          own: said("own"),
+          ai: said("ai"),
+          ...numbersOf(
+            numbers.find((each) => lineOf(each.person, 40) === person),
+            inUnit
+          ),
+          right: said("right"),
+          ask: said("ask"),
+          next: said("next"),
+          example,
+          term: term === undefined ? false : mine(term.by),
+          out: [],
+          // Their own minutes for each step, and share of each case, as they
+          // gave them: shown only as medians over enough people.
+          stepMinutes: steps.flatMap(({ step }, index) => {
+            const given = (step.minutes_by ?? []).find(
+              (each) => lineOf(each.person, 40) === person
+            );
+            const minutes = timesOf(given?.minutes);
+            const [, normal] = givenTimesOf(given?.minutes);
+            return minutes === null ? [] : [{ step: index, minutes, normal }];
+          }),
+          caseShares: differently.flatMap((each, index) => {
+            const given = (each.out_of_ten_by ?? []).find(
+              (own) => lineOf(own.person, 40) === person
+            );
+            const outOfTen = givenOf(given?.out_of_ten, 10);
+            return outOfTen === null ? [] : [{ case: index, outOfTen }];
+          }),
+        },
+      ];
+    })
+  );
   const lastStep = Math.max(steps.length - 1, 0);
   const textOf = (kind: string, most?: number) =>
     lineOf(of(kind)[0]?.text, most);
@@ -453,7 +467,7 @@ const peopleOf = (
       )
     ),
     heard: Object.fromEntries(
-      Object.entries(drawn.heard ?? {}).map(([kind, labels]) => [
+      Object.entries(drawn.heard).map(([kind, labels]) => [
         kind,
         labels.flatMap(personOf),
       ])
@@ -518,7 +532,7 @@ const heardOf = (drawn: DrawnWork | null, talked: readonly string[]) => {
   const ways = new Set<boolean>();
   const added: { fresh: number; all: number }[] = [];
   for (const person of talked) {
-    const telling = drawn?.told[person];
+    const telling = drawn === null ? undefined : heldFor(drawn.told, person);
     if (telling === undefined) {
       continue;
     }
@@ -624,7 +638,9 @@ export const knownOf = (
   const own = rulesFor(rules, doers.length);
   const steps = drawn?.steps ?? [];
   const talked =
-    drawn === null ? [] : told.filter((person) => person in drawn.told);
+    drawn === null
+      ? []
+      : told.filter((person) => Object.hasOwn(drawn.told, person));
   const { described, ways, added } = heardOf(drawn, talked);
   const recent = added.slice(-own.run);
   const said = recent.reduce((sum, { all }) => sum + all, 0);

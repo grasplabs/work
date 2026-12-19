@@ -137,9 +137,13 @@ const drawn: DrawnWork = {
       example: null,
       term: false,
       out: [],
+      stepMinutes: [],
+      caseShares: [],
+      gave: { quiet: null, busy: null, per: null, takes: [null, null, null] },
     },
   },
   open: [],
+  heard: {},
 };
 const snapshot: StaffSnapshot = {
   profile: {

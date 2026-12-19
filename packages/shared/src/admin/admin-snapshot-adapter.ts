@@ -33,7 +33,7 @@ const clientOf = (snapshot: AdminSnapshot): typeof NEW_CLIENT => {
   return {
     ...NEW_CLIENT,
     status: next === undefined ? "done" : "active",
-    step: next ?? "open",
+    step: next ?? "done",
   };
 };
 
