@@ -239,7 +239,7 @@ describe("a run of Today that waits on the reader", () => {
   it("reads Today again when a confirmed approval is refused, and shows what it asks withheld, Reject alone", async () => {
     // The confirmation's delay and the seconds to undo it, on the test's
     // own clock.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     let today = todayWith();
     const view = {
       id: "decision-1",
@@ -281,7 +281,7 @@ describe("a run of Today that waits on the reader", () => {
 
   it("takes focus to Undo once an approval is confirmed, where Approve was", async () => {
     // The confirmation's delay, on the test's own clock.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const view = {
       id: "decision-1",
       workflowResource: { id: "wr-1", name: "invoices" },

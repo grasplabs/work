@@ -1,6 +1,7 @@
-// When a confirmation in Grasp's own dialog may count (link-confirmation.tsx):
-// pure logic, so tested on its own. A page can't make the person confirm
-// what they didn't mean to:
+// When a confirmation in Grasp's own dialogs may count (a link's in
+// link-confirmation.tsx, a decision's answer in decision-confirmation.tsx,
+// both through use-confirm-gate.ts): pure logic, so tested on its own. A
+// page can't make the person confirm what they didn't mean to:
 //
 // - A click or key already on its way as the dialog opens, which a page
 //   could time its request for, confirms nothing: the confirm button is
