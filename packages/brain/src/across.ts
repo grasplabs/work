@@ -698,10 +698,16 @@ export const findingsWithout = (
     return findings;
   }
   const out = new Set<string>();
+  const disputed = new Set<string>();
   for (const sides of factsOf(findings, other).facts.values()) {
+    const whole = contestedIn(sides);
+    if (whole) {
+      for (const side of sides) {
+        disputed.add(memoryKeyOf(side));
+      }
+    }
     const falling = sides.filter(memoryGoes);
     if (falling.length > 0) {
-      const whole = contestedIn(sides);
       for (const memory of whole ? sides : falling) {
         out.add(memoryKeyOf(memory));
       }
@@ -728,7 +734,10 @@ export const findingsWithout = (
         }
         // Only the route fell away. The fact still stands against any
         // independent match, but can no longer introduce the dispute.
-        if (memory.contested) {
+        if (
+          memory.contested ||
+          disputed.has(memoryKeyOf({ store, id: memory.id }))
+        ) {
           const { bridge: _bridge, priority: _priority, ...side } = memory;
           rivals.push(side);
         }

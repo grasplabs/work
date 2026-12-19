@@ -46,7 +46,6 @@ import { byBytes, byFreshness, foundOrder } from "./order.ts";
 import { readableSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
 import { jsonSlices, sqliteStringMaxBytes } from "./sql-lists.ts";
-import { stopWordLists } from "./stop-words.ts";
 import { hasTellingWord, sequenceOf, termsOf, wordsOf } from "./words.ts";
 
 // Memories in recall (GRA-1742): what recall.ts `find` adds to the
@@ -132,8 +131,7 @@ const qualifiers = new Set<string>([
   ),
 ]);
 
-const germanStops = new Set(sequenceOf(stopWordLists.german));
-const clauseEnd = /[.!?…,:;][\p{Pe}\p{Pf}"']*$/u;
+const sentenceEnd = /[.!?…][\p{Pe}\p{Pf}"']*$/u;
 const quoted = /^["'“‘«„].+["'”’»“][.!?,;:]*$/u;
 const withoutPossessive = (word: string) =>
   contraction.test(word) ? word : word.replace(possessive, "");
@@ -149,101 +147,64 @@ const nameTokens = (words: string[], bare: string[]) =>
         key: foldName(part),
         part,
         written,
-        explicit: name !== raw || quoted.test(written),
+        possessive: name !== raw,
       }));
   });
 
 type NameTokens = ReturnType<typeof nameTokens>;
 const capitalized = /^\p{Lu}/u;
-const article = /^(?:a|an|the)$/u;
-const possessiveDeterminer = /^(?:my|our|your|their)$/u;
 const germanDeterminer =
-  /^(?:d(?:er|ie|as|em|en)|(?:ein|mein|dein|unser|euer|ihr)(?:e|en|em|er|es)?)$/u;
+  /^(?:d(?:er|ie|as|em|en|es)|(?:ein|kein|mein|dein|sein|unser|euer|eur|ihr)(?:e|en|em|er|es)?)$/u;
 
-// In a sparse store there may be no examples to count. Distinguish a
-// verb taking an article, a rate ("ops per …") and a common noun phrase
-// from a name. A kind before a noun is not by itself naming evidence.
-const ordinaryPhrase = (
-  tokens: NameTokens,
-  index: number,
-  before: string,
-  after: string
-) => {
-  const key = tokens[index]?.key ?? "";
-  const earlier = tokens[index - 2]?.key ?? "";
-  if (article.test(after) || /^(?:with|per)$/u.test(after)) {
-    return true;
-  }
-  if (qualifiers.has(before) && !after) {
-    return true;
-  }
-  if (key.length <= 3) {
-    return false;
-  }
-  return (
-    (possessiveDeterminer.test(before) && hasTellingWord(after)) ||
-    (possessiveDeterminer.test(earlier) && before.length > 3) ||
-    (key.endsWith("s") &&
-      !hasTellingWord(earlier) &&
-      hasTellingWord(before) &&
-      hasTellingWord(after))
-  );
-};
-
-// A capital after a full stop is automatic. So is a noun capital in
-// German prose. Possessives, quotes and acronyms remain explicit.
+// A sentence starts with a capital anyway. A German determiner can
+// likewise introduce a capitalized common noun. In both cases let
+// readable prose decide, just as for a word typed in lowercase.
 const cueFor = (
   tokens: NameTokens,
   token: NameTokens[number],
-  index: number,
-  german: boolean
+  index: number
 ) => {
-  const { key, part, written, explicit } = token;
+  const { key, part, written } = token;
   const previous = tokens[index - 1];
-  const before =
-    previous && !clauseEnd.test(previous.written) ? previous.key : "";
-  const after = clauseEnd.test(written) ? "" : (tokens[index + 1]?.key ?? "");
   if (/^\p{Lu}{2,}$/u.test(part)) {
     return "acronym";
   }
-  if (capitalized.test(part)) {
-    if (explicit) {
-      return "capital";
-    }
-    if ((index > 0 && !before) || article.test(after)) {
-      return "prose";
-    }
-    if (german && (germanDeterminer.test(before) || germanStops.has(after))) {
-      return "prose";
-    }
-    if (!german) {
-      return "capital";
-    }
-  }
   if (
+    capitalized.test(part) &&
+    (token.possessive ||
+      (previous &&
+        !sentenceEnd.test(previous.written) &&
+        !germanDeterminer.test(previous.key)))
+  ) {
+    return "capital";
+  }
+  if (quoted.test(written)) {
+    return "quoted";
+  }
+  const after = tokens[index + 1];
+  if (
+    after &&
+    !sentenceEnd.test(written) &&
     !qualifiers.has(key) &&
     !attributeWords.has(key) &&
-    qualifiers.has(after)
+    qualifiers.has(after.key)
   ) {
     return "qualified";
   }
-  return ordinaryPhrase(tokens, index, before, after) ? "prose" : undefined;
+  return null;
 };
 
 const nameCues = (words: string[], bare: string[]) => {
   const tokens = nameTokens(words, bare);
-  const german =
-    tokens.filter(
-      ({ key }) => germanStops.has(key) || germanDeterminer.test(key)
-    ).length >= 2;
   const cues = new Map<string, NonNullable<ReturnType<typeof cueFor>>>();
   for (const [index, token] of tokens.entries()) {
     const { key } = token;
-    const cue = cueFor(tokens, token, index, german);
+    const cue = cueFor(tokens, token, index);
     if (
       cue &&
-      cues.get(key) !== "acronym" &&
-      (cue !== "prose" || !cues.has(key))
+      (cue === "acronym" ||
+        !cues.has(key) ||
+        (cue === "capital" && cues.get(key) !== "acronym"))
     ) {
       cues.set(key, cue);
     }
@@ -253,17 +214,15 @@ const nameCues = (words: string[], bare: string[]) => {
 
 const nameWord = (word: string, cues: ReturnType<typeof nameCues>) => {
   const cue = cues.get(word);
-  if (!hasTellingWord(word) && cue !== "acronym") {
+  // The passage stop lists omit two English modals that are also names.
+  if (
+    (!hasTellingWord(word) || word === "can" || word === "may") &&
+    cue !== "acronym"
+  ) {
     return [
       word,
       cue === "capital" && word.length >= 3 ? "person" : "stop",
     ] as const;
-  }
-  if (
-    cue === "prose" ||
-    (!cue && (qualifiers.has(word) || attributeWords.has(word)))
-  ) {
-    return [word, "common"] as const;
   }
   return [word, cue ? "name" : "probe"] as const;
 };
@@ -989,17 +948,23 @@ const answersOf = (
           );
           const page: number[] = [];
           const start = current.length;
+          const superseded = new Set<number>();
           for (const { row } of rows) {
+            if (superseded.has(row)) {
+              continue;
+            }
             page.push(row);
             if (page.length === recallLimit) {
-              current.push(...chosenMemories(sql, page, reader, at));
+              current.push(
+                ...chosenMemories(sql, page, reader, at, superseded)
+              );
               page.length = 0;
               if (current.length - start >= recallLimit) {
                 break;
               }
             }
           }
-          current.push(...chosenMemories(sql, page, reader, at));
+          current.push(...chosenMemories(sql, page, reader, at, superseded));
         }
       }
       answers.push(...current.map((row) => foundOf(row, search, { step: 1 })));

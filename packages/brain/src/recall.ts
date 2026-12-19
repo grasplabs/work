@@ -24,7 +24,7 @@ import type { WayRunner } from "./recall-counts.ts";
 import { findMemories, memoriesByTheirWords } from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
 import { nearChunks } from "./vectors.ts";
-import { placedOf, termsOf } from "./words.ts";
+import { allOf, placedOf, sequenceOf, termsOf } from "./words.ts";
 import type { Terms } from "./words.ts";
 
 // Recall: several ways at once, fused by rank into a pack (pack.ts). Words,
@@ -184,15 +184,36 @@ const foundBy = (
     AND ${index}.${column} MATCH asked.value ->> '${query}'
     AND ${index}.rowid BETWEEN blocks.first AND blocks.last`;
 
-// A name can also be ordinary prose for this reader. Probe only an
-// actual readable name, using the very same blocks, versions and source
-// exclusions as word search. Three readable chunks establish frequency.
-// In a small collection, repeated lowercase use within one also counts.
+// Count at most one vote of each case per passage. Discard address-like
+// tokens whole so neither the host, mailbox nor URL path votes as prose.
+const commonIn = (rows: Iterable<{ text: string }>, word: string) => {
+  let lowercaseChunks = 0;
+  let capitalizedChunks = 0;
+  for (const { text } of rows) {
+    const prose = text.replaceAll(/\S+/gu, (token) =>
+      /@|:\/\/|[\p{L}\p{N}]\.[\p{L}\p{N}]/u.test(token) ? "" : token
+    );
+    let lowercase = false;
+    let capitalized = false;
+    for (const part of placedOf(prose)) {
+      if (part.word === word) {
+        const written = prose.slice(part.start, part.end);
+        lowercase ||= /^\p{Ll}/u.test(written);
+        capitalized ||= /^\p{Lu}/u.test(written);
+      }
+    }
+    lowercaseChunks += Number(lowercase);
+    capitalizedChunks += Number(capitalized);
+  }
+  return lowercaseChunks >= 2 && lowercaseChunks >= capitalizedChunks;
+};
+
+// Only probe readable names. Use the same blocks, versions and source
+// exclusions as word search, but only the body can supply prose evidence.
 const proseUsage = (
   sql: SqlStorage,
   reader: Reader,
   search: Search,
-  terms: Terms,
   checked: readonly string[] | undefined
 ) => {
   const { scope, bindings } = scopeOf(search, 4);
@@ -204,40 +225,30 @@ const proseUsage = (
     bindings.push(JSON.stringify(checked));
   }
   const known = new Map<string, boolean>();
-  const queries = new Map(terms.telling.map((term) => [term.word, term.exact]));
   return (word: string) => {
-    const query = queries.get(word);
-    if (query === undefined) {
+    // Names retain punctuation. Only a single index token can be a
+    // standalone word, even past the passage search's term limit.
+    const tokens = sequenceOf(word);
+    if (tokens.length !== 1 || tokens[0] !== word) {
       return false;
     }
     const cached = known.get(word);
     if (cached !== undefined) {
       return cached;
     }
-    const rows = sql
-      .exec<{ text: string }>(
-        `WITH ${readableSql}, ${checks} ${blocksSql}
+    const rows = sql.exec<{ text: string }>(
+      `WITH ${readableSql}, ${checks} ${blocksSql}
       SELECT chunks.text FROM blocks CROSS JOIN chunk_words
-      JOIN chunks ON chunks.row=chunk_words.rowid${scope}
+      CROSS JOIN chunks ON chunks.row=chunk_words.rowid${scope}
       ${checked === undefined ? "" : `AND NOT ${checkedSql}`}
-      AND chunk_words MATCH ?1
-      AND chunk_words.rowid BETWEEN blocks.first AND blocks.last LIMIT 3`,
-        query,
-        reader.person,
-        JSON.stringify(reader.groups),
-        ...bindings
-      )
-      .toArray();
-    const common =
-      rows.length === 3 ||
-      rows.some(
-        ({ text }) =>
-          placedOf(text).filter(
-            (part) =>
-              part.word === word &&
-              /^\p{Ll}/u.test(text.slice(part.start, part.end))
-          ).length >= 2
-      );
+      AND chunk_words.text MATCH ?1
+      AND chunk_words.rowid BETWEEN blocks.first AND blocks.last LIMIT 24`,
+      allOf(tokens),
+      reader.person,
+      JSON.stringify(reader.groups),
+      ...bindings
+    );
+    const common = commonIn(rows, word);
     known.set(word, common);
     return common;
   };
@@ -770,7 +781,7 @@ export const find = (
           ...memorySearch,
           links,
           words: memoryWords,
-          inProse: proseUsage(sql, reader, search, terms, checked),
+          inProse: proseUsage(sql, reader, search, checked),
           withPassages,
         },
         way

@@ -304,6 +304,30 @@ describe("directed recall across stores", () => {
     ]);
   });
 
+  it("keeps a company rival to a personal correction when only its bridge is withheld", () => {
+    const company = memoryFinding();
+    company.memories.entities = [bridge, { ...first, contested: false }];
+    const personal = memoryFinding({
+      ...foundReport("O2", "private", "Two"),
+      linkedAbout: "W",
+    });
+    const kept = findingsWithout(
+      { question: "role", checked: ["drawing:"] },
+      [company, personal],
+      (source) => source === "drawing:B"
+    );
+    expect(kept[0]?.memories.rivals).toStrictEqual([
+      { ...foundReport("O1", "W", "One"), step: 1 },
+    ]);
+    const pack = packAcross("role", 30, kept);
+    expect(
+      pack.memories.map(({ memory, contested }) => [memory, contested])
+    ).toStrictEqual([
+      ["O2", true],
+      ["O1", true],
+    ]);
+  });
+
   it("packs a direct word match independently of a longer relation", () => {
     const direct = foundReport("O", "W", "One");
     const finding = memoryFinding(direct);
@@ -765,6 +789,143 @@ describe("recall through memories", () => {
     await expect(at(reader, 2091)).resolves.not.toContain(role);
   });
 
+  it("finds documented names in comparisons, lists and multilingual questions", async () => {
+    const group = unique("team");
+    const reader = readerOf("ann", group);
+    const people = ["Alice", "Bob", "Carol", "Will", "Can", "May"];
+    const names = [
+      ...people,
+      "Acme",
+      "Zoom",
+      "SAP",
+      "KPN",
+      "AWS",
+      "Outlook",
+      "Atlas",
+      "Phoenix",
+      "Stripe",
+      "Support",
+      "Notes",
+      "Help",
+      "Notizen",
+      "Drift",
+    ];
+    await remember(
+      audience(group),
+      names.map((name) => ({
+        key: name,
+        kind: people.includes(name) ? "person" : "customer",
+        names: [name],
+      })),
+      names.map((name) => fact(name, name))
+    );
+    const add = async (text: string) =>
+      await shared().addSource({
+        source: unique("drawing:report"),
+        change: crypto.randomUUID(),
+        access: audience(group),
+        text,
+      });
+    const check = async (questions: Record<string, string[]>) => {
+      await Promise.all(
+        Object.entries(questions).map(async ([question, expected]) => {
+          const hits = await byEntitiesOf(reader, question);
+          expect.soft(hits.toSorted(), question).toStrictEqual(expected);
+        })
+      );
+    };
+    await check({ "support handles tickets?": ["Support"] });
+    await add("Please support upgrades and support migrations.");
+    await check({
+      "Support handles refunds?": ["Support"],
+      "Will you check?": [],
+      "Can we meet?": [],
+      "May I ask?": [],
+      "Thanks! Will you check?": [],
+      "Who is Will?": ["Will"],
+      "Will's manager?": ["Will"],
+      "Hi, Bob handles refunds?": ["Bob"],
+      "Quick question. Acme owns what?": ["Acme"],
+      "FYI: Acme is delayed": ["Acme"],
+      "Ask the team: Bob, Alice, and Carol.": ["Alice", "Bob", "Carol"],
+      "Was macht Alice bei uns?": ["Alice"],
+      "Ist Acme ein Kunde?": ["Acme"],
+      "Wer ist Bob in unserem Team?": ["Bob"],
+      "Was Bob in an office?": ["Bob"],
+      "Will Bob also join?": ["Bob"],
+      "So Alice was there?": ["Alice"],
+      "Wie was Bob in dat project?": ["Bob"],
+      "who owns customer acme?": ["Acme"],
+      "tell me about project phoenix": ["Phoenix"],
+      "who is in team atlas?": ["Atlas"],
+      "status of supplier kpn?": ["KPN"],
+      "compare acme with stripe": ["Acme", "Stripe"],
+      "sync zoom with outlook": ["Outlook", "Zoom"],
+      "pair sap with aws": ["AWS", "SAP"],
+      "what's our zoom licence": ["Zoom"],
+      "what is our acme contract?": ["Acme"],
+      "who is our lead alice?": ["Alice"],
+      "the customer atlas uses sap": ["Atlas", "SAP"],
+    });
+    await Promise.all(
+      Array.from(
+        { length: 5 },
+        async (_, i) =>
+          await add(`Bob introduced Acme to Zoom and SAP at event ${i}.`)
+      )
+    );
+    await check({
+      "who owns acme?": ["Acme"],
+      "who owns zoom?": ["Zoom"],
+      "what's our sap licence": ["SAP"],
+      "who manages bob?": ["Bob"],
+    });
+    await Promise.all(
+      Array.from(
+        { length: 5 },
+        async (_, i) =>
+          await add(
+            `Acme contract ${i}. Visit drift.com or email help@drift.example. See https://docs.example/drift.`
+          )
+      )
+    );
+    await add("pinged bob, waiting on bob. pinged acme, waiting on acme.");
+    await check({
+      "what's the acme status?": ["Acme"],
+      "who owns acme?": ["Acme"],
+      "who manages bob?": ["Bob"],
+      "review drift": ["Drift"],
+    });
+    await Promise.all(
+      Array.from(
+        { length: 3 },
+        async (_, i) =>
+          await add(
+            `We support release ${i}. These notes help us. Bitte notizen prüfen. Discuss acme tomorrow.`
+          )
+      )
+    );
+    await check({
+      "who owns acme?": ["Acme"],
+      "How do I support the rollout?": [],
+      "Notes are needed": [],
+      "Help me with this": [],
+      "Kannst du unsere Notizen prüfen?": [],
+      "Support the rollout": [],
+      "Who leads Support?": ["Support"],
+      "Support team": ["Support"],
+      "Support's queue?": ["Support"],
+      '"support" handles tickets': ["Support"],
+      '"Support" handles tickets': ["Support"],
+      "Hi, Support handles refunds?": ["Support"],
+      "FYI: Support is delayed": ["Support"],
+      "Check logs; Support handles refunds?": ["Support"],
+      "Quick question. Support the rollout": [],
+      "red blue orange green silver gold black white bronze purple pink yellow amber grey teal crimson violet support":
+        [],
+    });
+  });
+
   it("distinguishes naming cues from compounds, clauses and German prose", async () => {
     const group = unique("team");
     const reader = readerOf("ann", group);
@@ -805,11 +966,18 @@ describe("recall through memories", () => {
       })),
       names.map((name) => fact(name, name))
     );
+    await shared().addSource({
+      source: unique("drawing:guide"),
+      change: crypto.randomUUID(),
+      access: audience(group),
+      text: "# FAQ\nWe support long term projects. Read the team notes and app status. Siehe hilfe: notizen und bericht.\n\n# Index\nCheck team status, project notes and app support. Search term: hilfe, notizen, bericht.",
+    });
     const questions = [
       "How do I support the rollout?",
       "Can you check the project notes?",
       "Ask the team. Notes are needed.",
       "Kannst du unsere Notizen prüfen?",
+      "Ich brauche deine Hilfe mit dem Bericht.",
       "Ich brauche Hilfe mit dem Bericht.",
       "customer status",
       "team app",
@@ -820,7 +988,7 @@ describe("recall through memories", () => {
       "who owns zoom?",
       "What is IT's policy?",
       "Support's queue?",
-      "Support handles refunds?",
+      "Who leads Support?",
       "Sales pipeline for Q3?",
       "Finance approves what?",
       "Will’s manager?",
@@ -836,6 +1004,7 @@ describe("recall through memories", () => {
       [],
       [],
       [],
+      ["Hilfe"],
       [],
       [],
       [],
@@ -924,9 +1093,7 @@ describe("recall through memories", () => {
       source: unique("drawing:glossary"),
       change: crypto.randomUUID(),
       access: audience(group),
-      text: "The finance office offers assistance. See the notas, notities and Notizen. "
-        .repeat(2)
-        .toLowerCase(),
+      text: "# Directory\nThe finance office offers legal assistance. See the notas, notities and notizen. We support sales notes and ops.\n\n# Contacts\nFor legal assistance, contact the finance office. Ask ops for support with sales notes, notas, notities and notizen.",
     });
     const ask = async (question: string) =>
       await byEntitiesOf(reader, question);

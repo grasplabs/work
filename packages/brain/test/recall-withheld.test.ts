@@ -19,6 +19,7 @@ import {
   vectorsPerPutMax,
 } from "../src/contract.ts";
 import { blockSize, rescoreCandidates } from "../src/vectors.ts";
+import { fact } from "./entity-helpers.ts";
 
 // A run can lose access while its sources still share the reader's own
 // reader set. Even a term, a cap or a lost candidate place would reveal
@@ -86,6 +87,31 @@ const put = async (source: string, count: number, vector: number[]) => {
 describe("recall after a personal source loses access", () => {
   beforeEach(async () => {
     await reset();
+  });
+
+  it("judges a name without prose from withdrawn or erased runs", async () => {
+    await store().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "owner", person: reader.person },
+      entities: [{ key: "a", kind: "project", names: ["Drift"] }],
+      memories: [fact("a", "Glacier", {}, reader.person)],
+    });
+    const matches = async () => {
+      const result = await store().find({
+        reader,
+        question: "review drift",
+        budget,
+      });
+      return result.memories.entities.map(({ statement }) => statement);
+    };
+    await add("run:hidden", passages("We drift at sea.", 3));
+    await expect(matches()).resolves.toStrictEqual([]);
+    await withdraw();
+    await expect(matches()).resolves.toStrictEqual(["Glacier"]);
+    await add("run:visible", passages("We drift at sea.", 3));
+    await expect(matches()).resolves.toStrictEqual([]);
+    await store().eraseSource({ source: "run:visible", reason: "deleted" });
+    await expect(matches()).resolves.toStrictEqual(["Glacier"]);
   });
 
   it("keeps the same visible versions across point reads, changes and pins", async () => {

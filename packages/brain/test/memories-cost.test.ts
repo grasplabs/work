@@ -315,6 +315,41 @@ const teamReports = async (
 };
 
 describe("what reading memories costs", () => {
+  it("seeks a rare lowercase name through the reader's passage index", async () => {
+    const { stub, rowsReadBy } = await countedStore();
+    const access = audience("company");
+    const reader = readerOf("ann", "company");
+    await remember(
+      access,
+      [{ key: "a", kind: "project", names: ["Drift"] }],
+      [fact("a", "Glacier")]
+    );
+    const addSource = async (source: string, text: string) =>
+      await stub.addSource({ source, change: source, text, access });
+    await addSource("drawing:one", "The boats drift offshore.");
+    const measure = async () =>
+      await rowsReadBy(async () => {
+        const result = await stub.find({
+          question: "drift",
+          only: "memories",
+          reader,
+          budget: { tokens: 1800 },
+        });
+        expect(
+          result.memories.entities.map(({ statement }) => statement)
+        ).toStrictEqual(["Glacier"]);
+      });
+    const before = await measure();
+    await addSource(
+      "drawing:many",
+      Array.from(
+        { length: 1000 },
+        (_, index) => `# Port ${index}\n\nHarbour instructions.`
+      ).join("\n\n")
+    );
+    await expect(measure()).resolves.toBeLessThanOrEqual(before + seekMargin);
+  });
+
   it("reuses identified relation ends per source audience or writer", async () => {
     const { stub } = await countedStore();
     const group = "team:sales";
