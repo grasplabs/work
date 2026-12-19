@@ -13,7 +13,11 @@ import { memberOf } from "../src/auth/identity.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import { addSource, readSourceVersionAs, workBrain } from "../src/brain.ts";
 import { confirmHeldStart, sweepHeldStartInputs } from "../src/held-starts.ts";
-import { brainPersonRead, brainVersionRead } from "../src/history-access.ts";
+import {
+  brainPersonRead,
+  brainTeamVersionRead,
+  brainVersionRead,
+} from "../src/history-access.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { runsEvidence } from "../src/workflows/resource-reads.ts";
@@ -712,6 +716,34 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
       item: ["confirm", "decline"],
       runs: [person.userId],
       teams: "workflow.start_offer_only",
+    });
+  });
+
+  it("refuses a shared workflow start before offering it after a team-only Finance read", async () => {
+    const person = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const { workflow, builder } = await workflowFor(person.userId);
+    const chats = await personalChatsOf(person.userId);
+    await grantStart(builder, chats.agent.agentId, workflow.id);
+    const source = { producer: "upload" as const, id: crypto.randomUUID() };
+    await addSource(env, {
+      source,
+      change: crypto.randomUUID(),
+      text: "The Highland finance contact is Celeste.",
+      readers: { kind: "team", teamId: await newTeam(admin, [person]) },
+    });
+    const chat = await chatOf(chats, person);
+    const run = await chat.inRun([
+      brainTeamVersionRead({ source, version: 1 }),
+    ]);
+    expect({
+      start: await outcome(run.start(workflow.id, { who: "Celeste" }, "greet")),
+      waiting: await person.api.heldStarts.list(),
+      runs: await runsOf(workflow.id),
+    }).toStrictEqual({
+      start: "agent.brain_destination_denied",
+      waiting: [],
+      runs: [],
     });
   });
 

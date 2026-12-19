@@ -1377,7 +1377,10 @@ export class ChatSession extends ConversationObject {
       conversation.shown.running;
     return {
       running,
-      waiting: !running && conversation.write.get() !== undefined,
+      waiting:
+        !running &&
+        (conversation.write.get() !== undefined ||
+          conversation.waitsOnWebSearch()),
       about: conversation.binding.about() ?? null,
       planMode: conversation.binding.mode() === "plan",
     };
@@ -1981,6 +1984,15 @@ export class ChatSession extends ConversationObject {
     // Of a kind with no bound, its first page is sent, and how many more wait.
     const more: ChatWaits["more"] = {};
     const readers: Record<ChatWaitingKind, () => Promise<ChatWaiting[]>> = {
+      webSearch: async () => {
+        if (!conversation.waitsOnWebSearch()) {
+          return [];
+        }
+        const item = await conversation.work(
+          async (harness) => await harness.heldWebSearch(userId)
+        );
+        return item ? [{ kind: "webSearch", item }] : [];
+      },
       step: async () => {
         const step = await held;
         return step === null ? [] : [{ kind: "step", item: step }];
@@ -2034,6 +2046,7 @@ export class ChatSession extends ConversationObject {
       },
     };
     const kinds: readonly ChatWaitingKind[] = [
+      "webSearch",
       "step",
       "action",
       "appWrite",
@@ -2244,6 +2257,17 @@ export class ChatSession extends ConversationObject {
 
   async note(...args: Parameters<AgentConversation["note"]>) {
     await this.conversation.note(...args);
+  }
+
+  async decideWebSearch(
+    personId: string,
+    id: string,
+    approve: boolean
+  ): Promise<void> {
+    await this.conversation.ownChat(personId);
+    await this.conversation.work(async (harness) => {
+      await harness.decideWebSearch(personId, id, approve);
+    });
   }
 
   async heldAt(...args: Parameters<AgentConversation["heldAt"]>) {

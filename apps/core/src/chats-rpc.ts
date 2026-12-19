@@ -1240,6 +1240,20 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     });
   }
 
+  async decideWebSearch(
+    chatId: string,
+    id: string,
+    approve: boolean
+  ): Promise<void> {
+    await withPerson(this.#check, async ({ userId }) => {
+      if (!z.uuid().safeParse(id).success || typeof approve !== "boolean") {
+        throw agentErrors.create("agent.invalid_request");
+      }
+      const chat = await this.#ownChat(userId, chatId);
+      await chatSession(this.#env, chat).decideWebSearch(userId, id, approve);
+    });
+  }
+
   // The chat's card decides a write it waits on exactly as the Inbox
   // does: with connect, which takes it once whoever decides it, and tells
   // the chat (pending-actions.ts `tellChat`).

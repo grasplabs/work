@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   batchQueryGuard,
   connectedLabelsOf,
+  groundedQueries,
   offersWebSearch,
   queryGuard,
   webSourcesProgress,
@@ -122,6 +123,35 @@ describe("web searches", () => {
       expect(allowed(query, query)).toBeFalsy();
     }
   );
+
+  it("checks entity metadata even when the passage omits the name and reference", () => {
+    const result = JSON.stringify({
+      returned: {
+        entity: {
+          id: "xy91",
+          name: "blue oak",
+          identifier: { type: "ref", value: "crm:ab23" },
+        },
+        text: "An account",
+        source: "upload:q2ledger",
+      },
+    });
+    for (const term of ["blue", "xy91", "ab23", "q2ledger"]) {
+      const guard = queryGuard(term, "Look up pricing");
+      expect(typeof guard === "function" && guard(result)).toBeTruthy();
+      expect(queryGuard(term, term)).toBe("allow");
+    }
+  });
+
+  it("requires every query to stay within the latest message, including numbers and symbols", () => {
+    const said = "Now check Attio's pricing";
+    expect(
+      groundedQueries(["pricing for Attio", "ATTIO pricing"], said)
+    ).toBeTruthy();
+    for (const added of ["Notion", "2027", "🔥", "news", "and"]) {
+      expect(groundedQueries(["Attio pricing", added], said)).toBeFalsy();
+    }
+  });
 
   it("guards every query in a batch before trimming and case-insensitive deduplication", () => {
     expect(

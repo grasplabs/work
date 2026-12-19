@@ -625,7 +625,12 @@ export class AgentConversation {
         this.#surface.changed();
         // Whether a turn runs is what its person's list shows too.
         if (now.running !== undefined) {
-          this.#ctx.storage.kv.put(runningKey, now.running);
+          this.#ctx.storage.kv.put(
+            runningKey,
+            !now.running && this.#current?.waitsOnWebSearch() === true
+              ? "webSearch"
+              : now.running
+          );
           void this.#surface.tellList?.();
         }
         if (now.cutOff !== undefined) {
@@ -659,6 +664,7 @@ export class AgentConversation {
       // The chat's own turn: its person is the chat's, so nothing here
       // waits on the facts, as a turn set up while pi opens can't.
       own: {
+        webReads: this.runs,
         openRun: (turnId, opening) => this.#openRun(turnId, opening),
         runOf: (toolCallId) => this.runs.of(toolCallId),
         endRun: async (runId, status) => await this.#endRun(runId, status),
@@ -3898,6 +3904,15 @@ export class AgentConversation {
    */
   waitsOnPerson(): boolean {
     return this.#current?.waitsOnPerson() === true;
+  }
+
+  // The same display state that restores the spinner tells an idle chat
+  // whether to reopen pi to read a search card. Only pi decides the call.
+  waitsOnWebSearch(): boolean {
+    return (
+      this.#current?.waitsOnWebSearch() ??
+      this.#ctx.storage.kv.get(runningKey) === "webSearch"
+    );
   }
 
   /** The chat's turn not yet settled, if there is one (`ChatHarness.run`). */

@@ -107,7 +107,7 @@ import {
 } from "./chat-agent.ts";
 import type { Audience } from "./chat-audiences.ts";
 import { sameSubject } from "./chat-binding.ts";
-import type { CodeRunOpening } from "./chat-code-runs.ts";
+import type { ChatCodeRuns, CodeRunOpening } from "./chat-code-runs.ts";
 import { isSecretAnswer, questionKind, ShownDoc } from "./chat-entries.ts";
 import { guidesFor } from "./chat-guides.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
@@ -132,6 +132,7 @@ import {
   heldWaitsName,
 } from "./held-steps.ts";
 import type { HeldAnswer, HeldKept, HeldNote } from "./held-steps.ts";
+import { WebSearchDecided, webCheckpoint } from "./held-web-search.ts";
 import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { inputTokens, modelFailureOf, models } from "./models.ts";
@@ -257,6 +258,7 @@ export interface ChatHost {
  * (pending-write.ts).
  */
 export interface ChatOwn {
+  webReads: Pick<ChatCodeRuns, "readOutside" | "heldSources">;
   /** Opens a code run of turn `turnId` (`ChatCodeRuns.open`): its ID. */
   openRun: (turnId: string, opening: CodeRunOpening) => string;
   /** The run of tool call `toolCallId`, whatever its record says (`ChatCodeRuns.of`). */
@@ -3317,14 +3319,86 @@ export class ChatHarness {
     return this.#running || this.#joining.size > 0 || this.#inbox.length > 0;
   }
 
+  // webSearch is sequential. pi sleeps the tool itself, so its ordinary
+  // result (including citation IDs and provenance) survives confirmation.
+  #webTask(): { taskId: TaskId; id: string } | undefined {
+    for (const node of Object.values(this.#tasks.tasks)) {
+      if (
+        node.conversationId !== this.#conversation.id ||
+        node.abortRequested ||
+        node.state.status !== "sleeping"
+      ) {
+        continue;
+      }
+      const signal = node.state.signals?.find(
+        (each) => each.signal === WebSearchDecided.name
+      );
+      if (signal) {
+        return { taskId: node.id, id: signal.key };
+      }
+    }
+    return undefined;
+  }
+
+  waitsOnWebSearch(): boolean {
+    return this.#webTask() !== undefined;
+  }
+
+  async heldWebSearch(
+    personId: string
+  ): Promise<z.infer<typeof webCheckpoint>["search"] | undefined> {
+    const held = this.#webTask();
+    if (!held) {
+      return undefined;
+    }
+    const task = await this.#harness.getTask(held.taskId, context);
+    if (task?.state.status !== "sleeping") {
+      return undefined;
+    }
+    const {
+      checkpoint: { search },
+    } = z.object({ checkpoint: webCheckpoint }).parse(task.state.checkpoint);
+    const guard = await this.#host.own.turnGuard(personId);
+    const stop =
+      guard.stop ??
+      ((await this.#withholds(guard.withheld)) ? "history_revoked" : undefined);
+    if (stop && this.#active !== undefined && this.#webTask()?.id === held.id) {
+      this.#stop(this.#active, stop);
+    }
+    return !stop &&
+      this.#stopped === undefined &&
+      this.#webTask()?.id === search.id
+      ? search
+      : undefined;
+  }
+
+  async decideWebSearch(personId: string, id: string, approve: boolean) {
+    const search = await this.heldWebSearch(personId);
+    const held = this.#webTask();
+    if (
+      search?.id !== id ||
+      held?.id !== id ||
+      (await this.#harness.signal(
+        held.taskId,
+        WebSearchDecided,
+        id,
+        { approve },
+        context
+      )) !== "delivered"
+    ) {
+      throw agentErrors.create("agent.held_call_not_found");
+    }
+  }
+
   /**
-   * Whether the chat's run is parked on its person's decision on the write
-   * it waits on: pi holds the task that waits on it live (`#waitTaskId`).
-   * The run waits on no other write while it does, as it goes on only once
-   * that task ends.
+   * A run waits for one decision at a time. A search sleeps in its own
+   * tool task, a connector write in its round's waiting task.
    */
   #parked(): boolean {
-    return this.#write.get() !== undefined && this.#waitTaskId() !== undefined;
+    return (
+      this.waitsOnWebSearch() ||
+      (this.#write.get() !== undefined && this.#waitTaskId() !== undefined)
+    );
   }
 
   /**
@@ -3337,7 +3411,7 @@ export class ChatHarness {
    */
   waitsOnPerson(): boolean {
     const held = this.#write.get();
-    return held !== undefined && (this.#parked() || this.#active === undefined);
+    return this.#parked() || (held !== undefined && this.#active === undefined);
   }
 
   /**
@@ -3396,6 +3470,7 @@ export class ChatHarness {
       const { items } = await tx.doc(InboxDoc, this.#conversation.id);
       const whenBusy: "followUp" | "steer" =
         this.#write.get() !== undefined ||
+        this.waitsOnWebSearch() ||
         items.some(({ mode }) => mode === "followUp") ||
         (await decisionQueued(tx, items))
           ? "followUp"
@@ -3448,6 +3523,7 @@ export class ChatHarness {
       this.#active !== turnId ||
       this.#stopped !== undefined ||
       this.#inbox.length === 0 ||
+      this.waitsOnWebSearch() ||
       this.#write.get() !== undefined
     ) {
       return;
@@ -4327,17 +4403,18 @@ export class ChatHarness {
         api: { stream: asking, streamSimple: asking },
       })
     );
+    const waited = async (tx: Tx, ms: number) => {
+      const record = await tx.doc(TurnDoc);
+      if (requestOf(record)?.turnId === request.turnId) {
+        record.waitedMs += ms;
+      }
+    };
     const extensions = [
       // First: its gate decides before any other opens a run for a call.
       heldWaits({
         waiting,
         hear: async (held, told) => await this.#hear(held, told),
-        waited: async (tx, ms) => {
-          const record = await tx.doc(TurnDoc);
-          if (requestOf(record)?.turnId === request.turnId) {
-            record.waitedMs += ms;
-          }
-        },
+        waited,
         heard: (id) => {
           this.#heard(id);
         },
@@ -4352,10 +4429,17 @@ export class ChatHarness {
           env.RUNTIME_PROFILE === "cloudflare"
             ? await import("./agent-web.ts").then(
                 async ({ webFor }) =>
-                  await webFor(turn, request, this.#conversation, async () => {
-                    await this.#synced();
-                    return await this.#host.transcript.said();
-                  })
+                  await webFor(
+                    turn,
+                    request,
+                    this.#conversation,
+                    this.#host.own.webReads,
+                    waited,
+                    async () => {
+                      await this.#synced();
+                      return await this.#host.transcript.latestSaid();
+                    }
+                  )
               )
             : undefined,
         context: contextOf(request, history, this.#host.kv),
@@ -4758,7 +4842,7 @@ export class ChatHarness {
     // it changes: it waits, or no longer does, whoever decided it (in the
     // chat, on a Teams card, in the Inbox, by Stop or a message instead).
     // Once a change.
-    const held = JSON.stringify(this.heldStep());
+    const held = JSON.stringify(this.#webTask()?.id ?? this.heldStep());
     if (held !== this.#told.held) {
       this.#host.heldChanged();
       this.#told.held = held;

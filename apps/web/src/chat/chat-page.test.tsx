@@ -210,6 +210,10 @@ const opened = async (
       asked.push(`cancel ${chatId}`);
       return await Promise.resolve(true);
     },
+    decideWebSearch: async (chatId: string, id: string, approve: boolean) => {
+      asked.push(`search ${chatId} ${id} ${approve}`);
+      await Promise.resolve();
+    },
     sendNow: async (chatId: string) => {
       asked.push(`sendNow ${chatId}`);
       await Promise.resolve();
@@ -2034,6 +2038,46 @@ describe("a chat's own page", () => {
       box: "",
       files: ["rows.csv"],
     });
+  });
+
+  it("shows each public query verbatim and approves only the waiting search by ID", async () => {
+    const queries = ["Attio  pricing", "NAVO news"];
+    const { asked } = await opened(
+      "chat-a",
+      undefined,
+      async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        onUpdate({
+          ...answering([]),
+          partial: null,
+          running: false,
+          waits: {
+            at: 1,
+            waiting: [
+              {
+                kind: "webSearch",
+                item: { id: "search-1", queries, freshness: "week" },
+              },
+            ],
+            more: {},
+            refused: [],
+          },
+        });
+        return await Promise.withResolvers<never>().promise;
+      }
+    );
+    await settled();
+    const card = document.querySelector('[aria-label="Review web search"]');
+    expect({
+      queries: Array.from(
+        card?.querySelectorAll("bdi") ?? [],
+        (node) => node.textContent
+      ),
+      week: card?.textContent.includes("Past week"),
+      stop: offered().stop,
+    }).toStrictEqual({ queries, week: true, stop: true });
+    await press(buttonNamed("Search the web"));
+    expect(asked).toStrictEqual(["search chat-a search-1 true"]);
   });
 
   it("offers Stop while the answer waits on the person's decision on a change, in an empty box, Send in its place while something is typed: pressed, the answer ends and the change reads declined", async () => {

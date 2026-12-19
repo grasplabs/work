@@ -238,6 +238,7 @@ export const withHostedHarness = async <T>(
         }
       },
       own: {
+        webReads: conversation.runs,
         openRun: (turnId, opening) =>
           conversation.runs.open(turnId, opening, codeRuntime(ownEnv)),
         runOf: (toolCallId) => conversation.runs.of(toolCallId),

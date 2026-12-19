@@ -178,7 +178,39 @@ const visited = "https://invoices.example/invoice";
 /** Any held call's ID, as a step's result names it. */
 const someId: unknown = expect.any(String);
 
+/** Code that calls `action` of connection `name`: its output, or why not. */
+const calling = (name: string, action: string, input: unknown) =>
+  codeStep(
+    `try { return (await tools.connectionsCall({ connection: ${JSON.stringify(name)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })).output; } catch (error) { return error.message; }`
+  );
+
 describe("a chat's connections", setUpTime, () => {
+  it("refuses even a granted mail send after reading a team-only Finance document", async () => {
+    const { person, admin, mail, chat, grant } = await setUp(
+      calling("MAIL", "mail.send", invoiceMail),
+      says("Not sent.")
+    );
+    await grant(mail.id, "MAIL");
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: "The Highland finance contact is Celeste.",
+      readers: { kind: "team", teamId: await newTeam(admin, [person]) },
+    });
+    const answer = await chat.ask("Who is the Highland finance contact?");
+    await eventsOf(person.userId, (events) =>
+      events.some(
+        ({ action, detail }) =>
+          action === "agent.call" &&
+          detail.method === "connections.call" &&
+          detail.reason === "agent.brain_destination_denied"
+      )
+    );
+    expect({ answer: answer.answer, delivery: await mail.did() }).toStrictEqual(
+      { answer: "Not sent.", delivery: { calls: 0, sent: [] } }
+    );
+  });
+
   it("hold a write, with no key of the model's, for the person to confirm, and send it once when they do", async () => {
     const { person, mail, chat, grant } = await setUp(
       codeStep(
@@ -924,12 +956,6 @@ describe("a chat's connections", setUpTime, () => {
     await expect(decidedTurnEnded(chat, heard)).resolves.toBe("Not sent.");
   });
 });
-
-/** Code that calls `action` of connection `name`: its output, or why not. */
-const calling = (name: string, action: string, input: unknown) =>
-  codeStep(
-    `try { return (await tools.connectionsCall({ connection: ${JSON.stringify(name)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })).output; } catch (error) { return error.message; }`
-  );
 
 // A person's own connections, read with no grant in their own chat
 // (GRA-2203, ungranted-reads.ts). The ways it can fail, first: a

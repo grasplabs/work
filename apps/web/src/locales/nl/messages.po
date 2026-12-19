@@ -7732,6 +7732,7 @@ msgstr "Beslissing niet gevonden"
 #: src/agents/agent-share.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/secret-request-card.tsx
+#: src/chat/web-search-request.tsx
 #: src/home/home-mail-compose.tsx
 #: src/home/home-yes-no.tsx
 msgid "Decline"
@@ -17611,6 +17612,18 @@ msgstr "Passages"
 msgid "Passing it on"
 msgstr "Doorgeven"
 
+#: src/chat/web-search-request.tsx
+msgid "Past day"
+msgstr "Afgelopen 24 uur"
+
+#: src/chat/web-search-request.tsx
+msgid "Past month"
+msgstr "Afgelopen maand"
+
+#: src/chat/web-search-request.tsx
+msgid "Past week"
+msgstr "Afgelopen week"
+
 #: src/settings/add-connection/words.ts
 msgid "Paste"
 msgstr "Plakken"
@@ -19923,6 +19936,10 @@ msgstr "Bekijk het plan in de chat."
 msgid "Review the plan: {title}"
 msgstr "Plan beoordelen: {title}"
 
+#: src/chat/web-search-request.tsx
+msgid "Review web search"
+msgstr "Zoekopdracht controleren"
+
 #: src/brain/opportunity-figures.tsx
 msgid "Reviewed by a person"
 msgstr "Door iemand beoordeeld"
@@ -20909,6 +20926,10 @@ msgstr "Archief doorzoeken"
 #: src/brain/sources-page.tsx
 msgid "Search the Brain"
 msgstr "Het brein doorzoeken"
+
+#: src/chat/web-search-request.tsx
+msgid "Search the web"
+msgstr "Op internet zoeken"
 
 #: src/connections/descriptions.ts
 msgid "Search the web and collect page data, billed by use"
@@ -25270,6 +25291,10 @@ msgstr "Deze chat is te lang geworden. Begin een nieuwe chat om verder te gaan."
 #: src/chat/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."
 msgstr "Deze chat heeft privégegevens gelezen, en dit kan ze met anderen delen."
+
+#: src/chat/web-search-request.tsx
+msgid "This chat includes restricted information and outside content. Check what Grasp will send to the search provider."
+msgstr "Deze chat bevat afgeschermde informatie en externe inhoud. Controleer wat Grasp naar de zoekmachine stuurt."
 
 #: src/error-words.ts
 msgid "This chat is about something else. Start a new chat to ask about this."

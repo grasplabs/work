@@ -7732,6 +7732,7 @@ msgstr "Décision introuvable"
 #: src/agents/agent-share.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/secret-request-card.tsx
+#: src/chat/web-search-request.tsx
 #: src/home/home-mail-compose.tsx
 #: src/home/home-yes-no.tsx
 msgid "Decline"
@@ -17611,6 +17612,18 @@ msgstr "Passages"
 msgid "Passing it on"
 msgstr "Passation"
 
+#: src/chat/web-search-request.tsx
+msgid "Past day"
+msgstr "Dernières 24 heures"
+
+#: src/chat/web-search-request.tsx
+msgid "Past month"
+msgstr "Dernier mois"
+
+#: src/chat/web-search-request.tsx
+msgid "Past week"
+msgstr "Dernière semaine"
+
 #: src/settings/add-connection/words.ts
 msgid "Paste"
 msgstr "Coller"
@@ -19923,6 +19936,10 @@ msgstr "Vérifiez le plan dans le chat."
 msgid "Review the plan: {title}"
 msgstr "Examiner le plan : {title}"
 
+#: src/chat/web-search-request.tsx
+msgid "Review web search"
+msgstr "Vérifier la recherche web"
+
 #: src/brain/opportunity-figures.tsx
 msgid "Reviewed by a person"
 msgstr "Vérifiées par une personne"
@@ -20909,6 +20926,10 @@ msgstr "Rechercher dans l’archive"
 #: src/brain/sources-page.tsx
 msgid "Search the Brain"
 msgstr "Chercher dans le cerveau"
+
+#: src/chat/web-search-request.tsx
+msgid "Search the web"
+msgstr "Rechercher sur le web"
 
 #: src/connections/descriptions.ts
 msgid "Search the web and collect page data, billed by use"
@@ -25270,6 +25291,10 @@ msgstr "Ce chat est devenu trop long. Commencez un nouveau chat pour continuer."
 #: src/chat/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."
 msgstr "Ce chat a lu des informations privées, et ceci pourrait les partager avec d'autres."
+
+#: src/chat/web-search-request.tsx
+msgid "This chat includes restricted information and outside content. Check what Grasp will send to the search provider."
+msgstr "Cette discussion contient des informations à accès restreint et du contenu externe. Vérifiez ce que Grasp enverra au moteur de recherche."
 
 #: src/error-words.ts
 msgid "This chat is about something else. Start a new chat to ask about this."
