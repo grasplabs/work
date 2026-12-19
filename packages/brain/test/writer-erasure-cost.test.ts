@@ -13,35 +13,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { tick } from "./export-reads.ts";
-
-/** Every cursor the store's statements opened since the count was last cleared. */
-const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
-
-/** The rows `ask` has the store's SQL read. */
-const countRowsReadBy = async (
-  ask: () => Promise<unknown>
-): Promise<number> => {
-  cursors.length = 0;
-  await ask();
-  return cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0);
-};
+import { countRowsRead } from "./rows-read.ts";
 
 /** The shared store, from empty storage, its SQL's reads counted. */
 const countedStore = async () => {
   await reset();
   const stub = env.BRAIN_STORE.getByName("brain");
-  await runInDurableObject(stub, (_instance, state) => {
-    const { sql } = state.storage;
-    const exec = sql.exec.bind(sql);
-    Object.defineProperty(sql, "exec", {
-      value: (...args: Parameters<typeof sql.exec>) => {
-        const cursor = exec(...args);
-        cursors.push(cursor);
-        return cursor;
-      },
-    });
-  });
-  return { stub, rowsReadBy: countRowsReadBy };
+  return { stub, rowsReadBy: await countRowsRead(stub) };
 };
 
 type Store = Awaited<ReturnType<typeof countedStore>>["stub"];
