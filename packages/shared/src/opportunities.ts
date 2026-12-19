@@ -109,6 +109,8 @@ export interface Opportunity {
   personApproves: number[];
   /** Whether an admin dismissed it at this evidence: hidden for every admin until it changes, or until one restores it. */
   dismissed: boolean;
+  /** On changed evidence, the most recent solved decision still suppressing Home. */
+  previouslySolved?: { evidence: string; solvedAt: number; count: number };
 }
 
 /** An opportunity to dismiss or restore, at the evidence it was shown with. */
@@ -117,6 +119,11 @@ export const opportunityReferenceSchema = z.strictObject({
   evidence: z.string().min(1).max(200),
 });
 export type OpportunityReference = z.infer<typeof opportunityReferenceSchema>;
+export const opportunityRestoreSchema = opportunityReferenceSchema.extend({
+  /** Undo only the earlier solved decision shown on an open card. The upper bound is the largest Date in milliseconds. */
+  solvedAt: z.int().nonnegative().max(8.64e15).optional(),
+});
+export type OpportunityRestore = z.infer<typeof opportunityRestoreSchema>;
 export const opportunityDismissalSchema = opportunityReferenceSchema.extend({
   reason: z.literal("solved").optional(),
 });
@@ -280,5 +287,5 @@ export interface OpportunitiesApi {
   /** Hides an opportunity for every admin until its evidence changes. */
   dismiss: (dismissal: OpportunityDismissal) => Promise<void>;
   /** Shows a dismissed opportunity again, for every admin. */
-  restore: (reference: OpportunityReference) => Promise<void>;
+  restore: (reference: OpportunityRestore) => Promise<void>;
 }

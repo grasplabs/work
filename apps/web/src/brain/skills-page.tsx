@@ -754,12 +754,12 @@ export const SkillsPage = ({
       onProposalDone?.();
     }
   };
-  const reviewed = useRef(false);
+  const reviewed = useRef<CoreConnection | undefined>(undefined);
   const review = useEffectEvent((live: SkillProposal[]) => {
     if (requestedProposal === undefined) {
       return;
     }
-    reviewed.current = true;
+    reviewed.current = core;
     // A late response cannot replace a dialog the person chose meanwhile.
     if (open || !live.some(({ key }) => key === requestedProposal)) {
       finishReview();
@@ -788,7 +788,7 @@ export const SkillsPage = ({
       }
     };
     // Removing the link after review must not reload the library or reset its editor.
-    if (requestedProposal !== undefined || !reviewed.current) {
+    if (requestedProposal !== undefined || reviewed.current !== core) {
       void read();
     }
     return () => {

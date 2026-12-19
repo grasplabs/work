@@ -826,6 +826,10 @@ msgctxt "how long something is kept"
 msgid "{days, plural, one {# day} other {# days}}"
 msgstr "{days, plural, one {# Tag} other {# Tage}}"
 
+#: src/brain/opportunities-page.tsx
+msgid "{decisions, plural, one {Undo “already solved” for everyone} other {Undo the latest “already solved” decision for everyone (# total)}}"
+msgstr "{decisions, plural, one {„Bereits gelöst“ für alle rückgängig machen} other {Letzte Markierung als „bereits gelöst“ für alle rückgängig machen (insgesamt #)}}"
+
 #: src/settings/chat-accounts.tsx
 msgid "{deleted, plural, =0 {No conversations to delete.} one {# conversation deleted.} other {# conversations deleted.}}"
 msgstr "{deleted, plural, =0 {Keine Unterhaltungen zum Löschen.} one {# Unterhaltung gelöscht.} other {# Unterhaltungen gelöscht.}}"

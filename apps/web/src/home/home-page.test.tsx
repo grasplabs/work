@@ -580,8 +580,9 @@ describe("Home", () => {
       "The team spends an estimated 17 hours a week on this."
     );
     const before = counts();
+    const column = prompt?.parentElement;
     await press(buttonIn(document, "Hide this suggestion"));
-    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(column);
     await home.leave();
     await home.comeBack();
     expect({
@@ -593,6 +594,41 @@ describe("Home", () => {
       counts: before,
       reads: 1,
     });
+  });
+
+  it("honors a local hide in another tab only for this admin and evidence", async () => {
+    const key = "b".repeat(64);
+    await openHome({
+      who: admin,
+      items: [],
+      discovery: async () =>
+        await Promise.resolve({
+          pending: true,
+          highlight: {
+            routine: "orders",
+            name: "orders",
+            key,
+            reason: "repeated",
+          },
+        }),
+    });
+    const link = 'a[href="/brain/opportunities?opportunity=orders"]';
+    await untilShown(link);
+    const hide = (user: string, evidence = key) => {
+      act(() => {
+        window.dispatchEvent(
+          new StorageEvent("storage", {
+            key: `grasp.brain.shown:${user}:${evidence}`,
+            newValue: "hidden",
+          })
+        );
+      });
+    };
+    hide("someone-else");
+    hide(admin.userId, "c".repeat(64));
+    expect(document.querySelector(link)).not.toBeNull();
+    hide(admin.userId);
+    expect(document.querySelector(link)).toBeNull();
   });
 
   it("withdraws a visible automation prompt when the admin loses access", async () => {

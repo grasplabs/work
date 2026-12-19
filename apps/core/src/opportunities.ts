@@ -11,6 +11,7 @@ import type {
   OpportunityDiscovery,
   OpportunityHighlight,
   OpportunityReference,
+  OpportunityRestore,
   SeenRoutine,
 } from "@grasp-os/shared/opportunities";
 import { requireAdmin } from "@grasp-os/shared/roles";
@@ -370,17 +371,33 @@ const proposalsOf = async (env: Env) => {
   );
 };
 
-/** Read the decisions after matching systems, as that can wait on Connect. */
+/** Recheck decisions after matching systems, as that can wait on Connect. */
 const keptOf = async (env: Env) => {
   const dismissals = await drizzle(env.DB).select().from(opportunityDismissals);
   const history = new Map<string, "hidden" | "solved">();
-  for (const { routine, reason } of dismissals) {
+  const solved = new Map<
+    string,
+    NonNullable<Opportunity["previouslySolved"]>
+  >();
+  for (const { routine, reason, evidence, createdAt } of dismissals) {
+    if (reason === "solved") {
+      const previous = solved.get(routine);
+      const solvedAt = createdAt.getTime();
+      const latest =
+        previous === undefined ||
+        previous.solvedAt < solvedAt ||
+        (previous.solvedAt === solvedAt && previous.evidence < evidence)
+          ? { evidence, solvedAt }
+          : previous;
+      solved.set(routine, { ...latest, count: (previous?.count ?? 0) + 1 });
+    }
     if (reason === "solved" || !history.has(routine)) {
       history.set(routine, reason ?? "hidden");
     }
   }
   return {
     history,
+    solved,
     dismissed: new Set(
       dismissals.map(({ routine, evidence }) => keyOf(routine, evidence))
     ),
@@ -731,16 +748,29 @@ const pairedEvidenceOf = async (
   seen: Seen
 ): Promise<string> => `${drawing.source}${seenAfter}${await seenShapeOf(seen)}`;
 
+/** Identity is independent of connector availability. */
+const seenIdentityOf = async (seen: Seen): Promise<OpportunityReference> => {
+  const { routine } = seen;
+  const path = routine.steps.map(({ system, step }) => [system, step]);
+  const shape = await seenShapeOf(seen);
+  const pathHash = await sha256Hex(JSON.stringify(path));
+  return {
+    routine: `seen-${routine.team}-${pathHash.slice(0, 16)}`,
+    evidence: `seen-${shape}`,
+  };
+};
+
 /**
  * A routine seen only, as an opportunity: named by its first and last
  * steps, keyed by its team and steps, its evidence what it is made of
  * (`seenShapeOf`).
  */
-const seenOnlyOf = async (
+const seenOnlyOf = (
   seen: Seen,
+  identity: OpportunityReference,
   catalog: readonly CatalogEntry[],
   { active, fit }: Awaited<ReturnType<typeof connectedSystemsOf>>
-): Promise<Omit<Opportunity, "dismissed">> => {
+): Omit<Opportunity, "dismissed"> => {
   const { routine, systems } = seen;
   // Observed actions do not identify an App or a workflow. Never infer
   // coverage from a shared system. This is a question for the admin, not
@@ -753,18 +783,14 @@ const seenOnlyOf = async (
       )
       .map(({ name }) => name)
   );
-  const path = routine.steps.map(({ system, step }) => [system, step]);
-  const shape = await seenShapeOf(seen);
-  const pathHash = await sha256Hex(JSON.stringify(path));
   const ends = [routine.steps.at(0), routine.steps.at(-1)].map((step, at) =>
     step === undefined
       ? ""
       : `${(at === 0 ? systems.at(0) : systems.at(-1))?.name ?? ""} ${step.step}`
   );
   return {
-    routine: `seen-${routine.team}-${pathHash.slice(0, 16)}`,
-    evidence: `seen-${shape}`,
-    name: ends.join(path.length > 2 ? " → … → " : " → "),
+    ...identity,
+    name: ends.join(routine.steps.length > 2 ? " → … → " : " → "),
     team: routine.team,
     steps: [],
     casesPerWeek: null,
@@ -947,6 +973,87 @@ const activityOf = async (env: Env, full: boolean) => {
   return { seen, catalog, memberTeams };
 };
 
+const decisionsOf = async (
+  env: Env,
+  admin: Identity,
+  cards: readonly Omit<Opportunity, "dismissed">[]
+) => {
+  // Only proposals with a drawing source can be linked to a workflow.
+  const [feedback, kept] = await Promise.all([
+    cards.some(({ drawingSource }) => drawingSource !== undefined)
+      ? workflowFeedback(env, admin)
+      : [],
+    keptOf(env),
+  ]);
+  const linked = new Set(
+    feedback.map((row) => keyOf(row.routine, row.drawingSource))
+  );
+  const dismissed = ({ routine, evidence }: OpportunityReference) =>
+    kept.dismissed.has(keyOf(routine, evidence));
+  const pending = (card: Omit<Opportunity, "dismissed">) =>
+    !dismissed(card) &&
+    card.form !== null &&
+    card.form !== "connection" &&
+    card.covers === null &&
+    card.relatedAutomation !== true &&
+    (card.drawingSource === undefined ||
+      !linked.has(keyOf(card.routine, card.drawingSource)));
+  return {
+    feedback,
+    history: kept.history,
+    solved: kept.solved,
+    dismissed,
+    pending,
+  };
+};
+
+const systemsNeeded = (unmatched: readonly Seen[]) =>
+  new Set(unmatched.flatMap(({ systems }) => systems.map(({ id }) => id)));
+
+// Pending only needs one suggestion. Decide described cards first, then
+// check tools for the remaining visible paths. Read decisions again after
+// Connect, since a dismissal or adoption can land while it answers.
+const matchUnpaired = async (
+  env: Env,
+  admin: Identity,
+  catalog: readonly CatalogEntry[],
+  unmatched: readonly Seen[],
+  cards: Omit<Opportunity, "dismissed">[],
+  mode: "list" | "highlight" | "pending",
+  listed: Awaited<ReturnType<typeof connectedSystemsOf>> | undefined
+) => {
+  const before =
+    mode === "pending" && unmatched.length > 0
+      ? await decisionsOf(env, admin, cards)
+      : undefined;
+  if (before && cards.some(before.pending)) {
+    return before;
+  }
+  const eligible = [];
+  for (const seen of unmatched) {
+    // oxlint-disable-next-line no-await-in-loop -- one path's hashes at a time
+    const identity = await seenIdentityOf(seen);
+    if (before === undefined || !before.dismissed(identity)) {
+      eligible.push({ seen, identity });
+    }
+  }
+  if (eligible.length === 0) {
+    return before ?? (await decisionsOf(env, admin, cards));
+  }
+  const connected =
+    listed ??
+    (await connectedSystemsOf(
+      env,
+      admin,
+      catalog,
+      systemsNeeded(eligible.map(({ seen }) => seen))
+    ));
+  for (const { seen, identity } of eligible) {
+    cards.push(seenOnlyOf(seen, identity, catalog, connected));
+  }
+  return await decisionsOf(env, admin, cards);
+};
+
 // Discovery must never requeue model calls. Use the same live ranking,
 // evidence, dismissal and adoption records as the full page.
 const opportunitiesOf = async (
@@ -988,19 +1095,10 @@ const opportunitiesOf = async (
   const paired = new Set(pairs.values());
   const unmatched = seen.filter((one) => !paired.has(one));
   const cards: Omit<Opportunity, "dismissed">[] = [];
-  let descriptions: string[] = [];
-  if (full || unmatched.length > 0) {
-    const needed = new Set(
-      unmatched.flatMap(({ systems }) => systems.map(({ id }) => id))
-    );
-    const connected = await connectedSystemsOf(env, admin, catalog, needed);
-    ({ descriptions } = connected);
-    for (const each of unmatched) {
-      // oxlint-disable-next-line no-await-in-loop -- one hash at a time
-      const opportunity = await seenOnlyOf(each, catalog, connected);
-      cards.push({ ...opportunity, ...namedTeam(opportunity.team) });
-    }
-  }
+  // The full page also needs setup details for every described routine.
+  const connected = full
+    ? await connectedSystemsOf(env, admin, catalog, systemsNeeded(unmatched))
+    : undefined;
   for (const description of described) {
     const { drawing } = description;
     const key = keyOf(drawing.workflow, drawing.source);
@@ -1016,8 +1114,14 @@ const opportunitiesOf = async (
         : held;
     const pair = pairs.get(drawing);
     const opportunity = {
-      ...opportunityOf(drawing, proposal, appNames, descriptions, doers, own),
-      ...namedTeam(drawing.team),
+      ...opportunityOf(
+        drawing,
+        proposal,
+        appNames,
+        connected?.descriptions ?? [],
+        doers,
+        own
+      ),
       ...(trackable(admin, proposal) ? { drawingSource: drawing.source } : {}),
     };
     if (pair === undefined) {
@@ -1035,21 +1139,33 @@ const opportunitiesOf = async (
       differs: { seenOnly, toldOnly },
     });
   }
-  const [feedback, kept] = await Promise.all([
-    workflowFeedback(env, admin),
-    keptOf(env),
-  ]);
-  const opportunities = cards.map((card) => ({
-    ...card,
-    dismissed: kept.dismissed.has(keyOf(card.routine, card.evidence)),
-  }));
+  const decisions = await matchUnpaired(
+    env,
+    admin,
+    catalog,
+    unmatched,
+    cards,
+    mode,
+    connected
+  );
+  const opportunities = cards.map((card) => {
+    const dismissed = decisions.dismissed(card);
+    const previous =
+      full && !dismissed ? decisions.solved.get(card.routine) : undefined;
+    return {
+      ...card,
+      ...namedTeam(card.team),
+      dismissed,
+      ...(previous ? { previouslySolved: previous } : {}),
+    };
+  });
   return {
     cards:
       mode === "pending"
         ? opportunities
-        : prioritized(opportunities, kept.history, feedback),
-    history: kept.history,
-    feedback,
+        : prioritized(opportunities, decisions.history, decisions.feedback),
+    history: decisions.history,
+    pending: decisions.pending,
   };
 };
 
@@ -1106,20 +1222,12 @@ export const discoverOpportunities = async (
   if (admin.staff || (await nameableRole(env, admin.userId)) !== "admin") {
     return none;
   }
-  const { cards, feedback, history } = await opportunitiesOf(env, admin, mode);
-  const linked = new Set(
-    feedback.map((row) => keyOf(row.routine, row.drawingSource))
-  );
-  const pending = cards.filter(
-    (card) =>
-      !card.dismissed &&
-      card.form !== null &&
-      card.form !== "connection" &&
-      card.covers === null &&
-      card.relatedAutomation !== true &&
-      (card.drawingSource === undefined ||
-        !linked.has(keyOf(card.routine, card.drawingSource)))
-  );
+  const {
+    cards,
+    pending: actionable,
+    history,
+  } = await opportunitiesOf(env, admin, mode);
+  const pending = cards.filter(actionable);
   const best = mode === "highlight" ? firstHighlight(pending, history) : null;
   const highlight =
     best === null
@@ -1186,7 +1294,7 @@ export const dismissOpportunity = async (
 export const restoreOpportunity = async (
   env: Env,
   admin: Identity,
-  { routine, evidence }: OpportunityReference
+  { routine, evidence, solvedAt }: OpportunityRestore
 ): Promise<void> => {
   requireAdmin(admin);
   const db = drizzle(env.DB);
@@ -1196,7 +1304,13 @@ export const restoreOpportunity = async (
       .where(
         and(
           eq(opportunityDismissals.routine, routine),
-          eq(opportunityDismissals.evidence, evidence)
+          eq(opportunityDismissals.evidence, evidence),
+          solvedAt === undefined
+            ? undefined
+            : and(
+                eq(opportunityDismissals.reason, "solved"),
+                eq(opportunityDismissals.createdAt, new Date(solvedAt))
+              )
         )
       ),
     outboxedIfChanged(db, {

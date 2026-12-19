@@ -95,7 +95,11 @@ import { OpportunityFigures } from "./opportunity-figures.tsx";
 /** Below this list width, the row drops its icon tile, team and button so the full name wraps beside its hours. */
 const ROW_NARROW = "@container (width < 36rem)";
 
-type VisibilityChange = "hide" | "solved" | "restore";
+type VisibilityChange =
+  | "hide"
+  | "solved"
+  | "restore"
+  | NonNullable<Opportunity["previouslySolved"]>;
 
 /** Hides `opportunity` for every admin, or shows it again; why not, when it wasn't. */
 const acting = async (
@@ -105,6 +109,14 @@ const acting = async (
 ): Promise<string | undefined> => {
   try {
     await core.withSession(async (session) => {
+      if (typeof change === "object") {
+        await session.opportunities.restore({
+          routine,
+          evidence: change.evidence,
+          solvedAt: change.solvedAt,
+        });
+        return;
+      }
       await (change === "restore"
         ? session.opportunities.restore({ routine, evidence })
         : session.opportunities.dismiss({
@@ -767,7 +779,16 @@ const OpportunityPanel = ({
   const formLabel = useFormLabel();
   const hoursSummary = useHoursSummary();
   const title = titleOf(opportunity, i18n.locale);
-  const { steps, covers, setup, personApproves, seen, differs } = opportunity;
+  const {
+    steps,
+    covers,
+    setup,
+    personApproves,
+    seen,
+    differs,
+    previouslySolved,
+  } = opportunity;
+  const decisions = previouslySolved?.count ?? 0;
   const approves = new Set(personApproves);
   const systems = formatList(setup);
   const app = covers?.name ?? "";
@@ -827,13 +848,21 @@ const OpportunityPanel = ({
             <Button
               disabled={busy}
               onClick={() => {
-                onToggleHidden("solved");
+                onToggleHidden(previouslySolved ?? "solved");
               }}
               size="sm"
               type="button"
               variant="ghost"
             >
-              <Trans>Hide as already solved for everyone</Trans>
+              {previouslySolved === undefined ? (
+                <Trans>Hide as already solved for everyone</Trans>
+              ) : (
+                t`${plural(decisions, {
+                  one: "Undo “already solved” for everyone",
+                  other:
+                    "Undo the latest “already solved” decision for everyone (# total)",
+                })}`
+              )}
             </Button>
           )}
         </div>
@@ -1075,11 +1104,15 @@ const useDismissals = (
     setFailed(undefined);
     void (async () => {
       const refused = await acting(core, opportunity, change);
-      const hide = change !== "restore";
       if (refused === undefined) {
-        setHidden(hide ? opportunity : undefined);
-        setChanged((now) => new Map(now).set(opportunity.routine, hide));
-        onDone?.();
+        // Undoing a previous decision leaves this evidence and any other
+        // card's Undo alone. The fresh list supplies the next decision.
+        if (typeof change === "string") {
+          const hide = change !== "restore";
+          setHidden(hide ? opportunity : undefined);
+          setChanged((now) => new Map(now).set(opportunity.routine, hide));
+          onDone?.();
+        }
         await readAgain(reread);
       } else {
         setFailed(refused);

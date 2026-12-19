@@ -7,6 +7,7 @@ import type {
   AssessmentWithdrawal,
   Opportunity,
   OpportunityLink,
+  OpportunityRestore,
   RunAssessment,
   VersionOutcome,
   VersionTracking,
@@ -201,6 +202,7 @@ const shown = async (
 ) => {
   const calls: string[] = [];
   const linked: OpportunityLink[] = [];
+  const restored: OpportunityRestore[] = [];
   const changes: (RunAssessment | AssessmentWithdrawal | VersionTracking)[] =
     [];
   let measured: WorkflowOutcome | null = null;
@@ -306,7 +308,9 @@ const shown = async (
       onChange(routine, true);
       await Promise.resolve();
     },
-    restore: async ({ routine }: { routine: string }) => {
+    restore: async (reference: OpportunityRestore) => {
+      restored.push(reference);
+      const { routine } = reference;
       calls.push(`restore ${routine}`);
       onChange(routine, false);
       await Promise.resolve();
@@ -468,6 +472,7 @@ const shown = async (
   };
   return {
     calls,
+    restored,
     linked,
     changes,
     recordRuns: () => {
@@ -2011,6 +2016,54 @@ describe("Opportunities", () => {
       expect(sent[0]?.question.text).toContain(suggestion);
     }
   );
+
+  it("undoes earlier solved decisions from the current panel without hiding its new evidence", async () => {
+    const current = proposed(1, "closing the month", "workflow", 9);
+    const first = { evidence: "oldest", solvedAt: 100, count: 1 };
+    const last = { evidence: "latest", solvedAt: 200, count: 2 };
+    const remaining = [first, last];
+    const { readAgain, restored } = await shown(
+      () => {
+        const previous = remaining.at(-1);
+        return [
+          previous ? { ...current, previouslySolved: previous } : current,
+        ];
+      },
+      () => {
+        remaining.pop();
+      }
+    );
+    openRowNamed("Closing the month");
+    await settle();
+    const undo = async (label: string) => {
+      const read = readAgain();
+      press(label);
+      await act(async () => {
+        await read;
+      });
+    };
+    expect(sidePanel()?.textContent).toContain("Hide for every admin");
+    await undo(
+      "Undo the latest “already solved” decision for everyone (2 total)"
+    );
+    await undo("Undo “already solved” for everyone");
+    expect(restored).toStrictEqual([
+      {
+        routine: current.routine,
+        evidence: last.evidence,
+        solvedAt: last.solvedAt,
+      },
+      {
+        routine: current.routine,
+        evidence: first.evidence,
+        solvedAt: first.solvedAt,
+      },
+    ]);
+    expect(sidePanel()?.textContent).toContain(
+      "Hide as already solved for everyone"
+    );
+    expect(rowTitles()).toStrictEqual(["Closing the month"]);
+  });
 
   it("records why an admin hid work that is already solved", async () => {
     const { calls, readAgain } = await shown([observed]);

@@ -848,6 +848,9 @@ describe("a chat's own page", () => {
   it("keeps the composer available without a repeating prompt when storage is blocked", async () => {
     const storage = localStorage;
     let blocked = false;
+    const suggest = vi.fn<() => Promise<string>>(
+      async () => await Promise.resolve("a".repeat(64))
+    );
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => {
         if (key.startsWith("grasp.brain.")) {
@@ -865,8 +868,9 @@ describe("a chat's own page", () => {
       endedAs({}, false),
       undefined,
       [],
-      async () => await Promise.resolve("a".repeat(64))
+      suggest
     );
+    expect(suggest).not.toHaveBeenCalled();
     expect({
       blocked,
       prompt: suggestionLink(),

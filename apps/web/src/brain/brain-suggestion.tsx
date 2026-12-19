@@ -56,6 +56,8 @@ const OpportunityReason = ({
 };
 
 const day = 24 * 60 * 60 * 1000;
+const receiptOf = (userId: string, key: string) =>
+  `grasp.brain.shown:${userId}:${key}`;
 
 // Keep only opaque receipts on this browser. Never persist a chat id,
 // draft, routine or title. A local hide has no effect on anyone's review.
@@ -74,6 +76,10 @@ const SuggestionRow = ({
     const read = async () => {
       const checked = `grasp.home.opportunities:${userId}`;
       try {
+        // Avoid reading private proposals if this browser blocks receipts.
+        if (chatId !== undefined) {
+          localStorage.getItem("grasp.brain.shown");
+        }
         // Home is visited frequently. Even an empty ranking need only
         // be checked once a day. Brain itself always reads live.
         if (
@@ -110,7 +116,7 @@ const SuggestionRow = ({
         if (suggestion === null) {
           return;
         }
-        const receipt = `grasp.brain.shown:${userId}:${suggestion.key}`;
+        const receipt = receiptOf(userId, suggestion.key);
         // An idle chat may remount after a reconnect, a turn or a tab
         // switch. Only restore this visit's prompt after a fresh check.
         const seen = localStorage.getItem(receipt);
@@ -135,6 +141,20 @@ const SuggestionRow = ({
       left.abort();
     };
   }, [core, userId, chatId, unreadRef, visible]);
+  useEffect(() => {
+    const receipt = shown && receiptOf(userId, shown.key);
+    const hiddenElsewhere = (event: StorageEvent) => {
+      if (event.key === receipt && event.newValue === "hidden") {
+        setShown(undefined);
+      }
+    };
+    if (receipt !== undefined) {
+      window.addEventListener("storage", hiddenElsewhere);
+    }
+    return () => {
+      window.removeEventListener("storage", hiddenElsewhere);
+    };
+  }, [shown, userId]);
   if (shown === undefined) {
     return null;
   }
@@ -178,10 +198,7 @@ const SuggestionRow = ({
           aria-label={t`Hide this suggestion`}
           onClick={() => {
             try {
-              localStorage.setItem(
-                `grasp.brain.shown:${userId}:${shown.key}`,
-                "hidden"
-              );
+              localStorage.setItem(receiptOf(userId, shown.key), "hidden");
             } catch {
               // Storage can be withdrawn after the suggestion was shown.
             }
