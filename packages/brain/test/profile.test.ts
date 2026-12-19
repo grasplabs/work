@@ -69,6 +69,83 @@ const statementsOf = async (
 };
 
 describe("a person's profile", () => {
+  it.each(["sources", "other people"])(
+    "reads a self fact behind a thousand newer facts from %s",
+    async (mode) => {
+      const person = unique("profile");
+      const store = own(person);
+      const quote = "Directory";
+      const access = { kind: "owner" as const, person };
+      const version = await store.addSource({
+        change: "directory",
+        source: "directory",
+        text: quote,
+        access,
+      });
+      await remember(person, aboutThem(person, "Leads sales"));
+      for (let part = 0; part < 10; part += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- grow the competing index in batches
+        await store.addMemories({
+          change: crypto.randomUUID(),
+          access,
+          reader: readerOf(person),
+          entities:
+            mode === "sources"
+              ? [me]
+              : [{ key: "other", kind: "person", names: [`Director ${part}`] }],
+          memories: Array.from({ length: 100 }, (_, i) =>
+            aboutThem(
+              person,
+              `Directory ${part} ${i}`,
+              mode === "sources"
+                ? {
+                    basis: { kind: "source", ...version, quote },
+                  }
+                : { about: "other" }
+            )
+          ),
+        });
+      }
+      const measure = await countRowsRead(store);
+      const rows = await measure(async () => {
+        await expect(statementsOf(person)).resolves.toStrictEqual([
+          "Leads sales",
+        ]);
+      });
+      expect(rows).toBeLessThan(250);
+    }
+  );
+
+  it("keeps older facts beyond a batch of superseded roles and explicit replacements", async () => {
+    const person = unique("profile");
+    await remember(person, aboutThem(person, "Speaks Dutch"));
+    const old = await remember(person, aboutThem(person, "Works mornings"));
+    await remember(
+      person,
+      ...Array.from({ length: 60 }, (_, i) =>
+        aboutThem(person, `Role ${i}`, {
+          attribute: "role",
+          value: `role-${i}`,
+        })
+      )
+    );
+    await remember(
+      person,
+      aboutThem(person, "Works evenings", { replaces: old.memories })
+    );
+    await remember(
+      person,
+      ...Array.from({ length: 40 }, (_, i) =>
+        aboutThem(person, `Decision ${i}`, { type: "decision" })
+      )
+    );
+    await expect(statementsOf(person)).resolves.toStrictEqual([
+      "Works evenings",
+      "Role 59",
+      "Speaks Dutch",
+    ]);
+  });
+
   // T1: their own word alone, whatever else is filed under them.
   it("holds only what they said themselves about themselves", async () => {
     const person = unique("p");

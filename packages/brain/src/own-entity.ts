@@ -51,15 +51,23 @@ export const ownEntityRow = (sql: SqlStorage): number => {
   return row;
 };
 
-// The writer index orders by learned time within a writer subject. Seek
-// the subject on the own entity first, then sort only ties by id. Check
-// the actual writer and speaker independently of that index key.
-const profileCandidates = `
-SELECT m.row, m.statement FROM memories m INDEXED BY memories_writer_idx
-WHERE m.writer_subject = (
-  SELECT writer_subject FROM memories INDEXED BY memories_entity_object_idx
-  WHERE entity = ?1 AND object IS NULL AND writer = ?2 ORDER BY row DESC LIMIT 1
-)
+// A small self card is cheaper to sort than walking a writer's entire
+// directory. Bound the probe on large cards (including source imports),
+// where the writer index streams by time and sorts only ties by id.
+const profileIndex = (sql: SqlStorage, entity: number) =>
+  sql
+    .exec(
+      `SELECT 1 FROM memories INDEXED BY memories_entity_object_idx
+    WHERE entity=? AND object IS NULL LIMIT 1 OFFSET 64`,
+      entity
+    )
+    .toArray().length
+    ? "memories_writer_idx"
+    : "memories_entity_object_idx";
+
+const profileCandidates = (index: string) => `
+SELECT m.row, m.statement FROM memories m INDEXED BY ${index}
+WHERE m.writer_subject = ?5
 AND m.entity = ?1 AND m.object IS NULL AND m.source IS NULL
 AND m.writer = ?2 AND m.speaker ->> 'kind' = 'internal' AND m.speaker ->> 'person' = ?2
 AND m.type IN ('fact','preference') AND m.attribute IS NOT 'instruction'
@@ -84,11 +92,13 @@ export const readProfile = (
   {
     reader,
     tokens,
+    subject,
     at,
     learned,
   }: {
     reader: Reader & { person: string };
     tokens: number;
+    subject: string;
     at: number;
     learned: number;
   }
@@ -128,11 +138,12 @@ export const readProfile = (
     return left > 0;
   };
   for (const { row, statement } of sql.exec<{ row: number; statement: string }>(
-    profileCandidates,
+    profileCandidates(profileIndex(sql, own.entity)),
     own.entity,
     reader.person,
     learned,
-    at
+    at,
+    subject
   )) {
     batch.push(row);
     pending += tokensOf(statement);

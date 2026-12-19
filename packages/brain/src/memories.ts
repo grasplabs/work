@@ -674,7 +674,7 @@ const bindingsBeforeValid = 14;
  * As `memoryRows`, with the moment the dates a fact is true are judged at
  * (`?20`), when not `at`.
  */
-export const memoryRowsAt = (
+const memoryCursorAt = <T extends Record<string, SqlStorageValue>>(
   sql: SqlStorage,
   statement: MemoryStatement,
   valid: number | null,
@@ -683,8 +683,8 @@ export const memoryRowsAt = (
   at: number,
   limit: number,
   ...rest: SqlStorageValue[]
-): MemoryRow[] =>
-  executeMemories<MemoryRow>(
+) =>
+  executeMemories<T>(
     sql,
     statement,
     reader,
@@ -699,7 +699,11 @@ export const memoryRowsAt = (
       null
     ),
     valid
-  ).toArray();
+  );
+
+export const memoryRowsAt = (
+  ...args: Parameters<typeof memoryCursorAt>
+): MemoryRow[] => memoryCursorAt<MemoryRow>(...args).toArray();
 
 /** Runs a statement over memories with its bindings, as rows. */
 export const memoryRows = (
@@ -1119,15 +1123,33 @@ export const readMemoriesHeld = (
   };
 };
 
-// Two different anchors can be the same card. Only rule out attributes
-// that have a single possible value across the entire readable audience.
-// Projecting relation targets can merge equalities, never split them.
-// Expired and retired rows still participate in the final lineage checks.
-const possibleDisputes = `WITH ${readableSql}
- SELECT m.attribute FROM memories m
- WHERE m.one_value=1 AND m.attribute IS NOT NULL AND ${eligibleReport}
-   AND (m.valid_until IS NULL OR m.valid_until>?4)
- GROUP BY m.attribute HAVING min(m.value_key) IS NOT max(m.value_key)`;
+// Live anchors join only through names or identifiers (both in
+// entity_names). Even a transitive join needs a shared key at each end.
+// Group those anchors together conservatively, and every other anchor
+// separately. Projecting relation targets can collapse distinct values
+// but cannot separate equal ones. This scans the name index and eligible
+// reports. With widespread shared names it can still retain every fact.
+const possibleDisputes = `WITH ${readableSql},
+shared AS MATERIALIZED (
+  SELECT DISTINCT n.entity FROM (
+    SELECT type, folded FROM entity_names
+    GROUP BY type, folded HAVING min(entity) <> max(entity)
+  ) k CROSS JOIN entity_names n ON n.type=k.type AND n.folded=k.folded
+),
+disputes AS MATERIALIZED (
+  SELECT CASE WHEN m.entity NOT IN (SELECT entity FROM shared) THEN m.entity END AS anchor,
+    m.attribute FROM memories m
+  WHERE m.one_value=1 AND m.attribute IS NOT NULL AND ${eligibleReport}
+    AND (m.valid_until IS NULL OR m.valid_until>?4)
+  GROUP BY anchor,m.attribute HAVING min(m.value_key) IS NOT max(m.value_key)
+)
+SELECT anchor,attribute FROM disputes WHERE anchor IS NOT NULL
+UNION ALL
+SELECT shared.entity,disputes.attribute FROM disputes CROSS JOIN shared
+WHERE disputes.anchor IS NULL AND EXISTS (
+  SELECT 1 FROM memories m WHERE m.entity=shared.entity AND m.attribute=disputes.attribute
+    AND m.one_value=1 AND ${eligibleReport} AND (m.valid_until IS NULL OR m.valid_until>?4)
+)`;
 
 /**
  * `?1` the entity's row or null, `?6` the most facts, `?7` 1 to go on
@@ -1140,12 +1162,14 @@ const possibleDisputes = `WITH ${readableSql}
  */
 const contestedSql = (scoped: boolean) =>
   memoriesSql({
+    currentOnly: true,
     relations: "one",
     ...(scoped && { anchors: subjectAnchorSql, preferred: true }),
-    base: `SELECT m.row FROM memories m
-    WHERE m.one_value = 1 AND m.attribute IS NOT NULL
-      AND ${scoped ? "m.entity = ?1" : "m.attribute IN (SELECT value FROM json_each(?12))"}
-      AND ${eligibleReport} AND (m.valid_until IS NULL OR m.valid_until>?4)`,
+    base: scoped
+      ? "SELECT row FROM memories WHERE entity=?1 AND one_value=1"
+      : `SELECT m.row FROM json_each(?12) fact CROSS JOIN main.memories m
+         ON m.entity=fact.value ->> 0 AND m.attribute=fact.value ->> 1
+         WHERE m.one_value=1 AND ${eligibleReport} AND (m.valid_until IS NULL OR m.valid_until>?4)`,
     filter: `judged.is_current = 1 AND contested = 1`,
     order: "m.row",
     outer: `,
@@ -1205,10 +1229,10 @@ export const listContested = (
     }
     entityRow = found.row;
   }
-  const attributes =
+  const candidates =
     entityRow === null
       ? sql
-          .exec<{ attribute: string }>(
+          .exec<{ anchor: number; attribute: string }>(
             possibleDisputes,
             null,
             reader.person,
@@ -1216,9 +1240,9 @@ export const listContested = (
             at
           )
           .toArray()
-          .map(({ attribute }) => attribute)
+          .map(({ anchor, attribute }) => [anchor, attribute])
       : undefined;
-  if (attributes?.length === 0) {
+  if (candidates?.length === 0) {
     return { facts: [], at: new Date(cursorAt), more: false };
   }
   const facts = new Map<string, ContestedFact & { first: number }>();
@@ -1235,7 +1259,7 @@ export const listContested = (
     after?.entity ?? "",
     after?.attribute ?? "",
     factSidesShown + 1,
-    JSON.stringify(attributes ?? [])
+    JSON.stringify(candidates ?? [])
   )) {
     const key = JSON.stringify([row.entity_row, row.attribute]);
     const fact = facts.get(key) ?? {
@@ -1597,12 +1621,19 @@ matched AS (
 SELECT matched.*, m.id, m.learned_at, m.one_value,
   EXISTS (SELECT 1 FROM memory_confirmations c WHERE c.memory=m.row AND c.at<=?4) AS possible
 FROM matched CROSS JOIN memories m ON m.row=matched.row
-WHERE m.learned_at<=?4 AND NOT ${retiredSql("m", "?4")} AND ${visibleSql("m")}
+WHERE ${eligibleReport} AND (m.valid_until IS NULL OR m.valid_until>?4)
 ORDER BY words DESC, exact DESC, possible DESC, m.learned_at DESC, m.id DESC`;
 
 const wordsSql = memoriesSql({
   ...chosenQuery,
+  currentOnly: true,
   relations: "changed",
+  // The same judgement covers every rival, including matches further
+  // down the stream. Return their discarded ids without their contents.
+  outer: `SELECT c.row AS candidate, rows.* FROM candidates c
+    LEFT JOIN rows ON rows.row=c.row
+    WHERE rows.row IS NOT NULL OR (c.row NOT IN (SELECT row FROM base)
+      AND c.row NOT IN (SELECT row FROM judged WHERE is_current=1))`,
 });
 
 interface WordMatch extends Record<string, SqlStorageValue> {
@@ -1654,8 +1685,14 @@ export const memoriesByWords = (
   // that bounded cache only for many-value batches. For one-value
   // claims even superseded rivals can still underpin a confirmation.
   const superseded = new Set<number>();
+  // Never remove a discarded rival from the projection. A later
+  // confirmation may still depend on its visibility.
+  const discarded = new Set<number>();
+  let batchSize: number = recallLimit;
   const rank = () => {
-    for (const row of memoryRows(
+    for (const row of memoryCursorAt<
+      MemoryRow | { row: null; candidate: number }
+    >(
       sql,
       {
         ...wordsSql,
@@ -1667,11 +1704,16 @@ export const memoriesByWords = (
           }),
         },
       },
+      null,
       JSON.stringify([...matches.keys()]),
       reader,
       at,
       -1
     )) {
+      if (row.row === null) {
+        discarded.add(row.candidate);
+        continue;
+      }
       const match = matches.get(row.row);
       if (match) {
         const { words, exact } = match;
@@ -1715,12 +1757,15 @@ export const memoriesByWords = (
     ) {
       break;
     }
-    if (!match.one_value && superseded.has(match.row)) {
+    if (
+      match.one_value ? discarded.has(match.row) : superseded.has(match.row)
+    ) {
       continue;
     }
     matches.set(match.row, match);
-    if (matches.size === recallLimit) {
+    if (matches.size === batchSize) {
       rank();
+      batchSize = batchSize === recallLimit ? 64 : 128;
     }
   }
   if (matches.size) {

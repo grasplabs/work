@@ -3306,10 +3306,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async readProfile(request: ProfileRequest): Promise<Profile> {
     const { reader, budget } = checked(profileRequestSchema, request);
     this.#ownOnly(reader.person);
+    const subject = await writerSubjectOf(reader.person);
     return (await this.#readable())
       ? this.#linked(() =>
           readProfile(this.ctx.storage.sql, {
             reader,
+            subject,
             tokens: budget.tokens,
             ...this.#pageMoments(),
           })
