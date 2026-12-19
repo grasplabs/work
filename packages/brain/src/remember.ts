@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { log } from "@grasp-os/shared/log";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
@@ -12,24 +14,22 @@ import type {
   newMemoriesSchema,
   Speaker,
 } from "./contract.ts";
-import {
-  foldIdentifier,
-  foldName,
-  keepNames,
-  linkedBy,
-  mayName,
-} from "./entities.ts";
+import { foldIdentifier, foldName, keepNames, mayName } from "./entities.ts";
 import { requireWriterEpoch, subjectOf, writerSubjectOf } from "./erasure.ts";
 import { extractorRowOf } from "./extractors.ts";
 import type { Extractor } from "./extractors.ts";
 import { fileKeyOf, hashOf } from "./files.ts";
-import { linkedByName } from "./linking.ts";
-import { anchoredOn, linkedOn, relinkLost } from "./links.ts";
+import {
+  identityBatches,
+  matchesIdentity,
+  resolveIdentity,
+} from "./identity.ts";
 import {
   entityRowOf,
   lineageOfSource,
   lineageOfWriter,
   stampWrite,
+  readMoment,
   visibleSql,
 } from "./memories.ts";
 import { isOwnEntityRow, ownEntityRow } from "./own-entity.ts";
@@ -165,221 +165,43 @@ export interface RememberStore {
 
 const encoder = new TextEncoder();
 
-/**
- * The entities of an add as rows: the store's own entity for one named
- * `own` (own-entity.ts, made by the first), each known `id` (both checked
- * on the add as asked, `checkAsAsked`), a new one for one `apart`, else
- * the first holding one of its identifiers, or another entity of the add
- * with one of them, else, given no identifier, the one entity of its kind
- * holding one of its names by memories of exactly the add's readers
- * (linking.ts `linkedByName`), else a new one. Each with whether it was
- * linked on evidence (an identifier or a name), which its memories keep
- * (`memories.entity_by_evidence`): a link by id, as the store's own, or to
- * a new entity is the add's own word, and stays whatever is erased; one on
- * evidence is withdrawn once no memory that stays gives it (links.ts). One
- * linked to another entity of the add by an identifier both have is
- * linked on that evidence, which the add's own memories give: once none
- * of them gives it, it parts, whatever linked that one. One apart lends
- * none of its identifiers to another. A
- * relation never relates an entity to itself on evidence: which names
- * each side gave it could never be told apart again to withdraw one, so
- * the side linked on evidence is a new entity instead (migration 0038
- * refuses any other): when both were, the one whose evidence no memory
- * always staying on the entity gives (links.ts `anchoredOn`), else the
- * related one. So "Anna reports to Jan", both names on Jan's card while
- * a document wrongly joins her to it, relates a card of hers to his, and
- * parting her keeps no second card of his. A side made new takes with it
- * those of the add that only an identifier it gave links, never one that
- * another of the add or the store places: one named by her address alone
- * is on her card, never left on his, whichever relation comes first.
- */
-const entityRowsOf = (
+/** An address depends only on the evidence asserted and its audience.
+ * Never use an inferred match to choose how a mention is stored. */
+const anchorOf = (
   sql: SqlStorage,
-  { entities }: Adding,
-  planned: readonly Planned[],
-  readers: string,
-  /** Which entities the add gave identifiers, before any was left out (`writeAdd`): only the others link by name. */
-  identified: readonly boolean[]
-): { rows: number[]; byEvidence: boolean[] } => {
-  /** What the store gives the entity at `index`: the store's own, the one of its id, else what earlier memories give. */
-  const fromStore = (
-    index: number,
-    entity: Adding["entities"][number]
-  ): number | undefined => {
-    if (entity.own === true) {
-      return ownEntityRow(sql);
-    }
-    if (entity.id !== undefined) {
-      return entityRowOf(sql, entity.id)?.row;
-    }
-    return (
-      linkedBy(sql, entity.kind, entity.identifiers, readers) ??
-      (identified[index] === true
-        ? undefined
-        : linkedByName(sql, entity.kind, entity.names, readers))
-    );
-  };
-  /** `fromStore`, asked once however often the entity is placed. */
-  const stored = new Map<number, number | undefined>();
-  const storedOf = (
-    index: number,
-    entity: Adding["entities"][number]
-  ): number | undefined => {
-    if (!stored.has(index)) {
-      stored.set(index, fromStore(index, entity));
-    }
-    return stored.get(index);
-  };
-  /**
-   * Each entity's row, a new one as `-1 - its place` until it is made;
-   * each of `yielded` new (a relation's side, below). What a new side and
-   * those placed with it lend (`withYielded`) an entity of the add takes
-   * only when neither another one of the add (`linked`) nor the store
-   * places it: a side made new never pulls one off a card it is on.
-   */
-  const placed = (yielded: ReadonlySet<number>) => {
-    const linked = new Map<string, number>();
-    const withYielded = new Map<string, number>();
-    const byEvidence: boolean[] = [];
-    const rows = entities.map((entity, index) => {
-      const keys = entity.identifiers.map((id) =>
-        JSON.stringify([entity.kind, id.type, foldIdentifier(id)])
-      );
-      const found = (map: ReadonlyMap<string, number>) =>
-        keys.map((key) => map.get(key)).find((row) => row !== undefined);
-      let row: number | undefined;
-      let evidence = false;
-      let lending = linked;
-      if (entity.own === true || entity.id !== undefined) {
-        row = storedOf(index, entity);
-      } else if (yielded.has(index)) {
-        lending = withYielded;
-      } else if (entity.apart !== true) {
-        // On evidence: another entity of the add by an identifier both
-        // have, else what earlier memories give, else a side made new by
-        // one it gave. One apart is new, by the add's own word
-        // (`NewEntity.apart`).
-        row = found(linked) ?? storedOf(index, entity);
-        if (row === undefined) {
-          row = found(withYielded);
-          lending = row === undefined ? linked : withYielded;
-        }
-        evidence = row !== undefined;
-      }
-      byEvidence.push(evidence);
-      row ??= -1 - index;
-      // One apart lends none of its identifiers to another of the add.
-      for (const key of entity.apart === true ? [] : keys) {
-        if (!lending.has(key)) {
-          lending.set(key, row);
-        }
-      }
-      return row;
-    });
-    return { rows, byEvidence };
-  };
-  /** Whether a memory always staying on `row` gives the evidence the side `index` links on (links.ts `anchoredOn`), asked once each. */
-  const anchors = new Map<string, boolean>();
-  const anchored = (index: number, row: number | undefined): boolean => {
-    const entity = entities[index];
-    if (entity === undefined || row === undefined || row <= 0) {
-      // None on one the add makes.
-      return false;
-    }
-    const key = `${index}:${row}`;
-    let found = anchors.get(key);
-    if (found === undefined) {
-      found = anchoredOn(
-        sql,
-        row,
-        readers,
-        linkedOn([
-          ...entity.identifiers.map(
-            (id) => [id.type, foldIdentifier(id)] as const
-          ),
-          ...entity.names.map((name) => ["name", foldName(name)] as const),
-        ])
-      );
-      anchors.set(key, found);
-    }
-    return found;
-  };
-  /**
-   * Of a relation's two sides on one entity, the one that is a new entity
-   * instead: the side whose evidence the entity holds by its own word
-   * keeps it, the other one, linked on what may be taken back, is the one
-   * a recount would part; else the related one, when it was on evidence.
-   */
-  const yieldingOf = (
-    { rows, byEvidence }: ReturnType<typeof placed>,
-    about: number,
-    object: number
-  ): number => {
-    if (byEvidence[object] !== true) {
-      return about;
-    }
-    return byEvidence[about] === true &&
-      !anchored(about, rows[about]) &&
-      anchored(object, rows[object])
-      ? about
-      : object;
-  };
-  /** The first side, in the relations' order, that relates an entity to itself on evidence: none when no relation does. */
-  const collidingOf = (at: ReturnType<typeof placed>): number | undefined => {
-    for (const { about, object } of planned) {
-      if (object !== undefined && at.rows[about] === at.rows[object]) {
-        const side = yieldingOf(at, about, object);
-        if (at.byEvidence[side] === true) {
-          return side;
-        }
-      }
-    }
-    return undefined;
-  };
-  // A side made new takes with it the add's others that linked to it by
-  // what only it gave: placed again after each, in the relations' order,
-  // until none relates an entity to itself on evidence. Each round makes
-  // one more side new, so as many as the add has sides at most.
-  const yielded = new Set<number>();
-  let at = placed(yielded);
-  for (let next = collidingOf(at); next !== undefined; next = collidingOf(at)) {
-    yielded.add(next);
-    at = placed(yielded);
+  entity: Adding["entities"][number],
+  address: string | null
+): number => {
+  if (entity.own === true) {
+    return ownEntityRow(sql);
   }
-  // A side made new before a later one took it along needs no card of
-  // its own: each such one is placed again with the others, in the add's
-  // order, so which relation came first never decides.
-  if (yielded.size > 1) {
-    for (const side of [...yielded].toSorted((a, b) => a - b)) {
-      const without = new Set(yielded);
-      without.delete(side);
-      const again = placed(without);
-      if (collidingOf(again) === undefined) {
-        yielded.delete(side);
-        at = again;
-      }
+  if (entity.id !== undefined) {
+    const known = entityRowOf(sql, entity.id);
+    if (!known) {
+      throw refused("unknown entity");
+    }
+    return known.row;
+  }
+  if (address !== null) {
+    const [existing] = sql
+      .exec<{ row: number }>(
+        "SELECT row FROM entities WHERE address=?",
+        address
+      )
+      .toArray();
+    if (existing !== undefined) {
+      return existing.row;
     }
   }
-  const made = new Map<number, number>();
-  const rows = at.rows.map((row, index) => {
-    if (row > 0) {
-      return row;
-    }
-    const kind = entities[index]?.kind;
-    let found = made.get(row);
-    if (found === undefined && kind !== undefined) {
-      found = sql
-        .exec<{ row: number }>(
-          "INSERT INTO entities (id, kind) VALUES (?, ?) RETURNING row",
-          crypto.randomUUID(),
-          kind
-        )
-        .one().row;
-      made.set(row, found);
-    }
-    return found ?? row;
-  });
-  return { rows, byEvidence: at.byEvidence };
+  return sql
+    .exec<{ row: number }>(
+      "INSERT INTO entities (id, kind, apart,address) VALUES (?, ?, ?,?) RETURNING row",
+      crypto.randomUUID(),
+      entity.kind,
+      entity.apart === true ? 1 : 0,
+      address
+    )
+    .one().row;
 };
 
 /**
@@ -394,7 +216,7 @@ const holdVersion = (
   source: string,
   version: number,
   why: string
-): void => {
+): string => {
   const [found] = sql
     .exec<{ readers: string }>(
       `SELECT reader_sets.key AS readers
@@ -411,7 +233,7 @@ const holdVersion = (
     throw refused(why);
   }
   if (!shared) {
-    return;
+    return found.readers;
   }
   // Closed for a key the store can't read: it may be one person's.
   const access = accessOfKey(found.readers);
@@ -423,6 +245,7 @@ const holdVersion = (
       "what one person alone may read is kept in that person's own store"
     );
   }
+  return found.readers;
 };
 
 /**
@@ -442,17 +265,17 @@ const checkAsAsked = (
   shared: boolean,
   asked: Adding,
   readers: string
-): void => {
-  for (const [index, { basis }] of asked.memories.entries()) {
-    if (basis.kind === "source") {
-      holdVersion(
-        { sql, shared },
-        basis.source,
-        basis.version,
-        `memory ${index} rests on a version this store doesn't hold`
-      );
-    }
-  }
+) => {
+  const basedReaders = asked.memories.map(({ basis }, index) =>
+    basis.kind === "source"
+      ? holdVersion(
+          { sql, shared },
+          basis.source,
+          basis.version,
+          `memory ${index} rests on a version this store doesn't hold`
+        )
+      : null
+  );
   if (asked.extracted !== undefined) {
     holdVersion(
       { sql, shared },
@@ -495,6 +318,7 @@ const checkAsAsked = (
       }
     }
   }
+  return basedReaders;
 };
 
 /** Where an add writes its memories: its entities' rows and ids, and what every memory shares. */
@@ -502,11 +326,10 @@ interface Into {
   sql: SqlStorage;
   entities: Adding["entities"];
   rows: readonly number[];
-  /** Whether each entity was linked on evidence (`entityRowsOf`), by its place. */
-  byEvidence: readonly boolean[];
   ids: readonly string[];
   /** The add's readers, by their set's key (`reader_sets.key`). */
   readers: string;
+  reader: Adding["reader"];
   /** Whether the add is to the shared store. */
   shared: boolean;
   /** Each source the add names, by its SHA-256 as the erasure ledger names it. */
@@ -741,18 +564,27 @@ const replacedRowsOf = (
       throw refused(why);
     }
     const ids = [...new Set(memory.replaces)];
+    // A name can be unique for the add's audience but ambiguous to
+    // the writer. A replacement ends a fact even across card boundaries,
+    // so check the stored anchor against both views before recording it.
+    const at = readMoment(sql);
+    const seeds = [entity];
+    const audience = resolveIdentity(sql, readers, at, seeds).membersOf(seeds);
+    const writer = new Set(
+      resolveIdentity(sql, reader, at, seeds).membersOf(seeds)
+    );
     const found = sql
       .exec<{ row: number }>(
         `WITH ${readableSql}
         SELECT m.row FROM memories AS m
         WHERE m.id IN (SELECT value FROM json_each(?1))
-          AND m.lineage = ?4 AND m.entity = ?5 AND m.readers = ?6
-          AND ${visibleSql("m")}`,
+          AND m.lineage = ?4 AND m.entity IN (SELECT value FROM json_each(?5))
+          AND m.readers = ?6 AND ${visibleSql("m")}`,
         JSON.stringify(ids),
         reader.person,
         JSON.stringify(reader.groups),
         lineageOfWriter(memory.basis.writer),
-        entity,
+        JSON.stringify(audience.filter((row) => writer.has(row))),
         readers
       )
       .toArray()
@@ -781,14 +613,58 @@ const keepReplaces = (into: Into, row: number, index: number): void => {
   }
 };
 
-/** Whether the add linked what `plan`'s memory is about, and what it relates to, on evidence (`entityRowsOf`): as stored, 1 or 0. */
-const linkedOnEvidence = (
-  { byEvidence }: Into,
-  plan: Planned
-): [about: number, object: number] => [
-  byEvidence[plan.about] === true ? 1 : 0,
-  plan.object !== undefined && byEvidence[plan.object] === true ? 1 : 0,
-];
+const placementOf = (
+  into: Into,
+  plan: Planned | undefined,
+  index: number
+): Into => {
+  const targets = into.replaced.get(index);
+  const target = targets?.[0];
+  if (plan === undefined || target === undefined || targets?.length !== 1) {
+    return into;
+  }
+  const about = into.entities[plan.about];
+  const subject = into.rows[plan.about];
+  if (about === undefined || subject === undefined) {
+    return into;
+  }
+  const keys =
+    about.identifiers.length > 0
+      ? about.identifiers.map((id) => ({
+          type: id.type,
+          folded: foldIdentifier(id),
+          kind: about.kind,
+        }))
+      : about.names
+          .map(foldName)
+          .filter((name) => name.includes(" "))
+          .map((folded) => ({ type: "name", folded, kind: about.kind }));
+  if (keys.length === 0) {
+    return into;
+  }
+  const { entity } = into.sql
+    .exec<{ entity: number }>("SELECT entity FROM memories WHERE row=?", target)
+    .one();
+  if (
+    entity === subject ||
+    into.reader === undefined ||
+    !matchesIdentity(into.sql, into.readers, into.learnedAt, subject, keys) ||
+    !matchesIdentity(into.sql, into.reader, into.learnedAt, subject, keys)
+  ) {
+    return into;
+  }
+  // Only independently matched evidence can stand apart from the
+  // supplied id when the bridge that authorized the correction disappears.
+  const row = anchorOf(into.sql, { ...about, id: undefined }, null);
+  const { id } = into.sql
+    .exec<{ id: string }>("SELECT id FROM entities WHERE row=?", row)
+    .one();
+  return {
+    ...into,
+    rows: into.rows.with(plan.about, row),
+    ids: into.ids.with(plan.about, id),
+  };
+};
 
 /**
  * Writes `memory`, the add's `index`th, with its words and stems and the
@@ -801,7 +677,8 @@ const writeMemory = (
   plan: Planned | undefined,
   index: number
 ): { id: string; written: Written } => {
-  const { sql, rows } = into;
+  const placement = placementOf(into, plan, index);
+  const { sql, rows } = placement;
   const aboutRow = plan === undefined ? undefined : rows[plan.about];
   if (plan === undefined || aboutRow === undefined) {
     throw refused(`memory ${index} names an entity the add doesn't give`);
@@ -817,16 +694,15 @@ const writeMemory = (
       `INSERT INTO memories (id, entity, attribute, object, value, value_key,
         one_value, type, statement, quote, source, version, subject, writer,
         writer_subject, lineage, lineage_order, speaker, valid_from,
-        valid_until, learned_at, readers, extractor, entity_by_evidence,
-        object_by_evidence)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        valid_until, learned_at, readers, extractor)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       RETURNING row`,
       id,
       aboutRow,
       memory.attribute ?? null,
       plan.object === undefined ? null : (rows[plan.object] ?? null),
       memory.value ?? null,
-      valueKeyOf(into, memory, plan, index),
+      valueKeyOf(placement, memory, plan, index),
       plan.rule?.values === "one" ? 1 : 0,
       memory.type,
       memory.statement,
@@ -843,13 +719,12 @@ const writeMemory = (
       memory.validUntil?.getTime() ?? null,
       into.learnedAt,
       into.readers,
-      extractor === undefined ? null : extractorRowOf(sql, extractor),
-      ...linkedOnEvidence(into, plan)
+      extractor === undefined ? null : extractorRowOf(sql, extractor)
     )
     .one();
   keepReplaces(into, row, index);
   indexMemoryWords(sql, row, memory.statement, into.memo);
-  keepMentions(into, plan, row);
+  keepMentions(placement, plan, row);
   return {
     id,
     written: {
@@ -898,6 +773,84 @@ export interface AddHashes {
   /** What its entities and speakers name, as a person's erasure closes them (people.ts). */
   naming: Naming;
 }
+
+// Reuse only identical, identified mentions in one audience and lineage
+// scope. Names alone may become ambiguous. Both ends of a relation inherit
+// its basis, and a key shared by different bases stays independent.
+const addressesOf = (
+  asked: Adding,
+  naming: Naming,
+  readers: string,
+  basedReaders: readonly (string | null)[],
+  writers: ReadonlyMap<string, string>
+) => {
+  const scopes = new Map<string, string | null>();
+  for (const [index, { about, object, basis }] of asked.memories.entries()) {
+    const scope = JSON.stringify([
+      basedReaders[index],
+      basis.kind === "writer" ? subjectOfWriter(writers, basis.writer) : null,
+    ]);
+    for (const key of object === undefined ? [about] : [about, object]) {
+      const previous = scopes.get(key);
+      scopes.set(
+        key,
+        previous === undefined || previous === scope ? scope : null
+      );
+    }
+  }
+  const addresses = new Map<string, string>();
+  for (const [index, entity] of asked.entities.entries()) {
+    const scope = scopes.get(entity.key);
+    if (
+      scope === null ||
+      scope === undefined ||
+      entity.own ||
+      entity.id !== undefined ||
+      entity.apart ||
+      !entity.identifiers.length
+    ) {
+      continue;
+    }
+    const identifiers = [...new Set(naming.identifiers[index])].toSorted();
+    // A person's nickname can vary across writes. A customer's only
+    // identifier may be a contact address that erasure later removes.
+    const names = [
+      ...new Set(
+        entity.names
+          .map(foldName)
+          .filter((name) => entity.kind !== "person" || name.includes(" "))
+      ),
+    ].toSorted();
+    // The checked version's readers are known only inside transactionSync.
+    const signature = JSON.stringify([
+      readers,
+      scope,
+      entity.kind,
+      identifiers,
+      names,
+    ]);
+    addresses.set(
+      entity.key,
+      createHash("sha256").update(signature).digest("hex")
+    );
+  }
+  const independent = new Set<string>();
+  for (const { about, object } of asked.memories) {
+    if (
+      object !== undefined &&
+      object !== about &&
+      addresses.has(about) &&
+      addresses.get(about) === addresses.get(object)
+    ) {
+      independent.add(about);
+      independent.add(object);
+    }
+  }
+  for (const key of independent) {
+    addresses.delete(key);
+  }
+  return addresses;
+};
 
 /** `adding`'s change key, content and sources, hashed: what its write needs, made before it. */
 export const hashesOf = async (adding: Adding): Promise<AddHashes> => {
@@ -973,9 +926,6 @@ export const writeAdd = (
     if (isRestoring(sql)) {
       throw new Error(restoringNow);
     }
-    // What is left to recount first, so nothing links on evidence a
-    // pending recount withdraws (links.ts).
-    relinkLost(sql);
     if (asked.writerEpoch !== undefined) {
       for (const subject of writers.values()) {
         requireWriterEpoch(sql, subject, asked.writerEpoch);
@@ -1012,7 +962,7 @@ export const writeAdd = (
     // Every check on the add as asked, then what an erasure leaves out,
     // then the write: whether and how an add is refused never depends on
     // who was erased.
-    checkAsAsked(sql, shared, asked, readers);
+    const basedReaders = checkAsAsked(sql, shared, asked, readers);
     const drawn =
       asked.extracted !== undefined ||
       asked.memories.some(({ basis }) => basis.kind === "source");
@@ -1026,20 +976,39 @@ export const writeAdd = (
           }),
     };
     const planned = planOf(adding);
-    const identified = new Set(
-      asked.entities.flatMap((entity) =>
-        entity.identifiers.length > 0 ? [entity.key] : []
-      )
-    );
     // The set is stored (read sets match readers by it); memories name it
     // by its key alone, never its row id.
     readerSetOf(db, adding.access);
-    const { rows, byEvidence } = entityRowsOf(
-      sql,
-      adding,
-      planned,
+    // A supplied id can add evidence beyond the original signature. Retire
+    // it before any implicit mention in this very add can reuse the anchor.
+    for (const entity of adding.entities) {
+      if (entity.id !== undefined) {
+        sql.exec(
+          "UPDATE entities SET address=NULL WHERE id=? AND address IS NOT NULL",
+          entity.id
+        );
+      }
+    }
+    const addresses = addressesOf(
+      asked,
+      naming,
       readers,
-      adding.entities.map((entity) => identified.has(entity.key))
+      basedReaders,
+      writers
+    );
+    // Erasure strips identifiers inside this transaction, after hashing.
+    // Never use an address that includes a stripped identifier.
+    const original = new Map(
+      asked.entities.map((entity) => [entity.key, entity])
+    );
+    const rows = adding.entities.map((entity) =>
+      anchorOf(
+        sql,
+        entity,
+        original.get(entity.key) === entity
+          ? (addresses.get(entity.key) ?? null)
+          : null
+      )
     );
     const ids = rows.map(
       (row) =>
@@ -1051,9 +1020,9 @@ export const writeAdd = (
       sql,
       entities: adding.entities,
       rows,
-      byEvidence,
       ids,
       readers,
+      reader: asked.reader,
       shared,
       subjects,
       writers,
@@ -1079,12 +1048,16 @@ export const writeAdd = (
     if (adding.extracted !== undefined) {
       markExtracted(sql, adding.extracted, into);
     }
+    const receipts = identityBatches(rows, (batch) => {
+      const identity = resolveIdentity(sql, readers, into.learnedAt, batch);
+      return batch.map(identity.receipt);
+    });
     const answer: AddedMemories = {
       memories,
       entities: Object.fromEntries(
         adding.entities.map(({ key: entityKey }, index) => [
           entityKey,
-          ids[index] ?? "",
+          receipts[index] ?? ids[index] ?? "",
         ])
       ),
     };

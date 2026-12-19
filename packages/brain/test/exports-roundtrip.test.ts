@@ -37,8 +37,10 @@ const catchingUp = "The Brain is applying its erasure ledger after a restore";
  * only 30 settles a fact sources disagree on (a confirmation). 28 relates
  * a person known by id to themself, with more names than an entity of an
  * add takes, since two of an add sharing an email no longer make one.
+ * 44 writes a newer fact of the same lineage on the same explicit
+ * anchor. A reader can also see a replacement across distinct anchors.
  */
-const seeds = [9, 25, 28, 30];
+const seeds = [9, 25, 28, 30, 44];
 
 /** What a store a seed makes may hold, each checked to be made by some seed. */
 const features = [

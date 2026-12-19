@@ -1,12 +1,9 @@
-import { relinkLost } from "./links.ts";
-
 // What erasure deletes of memories (erasure.ts): the memories resting on
 // a version it deletes, or drawn from a source it erases, or those a
 // writer's erasure hid (`deleteMemories`, a batch at a time), each
 // with its names and its confirmations; every confirmation made over one
 // of them, whole, so none shows to readers the erased memory once hid it
-// from; then a recount of the links that rested on what they gave
-// (links.ts `relinkLost`); then each entity no memory mentions any more,
+// from; then each entity no memory mentions any more,
 // so no name or identifier outlives the last memory that gave it. Run in
 // the caller's transaction. Each answers the sets of readers (`reader_sets.id`) its
 // memories and marks named by key, for the caller to drop once unused.
@@ -71,7 +68,7 @@ export const deleteMemories = (
     "DELETE FROM memories WHERE row IN (SELECT value FROM json_each(?))",
     listed
   );
-  relinkLost(sql);
+
   const gone = sql
     .exec<{ id: string }>(
       `DELETE FROM entities WHERE row IN (

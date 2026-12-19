@@ -917,6 +917,9 @@ export const entities = sqliteTable(
     /** Its id, as readers and callers name it. */
     id: text().notNull().unique(),
     kind: text().notNull(),
+    apart: integer({ mode: "boolean" }).notNull().default(false),
+    /** A single address in one audience, never an inferred alias. */
+    address: text().unique(),
   },
   (table) => [index("entities_kind_idx").on(table.kind, table.row)]
 );
@@ -1013,22 +1016,6 @@ export const memories = sqliteTable(
      * evaluation of extraction.
      */
     extractor: integer().references(() => extractors.row),
-    /**
-     * Whether the add linked it to its entity (`entity`) on evidence
-     * earlier memories gave, an identifier or an exact name (remember.ts
-     * `entityRowsOf`), rather than by the entity's id, as the store's own,
-     * or as a new one: such a link is withdrawn once no memory left on the
-     * entity gives that evidence (links.ts). False for every memory stored
-     * before migration 0038 (none was backfilled), so those links are the
-     * entity's own word and stay, whatever is erased.
-     */
-    entityByEvidence: integer("entity_by_evidence", { mode: "boolean" })
-      .notNull()
-      .default(false),
-    /** Alike, of what a relation relates to (`object`). */
-    objectByEvidence: integer("object_by_evidence", { mode: "boolean" })
-      .notNull()
-      .default(false),
   },
   (table) => [
     index("memories_entity_idx").on(
@@ -1037,17 +1024,6 @@ export const memories = sqliteTable(
       table.lineage
     ),
     index("memories_object_idx").on(table.object),
-    // An entity's earliest memory, by the row: the one that keeps it when
-    // no memory linked to it by its own word is left (links.ts).
-    index("memories_entity_row_idx").on(table.entity, table.row),
-    // An entity's memories linked to it by their own word, either side:
-    // whether one is left, a seek (links.ts).
-    index("memories_entity_word_idx")
-      .on(table.entity)
-      .where(sql`entity_by_evidence = 0`),
-    index("memories_object_word_idx")
-      .on(table.object)
-      .where(sql`object_by_evidence = 0`),
     // The relations between two given entities, and an entity's facts
     // (object null) apart from its relations: what recall's walk seeks
     // (recall-memories.ts), never reading a hub's relations whole. Added
@@ -1100,8 +1076,14 @@ export const entityNames = sqliteTable(
     }),
     index("entity_names_folded_idx").on(table.type, table.folded, table.entity),
     // An entity's names of one type (its earliest name): without it the
-    // planner seeks by type alone, every name.
-    index("entity_names_entity_idx").on(table.entity, table.type, table.folded),
+    // planner seeks by type alone, every name. Memory order lets identity
+    // stop at the first visible witness for each folded key.
+    index("entity_names_entity_idx").on(
+      table.entity,
+      table.type,
+      table.folded,
+      table.memory
+    ),
     index("entity_names_memory_idx").on(table.memory),
   ]
 );
@@ -1391,43 +1373,6 @@ export const restoreCards = sqliteTable(
     index("restore_cards_entity_idx").on(table.entity),
   ]
 );
-
-/**
- * What may have held a link on an entity and holds it no more (links.ts):
- * a name or identifier a memory gave it (`type`, `folded`), with that
- * memory's readers, by the entity's id and the memory's row (0 for a line
- * a restore passed over, which the store never held). Written by
- * migration 0038's triggers whenever such a name goes, or its memory is
- * retired, hidden by an erasure, or its source is taken out of use or
- * given other readers; and by a restore for what it leaves out. Read and
- * deleted by the next recount of the entity's links (`relinkLost`): in
- * the transaction that wrote it, or, while a restore runs, once it ends.
- * The same may be kept twice (an insert in a trigger can't ignore a
- * duplicate under an upsert's own conflict clause): the recount reads
- * each once.
- */
-export const linkSeeds = sqliteTable("link_seeds", {
-  entity: text().notNull(),
-  memory: integer().notNull(),
-  readers: text().notNull(),
-  type: text().notNull(),
-  folded: text().notNull(),
-});
-
-/**
- * A memory a recount of links moved off the entity it was linked to
- * (links.ts) as a restore failed, with that restore (`restores.export`):
- * a restart of it deletes it and every memory written after it, to write
- * them again where and in the order their lines put them, so a restore
- * that failed and started again ends as one that never failed. Given up,
- * the restore's go. Gone with the memory.
- */
-export const movedMemories = sqliteTable("moved_memories", {
-  memory: integer()
-    .primaryKey()
-    .references(() => memories.row, { onDelete: "cascade" }),
-  restore: text().notNull(),
-});
 
 /**
  * A memory a person's erasure hides until the tick deletes it (memories.ts

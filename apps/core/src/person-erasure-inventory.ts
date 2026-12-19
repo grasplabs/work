@@ -782,14 +782,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "brainStore.memory_confirmed_over": noPerson,
   // Which memory replaces which, by row: deleted with either memory.
   "brainStore.memory_replacements": noPerson,
-  // Names and identifiers that may have held a link, kept for the next
-  // recount (links.ts `relinkLost`), which deletes them: a person's
-  // erasure recounts in its own transaction (people.ts `applyPerson`, never
-  // while a restore runs), as a delete of memories does (forget.ts).
-  "brainStore.link_seeds": { erased: "brain_shared" },
-  // Which memories a recount moved as a restore failed, by row and that
-  // restore's id: gone with the memory, or once the restore is settled.
-  "brainStore.moved_memories": noPerson,
   "brainStore.memory_extractions": {
     company: "marks of the versions fully drawn from",
   },

@@ -352,7 +352,7 @@ describe("a person's own export", () => {
     });
   });
 
-  it("fails in the run that finds a recount of links took its snapshot while the host was asked of a page of versions it withholds whole", async () => {
+  it("fails an incomplete snapshot even when the host withholds the entire page", async () => {
     const person = unique();
     await add(person, "Withheld words, mine alone", `run:${unique()}`);
     const id = await start(person);
@@ -361,8 +361,7 @@ describe("a person's own export", () => {
         prefixes: [{ prefix: "run:" }],
         withheld: async (_person: string, sources: Iterable<string>) => {
           await Promise.resolve();
-          // A recount of links that moved a memory, meanwhile, takes the
-          // export's snapshot (links.ts).
+          // Simulate a missing snapshot stamp during the host call.
           state.storage.sql.exec("UPDATE exports SET stamp = NULL");
           return new Set(sources);
         },

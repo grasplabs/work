@@ -315,8 +315,8 @@ const readableBrainCompanyVersions = async (
 // (`MemoryBasis`): the source it was drawn from, its writer, and when the
 // store learned it; whose word it is, and the entity it is about and the
 // one it relates to, which a person's erasure takes it by (GRA-1981). None
-// of them changes for a memory but those entities: a recount of links may
-// move it onto another (brain links.ts), so a person's erasure takes
+// of the facts change. The reader can see different entities as the
+// evidence changes, so a person's erasure takes
 // every memory on a card of theirs by its id too, wherever a pin or a copy
 // of the store puts it. That is what an erasure of it is told by
 // (`erasedSources`): the erasure ledger names those, and outlives a lost
@@ -436,6 +436,11 @@ export const brainMemoryOf = (
   return { store, memory, basis };
 };
 
+const pinnedPlacementKey = (
+  ref: StoredMemoryPlace,
+  placement: Pick<MemoryBasis, "about" | "object">
+) => JSON.stringify([memoryKeyOf(ref), placement.about, placement.object]);
+
 /**
  * Of the memories in `sources` pinned under `prefix`, those `reach` may
  * still read (`readableMemoriesAs`) about and relating to the entities
@@ -468,20 +473,23 @@ const readableMemoriesAt = async (
         await readableMemoriesAs(
           env,
           scope.personId,
-          those.map(({ pin: { store, memory } }) => ({ store, memory })),
+          those.map(({ pin: { store, memory, basis } }) => ({
+            store,
+            memory,
+            placement: { about: basis.about, object: basis.object },
+          })),
           { reach, ...(entity === undefined ? {} : { about: entity }) }
         )
     )
   );
-  const placed = new Map(
-    read.flat().map((found) => [memoryKeyOf(found), found])
+  // Standing pins are already grouped by their pinned subject. Check
+  // both endpoints, including two pins of one memory on different cards.
+  const placed = new Set(
+    read.flat().map((found) => pinnedPlacementKey(found, found))
   );
-  return pins.flatMap(({ source, pin }) => {
-    const now = placed.get(memoryKeyOf(pin));
-    return now?.about === pin.basis.about && now.object === pin.basis.object
-      ? [source]
-      : [];
-  });
+  return pins.flatMap(({ source, pin }) =>
+    placed.has(pinnedPlacementKey(pin, pin.basis)) ? [source] : []
+  );
 };
 
 /**
@@ -998,11 +1006,13 @@ export const brainReadsFit = async (
       if (pin.store === "shared") {
         // One a linked correction stands on, as its replay asks it: about
         // the entity it was corrected on, retired or not.
-        memories.push(
-          source.startsWith(brainStandingMemoryPrefix)
-            ? { memory: pin.memory, about: pin.basis.about }
-            : { memory: pin.memory }
-        );
+        memories.push({
+          memory: pin.memory,
+          ...(source.startsWith(brainStandingMemoryPrefix)
+            ? { about: pin.basis.about }
+            : {}),
+          placement: { about: pin.basis.about, object: pin.basis.object },
+        });
       }
     } else if (kind === "apps") {
       const pin = appReadOf(source);

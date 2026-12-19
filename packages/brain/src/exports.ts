@@ -24,7 +24,6 @@ import type {
 import { subjectOf } from "./erasure.ts";
 import { extractorOfColumns, extractorSchema } from "./extractors.ts";
 import { fileKeyOf, hashOf } from "./files.ts";
-import { linksPending, relinkLost } from "./links.ts";
 import { unerasedSql, writerErasedAfterSql } from "./memories.ts";
 import { accessOfKey, readerSetKeyOf } from "./reader-sets.ts";
 import { answerSchema } from "./remember.ts";
@@ -288,6 +287,8 @@ export type ExportLine = z.infer<typeof exportLineSchema>;
 const mentionedSchema = z.strictObject({
   id: entityIdSchema,
   kind: z.enum(entityKinds),
+  apart: z.boolean(),
+  address: z.string().length(64).nullable(),
   names: z.array(nameSchema),
   identifiers: z.array(identifierSchema),
 });
@@ -303,13 +304,6 @@ export const memoryLineSchema = z.strictObject({
   id: memoryIdSchema,
   about: entityIdSchema,
   object: entityIdSchema.nullable(),
-  /**
-   * Whether its add linked it to `about`, and to `object`, on evidence
-   * earlier memories gave (`memories.entity_by_evidence`), so a restore
-   * keeps which links a recount may withdraw (links.ts).
-   */
-  aboutByEvidence: z.boolean(),
-  objectByEvidence: z.boolean(),
   entities: z.array(mentionedSchema),
   attribute: z.string().nullable(),
   value: z.string().nullable(),
@@ -413,13 +407,9 @@ export type MemoriesLine =
 
 /**
  * The format of the exports this release writes, and the only one it
- * restores: format 4 holds which links of memories were made on evidence
- * (`MemoryLine.aboutByEvidence`), and an export of an earlier format
- * would come back without what it lacks (memories before format 2,
- * removals before 3, those links before 4) while reading as whole, so a
- * restore refuses it (restore.ts) and the admin makes a new export.
+ * restores. Format 5 preserves immutable anchors and explicit isolation.
  */
-export const exportFormat = 4;
+export const exportFormat = 5;
 
 /** An export's manifest, as written last. */
 export const manifestSchema = z.strictObject({
@@ -761,8 +751,6 @@ const memoryPhaseSqlOf = (
   scope: ExportScope["kind"]
 ): Record<(typeof memoryPhases)[number], string> => ({
   memories: `SELECT m.row AS row, m.id AS id, about.id AS about, object.id AS object,
-  m.entity_by_evidence AS about_by_evidence,
-  m.object_by_evidence AS object_by_evidence,
   m.attribute AS attribute, m.value AS value, m.type AS type,
   m.statement AS statement, m.quote AS quote, m.source AS source,
   m.version AS version, m.subject AS subject, m.writer AS writer,
@@ -773,7 +761,7 @@ const memoryPhaseSqlOf = (
   m.readers AS readers,
   drawn.read_prompt AS read_prompt, drawn.read_model AS read_model,
   drawn.check_prompt AS check_prompt, drawn.check_model AS check_model,
-  (SELECT json_group_array(json_array(named.id, named.kind))
+  (SELECT json_group_array(json_array(named.id, named.kind, named.apart,named.address))
     FROM entities AS named WHERE named.row IN (m.entity, m.object)) AS entities,
   (SELECT json_group_array(json_array(named.id, entity_names.type, entity_names.value))
     FROM entity_names JOIN entities AS named ON named.row = entity_names.entity
@@ -902,7 +890,7 @@ const memoriesLineOf = (
       .array(z.tuple([z.string(), z.string(), z.string()]))
       .parse(jsonOf(row.names));
     const entities = z
-      .array(z.tuple([z.string(), z.string()]))
+      .array(z.tuple([z.string(), z.string(), z.int(), z.string().nullable()]))
       .parse(jsonOf(row.entities));
     const source = textOrNull(row.source);
     const version = intOrNull(row.version);
@@ -916,11 +904,11 @@ const memoriesLineOf = (
       id: row.id,
       about: row.about,
       object: row.object,
-      aboutByEvidence: row.about_by_evidence === 1,
-      objectByEvidence: row.object_by_evidence === 1,
-      entities: entities.map(([id, kind]) => ({
+      entities: entities.map(([id, kind, apart, address]) => ({
         id,
         kind,
+        apart: apart === 1,
+        address,
         names: names.flatMap(([of, type, value]) =>
           of === id && type === "name" ? [value] : []
         ),
@@ -1450,27 +1438,19 @@ const sweepWork = defineWork({
 /**
  * Every export being written whose item of the queue is parked for good,
  * or gone, settled as failed and its files' deletion put on the queue; and
- * every restore running likewise settled as failed, its links recounted
+ * every restore running likewise settled as failed, as recorded by
  * (restore.ts `settle`). So nothing
  * stays `writing` or `running` for ever, holding up the next. In the
  * caller's transaction.
  */
 const settleStuck = (storage: DurableObjectStorage): void => {
   retire(storage, "failed", stuckExportSql, Date.now(), workParksMax);
-  const failed = storage.sql
-    .exec<{ export: string }>(
-      `UPDATE restores SET ${restoreFailedSql} WHERE ${stuckRestoreSql}
-      RETURNING export`,
-      Date.now(),
-      0,
-      workParksMax
-    )
-    .toArray();
-  // Its links recounted on what came back, as its own run's failure does
-  // (restore.ts `settle`).
-  for (const { export: id } of failed) {
-    relinkLost(storage.sql, id);
-  }
+  storage.sql.exec(
+    `UPDATE restores SET ${restoreFailedSql} WHERE ${stuckRestoreSql}`,
+    Date.now(),
+    0,
+    workParksMax
+  );
 };
 
 /**
@@ -1560,12 +1540,6 @@ const giveUpRestores = (storage: DurableObjectStorage): void => {
       "DELETE FROM restore_cards WHERE entity NOT IN (SELECT id FROM entities)"
     );
   }
-  // Never started again, what its failure moved stays where it is.
-  storage.sql.exec(
-    `DELETE FROM moved_memories
-    WHERE restore IN (SELECT value FROM json_each(?))`,
-    JSON.stringify(given.map(({ export: id }) => id))
-  );
   for (const restore of given) {
     // Adopted, and its check found a damaged part: what its files hold is
     // not all on record, so they go.
@@ -1898,11 +1872,8 @@ const finish = async (
       return;
     }
     // A restore began since it started (or runs): what it holds is of the
-    // store before, and must not replace the restored backup. Nor one a
-    // recount of links took the snapshot of (links.ts): it holds no one
-    // moment of the store.
+    // store before, and must not replace the restored backup.
     const restoredSince =
-      rowOf(sql, row.id)?.stamp === null ||
       isRestoring(sql) ||
       sql
         .exec(
@@ -2123,27 +2094,6 @@ const memoriesPart = (
 };
 
 /**
- * What is left to recount first (links.ts `relinkLost`), right before a
- * part of memories is read, so none holds a link a pending recount
- * withdraws: whether export `id` still has its snapshot then. A recount
- * that moved a memory took it (`exports.stamp`), and the export is
- * failed.
- */
-const recountedFirst = (storage: DurableObjectStorage, id: string): boolean => {
-  const { sql } = storage;
-  if (linksPending(sql)) {
-    storage.transactionSync(() => {
-      relinkLost(sql);
-    });
-  }
-  if (rowOf(sql, id)?.stamp !== null) {
-    return true;
-  }
-  fail(storage, id);
-  return false;
-};
-
-/**
  * One run of an export: the next part written and recorded with the
  * versions it holds and those its memories rest on (a part of versions,
  * then of each of the memories' steps), or, once none is left, its
@@ -2177,9 +2127,6 @@ const writePart = async (
     fail(storage, id);
     return;
   }
-  if (versions === undefined && !recountedFirst(storage, id)) {
-    return;
-  }
   const next = versions ?? memoriesPart(sql, scope, row);
   if (next === undefined) {
     await finish(storage, bucket, scope, row);
@@ -2187,27 +2134,27 @@ const writePart = async (
   }
   const { lines, held } = next;
   /** Whether the export is still where this run read it from, of the snapshot it read. */
-  const unmoved = (now: ExportRow | undefined): boolean =>
-    now?.state === "writing" &&
-    now.stamp === row.stamp &&
-    now.cursor === row.cursor &&
-    now.phase === row.phase;
-  /** Whether a recount of links took its snapshot since (links.ts): then failed. In the caller's transaction. */
-  const overtaken = (): boolean => {
-    const now = rowOf(sql, id);
-    if (now?.state !== "writing" || now.stamp !== null) {
+  const unmoved = (now: ExportRow | undefined): boolean => {
+    if (now?.state === "writing" && now.stamp === null) {
+      retire(
+        storage,
+        "failed",
+        "exports.id = ?2 AND exports.state = 'writing'",
+        id
+      );
       return false;
     }
-    retire(storage, "failed", "exports.id = ?2", id);
-    return true;
+    return (
+      now?.state === "writing" &&
+      now.stamp === row.stamp &&
+      now.cursor === row.cursor &&
+      now.phase === row.phase
+    );
   };
   // A whole page may be withheld. Advance without writing an empty part.
-  // A recount meanwhile fails it here too, as it does a part written:
-  // else it waits as writing, with no work left to run it, until a later
-  // tick finds it stuck.
   if (lines.length === 0) {
     const advanced = storage.transactionSync(() => {
-      if (overtaken() || !unmoved(rowOf(sql, id))) {
+      if (!unmoved(rowOf(sql, id))) {
         return false;
       }
       sql.exec("UPDATE exports SET cursor = ? WHERE id = ?", next.cursor, id);
@@ -2223,7 +2170,7 @@ const writePart = async (
   // record leaves files an erasure of what they hold still reaches (the
   // deletion lists the export's prefix). The ledger is asked here too.
   const ahead = storage.transactionSync(() => {
-    if (overtaken() || !unmoved(rowOf(sql, id))) {
+    if (!unmoved(rowOf(sql, id))) {
       return false;
     }
     recordExportSources(sql, id, held);
@@ -2261,7 +2208,7 @@ const writePart = async (
     httpMetadata: { contentType: "application/x-ndjson" },
   });
   const recorded = storage.transactionSync(() => {
-    if (overtaken() || !unmoved(rowOf(sql, id))) {
+    if (!unmoved(rowOf(sql, id))) {
       return false;
     }
     sql.exec(
@@ -2349,13 +2296,6 @@ export const startExport = (
     if (isRestoring(sql)) {
       throw new Error(restoringNow);
     }
-    // One a recount of links took the snapshot of fails now, as its own
-    // run would (`recountedFirst`): never answered as the one running.
-    retire(
-      storage,
-      "failed",
-      "exports.state = 'writing' AND exports.stamp IS NULL"
-    );
     const running = sql
       .exec<{ id: string }>(
         `SELECT id FROM exports WHERE state = 'writing' AND NOT ${staleSql}`

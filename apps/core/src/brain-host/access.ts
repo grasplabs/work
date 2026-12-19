@@ -9,6 +9,7 @@ import type {
   EntityId,
   ErasedMemory,
   ReadableMemory,
+  ReadableMemoriesRequest,
   Reader,
   Speaker,
 } from "@grasp-os/brain/contract";
@@ -266,7 +267,7 @@ export const readableIn = async (
 export const readableMemoriesIn = async (
   store: Brain,
   reader: Reader,
-  memories: readonly string[],
+  memories: Readonly<ReadableMemoriesRequest["memories"]>,
   about?: EntityId
 ): Promise<ReadableMemory[]> =>
   await checkedInParts(
@@ -362,8 +363,32 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   });
 };
 
+interface MemoryCheck {
+  memory: string;
+  placement?: { about: EntityId; object: EntityId | null } | undefined;
+}
+
+const requestOf = ({ memory, placement }: MemoryCheck) =>
+  placement ? { memory, ...placement } : memory;
+
+const placementKey = ({
+  memory,
+  about,
+  object,
+}: Pick<ReadableMemory, "memory" | "about" | "object">) =>
+  JSON.stringify([memory, about, object]);
+
 const memoryPlacesSchema = z.array(
-  z.strictObject({ store: memoryStoreSchema, memory: memoryIdSchema })
+  z.strictObject({
+    store: memoryStoreSchema,
+    memory: memoryIdSchema,
+    placement: z
+      .strictObject({
+        about: entityIdSchema,
+        object: entityIdSchema.nullable(),
+      })
+      .optional(),
+  })
 );
 
 /**
@@ -381,7 +406,7 @@ export const coversBrainReads = async (
   personId: string,
   teams: readonly string[],
   versions: readonly (PinnedVersionRef & { personal: boolean })[],
-  memories: readonly { memory: string; about?: EntityId }[]
+  memories: readonly (MemoryCheck & { about?: EntityId })[]
 ): Promise<boolean> => {
   if (versions.length === 0 && memories.length === 0) {
     return true;
@@ -394,25 +419,24 @@ export const coversBrainReads = async (
     readableIn(shared, reader, keys.filter(mayBeShared)),
     ...[...byEntity].map(
       async ([about, those]) =>
-        await readableMemoriesIn(
-          shared,
-          reader,
-          those.map(({ memory }) => memory),
-          about
-        )
+        await readableMemoriesIn(shared, reader, those.map(requestOf), about)
     ),
   ]);
-  const allowed = new Set(
-    [...byEntity.keys()].flatMap((about, at) =>
-      (readable[at] ?? []).map(({ memory }) => JSON.stringify([memory, about]))
-    )
-  );
-  if (
-    !memories.every(({ memory, about }) =>
-      allowed.has(JSON.stringify([memory, about]))
-    )
-  ) {
-    return false;
+  // The store returns a placement in the pin's ids only after resolving
+  // both endpoints in the same snapshot as the visibility check.
+  for (const [index, group] of [...byEntity.values()].entries()) {
+    const found = readable[index] ?? [];
+    const ids = new Set(found.map(({ memory }) => memory));
+    const placements = new Set(found.map(placementKey));
+    if (
+      group.some(({ memory, placement }) =>
+        placement
+          ? !placements.has(placementKey({ memory, ...placement }))
+          : !ids.has(memory)
+      )
+    ) {
+      return false;
+    }
   }
   const seen = new Set(visible.map(versionKeyOf));
   const missing = [];
@@ -446,8 +470,7 @@ export interface PlacedMemory extends StoredMemoryPlace {
  * Of `memories`, those the member `personId` may read now and their
  * writer has not retired, as the store judges it (`readableMemories`):
  * read with the teams core counts them in now, in the order given and
- * each once, with the entities each is on now, which a recount of links
- * may have moved since it was handed over. One a newer memory ended, or
+ * each once, with the entities the reader sees now. One a newer memory ended, or
  * whose time is over, stays, as an older version of a source does. As
  * far as `reach` goes, as the recall that handed them read: below
  * `person`, no memory of their own store is readable, as that store is
@@ -463,7 +486,7 @@ export interface PlacedMemory extends StoredMemoryPlace {
 export const readableMemoriesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
-  memories: readonly StoredMemoryPlace[],
+  memories: readonly (StoredMemoryPlace & MemoryCheck)[],
   { reach = "person", about }: { reach?: Reach; about?: EntityId } = {}
 ): Promise<PlacedMemory[]> => {
   const asked = checked(memoryPlacesSchema, memories);
@@ -472,11 +495,8 @@ export const readableMemoriesAs = async (
   }
   const reader = await readerOf(env, personId, reach);
   const own = ownBrainOf(env, reader);
-  const idsIn = (store: MemoryStore): string[] => [
-    ...new Set(
-      asked.flatMap((ref) => (ref.store === store ? [ref.memory] : []))
-    ),
-  ];
+  const idsIn = (store: MemoryStore) =>
+    asked.filter((ref) => ref.store === store).map(requestOf);
   const shared = idsIn("shared");
   const ownIds = idsIn("own");
   const [inShared, inOwn] = await Promise.all([
@@ -490,21 +510,26 @@ export const readableMemoriesAs = async (
           []
         ),
   ]);
-  const placed = new Map<string, PlacedMemory>(
-    [
-      ...inShared.map((found) => ({ store: "shared" as const, ...found })),
-      ...inOwn.map((found) => ({ store: "own" as const, ...found })),
-    ].map((found) => [memoryKeyOf(found), found])
+  const found = [
+    ...inShared.map((item) => ({ store: "shared" as const, ...item })),
+    ...inOwn.map((item) => ({ store: "own" as const, ...item })),
+  ];
+  const byId = new Map(found.map((item) => [memoryKeyOf(item), item]));
+  const byPlacement = new Map(
+    found.map((item) => [item.store + placementKey(item), item])
   );
   const seen = new Set<string>();
   return asked.flatMap((ref) => {
-    const key = memoryKeyOf(ref);
-    const found = placed.get(key);
-    if (found === undefined || seen.has(key)) {
+    const { placement } = ref;
+    const key = placement
+      ? ref.store + placementKey({ memory: ref.memory, ...placement })
+      : memoryKeyOf(ref);
+    const item = (placement ? byPlacement : byId).get(key);
+    if (item === undefined || seen.has(key)) {
       return [];
     }
     seen.add(key);
-    return [found];
+    return [item];
   });
 };
 

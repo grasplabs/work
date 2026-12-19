@@ -2939,7 +2939,12 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       personal: true,
     });
     await Promise.all([search.first, search.profile]);
-    const { pack, fromOwn } = await search.resolved(subject);
+    const fresh = search.afterAnalysis();
+    const [{ pack, fromOwn }] = await Promise.all([
+      fresh.resolved(subject),
+      fresh.first,
+      fresh.profile,
+    ]);
     expect(pack.items.map(({ text }) => text)).toStrictEqual([
       schedule,
       literal,
@@ -2990,7 +2995,12 @@ describe("the recall before a question hands over memories", setUpTime, () => {
         },
       });
       await Promise.all([search.first, search.profile]);
-      const combined = await search.resolved(byName ? right : name);
+      const fresh = search.afterAnalysis();
+      const [combined] = await Promise.all([
+        fresh.resolved(byName ? right : name),
+        fresh.first,
+        fresh.profile,
+      ]);
       expect(combined.pack.contested).toHaveLength(1);
       expect(combined.pack.memories).toHaveLength(2);
       const { pack } = combined.without(
@@ -4948,6 +4958,62 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     const specific = await ranked(`${topic} ${route}`);
     expect(specific[0]).toStrictEqual([recent, false]);
   });
+
+  it.each(["resolved", "empty", "failed"])(
+    "keeps the public literal match when team access ends during analysis (%s)",
+    async (outcome) => {
+      const chat = await recallingChat(says("Hello."));
+      await chat.ask("Hi!");
+      const { teamId, group } = await teamOf(chat.personId);
+      const topic = word();
+      const resolved = word();
+      const [restricted] = await rememberedAbout(group, topic, [
+        { statement: word() },
+      ]);
+      const [kept] = await rememberedAbout("company", topic, [
+        { statement: word() },
+      ]);
+      const [extra] = await rememberedAbout("company", resolved, [
+        { statement: word() },
+      ]);
+      const readTeam = Promise.withResolvers<null>();
+      const provider = await answeringProvider(() => says("Noted."), {
+        answerAnalysis: async () => {
+          await readTeam.promise;
+          await drizzle(env.DB)
+            .delete(teamMembers)
+            .where(eq(teamMembers.teamId, teamId));
+          if (outcome === "failed") {
+            return { status: 500, errorType: "api_error" };
+          }
+          return analysed(outcome === "resolved" ? resolved : null);
+        },
+      });
+      await withEnv(
+        chat,
+        {
+          BRAIN_STORE: answering(
+            env.BRAIN_STORE,
+            "find",
+            async (read, request) => {
+              const found = await read(request);
+              if (stringsIn(found).includes(restricted ?? "")) {
+                readTeam.resolve(null);
+              }
+              return found;
+            }
+          ),
+        },
+        async () => await chat.ask(`What about ${topic}?`)
+      );
+      expect(provider.analyses).toHaveLength(1);
+      expect(
+        handedIn(provider.requests[0]?.body).memories.map(
+          ({ memory }) => memory
+        )
+      ).toStrictEqual(outcome === "resolved" ? [extra, kept] : [kept]);
+    }
+  );
 
   it("uses one handover history for a rewrite but checks team membership again before the second search", async () => {
     const chat = await recallingChat();

@@ -1,0 +1,891 @@
+import type { Reader } from "./contract.ts";
+import { unerasedSql, visibleSql } from "./memory-access.ts";
+import { byBytes } from "./order.ts";
+import { readableSql } from "./reader-sets.ts";
+
+// A hidden mention must neither supply a match nor make a name ambiguous.
+// Reads use the reader's actual visibility. An add's receipt can only use
+// evidence available to its entire audience. Live erasure closes
+// the views linked by visible evidence. Replay uses recorded closures.
+// Only a single synchronous read shares these index probes. In
+// particular, a second read (even for the same person) starts empty.
+const probes = Symbol("identity probes");
+type IdentityReader = Reader & { [probes]?: Map<string, Evidence[]> };
+export const forIdentityRead = (reader: Reader): IdentityReader => ({
+  ...reader,
+  [probes]: new Map(),
+});
+type Audience =
+  | IdentityReader
+  | string
+  | { person: null; groups: string[]; [probes]?: never };
+
+interface Evidence extends Record<string, SqlStorageValue> {
+  row: number;
+  id: string;
+  kind: string;
+  type: string;
+  folded: string;
+  memory: number;
+  subject: number;
+  object: number | null;
+  retired: number;
+}
+
+// A version may have gained readers since the add. It must still
+// include every principal named by that add.
+const coversSql = (set: string) => `NOT EXISTS (
+ SELECT 1 FROM json_each(?5) required WHERE NOT EXISTS (
+ SELECT 1 FROM reader_set_members held WHERE held.reader_set=${set}
+ AND held.kind=required.value ->> 0 AND held.principal=required.value ->> 1))`;
+
+const visibleTo = (audience: Audience): string =>
+  typeof audience === "string"
+    ? `m.readers=?5 AND ${unerasedSql("m")} AND (m.source IS NULL OR EXISTS(
+ SELECT 1 FROM source_versions based
+ JOIN current_versions pointer ON pointer.source=based.source
+ JOIN source_versions current ON current.row=pointer.version_row
+ WHERE based.source=m.source AND based.version=m.version AND ${coversSql("based.reader_set")} AND ${coversSql("current.reader_set")}
+ AND based.row NOT IN (SELECT version_row FROM erasing_versions)))`
+    : visibleSql("m");
+
+// Never return a partial cluster. In particular a partial walk could
+// turn an ambiguous name into a unique match or miss a person's data.
+export const maxIdentityRows = 8192;
+export class IdentityLimitError extends Error {
+  override name = "IdentityLimitError";
+  readonly limit: number;
+
+  constructor(limit: number) {
+    super("Too many connected mentions to resolve safely. Narrow the request.");
+    this.limit = limit;
+  }
+}
+export const checkIdentitySize = (size: number, limit = maxIdentityRows) => {
+  if (size > limit) {
+    throw new IdentityLimitError(limit);
+  }
+};
+
+// Split only an oversized batch. Each half still resolves every connected
+// anchor, so a single cluster that is too large is never partially read.
+export const identityBatches = <K, T>(
+  rows: readonly K[],
+  read: (batch: readonly K[]) => T[]
+): T[] => {
+  try {
+    return read(rows);
+  } catch (error) {
+    // Splitting cannot recover a cumulative erasure budget.
+    if (
+      !(error instanceof IdentityLimitError) ||
+      error.limit !== maxIdentityRows ||
+      rows.length < 2
+    ) {
+      throw error;
+    }
+    const middle = Math.floor(rows.length / 2);
+    return [
+      ...identityBatches(rows.slice(0, middle), read),
+      ...identityBatches(rows.slice(middle), read),
+    ];
+  }
+};
+
+type Relations =
+  | boolean
+  | {
+      whole?: readonly number[];
+      attributes?: readonly string[];
+    };
+
+type IdentityKey = Pick<Evidence, "kind" | "type" | "folded">;
+
+/** Walk the two indexes of entity_names. Visit each anchor and each
+ * typed, folded key once, never following an unreadable edge. */
+const evidenceOf = (
+  sql: SqlStorage,
+  audience: Audience,
+  at: number,
+  seeds: readonly number[],
+  relations: Relations,
+  supplied: readonly IdentityKey[]
+) => {
+  const initial = new Set(seeds);
+  const { whole, attributes } = typeof relations === "boolean" ? {} : relations;
+  const reached = new Set(whole ?? initial);
+  const keys = new Set<string>();
+  const next: (string | number)[][] = [];
+  const follow = ({ type, folded, kind }: IdentityKey, row: number) => {
+    const key = [type, folded, kind];
+    const token = JSON.stringify(key);
+    if (!keys.has(token)) {
+      keys.add(token);
+      next.push([...key, row]);
+    }
+  };
+  // A correction may supply keys held outside the specified card.
+  // Check all of them for ambiguity in the first reverse lookup.
+  for (const key of supplied) {
+    follow(key, seeds[0] ?? 0);
+  }
+  const evidence: Evidence[] = [];
+  checkIdentitySize(initial.size);
+  const reader = typeof audience === "string" ? null : audience;
+  const bindings = (values: unknown[]) => [
+    JSON.stringify(values),
+    reader?.person ?? null,
+    JSON.stringify(reader?.groups ?? []),
+    at,
+    ...(typeof audience === "string" ? [audience] : []),
+  ];
+  // Seek past repeated mentions on the same anchor. A hub can be
+  // named by thousands of relations but needs one live witness per key.
+  const witness = (live: boolean) => `(SELECT n.memory FROM entity_names n
+   CROSS JOIN memories m ON m.row=n.memory
+   WHERE n.entity=k.entity AND n.type=k.type AND n.folded=k.folded
+   AND m.learned_at<=?4 ${live ? "AND (m.retired_at IS NULL OR m.retired_at>?4)" : ""}
+   AND ${visibleTo(audience)} ORDER BY n.memory ASC LIMIT 1)`;
+  const anchorSql = `WITH RECURSIVE ${readableSql},
+  keys(entity,type,folded) AS (
+    SELECT asked.value,t.value,(SELECT min(n.folded) FROM entity_names n
+    WHERE n.entity=asked.value AND n.type=t.value)
+    FROM json_each(?1) asked CROSS JOIN json_each('["email","name","ref"]') t
+    UNION ALL
+    SELECT k.entity,k.type,(SELECT min(n.folded) FROM entity_names n
+    WHERE n.entity=k.entity AND n.type=k.type AND n.folded>k.folded)
+    FROM keys k WHERE k.folded IS NOT NULL
+  )
+  SELECT e.row,e.id,e.kind,k.type,k.folded,m.row AS memory,m.entity AS subject,m.object,
+    (m.retired_at IS NOT NULL AND m.retired_at<=?4) AS retired
+  FROM keys k CROSS JOIN entities e ON e.row=k.entity
+  CROSS JOIN memories m ON m.row=coalesce(${witness(true)},${witness(false)})
+  WHERE e.apart=0 AND k.folded IS NOT NULL AND (k.type<>'name' OR instr(k.folded,' ')>0)`;
+  // Seek past all occurrences on each anchor before checking the next.
+  // The reverse walk needs any visible witness, including for history.
+  const reverseSql = `WITH RECURSIVE ${readableSql},
+  keys(entity,type,folded,kind,seed) AS (
+    SELECT (SELECT min(n.entity) FROM entity_names n
+      WHERE n.type=asked.value ->> 0 AND n.folded=asked.value ->> 1),
+      asked.value ->> 0,asked.value ->> 1,asked.value ->> 2,asked.value ->> 3
+    FROM json_each(?1) asked
+    UNION ALL
+    SELECT (SELECT min(n.entity) FROM entity_names n
+      WHERE n.type=k.type AND n.folded=k.folded AND n.entity>k.entity),
+      k.type,k.folded,k.kind,k.seed FROM keys k WHERE k.entity IS NOT NULL
+  )
+  SELECT e.row,e.id,e.kind,k.type,k.folded,m.row AS memory,m.entity AS subject,m.object,
+    (m.retired_at IS NOT NULL AND m.retired_at<=?4) AS retired
+  FROM keys k CROSS JOIN entities e ON e.row=k.entity AND e.kind=k.kind
+  CROSS JOIN memories m ON m.row=${witness(false)}
+  WHERE k.entity<>k.seed AND e.apart=0`;
+  const read = (reverse: boolean, values: unknown[]) => {
+    const cache = reader?.[probes];
+    const key =
+      cache === undefined ? "" : JSON.stringify([at, reverse, values]);
+    const known = cache?.get(key);
+    if (known !== undefined) {
+      return known;
+    }
+    const rows = [];
+    for (const row of sql.exec<Evidence>(
+      reverse ? reverseSql : anchorSql,
+      ...bindings(values)
+    )) {
+      rows.push(row);
+      checkIdentitySize(rows.length);
+    }
+    if (cache && cache.size < 64 && rows.length < 256 && key.length < 32_768) {
+      cache.set(key, rows);
+    }
+    return rows;
+  };
+  let frontier = [...reached];
+  const include = (row: number) => {
+    if (!reached.has(row)) {
+      reached.add(row);
+      checkIdentitySize(reached.size);
+      frontier.push(row);
+    }
+  };
+  let expand = Boolean(relations);
+  while (frontier.length || expand) {
+    // The card may have reached a relation through an alias. Resolve its
+    // other end too, without turning a card read into a graph traversal.
+    if (!frontier.length) {
+      expand = false;
+      const ends = sql.exec<{ other: number }>(
+        `WITH ${readableSql}
+      SELECT m.object AS other FROM json_each(?1) asked CROSS JOIN memories m ON m.entity=asked.value
+      WHERE m.object IS NOT NULL AND m.learned_at<=?4 AND ${visibleTo(audience)}
+      ${
+        attributes === undefined
+          ? `UNION ALL SELECT m.entity FROM json_each(?1) asked CROSS JOIN memories m ON m.object=asked.value
+      WHERE m.learned_at<=?4 AND ${visibleTo(audience)}`
+          : "AND m.attribute IN (SELECT value FROM json_each(?))"
+      }`,
+        ...bindings([...reached]),
+        ...(attributes === undefined ? [] : [JSON.stringify(attributes)])
+      );
+      for (const { other } of ends) {
+        include(other);
+      }
+      // A mixed step reads hubs only as endpoints. Their other
+      // relations are outside this walk, even alongside a whole card.
+      for (const row of initial) {
+        include(row);
+      }
+      if (!frontier.length) {
+        break;
+      }
+    }
+    for (const item of read(false, frontier)) {
+      evidence.push(item);
+      checkIdentitySize(evidence.length);
+      if (item.retired === 1 && !initial.has(item.row)) {
+        continue;
+      }
+      follow(item, item.row);
+    }
+    frontier = [];
+    if (!next.length) {
+      continue;
+    }
+    for (const item of read(true, next)) {
+      include(item.row);
+    }
+    next.length = 0;
+  }
+  return {
+    bindings,
+    evidence: evidence.toSorted(
+      (a, b) =>
+        a.memory - b.memory ||
+        Number(a.row !== a.subject) - Number(b.row !== b.subject) ||
+        a.row - b.row ||
+        byBytes(a.type, b.type) ||
+        byBytes(a.folded, b.folded)
+    ),
+  };
+};
+
+const addTo = <K, V>(map: Map<K, Set<V>>, key: K, value: V) => {
+  const values = map.get(key) ?? new Set<V>();
+  values.add(value);
+  map.set(key, values);
+};
+
+const holdersOf = (
+  names: Map<string, Set<number>>,
+  identified: Set<number>,
+  root: (row: number) => number
+) => {
+  const holders = new Map<number, Set<number>>();
+  for (const rows of names.values()) {
+    const known = new Set(
+      [...rows].filter((row) => identified.has(row)).map(root)
+    );
+    for (const row of rows) {
+      if (identified.has(row)) {
+        continue;
+      }
+      for (const holder of known) {
+        addTo(holders, row, holder);
+        if ((holders.get(row)?.size ?? 0) > 1) {
+          break;
+        }
+      }
+    }
+  }
+  return holders;
+};
+
+const attachNames = (
+  names: Map<string, Set<number>>,
+  identified: Set<number>,
+  root: (row: number) => number,
+  join: (a: number, b: number) => boolean,
+  apart: Map<number, Set<number>>
+) => {
+  // Decide all name-only attachments against the same identifier sets.
+  // Two names pointing to different holders must never merge the holders.
+  // A relation proves there are namesakes, even if only one of them
+  // has an identifier. Neither pass can use that name to choose a side.
+  const ambiguous = (rows: Set<number>) => {
+    const roots = new Set([...rows].map(root));
+    return [...roots].some((group) =>
+      [...(apart.get(group) ?? [])].some((other) => roots.has(root(other)))
+    );
+  };
+  const usable = new Map([...names].filter(([, rows]) => !ambiguous(rows)));
+  const holders = holdersOf(usable, identified, root);
+  const joined = new Set<number>();
+  for (const [row, targets] of holders) {
+    const [only] = targets;
+    if (targets.size === 1 && only !== undefined && join(row, only)) {
+      joined.add(row);
+    }
+  }
+  const pending = new Map<number, Set<number>>();
+  for (const rows of usable.values()) {
+    if (ambiguous(rows)) {
+      continue;
+    }
+    const loose = [...rows].filter(
+      (row) => !identified.has(row) && !holders.has(row)
+    );
+    const attached = new Set(
+      [...rows].filter((row) => joined.has(row)).map(root)
+    );
+    for (const row of loose) {
+      for (const target of attached) {
+        addTo(pending, row, target);
+        if ((pending.get(row)?.size ?? 0) > 1) {
+          break;
+        }
+      }
+    }
+    const [first] = loose;
+    if (first !== undefined) {
+      for (const row of loose) {
+        join(first, row);
+      }
+    }
+  }
+  const groups = new Map<number, Set<number>>();
+  for (const [row, targets] of pending) {
+    for (const target of targets) {
+      addTo(groups, root(row), target);
+    }
+  }
+  for (const [row, targets] of groups) {
+    const [target] = targets;
+    if (target !== undefined && targets.size === 1) {
+      join(row, target);
+    }
+  }
+};
+
+/** Identifiers take precedence over names. Only live evidence counts,
+ * and all matching keys must agree on one card. */
+const soleHolder = (
+  items: readonly IdentityKey[],
+  identifiers: Map<string, Set<number>>,
+  names: Map<string, Set<number>>,
+  root: (row: number) => number
+): number | undefined => {
+  const identified = items.some((item) => item.type !== "name");
+  const index = identified ? identifiers : names;
+  let target: number | undefined;
+  for (const { kind, type, folded } of items) {
+    if (identified && type === "name") {
+      continue;
+    }
+    for (const row of index.get(JSON.stringify([kind, type, folded])) ?? []) {
+      const holder = root(row);
+      if (target !== undefined && target !== holder) {
+        return undefined;
+      }
+      target = holder;
+    }
+  }
+  return target;
+};
+
+/** A retired mention may still appear as history of a live card. It
+ * never lends a name or an identifier, or joins two live cards. */
+const historyOf = (
+  all: Evidence[],
+  live: Map<number, string>,
+  identifiers: Map<string, Set<number>>,
+  names: Map<string, Set<number>>,
+  root: (row: number) => number
+) => {
+  const history = new Map<number, number>();
+  for (const [row, items] of Map.groupBy(
+    all.filter((item) => item.retired === 1 && !live.has(item.row)),
+    (item) => item.row
+  )) {
+    const target = soleHolder(items, identifiers, names, root);
+    if (target !== undefined && target < row) {
+      history.set(row, target);
+    }
+  }
+  return history;
+};
+
+// A relation can name both ends by id without giving either a name.
+// It still rules out identifying them through a third mention.
+const distinctEnds = (
+  sql: SqlStorage,
+  audience: Audience,
+  anchors: number[],
+  bindings: (values: unknown[]) => SqlStorageValue[],
+  apart: Map<number, Set<number>>
+) => {
+  // Intersect two ordered sets by seeking past gaps. An IN lookup per
+  // subject would probe every pair of aliases, even on a sparse graph.
+  const candidates = new Set(anchors);
+  const sorted = anchors.toSorted((a, b) => a - b);
+  const ceiling = (value: number) => {
+    let low = 0;
+    let high = sorted.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if ((sorted[middle] ?? 0) < value) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return sorted[low];
+  };
+  let pending = anchors.map((subject) => [subject, sorted[0]]);
+  let edges = 0;
+  while (pending.length) {
+    const next = [];
+    const pairs = [];
+    for (const { subject, object } of sql.exec<{
+      subject: number;
+      object: number | null;
+    }>(
+      `SELECT asked.value ->> 0 AS subject,
+      (SELECT min(m.object) FROM memories m WHERE m.entity=asked.value ->> 0
+      AND m.object>=asked.value ->> 1) AS object FROM json_each(?1) asked`,
+      JSON.stringify(pending)
+    )) {
+      if (object === null) {
+        continue;
+      }
+      if (subject !== object && candidates.has(object)) {
+        pairs.push([subject, object]);
+      }
+      const after = ceiling(object + 1);
+      if (after !== undefined) {
+        next.push([subject, after]);
+      }
+    }
+    if (pairs.length) {
+      for (const { subject, object } of sql.exec<{
+        subject: number;
+        object: number;
+      }>(
+        `WITH ${readableSql}
+        SELECT pair.value ->> 0 AS subject,pair.value ->> 1 AS object FROM json_each(?1) pair
+        WHERE EXISTS (SELECT 1 FROM memories m WHERE m.entity=pair.value ->> 0 AND m.object=pair.value ->> 1
+        AND m.learned_at<=?4 AND (m.retired_at IS NULL OR m.retired_at>?4) AND ${visibleTo(audience)})`,
+        ...bindings(pairs)
+      )) {
+        edges += 1;
+        checkIdentitySize(edges);
+        addTo(apart, subject, object);
+        addTo(apart, object, subject);
+      }
+    }
+    pending = next;
+  }
+};
+
+// A bounded read must stay bounded even if either endpoint has aliases.
+// Project only the requested rows and anything that can supersede them
+// or contest a one-value fact. Named replacements already seek by row.
+export type ProjectionScope =
+  | "ids"
+  | "rows"
+  | {
+      base: string;
+      wholePairs: boolean;
+      eligible?: string;
+      superseded?: Set<number>;
+    };
+
+const allRows = `SELECT m.row FROM identity_map i CROSS JOIN main.memories m ON m.entity=i.anchor
+ UNION SELECT m.row FROM identity_map i CROSS JOIN main.memories m ON m.object=i.anchor`;
+
+const projectionRows = (scope: ProjectionScope | undefined) => {
+  if (scope === undefined) {
+    return allRows;
+  }
+  if (scope === "ids") {
+    return "SELECT m.row FROM json_each(?1) asked CROSS JOIN main.memories m ON m.id=asked.value";
+  }
+  const base =
+    scope === "rows" ? "SELECT value AS row FROM json_each(?1)" : scope.base;
+  // Whole subjects and reached pairs already cover every restatement
+  // with the same two ends. A row selection must seek them explicitly.
+  return `WITH requested AS MATERIALIZED (${base}),
+  facts AS MATERIALIZED (
+    SELECT DISTINCT a.card, m.attribute FROM requested r
+    CROSS JOIN main.memories m ON m.row=r.row AND m.one_value=1
+    JOIN identity_map a ON a.anchor=m.entity
+  )
+  SELECT row FROM requested
+  UNION SELECT m.row FROM facts f JOIN identity_map i ON i.card=f.card
+  CROSS JOIN main.memories m ON m.entity=i.anchor AND m.attribute=f.attribute
+  ${
+    scope === "rows" || !scope.wholePairs
+      ? `UNION SELECT m.row FROM requested r
+  CROSS JOIN main.memories s ON s.row=r.row AND s.one_value=0 AND s.object IS NULL
+  JOIN identity_map a ON a.anchor=s.entity JOIN identity_map i ON i.card=a.card
+  CROSS JOIN main.memories m ON m.entity=i.anchor AND m.attribute IS s.attribute
+    AND m.lineage=s.lineage AND m.value_key=s.value_key
+  UNION SELECT m.row FROM (
+    SELECT DISTINCT a.card AS subject,b.card AS object FROM requested r
+    CROSS JOIN main.memories s ON s.row=r.row AND s.one_value=0 AND s.object IS NOT NULL
+    JOIN identity_map a ON a.anchor=s.entity JOIN identity_map b ON b.anchor=s.object
+  ) pair JOIN identity_map i ON i.card=pair.subject JOIN identity_map j ON j.card=pair.object
+  CROSS JOIN main.memories m ON m.entity=i.anchor AND m.object=j.anchor`
+      : ""
+  }`;
+};
+
+// A current-only recall need not judge every repeated report against
+// every other. Keep the last eligible assertion per projected value.
+// One-value facts retain all sides for disputes and confirmations.
+const latestReports = (
+  sql: SqlStorage,
+  mapping: readonly (readonly [number, number])[],
+  scope: Exclude<ProjectionScope, string>,
+  eligible: string,
+  parameters: SqlStorageValue[]
+) => {
+  const cards = new Map(mapping);
+  const seen = new Set<string>();
+  const rows = [];
+  for (const m of sql.exec<{
+    row: number;
+    entity: number;
+    object: number | null;
+    attribute: string | null;
+    lineage: string;
+    one_value: number;
+    value_key: string;
+  }>(
+    `WITH ${readableSql}, identity_map AS MATERIALIZED (
+      SELECT value ->> 0 AS anchor,value ->> 1 AS card FROM json_each(?5)
+    )
+    SELECT m.row,m.entity,m.object,m.attribute,m.lineage,m.one_value,m.value_key
+    FROM (${projectionRows(scope)}) requested CROSS JOIN main.memories m ON m.row=requested.row
+    WHERE ${scope.superseded ? "" : "m.one_value=1 OR "}(${eligible})
+    ORDER BY m.lineage_order DESC,m.row DESC`,
+    ...parameters.slice(0, 4),
+    JSON.stringify(mapping)
+  )) {
+    if (!m.one_value || scope.superseded) {
+      const value =
+        m.object === null
+          ? m.value_key
+          : [
+              cards.get(m.object) ?? m.object,
+              m.attribute === null ? m.value_key.slice(0, 65) : null,
+            ];
+      const key = JSON.stringify([
+        cards.get(m.entity) ?? m.entity,
+        m.attribute,
+        m.lineage,
+        m.one_value ? null : value,
+      ]);
+      if (seen.has(key)) {
+        scope.superseded?.add(m.row);
+        continue;
+      }
+      seen.add(key);
+    }
+    rows.push(m.row);
+  }
+  return rows;
+};
+
+/** Project both relation ends before SQLite judges lineage, rivals,
+ * confirmations, ranking and pagination. Never write the projection. */
+const projection =
+  (
+    sql: SqlStorage,
+    mapping: readonly (readonly [number, number])[],
+    scope?: ProjectionScope
+  ) =>
+  <T extends Record<string, SqlStorageValue>>(
+    statement: string,
+    ...parameters: SqlStorageValue[]
+  ) => {
+    if (!mapping.some(([row, to]) => row !== to)) {
+      return sql.exec<T>(statement, ...parameters);
+    }
+    const latest =
+      typeof scope === "object" && scope.eligible !== undefined
+        ? latestReports(sql, mapping, scope, scope.eligible, parameters)
+        : undefined;
+    return sql.exec<T>(
+      `WITH identity_map AS MATERIALIZED (
+ SELECT value ->> 0 AS anchor,value ->> 1 AS card FROM json_each(?${parameters.length + 1})
+ ), memories AS MATERIALIZED (
+ SELECT coalesce(a.card,m.entity) AS entity,coalesce(b.card,m.object) AS object,
+ CASE WHEN b.card IS NULL THEN m.value_key WHEN m.attribute IS NULL THEN substr(m.value_key,1,65)||target.id ELSE target.id END AS value_key,m.*
+ FROM (${latest ? `SELECT value AS row FROM json_each(?${parameters.length + 2})` : projectionRows(scope)}) reached
+ CROSS JOIN main.memories m ON m.row=reached.row
+ LEFT JOIN identity_map a ON a.anchor=m.entity LEFT JOIN identity_map b ON b.anchor=m.object
+ LEFT JOIN entities target ON target.row=b.card
+ ),entity_names AS MATERIALIZED (
+ SELECT i.card AS entity,n.memory,n.type,n.folded,n.value FROM identity_map i
+ CROSS JOIN main.entity_names n ON n.entity=i.anchor
+ )
+ SELECT * FROM (${statement})`,
+      ...parameters,
+      JSON.stringify(mapping),
+      ...(latest ? [JSON.stringify(latest)] : [])
+    );
+  };
+
+/** A relation between distinct anchors is a negative assertion. Keep it
+ * even when a third mention would indirectly join its two sides. */
+const resolveEvidence = (
+  sql: SqlStorage,
+  audience: Audience,
+  seeds: readonly number[],
+  { bindings, evidence: all }: ReturnType<typeof evidenceOf>,
+  preferred?: number,
+  erasing = false
+) => {
+  const evidence = all.filter((item) => item.retired === 0);
+  const parent = new Map<number, number>();
+  const ids = new Map<number, string>();
+  const apart = new Map<number, Set<number>>();
+  const identifiers = new Map<string, Set<number>>();
+  const names = new Map<string, Set<number>>();
+  const root = (row: number) => {
+    let first = row;
+    while (parent.has(first)) {
+      first = parent.get(first) ?? first;
+    }
+    if (first !== row) {
+      parent.set(row, first);
+    }
+    return first;
+  };
+  const join = (one: number, other: number) => {
+    const a = root(one);
+    const b = root(other);
+    if (a === b) {
+      return true;
+    }
+    const [first, second] = a < b ? [a, b] : [b, a];
+    const conflicts = apart.get(second) ?? [];
+    for (const row of conflicts) {
+      if (root(row) === first) {
+        return false;
+      }
+    }
+    parent.set(second, first);
+    apart.delete(second);
+    for (const row of conflicts) {
+      addTo(apart, first, row);
+    }
+    return true;
+  };
+  for (const { row, id, kind, type, folded } of evidence) {
+    ids.set(row, id);
+    addTo(
+      type === "name" ? names : identifiers,
+      JSON.stringify([kind, type, folded]),
+      row
+    );
+  }
+  if (ids.size > 1) {
+    distinctEnds(sql, audience, [...ids.keys()], bindings, apart);
+  }
+  // Replacement records end facts. Only live evidence joins subjects.
+  const identified = new Set<number>();
+  for (const rows of identifiers.values()) {
+    const [first] = rows;
+    if (first === undefined) {
+      continue;
+    }
+    for (const row of rows) {
+      join(first, row);
+      identified.add(row);
+    }
+  }
+  // An erasure closes the entire physical anchor, across all views. A
+  // hidden, retired or checked but not yet restored identifier prevents
+  // a name-only join. It never supplies a positive link in this view.
+  if (erasing) {
+    for (const { row } of sql.exec<{ row: number }>(
+      `SELECT e.row FROM json_each(?1) asked CROSS JOIN entities e ON e.row=asked.value
+       WHERE EXISTS (SELECT 1 FROM entity_names n WHERE n.entity=e.row AND n.type IN ('email','ref'))
+          OR EXISTS (SELECT 1 FROM restore_cards c WHERE c.entity=e.id)`,
+      JSON.stringify([...new Set(all.map((item) => item.row))])
+    )) {
+      identified.add(row);
+    }
+  }
+  const byIdentifier = new Map([...identified].map((row) => [row, root(row)]));
+  attachNames(names, identified, root, join, apart);
+  const retired = historyOf(all, ids, identifiers, names, root);
+  if (erasing) {
+    for (const row of identified) {
+      retired.delete(row);
+    }
+  }
+  // An explicit fact with no indexable name is still live. Never
+  // displace it through another assertion the writer withdrew.
+  if (retired.size > 0) {
+    for (const { row } of sql.exec<{ row: number }>(
+      `WITH ${readableSql}
+      SELECT asked.value AS row FROM json_each(?1) asked
+      WHERE EXISTS (SELECT 1 FROM memories m WHERE (m.entity=asked.value OR m.object=asked.value)
+        AND m.learned_at<=?4 AND (m.retired_at IS NULL OR m.retired_at>?4) AND ${visibleTo(audience)})`,
+      ...bindings([...retired.keys()])
+    )) {
+      retired.delete(row);
+    }
+  }
+  // Distinct ends already prevented conflicting joins. A relation
+  // supplies no reason to change a name group's stable address.
+  const representative = (row: number) => retired.get(row) ?? root(row);
+  const canonical = (row: number) =>
+    preferred !== undefined && representative(row) === representative(preferred)
+      ? preferred
+      : representative(row);
+  const mapping = [...new Set([...seeds, ...all.map((item) => item.row)])].map(
+    (row) => [row, canonical(row)] as const
+  );
+  return {
+    holder: (keys: readonly IdentityKey[]) =>
+      soleHolder(keys, identifiers, names, root),
+    receipt: (row: number) => ids.get(byIdentifier.get(row) ?? canonical(row)),
+    canonical,
+    id: (row: number) => ids.get(canonical(row)),
+    membersOf: (rows: readonly number[]) => {
+      const groups = new Set(rows.map(canonical));
+      return mapping.flatMap(([from, to]) => (groups.has(to) ? [from] : []));
+    },
+    // Only live evidence visible in this very read can establish that
+    // an old pin id and today's chosen id still name the same card.
+    aliases: () =>
+      new Map([...ids].map(([row, id]) => [id, ids.get(canonical(row))])),
+    liveKeysOf: (members: ReadonlySet<number>) =>
+      evidence.flatMap(({ row, type, folded }) =>
+        members.has(row) ? [JSON.stringify([type, folded])] : []
+      ),
+    mapping,
+    evidenceRows: all.length,
+    query: projection(sql, mapping),
+  };
+};
+
+export const resolveIdentity = (
+  sql: SqlStorage,
+  audience: Audience,
+  at: number,
+  seeds: readonly number[],
+  preferred?: number,
+  relations: Relations = false
+) =>
+  resolveEvidence(
+    sql,
+    audience,
+    seeds,
+    evidenceOf(sql, audience, at, seeds, relations, []),
+    preferred
+  );
+
+// Only the batch seeded with a retired anchor follows all its keys.
+// A bystander match in another batch cannot decide its card.
+export const identityMapping = (
+  sql: SqlStorage,
+  reader: Reader,
+  at: number,
+  seeds: readonly number[],
+  preferred: number | undefined,
+  relations: Relations,
+  erasure?: { onBatch: (identity: ReturnType<typeof resolveIdentity>) => void }
+) => {
+  const mapping = new Map<number, number>();
+  const seeded = new Set(seeds);
+  const whole =
+    typeof relations === "object" && relations.whole !== undefined
+      ? new Set(relations.whole)
+      : undefined;
+  identityBatches(seeds, (batch) => {
+    const batchSet = batch === seeds ? seeded : new Set(batch);
+    const expansion =
+      whole === undefined
+        ? relations
+        : { whole: batch.filter((row) => whole.has(row)) };
+    const identity = resolveEvidence(
+      sql,
+      reader,
+      batch,
+      evidenceOf(sql, reader, at, batch, expansion, []),
+      preferred,
+      erasure !== undefined
+    );
+    erasure?.onBatch(identity);
+    for (const [row, card] of identity.mapping) {
+      if (
+        batchSet.has(row) ||
+        (!seeded.has(row) && (row !== card || !mapping.has(row)))
+      ) {
+        mapping.set(row, card);
+      }
+    }
+    return [];
+  });
+  return mapping;
+};
+
+// Split the index walks, never the statement that judges rivals, ranks and pages.
+export const memoryProjection = (
+  sql: SqlStorage,
+  reader: Reader,
+  at: number,
+  seeds: readonly number[],
+  preferred: number | undefined,
+  relations: Relations,
+  scope?: ProjectionScope
+) =>
+  projection(
+    sql,
+    [...identityMapping(sql, reader, at, seeds, preferred, relations)],
+    scope
+  );
+
+/** Would this evidence alone place a correction on the specified card? */
+export const matchesIdentity = (
+  sql: SqlStorage,
+  audience: Audience,
+  at: number,
+  subject: number,
+  keys: readonly IdentityKey[]
+) => {
+  const seeds = [subject];
+  const found = evidenceOf(sql, audience, at, seeds, false, keys);
+  const identity = resolveEvidence(sql, audience, seeds, found);
+  return identity.holder(keys) === identity.canonical(subject);
+};
+
+/** Resolve only the endpoints of the memories being pinned or checked. */
+export const identityOfMemories = (
+  sql: SqlStorage,
+  reader: Reader,
+  at: number,
+  memories: readonly string[],
+  preferred?: number
+) => {
+  const rows = sql
+    .exec<{ entity: number; object: number | null }>(
+      "SELECT entity,object FROM memories WHERE id IN (SELECT value FROM json_each(?))",
+      JSON.stringify(memories)
+    )
+    .toArray();
+  const identity = resolveIdentity(
+    sql,
+    reader,
+    at,
+    rows.flatMap(({ entity, object }) =>
+      object === null ? [entity] : [entity, object]
+    ),
+    preferred
+  );
+  return { ...identity, query: projection(sql, identity.mapping, "ids") };
+};

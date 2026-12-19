@@ -5,6 +5,7 @@ import type {
   WrittenMemory,
   WrittenPage,
 } from "./contract.ts";
+import { memoryProjection, resolveIdentity } from "./identity.ts";
 import {
   lineageOfWriter,
   memoriesSql,
@@ -27,28 +28,33 @@ import { accessOfKey } from "./reader-sets.ts";
 // or taken back as such: one a newer memory of the writer's ended, or
 // whose time is over, is history.
 
-/**
- * `?1` the writer's subject (`writer_subject`), `?2` their lineage, `?3`
- * the cursor's moment (milliseconds) and `?4` its memory id, or null for
- * the first page; `?5` the limit, `?6` the moment read at: their memories
- * current then (not retired, not ended by a newer one of theirs, their
- * time not over) and not hidden by an erasure, by when they were learned,
- * then id. One seek of `memories_writer_idx`.
- */
-const writtenSql = `SELECT m.row AS row, m.id AS id, m.readers AS readers,
-    m.learned_at AS learned_at
-  FROM memories AS m
+// Seek by writer and time. Only ties at the cursor's stamp need id
+// ordering. Judge lineage after resolving the endpoints of each batch.
+interface WrittenRow extends Record<string, SqlStorageValue> {
+  row: number;
+  id: string;
+  learned_at: number;
+  readers: string;
+  entity: number;
+  object: number | null;
+}
+
+const writtenSql = `SELECT m.row, m.id, m.readers, m.learned_at,m.entity,m.object
+  FROM main.memories AS m
   WHERE m.writer_subject = ?1 AND m.lineage = ?2 AND m.retired_at IS NULL
-    AND m.learned_at <= ?6
+    AND (m.learned_at,m.id) > (?3,?4) AND m.learned_at <= ?6
     AND (m.valid_until IS NULL OR m.valid_until > ?6)
-    AND NOT EXISTS (${newerSql("m", "?6", "?6", false)})
-    AND (?3 IS NULL OR m.learned_at > ?3 OR (m.learned_at = ?3 AND m.id > ?4))
     AND ${unerasedSql("m")}
   ORDER BY m.learned_at, m.id
   LIMIT ?5`;
 
+const currentWrittenSql = `SELECT m.row FROM json_each(?1) asked
+  CROSS JOIN memories m ON m.row=asked.value
+  WHERE NOT EXISTS (${newerSql("m", "?2", "?2", false)})`;
+
 /** `?1` rows (JSON): those of them the reader may read, current or not, as `memoriesSql` judges them. */
 const readableRowsSql = memoriesSql({
+  scope: "rows",
   base: `SELECT m.row FROM json_each(?1) AS asked
     CROSS JOIN memories AS m ON m.row = asked.value`,
   filter: "1",
@@ -59,7 +65,7 @@ const readableRowsSql = memoriesSql({
  * A page of what `writer` (whose subject is `subject`) wrote and hasn't
  * retired, at most `limit`, after `after`, for `reader`: each with its
  * readers and when it was learned, and the memory itself only when the
- * reader may read it. One synchronous step, so both statements read one
+ * reader may read it. One synchronous step, so all statements read one
  * snapshot.
  */
 export const listWritten = (
@@ -79,18 +85,48 @@ export const listWritten = (
   }
 ): WrittenPage => {
   const at = readMoment(sql);
-  const rows = sql
-    .exec<{ row: number; id: string; readers: string; learned_at: number }>(
-      writtenSql,
-      subject,
-      lineageOfWriter(writer),
-      after?.learnedAt.getTime() ?? null,
-      after?.memory ?? null,
-      // One more than a page: whether more follow.
-      limit + 1,
+  const rows: WrittenRow[] = [];
+  let stamp = after?.learnedAt.getTime() ?? Number.MIN_SAFE_INTEGER;
+  let cursorId = after?.memory ?? "";
+  while (rows.length <= limit) {
+    const batch = sql
+      .exec<WrittenRow>(
+        writtenSql,
+        subject,
+        lineageOfWriter(writer),
+        stamp,
+        cursorId,
+        limit + 1,
+        at
+      )
+      .toArray();
+    const last = batch.at(-1);
+    if (!last) {
+      break;
+    }
+    const current = memoryProjection(
+      sql,
+      reader,
+      at,
+      batch.flatMap(({ entity, object }) =>
+        object === null ? [entity] : [entity, object]
+      ),
+      undefined,
+      false,
+      "rows"
+    )<{ row: number }>(
+      currentWrittenSql,
+      JSON.stringify(batch.map(({ row }) => row)),
       at
-    )
-    .toArray();
+    );
+    const kept = new Set(current.toArray().map(({ row }) => row));
+    rows.push(...batch.filter(({ row }) => kept.has(row)));
+    if (batch.length <= limit) {
+      break;
+    }
+    stamp = last.learned_at;
+    cursorId = last.id;
+  }
   const page = rows.slice(0, limit);
   const readable = new Map(
     memoryRows(
@@ -137,10 +173,33 @@ export const retireWritten = (
   { id, writer, change }: { id: string; writer: string; change: string }
 ): RetiredMemory | null => {
   const stamp = nextStamp(sql);
+  // Take back the copies this assertion ended in its own audience.
+  // Compute the projected subjects before retiring anything, in this
+  // same transaction. Losing membership does not forfeit authorship.
+  const [target] = sql
+    .exec<{ entity: number; object: number | null; readers: string }>(
+      "SELECT entity,object,readers FROM memories WHERE id=? AND lineage=? AND retired_at IS NULL",
+      id,
+      lineageOfWriter(writer)
+    )
+    .toArray();
+  const identity =
+    target &&
+    resolveIdentity(
+      sql,
+      target.readers,
+      stamp,
+      target.object === null ? [target.entity] : [target.entity, target.object]
+    );
+  const anchors = target && identity ? identity.membersOf([target.entity]) : [];
+  const objects =
+    target && identity && target.object !== null
+      ? identity.membersOf([target.object])
+      : [];
   const retiredRows = sql
     .exec<{ id: string; retired_at: number; retired_change: string | null }>(
       `WITH taken AS MATERIALIZED (
-        SELECT m.row, m.entity, m.attribute, m.one_value, m.value_key,
+        SELECT m.row, m.entity,m.object, m.attribute, m.one_value, m.value_key,
           m.lineage_order
         FROM memories AS m
         WHERE m.id = ?1 AND m.lineage = ?2 AND m.retired_at IS NULL
@@ -150,18 +209,22 @@ export const retireWritten = (
       WHERE m.lineage = ?2 AND m.retired_at IS NULL AND ${unerasedSql("m")}
         AND EXISTS (
           SELECT 1 FROM taken WHERE taken.row = m.row
-            OR (taken.entity = m.entity
+            OR (m.entity IN (SELECT value FROM json_each(?5))
               AND (taken.lineage_order > m.lineage_order
                 OR (taken.lineage_order = m.lineage_order AND taken.row > m.row))
               AND ((m.one_value = 1 AND m.attribute = taken.attribute)
                 OR (m.one_value = 0 AND m.attribute IS taken.attribute
-                  AND m.value_key = taken.value_key)))
+                  AND ((taken.object IS NULL AND m.value_key = taken.value_key)
+                    OR (m.object IN (SELECT value FROM json_each(?6))
+                      AND (taken.attribute IS NOT NULL OR substr(m.value_key,1,65)=substr(taken.value_key,1,65)))))))
         )
       RETURNING id, retired_at, retired_change`,
       id,
       lineageOfWriter(writer),
       stamp,
-      change
+      change,
+      JSON.stringify(anchors),
+      JSON.stringify(objects)
     )
     .toArray();
   const retired = retiredRows.find((row) => row.id === id);
