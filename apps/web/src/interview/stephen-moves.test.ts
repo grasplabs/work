@@ -220,3 +220,24 @@ describe("from the guide to the conversation", () => {
     ).toBeNull();
   });
 });
+
+describe("the jump to the summary", () => {
+  it("hops up to the right beside the summary, even if redirected mid-flight", () => {
+    const destination = standing({
+      id: "summary",
+      rect: { x: 1040, y: 78, width: 108, height: 108 },
+      size: 108,
+    });
+    for (const moving of [false, true]) {
+      const move = moved(["talk", stage], "summary", destination, moving);
+      expect(move.span).toBeLessThanOrEqual(300);
+      const middle = move.at(stage, destination, move.span / 2);
+      expect(middle.x).toBeGreaterThan(stage.x);
+      expect(middle.lift).toBeGreaterThan(0);
+      expect(move.at(stage, destination, move.span)).toMatchObject({
+        x: destination.x,
+        ground: destination.ground,
+      });
+    }
+  });
+});

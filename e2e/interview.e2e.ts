@@ -228,16 +228,22 @@ test("someone has their interview typed, stops for now and carries on, puts the 
     name: "Here’s what I wrote down",
   });
   await expect(summary).toContainText("you send it to Sam");
+  await summary.getByRole("button", { name: "Show all" }).click();
   await page.getByRole("button", { name: "Change something" }).click();
   await answer.fill("Not Sam: I send it to Kim in finance.");
   await answer.press("Enter");
   await expect(summary).toContainText("you send it to Kim in finance");
+  const task = summary
+    .getByRole("listitem")
+    .filter({ hasText: "Kim in finance" });
+  await task.getByRole("button", { name: "Drop first" }).click();
+  await expect(summary.getByRole("status")).toContainText("off your plate");
   await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Noor." })
   ).toBeVisible();
 
-  // Core keeps it agreed to, with both facts. Grasp's admin sees its
+  // Core keeps it agreed to, with both facts and the wish. Grasp's admin sees its
   // numbers, never its words (GRA-329).
   await expect
     .poll(async () => {
@@ -245,7 +251,7 @@ test("someone has their interview typed, stops for now and carries on, puts the 
       const kept = interviews.find((interview) => interview.person === person);
       return { agreed: kept?.agreed, facts: kept?.facts };
     })
-    .toStrictEqual({ agreed: true, facts: 2 });
+    .toStrictEqual({ agreed: true, facts: 3 });
   // Each conversation core opened is read back from ElevenLabs once the
   // page left it, for what it didn't use of its charge: its two, by their
   // IDs, so a read left over from an earlier try never counts.
@@ -386,6 +392,7 @@ test("someone removes a line of theirs, it is never told to the agent again, and
     name: "Here’s what I wrote down",
   });
   await expect(summary).toContainText("only you know");
+  await summary.getByRole("button", { name: "Show all" }).click();
   await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Ria." })
@@ -400,6 +407,7 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   await answer.fill("Then I book it in Exact.");
   await answer.press("Enter");
   await expect(summary).toContainText("you book each of them in Exact");
+  await summary.getByRole("button", { name: "Show all" }).click();
   await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Ria." })

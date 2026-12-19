@@ -3,7 +3,7 @@ import {
   checkInNote,
 } from "@grasp-os/shared/interview-check-in";
 import type { CheckInPart } from "@grasp-os/shared/interview-check-in";
-import { interviewLimits } from "@grasp-os/shared/interview-links";
+import { interviewLimits, nextFactId } from "@grasp-os/shared/interview-links";
 import type {
   InterviewFact,
   InterviewProgress,
@@ -153,6 +153,8 @@ export interface LoopState {
      * changes here and in the facts (`editSummaryPoint`), never in `line`, which is what he said.
      */
     points: SummaryPoint[] | null;
+    /** In order of selection. A fresh read-back has its own point ids. */
+    picks?: SummaryPick[];
     /** The point they took out last, to put back. */
     removed: RemovedPoint | null;
     asked: boolean;
@@ -2024,12 +2026,42 @@ export const onSettleEdit = (settle: () => void): (() => void) => {
   };
 };
 
+export interface SummaryPick {
+  id: string;
+  choice: "drop" | "keep";
+}
+
 /** They agree with the summary as it stands: their yes goes to him, as said. */
-export const agreeToSummary = (): void => {
+export const agreeToSummary = (
+  labels?: Record<SummaryPick["choice"], string>
+): void => {
   settleEdit?.();
   // Once: a second press (a double click) would send him a second yes.
   if (!on || words === null || state.summary === null || summaryAgreed) {
     return;
+  }
+  const { points, picks } = state.summary;
+  if (labels && points && picks && picks.length > 0) {
+    // A preference is personal even when the work itself is shared. Keep it
+    // separately, anonymously, at the exact revision they choose to approve.
+    update((progress) => {
+      const facts = [...progress.facts];
+      for (const { id, choice } of picks) {
+        const point = points.find((each) => each.id === id);
+        if (!point || facts.length >= interviewLimits.facts) {
+          continue;
+        }
+        const wish = (label: string) =>
+          `${label} — ${point.text}`.slice(0, interviewLimits.fact).trim();
+        facts.push({
+          id: nextFactId(facts),
+          tag: "wish",
+          text: wish(labels[choice]),
+          record: wish(choice === "drop" ? "Drop first" : "Keep doing"),
+        });
+      }
+      return { ...progress, facts };
+    });
   }
   summaryAgreed = true;
   summaryGoodbyeSaid = false;
@@ -2119,6 +2151,22 @@ const pointNow = (id: string) => {
     : { summary, points: summary.points, at, point };
 };
 
+export const pickSummaryPoint = ({ id, choice }: SummaryPick): void => {
+  const found = pointNow(id);
+  if (!found) {
+    return;
+  }
+  const { summary } = found;
+  const before = summary.picks ?? [];
+  const picks = before.filter(
+    (pick) => pick.id !== id && pick.choice !== choice
+  );
+  if (!before.some((pick) => pick.id === id && pick.choice === choice)) {
+    picks.push({ id, choice });
+  }
+  set({ summary: { ...summary, picks } });
+};
+
 const factsNow = (): InterviewFact[] =>
   progressNow().facts.filter(({ out }) => out !== true);
 
@@ -2156,6 +2204,7 @@ export const removeSummaryPoint = (id: string): void => {
     summary: {
       ...summary,
       points: points.toSpliced(at, 1),
+      picks: summary.picks?.filter((pick) => pick.id !== id) ?? [],
       removed: { at, point, facts: change.held },
     },
   });

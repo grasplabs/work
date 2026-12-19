@@ -1,8 +1,17 @@
 import type { InterviewFact } from "@grasp-os/shared/interview-links";
 import { CLOSING_LINES } from "@grasp-os/shared/interviewers/stephen";
+import {
+  MailIcon,
+  ClockIcon,
+  CalendarIcon,
+  UsersIcon,
+  WorkflowIcon,
+  FileInvoiceIcon,
+} from "@grasp-os/ui/lib/icons";
 import { describe, expect, it } from "vite-plus/test";
 
 import { freshProgress, withPointChange } from "./progress.ts";
+import { summaryArt } from "./summary-art.ts";
 import { pointChange, summaryIn, summaryPoints } from "./summary-points.ts";
 
 describe(summaryIn, () => {
@@ -174,5 +183,31 @@ describe(pointChange, () => {
       "f1 None do. team",
       "f2 You send it to Sam. team",
     ]);
+  });
+});
+
+describe(summaryArt, () => {
+  it("gives each topic its emblem, varying the art for consecutive unknown tasks", () => {
+    const icons = summaryArt(
+      [
+        "Postvak in",
+        "Two hours",
+        "Purchase order",
+        "Freitag",
+        "Teams",
+        "Automatisation",
+        "Unclear",
+        "Other",
+      ].map((text) => ({ text }))
+    );
+    expect(icons.slice(0, 6)).toStrictEqual([
+      MailIcon,
+      ClockIcon,
+      FileInvoiceIcon,
+      CalendarIcon,
+      UsersIcon,
+      WorkflowIcon,
+    ]);
+    expect(icons[6]).not.toBe(icons[7]);
   });
 });

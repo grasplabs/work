@@ -22,6 +22,8 @@ export interface FrameParts {
   under: HTMLElement;
   /** Whether the tray keeps one size for the interview's own screens (`useShell`). */
   shell: boolean;
+  /** The summary uses the whole space below the header. */
+  setCanvas?: (open: boolean) => void;
   /** One more of those screens is there (1), or one less (-1). */
   hold: (by: 1 | -1) => void;
 }

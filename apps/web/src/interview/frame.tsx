@@ -136,6 +136,13 @@ const styles = stylex.create({
       [short]: space["2"],
     },
   },
+  canvas: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+    width: "100%",
+  },
   roomShell: {
     "--bar": { default: bar, [short]: "3rem" },
     // The room Stephen stands in, let go of where a keyboard or a phone on its side leaves none.
@@ -255,6 +262,7 @@ export const Frame = ({
   const [under, setUnder] = useState<HTMLElement | null>(null);
   // How many of the interview's own screens stand in it: between two of them, never none.
   const [held, hold] = useReducer((was: number, by: 1 | -1) => was + by, 0);
+  const [canvas, setCanvas] = useState(false);
   const shell = held > 0;
   const height = useSyncExternalStore(watchViewport, visibleHeight, () => null);
   if (seen.scene !== scene) {
@@ -294,12 +302,16 @@ export const Frame = ({
             {actions}
           </div>
         </header>
-        <div {...stylex.props(styles.room, shell && styles.roomShell)}>
+        <div
+          {...stylex.props(
+            canvas ? styles.canvas : [styles.room, shell && styles.roomShell]
+          )}
+        >
           <div
             {...stylex.props(
-              surface.tray,
-              styles.tray,
-              shell && styles.trayShell
+              canvas
+                ? styles.canvas
+                : [surface.tray, styles.tray, shell && styles.trayShell]
             )}
           >
             <main
@@ -309,7 +321,7 @@ export const Frame = ({
               {/* The screen comes once its band is there, before anything is painted: what it puts
                     in the band is on the page with it, for a cursor to stand in and the guide to find. */}
               {band === null || under === null ? null : (
-                <FrameContext value={{ band, under, shell, hold }}>
+                <FrameContext value={{ band, under, shell, hold, setCanvas }}>
                   {children}
                 </FrameContext>
               )}
@@ -321,7 +333,10 @@ export const Frame = ({
           </div>
           <div
             ref={setUnder}
-            {...stylex.props(styles.under, shell && styles.underShell)}
+            {...stylex.props(
+              styles.under,
+              shell && !canvas && styles.underShell
+            )}
           />
         </div>
       </div>

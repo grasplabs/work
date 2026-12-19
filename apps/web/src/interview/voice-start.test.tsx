@@ -761,6 +761,9 @@ describe("the voice as the interview starts", () => {
     await saysLate(
       "Thank you, here is my summary. Every morning you check each new invoice against its order in Exact, line by line. When it is right, you send it to Sam for approval. Is that right, or would you like to change something?"
     );
+    act(() => {
+      button("Show all")?.click();
+    });
     const summed = {
       yes: button("Yes, that's right") !== undefined,
       edits: button("Edit point 2") !== undefined,

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { interviewProgressSchema } from "@grasp-os/shared/interview-links";
 import type {
   InterviewProgress,
   InterviewSave,
@@ -178,7 +179,7 @@ const says = async (text: string): Promise<void> => {
 
 const shown = (): string[] =>
   [...document.querySelectorAll("ol > li")].map(
-    (card) => card.querySelector("span + span, textarea")?.textContent ?? ""
+    (card) => card.querySelector("p, textarea")?.textContent ?? ""
   );
 
 const labelled = (name: string): HTMLButtonElement | undefined =>
@@ -281,6 +282,37 @@ class FakeAudioContext {
   }
 }
 
+const overview = async () => {
+  await says(summary);
+  await press("Show all");
+};
+
+const beat = async () => {
+  await doing(() => {
+    vi.advanceTimersByTime(2600);
+  });
+};
+const spotlight = () =>
+  document.querySelector("section [aria-live=polite] p")?.textContent;
+
+const toggle = async (at: number, label: string) => {
+  const card = document.querySelectorAll("ol > li").item(at);
+  const button = [...card.querySelectorAll("button")].find(
+    (item) => item.textContent === label
+  );
+  if (!button) {
+    throw new Error(label);
+  }
+  await doing(() => {
+    button.click();
+  });
+};
+const selected = () =>
+  [...document.querySelectorAll("ol > li")].map(
+    (item) => item.querySelector("[aria-pressed=true]")?.textContent ?? null
+  );
+const cloud = () => document.querySelector("section output")?.textContent;
+
 describe("the summary they put right", () => {
   beforeAll(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -348,7 +380,6 @@ describe("the summary they put right", () => {
     await doing(() => {
       agents.at(-1)?.calls(partFunction, { part: "readback" });
     });
-    await says(summary);
   });
 
   afterEach(async () => {
@@ -361,10 +392,107 @@ describe("the summary they put right", () => {
     leaveInterview();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     document.body.replaceChildren();
   });
 
+  it("introduces each card in turn, then leaves every point open for editing", async () => {
+    await says(summary);
+    expect(spotlight()).toBe(cards[0]);
+
+    await beat();
+    expect(spotlight()).toBe(cards[1]);
+    await beat();
+    expect(spotlight()).toBe(cards[2]);
+    await beat();
+    expect(shown()).toStrictEqual(cards);
+    expect(labelled("Change something")).toBeDefined();
+  });
+
+  it("lets them step at their own pace or skip from any card", async () => {
+    await says(summary);
+    await press("Next");
+    await doing(() => {
+      vi.advanceTimersByTime(9000);
+    });
+    expect(
+      document.querySelector("section [aria-live=polite] p")?.textContent
+    ).toBe(cards[1]);
+    await press("Show all");
+    expect(shown()).toStrictEqual(cards);
+  });
+
+  it("goes straight to all cards when motion is reduced", async () => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    Object.defineProperty(reduce, "matches", { value: true });
+    vi.spyOn(window, "matchMedia").mockReturnValue(reduce);
+    await says(summary);
+    expect(shown()).toStrictEqual(cards);
+  });
+
+  it("opens a long read-back in full after one card", async () => {
+    const long = Array.from(
+      { length: 17 },
+      (_, index) =>
+        `Every morning you review the outstanding invoices for supplier ${index + 1}.`
+    );
+    await says(`${long.join(" ")} Is that right?`);
+    expect(spotlight()).toBe(long[0]);
+    await beat();
+    expect(shown()).toStrictEqual(long);
+  });
+
+  it("moves each preference and clears it on a second press", async () => {
+    await overview();
+    await toggle(0, "Drop first");
+    expect(cloud()).toContain("off your plate");
+    await toggle(2, "Drop first");
+    expect(selected()).toStrictEqual([null, null, "Drop first"]);
+    await toggle(2, "Keep doing");
+    expect(selected()).toStrictEqual([null, null, "Keep doing"]);
+    expect(cloud()).toContain("leave that one to you");
+    await toggle(2, "Keep doing");
+    expect({
+      picks: selected(),
+      message: cloud()?.includes("Nothing is shared"),
+    }).toStrictEqual({
+      picks: [null, null, null],
+      message: true,
+    });
+  });
+
+  it("approves only the final choices as private wishes, including a pending edit", async () => {
+    await overview();
+    await toggle(1, "Drop first");
+    await toggle(0, "Keep doing");
+    await press("Edit point 2");
+    expect(cloud()).toContain("Nothing is shared");
+    await write("You send it to Kim.");
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(approved).toStrictEqual(["f1", "f2", "f3", "f4", "f5"]);
+    expect(
+      interviewProgressSchema.parse(progressNow()).facts.slice(3)
+    ).toStrictEqual([
+      {
+        id: "f4",
+        tag: "wish",
+        text: "Drop first — You send it to Kim.",
+        record: "Drop first — You send it to Kim.",
+        agreed: true,
+      },
+      {
+        id: "f5",
+        tag: "wish",
+        text: `Keep doing — ${cards[0]}`,
+        record: `Keep doing — ${cards[0]}`,
+        agreed: true,
+      },
+    ]);
+  });
+
   it("puts a card right in place with Enter, with the one fact it says and no other, and leaves both with Escape", async () => {
+    await overview();
     expect(shown()).toStrictEqual(cards);
     await press("Edit point 2");
     expect(field()?.value).toBe(cards[1]);
@@ -400,6 +528,7 @@ describe("the summary they put right", () => {
   });
 
   it("keeps what they were writing with Save, and leaves it with Cancel", async () => {
+    await overview();
     await press("Edit point 3");
     await write("You handle about 900 invoices in a month.");
     await press("Cancel");
@@ -414,6 +543,7 @@ describe("the summary they put right", () => {
   });
 
   it("takes a card out with its fact, puts both back with Undo, and keeps the last one", async () => {
+    await overview();
     await press("Remove point 2");
     expect({
       shown: shown(),
@@ -438,6 +568,7 @@ describe("the summary they put right", () => {
   });
 
   it("agrees to the facts as they put them right, what they were still writing included", async () => {
+    await overview();
     await press("Remove point 1");
     await press("Edit point 1");
     await write("You send it to Kim.");
@@ -460,6 +591,7 @@ describe("the summary they put right", () => {
   });
 
   it("goes on listening when he asks what to change, with the cards and their yes still there", async () => {
+    await overview();
     await press("Change something");
     await doing(() => {
       sendTyped("I want to change something.");
@@ -486,6 +618,7 @@ describe("the summary they put right", () => {
   });
 
   it("leaves what they put right when he sums up again unasked, and takes it anew once he goes to", async () => {
+    await overview();
     await press("Edit point 2");
     await write("You send it to Kim.", "Enter");
     const right = [cards[0], "You send it to Kim.", cards[2]];
@@ -512,8 +645,11 @@ describe("the summary they put right", () => {
   });
 
   it("stays where they scrolled to as he answers a change, and opens at its top for the summary anew", async () => {
+    await overview();
     await press("Change something");
-    const list = document.querySelector("ol")?.parentElement;
+    const list = document.querySelector<HTMLElement>(
+      "section[aria-labelledby=interview-summary]"
+    );
     if (!list) {
       throw new Error("No summary");
     }
@@ -534,6 +670,7 @@ describe("the summary they put right", () => {
   });
 
   it("keeps the cards and opens one conversation out loud when they go back to voice in a change, however often they press", async () => {
+    await overview();
     const given = Promise.withResolvers<object>();
     let asks = 0;
     Object.defineProperty(navigator, "mediaDevices", {
@@ -582,6 +719,7 @@ describe("the summary they put right", () => {
   });
 
   it("hands the focus on as the bin and Undo go: to Undo from the keyboard alone, then to the card put back", async () => {
+    await overview();
     // With the pointer: a click that counts as one.
     await doing(() => {
       labelled("Remove point 2")?.dispatchEvent(
@@ -602,6 +740,7 @@ describe("the summary they put right", () => {
   });
 
   it("offers no Undo once the facts moved on: as they tell him what to change, or as he writes something down", async () => {
+    await overview();
     await press("Remove point 2");
     await press("Change something");
     expect(labelled("Undo")).toBeUndefined();
@@ -632,6 +771,7 @@ describe("the summary they put right", () => {
   });
 
   it("keeps the summary theirs to change and agree to once the conversation is gone", async () => {
+    await overview();
     await press("Edit point 2");
     await write("You send it to Kim.");
     await doing(() => {
@@ -653,6 +793,7 @@ describe("the summary they put right", () => {
   });
 
   it("opens the conversation again for a change when it is gone, the summary and their yes there all along", async () => {
+    await overview();
     await doing(() => {
       agents[0]?.drops();
     });

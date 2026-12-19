@@ -455,7 +455,7 @@ const box = (): HTMLTextAreaElement | null =>
 
 const cards = (): string[] =>
   [...document.querySelectorAll("ol > li")].map(
-    (card) => card.querySelector("span + span")?.textContent ?? ""
+    (card) => card.querySelector("p")?.textContent ?? ""
   );
 
 const summary =
@@ -471,6 +471,7 @@ const asPutRight = [
 const summedUp = async (): Promise<void> => {
   await calls(partFunction, { part: "readback" });
   await says(summary);
+  await press("Show all");
   await press("Edit point 2");
   const field = document.querySelector<HTMLTextAreaElement>("ol textarea");
   await act(async () => {

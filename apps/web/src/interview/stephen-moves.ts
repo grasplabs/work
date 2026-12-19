@@ -589,12 +589,16 @@ export const entersRoom = (from: string, to: string) =>
 export const moveFor = (
   was: { id: string; pose: Pose; moving: boolean },
   id: string,
-  to: Pose
+  to: Pose,
+  summarySpan = 300
 ): Move | null => {
   const from = was.pose;
   // This move also runs the letter clock, even when both spots coincide.
   if (entersRoom(was.id, id)) {
     return enter;
+  }
+  if (id === "summary") {
+    return hop(summarySpan);
   }
   if (was.moving) {
     return hop(hopSpan(from, to));
@@ -608,9 +612,6 @@ export const moveFor = (
   switch (`${was.id} ${id}`) {
     case "home welcome": {
       return hop(720);
-    }
-    case "talk summary": {
-      return hop(650);
     }
     case "summary thanks": {
       return celebrate;

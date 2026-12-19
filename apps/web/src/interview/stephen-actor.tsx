@@ -446,7 +446,22 @@ export const StephenActor = ({
       } else if (before !== null) {
         const entering = entersRoom(before.id, target.id);
         const moving = before.jump !== null;
-        const move = moveFor({ ...before, moving }, target.id, to);
+        // End his hop with the card's entrance, including a mid-flight redirect.
+        const span =
+          target.id === "summary"
+            ? Number(
+                getComputedStyle(target.element).animationDuration.replace(
+                  /s$/u,
+                  ""
+                )
+              ) * 1000
+            : 0;
+        const move = moveFor(
+          { ...before, moving },
+          target.id,
+          to,
+          span || undefined
+        );
         jump =
           move === null
             ? null

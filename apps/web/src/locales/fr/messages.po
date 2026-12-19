@@ -6399,6 +6399,10 @@ msgstr "Effacé"
 msgid "Click or drop a picture."
 msgstr "Cliquez ou déposez une image."
 
+#: src/interview/summary.tsx
+msgid "Click to edit"
+msgstr "Cliquez pour modifier"
+
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-form.tsx
 msgid "Client ID"
@@ -7088,6 +7092,7 @@ msgstr "Contexte utilisé"
 #: src/interview/page.tsx
 #: src/interview/role.tsx
 #: src/interview/start.tsx
+#: src/interview/summary.tsx
 #: src/onboarding/company-step.tsx
 #: src/onboarding/documents-step.tsx
 #: src/onboarding/leads-step.tsx
@@ -8534,6 +8539,10 @@ msgstr "Agit pour les personnes ici"
 msgid "Does things for people in {name}"
 msgstr "Agit pour les personnes dans {name}"
 
+#: src/interview/summary.tsx
+msgid "Does this look right to you?"
+msgstr "Cela vous semble correct ?"
+
 #: src/chat/ask-offer.tsx
 msgid "Don't add it"
 msgstr "Ne pas ajouter"
@@ -8869,6 +8878,10 @@ msgstr "Déposez des fichiers ici ou <0>parcourez</0>"
 #: src/brain/sources-page.tsx
 msgid "Drop files to import into Sources"
 msgstr "Déposez des fichiers pour les importer dans les sources"
+
+#: src/interview/summary.tsx
+msgid "Drop first"
+msgstr "Déléguer en premier"
 
 #: src/brain/upload-files-dialog.tsx
 msgid "Drop more files, or add another"
@@ -11045,6 +11058,10 @@ msgstr "C’est noté, je commencerai par eux."
 #: src/interview/start.tsx
 msgid "Got it."
 msgstr "C’est noté."
+
+#: src/interview/summary.tsx
+msgid "Got it. We’ll look at taking that one off your plate first."
+msgstr "Compris. Nous verrons d’abord comment vous décharger de cette tâche."
 
 #: src/activity/pending.tsx
 msgid "Grant {who}?"
@@ -13244,6 +13261,10 @@ msgstr "Répondez brièvement et ne donnez des détails que si on vous les deman
 msgid "Keep deals, meetings, and tasks up to date"
 msgstr "Tenir à jour affaires, réunions et tâches"
 
+#: src/interview/summary.tsx
+msgid "Keep doing"
+msgstr "Continuer moi-même"
+
 #: src/workflows/step-inspector.tsx
 msgid "Keep editing"
 msgstr "Continuer à modifier"
@@ -15211,6 +15232,7 @@ msgstr "Plus récents"
 msgid "Newer event"
 msgstr "Événement plus récent"
 
+#: src/interview/summary.tsx
 #: src/settings/event-sources.tsx
 msgid "Next"
 msgstr "Suivante"
@@ -16339,6 +16361,10 @@ msgstr "A noté une question posée dans une app de chat, à garder dans le Brai
 #: src/activity/audit-words.ts
 msgid "Noted a question asked in a chat, to keep in its person's own Brain"
 msgstr "A noté une question posée dans un chat, pour la conserver dans le Brain propre à la personne"
+
+#: src/interview/summary.tsx
+msgid "Noted. We’ll leave that one to you."
+msgstr "C’est noté. Nous vous laissons cette tâche."
 
 #: src/chat/call-body.tsx
 msgctxt "an event's or a task's field"
@@ -21231,6 +21257,10 @@ msgstr "La voir"
 msgid "See it in the brain"
 msgstr "Le voir dans le cerveau"
 
+#: src/interview/summary.tsx
+msgid "See overview"
+msgstr "Voir le récapitulatif"
+
 #: src/drafts/draft-history.tsx
 msgid "See this version"
 msgstr "Voir cette version"
@@ -21790,6 +21820,7 @@ msgstr "Afficher à nouveau : « {title} »"
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
+#: src/interview/summary.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show all"
 msgstr "Tout afficher"

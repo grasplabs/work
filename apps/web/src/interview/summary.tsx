@@ -1,25 +1,34 @@
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import { Button } from "@grasp-os/ui/components/button";
-import { Text } from "@grasp-os/ui/components/text";
-import { Icon, PencilIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
-import { fadeIn } from "@grasp-os/ui/lib/styles";
 import {
-  colors,
-  duration,
-  font,
-  media,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
-import { announce } from "@grasp-os/ui/lib/utils";
+  Icon,
+  PencilIcon,
+  TrashIcon,
+  ArrowRightIcon,
+  ThumbsDownIcon,
+  ThumbsUpIcon,
+  CheckIcon,
+  PauseIcon,
+  PlayIcon,
+} from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
+import { announce, nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import {
+  use,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 
-import { ground } from "./interview.stylex.ts";
+import { FrameContext } from "./band.tsx";
+import { useProgress } from "./kept.ts";
+import type { SummaryPick } from "./loop.ts";
 import {
   agreeToSummary,
   changeSummary,
@@ -27,441 +36,34 @@ import {
   editSummaryPoint,
   onSettleEdit,
   removeSummaryPoint,
+  pickSummaryPoint,
   restoreSummaryPoint,
   typingNow,
   useLoop,
 } from "./loop.ts";
 import { OrbPress } from "./orb.tsx";
 import { useResearch } from "./research.tsx";
-import { wordsOf } from "./spoken.tsx";
 import { StephenSpot } from "./stephen-spot.tsx";
-import { summaryIn, summaryPoints } from "./summary-points.ts";
-import { Title } from "./title.tsx";
+import { summaryArt } from "./summary-art.ts";
+import { pointsOf, summaryIn, summaryPoints } from "./summary-points.ts";
+import type { SummaryPoint } from "./summary-points.ts";
+import { styles, washes, choiceStyles } from "./summary-styles.ts";
 import { lineRow } from "./transcript-looks.stylex.ts";
-import { surface } from "./tray-styles.ts";
 
-// A numbered card for each sentence, its words coming in as he says them.
-// A first sentence that only says a
-// summary follows is what the title says already: it isn't shown again. What
-// he says around it (that he gathers his notes, and his question at the end)
-// stays out: those are his words to them, not the summary. Once he asked,
-// each card is theirs: pressed, it is put right where it stands, and a small
-// bin takes it out, both changing what he wrote down. The answer stands in
-// the tray's foot all along: yes, or something to change, which they then say
-// or type to him as anything else, his notes still before them.
+type SummaryState = NonNullable<ReturnType<typeof useLoop>["summary"]>;
+type Choice = SummaryPick["choice"];
+const palette = [
+  washes.evergreen,
+  washes.amber,
+  washes.blue,
+  washes.rose,
+  washes.teal,
+  washes.iris,
+];
 
-/** Two columns once each card has room for a sentence. */
-const open = "@media (min-width: 48rem)";
-const low = "@container interview (max-height: 47.5rem)";
-/** A screen without a resting pointer: a card's tools can't wait for one, so they stay, quietly. */
-const touch = "@media not ((hover: hover) and (pointer: fine))";
-const orbSide = { default: "72px", [open]: "88px", [low]: "72px" };
-
-const styles = stylex.create({
-  book: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    gridTemplateRows: "minmax(0, max-content) minmax(6rem, 1fr)",
-    gap: space["2"],
-    flexGrow: 1,
-    minHeight: 0,
-    overflowWrap: "anywhere",
-  },
-  // What opens the notes: it stands still while they scroll.
-  intro: {
-    position: "relative",
-    display: "flex",
-    alignItems: "safe center",
-    gap: { default: space["3"], [open]: space["4"], [low]: space["3"] },
-    minHeight: 0,
-    overflowY: "auto",
-    paddingInline: { default: space["4"], [open]: space["6"] },
-    paddingBlock: space["3"],
-  },
-  // The sphere is narrower than its box: pulled out, its edge stands over the words' own.
-  stephen: { width: orbSide, height: orbSide },
-  him: {
-    flexShrink: 0,
-    marginInlineStart: { default: "-11px", [open]: "-17px", [low]: "-11px" },
-  },
-  count: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-end",
-    flexShrink: 0,
-    fontVariantNumeric: "tabular-nums",
-  },
-  // Its word ends where the count over it does.
-  undo: { marginInlineEnd: "-12px" },
-  words: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["2"],
-    width: "100%",
-    minWidth: 0,
-  },
-  // The one thing that scrolls: the notes, with his answer to a change over them.
-  notes: {
-    flexGrow: 1,
-    minHeight: 0,
-    overflowY: "auto",
-    overscrollBehavior: "contain",
-    paddingInline: { default: space["3"], [media.sm]: 0 },
-  },
-  above: { maskImage: "linear-gradient(to bottom, transparent, black 1.5rem)" },
-  below: { maskImage: "linear-gradient(to top, transparent, black 1.5rem)" },
-  both: {
-    maskImage:
-      "linear-gradient(to bottom, transparent, black 1.5rem, black calc(100% - 1.5rem), transparent)",
-  },
-  points: {
-    display: "grid",
-    minHeight: { default: 0, [open]: "100%" },
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr)",
-      [open]: "repeat(2, minmax(0, 1fr))",
-    },
-    gap: space["2"],
-    margin: 0,
-    padding: 0,
-    listStyleType: "none",
-  },
-  point: {
-    position: "relative",
-    display: "flex",
-    flexDirection: "column",
-    gap: space["2"],
-    paddingBlock: space["4"],
-    paddingInline: space["5"],
-    backgroundColor: ground.block,
-    borderRadius: radius.lg,
-    borderColor: ground.edge,
-    borderStyle: "solid",
-    borderWidth: size.hairline,
-    textWrap: "pretty",
-    transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
-    transitionDuration: duration.ui,
-    transitionTimingFunction: duration.ease,
-  },
-  // Being put right: the card's edge, the caret in it.
-  writing: { boxShadow: `inset 0 0 0 1px ${colors.ring}` },
-  // The press that opens a card, over the whole of it: unseen but for the keyboard's ring.
-  open: {
-    position: "absolute",
-    inset: 0,
-    padding: 0,
-    borderWidth: 0,
-    borderRadius: radius.lg,
-    backgroundColor: "transparent",
-    cursor: "text",
-    outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
-    outlineOffset: "-2px",
-  },
-  // At the card's end beside its number, outside the flow: nothing moves as they come or change.
-  tools: {
-    position: "absolute",
-    insetBlockStart: "14px",
-    insetInlineEnd: space["3"],
-    display: "flex",
-    alignItems: "center",
-    gap: space["1"],
-  },
-  // Hidden till a pointer rests on the card or the keyboard reaches it; quiet on touch.
-  quiet: {
-    // Only the bin takes a press: the pencil is the card's own, under it.
-    pointerEvents: "none",
-    opacity: {
-      default: 0,
-      [touch]: 0.55,
-      [stylex.when.ancestor(":hover", lineRow)]: 1,
-      [stylex.when.ancestor(":focus-within", lineRow)]: 1,
-    },
-    transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
-    transitionDuration: duration.ui,
-  },
-  pencil: {
-    display: "grid",
-    placeItems: "center",
-    width: "28px",
-    height: "28px",
-  },
-  bin: { display: "flex", pointerEvents: "auto" },
-  // The words typed where they stood, set as the card has them: no box, no ring.
-  field: {
-    display: "block",
-    width: "100%",
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
-    backgroundColor: "transparent",
-    resize: "none",
-    outline: { default: "none", [media.forcedColors]: "1px solid CanvasText" },
-    fieldSizing: "content",
-    fontFamily: font.sans,
-    fontSize: font.textBase,
-    lineHeight: font.textBaseLine,
-    letterSpacing: font.trackingUi,
-    color: colors.foreground,
-    caretColor: colors.foreground,
-    textWrap: "pretty",
-    overflowWrap: "anywhere",
-  },
-  // Lines they started themselves stand.
-  own: { whiteSpace: "pre-line" },
-  // It comes with its first word.
-  pointUnseen: { opacity: 0 },
-  number: {
-    fontFamily: font.sans,
-    fontSize: font.textSm,
-    fontVariantNumeric: "tabular-nums",
-    color: colors.mutedForeground,
-    transitionProperty: { default: "color", [media.reducedMotion]: "none" },
-    transitionDuration: duration.ui,
-    transitionTimingFunction: duration.ease,
-  },
-  // The point he is on.
-  numberNow: { color: colors.pine },
-  word: {
-    opacity: 1,
-    filter: "blur(0)",
-    transitionProperty: {
-      default: "opacity, filter",
-      [media.reducedMotion]: "none",
-    },
-    transitionDuration: duration.mark,
-    transitionTimingFunction: duration.ease,
-  },
-  unseen: { opacity: 0, filter: "blur(2px)" },
-  // Over the first note as the notes stand under each other.
-  update: {
-    paddingBlock: space["4"],
-    borderColor: ground.edge,
-    borderStyle: "solid",
-    borderWidth: 0,
-    borderBlockEndWidth: size.hairline,
-  },
-});
-
-/** Keeps the summary list scrolled with Stephen's voice unless the user scrolled up by hand. */
-const useSummaryScroll = ({
-  round,
-  updated,
-  saying,
-  asked,
-  activeAt,
-}: {
-  round: number | null;
-  /** This round is his answer to a change, over a summary that stands: they may be writing in it. */
-  updated: boolean;
-  saying: boolean;
-  asked: boolean;
-  activeAt: number | null;
-}) => {
-  const list = useRef<HTMLDivElement>(null);
-  const activeWord = useRef<HTMLSpanElement>(null);
-  const follow = useRef(true);
-  const lastScrollTop = useRef(0);
-  const lastTargetTop = useRef(0);
-  const seenRound = useRef<number | null>(null);
-  const [above, setAbove] = useState(false);
-  const [more, setMore] = useState(false);
-
-  const measure = (): void => {
-    const element = list.current;
-    setAbove(element !== null && element.scrollTop > 4);
-    setMore(
-      element !== null &&
-        element.scrollTop + element.clientHeight < element.scrollHeight - 4
-    );
-  };
-
-  const onListScroll = (): void => {
-    const element = list.current;
-    if (element !== null) {
-      const top = element.scrollTop;
-      // Scrolled up by hand: stop chasing his voice until they scroll back to the foot.
-      if (top < lastScrollTop.current - 4 && top < lastTargetTop.current - 4) {
-        follow.current = false;
-      } else if (top + element.clientHeight >= element.scrollHeight - 24) {
-        follow.current = true;
-      }
-      lastScrollTop.current = top;
-    }
-    measure();
-  };
-
-  useEffect(() => {
-    measure();
-    window.addEventListener("resize", measure);
-    return () => {
-      window.removeEventListener("resize", measure);
-    };
-  });
-
-  useEffect(() => {
-    const element = list.current;
-    if (seenRound.current !== round) {
-      seenRound.current = round;
-      // Nothing of his voice to follow yet, nor to finish scrolling down for.
-      lastTargetTop.current = 0;
-      // Back at its top for each saying, not where it was scrolled; it stays for his answer to a change.
-      if (!updated) {
-        follow.current = true;
-        lastScrollTop.current = 0;
-        if (element !== null) {
-          element.scrollTop = 0;
-        }
-      }
-    }
-    if (element === null || !follow.current) {
-      return;
-    }
-    const reduced =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const scrollToTop = (top: number): void => {
-      const clamped = Math.max(
-        0,
-        Math.min(element.scrollHeight - element.clientHeight, top)
-      );
-      if (
-        Math.abs(clamped - lastTargetTop.current) <= 2 &&
-        Math.abs(clamped - element.scrollTop) <= 2
-      ) {
-        return;
-      }
-      lastTargetTop.current = clamped;
-      if (!reduced && typeof element.scrollTo === "function") {
-        element.scrollTo({ top: clamped, behavior: "smooth" });
-      } else {
-        element.scrollTop = clamped;
-      }
-    };
-    if (saying && activeAt !== null) {
-      const word = activeWord.current;
-      if (word === null) {
-        return;
-      }
-      const box = element.getBoundingClientRect();
-      const rect = word.getBoundingClientRect();
-      // A long left card can put the first line of its neighbour above the viewport.
-      const margin = Math.max(0, (box.height - rect.height) / 2);
-      const under = rect.top - (box.top + Math.min(32, margin));
-      if (under < -4) {
-        scrollToTop(element.scrollTop + under);
-        return;
-      }
-      const over = rect.bottom - (box.bottom - Math.min(56, margin));
-      if (over > 4) {
-        scrollToTop(element.scrollTop + over);
-      }
-      return;
-    }
-    // Only finish scrolling to the foot if the list was already following his voice down:
-    // a typed summary opens at the top so they can read down from the start.
-    if (asked && lastTargetTop.current > 0) {
-      const maxTop = element.scrollHeight - element.clientHeight;
-      if (maxTop > element.scrollTop + 4) {
-        scrollToTop(maxTop);
-      }
-    }
-  }, [activeAt, asked, round, saying, updated]);
-
-  const fade = [
-    above && styles.above,
-    more && styles.below,
-    above && more && styles.both,
-  ];
-  return { list, activeWord, fade, onListScroll };
-};
-
-/** The start index of the last spoken word inside the bullet list, or null before he starts it. */
-const lastSpokenPointWord = (
-  words: readonly { start: number }[],
-  pointsStart: number,
-  reached: number
-): number | null => {
-  let activeAt: number | null = null;
-  for (const each of words) {
-    if (each.start >= pointsStart && each.start < reached) {
-      activeAt = each.start;
-    }
-  }
-  return activeAt;
-};
-
-type LoopSummary = ReturnType<typeof useLoop>["summary"];
-type SummaryState = NonNullable<LoopSummary>;
-
-/** While they say what to change the conversation goes on: its minutes, and the way to pause it. */
-interface WhileChanging {
-  clock?: ReactNode;
-  onPause?: (() => void) | undefined;
-}
-
-/** One of his notes as it stands now. */
-interface Note {
-  /** What it is told apart by. */
-  id: string;
-  /** He has begun it, or is done. */
-  seen: boolean;
-  /** He is saying it. */
-  now: boolean;
-  /** Its words: at rest plain, else each once he has said it. */
-  words: ReactNode;
-}
-
-/** The summary as notes, as far as he has said it, and the scrolling that keeps up with him. */
-const useNotes = (
-  summary: SummaryState,
-  saying: boolean,
-  fromOffset: number
-) => {
-  const { line, points: standing, asked, round } = summary;
-  const { from, to } = summaryIn(line);
-  const text = line.slice(from, to).trim();
-  const reached = saying ? fromOffset - from : text.length;
-  const { points } = summaryPoints(text);
-  const words = wordsOf(text);
-  const activeAt = saying
-    ? lastSpokenPointWord(words, points[0]?.start ?? text.length, reached)
-    : null;
-  const { list, activeWord, fade, onListScroll } = useSummaryScroll({
-    round,
-    updated: summary.update !== null,
-    saying,
-    asked,
-    activeAt,
-  });
-  const said = points.map(({ start, end }): Note => ({
-    id: `${round}-${start}`,
-    seen: start < reached,
-    now: activeAt !== null && activeAt >= start && activeAt < end,
-    words: saying
-      ? words
-          .filter((each) => each.start >= start && each.start < end)
-          .map(({ word, start: at }) => (
-            <span
-              key={at}
-              ref={at === activeAt ? activeWord : undefined}
-              {...stylex.props(styles.word, at >= reached && styles.unseen)}
-            >
-              {word}
-            </span>
-          ))
-      : text.slice(start, end).trim(),
-  }));
-  // Once he has said it, as they stand on the page, put right or not.
-  const notes =
-    standing === null
-      ? said
-      : standing.map((point): Note => ({
-          id: point.id,
-          seen: true,
-          now: false,
-          words: point.text,
-        }));
-  return { notes, list, fade, onListScroll };
+const useLabels = () => {
+  const { t } = useLingui();
+  return { drop: t`Drop first`, keep: t`Keep doing` };
 };
 
 /** How a point's editor was closed: from the keyboard, the card takes the focus back. */
@@ -504,6 +106,7 @@ const PointEditor = ({
   );
   return (
     <div
+      {...stylex.props(styles.body)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
           close("pointer", true);
@@ -537,7 +140,7 @@ const PointEditor = ({
         }}
         rows={1}
         value={words}
-        {...stylex.props(styles.field)}
+        {...stylex.props(styles.copy, styles.field)}
       />
       <span {...stylex.props(styles.tools)}>
         {[
@@ -564,309 +167,540 @@ const PointEditor = ({
   );
 };
 
-/** A point theirs to change: pressed anywhere, it opens where it stands; its bin takes it out. */
-const OwnPoint = ({
+const Choices = ({
   id,
-  number,
-  words,
-  only,
-  restored,
-  onWriting,
-  onRemoved,
+  chosen,
+  available,
+  picks,
 }: {
   id: string;
+  chosen: Choice | undefined;
+  available: number;
+  picks: SummaryPick[];
+}) => {
+  const labels = useLabels();
+  return (
+    <div {...stylex.props(styles.tools, choiceStyles.footer)}>
+      {(["drop", "keep"] as const).map((choice) => {
+        const selected = choice === chosen;
+        const icon = choice === "drop" ? ThumbsDownIcon : ThumbsUpIcon;
+        const full =
+          !chosen &&
+          !picks.some((pick) => pick.choice === choice) &&
+          picks.length >= available;
+        return (
+          <button
+            key={choice}
+            type="button"
+            aria-pressed={selected}
+            disabled={full}
+            onClick={(event) => {
+              event.stopPropagation();
+              pickSummaryPoint({ id, choice });
+            }}
+            {...stylex.props(
+              choiceStyles.option,
+              selected && choiceStyles[choice]
+            )}
+          >
+            <Icon icon={selected ? CheckIcon : icon} />
+            {labels[choice]}
+          </button>
+        );
+      })}
+      <span
+        aria-hidden="true"
+        {...stylex.props(choiceStyles.edit, styles.quiet)}
+      >
+        <Icon icon={PencilIcon} />
+      </span>
+    </div>
+  );
+};
+
+const Art = ({
+  number,
+  icon,
+  hero = false,
+}: {
   number: number;
-  words: string;
-  /** The last one left: it stays, so their yes is to something. */
-  only: boolean;
-  /** Just put back with Undo, which went as it was pressed: the card takes the focus. */
+  icon: IconData;
+  hero?: boolean;
+}) => (
+  <div
+    aria-hidden="true"
+    {...stylex.props(
+      styles.band,
+      palette[(number - 1) % palette.length],
+      hero && styles.heroBand
+    )}
+  >
+    <span {...stylex.props(styles.glints)} />
+    <span {...stylex.props(styles.number)}>
+      {String(number).padStart(2, "0")}
+    </span>
+    <div {...stylex.props(styles.emblem, hero && styles.heroEmblem)}>
+      <Icon icon={icon} />
+    </div>
+  </div>
+);
+
+const NoteCard = ({
+  point: { id, text },
+  number,
+  icon,
+  summary,
+  restored,
+  onRemoved,
+  onWriting,
+  available,
+}: {
+  point: SummaryPoint;
+  number: number;
+  icon: IconData;
+  summary: SummaryState;
   restored: boolean;
-  onWriting: (writing: boolean) => void;
   onRemoved: (how: Closed) => void;
+  onWriting: (id: string | null) => void;
+  available: number;
 }) => {
   const { t } = useLingui();
   const [state, setState] = useState<"resting" | "writing" | "back">(
     restored ? "back" : "resting"
   );
-  if (state === "writing") {
-    return (
-      <PointEditor
-        id={id}
-        number={number}
-        onClose={(how) => {
-          setState(how === "keyboard" ? "back" : "resting");
-          onWriting(false);
-        }}
-        text={words}
-      />
-    );
-  }
-  return (
-    <>
-      <Text as="span" color="default">
-        {words}
-      </Text>
-      <button
-        aria-label={t`Edit point ${number}`}
-        autoFocus={state === "back"}
-        onClick={() => {
-          setState("writing");
-          onWriting(true);
-        }}
-        type="button"
-        {...stylex.props(styles.open)}
-      />
-      <span {...stylex.props(styles.tools, styles.quiet)}>
-        <span aria-hidden="true" {...stylex.props(styles.pencil)}>
-          <Icon icon={PencilIcon} />
-        </span>
-        <span {...stylex.props(styles.bin)}>
-          <Button
-            aria-label={t`Remove point ${number}`}
-            disabled={only}
-            focusableWhenDisabled
-            onClick={(event) => {
-              onRemoved(event.detail === 0 ? "keyboard" : "pointer");
-              removeSummaryPoint(id);
-              announce(t`Removed.`);
-            }}
-            size="icon-xs"
-            tooltip={
-              only ? t`Your summary needs at least one point.` : t`Remove`
-            }
-            variant="ghost"
-          >
-            <Icon icon={TrashIcon} />
-          </Button>
-        </span>
-      </span>
-    </>
-  );
-};
-
-/** One of his notes on its card; `own` once it is theirs to change. */
-const NoteCard = ({
-  note: { id, seen, now, words },
-  number,
-  saying,
-  own,
-  only,
-  restored,
-  onRemoved,
-}: {
-  note: Note;
-  number: number;
-  saying: boolean;
-  own: boolean;
-  only: boolean;
-  restored: boolean;
-  onRemoved: (how: Closed) => void;
-}) => {
-  const [writing, setWriting] = useState(false);
+  const own = summary.points !== null && !summary.agreed;
+  const only = summary.points?.length === 1;
+  const picks = summary.picks ?? [];
+  const chosen = picks.find((pick) => pick.id === id)?.choice;
+  const writing = own && state === "writing";
   return (
     <li
       {...stylex.props(
         styles.point,
         lineRow,
-        !seen && styles.pointUnseen,
-        own && styles.own,
-        own && writing && styles.writing
+        chosen === "drop" && choiceStyles.dropped,
+        chosen === "keep" && choiceStyles.kept,
+        writing && styles.writing
       )}
     >
-      <span
-        aria-hidden="true"
-        {...stylex.props(styles.number, now && styles.numberNow)}
-      >
-        {String(number).padStart(2, "0")}
-      </span>
-      {own && typeof words === "string" ? (
-        <OwnPoint
+      <Art number={number} icon={icon} />
+      {writing ? (
+        <PointEditor
           id={id}
           number={number}
-          only={only}
-          onRemoved={onRemoved}
-          onWriting={setWriting}
-          restored={restored}
-          words={words}
+          text={text}
+          onClose={(how) => {
+            setState(how === "keyboard" ? "back" : "resting");
+            onWriting(null);
+          }}
         />
       ) : (
-        <Text as="span" color={now || !saying ? "default" : "secondary"}>
-          {words}
-        </Text>
+        <div {...stylex.props(styles.body)}>
+          <p {...stylex.props(styles.copy)}>{text}</p>
+          {own ? (
+            <>
+              <button
+                aria-label={t`Edit point ${number}`}
+                autoFocus={state === "back"}
+                title={t`Click to edit`}
+                onClick={() => {
+                  setState("writing");
+                  onWriting(id);
+                }}
+                type="button"
+                {...stylex.props(styles.open)}
+              />
+              <span {...stylex.props(styles.bin, styles.quiet)}>
+                <Button
+                  aria-label={t`Remove point ${number}`}
+                  disabled={only}
+                  focusableWhenDisabled
+                  onClick={(event) => {
+                    onRemoved(event.detail === 0 ? "keyboard" : "pointer");
+                    removeSummaryPoint(id);
+                    announce(t`Removed.`);
+                  }}
+                  size="icon-sm"
+                  tooltip={
+                    only ? t`Your summary needs at least one point.` : t`Remove`
+                  }
+                  variant="ghost"
+                >
+                  <Icon icon={TrashIcon} />
+                </Button>
+              </span>
+              <Choices
+                id={id}
+                chosen={chosen}
+                available={available}
+                picks={picks}
+              />
+            </>
+          ) : null}
+        </div>
       )}
     </li>
   );
 };
 
-const SummaryWords = () => {
+interface WhileChanging {
+  clock?: ReactNode;
+  onPause?: (() => void) | undefined;
+  children?: ReactNode;
+}
+
+const Introduction = ({
+  count,
+  summary,
+  writing,
+  speaking,
+  clock,
+  onPause,
+}: {
+  count: number;
+  summary: SummaryState;
+  writing: boolean;
+  speaking: boolean;
+} & WhileChanging) => {
   const { t } = useLingui();
   const research = useResearch();
-  // Not a research interview's promise: its own notice says what becomes of it.
-  const promise =
-    research === null ? (
-      <Text color="muted">
-        {t`Nothing is shared until you’ve reviewed and approved it.`}
-      </Text>
-    ) : null;
+  const latest =
+    summary.changing || writing ? undefined : summary.picks?.at(-1)?.choice;
+  let message =
+    summary.update ??
+    (research === null
+      ? t`Nothing is shared until you’ve reviewed and approved it.`
+      : t`Does this look right to you?`);
+  if (latest === "drop") {
+    message = t`Got it. We’ll look at taking that one off your plate first.`;
+  } else if (latest === "keep") {
+    message = t`Noted. We’ll leave that one to you.`;
+  }
   return (
-    <>
-      <Title id="interview-summary">{t`Here’s what I wrote down`}</Title>
-      {promise}
-    </>
+    <div {...stylex.props(styles.intro)}>
+      <div {...stylex.props(styles.heading)}>
+        <div {...stylex.props(styles.count)}>
+          {clock ?? t`${plural(count, { one: "# point", other: "# points" })}`}
+        </div>
+        <h1
+          id="interview-summary"
+          {...stylex.props(styles.title)}
+        >{t`Here’s what I wrote down`}</h1>
+      </div>
+      <div {...stylex.props(styles.speaker)}>
+        <output {...stylex.props(styles.cloud)}>{message}</output>
+        <OrbPress label={t`Pause`} onPress={onPause}>
+          <StephenSpot
+            id="summary"
+            state={speaking ? "speaking" : "idle"}
+            step="talk"
+            style={styles.stephen}
+          />
+        </OrbPress>
+      </div>
+    </div>
+  );
+};
+
+// Follow his voice while he reads. A manual step takes over the pace. For
+// longer interviews give a taste, then leave the whole collection to read.
+const Spotlight = ({
+  points,
+  icons,
+  spoken,
+  onFinish,
+}: {
+  points: SummaryPoint[];
+  icons: IconData[];
+  spoken: number | null;
+  onFinish: () => void;
+}) => {
+  const { t } = useLingui();
+  const [at, setAt] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const count = points.length;
+  const finish = useEffectEvent(onFinish);
+  const following = useRef(false);
+  const voiced = spoken !== null && count <= 6;
+  const current = Math.min(
+    count - 1,
+    paused || count > 6 ? at : Math.max(at, spoken ?? 0)
+  );
+
+  const point = points[current];
+  const icon = icons[current];
+  const last = current === count - 1;
+  useLayoutEffect(() => {
+    if (paused || voiced) {
+      following.current = voiced && !paused;
+      return nothing;
+    }
+    if (following.current) {
+      finish();
+      return nothing;
+    }
+    const timer = window.setTimeout(() => {
+      if (last || count > 6) {
+        finish();
+      } else {
+        setAt(current + 1);
+      }
+    }, 2600);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [count, current, last, paused, voiced]);
+  if (!point || !icon) {
+    return null;
+  }
+  return (
+    <div {...stylex.props(styles.showcase)}>
+      <div {...stylex.props(styles.progress)}>
+        {count <= 6
+          ? points.map(({ id }, index) => (
+              <span
+                key={id}
+                {...stylex.props(
+                  styles.dot,
+                  index === current && styles.active
+                )}
+              />
+            ))
+          : null}
+        <span {...stylex.props(styles.fraction)}>
+          {current + 1} / {count}
+        </span>
+      </div>
+      <div aria-live="polite" {...stylex.props(styles.deck)}>
+        {[2, 1].map((ahead) =>
+          current + ahead < count ? (
+            <div
+              key={ahead}
+              aria-hidden="true"
+              {...stylex.props(styles.behind, ahead === 2 && styles.left)}
+            >
+              <div
+                {...stylex.props(
+                  styles.band,
+                  styles.heroBand,
+                  palette[(current + ahead) % palette.length]
+                )}
+              />
+            </div>
+          ) : null
+        )}
+        <div key={point.id} {...stylex.props(styles.point, styles.hero)}>
+          <Art number={current + 1} icon={icon} hero />
+          <div {...stylex.props(styles.heroBody)}>
+            <p {...stylex.props(styles.heroCopy)}>{point.text}</p>
+          </div>
+        </div>
+      </div>
+      <div {...stylex.props(styles.controls)}>
+        <Button variant="ghost" onClick={onFinish}>{t`Show all`}</Button>
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label={paused ? t`Continue` : t`Pause`}
+          onClick={() => {
+            setAt(current);
+            setPaused(!paused);
+          }}
+        >
+          <Icon icon={paused ? PlayIcon : PauseIcon} />
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => {
+            if (last) {
+              onFinish();
+            } else {
+              setAt(current + 1);
+              setPaused(true);
+            }
+          }}
+        >
+          {last ? t`See overview` : t`Next`}
+          <Icon icon={ArrowRightIcon} />
+        </Button>
+      </div>
+    </div>
   );
 };
 
 const SummaryCards = ({
   summary,
-  saying,
-  fromOffset,
+  spoken,
+  speaking,
+  available,
+  children,
   clock,
   onPause,
+  actions,
 }: {
   summary: SummaryState;
-  saying: boolean;
-  fromOffset: number;
+  spoken: number | null;
+  speaking: boolean;
+  available: number;
+  actions: ReactNode;
 } & WhileChanging) => {
   const { t } = useLingui();
-  const { notes, list, fade, onListScroll } = useNotes(
-    summary,
-    saying,
-    fromOffset
+  const reduced = useReducedMotion();
+  const [overview, setOverview] = useState(
+    reduced || summary.changing || summary.agreed || summary.update !== null
   );
-  const count = notes.length;
-  // How the last point was taken out, and the one put back with Undo.
   const [removedBy, setRemovedBy] = useState<Closed>("pointer");
   const [restored, setRestored] = useState<string | null>(null);
+  const [writing, setWriting] = useState<string | null>(null);
   const { removed } = summary;
+  const book = useRef<HTMLElement>(null);
+  const setCanvas = use(FrameContext)?.setCanvas;
+  useLayoutEffect(() => {
+    setCanvas?.(true);
+    return () => {
+      setCanvas?.(false);
+    };
+  }, [setCanvas]);
+  const points = summary.points ?? pointsOf(summary.line, summary.round);
+  const icons = summaryArt(points);
+  const showAll = () => {
+    if (book.current?.contains(document.activeElement) === true) {
+      book.current.focus();
+    }
+    if (book.current) {
+      book.current.scrollTop = 0;
+    }
+    setOverview(true);
+  };
+  if (reduced && !overview) {
+    setOverview(true);
+  }
+  const { line } = summary;
+  const previous = useRef(line);
+  useLayoutEffect(() => {
+    if (book.current && previous.current !== line) {
+      book.current.scrollTop = 0;
+      previous.current = line;
+    }
+  }, [line]);
   return (
     <section
+      ref={book}
+      tabIndex={-1}
+      data-stephen-room=""
       aria-labelledby="interview-summary"
-      {...stylex.props(styles.book, fadeIn)}
+      {...stylex.props(styles.book)}
     >
-      <div data-stephen-room="" {...stylex.props(surface.block, styles.intro)}>
-        <div {...stylex.props(styles.him)}>
-          <OrbPress label={t`Pause`} onPress={onPause}>
-            <StephenSpot
-              id="summary"
-              state={saying ? "speaking" : "idle"}
-              step="talk"
-              style={styles.stephen}
-            />
-          </OrbPress>
-        </div>
-        <div {...stylex.props(styles.words)}>
-          <SummaryWords />
-        </div>
-        <div {...stylex.props(styles.count)}>
-          {clock ?? (
-            <Text size="sm" color="muted">
-              {/* In `t`, so it follows a new language: the bare macro reads it outside React. */}
-              {t`${plural(count, { one: `# point`, other: `# points` })}`}
-            </Text>
-          )}
-          {removed === null || summary.agreed ? null : (
-            <Button
-              // The bin that was pressed is gone with its card: from the keyboard, they go on from here.
-              autoFocus={removedBy === "keyboard"}
-              key={removed.point.id}
-              onClick={() => {
-                setRestored(removed.point.id);
-                restoreSummaryPoint();
-              }}
-              size="xs"
-              style={styles.undo}
-              variant="ghost"
-            >
-              {t`Undo`}
-            </Button>
-          )}
-        </div>
-      </div>
-      <div
-        onScroll={onListScroll}
-        ref={list}
-        {...stylex.props(styles.notes, fade)}
-      >
-        {/* His answer to their change, first, where it is read before the summary it changes:
-              he didn't say the whole summary again, and below it, it went unseen. */}
-        <div aria-live="polite">
-          {summary.update === null ? null : (
-            <div {...stylex.props(styles.update, fadeIn)}>
-              <Text color="default">{summary.update}</Text>
-            </div>
-          )}
-        </div>
-        {/* Heard while he says it, read once it rests. */}
-        <ol aria-hidden={saying} {...stylex.props(styles.points)}>
-          {notes.map((note, at) => (
-            <NoteCard
-              key={note.id}
-              note={note}
-              number={at + 1}
-              only={count === 1}
-              onRemoved={setRemovedBy}
-              restored={note.id === restored}
-              own={summary.points !== null && !summary.agreed}
-              saying={saying}
-            />
-          ))}
-        </ol>
+      <div {...stylex.props(styles.page)}>
+        <Introduction
+          count={points.length}
+          summary={summary}
+          writing={writing !== null}
+          speaking={speaking || !overview}
+          clock={clock}
+          onPause={onPause}
+        />
+        {overview ? (
+          <>
+            <ol {...stylex.props(styles.points)}>
+              {points.map((point, index) => {
+                const icon = icons[index];
+                return icon ? (
+                  <NoteCard
+                    key={point.id}
+                    point={point}
+                    number={index + 1}
+                    icon={icon}
+                    restored={point.id === restored}
+                    onRemoved={setRemovedBy}
+                    onWriting={setWriting}
+                    available={available}
+                    summary={summary}
+                  />
+                ) : null;
+              })}
+            </ol>
+            {removed === null || summary.agreed ? null : (
+              <div {...stylex.props(styles.undo)}>
+                {t`Removed.`}
+                <Button
+                  autoFocus={removedBy === "keyboard"}
+                  key={removed.point.id}
+                  onClick={() => {
+                    setRestored(removed.point.id);
+                    restoreSummaryPoint();
+                  }}
+                  size="xs"
+                  variant="ghost"
+                >{t`Undo`}</Button>
+              </div>
+            )}
+            <div {...stylex.props(styles.actions)}>{actions}</div>
+            {summary.changing ? (
+              <div {...stylex.props(styles.composer)}>{children}</div>
+            ) : null}
+          </>
+        ) : (
+          <Spotlight
+            points={points}
+            icons={icons}
+            spoken={spoken}
+            onFinish={showAll}
+          />
+        )}
       </div>
     </section>
   );
 };
 
-/** Whether he is saying `summary` now: its words come as he says them. */
-const isSaying = (
-  loop: ReturnType<typeof useLoop>,
-  summary: SummaryState
-): boolean => loop.line === summary.line && loop.doing === "speaking";
-
-/** His summary, in the tray. */
-export const SpokenSummary = (changing: WhileChanging) => {
-  const loop = useLoop();
-  const { summary } = loop;
-  return summary === null ? null : (
-    <SummaryCards
-      {...changing}
-      fromOffset={loop.from}
-      saying={isSaying(loop, summary)}
-      summary={summary}
-    />
+const spokenPoint = (line: string, offset: number) => {
+  const { from, to } = summaryIn(line);
+  const { points } = summaryPoints(line.slice(from, to).trim());
+  return Math.max(
+    0,
+    points.findLastIndex((point) => point.start < offset - from)
   );
 };
 
-/**
- * Their answer to it, once he asked: yes, or something to change. While they
- * change something their yes stays there, beside the way back, so they can
- * always go on, whatever becomes of the conversation.
- */
-export const SummaryAnswer = () => {
-  const { t } = useLingui();
+export const SpokenSummary = (changing: WhileChanging) => {
   const loop = useLoop();
   const { summary } = loop;
-  if (summary === null || !summary.asked || isSaying(loop, summary)) {
+  const { facts } = useProgress();
+  const labels = useLabels();
+  const { t } = useLingui();
+  if (summary === null) {
     return null;
   }
+  const saying = loop.line === summary.line && loop.doing === "speaking";
+  const spoken = saying ? spokenPoint(summary.line, loop.from) : null;
   return (
-    <>
-      <Button
-        onClick={() => {
-          agreeToSummary();
-        }}
-        size="lg"
-        status={summary.agreed ? "loading" : "idle"}
-      >
-        {t`Yes, that's right`}
-      </Button>
-      <Button
-        disabled={summary.agreed}
-        onClick={summary.changing ? closeSummaryChange : changeSummary}
-        size="lg"
-        variant="outline"
-      >
-        {summary.changing ? t`Back` : t`Change something`}
-      </Button>
-    </>
+    <SummaryCards
+      {...changing}
+      summary={summary}
+      spoken={spoken}
+      speaking={loop.doing === "speaking"}
+      available={interviewLimits.facts - facts.length}
+      actions={
+        !summary.asked || saying ? null : (
+          <>
+            <Button
+              onClick={() => {
+                agreeToSummary(labels);
+              }}
+              size="lg"
+              status={summary.agreed ? "loading" : "idle"}
+            >{t`Yes, that's right`}</Button>
+            <Button
+              disabled={summary.agreed}
+              onClick={summary.changing ? closeSummaryChange : changeSummary}
+              size="lg"
+              variant="outline"
+            >
+              {summary.changing ? t`Back` : t`Change something`}
+            </Button>
+          </>
+        )
+      }
+    />
   );
 };

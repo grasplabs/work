@@ -6,7 +6,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
-import { Actions, UnderTray, useShell } from "./band.tsx";
+import { useShell } from "./band.tsx";
 import { Composer, SaveTrouble } from "./composer.tsx";
 import { Countdown } from "./countdown.tsx";
 import { Guide } from "./guide.tsx";
@@ -16,7 +16,7 @@ import { micProblem, muteMic, useMicMuted } from "./mic.ts";
 import { OrbPress, StephenOrb } from "./orb.tsx";
 import { withLineText, withoutLine } from "./progress.ts";
 import { useResearch } from "./research.tsx";
-import { SpokenSummary, SummaryAnswer } from "./summary.tsx";
+import { SpokenSummary } from "./summary.tsx";
 import { TalkBox, TalkRoom } from "./talk-room.tsx";
 
 // The conversation, after the yes: in the tray Stephen on his stage and the
@@ -273,14 +273,10 @@ export const Conversation = ({
         <SpokenSummary
           // And the conversation goes on: its minutes, and the press on him that pauses it.
           {...(changing ? { clock, onPause } : {})}
-        />
+        >
+          {changing ? answerBox : null}
+        </SpokenSummary>
       )}
-      {summary === null ? null : (
-        <Actions>
-          <SummaryAnswer />
-        </Actions>
-      )}
-      {changing ? <UnderTray>{answerBox}</UnderTray> : null}
     </>
   );
 };
