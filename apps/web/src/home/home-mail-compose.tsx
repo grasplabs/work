@@ -147,8 +147,11 @@ const Writing = ({
       )}
       <RewriteStrip rewriting={rewriting}>
         {sends ? (
-          <span {...stylex.props(layout.atEnd)}>
-            <AttachFiles disabled={disabled} reply={reply} />
+          <>
+            {/* Where a phone has no room for all three, the signature takes the next line. */}
+            <span {...stylex.props(layout.atEnd)}>
+              <AttachFiles disabled={disabled} reply={reply} />
+            </span>
             {includeSignature === undefined ? null : (
               <Signature
                 disabled={disabled}
@@ -159,7 +162,7 @@ const Writing = ({
                 signed={includeSignature}
               />
             )}
-          </span>
+          </>
         ) : null}
       </RewriteStrip>
     </div>

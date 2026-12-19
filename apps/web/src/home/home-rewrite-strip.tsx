@@ -34,7 +34,7 @@ const styles = stylex.create({
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
-    columnGap: space["1"],
+    columnGap: { default: space["1"], [media.maxSm]: 0 },
     rowGap: space["1"],
     boxSizing: "border-box",
     minWidth: 0,
