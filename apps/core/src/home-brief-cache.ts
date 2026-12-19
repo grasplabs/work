@@ -11,6 +11,15 @@ import type {
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { z } from "zod";
 
+/** Internal only. Counts include mail with no visible card. */
+export interface HomeSourceRead {
+  item: string;
+  sources: string[];
+  /** A newer message supplied fresh citations for an existing open card. */
+  carried?: boolean;
+  count: "items" | "meetingsLeft" | null;
+}
+
 /** How far back a Home brief reads mail: the last two weeks. */
 export const homeBriefMailWindowMs = 14 * 24 * 60 * 60 * 1000;
 

@@ -551,6 +551,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Their Home brief: what the model made of what synced for them, theirs
   // alone, erased with their workspace.
   "workspace.home_briefs": { erased: "workspace" },
+  "workspace.home_sources": { erased: "workspace" },
   // Per-thread triage cache for their Home brief: theirs alone, erased with
   // their workspace.
   "workspace.home_brief_threads": { erased: "workspace" },

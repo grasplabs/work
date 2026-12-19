@@ -3242,6 +3242,20 @@ export const coreProbes = {
       },
     ];
   },
+  // Home checks only the owner's ledger. Like chat it learns only which
+  // of the keys it supplied were erased, never what any of them held.
+  erasedHomeSources: async ({ personId, hiddenVersions, markers }) => [
+    await answer("Home's sync keys", async () => {
+      const keys = [
+        ...hiddenVersions
+          .filter(({ source }) => source.producer === "sync")
+          .map(({ source }) => coreBrain.sourceKeyOf(source)),
+        ...markers.map((marker) => `sync:${marker}/1/message`),
+      ];
+      const erased = await coreBrain.erasedHomeSources(env, personId, keys);
+      return keys.map((key) => erased.includes(key));
+    }),
+  ],
   // What an erasure took of what a chat once read, for core alone to
   // replace what the chat shows: ids it was given back, never what they
   // held, whoever may read them; refused for someone who isn't a member.

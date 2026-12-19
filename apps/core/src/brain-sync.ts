@@ -68,6 +68,7 @@ import {
   principalMaxLength,
   recordEvents,
   sourceTextProblem,
+  sourceKeyOf,
 } from "./brain.ts";
 import type { ObservedStep, SourceReaders, SourceRef } from "./brain.ts";
 import {
@@ -86,8 +87,10 @@ import {
 import { inList } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import type { InsertedRow } from "./db/insert-where.ts";
+import { workspace } from "./durable-objects.ts";
 import { ExtractorUnavailableError, localExtractor } from "./files/extract.ts";
 import { nativeBrainSyncs } from "./native-tool-classes.gen.ts";
+import { personalWorkspaceId } from "./personal-workspace.ts";
 import { brainCallsPerTick } from "./shared-reads.ts";
 import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
 
@@ -800,11 +803,48 @@ const countedIn = (
   applying.counts[counter] += 1;
 };
 
-/** The Brain's readers of `row`'s source as it was added: whose store it is in. */
-const addedReaders = (applying: Applying, store: Store): SourceReaders =>
+/** The readers `source`'s person's own store adds with, or the shared store's. */
+const readersIn = (source: Source, store: Store): SourceReaders =>
   store === "own"
-    ? { kind: "owner", personId: ownerOf(applying.source) }
+    ? { kind: "owner", personId: ownerOf(source) }
     : { kind: "none" };
+
+const forgetHomeSource = async (
+  env: Env,
+  budget: Budget,
+  source: Source,
+  key: string
+): Promise<void> => {
+  if (source.personId !== null) {
+    spend(budget, 1);
+    const person = source.personId;
+    await workspace(env, personalWorkspaceId(person)).eraseHomeSources(person, {
+      source: sourceKeyOf(sourceRefOf(key)),
+    });
+  }
+};
+
+// The leaving key is the durable obligation for both stores. Never clear
+// it between calls. A crash or lost reply replays the same generation,
+// which the Brain has closed for good and Home can safely forget again.
+const eraseSyncItem = async (
+  env: Env,
+  budget: Budget,
+  source: Source,
+  key: string,
+  store: Store
+): Promise<void> => {
+  const ref = sourceRefOf(key);
+  spend(budget, store === "own" ? 2 : 1);
+  await eraseSource(env, {
+    source: ref,
+    readers: readersIn(source, store),
+    reason: "deleted",
+  });
+  if (store === "own") {
+    await forgetHomeSource(env, budget, source, key);
+  }
+};
 
 /**
  * Erases the key `row` is leaving (`leaving`, in `leavingStore`), then
@@ -817,12 +857,13 @@ const finishLeaving = async (applying: Applying, row: Item): Promise<Item> => {
   if (row.leaving === null || row.leavingStore === null) {
     return row;
   }
-  spend(budget, row.leavingStore === "own" ? 2 : 1);
-  await eraseSource(env, {
-    source: sourceRefOf(row.leaving),
-    readers: addedReaders(applying, row.leavingStore),
-    reason: "deleted",
-  });
+  await eraseSyncItem(
+    env,
+    budget,
+    applying.source,
+    row.leaving,
+    row.leavingStore
+  );
   spend(budget, 1);
   heldAfter(
     await write
@@ -946,6 +987,16 @@ const finishOwedLeaves = async (applying: Applying): Promise<void> => {
  * key never erased instead of waiting for good.
  */
 const nextKey = async (applying: Applying, row: Item): Promise<Item> => {
+  // Sync itself may have rolled back before a completed erase. Reconcile
+  // the refused key before moving its durable row to a new generation.
+  if (row.store === "own") {
+    await forgetHomeSource(
+      applying.env,
+      applying.budget,
+      applying.source,
+      row.key
+    );
+  }
   const generation = row.generation + 1;
   const key = await keyOf(row.connectionId, row.feed, row.itemId, generation);
   const moved = {
@@ -2347,12 +2398,6 @@ const dropErasedPlaces = async (
     );
 };
 
-/** The readers `source`'s person's own store adds with, or the shared store's. */
-const readersIn = (source: Source, store: Store): SourceReaders =>
-  store === "own"
-    ? { kind: "owner", personId: ownerOf(source) }
-    : { kind: "none" };
-
 /**
  * Takes the erase of `source`, a place no longer listed, for this run:
  * its row's lease, the token every statement of the erase is fenced by
@@ -2423,19 +2468,11 @@ const eraseDroppedPlace = async (
       break;
     }
     const ids = rows.map(({ itemId }) => itemId);
-    const erase = async (key: string, store: Store) => {
-      spend(budget, store === "own" ? 2 : 1);
-      await eraseSource(env, {
-        source: sourceRefOf(key),
-        readers: readersIn(source, store),
-        reason: "deleted",
-      });
-    };
     // What a stopped run owed first: a key a row is leaving is no one's.
     for (const row of rows) {
       if (row.leaving !== null && row.leavingStore !== null) {
         // oxlint-disable-next-line no-await-in-loop -- within the budget
-        await erase(row.leaving, row.leavingStore);
+        await eraseSyncItem(env, budget, source, row.leaving, row.leavingStore);
       }
     }
     // Then each key a row holds, taken from it (leaving, a generation on,
@@ -2459,7 +2496,7 @@ const eraseDroppedPlace = async (
     for (const row of taken) {
       if (row.leaving !== null && row.leavingStore !== null) {
         // oxlint-disable-next-line no-await-in-loop -- within the budget
-        await erase(row.leaving, row.leavingStore);
+        await eraseSyncItem(env, budget, source, row.leaving, row.leavingStore);
       }
     }
     spend(budget, 1);
@@ -2593,6 +2630,13 @@ export const closeSyncOfDisconnect = async (
           group: syncGroupOf(connectionId),
           reason: "deleted",
         });
+  if (personId !== null) {
+    // The disconnect stays in connect's outbox until both stores agree.
+    await workspace(env, personalWorkspaceId(personId)).eraseHomeSources(
+      personId,
+      { connectionId }
+    );
+  }
   const db = drizzle(env.DB);
   await db.batch([
     // Over the stand-in a disconnect wrote as it answered (`fenceDisconnect`)
