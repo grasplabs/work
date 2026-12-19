@@ -47,11 +47,7 @@ import type {
   Wake,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
-import {
-  auditEventSchema,
-  createAuditEvent,
-  delegateActorOf,
-} from "@grasp-os/shared/audit";
+import { auditEventSchema, delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { shownMentionSchema } from "@grasp-os/shared/chat";
 import type {
@@ -80,7 +76,7 @@ import {
 import type { TurnGuard } from "./agent-conversation.ts";
 import { isMessage, showThinkingName } from "./agent-messages.ts";
 import { lastWordsOf, rememberTool } from "./agent-remember.ts";
-import { agentCallEntry, chatAuthority, chatContext } from "./agent-scope.ts";
+import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { showThinking } from "./agent-thinking.ts";
 import { textOf } from "./agent.ts";
@@ -137,7 +133,11 @@ import {
   heldWaitsName,
 } from "./held-steps.ts";
 import type { HeldAnswer, HeldKept, HeldNote } from "./held-steps.ts";
-import { WebSearchDecided, webCheckpoint } from "./held-web-search.ts";
+import {
+  WebSearchDecided,
+  webCheckpoint,
+  webDecisionEvent,
+} from "./held-web-search.ts";
 import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { inputTokens, modelFailureOf, models } from "./models.ts";
@@ -3404,18 +3404,12 @@ export class ChatHarness {
       ) {
         throw agentErrors.create("agent.held_call_not_found");
       }
-      const entry = agentCallEntry(
+      const event = webDecisionEvent(
         request.scope,
-        {
-          method: "web.search",
-          detail: {
-            queries: search.queries.length,
-            decision: approve ? "approved" : "declined",
-          },
-        },
-        approve ? undefined : { outcome: "refused", reason: "declined" }
+        search.queries.length,
+        approve
       );
-      pending.events.push(JSON.stringify(createAuditEvent(entry, "core")));
+      pending.events.push(JSON.stringify(event));
     }, context);
     this.#syncSoon();
   }
