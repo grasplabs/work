@@ -619,7 +619,7 @@ const byMeaning = (
     withheld
   );
 
-const fact = ({ about, attribute }: FoundMemory) =>
+const factKeyOf = ({ about, attribute }: FoundMemory) =>
   JSON.stringify([about, attribute]);
 
 /**
@@ -649,29 +649,31 @@ const automaticMemories = (
     }).map(({ memory }) => memory)
   );
   const disputed = new Set(
-    all.filter((hit) => hit.contested && !open.has(hit.id)).map(fact)
+    all.filter((hit) => hit.contested && !open.has(hit.id)).map(factKeyOf)
   );
   const common = (hit: FoundMemory) =>
-    open.has(hit.id) && !disputed.has(fact(hit));
-  const kept = {
+    open.has(hit.id) && !disputed.has(factKeyOf(hit));
+  const kept: Finding["memories"] = {
     words: words.filter((hit) => hit.words >= minimum || common(hit)),
     entities: entities.filter((hit) => hit.step === 0 || common(hit)),
-    rivals: [...rivals],
+    rivals: [],
   };
-  const ranked = new Set(
-    [...kept.words, ...kept.entities, ...rivals].map(({ id }) => id)
-  );
+  const ranked = [...kept.words, ...kept.entities];
+  const needed = new Set(ranked.filter((hit) => hit.contested).map(factKeyOf));
+  const seen = new Set(ranked.map(({ id }) => id));
   const direct = new Set(subjects.map(({ entity }) => entity));
-  for (const hit of [...words, ...entities]) {
+  // A weak ranked side can become a rival. Keep its own source and
+  // quote, and retain scalar counterparts for linked private corrections.
+  for (const hit of all) {
     if (
-      !ranked.has(hit.id) &&
-      (hit.contested ||
+      !seen.has(hit.id) &&
+      (needed.has(factKeyOf(hit)) ||
         (hit.object === null &&
           hit.attribute !== null &&
           direct.has(hit.about)))
     ) {
       kept.rivals.push(hit);
-      ranked.add(hit.id);
+      seen.add(hit.id);
     }
   }
   return kept;
@@ -731,7 +733,13 @@ const automaticFinding = (
     }
   }
   for (const hit of found.words) {
-    if (hit.words >= minimum && (!embedded || near.has(hit.row))) {
+    // A literal match needn't also rank among the nearest vectors.
+    // For weaker word forms, require support from the same chunk by
+    // meaning. Without a question vector use the lexical bar alone.
+    if (
+      hit.exact >= minimum ||
+      (embedded ? near.has(hit.row) : hit.words >= minimum)
+    ) {
       strong.add(hit.row);
     }
   }
