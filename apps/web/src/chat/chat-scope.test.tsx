@@ -527,11 +527,11 @@ describe("what Grasp's chat is about", () => {
       onItsPage: [
         {
           says: "Invoices",
-          goes: `/apps/invoices?chat=${builder}`,
+          goes: `/apps/invoices?chat=${builder}&env=draft`,
           removable: false,
         },
       ],
-      at: "/apps/invoices",
+      at: "/apps/invoices?env=draft",
       inItsApp: [{ says: "Invoices", goes: null, removable: false }],
     });
   });
@@ -581,8 +581,8 @@ describe("what Grasp's chat is about", () => {
       again: seen.chat?.chatId,
     }).toStrictEqual({
       live: own,
-      building: { at: "/apps/invoices", chat: builder },
-      back: { at: "/apps/invoices", chat: own },
+      building: { at: "/apps/invoices?env=draft", chat: builder },
+      back: { at: "/apps/invoices?env=draft", chat: own },
       again: builder,
     });
   });

@@ -5,8 +5,11 @@ import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
 import { decisionErrors } from "@grasp-os/shared/decisions";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DraftTold } from "@grasp-os/shared/drafts";
-import { authErrors, requestErrors } from "@grasp-os/shared/errors";
-import { isDraftFault } from "@grasp-os/shared/functions";
+import {
+  authErrors,
+  isExpectedCode,
+  requestErrors,
+} from "@grasp-os/shared/errors";
 import { outOfForce } from "@grasp-os/shared/in-force";
 import { pageErrors, pageFramePing, pageLimits } from "@grasp-os/shared/pages";
 import type {
@@ -24,9 +27,12 @@ import { wait as pauseFor, reconnectDelay } from "../core.ts";
 import { inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { loadAnewForFailedStart } from "../newer-build.ts";
+import { CallHealth } from "./call-health.ts";
+import type { CallTrouble } from "./call-health.ts";
 import { frameActs } from "./frame-acts.ts";
 import { inTime, isPong, stage, StageTimeoutError } from "./frame-stages.ts";
 import { startFrame } from "./frame-start.ts";
+import { gathered } from "./gathered.ts";
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
 import { linkOpener, openOutside, refuseLinks } from "./page-links.ts";
@@ -103,12 +109,13 @@ const stillThereMs = 2000;
 export type PageState =
   | { status: "loading" }
   | { status: "running" }
+  /** The App's preview whose page runs and ran into a problem. */
+  | { status: "problem" }
   /**
-   * The App's preview whose draft ran into a problem (it doesn't build,
-   * or its page failed): it shows the last version that worked while
-   * the agent fixes it.
+   * The App's preview showing the last version that worked: the draft's
+   * newest doesn't build, or its page doesn't run.
    */
-  | { status: "fixing" }
+  | { status: "fallback" }
   /**
    * The App's preview showing an earlier build of its draft while the
    * newest change is on its way: it comes in place once built.
@@ -124,10 +131,17 @@ export type PageState =
   | { status: "signed-out" }
   /**
    * `detail`: what core or the browser said of it, for the technical
-   * details the person may open (`FrameFailure`), when there was more
-   * than the reason.
+   * details a builder may open (`FrameFailure`), when there was more
+   * than the reason; `code`: the code of core's refusal, if that was it.
    */
-  | { status: "failed"; reason: FailureReason; detail?: string };
+  | { status: "failed"; reason: FailureReason; detail?: string; code?: string };
+
+/** Whether the page runs: as it is, or with something to say of its preview. */
+export const runs = ({ status }: PageState): boolean =>
+  status === "running" ||
+  status === "behind" ||
+  status === "problem" ||
+  status === "fallback";
 
 export type FailureReason =
   | "forbidden"
@@ -261,6 +275,7 @@ const failedWith = (
     status: "failed",
     reason: failureOf(error),
     ...(detail === "" ? {} : { detail }),
+    ...(isExpectedCode(code) ? { code } : {}),
   };
 };
 
@@ -357,6 +372,10 @@ export interface PageOpening {
   location: FrameLocation;
   leaveGuard: (guarded: boolean) => void;
   pages?: (pages: readonly string[]) => void;
+  /** The build its frame shows, once its page runs: the version it opened. */
+  shows?: (at: PreviewAt) => void;
+  /** What fails of its calls now (call-health.ts); null once nothing does. */
+  trouble?: (trouble: CallTrouble | null) => void;
 }
 
 /**
@@ -404,6 +423,26 @@ const askingFor =
   };
 
 /**
+ * Follows a frame's calls (call-health.ts), and says what fails of them to
+ * `tell` as often as the page heeds a frame: every call counts, and past
+ * that the newest is told a moment later, so one that works again is
+ * always heard of.
+ */
+const callHealth = (
+  tell: ((trouble: CallTrouble | null) => void) | undefined,
+  cleanups: (() => void)[]
+): CallHealth =>
+  new CallHealth(
+    gathered<[CallTrouble | null]>(
+      pageLimits.requests,
+      (trouble) => {
+        tell?.(trouble);
+      },
+      cleanups
+    )
+  );
+
+/**
  * A running App's page: what is the page's alone for its frame, on the
  * tab's `link`, for the build `bundle` opened. Links open through
  * `links` (page-links.ts).
@@ -425,12 +464,16 @@ const appTarget = (
   links: LinkOpener,
   opening: PageOpening,
   acted: () => boolean,
-  saves: FileSaves
+  saves: FileSaves,
+  calls: CallHealth
 ): FrameTarget => {
   const { app } = bundle;
   const build = buildOf(bundle);
   const asking = askingFor(link, bundle, refused);
   return {
+    called: (call) => {
+      calls.called(call);
+    },
     decide: async (run, decision, answer) => {
       const review = await asking(
         async (pages) =>
@@ -495,15 +538,15 @@ const refusedInPreview = async (): Promise<never> => {
 
 /**
  * What a preview's frame is told beyond its calls while it takes its
- * draft's writes (`runPreview`): the frame reported a problem, or a call
- * failed through the draft's own fault; and the frame's receiver of the
- * draft's updates, once it hands it over.
+ * draft's writes (`runPreview`): the frame reported a problem; and the
+ * frame's receiver of the draft's updates, once it hands it over. A call
+ * that failed is no such problem: `CallHealth` says it, until it works.
  */
 export interface PreviewFollow {
   problem: () => void;
   /**
-   * A call of the frame (a mutation's, an action's) was answered, which
-   * may have written the preview's test data, or refused.
+   * A call of the frame was answered, which may have written the preview's
+   * test data, or refused: never a query's answer, which writes nothing.
    */
   called: () => void;
   followUpdates: NonNullable<FrameTarget["followUpdates"]>;
@@ -516,8 +559,8 @@ export interface PreviewFollow {
 /**
  * A preview of the App's draft: it opens no link and answers no run's
  * decision. Its calls, streams, live queries, files and reports go to the
- * draft's own address, from the frame; the frame tells the page only that
- * a call was answered or refused (`called`), and asks which build a
+ * draft's own address, from the frame; the frame tells the page only how
+ * a call went (`called`, which `calls` follows), and asks which build a
  * problem it reports is of (`reported`): what it runs now (`moved`). A
  * call core refused because the person lost the App stops the frame
  * (`refused`): the frame can only stop itself this way. Its address moves
@@ -530,7 +573,8 @@ export const previewTarget = (
   location: FrameLocation,
   refused: (reason: FailureReason) => void,
   acted: () => boolean,
-  follow?: PreviewFollow
+  follow?: PreviewFollow,
+  calls?: CallHealth
 ): FrameTarget & { moved: (at: PreviewAt) => void } => {
   // What its reports name: what its refresh shows, or the revision of a
   // version of the draft opened read-only.
@@ -540,7 +584,8 @@ export const previewTarget = (
     moved: (next) => {
       shows = next;
     },
-    called: (code) => {
+    called: (call) => {
+      const { code, kind, outcome } = call;
       // Not a session's refusal (`auth.*`): the frame renews its own and
       // asks again, and a session that ends or changes is the tab's
       // (`tabLink`).
@@ -552,18 +597,22 @@ export const previewTarget = (
         refused(ending);
         return;
       }
-      if (code !== null && isDraftFault(code)) {
-        follow?.problem();
+      calls?.called(call, follow?.runningAt() ?? shows);
+      if (
+        outcome === "failed" ||
+        (outcome === "succeeded" && kind !== "query")
+      ) {
+        follow?.called();
       }
-      follow?.called();
     },
     // The build of the page code running now, read as each report
     // arrives: while the frame tries an update, its first render and
     // mount effects run that update's code, and what they report is that
-    // build's; otherwise the build it shows. The page's own failures,
-    // never a library's warnings, are problems to fix.
+    // build's; otherwise the build it shows. What the page let through is
+    // a problem; what it logged (`console.error`, a library's warnings) it
+    // handled itself, which only the agent's check reads.
     reported: (kind) => {
-      if (kind !== "warning") {
+      if (kind === "error" || kind === "rejection") {
         follow?.problem();
       }
       return follow?.runningAt() ?? shows;
@@ -945,12 +994,14 @@ export const appPage = (
         links,
         opening,
         acted,
-        saves
+        saves,
+        callHealth(opening.trouble, cleanups)
       ),
       // The App's version, as the tab's one subscription of it pushes it
       // (app-versions.ts, spec 11.5): no frame asks on a timer.
       running: (setState) => {
         const { version } = bundle;
+        opening.shows?.({ appVersion: version });
         let updated = false;
         const frame = { open: true };
         // Asked again, after a pause that grows, while core can't answer
@@ -1054,12 +1105,21 @@ export interface PreviewListeners {
    * build of the draft it takes.
    */
   pages?: (pages: readonly string[]) => void;
+  /**
+   * The build the frame shows, once its page runs: the one it opened on,
+   * then each it took. None for a start that failed, which showed nothing.
+   */
+  shows?: (at: PreviewAt) => void;
+  /** What fails of its calls now (call-health.ts); null once nothing does. */
+  trouble?: (trouble: CallTrouble | null) => void;
+  /** The frame runs a newer build of the draft now. */
+  moved?: () => void;
 }
 
 /**
  * What the page runs for a preview of the draft of `app`, for one frame
  * (`runPreview`), and `stateOf`, which says the frame's state to
- * `onState` with whether a problem is being fixed over it, and what
+ * `onState` with how the preview is over it (`PreviewHealth`), and what
  * `listeners` hear of it.
  */
 export const previewPage = (
@@ -1074,15 +1134,12 @@ export const previewPage = (
 } => {
   // Shown over `running` while it lasts: the frame shows the last version
   // that worked, or an earlier one while the newest is on its way.
-  let health: PreviewHealth = "working";
+  let health: PreviewHealth = "healthy";
   let running = false;
   const healthOf = (): PageState =>
-    health === "working" ? { status: "running" } : { status: health };
+    health === "healthy" ? { status: "running" } : { status: health };
   const stateOf = (state: PageState): void => {
-    running =
-      state.status === "running" ||
-      state.status === "fixing" ||
-      state.status === "behind";
+    running = runs(state);
     onState(state.status === "running" ? healthOf() : state);
   };
   return {
@@ -1113,9 +1170,28 @@ export const previewPage = (
             ? bundle.pages
             : bundle.refresh.pages) ?? []
         );
+        let shown: PreviewAt =
+          bundle.refresh === undefined
+            ? bundle.revision
+            : shownAt(bundle.refresh);
+        let mounted = false;
+        const shows = (): void => {
+          mounted = true;
+          listeners.shows?.(shown);
+        };
+        const calls = callHealth(listeners.trouble, cleanups);
         if (bundle.refresh === undefined || tellings === undefined) {
           return {
-            target: previewTarget(link, bundle, location, refused, acted),
+            target: previewTarget(
+              link,
+              bundle,
+              location,
+              refused,
+              acted,
+              undefined,
+              calls
+            ),
+            running: shows,
           };
         }
         const moves: { to?: (at: PreviewAt) => void } = {};
@@ -1137,6 +1213,12 @@ export const previewPage = (
             },
             moved: (next) => {
               moves.to?.(next);
+              calls.renewed(next);
+              shown = next;
+              if (mounted) {
+                shows();
+              }
+              listeners.moved?.();
             },
             pages: (pages) => {
               listeners.pages?.(pages);
@@ -1149,26 +1231,38 @@ export const previewPage = (
         );
         ({ health } = updates);
         let reopened = false;
-        const target = previewTarget(link, bundle, location, refused, acted, {
-          problem: () => {
-            updates.problem();
+        const target = previewTarget(
+          link,
+          bundle,
+          location,
+          refused,
+          acted,
+          {
+            problem: () => {
+              updates.problem();
+            },
+            called: gathered(
+              pageLimits.requests,
+              () => {
+                listeners.called?.();
+              },
+              cleanups
+            ),
+            reopen: () => {
+              if (reopened || !clicked()) {
+                return;
+              }
+              reopened = true;
+              updates.close();
+              onState({ status: "updated", why: "retried" });
+            },
+            followUpdates: (toFrame) => {
+              updates.follow(toFrame);
+            },
+            runningAt: () => updates.runningAt(),
           },
-          called: () => {
-            listeners.called?.();
-          },
-          reopen: () => {
-            if (reopened || !clicked()) {
-              return;
-            }
-            reopened = true;
-            updates.close();
-            onState({ status: "updated", why: "retried" });
-          },
-          followUpdates: (toFrame) => {
-            updates.follow(toFrame);
-          },
-          runningAt: () => updates.runningAt(),
-        });
+          calls
+        );
         moves.to = target.moved;
         // What the draft's watch tells from now on, after what it told
         // while the frame opened: a build pushed then is taken now.
@@ -1188,7 +1282,7 @@ export const previewPage = (
           tellings.listener = undefined;
           updates.close();
         });
-        return { target };
+        return { target, running: shows };
       },
     },
   };

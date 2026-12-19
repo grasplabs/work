@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { ViewedApp } from "@grasp-os/shared/apps";
+import type { Draft } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
@@ -45,8 +46,10 @@ import { AppWorkspace } from "./app-workspace.tsx";
 // page's fade (navigation.ts) is taken of: a loading view drawn there is
 // what the fade lands on, and the workspace then pops in after it. Code
 // that didn't come is never kept for the click, and the page says so with
-// Try again, which loads it anew. Someone who only uses the App gets the
-// live App, and none of the workspace's code.
+// Try again, which loads it anew. The workspace opens on the live App
+// while its draft changes nothing, as that is the App its builder and the
+// team use, and stays on it for the visit. Someone who only uses the App
+// gets the live App, and none of the workspace's code.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -91,6 +94,18 @@ const invoices: ViewedApp = {
   role: "builder",
 };
 
+/** The App's draft, changing `changed`. */
+const draftOf = (changed: string[]): Draft => ({
+  subject: { kind: "app", id: invoices.id },
+  base: 1,
+  changed,
+  deleted: [],
+  definitionChanged: false,
+  revision: changed.length,
+  updatedAt: changed.length === 0 ? null : "2026-10-20T08:00:00.000Z",
+  updatedBy: changed.length === 0 ? null : "user-1",
+});
+
 /** Lets every pending promise and render settle. */
 const settled = async (): Promise<void> => {
   await act(async () => {
@@ -110,6 +125,12 @@ const drawsControl = (host: HTMLElement, name: string): boolean =>
   [...host.querySelectorAll("a, button")].some(
     (each) => (each.getAttribute("aria-label") ?? each.textContent) === name
   );
+
+/** Which version the workspace shows, as its switch says. */
+const versionShown = (host: HTMLElement): string[] =>
+  [
+    ...host.querySelectorAll('[aria-label="App version"] [aria-pressed=true]'),
+  ].map((each) => each.textContent);
 
 /** Time passing by `ms` on the router's clock, and all that follows it. */
 const pass = async (ms: number): Promise<void> => {
@@ -131,17 +152,32 @@ const offRoutersClock = async (): Promise<void> => {
   await settled();
 };
 
+/** The App as core holds it. */
+interface CoreHolds {
+  /** The person's role in it. */
+  role: ViewedApp["role"];
+  /** Whether a version of it is live. */
+  live: boolean;
+  /** Its draft now. */
+  draft: () => Draft;
+}
+
 /**
  * Core as the App's page reaches it: who is signed in, the App (with the
- * person's `role` in it) and its contents answered, anything else the
- * page asks of it (the workspace's draft, its chat; the live App's page)
- * not yet, so the page shows as it does the moment it opens.
+ * person's `role` in it), its contents and its draft answered, anything
+ * else the page asks of it (the App's chat; its live page) not yet, so
+ * the page shows as it does the moment it opens.
  */
-const session = (role: ViewedApp["role"]): unknown => {
+const session = ({ role, live, draft }: CoreHolds): unknown => {
   const answers: Record<string, () => unknown> = {
     whoami: () => builder,
-    "apps.get": () => ({ ...invoices, role }),
-    "apps.contents": () => ({ version: 1, pages: true }),
+    "apps.get": () => ({
+      ...invoices,
+      role,
+      ...(live ? {} : { currentVersion: null, liveLabel: null }),
+    }),
+    "apps.contents": () => ({ version: live ? 1 : null, pages: true }),
+    "drafts.get": draft,
   };
   const at = (path: string[]): unknown =>
     new Proxy(
@@ -193,17 +229,22 @@ const workspaceCode = (failing: number) => {
 const shown = async ({
   appWorkspace,
   role = "builder",
+  live = true,
+  draft = () => draftOf(["src/routes/index.tsx"]),
+  env,
 }: {
   appWorkspace: () => Promise<{ AppWorkspace: typeof AppWorkspace }>;
-  role?: ViewedApp["role"];
-}) => {
+  /** The version the link names, if any. */
+  env?: "draft" | "live";
+} & Partial<CoreHolds>) => {
   connection = new CoreConnection({
     onSessionEnded: () => {
       // Nobody signs out here.
     },
     connect: () =>
       coreStandIn({
-        authenticate: async () => await Promise.resolve(session(role)),
+        authenticate: async () =>
+          await Promise.resolve(session({ role, live, draft })),
       }).api,
     watchPage: () => {
       // The page never comes back to the tab here.
@@ -226,7 +267,7 @@ const shown = async ({
     getParentRoute: () => shell,
     path: "/",
     component: () => (
-      <Link params={{ app: "invoice-desk" }} to="/apps/$app">
+      <Link params={{ app: "invoice-desk" }} search={{ env }} to="/apps/$app">
         Invoices
       </Link>
     ),
@@ -282,7 +323,20 @@ const shown = async ({
   stopWatching = () => {
     observer.disconnect();
   };
-  return { host, link, drawn };
+  return { host, link, drawn, router };
+};
+
+/** Closes the page shown, and the tab's connection with it. */
+const leave = (): void => {
+  stopWatching?.();
+  stopWatching = undefined;
+  act(() => {
+    root?.unmount();
+  });
+  root = undefined;
+  connection?.end("signed-out");
+  connection = undefined;
+  document.body.replaceChildren();
 };
 
 describe("opening an App", () => {
@@ -295,15 +349,7 @@ describe("opening an App", () => {
   });
 
   afterEach(() => {
-    stopWatching?.();
-    stopWatching = undefined;
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    connection?.end("signed-out");
-    connection = undefined;
-    document.body.replaceChildren();
+    leave();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -378,6 +424,76 @@ describe("opening an App", () => {
       drawn: ["This page didn't load", "loading", "Invoices"],
       asked: 2,
       publish: true,
+    });
+  });
+
+  it("opens on the live App while the draft changes nothing, on the draft where it does or nothing is live, and on what the address names before either", async () => {
+    const unchanged = draftOf([]);
+    const cases = {
+      unchanged: { draft: () => unchanged },
+      changed: {},
+      unpublished: { live: false, draft: () => unchanged },
+      namesDraft: { env: "draft", draft: () => unchanged },
+      namesLive: { env: "live" },
+    } as const;
+    const seen: Record<string, string[]> = {};
+    for (const [name, holds] of Object.entries(cases)) {
+      // oxlint-disable-next-line no-await-in-loop -- one visit after the other
+      const { host, link } = await shown({
+        appWorkspace: workspaceCode(0).load,
+        ...holds,
+      });
+      onRoutersClock();
+      act(() => {
+        link.click();
+      });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await offRoutersClock();
+      seen[name] = versionShown(host);
+      leave();
+    }
+
+    expect(seen).toStrictEqual({
+      unchanged: ["Live"],
+      changed: ["Draft"],
+      // Nothing live to switch to.
+      unpublished: [],
+      namesDraft: ["Draft"],
+      namesLive: ["Live"],
+    });
+  });
+
+  it("stays on the version it opened on once the draft changes and the page is read again, until the person switches", async () => {
+    let draft = draftOf([]);
+    const { host, link, router } = await shown({
+      appWorkspace: workspaceCode(0).load,
+      draft: () => draft,
+    });
+    onRoutersClock();
+    act(() => {
+      link.click();
+    });
+    await offRoutersClock();
+    draft = draftOf(["src/routes/index.tsx"]);
+    await act(async () => {
+      await router.invalidate();
+    });
+    await settled();
+    const readAgain = versionShown(host);
+    const toDraft = [
+      ...host.querySelectorAll<HTMLElement>(
+        '[aria-label="App version"] button'
+      ),
+    ].find((each) => each.textContent === "Draft");
+    await act(async () => {
+      toDraft?.click();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ readAgain, switched: versionShown(host) }).toStrictEqual({
+      readAgain: ["Live"],
+      switched: ["Draft"],
     });
   });
 

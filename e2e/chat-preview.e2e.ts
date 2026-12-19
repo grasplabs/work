@@ -109,7 +109,9 @@ test("a chat building an App offers its workspace, whose preview changes none of
       document.documentElement.dataset.marked = "";
     });
     await building.click();
-    await expect(page).toHaveURL(new RegExp(`/apps/${app.id}$`, "u"));
+    await expect(page).toHaveURL(
+      new RegExp(`/apps/${app.id}\\?env=draft$`, "u")
+    );
     const side = await openSideChat(page);
     await expect(page.locator("html")).toHaveAttribute("data-marked", "");
     // The chat is about nothing, so it never becomes the App's, whose own
@@ -212,18 +214,19 @@ test("an App's own chat writes its page and server code, and its workspace previ
 
     // Server code that doesn't build, with a write of the page: the App's
     // check refuses the change, and the frame keeps the last build that
-    // passed while the problem is being fixed.
+    // passed, which the bar says, with the way to have it fixed and no
+    // spinner, as nobody works on it once the chat's turn is over.
     await askOnceIdle(chat, "Take more.");
     await expect(chat.getByText("It takes more.")).toBeVisible({
       timeout: 30_000,
     });
     await expect(frame.getByRole("status")).toHaveText("2 counted anew");
     // Said in the bar beside the preview's controls, never over the App.
-    const fixing = page
-      .getByRole("status")
-      .filter({ hasText: "Fixing a problem…" });
-    await expect(fixing).toBeVisible();
-    await expect(preview.getByText("Fixing a problem…")).toHaveCount(0);
+    const said = "Showing last working version · Fix";
+    const broken = page.getByRole("status").filter({ hasText: said });
+    await expect(broken).toBeVisible();
+    await expect(broken.locator('[data-slot="spinner"]')).toHaveCount(0);
+    await expect(preview.getByText(said)).toHaveCount(0);
 
     // Once it passes, the frame takes it, its data kept.
     await askOnceIdle(chat, "Fix the count.");
@@ -234,7 +237,7 @@ test("an App's own chat writes its page and server code, and its workspace previ
       timeout: 10_000,
     });
     await expect(frame.getByRole("button", { name: "Add more" })).toBeVisible();
-    await expect(fixing).toHaveCount(0);
+    await expect(broken).toHaveCount(0);
 
     // The Code view shows the draft the preview does, before anything is
     // published: the App's project as the agent wrote it, its last write
@@ -524,11 +527,12 @@ test("a published App's preview takes its chat's first change in place, and each
   const name = `Contacts ${crypto.randomUUID().slice(0, 8)}`;
   try {
     const app = await api.apps.create({ name });
-    // Published, and nothing changed over it yet.
+    // Published, and nothing changed over it yet: its draft, as the
+    // version switch opens it.
     await publishApp(api, app.id, contactsApp);
     await api.apps.setPicture(app.id, 1, cardPicture);
     const page = await pageOf(builder);
-    await page.goto(`/apps/${app.id}`);
+    await page.goto(`/apps/${app.id}?env=draft`);
     // The builder's own version, the frame each change must come into.
     const preview = page.getByRole("region", { name: `${name}, your version` });
     const frame = preview.frameLocator("iframe");

@@ -182,12 +182,12 @@ describe(useSubjectBar, () => {
       first: {
         lead: "Intake",
         building: true,
-        href: "/apps/app-intake",
+        href: "/apps/app-intake?env=draft",
         more: "+2",
       },
       rest: [
-        { name: "Desk", href: "/apps/app-desk" },
-        { name: "Ledger", href: "/apps/app-ledger" },
+        { name: "Desk", href: "/apps/app-desk?env=draft" },
+        { name: "Ledger", href: "/apps/app-ledger?env=draft" },
       ],
     });
   });
@@ -198,7 +198,7 @@ describe(useSubjectBar, () => {
     expect(line()).toStrictEqual({
       lead: "Intake",
       building: false,
-      href: "/apps/app-intake",
+      href: "/apps/app-intake?env=draft",
       more: "+2",
     });
   });
@@ -213,8 +213,8 @@ describe(useSubjectBar, () => {
     expect({ first, rest: await listed() }).toStrictEqual({
       first: { lead: "Desk", building: false, href: null, more: "+2" },
       rest: [
-        { name: "Intake", href: "/apps/app-intake" },
-        { name: "Ledger", href: "/apps/app-ledger" },
+        { name: "Intake", href: "/apps/app-intake?env=draft" },
+        { name: "Ledger", href: "/apps/app-ledger?env=draft" },
       ],
     });
   });
@@ -244,7 +244,7 @@ describe(useSubjectBar, () => {
       first: {
         lead: "Desk",
         building: false,
-        href: "/apps/app-desk",
+        href: "/apps/app-desk?env=draft",
         more: "+1",
       },
       rest: [

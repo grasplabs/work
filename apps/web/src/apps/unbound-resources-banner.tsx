@@ -20,7 +20,7 @@ import { toast } from "@grasp-os/ui/components/toast";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { timeoutMs, withTimeout } from "../core.ts";
 import type { Session } from "../core.ts";
@@ -166,19 +166,28 @@ const resolveSingle = (state: UnboundState): SingleResolution => {
   };
 };
 
+/** In a banner's line, or on the card over an App that can't run without it. */
+type ActionSize = "xs" | "default";
+
+/** How the first action stands that leads elsewhere: the card's one main button, or quiet in a line. */
+const mainVariant = (size: ActionSize): "default" | "outline" =>
+  size === "default" ? "default" : "outline";
+
 /** Link to the app's Connections settings, either inside the workspace or standalone. */
 const ConnectionsLink = ({
+  size = "xs",
   app,
   within,
   variant,
   label,
 }: {
+  size?: ActionSize | undefined;
   app: string;
   within: "workspace" | "page";
-  variant: "outline" | "ghost";
+  variant: "default" | "outline" | "ghost";
   label: string;
 }) => (
-  <Button size="xs" variant={variant} asChild>
+  <Button size={size} variant={variant} asChild>
     {within === "workspace" ? (
       <Link
         params={{ app }}
@@ -215,7 +224,9 @@ const AdminBannerActions = ({
   busy,
   runAction,
   onDone,
+  size = "xs",
 }: {
+  size?: ActionSize | undefined;
   appId: string;
   version: number;
   single: SingleResolution;
@@ -225,6 +236,7 @@ const AdminBannerActions = ({
   onDone: (message: string) => void;
 }) => {
   const { t } = useLingui();
+  const main = mainVariant(size);
   const {
     only,
     canQuickConnect,
@@ -240,7 +252,8 @@ const AdminBannerActions = ({
       <ConnectionsLink
         app={appId}
         label={t`Review access`}
-        variant="outline"
+        variant={main}
+        size={size}
         within={within}
       />
     );
@@ -271,7 +284,7 @@ const AdminBannerActions = ({
                 onDone(t`Connected ${providerLabel}`);
               });
             }}
-            size="xs"
+            size={size}
             variant="default"
           >
             {t`Connect ${providerLabel}`}
@@ -280,6 +293,7 @@ const AdminBannerActions = ({
             app={appId}
             label={t`Review access`}
             variant="ghost"
+            size={size}
             within={within}
           />
         </>
@@ -288,7 +302,7 @@ const AdminBannerActions = ({
     if (eligible.length === 0) {
       return (
         <>
-          <Button size="xs" variant="outline" asChild>
+          <Button size={size} variant={main} asChild>
             <Link
               params={{ integration: parsed.integrationKey }}
               to="/connectors/$integration"
@@ -300,6 +314,7 @@ const AdminBannerActions = ({
             app={appId}
             label={t`Review access`}
             variant="ghost"
+            size={size}
             within={within}
           />
         </>
@@ -322,7 +337,7 @@ const AdminBannerActions = ({
               onDone(t`Connected the Brain`);
             });
           }}
-          size="xs"
+          size={size}
           variant="default"
         >
           {t`Connect the Brain`}
@@ -331,6 +346,7 @@ const AdminBannerActions = ({
           app={appId}
           label={t`Review access`}
           variant="ghost"
+          size={size}
           within={within}
         />
       </>
@@ -355,7 +371,7 @@ const AdminBannerActions = ({
               onDone(t`Approved AI access`);
             });
           }}
-          size="xs"
+          size={size}
           variant="default"
         >
           {t`Approve AI`}
@@ -364,6 +380,7 @@ const AdminBannerActions = ({
           app={appId}
           label={t`Review access`}
           variant="ghost"
+          size={size}
           within={within}
         />
       </>
@@ -374,7 +391,8 @@ const AdminBannerActions = ({
     <ConnectionsLink
       app={appId}
       label={t`Review access`}
-      variant="outline"
+      variant={main}
+      size={size}
       within={within}
     />
   );
@@ -387,7 +405,9 @@ const BuilderBannerActions = ({
   within,
   busy,
   runAction,
+  size = "xs",
 }: {
+  size?: ActionSize | undefined;
   appId: string;
   single: SingleResolution;
   within: "workspace" | "page";
@@ -395,6 +415,7 @@ const BuilderBannerActions = ({
   runAction: RunAction;
 }) => {
   const { t } = useLingui();
+  const main = mainVariant(size);
   const { only, canQuickConnect, parsed, display, singleSharedConnection } =
     single;
   if (!canQuickConnect || only === undefined) {
@@ -402,7 +423,8 @@ const BuilderBannerActions = ({
       <ConnectionsLink
         app={appId}
         label={t`Open Connections`}
-        variant="outline"
+        variant={main}
+        size={size}
         within={within}
       />
     );
@@ -435,8 +457,8 @@ const BuilderBannerActions = ({
               );
             });
           }}
-          size="xs"
-          variant="outline"
+          size={size}
+          variant={main}
         >
           {t`Request access`}
         </Button>
@@ -444,6 +466,7 @@ const BuilderBannerActions = ({
           app={appId}
           label={t`Open Connections`}
           variant="ghost"
+          size={size}
           within={within}
         />
       </>
@@ -467,8 +490,8 @@ const BuilderBannerActions = ({
               );
             });
           }}
-          size="xs"
-          variant="outline"
+          size={size}
+          variant={main}
         >
           {t`Request access`}
         </Button>
@@ -476,6 +499,7 @@ const BuilderBannerActions = ({
           app={appId}
           label={t`Open Connections`}
           variant="ghost"
+          size={size}
           within={within}
         />
       </>
@@ -485,8 +509,143 @@ const BuilderBannerActions = ({
     <ConnectionsLink
       app={appId}
       label={t`Open Connections`}
-      variant="outline"
+      variant={main}
+      size={size}
       within={within}
+    />
+  );
+};
+
+/** What `app`'s live version declares and isn't given, and connecting it. */
+const useUnbound = ({
+  app,
+  version,
+  decides,
+  onConnected,
+}: {
+  app: ViewedApp;
+  version: number;
+  decides: boolean;
+  onConnected: () => void;
+}) => {
+  const { busy, failure, run } = useCoreAction();
+  const [rechecks, setRechecks] = useState(0);
+  const readKey = `${app.id}/${version}/${decides}/${rechecks}`;
+  const loaded = useCoreRead<UnboundState | null>(
+    readKey,
+    async (session) => await readUnboundResources(session, app.id, decides)
+  );
+
+  const read = loaded?.state === "ready" ? loaded.data : null;
+  const runAction: RunAction = (action) => {
+    void run(action);
+  };
+  return {
+    state: read === null || read.unserved.length === 0 ? null : read,
+    busy,
+    failure,
+    runAction,
+    onDone: (message: string): void => {
+      toast.success(message);
+      setRechecks((count) => count + 1);
+      onConnected();
+    },
+  };
+};
+
+/** What gives the App the access `state` says it misses, as the person may. */
+const AccessActions = ({
+  app,
+  state,
+  busy,
+  decides,
+  runAction,
+  onDone,
+  within,
+  size,
+}: {
+  app: ViewedApp;
+  state: UnboundState;
+  busy: boolean;
+  decides: boolean;
+  runAction: RunAction;
+  onDone: (message: string) => void;
+  within: "workspace" | "page";
+  size?: ActionSize | undefined;
+}) => {
+  const single = resolveSingle(state);
+  return decides ? (
+    <AdminBannerActions
+      appId={app.id}
+      busy={busy}
+      onDone={onDone}
+      runAction={runAction}
+      single={single}
+      size={size}
+      version={state.version}
+      within={within}
+    />
+  ) : (
+    <BuilderBannerActions
+      appId={app.id}
+      busy={busy}
+      runAction={runAction}
+      single={single}
+      size={size}
+      within={within}
+    />
+  );
+};
+
+/**
+ * What gives live App `app` the access it misses, beside the words of an App
+ * that can't run without it (pages/call-failed.tsx), in its workspace: the
+ * banner's own actions, or, where nothing is known to be missing, its
+ * settings. Why an action didn't go through is said in a toast.
+ */
+export const MissingAccess = ({
+  app,
+  version,
+  identity,
+  size,
+  onConnected,
+}: {
+  app: ViewedApp;
+  version: number;
+  identity: Identity;
+  size: ActionSize;
+  /** Told right after a connection was made, so the App loads again. */
+  onConnected: () => void;
+}) => {
+  const { t } = useLingui();
+  const decides = decidesRequests(identity);
+  const { state, failure, ...unbound } = useUnbound({
+    app,
+    version,
+    decides,
+    onConnected,
+  });
+  useEffect(() => {
+    if (failure !== undefined) {
+      toast.error(failure);
+    }
+  }, [failure]);
+  return state === null ? (
+    <ConnectionsLink
+      app={app.id}
+      label={t`Open settings`}
+      size={size}
+      variant={mainVariant(size)}
+      within="workspace"
+    />
+  ) : (
+    <AccessActions
+      {...unbound}
+      app={app}
+      decides={decides}
+      size={size}
+      state={state}
+      within="workspace"
     />
   );
 };
@@ -508,16 +667,13 @@ const EligibleUnboundBanner = ({
   style?: LayoutStyle | undefined;
 }) => {
   const { t } = useLingui();
-  const { busy, failure, run } = useCoreAction();
-  const [rechecks, setRechecks] = useState(0);
-  const readKey = `${app.id}/${version}/${decides}/${rechecks}`;
-  const loaded = useCoreRead<UnboundState | null>(
-    readKey,
-    async (session) => await readUnboundResources(session, app.id, decides)
-  );
-
-  const state = loaded?.state === "ready" ? loaded.data : null;
-  if (state === null || state.unserved.length === 0) {
+  const { state, failure, ...unbound } = useUnbound({
+    app,
+    version,
+    decides,
+    onConnected,
+  });
+  if (state === null) {
     return null;
   }
 
@@ -541,15 +697,6 @@ const EligibleUnboundBanner = ({
   const onlyContractChanged = state.unserved.every(
     ({ state: bindingState }) => bindingState === "contract_changed"
   );
-  const single = resolveSingle(state);
-  const runAction: RunAction = (action) => {
-    void run(action);
-  };
-  const handleDone = (message: string): void => {
-    toast.success(message);
-    setRechecks((count) => count + 1);
-    onConnected();
-  };
 
   return (
     <Alert
@@ -566,25 +713,13 @@ const EligibleUnboundBanner = ({
         <AlertDescription>{failure}</AlertDescription>
       )}
       <AlertAction>
-        {decides ? (
-          <AdminBannerActions
-            appId={app.id}
-            busy={busy}
-            onDone={handleDone}
-            runAction={runAction}
-            single={single}
-            version={state.version}
-            within={within}
-          />
-        ) : (
-          <BuilderBannerActions
-            appId={app.id}
-            busy={busy}
-            runAction={runAction}
-            single={single}
-            within={within}
-          />
-        )}
+        <AccessActions
+          {...unbound}
+          app={app}
+          decides={decides}
+          state={state}
+          within={within}
+        />
       </AlertAction>
     </Alert>
   );

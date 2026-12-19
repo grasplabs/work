@@ -26,6 +26,7 @@ import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
 import { activeChat, setActiveChat } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { pictureType } from "./chat-files.tsx";
+import { repairAsked } from "./chat-repairs.ts";
 import {
   chatMade,
   startOf,
@@ -227,13 +228,23 @@ export interface AskOptions {
 
 // Only Chat's start waits for core so its own box can take back a
 // failed starter. Starters elsewhere open the chat with the question.
+// A repair is an action whose turn the page may say is fixing what it
+// shows (chat-repairs.ts).
 type Source =
   | "box"
   | "action"
+  | "repair"
   | { make: ChatMake | undefined; restore: boolean };
 
 const restoreInBox = (source: Source): boolean =>
   source === "box" || (typeof source === "object" && !source.restore);
+
+/** Keeps that the question with `key` asks for a repair, if `source` says so. */
+const keepRepair = (source: Source, key: string): void => {
+  if (source === "repair") {
+    repairAsked(key);
+  }
+};
 
 const noOptions: AskOptions = {};
 
@@ -608,6 +619,7 @@ export const useAsk = (
       });
     // The same question goes with the same key (`questionKeyFor`).
     const key = questionKeyFor(before, askedAt(chatId));
+    keepRepair(source, key);
     const draftText = fromBox ? text : question;
     const { chatId: askedIn, start } = chatFor(chatId, before, key, {
       title: seedTitleOf(question),
