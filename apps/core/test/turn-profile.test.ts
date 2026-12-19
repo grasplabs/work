@@ -54,13 +54,17 @@ const member = async () => {
 };
 
 /** Saves `statement` as what `personId` says about themselves. */
-const aboutThemselves = async (personId: string, statement: string) =>
+const aboutThemselves = async (
+  personId: string,
+  statement: string,
+  quote = statement
+) =>
   await rememberAs(env, personId, {
     change: crypto.randomUUID(),
     about: { kind: "person", own: true },
     type: "fact",
     statement,
-    quote: statement,
+    quote,
   });
 
 /** Every string in `value`, however deep. */
@@ -167,6 +171,18 @@ describe("the profile a chat starts with", setUpTime, () => {
         reason: null,
       }))
     );
+  });
+
+  it("keeps a short statement even when its quote exceeds the profile budget", async () => {
+    const { personId } = await member();
+    const statement = "Prefers morning meetings";
+    const quote = "I start early. ".repeat(100).trim();
+    await aboutThemselves(personId, statement, quote);
+    const chat = await chatOf(personId, says("Hello."));
+    await chat.ask("Hello.");
+    const profile = profileIn(chat.provider.requests.at(-1)?.body);
+    expect(profile).toContain(statement);
+    expect(profile).not.toContain("I start early.");
   });
 
   it("quotes profile statements on one line and counts markup after escaping", async () => {

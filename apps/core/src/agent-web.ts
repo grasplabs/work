@@ -122,6 +122,7 @@ const readMatches = async (
 ) => {
   if (
     context.instructions?.some(({ text }) => matches(text)) === true ||
+    context.profile?.statements.some((text) => matches(text)) === true ||
     matches(connectedLabelsOf(context.connected ?? ""), {
       wholeFieldIsName: true,
     }) ||

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { AgentScope } from "../src/agent-scope.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { agentSetupApi } from "../src/agent-setup.ts";
+import { rememberAs } from "../src/brain.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { newTeam } from "./admin-teams.ts";
@@ -414,6 +415,14 @@ describe("making an agent by talking", slow, () => {
 
   it("reaches no connection, App or workflow, whose content could plant what the agent is told", async () => {
     const admin = await signedInApi(idp, "admin");
+    const statement = "Prefers the Quillstone office";
+    await rememberAs(env, admin.userId, {
+      change: crypto.randomUUID(),
+      about: { kind: "person", own: true },
+      type: "preference",
+      statement,
+      quote: statement,
+    });
     const { results, requests } = await setUp(
       admin,
       ["read-own"],
@@ -422,7 +431,9 @@ describe("making an agent by talking", slow, () => {
       )
     );
 
-    expect(JSON.stringify(requests)).not.toContain("<connected today=");
+    const sent = JSON.stringify(requests);
+    expect(sent).not.toContain("<connected today=");
+    expect(sent).not.toContain("<profile>");
     expect(results[0]?.returned).toStrictEqual({
       names: [
         "brainFindEntities",

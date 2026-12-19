@@ -499,7 +499,7 @@ const turnProfile = async (
   env: Env,
   scope: Parameters<typeof auditAgentCall>[1],
   member: Member
-): Promise<string | undefined> => {
+): Promise<TurnContext["profile"]> => {
   let profile: Awaited<ReturnType<typeof profileAs>>;
   try {
     profile = await profileAs(env, scope.personId, member);
@@ -507,21 +507,23 @@ const turnProfile = async (
     if (permissionErrors.codeOf(error) !== undefined) {
       throw error;
     }
-    log.warn("chat.profile_unavailable", {});
+    log.warn("chat.profile_unavailable", {
+      errorName: error instanceof Error ? error.name : typeof error,
+    });
     await auditAgentCall(env, scope, {
       method: "brain.profile",
       detail: { memories: 0, unavailable: true },
     });
     return undefined;
   }
-  if (profile.memories === 0) {
+  if (profile.statements.length === 0) {
     return undefined;
   }
   await auditAgentCall(env, scope, {
     method: "brain.profile",
-    detail: { memories: profile.memories },
+    detail: { memories: profile.statements.length },
   });
-  return profile.text;
+  return profile;
 };
 
 const connectionLine = ({
@@ -675,8 +677,8 @@ export const turnContext = async (
 ): Promise<TurnContext> => {
   const { via } = chat;
   const { role } = member;
-  const lookup =
-    personal && !shared && !setsUp ? turnConnections(env, scope) : undefined;
+  const personalContext = personal && !shared && !setsUp;
+  const lookup = personalContext ? turnConnections(env, scope) : undefined;
   const held =
     lookup === undefined
       ? undefined
@@ -694,7 +696,7 @@ export const turnContext = async (
         { shared, personal },
         member
       ),
-      personal && !shared ? turnProfile(env, scope, member) : undefined,
+      personalContext ? turnProfile(env, scope, member) : undefined,
       turnSkills(env, scope, authority, shared, member, held),
       // A chat that came through a chat platform: how to answer there.
       via === "web" ? undefined : channelText(),

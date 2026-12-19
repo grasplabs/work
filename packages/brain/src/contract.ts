@@ -3133,7 +3133,7 @@ export type MemoryChangeOutcome = "done" | "nothing";
 
 /**
  * The reader's profile to read (store.ts `readProfile`), in their own
- * store, within `budget.tokens` (`packMemoryTokens` each).
+ * store, within `budget.tokens` (`tokensOf` each statement alone).
  */
 export const profileRequestSchema = z.strictObject({
   reader: personReaderSchema,
@@ -3144,8 +3144,9 @@ export type ProfileRequest = z.input<typeof profileRequestSchema>;
 /**
  * What a chat starts with about its reader (the plan's profile): the
  * current facts and preferences about their own entity in their own
- * word (writer and internal speaker both the reader). Excludes instructions
- * by type or attribute. Newest first by when learned, then by id, each
+ * word (writer and internal speaker both the reader). Excludes relations,
+ * source material and instructions by type or attribute.
+ * Newest first by when learned, then by id, each
  * whole, stopping at the first that won't fit. Built on demand so the
  * next read reflects changes and retirements.
  */

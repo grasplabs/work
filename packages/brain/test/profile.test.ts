@@ -8,7 +8,7 @@ import type {
   Profile,
   Reader,
 } from "@grasp-os/brain/contract";
-import { packMemoryTokens } from "@grasp-os/brain/contract";
+import { tokensOf } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -112,6 +112,36 @@ describe("a person's profile", () => {
     ]);
   });
 
+  it("keeps self facts but excludes relations in either direction", async () => {
+    const person = unique("p");
+    await own(person).addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "owner", person },
+      reader: readerOf(person),
+      entities: [
+        me,
+        { key: "pat", kind: "person", names: ["Pat"] },
+        { key: "sam", kind: "person", names: ["Sam"] },
+      ],
+      memories: [
+        aboutThem(person, "Works in finance"),
+        aboutThem(person, "Pat reports to me", {
+          about: "pat",
+          attribute: "manager",
+          object: "me",
+        }),
+        aboutThem(person, "I report to Sam", {
+          attribute: "manager",
+          object: "sam",
+        }),
+      ],
+    });
+
+    await expect(statementsOf(person)).resolves.toStrictEqual([
+      "Works in finance",
+    ]);
+  });
+
   // AC 3: within its budget, whole memories, newest first, cut at the
   // first that doesn't fit: the newest are the ones kept.
   it("stays within its budget, newest first, keeping the newest when not all fit", async () => {
@@ -145,18 +175,9 @@ describe("a person's profile", () => {
       reader: readerOf(person),
       budget: whole,
     });
-    const tokens = all.memories.slice(0, 2).reduce(
-      (sum, memory) =>
-        sum +
-        packMemoryTokens({
-          ...memory,
-          memory: memory.id,
-          context: null,
-          confirmed: false,
-          found: "entities",
-        }),
-      0
-    );
+    const tokens = said
+      .slice(-2)
+      .reduce((sum, statement) => sum + tokensOf(statement), 0);
     const again = await statementsOf(person);
     const cut = await statementsOf(person, { tokens });
 

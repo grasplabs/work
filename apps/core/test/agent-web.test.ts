@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { addSource } from "../src/brain.ts";
+import { addSource, rememberAs } from "../src/brain.ts";
 import { chatMessageOf } from "../src/chat-messages.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
@@ -31,7 +31,7 @@ import {
   connectorConnection,
   mailWithSearch,
 } from "./mail-connection.ts";
-import { fakeProvider } from "./model-provider.ts";
+import { fakeProvider, recallDecision } from "./model-provider.ts";
 import { outcome, routed, signedInApi, signedInWithRole } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 import { newTeam } from "./teams.ts";
@@ -188,6 +188,38 @@ describe("web search in a personal chat", () => {
           .filter(({ tool }) => tool === "webSearch")
           .map(({ text }) => readResult(text).readFrom ?? [])
       ).toStrictEqual(cases.map(([, allowed]) => (allowed ? ["web"] : [])));
+    } finally {
+      await restore();
+    }
+  });
+
+  it("refuses a search that copies rare terms from the profile alone", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const statement = "Leads the Quillstone depot";
+    await rememberAs(env, userId, {
+      change: crypto.randomUUID(),
+      about: { kind: "person", own: true },
+      type: "fact",
+      statement,
+      quote: statement,
+    });
+    const chat = await chatOf(
+      userId,
+      toolStep("webSearch", { queries: ["Quillstone pricing"] }),
+      says("Done.")
+    );
+    chat.provider.analysisReplies.push(recallDecision("skip"));
+    const restore = await enableWebSearch(
+      chatObjectOf(chat.stub, chat.chat.id)
+    );
+    try {
+      await chat.ask("Check current prices.");
+      expect(JSON.stringify(chat.provider.requests[0]?.body)).toContain(
+        statement
+      );
+      const [search] = await toolResults(chat.stub, chat.chat.id);
+      expect(readResult(search?.text).error).toBe(publicOnly);
+      await expect(searchCount()).resolves.toBe(0);
     } finally {
       await restore();
     }

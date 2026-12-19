@@ -777,9 +777,16 @@ describe("what a chat writes for others once it used something only its person m
         ]
       );
       const older = `Leads the ${depot} depot`;
-      // The newest fact fits alone. Its quote also counts against the
-      // Brain's budget, leaving too little room for the previous fact.
-      for (const statement of [older, "Works in finance. ".repeat(24).trim()]) {
+      // The newer statements alone exceed the profile budget.
+      const newer = [
+        "Works in finance.",
+        "Runs the office.",
+        "Manages payroll.",
+      ];
+      for (const statement of [
+        older,
+        ...newer.map((fact) => `${fact} `.repeat(24).trim()),
+      ]) {
         // oxlint-disable-next-line no-await-in-loop -- newest last
         await rememberAs(env, builder.userId, {
           change: crypto.randomUUID(),
@@ -794,11 +801,13 @@ describe("what a chat writes for others once it used something only its person m
         JSON.stringify(body)
       );
       expect({
+        newest: sent[0]?.includes("Manages payroll."),
         before: sent[0]?.includes(older),
         searched: sent.at(-1)?.includes(older),
         answers: await answers(chats.stub, chat.id),
         after: await titles(),
       }).toStrictEqual({
+        newest: true,
         before: false,
         searched: true,
         answers: ["held"],

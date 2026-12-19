@@ -36,14 +36,20 @@ import { conversation } from "./durable-objects.ts";
 //   the chat acts for (agent-apps.ts).
 // Rows of an App's table only the person may read (an `owner` table, a
 // read row rule) don't mark yet: GRA-1932.
-// Only the self-profile in the personal system prompt is exempt from
-// Brain read marking: their own store, their own entity, writer and
-// speaker both them, never derived from a source (GRA-1745).
 // Their own instruction file, their own agent's instructions and
 // documents and a file they attached mark nothing:
 // like their typed message, they are theirs, and nobody else can write
 // into them. So an App's answer that steers the agent can still have it
 // copy one of them into App data unasked (a gap the issue names).
+//
+// GRA-1745 gives the personal prompt's self-profile the same treatment
+// as their own instruction file. Only facts and preferences on their
+// own entity in their own store qualify, with them as both writer and
+// internal speaker, never a relation or a source. The same gap applies
+// to entries auto-saved by `remember`: the person may not realize a
+// detail was saved or expect it to be copied into an App. Web search
+// still checks the original statements (`readMatches` in agent-web.ts).
+// All personal recalls still call `markPrivateRead`, even for those facts.
 //
 // The mark is set, and audited once (`chat.private_read`), before what
 // marks it is handed over: nothing that holds it runs unmarked. It lasts
