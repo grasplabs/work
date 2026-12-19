@@ -1,3 +1,4 @@
+import { errorName, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 
 import { asQuestion, toldStanding } from "./brain-search.ts";
@@ -51,12 +52,10 @@ export const checkCompanyEvidence = async (
       evidence: results.filter((result) => typeof result !== "string"),
     };
   } catch (error) {
-    return {
-      state:
-        permissionErrors.codeOf(error) === "permission.person_inactive"
-          ? "withdrawn"
-          : "unavailable",
-      evidence: [],
-    };
+    if (permissionErrors.codeOf(error) === "permission.person_inactive") {
+      return { state: "withdrawn", evidence: [] };
+    }
+    log.warn("brain.evidence_check_failed", { errorName: errorName(error) });
+    return { state: "unavailable", evidence: [] };
   }
 };

@@ -8,6 +8,7 @@ import type {
   Reader,
 } from "@grasp-os/brain/contract";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { errorName, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 
 import { chunks } from "../db/d1.ts";
@@ -157,6 +158,7 @@ const unavailable = (error: unknown): undefined => {
   if (permissionErrors.codeOf(error) === "permission.person_inactive") {
     throw error;
   }
+  log.warn("brain.evidence_read_failed", { errorName: errorName(error) });
 };
 
 const accessOf = async (
@@ -195,27 +197,41 @@ const accessOf = async (
   const about =
     memories &&
     new Map(memories.map(({ memory, about: entity }) => [memory, entity]));
+  const memoryFailure = ({ memoryId }: Candidate): Failure | undefined => {
+    if (memoryId === null) {
+      return undefined;
+    }
+    if (!about) {
+      return "unavailable";
+    }
+    return about.has(memoryId) ? undefined : "withdrawn";
+  };
   const denied = (pin: Candidate): Failure | undefined => {
-    if (pin.memoryId !== null && about && !about.has(pin.memoryId)) {
+    const memory = memoryFailure(pin);
+    if (pin.source === null) {
+      return memory;
+    }
+    const key = sourceKeyOf(pin.source.source);
+    if (withheld?.has(key) === true) {
       return "withdrawn";
     }
-    if (pin.source !== null) {
-      const key = sourceKeyOf(pin.source.source);
-      if (
-        withheld?.has(key) === true ||
-        allowed?.has(versionOf(pin.source)) === false ||
-        live?.has(key) === false
-      ) {
-        return "withdrawn";
-      }
-      if (live && live.get(key) !== pin.source.version) {
-        return "changed";
-      }
-      if (!withheld || !allowed || !live) {
-        return "unavailable";
-      }
+    // The store omits records when its D1 read fails. Only Core's
+    // retrying standing check can confirm a record's withdrawal.
+    const record = pin.source.source.producer === "record";
+    if (record && !withheld) {
+      return "unavailable";
     }
-    return pin.kind === "memory" && !about ? "unavailable" : undefined;
+    if (
+      memory === "withdrawn" ||
+      allowed?.has(versionOf(pin.source)) === false ||
+      live?.has(key) === false
+    ) {
+      return record ? "unavailable" : "withdrawn";
+    }
+    if (live && live.get(key) !== pin.source.version) {
+      return "changed";
+    }
+    return withheld && allowed && live ? memory : "unavailable";
   };
   return { denied, about };
 };

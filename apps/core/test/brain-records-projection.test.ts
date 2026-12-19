@@ -32,7 +32,7 @@ import {
   readableSources,
 } from "../src/history-access.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
-import { answering } from "./chat-env-faults.ts";
+import { answering, withEnv } from "./chat-env-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
 import { teamsMade } from "./members-teams.ts";
@@ -192,6 +192,23 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
     await expect(
       checkCompanyEvidence(offline, admin.userId, input)
     ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
+    // Keep Core's D1 binding live while the shared store fails closed.
+    const core = { ...env };
+    const stub = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
+    await withEnv({ stub }, { DB: offline.DB }, async () => {
+      await expect(
+        checkCompanyEvidence(core, admin.userId, input)
+      ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
+      await expect(
+        checkCompanyEvidence(offline, admin.userId, input)
+      ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
+    });
+    await expect(
+      checkCompanyEvidence(env, admin.userId, input)
+    ).resolves.toStrictEqual({
+      state: "current",
+      evidence,
+    });
     const unavailable = await failingBrain(admin.session, "eraseSource");
     await unavailable.forget({ statements: [statement.id] });
     await expect(

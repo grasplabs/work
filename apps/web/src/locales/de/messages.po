@@ -23494,7 +23494,7 @@ msgstr "Teammitglied"
 
 #: src/activity/audit-log.tsx
 msgid "Teammates"
-msgstr "Teammitglieder"
+msgstr "Teammates"
 
 #: src/brain/brain.ts
 #: src/brain/interview-teams.tsx
