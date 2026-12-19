@@ -53,12 +53,12 @@ const split = (text: string): Sentence[] | undefined => {
   return result;
 };
 
-// Removing a qualifier can change the meaning of unchanged text. Headings
-// and table columns give context to everything below them in either version.
-const structural = (key: string) => /^#{1,6}\s|\||^(?:=+|-+)$/u.test(key);
-const unsafeRemoval = (sentence: Sentence) =>
-  structural(sentence.key) ||
-  qualifies(sentence.key, sequenceOf(sentence.key).join(" "));
+// Headers, headings, table columns and qualifiers in either version
+// can change the meaning of sentences the excerpt leaves out.
+const unsafeChange = ({ start, key }: Sentence, header: number) =>
+  start < header ||
+  /^#{1,6}\s|\||^(?:=+|-+)$/u.test(key) ||
+  qualifies(key, sequenceOf(key).join(" "));
 
 const unmatched = (before: Sentence[], after: Sentence[]) => {
   let start = 0;
@@ -88,7 +88,9 @@ const unmatched = (before: Sentence[], after: Sentence[]) => {
  * cell of the bounded longest common subsequence compares two numbers. */
 const additions = (
   before: Sentence[],
-  after: Sentence[]
+  after: Sentence[],
+  priorHeader: number,
+  header: number
 ): Set<number> | undefined => {
   const bounds = unmatched(before, after);
   const { start } = bounds;
@@ -125,11 +127,15 @@ const additions = (
     } else if (column > 0 && lengths[at] === lengths[at - 1]) {
       column -= 1;
       const removed = before[start + column];
-      if (removed && unsafeRemoval(removed)) {
+      if (removed && unsafeChange(removed, priorHeader)) {
         return undefined;
       }
     } else {
       row -= 1;
+      const added = after[start + row];
+      if (added && unsafeChange(added, header)) {
+        return undefined;
+      }
       changed.add(start + row);
     }
   }
@@ -156,14 +162,14 @@ export const editOf = (prior: string, whole: string): Edit | undefined => {
   if (!before || !after) {
     return undefined;
   }
-  const added = additions(before, after);
+  const header = headerEnd(whole);
+  const added = additions(before, after, headerEnd(prior), header);
   if (!added) {
     return undefined;
   }
   if (!added.size) {
     return { spans: [], changed: [] };
   }
-  const header = headerEnd(whole);
   const selected = new Set<number>();
   const changed: Span[] = [];
   let heading: number | undefined;
@@ -175,9 +181,6 @@ export const editOf = (prior: string, whole: string): Edit | undefined => {
       heading = index;
     }
     if (added.has(index)) {
-      if (structural(key)) {
-        return undefined;
-      }
       changed.push({ start, end });
       if (heading !== undefined) {
         selected.add(heading);

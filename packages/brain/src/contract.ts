@@ -3357,12 +3357,12 @@ export interface Brain {
    * Null for a source with no current version. Access a store may not
    * keep is refused as an add's is.
    *
-   * Adding readers can copy a compatible completed document extraction
-   * with fresh ids and readers. Batched evidence and revocable sources
-   * require a fresh read. A narrowing keeps completed memories on their
-   * original version, including confirmations. An unfinished read follows
-   * `extract` or the queue's instructions. Changing readers never replays
-   * a completed thread message.
+   * With `extract`, adding readers copies a compatible completed document
+   * extraction with fresh ids and readers, or queues a fresh read (including
+   * for batched evidence and revocable sources). Without it, only a pending
+   * read supplies instructions. With neither, nothing is copied or queued.
+   * Narrowing keeps completed memories on their original version, including
+   * confirmations. Changing readers never replays a completed thread message.
    *
    * With `narrowOnly`, the new version's readers are only those of
    * `change.access` the current version has too, as of the transaction

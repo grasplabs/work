@@ -44,7 +44,7 @@ import {
 } from "./erasure.ts";
 import { copyDrawing } from "./extraction-copy.ts";
 import {
-  batchPrompt,
+  singleDocumentPrompts,
   drawingHash,
   isExtracted,
   enqueueExtraction,
@@ -348,7 +348,12 @@ const drawVersion = (
   replaced: { version: number; file: string } | undefined
 ): void => {
   const { source, extract } = added;
-  if (!pieces.length || readers === "[]" || readerChange === "narrowOnly") {
+  if (
+    extract === undefined ||
+    !pieces.length ||
+    readers === "[]" ||
+    readerChange === "narrowOnly"
+  ) {
     return;
   }
   const thread = isThread(storage.sql, source) === true;
@@ -369,22 +374,19 @@ const drawVersion = (
   if (
     !revocable &&
     !thread &&
-    (readerChange === "widen" ||
-      (readerChange === undefined && extract !== undefined)) &&
+    (readerChange === "widen" || readerChange === undefined) &&
     replaced?.version === version - 1 &&
     replaced.file === hash &&
     copyDrawing(
       storage.sql,
       { source, version, readers },
-      extract && drawingHash(extract),
-      batchPrompt()
+      drawingHash(extract),
+      singleDocumentPrompts()
     )
   ) {
     return;
   }
-  if (extract !== undefined) {
-    enqueueExtraction(storage, source, version, extract);
-  }
+  enqueueExtraction(storage, source, version, extract);
 };
 
 /**

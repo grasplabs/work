@@ -64,15 +64,30 @@ describe("document edits", () => {
   });
 
   it.each([
+    ["", "DRAFT / NOT APPROVED."],
+    ["Status: Approved.", "Status: Rejected."],
+    ["Client: Acme Corp", "Client: Beta Corp"],
+    ["Client: Acme Corp", ""],
+    ["", "Client: Beta Corp"],
+  ])("reads a header change from %s to %s in full", (before, after) => {
+    const body = Array.from({ length: 40 }, (_, i) => line(i)).join("\n");
+    expect(editOf(`${before}\n${body}`, `${after}\n${body}`)).toBeUndefined();
+  });
+
+  it.each([
     "# Results",
+    "Unless cancelled by April.",
     "The board rejected the plan.",
     "| Name | Status |",
     "DRAFT / NOT APPROVED",
   ])(
     "reads changed structural context or qualifications in full (%s)",
-    (lineBefore) => {
+    (context) => {
       const body = Array.from({ length: 40 }, (_, i) => line(i)).join("\n");
-      expect(editOf(`${body}\n${lineBefore}`, body)).toBeUndefined();
+      const original = `${body}\nDelta renews on 1 May.`;
+      const qualified = `${original}\n${context}`;
+      expect(editOf(qualified, original)).toBeUndefined();
+      expect(editOf(original, qualified)).toBeUndefined();
     }
   );
 });

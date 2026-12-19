@@ -37,6 +37,7 @@ import type {
   Speaker,
 } from "./contract.ts";
 import {
+  ambiguousQuote,
   copyMemories,
   digestOf,
   repeatsAttribute,
@@ -341,8 +342,11 @@ const batchInstructions = readerInstructions(
   "For a document with nothing worth remembering, leave both arrays empty."
 );
 
-export const batchPrompt = lazy(() =>
-  createHash("sha256").update(batchInstructions).digest("hex")
+const readPrompt = (instructions: string) =>
+  createHash("sha256").update(instructions).digest("hex");
+const batchPrompt = lazy(() => readPrompt(batchInstructions));
+export const singleDocumentPrompts = lazy(
+  () => [readPrompt(proposeInstructions), readPrompt(editInstructions)] as const
 );
 
 /** The second call's instructions: fixed, the same for every text. */
@@ -1260,6 +1264,23 @@ export const drawingHash = ({
 }: Pick<Payload, "speaker" | "saidAt" | "timeZone"> | Extract) =>
   digestOf([promptHash(), speaker, Number(saidAt), timeZone]);
 
+const extraction = { kind: extractKind, payload: payloadSchema };
+
+/** `payload` without what a run of its piece kept: for the next piece. */
+const withoutKept = ({
+  kept: _kept,
+  cut: _cut,
+  checking: _checking,
+  ...payload
+}: Payload): Payload => payload;
+
+const editBaseline = (sql: SqlStorage, payload: Payload, readers: string) => {
+  const prior = previousDrawing(sql, payload.source, payload.version);
+  return prior?.readers === readers && prior.hash === drawingHash(payload)
+    ? prior
+    : undefined;
+};
+
 /**
  * Writes what a piece kept, `adding`, as one add, the version's mark
  * (`extracted`) with it on its last piece, in one transaction that first
@@ -1267,8 +1288,9 @@ export const drawingHash = ({
  * not being erased: so nothing of a version a newer one replaced, or an
  * erasure took, is ever written, however the awaits before fell. All or
  * nothing: no part of a piece stands without the rest. "superseded" when
- * the version no longer is current, written nothing. One add, however
- * many memories the piece kept: an add through the store takes at most
+ * the version no longer is current, "requeued" when an edit lost its
+ * baseline. Neither writes memories or the extraction mark.
+ * One add, however many memories the piece kept: the store takes at most
  * `memoriesPerAddMax` (the contract's bound for one call); extraction
  * writes inside the store, a piece at most what one answer of the model
  * held. A restore under way refuses it (`restoringNow`): the item fails as
@@ -1305,7 +1327,7 @@ const writePiece = async (
     access: Access;
     last: boolean;
   }
-): Promise<"written" | "superseded"> => {
+): Promise<"written" | "superseded" | "requeued"> => {
   const { source, version } = payload;
   const { storage, owner } = context;
   const { sql } = storage;
@@ -1372,10 +1394,22 @@ const writePiece = async (
         return "written";
       }
       if (last && payload.edit) {
+        const readers = readerSetKeyOf(access);
+        // Judging can restart during a model call. Never mark the new
+        // version extracted on an empty set of temporarily hidden survivors.
+        // Start over, choosing a fresh baseline or reading the whole file.
+        if (!editBaseline(sql, payload, readers)) {
+          enqueueWork(storage, extraction, {
+            key: source,
+            payload: { ...withoutKept(payload), edit: undefined },
+            priority: payload.priority,
+          });
+          return "requeued";
+        }
         // The new facts must win ties within the same lineage and version.
         copyMemories(
           sql,
-          { source, version, readers: readerSetKeyOf(access) },
+          { source, version, readers },
           nextStamp(sql),
           true,
           changed
@@ -1394,14 +1428,6 @@ const writePiece = async (
     throw error;
   }
 };
-
-/** `payload` without what a run of its piece kept: for the next piece. */
-const withoutKept = ({
-  kept: _kept,
-  cut: _cut,
-  checking: _checking,
-  ...payload
-}: Payload): Payload => payload;
 
 /** Candidates as the item kept them (`candidatesJsonOf`), as an add takes them again. */
 const storedCandidatesOf = ({
@@ -1436,6 +1462,14 @@ const keptRecordOf = (
   cut: payload.cut,
 });
 
+const changedQuotes = (whole: string, edit: Edit | undefined) =>
+  edit && edit.changed.length > 0
+    ? editMatcher(whole, {
+        spans: [{ start: 0, end: whole.length }],
+        changed: edit.changed,
+      })
+    : undefined;
+
 const editedDocument = async (
   context: WorkContext,
   payload: Payload,
@@ -1452,12 +1486,8 @@ const editedDocument = async (
   ) {
     return undefined;
   }
-  const prior = previousDrawing(sql, source, version);
-  if (
-    !prior ||
-    prior.readers !== readerSetKeyOf(access) ||
-    prior.hash !== drawingHash(payload)
-  ) {
+  const prior = editBaseline(sql, payload, readerSetKeyOf(access));
+  if (!prior) {
     return undefined;
   }
   // The checker can always ask for the entire document.
@@ -1472,6 +1502,10 @@ const editedDocument = async (
   const edit = editOf(before, whole);
   if (!edit || !edit.spans.length) {
     return edit;
+  }
+  const changed = changedQuotes(whole, edit);
+  if (changed && ambiguousQuote(sql, source, version, whole, edit, changed)) {
+    return undefined;
   }
   // A diff is one atomic extraction. If it won't fit this model, use
   // ordinary pieces with their own durable offsets instead.
@@ -1619,7 +1653,7 @@ const readOne = async ({
   return {
     proposal: proposal.data,
     read: {
-      prompt: await promptVersionOf(system),
+      prompt: singleDocumentPrompts()[payload.edit ? 1 : 0],
       model: answer.model,
     },
   };
@@ -1724,8 +1758,6 @@ const emptyContent = (text: string): boolean => {
   }
   return !hasTellingWords(text, 3);
 };
-
-const extraction = { kind: extractKind, payload: payloadSchema };
 
 const readableVersion = (
   sql: SqlStorage,
@@ -1844,14 +1876,6 @@ const proposePiece = async (
     : workCallsMax - reads;
   return { ...piece, payload, remaining };
 };
-
-const changedQuotes = (whole: string, edit: Edit | undefined) =>
-  edit && edit.changed.length > 0
-    ? editMatcher(whole, {
-        spans: [{ start: 0, end: whole.length }],
-        changed: edit.changed,
-      })
-    : undefined;
 
 const extractPiece = async (
   original: Payload,

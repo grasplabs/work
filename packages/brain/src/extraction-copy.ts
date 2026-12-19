@@ -1,8 +1,12 @@
 import { createHash } from "node:crypto";
 
+import { lazy } from "@grasp-os/shared/lazy";
+
 import { markJudged } from "./catch-up.ts";
 import type { NewMemory } from "./contract.ts";
+import type { Edit } from "./extraction-diff.ts";
 import { stampWrite, unerasedSql } from "./memories.ts";
+import { quoteIndexOf } from "./quotes.ts";
 
 // The extraction mark ends earlier versions even when judgeVersion kept
 // their quotes. Give surviving evidence the new basis in the same write.
@@ -99,6 +103,44 @@ const survivingSql = `FROM memories m
     WHERE m.source=?1 AND m.version=?2 AND m.extractor IS NOT NULL
       AND m.retired_at IS NULL AND ${unerasedSql("m")}
       AND NOT EXISTS (SELECT 1 FROM memory_outs WHERE memory=m.row)`;
+
+// A memory records the quote without its position. If the same words
+// occur both in an edit and elsewhere, only a full read can tell which
+// subject they describe. Never match across a gap left by an edit.
+export const ambiguousQuote = (
+  sql: SqlStorage,
+  source: string,
+  version: number,
+  whole: string,
+  edit: Edit,
+  changed: (quote: string) => boolean
+): boolean => {
+  const unchanged = lazy(() => {
+    const passages = [];
+    let at = 0;
+    for (const { start, end } of edit.changed) {
+      if (start > at) {
+        passages.push(quoteIndexOf(whole.slice(at, start)));
+      }
+      at = end;
+    }
+    if (at < whole.length) {
+      passages.push(quoteIndexOf(whole.slice(at)));
+    }
+    return passages;
+  });
+  const rows = sql.exec<{ quote: string }>(
+    `SELECT m.quote ${survivingSql}`,
+    source,
+    version - 1
+  );
+  for (const { quote } of rows) {
+    if (changed(quote) && unchanged().some((passage) => passage.holds(quote))) {
+      return true;
+    }
+  }
+  return false;
+};
 
 // Distinct anchors can resolve to the same card at read time. If a
 // single-valued field recurs, let one full read resolve its current value
@@ -207,24 +249,23 @@ export const copyMemories = (
 export const copyDrawing = (
   sql: SqlStorage,
   basis: Basis,
-  hash: string | undefined,
-  batchPrompt: string
+  hash: string,
+  prompts: readonly [string, string]
 ): boolean => {
   const { source, version, readers } = basis;
   const previous = previousDrawing(sql, source, version);
   if (
     !previous ||
-    previous.hash === null ||
     previous.readers === readers ||
-    (hash !== undefined && hash !== previous.hash) ||
-    // A batched proposal saw other documents under the former audience.
+    hash !== previous.hash ||
+    // Only known single-document prompts saw this document alone.
     sql
       .exec(
-        `SELECT 1 ${survivingSql} AND m.extractor IN
-      (SELECT row FROM extractors WHERE read_prompt=?3) LIMIT 1`,
+        `SELECT 1 ${survivingSql} AND m.extractor NOT IN
+      (SELECT row FROM extractors WHERE read_prompt IN (?3, ?4)) LIMIT 1`,
         source,
         version - 1,
-        batchPrompt
+        ...prompts
       )
       .toArray().length > 0
   ) {
