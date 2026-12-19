@@ -11057,6 +11057,7 @@ msgid "Got it, I’ll start with them."
 msgstr "Got it, I’ll start with them."
 
 #: src/interview/start.tsx
+#: src/interview/summary.tsx
 msgid "Got it."
 msgstr "Got it."
 
@@ -28807,6 +28808,10 @@ msgstr "What went wrong? Every word helps."
 #: src/interview/rating.tsx
 msgid "What would have made it better?"
 msgstr "What would have made it better?"
+
+#: src/interview/summary.tsx
+msgid "What would you like to change?"
+msgstr "What would you like to change?"
 
 #: src/interview/closed.tsx
 msgid "What you approved is saved. The 7 days to add something or delete it have passed."

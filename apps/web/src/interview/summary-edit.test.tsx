@@ -543,6 +543,24 @@ describe("the summary they put right", () => {
     expect(cloud()).toBe(initial);
   });
 
+  it("returns keyboard focus to the same card when its badge is unpicked", async () => {
+    await overview();
+    await toggle(1, "Most frustrating");
+    const card = document.querySelectorAll("ol > li").item(1);
+    const badge = card.querySelector<HTMLButtonElement>("[aria-pressed=true]");
+    if (!badge) {
+      throw new Error("Missing preference badge");
+    }
+    await doing(() => {
+      badge.focus();
+      badge.click();
+    });
+    expect(selected()).toStrictEqual([null, null, null]);
+    expect(document.activeElement).toBe(
+      card.querySelector('button[aria-label="Most frustrating"]')
+    );
+  });
+
   it("edits a card during ranking and revises a completed pick", async () => {
     await overview();
     await toggle(2, "Most frustrating");
@@ -837,7 +855,11 @@ describe("the summary they put right", () => {
     await press("Edit point 2");
     expect(cloud()).toContain("All set");
     await write("You send it to Kim.");
-    await press("Yes, that's right", 5000);
+    await press("Yes, that's right");
+    expect(cloud()).toBe("Got it.");
+    await doing(() => {
+      vi.advanceTimersByTime(5000);
+    });
     await approval.promise;
     expect(approved).toStrictEqual(["f1", "f2", "f3", "f4", "f5"]);
     expect(
@@ -958,6 +980,27 @@ describe("the summary they put right", () => {
       approved: ["f2", "f3"],
     });
   });
+
+  it.each([
+    { action: "pick", prompt: "least relevant" },
+    { action: "skip", prompt: "All set" },
+  ])(
+    "shows a reply after Back until the next $action",
+    async ({ action, prompt }) => {
+      await overview();
+      await press("Change something");
+      expect(cloud()).toBe("What would you like to change?");
+      await doing(() => {
+        sendTyped("I send it to Kim.");
+      });
+      await press("Back");
+      const reply = "I changed it to Kim. Is that right?";
+      await says(reply);
+      expect(cloud()).toBe(reply);
+      await (action === "pick" ? toggle(0, "Most frustrating") : press("Skip"));
+      expect(cloud()).toContain(prompt);
+    }
+  );
 
   it("goes on listening when he asks what to change, with the cards and their yes still there", async () => {
     await overview();

@@ -204,6 +204,7 @@ const NoteCard = ({
   const edit = () => {
     setState("writing");
   };
+  const overlay = useRef<HTMLButtonElement>(null);
   const pick = choice && (chosen ?? choice);
   return (
     <li
@@ -234,6 +235,7 @@ const NoteCard = ({
           {own ? (
             <>
               <button
+                ref={overlay}
                 aria-label={pick ? labels[pick] : t`Edit`}
                 aria-describedby={`statement-${id}`}
                 onClick={
@@ -283,7 +285,10 @@ const NoteCard = ({
                   type="button"
                   aria-pressed="true"
                   aria-describedby={`statement-${id}`}
-                  onClick={() => {
+                  onClick={(event) => {
+                    if (event.detail === 0) {
+                      overlay.current?.focus();
+                    }
                     onPick(id, chosen);
                   }}
                   {...stylex.props(choiceStyles.badge)}
@@ -350,11 +355,20 @@ const SpeechCloud = ({
 
 type Step = "present" | "review" | "full" | Choice;
 
-const usePrompt = (summary: SummaryState, step: Step) => {
+const usePrompt = (summary: SummaryState, step: Step, seenRound: number) => {
   const { t } = useLingui();
   const research = useResearch();
-  if (research !== null || summary.agreed || summary.changing) {
-    return summary.update ?? t`Does this look right to you?`;
+  if (summary.agreed) {
+    return t`Got it.`;
+  }
+  if (summary.changing) {
+    return summary.update ?? t`What would you like to change?`;
+  }
+  if (summary.update !== null && summary.round !== seenRound) {
+    return summary.update;
+  }
+  if (research !== null) {
+    return t`Does this look right to you?`;
   }
   return {
     present: t`Here’s what I wrote down. Nothing is shared until you approve it.`,
@@ -535,7 +549,12 @@ const useRanking = (
       : "review";
   const step = !overview || !summary.points ? "present" : next;
   const choice = step === "drop" || step === "keep" ? step : undefined;
-  const message = usePrompt(summary, step);
+  // Back leaves a reply they already saw behind. A later reply has its own round.
+  const [seenRound, setSeenRound] = useState(0);
+  if (summary.changing && seenRound !== summary.round) {
+    setSeenRound(summary.round);
+  }
+  const message = usePrompt(summary, step, seenRound);
   const action =
     choice || (ranking && skipped && step === "review") ? (
       <Button
@@ -543,6 +562,7 @@ const useRanking = (
         size="xs"
         variant="ghost"
         onClick={() => {
+          setSeenRound(summary.round);
           setSkipped(!skipped);
         }}
       >
@@ -550,6 +570,7 @@ const useRanking = (
       </Button>
     ) : null;
   const onPick = (id: string, value: Choice) => {
+    setSeenRound(summary.round);
     setSkipped(false);
     pickSummaryPoint({ id, choice: value });
   };
