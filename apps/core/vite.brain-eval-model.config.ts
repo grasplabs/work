@@ -44,7 +44,7 @@ const everythingTokens = everythingCapOf(
 const maxHours = 4;
 
 // No meaning hit of the test model reaches it: its pack arm recalls through
-// core without the embedder (test/without-embedder.ts), by words and exact
+// core without the embedder (test/question-embedder.ts), by words and exact
 // parts as defined.
 export default coreProject(
   {

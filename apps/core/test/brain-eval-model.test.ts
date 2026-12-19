@@ -29,9 +29,9 @@ import {
 import { mockIdp } from "./idp.ts";
 import { answeringProvider, latestProvider } from "./model-provider.ts";
 import { answersRecorded, spentMicros } from "./model-usage.ts";
+import { withoutEmbedder } from "./question-embedder.ts";
 import { realProviderTakes, unreachableModel } from "./real-providers.ts";
 import { testBinding } from "./test-env.ts";
-import { withoutEmbedder } from "./without-embedder.ts";
 
 // The Brain evaluation against a real model (GRA-1813), on request only:
 // scripts/brain-eval-model.ts says how to run it and scores what it

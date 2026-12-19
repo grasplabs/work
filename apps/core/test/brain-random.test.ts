@@ -20,9 +20,9 @@ import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { seededRandom } from "./brain-scoring.ts";
 import { mockIdp } from "./idp.ts";
+import { withoutEmbedder } from "./question-embedder.ts";
 import { signedInWithRole } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
-import { withoutEmbedder } from "./without-embedder.ts";
 
 // The random permission test (GRA-1722). From a seed: teams, sources with
 // random words and readers, new versions of them with other readers, other
@@ -182,7 +182,7 @@ const mostParagraphs = 3;
  */
 const longParagraph = 650;
 
-/** Core's env, recalling by words and exact parts alone (without-embedder.ts). */
+/** Core's env, recalling by words and exact parts alone (question-embedder.ts). */
 const coreWithoutMeaning = withoutEmbedder(env);
 
 /** Dimensions of the scenario's vectors: few, so the puts are cheap. */
