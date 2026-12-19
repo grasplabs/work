@@ -38,7 +38,7 @@ import { z } from "zod";
 
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { brainRecords, workflowResources } from "./db/core/schema.ts";
-import { inList, statementsWithin } from "./db/d1.ts";
+import { inList, notNullFailed, statementsWithin } from "./db/d1.ts";
 
 // The brain's records, as core keeps them (`brain_records`), and adding
 // them (`brain.addRecords`). Threat model, and how each is closed (the
@@ -56,7 +56,10 @@ import { inList, statementsWithin } from "./db/d1.ts";
 // - References to nothing: a record's source, tools, candidate and the
 //   statement it follows up must be the brain's, already kept or added
 //   earlier in the same call, so the brain never shows a fact without its
-//   source. The onboarding's sources count only once they exist.
+//   source. Only fresh records enter the call's list of additions. The
+//   insert checks again for removals since validation, including statements
+//   whose source was taken out while their cleanup is still pending.
+//   The onboarding's sources count only once they exist.
 // - A flood: at most `brainRecordsMaxPerCall` records a call, and
 //   `brainRecordsMaxPerType` of each type in all, so `brain.read` stays
 //   bounded.
@@ -349,7 +352,9 @@ const freshOf = (
         });
       }
     }
-    before.set(record.id, record.type);
+    if (stored === undefined) {
+      before.set(record.id, record.type);
+    }
   }
   return fresh;
 };
@@ -388,7 +393,7 @@ const maxWriteAttempts = 3;
 
 /**
  * Writes `fresh` as `actor`, with its audit event, in one batch: none of
- * it when the unique index finds an id taken since it was read.
+ * it when an id was taken or a reference was forgotten since the read.
  */
 const writeRecords = async (
   env: Env,
@@ -398,9 +403,22 @@ const writeRecords = async (
   await requireRoom(env, fresh);
   const db = drizzle(env.DB);
   const addedAt = new Date();
+  // Records never disappear. Guard the first insert against any referenced
+  // tombstone, so a NULL id rolls back all inserts and their audit event.
+  // A statement goes as soon as its source does, even between cleanup batches.
+  const references = fresh.flatMap(referencesOf).map(({ id }) => id);
   const row = (record: BrainRecord) => ({
     type: record.type,
-    id: record.id,
+    id:
+      record === fresh[0] && references.length > 0
+        ? sql`CASE WHEN NOT EXISTS (
+          SELECT 1 FROM ${brainRecords} AS ref
+          LEFT JOIN ${brainRecords} AS source
+            ON ref.type = 'statement' AND source.id = json_extract(ref.body, '$.sourceId')
+          WHERE ${inList(sql`ref.id`, references)}
+            AND (ref.forgotten_at IS NOT NULL OR source.forgotten_at IS NOT NULL)
+        ) THEN ${record.id} END`
+        : record.id,
     body: bodyOf(record),
     addedAt,
   });
@@ -449,6 +467,9 @@ const keepRecords = async (
       await writeRecords(env, actor, fresh);
       return { added: fresh.length, unchanged };
     } catch (error) {
+      if (notNullFailed(error, "brain_records.id")) {
+        throw brainRecordErrors.create("brain.record_missing");
+      }
       if (!isTakenId(error) || attempt === maxWriteAttempts) {
         throw isTakenId(error)
           ? brainRecordErrors.create("brain.record_conflict")
@@ -899,6 +920,12 @@ export const readBrainRecords = async (env: Env): Promise<HeldRecords> => {
       // Written through the same schema: a row it can't read is left out
       // rather than failing the brain for everyone.
       log.error("brain.record_unreadable", errorFields(error));
+      continue;
+    }
+    // Sources precede their statements. Hide those still awaiting cleanup
+    // and drop links to them just as for an already erased statement.
+    if (record.type === "statement" && forgotten.has(record.sourceId)) {
+      forgotten.add(id);
       continue;
     }
     collect(held, record, addedAt.toISOString());

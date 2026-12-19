@@ -34,8 +34,9 @@ import { brainRecords } from "./db/core/schema.ts";
 //   index, no cache): `brain.read` builds every note and aggregate from
 //   them on each read, so the notes resting on them go with them.
 // - Something said in the source left: a source goes with every
-//   statement whose source it is, found again as it is taken, so one
-//   added between the preview and the yes goes too.
+//   statement whose source it is. Close the source before looking up
+//   statements. Earlier inserts are then included and later ones refused.
+//   A retry still looks up statements when the source has already gone.
 // - It coming back: the row stays, its id taken. The same record sent
 //   again is left as removed, and nothing new may name it (brain-records.ts
 //   `freshOf`).
@@ -43,7 +44,7 @@ import { brainRecords } from "./db/core/schema.ts";
 //   by its key alone (type and id), in the batch that takes it, and only
 //   when the batch changed it, so a second call records nothing.
 // - A preview that says less than goes: preview and forget find what goes
-//   the same way (`planOf`); forget takes what is there when it runs.
+//   the same way; forget takes what is there when it runs.
 
 /** Records one batch takes out: two statements each. */
 const recordsPerBatch = 40;
@@ -55,15 +56,15 @@ interface Going {
   body: string;
 }
 
-/** What goes with `target`, as core holds it now. */
-interface Plan {
-  source: Going | null;
-  statements: Going[];
-}
-
-/** The source record `id`, if the brain holds it; with `forgottenAt` set when it was taken out. */
-const sourceRecord = async (env: Env, id: string) =>
-  await drizzle(env.DB)
+/** The source to take, if any. Its tombstone still permits a cleanup retry. */
+const sourceOf = async (
+  env: Env,
+  target: BrainForgetTarget
+): Promise<Going | null> => {
+  if (!("source" in target)) {
+    return null;
+  }
+  const source = await drizzle(env.DB)
     .select({
       id: brainRecords.id,
       type: brainRecords.type,
@@ -71,40 +72,36 @@ const sourceRecord = async (env: Env, id: string) =>
       forgottenAt: brainRecords.forgottenAt,
     })
     .from(brainRecords)
-    .where(and(eq(brainRecords.id, id), eq(brainRecords.type, "source")))
-    .get();
-
-/** The statements whose source is `sourceId`, not taken out yet, retired or not. */
-const statementsOf = async (env: Env, sourceId: string): Promise<Going[]> =>
-  await drizzle(env.DB)
-    .select({
-      id: brainRecords.id,
-      type: brainRecords.type,
-      body: brainRecords.body,
-    })
-    .from(brainRecords)
     .where(
-      and(
-        eq(brainRecords.type, "statement"),
-        isNull(brainRecords.forgottenAt),
-        sql`json_extract(${brainRecords.body}, '$.sourceId') = ${sourceId}`
-      )
-    );
+      and(eq(brainRecords.id, target.source), eq(brainRecords.type, "source"))
+    )
+    .get();
+  if (source === undefined) {
+    throw brainErrors.create("brain.forget_missing");
+  }
+  return source.forgottenAt === null ? source : null;
+};
 
-/**
- * What goes with `target`: refuses one the brain doesn't hold as its own
- * record. One taken out already is no longer there to go.
- */
-const planOf = async (env: Env, target: BrainForgetTarget): Promise<Plan> => {
+/** Statements still to take, whether named directly or by their source. */
+const statementsOf = async (
+  env: Env,
+  target: BrainForgetTarget
+): Promise<Going[]> => {
   if ("source" in target) {
-    const source = await sourceRecord(env, target.source);
-    if (source === undefined) {
-      throw brainErrors.create("brain.forget_missing");
-    }
-    return {
-      source: source.forgottenAt === null ? source : null,
-      statements: await statementsOf(env, source.id),
-    };
+    return await drizzle(env.DB)
+      .select({
+        id: brainRecords.id,
+        type: brainRecords.type,
+        body: brainRecords.body,
+      })
+      .from(brainRecords)
+      .where(
+        and(
+          eq(brainRecords.type, "statement"),
+          isNull(brainRecords.forgottenAt),
+          sql`json_extract(${brainRecords.body}, '$.sourceId') = ${target.source}`
+        )
+      );
   }
   const wanted = [...new Set(target.statements)];
   const rows = await drizzle(env.DB)
@@ -121,25 +118,24 @@ const planOf = async (env: Env, target: BrainForgetTarget): Promise<Plan> => {
   if (rows.length !== wanted.length) {
     throw brainErrors.create("brain.forget_missing");
   }
-  return {
-    source: null,
-    statements: rows.flatMap(({ forgottenAt, ...row }) =>
-      forgottenAt === null ? [row] : []
-    ),
-  };
+  return rows.flatMap(({ forgottenAt, ...row }) =>
+    forgottenAt === null ? [row] : []
+  );
 };
 
-/** `plan` as the preview says it: by id, in the order core holds them. */
-const previewOf = (plan: Plan): BrainForgetPreview => ({
-  source: plan.source?.id ?? null,
-  statements: plan.statements.map(({ id }) => id).toSorted(),
+/** The records by id, in the order the preview shows them. */
+const previewOf = (
+  source: Going | null,
+  statements: Going[]
+): BrainForgetPreview => ({
+  source: source?.id ?? null,
+  statements: statements.map(({ id }) => id).toSorted(),
 });
 
 /**
  * Takes `going` out of the brain as `actor`: each record's body replaced
  * by what stays of it, and audited by its key alone, only when it was
- * still there to take. In bounded batches; the source last, so a call
- * cut short leaves it to be taken again with what is left of it.
+ * still there to take. A retry picks up the remaining batches.
  */
 const takeOut = async (
   env: Env,
@@ -185,7 +181,10 @@ export const forgetPreview = async (
     brainForgetTargetSchema,
     input
   );
-  return previewOf(await planOf(env, target));
+  return previewOf(
+    await sourceOf(env, target),
+    await statementsOf(env, target)
+  );
 };
 
 /** Takes `input` out of the brain, for good, as `person`: for admins. Returns what it took. */
@@ -200,10 +199,12 @@ export const forget = async (
     brainForgetTargetSchema,
     input
   );
-  const plan = await planOf(env, target);
-  await takeOut(env, actorOf(person), [
-    ...plan.statements,
-    ...(plan.source === null ? [] : [plan.source]),
-  ]);
-  return previewOf(plan);
+  const actor = actorOf(person);
+  const source = await sourceOf(env, target);
+  if (source !== null) {
+    await takeOut(env, actor, [source]);
+  }
+  const statements = await statementsOf(env, target);
+  await takeOut(env, actor, statements);
+  return previewOf(source, statements);
 };
