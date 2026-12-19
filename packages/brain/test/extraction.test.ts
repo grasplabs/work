@@ -756,32 +756,55 @@ describe("extracting memories", () => {
     }
   );
 
-  it("keeps only the latest status of a customer known by name alone", async () => {
-    const name = unique("Acme");
-    const group = unique("team");
-    const first = `${name} was a prospect.`;
-    const second = `${name} is now active.`;
-    const text = `${first}\n${"Another routine delivery arrived. ".repeat(80)}`;
-    const propose = (quote: string, value: string) =>
-      answering({
-        entities: [{ key: "c", kind: "customer", names: [name] }],
-        memories: [customerFact(quote, quote, "status", value)],
+  it.each(["stable", "restarted"])(
+    "keeps only the latest status of a customer known by name alone with %s judging",
+    async (judging) => {
+      const name = unique("Acme");
+      const group = unique("team");
+      const first = `${name} was a prospect.`;
+      const second = `${name} is now active.`;
+      const text = `${first}\n${"Another routine delivery arrived. ".repeat(80)}`;
+      const propose = (quote: string, value: string) =>
+        answering({
+          entities: [{ key: "c", kind: "customer", names: [name] }],
+          memories: [customerFact(quote, quote, "status", value)],
+        });
+      answers.set(name, propose(first, "prospect"));
+      const { source } = await added(text, audience(group), {
+        extract: fromOutside(),
       });
-    answers.set(name, propose(first, "prospect"));
-    const { source } = await added(text, audience(group), {
-      extract: fromOutside(),
-    });
-    await tick();
-    answers.set(name, propose(second, "active"));
-    await added(`${text}\n${second}`, audience(group), {
-      source,
-      extract: fromOutside(),
-    });
-    await tick();
-    await expect(
-      readAs({ person: unique("p"), groups: [group] }, name)
-    ).resolves.toMatchObject([{ value: "active" }]);
-  });
+      await tick();
+      const start = calls.length;
+      let interrupted = false;
+      answers.set(name, async (request) => {
+        if (judging === "restarted" && !interrupted) {
+          const checking = request.purpose === "brain.extract.check";
+          await runInDurableObject(shared(), (_store, state) => {
+            state.storage.sql.exec(
+              "UPDATE current_versions SET judged_row = CASE WHEN ? THEN version_row END WHERE source = ?",
+              Number(checking),
+              source
+            );
+          });
+          interrupted = checking;
+        }
+        return propose(second, "active")(request);
+      });
+      await added(`${text}\n${second}`, audience(group), {
+        source,
+        extract: fromOutside(),
+      });
+      await tick();
+      await tick();
+      expect(calls[start]?.input).toContain("[...]");
+      expect(
+        calls.slice(start).some(({ input }) => input === `${text}\n${second}`)
+      ).toBeTruthy();
+      await expect(
+        readAs({ person: unique("p"), groups: [group] }, name)
+      ).resolves.toMatchObject([{ value: "active" }]);
+    }
+  );
 
   it.each(["needs context", "unsupported"])(
     "restores the entire edited document for a checker verdict of %s",
@@ -870,6 +893,7 @@ describe("extracting memories", () => {
     });
     await tick();
     const whole = `${text}\n${changed}`;
+    const start = calls.length;
     let interrupted = false;
     let markedBeforeReread: boolean | undefined;
     answers.set(name, async (request) => {
@@ -898,6 +922,7 @@ describe("extracting memories", () => {
     });
     await tick();
     await tick();
+    expect(calls[start]?.input).toContain("[...]");
     expect({ interrupted, markedBeforeReread }).toStrictEqual({
       interrupted: true,
       markedBeforeReread: false,
@@ -917,56 +942,58 @@ describe("extracting memories", () => {
     expect(current).toHaveLength(2);
   });
 
-  it("reads both projects when an edited status also occurs in an omitted passage", async () => {
-    const group = unique("team");
-    const name = unique("ProjectA");
-    const other = unique("ProjectB");
-    const quote = "Status: Active";
-    const filler = "Another delivery arrived. ".repeat(40);
-    const text = [
-      unique("Report"),
-      filler,
-      name,
-      `${quote}.`,
-      filler,
-      other,
-      quote,
-    ].join("\n");
-    const proposal = (status: string) =>
-      answering({
-        entities: [
-          { key: "c", kind: "customer", names: [name] },
-          { key: "b", kind: "customer", names: [other] },
-        ],
-        memories: [
-          documentFact(0, quote),
-          { ...documentFact(0, status), about: "b" },
-        ],
+  it.each(["Status: Active until June", "Status: Complete", ""])(
+    "reads both projects when a repeated status becomes '%s'",
+    async (status) => {
+      const group = unique("team");
+      const name = unique("ProjectA");
+      const other = unique("ProjectB");
+      const quote = "Status: Active";
+      const filler = "Another delivery arrived. ".repeat(40);
+      const text = [
+        unique("Report"),
+        filler,
+        name,
+        `${quote}.`,
+        filler,
+        other,
+      ].join("\n");
+      const proposal = (value: string) =>
+        answering({
+          entities: [
+            { key: "c", kind: "customer", names: [name] },
+            { key: "b", kind: "customer", names: [other] },
+          ],
+          memories: [
+            documentFact(0, quote),
+            ...(value ? [{ ...documentFact(0, value), about: "b" }] : []),
+          ],
+        });
+      answers.set(other, proposal(quote));
+      const { source } = await added(`${text}\n${quote}.`, audience(group), {
+        extract: fromOutside(),
       });
-    answers.set(other, proposal(quote));
-    const { source } = await added(`${text}.`, audience(group), {
-      extract: fromOutside(),
-    });
-    await tick();
-    const reader = { person: unique("p"), groups: [group] };
-    await expect(readAs(reader, name)).resolves.toMatchObject([{ quote }]);
-    const status = `${quote} until June`;
-    answers.set(other, proposal(status));
-    const start = calls.length;
-    const whole = `${text} until June.`;
-    const second = await added(whole, audience(group), {
-      source,
-      extract: fromOutside(),
-    });
-    await tick();
-    await expect(readAs(reader, name)).resolves.toMatchObject([
-      { quote, source: second },
-    ]);
-    await expect(readAs(reader, other)).resolves.toMatchObject([
-      { quote: status, source: second },
-    ]);
-    expect(calls[start]?.input).toBe(whole);
-  });
+      await tick();
+      const reader = { person: unique("p"), groups: [group] };
+      await expect(readAs(reader, name)).resolves.toMatchObject([{ quote }]);
+      await expect(readAs(reader, other)).resolves.toMatchObject([{ quote }]);
+      answers.set(other, proposal(status));
+      const start = calls.length;
+      const whole = status ? `${text}\n${status}.` : text;
+      const second = await added(whole, audience(group), {
+        source,
+        extract: fromOutside(),
+      });
+      await tick();
+      await expect(readAs(reader, name)).resolves.toMatchObject([
+        { quote, source: second },
+      ]);
+      await expect(readAs(reader, other)).resolves.toMatchObject(
+        status ? [{ quote: status, source: second }] : []
+      );
+      expect(calls[start]?.input).toBe(whole);
+    }
+  );
 
   it.each(["unknown prompt", "omitted extract"])(
     "widens without copying completed evidence for %s",

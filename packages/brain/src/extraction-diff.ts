@@ -86,12 +86,12 @@ const unmatched = (before: Sentence[], after: Sentence[]) => {
 
 /** Compare only the unmatched middle. Intern sentences once so every
  * cell of the bounded longest common subsequence compares two numbers. */
-const additions = (
+const changes = (
   before: Sentence[],
   after: Sentence[],
   priorHeader: number,
   header: number
-): Set<number> | undefined => {
+): { added: Set<number>; removed: Span[] } | undefined => {
   const bounds = unmatched(before, after);
   const { start } = bounds;
   let { column, row } = bounds;
@@ -118,7 +118,8 @@ const additions = (
           : Math.max(lengths[at - width] ?? 0, lengths[at - 1] ?? 0);
     }
   }
-  const changed = new Set<number>();
+  const added = new Set<number>();
+  const removed: Span[] = [];
   while (row > 0 || column > 0) {
     const at = row * width + column;
     if (row > 0 && column > 0 && current[row - 1] === old[column - 1]) {
@@ -126,20 +127,21 @@ const additions = (
       column -= 1;
     } else if (column > 0 && lengths[at] === lengths[at - 1]) {
       column -= 1;
-      const removed = before[start + column];
-      if (removed && unsafeChange(removed, priorHeader)) {
+      const sentence = before[start + column];
+      if (!sentence || unsafeChange(sentence, priorHeader)) {
         return undefined;
       }
+      removed.push({ start: sentence.start, end: sentence.end });
     } else {
       row -= 1;
-      const added = after[start + row];
-      if (added && unsafeChange(added, header)) {
+      const sentence = after[start + row];
+      if (!sentence || unsafeChange(sentence, header)) {
         return undefined;
       }
-      changed.add(start + row);
+      added.add(start + row);
     }
   }
-  return changed;
+  return { added, removed: removed.toReversed() };
 };
 
 export const excerptText = (whole: string, spans: Span[]): string =>
@@ -150,12 +152,19 @@ export interface Edit {
   changed: Span[];
 }
 
-export const editOf = (prior: string, whole: string): Edit | undefined => {
+export interface DocumentDiff extends Edit {
+  removed: Span[];
+}
+
+export const editOf = (
+  prior: string,
+  whole: string
+): DocumentDiff | undefined => {
   if (Math.max(prior.length, whole.length) > diffCharsMax) {
     return undefined;
   }
   if (prior === whole) {
-    return { spans: [], changed: [] };
+    return { spans: [], changed: [], removed: [] };
   }
   const before = split(prior);
   const after = split(whole);
@@ -163,12 +172,13 @@ export const editOf = (prior: string, whole: string): Edit | undefined => {
     return undefined;
   }
   const header = headerEnd(whole);
-  const added = additions(before, after, headerEnd(prior), header);
-  if (!added) {
+  const diff = changes(before, after, headerEnd(prior), header);
+  if (!diff) {
     return undefined;
   }
+  const { added, removed } = diff;
   if (!added.size) {
-    return { spans: [], changed: [] };
+    return { spans: [], changed: [], removed };
   }
   const selected = new Set<number>();
   const changed: Span[] = [];
@@ -202,14 +212,14 @@ export const editOf = (prior: string, whole: string): Edit | undefined => {
     }
   }
   return excerptText(whole, spans).length < whole.length * 0.6
-    ? { spans, changed }
+    ? { spans, changed, removed }
     : undefined;
 };
 
 /** Index continuous passages separately. An occurrence overlaps a changed
  * word range [start, end) exactly when it starts before end and finishes
  * after start. Only those possible starts need comparing. */
-export const editMatcher = (whole: string, { spans, changed }: Edit) => {
+const editMatcher = (whole: string, { spans, changed }: Edit) => {
   let next = 0;
   const passages = spans.map(({ start, end }) => {
     const words: string[] = [];
@@ -258,6 +268,14 @@ export const editMatcher = (whole: string, { spans, changed }: Edit) => {
     });
   };
 };
+
+export const changedQuotes = (whole: string, changed: Span[]) =>
+  changed.length > 0
+    ? editMatcher(whole, {
+        spans: [{ start: 0, end: whole.length }],
+        changed,
+      })
+    : () => false;
 
 /** The model's omission marker can never supply evidence, even where
  * ignoring punctuation would otherwise turn it into a valid quote. */

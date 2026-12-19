@@ -4,7 +4,8 @@ import { lazy } from "@grasp-os/shared/lazy";
 
 import { markJudged } from "./catch-up.ts";
 import type { NewMemory } from "./contract.ts";
-import type { Edit } from "./extraction-diff.ts";
+import { changedQuotes } from "./extraction-diff.ts";
+import type { DocumentDiff } from "./extraction-diff.ts";
 import { stampWrite, unerasedSql } from "./memories.ts";
 import { quoteIndexOf } from "./quotes.ts";
 
@@ -111,14 +112,16 @@ export const ambiguousQuote = (
   sql: SqlStorage,
   source: string,
   version: number,
+  before: string,
   whole: string,
-  edit: Edit,
-  changed: (quote: string) => boolean
+  diff: DocumentDiff
 ): boolean => {
+  const changed = lazy(() => changedQuotes(whole, diff.changed));
+  const removed = lazy(() => changedQuotes(before, diff.removed));
   const unchanged = lazy(() => {
     const passages = [];
     let at = 0;
-    for (const { start, end } of edit.changed) {
+    for (const { start, end } of diff.changed) {
       if (start > at) {
         passages.push(quoteIndexOf(whole.slice(at, start)));
       }
@@ -135,7 +138,10 @@ export const ambiguousQuote = (
     version - 1
   );
   for (const { quote } of rows) {
-    if (changed(quote) && unchanged().some((passage) => passage.holds(quote))) {
+    if (
+      (changed()(quote) || removed()(quote)) &&
+      unchanged().some((passage) => passage.holds(quote))
+    ) {
       return true;
     }
   }

@@ -49,7 +49,7 @@ import {
   editOf,
   excerptText,
   headerEnd,
-  editMatcher,
+  changedQuotes,
   qualifies,
   quotesEdit,
   sentences,
@@ -1452,10 +1452,12 @@ const writePiece = async (
       }
       if (last && payload.edit) {
         const readers = readerSetKeyOf(access);
-        // Judging can restart during a model call. Never mark the new
-        // version extracted on an empty set of temporarily hidden survivors.
-        // Start over, choosing a fresh baseline or reading the whole file.
-        if (!editBaseline(sql, payload, readers)) {
+        // Judging can restart during a model call and hide survivors
+        // until after the proposal's single-valued attribute check.
+        if (
+          !editBaseline(sql, payload, readers) ||
+          repeatsAttribute(sql, source, version, kept.memories)
+        ) {
           enqueueWork(storage, extraction, {
             key: source,
             payload: { ...withoutKept(payload), edit: undefined },
@@ -1519,14 +1521,6 @@ const keptRecordOf = (
   cut: payload.cut,
 });
 
-const changedQuotes = (whole: string, edit: Edit | undefined) =>
-  edit && edit.changed.length > 0
-    ? editMatcher(whole, {
-        spans: [{ start: 0, end: whole.length }],
-        changed: edit.changed,
-      })
-    : undefined;
-
 const editedDocument = async (
   context: WorkContext,
   payload: Payload,
@@ -1543,7 +1537,8 @@ const editedDocument = async (
   ) {
     return undefined;
   }
-  const prior = editBaseline(sql, payload, readerSetKeyOf(access));
+  const readers = readerSetKeyOf(access);
+  const prior = editBaseline(sql, payload, readers);
   if (!prior) {
     return undefined;
   }
@@ -1553,16 +1548,24 @@ const editedDocument = async (
     return undefined;
   }
   const before = await textOf(context, prior.file);
-  if (before === null) {
+  if (before === null || !editBaseline(sql, payload, readers)) {
     return undefined;
   }
-  const edit = editOf(before, whole);
-  if (!edit || !edit.spans.length) {
+  const diff = editOf(before, whole);
+  if (!diff) {
+    return undefined;
+  }
+  // Even a pure deletion can leave a second occurrence of the quote.
+  // Only the new document's spans are needed to resume a checked edit.
+  if (
+    (diff.changed.length || diff.removed.length) &&
+    ambiguousQuote(sql, source, version, before, whole, diff)
+  ) {
+    return undefined;
+  }
+  const edit = { spans: diff.spans, changed: diff.changed };
+  if (!edit.spans.length) {
     return edit;
-  }
-  const changed = changedQuotes(whole, edit);
-  if (changed && ambiguousQuote(sql, source, version, whole, edit, changed)) {
-    return undefined;
   }
   // A diff is one atomic extraction. If it won't fit this model, use
   // ordinary pieces with their own durable offsets instead.
@@ -2038,7 +2041,7 @@ const extractPiece = async (
         change,
         access,
         last: cut.last,
-        changed: changedQuotes(whole, payload.edit),
+        changed: payload.edit && changedQuotes(whole, payload.edit.changed),
       })) === "superseded"
     ) {
       log.info("brain.extract_superseded", { version, from });
